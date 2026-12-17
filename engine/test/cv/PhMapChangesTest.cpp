@@ -304,23 +304,23 @@ TEST(PhChangeDetectorResource, AStillCameraLearnsThenSeesWhatWasTaken) {
   const PhMatrix4f pose = round()[1];
   ASSERT_TRUE(waitFor([&] {
     camera->show(pose, {kChair}, camera->next());
-    return changes.getReferencePoints() > 0;
-  })) << changes.getStatus().message;
+    return changes.referencePoints() > 0;
+  })) << changes.status().message;
   ASSERT_TRUE(waitFor([&] {
     camera->show(pose, {}, camera->next());
     return has(*objects, "removed");
-  })) << changes.getStatus().message;
+  })) << changes.status().message;
   EXPECT_FALSE(has(*objects, "added"));
   ASSERT_TRUE(points->latest() && points->latest()->points);
-  EXPECT_GT(points->latest()->points->getPointCount(), 10u);
+  EXPECT_GT(points->latest()->points->pointCount(), 10u);
 
   // Taken again, what is there now is the reference: nothing has changed.
   changes.takeReference();
   ASSERT_TRUE(waitFor([&] {
     camera->show(pose, {}, camera->next());
-    return changes.getReferencePoints() > 0 && objects->latest() &&
+    return changes.referencePoints() > 0 && objects->latest() &&
            objects->latest()->objects.empty();
-  })) << changes.getStatus().message;
+  })) << changes.status().message;
   changes.disable();
 }
 
@@ -352,8 +352,8 @@ TEST(PhChangeDetectorResource, AMovingCameraIsHeldUpToASlamsMap) {
     slam->at(pose, at);
     camera->show(pose, {kChair, kCrate}, at);
     return has(*objects, "added");
-  })) << changes.getStatus().message;
-  EXPECT_EQ(changes.getReferencePoints(),
+  })) << changes.status().message;
+  EXPECT_EQ(changes.referencePoints(),
             static_cast<int>(learnt.reference().size()));
   const auto frame = objects->latest();
   const auto crate = std::ranges::find(frame->objects, std::string("added"),
@@ -388,8 +388,8 @@ public:
              const PhRegistrationSettings &settings, std::stop_token,
              PhRegistration &out, std::string &) override {
     ++calls;
-    sourcePoints = source.getPointCount();
-    targetPoints = target.getPointCount();
+    sourcePoints = source.pointCount();
+    targetPoints = target.pointCount();
     upright = settings.upright;
     out.found = true;
     out.transform = move;
@@ -443,13 +443,13 @@ TEST(PhChangeDetectorResource, AReferenceFileIsFoundInTodaysMap) {
     changes.enable();
     ASSERT_TRUE(waitFor([&] {
       camera->show(round()[0], {kChair}, camera->next());
-      return changes.getReferencePoints() > 0;
-    })) << changes.getStatus().message;
+      return changes.referencePoints() > 0;
+    })) << changes.status().message;
     changes.saveReference();
     ASSERT_TRUE(waitFor([&] {
       camera->show(round()[0], {kChair}, camera->next());
       return std::filesystem::exists(file);
-    })) << changes.getStatus().message;
+    })) << changes.status().message;
     changes.disable();
   }
 
@@ -499,13 +499,13 @@ TEST(PhChangeDetectorResource, AReferenceFileIsFoundInTodaysMap) {
     camera->show(poses[(i - 1) % poses.size()], {kChair, kCrate}, at);
     const auto there = crateThere();
     return there && std::abs(there->x() + 1.05f) < 0.15f;
-  })) << changes.getStatus().message;
+  })) << changes.status().message;
 
-  EXPECT_EQ(changes.getReferencePoints(),
+  EXPECT_EQ(changes.referencePoints(),
             static_cast<int>(learnt.reference().size()));
   EXPECT_TRUE(changes.isAligned());
-  EXPECT_FLOAT_EQ(changes.getAlignFitness(), 0.8f);
-  EXPECT_TRUE(changes.getMapToReference().toEigen().isApprox(
+  EXPECT_FLOAT_EQ(changes.alignFitness(), 0.8f);
+  EXPECT_TRUE(changes.mapToReference().toEigen().isApprox(
       todayToSaved.toEigen(), 1e-5f));
   // Today's map searched for the saved one, both whole, kept upright.
   EXPECT_GE(known->calls.load(), 1);
@@ -560,12 +560,12 @@ TEST(PhChangeDetectorResource, AStillCameraFindsTheSavedPlace) {
   ASSERT_TRUE(waitFor([&] {
     camera->show(stand, {kChair}, camera->next());
     return changes.isAligned();
-  })) << changes.getStatus().message;
+  })) << changes.status().message;
   EXPECT_GT(known->sourcePoints.load(), 100u);
   ASSERT_TRUE(waitFor([&] {
     camera->show(stand, {}, camera->next());
     return has(*objects, "removed");
-  })) << changes.getStatus().message;
+  })) << changes.status().message;
   EXPECT_FALSE(has(*objects, "added"));
   changes.disable();
   std::filesystem::remove(file);
@@ -580,9 +580,9 @@ TEST(PhChangeDetectorResource, AMissingReferenceFileIsAnError) {
   changes.enable();
   ASSERT_TRUE(waitFor([&] {
     camera->show(round()[0], {}, camera->next());
-    return changes.getStatus().severity == PhSeverity::Error;
-  })) << changes.getStatus().message;
-  EXPECT_EQ(changes.getReferencePoints(), 0);
+    return changes.status().severity == PhSeverity::Error;
+  })) << changes.status().message;
+  EXPECT_EQ(changes.referencePoints(), 0);
   changes.disable();
 }
 
@@ -611,7 +611,7 @@ public:
              const PhRegistrationSettings &settings, std::stop_token,
              PhRegistration &out, std::string &) override {
     asked.push_back(settings);
-    sourcePoints.push_back(source.getPointCount());
+    sourcePoints.push_back(source.pointCount());
     out.fitness = fitness;
     if (settings.start) {
       out.found = !followFails;

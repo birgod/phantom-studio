@@ -44,8 +44,7 @@ PhMujocoPlugin::~PhMujocoPlugin() = default;
 bool PhMujocoPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     providers->add(std::make_shared<PhMujocoProvider>());
   _impl->initialized = true;
   return true;

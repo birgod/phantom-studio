@@ -64,7 +64,7 @@ struct PhFaceTrackerResource::Impl {
   std::atomic<uint64_t> seen{0};
 
   void report(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   void start() {
@@ -300,7 +300,7 @@ PhFaceTrackerResource::PhFaceTrackerResource()
 
 PhFaceTrackerResource::~PhFaceTrackerResource() { _impl->stop(); }
 
-PhRef<PhSensorSourceResource> PhFaceTrackerResource::getCamera() const {
+PhRef<PhSensorSourceResource> PhFaceTrackerResource::camera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera.shared();
 }
@@ -312,7 +312,7 @@ void PhFaceTrackerResource::setCamera(PhRef<PhSensorSourceResource> camera) {
   notifyPropertyChanged("camera");
 }
 
-const std::string &PhFaceTrackerResource::getSensor() const {
+const std::string &PhFaceTrackerResource::sensor() const {
   return _impl->sensor;
 }
 void PhFaceTrackerResource::setSensor(const std::string &name) {
@@ -322,7 +322,7 @@ void PhFaceTrackerResource::setSensor(const std::string &name) {
   }
   notifyPropertyChanged("sensor");
 }
-std::string PhFaceTrackerResource::getSensorListStr() const {
+std::string PhFaceTrackerResource::sensorListStr() const {
   auto *device = _impl->camera.get();
   return device ? device->getSensorListStr(PhCameraFrame::kKind)
                 : std::string();
@@ -340,7 +340,7 @@ std::string PhFaceTrackerResource::getSensorListStr() const {
     notifyPropertyChanged(name);                                               \
   }
 
-const std::string &PhFaceTrackerResource::getDetector() const {
+const std::string &PhFaceTrackerResource::detector() const {
   return _impl->detector;
 }
 void PhFaceTrackerResource::setDetector(const std::string &method) {
@@ -350,7 +350,7 @@ void PhFaceTrackerResource::setDetector(const std::string &method) {
   }
   notifyPropertyChanged("detector");
 }
-const std::string &PhFaceTrackerResource::getLandmarks() const {
+const std::string &PhFaceTrackerResource::landmarks() const {
   return _impl->landmarks;
 }
 void PhFaceTrackerResource::setLandmarks(const std::string &method) {
@@ -360,7 +360,7 @@ void PhFaceTrackerResource::setLandmarks(const std::string &method) {
   }
   notifyPropertyChanged("landmarks");
 }
-const std::string &PhFaceTrackerResource::getRecogniser() const {
+const std::string &PhFaceTrackerResource::recogniser() const {
   return _impl->recogniser;
 }
 void PhFaceTrackerResource::setRecogniser(const std::string &method) {
@@ -371,7 +371,7 @@ void PhFaceTrackerResource::setRecogniser(const std::string &method) {
   notifyPropertyChanged("recogniser");
 }
 
-PhRef<PhResource> PhFaceTrackerResource::getDetectorModel() const {
+PhRef<PhResource> PhFaceTrackerResource::detectorModel() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->detectorModel.shared();
 }
@@ -382,7 +382,7 @@ void PhFaceTrackerResource::setDetectorModel(PhRef<PhResource> model) {
   }
   notifyPropertyChanged("detectorModel");
 }
-PhRef<PhResource> PhFaceTrackerResource::getLandmarkModel() const {
+PhRef<PhResource> PhFaceTrackerResource::landmarkModel() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->landmarkModel.shared();
 }
@@ -393,7 +393,7 @@ void PhFaceTrackerResource::setLandmarkModel(PhRef<PhResource> model) {
   }
   notifyPropertyChanged("landmarkModel");
 }
-PhRef<PhResource> PhFaceTrackerResource::getRecogniserModel() const {
+PhRef<PhResource> PhFaceTrackerResource::recogniserModel() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->recogniserModel.shared();
 }
@@ -405,17 +405,17 @@ void PhFaceTrackerResource::setRecogniserModel(PhRef<PhResource> model) {
   notifyPropertyChanged("recogniserModel");
 }
 
-PH_FACE_SETTING(float, getMinScore, setMinScore, minScore, "minScore")
-PH_FACE_SETTING(int, getMaxFaces, setMaxFaces, maxFaces, "maxFaces")
-PH_FACE_SETTING(int, getSmallestFace, setSmallestFace, smallestFace,
+PH_FACE_SETTING(float, minScore, setMinScore, minScore, "minScore")
+PH_FACE_SETTING(int, maxFaces, setMaxFaces, maxFaces, "maxFaces")
+PH_FACE_SETTING(int, smallestFace, setSmallestFace, smallestFace,
                 "smallestFace")
-PH_FACE_SETTING(float, getSmoothing, setSmoothing, smoothing, "smoothing")
-PH_FACE_SETTING(float, getMatchDistance, setMatchDistance, matchDistance,
+PH_FACE_SETTING(float, smoothing, setSmoothing, smoothing, "smoothing")
+PH_FACE_SETTING(float, matchDistance, setMatchDistance, matchDistance,
                 "matchDistance")
-PH_FACE_SETTING(bool, getMirror, setMirror, mirror, "mirror")
+PH_FACE_SETTING(bool, mirror, setMirror, mirror, "mirror")
 #undef PH_FACE_SETTING
 
-const std::vector<PhFacePerson> &PhFaceTrackerResource::getPeople() const {
+const std::vector<PhFacePerson> &PhFaceTrackerResource::people() const {
   return _impl->people;
 }
 void PhFaceTrackerResource::setPeople(const std::vector<PhFacePerson> &people) {
@@ -426,7 +426,7 @@ void PhFaceTrackerResource::setPeople(const std::vector<PhFacePerson> &people) {
   notifyPropertyChanged("people");
 }
 
-const std::string &PhFaceTrackerResource::getPersonName() const {
+const std::string &PhFaceTrackerResource::personName() const {
   return _impl->personName;
 }
 void PhFaceTrackerResource::setPersonName(const std::string &name) {
@@ -487,7 +487,7 @@ void PhFaceTrackerResource::forget() {
                               "Nobody here is called '{}'.", name)));
 }
 
-std::string PhFaceTrackerResource::getKnown() const {
+std::string PhFaceTrackerResource::known() const {
   std::map<std::string, int> looks;
   {
     std::lock_guard lock(_impl->mutex);
@@ -500,7 +500,7 @@ std::string PhFaceTrackerResource::getKnown() const {
   return text.empty() ? "Nobody yet." : text;
 }
 
-const PhFaceMeasures &PhFaceTrackerResource::getNeutral() const {
+const PhFaceMeasures &PhFaceTrackerResource::neutral() const {
   return _impl->neutral;
 }
 void PhFaceTrackerResource::setNeutral(const PhFaceMeasures &neutral) {
@@ -516,9 +516,9 @@ void PhFaceTrackerResource::setNeutralFace() {
 }
 void PhFaceTrackerResource::resetNeutralFace() { setNeutral({}); }
 
-float PhFaceTrackerResource::getRate() const { return _impl->rate; }
+float PhFaceTrackerResource::rate() const { return _impl->rate; }
 
-uint64_t PhFaceTrackerResource::getPicturesSeen() const { return _impl->seen; }
+uint64_t PhFaceTrackerResource::picturesSeen() const { return _impl->seen; }
 
 std::string PhFaceTrackerResource::methodChoices(PhFaceStage stage,
                                                  bool optional) {
@@ -540,7 +540,7 @@ std::string PhFaceTrackerResource::methodChoices(PhFaceStage stage,
 }
 
 std::string PhFaceTrackerResource::modelChoices(const std::string &method) {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   const auto found = phFindFaceMethod(method);
   std::string choices = "\tNone";
   if (!assets || !found || found->modelType.empty())
@@ -565,7 +565,7 @@ std::string PhFaceTrackerResource::detectorChoices() const {
 }
 
 std::string PhFaceTrackerResource::detectorModelChoices() const {
-  return modelChoices(getDetector());
+  return modelChoices(detector());
 }
 
 std::string PhFaceTrackerResource::landmarkChoices() const {
@@ -573,7 +573,7 @@ std::string PhFaceTrackerResource::landmarkChoices() const {
 }
 
 std::string PhFaceTrackerResource::landmarkModelChoices() const {
-  return modelChoices(getLandmarks());
+  return modelChoices(landmarks());
 }
 
 std::string PhFaceTrackerResource::recogniserChoices() const {
@@ -581,7 +581,7 @@ std::string PhFaceTrackerResource::recogniserChoices() const {
 }
 
 std::string PhFaceTrackerResource::recogniserModelChoices() const {
-  return modelChoices(getRecogniser());
+  return modelChoices(recogniser());
 }
 
 void PhFaceTrackerResource::onEnable() {
@@ -625,25 +625,24 @@ PH_REGISTRATION {
                  "Faces seen by a camera: where they are, their points, who "
                  "they are, their expressions and how the head is turned. The "
                  "ways of finding them come from plugins (dlib, OpenCV).")
-      .method("getSensorListStr", &PhFaceTrackerResource::getSensorListStr)
-      .property("camera", &PhFaceTrackerResource::getCamera,
+      .method("sensorListStr", &PhFaceTrackerResource::sensorListStr)
+      .property("camera", &PhFaceTrackerResource::camera,
                 &PhFaceTrackerResource::setCamera)
       .meta(PhMeta::Description,
             "The camera whose picture is looked at: a webcam, a depth "
             "camera's Color.")
       .property(
-          "sensor",
-          [](const PhFaceTrackerResource &r) { return r.getSensor(); },
+          "sensor", [](const PhFaceTrackerResource &r) { return r.sensor(); },
           [](PhFaceTrackerResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .method("detectorChoices", &PhFaceTrackerResource::detectorChoices)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "detector",
-          [](const PhFaceTrackerResource &r) { return r.getDetector(); },
+          [](const PhFaceTrackerResource &r) { return r.detector(); },
           [](PhFaceTrackerResource &r, const std::string &v) {
             r.setDetector(v);
           })
@@ -657,7 +656,7 @@ PH_REGISTRATION {
       .method("detectorModelChoices",
               &PhFaceTrackerResource::detectorModelChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("detectorModel", &PhFaceTrackerResource::getDetectorModel,
+      .property("detectorModel", &PhFaceTrackerResource::detectorModel,
                 &PhFaceTrackerResource::setDetectorModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "detectorModelChoices")
@@ -669,7 +668,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property(
           "landmarks",
-          [](const PhFaceTrackerResource &r) { return r.getLandmarks(); },
+          [](const PhFaceTrackerResource &r) { return r.landmarks(); },
           [](PhFaceTrackerResource &r, const std::string &v) {
             r.setLandmarks(v);
           })
@@ -681,7 +680,7 @@ PH_REGISTRATION {
       .method("landmarkModelChoices",
               &PhFaceTrackerResource::landmarkModelChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("landmarkModel", &PhFaceTrackerResource::getLandmarkModel,
+      .property("landmarkModel", &PhFaceTrackerResource::landmarkModel,
                 &PhFaceTrackerResource::setLandmarkModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "landmarkModelChoices")
@@ -693,7 +692,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property(
           "recogniser",
-          [](const PhFaceTrackerResource &r) { return r.getRecogniser(); },
+          [](const PhFaceTrackerResource &r) { return r.recogniser(); },
           [](PhFaceTrackerResource &r, const std::string &v) {
             r.setRecogniser(v);
           })
@@ -705,30 +704,30 @@ PH_REGISTRATION {
       .method("recogniserModelChoices",
               &PhFaceTrackerResource::recogniserModelChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("recogniserModel", &PhFaceTrackerResource::getRecogniserModel,
+      .property("recogniserModel", &PhFaceTrackerResource::recogniserModel,
                 &PhFaceTrackerResource::setRecogniserModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "recogniserModelChoices")
       .meta(PhMeta::Description,
             "dlib_face_recognition_resnet_model_v1.dat, or OpenCV's "
             "face_recognition_sface_*.onnx.")
-      .property("minScore", &PhFaceTrackerResource::getMinScore,
+      .property("minScore", &PhFaceTrackerResource::minScore,
                 &PhFaceTrackerResource::setMinScore)
       .meta(PhMeta::Description,
             "Faces the detector is less sure of are left out, on its own "
             "scale (dlib HOG and CNN from about -1, YuNet 0 to 1).")
-      .property("maxFaces", &PhFaceTrackerResource::getMaxFaces,
+      .property("maxFaces", &PhFaceTrackerResource::maxFaces,
                 &PhFaceTrackerResource::setMaxFaces)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description, "The largest so many faces; 0 is all.")
-      .property("smallestFace", &PhFaceTrackerResource::getSmallestFace,
+      .property("smallestFace", &PhFaceTrackerResource::smallestFace,
                 &PhFaceTrackerResource::setSmallestFace)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "The smallest face to look for, in pixels across; 0 is the "
             "detector's own (dlib's about 80). Smaller faces cost time: dlib "
             "enlarges the picture to find them.")
-      .property("matchDistance", &PhFaceTrackerResource::getMatchDistance,
+      .property("matchDistance", &PhFaceTrackerResource::matchDistance,
                 &PhFaceTrackerResource::setMatchDistance)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
@@ -736,30 +735,30 @@ PH_REGISTRATION {
             "the recogniser's measure. 0 is its own: dlib ResNet 0.6, OpenCV "
             "SFace 0.637 (lenient: alike strangers come within it; 0.55 is "
             "stricter).")
-      .property("smoothing", &PhFaceTrackerResource::getSmoothing,
+      .property("smoothing", &PhFaceTrackerResource::smoothing,
                 &PhFaceTrackerResource::setSmoothing)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How much jitter is taken out of the boxes and points. More is "
             "steadier and slower.")
-      .property("mirror", &PhFaceTrackerResource::getMirror,
+      .property("mirror", &PhFaceTrackerResource::mirror,
                 &PhFaceTrackerResource::setMirror)
       .meta(PhMeta::Description,
             "Left for right, as in a mirror: the performer's right eye shuts "
             "the figure's left.")
-      .property("personName", &PhFaceTrackerResource::getPersonName,
+      .property("personName", &PhFaceTrackerResource::personName,
                 &PhFaceTrackerResource::setPersonName)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "The name Enroll and Forget act on.")
-      .readonly_property("known", &PhFaceTrackerResource::getKnown)
+      .readonly_property("known", &PhFaceTrackerResource::known)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The people it knows, with how many looks at each.")
-      .property("people", &PhFaceTrackerResource::getPeople,
+      .property("people", &PhFaceTrackerResource::people,
                 &PhFaceTrackerResource::setPeople)
       .meta(PhMeta::EditorVisible, false)
-      .property("neutral", &PhFaceTrackerResource::getNeutral,
+      .property("neutral", &PhFaceTrackerResource::neutral,
                 &PhFaceTrackerResource::setNeutral)
       .meta(PhMeta::EditorVisible, false)
       .method("enroll", &PhFaceTrackerResource::enroll)
@@ -782,10 +781,9 @@ PH_REGISTRATION {
             "mouth closed, brows down. Its expressions read from there.")
       .method("resetNeutralFace", &PhFaceTrackerResource::resetNeutralFace)
       .meta(PhMeta::AssetAction, "Reset Face At Rest")
-      .readonly_property("rate", &PhFaceTrackerResource::getRate)
+      .readonly_property("rate", &PhFaceTrackerResource::rate)
       .meta(PhMeta::Transient, true)
-      .readonly_property("picturesSeen",
-                         &PhFaceTrackerResource::getPicturesSeen)
+      .readonly_property("picturesSeen", &PhFaceTrackerResource::picturesSeen)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false);
 }

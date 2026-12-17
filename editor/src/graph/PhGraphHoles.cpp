@@ -48,7 +48,7 @@ public:
     // The run on the canvas, and in it the item. What that has no value for, a
     // branch not taken, has what it had in another item or in a run before.
     constexpr size_t kLooksBack = 5;
-    const auto looked = PhGraphRunView::lookedAt(graph.getId());
+    const auto looked = PhGraphRunView::lookedAt(graph.id());
     const auto take = [this, server](const std::string &runId,
                                      const std::string &item) {
       const auto steps = server->getSteps(runId);
@@ -61,24 +61,23 @@ public:
     };
     if (!looked.runId.empty())
       take(looked.runId, looked.item);
-    const auto runs = server->getRuns(graph.getId());
+    const auto runs = server->getRuns(graph.id());
     for (size_t i = 0; i < std::min(runs.size(), kLooksBack); ++i)
       take(runs[i].id, i == 0 ? looked.item : std::string());
   }
 
   PhVariant of(const PhGraphPort &port) const {
-    const PhGraphNode *node = port.getNode();
-    if (const auto known = _outputs.find(node->getId());
-        known != _outputs.end())
-      return phValueAt(known->second, port.getName()).value_or(PhVariant());
+    const PhGraphNode *node = port.node();
+    if (const auto known = _outputs.find(node->id()); known != _outputs.end())
+      return phValueAt(known->second, port.name()).value_or(PhVariant());
     // A group's faces pass on what is wired to the other side.
     if (dynamic_cast<const PhGraphInterfaceNode *>(node)) {
-      if (const auto *group = node->getParent(); group && !group->runsApart())
-        if (const auto *slot = group->slotForPort(port.getId()))
+      if (const auto *group = node->parent(); group && !group->runsApart())
+        if (const auto *slot = group->slotForPort(port.id()))
           return wiredTo(*group, slot->externalPortId);
     } else if (const auto *group = dynamic_cast<const PhContainerNode *>(node);
                group && !group->runsApart()) {
-      if (const auto *slot = group->slotForPort(port.getId());
+      if (const auto *slot = group->slotForPort(port.id());
           slot && group->outputAnchor())
         return wiredTo(*group->outputAnchor(), slot->proxyPortId);
     }
@@ -99,15 +98,15 @@ private:
 const PhGraphPort *sourceOf(const PhGraphNode &node, const std::string &input) {
   if (const auto *container = node.owningContainer())
     for (const auto *wire : container->connectionsForNode(&node))
-      if (wire->toPort() && wire->toPort()->getNode() == &node &&
-          wire->toPort()->getName() == input)
+      if (wire->toPort() && wire->toPort()->node() == &node &&
+          wire->toPort()->name() == input)
         return wire->fromPort();
   return nullptr;
 }
 
 QString labelOf(const PhGraphPort &port) {
-  return QString::fromStdString(port.getNode()->getName()) +
-         QStringLiteral(" › ") + QString::fromStdString(port.getName());
+  return QString::fromStdString(port.node()->name()) + QStringLiteral(" › ") +
+         QString::fromStdString(port.name());
 }
 
 // The nodes it could take from: those it is wired after, the nearest first,
@@ -122,16 +121,16 @@ std::vector<const PhGraphNode *> nodesBefore(const PhGraphNode &node) {
       for (const auto *wire : container->connectionsForNode(found[i])) {
         const auto *near = isBack ? wire->toPort() : wire->fromPort();
         const auto *far = isBack ? wire->fromPort() : wire->toPort();
-        if (near && far && near->getNode() == found[i] &&
-            std::ranges::find(found, far->getNode()) == found.end())
-          found.push_back(far->getNode());
+        if (near && far && near->node() == found[i] &&
+            std::ranges::find(found, far->node()) == found.end())
+          found.push_back(far->node());
       }
     return found;
   };
   std::vector<const PhGraphNode *> before = reach(true);
   const auto after = reach(false);
   before.erase(before.begin());
-  for (const auto *other : container->getNodes())
+  for (const auto *other : container->nodes())
     if (std::ranges::find(before, other) == before.end() &&
         std::ranges::find(after, other) == after.end())
       before.push_back(other);
@@ -192,17 +191,16 @@ std::string nameFrom(const std::string &words) {
 std::string holeNameFor(const PhGraphNode &node, const PhGraphPort &port,
                         const std::string &text) {
   const auto inText = PhTextTemplate::names(text);
-  for (const auto *input : node.getInputs())
-    if (input->isData() && sourceOf(node, input->getName()) == &port &&
+  for (const auto *input : node.inputs())
+    if (input->isData() && sourceOf(node, input->name()) == &port &&
         input->dataType() == "any")
-      return input->getName();
+      return input->name();
   // These say nothing about what they carry.
   static const std::set<std::string, std::less<>> kPlain = {
       "value",  "result",   "results", "text", "json",
       "output", "response", "body",    "out"};
-  const std::string base =
-      nameFrom(kPlain.contains(port.getName()) ? port.getNode()->getName()
-                                               : port.getName());
+  const std::string base = nameFrom(
+      kPlain.contains(port.name()) ? port.node()->name() : port.name());
   std::string name = base;
   for (int n = 2;
        node.findInput(name) || std::ranges::find(inText, name) != inText.end();
@@ -216,27 +214,27 @@ std::string holeNameFor(const PhGraphNode &node, const PhGraphPort &port,
 QVariantList PhGraphHoles::candidates(const PhGraphNode &node,
                                       const QString &text) {
   QVariantList out;
-  const auto *graph = node.getGraph();
+  const auto *graph = node.graph();
   if (!graph)
     return out;
   const Values values(*graph);
   const std::string written = text.toStdString();
   for (const auto *before : nodesBefore(node))
-    for (const auto *port : before->getOutputs()) {
+    for (const auto *port : before->outputs()) {
       if (!port->isData() || port->dataType() == "signal")
         continue;
       int left = kMostOfAPort;
       offer(out, labelOf(*port),
             QString::fromStdString(holeNameFor(node, *port, written)),
-            QString::fromStdString(port->getId()), {}, values.of(*port),
-            kDeepest, left);
+            QString::fromStdString(port->id()), {}, values.of(*port), kDeepest,
+            left);
     }
   return out;
 }
 
 QVariantMap PhGraphHoles::describe(const PhGraphNode &node,
                                    const QString &text) {
-  const auto *graph = node.getGraph();
+  const auto *graph = node.graph();
   if (!graph)
     return {};
   const Values values(*graph);
@@ -280,7 +278,7 @@ QVariantMap PhGraphHoles::insert(PhGraphNode &node, PhCommandServer &commands,
                                  const QString &property, const QString &text,
                                  int start, int end, const QString &portId,
                                  const QString &path) {
-  PhGraph *graph = node.getGraph();
+  PhGraph *graph = node.graph();
   const auto *container = node.owningContainer();
   auto *from =
       container ? container->findPortLocal(portId.toStdString()) : nullptr;
@@ -290,8 +288,7 @@ QVariantMap PhGraphHoles::insert(PhGraphNode &node, PhCommandServer &commands,
   const QString hole = QStringLiteral("{{") + QString::fromStdString(name) +
                        path + QStringLiteral("}}");
   const QString now = text.left(start) + hole + text.mid(end);
-  const std::string group =
-      node.getParent() ? node.getParent()->getId() : std::string();
+  const std::string group = node.parent() ? node.parent()->id() : std::string();
 
   PhCommandGroupScope scope(&commands, 2, "Insert Value");
   commands.execute(std::make_unique<PhSetPropertyCommand>(

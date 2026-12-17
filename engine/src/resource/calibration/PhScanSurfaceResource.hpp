@@ -40,35 +40,35 @@ public:
   PhScanSurfaceResource();
   ~PhScanSurfaceResource() override;
 
-  PhRef<PhStructuredLightResource> getStructuredLight() const;
+  PhRef<PhStructuredLightResource> structuredLight() const;
   void setStructuredLight(PhRef<PhStructuredLightResource> scanner);
-  PhRef<PhProjectorCalibratorResource> getProjectorCalibrator() const;
+  PhRef<PhProjectorCalibratorResource> projectorCalibrator() const;
   void setProjectorCalibrator(PhRef<PhProjectorCalibratorResource> calibrator);
   // Or two cameras that watched the scan: triangulated between them, and the
   // projector needs no calibration. Taken before the two above.
-  PhRef<PhCameraPairCalibratorResource> getCameraPair() const;
+  PhRef<PhCameraPairCalibratorResource> cameraPair() const;
   void setCameraPair(PhRef<PhCameraPairCalibratorResource> pair);
 
-  float getTolerance() const;
+  float tolerance() const;
   void setTolerance(float pixels);
-  float getEdgeLimit() const;
+  float edgeLimit() const;
   void setEdgeLimit(float times);
 
   // What was taken at the last Build.
-  PhProjectionSamples getSamples() const;
+  PhProjectionSamples samples() const;
   void setSamples(const PhProjectionSamples &samples);
-  PhCameraIntrinsics getCameraLens() const;
+  PhCameraIntrinsics cameraLens() const;
   void setCameraLens(const PhCameraIntrinsics &lens);
-  PhCameraIntrinsics getProjectorLens() const;
+  PhCameraIntrinsics projectorLens() const;
   void setProjectorLens(const PhCameraIntrinsics &lens);
   // projectorFromCamera, the 16 values along the rows.
-  std::vector<float> getProjectorFromCamera() const;
+  std::vector<float> projectorFromCamera() const;
   void setProjectorFromCamera(const std::vector<float> &values);
 
   // Takes the scan and the calibrator's solution, and makes the mesh. The
   // status says how it went.
   bool build();
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
 protected:
   std::shared_ptr<PhMesh3d> buildGeometry() const override;

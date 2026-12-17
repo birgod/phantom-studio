@@ -584,7 +584,7 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
   const auto j = PhArchive::fromJson(std::string(
       std::istreambuf_iterator<char>(std::ifstream(manifest).rdbuf()), {}));
 
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   // How the pictures are looked at, as the manifest says.
   PhDetectionPlan plan;
   plan.minScore = j.value("minScore", 0.1f);
@@ -789,5 +789,5 @@ TEST(PhGateClips, CountWhatWasCountedByEye) {
     std::cout << nameOf(method) << ": " << right << " of " << clips.size()
               << " clips right\n";
   }
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

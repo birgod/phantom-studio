@@ -34,7 +34,7 @@ void PhEnvironmentComponent3d::setTexture(PhRef<PhTextureResource> texture) {
   notifyPropertyChanged("texture");
 }
 
-PhRef<PhTextureResource> PhEnvironmentComponent3d::getTexture() const {
+PhRef<PhTextureResource> PhEnvironmentComponent3d::texture() const {
   return _impl->texture.shared();
 }
 
@@ -46,7 +46,7 @@ void PhEnvironmentComponent3d::setLayout(PhEnvironmentLayout layout) {
   notifyPropertyChanged("layout");
 }
 
-PhEnvironmentLayout PhEnvironmentComponent3d::getLayout() const {
+PhEnvironmentLayout PhEnvironmentComponent3d::layout() const {
   return _impl->layout;
 }
 
@@ -58,9 +58,7 @@ void PhEnvironmentComponent3d::setIntensity(float intensity) {
   notifyPropertyChanged("intensity");
 }
 
-float PhEnvironmentComponent3d::getIntensity() const {
-  return _impl->intensity;
-}
+float PhEnvironmentComponent3d::intensity() const { return _impl->intensity; }
 
 void PhEnvironmentComponent3d::setTint(const PhColor &tint) {
   if (_impl->tint == tint)
@@ -69,7 +67,7 @@ void PhEnvironmentComponent3d::setTint(const PhColor &tint) {
   notifyPropertyChanged("tint");
 }
 
-PhColor PhEnvironmentComponent3d::getTint() const { return _impl->tint; }
+PhColor PhEnvironmentComponent3d::tint() const { return _impl->tint; }
 
 void PhEnvironmentComponent3d::setRotation(float degrees) {
   if (_impl->rotation == degrees)
@@ -80,7 +78,7 @@ void PhEnvironmentComponent3d::setRotation(float degrees) {
   notifyPropertyChanged("rotation");
 }
 
-float PhEnvironmentComponent3d::getRotation() const { return _impl->rotation; }
+float PhEnvironmentComponent3d::rotation() const { return _impl->rotation; }
 
 void PhEnvironmentComponent3d::setShowBackground(bool show) {
   if (_impl->showBackground == show)
@@ -96,7 +94,7 @@ void PhEnvironmentComponent3d::setToneMapping(PhToneMapping mode) {
   notifyPropertyChanged("toneMapping");
 }
 
-PhToneMapping PhEnvironmentComponent3d::getToneMapping() const {
+PhToneMapping PhEnvironmentComponent3d::toneMapping() const {
   return _impl->toneMapping;
 }
 
@@ -108,9 +106,9 @@ void PhEnvironmentComponent3d::setExposure(float exposure) {
   notifyPropertyChanged("exposure");
 }
 
-float PhEnvironmentComponent3d::getExposure() const { return _impl->exposure; }
+float PhEnvironmentComponent3d::exposure() const { return _impl->exposure; }
 
-bool PhEnvironmentComponent3d::getShowBackground() const {
+bool PhEnvironmentComponent3d::showBackground() const {
   return _impl->showBackground;
 }
 
@@ -122,7 +120,7 @@ void PhEnvironmentComponent3d::setLightingIntensity(float intensity) {
   notifyPropertyChanged("lightingIntensity");
 }
 
-float PhEnvironmentComponent3d::getLightingIntensity() const {
+float PhEnvironmentComponent3d::lightingIntensity() const {
   return _impl->lightingIntensity;
 }
 
@@ -138,8 +136,8 @@ bool PhEnvironmentComponent3d::getRenderData(
   auto *texture = _impl->texture.get();
   if (!texture || !texture->isGpuReady())
     return false;
-  auto *gpuTexture = texture->getGpuTexture();
-  auto *sampler = texture->getGpuSampler();
+  auto *gpuTexture = texture->gpuTexture();
+  auto *sampler = texture->gpuSampler();
   if (!gpuTexture || !sampler)
     return false;
 
@@ -188,15 +186,15 @@ PH_REGISTRATION {
       .value("CubemapCross", PhEnvironmentLayout::CubemapCross)
       .value("Domemaster", PhEnvironmentLayout::Domemaster)
       .end_enum()
-      .property("texture", &PhEnvironmentComponent3d::getTexture,
+      .property("texture", &PhEnvironmentComponent3d::texture,
                 &PhEnvironmentComponent3d::setTexture)
-      .property("layout", &PhEnvironmentComponent3d::getLayout,
+      .property("layout", &PhEnvironmentComponent3d::layout,
                 &PhEnvironmentComponent3d::setLayout)
-      .property("intensity", &PhEnvironmentComponent3d::getIntensity,
+      .property("intensity", &PhEnvironmentComponent3d::intensity,
                 &PhEnvironmentComponent3d::setIntensity)
-      .property("tint", &PhEnvironmentComponent3d::getTint,
+      .property("tint", &PhEnvironmentComponent3d::tint,
                 &PhEnvironmentComponent3d::setTint)
-      .property("rotation", &PhEnvironmentComponent3d::getRotation,
+      .property("rotation", &PhEnvironmentComponent3d::rotation,
                 &PhEnvironmentComponent3d::setRotation)
       .meta(PhMeta::Unit, "deg")
       .begin_enum<PhToneMapping>("ToneMapping")
@@ -207,17 +205,17 @@ PH_REGISTRATION {
       .property(
           "toneMapping",
           [](const PhEnvironmentComponent3d &e) {
-            return static_cast<int>(e.getToneMapping());
+            return static_cast<int>(e.toneMapping());
           },
           [](PhEnvironmentComponent3d &e, int v) {
             e.setToneMapping(static_cast<PhToneMapping>(v));
           })
       .meta(PhMeta::Enum, "ToneMapping")
-      .property("exposure", &PhEnvironmentComponent3d::getExposure,
+      .property("exposure", &PhEnvironmentComponent3d::exposure,
                 &PhEnvironmentComponent3d::setExposure)
-      .property("showBackground", &PhEnvironmentComponent3d::getShowBackground,
+      .property("showBackground", &PhEnvironmentComponent3d::showBackground,
                 &PhEnvironmentComponent3d::setShowBackground)
       .property("lightingIntensity",
-                &PhEnvironmentComponent3d::getLightingIntensity,
+                &PhEnvironmentComponent3d::lightingIntensity,
                 &PhEnvironmentComponent3d::setLightingIntensity);
 }

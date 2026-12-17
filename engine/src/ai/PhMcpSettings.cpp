@@ -6,7 +6,7 @@
 #include "reflection/PhReflection.hpp"
 
 void PhMcpSettings::applied() {
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhMcpServer>())
+  if (auto *server = PhEngine::instance().findSubsystem<PhMcpServer>())
     server->applySettings();
 }
 

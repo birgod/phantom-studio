@@ -28,8 +28,8 @@ void syncFieldPins(PhGraphNode &node, const std::vector<std::string> &fields,
     if (!field.empty() && std::ranges::find(fixed, field) == fixed.end() &&
         std::ranges::find(wanted, field) == wanted.end())
       wanted.push_back(field);
-  for (auto *port : inputs ? node.getInputs() : node.getOutputs()) {
-    const std::string &name = port->getName();
+  for (auto *port : inputs ? node.inputs() : node.outputs()) {
+    const std::string &name = port->name();
     if (std::ranges::find(fixed, name) == fixed.end() &&
         std::ranges::find(wanted, name) == wanted.end())
       node.removePort(port);
@@ -45,7 +45,7 @@ void syncFieldPins(PhGraphNode &node, const std::vector<std::string> &fields,
 
 // The topic dropdown (options_method): every topic the graph carries, with
 // its type; the chosen one stays listed when it is not seen.
-std::string topicListStr(const std::string &chosen) {
+std::string listTopics(const std::string &chosen) {
   std::string list = "\t(none)";
   bool listed = chosen.empty();
   if (PhRosBackend *backend = PhRosRuntime::acquire())
@@ -63,7 +63,7 @@ std::string topicListStr(const std::string &chosen) {
 
 // The type dropdown: empty for "what the graph says", the topic's own types,
 // then every installed one.
-std::string typeListStr(const std::string &topic, const std::string &chosen) {
+std::string listTypes(const std::string &topic, const std::string &chosen) {
   std::string list = "\t(from the graph)";
   std::vector<std::string> listed;
   if (PhRosBackend *backend = PhRosRuntime::acquire()) {
@@ -203,13 +203,13 @@ void PhRosSubscribeNode::setFields(const std::vector<std::string> &fields) {
   notifyPropertyChanged("fields");
 }
 
-std::string PhRosSubscribeNode::getTopicListStr() const {
-  return topicListStr(_impl->topic);
+std::string PhRosSubscribeNode::topicListStr() const {
+  return listTopics(_impl->topic);
 }
-std::string PhRosSubscribeNode::getTypeListStr() const {
-  return typeListStr(_impl->topic, _impl->type);
+std::string PhRosSubscribeNode::typeListStr() const {
+  return listTypes(_impl->topic, _impl->type);
 }
-std::string PhRosSubscribeNode::getStatus() const {
+std::string PhRosSubscribeNode::status() const {
   std::lock_guard<std::mutex> lock(_impl->statusMutex);
   return _impl->status;
 }
@@ -361,19 +361,19 @@ void PhRosPublishNode::setFields(const std::vector<std::string> &fields) {
   notifyPropertyChanged("fields");
 }
 
-std::string PhRosPublishNode::getTopicListStr() const {
-  return topicListStr(_impl->topic);
+std::string PhRosPublishNode::topicListStr() const {
+  return listTopics(_impl->topic);
 }
-std::string PhRosPublishNode::getTypeListStr() const {
-  return typeListStr(_impl->topic, _impl->type);
+std::string PhRosPublishNode::typeListStr() const {
+  return listTypes(_impl->topic, _impl->type);
 }
-std::string PhRosPublishNode::getQosListStr() const {
+std::string PhRosPublishNode::qosListStr() const {
   return "default\tReliable (commands, state)\n"
          "sensor\tBest effort (a stream of readings)\n"
          "latched\tLatched (kept for late subscribers)";
 }
 
-std::string PhRosPublishNode::getMessageTemplate() const {
+std::string PhRosPublishNode::messageTemplate() const {
   PhRosBackend *backend = PhRosRuntime::acquire();
   if (!backend)
     return {};
@@ -390,7 +390,7 @@ std::string PhRosPublishNode::getMessageTemplate() const {
   return message ? PhRosValues::toJson(*message, /*pretty=*/true) : error;
 }
 
-std::string PhRosPublishNode::getStatus() const {
+std::string PhRosPublishNode::status() const {
   std::lock_guard<std::mutex> lock(_impl->statusMutex);
   return _impl->status;
 }
@@ -435,18 +435,18 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ROS")
-      .method("getTopicListStr", &S::getTopicListStr)
-      .method("getTypeListStr", &S::getTypeListStr)
+      .method("topicListStr", &S::topicListStr)
+      .method("typeListStr", &S::typeListStr)
       .property(
           "topic", [](const S &n) { return n.topic(); },
           [](S &n, const std::string &v) { n.setTopic(v); })
-      .meta("options_method", "getTopicListStr")
+      .meta("options_method", "topicListStr")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, "The topic to read: \"/cmd_vel\".")
       .property(
           "type", [](const S &n) { return n.type(); },
           [](S &n, const std::string &v) { n.setType(v); })
-      .meta("options_method", "getTypeListStr")
+      .meta("options_method", "typeListStr")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The message type, \"geometry_msgs/msg/Twist\". Empty takes the "
@@ -457,7 +457,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Fields that get pins of their own, by path: \"linear.x\", "
             "\"header.frame_id\", \"position[2]\".")
-      .readonly_property("status", &S::getStatus)
+      .readonly_property("status", &S::status)
       .meta(PhMeta::Transient, true);
 
   using P = PhRosPublishNode;
@@ -466,19 +466,19 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ROS")
-      .method("getTopicListStr", &P::getTopicListStr)
-      .method("getTypeListStr", &P::getTypeListStr)
-      .method("getQosListStr", &P::getQosListStr)
+      .method("topicListStr", &P::topicListStr)
+      .method("typeListStr", &P::typeListStr)
+      .method("qosListStr", &P::qosListStr)
       .property(
           "topic", [](const P &n) { return n.topic(); },
           [](P &n, const std::string &v) { n.setTopic(v); })
-      .meta("options_method", "getTopicListStr")
+      .meta("options_method", "topicListStr")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, "The topic to publish on: \"/cmd_vel\".")
       .property(
           "type", [](const P &n) { return n.type(); },
           [](P &n, const std::string &v) { n.setType(v); })
-      .meta("options_method", "getTypeListStr")
+      .meta("options_method", "typeListStr")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The message type, \"geometry_msgs/msg/Twist\". Empty takes the "
@@ -486,19 +486,19 @@ PH_REGISTRATION {
       .property(
           "qos", [](const P &n) { return n.qos(); },
           [](P &n, const std::string &v) { n.setQos(v); })
-      .meta("options_method", "getQosListStr")
+      .meta("options_method", "qosListStr")
       .property(
           "fields", [](const P &n) { return n.fields(); },
           [](P &n, const std::vector<std::string> &v) { n.setFields(v); })
       .meta(PhMeta::Description,
             "Fields that get input pins of their own, by path: \"linear.x\". "
             "Their values go into the message on top of \"message\".")
-      .readonly_property("messageTemplate", &P::getMessageTemplate)
+      .readonly_property("messageTemplate", &P::messageTemplate)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "A message of the type with every field at its default: the "
             "fields there are, and what \"message\" may hold.")
-      .readonly_property("status", &P::getStatus)
+      .readonly_property("status", &P::status)
       .meta(PhMeta::Transient, true);
 }

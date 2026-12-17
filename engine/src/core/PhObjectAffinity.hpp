@@ -20,7 +20,7 @@ class PhTypeInfo;
 // to know the path.
 //
 // The executor is told whose the object is (its affinity, PhObject::
-// getAffinity) and its id, never the object: it may be going on its own thread
+// affinity) and its id, never the object: it may be going on its own thread
 // while this one asks. The id answers for an object whose affinity no one set.
 using PhAffinityExecutor =
     std::function<bool(const void *affinity, const std::string &id,

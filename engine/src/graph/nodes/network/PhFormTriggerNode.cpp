@@ -390,7 +390,7 @@ void PhFormTriggerNode::process() {
           {std::move(*event), std::move(taken.reply), taken.submission.json});
     }
   if (const auto resource = _impl->page.shared()) {
-    const PhDiagnostic status = resource->getStatus();
+    const PhDiagnostic status = resource->status();
     _impl->error =
         status.severity == PhSeverity::Error ? status.message : std::string();
   } else {
@@ -436,8 +436,8 @@ void PhFormTriggerNode::process() {
 
 bool PhFormTriggerNode::replyWired() const {
   const PhGraphPort *reply = findInput("reply");
-  auto *graph = getGraph();
-  return graph && std::ranges::any_of(graph->getAllConnectionsRecursive(),
+  auto *graph = this->graph();
+  return graph && std::ranges::any_of(graph->allConnectionsRecursive(),
                                       [&](const PhGraphConnection *c) {
                                         return c->toPort() == reply;
                                       });

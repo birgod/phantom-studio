@@ -18,7 +18,7 @@ bool PhClaudePlugin::initialize() {
   if (_impl->initialized)
     return false;
   if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>()) {
+          PhEngine::instance().findSubsystem<PhProviderServer>()) {
     providers->add(std::make_shared<PhClaudeProvider>());
     providers->add(std::make_shared<PhClaudeCodeProvider>());
   }

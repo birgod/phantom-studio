@@ -54,7 +54,7 @@ bool componentTypeMatches(const PhComponent &component,
   PhTypeInfo *targetType = PhTypeRegistry::getTypeByName(typeName);
   if (!targetType)
     return false;
-  PhTypeInfo *componentType = component.getTypeInfo();
+  PhTypeInfo *componentType = component.typeInfo();
   return componentType && componentType->isDerivedFrom(targetType);
 }
 
@@ -119,7 +119,7 @@ PhSceneNode::~PhSceneNode() {
 
 void PhSceneNode::releaseLifecycleFor(PhSceneNode &child,
                                       const PhSceneNode *parent) {
-  const bool sceneChanges = parent && child.getScene() != parent->getScene();
+  const bool sceneChanges = parent && child.scene() != parent->scene();
   if (child.isStarted() && (sceneChanges || !parent || !parent->isStarted()))
     child.stopNode();
   if (child.isLoaded() && (sceneChanges || !parent || !parent->isLoaded()))
@@ -138,7 +138,7 @@ PhSceneNode *PhSceneNode::insertChildNode(std::unique_ptr<PhSceneNode> child,
   if (!child)
     return nullptr;
   if (!acceptsChild(*child)) {
-    PH_LOG_WARN("'{}' takes no {} as a child", getName(), child->getTypeName());
+    PH_LOG_WARN("'{}' takes no {} as a child", name(), child->typeName());
     return nullptr;
   }
   PhSceneNode *raw = child.get();
@@ -154,7 +154,7 @@ void PhSceneNode::adoptChildNode(std::unique_ptr<PhSceneNode> child,
   for (const PhSceneNode *above = this; above; above = above->_impl->parent)
     if (above == raw) {
       PH_LOG_ERROR("Node '{}' cannot be put under its own descendant '{}'",
-                   raw->getName(), getName());
+                   raw->name(), name());
       // Destroying it would destroy this node too.
       (void)child.release();
       return;
@@ -166,7 +166,7 @@ void PhSceneNode::adoptChildNode(std::unique_ptr<PhSceneNode> child,
                          std::move(child));
   raw->_impl->parent = this;
   raw->onParentChanged();
-  raw->setScene(getScene());
+  raw->setScene(scene());
   syncDriven(*raw);
   if (_impl->choosesChildren())
     refreshChildren();
@@ -201,7 +201,7 @@ void PhSceneNode::moveNodeTo(PhSceneNode &parent, size_t index) {
                   std::move(self));
   _impl->parent = &parent;
   onParentChanged();
-  setScene(parent.getScene());
+  setScene(parent.scene());
   parent.syncDriven(*this);
   if (oldParent != &parent && oldParent->_impl->choosesChildren())
     oldParent->refreshChildren();
@@ -241,7 +241,7 @@ PhSceneNode *PhSceneNode::childNode(size_t index) const {
                                         : nullptr;
 }
 
-size_t PhSceneNode::getChildCount() const { return _impl->children.size(); }
+size_t PhSceneNode::childCount() const { return _impl->children.size(); }
 
 std::vector<PhSceneNode *> PhSceneNode::childNodes() const {
   std::vector<PhSceneNode *> children;
@@ -254,7 +254,7 @@ std::vector<PhSceneNode *> PhSceneNode::childNodes() const {
 PhSceneNode *PhSceneNode::findChildNode(const std::string &name,
                                         bool recursive) const {
   for (const auto &child : _impl->children)
-    if (child && child->getName() == name)
+    if (child && child->name() == name)
       return child.get();
   if (recursive)
     for (const auto &child : _impl->children)
@@ -273,7 +273,7 @@ PhSceneNode *PhSceneNode::findNodeByPath(const std::string &fullPath) const {
                                            : path.substr(slash + 1);
     const PhSceneNode *next = nullptr;
     for (const auto &child : node->_impl->children)
-      if (child->getName() == name) {
+      if (child->name() == name) {
         next = child.get();
         break;
       }
@@ -288,7 +288,7 @@ std::string PhSceneNode::componentConflict(const std::string &typeName) const {
   std::vector<const PhTypeInfo *> present;
   for (const auto &c : _impl->components)
     if (c)
-      present.push_back(c->getTypeInfo());
+      present.push_back(c->typeInfo());
   return phComponentConflict(PhTypeRegistry::getTypeByName(typeName), present);
 }
 
@@ -296,8 +296,8 @@ std::string PhSceneNode::componentConflict(const PhComponent &component) const {
   std::vector<const PhTypeInfo *> present;
   for (const auto &c : _impl->components)
     if (c)
-      present.push_back(c->getTypeInfo());
-  return phComponentConflict(component.getTypeInfo(), present);
+      present.push_back(c->typeInfo());
+  return phComponentConflict(component.typeInfo(), present);
 }
 
 void PhSceneNode::insertNodeComponent(std::shared_ptr<PhComponent> component,
@@ -305,13 +305,13 @@ void PhSceneNode::insertNodeComponent(std::shared_ptr<PhComponent> component,
   if (!component)
     return;
   if (!acceptsComponent(*component)) {
-    PH_LOG_WARN("'{}' takes no {}", getName(), component->getTypeName());
+    PH_LOG_WARN("'{}' takes no {}", name(), component->typeName());
     return;
   }
   if (const std::string conflict = componentConflict(*component);
       !conflict.empty()) {
-    PH_LOG_WARN("'{}' already has {}; not adding {}", getName(), conflict,
-                component->getTypeName());
+    PH_LOG_WARN("'{}' already has {}; not adding {}", name(), conflict,
+                component->typeName());
     return;
   }
   component->setOwnerNode(this);
@@ -364,7 +364,7 @@ PhComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
         continue;
       const bool present = std::ranges::any_of(
           _impl->components, [companionType](const auto &c) {
-            return c->getTypeInfo() == companionType;
+            return c->typeInfo() == companionType;
           });
       if (!present)
         createNodeComponent(name);
@@ -452,9 +452,7 @@ PhSceneNode::nodeComponentShared(size_t index) const {
   return index < _impl->components.size() ? _impl->components[index] : nullptr;
 }
 
-size_t PhSceneNode::getComponentCount() const {
-  return _impl->components.size();
-}
+size_t PhSceneNode::componentCount() const { return _impl->components.size(); }
 
 std::vector<PhComponent *> PhSceneNode::nodeComponents() const {
   std::vector<PhComponent *> result;
@@ -608,7 +606,7 @@ void PhSceneNode::setTag(const std::string &tag) {
   notifyPropertyChanged("tag");
 }
 
-const std::string &PhSceneNode::getTag() const { return _impl->tag; }
+const std::string &PhSceneNode::tag() const { return _impl->tag; }
 
 void PhSceneNode::setFlags(uint32_t flags) {
   if (_impl->flags == flags)
@@ -617,7 +615,7 @@ void PhSceneNode::setFlags(uint32_t flags) {
   notifyPropertyChanged("flags");
 }
 
-uint32_t PhSceneNode::getFlags() const { return _impl->flags; }
+uint32_t PhSceneNode::flags() const { return _impl->flags; }
 
 void PhSceneNode::setFlag(PhNodeFlag flag, bool enabled) {
   const auto mask = static_cast<uint32_t>(flag);
@@ -628,7 +626,7 @@ bool PhSceneNode::hasFlag(PhNodeFlag flag) const {
   return (_impl->flags & static_cast<uint32_t>(flag)) != 0;
 }
 
-PhScene *PhSceneNode::getScene() const { return _impl->scene; }
+PhScene *PhSceneNode::scene() const { return _impl->scene; }
 
 void PhSceneNode::setScene(PhScene *scene) {
   // Kept when it leaves: taken out, it is still touched on the thread that
@@ -662,26 +660,22 @@ PH_REGISTRATION {
             "The transform takes no edits from the editor; the components "
             "still do")
       .property(
-          "tag", [](const PhSceneNode &n) { return n.getTag(); },
+          "tag", [](const PhSceneNode &n) { return n.tag(); },
           [](PhSceneNode &n, const std::string &v) { n.setTag(v); })
       .property(
           "flags",
-          [](const PhSceneNode &n) {
-            return static_cast<int32_t>(n.getFlags());
-          },
+          [](const PhSceneNode &n) { return static_cast<int32_t>(n.flags()); },
           [](PhSceneNode &n, int32_t v) {
             n.setFlags(static_cast<uint32_t>(v));
           })
       .readonly_property("childCount",
                          [](const PhSceneNode &n) {
-                           return static_cast<int32_t>(n.getChildCount());
+                           return static_cast<int32_t>(n.childCount());
                          })
       .readonly_property("componentCount",
                          [](const PhSceneNode &n) {
-                           return static_cast<int32_t>(n.getComponentCount());
+                           return static_cast<int32_t>(n.componentCount());
                          })
-      .method("getChildCount", &PhSceneNode::getChildCount)
-      .method("getComponentCount", &PhSceneNode::getComponentCount)
       .method("moveComponent", &PhSceneNode::moveComponent)
       .params({"component", "index"})
       .method("getComponentIndex", &PhSceneNode::getComponentIndex)

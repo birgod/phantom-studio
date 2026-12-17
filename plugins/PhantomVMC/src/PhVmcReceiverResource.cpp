@@ -67,9 +67,8 @@ struct PhVmcReceiverResource::Impl {
   }
 
   bool listen(std::string &why) {
-    server = injected
-                 ? injected
-                 : PhEngine::getInstance().findSubsystem<PhNetworkServer>();
+    server = injected ? injected
+                      : PhEngine::instance().findSubsystem<PhNetworkServer>();
     if (!server) {
       why = "No network.";
       return false;
@@ -149,7 +148,7 @@ std::chrono::milliseconds PhVmcReceiverResource::silenceTimeout() const {
   return std::chrono::milliseconds(kQuietNs / 1'000'000);
 }
 
-int PhVmcReceiverResource::getPort() const { return _impl->port; }
+int PhVmcReceiverResource::port() const { return _impl->port; }
 void PhVmcReceiverResource::setPort(int port) {
   if (_impl->port == port)
     return;
@@ -175,7 +174,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "walk")
       .type_meta("label", std::string("VMC Receiver"))
-      .property("port", &PhVmcReceiverResource::getPort,
+      .property("port", &PhVmcReceiverResource::port,
                 &PhVmcReceiverResource::setPort)
       .meta(PhMeta::Description,
             "The UDP port the performer app sends to: 39539 unless it was set "

@@ -105,7 +105,7 @@ float offTheRoom(const PhVector3f &p) {
 
 float worstOffTheRoom(const PhPointCloud &cloud) {
   float worst = 0.0f;
-  for (uint32_t i = 0; i < cloud.getPointCount(); ++i) {
+  for (uint32_t i = 0; i < cloud.pointCount(); ++i) {
     PhVector3f p;
     cloud.readPosition(i, p);
     worst = std::max(worst, offTheRoom(p));
@@ -220,11 +220,11 @@ TEST(PhSlamMap, KeyframesLandOnTheRoomWhicheverWayTheyFaced) {
   EXPECT_EQ(map.keyframeCount(), 4u);
 
   const PhPointCloud points = map.points();
-  ASSERT_GT(points.getPointCount(), 500u);
+  ASSERT_GT(points.pointCount(), 500u);
   // Within a voxel of a surface: a centroid sits inside its voxel.
   EXPECT_LT(worstOffTheRoom(points), 0.05f);
   // All four walls are there.
-  const PhAABB box = points.getBounds();
+  const PhAABB box = points.bounds();
   EXPECT_NEAR(box.min.x(), -kHalf, 0.06f);
   EXPECT_NEAR(box.max.x(), kHalf, 0.06f);
   EXPECT_NEAR(box.min.z(), -kHalf, 0.06f);
@@ -240,19 +240,19 @@ TEST(PhSlamMap, MovedKeyframesRemakeTheMap) {
   const PhMatrix4f seen = poseAt(0.0f, 1.2f, 0.0f, 0.0f);
   map.addKeyframe(7, frameAt(seen, 0), seen);
   const uint64_t before = map.version();
-  const float wall = map.points().getBounds().max.z();
+  const float wall = map.points().bounds().max.z();
 
   // The provider now believes the keyframe was 0.5 m further on.
   PhMatrix4f moved = seen;
   moved(2, 3) += 0.5f;
   map.updatePoses({{7, 0, moved}, {99, 0, moved}});
   EXPECT_GT(map.version(), before);
-  EXPECT_NEAR(map.points().getBounds().max.z(), wall + 0.5f, 0.06f);
+  EXPECT_NEAR(map.points().bounds().max.z(), wall + 0.5f, 0.06f);
 
   // A coarser map from the same keyframes.
   map.setOptions({.resolution = 0.2f, .maxDepth = 10.0f});
-  EXPECT_LT(map.points().getPointCount(), 200u);
-  EXPECT_GT(map.points().getPointCount(), 0u);
+  EXPECT_LT(map.points().pointCount(), 200u);
+  EXPECT_GT(map.points().pointCount(), 0u);
 }
 
 TEST(PhSlamResource, PublishesWhereTheCameraIsAndTheMap) {
@@ -279,7 +279,7 @@ TEST(PhSlamResource, PublishesWhereTheCameraIsAndTheMap) {
     const uint64_t before = pose->frameCount();
     camera->depth->publish(std::move(frame));
     ASSERT_TRUE(waitFor([&] { return pose->frameCount() > before; }))
-        << i << ": " << slam.getStatus().message;
+        << i << ": " << slam.status().message;
   }
 
   // Where the last frame was, in scene axes.
@@ -291,14 +291,14 @@ TEST(PhSlamResource, PublishesWhereTheCameraIsAndTheMap) {
   EXPECT_NEAR(forward.x(), truth(0, 2), 1e-5f);
   EXPECT_NEAR(forward.z(), truth(2, 2), 1e-5f);
 
-  EXPECT_EQ(slam.getKeyframeCount(), 4);
+  EXPECT_EQ(slam.keyframeCount(), 4);
   EXPECT_TRUE(slam.isTracking());
   ASSERT_TRUE(waitFor([&] {
     const auto latest = map->latest();
-    return latest && latest->points && latest->points->getPointCount() > 500;
+    return latest && latest->points && latest->points->pointCount() > 500;
   }));
   EXPECT_LT(worstOffTheRoom(*map->latest()->points), 0.05f);
-  EXPECT_EQ(slam.getStatus().severity, PhSeverity::Ok);
+  EXPECT_EQ(slam.status().severity, PhSeverity::Ok);
   slam.disable();
 }
 
@@ -342,9 +342,9 @@ TEST(PhSlamResource, HandsOnWhereTheLegsHadTheCamera) {
     camera->depth->publish(std::move(frame));
   }
   ASSERT_TRUE(waitFor([&] {
-    return slam.getStatus().message.find("Waiting for the odometry") !=
+    return slam.status().message.find("Waiting for the odometry") !=
            std::string::npos;
-  })) << slam.getStatus().message;
+  })) << slam.status().message;
   EXPECT_EQ(pose->frameCount(), 0u);
 
   constexpr double kSecond = 1000.0; // ms
@@ -358,7 +358,7 @@ TEST(PhSlamResource, HandsOnWhereTheLegsHadTheCamera) {
     const uint64_t before = pose->frameCount();
     camera->depth->publish(std::move(frame));
     ASSERT_TRUE(waitFor([&] { return pose->frameCount() > before; }))
-        << i << ": " << slam.getStatus().message;
+        << i << ": " << slam.status().message;
   }
   // Copied before disable(), which destroys the session.
   ASSERT_TRUE(provider->session);
@@ -384,9 +384,8 @@ TEST(PhSlamResource, SaysWhenThereIsNoWayOfMapping) {
   slam.setMethod("Nothing Like It");
   slam.enable();
   ASSERT_TRUE(
-      waitFor([&] { return slam.getStatus().severity == PhSeverity::Error; }));
-  EXPECT_NE(slam.getStatus().message.find("Nothing Like It"),
-            std::string::npos);
+      waitFor([&] { return slam.status().severity == PhSeverity::Error; }));
+  EXPECT_NE(slam.status().message.find("Nothing Like It"), std::string::npos);
   slam.disable();
 }
 
@@ -413,10 +412,10 @@ TEST(PhSlamResource, AMapLoadedFromAFileIsShown) {
   camera->depth->publish(std::move(frame));
 
   // The first frame was a keyframe of its own, and the three loaded ones.
-  ASSERT_TRUE(waitFor([&] { return slam.getKeyframeCount() == 4; }));
+  ASSERT_TRUE(waitFor([&] { return slam.keyframeCount() == 4; }));
   ASSERT_TRUE(waitFor([&] {
     const auto latest = map->latest();
-    return latest && latest->points && latest->points->getPointCount() > 500;
+    return latest && latest->points && latest->points->pointCount() > 500;
   }));
   EXPECT_LT(worstOffTheRoom(*map->latest()->points), 0.05f);
   slam.disable();
@@ -470,7 +469,7 @@ TEST(PhOccupancyGrid, WhatIsInTheWayOfARobotOnTheFloor) {
   ASSERT_TRUE(picture);
   EXPECT_EQ(picture->width(), map.width);
   const auto points = phSensorPoints(map, {});
-  EXPECT_GT(points->getPointCount(), 1000u);
+  EXPECT_GT(points->pointCount(), 1000u);
 }
 
 TEST(PhSlamResource, TheRoomAsWhereARobotCanGo) {
@@ -525,7 +524,7 @@ TEST(PhSlamResource, TheRoomAsWhereARobotCanGo) {
     for (float dz = -0.1f; dz <= 0.1f; dz += 0.05f)
       floorNear |= cellAt(0.0f + dx, 1.5f + dz) == 0;
   EXPECT_TRUE(floorNear) << "the floor";
-  EXPECT_NE(slam.getStatus().message.find("floor at"), std::string::npos);
+  EXPECT_NE(slam.status().message.find("floor at"), std::string::npos);
   slam.disable();
 }
 
@@ -564,24 +563,24 @@ TEST(PhSlamResource, TheRoomAsASurface) {
   std::shared_ptr<const PhMeshFrame> latest;
   ASSERT_TRUE(waitFor([&] {
     latest = surface->latest();
-    return latest && latest->mesh && slam.getKeyframeCount() == 4 &&
-           latest->mesh->getVertexCount() > 500;
+    return latest && latest->mesh && slam.keyframeCount() == 4 &&
+           latest->mesh->vertexCount() > 500;
   }));
 
   // The room's planes: their corners on its walls, floor and ceiling.
   std::shared_ptr<const PhMeshFrame> shape;
   ASSERT_TRUE(waitFor([&] {
     shape = room->latest();
-    return shape && shape->mesh && shape->mesh->getVertexCount() >= 12;
-  })) << (shape && shape->mesh ? shape->mesh->getVertexCount() : 0)
+    return shape && shape->mesh && shape->mesh->vertexCount() >= 12;
+  })) << (shape && shape->mesh ? shape->mesh->vertexCount() : 0)
       << " corners, map of "
       << (slam.find<PhPointCloudSensor>("Map")->latest()
               ? slam.find<PhPointCloudSensor>("Map")
                     ->latest()
-                    ->points->getPointCount()
+                    ->points->pointCount()
               : 0);
-  std::vector<PhMesh3d::Vertex> corners(shape->mesh->getVertices().begin(),
-                                        shape->mesh->getVertices().end());
+  std::vector<PhMesh3d::Vertex> corners(shape->mesh->vertices().begin(),
+                                        shape->mesh->vertices().end());
   for (const PhMesh3d::Vertex &corner : corners)
     EXPECT_LT(offTheRoom(corner.position), 0.05f)
         << corner.position.transpose();
@@ -594,7 +593,7 @@ TEST(PhSlamResource, TheRoomAsASurface) {
        ".glb");
   slam.setSurfaceFile(file.string());
   slam.saveSurface();
-  ASSERT_TRUE(waitFor([&] { return !slam.getLastSurface().empty(); }));
+  ASSERT_TRUE(waitFor([&] { return !slam.lastSurface().empty(); }));
   slam.disable();
   Ph3dDecodeResult model;
   auto *codec = Ph3dCodecForExtension("glb");
@@ -604,8 +603,8 @@ TEST(PhSlamResource, TheRoomAsASurface) {
   EXPECT_GT(model.primitives[0].mesh.vertices.size(), 500u);
 
   const PhMesh3d &mesh = *latest->mesh;
-  std::vector<PhMesh3d::Vertex> vertices(mesh.getVertices().begin(),
-                                         mesh.getVertices().end());
+  std::vector<PhMesh3d::Vertex> vertices(mesh.vertices().begin(),
+                                         mesh.vertices().end());
   int facingIn = 0;
   for (const PhMesh3d::Vertex &vertex : vertices) {
     EXPECT_LT(offTheRoom(vertex.position), 0.05f)
@@ -636,7 +635,7 @@ public:
     {
       std::lock_guard lock(mutex);
       asked = settings;
-      pointsAsked = points.getPointCount();
+      pointsAsked = points.pointCount();
       ++builds;
     }
     std::vector<PhMesh3d::Vertex> vertices(3);
@@ -677,7 +676,7 @@ TEST(PhSlamResource, AProvidersSurfaceFromTheMapsPoints) {
   slam.setMaxDepth(10.0f);
   slam.setSurface(true);
   slam.setSurfaceMethod("Triangle");
-  EXPECT_EQ(slam.getSurfaceMethodListStr(), "Triangle");
+  EXPECT_EQ(slam.surfaceMethodListStr(), "Triangle");
   slam.enable();
   auto surface = slam.find<PhMeshSensor>("Surface");
   auto pose = slam.find<PhPoseSensor>();
@@ -693,7 +692,7 @@ TEST(PhSlamResource, AProvidersSurfaceFromTheMapsPoints) {
   std::shared_ptr<const PhMeshFrame> latest;
   ASSERT_TRUE(waitFor([&] {
     latest = surface->latest();
-    return latest && latest->mesh && latest->mesh->getVertexCount() == 3;
+    return latest && latest->mesh && latest->mesh->vertexCount() == 3;
   }));
   {
     std::lock_guard lock(triangle->mutex);
@@ -716,7 +715,7 @@ TEST(PhSlamResource, AProvidersSurfaceFromTheMapsPoints) {
        ".glb");
   slam.setSurfaceFile(file.string());
   slam.saveSurface();
-  ASSERT_TRUE(waitFor([&] { return !slam.getLastSurface().empty(); }));
+  ASSERT_TRUE(waitFor([&] { return !slam.lastSurface().empty(); }));
   slam.disable();
   Ph3dDecodeResult model;
   auto *codec = Ph3dCodecForExtension("glb");
@@ -869,7 +868,7 @@ TEST(PhSlamMap, TheMapKnowsWhereTheChairIs) {
   // Its points coloured as a class, the rest as none.
   const PhPointCloud named = built.classPoints();
   int chairPoints = 0;
-  for (uint32_t i = 0; i < named.getPointCount(); ++i) {
+  for (uint32_t i = 0; i < named.pointCount(); ++i) {
     float label = -1.0f;
     named.readIntensity(i, label);
     chairPoints += label == 1.0f;
@@ -925,7 +924,7 @@ TEST(PhSlamResource, TheChairIsAnObjectInTheMap) {
     latest = objects->latest();
     return latest && latest->objects.size() == 1 && classes->latest() &&
            classes->latest()->points;
-  })) << slam.getStatus().message
+  })) << slam.status().message
       << ", " << (latest ? latest->objects.size() : 0) << " objects: " << [&] {
            std::string said;
            if (latest)

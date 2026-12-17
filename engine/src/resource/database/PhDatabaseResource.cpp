@@ -82,8 +82,8 @@ std::future<Outcome> ready(Outcome outcome) {
 // share a copy.
 std::filesystem::path userCopyOf(const std::string &file) {
   std::string project = "Project";
-  if (const auto *opened = PhEngine::getInstance().getProject())
-    project = opened->getName();
+  if (const auto *opened = PhEngine::instance().project())
+    project = opened->name();
   for (char &c : project)
     if (std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos ||
         static_cast<unsigned char>(c) < 32)
@@ -540,7 +540,7 @@ PhDatabaseResource::openDriver(std::string &why) {
     return driver;
   }
   // What waits is told why now rather than when its time runs out.
-  const std::string reason = why.empty() ? getStatus().message : why;
+  const std::string reason = why.empty() ? status().message : why;
   _impl->setRefused(reason);
   _impl->answerWaiting(reason, false);
   return driver;
@@ -578,7 +578,7 @@ PhDatabaseResource::connect(std::string &why) {
   }
   if (driver->usesFile) {
     if (file.empty()) {
-      status().info("Choose its file.");
+      statusReporter().info("Choose its file.");
       return nullptr;
     }
     auto path = PhFilePath::resolve(file);
@@ -598,7 +598,7 @@ PhDatabaseResource::connect(std::string &why) {
     info.database = PhFilePath::toUtf8(path);
   } else {
     if (info.host.empty()) {
-      status().info("Give its host.");
+      statusReporter().info("Give its host.");
       return nullptr;
     }
     if (info.port == 0)
@@ -607,7 +607,7 @@ PhDatabaseResource::connect(std::string &why) {
   if (!credential.empty()) {
     const auto password = phSecret(credential);
     if (!password) {
-      status().error(phNoSecretMessage(credential));
+      statusReporter().error(phNoSecretMessage(credential));
       return nullptr;
     }
     info.password = *password;
@@ -618,8 +618,9 @@ PhDatabaseResource::connect(std::string &why) {
     why = error.message;
     return nullptr;
   }
-  return std::make_unique<SqlDriver>(*_impl, status(), std::move(connection),
-                                     driver->dialect, info.readOnly);
+  return std::make_unique<SqlDriver>(*_impl, statusReporter(),
+                                     std::move(connection), driver->dialect,
+                                     info.readOnly);
 }
 
 std::chrono::milliseconds PhDatabaseResource::retryInterval() const {
@@ -873,7 +874,7 @@ PhDatabaseResource::knownColumns(const std::string &table) {
                                        : known->second.first;
 }
 
-std::string PhDatabaseResource::getTableListStr() {
+std::string PhDatabaseResource::tableListStr() {
   std::string names;
   for (const auto &table : knownTables())
     names += table + "\n";
@@ -926,7 +927,7 @@ std::string PhDatabaseResource::columns(const std::string &table) {
   return phSqlColumnsJson(found);
 }
 
-std::string PhDatabaseResource::getDriverListStr() const {
+std::string PhDatabaseResource::driverListStr() const {
   std::string names;
   for (const PhSqlDriver &driver : phSqlDrivers())
     names += driver.name + "\n";
@@ -968,18 +969,18 @@ std::string PhDatabaseResource::getDriverListStr() const {
     notifyPropertyChanged(name);                                               \
   }
 
-PH_DATABASE_TEXT(getDriver, setDriver, driver, "driver")
-PH_DATABASE_TEXT(getFile, setFile, file, "file")
-PH_DATABASE_TEXT(getHost, setHost, host, "host")
-PH_DATABASE_TEXT(getDatabase, setDatabase, database, "database")
-PH_DATABASE_TEXT(getUser, setUser, user, "user")
-PH_DATABASE_TEXT(getCredential, setCredential, credential, "credential")
-PH_DATABASE_SETTING(PhDatabaseLocation, getLocation, setLocation, location,
+PH_DATABASE_TEXT(driver, setDriver, driver, "driver")
+PH_DATABASE_TEXT(file, setFile, file, "file")
+PH_DATABASE_TEXT(host, setHost, host, "host")
+PH_DATABASE_TEXT(database, setDatabase, database, "database")
+PH_DATABASE_TEXT(user, setUser, user, "user")
+PH_DATABASE_TEXT(credential, setCredential, credential, "credential")
+PH_DATABASE_SETTING(PhDatabaseLocation, location, setLocation, location,
                     "location")
-PH_DATABASE_SETTING(int, getPort, setPort, port, "port")
-PH_DATABASE_SETTING(bool, getReadOnly, setReadOnly, readOnly, "readOnly")
+PH_DATABASE_SETTING(int, port, setPort, port, "port")
+PH_DATABASE_SETTING(bool, readOnly, setReadOnly, readOnly, "readOnly")
 
-std::map<std::string, std::string> PhDatabaseResource::getOptions() const {
+std::map<std::string, std::string> PhDatabaseResource::options() const {
   std::lock_guard lock(_impl->settingsMutex);
   return _impl->options;
 }
@@ -996,7 +997,7 @@ void PhDatabaseResource::setOptions(
   notifyPropertyChanged("options");
 }
 
-std::string PhDatabaseResource::getOpenedFile() const {
+std::string PhDatabaseResource::openedFile() const {
   std::string file;
   PhDatabaseLocation location;
   {
@@ -1011,7 +1012,7 @@ std::string PhDatabaseResource::getOpenedFile() const {
                                 : PhFilePath::resolve(file));
 }
 
-int PhDatabaseResource::getQueueLimit() const { return _impl->queueLimit; }
+int PhDatabaseResource::queueLimit() const { return _impl->queueLimit; }
 void PhDatabaseResource::setQueueLimit(int rows) {
   rows = std::max(rows, 1);
   if (_impl->queueLimit == rows)
@@ -1020,7 +1021,7 @@ void PhDatabaseResource::setQueueLimit(int rows) {
   notifyPropertyChanged("queueLimit");
 }
 
-double PhDatabaseResource::getTimeout() const { return _impl->timeout; }
+double PhDatabaseResource::timeout() const { return _impl->timeout; }
 void PhDatabaseResource::setTimeout(double seconds) {
   seconds = std::clamp(seconds, 0.1, 3600.0);
   if (_impl->timeout == seconds)
@@ -1048,57 +1049,55 @@ PH_REGISTRATION {
                  "connects while something uses it -- a SQL Query node, a "
                  "script -- and again when the connection drops.")
       .property(
-          "driver", [](const PhDatabaseResource &r) { return r.getDriver(); },
+          "driver", [](const PhDatabaseResource &r) { return r.driver(); },
           [](PhDatabaseResource &r, const std::string &v) { r.setDriver(v); })
       .meta(PhMeta::ProviderKind, "sql")
-      .meta("options_method", "getDriverListStr")
+      .meta("options_method", "driverListStr")
       .meta(PhMeta::Description,
             "Which database it is, from the plugins enabled. Empty is the "
             "first.")
-      .method("getDriverListStr", &PhDatabaseResource::getDriverListStr)
+      .method("driverListStr", &PhDatabaseResource::driverListStr)
       .meta(PhMeta::Internal, true)
       .property(
-          "file", [](const PhDatabaseResource &r) { return r.getFile(); },
+          "file", [](const PhDatabaseResource &r) { return r.file(); },
           [](PhDatabaseResource &r, const std::string &v) { r.setFile(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
             "A file database's file (SQLite), made when it is not there. "
             "Unused by a server.")
-      .property("location", &PhDatabaseResource::getLocation,
+      .property("location", &PhDatabaseResource::location,
                 &PhDatabaseResource::setLocation)
       .meta(PhMeta::Description,
             "Where the file is written. Project: the file itself. UserData: "
             "this machine's copy, made from the project's file on first use "
             "-- what a shipped app writes, as its own folder may be "
             "read-only and the next version replaces it.")
-      .method("getOpenedFile", &PhDatabaseResource::getOpenedFile)
+      .method("openedFile", &PhDatabaseResource::openedFile)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The file a file database opens: its file, or the copy in the "
             "user data.")
       .property(
-          "host", [](const PhDatabaseResource &r) { return r.getHost(); },
+          "host", [](const PhDatabaseResource &r) { return r.host(); },
           [](PhDatabaseResource &r, const std::string &v) { r.setHost(v); })
       .meta(PhMeta::Description, "A server's name or address.")
-      .property("port", &PhDatabaseResource::getPort,
-                &PhDatabaseResource::setPort)
+      .property("port", &PhDatabaseResource::port, &PhDatabaseResource::setPort)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description,
             "A server's port. 0 is the database's usual one (PostgreSQL "
             "5432, MariaDB 3306).")
       .property(
-          "database",
-          [](const PhDatabaseResource &r) { return r.getDatabase(); },
+          "database", [](const PhDatabaseResource &r) { return r.database(); },
           [](PhDatabaseResource &r, const std::string &v) { r.setDatabase(v); })
       .meta(PhMeta::Description, "The database on the server, by name.")
       .property(
-          "user", [](const PhDatabaseResource &r) { return r.getUser(); },
+          "user", [](const PhDatabaseResource &r) { return r.user(); },
           [](PhDatabaseResource &r, const std::string &v) { r.setUser(v); })
       .meta(PhMeta::Description, "Who to connect as.")
       .property(
           "credential",
-          [](const PhDatabaseResource &r) { return r.getCredential(); },
+          [](const PhDatabaseResource &r) { return r.credential(); },
           [](PhDatabaseResource &r, const std::string &v) {
             r.setCredential(v);
           })
@@ -1106,26 +1105,26 @@ PH_REGISTRATION {
             "The name of the password, which this machine's settings "
             "(Credentials) or the launch (--secret name=...) give: the "
             "password is never saved with the project. Empty: none.")
-      .property("readOnly", &PhDatabaseResource::getReadOnly,
+      .property("readOnly", &PhDatabaseResource::readOnly,
                 &PhDatabaseResource::setReadOnly)
       .meta(PhMeta::Description,
             "Connect so that nothing can be written: what to give an AI "
             "agent that should only look.")
       .property(
-          "options", [](const PhDatabaseResource &r) { return r.getOptions(); },
+          "options", [](const PhDatabaseResource &r) { return r.options(); },
           [](PhDatabaseResource &r,
              const std::map<std::string, std::string> &v) { r.setOptions(v); })
       .meta(PhMeta::Description,
             "The driver's own settings by its names: PostgreSQL's sslmode "
             "or connect_timeout, SQLite's journal_mode or busy_timeout.")
-      .property("timeout", &PhDatabaseResource::getTimeout,
+      .property("timeout", &PhDatabaseResource::timeout,
                 &PhDatabaseResource::setTimeout)
       .meta(PhMeta::Min, 0.1)
       .meta(PhMeta::Max, 3600.0)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "How long a statement may take before it is stopped.")
-      .property("queueLimit", &PhDatabaseResource::getQueueLimit,
+      .property("queueLimit", &PhDatabaseResource::queueLimit,
                 &PhDatabaseResource::setQueueLimit)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,

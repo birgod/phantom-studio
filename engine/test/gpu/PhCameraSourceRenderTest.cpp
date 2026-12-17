@@ -66,17 +66,17 @@ protected:
   PhCameraSourceLayerComponent *_layer = nullptr;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
     buildStudio();
     buildShow();
@@ -109,7 +109,7 @@ protected:
     _keepAlive.push_back(ball);
     _keepAlive.push_back(material);
     auto *ballNode =
-        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Ball"));
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Ball"));
     ballNode->transform().setPosition({0.0f, 1.5f, -6.0f});
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(ball));
@@ -118,8 +118,8 @@ protected:
     renderer->setMaterialAt(0, material);
     ballNode->addComponent(std::move(renderer));
 
-    auto *cameraNode = _studio->getRootNode()->addChild(
-        std::make_unique<PhNode3d>("Stage Cam"));
+    auto *cameraNode =
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Stage Cam"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kCameraSide, kCameraSide});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
@@ -134,7 +134,7 @@ protected:
   void buildShow() {
     _show = std::make_shared<PhSceneComposite>();
     _canvasNode =
-        _show->getRootLayer()->addChild(std::make_unique<PhLayer>("Program"));
+        _show->rootLayer()->addChild(std::make_unique<PhLayer>("Program"));
     _canvasNode->setSize({kLayerWidth, kLayerHeight});
     auto canvas = std::make_shared<PhCanvasLayerComponent>();
     _canvas = canvas.get();
@@ -157,7 +157,7 @@ protected:
 
   // The camera is the whole reference: its scene is found from it.
   void point(PhCameraSourceLayerComponent *layer) {
-    layer->setSourceCamera(_camera->getId());
+    layer->setSourceCamera(_camera->id());
   }
 
   // An edit to the studio, the way the editor makes one: a task on its
@@ -181,9 +181,9 @@ protected:
       board->update();
     show->update();
 
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     std::lock_guard lock(PhGpuServer::renderMutex());
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     ASSERT_TRUE(cb && cb->isValid());
     _show->renderCanvases(*cb);
     cb->submit(/*waitForIdle=*/true);
@@ -197,7 +197,7 @@ protected:
   // What the layer shows, or null before it shows anything.
   static std::shared_ptr<const PhImage>
   pictureOf(const PhCameraSourceLayerComponent *layer) {
-    auto *texture = layer->texture();
+    auto *texture = layer->providedTexture();
     return texture ? texture->acquireImage() : nullptr;
   }
 
@@ -211,7 +211,7 @@ protected:
       _keepAlive.push_back(ball);
       _keepAlive.push_back(material);
       auto *node =
-          _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Wall"));
+          _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Wall"));
       node->transform().setPosition({0.0f, 0.0f, -1.5f});
       auto mesh = std::make_shared<PhMeshComponent3d>();
       mesh->setMesh(PhRef<PhMesh3dResource>(ball));
@@ -223,14 +223,14 @@ protected:
   }
 
   bool canvasImage(PhImage &image) {
-    auto master = _canvas->getSharedGpuTexture();
+    auto master = _canvas->sharedGpuTexture();
     if (!master)
       return false;
     image.resize(static_cast<int>(master->width()),
                  static_cast<int>(master->height()), PhImage::Format::RGBA8);
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     std::lock_guard lock(PhGpuServer::renderMutex());
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     return cb && master->download(*cb, image.data());
   }
 };
@@ -272,7 +272,7 @@ TEST_F(PhCameraSourceRender, TheLayerShowsTheCameraAtItsOwnResolution) {
 // camera from the other scene's outliner, or a remote tool that has the node,
 // gives the layer.
 TEST_F(PhCameraSourceRender, TheCamerasNodeNamesItToo) {
-  _layer->setSourceCamera(_camera->getNode()->getId());
+  _layer->setSourceCamera(_camera->node()->id());
   frames(4);
 
   auto picture = pictureOf(_layer);
@@ -311,10 +311,10 @@ TEST_F(PhCameraSourceRender, TheBallsEdgeIsNotDarkenedByTheEmptinessAroundIt) {
   // Drawn at the layer's size, for enough of an edge to look at.
   _layer->setResolutionMode(
       PhCameraSourceLayerComponent::ResolutionMode::Layer);
-  _layer->getLayer()->setSize({kLayerWidth * 4, kLayerHeight * 4});
+  _layer->layer()->setSize({kLayerWidth * 4, kLayerHeight * 4});
   frames(4);
 
-  auto *texture = _layer->texture();
+  auto *texture = _layer->providedTexture();
   if (!texture)
     GTEST_SKIP() << "offscreen render unavailable";
   auto picture = texture->acquireImage();
@@ -351,15 +351,15 @@ TEST_F(PhCameraSourceRender, TheCamerasAntiAliasingDecidesTheEdge) {
   point(_layer);
   _layer->setResolutionMode(
       PhCameraSourceLayerComponent::ResolutionMode::Layer);
-  _layer->getLayer()->setSize({kLayerWidth * 4, kLayerHeight * 4});
+  _layer->layer()->setSize({kLayerWidth * 4, kLayerHeight * 4});
   frames(4);
-  if (!_layer->texture())
+  if (!_layer->providedTexture())
     GTEST_SKIP() << "offscreen render unavailable";
 
   auto edgesWith = [&](AntiAliasing mode) {
     editStudio([&] { _camera->setAntiAliasing(mode); });
     frames(4);
-    auto picture = _layer->texture()->acquireImage();
+    auto picture = _layer->providedTexture()->acquireImage();
     EXPECT_TRUE(picture && picture->isValid());
     if (!picture || !picture->isValid())
       return -1;
@@ -391,13 +391,13 @@ TEST_F(PhCameraSourceRender, AnMsaaEdgeIsNotDarkenedByTheEmptinessAroundIt) {
   point(_layer);
   _layer->setResolutionMode(
       PhCameraSourceLayerComponent::ResolutionMode::Layer);
-  _layer->getLayer()->setSize({kLayerWidth * 4, kLayerHeight * 4});
+  _layer->layer()->setSize({kLayerWidth * 4, kLayerHeight * 4});
   editStudio([&] {
     _camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::MSAA4x);
   });
   frames(4);
 
-  auto *texture = _layer->texture();
+  auto *texture = _layer->providedTexture();
   if (!texture)
     GTEST_SKIP() << "offscreen render unavailable";
   auto picture = texture->acquireImage();
@@ -431,8 +431,8 @@ TEST_F(PhCameraSourceRender, TheCameraKeepsItsOwnResolution) {
   _layer->setResolutionMode(
       PhCameraSourceLayerComponent::ResolutionMode::Layer);
   frames(4);
-  EXPECT_EQ(_camera->getResolution(), PhVector2i(kCameraSide, kCameraSide));
-  EXPECT_FLOAT_EQ(_camera->getAspectRatio(), 1.0f);
+  EXPECT_EQ(_camera->resolution(), PhVector2i(kCameraSide, kCameraSide));
+  EXPECT_FLOAT_EQ(_camera->aspectRatio(), 1.0f);
 }
 
 // At the camera's resolution, the layer's size is only how large the picture
@@ -443,7 +443,7 @@ TEST_F(PhCameraSourceRender, AtTheCamerasResolutionThePictureFollowsIt) {
   if (!pictureOf(_layer))
     GTEST_SKIP() << "offscreen render unavailable";
 
-  _layer->getLayer()->setSize({kLayerWidth * 2, kLayerHeight * 2});
+  _layer->layer()->setSize({kLayerWidth * 2, kLayerHeight * 2});
   frames(4);
   auto picture = pictureOf(_layer);
   ASSERT_TRUE(picture);
@@ -548,12 +548,12 @@ TEST_F(PhCameraSourceRender, AResizedLayerGetsAPictureOfItsNewSize) {
   _layer->setResolutionMode(
       PhCameraSourceLayerComponent::ResolutionMode::Layer);
   frames(4);
-  if (!_layer->texture())
+  if (!_layer->providedTexture())
     GTEST_SKIP() << "offscreen render unavailable";
 
-  _layer->getLayer()->setSize({kLayerWidth * 2, kLayerHeight * 2});
+  _layer->layer()->setSize({kLayerWidth * 2, kLayerHeight * 2});
   frames(4);
-  auto *texture = _layer->texture();
+  auto *texture = _layer->providedTexture();
   ASSERT_NE(texture, nullptr) << "the layer went blank while resizing";
   auto picture = texture->acquireImage();
   ASSERT_TRUE(picture);
@@ -567,8 +567,8 @@ TEST_F(PhCameraSourceRender, AResizedLayerGetsAPictureOfItsNewSize) {
 // waited on another one first left the camera row an empty text box.
 TEST_F(PhCameraSourceRender, EveryCameraIsOfferedBeforeAnythingIsChosen) {
   frames(1); // the studio publishes its objects as it steps
-  const std::string options = _layer->getSourceCameraOptions();
-  EXPECT_NE(options.find(_camera->getId() + "\tStudio / Stage Cam"),
+  const std::string options = _layer->sourceCameraOptions();
+  EXPECT_NE(options.find(_camera->id() + "\tStudio / Stage Cam"),
             std::string::npos)
       << options;
 }
@@ -577,21 +577,21 @@ TEST_F(PhCameraSourceRender, EveryCameraIsOfferedBeforeAnythingIsChosen) {
 TEST_F(PhCameraSourceRender, AnUnknownCameraShowsNothing) {
   _layer->setSourceCamera("not-a-camera");
   frames(3);
-  EXPECT_EQ(_layer->texture(), nullptr);
+  EXPECT_EQ(_layer->providedTexture(), nullptr);
 }
 
 // Choosing another camera moves the layer to it.
 TEST_F(PhCameraSourceRender, AnotherCameraIsAnotherPicture) {
   point(_layer);
   frames(4);
-  if (!_layer->texture())
+  if (!_layer->providedTexture())
     GTEST_SKIP() << "offscreen render unavailable";
 
   // Looking the other way: the ball is behind it, so the picture is empty.
   PhCameraComponent3d *backCamera = nullptr;
   editStudio([&] {
-    auto *backNode = _studio->getRootNode()->addChild(
-        std::make_unique<PhNode3d>("Back Cam"));
+    auto *backNode =
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Back Cam"));
     auto back = std::make_shared<PhCameraComponent3d>();
     back->setResolution({kCameraSide, kCameraSide});
     back->setPerspective(60.0f, 0.1f, 100.0f);
@@ -600,9 +600,9 @@ TEST_F(PhCameraSourceRender, AnotherCameraIsAnotherPicture) {
     backNode->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
   });
 
-  _layer->setSourceCamera(backCamera->getId());
+  _layer->setSourceCamera(backCamera->id());
   frames(4);
-  auto *texture = _layer->texture();
+  auto *texture = _layer->providedTexture();
   ASSERT_NE(texture, nullptr);
   auto picture = texture->acquireImage();
   ASSERT_TRUE(picture);
@@ -630,7 +630,7 @@ TEST_F(PhCameraSourceRender, ALayerShowsWhatAProjectorWouldThrow) {
     _keepAlive.push_back(ball);
     _keepAlive.push_back(material);
     auto *target =
-        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Target"));
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Target"));
     target->transform().setPosition({0.0f, 0.0f, 3.0f}); // straight ahead of it
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(ball));
@@ -639,17 +639,17 @@ TEST_F(PhCameraSourceRender, ALayerShowsWhatAProjectorWouldThrow) {
     renderer->setMaterialAt(0, material);
     target->addComponent(std::move(renderer));
 
-    auto *node = _studio->getRootNode()->addChild(
-        std::make_unique<PhNode3d>("Projector"));
+    auto *node =
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     auto component = std::make_shared<PhProjectorComponent3d>();
     projector = component.get();
     node->addComponent(std::move(component));
     projector->setIntrinsics(lens);
   });
   frames(2);
-  ASSERT_TRUE(PhCameraFeed::findCamera(projector->getId()).has_value())
+  ASSERT_TRUE(PhCameraFeed::findCamera(projector->id()).has_value())
       << "a projector is offered like a camera";
-  _layer->setSourceCamera(projector->getId());
+  _layer->setSourceCamera(projector->id());
   frames(6);
 
   const auto picture = pictureOf(_layer);
@@ -676,7 +676,7 @@ TEST_F(PhCameraSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
     _keepAlive.push_back(ball);
     _keepAlive.push_back(material);
     auto *wall =
-        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Wall"));
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Wall"));
     // Filling the view, its outside towards the camera and the projector.
     wall->transform().setPosition({0.0f, 0.0f, 7.0f});
     auto mesh = std::make_shared<PhMeshComponent3d>();
@@ -686,8 +686,8 @@ TEST_F(PhCameraSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
     renderer->setMaterialAt(0, material);
     wall->addComponent(std::move(renderer));
 
-    auto *node = _studio->getRootNode()->addChild(
-        std::make_unique<PhNode3d>("Projector"));
+    auto *node =
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     auto component = std::make_shared<PhProjectorComponent3d>();
     projector = component.get();
     node->addComponent(std::move(component));
@@ -702,7 +702,7 @@ TEST_F(PhCameraSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
     projector->setTexture(PhRef<PhTextureResource>(image));
     projector->setIntensity(0.0f);
     node->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
-    _camera->getNode()->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
+    _camera->node()->transform().lookAt(PhVector3f(0.0f, 0.0f, 1.0f));
   });
   point(_layer);
   frames(6);
@@ -711,7 +711,7 @@ TEST_F(PhCameraSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
   const PhColor cameraBefore =
       cameraDark->getPixel(cameraDark->width() / 2, cameraDark->height() / 2);
 
-  _layer->setSourceCamera(projector->getId());
+  _layer->setSourceCamera(projector->id());
   frames(6);
   const auto dark = pictureOf(_layer);
   ASSERT_NE(dark, nullptr);
@@ -731,7 +731,7 @@ TEST_F(PhCameraSourceRender, AProjectorsPictureHasNoPreviewOfItsLightInIt) {
           .r,
       cameraBefore.r + 0.1f);
 
-  _layer->setSourceCamera(projector->getId());
+  _layer->setSourceCamera(projector->id());
   frames(6);
   const auto bright = pictureOf(_layer);
   ASSERT_NE(bright, nullptr);
@@ -777,13 +777,13 @@ TEST_F(PhCameraSourceRender, ALayerShowsA2dCamera) {
   ASSERT_TRUE(_scenes->loadScene(_scenes->getSceneId(kBoardPath)));
 
   // Offered with the 3D ones, and by its node too.
-  const auto offered = PhCameraFeed::findCamera(cameraNode->getId());
+  const auto offered = PhCameraFeed::findCamera(cameraNode->id());
   ASSERT_TRUE(offered);
-  EXPECT_EQ(offered->cameraId, camera2d->getId());
+  EXPECT_EQ(offered->cameraId, camera2d->id());
   EXPECT_EQ(offered->label, "Board / Board Cam");
   EXPECT_EQ(offered->width, kCameraSide);
 
-  _layer->setSourceCamera(cameraNode->getId());
+  _layer->setSourceCamera(cameraNode->id());
   frames(4);
   auto picture = pictureOf(_layer);
   if (!picture)

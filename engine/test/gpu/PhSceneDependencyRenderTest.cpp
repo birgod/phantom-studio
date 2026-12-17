@@ -101,30 +101,30 @@ protected:
   PhCameraSourceLayerComponent *_layer = nullptr;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed";
-    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
 
     _studio = std::make_shared<PhScene3d>();
     _studio->setName("Studio");
-    auto *cameraNode = _studio->getRootNode()->addChild(
-        std::make_unique<PhNode3d>("Stage Cam"));
+    auto *cameraNode =
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Stage Cam"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({32, 32}); // the layer's: one picture, unscaled
     camera->setPerspective(60.0f, 0.1f, 100.0f);
     _camera = camera.get();
     cameraNode->addComponent(std::move(camera));
     auto *screenNode =
-        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Screen"));
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Screen"));
     auto plane = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(4.0f, 4.0f));
     _keepAlive.push_back(plane);
@@ -140,7 +140,7 @@ protected:
     _show = std::make_shared<PhSceneComposite>();
     _show->setName("Show");
     _canvasNode =
-        _show->getRootLayer()->addChild(std::make_unique<PhLayer>("Program"));
+        _show->rootLayer()->addChild(std::make_unique<PhLayer>("Program"));
     _canvasNode->setSize({32.0f, 32.0f});
     auto canvas = std::make_shared<PhCanvasLayerComponent>();
     _canvas = canvas.get();
@@ -159,7 +159,7 @@ protected:
   void TearDown() override {
     if (!_engineReady)
       return;
-    if (auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>())
+    if (auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>())
       outputs->clear();
     PhSceneBoard::setOutputScenes({});
     _scenes->unregisterScene(kShowPath);
@@ -167,7 +167,7 @@ protected:
     _show.reset();
     _studio.reset();
     if (auto *resources =
-            PhEngine::getInstance().findSubsystem<PhResourceServer>())
+            PhEngine::instance().findSubsystem<PhResourceServer>())
       for (const auto &id : _materials)
         resources->destroy(id);
     _materials.clear();
@@ -192,7 +192,7 @@ protected:
 
   // The show's layer showing the studio's camera.
   void pointLayer() {
-    edit(*show(), [&] { _layer->setSourceCamera(_camera->getId()); });
+    edit(*show(), [&] { _layer->setSourceCamera(_camera->id()); });
   }
 
   // The studio's screen showing a render texture the show's canvas draws.
@@ -203,7 +203,7 @@ protected:
     edit(*show(), [&] { _canvas->setTargetTexture(texture); });
     // A material asset, as a project has it: the inference looks inside it
     // through the resource server.
-    auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+    auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
     ASSERT_NE(resources, nullptr);
     auto material =
         resources->create<PhUnlitMaterial3dResource>("materials/program");
@@ -246,7 +246,7 @@ TEST_F(PhSceneDependencyRender, ALayerShowingACameraDependsOnItsScene) {
   const auto found = edges(studioId(), showId());
   ASSERT_EQ(found.size(), 1u);
   EXPECT_EQ(found.front().kind, PhSceneDependencyKind::CameraFeed);
-  EXPECT_EQ(found.front().viaId, _camera->getId());
+  EXPECT_EQ(found.front().viaId, _camera->id());
   EXPECT_EQ(found.front().viaName, "Studio / Stage Cam");
   EXPECT_EQ(found.front().policy, PhSceneSyncPolicy::Wait);
 }
@@ -332,8 +332,8 @@ TEST_F(PhSceneDependencyRender, TwoPicturesFromOneSceneAreWaitedForOnce) {
   pointLayer();
   PhCameraComponent3d *wide = nullptr;
   edit(*studio(), [&] {
-    auto *node = _studio->getRootNode()->addChild(
-        std::make_unique<PhNode3d>("Wide Cam"));
+    auto *node =
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Wide Cam"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     wide = camera.get();
     node->addComponent(std::move(camera));
@@ -342,7 +342,7 @@ TEST_F(PhSceneDependencyRender, TwoPicturesFromOneSceneAreWaitedForOnce) {
     auto *node = _canvasNode->addChild(std::make_unique<PhLayer>("Wide"));
     node->setSize({32.0f, 32.0f});
     auto layer = std::make_shared<PhCameraSourceLayerComponent>();
-    layer->setSourceCamera(wide->getId());
+    layer->setSourceCamera(wide->id());
     node->addComponent(std::move(layer));
     node->addComponent(std::make_shared<PhRendererLayerComponent>());
   });
@@ -514,8 +514,8 @@ TEST_F(PhSceneDependencyRender, AThreadedSceneKeepsItsPlaceInTheRefresh) {
 // An output on a canvas showing a camera counts its frames back to the
 // camera's: stepped in order, every studio frame reaches it once.
 TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
-  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
-  auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
+  auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
+  auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>();
   ASSERT_NE(resources, nullptr);
   ASSERT_NE(outputs, nullptr);
   auto device = resources->create<SinkOutputResource>("devices/sink");
@@ -546,7 +546,7 @@ TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
     outputs->present();
   }
 
-  const auto stats = outputs->getOutputStats();
+  const auto stats = outputs->outputStats();
   ASSERT_EQ(stats.size(), 1u);
   if (stats.front().framesShown == 0)
     GTEST_SKIP() << "nothing was rendered (no GPU)";
@@ -563,7 +563,7 @@ TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
   // camera frame twice -- the stutter the statistics are there to catch.
   show()->update();
   outputs->present();
-  EXPECT_EQ(outputs->getOutputStats().front().repeatedFrames, 1u);
+  EXPECT_EQ(outputs->outputStats().front().repeatedFrames, 1u);
 
   resources->destroy("devices/sink");
 }
@@ -574,8 +574,8 @@ TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
 //   PhSceneDependencyRenderTest --gtest_also_run_disabled_tests
 //     --gtest_filter=*Measure*
 TEST_F(PhSceneDependencyRender, DISABLED_MeasureALiveRunWithAndWithoutWaiting) {
-  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
-  auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
+  auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
+  auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>();
   auto device =
       resources->create<WorkerSinkOutputResource>("devices/worker-sink");
   ASSERT_NE(device, nullptr);
@@ -605,7 +605,7 @@ TEST_F(PhSceneDependencyRender, DISABLED_MeasureALiveRunWithAndWithoutWaiting) {
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
     outputs->resetOutputStats();
     std::this_thread::sleep_for(std::chrono::seconds(4));
-    const auto stats = outputs->getOutputStats();
+    const auto stats = outputs->outputStats();
     ASSERT_EQ(stats.size(), 1u);
     const auto &s = stats.front();
     std::printf("[%s] frames %llu | latency avg %.2f ms max %.2f ms | "

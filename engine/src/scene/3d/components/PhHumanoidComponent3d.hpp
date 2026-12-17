@@ -27,7 +27,7 @@ public:
 
   // VRM's bone name ("leftUpperArm") -> the node's name, or a path from this
   // node. An empty name leaves the bone out.
-  const std::map<std::string, std::string> &getBones() const;
+  const std::map<std::string, std::string> &bones() const;
   void setBones(const std::map<std::string, std::string> &bones);
 
   // Which node is which bone, overrides and guesses together, and the rest it
@@ -37,8 +37,8 @@ public:
   void retakeRest();
 
   // Bone -> node name, as resolved; what the property panel shows.
-  std::map<std::string, std::string> getMapping() const;
-  PhDiagnostic getStatus() const;
+  std::map<std::string, std::string> mapping() const;
+  PhDiagnostic status() const;
 
   // Resolves each step, so the mapping shown is current.
   void onUpdateContent() override;

@@ -26,11 +26,11 @@ public:
   PhGaussianSplatRendererComponent3d &
   operator=(const PhGaussianSplatRendererComponent3d &) = delete;
 
-  PhRef<PhGaussianSplatResource> getSplats() const;
+  PhRef<PhGaussianSplatResource> splats() const;
   void setSplats(PhRef<PhGaussianSplatResource> splats);
-  float getSplatScale() const;
+  float splatScale() const;
   void setSplatScale(float scale);
-  int getShDegree() const;
+  int shDegree() const;
   void setShDegree(int degree);
 
   bool drawsInPass(PhRender3dPass pass) const override;

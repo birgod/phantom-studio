@@ -13,7 +13,7 @@ PhSpoutOutputResource::createTarget(const PhOutputBinding &binding) {
   // keeps it either way.
   if (!PhSpoutOutputTarget::available())
     return nullptr;
-  return std::make_unique<PhSpoutOutputTarget>(getSenderName(), _resolution.x(),
+  return std::make_unique<PhSpoutOutputTarget>(senderName(), _resolution.x(),
                                                _resolution.y());
 }
 
@@ -24,8 +24,8 @@ void PhSpoutOutputResource::setSenderName(const std::string &name) {
   invalidateTarget();
 }
 
-std::string PhSpoutOutputResource::getSenderName() const {
-  return _senderName.empty() ? getName() : _senderName;
+std::string PhSpoutOutputResource::senderName() const {
+  return _senderName.empty() ? name() : _senderName;
 }
 
 void PhSpoutOutputResource::setResolution(const PhVector2i &resolution) {
@@ -42,8 +42,8 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#c586c0")
-      .property("senderName", &PhSpoutOutputResource::getSenderName,
+      .property("senderName", &PhSpoutOutputResource::senderName,
                 &PhSpoutOutputResource::setSenderName)
-      .property("resolution", &PhSpoutOutputResource::getResolution,
+      .property("resolution", &PhSpoutOutputResource::resolution,
                 &PhSpoutOutputResource::setResolution);
 }

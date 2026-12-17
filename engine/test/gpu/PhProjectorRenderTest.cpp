@@ -43,7 +43,7 @@ PhProjectorComponent3d *
 addProjector(PhScene3d &scene, const PhColor &textureColor, float opacity,
              std::shared_ptr<PhImageTextureResource> &keepAlive) {
   auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+      scene.rootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
   node->transform().setPosition({0.0f, 3.0f, 0.5f});
   node->transform().lookAt(PhVector3f::Zero());
 
@@ -74,13 +74,13 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
 
   static void TearDownTestSuite() {
     builtMeshes().clear();
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
@@ -103,14 +103,14 @@ struct ProjectorSceneFixture {
         PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
     builtMeshes().push_back(mesh);
     auto *planeNode =
-        target.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
+        target.rootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto mc = std::make_shared<PhMeshComponent3d>();
     mc->setMesh(PhRef<PhMesh3dResource>(mesh));
     planeNode->addComponent(std::move(mc));
     planeNode->addComponent(std::make_shared<PhMeshRendererComponent3d>());
 
     auto *cameraNode =
-        target.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        target.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 4.0f, 2.0f});
@@ -124,7 +124,7 @@ struct ProjectorSceneFixture {
     plane = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
     auto *planeNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
@@ -133,7 +133,7 @@ struct ProjectorSceneFixture {
     planeNode->addComponent(std::make_shared<PhMeshRendererComponent3d>());
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 4.0f, 2.0f});
@@ -155,7 +155,7 @@ struct ProjectorSceneFixture {
     occluder = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(1.0f, 1.0f));
     auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Occluder"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Occluder"));
     node->transform().setPosition({0.0f, 1.5f, 0.0f});
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(occluder));
@@ -173,7 +173,7 @@ PhSceneRenderRequest makeViewportRequest(PhScene3d &scene,
   request.viewportId = viewportId;
   request.width = 64;
   request.height = 64;
-  request.cameraId = scene.getRuntimeCamera()->getId();
+  request.cameraId = scene.runtimeCamera()->id();
   request.editorView = true;
   request.enabled = true;
   return request;
@@ -423,8 +423,8 @@ TEST_F(PhProjectorRender,
   if (!first)
     GTEST_SKIP() << "offscreen render unavailable";
 
-  ASSERT_GT(scene->getRootNode()->getChildCount(), 0u);
-  request.selectedObjectIds = {scene->getRootNode()->getChild(0)->getId()};
+  ASSERT_GT(scene->rootNode()->childCount(), 0u);
+  request.selectedObjectIds = {scene->rootNode()->getChild(0)->id()};
   runtime.setRenderRequest(request);
 
   std::shared_ptr<const PhSceneRenderFrame> latest;
@@ -474,7 +474,7 @@ TEST_F(PhProjectorRender, PipelinedReadbackWaitsForItsFirstCompletedFrame) {
 // rather than bind them against the next one.
 TEST(PhProjectorRenderLifetime, SurvivesEngineRestart) {
   for (int cycle = 0; cycle < 2; ++cycle) {
-    if (!PhEngine::getInstance().initialize())
+    if (!PhEngine::instance().initialize())
       GTEST_SKIP() << "engine init failed (no display/GPU)";
 
     {
@@ -488,7 +488,7 @@ TEST(PhProjectorRenderLifetime, SurvivesEngineRestart) {
       renderer.postProcess().setToneMapping(PhToneMapping::None);
       renderer.postProcess().setFxaaEnabled(false);
       if (!renderer.render(fixture.scene)) {
-        PhEngine::getInstance().finalize();
+        PhEngine::instance().finalize();
         GTEST_SKIP() << "offscreen render unavailable";
       }
 
@@ -499,7 +499,7 @@ TEST(PhProjectorRenderLifetime, SurvivesEngineRestart) {
       EXPECT_NEAR(center.g, 0.0f, 0.05f) << "cycle " << cycle;
     }
 
-    PhEngine::getInstance().finalize();
+    PhEngine::instance().finalize();
   }
 }
 
@@ -557,7 +557,7 @@ TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterials({material});
     node->addComponent(std::move(renderer));
-    scene.getRootNode()->addChild(std::move(nodeOwned));
+    scene.rootNode()->addChild(std::move(nodeOwned));
   }
 
   auto cameraNodeOwned = std::make_unique<PhNode3d>("Camera");
@@ -568,7 +568,7 @@ TEST_F(PhProjectorRender, SharedPbrMeshesRenderEveryInstance) {
   cameraNode->transform().lookAt(PhVector3f::Zero());
   camera->setResolution({512, 512});
   camera->setPerspective(45.0f, 0.1f, 100.0f);
-  scene.getRootNode()->addChild(std::move(cameraNodeOwned));
+  scene.rootNode()->addChild(std::move(cameraNodeOwned));
   scene.setRuntimeCamera(camera.get());
 
   PhScene3dRenderer renderer;

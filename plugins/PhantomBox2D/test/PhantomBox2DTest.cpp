@@ -283,13 +283,13 @@ class Box2DScene : public ::testing::Test {
 protected:
   static bool _ready;
   static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
+    _ready = PhEngine::instance().initialize();
     if (_ready)
       PhTestProviders::server().add(std::make_shared<PhBox2dProvider>());
   }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
@@ -330,12 +330,12 @@ public:
   std::string lastOther;
   void onContactBegin(PhNode2d *other) override {
     ++begins;
-    lastOther = other ? other->getName() : "";
+    lastOther = other ? other->name() : "";
   }
   void onContactEnd(PhNode2d *) override { ++ends; }
   void onSensorEnter(PhNode2d *other) override {
     ++enters;
-    lastOther = other ? other->getName() : "";
+    lastOther = other ? other->name() : "";
   }
   void onSensorExit(PhNode2d *) override { ++exits; }
 };
@@ -357,11 +357,11 @@ TEST_F(Box2DScene, ABodyFallsOntoACollidersWorld) {
   EXPECT_NEAR(crate->position().y(), 0.5f, 0.02f);
   EXPECT_NEAR(std::remainder(crate->rotation(), 90.0f), 0.0f, 0.5f);
   auto *body = crate->getComponent<PhRigidBodyComponent2d>();
-  EXPECT_EQ(body->getContactCount(), 1);
-  EXPECT_NEAR(body->getLinearVelocity().y(), 0.0f, 0.05f);
+  EXPECT_EQ(body->contactCount(), 1);
+  EXPECT_NEAR(body->linearVelocity().y(), 0.0f, 0.05f);
   scene.stop();
   EXPECT_FALSE(scene.isPhysicsRunning());
-  EXPECT_EQ(body->getContactCount(), 0);
+  EXPECT_EQ(body->contactCount(), 0);
 }
 
 // A child node's collider is part of its parent's body, where the child sits
@@ -382,7 +382,7 @@ TEST_F(Box2DScene, AChildsColliderIsPartOfItsBodyWhereItSits) {
   // The step's box: 2 x 1 (its 1 x 0.5 doubled), centred at 1 + 2, 1.
   auto hit = scene.raycast({3.0f, 5.0f}, {0.0f, -1.0f}, 10.0f);
   ASSERT_TRUE(hit.hit);
-  EXPECT_EQ(hit.body, platform->getId());
+  EXPECT_EQ(hit.body, platform->id());
   EXPECT_NEAR(hit.point.y(), 1.5f, 1e-3f);
   EXPECT_TRUE(scene.raycast({3.9f, 5.0f}, {0.0f, -1.0f}, 10.0f).hit);
   EXPECT_FALSE(scene.raycast({4.1f, 5.0f}, {0.0f, -1.0f}, 10.0f).hit);
@@ -435,13 +435,13 @@ TEST_F(Box2DScene, EditsWhilePlayingAreTheWorlds) {
   run(0.5f);
   EXPECT_NEAR(scene.raycast({0, 5}, {0, -1}, 10.0f).point.y(), 1.0f, 0.01f);
 
-  EXPECT_NE(scene.raycast({1.2f, 5}, {0, -1}, 10.0f).body, crate->getId());
+  EXPECT_NE(scene.raycast({1.2f, 5}, {0, -1}, 10.0f).body, crate->id());
   crate->getComponent<PhColliderComponent2d>()->setSize({3.0f, 1.0f});
   run(0.5f);
   // Rebuilt from where it was, now three wide.
   EXPECT_NEAR(crate->position().y(), 0.5f, 0.01f);
   const auto wide = scene.raycast({1.2f, 5}, {0, -1}, 10.0f);
-  EXPECT_EQ(wide.body, crate->getId());
+  EXPECT_EQ(wide.body, crate->id());
   EXPECT_NEAR(wide.point.y(), 1.0f, 0.01f);
 
   // An edit (gravity) and a velocity in one frame: both are kept.
@@ -537,7 +537,7 @@ TEST_F(Box2DScene, ACartPoleFallsAwayFromThePush) {
   EXPECT_GT(pole->rotation(), 5.0f);
   EXPECT_LT(pole->rotation(), 90.0f);
   // Still pinned to the cart where the hinge is.
-  const PhMatrix4f m = pole->getWorldMatrix();
+  const PhMatrix4f m = pole->worldMatrix();
   const PhVector2f base(m(0, 1) * -1.0f + m(0, 3), m(1, 1) * -1.0f + m(1, 3));
   EXPECT_NEAR(base.x(), cart->position().x(), 0.02f);
   EXPECT_NEAR(base.y(), 0.0f, 0.02f);
@@ -550,14 +550,14 @@ TEST_F(Box2DScene, WithoutABackendItSaysSo) {
   providers.remove(PhPhysics2dProvider::kKind, PhBox2dProvider::kName);
   auto settings = std::make_shared<PhPhysicsWorldComponent2d>();
   auto *world = settings.get();
-  scene.getRootNode()->addComponent(std::move(settings));
+  scene.rootNode()->addComponent(std::move(settings));
   auto *crate = crateNode("Crate", {0.0f, 3.0f});
   scene.load();
   scene.start();
   run(0.5f);
   EXPECT_FALSE(scene.isPhysicsRunning());
   EXPECT_FLOAT_EQ(crate->position().y(), 3.0f);
-  EXPECT_NE(world->getStatus().message.find("PhantomBox2D"), std::string::npos);
+  EXPECT_NE(world->status().message.find("PhantomBox2D"), std::string::npos);
   scene.stop();
   providers.add(std::make_shared<PhBox2dProvider>());
 }

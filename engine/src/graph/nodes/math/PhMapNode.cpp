@@ -41,8 +41,8 @@ void PhMapNode::setOutMax(double v) {
 }
 
 void PhMapNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   if (ins.empty() || outs.empty())
     return;
   const double x = ins.front()->value().toReal();

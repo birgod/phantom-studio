@@ -13,8 +13,8 @@ namespace {
 
 class TestLanguage : public PhScriptingLanguage {
 public:
-  const std::string &getName() override { return _name; }
-  const std::string &getExtension() override { return _extension; }
+  const std::string &name() override { return _name; }
+  const std::string &extension() override { return _extension; }
 
   PhScriptResult runString(const std::string &code) override {
     lastCode = code;
@@ -123,11 +123,11 @@ TEST(PhScriptingServerTest, RegisteredLanguageInfosExposeExtensions) {
   auto language = std::make_shared<TestLanguage>();
   server.registerLanguage(language);
 
-  const auto names = server.getRegisteredLanguages();
+  const auto names = server.registeredLanguages();
   ASSERT_EQ(names.size(), 1u);
   EXPECT_EQ(names.front(), "test");
 
-  const auto infos = server.getRegisteredLanguageInfos();
+  const auto infos = server.registeredLanguageInfos();
   ASSERT_EQ(infos.size(), 1u);
   EXPECT_EQ(infos.front().name, "test");
   EXPECT_EQ(infos.front().extension, ".test");

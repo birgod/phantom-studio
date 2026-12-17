@@ -67,7 +67,7 @@ PhTransportCommands PhGraphTransportControl::take(PhGraphNode &node) {
   commands.restart = pulsed(node, "restart", _lastRestart);
   commands.play = pulsed(node, "play", _lastPlay);
   if (commands.play || commands.restart)
-    if (auto *graph = node.getGraph())
+    if (auto *graph = node.graph())
       commands.at = graph->startMoment();
   if (auto *from = node.findInput("from"); from && from->value().isValid())
     commands.from = from->value().toReal();

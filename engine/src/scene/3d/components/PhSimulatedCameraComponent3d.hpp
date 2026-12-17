@@ -38,27 +38,27 @@ public:
   PhSimulatedCameraComponent3d &
   operator=(const PhSimulatedCameraComponent3d &) = delete;
 
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
 
   // The camera sensor of the device to fill, by name; empty is its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
   // Frames a second.
-  float getRate() const;
+  float rate() const;
   void setRate(float hz);
 
   // The depth's working range, m: nearer or farther is no reading.
-  float getMinRange() const;
+  float minRange() const;
   void setMinRange(float metres);
-  float getMaxRange() const;
+  float maxRange() const;
   void setMaxRange(float metres);
 
   // Frames published since the scene loaded.
-  int getFrameCount() const;
-  PhDiagnostic getStatus() const;
+  int frameCount() const;
+  PhDiagnostic status() const;
 
 protected:
   void onUnload() override;

@@ -30,7 +30,7 @@ void PhMicrophoneNode::setMicrophone(PhRef<PhMicrophoneResource> microphone) {
 }
 
 void PhMicrophoneNode::process() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (auto *mic = _impl->microphone.get()) {
     auto block = mic->acquireAudioBuffer();
     if (!outs.empty())

@@ -26,22 +26,22 @@ public:
   PhObjectsFilterNode();
   ~PhObjectsFilterNode() override;
 
-  bool getUseArea() const;
+  bool useArea() const;
   void setUseArea(bool use);
-  PhVector2f getAreaMin() const;
+  PhVector2f areaMin() const;
   void setAreaMin(const PhVector2f &corner);
-  PhVector2f getAreaMax() const;
+  PhVector2f areaMax() const;
   void setAreaMax(const PhVector2f &corner);
-  const std::vector<std::shared_ptr<PhTrackingZoneResource>> &getZones() const;
+  const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones() const;
   void
   setZones(const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones);
-  float getMinAge() const;
+  float minAge() const;
   void setMinAge(float seconds);
-  bool getOnlySeen() const;
+  bool onlySeen() const;
   void setOnlySeen(bool only);
-  int getMaxObjects() const;
+  int maxObjects() const;
   void setMaxObjects(int count);
-  bool getNormalized() const;
+  bool normalized() const;
   void setNormalized(bool normalized);
 
   void onStart() override;

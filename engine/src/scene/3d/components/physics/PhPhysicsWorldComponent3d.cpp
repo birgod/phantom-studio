@@ -23,9 +23,7 @@ PhPhysicsWorldComponent3d::PhPhysicsWorldComponent3d()
 
 PhPhysicsWorldComponent3d::~PhPhysicsWorldComponent3d() = default;
 
-PhVector3f PhPhysicsWorldComponent3d::getGravity() const {
-  return _impl->gravity;
-}
+PhVector3f PhPhysicsWorldComponent3d::gravity() const { return _impl->gravity; }
 
 void PhPhysicsWorldComponent3d::setGravity(const PhVector3f &gravity) {
   if (_impl->gravity == gravity)
@@ -34,7 +32,7 @@ void PhPhysicsWorldComponent3d::setGravity(const PhVector3f &gravity) {
   notifyPropertyChanged("gravity");
 }
 
-int PhPhysicsWorldComponent3d::getSubsteps() const { return _impl->substeps; }
+int PhPhysicsWorldComponent3d::substeps() const { return _impl->substeps; }
 
 void PhPhysicsWorldComponent3d::setSubsteps(int substeps) {
   substeps = std::max(1, substeps);
@@ -44,7 +42,7 @@ void PhPhysicsWorldComponent3d::setSubsteps(int substeps) {
   notifyPropertyChanged("substeps");
 }
 
-bool PhPhysicsWorldComponent3d::getDeterministic() const {
+bool PhPhysicsWorldComponent3d::deterministic() const {
   return _impl->deterministic;
 }
 
@@ -56,7 +54,7 @@ void PhPhysicsWorldComponent3d::setDeterministic(bool deterministic) {
 }
 
 PhPhysicsCollisionFilterMode
-PhPhysicsWorldComponent3d::getCollisionFilterMode() const {
+PhPhysicsWorldComponent3d::collisionFilterMode() const {
   return _impl->collisionFilterMode;
 }
 
@@ -68,7 +66,7 @@ void PhPhysicsWorldComponent3d::setCollisionFilterMode(
   notifyPropertyChanged("collisionFilterMode");
 }
 
-float PhPhysicsWorldComponent3d::getFluidDensity() const {
+float PhPhysicsWorldComponent3d::fluidDensity() const {
   return _impl->fluidDensity;
 }
 
@@ -79,7 +77,7 @@ void PhPhysicsWorldComponent3d::setFluidDensity(float density) {
   notifyPropertyChanged("fluidDensity");
 }
 
-float PhPhysicsWorldComponent3d::getFluidViscosity() const {
+float PhPhysicsWorldComponent3d::fluidViscosity() const {
   return _impl->fluidViscosity;
 }
 
@@ -90,7 +88,7 @@ void PhPhysicsWorldComponent3d::setFluidViscosity(float viscosity) {
   notifyPropertyChanged("fluidViscosity");
 }
 
-PhVector3f PhPhysicsWorldComponent3d::getFluidVelocity() const {
+PhVector3f PhPhysicsWorldComponent3d::fluidVelocity() const {
   return _impl->fluidVelocity;
 }
 
@@ -101,7 +99,7 @@ void PhPhysicsWorldComponent3d::setFluidVelocity(const PhVector3f &velocity) {
   notifyPropertyChanged("fluidVelocity");
 }
 
-const std::string &PhPhysicsWorldComponent3d::getProviderName() const {
+const std::string &PhPhysicsWorldComponent3d::providerName() const {
   return _impl->providerName;
 }
 
@@ -112,21 +110,19 @@ void PhPhysicsWorldComponent3d::setProviderName(const std::string &name) {
   notifyPropertyChanged("providerName");
 }
 
-std::string PhPhysicsWorldComponent3d::getProviderOptions() const {
+std::string PhPhysicsWorldComponent3d::providerOptions() const {
   // Newline-separated, not newline-terminated: a trailing one would show up as
   // an extra blank choice. The leading blank is deliberate -- it is the empty
   // provider name, meaning "follow the engine default".
   std::string options;
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     for (const auto &name :
          providers->getNames(std::string(PhPhysicsProvider::kKind)))
       options += "\n" + name;
   return options;
 }
 
-PhRef<PhPhysicsSettingsResource>
-PhPhysicsWorldComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhPhysicsWorldComponent3d::settings() const {
   return _impl->settings;
 }
 
@@ -150,28 +146,27 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Physics World")
       .type_meta(PhMeta::PresetCategory, "Physics")
       .type_meta(PhMeta::Unique, true)
-      .property("gravity", &PhPhysicsWorldComponent3d::getGravity,
+      .property("gravity", &PhPhysicsWorldComponent3d::gravity,
                 &PhPhysicsWorldComponent3d::setGravity)
-      .property("substeps", &PhPhysicsWorldComponent3d::getSubsteps,
+      .property("substeps", &PhPhysicsWorldComponent3d::substeps,
                 &PhPhysicsWorldComponent3d::setSubsteps)
-      .property("deterministic", &PhPhysicsWorldComponent3d::getDeterministic,
+      .property("deterministic", &PhPhysicsWorldComponent3d::deterministic,
                 &PhPhysicsWorldComponent3d::setDeterministic)
       .property("collisionFilterMode",
-                &PhPhysicsWorldComponent3d::getCollisionFilterMode,
+                &PhPhysicsWorldComponent3d::collisionFilterMode,
                 &PhPhysicsWorldComponent3d::setCollisionFilterMode)
-      .property("fluidDensity", &PhPhysicsWorldComponent3d::getFluidDensity,
+      .property("fluidDensity", &PhPhysicsWorldComponent3d::fluidDensity,
                 &PhPhysicsWorldComponent3d::setFluidDensity)
-      .property("fluidViscosity", &PhPhysicsWorldComponent3d::getFluidViscosity,
+      .property("fluidViscosity", &PhPhysicsWorldComponent3d::fluidViscosity,
                 &PhPhysicsWorldComponent3d::setFluidViscosity)
-      .property("fluidVelocity", &PhPhysicsWorldComponent3d::getFluidVelocity,
+      .property("fluidVelocity", &PhPhysicsWorldComponent3d::fluidVelocity,
                 &PhPhysicsWorldComponent3d::setFluidVelocity)
-      .method("getProviderOptions",
-              &PhPhysicsWorldComponent3d::getProviderOptions)
-      .property("providerName", &PhPhysicsWorldComponent3d::getProviderName,
+      .method("providerOptions", &PhPhysicsWorldComponent3d::providerOptions)
+      .property("providerName", &PhPhysicsWorldComponent3d::providerName,
                 &PhPhysicsWorldComponent3d::setProviderName)
       .meta(PhMeta::ProviderKind, "physics")
-      .meta("options_method", "getProviderOptions")
-      .property("settings", &PhPhysicsWorldComponent3d::getSettings,
+      .meta("options_method", "providerOptions")
+      .property("settings", &PhPhysicsWorldComponent3d::settings,
                 &PhPhysicsWorldComponent3d::setSettings)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Owned, PhVariant(true));

@@ -25,14 +25,14 @@ public:
   PhCameraFromPointsNode();
   ~PhCameraFromPointsNode() override;
 
-  int getWidth() const;
+  int width() const;
   void setWidth(int pixels);
-  int getHeight() const;
+  int height() const;
   void setHeight(int pixels);
   // Some places are wrong: what most agree on to within `tolerance` pixels.
-  bool getAllowStrays() const;
+  bool allowStrays() const;
   void setAllowStrays(bool allow);
-  float getTolerance() const;
+  float tolerance() const;
   void setTolerance(float pixels);
 
   void process() override;

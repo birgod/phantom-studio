@@ -27,7 +27,7 @@ public:
       s->detachNodeFromGroup(_groupId, _node.get());
   }
 
-  std::string getName() const override { return "Add Node"; }
+  std::string name() const override { return "Add Node"; }
 
   PhGraphNode *node() const { return _node.get(); }
 };

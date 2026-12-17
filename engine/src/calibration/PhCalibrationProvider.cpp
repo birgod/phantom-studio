@@ -16,7 +16,7 @@ constexpr const char *kNoProvider =
 // The provider asked: the default, or the first registered. Leased through
 // the question, so its plugin going meanwhile waits for it.
 PhProviderServer::Lease<PhCalibrationProvider> solver() {
-  auto *providers = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+  auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>();
   return providers ? providers->lease<PhCalibrationProvider>()
                    : PhProviderServer::Lease<PhCalibrationProvider>{};
 }

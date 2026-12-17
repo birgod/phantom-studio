@@ -25,22 +25,22 @@ public:
   PhOpticalFlowNode();
   ~PhOpticalFlowNode() override;
 
-  std::string getMethod() const;
+  std::string method() const;
   void setMethod(const std::string &method);
-  PhRef<PhResource> getModel() const;
+  PhRef<PhResource> model() const;
   void setModel(PhRef<PhResource> model);
   bool methodNeedsModel() const;
   std::string methodChoices() const;
   std::string modelChoices() const;
-  PhFlowQuality getQuality() const;
+  PhFlowQuality quality() const;
   void setQuality(PhFlowQuality quality);
-  PhFlowModelValues getModelValues() const;
+  PhFlowModelValues modelValues() const;
   void setModelValues(PhFlowModelValues values);
-  int getResolution() const;
+  int resolution() const;
   void setResolution(int pixels);
-  float getMaxMotion() const;
+  float maxMotion() const;
   void setMaxMotion(float widths);
-  PhFlowColours getColours() const;
+  PhFlowColours colours() const;
   void setColours(PhFlowColours colours);
 
   bool prepareJob() override;
@@ -59,9 +59,9 @@ public:
   PhFlowColorizeNode();
 
   // The motion in full colour, in the picture's widths; 0 the largest.
-  float getMaxMotion() const { return _maxMotion; }
+  float maxMotion() const { return _maxMotion; }
   void setMaxMotion(float widths);
-  PhFlowColours getColours() const { return _colours; }
+  PhFlowColours colours() const { return _colours; }
   void setColours(PhFlowColours colours);
 
   void process() override;
@@ -80,21 +80,21 @@ public:
   PhFlowStatsNode();
   ~PhFlowStatsNode() override;
 
-  float getRegionX() const;
+  float regionX() const;
   void setRegionX(float share);
-  float getRegionY() const;
+  float regionY() const;
   void setRegionY(float share);
-  float getRegionWidth() const;
+  float regionWidth() const;
   void setRegionWidth(float share);
-  float getRegionHeight() const;
+  float regionHeight() const;
   void setRegionHeight(float share);
-  float getThreshold() const;
+  float threshold() const;
   void setThreshold(float widths);
-  float getTrigger() const;
+  float trigger() const;
   void setTrigger(float share);
-  int getColumns() const;
+  int columns() const;
   void setColumns(int count);
-  int getRows() const;
+  int rows() const;
   void setRows(int count);
 
   void process() override;
@@ -115,22 +115,22 @@ public:
   PhTrackPointsNode();
   ~PhTrackPointsNode() override;
 
-  std::string getMethod() const;
+  std::string method() const;
   void setMethod(const std::string &method);
-  PhRef<PhResource> getModel() const;
+  PhRef<PhResource> model() const;
   void setModel(PhRef<PhResource> model);
   bool methodNeedsModel() const;
   std::string methodChoices() const;
   std::string modelChoices() const;
-  PhFlowQuality getQuality() const;
+  PhFlowQuality quality() const;
   void setQuality(PhFlowQuality quality);
-  int getWindow() const;
+  int window() const;
   void setWindow(int pixels);
-  int getLevels() const;
+  int levels() const;
   void setLevels(int count);
-  float getMaxError() const;
+  float maxError() const;
   void setMaxError(float pixels);
-  int getMinPoints() const;
+  int minPoints() const;
   void setMinPoints(int count);
 
   bool prepareJob() override;

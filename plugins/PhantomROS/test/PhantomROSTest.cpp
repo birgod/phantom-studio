@@ -223,7 +223,7 @@ TEST(RosConvert, PointCloudKeepsFinitePointsAndTheirColour) {
   std::string error;
   auto cloud = phRosPointCloud(msg, error);
   ASSERT_TRUE(cloud) << error;
-  ASSERT_EQ(cloud->getPointCount(), 1u);
+  ASSERT_EQ(cloud->pointCount(), 1u);
   PhVector3f position;
   ASSERT_TRUE(cloud->readPosition(0, position));
   EXPECT_FLOAT_EQ(position.y(), 2.0f);
@@ -258,13 +258,13 @@ TEST(RosDevice, ImpliedCameraInfoIsTheImagesSibling) {
 TEST(RosDevice, OffersTheTopicsItsNodesAreRemappedOnto) {
   PhRosDeviceResource device;
   device.setNodeArguments("-r image:=/cam/image");
-  EXPECT_TRUE(device.getRemappedTopics().empty()) << "no node, no topics";
+  EXPECT_TRUE(device.remappedTopics().empty()) << "no node, no topics";
   device.setNode("image_tools::Cam2Image");
   device.setNodeArguments(
       "-p burger_mode:=true -r image:=/cam/image -r __ns:=/robot "
       "-r __node:=camera -r info:=camera_info");
   device.setMoreNodes("# a comment\nother::Node --ros-args -r scan:=laser");
-  const auto topics = device.getRemappedTopics();
+  const auto topics = device.remappedTopics();
   ASSERT_EQ(topics.size(), 3u);
   EXPECT_EQ(topics[0], "/cam/image");
   EXPECT_EQ(topics[1], "/robot/camera_info");
@@ -362,7 +362,7 @@ TEST(RosDevice, OffersTheTopicsItsProcessesAreRemappedOnto) {
   device.setProcesses(
       "# off for now\n"
       "ros2 run image_tools cam2image --ros-args -r image:=/proc/image\n");
-  const auto topics = device.getRemappedTopics();
+  const auto topics = device.remappedTopics();
   ASSERT_EQ(topics.size(), 1u);
   EXPECT_EQ(topics[0], "/proc/image");
 }
@@ -460,14 +460,14 @@ TEST(RosTf, PosesTurnIntoTheScenesAxes) {
 
 TEST(RosDevice, DeclaresASensorPerTopic) {
   PhRosDeviceResource device;
-  EXPECT_TRUE(device.getSensors().empty());
+  EXPECT_TRUE(device.sensors().empty());
   device.setCameraTopic("/cam/image");
   device.setScanTopic("/scan");
-  ASSERT_EQ(device.getSensors().size(), 2u);
+  ASSERT_EQ(device.sensors().size(), 2u);
   EXPECT_TRUE(device.find<PhCameraSensor>("Camera"));
   EXPECT_TRUE(device.find<PhLaserScanSensor>("Scan"));
   device.setScanTopic("");
-  EXPECT_EQ(device.getSensors().size(), 1u);
+  EXPECT_EQ(device.sensors().size(), 1u);
 }
 
 // ── Against the installation ─────────────────────────────────────────────
@@ -528,7 +528,7 @@ TEST_F(RosRuntimeTest, RunsACameraNodeAsADevice) {
     frame = camera->latest();
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
-  const std::string status = device->getStatus().message;
+  const std::string status = device->status().message;
   device->disable();
   ASSERT_TRUE(frame) << "no frame; device status: " << status;
   ASSERT_TRUE(frame->image);
@@ -566,7 +566,7 @@ TEST_F(RosRuntimeTest, PlacesSensorsWhereTfSaysTheyAre) {
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
-  const std::string status = device->getStatus().message;
+  const std::string status = device->status().message;
   device->disable();
   EXPECT_NEAR(pose(2, 3), 0.5f, 1e-4f) << "device status: " << status;
   EXPECT_NEAR(pose(0, 3), 0.0f, 1e-4f);
@@ -619,7 +619,7 @@ TEST_F(RosRuntimeTest, RunsACommandAsAChildProcessAndEndsItWithTheDevice) {
   while (std::chrono::steady_clock::now() < deadline &&
          camera->frameCount() < 3)
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  const std::string status = device->getStatus().message;
+  const std::string status = device->status().message;
   EXPECT_GE(camera->frameCount(), 3u) << "device status: " << status;
   EXPECT_EQ(runningCount("cam2image"), before + 1);
 
@@ -656,7 +656,7 @@ TEST_F(RosRuntimeTest, RunsAPythonNodeAsAChildProcess) {
   bool appeared = false;
   while (std::chrono::steady_clock::now() < deadline && !(appeared = seen()))
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  const std::string status = device->getStatus().message;
+  const std::string status = device->status().message;
   // Asked before the process is stopped: its topic goes with it.
   device->disable();
   ASSERT_TRUE(appeared) << "device status: " << status;
@@ -687,8 +687,8 @@ TEST_F(RosRuntimeTest, PublishNodeReachesSubscribeNode) {
   ASSERT_TRUE(subscriber.findOutput("linear.x"));
   subscriber.loadNode();
   subscriber.process();
-  EXPECT_NE(subscriber.getStatus().find("subscribed"), std::string::npos)
-      << subscriber.getStatus();
+  EXPECT_NE(subscriber.status().find("subscribed"), std::string::npos)
+      << subscriber.status();
 
   PhRosPublishNode publisher;
   publisher.setTopic(topic);
@@ -698,8 +698,7 @@ TEST_F(RosRuntimeTest, PublishNodeReachesSubscribeNode) {
   publisher.findInput("message")->setValue(
       PhVariant(std::string(R"({"angular":{"z":-0.25}})")));
   publisher.findInput("linear.x")->setValue(PhVariant(1.5));
-  EXPECT_NE(publisher.getMessageTemplate().find("\"angular\""),
-            std::string::npos);
+  EXPECT_NE(publisher.messageTemplate().find("\"angular\""), std::string::npos);
 
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -711,7 +710,7 @@ TEST_F(RosRuntimeTest, PublishNodeReachesSubscribeNode) {
   }
   EXPECT_EQ(publisher.findOutput("error")->value().toString(), "");
   ASSERT_TRUE(subscriber.findOutput("linear.x")->value().isValid())
-      << publisher.getStatus() << " / " << subscriber.getStatus();
+      << publisher.status() << " / " << subscriber.status();
   EXPECT_DOUBLE_EQ(subscriber.findOutput("linear.x")->value().toReal(), 1.5);
   EXPECT_DOUBLE_EQ(subscriber.findOutput("angular.z")->value().toReal(), -0.25);
   EXPECT_NE(subscriber.findOutput("message")->value().toString().find(
@@ -754,7 +753,7 @@ TEST_F(RosRuntimeTest, SubscribeNodeReadsAnotherProcesssTopicOfAnyType) {
     subscriber.process(); // retries until the topic is in the graph
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }
-  const std::string status = subscriber.getStatus();
+  const std::string status = subscriber.status();
   subscriber.unloadNode();
   device->disable();
   ASSERT_TRUE(subscriber.findOutput("data")->value().isValid())
@@ -790,7 +789,7 @@ TEST_F(RosRuntimeTest, TfComponentMovesItsNodeToTheFrame) {
     follower->updateNodeContent();
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
-  const std::string status = follower->getStatus().message;
+  const std::string status = follower->status().message;
   follower->unloadNode();
   device->disable();
 
@@ -837,13 +836,13 @@ TEST_F(RosRuntimeTest, PublisherSendsAMapAndAPoseToRos) {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(20);
   while (std::chrono::steady_clock::now() < deadline &&
-         publisher.getStatus().severity != PhSeverity::Ok)
+         publisher.status().severity != PhSeverity::Ok)
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  ASSERT_EQ(publisher.getStatus().severity, PhSeverity::Ok)
-      << publisher.getStatus().message;
-  EXPECT_NE(publisher.getStatus().message.find("/ph_ros_publisher_test/pose"),
+  ASSERT_EQ(publisher.status().severity, PhSeverity::Ok)
+      << publisher.status().message;
+  EXPECT_NE(publisher.status().message.find("/ph_ros_publisher_test/pose"),
             std::string::npos)
-      << publisher.getStatus().message;
+      << publisher.status().message;
 
   std::mutex mutex;
   std::optional<PhRosValue> received;
@@ -873,7 +872,7 @@ TEST_F(RosRuntimeTest, PublisherSendsAMapAndAPoseToRos) {
   publisher.setPublishing(false);
 
   std::lock_guard lock(mutex);
-  ASSERT_TRUE(received) << publisher.getStatus().message;
+  ASSERT_TRUE(received) << publisher.status().message;
   const PhRosValue *info = received->field("info");
   ASSERT_TRUE(info);
   EXPECT_EQ(info->field("width")->asDouble(), 2.0);
@@ -961,7 +960,7 @@ TEST_F(RosRuntimeTest, PublisherSendsObjectsAsDetectionsAndMarkers) {
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
-  const std::string status = publisher.getStatus().message;
+  const std::string status = publisher.status().message;
   publisher.setPublishing(false);
 
   std::lock_guard lock(mutex);
@@ -1033,7 +1032,7 @@ TEST_F(RosRuntimeTest, OdometryTopicBecomesAPoseSensor) {
   }
   const auto latest = odometry->latest();
   device->disable();
-  ASSERT_TRUE(latest) << device->getStatus().message;
+  ASSERT_TRUE(latest) << device->status().message;
   EXPECT_TRUE(latest->position.isApprox(PhVector3f(0.0f, 0.0f, 2.0f), 1e-5f))
       << latest->position.transpose();
 }

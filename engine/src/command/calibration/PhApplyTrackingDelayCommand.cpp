@@ -25,10 +25,10 @@ void PhApplyTrackingDelayCommand::execute() {
     double seconds = 0.0;
     if (dynamic_cast<PhTrackedPoseComponent3d *>(component)) {
       has = meter->hasPoseDelay();
-      seconds = meter->getPoseDelay();
+      seconds = meter->poseDelay();
     } else if (dynamic_cast<PhTrackedLensComponent3d *>(component)) {
       has = meter->hasLensDelay();
-      seconds = meter->getLensDelay();
+      seconds = meter->lensDelay();
     }
     if (!has) {
       PH_LOG_WARN(
@@ -44,8 +44,8 @@ void PhApplyTrackingDelayCommand::execute() {
         component, "delay", PhVariant(std::max(seconds, 0.0)));
   }
   _set->execute();
-  _previousTarget = meter->getAppliedTo();
-  meter->setAppliedTo(component->getId());
+  _previousTarget = meter->appliedTo();
+  meter->setAppliedTo(component->id());
 }
 
 void PhApplyTrackingDelayCommand::undo() {

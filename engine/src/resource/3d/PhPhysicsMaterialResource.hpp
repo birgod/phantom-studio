@@ -18,26 +18,26 @@ public:
   PhPhysicsMaterialResource &
   operator=(const PhPhysicsMaterialResource &) = delete;
 
-  float getFriction() const;
+  float friction() const;
   void setFriction(float friction);
-  int getContactDimensions() const;
+  int contactDimensions() const;
   void setContactDimensions(int dimensions);
 
   // Resistance to spinning in place and to rolling, respectively. Zero on both
   // is a frictionless-rotation contact: a ball never stops rolling.
-  float getTorsionalFriction() const;
+  float torsionalFriction() const;
   void setTorsionalFriction(float friction);
-  float getRollingFriction() const;
+  float rollingFriction() const;
   void setRollingFriction(float friction);
 
-  float getRestitution() const;
+  float restitution() const;
   void setRestitution(float restitution);
 
-  float getDensity() const;
+  float density() const;
   void setDensity(float density);
 
   // Contact tuning for whichever backend runs this material. Serialized inline,
   // so a material keeps it without anyone authoring a separate asset.
-  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  PhRef<PhPhysicsSettingsResource> settings() const;
   void setSettings(PhRef<PhPhysicsSettingsResource> settings);
 };

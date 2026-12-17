@@ -45,11 +45,6 @@ struct PH_API PhTimelineTrack {
   // animate the same property of two objects. Empty, it animates nothing.
   std::string target;
   std::vector<PhTimelineClip> clips;
-
-  // By-value accessors for reflection (collection properties round-trip through
-  // getter/setter methods).
-  std::vector<PhTimelineClip> getClips() const { return clips; }
-  void setClips(std::vector<PhTimelineClip> c) { clips = std::move(c); }
 };
 
 /**
@@ -65,7 +60,6 @@ public:
   using Sample = PhAnimationClip::Sample;
 
   const std::vector<PhTimelineTrack> &tracks() const { return _tracks; }
-  std::vector<PhTimelineTrack> getTracks() const { return _tracks; }
   void setTracks(std::vector<PhTimelineTrack> tracks) {
     _tracks = std::move(tracks);
   }

@@ -98,10 +98,10 @@ struct PhForEachNode::Impl {
 
     Item item{next, nullptr, Clock::now(), 0};
     item.instance =
-        std::make_unique<PhGraphInstance>(body, node.getName(), std::move(run));
+        std::make_unique<PhGraphInstance>(body, node.name(), std::move(run));
     PhGraphInstance &instance = *item.instance;
-    auto *in = instance.node(node.inputAnchor()->getId());
-    const auto *out = instance.node(node.outputAnchor()->getId());
+    auto *in = instance.node(node.inputAnchor()->id());
+    const auto *out = instance.node(node.outputAnchor()->id());
     in->findOutput("item")->setValue((*items)[next]);
     in->findOutput("index")->setValue(PhVariant(static_cast<int64_t>(next)));
     for (const auto &[pin, value] : given)
@@ -130,7 +130,7 @@ struct PhForEachNode::Impl {
         end();
       }
     } else if (!isEnding) {
-      auto *out = instance.node(node.outputAnchor()->getId());
+      auto *out = instance.node(node.outputAnchor()->id());
       instance.graph().readInputs(*out);
       outcome.isKept =
           !isKeepWired || out->findInput("keep")->revision() != item.keeps;
@@ -147,11 +147,11 @@ struct PhForEachNode::Impl {
   }
 
   static void show(PhGraphContainer &container, const PhGraphInstance &of) {
-    for (auto *node : container.getNodes()) {
-      if (const auto *did = of.node(node->getId()))
-        for (auto *port : node->getOutputs())
+    for (auto *node : container.nodes()) {
+      if (const auto *did = of.node(node->id()))
+        for (auto *port : node->outputs())
           if (port->isData())
-            if (const auto *had = did->findPort(of.ownId(port->getId())))
+            if (const auto *had = did->findPort(of.ownId(port->id())))
               port->setValue(had->value());
       if (auto *group = dynamic_cast<PhContainerNode *>(node);
           group && group->ownsContents())
@@ -250,7 +250,7 @@ PhDiagnostic PhForEachNode::status() const {
                                    "\" is a pulse, which does not pass into "
                                    "an item or out of one.");
   // Where nothing runs by itself: a run, a Graph, a OneShot Graph Scene.
-  if (const auto *graph = getGraph();
+  if (const auto *graph = this->graph();
       graph &&
       (graph->execution() == PhGraphExecution::OneShot || graph->isModel() ||
        graph->run()) &&
@@ -316,7 +316,7 @@ void PhForEachNode::begin() {
   impl.body = PhArchive::object(
       {{"nodes", self["nodes"]}, {"connections", self["connections"]}});
   impl.gathered.push_back(
-      {"results", outputAnchor()->findInput("result")->getId()});
+      {"results", outputAnchor()->findInput("result")->id()});
   for (const auto &slot : interfaceSlots()) {
     const auto *outside = findPort(slot.externalPortId);
     if (slot.kind != PhGraphPortKind::Data || !outside)
@@ -324,7 +324,7 @@ void PhForEachNode::begin() {
     if (slot.direction == PhGraphPortDirection::Input)
       impl.given.emplace_back(slot.proxyPortId, outside->value());
     else
-      impl.gathered.push_back({outside->getName(), slot.proxyPortId});
+      impl.gathered.push_back({outside->name(), slot.proxyPortId});
   }
   impl.isKeepWired =
       isWired(*outputAnchor(), *outputAnchor()->findInput("keep"));

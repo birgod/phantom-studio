@@ -20,7 +20,7 @@ template <typename T> const T *readObject(const PhVariant &v) {
   keep = v.getAs<T>();
   if (keep)
     return keep.get();
-  return static_cast<const T *>(v.getRawPtr());
+  return static_cast<const T *>(v.rawPtr());
 }
 
 class Vec2Adapter : public PhAnimationValueAdapter {

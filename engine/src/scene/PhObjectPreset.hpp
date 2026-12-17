@@ -75,7 +75,7 @@ std::unique_ptr<NodeT> phMakePresetNode(const std::string &componentType) {
 template <typename Base>
 std::shared_ptr<Base> phCreateComponentInstance(const std::string &typeName) {
   auto *typeInfo = PhTypeRegistry::getTypeByName(typeName);
-  if (!typeInfo || typeInfo->getConstructorCount() == 0)
+  if (!typeInfo || typeInfo->constructorCount() == 0)
     return nullptr;
 
   auto *baseType = PhTypeRegistry::getType<Base>();
@@ -83,7 +83,7 @@ std::shared_ptr<Base> phCreateComponentInstance(const std::string &typeName) {
     return nullptr;
 
   auto variant = typeInfo->create();
-  auto sharedVoid = variant.getObjectRef();
+  auto sharedVoid = variant.objectRef();
   if (!sharedVoid)
     return nullptr;
 

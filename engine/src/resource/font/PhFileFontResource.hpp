@@ -10,7 +10,7 @@
 class PH_API PhFileFontResource : public PhFontResource {
 public:
   void setSourcePath(const std::string &path);
-  const std::string &getSourcePath() const;
+  const std::string &sourcePath() const;
 
   bool loadSource(const std::string &path) override;
 

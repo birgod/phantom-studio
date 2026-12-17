@@ -32,7 +32,7 @@ constexpr double kLongestStep = 1.0 / 20.0;
 constexpr double kStill = 1e-5;
 
 Eigen::Affine3d worldOf(const PhNode3d &node) {
-  return Eigen::Affine3d(node.getWorldMatrix().toEigen().cast<double>());
+  return Eigen::Affine3d(node.worldMatrix().toEigen().cast<double>());
 }
 
 // The rotation of a world matrix, its scale left out.
@@ -169,7 +169,7 @@ struct PhVrmSpringBoneComponent3d::Impl {
           tailAt = worldOf(*tail).translation();
         } else {
           // On past the end, the way the bone before it points.
-          const PhNode3d *parent = head->getParent();
+          const PhNode3d *parent = head->parent();
           Vec along = parent ? Vec(headAt - worldOf(*parent).translation())
                              : Vec(rotationOf(headWorld) * Vec::UnitY());
           if (along.norm() < 1e-9)
@@ -196,7 +196,7 @@ PhVrmSpringBoneComponent3d::~PhVrmSpringBoneComponent3d() {
   _impl->pose.release();
 }
 
-PhDiagnostic PhVrmSpringBoneComponent3d::getStatus() const {
+PhDiagnostic PhVrmSpringBoneComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -255,7 +255,7 @@ void PhVrmSpringBoneComponent3d::lateUpdateContent() {
 
 void PhVrmSpringBoneComponent3d::reset() { _impl->rest(); }
 
-const std::string &PhVrmSpringBoneComponent3d::getSolver() const {
+const std::string &PhVrmSpringBoneComponent3d::solver() const {
   return _impl->solver;
 }
 
@@ -267,11 +267,10 @@ void PhVrmSpringBoneComponent3d::setSolver(const std::string &solver) {
   notifyPropertyChanged("solver");
 }
 
-std::string PhVrmSpringBoneComponent3d::getSolverOptions() const {
+std::string PhVrmSpringBoneComponent3d::solverOptions() const {
   // The blank first line is VRM's own.
   std::string options;
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     for (const auto &name :
          providers->getNames(std::string(PhPhysicsProvider::kKind)))
       options += "\n" + name;
@@ -280,10 +279,10 @@ std::string PhVrmSpringBoneComponent3d::getSolverOptions() const {
 
 void PhVrmSpringBoneComponent3d::sway(double dt) {
   Impl &impl = *_impl;
-  PhNode3d *root = getNode();
+  PhNode3d *root = node();
   auto *component = root ? root->getComponent<PhVrmComponent3d>() : nullptr;
-  auto *container = component ? component->getModel().get() : nullptr;
-  const auto vrm = container ? container->getVrm() : nullptr;
+  auto *container = component ? component->model().get() : nullptr;
+  const auto vrm = container ? container->vrm() : nullptr;
   if (!vrm) {
     impl.letGo();
     impl.status.error("No VRM here: this goes on a VRM avatar's root.");
@@ -344,7 +343,7 @@ void PhVrmSpringBoneComponent3d::sway(double dt) {
     for (size_t j = 0; j < chain.joints.size(); ++j) {
       Joint &joint = chain.joints[j];
       PhNode3d *head = joint.head.get();
-      PhNode3d *parent = head->getParent();
+      PhNode3d *parent = head->parent();
       // From where the bones above it ended up this step.
       const Quat parentTurn =
           parent ? rotationOf(worldOf(*parent)) : Quat::Identity();
@@ -401,16 +400,16 @@ PH_REGISTRATION {
           PhMeta::Description,
           "Sways a VRM avatar's spring bones -- hair, a skirt, a tail -- "
           "as VRM's own verlet does, kept out of its colliders.")
-      .method("getSolverOptions", &PhVrmSpringBoneComponent3d::getSolverOptions)
+      .method("solverOptions", &PhVrmSpringBoneComponent3d::solverOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "solver",
-          [](const PhVrmSpringBoneComponent3d &c) { return c.getSolver(); },
+          [](const PhVrmSpringBoneComponent3d &c) { return c.solver(); },
           [](PhVrmSpringBoneComponent3d &c, const std::string &v) {
             c.setSolver(v);
           })
       .meta(PhMeta::ProviderKind, "physics")
-      .meta("options_method", "getSolverOptions")
+      .meta("options_method", "solverOptions")
       .meta(PhMeta::Description,
             "What sways the bones: empty for VRM's own verlet, as their author "
             "tuned them; a physics backend's bodies and joints, in its own "
@@ -424,6 +423,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .meta(PhMeta::Description,
             "Sways the bones on by dt seconds; 0 holds them where they are.")
-      .readonly_property("status", &PhVrmSpringBoneComponent3d::getStatus)
+      .readonly_property("status", &PhVrmSpringBoneComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

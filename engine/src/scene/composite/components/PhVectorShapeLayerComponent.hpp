@@ -32,18 +32,17 @@ public:
   operator=(const PhVectorShapeLayerComponent &) = delete;
 
   const PhVectorShape2d &vectorShape() const;
-  PhVectorShape2d getVectorShape() const;
   void setVectorShape(PhVectorShape2d m);
 
-  PhColor getFillColor() const;
+  PhColor fillColor() const;
   void setFillColor(const PhColor &c);
 
   // Flat inspector accessors (the mask object carries the outline + fade).
-  PhSplineInterpolation getInterpolation() const;
+  PhSplineInterpolation interpolation() const;
   void setInterpolation(PhSplineInterpolation i);
-  float getFadeWidth() const;
+  float fadeWidth() const;
   void setFadeWidth(float w);
-  float getFadeGamma() const;
+  float fadeGamma() const;
   void setFadeGamma(float gamma);
 
   // A drawn shape covers the canvas it is on: its outline lives in the node's

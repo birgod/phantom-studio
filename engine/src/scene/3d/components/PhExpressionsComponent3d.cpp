@@ -50,7 +50,7 @@ PhMorphTargetsComponent3d *morphsOf(PhNode3d *node) {
 
 } // namespace
 
-PhRef<PhSensorSourceResource> PhExpressionsComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhExpressionsComponent3d::device() const {
   return _impl->device.shared();
 }
 void PhExpressionsComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
@@ -60,7 +60,7 @@ void PhExpressionsComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("device");
 }
 
-const std::string &PhExpressionsComponent3d::getSensor() const {
+const std::string &PhExpressionsComponent3d::sensor() const {
   return _impl->sensor;
 }
 void PhExpressionsComponent3d::setSensor(const std::string &name) {
@@ -70,14 +70,13 @@ void PhExpressionsComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhExpressionsComponent3d::getSensorListStr() const {
+std::string PhExpressionsComponent3d::sensorListStr() const {
   auto *device = _impl->device.get();
   return device ? device->getSensorListStr(PhExpressionFrame::kKind)
                 : std::string();
 }
 
-std::map<std::string, std::string>
-PhExpressionsComponent3d::getTargets() const {
+std::map<std::string, std::string> PhExpressionsComponent3d::targets() const {
   return _impl->targets;
 }
 void PhExpressionsComponent3d::setTargets(
@@ -86,13 +85,13 @@ void PhExpressionsComponent3d::setTargets(
   notifyPropertyChanged("targets");
 }
 
-double PhExpressionsComponent3d::getWeight() const { return _impl->weight; }
+double PhExpressionsComponent3d::weight() const { return _impl->weight; }
 void PhExpressionsComponent3d::setWeight(double weight) {
   _impl->weight = std::clamp(weight, 0.0, 1.0);
   notifyPropertyChanged("weight");
 }
 
-PhDiagnostic PhExpressionsComponent3d::getStatus() const {
+PhDiagnostic PhExpressionsComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -103,7 +102,7 @@ bool PhExpressionsComponent3d::hasLiveContent() const {
 void PhExpressionsComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
-  PhMorphTargetsComponent3d *morphs = morphsOf(getNode());
+  PhMorphTargetsComponent3d *morphs = morphsOf(node());
   const auto letGo = [&](PhDiagnostic why) {
     if (morphs && impl.driving)
       morphs->setLiveWeights({});
@@ -125,7 +124,7 @@ void PhExpressionsComponent3d::onUpdateContent() {
 
   // The mesh's targets, to match the expressions' names against.
   std::vector<std::string> names;
-  for (const auto &[name, weight] : morphs->getWeights())
+  for (const auto &[name, weight] : morphs->weights())
     names.push_back(name);
   std::map<std::string, double> live;
   size_t matched = 0;
@@ -163,7 +162,7 @@ void PhExpressionsComponent3d::onUpdateContent() {
 void PhExpressionsComponent3d::onLoad() { PhComponent3d::onLoad(); }
 
 void PhExpressionsComponent3d::onUnload() {
-  if (auto *morphs = morphsOf(getNode()); morphs && _impl->driving)
+  if (auto *morphs = morphsOf(node()); morphs && _impl->driving)
     morphs->setLiveWeights({});
   _impl->driving = false;
   PhComponent3d::onUnload();
@@ -172,7 +171,7 @@ void PhExpressionsComponent3d::onUnload() {
 void PhExpressionsComponent3d::onEnabledChanged(bool enabled) {
   if (enabled)
     return;
-  if (auto *morphs = morphsOf(getNode()); morphs && _impl->driving)
+  if (auto *morphs = morphsOf(node()); morphs && _impl->driving)
     morphs->setLiveWeights({});
   _impl->driving = false;
 }
@@ -185,32 +184,32 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Geometry")
       .type_meta(PhMeta::RequiresComponents, "MorphTargetsComponent3d")
       .type_meta(PhMeta::Unique, true)
-      .property("device", &PhExpressionsComponent3d::getDevice,
+      .property("device", &PhExpressionsComponent3d::device,
                 &PhExpressionsComponent3d::setDevice)
       .meta(PhMeta::Description,
             "The device whose expressions move the blend shapes: a face "
             "tracker, a VMC performer app.")
-      .method("getSensorListStr", &PhExpressionsComponent3d::getSensorListStr)
+      .method("sensorListStr", &PhExpressionsComponent3d::sensorListStr)
       .property(
           "sensor",
-          [](const PhExpressionsComponent3d &c) { return c.getSensor(); },
+          [](const PhExpressionsComponent3d &c) { return c.sensor(); },
           [](PhExpressionsComponent3d &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "The device's Expressions sensor. Empty: its first.")
-      .property("targets", &PhExpressionsComponent3d::getTargets,
+      .property("targets", &PhExpressionsComponent3d::targets,
                 &PhExpressionsComponent3d::setTargets)
       .meta(PhMeta::Description,
             "An expression's blend shape where it is not the one of the same "
             "name (case aside): \"A\" -> \"Fcl_MTH_A\". An empty target leaves "
             "the expression out.")
-      .property("weight", &PhExpressionsComponent3d::getWeight,
+      .property("weight", &PhExpressionsComponent3d::weight,
                 &PhExpressionsComponent3d::setWeight)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description, "How much of each expression shows.")
-      .readonly_property("status", &PhExpressionsComponent3d::getStatus)
+      .readonly_property("status", &PhExpressionsComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

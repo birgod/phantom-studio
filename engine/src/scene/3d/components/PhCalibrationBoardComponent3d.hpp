@@ -25,7 +25,7 @@ public:
   PhCalibrationBoardComponent3d();
   ~PhCalibrationBoardComponent3d() override;
 
-  PhRef<PhCalibrationBoardResource> getBoard() const;
+  PhRef<PhCalibrationBoardResource> board() const;
   void setBoard(PhRef<PhCalibrationBoardResource> board);
 
   void renderGizmo(const PhEditorDrawContext &context) override;

@@ -14,9 +14,9 @@ enum class PhZmqReceivePattern : int { Subscribe, Pull };
 // edit or a second after it could not be.
 class PhZmqNode : public PhGraphNode {
 public:
-  const std::string &getEndpoint() const { return _endpoint; }
+  const std::string &endpoint() const { return _endpoint; }
   void setEndpoint(const std::string &endpoint);
-  bool getBind() const { return _bind; }
+  bool bind() const { return _bind; }
   void setBind(bool bind);
 
   void onStart() override;
@@ -24,7 +24,7 @@ public:
 
 protected:
   PhZmqNode(const char *name, std::string endpoint, bool bind);
-  virtual PhZmqPattern pattern() const = 0;
+  virtual PhZmqPattern socketPattern() const = 0;
   virtual bool afterOpen(std::string &) { return true; }
   // Opens it if it is not; false (and `error` said) while it cannot be.
   bool ready();
@@ -47,12 +47,12 @@ private:
 class PhZmqSendNode : public PhZmqNode {
 public:
   PhZmqSendNode();
-  PhZmqSendPattern getPattern() const { return _pattern; }
+  PhZmqSendPattern pattern() const { return _pattern; }
   void setPattern(PhZmqSendPattern pattern);
   void process() override;
 
 protected:
-  PhZmqPattern pattern() const override;
+  PhZmqPattern socketPattern() const override;
 
 private:
   PhZmqSendPattern _pattern = PhZmqSendPattern::Publish;
@@ -66,16 +66,16 @@ private:
 class PhZmqReceiveNode : public PhZmqNode {
 public:
   PhZmqReceiveNode();
-  PhZmqReceivePattern getPattern() const { return _pattern; }
+  PhZmqReceivePattern pattern() const { return _pattern; }
   void setPattern(PhZmqReceivePattern pattern);
-  const std::string &getSubscribe() const { return _subscribe; }
+  const std::string &subscribe() const { return _subscribe; }
   void setSubscribe(const std::string &prefix);
-  bool getQueue() const { return _queue; }
+  bool queue() const { return _queue; }
   void setQueue(bool queue);
   void process() override;
 
 protected:
-  PhZmqPattern pattern() const override;
+  PhZmqPattern socketPattern() const override;
   bool afterOpen(std::string &error) override;
 
 private:
@@ -91,13 +91,13 @@ private:
 class PhZmqRequestNode : public PhZmqNode {
 public:
   PhZmqRequestNode();
-  float getTimeout() const { return _timeout; }
+  float timeout() const { return _timeout; }
   void setTimeout(float seconds);
   void onStart() override;
   void process() override;
 
 protected:
-  PhZmqPattern pattern() const override { return PhZmqPattern::Request; }
+  PhZmqPattern socketPattern() const override { return PhZmqPattern::Request; }
 
 private:
   float _timeout = 2.0f;
@@ -113,13 +113,13 @@ private:
 class PhZmqReplyNode : public PhZmqNode {
 public:
   PhZmqReplyNode();
-  float getTimeout() const { return _timeout; }
+  float timeout() const { return _timeout; }
   void setTimeout(float seconds);
   void onStart() override;
   void process() override;
 
 protected:
-  PhZmqPattern pattern() const override { return PhZmqPattern::Reply; }
+  PhZmqPattern socketPattern() const override { return PhZmqPattern::Reply; }
 
 private:
   void answer();

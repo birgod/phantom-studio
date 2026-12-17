@@ -35,5 +35,5 @@ public:
       container->addConnection(_conn);
   }
 
-  std::string getName() const override { return "Disconnect"; }
+  std::string name() const override { return "Disconnect"; }
 };

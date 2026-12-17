@@ -25,7 +25,7 @@ void PhValueNode::setValue(double value) {
 }
 
 void PhValueNode::process() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs.front()->setValue(_impl->value);
 }

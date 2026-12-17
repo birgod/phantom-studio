@@ -66,22 +66,21 @@ PhScene2dArchive::instantiatePrefab(const std::string &path) {
 
 PhArchive PhScene2dArchive::saveScene(const PhScene2d &scene,
                                       PhArchiveRefTable *refsOut) {
-  return PhSceneNodeArchive::saveScene(scene,
-                                       PhTypeRegistry::getType<PhScene2d>(),
-                                       *scene.getRootNode(), refsOut);
+  return PhSceneNodeArchive::saveScene(
+      scene, PhTypeRegistry::getType<PhScene2d>(), *scene.rootNode(), refsOut);
 }
 
 bool PhScene2dArchive::loadScene(PhScene2d &scene, const PhArchive &node,
                                  PhAssetServer *as) {
   return PhSceneNodeArchive::loadScene(
-      scene, PhTypeRegistry::getType<PhScene2d>(), *scene.getRootNode(), node,
+      scene, PhTypeRegistry::getType<PhScene2d>(), *scene.rootNode(), node,
       makeNode2d, nullptr, as);
 }
 
 bool PhScene2dArchive::restoreScene(PhScene2d &scene, const PhArchive &node,
                                     const PhArchiveRefTable *refsIn) {
   return PhSceneNodeArchive::restoreScene(
-      scene, PhTypeRegistry::getType<PhScene2d>(), *scene.getRootNode(), node,
+      scene, PhTypeRegistry::getType<PhScene2d>(), *scene.rootNode(), node,
       makeNode2d, refsIn);
 }
 

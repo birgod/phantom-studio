@@ -121,7 +121,7 @@ bool PhRectPickContext::mayOverlap(const PhAABB &box) const {
 PhComponent3d::PhComponent3d() = default;
 PhComponent3d::~PhComponent3d() = default;
 
-PhNode3d *PhComponent3d::getNode() const {
+PhNode3d *PhComponent3d::node() const {
   return static_cast<PhNode3d *>(ownerNode());
 }
 
@@ -129,7 +129,7 @@ void PhComponent3d::onOwnerChanged() { notifyPropertyChanged("node"); }
 
 PhTransformf &PhComponent3d::transform() {
   static thread_local PhTransformf dummy;
-  auto *node = getNode();
+  auto *node = this->node();
   if (!node)
     return dummy;
   return node->transform();
@@ -137,7 +137,7 @@ PhTransformf &PhComponent3d::transform() {
 
 const PhTransformf &PhComponent3d::transform() const {
   static thread_local PhTransformf dummy;
-  auto *node = getNode();
+  auto *node = this->node();
   if (!node)
     return dummy;
   return node->transform();
@@ -156,6 +156,5 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "3D")
       .scriptable()
       .base_class<PhComponent>()
-      .readonly_property("node", &PhComponent3d::getNode)
-      .method("getNode", &PhComponent3d::getNode);
+      .readonly_property("node", &PhComponent3d::node);
 }

@@ -600,7 +600,7 @@ void PhRealsenseDeviceResource::applyLiveCameraSettings(PhDepthCamera &camera) {
   static_cast<Session &>(camera).apply(options);
 }
 
-bool PhRealsenseDeviceResource::getEmitterEnabled() const {
+bool PhRealsenseDeviceResource::emitterEnabled() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->options.emitterEnabled;
 }
@@ -616,7 +616,7 @@ void PhRealsenseDeviceResource::setEmitterEnabled(bool enabled) {
   notifyPropertyChanged("emitterEnabled");
 }
 
-bool PhRealsenseDeviceResource::getSteadyColorRate() const {
+bool PhRealsenseDeviceResource::steadyColorRate() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->options.steadyColorRate;
 }
@@ -632,7 +632,7 @@ void PhRealsenseDeviceResource::setSteadyColorRate(bool steady) {
   notifyPropertyChanged("steadyColorRate");
 }
 
-float PhRealsenseDeviceResource::getLaserPower() const {
+float PhRealsenseDeviceResource::laserPower() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->options.laserPower;
 }
@@ -657,12 +657,11 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .property("emitterEnabled", &PhRealsenseDeviceResource::getEmitterEnabled,
+      .property("emitterEnabled", &PhRealsenseDeviceResource::emitterEnabled,
                 &PhRealsenseDeviceResource::setEmitterEnabled)
-      .property("laserPower", &PhRealsenseDeviceResource::getLaserPower,
+      .property("laserPower", &PhRealsenseDeviceResource::laserPower,
                 &PhRealsenseDeviceResource::setLaserPower)
-      .property("steadyColorRate",
-                &PhRealsenseDeviceResource::getSteadyColorRate,
+      .property("steadyColorRate", &PhRealsenseDeviceResource::steadyColorRate,
                 &PhRealsenseDeviceResource::setSteadyColorRate)
       .meta(PhMeta::Description,
             "Keep the colour camera at its frame rate in a dim room, rather "

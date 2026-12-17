@@ -66,7 +66,7 @@ class PhPointCloud;
 // forward, and a camera node looks down its +z, so a point cloud meant to be
 // shown under a node is mirrored into that instead: what the sensor saw to the
 // right and above stays to the right and above. Which one a result is in is
-// recorded on it (PhPointCloud::getSensorToLocal).
+// recorded on it (PhPointCloud::sensorToLocal).
 enum class PhSensorAxes : uint8_t {
   Optical, // x right, y down, z forward (a scanner: its own x forward, y left)
   Scene,   // x right, y up, z forward: a camera node's axes

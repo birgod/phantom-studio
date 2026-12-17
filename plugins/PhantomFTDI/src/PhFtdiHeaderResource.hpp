@@ -18,10 +18,10 @@ public:
 
   // The part, by its id (the EEPROM serial, or "usb:bus:address"). Empty
   // takes the first one attached.
-  std::string getDevice() const;
+  std::string device() const;
   void setDevice(const std::string &id);
   // "id\tname" per attached part, for the property's dropdown.
-  std::string getDeviceListStr() const;
+  std::string deviceListStr() const;
 
 protected:
   std::vector<PhPinInfo> pinMap() const override;

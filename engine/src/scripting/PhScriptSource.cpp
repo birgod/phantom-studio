@@ -9,7 +9,7 @@ const std::string kEmpty;
 
 std::string PhScriptSource::moduleId() const {
   if (const auto *resource = asset.get())
-    return "asset:" + resource->getId();
+    return "asset:" + resource->id();
   return {};
 }
 
@@ -38,7 +38,7 @@ PhScriptSource &PhScriptSource::operator=(const PhScriptSource &other) {
 
 bool PhScriptSource::empty() const { return sourceCode().empty(); }
 
-PhRef<PhScriptResource> PhScriptSource::getAsset() const {
+PhRef<PhScriptResource> PhScriptSource::assetRef() const {
   return asset.shared();
 }
 
@@ -55,7 +55,7 @@ PH_REGISTRATION {
   PhType<PhScriptSource>("ScriptSource")
       .module("Scripting")
       .constructor<>()
-      .property("asset", &PhScriptSource::getAsset, &PhScriptSource::setAsset)
+      .property("asset", &PhScriptSource::assetRef, &PhScriptSource::setAsset)
       .meta(PhMeta::Description, "The script asset the object runs.")
       .property(
           "className", [](const PhScriptSource &s) { return s.className; },

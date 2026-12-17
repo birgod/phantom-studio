@@ -120,7 +120,7 @@ TEST_F(PhAgentGraphToolTest, AnAgentRunsAGraphAndIsAnsweredWithItsOutputs) {
   EXPECT_EQ(tool->status().severity, PhSeverity::Info);
   tool->setAsset(saveWork(0.05));
   EXPECT_EQ(tool->status().severity, PhSeverity::Ok) << tool->status().message;
-  EXPECT_EQ(tool->getName(), "Go To Dock");
+  EXPECT_EQ(tool->name(), "Go To Dock");
   const auto described = tool->tool({});
   ASSERT_TRUE(described);
   provider->tool = described->name;
@@ -156,7 +156,7 @@ TEST_F(PhAgentGraphToolTest, StoppingTheAgentEndsWhatItRuns) {
 }
 
 TEST_F(PhAgentGraphToolTest, OnlyAGraphIsATool) {
-  auto &assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
   ASSERT_TRUE(assets.createAsset("GraphScene", "assets://Main.asset"));
   tool->setAsset("assets://Main.asset");
   EXPECT_EQ(tool->status().severity, PhSeverity::Error);

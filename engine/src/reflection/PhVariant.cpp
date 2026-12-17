@@ -14,7 +14,7 @@
 // 16 x 16 instantiations for the arithmetic -- is paid here once, not in each
 // of the hundreds of files that hold a PhVariant.
 
-const std::type_info &PhVariant::getTypeInfo() const {
+const std::type_info &PhVariant::typeInfo() const {
   return std::visit(
       [](auto &&arg) -> const std::type_info & {
         using T = std::decay_t<decltype(arg)>;
@@ -31,8 +31,8 @@ const std::type_info &PhVariant::getTypeInfo() const {
       _value);
 }
 
-std::type_index PhVariant::getTypeIndex() const {
-  return std::type_index(getTypeInfo());
+std::type_index PhVariant::typeIndex() const {
+  return std::type_index(typeInfo());
 }
 
 bool PhVariant::toBool() const { return getValue<bool>(); }
@@ -147,7 +147,7 @@ bool PhVariant::canConvertTo(const std::type_info &type) const {
     return false;
   if (type == typeid(PhVariant))
     return true;
-  if (getTypeInfo() == type)
+  if (typeInfo() == type)
     return true;
 
   const bool targetNumeric =
@@ -159,7 +159,7 @@ bool PhVariant::canConvertTo(const std::type_info &type) const {
   if (!targetNumeric)
     return false;
 
-  switch (getValueType()) {
+  switch (valueType()) {
   case ValueType::INT8:
   case ValueType::INT16:
   case ValueType::INT32:

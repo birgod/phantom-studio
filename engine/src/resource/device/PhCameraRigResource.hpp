@@ -39,44 +39,44 @@ public:
   PhCameraRigResource();
   ~PhCameraRigResource() override;
 
-  std::vector<std::shared_ptr<PhSensorSourceResource>> getCameras() const;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> cameras() const;
   void setCameras(
       const std::vector<std::shared_ptr<PhSensorSourceResource>> &cameras);
-  std::vector<std::shared_ptr<PhLensCalibratorResource>> getLenses() const;
+  std::vector<std::shared_ptr<PhLensCalibratorResource>> lenses() const;
   void setLenses(
       const std::vector<std::shared_ptr<PhLensCalibratorResource>> &lenses);
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
-  PhRef<PhCalibrationBoardResource> getBoard() const;
+  PhRef<PhCalibrationBoardResource> board() const;
   void setBoard(PhRef<PhCalibrationBoardResource> board);
-  float getTolerance() const;
+  float tolerance() const;
   void setTolerance(float degrees);
 
-  PhEnvironmentLayout getLayout() const;
+  PhEnvironmentLayout layout() const;
   void setLayout(PhEnvironmentLayout layout);
-  int getOutputHeight() const;
+  int outputHeight() const;
   void setOutputHeight(int pixels);
   // Euler degrees, as a node's rotation has them.
-  PhVector3f getOrientation() const;
+  PhVector3f orientation() const;
   void setOrientation(const PhVector3f &degrees);
-  float getMaxAngle() const;
+  float maxAngle() const;
   void setMaxAngle(float degrees);
-  float getSeamSharpness() const;
+  float seamSharpness() const;
   void setSeamSharpness(float sharpness);
-  bool getMatchExposure() const;
+  bool matchExposure() const;
   void setMatchExposure(bool match);
 
   // What was captured: for each place, the two cameras and the pixel in each.
-  std::vector<float> getMatches() const;
+  std::vector<float> matches() const;
   void setMatches(const std::vector<float> &matches);
   // Width and height of each camera's picture when captured.
-  std::vector<int> getPictureSizes() const;
+  std::vector<int> pictureSizes() const;
   void setPictureSizes(const std::vector<int> &sizes);
   // w, x, y, z of each camera (rig from camera), the first camera's frame being
   // the rig's. Empty until solved.
-  std::vector<float> getRotations() const;
+  std::vector<float> rotations() const;
   void setRotations(const std::vector<float> &rotations);
 
   // On a thread of their own, the status saying how it went; `done`, if given,
@@ -93,8 +93,8 @@ public:
   bool isSolved() const;
 
   // What came of each overlap in the last solve, a line each.
-  std::string getReport() const;
-  float getRmsDegrees() const;
+  std::string report() const;
+  float rmsDegrees() const;
 
 protected:
   void onEnable() override;

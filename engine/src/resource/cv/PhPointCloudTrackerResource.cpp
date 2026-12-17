@@ -51,7 +51,7 @@ std::shared_ptr<PhSensor> pointsOf(const PhSensorSourceResource &device,
                                    const std::string &name) {
   std::shared_ptr<PhSensor> best;
   int bestRank = 99;
-  for (const auto &sensor : device.getSensors()) {
+  for (const auto &sensor : device.sensors()) {
     if (!sensor || !sensor->hasPoints() ||
         sensor->kind() == PhObjectFrame::kKind ||
         sensor->kind() == PhSkeletonFrame::kKind)
@@ -106,10 +106,10 @@ struct Transform {
 
 // Each point of a cloud, in whatever layout it has.
 template <typename F> void eachPoint(const PhPointCloud &cloud, F &&f) {
-  const uint32_t count = cloud.getPointCount();
+  const uint32_t count = cloud.pointCount();
   if (cloud.isPacked()) {
     const auto *points = reinterpret_cast<const PhPointCloud::PackedPoint *>(
-        cloud.getPointData().data());
+        cloud.pointData().data());
     for (uint32_t i = 0; i < count; ++i)
       f(points[i].position);
     return;
@@ -156,7 +156,7 @@ struct PhPointCloudTrackerResource::Impl {
   std::atomic<bool> learning{false};
 
   void say(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   // Height, tilt and roll from each source's floor, written into the
@@ -174,10 +174,10 @@ struct PhPointCloudTrackerResource::Impl {
     std::string report;
     int found = 0;
     for (size_t i = 0; i < sensors.size(); ++i) {
-      if (!sensors[i] || !clouds[i] || clouds[i]->getPointCount() == 0)
+      if (!sensors[i] || !clouds[i] || clouds[i]->pointCount() == 0)
         continue;
       const Transform toDevice(sensors[i]->toDevice());
-      const uint32_t count = clouds[i]->getPointCount();
+      const uint32_t count = clouds[i]->pointCount();
       const uint32_t every =
           std::max<uint32_t>(1, count / static_cast<uint32_t>(kFloorPoints));
       std::vector<PhVector3f> sample;
@@ -258,7 +258,7 @@ struct PhPointCloudTrackerResource::Impl {
         high = areaMax;
         for (const auto &zone : zones)
           if (zone)
-            zoneList.push_back(zone->getZone());
+            zoneList.push_back(zone->zone());
         mapShows = mapView;
         bottom = lowest;
         top = highest;
@@ -652,7 +652,7 @@ PhPointCloudTrackerResource::PhPointCloudTrackerResource()
 PhPointCloudTrackerResource::~PhPointCloudTrackerResource() { stopWorker(); }
 
 std::vector<std::shared_ptr<PhSensorSourceResource>>
-PhPointCloudTrackerResource::getSources() const {
+PhPointCloudTrackerResource::sources() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->sources;
 }
@@ -668,13 +668,13 @@ void PhPointCloudTrackerResource::setSources(
   notifyPropertyChanged("sources");
 }
 
-std::string PhPointCloudTrackerResource::getSensorListStr() const {
+std::string PhPointCloudTrackerResource::sensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   for (const auto &source : _impl->sources) {
     if (!source)
       continue;
     std::string list;
-    for (const auto &sensor : source->getSensors()) {
+    for (const auto &sensor : source->sensors()) {
       if (!sensor->hasPoints() || sensor->kind() == PhObjectFrame::kKind ||
           sensor->kind() == PhSkeletonFrame::kKind)
         continue;
@@ -687,7 +687,7 @@ std::string PhPointCloudTrackerResource::getSensorListStr() const {
   return {};
 }
 
-const std::string &PhPointCloudTrackerResource::getSensor() const {
+const std::string &PhPointCloudTrackerResource::sensor() const {
   return _impl->sensor;
 }
 
@@ -700,7 +700,7 @@ void PhPointCloudTrackerResource::setSensor(const std::string &name) {
 }
 
 #define PH_CLOUD_TRACKER_VALUE(Type, Name, SetType, member, property, value)   \
-  Type PhPointCloudTrackerResource::get##Name() const {                        \
+  Type PhPointCloudTrackerResource::property() const {                         \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member;                                                      \
   }                                                                            \
@@ -709,61 +709,61 @@ void PhPointCloudTrackerResource::setSensor(const std::string &name) {
       std::lock_guard lock(_impl->mutex);                                      \
       _impl->member = value;                                                   \
     }                                                                          \
-    notifyPropertyChanged(property);                                           \
+    notifyPropertyChanged(#property);                                          \
   }
 
-PH_CLOUD_TRACKER_VALUE(int, Stride, int, stride, "stride",
+PH_CLOUD_TRACKER_VALUE(int, Stride, int, stride, stride,
                        std::clamp(given, 1, 16))
 PH_CLOUD_TRACKER_VALUE(std::vector<PhVector3f>, Positions,
-                       const std::vector<PhVector3f> &, positions, "positions",
+                       const std::vector<PhVector3f> &, positions, positions,
                        given)
 PH_CLOUD_TRACKER_VALUE(std::vector<PhVector3f>, Rotations,
-                       const std::vector<PhVector3f> &, rotations, "rotations",
+                       const std::vector<PhVector3f> &, rotations, rotations,
                        given)
-PH_CLOUD_TRACKER_VALUE(float, Lowest, float, lowest, "lowest",
+PH_CLOUD_TRACKER_VALUE(float, Lowest, float, lowest, lowest,
                        std::max(given, 0.0f))
-PH_CLOUD_TRACKER_VALUE(float, Highest, float, highest, "highest",
+PH_CLOUD_TRACKER_VALUE(float, Highest, float, highest, highest,
                        std::max(given, 0.01f))
 PH_CLOUD_TRACKER_VALUE(PhVector2f, AreaMin, const PhVector2f &, areaMin,
-                       "areaMin", given)
+                       areaMin, given)
 PH_CLOUD_TRACKER_VALUE(PhVector2f, AreaMax, const PhVector2f &, areaMax,
-                       "areaMax", given)
+                       areaMax, given)
 PH_CLOUD_TRACKER_VALUE(
     std::vector<std::shared_ptr<PhTrackingZoneResource>>, Zones,
-    const std::vector<std::shared_ptr<PhTrackingZoneResource>> &, zones,
-    "zones", given)
+    const std::vector<std::shared_ptr<PhTrackingZoneResource>> &, zones, zones,
+    given)
 PH_CLOUD_TRACKER_VALUE(PhTrackingMapView, MapView, PhTrackingMapView, mapView,
-                       "mapView", given)
-PH_CLOUD_TRACKER_VALUE(float, CellSize, float, cellSize, "cellSize",
+                       mapView, given)
+PH_CLOUD_TRACKER_VALUE(float, CellSize, float, cellSize, cellSize,
                        std::max(given, 0.005f))
-PH_CLOUD_TRACKER_VALUE(int, FewestPoints, int, fewestPoints, "fewestPoints",
+PH_CLOUD_TRACKER_VALUE(int, FewestPoints, int, fewestPoints, fewestPoints,
                        std::max(given, 1))
 PH_CLOUD_TRACKER_VALUE(float, GroupDistance, float, groupDistance,
-                       "groupDistance", std::max(given, 0.001f))
+                       groupDistance, std::max(given, 0.001f))
 PH_CLOUD_TRACKER_VALUE(float, SmallestObject, float, smallestObject,
-                       "smallestObject", std::max(given, 0.0f))
+                       smallestObject, std::max(given, 0.0f))
 PH_CLOUD_TRACKER_VALUE(float, LargestObject, float, largestObject,
-                       "largestObject", std::max(given, 0.0f))
+                       largestObject, std::max(given, 0.0f))
 PH_CLOUD_TRACKER_VALUE(float, TrackDistance, float, options.trackDistance,
-                       "trackDistance", std::max(given, 0.001f))
-PH_CLOUD_TRACKER_VALUE(float, AppearTime, float, options.appearTime,
-                       "appearTime", std::max(given, 0.0f))
-PH_CLOUD_TRACKER_VALUE(float, LostTime, float, options.lostTime, "lostTime",
+                       trackDistance, std::max(given, 0.001f))
+PH_CLOUD_TRACKER_VALUE(float, AppearTime, float, options.appearTime, appearTime,
                        std::max(given, 0.0f))
-PH_CLOUD_TRACKER_VALUE(float, StopSpeed, float, options.stopSpeed, "stopSpeed",
+PH_CLOUD_TRACKER_VALUE(float, LostTime, float, options.lostTime, lostTime,
                        std::max(given, 0.0f))
-PH_CLOUD_TRACKER_VALUE(float, SettleTime, float, options.settleTime,
-                       "settleTime", std::max(given, 0.0f))
-PH_CLOUD_TRACKER_VALUE(float, StopTime, float, options.stopTime, "stopTime",
+PH_CLOUD_TRACKER_VALUE(float, StopSpeed, float, options.stopSpeed, stopSpeed,
+                       std::max(given, 0.0f))
+PH_CLOUD_TRACKER_VALUE(float, SettleTime, float, options.settleTime, settleTime,
+                       std::max(given, 0.0f))
+PH_CLOUD_TRACKER_VALUE(float, StopTime, float, options.stopTime, stopTime,
                        std::max(given, 0.0f))
 PH_CLOUD_TRACKER_VALUE(float, MeasurementNoise, float, options.measurementNoise,
-                       "measurementNoise", std::max(given, 0.0001f))
-PH_CLOUD_TRACKER_VALUE(float, Manoeuvre, float, options.manoeuvre, "manoeuvre",
+                       measurementNoise, std::max(given, 0.0001f))
+PH_CLOUD_TRACKER_VALUE(float, Manoeuvre, float, options.manoeuvre, manoeuvre,
                        std::max(given, 0.001f))
 PH_CLOUD_TRACKER_VALUE(float, BackgroundMargin, float, backgroundMargin,
-                       "backgroundMargin", std::max(given, 0.0f))
+                       backgroundMargin, std::max(given, 0.0f))
 PH_CLOUD_TRACKER_VALUE(std::vector<float>, Background,
-                       const std::vector<float> &, background, "background",
+                       const std::vector<float> &, background, background,
                        given)
 #undef PH_CLOUD_TRACKER_VALUE
 
@@ -797,7 +797,7 @@ void PhPointCloudTrackerResource::onEnable() {
 void PhPointCloudTrackerResource::onDisable() { stopWorker(); }
 
 #define PH_CLOUD_TRACKER_PROPERTY(name, Name)                                  \
-  property(name, &PhPointCloudTrackerResource::get##Name,                      \
+  property(#name, &PhPointCloudTrackerResource::name,                          \
            &PhPointCloudTrackerResource::set##Name)
 
 PH_REGISTRATION {
@@ -814,138 +814,137 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "radar")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Point Cloud Tracker"))
-      .method("getSensorListStr",
-              &PhPointCloudTrackerResource::getSensorListStr)
-      .PH_CLOUD_TRACKER_PROPERTY("sources", Sources)
+      .method("sensorListStr", &PhPointCloudTrackerResource::sensorListStr)
+      .PH_CLOUD_TRACKER_PROPERTY(sources, Sources)
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The depth cameras and 3D LiDARs looking at this floor.")
       .property(
           "sensor",
-          [](const PhPointCloudTrackerResource &r) { return r.getSensor(); },
+          [](const PhPointCloudTrackerResource &r) { return r.sensor(); },
           [](PhPointCloudTrackerResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "Which of each source's sensors, by name. Empty is its point "
             "cloud, or else its depth.")
-      .PH_CLOUD_TRACKER_PROPERTY("stride", Stride)
+      .PH_CLOUD_TRACKER_PROPERTY(stride, Stride)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 16)
       .meta(
           PhMeta::Description,
           "Every how many pixels of a depth picture, each way. 2 is a quarter "
           "of the points.")
-      .PH_CLOUD_TRACKER_PROPERTY("positions", Positions)
+      .PH_CLOUD_TRACKER_PROPERTY(positions, Positions)
       .meta(PhMeta::Description,
             "Where each source is, in the same order: x, height over the "
             "floor and z, in metres. Find Floor sets the height.")
-      .PH_CLOUD_TRACKER_PROPERTY("rotations", Rotations)
+      .PH_CLOUD_TRACKER_PROPERTY(rotations, Rotations)
       .meta(PhMeta::Description,
             "How each is turned, in degrees: yaw (0 looks along +z, and yaw "
             "turns it towards +x), tilt down and roll (its right side up). "
             "Find Floor sets the tilt and roll.")
-      .PH_CLOUD_TRACKER_PROPERTY("lowest", Lowest)
+      .PH_CLOUD_TRACKER_PROPERTY(lowest, Lowest)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres over the floor below which a point is the floor.")
-      .PH_CLOUD_TRACKER_PROPERTY("highest", Highest)
+      .PH_CLOUD_TRACKER_PROPERTY(highest, Highest)
       .meta(PhMeta::Min, 0.01f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description,
             "Metres over the floor above which a point is the ceiling.")
-      .PH_CLOUD_TRACKER_PROPERTY("areaMin", AreaMin)
+      .PH_CLOUD_TRACKER_PROPERTY(areaMin, AreaMin)
       .meta(PhMeta::Description,
             "What to look at: x and z of one corner. Both corners the same is "
             "everywhere.")
-      .PH_CLOUD_TRACKER_PROPERTY("areaMax", AreaMax)
+      .PH_CLOUD_TRACKER_PROPERTY(areaMax, AreaMax)
       .meta(PhMeta::Description, "x and z of the other corner.")
-      .PH_CLOUD_TRACKER_PROPERTY("zones", Zones)
+      .PH_CLOUD_TRACKER_PROPERTY(zones, Zones)
       .meta(PhMeta::RefElement, "TrackingZoneResource")
       .meta(PhMeta::Description,
             "Boxes and rings within the area: where to look and where not to, "
             "and the places an object is said to be in (its zone, how long it "
             "has been there). The first that holds an object is its zone.")
-      .PH_CLOUD_TRACKER_PROPERTY("mapView", MapView)
+      .PH_CLOUD_TRACKER_PROPERTY(mapView, MapView)
       .meta(PhMeta::Description,
             "The Map from above, or the first ring zone laid flat: round it "
             "across and up it upwards.")
-      .PH_CLOUD_TRACKER_PROPERTY("cellSize", CellSize)
+      .PH_CLOUD_TRACKER_PROPERTY(cellSize, CellSize)
       .meta(PhMeta::Min, 0.005f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres across a cell of the floor, seen from above. Smaller tells "
             "smaller things apart and takes longer.")
-      .PH_CLOUD_TRACKER_PROPERTY("fewestPoints", FewestPoints)
+      .PH_CLOUD_TRACKER_PROPERTY(fewestPoints, FewestPoints)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "Points a cell needs to have something in it: fewer is a stray "
             "pixel. Far from a sensor, things have few.")
-      .PH_CLOUD_TRACKER_PROPERTY("groupDistance", GroupDistance)
+      .PH_CLOUD_TRACKER_PROPERTY(groupDistance, GroupDistance)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres between cells of one thing. Less than the gap between two "
             "things keeps them two.")
-      .PH_CLOUD_TRACKER_PROPERTY("smallestObject", SmallestObject)
+      .PH_CLOUD_TRACKER_PROPERTY(smallestObject, SmallestObject)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description, "Metres across below which it is nothing.")
-      .PH_CLOUD_TRACKER_PROPERTY("largestObject", LargestObject)
+      .PH_CLOUD_TRACKER_PROPERTY(largestObject, LargestObject)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description,
             "Metres across beyond which it is not a thing but the room. 0 is "
             "any size.")
-      .PH_CLOUD_TRACKER_PROPERTY("trackDistance", TrackDistance)
+      .PH_CLOUD_TRACKER_PROPERTY(trackDistance, TrackDistance)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres from where something was expected that a group can still "
             "be it.")
-      .PH_CLOUD_TRACKER_PROPERTY("appearTime", AppearTime)
+      .PH_CLOUD_TRACKER_PROPERTY(appearTime, AppearTime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Seconds something new has to go on being there before it counts.")
-      .PH_CLOUD_TRACKER_PROPERTY("lostTime", LostTime)
+      .PH_CLOUD_TRACKER_PROPERTY(lostTime, LostTime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Seconds it goes on being followed with nothing seen of it.")
-      .PH_CLOUD_TRACKER_PROPERTY("stopSpeed", StopSpeed)
+      .PH_CLOUD_TRACKER_PROPERTY(stopSpeed, StopSpeed)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres a second below which it is not moving.")
-      .PH_CLOUD_TRACKER_PROPERTY("settleTime", SettleTime)
+      .PH_CLOUD_TRACKER_PROPERTY(settleTime, SettleTime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description, "Seconds still before it is Settling.")
-      .PH_CLOUD_TRACKER_PROPERTY("stopTime", StopTime)
+      .PH_CLOUD_TRACKER_PROPERTY(stopTime, StopTime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description, "Seconds still before it is Stopped.")
-      .PH_CLOUD_TRACKER_PROPERTY("measurementNoise", MeasurementNoise)
+      .PH_CLOUD_TRACKER_PROPERTY(measurementNoise, MeasurementNoise)
       .meta(PhMeta::Min, 0.0001f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres a position is out by. More is steadier and slower to "
             "follow.")
-      .PH_CLOUD_TRACKER_PROPERTY("manoeuvre", Manoeuvre)
+      .PH_CLOUD_TRACKER_PROPERTY(manoeuvre, Manoeuvre)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description,
             "How suddenly things change speed, in metres a second a second. "
             "Less is steadier and slower to follow.")
-      .PH_CLOUD_TRACKER_PROPERTY("backgroundMargin", BackgroundMargin)
+      .PH_CLOUD_TRACKER_PROPERTY(backgroundMargin, BackgroundMargin)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres above what is always there that still counts as it.")
-      .PH_CLOUD_TRACKER_PROPERTY("background", Background)
+      .PH_CLOUD_TRACKER_PROPERTY(background, Background)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isLearning", &PhPointCloudTrackerResource::isLearning)
       .meta(PhMeta::Transient, true)

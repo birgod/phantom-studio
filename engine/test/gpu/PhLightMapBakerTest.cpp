@@ -26,11 +26,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -63,10 +63,10 @@ bool bakeOnce(PhLightMapBaker &baker,
               const std::vector<PhLightMapSource> &sources,
               PhDepthDrawSink &geometry,
               std::vector<PhLightMapPlacement> &out) {
-  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gpu || !gpu->getDevice())
+  auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gpu || !gpu->device())
     return false;
-  auto cb = gpu->getDevice()->acquireCommandBuffer();
+  auto cb = gpu->device()->acquireCommandBuffer();
   if (!cb || !cb->isValid())
     return false;
   baker.bake(*cb, sources, geometry, out);
@@ -215,10 +215,10 @@ TEST_F(PhLightMapBakerTest, OnlySourcesWithAnImageTakeACookieTile) {
   PhLightMapBaker baker;
   CountingGeometry geometry;
 
-  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gpu, nullptr);
-  ASSERT_NE(gpu->getDevice(), nullptr);
-  auto texture = gpu->getDevice()->newTexture();
+  ASSERT_NE(gpu->device(), nullptr);
+  auto texture = gpu->device()->newTexture();
   texture->setFormat(PhGpuTextureFormat::RGBA8);
   texture->setSize(16, 16);
   texture->setUsage(PhGpuTextureUsage::ColorTarget |

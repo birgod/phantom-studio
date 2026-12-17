@@ -23,17 +23,17 @@ public:
   PhMattingNode();
   ~PhMattingNode() override;
 
-  PhRef<PhModelResource> getModel() const;
+  PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);
-  int getResolution() const;
+  int resolution() const;
   void setResolution(int pixels);
-  PhMattingValues getValues() const;
+  PhMattingValues values() const;
   void setValues(PhMattingValues values);
-  float getClipBlack() const;
+  float clipBlack() const;
   void setClipBlack(float value);
-  float getClipWhite() const;
+  float clipWhite() const;
   void setClipWhite(float value);
-  bool getDecontaminate() const;
+  bool decontaminate() const;
   void setDecontaminate(bool on);
 
   bool prepareJob() override;

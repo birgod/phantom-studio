@@ -21,10 +21,10 @@ public:
   PhKimodoGenerateNode();
   ~PhKimodoGenerateNode() override;
 
-  const std::string &getPath() const;
+  const std::string &path() const;
   void setPath(const std::string &path);
   // 0: the Kimodo settings' steps.
-  int getDiffusionSteps() const;
+  int diffusionSteps() const;
   void setDiffusionSteps(int steps);
 
   bool prepareJob() override;

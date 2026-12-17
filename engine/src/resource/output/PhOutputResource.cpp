@@ -23,13 +23,13 @@ void PhOutputResource::setAudioBus(const std::string &bus) {
   invalidateTarget();
 }
 
-const std::string &PhOutputResource::getAudioBus() const {
+const std::string &PhOutputResource::audioBus() const {
   return _impl->audioBus;
 }
 
 void PhOutputResource::invalidateTarget() { incrementVersion(); }
 
-PhRef<PhSensorSourceResource> PhOutputResource::getTimecode() const {
+PhRef<PhSensorSourceResource> PhOutputResource::timecode() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->timecode;
 }
@@ -50,7 +50,7 @@ std::shared_ptr<PhTimecodeSensor> PhOutputResource::timecodeSource() const {
   return device ? device->find<PhTimecodeSensor>() : nullptr;
 }
 
-PhOutputColor PhOutputResource::getOutputColor() const {
+PhOutputColor PhOutputResource::outputColor() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->outputColor;
 }
@@ -68,10 +68,10 @@ void PhOutputResource::setOutputColor(PhOutputColor color) {
 }
 
 bool PhOutputResource::outputIsHdr() const {
-  return getOutputColor() != PhOutputColor::Sdr;
+  return outputColor() != PhOutputColor::Sdr;
 }
 
-PhHdrMetadata PhOutputResource::getHdrMetadata() const {
+PhHdrMetadata PhOutputResource::hdrMetadata() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->hdrMetadata;
 }
@@ -89,11 +89,9 @@ void PhOutputResource::setHdrMetadata(const PhHdrMetadata &metadata) {
 }
 
 #define PH_HDR_METADATA_FIELD(Name, field, Type)                               \
-  Type PhOutputResource::getHdr##Name() const {                                \
-    return getHdrMetadata().field;                                             \
-  }                                                                            \
+  Type PhOutputResource::hdr##Name() const { return hdrMetadata().field; }     \
   void PhOutputResource::setHdr##Name(Type value) {                            \
-    auto metadata = getHdrMetadata();                                          \
+    auto metadata = hdrMetadata();                                             \
     if (metadata.field == value)                                               \
       return;                                                                  \
     metadata.field = value;                                                    \
@@ -128,18 +126,18 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Output")
       .type_meta(PhMeta::AssetIcon, "device-tv")
       .type_meta(PhMeta::AssetColor, "#c586c0")
-      .property("audioBus", &PhOutputResource::getAudioBus,
+      .property("audioBus", &PhOutputResource::audioBus,
                 &PhOutputResource::setAudioBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,
             "Which mix this device carries. Empty means the master mix.")
-      .property("timecode", &PhOutputResource::getTimecode,
+      .property("timecode", &PhOutputResource::timecode,
                 &PhOutputResource::setTimecode)
       .meta(PhMeta::Description,
             "A timecode device (an LTC Reader, Art-Net Timecode) whose code "
             "each frame carries, where the signal keeps one: NDI's timecode, "
             "RP 188 on SDI. Empty: none.")
-      .property("outputColor", &PhOutputResource::getOutputColor,
+      .property("outputColor", &PhOutputResource::outputColor,
                 &PhOutputResource::setOutputColor)
       .meta(PhMeta::Description,
             "What the signal carries: SDR, or HDR as PQ (HDR10) or HLG on "
@@ -151,8 +149,7 @@ PH_REGISTRATION {
       .readonly_property("outputIsHdr", &PhOutputResource::outputIsHdr)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property("hdrMasteringDisplay",
-                &PhOutputResource::getHdrMasteringDisplay,
+      .property("hdrMasteringDisplay", &PhOutputResource::hdrMasteringDisplay,
                 &PhOutputResource::setHdrMasteringDisplay)
       .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
       .meta(PhMeta::Description,
@@ -160,7 +157,7 @@ PH_REGISTRATION {
             "metadata declares them (SMPTE ST 2086). Most HDR is graded on a "
             "P3 monitor; the signal is BT.2020 either way.")
       .property("hdrMaxMasteringLuminance",
-                &PhOutputResource::getHdrMaxMasteringLuminance,
+                &PhOutputResource::hdrMaxMasteringLuminance,
                 &PhOutputResource::setHdrMaxMasteringLuminance)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Max, 10000.0f)
@@ -171,7 +168,7 @@ PH_REGISTRATION {
             "The grading monitor's peak luminance. A PQ display tone-maps "
             "what is brighter than itself by it.")
       .property("hdrMinMasteringLuminance",
-                &PhOutputResource::getHdrMinMasteringLuminance,
+                &PhOutputResource::hdrMinMasteringLuminance,
                 &PhOutputResource::setHdrMinMasteringLuminance)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 1.0f)
@@ -181,7 +178,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
       .meta(PhMeta::Description, "The grading monitor's black level.")
       .property("hdrMaxContentLightLevel",
-                &PhOutputResource::getHdrMaxContentLightLevel,
+                &PhOutputResource::hdrMaxContentLightLevel,
                 &PhOutputResource::setHdrMaxContentLightLevel)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 10000.0f)
@@ -192,7 +189,7 @@ PH_REGISTRATION {
             "MaxCLL: the brightest pixel the show contains. 0 means not "
             "known, which is what a live show usually has to say.")
       .property("hdrMaxFrameAverageLightLevel",
-                &PhOutputResource::getHdrMaxFrameAverageLightLevel,
+                &PhOutputResource::hdrMaxFrameAverageLightLevel,
                 &PhOutputResource::setHdrMaxFrameAverageLightLevel)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 10000.0f)

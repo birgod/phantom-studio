@@ -10,7 +10,7 @@
 std::optional<std::string> phSecret(const std::string &name) {
   if (name.empty())
     return std::nullopt;
-  const auto &given = PhEngine::getInstance().getConfig().secrets;
+  const auto &given = PhEngine::instance().config().secrets;
   if (const auto found = given.find(name); found != given.end())
     return found->second;
   if (const auto found = given.find(PhEngineConfig::secretVariable(name));
@@ -44,14 +44,13 @@ PH_REGISTRATION {
 }
 
 void phSetSecret(const std::string &name, const std::string &value) {
-  PhEngine::getInstance().post([name, value] {
+  PhEngine::instance().post([name, value] {
     auto *settings = PhSettingsServer::section<PhCredentialSettings>();
     if (!settings)
       return;
     settings->secrets[name] = value;
     // A server of its own (a test's) is not the engine's: nothing to save.
-    if (auto *server =
-            PhEngine::getInstance().findSubsystem<PhSettingsServer>()) {
+    if (auto *server = PhEngine::instance().findSubsystem<PhSettingsServer>()) {
       server->notifyChanged(PhTypeRegistry::getType<PhCredentialSettings>(),
                             "secrets");
       server->saveScope(PhSettingsScope::User);

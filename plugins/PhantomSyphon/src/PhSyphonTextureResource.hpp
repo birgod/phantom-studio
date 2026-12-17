@@ -27,10 +27,10 @@ public:
   // "App - Name" as the server list shows it, or a server name on its own.
   // Empty means the first server there is.
   void setServerName(const std::string &name);
-  std::string getServerName() const;
+  std::string serverName() const;
 
   // Servers on this computer, for the property panel's dropdown.
-  std::string getServerListStr() const;
+  std::string serverListStr() const;
 
   bool isReceiving() const;
 

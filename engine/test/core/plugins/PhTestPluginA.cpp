@@ -28,7 +28,7 @@ public:
   bool initialize() override {
     PhTestPlugin::record("A:init");
     if (std::getenv("PH_TEST_PLUGIN_SUBSYSTEM"))
-      PhEngine::getInstance().registerSubsystem(
+      PhEngine::instance().registerSubsystem(
           std::make_unique<PhTestPluginASubsystem>());
     return true;
   }

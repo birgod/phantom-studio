@@ -24,19 +24,19 @@ public:
   operator=(const PhGridRendererComponent3d &) = delete;
 
   void setNearFade(float dist);
-  float getNearFade() const;
+  float nearFade() const;
   void setFarFade(float dist);
-  float getFarFade() const;
+  float farFade() const;
 
   // Grid plane: 0 = XZ ground (default), 1 = XY, 2 = YZ. Used to align the grid
   // to axis-locked orthographic views.
   void setPlane(int mode);
-  int getPlane() const;
+  int plane() const;
 
   // Axis-aligned (an ortho axis view): show a finer grid for reading off
   // measurements. Free/perspective views use a coarser grid instead.
   void setAxisAligned(bool aligned);
-  bool getAxisAligned() const;
+  bool axisAligned() const;
 
   void render3d(const PhRender3dContext &context) override;
 

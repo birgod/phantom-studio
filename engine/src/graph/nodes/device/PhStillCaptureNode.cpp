@@ -55,7 +55,7 @@ void PhStillCaptureNode::setDevice(PhRef<PhSensorSourceResource> device) {
 bool PhStillCaptureNode::needsGraphTick() const {
   if (PhAsyncGraphNode::needsGraphTick())
     return true;
-  auto ins = getInputs();
+  auto ins = inputs();
   return ins[0]->revision() != _impl->captureSeen ||
          ins[1]->revision() != _impl->focusSeen;
 }
@@ -65,7 +65,7 @@ void PhStillCaptureNode::onLoad() { PhAsyncGraphNode::onLoad(); }
 void PhStillCaptureNode::onUnload() { PhAsyncGraphNode::onUnload(); }
 
 void PhStillCaptureNode::onAsyncReset() {
-  auto ins = getInputs();
+  auto ins = inputs();
   _impl->captureSeen = ins[0]->revision();
   _impl->focusSeen = ins[1]->revision();
   _impl->image = nullptr;
@@ -74,7 +74,7 @@ void PhStillCaptureNode::onAsyncReset() {
 }
 
 bool PhStillCaptureNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const bool capture = ins[0]->revision() != _impl->captureSeen;
   const bool focus = ins[1]->revision() != _impl->focusSeen;
   if (!capture && !focus)
@@ -122,7 +122,7 @@ void PhStillCaptureNode::publishResult() {
 }
 
 void PhStillCaptureNode::onProcessTick() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   outs[0]->setValue(
       _impl->image ? PhVariant(std::const_pointer_cast<PhImage>(_impl->image))
                    : PhVariant());

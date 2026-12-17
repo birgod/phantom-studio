@@ -26,18 +26,18 @@ public:
   PhMjpegServerNode();
   ~PhMjpegServerNode() override;
 
-  int getPort() const;
+  int port() const;
   void setPort(int port);
-  const std::string &getPath() const;
+  const std::string &path() const;
   void setPath(const std::string &path);
-  int getQuality() const;
+  int quality() const;
   void setQuality(int quality);
   // Pictures wider are shrunk to this (their aspect kept); 0 sends them as
   // they are.
-  int getMaxWidth() const;
+  int maxWidth() const;
   void setMaxWidth(int pixels);
   // Pictures a second at most; 0 sends every one.
-  float getMaxRate() const;
+  float maxRate() const;
   void setMaxRate(float rate);
 
   int clientCount() const;

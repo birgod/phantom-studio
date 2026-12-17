@@ -25,19 +25,19 @@ public:
   PhOrbbecDeviceResource();
   ~PhOrbbecDeviceResource() override;
 
-  PhOrbbecInput getInput() const;
+  PhOrbbecInput input() const;
   void setInput(PhOrbbecInput input);
 
   // A network camera's IP address, for one not found on its own (another
   // subnet). Wins over the serial number.
-  std::string getAddress() const;
+  std::string address() const;
   void setAddress(const std::string &address);
 
   // Recording. The .bag, and whether it plays again from the start when it
   // ends.
-  std::string getRecordingPath() const;
+  std::string recordingPath() const;
   void setRecordingPath(const std::string &path);
-  bool getRecordingRepeat() const;
+  bool recordingRepeat() const;
   void setRecordingRepeat(bool repeat);
 
   // Let the SDK go. Called by the plugin before it is unloaded, once the

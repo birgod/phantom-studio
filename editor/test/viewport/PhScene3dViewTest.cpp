@@ -23,13 +23,13 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 
 template <typename Predicate> bool waitUntil(Predicate predicate) {
   QElapsedTimer timer;
   timer.start();
   while (!predicate() && timer.elapsed() < 2000) {
-    PhEditor::getInstance().updateEngine();
+    PhEditor::instance().updateEngine();
     QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
@@ -42,7 +42,7 @@ class PhScene3dViewTest : public ::testing::TestWithParam<bool> {
 protected:
   // All the view needs of an engine, so the test runs without a GPU.
   static void SetUpTestSuite() {
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     if (!engine.findSubsystem<PhSettingsServer>())
       engine.registerSubsystem(std::make_unique<PhSettingsServer>());
   }
@@ -52,9 +52,9 @@ protected:
     node->transform().setPosition(kPosition);
     node->transform().lookAt(PhVector3f::Zero());
     node->addComponent(std::make_shared<PhCameraComponent3d>());
-    cameraId = node->getId();
+    cameraId = node->id();
     camera = node.get();
-    scene->getRootNode()->addChild(std::move(node));
+    scene->rootNode()->addChild(std::move(node));
 
     runtime = std::make_shared<PhSceneRuntime>(scene);
     runtime->setThreaded(GetParam());
@@ -63,7 +63,7 @@ protected:
     QObject::connect(&view, &PhScene3dView::projectionChanged,
                      [this] { ++projectionChanges; });
     view.setRuntime(runtime);
-    view.setSceneId(scene->getId());
+    view.setSceneId(scene->id());
     view.setCameraNodeId(cameraId);
   }
 

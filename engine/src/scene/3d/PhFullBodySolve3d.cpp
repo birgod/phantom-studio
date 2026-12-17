@@ -72,8 +72,8 @@ constexpr double kStretchCost = 5.0; // a bone's growing, against a turn's 1
 
 PhKinematicPose phFrameInRoot(const PhNode3d &node, const PhNode3d &root) {
   const Eigen::Matrix4d m =
-      root.getWorldMatrix().toEigen().cast<double>().inverse() *
-      node.getWorldMatrix().toEigen().cast<double>();
+      root.worldMatrix().toEigen().cast<double>().inverse() *
+      node.worldMatrix().toEigen().cast<double>();
   Eigen::Matrix3d r = m.topLeftCorner<3, 3>();
   for (int c = 0; c < 3; ++c)
     if (r.col(c).squaredNorm() > 1e-24)
@@ -185,7 +185,7 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
       }
     PhKinematicJoint joint;
     joint.name = std::string(phHumanoidBoneName(b));
-    joint.link = nodes[i]->getName();
+    joint.link = nodes[i]->name();
     joint.parent = parentBone == Bone::Count ? base : link[index(parentBone)];
     const PhKinematicPose parentFrame =
         parentBone == Bone::Count ? PhKinematicPose{} : at[index(parentBone)];
@@ -194,7 +194,7 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
     // it hangs from), as far as allowed either way. Only where that bone is
     // its node's parent: its length is then its node's offset.
     if (options.maxStretch > 1.0 && parentBone != Bone::Count &&
-        nodes[index(parentBone)] == nodes[i]->getParent()) {
+        nodes[index(parentBone)] == nodes[i]->parent()) {
       const Vec3 offset = joint.origin.position.toEigen();
       const double length = offset.norm();
       if (length > 1e-6) {
@@ -301,17 +301,16 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
   // Parents first, each bone turned as solved in the frame its parent now
   // has; the hips moved too.
   const Eigen::Matrix4d rootInverse =
-      root.getWorldMatrix().toEigen().cast<double>().inverse();
+      root.worldMatrix().toEigen().cast<double>().inverse();
   const double w = options.weight;
   for (size_t i = 0; i < kPhHumanoidBoneCount; ++i) {
     if (link[i] < 0)
       continue;
     PhNode3d *node = nodes[i];
     const PhKinematicPose &solved = frames[link[i]];
-    const PhKinematicPose parentNow =
-        node->getParent() && node->getParent() != &root
-            ? phFrameInRoot(*node->getParent(), root)
-            : PhKinematicPose{};
+    const PhKinematicPose parentNow = node->parent() && node->parent() != &root
+                                          ? phFrameInRoot(*node->parent(), root)
+                                          : PhKinematicPose{};
     const Quat local =
         parentNow.rotation.toEigen().inverse() * solved.rotation.toEigen();
     const Quat under = node->transform().rotation().toEigen().cast<double>();
@@ -327,11 +326,10 @@ phSolveFullBody3d(PhNode3d &root, const PhHumanoidFigure3d &figure,
     } else if (static_cast<Bone>(i) == Bone::Hips && options.moveHips) {
       // In the parent's own space, scale and all.
       const Eigen::Matrix4d parentMatrix =
-          node->getParent() && node->getParent() != &root
-              ? Eigen::Matrix4d(rootInverse * node->getParent()
-                                                  ->getWorldMatrix()
-                                                  .toEigen()
-                                                  .cast<double>())
+          node->parent() && node->parent() != &root
+              ? Eigen::Matrix4d(
+                    rootInverse *
+                    node->parent()->worldMatrix().toEigen().cast<double>())
               : Eigen::Matrix4d::Identity();
       const Eigen::Vector4d p =
           parentMatrix.inverse() * solved.position.toEigen().homogeneous();

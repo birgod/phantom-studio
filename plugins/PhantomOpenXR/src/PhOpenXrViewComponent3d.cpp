@@ -35,7 +35,7 @@ PhOpenXrViewComponent3d::~PhOpenXrViewComponent3d() {
   _impl->detach();
 }
 
-PhRef<PhOpenXrDeviceResource> PhOpenXrViewComponent3d::getDevice() const {
+PhRef<PhOpenXrDeviceResource> PhOpenXrViewComponent3d::device() const {
   return _impl->device.shared();
 }
 
@@ -47,20 +47,20 @@ void PhOpenXrViewComponent3d::setDevice(PhRef<PhOpenXrDeviceResource> device) {
   notifyPropertyChanged("device");
 }
 
-float PhOpenXrViewComponent3d::getNearPlane() const { return _impl->nearPlane; }
+float PhOpenXrViewComponent3d::nearPlane() const { return _impl->nearPlane; }
 void PhOpenXrViewComponent3d::setNearPlane(float nearPlane) {
   _impl->nearPlane = std::max(nearPlane, 0.001f);
   notifyPropertyChanged("nearPlane");
 }
-float PhOpenXrViewComponent3d::getFarPlane() const { return _impl->farPlane; }
+float PhOpenXrViewComponent3d::farPlane() const { return _impl->farPlane; }
 void PhOpenXrViewComponent3d::setFarPlane(float farPlane) {
   _impl->farPlane = std::max(farPlane, _impl->nearPlane * 2.0f);
   notifyPropertyChanged("farPlane");
 }
 
-PhDiagnostic PhOpenXrViewComponent3d::getStatus() const {
+PhDiagnostic PhOpenXrViewComponent3d::status() const {
   auto *device = _impl->device.get();
-  return device ? device->getStatus() : PhDiagnostic::info("Choose a headset.");
+  return device ? device->status() : PhDiagnostic::info("Choose a headset.");
 }
 
 bool PhOpenXrViewComponent3d::hasLiveContent() const { return false; }
@@ -68,25 +68,25 @@ bool PhOpenXrViewComponent3d::hasLiveContent() const { return false; }
 void PhOpenXrViewComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   auto *device = _impl->device.get();
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   const bool wanted =
       device && node && isEnabled() && node->isActiveInHierarchy();
   if (!wanted) {
     _impl->detach();
     return;
   }
-  if (_impl->attached == device && _impl->attachedNode == node->getId() &&
+  if (_impl->attached == device && _impl->attachedNode == node->id() &&
       _impl->attachedNear == _impl->nearPlane &&
       _impl->attachedFar == _impl->farPlane)
     return;
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
-  auto runtime = scenes ? scenes->findRuntimeForObject(getId()) : nullptr;
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  auto runtime = scenes ? scenes->findRuntimeForObject(id()) : nullptr;
   if (!runtime)
     return; // not in a scene that is running anywhere, yet
   _impl->detach();
-  device->attachView(runtime, node->getId(), _impl->nearPlane, _impl->farPlane);
+  device->attachView(runtime, node->id(), _impl->nearPlane, _impl->farPlane);
   _impl->attached = device;
-  _impl->attachedNode = node->getId();
+  _impl->attachedNode = node->id();
   _impl->attachedNear = _impl->nearPlane;
   _impl->attachedFar = _impl->farPlane;
 }
@@ -111,14 +111,14 @@ PH_REGISTRATION {
       .type_meta("label", std::string("OpenXR View"))
       .type_meta(PhMeta::PresetCategory, "Camera")
       .type_meta(PhMeta::Unique, true)
-      .property("device", &PhOpenXrViewComponent3d::getDevice,
+      .property("device", &PhOpenXrViewComponent3d::device,
                 &PhOpenXrViewComponent3d::setDevice)
       .meta(PhMeta::Description, "The headset this scene is shown in.")
-      .property("nearPlane", &PhOpenXrViewComponent3d::getNearPlane,
+      .property("nearPlane", &PhOpenXrViewComponent3d::nearPlane,
                 &PhOpenXrViewComponent3d::setNearPlane)
       .meta(PhMeta::Min, 0.001)
-      .property("farPlane", &PhOpenXrViewComponent3d::getFarPlane,
+      .property("farPlane", &PhOpenXrViewComponent3d::farPlane,
                 &PhOpenXrViewComponent3d::setFarPlane)
-      .readonly_property("status", &PhOpenXrViewComponent3d::getStatus)
+      .readonly_property("status", &PhOpenXrViewComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

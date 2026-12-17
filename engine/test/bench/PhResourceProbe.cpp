@@ -51,20 +51,20 @@ void model(PhResourceServer &resources, const std::string &path) {
   const double load = msSince(start);
   std::printf("M1 model %s: loadSource %.1f ms (read=%d), load %.1f ms, "
               "%zu meshes, %zu textures\n",
-              path.c_str(), parse, read, load, container->getMeshCount(),
-              container->getTextureCount());
+              path.c_str(), parse, read, load, container->meshCount(),
+              container->textureCount());
 
   // What the first frame that draws it pays.
   std::lock_guard gpu(PhSceneRuntime::gpuRenderMutex());
   start = Clock::now();
-  for (const auto &entry : container->getMeshes())
+  for (const auto &entry : container->meshes())
     if (entry.mesh)
-      entry.mesh->getVertexBuffer();
+      entry.mesh->vertexBuffer();
   const double meshes = msSince(start);
   start = Clock::now();
-  for (const auto &entry : container->getTextures())
+  for (const auto &entry : container->textures())
     if (entry.texture)
-      entry.texture->getGpuTexture();
+      entry.texture->gpuTexture();
   const double textures = msSince(start);
   std::printf("M2 model first draw under the GPU lock: meshes %.1f ms, "
               "textures %.1f ms\n",
@@ -98,7 +98,7 @@ void image(PhResourceServer &resources, const std::string &path) {
   const double visible = msSince(used);
   std::lock_guard gpu(PhSceneRuntime::gpuRenderMutex());
   const auto start = Clock::now();
-  PhGpuTexture *uploaded = texture->getGpuTexture();
+  PhGpuTexture *uploaded = texture->gpuTexture();
   std::printf(
       "M2 image %ux%u: open %.1f ms and enable %.1f ms on the caller, "
       "on screen after %.1f ms, first draw %.3f ms under the GPU lock\n",
@@ -118,7 +118,7 @@ void race(PhEngine &engine, PhResourceServer &resources,
   std::thread drawing([&] {
     while (!stop) {
       std::lock_guard gpu(PhSceneRuntime::gpuRenderMutex());
-      if (PhGpuTexture *each = texture->getGpuTexture())
+      if (PhGpuTexture *each = texture->gpuTexture())
         (void)each->width();
       ++draws;
     }
@@ -191,9 +191,9 @@ void releaseModel(PhResourceServer &resources, const std::string &path) {
   resources.waitForLoads(std::chrono::seconds(60));
   std::vector<std::shared_ptr<PhResource>> parts;
   size_t held = 0;
-  for (const auto &entry : model->getResourceEntries())
+  for (const auto &entry : model->resourceEntries())
     if (auto part =
-            resources.getById(PhSubAsset::makeId(model->getId(), entry.id))) {
+            resources.getById(PhSubAsset::makeId(model->id(), entry.id))) {
       held += part->contentBytes();
       parts.push_back(part);
     }
@@ -228,11 +228,11 @@ int main(int argc, char **argv) {
                  "PhResourceProbe <model.glb> <image.png> [race seconds]\n");
     return 64;
   }
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.initialize())
     return 1;
   auto &resources = engine.getSubsystem<PhResourceServer>();
-  if (!engine.getSubsystem<PhGpuServer>().getDevice()) {
+  if (!engine.getSubsystem<PhGpuServer>().device()) {
     std::fprintf(stderr, "no GPU device\n");
     engine.finalize();
     return 1;

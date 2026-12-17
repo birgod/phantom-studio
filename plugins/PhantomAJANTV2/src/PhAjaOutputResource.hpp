@@ -14,28 +14,28 @@ public:
   PhVector2i defaultResolution() const override;
 
   void setChannel(int channel);
-  int getChannel() const { return _channel; }
+  int channel() const { return _channel; }
 
   void setDeviceReference(const std::string &reference);
-  const std::string &getDeviceReference() const { return _deviceReference; }
-  std::string getDeviceOptions() const;
+  const std::string &deviceReference() const { return _deviceReference; }
+  std::string deviceOptions() const;
 
   void setOutputDestination(const std::string &destination);
-  const std::string &getOutputDestination() const { return _outputDestination; }
-  std::string getOutputDestinationOptions() const;
+  const std::string &outputDestination() const { return _outputDestination; }
+  std::string outputDestinationOptions() const;
 
   void setVideoFormat(const std::string &format);
-  const std::string &getVideoFormat() const { return _videoFormat; }
-  std::string getVideoFormatOptions() const;
+  const std::string &videoFormat() const { return _videoFormat; }
+  std::string videoFormatOptions() const;
 
   void setPixelFormat(const std::string &format);
-  const std::string &getPixelFormat() const { return _pixelFormat; }
-  std::string getPixelFormatOptions() const;
+  const std::string &pixelFormat() const { return _pixelFormat; }
+  std::string pixelFormatOptions() const;
 
   // Compatibility alias for resources saved before outputFormat was named for
   // what it actually controls: the AJA frame-buffer pixel format.
   void setOutputFormat(const std::string &format) { setPixelFormat(format); }
-  const std::string &getOutputFormat() const { return _pixelFormat; }
+  const std::string &outputFormat() const { return _pixelFormat; }
 
 private:
   int _channel = 0;

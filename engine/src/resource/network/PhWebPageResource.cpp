@@ -291,7 +291,7 @@ std::vector<PhWebPageTaken> PhWebPageListener::take() {
 }
 
 PhWebPageResource::PhWebPageResource() : _impl(std::make_shared<Impl>()) {
-  _impl->status = &status();
+  _impl->status = &statusReporter();
 }
 
 PhWebPageResource::~PhWebPageResource() { stopDriver(); }
@@ -300,7 +300,7 @@ std::unique_ptr<PhDeviceResource::Driver>
 PhWebPageResource::openDriver(std::string &why) {
   const Settings s = _impl->snapshot();
   if (s.path.empty() || s.path.front() != '/') {
-    status().info("Give its path, from /.");
+    statusReporter().info("Give its path, from /.");
     return nullptr;
   }
   std::string password;
@@ -384,20 +384,19 @@ std::unique_ptr<PhWebPageListener> PhWebPageResource::listen(std::string html) {
 #define PH_PAGE_TEXT(Get, Set, field, name)                                    \
   PH_PAGE_SETTING(std::string, const std::string &, Get, Set, field, name)
 
-PH_PAGE_TEXT(getAddress, setAddress, address, "address")
-PH_PAGE_SETTING(int, int, getPort, setPort, port, "port")
-PH_PAGE_TEXT(getPath, setPath, path, "path")
-PH_PAGE_TEXT(getUser, setUser, user, "user")
-PH_PAGE_TEXT(getCredential, setCredential, credential, "credential")
-PH_PAGE_SETTING(double, double, getReplyTimeout, setReplyTimeout, replyTimeout,
+PH_PAGE_TEXT(address, setAddress, address, "address")
+PH_PAGE_SETTING(int, int, port, setPort, port, "port")
+PH_PAGE_TEXT(path, setPath, path, "path")
+PH_PAGE_TEXT(user, setUser, user, "user")
+PH_PAGE_TEXT(credential, setCredential, credential, "credential")
+PH_PAGE_SETTING(double, double, replyTimeout, setReplyTimeout, replyTimeout,
                 "replyTimeout")
-PH_PAGE_TEXT(getTlsCertificate, setTlsCertificate, tlsCertificate,
+PH_PAGE_TEXT(tlsCertificate, setTlsCertificate, tlsCertificate,
              "tlsCertificate")
-PH_PAGE_TEXT(getTlsKey, setTlsKey, tlsKey, "tlsKey")
-PH_PAGE_TEXT(getPublicUrl, setPublicUrl, publicUrl, "publicUrl")
-PH_PAGE_SETTING(bool, bool, getTrustProxy, setTrustProxy, trustProxy,
-                "trustProxy")
-PH_PAGE_SETTING(int, int, getMaxBodySize, setMaxBodySize, maxBodySize,
+PH_PAGE_TEXT(tlsKey, setTlsKey, tlsKey, "tlsKey")
+PH_PAGE_TEXT(publicUrl, setPublicUrl, publicUrl, "publicUrl")
+PH_PAGE_SETTING(bool, bool, trustProxy, setTrustProxy, trustProxy, "trustProxy")
+PH_PAGE_SETTING(int, int, maxBodySize, setMaxBodySize, maxBodySize,
                 "maxBodySize")
 
 #undef PH_PAGE_TEXT
@@ -414,57 +413,54 @@ PH_REGISTRATION {
                  "A page people use, served for a workflow: the chat of a "
                  "Chat Trigger or the form of a Form Trigger. What is sent "
                  "waits for the workflow's answer.")
-      .property("address", &PhWebPageResource::getAddress,
+      .property("address", &PhWebPageResource::address,
                 &PhWebPageResource::setAddress)
       .meta(PhMeta::Description,
             "Where to listen: 127.0.0.1 is this machine only; 0.0.0.0 every "
             "network, which needs a password (credential).")
-      .property("port", &PhWebPageResource::getPort,
-                &PhWebPageResource::setPort)
+      .property("port", &PhWebPageResource::port, &PhWebPageResource::setPort)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description,
             "Shared with the Web Pages and Webhook Receivers on the same "
             "address.")
-      .property("path", &PhWebPageResource::getPath,
-                &PhWebPageResource::setPath)
+      .property("path", &PhWebPageResource::path, &PhWebPageResource::setPath)
       .meta(PhMeta::Description, "The page's path, from /.")
-      .property("user", &PhWebPageResource::getUser,
-                &PhWebPageResource::setUser)
+      .property("user", &PhWebPageResource::user, &PhWebPageResource::setUser)
       .meta(PhMeta::Description,
             "The user name the password goes with; any when empty.")
-      .property("credential", &PhWebPageResource::getCredential,
+      .property("credential", &PhWebPageResource::credential,
                 &PhWebPageResource::setCredential)
       .meta(PhMeta::Description,
             "The name of the secret that is the page's password (HTTP "
             "Basic), from this machine's settings or the launch; none "
             "asked for when empty.")
-      .property("replyTimeout", &PhWebPageResource::getReplyTimeout,
+      .property("replyTimeout", &PhWebPageResource::replyTimeout,
                 &PhWebPageResource::setReplyTimeout)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "How long a sender waits for the workflow's answer.")
-      .property("tlsCertificate", &PhWebPageResource::getTlsCertificate,
+      .property("tlsCertificate", &PhWebPageResource::tlsCertificate,
                 &PhWebPageResource::setTlsCertificate)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
             "A PEM certificate to serve it over HTTPS, with tlsKey.")
-      .property("tlsKey", &PhWebPageResource::getTlsKey,
+      .property("tlsKey", &PhWebPageResource::tlsKey,
                 &PhWebPageResource::setTlsKey)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description, "The certificate's PEM private key.")
-      .property("publicUrl", &PhWebPageResource::getPublicUrl,
+      .property("publicUrl", &PhWebPageResource::publicUrl,
                 &PhWebPageResource::setPublicUrl)
       .meta(PhMeta::Description,
             "Where people reach it from outside (a tunnel, a proxy), without "
             "the path: what url says.")
-      .property("trustProxy", &PhWebPageResource::getTrustProxy,
+      .property("trustProxy", &PhWebPageResource::trustProxy,
                 &PhWebPageResource::setTrustProxy)
       .meta(PhMeta::Description,
             "Take who sent it from X-Forwarded-For: only behind a proxy you "
             "run.")
-      .property("maxBodySize", &PhWebPageResource::getMaxBodySize,
+      .property("maxBodySize", &PhWebPageResource::maxBodySize,
                 &PhWebPageResource::setMaxBodySize)
       .meta(PhMeta::Min, 1024)
       .meta(PhMeta::Unit, "bytes")

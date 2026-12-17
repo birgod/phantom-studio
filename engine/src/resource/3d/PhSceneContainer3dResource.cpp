@@ -145,7 +145,7 @@ bool PhSceneContainer3dResource::addMaterial(
   if (id.empty() || !material) {
     return false;
   }
-  const std::string typeName = material->getTypeInfo()->getName();
+  const std::string typeName = material->typeInfo()->name();
   _impl->materials.push_back({id, name, material});
   _impl->materialById[id] = material;
   addResource("mat:" + id, name, typeName, std::move(material));
@@ -227,12 +227,12 @@ PhSceneContainer3dResource::getSkin(const std::string &id) const {
 }
 
 const std::vector<PhSceneContainer3dResource::SkinEntry> &
-PhSceneContainer3dResource::getSkins() const {
+PhSceneContainer3dResource::skins() const {
   return _impl->skins;
 }
 
 const std::vector<PhSceneContainer3dResource::AnimationEntry> &
-PhSceneContainer3dResource::getAnimations() const {
+PhSceneContainer3dResource::animations() const {
   return _impl->animations;
 }
 
@@ -255,7 +255,7 @@ PhSceneContainer3dResource::createFor(const std::string &path) {
         if (auto container =
                 std::dynamic_pointer_cast<PhSceneContainer3dResource>(
                     std::static_pointer_cast<PhResource>(
-                        made.value.getObjectRef())))
+                        made.value.objectRef())))
           return container;
   return std::make_shared<PhSceneContainer3dResource>();
 }
@@ -440,7 +440,7 @@ PhSceneContainer3dResource::getNodePath(const std::string &id) const {
   return path;
 }
 
-const std::string &PhSceneContainer3dResource::getSourcePath() const {
+const std::string &PhSceneContainer3dResource::sourcePath() const {
   return _impl->sourcePath;
 }
 
@@ -460,65 +460,65 @@ PhSceneContainer3dResource::codecFor(const std::string &path) const {
 }
 
 const std::vector<PhSceneContainer3dResource::MeshEntry> &
-PhSceneContainer3dResource::getMeshes() const {
+PhSceneContainer3dResource::meshes() const {
   return _impl->meshes;
 }
 
 const std::vector<PhSceneContainer3dResource::MaterialEntry> &
-PhSceneContainer3dResource::getMaterials() const {
+PhSceneContainer3dResource::materials() const {
   return _impl->materials;
 }
 
 const std::vector<PhSceneContainer3dResource::TextureEntry> &
-PhSceneContainer3dResource::getTextures() const {
+PhSceneContainer3dResource::textures() const {
   return _impl->textures;
 }
 
 const std::vector<PhSceneContainer3dResource::CameraEntry> &
-PhSceneContainer3dResource::getCameras() const {
+PhSceneContainer3dResource::cameras() const {
   return _impl->cameras;
 }
 
 const std::vector<PhSceneContainer3dResource::LightEntry> &
-PhSceneContainer3dResource::getLights() const {
+PhSceneContainer3dResource::lights() const {
   return _impl->lights;
 }
 
 const std::vector<PhSceneContainer3dResource::Primitive> &
-PhSceneContainer3dResource::getPrimitives() const {
+PhSceneContainer3dResource::primitives() const {
   return _impl->primitives;
 }
 
 const std::vector<PhSceneContainer3dResource::Node> &
-PhSceneContainer3dResource::getNodes() const {
+PhSceneContainer3dResource::nodes() const {
   return _impl->nodes;
 }
 
-size_t PhSceneContainer3dResource::getMeshCount() const {
+size_t PhSceneContainer3dResource::meshCount() const {
   return _impl->meshes.size();
 }
 
-size_t PhSceneContainer3dResource::getMaterialCount() const {
+size_t PhSceneContainer3dResource::materialCount() const {
   return _impl->materials.size();
 }
 
-size_t PhSceneContainer3dResource::getTextureCount() const {
+size_t PhSceneContainer3dResource::textureCount() const {
   return _impl->textures.size();
 }
 
-size_t PhSceneContainer3dResource::getCameraCount() const {
+size_t PhSceneContainer3dResource::cameraCount() const {
   return _impl->cameras.size();
 }
 
-size_t PhSceneContainer3dResource::getLightCount() const {
+size_t PhSceneContainer3dResource::lightCount() const {
   return _impl->lights.size();
 }
 
-size_t PhSceneContainer3dResource::getPrimitiveCount() const {
+size_t PhSceneContainer3dResource::primitiveCount() const {
   return _impl->primitives.size();
 }
 
-size_t PhSceneContainer3dResource::getNodeCount() const {
+size_t PhSceneContainer3dResource::nodeCount() const {
   return _impl->nodes.size();
 }
 
@@ -939,14 +939,13 @@ PH_REGISTRATION {
       .method("loadFromFile", &PhSceneContainer3dResource::loadFromFile)
       .method("prepareGpuResources",
               &PhSceneContainer3dResource::prepareGpuResources)
-      .method("getMeshCount", &PhSceneContainer3dResource::getMeshCount)
-      .method("getMaterialCount", &PhSceneContainer3dResource::getMaterialCount)
-      .method("getTextureCount", &PhSceneContainer3dResource::getTextureCount)
-      .method("getCameraCount", &PhSceneContainer3dResource::getCameraCount)
-      .method("getLightCount", &PhSceneContainer3dResource::getLightCount)
-      .method("getPrimitiveCount",
-              &PhSceneContainer3dResource::getPrimitiveCount)
-      .method("getNodeCount", &PhSceneContainer3dResource::getNodeCount)
+      .method("meshCount", &PhSceneContainer3dResource::meshCount)
+      .method("materialCount", &PhSceneContainer3dResource::materialCount)
+      .method("textureCount", &PhSceneContainer3dResource::textureCount)
+      .method("cameraCount", &PhSceneContainer3dResource::cameraCount)
+      .method("lightCount", &PhSceneContainer3dResource::lightCount)
+      .method("primitiveCount", &PhSceneContainer3dResource::primitiveCount)
+      .method("nodeCount", &PhSceneContainer3dResource::nodeCount)
       .readonly_property("isLoaded", &PhSceneContainer3dResource::isLoaded)
       .readonly_property("isGpuReady", &PhSceneContainer3dResource::isGpuReady);
 }

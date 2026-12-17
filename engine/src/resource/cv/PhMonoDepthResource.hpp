@@ -32,32 +32,32 @@ public:
   PhMonoDepthResource();
   ~PhMonoDepthResource() override;
 
-  PhRef<PhSensorSourceResource> getSource() const;
+  PhRef<PhSensorSourceResource> source() const;
   void setSource(PhRef<PhSensorSourceResource> source);
   // The source's camera sensor; empty, its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
-  PhRef<PhModelResource> getModel() const;
+  PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);
-  PhMonoDepthValues getValues() const;
+  PhMonoDepthValues values() const;
   void setValues(PhMonoDepthValues values);
-  int getInputSize() const;
+  int inputSize() const;
   void setInputSize(int size);
-  float getNear() const;
-  void setNear(float metres);
-  float getFar() const;
-  void setFar(float metres);
-  float getFieldOfView() const;
+  float nearDepth() const;
+  void setNearDepth(float metres);
+  float farDepth() const;
+  void setFarDepth(float metres);
+  float fieldOfView() const;
   void setFieldOfView(float degrees);
   // Metres: the degrees across the model's training pictures saw, so its
   // depth is scaled for this camera's lens (phDepthForLens); 0 leaves it.
-  float getTrainedFieldOfView() const;
+  float trainedFieldOfView() const;
   void setTrainedFieldOfView(float degrees);
 
   // Pictures made depth a second.
-  float getRate() const;
+  float rate() const;
 
 protected:
   void onEnable() override;

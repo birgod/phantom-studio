@@ -31,8 +31,8 @@ void PhSineNode::setFrequency(double frequency) {
 }
 
 void PhSineNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   const double x = ins.empty() ? 0.0 : ins.front()->value().toReal();
   if (!outs.empty())
     outs.front()->setValue(_impl->amplitude * std::sin(_impl->frequency * x));

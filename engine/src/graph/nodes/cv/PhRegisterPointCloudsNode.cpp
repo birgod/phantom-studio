@@ -18,8 +18,8 @@ std::shared_ptr<PhPointCloud> moved(const PhPointCloud &cloud,
                                     const Eigen::Matrix4f &transform) {
   const Eigen::Matrix3f turn = transform.topLeftCorner<3, 3>();
   const Eigen::Vector3f shift = transform.topRightCorner<3, 1>();
-  std::vector<PhPointCloud::Point> points(cloud.getPointCount());
-  for (uint32_t i = 0; i < cloud.getPointCount(); ++i) {
+  std::vector<PhPointCloud::Point> points(cloud.pointCount());
+  for (uint32_t i = 0; i < cloud.pointCount(); ++i) {
     PhPointCloud::Point &point = points[i];
     cloud.readPosition(i, point.position);
     cloud.readColor(i, point.color);
@@ -69,7 +69,7 @@ PhRegisterPointCloudsNode::PhRegisterPointCloudsNode()
 
 PhRegisterPointCloudsNode::~PhRegisterPointCloudsNode() = default;
 
-const std::string &PhRegisterPointCloudsNode::getMethod() const {
+const std::string &PhRegisterPointCloudsNode::method() const {
   return _impl->settings.method;
 }
 
@@ -80,16 +80,14 @@ void PhRegisterPointCloudsNode::setMethod(const std::string &method) {
   notifyPropertyChanged("method");
 }
 
-std::string PhRegisterPointCloudsNode::getMethodListStr() const {
+std::string PhRegisterPointCloudsNode::methodListStr() const {
   std::string out;
   for (const std::string &name : phRegistrationMethodNames())
     out += (out.empty() ? "" : "\n") + name;
   return out;
 }
 
-float PhRegisterPointCloudsNode::getVoxel() const {
-  return _impl->settings.voxel;
-}
+float PhRegisterPointCloudsNode::voxel() const { return _impl->settings.voxel; }
 
 void PhRegisterPointCloudsNode::setVoxel(float metres) {
   metres = std::max(metres, 0.0005f);
@@ -99,7 +97,7 @@ void PhRegisterPointCloudsNode::setVoxel(float metres) {
   notifyPropertyChanged("voxel");
 }
 
-bool PhRegisterPointCloudsNode::getRefine() const {
+bool PhRegisterPointCloudsNode::refine() const {
   return _impl->settings.refine;
 }
 
@@ -110,7 +108,7 @@ void PhRegisterPointCloudsNode::setRefine(bool refine) {
   notifyPropertyChanged("refine");
 }
 
-bool PhRegisterPointCloudsNode::getUpright() const {
+bool PhRegisterPointCloudsNode::upright() const {
   return _impl->settings.upright;
 }
 
@@ -126,7 +124,7 @@ bool PhRegisterPointCloudsNode::prepareJob() {
   auto target = findInput("target")->value().getAs<PhPointCloud>();
   if (!source || !target)
     return false;
-  const uint64_t revision = getPropertyRevision();
+  const uint64_t revision = propertyRevision();
   if (source.get() == _impl->lastSource && target.get() == _impl->lastTarget &&
       revision == _impl->lastRevision)
     return false;
@@ -198,26 +196,26 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Register Point Clouds"))
       .property(
-          "method", [](const N &n) { return n.getMethod(); },
+          "method", [](const N &n) { return n.method(); },
           [](N &n, const std::string &v) { n.setMethod(v); })
       .meta(PhMeta::ProviderKind, "registration")
-      .meta("options_method", "getMethodListStr")
+      .meta("options_method", "methodListStr")
       .meta(PhMeta::Description,
             "The way of finding it. Empty is the first there is.")
-      .method("getMethodListStr", &N::getMethodListStr)
+      .method("methodListStr", &N::methodListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("voxel", &N::getVoxel, &N::setVoxel)
+      .property("voxel", &N::voxel, &N::setVoxel)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0005f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "How finely both clouds are seen while their shapes are "
             "compared: 5 cm for a room, 5 mm for a part on a table.")
-      .property("refine", &N::getRefine, &N::setRefine)
+      .property("refine", &N::refine, &N::setRefine)
       .meta(PhMeta::Description,
             "Finishes with ICP on the clouds as they are, for an answer "
             "finer than the voxel.")
-      .property("upright", &N::getUpright, &N::setUpright)
+      .property("upright", &N::upright, &N::setUpright)
       .meta(PhMeta::Description,
             "Both clouds have y up (made with gravity, as a SLAM with an IMU "
             "makes its map): only a turn about y is looked for, and a match "

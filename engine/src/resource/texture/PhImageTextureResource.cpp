@@ -65,7 +65,7 @@ void PhImageTextureResource::sourceMoved(const std::string &newPath) {
   notifyPropertyChanged("sourcePath");
 }
 
-const std::string &PhImageTextureResource::getSourcePath() const {
+const std::string &PhImageTextureResource::sourcePath() const {
   return _impl->sourcePath;
 }
 
@@ -83,11 +83,11 @@ void PhImageTextureResource::setImage(std::shared_ptr<PhImage> image) {
   notifyPropertyChanged("image");
 }
 
-std::shared_ptr<PhImage> PhImageTextureResource::getImageMutable() const {
-  return std::const_pointer_cast<PhImage>(getImage());
+std::shared_ptr<PhImage> PhImageTextureResource::imageMutable() const {
+  return std::const_pointer_cast<PhImage>(image());
 }
 
-std::shared_ptr<const PhImage> PhImageTextureResource::getImage() const {
+std::shared_ptr<const PhImage> PhImageTextureResource::image() const {
   const std::lock_guard lock(_impl->imageMutex);
   return _impl->image;
 }
@@ -135,7 +135,7 @@ void PhImageTextureResource::onLoad() {
       uploadNow();
     return;
   }
-  if (getImage() || _impl->sourcePath.empty())
+  if (image() || _impl->sourcePath.empty())
     return;
   readSource();
   // Already on a loading thread: up to the GPU from here, when something
@@ -162,7 +162,7 @@ void PhImageTextureResource::onEdited() {
 
 void PhImageTextureResource::uploadNow() {
   _impl->uploadQueued = false;
-  const auto image = getImage();
+  const auto image = this->image();
   if (!image)
     return;
   if (auto texture = buildGpuTexture(*image))
@@ -172,15 +172,15 @@ void PhImageTextureResource::uploadNow() {
 void PhImageTextureResource::uploadInBackground() {
   if (_impl->uploadQueued.exchange(true))
     return;
-  auto *server = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhResourceServer>();
   auto self = server ? std::dynamic_pointer_cast<PhImageTextureResource>(
-                           server->getById(getId()))
+                           server->getById(id()))
                      : nullptr;
   if (self.get() != this) {
     // Not the server's: uploaded here as it always was. Not publishGpuTexture
     // -- this is reached from a draw, which holds the render lock it takes.
     _impl->uploadQueued = false;
-    if (const auto image = getImage())
+    if (const auto image = this->image())
       uploadImageToGpu(*image);
     return;
   }
@@ -199,13 +199,13 @@ void PhImageTextureResource::prepareGpuResources() {
     return;
   // A file is never read or uploaded here -- this is reached from a draw.
   if (loadsInBackground()) {
-    if (!getImage())
+    if (!image())
       requestLoad();
     else
       uploadInBackground();
     return;
   }
-  if (const auto image = getImage())
+  if (const auto image = this->image())
     uploadImageToGpu(*image);
 }
 
@@ -232,7 +232,7 @@ void PhImageTextureResource::update() {
 bool PhImageTextureResource::isLive() const { return _impl->live; }
 
 std::shared_ptr<const PhImage> PhImageTextureResource::acquireImage() const {
-  std::shared_ptr<const PhImage> image = getImage();
+  std::shared_ptr<const PhImage> image = this->image();
   if (!image || !PhImageOps::needsExpansion(image->format()))
     return image;
 
@@ -248,7 +248,7 @@ void PhImageTextureResource::onEnable() { prepareGpuResources(); }
 
 size_t PhImageTextureResource::contentBytes() const {
   size_t bytes = 0;
-  if (const auto image = getImage())
+  if (const auto image = this->image())
     bytes += image->totalBytes();
   std::lock_guard lock(_impl->readableMutex);
   if (_impl->readable)
@@ -293,14 +293,14 @@ PH_REGISTRATION {
       // Image files keep the cached static thumbnail; other textures (video /
       // webcam / render target) preview live.
       .type_meta(PhMeta::AssetPreview, "image")
-      .property("sourcePath", &PhImageTextureResource::getSourcePath,
+      .property("sourcePath", &PhImageTextureResource::sourcePath,
                 &PhImageTextureResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Images (*.png *.jpg *.jpeg *.bmp *.tga)")
       .method("setImage", &PhImageTextureResource::setImage)
       // The reflected form hands out a mutable alias -- the same boundary the
       // image graph nodes have, and for the same reason.
-      .method("getImage", &PhImageTextureResource::getImageMutable)
+      .method("image", &PhImageTextureResource::imageMutable)
       .method("prepareGpuResources",
               &PhImageTextureResource::prepareGpuResources);
 }

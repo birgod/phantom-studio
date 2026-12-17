@@ -41,14 +41,14 @@ public:
   PhVector2i defaultResolution() const override { return _resolution; }
 
   void setStreamName(const std::string &name); // empty = the asset's name
-  std::string getStreamName() const;
+  std::string streamName() const;
   void setResolution(const PhVector2i &resolution);
-  PhVector2i getResolution() const { return _resolution; }
+  PhVector2i resolution() const { return _resolution; }
   void setBitrate(int kbps);
-  int getBitrate() const { return _bitrateKbps; }
+  int bitrate() const { return _bitrateKbps; }
   void setPort(int port);
-  int getPort() const { return _port; }
-  std::string getUrl() const;
+  int port() const { return _port; }
+  std::string url() const;
 
 private:
   std::string _streamName;

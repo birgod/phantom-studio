@@ -21,7 +21,7 @@ PhCameraSourceLayerComponent *firstCameraLayer(const PhLayer *node) {
     return nullptr;
   if (auto *layer = node->getEnabledComponent<PhCameraSourceLayerComponent>())
     return layer;
-  for (const auto *child : node->getChildren())
+  for (const auto *child : node->children())
     if (auto *layer = firstCameraLayer(child))
       return layer;
   return nullptr;
@@ -31,8 +31,8 @@ void collectLayerOptions(const PhLayer *node, std::string &options) {
   if (!node)
     return;
   if (node->getComponent<PhCameraSourceLayerComponent>())
-    options += "\n" + node->getId() + "\t" + node->getName();
-  for (const auto *child : node->getChildren())
+    options += "\n" + node->id() + "\t" + node->name();
+  for (const auto *child : node->children())
     collectLayerOptions(child, options);
 }
 
@@ -68,7 +68,7 @@ PhPlateSourceLayerComponent::PhPlateSourceLayerComponent()
 
 PhPlateSourceLayerComponent::~PhPlateSourceLayerComponent() = default;
 
-const std::string &PhPlateSourceLayerComponent::getCameraLayer() const {
+const std::string &PhPlateSourceLayerComponent::cameraLayer() const {
   return _impl->cameraLayer;
 }
 
@@ -79,38 +79,38 @@ void PhPlateSourceLayerComponent::setCameraLayer(const std::string &id) {
   notifyPropertyChanged("cameraLayer");
 }
 
-std::string PhPlateSourceLayerComponent::getCameraLayerOptions() const {
+std::string PhPlateSourceLayerComponent::cameraLayerOptions() const {
   // The leading blank is the empty id: the first in this canvas.
   std::string options;
-  if (auto *node = getLayer())
+  if (auto *node = layer())
     collectLayerOptions(PhSceneComposite::enclosingCanvas(node), options);
   return options;
 }
 
-uint64_t PhPlateSourceLayerComponent::getShownSequence() const {
+uint64_t PhPlateSourceLayerComponent::shownSequence() const {
   return _impl->shown;
 }
 
-uint64_t PhPlateSourceLayerComponent::getSkippedFrames() const {
+uint64_t PhPlateSourceLayerComponent::skippedFrames() const {
   return _impl->skipped;
 }
 
-PhDiagnostic PhPlateSourceLayerComponent::getStatus() const {
+PhDiagnostic PhPlateSourceLayerComponent::status() const {
   return _impl->status.get();
 }
 
-PhTextureResource *PhPlateSourceLayerComponent::texture() const {
+PhTextureResource *PhPlateSourceLayerComponent::providedTexture() const {
   return _impl->hasFrame ? _impl->texture.get() : nullptr;
 }
 
 void PhPlateSourceLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &) {
   Impl &impl = *_impl;
-  auto *layer = impl.layerFor(getLayer());
+  auto *layer = impl.layerFor(this->layer());
   if (!layer)
     return impl.report(
         PhDiagnostic::error("No Camera Source layer in this canvas."));
-  auto *picture = layer->texture();
-  auto *gpu = picture ? picture->getGpuTexture() : nullptr;
+  auto *picture = layer->providedTexture();
+  auto *gpu = picture ? picture->gpuTexture() : nullptr;
   if (!gpu)
     return impl.report(
         PhDiagnostic::error("The camera has drawn no picture yet."));
@@ -145,30 +145,28 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
-      .method("getCameraLayerOptions",
-              &PhPlateSourceLayerComponent::getCameraLayerOptions)
+      .method("cameraLayerOptions",
+              &PhPlateSourceLayerComponent::cameraLayerOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "cameraLayer",
-          [](const PhPlateSourceLayerComponent &c) {
-            return c.getCameraLayer();
-          },
+          [](const PhPlateSourceLayerComponent &c) { return c.cameraLayer(); },
           [](PhPlateSourceLayerComponent &c, const std::string &v) {
             c.setCameraLayer(v);
           })
       .meta(PhMeta::Ref, "object")
-      .meta("options_method", "getCameraLayerOptions")
+      .meta("options_method", "cameraLayerOptions")
       .meta(
           PhMeta::Description,
           "The Camera Source layer whose picture this goes behind: this shows "
           "the very frame of the camera's scene's Plate that picture was "
           "drawn for. Empty is the first in this canvas.")
       .readonly_property("shownSequence",
-                         &PhPlateSourceLayerComponent::getShownSequence)
+                         &PhPlateSourceLayerComponent::shownSequence)
       .meta(PhMeta::Transient, true)
       .readonly_property("skippedFrames",
-                         &PhPlateSourceLayerComponent::getSkippedFrames)
+                         &PhPlateSourceLayerComponent::skippedFrames)
       .meta(PhMeta::Transient, true)
-      .readonly_property("status", &PhPlateSourceLayerComponent::getStatus)
+      .readonly_property("status", &PhPlateSourceLayerComponent::status)
       .meta(PhMeta::Transient, true);
 }

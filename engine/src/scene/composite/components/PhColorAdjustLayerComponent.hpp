@@ -47,30 +47,30 @@ public:
   PhColorAdjustLayerComponent &
   operator=(const PhColorAdjustLayerComponent &) = delete;
 
-  const PhColorAdjust &getAdjust() const;
+  const PhColorAdjust &adjust() const;
   void setAdjust(const PhColorAdjust &adjust);
 
   // Flat accessors for the property panel, the animation system and a graph's
   // Set Property: the value object is what is stored, these are how it is
   // reached (same shape as PhEdgeBlendLayerComponent).
-  float getBrightness() const;
+  float brightness() const;
   void setBrightness(float brightness);
-  float getContrast() const;
+  float contrast() const;
   void setContrast(float contrast);
-  float getSaturation() const;
+  float saturation() const;
   void setSaturation(float saturation);
-  float getHue() const;
+  float hue() const;
   void setHue(float degrees);
-  float getGamma() const;
+  float gamma() const;
   void setGamma(float gamma);
-  PhColor getGain() const;
+  PhColor gain() const;
   void setGain(const PhColor &gain);
 
   // The table applied after the controls above, and how much of its answer is
   // taken (0 leaves the corrected colour as it is).
   void setLut(PhRef<PhColorLutResource> lut);
-  PhRef<PhColorLutResource> getLut() const;
-  float getLutAmount() const;
+  PhRef<PhColorLutResource> lut() const;
+  float lutAmount() const;
   void setLutAmount(float amount);
 
   // PhMaterialProvider2d. Null while nothing would change.

@@ -65,7 +65,7 @@ PhTypeInfo *resourceTypeByName(const std::string &typeName) {
   PhTypeInfo *resourceType = PhTypeRegistry::getType<PhResource>();
   if (!typeInfo || !resourceType || typeInfo->isAbstract() ||
       !typeInfo->isDerivedFrom(resourceType) ||
-      typeInfo->getConstructorCount() == 0) {
+      typeInfo->constructorCount() == 0) {
     return nullptr;
   }
   return typeInfo;
@@ -75,7 +75,7 @@ std::shared_ptr<PhResource> createResourceInstance(PhTypeInfo &typeInfo) {
   PhCreateResult result = typeInfo.tryCreate();
   if (!result.success)
     return nullptr;
-  std::shared_ptr<void> object = result.value.getObjectRef();
+  std::shared_ptr<void> object = result.value.objectRef();
   if (!object)
     return nullptr;
   return std::static_pointer_cast<PhResource>(object);
@@ -216,7 +216,7 @@ void PhResourceServer::loadInBackground(const std::string &id, bool ifRoom) {
         if (resource->isSelfEnabled() && !resource->isEnabled())
           resource->enable();
       } catch (...) {
-        // Failed, and says why (PhResource::getLoadError).
+        // Failed, and says why (PhResource::loadError).
       }
     }
   });
@@ -263,23 +263,23 @@ void PhResourceServer::queueReload(const std::string &id) {
     std::lock_guard lock(_impl->reloadMutex);
     _impl->pendingReloads[id] = true;
   }
-  PhEngine::getInstance().wake();
+  PhEngine::instance().wake();
 }
 
 void PhResourceServer::queueEdited(PhResource &resource) {
-  if (resource.getId().empty())
+  if (resource.id().empty())
     return;
   resource.markDirty();
   {
     std::lock_guard lock(_impl->reloadMutex);
-    _impl->pendingReloads.try_emplace(resource.getId(), false);
+    _impl->pendingReloads.try_emplace(resource.id(), false);
   }
-  PhEngine::getInstance().wake();
+  PhEngine::instance().wake();
 }
 
 void PhResourceServer::queueReload(PhResource &resource) {
   resource.markDirty();
-  queueReload(resource.getId());
+  queueReload(resource.id());
 }
 
 void PhResourceServer::processQueuedReloads() {
@@ -295,7 +295,7 @@ void PhResourceServer::processQueuedReloads() {
     auto resource = getById(id);
     if (!resource)
       continue;
-    if (resource->getStatus() == PhResourceStatus::Loading) {
+    if (resource->status() == PhResourceStatus::Loading) {
       deferred.emplace(id, reread);
       continue;
     }
@@ -413,7 +413,7 @@ bool PhResourceServer::isCreated(const std::string &id) const {
   return _impl->cache.contains(id);
 }
 
-std::vector<std::string> PhResourceServer::getCreatedIds() const {
+std::vector<std::string> PhResourceServer::createdIds() const {
   std::shared_lock lock(_impl->cacheMutex);
   std::vector<std::string> ids;
   ids.reserve(_impl->cache.size());
@@ -422,7 +422,7 @@ std::vector<std::string> PhResourceServer::getCreatedIds() const {
   return ids;
 }
 
-size_t PhResourceServer::getCacheSize() const {
+size_t PhResourceServer::cacheSize() const {
   std::shared_lock lock(_impl->cacheMutex);
   return _impl->cache.size();
 }
@@ -446,8 +446,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .method("getById", &PhResourceServer::getById)
       .params({"id"})
-      .method("getCreatedIds", &PhResourceServer::getCreatedIds)
-      .method("getCacheSize", &PhResourceServer::getCacheSize)
+      .method("createdIds", &PhResourceServer::createdIds)
+      .method("cacheSize", &PhResourceServer::cacheSize)
       .method("queueReload",
               static_cast<void (PhResourceServer::*)(const std::string &)>(
                   &PhResourceServer::queueReload))

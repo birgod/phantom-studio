@@ -33,39 +33,39 @@ public:
   PhPhotoReconstructionResource();
   ~PhPhotoReconstructionResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
   // A folder of photos (project:// works); every picture in it, by name.
-  const std::string &getPhotos() const;
+  const std::string &photos() const;
   void setPhotos(const std::string &folder);
   // The photos in it, by name.
-  std::vector<std::string> getPhotoNames() const;
-  int getPhotoCount() const;
+  std::vector<std::string> photoNames() const;
+  int photoCount() const;
 
-  const std::string &getMethod() const;
+  const std::string &method() const;
   void setMethod(const std::string &method);
-  std::string getMethodListStr() const;
-  PhSfmLensModel getLensModel() const;
+  std::string methodListStr() const;
+  PhSfmLensModel lensModel() const;
   void setLensModel(PhSfmLensModel model);
   // Whether every photo was taken with one lens at one zoom.
-  bool getOneLens() const;
+  bool oneLens() const;
   void setOneLens(bool one);
-  float getFieldOfView() const;
+  float fieldOfView() const;
   void setFieldOfView(float degrees);
-  PhSfmDensity getDensity() const;
+  PhSfmDensity density() const;
   void setDensity(PhSfmDensity density);
-  PhSfmMatching getMatching() const;
+  PhSfmMatching matching() const;
   void setMatching(PhSfmMatching matching);
-  int getNeighbours() const;
+  int neighbours() const;
   void setNeighbours(int count);
-  int getMaxSize() const;
+  int maxSize() const;
   void setMaxSize(int pixels);
-  std::map<std::string, std::string> getOptions() const;
+  std::map<std::string, std::string> options() const;
   void setOptions(const std::map<std::string, std::string> &options);
 
   // Where the model is kept (a folder holding cameras.txt...). Saved; set by
   // Reconstruct.
-  const std::string &getModel() const;
+  const std::string &model() const;
   void setModel(const std::string &folder);
 
   // On a thread of its own; the status says how it goes.
@@ -77,20 +77,20 @@ public:
   bool isBusy() const;
 
   bool hasResult() const;
-  PhSfmReconstruction getResult() const;
+  PhSfmReconstruction result() const;
   // The photo each of the result's indices (PhSfmView::photo) is, by name.
-  std::vector<std::string> getResultNames() const;
-  int getPlacedCount() const;
-  int getPointCount() const;
-  float getMeanError() const;
+  std::vector<std::string> resultNames() const;
+  int placedCount() const;
+  int pointCount() const;
+  float meanError() const;
   // Each placed photo's camera (scene axes) -> the reconstruction, by name.
-  std::vector<std::string> getPlacedNames() const;
+  std::vector<std::string> placedNames() const;
   PhMatrix4f getPose(const std::string &photo) const;
 
   // To metres, by a calibration board in the photos (phSfmScaleFromBoard).
   // On the same thread as Reconstruct; the model in the project is
   // rewritten scaled.
-  PhRef<PhCalibrationBoardResource> getScaleBoard() const;
+  PhRef<PhCalibrationBoardResource> scaleBoard() const;
   void setScaleBoard(PhRef<PhCalibrationBoardResource> board);
   bool scaleToBoard();
   void startScaleToBoard() { scaleToBoard(); }
@@ -98,20 +98,20 @@ public:
   // By a factor known some other way.
   bool scaleModel(float factor);
   bool isScaled() const;
-  float getScaledBy() const;
+  float scaledBy() const;
 
   // A surface through the points (PhPointCloudSurface), its normals turned
   // towards the photos that saw them, written as a .glb.
-  const std::string &getSurfaceMethod() const;
+  const std::string &surfaceMethod() const;
   void setSurfaceMethod(const std::string &method);
-  std::string getSurfaceMethodListStr() const;
-  int getSurfaceDepth() const;
+  std::string surfaceMethodListStr() const;
+  int surfaceDepth() const;
   void setSurfaceDepth(int depth);
-  float getSurfaceTrim() const;
+  float surfaceTrim() const;
   void setSurfaceTrim(float fraction);
   // Where Build Surface writes (.glb); empty names one in the project's scans
   // folder beside the model. Set to what it wrote.
-  const std::string &getSurfaceFile() const;
+  const std::string &surfaceFile() const;
   void setSurfaceFile(const std::string &path);
   // On the same thread as Reconstruct; the status says how it goes.
   bool buildSurface();
@@ -120,7 +120,7 @@ public:
   bool hasSurface() const;
 
   // Where Export for Splats writes (an images folder and sparse/0).
-  const std::string &getExportFolder() const;
+  const std::string &exportFolder() const;
   void setExportFolder(const std::string &folder);
   bool exportForSplats();
 

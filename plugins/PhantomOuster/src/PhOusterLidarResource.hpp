@@ -27,41 +27,41 @@ public:
   ~PhOusterLidarResource() override;
 
   // Network. The sensor's hostname or address (os-122201000123.local).
-  const std::string &getHostname() const;
+  const std::string &hostname() const;
   void setHostname(const std::string &hostname);
   // Set the sensor to send to this computer, on these ports, in `lidarMode`.
   // Off: listen only, for a sensor already configured (or shared with another
   // program).
-  bool getConfigureSensor() const;
+  bool configureSensor() const;
   void setConfigureSensor(bool configure);
   // Columns per revolution x revolutions per second ("1024x10"); empty keeps
   // what the sensor is set to.
-  const std::string &getLidarMode() const;
+  const std::string &lidarMode() const;
   void setLidarMode(const std::string &mode);
   // The modes, "mode\tlabel" per line, keep-as-is first (options_method).
   std::string lidarModeChoices() const;
-  int getLidarPort() const;
+  int lidarPort() const;
   void setLidarPort(int port);
-  int getImuPort() const;
+  int imuPort() const;
   void setImuPort(int port);
 
   // The sensor's calibration, as a JSON file. For a capture, empty finds the
   // one beside it; for the network, given, the sensor is not contacted at all.
-  const std::string &getMetadataPath() const;
+  const std::string &metadataPath() const;
   void setMetadataPath(const std::string &path);
 
   // Whether there is an "IMU" sensor.
-  bool getImu() const;
+  bool imu() const;
   void setImu(bool enabled);
 
   // What a point's intensity carries. Applies from the next revolution, without
   // reconnecting, as the distances do.
-  PhOusterIntensity getIntensity() const;
+  PhOusterIntensity intensity() const;
   void setIntensity(PhOusterIntensity intensity);
 
   // What the sensor says it is, once its metadata is in. Empty until then.
-  std::string getProductLine() const;
-  std::string getFirmware() const;
+  std::string productLine() const;
+  std::string firmware() const;
 
 protected:
   std::unique_ptr<PhLidar> openLidar(const PhLidarConfig &config,

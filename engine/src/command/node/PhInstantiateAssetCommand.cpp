@@ -18,7 +18,7 @@ void PhInstantiateAsset3dCommand::execute() {
     return;
   }
   PhNode3d *parent = _parent.get();
-  auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>();
+  auto *drops = PhEngine::instance().findSubsystem<PhDropServer>();
   PhAssetServer *assets = drops ? drops->assetServer() : nullptr;
   if (!parent || !drops || !assets)
     return;
@@ -41,7 +41,7 @@ void PhInstantiateAsset3dCommand::execute() {
     PH_LOG_WARN("InstantiateAsset3d: '{}' makes nothing in a 3D scene", _asset);
     return;
   }
-  _label = "Add " + outcome.node3d->getName();
+  _label = "Add " + outcome.node3d->name();
   _insert = std::make_unique<PhInsertNodeCommand>(
       parent, std::move(outcome.node3d), _label);
   _insert->execute();
@@ -52,7 +52,7 @@ void PhInstantiateAsset3dCommand::undo() {
     _insert->undo();
 }
 
-std::string PhInstantiateAsset3dCommand::getName() const {
+std::string PhInstantiateAsset3dCommand::name() const {
   return _label.empty() ? "Add Asset" : _label;
 }
 

@@ -27,8 +27,8 @@ struct PhWaitAllNode::Impl {
     std::vector<std::pair<std::string, const PhGraphPort *>> pins;
     if (const auto *container = node.owningContainer())
       for (const auto *wire : container->connectionsForNode(&node))
-        if (wire->toPort() && wire->toPort()->getNode() == &node)
-          pins.emplace_back(wire->toPort()->getName(), wire->fromPort());
+        if (wire->toPort() && wire->toPort()->node() == &node)
+          pins.emplace_back(wire->toPort()->name(), wire->fromPort());
     return pins;
   }
 };
@@ -65,20 +65,19 @@ std::string PhWaitAllNode::waitsFor() const {
   if (isWaiting())
     for (const auto &[name, from] : Impl::wired(*this))
       if (!_impl->came.contains(name))
-        missing +=
-            (missing.empty() ? "" : ", ") + name +
-            (from && from->getNode() ? " (" + from->getNode()->getName() +
-                                           ": " + from->getName() + ")"
-                                     : "");
+        missing += (missing.empty() ? "" : ", ") + name +
+                   (from && from->node() ? " (" + from->node()->name() + ": " +
+                                               from->name() + ")"
+                                         : "");
   return missing.empty() ? std::string()
-                         : "\"" + getName() + "\" waits for " + missing;
+                         : "\"" + name() + "\" waits for " + missing;
 }
 
 void PhWaitAllNode::process() {
-  for (const auto *input : getInputs())
-    if (std::exchange(_impl->seen[input->getName()], input->revision()) !=
+  for (const auto *input : inputs())
+    if (std::exchange(_impl->seen[input->name()], input->revision()) !=
         input->revision())
-      _impl->came.insert(input->getName());
+      _impl->came.insert(input->name());
   const auto wired = Impl::wired(*this);
   if (_impl->came.empty() || !std::ranges::all_of(wired, [&](const auto &pin) {
         return _impl->came.contains(pin.first);
@@ -90,8 +89,8 @@ void PhWaitAllNode::process() {
 
 void PhWaitAllNode::onStart() {
   _impl->came.clear();
-  for (const auto *input : getInputs())
-    _impl->seen[input->getName()] = input->revision();
+  for (const auto *input : inputs())
+    _impl->seen[input->name()] = input->revision();
 }
 
 PH_REGISTRATION {

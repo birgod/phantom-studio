@@ -68,7 +68,7 @@ void PhGpioWriteNode::process() {
     return;
 
   bool level = false;
-  auto ins = getInputs();
+  auto ins = inputs();
   if (!ins.empty()) {
     const PhVariant &value = ins[0]->value();
     if (value.isValid())
@@ -79,7 +79,7 @@ void PhGpioWriteNode::process() {
   const bool electrical = _impl->activeLow ? !level : level;
   _impl->access->writeGpio(_impl->acquiredPin, electrical);
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs[0]->setValue(PhVariant(level));
 }
@@ -90,13 +90,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Device")
-      .method("getPinListStr",
+      .method("pinListStr",
               static_cast<std::string (PhGpioWriteNode::*)() const>(
-                  &PhGpioWriteNode::getPinListStr))
+                  &PhGpioWriteNode::pinListStr))
       .property(
           "pin", [](const PhGpioWriteNode &n) { return n.pin(); },
           [](PhGpioWriteNode &n, int v) { n.setPin(v); })
-      .meta("options_method", "getPinListStr")
+      .meta("options_method", "pinListStr")
       .property(
           "activeLow", [](const PhGpioWriteNode &n) { return n.activeLow(); },
           [](PhGpioWriteNode &n, bool v) { n.setActiveLow(v); });

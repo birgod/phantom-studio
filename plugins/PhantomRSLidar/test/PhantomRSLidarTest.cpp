@@ -182,8 +182,8 @@ bool eventually(Predicate predicate, std::chrono::milliseconds timeout) {
 // Every return lies on the 1 m ring the packets describe (plus the RS16's
 // lens offset), level, and as strong as `intensity`.
 void expectTheRing(const PhPointCloud &cloud, uint8_t intensity) {
-  ASSERT_GT(cloud.getPointCount(), 0u);
-  for (uint32_t i = 0; i < cloud.getPointCount(); ++i) {
+  ASSERT_GT(cloud.pointCount(), 0u);
+  for (uint32_t i = 0; i < cloud.pointCount(); ++i) {
     PhVector3f p;
     float strength = 0.0f;
     ASSERT_TRUE(cloud.readPosition(i, p));
@@ -221,7 +221,7 @@ TEST(PhantomRSLidar, ItsSettingsSurviveAnAsset) {
   saved.setMaxDistance(40.0f);
   saved.setImuPort(6688);
   saved.setMinIntensity(10);
-  const PhArchive node = PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive node = PhReflectionArchive::save(&saved, saved.typeInfo());
   for (const char *key :
        {"model", "input", "capturePath", "captureRepeat", "captureRate",
         "minDistance", "maxDistance", "imuPort", "minIntensity"})
@@ -230,23 +230,23 @@ TEST(PhantomRSLidar, ItsSettingsSurviveAnAsset) {
   EXPECT_EQ(node.find("input")->asString(), "Capture");
 
   PhRSLidarResource loaded;
-  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), node));
-  EXPECT_EQ(loaded.getModel(), "RS16");
-  EXPECT_EQ(loaded.getInput(), PhLidarInput::Capture);
-  EXPECT_EQ(loaded.getCapturePath(), "project://take.pcap");
-  EXPECT_FALSE(loaded.getCaptureRepeat());
-  EXPECT_FLOAT_EQ(loaded.getCaptureRate(), 2.0f);
-  EXPECT_FLOAT_EQ(loaded.getMinDistance(), 0.5f);
-  EXPECT_FLOAT_EQ(loaded.getMaxDistance(), 40.0f);
-  EXPECT_EQ(loaded.getImuPort(), 6688);
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), node));
+  EXPECT_EQ(loaded.model(), "RS16");
+  EXPECT_EQ(loaded.input(), PhLidarInput::Capture);
+  EXPECT_EQ(loaded.capturePath(), "project://take.pcap");
+  EXPECT_FALSE(loaded.captureRepeat());
+  EXPECT_FLOAT_EQ(loaded.captureRate(), 2.0f);
+  EXPECT_FLOAT_EQ(loaded.minDistance(), 0.5f);
+  EXPECT_FLOAT_EQ(loaded.maxDistance(), 40.0f);
+  EXPECT_EQ(loaded.imuPort(), 6688);
   EXPECT_TRUE(loaded.find<PhImuSensor>("IMU"));
-  EXPECT_EQ(loaded.getMinIntensity(), 10);
+  EXPECT_EQ(loaded.minIntensity(), 10);
 }
 
 TEST(PhantomRSLidar, RateIsBoundedByTheDriver) {
   PhRSLidarResource lidar;
   lidar.setCaptureRate(50.0f);
-  EXPECT_FLOAT_EQ(lidar.getCaptureRate(), 10.0f);
+  EXPECT_FLOAT_EQ(lidar.captureRate(), 10.0f);
 }
 
 TEST(PhantomRSLidar, DeclaresItsPointsInTheScannersFrame) {
@@ -276,13 +276,13 @@ TEST(PhantomRSLidar, DeclaresItsPointsInTheScannersFrame) {
 
 TEST(PhantomRSLidar, OnlyTakesModelsRsDriverDecodes) {
   PhRSLidarResource lidar;
-  EXPECT_EQ(lidar.getModel(), "RSAIRY");
+  EXPECT_EQ(lidar.model(), "RSAIRY");
   // rs_driver exits the process on a type it does not know, so a bad name
   // must never reach it.
   lidar.setModel("NOT_A_LIDAR");
-  EXPECT_EQ(lidar.getModel(), "RSAIRY");
+  EXPECT_EQ(lidar.model(), "RSAIRY");
   lidar.setModel("RSHELIOS");
-  EXPECT_EQ(lidar.getModel(), "RSHELIOS");
+  EXPECT_EQ(lidar.model(), "RSHELIOS");
 
   const std::string choices = lidar.modelChoices();
   EXPECT_NE(choices.find("RSAIRY\tAiry"), std::string::npos);
@@ -312,18 +312,18 @@ TEST(PhantomRSLidar, ReplaysACapture) {
   ASSERT_TRUE(frame) << "no frame from the capture";
   ASSERT_TRUE(frame->points);
   // One revolution, the weak half dropped.
-  EXPECT_EQ(frame->points->getPointCount(),
+  EXPECT_EQ(frame->points->pointCount(),
             static_cast<uint32_t>(kBlocksPerRevolution * 32 / 2));
   expectTheRing(*frame->points, kStrong);
   EXPECT_TRUE(eventually([&] { return lidar.isStreaming(); }, 1s));
-  EXPECT_TRUE(eventually(
-      [&] { return lidar.getSerialNumber() == "010203040506"; }, 2s));
+  EXPECT_TRUE(
+      eventually([&] { return lidar.serialNumber() == "010203040506"; }, 2s));
 
   // Applied from the next frame, without a restart.
   lidar.setMinIntensity(0);
   auto all = frameAfter(*points, points->frameCount() + 1, 5s);
   ASSERT_TRUE(all && all->points);
-  EXPECT_EQ(all->points->getPointCount(),
+  EXPECT_EQ(all->points->pointCount(),
             static_cast<uint32_t>(kBlocksPerRevolution * 32));
 
   lidar.disable();
@@ -369,10 +369,10 @@ TEST(PhantomRSLidar, HearsAScannerOnTheNetwork) {
   }
   ASSERT_TRUE(frame) << "nothing heard on port " << kMsop;
   ASSERT_TRUE(frame->points);
-  EXPECT_GT(frame->points->getPointCount(), 0u);
-  EXPECT_LE(frame->points->getPointCount(),
+  EXPECT_GT(frame->points->pointCount(), 0u);
+  EXPECT_LE(frame->points->pointCount(),
             static_cast<uint32_t>(kBlocksPerRevolution * 32));
-  for (uint32_t i = 0; i < frame->points->getPointCount(); ++i) {
+  for (uint32_t i = 0; i < frame->points->pointCount(); ++i) {
     PhVector3f p;
     ASSERT_TRUE(frame->points->readPosition(i, p));
     ASSERT_NEAR(p.z(), 0.0f, 1e-3f);

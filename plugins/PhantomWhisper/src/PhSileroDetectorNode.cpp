@@ -21,7 +21,7 @@ std::string PhSileroDetectorNode::modelChoices() const {
 std::unique_ptr<PhVoiceDetector>
 PhSileroDetectorNode::createDetector(std::string &error) const {
   return PhWhisperRuntime::shared()->createVoiceDetector(
-      _model ? _model->getId() : std::string(), error);
+      _model ? _model->id() : std::string(), error);
 }
 
 PH_REGISTRATION {

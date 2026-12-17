@@ -90,7 +90,7 @@ PhAssetTypeDesc build(const std::string &typeName) {
   // PhAssetServer::availableAssetTypes().
   const bool internalCreatable =
       PhTypeChain::metadataBool(type, PhMeta::Creatable, false);
-  desc.creatable = !type->isAbstract() && type->getConstructorCount() > 0 &&
+  desc.creatable = !type->isAbstract() && type->constructorCount() > 0 &&
                    (desc.extensions.empty() || internalCreatable);
 
   return desc;
@@ -129,8 +129,8 @@ std::vector<std::string> claimants(std::string_view extension) {
         if (type && declaresExtensions(type))
           for (const std::string &claimed : ownExtensions(type)) {
             auto &list = g_typeByExtension[claimed];
-            if (std::ranges::find(list, type->getName()) == list.end())
-              list.push_back(type->getName());
+            if (std::ranges::find(list, type->name()) == list.end())
+              list.push_back(type->name());
           }
     // Scene files are PhScene assets (loaded by the scene server), not
     // resources.

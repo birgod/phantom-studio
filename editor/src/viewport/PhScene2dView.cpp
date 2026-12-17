@@ -36,7 +36,7 @@ void PhScene2dView::setSceneId(std::string sceneId) {
     auto controller = _controller;
     runSceneTask([controller](PhScene &scene) {
       if (auto *s = scene2d(scene))
-        s->getRootNode()->removeComponent(controller.get());
+        s->rootNode()->removeComponent(controller.get());
     });
   }
   setActiveNode({});
@@ -49,7 +49,7 @@ void PhScene2dView::setSceneId(std::string sceneId) {
     auto controller = _controller;
     runSceneTask([controller](PhScene &scene) {
       if (auto *s = scene2d(scene))
-        s->getRootNode()->addComponent(controller);
+        s->rootNode()->addComponent(controller);
     });
     _pendingViewFit = true;
     refreshViewState(false);
@@ -154,8 +154,8 @@ void PhScene2dView::refreshViewState(bool notify) {
     auto *s = scene2d(scene);
     if (!s || !view)
       return;
-    const float scale = s->getViewScale();
-    const PhVector2f c = s->getViewCenter();
+    const float scale = s->viewScale();
+    const PhVector2f c = s->viewCenter();
     QMetaObject::invokeMethod(
         view,
         [view, sceneId, notify, scale, c] {
@@ -198,8 +198,8 @@ void PhScene2dView::onViewportResized(uint32_t w, uint32_t h) {
       return;
     s->dispatchEvent(PhViewportResizeEvent{.width = w, .height = h});
     // Only a view nobody has moved: a restored view stays where it was.
-    if (fit && s->getViewCenter() == PhVector2f(0.0f, 0.0f) &&
-        s->getViewScale() == PhScene2d::kDefaultViewScale)
+    if (fit && s->viewCenter() == PhVector2f(0.0f, 0.0f) &&
+        s->viewScale() == PhScene2d::kDefaultViewScale)
       s->fitView();
   });
   refreshViewState(fit);
@@ -236,7 +236,7 @@ void PhScene2dView::onAfterMousePress(const PhMouseButtonEvent &event,
     QMetaObject::invokeMethod(
         view,
         [view, sceneId, pressPos, toggle, consumed,
-         hitId = hit ? hit->getId() : std::string{}] {
+         hitId = hit ? hit->id() : std::string{}] {
           if (!view || view->baseSceneId() != sceneId)
             return;
           if (consumed)
@@ -320,7 +320,7 @@ void PhScene2dView::onMarqueeFinished(const QRectF &rect, uint32_t modifiers) {
              s->viewportToWorld(static_cast<float>(rect.right()),
                                 static_cast<float>(rect.bottom())),
              kNotSelectable))
-      hitIds.push_back(node->getId());
+      hitIds.push_back(node->id());
     if (view && selection)
       QMetaObject::invokeMethod(
           view,
@@ -427,12 +427,12 @@ void PhScene2dView::insertAt(
             continue;
           auto *parent = dynamic_cast<PhNode2d *>(s->findObjectById(parentId));
           if (!parent)
-            parent = s->getRootNode();
+            parent = s->rootNode();
           PhNode2d *inserted = node.get();
           inserted->setPosition(parent->worldToLocal(points[i]));
-          inserted->setName(phUniqueChildName(parent, inserted->getName()));
-          insertedIds->push_back(inserted->getId());
-          const std::string label = "Add " + inserted->getName();
+          inserted->setName(phUniqueChildName(parent, inserted->name()));
+          insertedIds->push_back(inserted->id());
+          const std::string label = "Add " + inserted->name();
           if (cs)
             cs->execute(std::make_unique<PhInsertNodeCommand>(
                 parent, std::move(node), label));
@@ -461,7 +461,7 @@ void PhScene2dView::pickForContextMenu(const QPointF &at) {
               s->pickNode(s->viewportToWorld(static_cast<float>(at.x()),
                                              static_cast<float>(at.y())),
                           kNotSelectable))
-        target = {hit->getId(), hit->getName()};
+        target = {hit->id(), hit->name()};
     if (view)
       QMetaObject::invokeMethod(
           view,

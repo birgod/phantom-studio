@@ -185,7 +185,7 @@ void PhWebhookReceiveNode::process() {
   // Why the asset cannot serve (a port taken, a secret missing) is the
   // node's error too: what is wired to it is what someone looks at.
   if (const auto resource = _impl->webhook.shared()) {
-    const PhDiagnostic status = resource->getStatus();
+    const PhDiagnostic status = resource->status();
     _impl->error =
         status.severity == PhSeverity::Error ? status.message : std::string();
   }

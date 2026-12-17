@@ -40,7 +40,7 @@ PhObjectsFilterNode::PhObjectsFilterNode() : _impl(std::make_unique<Impl>()) {
 PhObjectsFilterNode::~PhObjectsFilterNode() = default;
 
 #define PH_FILTER_FIELD(Type, Name, SetType, member, property)                 \
-  Type PhObjectsFilterNode::get##Name() const { return _impl->member; }        \
+  Type PhObjectsFilterNode::member() const { return _impl->member; }           \
   void PhObjectsFilterNode::set##Name(SetType given) {                         \
     _impl->member = given;                                                     \
     notifyPropertyChanged(property);                                           \
@@ -56,12 +56,12 @@ PH_FILTER_FIELD(bool, OnlySeen, bool, onlySeen, "onlySeen")
 PH_FILTER_FIELD(bool, Normalized, bool, normalized, "normalized")
 #undef PH_FILTER_FIELD
 
-float PhObjectsFilterNode::getMinAge() const { return _impl->minAge; }
+float PhObjectsFilterNode::minAge() const { return _impl->minAge; }
 void PhObjectsFilterNode::setMinAge(float seconds) {
   _impl->minAge = std::max(seconds, 0.0f);
   notifyPropertyChanged("minAge");
 }
-int PhObjectsFilterNode::getMaxObjects() const { return _impl->maxObjects; }
+int PhObjectsFilterNode::maxObjects() const { return _impl->maxObjects; }
 void PhObjectsFilterNode::setMaxObjects(int count) {
   _impl->maxObjects = std::max(count, 0);
   notifyPropertyChanged("maxObjects");
@@ -86,7 +86,7 @@ void PhObjectsFilterNode::process() {
   std::vector<PhTrackingZone> zones;
   for (const auto &zone : _impl->zones)
     if (zone)
-      zones.push_back(zone->getZone());
+      zones.push_back(zone->zone());
 
   for (const PhTrackedObject &object : in->objects) {
     if (_impl->useArea &&
@@ -148,29 +148,29 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Objects Filter"))
-      .property("useArea", &N::getUseArea, &N::setUseArea)
+      .property("useArea", &N::useArea, &N::setUseArea)
       .meta(PhMeta::Description, "Leave out what is outside the area.")
-      .property("areaMin", &N::getAreaMin, &N::setAreaMin)
+      .property("areaMin", &N::areaMin, &N::setAreaMin)
       .meta(PhMeta::Description, "x and z of one corner of the area.")
-      .property("areaMax", &N::getAreaMax, &N::setAreaMax)
+      .property("areaMax", &N::areaMax, &N::setAreaMax)
       .meta(PhMeta::Description, "x and z of the other corner.")
-      .property("zones", &N::getZones, &N::setZones)
+      .property("zones", &N::zones, &N::setZones)
       .meta(PhMeta::RefElement, "TrackingZoneResource")
       .meta(PhMeta::Description,
             "Tracking zones: only what is in an Include one stays, nothing in "
             "an Exclude one, and each says which it is in and for how long.")
-      .property("minAge", &N::getMinAge, &N::setMinAge)
+      .property("minAge", &N::minAge, &N::setMinAge)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Seconds one has to have been followed before it is passed on.")
-      .property("onlySeen", &N::getOnlySeen, &N::setOnlySeen)
+      .property("onlySeen", &N::onlySeen, &N::setOnlySeen)
       .meta(PhMeta::Description,
             "Leave out those only where they are expected to be, not seen.")
-      .property("maxObjects", &N::getMaxObjects, &N::setMaxObjects)
+      .property("maxObjects", &N::maxObjects, &N::setMaxObjects)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "At most this many, the oldest first; 0 for all of them.")
-      .property("normalized", &N::getNormalized, &N::setNormalized)
+      .property("normalized", &N::normalized, &N::setNormalized)
       .meta(PhMeta::Description,
             "Positions 0 to 1 across the area, and speeds and sizes as parts "
             "of it.");

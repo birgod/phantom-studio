@@ -174,7 +174,7 @@ TEST(PhSerialReadNode, OutputsLatestLine) {
   auto waitForLine = [&](const std::string &expected) {
     for (int i = 0; i < 100; ++i) {
       node.process();
-      auto outputs = node.getOutputs();
+      auto outputs = node.outputs();
       if (outputs.size() >= 2 && outputs[1]->value().toString() == expected)
         return true;
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -292,17 +292,17 @@ TEST(PhSerialWriteNode, SendsOnTrigger) {
   node.setPath(pty.slavePath);
   node.startNode();
 
-  node.getInputs()[1]->setValue(PhVariant(std::string("cmd")));
-  node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+  node.inputs()[1]->setValue(PhVariant(std::string("cmd")));
+  node.inputs()[0]->setValue(PhVariant(std::string("go")));
   node.process();
 
   std::string out;
   ASSERT_TRUE(pty.readMaster(out, 500));
   EXPECT_EQ(out, "cmd\n"); // appendNewline defaults on
 
-  ASSERT_GT(node.getOutputs().size(), 1u);
-  EXPECT_TRUE(node.getOutputs()[0]->value().toBool());
-  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1);
+  ASSERT_GT(node.outputs().size(), 1u);
+  EXPECT_TRUE(node.outputs()[0]->value().toBool());
+  EXPECT_EQ(node.outputs()[1]->value().toInteger(), 1);
 
   node.stopNode();
   server.finalize();

@@ -36,11 +36,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -99,7 +99,7 @@ struct QuadSceneFixture {
     quad->prepareGpuResources();
 
     auto *quadNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Quad"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Quad"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(quad));
     quadNode->addComponent(std::move(meshComp));
@@ -113,7 +113,7 @@ struct QuadSceneFixture {
 
     // The quad faces +Z, so the camera has to be on that side to see its front.
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 0.0f, 3.0f});
@@ -204,12 +204,12 @@ TEST_F(PhQuadOrientationRender, AClampedPictureKeepsItsEdgeClean) {
 TEST(PhTextureWrapDefaults, FramesClampAndImagesRepeat) {
   using Wrap = PhTextureWrap;
   PhMediaTextureResource media;
-  EXPECT_EQ(media.getWrapU(), Wrap::ClampToEdge);
-  EXPECT_EQ(media.getWrapV(), Wrap::ClampToEdge);
+  EXPECT_EQ(media.wrapU(), Wrap::ClampToEdge);
+  EXPECT_EQ(media.wrapV(), Wrap::ClampToEdge);
   PhRenderTextureResource render;
-  EXPECT_EQ(render.getWrapU(), Wrap::ClampToEdge);
-  EXPECT_EQ(render.getWrapV(), Wrap::ClampToEdge);
+  EXPECT_EQ(render.wrapU(), Wrap::ClampToEdge);
+  EXPECT_EQ(render.wrapV(), Wrap::ClampToEdge);
   PhImageTextureResource image;
-  EXPECT_EQ(image.getWrapU(), Wrap::Repeat);
-  EXPECT_EQ(image.getWrapV(), Wrap::Repeat);
+  EXPECT_EQ(image.wrapU(), Wrap::Repeat);
+  EXPECT_EQ(image.wrapV(), Wrap::Repeat);
 }

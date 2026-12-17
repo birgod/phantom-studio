@@ -73,10 +73,10 @@ struct PhPostProcessChain::Impl {
 };
 
 bool PhPostProcessChain::Impl::ensurePipelines() {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   if (!sampler) {
     auto smp = device->newSampler();
@@ -197,11 +197,11 @@ void PhPostProcessChain::setSize(int width, int height) {
   if (width <= 0 || height <= 0)
     return;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
 
-  auto texture = gs->getDevice()->newTexture();
+  auto texture = gs->device()->newTexture();
   if (!texture)
     return;
   texture->setType(PhGpuTextureType::Texture2D);
@@ -231,24 +231,24 @@ bool PhPostProcessChain::isReady() const {
 void PhPostProcessChain::setToneMapping(PhToneMapping mode) {
   _impl->toneMapping = mode;
 }
-PhToneMapping PhPostProcessChain::getToneMapping() const {
+PhToneMapping PhPostProcessChain::toneMapping() const {
   return _impl->toneMapping;
 }
 
 void PhPostProcessChain::setExposure(float exposure) {
   _impl->exposure = exposure;
 }
-float PhPostProcessChain::getExposure() const { return _impl->exposure; }
+float PhPostProcessChain::exposure() const { return _impl->exposure; }
 
 void PhPostProcessChain::setFxaaEnabled(bool enabled) { _impl->fxaa = enabled; }
 void PhPostProcessChain::setEyeDome(float strength, float radiusPixels) {
   _impl->eyeDomeStrength = std::max(strength, 0.0f);
   _impl->eyeDomeRadius = std::max(radiusPixels, 0.5f);
 }
-float PhPostProcessChain::getEyeDomeStrength() const {
+float PhPostProcessChain::eyeDomeStrength() const {
   return _impl->eyeDomeStrength;
 }
-bool PhPostProcessChain::getFxaaEnabled() const { return _impl->fxaa; }
+bool PhPostProcessChain::fxaaEnabled() const { return _impl->fxaa; }
 
 bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
                                 PhGpuTexture &ldrTarget, const Depth *depth) {

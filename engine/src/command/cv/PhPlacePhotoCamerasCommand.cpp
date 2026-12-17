@@ -31,18 +31,18 @@ void PhPlacePhotoCamerasCommand::execute() {
       PH_LOG_WARN("Place Cameras: reconstruct first.");
       return;
     }
-    const PhSfmReconstruction made = photos->getResult();
-    const std::vector<std::string> names = photos->getResultNames();
-    _node = std::make_unique<PhNode3d>(phUniqueChildName(
-        parent,
-        photos->getName().empty() ? std::string("Photos") : photos->getName()));
+    const PhSfmReconstruction made = photos->result();
+    const std::vector<std::string> names = photos->resultNames();
+    _node = std::make_unique<PhNode3d>(
+        phUniqueChildName(parent, photos->name().empty() ? std::string("Photos")
+                                                         : photos->name()));
     _placed = PhRef<PhNode3d>(_node.get());
     // A component holds an asset as the resource server hands it out.
     std::shared_ptr<PhSensorSourceResource> device;
     if (auto *resources =
-            PhEngine::getInstance().findSubsystem<PhResourceServer>())
+            PhEngine::instance().findSubsystem<PhResourceServer>())
       device = std::dynamic_pointer_cast<PhSensorSourceResource>(
-          resources->getById(photos->getId()));
+          resources->getById(photos->id()));
     auto points = std::make_shared<PhSensorComponent3d>();
     points->setDevice(PhRef<PhSensorSourceResource>(device));
     points->setSensor("Points");
@@ -73,9 +73,9 @@ void PhPlacePhotoCamerasCommand::execute() {
 
 void PhPlacePhotoCamerasCommand::undo() {
   PhNode3d *node = _placed.get();
-  if (!node || !node->getParent())
+  if (!node || !node->parent())
     return;
-  _node = node->getParent()->takeChild(node);
+  _node = node->parent()->takeChild(node);
 }
 
 PH_REGISTRATION {

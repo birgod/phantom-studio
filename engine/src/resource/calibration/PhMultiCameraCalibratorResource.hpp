@@ -37,27 +37,27 @@ public:
   PhMultiCameraCalibratorResource();
   ~PhMultiCameraCalibratorResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
-  std::vector<std::shared_ptr<PhSensorSourceResource>> getCameras() const;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> cameras() const;
   void
   setCameras(const std::vector<std::shared_ptr<PhSensorSourceResource>> &all);
   // Each camera's lens, in the same order.
-  std::vector<std::shared_ptr<PhLensCalibratorResource>> getLenses() const;
+  std::vector<std::shared_ptr<PhLensCalibratorResource>> lenses() const;
   void setLenses(
       const std::vector<std::shared_ptr<PhLensCalibratorResource>> &lenses);
   // Which picture of each camera. Empty is its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  PhRef<PhCalibrationBoardResource> getBoard() const;
+  PhRef<PhCalibrationBoardResource> board() const;
   void setBoard(PhRef<PhCalibrationBoardResource> board);
   // The fewest corners a camera has to see for its picture to count.
-  int getMinCorners() const;
+  int minCorners() const;
   void setMinCorners(int corners);
 
-  std::vector<PhCameraGroupView> getViews() const;
+  std::vector<PhCameraGroupView> views() const;
   void setViews(const std::vector<PhCameraGroupView> &views);
-  int getViewCount() const;
+  int viewCount() const;
 
   // On its own thread: the status says how it went.
   bool capture(std::function<void(bool)> done = {});
@@ -72,17 +72,17 @@ public:
   // Optical frame of the first camera -> camera `camera`'s, from 0.
   PhMatrix4f getFromFirst(int camera) const;
   // What was solved, saved: 16 numbers a camera.
-  std::vector<float> getPlacements() const;
+  std::vector<float> placements() const;
   void setPlacements(const std::vector<float> &values);
-  double getRms() const;
+  double rms() const;
   void setRms(double rms);
   // Each camera's and each place's error, in pixels, as last solved.
-  std::vector<double> getCameraErrors() const;
-  std::vector<double> getViewErrors() const;
+  std::vector<double> cameraErrors() const;
+  std::vector<double> viewErrors() const;
   // Which of the lenses this one is, from 0; -1 for none of them.
   int indexOfLens(const PhLensCalibratorResource *lens) const;
 
-  std::string getSolution() const;
+  std::string solution() const;
 
 protected:
   void onEnable() override;

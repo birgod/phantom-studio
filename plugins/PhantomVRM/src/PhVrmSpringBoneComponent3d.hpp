@@ -32,10 +32,10 @@ public:
   // What sways the bones: empty for VRM's own verlet (as the author tuned
   // them), else a physics backend by name ("jolt"), its bodies and joints
   // swaying them -- in its own way.
-  const std::string &getSolver() const;
+  const std::string &solver() const;
   void setSolver(const std::string &solver);
   // "" and every physics backend, a line each.
-  std::string getSolverOptions() const;
+  std::string solverOptions() const;
 
   // Puts every bone back where it rests, still: after the avatar was moved a
   // long way at once, say.
@@ -43,7 +43,7 @@ public:
   // Sways the bones on by `dt` seconds (0: holds them where they are).
   void sway(double dt);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   bool hasLiveContent() const override;
   void lateUpdateContent() override;

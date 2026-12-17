@@ -45,41 +45,41 @@ public:
 
   // A media asset or a device (PhMediaPlayback::setSource).
   void setSource(PhRef<PhResource> source);
-  PhRef<PhResource> getSource() const;
+  PhRef<PhResource> source() const;
   // Which of the device's sensors, when the source is a device.
   void setSensor(const std::string &name);
-  const std::string &getSensor() const;
-  std::string getSourceChoices() const;
-  std::string getSensorChoices() const;
+  const std::string &sensor() const;
+  std::string sourceChoices() const;
+  std::string sensorChoices() const;
   bool hasDeviceSource() const;
 
   void setLoop(bool loop);
-  bool getLoop() const;
+  bool loop() const;
   void setVolume(float volume);
-  float getVolume() const;
+  float volume() const;
   // Which mix the movie's sound is heard on (PhAudioMixSettings). Empty =
   // master.
   void setAudioBus(const std::string &bus);
-  const std::string &getAudioBus() const;
+  const std::string &audioBus() const;
   void setMute(bool mute);
-  bool getMute() const;
+  bool mute() const;
   void setPlaying(bool playing);
   bool isPlaying() const;
   void setPlayOnStart(bool playOnStart);
-  bool getPlayOnStart() const;
+  bool playOnStart() const;
   void setFlipHorizontal(bool flip);
   void setFlipVertical(bool flip);
   // What is trimmed off each edge of the frame, and its flat rows; see
   // PhSpriteLayerComponent.
-  PhTextureCrop2d getCrop() const override;
+  PhTextureCrop2d crop() const override;
   void setCrop(const PhTextureCrop2d &crop) override;
-  float getCropLeft() const;
+  float cropLeft() const;
   void setCropLeft(float crop);
-  float getCropTop() const;
+  float cropTop() const;
   void setCropTop(float crop);
-  float getCropRight() const;
+  float cropRight() const;
   void setCropRight(float crop);
-  float getCropBottom() const;
+  float cropBottom() const;
   void setCropBottom(float crop);
   double duration() const;
 
@@ -96,7 +96,7 @@ public:
   void seek(double seconds);
 
   // PhTextureProvider2d: the live texture holding the player's current frame.
-  PhTextureResource *texture() const override;
+  PhTextureResource *providedTexture() const override;
   bool flipHorizontal() const override;
   bool flipVertical() const override;
   PhRectf sourceRect() const override;
@@ -106,8 +106,9 @@ public:
   PhTransport *transport() override;
 
   // A live input must keep a stopped scene updating before its first frame has
-  // reached the texture. Waiting for texture()->isLive() creates a deadlock:
-  // the texture only becomes live after onUpdateContent() pushes that frame.
+  // reached the texture. Waiting for providedTexture()->isLive() creates a
+  // deadlock: the texture only becomes live after onUpdateContent() pushes that
+  // frame.
   bool hasLiveContent() const override;
 
   void onUpdateContent() override;

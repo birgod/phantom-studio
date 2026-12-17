@@ -26,39 +26,39 @@ void PhProjection3d::setOrthographic(float left, float right, float bottom,
 
 void PhProjection3d::setType(Type type) { _type = type; }
 
-PhProjection3d::Type PhProjection3d::getType() const { return _type; }
+PhProjection3d::Type PhProjection3d::type() const { return _type; }
 
 void PhProjection3d::setFieldOfView(float fieldOfView) {
   _fieldOfView = fieldOfView;
 }
 
-float PhProjection3d::getFieldOfView() const { return _fieldOfView; }
+float PhProjection3d::fieldOfView() const { return _fieldOfView; }
 
 void PhProjection3d::setAspectRatio(float aspectRatio) {
   _aspectRatio = aspectRatio;
 }
 
-float PhProjection3d::getAspectRatio() const { return _aspectRatio; }
+float PhProjection3d::aspectRatio() const { return _aspectRatio; }
 
 void PhProjection3d::setNearPlane(float nearPlane) { _nearPlane = nearPlane; }
 
-float PhProjection3d::getNearPlane() const { return _nearPlane; }
+float PhProjection3d::nearPlane() const { return _nearPlane; }
 
 void PhProjection3d::setFarPlane(float farPlane) { _farPlane = farPlane; }
 
-float PhProjection3d::getFarPlane() const { return _farPlane; }
+float PhProjection3d::farPlane() const { return _farPlane; }
 
 void PhProjection3d::setLensShift(const PhVector2f &shift) {
   _lensShift = shift;
 }
 
-PhVector2f PhProjection3d::getLensShift() const { return _lensShift; }
+PhVector2f PhProjection3d::lensShift() const { return _lensShift; }
 
 void PhProjection3d::setPixelAspect(float pixelAspect) {
   _pixelAspect = pixelAspect;
 }
 
-float PhProjection3d::getPixelAspect() const { return _pixelAspect; }
+float PhProjection3d::pixelAspect() const { return _pixelAspect; }
 
 void PhProjection3d::setIntrinsics(const PhCameraIntrinsics &k, float nearPlane,
                                    float farPlane) {
@@ -82,7 +82,7 @@ PhCameraIntrinsics PhProjection3d::getIntrinsics(int width, int height) const {
   PhCameraIntrinsics k;
   if (_type != Type::Perspective || width <= 0 || height <= 0)
     return k;
-  const PhMatrix4f m = getMatrix();
+  const PhMatrix4f m = matrix();
   const float w = static_cast<float>(width);
   const float h = static_cast<float>(height);
   k.width = width;
@@ -94,15 +94,15 @@ PhCameraIntrinsics PhProjection3d::getIntrinsics(int width, int height) const {
   return k;
 }
 
-float PhProjection3d::getOrthographicLeft() const { return _orthoLeft; }
+float PhProjection3d::orthographicLeft() const { return _orthoLeft; }
 
-float PhProjection3d::getOrthographicRight() const { return _orthoRight; }
+float PhProjection3d::orthographicRight() const { return _orthoRight; }
 
-float PhProjection3d::getOrthographicBottom() const { return _orthoBottom; }
+float PhProjection3d::orthographicBottom() const { return _orthoBottom; }
 
-float PhProjection3d::getOrthographicTop() const { return _orthoTop; }
+float PhProjection3d::orthographicTop() const { return _orthoTop; }
 
-PhMatrix4f PhProjection3d::getMatrix() const {
+PhMatrix4f PhProjection3d::matrix() const {
   if (_type == Type::Perspective) {
     const float fovRad = _fieldOfView * (std::numbers::pi_v<float> / 180.0f);
     const float tanHalfFov = std::tan(fovRad * 0.5f);

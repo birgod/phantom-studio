@@ -16,7 +16,6 @@ public:
 
   const std::vector<PhKeyframe> &keys() const { return _keys; }
   // Reflection/serialization access (value-object container).
-  std::vector<PhKeyframe> getKeys() const { return _keys; }
   void setKeys(std::vector<PhKeyframe> keys);
 
   bool empty() const { return _keys.empty(); }

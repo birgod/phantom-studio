@@ -46,8 +46,8 @@ void PhImageToBase64Node::setFormat(Format format) {
 }
 
 void PhImageToBase64Node::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   std::shared_ptr<PhImage> image =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
 

@@ -16,7 +16,7 @@ namespace {
 constexpr const char *kDefaultName = "Graph Tool";
 
 std::shared_ptr<const PhGraphDefinition> graphOf(const std::string &asset) {
-  auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
+  auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
   return runs && !asset.empty() ? runs->library().find(asset) : nullptr;
 }
 
@@ -28,7 +28,7 @@ struct PhAgentGraphToolNode::Impl {
   std::shared_ptr<void> held;
 
   void hold(bool loaded) {
-    auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
+    auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
     held = loaded && runs && !asset.empty() ? runs->hold(asset) : nullptr;
   }
 };
@@ -53,9 +53,9 @@ void PhAgentGraphToolNode::setAsset(const std::string &graph) {
   const std::string former = std::exchange(_impl->asset, id);
   // The agent calls it by this name. Out of a graph it is being read from a
   // file, which says its name.
-  auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
-  if (runs && getGraph())
-    setName(runs->library().nameFor(getName(), kDefaultName, former, id));
+  auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
+  if (runs && this->graph())
+    setName(runs->library().nameFor(name(), kDefaultName, former, id));
   _impl->hold(isLoaded());
   notifyPropertyChanged("graph");
 }
@@ -85,7 +85,7 @@ PhAgentGraphToolNode::tool(std::stop_token stop) const {
   if (!graph)
     return std::nullopt;
   PhToolCatalog::Tool tool;
-  tool.name = phAgentKey(getName());
+  tool.name = phAgentKey(name());
   tool.description = graph->signature.description;
   std::string gives;
   for (const auto &output : graph->signature.outputs)
@@ -100,7 +100,7 @@ PhAgentGraphToolNode::tool(std::stop_token stop) const {
   tool.readOnly = true; // wired in by the person who built the graph
   tool.handler = [asset = _impl->asset, held = _impl->held,
                   stop = std::move(stop)](const PhArchive &args) {
-    auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
+    auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
     if (!runs)
       throw std::runtime_error("the engine is not running");
     const PhGraphRunInfo run = runs->runHere(

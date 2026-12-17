@@ -29,7 +29,7 @@ PhUndistortNode::PhUndistortNode() : _impl(std::make_unique<Impl>()) {
 
 PhUndistortNode::~PhUndistortNode() = default;
 
-PhRef<PhResource> PhUndistortNode::getLens() const { return _impl->lens; }
+PhRef<PhResource> PhUndistortNode::lens() const { return _impl->lens; }
 
 void PhUndistortNode::setLens(PhRef<PhResource> lens) {
   if (_impl->lens.shared() == lens.shared())
@@ -38,7 +38,7 @@ void PhUndistortNode::setLens(PhRef<PhResource> lens) {
   notifyPropertyChanged("lens");
 }
 
-float PhUndistortNode::getZoom() const { return _impl->zoom; }
+float PhUndistortNode::zoom() const { return _impl->zoom; }
 
 void PhUndistortNode::setZoom(float zoom) {
   zoom = std::clamp(zoom, 0.0f, 1.0f);
@@ -48,7 +48,7 @@ void PhUndistortNode::setZoom(float zoom) {
   notifyPropertyChanged("zoom");
 }
 
-float PhUndistortNode::getFocus() const { return _impl->focus; }
+float PhUndistortNode::focus() const { return _impl->focus; }
 
 void PhUndistortNode::setFocus(float focus) {
   focus = std::clamp(focus, 0.0f, 1.0f);
@@ -58,7 +58,7 @@ void PhUndistortNode::setFocus(float focus) {
   notifyPropertyChanged("focus");
 }
 
-PhUndistortFit PhUndistortNode::getFit() const { return _impl->fit; }
+PhUndistortFit PhUndistortNode::fit() const { return _impl->fit; }
 
 void PhUndistortNode::setFit(PhUndistortFit fit) {
   if (_impl->fit == fit)
@@ -68,7 +68,7 @@ void PhUndistortNode::setFit(PhUndistortFit fit) {
 }
 
 std::string PhUndistortNode::lensChoices() const {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     return {};
   std::string choices;
@@ -90,8 +90,8 @@ bool PhUndistortNode::readsRings() const {
 }
 
 void PhUndistortNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   const std::shared_ptr<PhImage> picture =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
 
@@ -99,7 +99,7 @@ void PhUndistortNode::process() {
   PhCameraIntrinsics lens;
   PhResource *resource = _impl->lens.get();
   if (auto *calibrator = dynamic_cast<PhLensCalibratorResource *>(resource)) {
-    lens = calibrator->getIntrinsics();
+    lens = calibrator->intrinsics();
     if (!lens.isValid())
       error = "This Lens Calibrator has not solved yet.";
   } else if (auto *table = dynamic_cast<PhLensResource *>(resource)) {
@@ -130,23 +130,23 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "CV")
       .method("lensChoices", &PhUndistortNode::lensChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("lens", &PhUndistortNode::getLens, &PhUndistortNode::setLens)
+      .property("lens", &PhUndistortNode::lens, &PhUndistortNode::setLens)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "lensChoices")
       .meta(PhMeta::Description,
             "A Lens Calibrator's answer, or a Lens read at its rings.")
-      .property("zoom", &PhUndistortNode::getZoom, &PhUndistortNode::setZoom)
+      .property("zoom", &PhUndistortNode::zoom, &PhUndistortNode::setZoom)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 1.0f)
       .meta(PhMeta::EditorVisibleWhen, "readsRings")
-      .property("focus", &PhUndistortNode::getFocus, &PhUndistortNode::setFocus)
+      .property("focus", &PhUndistortNode::focus, &PhUndistortNode::setFocus)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 1.0f)
       .meta(PhMeta::EditorVisibleWhen, "readsRings")
       .readonly_property("readsRings", &PhUndistortNode::readsRings)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property("fit", &PhUndistortNode::getFit, &PhUndistortNode::setFit)
+      .property("fit", &PhUndistortNode::fit, &PhUndistortNode::setFit)
       .meta(PhMeta::Description,
             "SameLens keeps the focal length, so pixels near the middle do not "
             "move. Inside enlarges until nothing is empty. Whole reduces until "

@@ -157,7 +157,7 @@ struct PhFeetechBusResource::Impl {
     double maxMs = 0.0;
   };
 
-  void lost(std::string why) { owner->status().error(std::move(why)); }
+  void lost(std::string why) { owner->statusReporter().error(std::move(why)); }
 
   // ── Driver thread ──────────────────────────────────────────────────────
 
@@ -563,13 +563,13 @@ struct PhFeetechBusResource::Impl {
     if (!faulted.empty()) {
       std::string oneLine = faultText;
       std::replace(oneLine.begin(), oneLine.end(), '\n', ';');
-      owner->status().error(
+      owner->statusReporter().error(
           text + "; faulted, not commanded until reset: " + oneLine,
           {"resetFaults"});
     } else if (!absent.empty() || !quiet.empty() || !stopped.empty())
-      owner->status().warning(std::move(text));
+      owner->statusReporter().warning(std::move(text));
     else
-      owner->status().ok(std::move(text));
+      owner->statusReporter().ok(std::move(text));
     return true;
   }
 };
@@ -680,8 +680,8 @@ PhFeetechBusResource::openDriver(std::string &why) {
     _impl->zeroing = Impl::Zeroing::Idle;
   }
   if (where.empty() || list.empty()) {
-    status().info(where.empty() ? "Choose the port the bus is on."
-                                : "List the servos on the bus.");
+    statusReporter().info(where.empty() ? "Choose the port the bus is on."
+                                        : "List the servos on the bus.");
     return nullptr;
   }
   auto driver = std::make_unique<BusDriver>(*_impl, where);
@@ -706,7 +706,7 @@ PhFeetechBusResource::openDriver(std::string &why) {
   return driver;
 }
 
-std::string PhFeetechBusResource::getPort() const {
+std::string PhFeetechBusResource::port() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->port;
 }
@@ -722,7 +722,7 @@ void PhFeetechBusResource::setPort(const std::string &port) {
   notifyPropertyChanged("port");
 }
 
-int PhFeetechBusResource::getBaud() const {
+int PhFeetechBusResource::baud() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->baud;
 }
@@ -738,7 +738,7 @@ void PhFeetechBusResource::setBaud(int baud) {
   notifyPropertyChanged("baud");
 }
 
-std::string PhFeetechBusResource::getServos() const {
+std::string PhFeetechBusResource::servos() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->servos;
 }
@@ -754,7 +754,7 @@ void PhFeetechBusResource::setServos(const std::string &servos) {
   notifyPropertyChanged("servos");
 }
 
-float PhFeetechBusResource::getRate() const {
+float PhFeetechBusResource::rate() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->rate;
 }
@@ -769,7 +769,7 @@ void PhFeetechBusResource::setRate(float hz) {
   notifyPropertyChanged("rate");
 }
 
-float PhFeetechBusResource::getCommandTimeout() const {
+float PhFeetechBusResource::commandTimeout() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->commandTimeout;
 }
@@ -784,7 +784,7 @@ void PhFeetechBusResource::setCommandTimeout(float seconds) {
   notifyPropertyChanged("commandTimeout");
 }
 
-int PhFeetechBusResource::getAcceleration() const {
+int PhFeetechBusResource::acceleration() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->acceleration;
 }
@@ -800,7 +800,7 @@ void PhFeetechBusResource::setAcceleration(int acceleration) {
   notifyPropertyChanged("acceleration");
 }
 
-float PhFeetechBusResource::getTorqueLimit() const {
+float PhFeetechBusResource::torqueLimit() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->torqueLimit;
 }
@@ -817,7 +817,7 @@ void PhFeetechBusResource::setTorqueLimit(float limit) {
   notifyPropertyChanged("torqueLimit");
 }
 
-std::string PhFeetechBusResource::getFaults() const {
+std::string PhFeetechBusResource::faults() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->faults;
 }
@@ -858,7 +858,7 @@ bool PhFeetechBusResource::captureZero() {
   }
   PH_LOG_INFO("Feetech: zero set where each servo is now");
   // Opened again either way: goals wait for the bus to open on the new zeros.
-  if (servos == getServos())
+  if (servos == this->servos())
     restartDriver();
   else
     setServos(servos);
@@ -894,14 +894,14 @@ PhFeetechBusResource::startGuard(const std::string &port, int baud,
 
 void PhFeetechBusResource::rebuild() {
   std::vector<std::string> errors;
-  const auto servos = phFeetechParseServos(getServos(), &errors);
+  const auto servos = phFeetechParseServos(this->servos(), &errors);
   for (const auto &error : errors)
     PH_LOG_WARN("Feetech: servo list, {}", error);
 
   // An actuator that is still there keeps its object, so whoever holds it --
   // a robot in a running scene -- goes on commanding the servo; only its
   // range follows a new calibration.
-  const auto previous = getActuators();
+  const auto previous = actuators();
   std::vector<Impl::Entry> entries;
   std::vector<std::shared_ptr<PhActuator>> actuators;
   constexpr float kMaxSpeed = kPhFeetechMaxSpeed * 2.0f *
@@ -943,20 +943,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Send the faulted servos goals again, which clears their fault. "
             "For after the cause (a stall, heat, the supply) is dealt with.")
-      .readonly_property("faults", &PhFeetechBusResource::getFaults)
+      .readonly_property("faults", &PhFeetechBusResource::faults)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The servos that faulted and are not sent goals, one a line.")
-      .property("port", &PhFeetechBusResource::getPort,
+      .property("port", &PhFeetechBusResource::port,
                 &PhFeetechBusResource::setPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::Description,
             "The serial port of the servo bus adapter (COM3, /dev/ttyACM0).")
-      .property("baud", &PhFeetechBusResource::getBaud,
+      .property("baud", &PhFeetechBusResource::baud,
                 &PhFeetechBusResource::setBaud)
       .meta(PhMeta::Description,
             "The bus speed the servos are set to: 1000000 from the factory.")
-      .property("servos", &PhFeetechBusResource::getServos,
+      .property("servos", &PhFeetechBusResource::servos,
                 &PhFeetechBusResource::setServos)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
@@ -970,22 +970,22 @@ PH_REGISTRATION {
             "p, d, i are the servo's own gains (EEPROM, written when they "
             "differ); torque is its most torque in place of torqueLimit (its "
             "overload protection raised to match).")
-      .property("rate", &PhFeetechBusResource::getRate,
+      .property("rate", &PhFeetechBusResource::rate,
                 &PhFeetechBusResource::setRate)
       .meta(PhMeta::Description,
             "How often goals are sent and positions read, per second.")
-      .property("commandTimeout", &PhFeetechBusResource::getCommandTimeout,
+      .property("commandTimeout", &PhFeetechBusResource::commandTimeout,
                 &PhFeetechBusResource::setCommandTimeout)
       .meta(PhMeta::Description,
             "A wheel at speed whose command has not been renewed for this "
             "many seconds is stopped: whatever drove it has hung or gone. 0 "
             "lets it run on its last command.")
-      .property("acceleration", &PhFeetechBusResource::getAcceleration,
+      .property("acceleration", &PhFeetechBusResource::acceleration,
                 &PhFeetechBusResource::setAcceleration)
       .meta(PhMeta::Description,
             "How fast a position servo speeds up towards its goal, in 100 "
             "steps/s^2; 0 is as fast as it can.")
-      .property("torqueLimit", &PhFeetechBusResource::getTorqueLimit,
+      .property("torqueLimit", &PhFeetechBusResource::torqueLimit,
                 &PhFeetechBusResource::setTorqueLimit)
       .meta(PhMeta::Description,
             "The most torque each servo may use, 0 to 1 of what it can; set "

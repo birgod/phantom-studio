@@ -49,9 +49,9 @@ public:
   void setScale(const PhVector2f &scale);
 
   // Parent's frame <- this node's.
-  PhMatrix4f getLocalMatrix() const;
+  PhMatrix4f localMatrix() const;
   // World <- this node's.
-  PhMatrix4f getWorldMatrix() const;
+  PhMatrix4f worldMatrix() const;
   PhVector2f worldPosition() const;
   // A world point in this node's own frame.
   PhVector2f worldToLocal(const PhVector2f &world) const;

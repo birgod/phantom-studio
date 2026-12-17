@@ -39,8 +39,7 @@ void wireIn(PhContainerNode *group, PhGraphNode *from, const char *output,
   ASSERT_NE(group->container().connect(from->findOutput(output),
                                        to->findInput(input)),
             nullptr)
-      << from->getName() << "." << output << " -> " << to->getName() << "."
-      << input;
+      << from->name() << "." << output << " -> " << to->name() << "." << input;
 }
 
 struct Faces {
@@ -50,7 +49,7 @@ struct Faces {
 
 Faces facesOf(PhContainerNode *group) {
   Faces faces;
-  for (auto *node : group->container().getNodes()) {
+  for (auto *node : group->container().nodes()) {
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
       faces.input = input;
     if (auto *output = dynamic_cast<PhGraphOutputNode *>(node))
@@ -60,8 +59,8 @@ Faces facesOf(PhContainerNode *group) {
 }
 
 PhGraphNode *named(PhContainerNode *group, const std::string &name) {
-  for (auto *node : group->container().getNodes())
-    if (node->getName() == name)
+  for (auto *node : group->container().nodes())
+    if (node->name() == name)
       return node;
   return nullptr;
 }
@@ -140,7 +139,7 @@ double stepWhile(PhGraphScene &scene, const std::function<bool()> &going,
 
 int goingStates(const PhContainerNode *machine) {
   int going = 0;
-  for (const auto *node : machine->container().getNodes())
+  for (const auto *node : machine->container().nodes())
     if (const auto *state = dynamic_cast<const PhStartableNode *>(node))
       going += state->isGoing();
   return going;
@@ -311,17 +310,17 @@ TEST_F(PhStateMachineTest, ItsPinsAreWhatItDeclaresAndAreReadBack) {
   PhGraphScene read;
   ASSERT_TRUE(read.loadFromFile(file));
   PhGroupNode *back = nullptr;
-  for (auto *node : read.graph().getNodes())
+  for (auto *node : read.graph().nodes())
     if (auto *found = dynamic_cast<PhGroupNode *>(node))
       back = found;
   ASSERT_NE(back, nullptr);
-  EXPECT_EQ(back->getName(), "Work");
+  EXPECT_EQ(back->name(), "Work");
   ASSERT_NE(back->findInput("speed"), nullptr);
   ASSERT_NE(back->findInput("go"), nullptr);
   ASSERT_NE(back->findOutput("went"), nullptr);
   EXPECT_EQ(facesOf(back).input->inputs().size(), 2u);
   bool wired = false;
-  for (const auto *connection : read.graph().getConnections())
+  for (const auto *connection : read.graph().connections())
     wired |= connection->toPort() == back->findInput("speed");
   EXPECT_TRUE(wired);
 
@@ -356,7 +355,7 @@ TEST_F(PhStateMachineTest, AMachineGoesFromStateToState) {
   EXPECT_EQ(textOf(arm.machine, "state"), "");
   EXPECT_EQ(arm.machine->currentState(), "");
   for (auto *state : {arm.waiting, arm.search, arm.grasp, arm.carry})
-    EXPECT_EQ(countOf(state, "Started"), 1) << state->getName();
+    EXPECT_EQ(countOf(state, "Started"), 1) << state->name();
   scene.stop();
 }
 
@@ -394,7 +393,7 @@ TEST_F(PhStateMachineTest, ARunWritesDownTheWayThroughTheStates) {
   const Arm arm = makeArm(scene, 10.0);
   auto run = std::make_shared<PhGraphRun>();
   run->record = std::make_shared<PhGraphRunRecord>();
-  run->record->know({{arm.machine->getId(), "machine"}});
+  run->record->know({{arm.machine->id(), "machine"}});
   scene.graph().beginRun(run);
   play(scene);
   pulse(arm.machine, "start");
@@ -408,7 +407,7 @@ TEST_F(PhStateMachineTest, ARunWritesDownTheWayThroughTheStates) {
   const auto machine =
       std::ranges::find(steps, std::string("machine"), &PhGraphRunStep::nodeId);
   ASSERT_NE(machine, steps.end());
-  const std::string input = facesOf(arm.machine).input->getName();
+  const std::string input = facesOf(arm.machine).input->name();
   using Move = std::tuple<std::string, std::string, std::string>;
   std::vector<Move> moves;
   double last = -1.0;
@@ -588,7 +587,7 @@ TEST_F(PhStateMachineTest, ReadBackAMachineRunsAsItDid) {
   PhGraphScene read;
   ASSERT_TRUE(read.loadFromFile(file));
   PhStateMachineNode *machine = nullptr;
-  for (auto *node : read.graph().getNodes())
+  for (auto *node : read.graph().nodes())
     if (auto *found = dynamic_cast<PhStateMachineNode *>(node))
       machine = found;
   ASSERT_NE(machine, nullptr);
@@ -628,9 +627,9 @@ TEST_F(PhStateMachineTest, AStateOrAMachineBecomesAGraphOfItsOwn) {
   ASSERT_EQ(runs.extractGraph(arm.machine, "assets://Arm.asset").severity,
             PhSeverity::Ok);
   const auto partNamed = [&](const std::string &name) {
-    for (auto *node : scene.graph().getNodes())
+    for (auto *node : scene.graph().nodes())
       if (auto *part = dynamic_cast<PhGraphPartNode *>(node);
-          part && part->getName() == name)
+          part && part->name() == name)
         return part;
     return static_cast<PhGraphPartNode *>(nullptr);
   };
@@ -679,7 +678,7 @@ TEST_F(PhStateMachineTest, AnUnpackedGraphIsAGroupThatPlaysAsItDid) {
   PhCommandServer commands;
   commands.execute(std::make_unique<PhUnpackGraphCommand>(part));
   PhGroupNode *group = nullptr;
-  for (auto *node : scene.graph().getNodes())
+  for (auto *node : scene.graph().nodes())
     if (auto *found = dynamic_cast<PhGroupNode *>(node))
       group = found;
   ASSERT_NE(group, nullptr);
@@ -696,14 +695,14 @@ TEST_F(PhStateMachineTest, AnUnpackedGraphIsAGroupThatPlaysAsItDid) {
   PhGraphScene read;
   ASSERT_TRUE(read.loadFromFile(file));
   PhGroupNode *back = nullptr;
-  for (auto *node : read.graph().getNodes())
+  for (auto *node : read.graph().nodes())
     if (auto *found = dynamic_cast<PhGroupNode *>(node))
       back = found;
   ASSERT_NE(back, nullptr);
   EXPECT_EQ(back->mode(), PhGraphMode::Started);
   ASSERT_NE(named(back, "Delay"), nullptr);
   bool wired = false;
-  for (const auto *connection : read.graph().getConnections())
+  for (const auto *connection : read.graph().connections())
     wired |= connection->toPort() == back->findInput("speed");
   EXPECT_TRUE(wired);
 

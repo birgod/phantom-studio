@@ -215,7 +215,7 @@ PH_REGISTRATION {
           "grid", [](const PhWarp2d &w) { return w.grid(); },
           [](PhWarp2d &w, const PhVector2i &v) { w.setGridRaw(v); })
       .meta(PhMeta::EditorVisible, false)
-      .property("controlPoints", &PhWarp2d::getControlPoints,
+      .property("controlPoints", &PhWarp2d::controlPoints,
                 &PhWarp2d::setControlPoints)
       .meta(PhMeta::EditorVisible, false);
 }

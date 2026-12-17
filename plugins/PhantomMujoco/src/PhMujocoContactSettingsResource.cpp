@@ -16,7 +16,7 @@ PhMujocoContactSettingsResource::PhMujocoContactSettingsResource()
 
 PhMujocoContactSettingsResource::~PhMujocoContactSettingsResource() = default;
 
-int PhMujocoContactSettingsResource::getContactDimensions() const {
+int PhMujocoContactSettingsResource::contactDimensions() const {
   return _impl->contactDimensions;
 }
 
@@ -32,7 +32,7 @@ void PhMujocoContactSettingsResource::setContactDimensions(int dimensions) {
   notifyPropertyChanged("contactDimensions");
 }
 
-float PhMujocoContactSettingsResource::getContactGap() const {
+float PhMujocoContactSettingsResource::contactGap() const {
   return _impl->contactGap;
 }
 
@@ -44,7 +44,7 @@ void PhMujocoContactSettingsResource::setContactGap(float gap) {
   notifyPropertyChanged("contactGap");
 }
 
-int PhMujocoContactSettingsResource::getPriority() const {
+int PhMujocoContactSettingsResource::priority() const {
   return _impl->priority;
 }
 
@@ -55,7 +55,7 @@ void PhMujocoContactSettingsResource::setPriority(int priority) {
   notifyPropertyChanged("priority");
 }
 
-float PhMujocoContactSettingsResource::getAdhesion() const {
+float PhMujocoContactSettingsResource::adhesion() const {
   return _impl->adhesion;
 }
 
@@ -74,12 +74,12 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhMujocoConstraintSettingsResource>()
       .property("contactDimensions",
-                &PhMujocoContactSettingsResource::getContactDimensions,
+                &PhMujocoContactSettingsResource::contactDimensions,
                 &PhMujocoContactSettingsResource::setContactDimensions)
-      .property("contactGap", &PhMujocoContactSettingsResource::getContactGap,
+      .property("contactGap", &PhMujocoContactSettingsResource::contactGap,
                 &PhMujocoContactSettingsResource::setContactGap)
-      .property("priority", &PhMujocoContactSettingsResource::getPriority,
+      .property("priority", &PhMujocoContactSettingsResource::priority,
                 &PhMujocoContactSettingsResource::setPriority)
-      .property("adhesion", &PhMujocoContactSettingsResource::getAdhesion,
+      .property("adhesion", &PhMujocoContactSettingsResource::adhesion,
                 &PhMujocoContactSettingsResource::setAdhesion);
 }

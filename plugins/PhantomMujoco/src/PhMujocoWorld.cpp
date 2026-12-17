@@ -61,7 +61,7 @@ bool usesIpc(const PhPhysicsSceneSnapshot &snapshot) {
     return false;
   const auto *settings = dynamic_cast<const PhMujocoSettingsResource *>(
       snapshot.world.settings.get());
-  return (settings && (settings->getEnableFlags() & mjENBL_IPC)) ||
+  return (settings && (settings->enableFlags() & mjENBL_IPC)) ||
          std::ranges::any_of(snapshot.deformables, contactsThroughIpc);
 }
 
@@ -96,7 +96,7 @@ int resolveIntegrator(const PhPhysicsSceneSnapshot &snapshot) {
       dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
   int integrator = mjINT_EULER;
   if (settings)
-    integrator = settings->getIntegrator();
+    integrator = settings->integrator();
   else if (desc.fluidDensity > 0.0f || desc.fluidViscosity > 0.0f)
     integrator = mjINT_IMPLICIT;
   if ((integrator == mjINT_IMPLICIT || integrator == mjINT_IMPLICITFAST) &&
@@ -108,7 +108,7 @@ int resolveIntegrator(const PhPhysicsSceneSnapshot &snapshot) {
 // IPC contact has no dual solver: PGS gives way to the default.
 int resolveSolver(const PhMujocoSettingsResource &settings,
                   const PhPhysicsSceneSnapshot &snapshot) {
-  const int solver = settings.getSolver();
+  const int solver = settings.solver();
   return solver == mjSOL_PGS && usesIpc(snapshot) ? mjSOL_NEWTON : solver;
 }
 
@@ -122,17 +122,17 @@ void applySettings(mjModel &model, const PhPhysicsSceneSnapshot &snapshot) {
   if (!settings)
     return;
   model.opt.solver = resolveSolver(*settings, snapshot);
-  model.opt.cone = settings->getCone();
-  model.opt.fricmix = settings->getFrictionMix();
-  model.opt.solmix = settings->getSolverMix();
-  model.opt.impratio = settings->getImpedanceRatio();
-  model.opt.iterations = settings->getIterations();
-  model.opt.tolerance = settings->getTolerance();
-  model.opt.timestep = settings->getTimestep();
-  model.opt.noslip_iterations = settings->getNoslipIterations();
-  model.opt.sdf_iterations = settings->getSdfIterations();
-  model.opt.disableflags = settings->getDisableFlags();
-  model.opt.enableflags = settings->getEnableFlags();
+  model.opt.cone = settings->cone();
+  model.opt.fricmix = settings->frictionMix();
+  model.opt.solmix = settings->solverMix();
+  model.opt.impratio = settings->impedanceRatio();
+  model.opt.iterations = settings->iterations();
+  model.opt.tolerance = settings->tolerance();
+  model.opt.timestep = settings->timestep();
+  model.opt.noslip_iterations = settings->noslipIterations();
+  model.opt.sdf_iterations = settings->sdfIterations();
+  model.opt.disableflags = settings->disableFlags();
+  model.opt.enableflags = settings->enableFlags();
   // What IPC contact cannot run beside is a fatal error from mj_step, like the
   // integrator above.
   if (usesIpc(snapshot)) {
@@ -152,11 +152,11 @@ std::string constraintSolver(const PhPhysicsSettingsResource *resource,
     return {};
   std::ostringstream xml;
   xml << std::setprecision(9) << " solref" << suffix << "=\""
-      << settings->getTimeConstant() << ' ' << settings->getDampingRatio()
-      << "\" solimp" << suffix << "=\"" << settings->getMinImpedance() << ' '
-      << settings->getMaxImpedance() << ' ' << settings->getImpedanceWidth()
-      << ' ' << settings->getImpedanceMidpoint() << ' '
-      << settings->getImpedancePower() << "\"";
+      << settings->timeConstant() << ' ' << settings->dampingRatio()
+      << "\" solimp" << suffix << "=\"" << settings->minImpedance() << ' '
+      << settings->maxImpedance() << ' ' << settings->impedanceWidth() << ' '
+      << settings->impedanceMidpoint() << ' ' << settings->impedancePower()
+      << "\"";
   return xml.str();
 }
 
@@ -278,7 +278,7 @@ const PhMujocoPluginSettingsResource *
 pluginOf(const std::shared_ptr<PhPhysicsSettingsResource> &settings) {
   const auto *plugin =
       dynamic_cast<const PhMujocoPluginSettingsResource *>(settings.get());
-  return plugin && !plugin->getPlugin().empty() ? plugin : nullptr;
+  return plugin && !plugin->plugin().empty() ? plugin : nullptr;
 }
 
 // A joint or tendon servo's gains and force range are numbers MuJoCo reads
@@ -427,14 +427,14 @@ std::string capstanFriction(const PhPhysicsTendonAttachment &attachment) {
 double maximumTimestep(const PhPhysicsWorldDesc &desc) {
   const auto *settings =
       dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
-  return settings ? settings->getTimestep() : 0.002;
+  return settings ? settings->timestep() : 0.002;
 }
 
 int threadCount(const PhPhysicsWorldDesc &desc, const mjModel &model) {
   const auto *settings =
       dynamic_cast<const PhMujocoSettingsResource *>(desc.settings.get());
-  if (settings && settings->getThreadCount() > 0)
-    return settings->getThreadCount();
+  if (settings && settings->threadCount() > 0)
+    return settings->threadCount();
   const unsigned hardwareThreads = std::thread::hardware_concurrency();
   if (hardwareThreads < 3 || (model.nv < 512 && model.ngeom < 512))
     return 1;
@@ -476,12 +476,12 @@ void appendTopologyPlugin(
   appendTopologyValue(out, reinterpret_cast<uintptr_t>(plugin));
   if (!plugin)
     return;
-  appendTopologyString(out, plugin->getPlugin());
-  for (const auto &[key, value] : plugin->getConfig()) {
+  appendTopologyString(out, plugin->plugin());
+  for (const auto &[key, value] : plugin->config()) {
     appendTopologyString(out, key);
     appendTopologyString(out, value);
   }
-  appendTopologyValue(out, plugin->getActivations());
+  appendTopologyValue(out, plugin->activations());
 }
 
 std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
@@ -572,17 +572,17 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
             material.settings.get());
     appendTopologyValue(out, settings != nullptr);
     if (settings) {
-      appendTopologyValue(out, settings->getTimeConstant());
-      appendTopologyValue(out, settings->getDampingRatio());
-      appendTopologyValue(out, settings->getMinImpedance());
-      appendTopologyValue(out, settings->getMaxImpedance());
-      appendTopologyValue(out, settings->getImpedanceWidth());
-      appendTopologyValue(out, settings->getImpedanceMidpoint());
-      appendTopologyValue(out, settings->getImpedancePower());
-      appendTopologyValue(out, settings->getContactDimensions());
-      appendTopologyValue(out, settings->getContactGap());
-      appendTopologyValue(out, settings->getPriority());
-      appendTopologyValue(out, settings->getAdhesion());
+      appendTopologyValue(out, settings->timeConstant());
+      appendTopologyValue(out, settings->dampingRatio());
+      appendTopologyValue(out, settings->minImpedance());
+      appendTopologyValue(out, settings->maxImpedance());
+      appendTopologyValue(out, settings->impedanceWidth());
+      appendTopologyValue(out, settings->impedanceMidpoint());
+      appendTopologyValue(out, settings->impedancePower());
+      appendTopologyValue(out, settings->contactDimensions());
+      appendTopologyValue(out, settings->contactGap());
+      appendTopologyValue(out, settings->priority());
+      appendTopologyValue(out, settings->adhesion());
     }
   }
   appendTopologyValue(out, snapshot.tendons.size());
@@ -783,21 +783,21 @@ std::string topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
       snapshot.world.settings.get());
   appendTopologyValue(out, settings != nullptr);
   if (settings) {
-    appendTopologyValue(out, settings->getIntegrator());
-    appendTopologyValue(out, settings->getSolver());
-    appendTopologyValue(out, settings->getCone());
-    appendTopologyValue(out, settings->getFrictionMix());
-    appendTopologyValue(out, settings->getSolverMix());
-    appendTopologyValue(out, settings->getImpedanceRatio());
-    appendTopologyValue(out, settings->getIterations());
-    appendTopologyValue(out, settings->getTolerance());
-    appendTopologyValue(out, settings->getTimestep());
-    appendTopologyValue(out, settings->getNoslipIterations());
-    appendTopologyValue(out, settings->getSdfIterations());
-    appendTopologyValue(out, settings->getDisableFlags());
-    appendTopologyValue(out, settings->getEnableFlags());
-    appendTopologyValue(out, settings->getMemoryMegabytes());
-    appendTopologyValue(out, settings->getThreadCount());
+    appendTopologyValue(out, settings->integrator());
+    appendTopologyValue(out, settings->solver());
+    appendTopologyValue(out, settings->cone());
+    appendTopologyValue(out, settings->frictionMix());
+    appendTopologyValue(out, settings->solverMix());
+    appendTopologyValue(out, settings->impedanceRatio());
+    appendTopologyValue(out, settings->iterations());
+    appendTopologyValue(out, settings->tolerance());
+    appendTopologyValue(out, settings->timestep());
+    appendTopologyValue(out, settings->noslipIterations());
+    appendTopologyValue(out, settings->sdfIterations());
+    appendTopologyValue(out, settings->disableFlags());
+    appendTopologyValue(out, settings->enableFlags());
+    appendTopologyValue(out, settings->memoryMegabytes());
+    appendTopologyValue(out, settings->threadCount());
   }
   return out;
 }
@@ -1328,15 +1328,14 @@ struct PhMujocoWorld::Impl {
       if (const auto *cs =
               dynamic_cast<const PhMujocoContactSettingsResource *>(
                   contact.settings.get())) {
-        xml << " solref=\"" << cs->getTimeConstant() << ' '
-            << cs->getDampingRatio() << "\" solimp=\"" << cs->getMinImpedance()
-            << ' ' << cs->getMaxImpedance() << ' ' << cs->getImpedanceWidth()
-            << ' ' << cs->getImpedanceMidpoint() << ' '
-            << cs->getImpedancePower() << "\" condim=\""
-            << cs->getContactDimensions() << "\" gap=\"" << cs->getContactGap()
-            << "\" priority=\"" << cs->getPriority() << "\"";
-        if (cs->getAdhesion() > 0.0f)
-          xml << " adhesion=\"" << cs->getAdhesion() << "\"";
+        xml << " solref=\"" << cs->timeConstant() << ' ' << cs->dampingRatio()
+            << "\" solimp=\"" << cs->minImpedance() << ' ' << cs->maxImpedance()
+            << ' ' << cs->impedanceWidth() << ' ' << cs->impedanceMidpoint()
+            << ' ' << cs->impedancePower() << "\" condim=\""
+            << cs->contactDimensions() << "\" gap=\"" << cs->contactGap()
+            << "\" priority=\"" << cs->priority() << "\"";
+        if (cs->adhesion() > 0.0f)
+          xml << " adhesion=\"" << cs->adhesion() << "\"";
       } else
         xml << " condim=\"" << contact.contactDimensions << "\"";
       if (collider.contactMargin > 0.0f)
@@ -1531,8 +1530,8 @@ struct PhMujocoWorld::Impl {
     xml << "  <compiler angle=\"radian\" autolimits=\"true\"/>\n";
     const auto *settings = dynamic_cast<const PhMujocoSettingsResource *>(
         snapshot.world.settings.get());
-    if (settings && settings->getMemoryMegabytes() > 0)
-      xml << "  <size memory=\"" << settings->getMemoryMegabytes() << "M\"/>\n";
+    if (settings && settings->memoryMegabytes() > 0)
+      xml << "  <size memory=\"" << settings->memoryMegabytes() << "M\"/>\n";
     // The timestep is overridden per-step (see step()). Integrator and solver
     // are stated here, not only set on the compiled model: MuJoCo checks them
     // against the flexes while compiling, and a model it refuses is a world
@@ -1573,7 +1572,7 @@ struct PhMujocoWorld::Impl {
             return;
           pluginNames[plugin] =
               safeName("plugin", static_cast<int>(pluginNames.size()));
-          instancesByPlugin[plugin->getPlugin()].push_back(plugin);
+          instancesByPlugin[plugin->plugin()].push_back(plugin);
         };
     for (const auto &body : snapshot.bodies)
       declarePlugin(body.settings);
@@ -1587,7 +1586,7 @@ struct PhMujocoWorld::Impl {
         xml << "    <plugin plugin=\"" << xmlEscape(pluginName) << "\">\n";
         for (const auto *plugin : instances) {
           xml << "      <instance name=\"" << pluginNames[plugin] << "\">\n";
-          for (const auto &[key, value] : plugin->getConfig())
+          for (const auto &[key, value] : plugin->config())
             xml << "        <config key=\"" << xmlEscape(key) << "\" value=\""
                 << xmlEscape(value) << "\"/>\n";
           xml << "      </instance>\n";
@@ -1630,8 +1629,8 @@ struct PhMujocoWorld::Impl {
           safeName("mesh", static_cast<int>(meshNamesByShapeId.size()));
       MeshData &mesh = meshDataByName[meshName];
       const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
-          shape.mesh->getVertexData().data());
-      const uint32_t count = shape.mesh->getVertexCount();
+          shape.mesh->vertexData().data());
+      const uint32_t count = shape.mesh->vertexCount();
       mesh.vertices.reserve(static_cast<size_t>(count) * 3);
       for (uint32_t i = 0; i < count; ++i) {
         const PhVector3f p = toMujoco(vertices[i].position);
@@ -1640,13 +1639,12 @@ struct PhMujocoWorld::Impl {
       // A hull needs only the points. A surface is its faces, without which
       // MuJoCo would take the distance to the hull instead.
       if (shape.type == PhCollisionShapeType::TriangleMesh &&
-          shape.mesh->getIndexCount() >= 3) {
-        const auto *data = reinterpret_cast<const uint32_t *>(
-            shape.mesh->getIndexData().data());
-        for (const uint32_t index :
-             rewound(std::vector<uint32_t>(data,
-                                           data + shape.mesh->getIndexCount()),
-                     3))
+          shape.mesh->indexCount() >= 3) {
+        const auto *data =
+            reinterpret_cast<const uint32_t *>(shape.mesh->indexData().data());
+        for (const uint32_t index : rewound(
+                 std::vector<uint32_t>(data, data + shape.mesh->indexCount()),
+                 3))
           mesh.faces.push_back(static_cast<int>(index));
       }
       // The numbers go to the spec as they are (attachMeshData): written out
@@ -2545,9 +2543,9 @@ struct PhMujocoWorld::Impl {
           << xmlEscape(targetName) << "\" gear=\"" << std::setprecision(9)
           << act.gear << "\"";
       if (plugin)
-        xml << " plugin=\"" << xmlEscape(plugin->getPlugin())
-            << "\" instance=\"" << pluginNames[plugin] << "\" actdim=\""
-            << plugin->getActivations() << "\"";
+        xml << " plugin=\"" << xmlEscape(plugin->plugin()) << "\" instance=\""
+            << pluginNames[plugin] << "\" actdim=\"" << plugin->activations()
+            << "\"";
       // A servo needs its feedback gain: <position> holds a target with kp,
       // <velocity> with kv (carried on the actuator's gain field). Without it
       // MuJoCo's default kp=1 barely holds, and a heavy arm/winch sags.

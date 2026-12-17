@@ -52,8 +52,7 @@ PhZoomSweepCalibratorResource::~PhZoomSweepCalibratorResource() = default;
     __VA_ARGS__;                                                               \
   }
 
-PhRef<PhCalibrationBoardResource>
-PhZoomSweepCalibratorResource::getBoard() const {
+PhRef<PhCalibrationBoardResource> PhZoomSweepCalibratorResource::board() const {
   return _impl->board.shared();
 }
 void PhZoomSweepCalibratorResource::setBoard(
@@ -61,8 +60,7 @@ void PhZoomSweepCalibratorResource::setBoard(
   PH_LOCKED(_impl->board = board);
   notifyPropertyChanged("board");
 }
-PhRef<PhSensorSourceResource>
-PhZoomSweepCalibratorResource::getEncoder() const {
+PhRef<PhSensorSourceResource> PhZoomSweepCalibratorResource::encoder() const {
   return _impl->encoder.shared();
 }
 void PhZoomSweepCalibratorResource::setEncoder(
@@ -70,19 +68,19 @@ void PhZoomSweepCalibratorResource::setEncoder(
   PH_LOCKED(_impl->encoder = device);
   notifyPropertyChanged("encoder");
 }
-const std::string &PhZoomSweepCalibratorResource::getEncoderSensor() const {
+const std::string &PhZoomSweepCalibratorResource::encoderSensor() const {
   return _impl->encoderSensor;
 }
 void PhZoomSweepCalibratorResource::setEncoderSensor(const std::string &name) {
   PH_LOCKED(_impl->encoderSensor = name);
   notifyPropertyChanged("encoderSensor");
 }
-std::string PhZoomSweepCalibratorResource::getEncoderSensorListStr() const {
+std::string PhZoomSweepCalibratorResource::encoderSensorListStr() const {
   auto *device = _impl->encoder.get();
   return device ? device->getSensorListStr(PhLensEncoderFrame::kKind)
                 : std::string();
 }
-PhRef<PhLensResource> PhZoomSweepCalibratorResource::getLens() const {
+PhRef<PhLensResource> PhZoomSweepCalibratorResource::lens() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lens;
 }
@@ -90,7 +88,7 @@ void PhZoomSweepCalibratorResource::setLens(PhRef<PhLensResource> lens) {
   PH_LOCKED(_impl->lens = std::move(lens));
   notifyPropertyChanged("lens");
 }
-bool PhZoomSweepCalibratorResource::getAutoCapture() const {
+bool PhZoomSweepCalibratorResource::autoCapture() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->autoCapture;
 }
@@ -98,7 +96,7 @@ void PhZoomSweepCalibratorResource::setAutoCapture(bool on) {
   PH_LOCKED(_impl->autoCapture = on);
   notifyPropertyChanged("autoCapture");
 }
-float PhZoomSweepCalibratorResource::getStopSpacing() const {
+float PhZoomSweepCalibratorResource::stopSpacing() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->stopSpacing;
 }
@@ -106,7 +104,7 @@ void PhZoomSweepCalibratorResource::setStopSpacing(float spacing) {
   PH_LOCKED(_impl->stopSpacing = std::clamp(spacing, 0.001f, 1.0f));
   notifyPropertyChanged("stopSpacing");
 }
-float PhZoomSweepCalibratorResource::getRestSeconds() const {
+float PhZoomSweepCalibratorResource::restSeconds() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->restSeconds;
 }
@@ -114,7 +112,7 @@ void PhZoomSweepCalibratorResource::setRestSeconds(float seconds) {
   PH_LOCKED(_impl->restSeconds = std::max(seconds, 0.0f));
   notifyPropertyChanged("restSeconds");
 }
-int PhZoomSweepCalibratorResource::getMinCorners() const {
+int PhZoomSweepCalibratorResource::minCorners() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->minCorners;
 }
@@ -122,7 +120,7 @@ void PhZoomSweepCalibratorResource::setMinCorners(int corners) {
   PH_LOCKED(_impl->minCorners = std::max(corners, 6));
   notifyPropertyChanged("minCorners");
 }
-float PhZoomSweepCalibratorResource::getBaseNodalOffset() const {
+float PhZoomSweepCalibratorResource::baseNodalOffset() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->baseNodalOffset;
 }
@@ -130,7 +128,7 @@ void PhZoomSweepCalibratorResource::setBaseNodalOffset(float metres) {
   PH_LOCKED(_impl->baseNodalOffset = metres);
   notifyPropertyChanged("baseNodalOffset");
 }
-std::vector<PhZoomStopView> PhZoomSweepCalibratorResource::getViews() const {
+std::vector<PhZoomStopView> PhZoomSweepCalibratorResource::views() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->views;
 }
@@ -139,19 +137,19 @@ void PhZoomSweepCalibratorResource::setViews(
   PH_LOCKED(_impl->views = views);
   notifyPropertyChanged("views");
 }
-int PhZoomSweepCalibratorResource::getViewCount() const {
+int PhZoomSweepCalibratorResource::viewCount() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->views.size());
 }
-std::string PhZoomSweepCalibratorResource::getSolution() const {
+std::string PhZoomSweepCalibratorResource::solution() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->solution;
 }
-int PhZoomSweepCalibratorResource::getStopsSolved() const {
+int PhZoomSweepCalibratorResource::stopsSolved() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->stopsSolved;
 }
-int PhZoomSweepCalibratorResource::getStopsLeftOut() const {
+int PhZoomSweepCalibratorResource::stopsLeftOut() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->stopsLeftOut;
 }
@@ -162,7 +160,7 @@ PhZoomSweepCalibratorResource::boardsToFind() const {
   auto *board = _impl->board.get();
   if (!board)
     return {};
-  return {board->getBoard()};
+  return {board->board()};
 }
 
 void PhZoomSweepCalibratorResource::pictureSeen() {
@@ -231,7 +229,7 @@ bool PhZoomSweepCalibratorResource::captureAt(float zoom, float focus) {
     std::lock_guard lock(_impl->mutex);
     fewest = _impl->minCorners;
     if (auto *board = _impl->board.get())
-      wholeBoard = !board->getBoard().isFoundInPart();
+      wholeBoard = !board->board().isFoundInPart();
   }
   if (found.empty() || static_cast<int>(found.front().ids.size()) < fewest) {
     say(wholeBoard ? PhDiagnostic::error(
@@ -289,7 +287,7 @@ bool PhZoomSweepCalibratorResource::solve() {
       say(PhDiagnostic::info("Choose a calibration board."));
       return false;
     }
-    board = resource->getBoard();
+    board = resource->board();
     views = _impl->views;
     lens = _impl->lens;
     baseNodal = _impl->baseNodalOffset;
@@ -302,7 +300,7 @@ bool PhZoomSweepCalibratorResource::solve() {
     say(PhDiagnostic::info("A sweep needs at least 2 stops."));
     return false;
   }
-  auto calibrator = getLensCalibrator();
+  auto calibrator = lensCalibrator();
   if (!calibrator.get() || !calibrator->hasSolution()) {
     say(PhDiagnostic::info(
         "Solve the lens at one position with a Lens Calibrator, and choose it: "
@@ -312,8 +310,8 @@ bool PhZoomSweepCalibratorResource::solve() {
 
   // The known stop, and the others outward from it: each starts from the one
   // before it, which is near.
-  const float baseZoom = calibrator->getLensZoom();
-  const float baseFocus = calibrator->getLensFocus();
+  const float baseZoom = calibrator->lensZoom();
+  const float baseFocus = calibrator->lensFocus();
   const auto distanceToBase = [&](const PhZoomStopView &view) {
     return std::hypot(view.zoom - baseZoom, view.focus - baseFocus);
   };
@@ -346,7 +344,7 @@ bool PhZoomSweepCalibratorResource::solve() {
     return seen;
   };
   const size_t base = static_cast<size_t>(nearest - views.begin());
-  const PhCameraIntrinsics baseLens = calibrator->getIntrinsics().resized(
+  const PhCameraIntrinsics baseLens = calibrator->intrinsics().resized(
       views[base].board.width, views[base].board.height);
   const PhPoseSolution basePose = phSolvePose(baseLens, viewOf(views[base]));
   if (!basePose.solved) {
@@ -394,8 +392,8 @@ bool PhZoomSweepCalibratorResource::solve() {
   walk(static_cast<int>(base) + 1, static_cast<int>(views.size()), 1);
   walk(static_cast<int>(base) - 1, -1, -1);
 
-  if (lens->getPointCount() > 0 &&
-      lens->getTable().distortion() != PhLensDistortion::BrownConrady) {
+  if (lens->pointCount() > 0 &&
+      lens->table().distortion() != PhLensDistortion::BrownConrady) {
     say(PhDiagnostic::error(
         "The Lens asset uses another distortion model: this needs "
         "Brown-Conrady."));
@@ -444,11 +442,10 @@ void PhZoomSweepCalibratorResource::onDisable() {
   PhBoardCalibratorResource::onDisable();
 }
 
-std::vector<PhProcedureStep> PhZoomSweepCalibratorResource::getSteps() const {
-  const bool setUp = getCamera().get() && getBoard().get() &&
-                     getEncoder().get() && getLens().get() &&
-                     getLensCalibrator().get();
-  const int stops = getViewCount();
+std::vector<PhProcedureStep> PhZoomSweepCalibratorResource::steps() const {
+  const bool setUp = camera().get() && board().get() && encoder().get() &&
+                     lens().get() && lensCalibrator().get();
+  const int stops = viewCount();
   return {
       {"setup",
        "Camera, Board, Encoder and Lens",
@@ -469,7 +466,7 @@ std::vector<PhProcedureStep> PhZoomSweepCalibratorResource::getSteps() const {
        "Solve And Add To Lens",
        "Solves every stop against the one already known and adds them to "
        "the Lens asset.",
-       phProcedureState(stops >= 2, getStopsSolved() > 0),
+       phProcedureState(stops >= 2, stopsSolved() > 0),
        {},
        {}},
   };
@@ -492,67 +489,65 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Zoom Sweep Calibrator"))
-      .property("board", &PhZoomSweepCalibratorResource::getBoard,
+      .property("board", &PhZoomSweepCalibratorResource::board,
                 &PhZoomSweepCalibratorResource::setBoard)
       .meta(PhMeta::Description,
             "Tilted, and in view from the first stop to the last. It need not "
             "all be seen at the long end.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("encoder", &PhZoomSweepCalibratorResource::getEncoder,
+      .property("encoder", &PhZoomSweepCalibratorResource::encoder,
                 &PhZoomSweepCalibratorResource::setEncoder)
       .meta(PhMeta::Description, "What says where the rings are.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("getEncoderSensorListStr",
-              &PhZoomSweepCalibratorResource::getEncoderSensorListStr)
+      .method("encoderSensorListStr",
+              &PhZoomSweepCalibratorResource::encoderSensorListStr)
       .property(
           "encoderSensor",
           [](const PhZoomSweepCalibratorResource &c) {
-            return c.getEncoderSensor();
+            return c.encoderSensor();
           },
           [](PhZoomSweepCalibratorResource &c, const std::string &v) {
             c.setEncoderSensor(v);
           })
-      .meta("options_method", "getEncoderSensorListStr")
+      .meta("options_method", "encoderSensorListStr")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("lens", &PhZoomSweepCalibratorResource::getLens,
+      .property("lens", &PhZoomSweepCalibratorResource::lens,
                 &PhZoomSweepCalibratorResource::setLens)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The Lens asset the answers go into.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("autoCapture", &PhZoomSweepCalibratorResource::getAutoCapture,
+      .property("autoCapture", &PhZoomSweepCalibratorResource::autoCapture,
                 &PhZoomSweepCalibratorResource::setAutoCapture)
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("stopSpacing", &PhZoomSweepCalibratorResource::getStopSpacing,
+      .property("stopSpacing", &PhZoomSweepCalibratorResource::stopSpacing,
                 &PhZoomSweepCalibratorResource::setStopSpacing)
       .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How far along a ring from the last stop before the next.")
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("restSeconds", &PhZoomSweepCalibratorResource::getRestSeconds,
+      .property("restSeconds", &PhZoomSweepCalibratorResource::restSeconds,
                 &PhZoomSweepCalibratorResource::setRestSeconds)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("minCorners", &PhZoomSweepCalibratorResource::getMinCorners,
+      .property("minCorners", &PhZoomSweepCalibratorResource::minCorners,
                 &PhZoomSweepCalibratorResource::setMinCorners)
       .meta(PhMeta::Min, 6)
       .meta(PhMeta::ProcedureStep, "capture")
       .property("baseNodalOffset",
-                &PhZoomSweepCalibratorResource::getBaseNodalOffset,
+                &PhZoomSweepCalibratorResource::baseNodalOffset,
                 &PhZoomSweepCalibratorResource::setBaseNodalOffset)
       .meta(PhMeta::Description,
             "How far forward of the camera's node the picture is seen from at "
             "the known stop, in metres. The others are measured from it.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("views", &PhZoomSweepCalibratorResource::getViews,
+      .property("views", &PhZoomSweepCalibratorResource::views,
                 &PhZoomSweepCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("viewCount",
-                         &PhZoomSweepCalibratorResource::getViewCount)
+      .readonly_property("viewCount", &PhZoomSweepCalibratorResource::viewCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "capture")
-      .readonly_property("solution",
-                         &PhZoomSweepCalibratorResource::getSolution)
+      .readonly_property("solution", &PhZoomSweepCalibratorResource::solution)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhZoomSweepCalibratorResource::capture)

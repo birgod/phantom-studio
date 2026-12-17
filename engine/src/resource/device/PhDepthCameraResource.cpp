@@ -215,7 +215,7 @@ std::chrono::milliseconds PhDepthCameraResource::silenceTimeout() const {
   return kStallTimeout;
 }
 
-std::string PhDepthCameraResource::getSerial() const {
+std::string PhDepthCameraResource::serial() const {
   return _impl->get(&PhDepthCameraConfig::serial);
 }
 
@@ -224,7 +224,7 @@ void PhDepthCameraResource::setSerial(const std::string &serial) {
     notifyPropertyChanged("serial");
 }
 
-std::string PhDepthCameraResource::getDeviceListStr() const {
+std::string PhDepthCameraResource::deviceListStr() const {
   std::string list;
   for (const PhDepthCameraInfo &camera : _impl->cameras()) {
     if (!list.empty())
@@ -234,12 +234,12 @@ std::string PhDepthCameraResource::getDeviceListStr() const {
   return list;
 }
 
-std::string PhDepthCameraResource::getDeviceName() const {
+std::string PhDepthCameraResource::deviceName() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->deviceName;
 }
 
-bool PhDepthCameraResource::getColor() const {
+bool PhDepthCameraResource::color() const {
   return _impl->get(&PhDepthCameraConfig::color);
 }
 void PhDepthCameraResource::setColor(bool enabled) {
@@ -249,7 +249,7 @@ void PhDepthCameraResource::setColor(bool enabled) {
   }
 }
 
-bool PhDepthCameraResource::getDepth() const {
+bool PhDepthCameraResource::depth() const {
   return _impl->get(&PhDepthCameraConfig::depth);
 }
 void PhDepthCameraResource::setDepth(bool enabled) {
@@ -259,7 +259,7 @@ void PhDepthCameraResource::setDepth(bool enabled) {
   }
 }
 
-bool PhDepthCameraResource::getInfrared() const {
+bool PhDepthCameraResource::infrared() const {
   return _impl->get(&PhDepthCameraConfig::infrared);
 }
 void PhDepthCameraResource::setInfrared(bool enabled) {
@@ -269,7 +269,7 @@ void PhDepthCameraResource::setInfrared(bool enabled) {
   }
 }
 
-bool PhDepthCameraResource::getImu() const {
+bool PhDepthCameraResource::imu() const {
   return _impl->get(&PhDepthCameraConfig::imu);
 }
 void PhDepthCameraResource::setImu(bool enabled) {
@@ -279,7 +279,7 @@ void PhDepthCameraResource::setImu(bool enabled) {
   }
 }
 
-std::string PhDepthCameraResource::getDepthMode() const {
+std::string PhDepthCameraResource::depthMode() const {
   return _impl->get(&PhDepthCameraConfig::depthMode).toString();
 }
 void PhDepthCameraResource::setDepthMode(const std::string &mode) {
@@ -288,7 +288,7 @@ void PhDepthCameraResource::setDepthMode(const std::string &mode) {
     notifyPropertyChanged("depthMode");
 }
 
-std::string PhDepthCameraResource::getColorMode() const {
+std::string PhDepthCameraResource::colorMode() const {
   return _impl->get(&PhDepthCameraConfig::colorMode).toString();
 }
 void PhDepthCameraResource::setColorMode(const std::string &mode) {
@@ -297,7 +297,7 @@ void PhDepthCameraResource::setColorMode(const std::string &mode) {
     notifyPropertyChanged("colorMode");
 }
 
-std::string PhDepthCameraResource::getDepthModeListStr() const {
+std::string PhDepthCameraResource::depthModeListStr() const {
   const PhDepthCameraConfig config = _impl->snapshot();
   const PhDepthCameraInfo info = _impl->modesFor(config.serial);
   // With infrared on, only what both can run: they share the imagers.
@@ -310,13 +310,13 @@ std::string PhDepthCameraResource::getDepthModeListStr() const {
   return modeListStr(modes, config.depthMode);
 }
 
-std::string PhDepthCameraResource::getColorModeListStr() const {
+std::string PhDepthCameraResource::colorModeListStr() const {
   const PhDepthCameraConfig config = _impl->snapshot();
   return modeListStr(_impl->modesFor(config.serial).colorModes,
                      config.colorMode);
 }
 
-bool PhDepthCameraResource::getRegisterColor() const {
+bool PhDepthCameraResource::registerColor() const {
   return _impl->get(&PhDepthCameraConfig::registerColor);
 }
 void PhDepthCameraResource::setRegisterColor(bool enabled) {
@@ -324,7 +324,7 @@ void PhDepthCameraResource::setRegisterColor(bool enabled) {
     notifyPropertyChanged("registerColor");
 }
 
-bool PhDepthCameraResource::getAlignDepthToColor() const {
+bool PhDepthCameraResource::alignDepthToColor() const {
   return _impl->get(&PhDepthCameraConfig::alignDepthToColor);
 }
 void PhDepthCameraResource::setAlignDepthToColor(bool enabled) {
@@ -338,46 +338,43 @@ PH_REGISTRATION {
       .module("Resource")
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
-      .method("getDeviceListStr", &PhDepthCameraResource::getDeviceListStr)
+      .method("deviceListStr", &PhDepthCameraResource::deviceListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("serial", &PhDepthCameraResource::getSerial,
+      .property("serial", &PhDepthCameraResource::serial,
                 &PhDepthCameraResource::setSerial)
-      .meta("options_method", "getDeviceListStr")
+      .meta("options_method", "deviceListStr")
       .meta(PhMeta::Description,
             "The camera's serial number. Empty takes the first one connected.")
-      .readonly_property("deviceName", &PhDepthCameraResource::getDeviceName)
+      .readonly_property("deviceName", &PhDepthCameraResource::deviceName)
       .meta(PhMeta::Transient, true)
-      .property("color", &PhDepthCameraResource::getColor,
+      .property("color", &PhDepthCameraResource::color,
                 &PhDepthCameraResource::setColor)
-      .property("depth", &PhDepthCameraResource::getDepth,
+      .property("depth", &PhDepthCameraResource::depth,
                 &PhDepthCameraResource::setDepth)
-      .property("infrared", &PhDepthCameraResource::getInfrared,
+      .property("infrared", &PhDepthCameraResource::infrared,
                 &PhDepthCameraResource::setInfrared)
-      .property("imu", &PhDepthCameraResource::getImu,
+      .property("imu", &PhDepthCameraResource::imu,
                 &PhDepthCameraResource::setImu)
-      .method("getDepthModeListStr",
-              &PhDepthCameraResource::getDepthModeListStr)
+      .method("depthModeListStr", &PhDepthCameraResource::depthModeListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("depthMode", &PhDepthCameraResource::getDepthMode,
+      .property("depthMode", &PhDepthCameraResource::depthMode,
                 &PhDepthCameraResource::setDepthMode)
-      .meta("options_method", "getDepthModeListStr")
+      .meta("options_method", "depthModeListStr")
       .meta(PhMeta::Description,
             "Depth (and infrared) resolution and frame rate, as the camera "
             "offers them.")
-      .method("getColorModeListStr",
-              &PhDepthCameraResource::getColorModeListStr)
+      .method("colorModeListStr", &PhDepthCameraResource::colorModeListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("colorMode", &PhDepthCameraResource::getColorMode,
+      .property("colorMode", &PhDepthCameraResource::colorMode,
                 &PhDepthCameraResource::setColorMode)
-      .meta("options_method", "getColorModeListStr")
+      .meta("options_method", "colorModeListStr")
       .meta(PhMeta::Description,
             "Colour resolution and frame rate, as the camera offers them.")
-      .property("registerColor", &PhDepthCameraResource::getRegisterColor,
+      .property("registerColor", &PhDepthCameraResource::registerColor,
                 &PhDepthCameraResource::setRegisterColor)
       .meta(PhMeta::Description,
             "Hand the colour image over on the depth grid, to colour points.")
-      .property("alignDepthToColor",
-                &PhDepthCameraResource::getAlignDepthToColor,
+      .property("alignDepthToColor", &PhDepthCameraResource::alignDepthToColor,
                 &PhDepthCameraResource::setAlignDepthToColor)
       .meta(PhMeta::Description,
             "Resample depth onto the colour grid instead, for overlays in "

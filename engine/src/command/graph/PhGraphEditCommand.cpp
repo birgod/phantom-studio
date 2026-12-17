@@ -5,9 +5,9 @@
 #include <utility>
 
 std::string phWhyNotEditGroup(const PhContainerNode *group) {
-  for (; group; group = group->getParent())
+  for (; group; group = group->parent())
     if (!group->ownsContents())
-      return "\"" + group->getName() +
+      return "\"" + group->name() +
              "\" is another graph: open that graph to change it, or unpack it "
              "to a group";
   return {};

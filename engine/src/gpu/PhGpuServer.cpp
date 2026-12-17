@@ -124,13 +124,11 @@ void PhGpuServer::addDeviceTeardownHandler(std::function<void()> handler) {
 
 bool PhGpuServer::isInitialized() const { return _impl->initialized; }
 
-PhGpuDevice *PhGpuServer::getDevice() { return _impl->device.get(); }
+PhGpuDevice *PhGpuServer::device() { return _impl->device.get(); }
 
-const PhGpuDevice *PhGpuServer::getDevice() const {
-  return _impl->device.get();
-}
+const PhGpuDevice *PhGpuServer::device() const { return _impl->device.get(); }
 
-PhGpuSampleCount PhGpuServer::getMsaaSampleCount() const {
+PhGpuSampleCount PhGpuServer::msaaSampleCount() const {
   return _impl->msaaSampleCount;
 }
 
@@ -153,5 +151,5 @@ PH_REGISTRATION {
       .method("initialize", &PhGpuServer::initialize)
       .method("finalize", &PhGpuServer::finalize)
       .method("isInitialized", &PhGpuServer::isInitialized)
-      .method("getMsaaSampleCount", &PhGpuServer::getMsaaSampleCount);
+      .method("msaaSampleCount", &PhGpuServer::msaaSampleCount);
 }

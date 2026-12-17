@@ -60,7 +60,7 @@ public:
   // Current orbit pivot. Lazily initializes the target from the node's
   // position/forward if it has not been set yet, so a freshly attached
   // controller still reports a sensible pivot (used to persist editor views).
-  PhVector3f getTarget();
+  PhVector3f target();
 
   // Drop the mouse drag in progress, as its release would. For a release that
   // never comes: the moves after it would go on dragging the view.
@@ -83,7 +83,7 @@ public:
   // distance: that is what makes zoom work and what keeps the framing when
   // toggling between the two projections.
   void setProjectionType(PhCameraComponent3d::ProjectionType type);
-  PhCameraComponent3d::ProjectionType getProjectionType() const;
+  PhCameraComponent3d::ProjectionType projectionType() const;
   void toggleProjectionType();
 
   bool onEvent(const PhEvent &event) override;

@@ -33,7 +33,7 @@ public:
   const std::string &actuator() const;
   void setActuator(const std::string &name);
   // The device's actuators, one per line (options_method).
-  std::string getActuatorListStr() const;
+  std::string actuatorListStr() const;
 
   void process() override;
 

@@ -98,13 +98,13 @@ PhLegOdometryComponent3d::~PhLegOdometryComponent3d() = default;
     notifyPropertyChanged(name);                                               \
   }
 
-PH_LEG_ODOMETRY_REF(getDevice, setDevice, device, "device")
-PH_LEG_ODOMETRY_REF(getImu, setImu, imu, "imu")
-PH_LEG_ODOMETRY_REF(getOutput, setOutput, output, "output")
+PH_LEG_ODOMETRY_REF(device, setDevice, device, "device")
+PH_LEG_ODOMETRY_REF(imu, setImu, imu, "imu")
+PH_LEG_ODOMETRY_REF(output, setOutput, output, "output")
 
 #undef PH_LEG_ODOMETRY_REF
 
-const std::string &PhLegOdometryComponent3d::getImuSensor() const {
+const std::string &PhLegOdometryComponent3d::imuSensor() const {
   return _impl->imuSensor;
 }
 
@@ -117,12 +117,12 @@ void PhLegOdometryComponent3d::setImuSensor(const std::string &name) {
   notifyPropertyChanged("imuSensor");
 }
 
-std::string PhLegOdometryComponent3d::getImuSensorListStr() const {
+std::string PhLegOdometryComponent3d::imuSensorListStr() const {
   auto *imu = _impl->imu.get();
   return imu ? imu->getSensorListStr(PhImuSensor::kKind) : std::string();
 }
 
-const std::string &PhLegOdometryComponent3d::getBaseLink() const {
+const std::string &PhLegOdometryComponent3d::baseLink() const {
   return _impl->baseLink;
 }
 
@@ -134,7 +134,7 @@ void PhLegOdometryComponent3d::setBaseLink(const std::string &name) {
   notifyPropertyChanged("baseLink");
 }
 
-const std::string &PhLegOdometryComponent3d::getFeet() const {
+const std::string &PhLegOdometryComponent3d::feet() const {
   return _impl->feetNames;
 }
 
@@ -146,7 +146,7 @@ void PhLegOdometryComponent3d::setFeet(const std::string &names) {
   notifyPropertyChanged("feet");
 }
 
-double PhLegOdometryComponent3d::getContactBand() const {
+double PhLegOdometryComponent3d::contactBand() const {
   return _impl->odometry.contactBand;
 }
 
@@ -158,7 +158,7 @@ void PhLegOdometryComponent3d::setContactBand(double band) {
   notifyPropertyChanged("contactBand");
 }
 
-double PhLegOdometryComponent3d::getSlipSpeed() const {
+double PhLegOdometryComponent3d::slipSpeed() const {
   return _impl->odometry.slipSpeed;
 }
 
@@ -170,7 +170,7 @@ void PhLegOdometryComponent3d::setSlipSpeed(double speed) {
   notifyPropertyChanged("slipSpeed");
 }
 
-double PhLegOdometryComponent3d::getFootRadius() const {
+double PhLegOdometryComponent3d::footRadius() const {
   return _impl->odometry.footRadius;
 }
 
@@ -190,24 +190,24 @@ void PhLegOdometryComponent3d::reset() {
   _impl->odometry.footRadius = kept.footRadius;
 }
 
-PhVector3f PhLegOdometryComponent3d::getPosition() const {
+PhVector3f PhLegOdometryComponent3d::position() const {
   const PhVector3d &p = _impl->odometry.position();
   return {float(p.x()), float(p.y()), float(p.z())};
 }
 
-double PhLegOdometryComponent3d::getYaw() const {
+double PhLegOdometryComponent3d::yaw() const {
   return _impl->odometry.yaw() * 180.0 / std::numbers::pi;
 }
 
-int PhLegOdometryComponent3d::getStance() const {
+int PhLegOdometryComponent3d::stance() const {
   return _impl->odometry.stance();
 }
 
-double PhLegOdometryComponent3d::getTravelled() const {
+double PhLegOdometryComponent3d::travelled() const {
   return _impl->odometry.travelled();
 }
 
-PhDiagnostic PhLegOdometryComponent3d::getStatus() const {
+PhDiagnostic PhLegOdometryComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -218,7 +218,7 @@ void PhLegOdometryComponent3d::onStart() {
 
 void PhLegOdometryComponent3d::onUpdate(double deltaTime) {
   Impl &impl = *_impl;
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   if (!node)
     return;
 
@@ -337,46 +337,45 @@ PH_REGISTRATION {
                  "Odometry asset's pose, for SLAM.")
       .method("reset", &PhLegOdometryComponent3d::reset)
       .meta(PhMeta::Description, "Starts again: the pose back to zero.")
-      .method("getImuSensorListStr",
-              &PhLegOdometryComponent3d::getImuSensorListStr)
-      .property("device", &PhLegOdometryComponent3d::getDevice,
+      .method("imuSensorListStr", &PhLegOdometryComponent3d::imuSensorListStr)
+      .property("device", &PhLegOdometryComponent3d::device,
                 &PhLegOdometryComponent3d::setDevice)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Whose actuators report the joints, by the joints' names: the "
             "robot's device (the Robot Supervisor, or the simulated one).")
-      .property("imu", &PhLegOdometryComponent3d::getImu,
+      .property("imu", &PhLegOdometryComponent3d::imu,
                 &PhLegOdometryComponent3d::setImu)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The body IMU, on the base link: gyro and specific force along "
             "its axes as a ROS frame's.")
-      .property("imuSensor", &PhLegOdometryComponent3d::getImuSensor,
+      .property("imuSensor", &PhLegOdometryComponent3d::imuSensor,
                 &PhLegOdometryComponent3d::setImuSensor)
-      .meta("options_method", "getImuSensorListStr")
+      .meta("options_method", "imuSensorListStr")
       .meta(PhMeta::Description,
             "Which of its IMU sensors; empty is the first.")
-      .property("output", &PhLegOdometryComponent3d::getOutput,
+      .property("output", &PhLegOdometryComponent3d::output,
                 &PhLegOdometryComponent3d::setOutput)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the pose goes: an Odometry asset, its Pose sensor.")
-      .property("baseLink", &PhLegOdometryComponent3d::getBaseLink,
+      .property("baseLink", &PhLegOdometryComponent3d::baseLink,
                 &PhLegOdometryComponent3d::setBaseLink)
       .meta(PhMeta::Description,
             "The link whose pose this is, the one the IMU rides on; empty is "
             "this node.")
-      .property("feet", &PhLegOdometryComponent3d::getFeet,
+      .property("feet", &PhLegOdometryComponent3d::feet,
                 &PhLegOdometryComponent3d::setFeet)
       .meta(PhMeta::Description,
             "The links that touch the ground, by name, spaces between.")
-      .property("contactBand", &PhLegOdometryComponent3d::getContactBand,
+      .property("contactBand", &PhLegOdometryComponent3d::contactBand,
                 &PhLegOdometryComponent3d::setContactBand)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "How far above the lowest foot another still counts as standing.")
       .meta(PhMeta::Min, 0.0)
-      .property("slipSpeed", &PhLegOdometryComponent3d::getSlipSpeed,
+      .property("slipSpeed", &PhLegOdometryComponent3d::slipSpeed,
                 &PhLegOdometryComponent3d::setSlipSpeed)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Description,
@@ -384,32 +383,32 @@ PH_REGISTRATION {
             "still count as standing, m/s: a swinging foot passes close to "
             "the ground.")
       .meta(PhMeta::Min, 0.0)
-      .property("footRadius", &PhLegOdometryComponent3d::getFootRadius,
+      .property("footRadius", &PhLegOdometryComponent3d::footRadius,
                 &PhLegOdometryComponent3d::setFootRadius)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "The radius of a round foot, m, about the foot link's origin: it "
             "rolls on the ground as the leg turns. 0: a point.")
       .meta(PhMeta::Min, 0.0)
-      .readonly_property("position", &PhLegOdometryComponent3d::getPosition)
+      .readonly_property("position", &PhLegOdometryComponent3d::position)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Where the base is in the odometry frame, in ROS axes (x the way "
             "it faced at the start, z up).")
-      .readonly_property("yaw", &PhLegOdometryComponent3d::getYaw)
+      .readonly_property("yaw", &PhLegOdometryComponent3d::yaw)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Its heading from the way it faced at the start, left positive.")
-      .readonly_property("stance", &PhLegOdometryComponent3d::getStance)
+      .readonly_property("stance", &PhLegOdometryComponent3d::stance)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "The feet counted as standing.")
-      .readonly_property("travelled", &PhLegOdometryComponent3d::getTravelled)
+      .readonly_property("travelled", &PhLegOdometryComponent3d::travelled)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Distance walked since the start, m.")
-      .readonly_property("status", &PhLegOdometryComponent3d::getStatus)
+      .readonly_property("status", &PhLegOdometryComponent3d::status)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Whether it is counting, or why not.");
 }

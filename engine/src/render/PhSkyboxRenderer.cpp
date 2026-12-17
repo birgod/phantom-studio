@@ -38,10 +38,10 @@ PhSkyboxRenderer::Impl::ensurePipeline(PhGpuSampleCount sampleCount) {
   if (pipeline && pipeline->isValid())
     return pipeline.get();
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return nullptr;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   if (!shader || !shader->isValid()) {
     auto gpuShader = device->newShader();

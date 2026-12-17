@@ -34,11 +34,11 @@ class PhantomNDITest : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -139,10 +139,10 @@ TEST_F(PhantomNDITest, OpenFailsWithoutRuntime) {
 TEST_F(PhantomNDITest, SenderAppearsOnTheNetworkAndCarriesFrames) {
   if (!PhNdiOutputTarget::available())
     GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
-  ASSERT_NE(gs->getDevice(), nullptr);
-  auto *device = gs->getDevice();
+  ASSERT_NE(gs->device(), nullptr);
+  auto *device = gs->device();
 
   constexpr const char *kStreamName = "PhantomStudio Test Pattern";
   PhNdiOutputTarget target(kStreamName, 320, 180);
@@ -200,9 +200,9 @@ TEST_F(PhantomNDITest, SenderAppearsOnTheNetworkAndCarriesFrames) {
 TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
   if (!PhNdiOutputTarget::available())
     GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
   ASSERT_NE(device, nullptr);
 
   constexpr const char *kStreamName = "PhantomStudio Loopback";
@@ -275,9 +275,9 @@ TEST_F(PhantomNDITest, SentFrameComesBackThroughAReceiver) {
 TEST_F(PhantomNDITest, TheTimecodeRidesTheStream) {
   if (!PhNdiOutputTarget::available())
     GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
   ASSERT_NE(device, nullptr);
 
   auto clock = std::make_shared<PhTimecodeSensor>("Timecode", 8);
@@ -337,8 +337,7 @@ TEST_F(PhantomNDITest, TheTimecodeRidesTheStream) {
 TEST_F(PhantomNDITest, AReceiverNeverShowsTheSenderThatTookItsPort) {
   if (!PhNdiOutputTarget::available())
     GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
-  auto *device =
-      PhEngine::getInstance().findSubsystem<PhGpuServer>()->getDevice();
+  auto *device = PhEngine::instance().findSubsystem<PhGpuServer>()->device();
   ASSERT_NE(device, nullptr);
   auto red = makeSource(*device, 320, 180, 200, 20, 20);
   auto blue = makeSource(*device, 320, 180, 20, 20, 200);
@@ -408,8 +407,7 @@ TEST_F(PhantomNDITest, AReceiverNeverShowsTheSenderThatTookItsPort) {
 TEST_F(PhantomNDITest, AReceiverTakesUpItsSenderBackInPlace) {
   if (!PhNdiOutputTarget::available())
     GTEST_SKIP() << "NDI unavailable: " << PhNdiRuntime::error();
-  auto *device =
-      PhEngine::getInstance().findSubsystem<PhGpuServer>()->getDevice();
+  auto *device = PhEngine::instance().findSubsystem<PhGpuServer>()->device();
   ASSERT_NE(device, nullptr);
   auto source = makeSource(*device, 320, 180, 200, 20, 20);
   ASSERT_NE(source, nullptr);

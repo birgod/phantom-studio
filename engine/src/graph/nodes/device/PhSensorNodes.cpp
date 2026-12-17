@@ -52,7 +52,7 @@ void PhCameraSensorNode::process() {
   if (received)
     _impl->frame = sensor->latest();
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   const auto &frame = _impl->frame;
   outs[0]->setValue(frame ? pin(frame->image) : PhVariant());
   outs[1]->setValue(frame ? seconds(frame->stamp) : 0.0);
@@ -87,7 +87,7 @@ void PhDepthSensorNode::process() {
   if (received)
     _impl->frame = sensor->latest();
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   const auto &frame = _impl->frame;
   outs[0]->setValue(pin(frame));
   outs[1]->setValue(frame ? pin(frame->depth) : PhVariant());
@@ -134,7 +134,7 @@ void PhImuSensorNode::process() {
     }
   }
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   outs[0]->setValue(PhVariant(std::make_shared<PhVector3f>(_impl->accel)));
   outs[1]->setValue(PhVariant(std::make_shared<PhVector3f>(_impl->gyro)));
   outs[2]->setValue(static_cast<double>(samples));
@@ -167,7 +167,7 @@ void PhPoseSensorNode::process() {
     _impl->frame = sensor->latest();
   const auto &frame = _impl->frame;
   const PhPoseFrame pose = frame ? *frame : PhPoseFrame{};
-  auto outs = getOutputs();
+  auto outs = outputs();
   outs[0]->setValue(PhVariant(std::make_shared<PhVector3f>(pose.position)));
   outs[1]->setValue(PhVariant(std::make_shared<PhVector3f>(
       PhVector3f(pose.rotation.toEulerYXZ().toEigen() * kDegreesPerRadian))));
@@ -201,7 +201,7 @@ void PhLensEncoderSensorNode::process() {
   if (received)
     _impl->frame = sensor->latest();
   const auto &frame = _impl->frame;
-  auto outs = getOutputs();
+  auto outs = outputs();
   outs[0]->setValue(frame ? static_cast<double>(frame->zoom) : 0.0);
   outs[1]->setValue(frame ? static_cast<double>(frame->focus) : 0.0);
   outs[2]->setValue(frame ? static_cast<double>(frame->iris) : 0.0);
@@ -301,7 +301,7 @@ void PhRangeSensorNode::process() {
   if (frame)
     valid = frame->range > 0.0f && frame->range >= frame->minRange &&
             (frame->maxRange <= 0.0f || frame->range <= frame->maxRange);
-  auto outs = getOutputs();
+  auto outs = outputs();
   outs[0]->setValue(frame ? static_cast<double>(frame->range) : 0.0);
   outs[1]->setValue(PhVariant(valid));
   outs[2]->setValue(frame ? seconds(frame->stamp) : 0.0);
@@ -344,7 +344,7 @@ void PhLaserScanSensorNode::process() {
         std::make_shared<PhPointCloud>(PhRangeOps::scanToPointCloud(frame));
   }
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   const auto &frame = _impl->frame;
   outs[0]->setValue(pin(frame));
   outs[1]->setValue(_impl->ranges ? PhVariant(_impl->ranges) : PhVariant());
@@ -381,7 +381,7 @@ void PhPointCloudSensorNode::process() {
         PhRangeOps::cloudToPointCloud(*_impl->frame));
   }
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   const auto &frame = _impl->frame;
   outs[0]->setValue(pin(frame));
   outs[1]->setValue(_impl->cloud ? PhVariant(_impl->cloud) : PhVariant());

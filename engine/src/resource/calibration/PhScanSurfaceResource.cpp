@@ -33,7 +33,7 @@ PhScanSurfaceResource::PhScanSurfaceResource()
 PhScanSurfaceResource::~PhScanSurfaceResource() = default;
 
 PhRef<PhStructuredLightResource>
-PhScanSurfaceResource::getStructuredLight() const {
+PhScanSurfaceResource::structuredLight() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->scanner;
 }
@@ -47,7 +47,7 @@ void PhScanSurfaceResource::setStructuredLight(
 }
 
 PhRef<PhProjectorCalibratorResource>
-PhScanSurfaceResource::getProjectorCalibrator() const {
+PhScanSurfaceResource::projectorCalibrator() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->calibrator;
 }
@@ -60,7 +60,7 @@ void PhScanSurfaceResource::setProjectorCalibrator(
   notifyPropertyChanged("projectorCalibrator");
 }
 
-float PhScanSurfaceResource::getTolerance() const {
+float PhScanSurfaceResource::tolerance() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->options.tolerance;
 }
@@ -76,7 +76,7 @@ void PhScanSurfaceResource::setTolerance(float pixels) {
   notifyPropertyChanged("tolerance");
 }
 
-float PhScanSurfaceResource::getEdgeLimit() const {
+float PhScanSurfaceResource::edgeLimit() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->options.edgeLimit;
 }
@@ -93,7 +93,7 @@ void PhScanSurfaceResource::setEdgeLimit(float times) {
 }
 
 // What Build keeps: set by loading, which regenerates once when it is done.
-PhProjectionSamples PhScanSurfaceResource::getSamples() const {
+PhProjectionSamples PhScanSurfaceResource::samples() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->samples;
 }
@@ -101,7 +101,7 @@ void PhScanSurfaceResource::setSamples(const PhProjectionSamples &samples) {
   std::lock_guard lock(_impl->mutex);
   _impl->samples = samples;
 }
-PhCameraIntrinsics PhScanSurfaceResource::getCameraLens() const {
+PhCameraIntrinsics PhScanSurfaceResource::cameraLens() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera;
 }
@@ -109,7 +109,7 @@ void PhScanSurfaceResource::setCameraLens(const PhCameraIntrinsics &lens) {
   std::lock_guard lock(_impl->mutex);
   _impl->camera = lens;
 }
-PhCameraIntrinsics PhScanSurfaceResource::getProjectorLens() const {
+PhCameraIntrinsics PhScanSurfaceResource::projectorLens() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->projector;
 }
@@ -117,7 +117,7 @@ void PhScanSurfaceResource::setProjectorLens(const PhCameraIntrinsics &lens) {
   std::lock_guard lock(_impl->mutex);
   _impl->projector = lens;
 }
-std::vector<float> PhScanSurfaceResource::getProjectorFromCamera() const {
+std::vector<float> PhScanSurfaceResource::projectorFromCamera() const {
   std::lock_guard lock(_impl->mutex);
   std::vector<float> values(16);
   for (int r = 0; r < 4; ++r)
@@ -160,10 +160,10 @@ bool PhScanSurfaceResource::build() {
       return fail(PhDiagnostic::info(
           "The Camera Pair Calibrator has no solution: solve it "
           "first."));
-    samples = pair->getCrossedSamples();
-    camera = pair->getFirstIntrinsics();
-    second = pair->getSecondIntrinsics();
-    secondFromCamera = pair->getSecondFromFirst();
+    samples = pair->crossedSamples();
+    camera = pair->firstIntrinsics();
+    second = pair->secondIntrinsics();
+    secondFromCamera = pair->secondFromFirst();
   } else {
     auto *scanner = scannerRef.get();
     auto *calibrator = calibratorRef.get();
@@ -172,7 +172,7 @@ bool PhScanSurfaceResource::build() {
           "Choose a Structured Light asset and the Projector "
           "Calibrator of its camera and projector, or a Camera Pair "
           "Calibrator."));
-    samples = scanner->getSamples();
+    samples = scanner->samples();
     if (!samples.isValid())
       return fail(PhDiagnostic::info(
           "The Structured Light asset has no scan: scan first."));
@@ -184,8 +184,8 @@ bool PhScanSurfaceResource::build() {
       return fail(PhDiagnostic::info(
           "The camera's lens is not known: solve it with a Lens "
           "Calibrator, and choose that in the Projector Calibrator."));
-    second = calibrator->getIntrinsics();
-    secondFromCamera = calibrator->getOpticalFromCamera();
+    second = calibrator->intrinsics();
+    secondFromCamera = calibrator->opticalFromCamera();
   }
   {
     std::lock_guard lock(_impl->mutex);
@@ -196,11 +196,11 @@ bool PhScanSurfaceResource::build() {
   }
   regenerate();
   notifyPropertyChanged("samples");
-  return getMesh()->getIndexCount() > 0;
+  return mesh()->indexCount() > 0;
 }
 
 PhRef<PhCameraPairCalibratorResource>
-PhScanSurfaceResource::getCameraPair() const {
+PhScanSurfaceResource::cameraPair() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->pair;
 }
@@ -213,7 +213,7 @@ void PhScanSurfaceResource::setCameraPair(
   notifyPropertyChanged("cameraPair");
 }
 
-PhDiagnostic PhScanSurfaceResource::getStatus() const {
+PhDiagnostic PhScanSurfaceResource::status() const {
   return _impl->status.get();
 }
 
@@ -251,7 +251,7 @@ std::shared_ptr<PhMesh3d> PhScanSurfaceResource::buildGeometry() const {
         "{} places within {:.2f} px (rms), {} beyond the tolerance; {} "
         "triangles.",
         surface.triangulated, surface.rms, surface.refused,
-        mesh->getIndexCount() / 3));
+        mesh->indexCount() / 3));
   return mesh;
 }
 
@@ -263,32 +263,32 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "scan")
       .type_meta("label", std::string("Scan Surface"))
-      .property("structuredLight", &PhScanSurfaceResource::getStructuredLight,
+      .property("structuredLight", &PhScanSurfaceResource::structuredLight,
                 &PhScanSurfaceResource::setStructuredLight)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The scan of the surface.")
       .property("projectorCalibrator",
-                &PhScanSurfaceResource::getProjectorCalibrator,
+                &PhScanSurfaceResource::projectorCalibrator,
                 &PhScanSurfaceResource::setProjectorCalibrator)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "What relates the scan's camera and the projector: solved with "
             "boards, or from the scan itself (Solve From Scan).")
-      .property("cameraPair", &PhScanSurfaceResource::getCameraPair,
+      .property("cameraPair", &PhScanSurfaceResource::cameraPair,
                 &PhScanSurfaceResource::setCameraPair)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Or two cameras that watched the scan, related by their pair: "
             "the surface is triangulated between them, and the projector "
             "needs no calibration. Taken before the two above.")
-      .property("tolerance", &PhScanSurfaceResource::getTolerance,
+      .property("tolerance", &PhScanSurfaceResource::tolerance,
                 &PhScanSurfaceResource::setTolerance)
       .meta(PhMeta::Min, 0.05f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description,
             "Pixels a place may land from what the camera and the projector "
             "each saw, and still count.")
-      .property("edgeLimit", &PhScanSurfaceResource::getEdgeLimit,
+      .property("edgeLimit", &PhScanSurfaceResource::edgeLimit,
                 &PhScanSurfaceResource::setEdgeLimit)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Step, 0.5f)
@@ -296,20 +296,20 @@ PH_REGISTRATION {
             "How many times further apart than usual two neighbouring places "
             "may be and still be joined: further is taken for the edge of one "
             "thing in front of another.")
-      .property("samples", &PhScanSurfaceResource::getSamples,
+      .property("samples", &PhScanSurfaceResource::samples,
                 &PhScanSurfaceResource::setSamples)
       .meta(PhMeta::EditorVisible, false)
-      .property("cameraLens", &PhScanSurfaceResource::getCameraLens,
+      .property("cameraLens", &PhScanSurfaceResource::cameraLens,
                 &PhScanSurfaceResource::setCameraLens)
       .meta(PhMeta::EditorVisible, false)
-      .property("projectorLens", &PhScanSurfaceResource::getProjectorLens,
+      .property("projectorLens", &PhScanSurfaceResource::projectorLens,
                 &PhScanSurfaceResource::setProjectorLens)
       .meta(PhMeta::EditorVisible, false)
       .property("projectorFromCamera",
-                &PhScanSurfaceResource::getProjectorFromCamera,
+                &PhScanSurfaceResource::projectorFromCamera,
                 &PhScanSurfaceResource::setProjectorFromCamera)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("status", &PhScanSurfaceResource::getStatus)
+      .readonly_property("status", &PhScanSurfaceResource::status)
       .meta(PhMeta::Transient, true)
       .method("build", &PhScanSurfaceResource::build)
       .meta(PhMeta::AssetAction, "Build")

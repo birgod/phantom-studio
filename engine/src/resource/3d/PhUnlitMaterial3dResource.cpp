@@ -41,7 +41,7 @@ PhUnlitMaterial3dResource::PhUnlitMaterial3dResource()
     : _impl(std::make_unique<Impl>()) {}
 PhUnlitMaterial3dResource::~PhUnlitMaterial3dResource() = default;
 
-PhColor PhUnlitMaterial3dResource::getBaseColor() const {
+PhColor PhUnlitMaterial3dResource::baseColor() const {
   return _impl->baseColor;
 }
 void PhUnlitMaterial3dResource::setBaseColor(const PhColor &color) {
@@ -60,7 +60,7 @@ void PhUnlitMaterial3dResource::setBaseColorMap(PhRef<PhTextureResource> tex) {
   notifyPropertyChanged("baseColorMap");
 }
 
-PhRef<PhTextureResource> PhUnlitMaterial3dResource::getBaseColorMap() const {
+PhRef<PhTextureResource> PhUnlitMaterial3dResource::baseColorMap() const {
   return _impl->baseColorMap.shared();
 }
 
@@ -77,7 +77,7 @@ void PhUnlitMaterial3dResource::bindParameters(
   mb.baseColor[3] = p->baseColor.a;
   mb.flags[0] = p->baseColorMap ? 1 : 0;
   mb.flags[1] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
-  mb.unlitParams[0] = getAlphaCutoff();
+  mb.unlitParams[0] = alphaCutoff();
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
@@ -102,8 +102,8 @@ void PhUnlitMaterial3dResource::updateTextures() {
 std::optional<PhMaterial3dResource::ShadowCutout>
 PhUnlitMaterial3dResource::alphaSource() const {
   ShadowCutout out;
-  out.texture = getBaseColorMap().shared();
-  out.alpha = getBaseColor().a;
+  out.texture = baseColorMap().shared();
+  out.alpha = baseColor().a;
   return out;
 }
 
@@ -112,8 +112,8 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhSurfaceMaterial3dResource>()
-      .property("baseColor", &PhUnlitMaterial3dResource::getBaseColor,
+      .property("baseColor", &PhUnlitMaterial3dResource::baseColor,
                 &PhUnlitMaterial3dResource::setBaseColor)
-      .property("baseColorMap", &PhUnlitMaterial3dResource::getBaseColorMap,
+      .property("baseColorMap", &PhUnlitMaterial3dResource::baseColorMap,
                 &PhUnlitMaterial3dResource::setBaseColorMap);
 }

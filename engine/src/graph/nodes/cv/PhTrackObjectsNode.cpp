@@ -60,13 +60,13 @@ PhTrackObjectsNode::~PhTrackObjectsNode() = default;
     _impl->options.member = value;                                             \
     notifyPropertyChanged(name);                                               \
   }
-PH_TRACK_FIELD(getTrackDistance, setTrackDistance, trackDistance,
-               "trackDistance", std::max(value, 0.001f))
-PH_TRACK_FIELD(getAppearTime, setAppearTime, appearTime, "appearTime",
+PH_TRACK_FIELD(trackDistance, setTrackDistance, trackDistance, "trackDistance",
+               std::max(value, 0.001f))
+PH_TRACK_FIELD(appearTime, setAppearTime, appearTime, "appearTime",
                std::max(value, 0.0f))
-PH_TRACK_FIELD(getLostTime, setLostTime, lostTime, "lostTime",
+PH_TRACK_FIELD(lostTime, setLostTime, lostTime, "lostTime",
                std::max(value, 0.0f))
-PH_TRACK_FIELD(getStopSpeed, setStopSpeed, stopSpeed, "stopSpeed",
+PH_TRACK_FIELD(stopSpeed, setStopSpeed, stopSpeed, "stopSpeed",
                std::max(value, 0.0f))
 #undef PH_TRACK_FIELD
 
@@ -150,23 +150,23 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Track Objects"))
-      .property("trackDistance", &PhTrackObjectsNode::getTrackDistance,
+      .property("trackDistance", &PhTrackObjectsNode::trackDistance,
                 &PhTrackObjectsNode::setTrackDistance)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::Description,
             "How far (pixels, in the boxes' units) from where one was going a "
             "box can still be it.")
-      .property("appearTime", &PhTrackObjectsNode::getAppearTime,
+      .property("appearTime", &PhTrackObjectsNode::appearTime,
                 &PhTrackObjectsNode::setAppearTime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Seconds a new box has to go on being found before it counts.")
-      .property("lostTime", &PhTrackObjectsNode::getLostTime,
+      .property("lostTime", &PhTrackObjectsNode::lostTime,
                 &PhTrackObjectsNode::setLostTime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Seconds one goes on being followed with nothing found of it.")
-      .property("stopSpeed", &PhTrackObjectsNode::getStopSpeed,
+      .property("stopSpeed", &PhTrackObjectsNode::stopSpeed,
                 &PhTrackObjectsNode::setStopSpeed)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,

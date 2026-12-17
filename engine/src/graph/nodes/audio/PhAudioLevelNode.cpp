@@ -32,8 +32,8 @@ void PhAudioLevelNode::setDecay(float decay) {
 }
 
 void PhAudioLevelNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   auto block = ins.empty() ? nullptr : ins[0]->value().getAs<PhAudioBuffer>();
 
   double rms = 0.0;

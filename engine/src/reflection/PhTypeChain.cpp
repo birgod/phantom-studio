@@ -20,9 +20,9 @@ void walk(PhTypeInfo *type, const std::function<bool(PhTypeInfo *)> &visit) {
     queue.pop_front();
     if (visit(current))
       return;
-    for (size_t i = 0; i < current->getBaseClassCount(); ++i) {
+    for (size_t i = 0; i < current->baseClassCount(); ++i) {
       const PhBaseClassInfo *base = current->getBaseClassAt(i);
-      PhTypeInfo *baseType = base ? base->getType() : nullptr;
+      PhTypeInfo *baseType = base ? base->type() : nullptr;
       if (baseType && seen.insert(baseType).second)
         queue.push_back(baseType);
     }
@@ -76,11 +76,11 @@ void *upcast(PhTypeInfo *type, PhTypeInfo *target, void *ptr) {
     return nullptr;
   if (type == target)
     return ptr;
-  for (size_t i = 0; i < type->getBaseClassCount(); ++i) {
+  for (size_t i = 0; i < type->baseClassCount(); ++i) {
     const PhBaseClassInfo *base = type->getBaseClassAt(i);
     if (!base)
       continue;
-    if (void *adjusted = upcast(base->getType(), target, base->cast(ptr)))
+    if (void *adjusted = upcast(base->type(), target, base->cast(ptr)))
       return adjusted;
   }
   return nullptr;

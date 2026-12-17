@@ -218,7 +218,7 @@ TEST(PhLlamaProviderTest, RunsAModelAssetNamedByItsId) {
   const char *model = std::getenv("PHANTOM_LLAMA_MODEL");
   if (!model || !*model)
     GTEST_SKIP() << "PHANTOM_LLAMA_MODEL not set";
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhResourceServer>()) {
     engine.registerSubsystem(std::make_unique<PhResourceServer>());
     engine.getSubsystem<PhResourceServer>().initialize();
@@ -243,7 +243,7 @@ TEST(PhLlamaProviderTest, RunsAModelAssetNamedByItsId) {
 // The Llama Model node names its GGUF as an asset, and asks the registered
 // provider with what it holds; there is no name field to type into.
 TEST(PhLlamaModelNode, NamesItsModelAsAnAsset) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhResourceServer>()) {
     engine.registerSubsystem(std::make_unique<PhResourceServer>());
     engine.getSubsystem<PhResourceServer>().initialize();

@@ -8,8 +8,7 @@
 bool PhRTABMapPlugin::initialize() {
   // The provider server takes it out again with this plugin, and destroys
   // the sessions it handed out first.
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     providers->add(std::make_shared<PhRtabmapSlamProvider>());
   return true;
 }

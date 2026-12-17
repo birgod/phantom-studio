@@ -30,8 +30,8 @@ void PhMediaPlayerLayerComponent::setSource(PhRef<PhResource> source) {
     notifyPropertyChanged("source");
 }
 
-PhRef<PhResource> PhMediaPlayerLayerComponent::getSource() const {
-  return _impl->playback.getSource();
+PhRef<PhResource> PhMediaPlayerLayerComponent::source() const {
+  return _impl->playback.source();
 }
 
 void PhMediaPlayerLayerComponent::setSensor(const std::string &name) {
@@ -39,15 +39,15 @@ void PhMediaPlayerLayerComponent::setSensor(const std::string &name) {
     notifyPropertyChanged("sensor");
 }
 
-const std::string &PhMediaPlayerLayerComponent::getSensor() const {
+const std::string &PhMediaPlayerLayerComponent::sensor() const {
   return _impl->playback.sensor();
 }
 
-std::string PhMediaPlayerLayerComponent::getSourceChoices() const {
+std::string PhMediaPlayerLayerComponent::sourceChoices() const {
   return PhMediaPlayback::sourceChoices();
 }
 
-std::string PhMediaPlayerLayerComponent::getSensorChoices() const {
+std::string PhMediaPlayerLayerComponent::sensorChoices() const {
   return _impl->playback.sensorChoices();
 }
 
@@ -59,7 +59,7 @@ void PhMediaPlayerLayerComponent::setLoop(bool loop) {
   if (_impl->playback.setLoop(loop))
     notifyPropertyChanged("loop");
 }
-bool PhMediaPlayerLayerComponent::getLoop() const {
+bool PhMediaPlayerLayerComponent::loop() const {
   return _impl->playback.loop();
 }
 
@@ -67,7 +67,7 @@ void PhMediaPlayerLayerComponent::setVolume(float volume) {
   if (_impl->playback.setVolume(volume))
     notifyPropertyChanged("volume");
 }
-float PhMediaPlayerLayerComponent::getVolume() const {
+float PhMediaPlayerLayerComponent::volume() const {
   return _impl->playback.volume();
 }
 
@@ -75,7 +75,7 @@ void PhMediaPlayerLayerComponent::setAudioBus(const std::string &bus) {
   if (_impl->playback.setAudioBus(bus))
     notifyPropertyChanged("audioBus");
 }
-const std::string &PhMediaPlayerLayerComponent::getAudioBus() const {
+const std::string &PhMediaPlayerLayerComponent::audioBus() const {
   return _impl->playback.audioBus();
 }
 
@@ -83,7 +83,7 @@ void PhMediaPlayerLayerComponent::setMute(bool mute) {
   if (_impl->playback.setMute(mute))
     notifyPropertyChanged("mute");
 }
-bool PhMediaPlayerLayerComponent::getMute() const {
+bool PhMediaPlayerLayerComponent::mute() const {
   return _impl->playback.mute();
 }
 
@@ -101,7 +101,7 @@ void PhMediaPlayerLayerComponent::setPlayOnStart(bool playOnStart) {
   _impl->playOnStart = playOnStart;
   notifyPropertyChanged("playOnStart");
 }
-bool PhMediaPlayerLayerComponent::getPlayOnStart() const {
+bool PhMediaPlayerLayerComponent::playOnStart() const {
   return _impl->playOnStart;
 }
 
@@ -133,7 +133,7 @@ void PhMediaPlayerLayerComponent::setFlipVertical(bool flip) {
   notifyPropertyChanged("flipVertical");
 }
 
-PhTextureCrop2d PhMediaPlayerLayerComponent::getCrop() const {
+PhTextureCrop2d PhMediaPlayerLayerComponent::crop() const {
   return _impl->crop;
 }
 
@@ -154,7 +154,7 @@ void PhMediaPlayerLayerComponent::setCrop(const PhTextureCrop2d &crop) {
 }
 
 #define PH_MEDIA_CROP_ACCESSORS(Name, member, opposite, property)              \
-  float PhMediaPlayerLayerComponent::getCrop##Name() const {                   \
+  float PhMediaPlayerLayerComponent::crop##Name() const {                      \
     return _impl->crop.member;                                                 \
   }                                                                            \
   void PhMediaPlayerLayerComponent::setCrop##Name(float crop) {                \
@@ -172,7 +172,7 @@ PH_MEDIA_CROP_ACCESSORS(Bottom, bottom, top, "cropBottom")
 
 #undef PH_MEDIA_CROP_ACCESSORS
 
-PhTextureResource *PhMediaPlayerLayerComponent::texture() const {
+PhTextureResource *PhMediaPlayerLayerComponent::providedTexture() const {
   return _impl->frameTexture.get();
 }
 
@@ -189,7 +189,7 @@ bool PhMediaPlayerLayerComponent::flipHorizontal() const {
 bool PhMediaPlayerLayerComponent::flipVertical() const { return _impl->flipV; }
 
 bool PhMediaPlayerLayerComponent::hasLiveContent() const {
-  return _impl->playback.getSource() && !_impl->playback.isPositioned();
+  return _impl->playback.source() && !_impl->playback.isPositioned();
 }
 
 void PhMediaPlayerLayerComponent::onUpdateContent() {
@@ -236,16 +236,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
-      .method("getSourceChoices",
-              &PhMediaPlayerLayerComponent::getSourceChoices)
+      .method("sourceChoices", &PhMediaPlayerLayerComponent::sourceChoices)
       .meta(PhMeta::ReadOnly, true)
-      .method("getSensorChoices",
-              &PhMediaPlayerLayerComponent::getSensorChoices)
+      .method("sensorChoices", &PhMediaPlayerLayerComponent::sensorChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("source", &PhMediaPlayerLayerComponent::getSource,
+      .property("source", &PhMediaPlayerLayerComponent::source,
                 &PhMediaPlayerLayerComponent::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "getSourceChoices")
+      .meta("options_method", "sourceChoices")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
             "with a picture (a webcam, a depth camera).")
@@ -254,11 +252,11 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property(
           "sensor",
-          [](const PhMediaPlayerLayerComponent &m) { return m.getSensor(); },
+          [](const PhMediaPlayerLayerComponent &m) { return m.sensor(); },
           [](PhMediaPlayerLayerComponent &m, const std::string &v) {
             m.setSensor(v);
           })
-      .meta("options_method", "getSensorChoices")
+      .meta("options_method", "sensorChoices")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "
@@ -268,16 +266,16 @@ PH_REGISTRATION {
       .readonly_property("hasPositionedSource",
                          &PhMediaPlayerLayerComponent::hasPositionedSource)
       .meta(PhMeta::EditorVisible, false)
-      .property("loop", &PhMediaPlayerLayerComponent::getLoop,
+      .property("loop", &PhMediaPlayerLayerComponent::loop,
                 &PhMediaPlayerLayerComponent::setLoop)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property("volume", &PhMediaPlayerLayerComponent::getVolume,
+      .property("volume", &PhMediaPlayerLayerComponent::volume,
                 &PhMediaPlayerLayerComponent::setVolume)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property("mute", &PhMediaPlayerLayerComponent::getMute,
+      .property("mute", &PhMediaPlayerLayerComponent::mute,
                 &PhMediaPlayerLayerComponent::setMute)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property("audioBus", &PhMediaPlayerLayerComponent::getAudioBus,
+      .property("audioBus", &PhMediaPlayerLayerComponent::audioBus,
                 &PhMediaPlayerLayerComponent::setAudioBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,
@@ -286,7 +284,7 @@ PH_REGISTRATION {
       .property("playing", &PhMediaPlayerLayerComponent::isPlaying,
                 &PhMediaPlayerLayerComponent::setPlaying)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property("playOnStart", &PhMediaPlayerLayerComponent::getPlayOnStart,
+      .property("playOnStart", &PhMediaPlayerLayerComponent::playOnStart,
                 &PhMediaPlayerLayerComponent::setPlayOnStart)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property(
@@ -301,28 +299,28 @@ PH_REGISTRATION {
           "flipVertical",
           [](const PhMediaPlayerLayerComponent &m) { return m.flipVertical(); },
           [](PhMediaPlayerLayerComponent &m, bool v) { m.setFlipVertical(v); })
-      .property("crop", &PhMediaPlayerLayerComponent::getCrop,
+      .property("crop", &PhMediaPlayerLayerComponent::crop,
                 &PhMediaPlayerLayerComponent::setCrop)
       .meta(PhMeta::EditorVisible, false)
-      .property("cropLeft", &PhMediaPlayerLayerComponent::getCropLeft,
+      .property("cropLeft", &PhMediaPlayerLayerComponent::cropLeft,
                 &PhMediaPlayerLayerComponent::setCropLeft)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("cropTop", &PhMediaPlayerLayerComponent::getCropTop,
+      .property("cropTop", &PhMediaPlayerLayerComponent::cropTop,
                 &PhMediaPlayerLayerComponent::setCropTop)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("cropRight", &PhMediaPlayerLayerComponent::getCropRight,
+      .property("cropRight", &PhMediaPlayerLayerComponent::cropRight,
                 &PhMediaPlayerLayerComponent::setCropRight)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("cropBottom", &PhMediaPlayerLayerComponent::getCropBottom,
+      .property("cropBottom", &PhMediaPlayerLayerComponent::cropBottom,
                 &PhMediaPlayerLayerComponent::setCropBottom)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)

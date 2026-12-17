@@ -79,9 +79,7 @@ PhPbrMaterial3dResource::~PhPbrMaterial3dResource() = default;
 
 // ── Scalar properties ────────────────────────────────────────────────────────
 
-PhColor PhPbrMaterial3dResource::getBaseColor() const {
-  return _impl->baseColor;
-}
+PhColor PhPbrMaterial3dResource::baseColor() const { return _impl->baseColor; }
 void PhPbrMaterial3dResource::setBaseColor(const PhColor &c) {
   if (_impl->baseColor == c)
     return;
@@ -90,7 +88,7 @@ void PhPbrMaterial3dResource::setBaseColor(const PhColor &c) {
   notifyPropertyChanged("baseColor");
 }
 
-float PhPbrMaterial3dResource::getBaseMetalness() const {
+float PhPbrMaterial3dResource::baseMetalness() const {
   return _impl->baseMetalness;
 }
 void PhPbrMaterial3dResource::setBaseMetalness(float v) {
@@ -102,7 +100,7 @@ void PhPbrMaterial3dResource::setBaseMetalness(float v) {
   notifyPropertyChanged("baseMetalness");
 }
 
-float PhPbrMaterial3dResource::getSpecularRoughness() const {
+float PhPbrMaterial3dResource::specularRoughness() const {
   return _impl->specularRoughness;
 }
 void PhPbrMaterial3dResource::setSpecularRoughness(float v) {
@@ -114,7 +112,7 @@ void PhPbrMaterial3dResource::setSpecularRoughness(float v) {
   notifyPropertyChanged("specularRoughness");
 }
 
-float PhPbrMaterial3dResource::getGeometryOcclusion() const {
+float PhPbrMaterial3dResource::geometryOcclusion() const {
   return _impl->geometryOcclusion;
 }
 void PhPbrMaterial3dResource::setGeometryOcclusion(float v) {
@@ -126,7 +124,7 @@ void PhPbrMaterial3dResource::setGeometryOcclusion(float v) {
   notifyPropertyChanged("geometryOcclusion");
 }
 
-float PhPbrMaterial3dResource::getBaseDiffuseRoughness() const {
+float PhPbrMaterial3dResource::baseDiffuseRoughness() const {
   return _impl->baseDiffuseRoughness;
 }
 void PhPbrMaterial3dResource::setBaseDiffuseRoughness(float v) {
@@ -138,7 +136,7 @@ void PhPbrMaterial3dResource::setBaseDiffuseRoughness(float v) {
   notifyPropertyChanged("baseDiffuseRoughness");
 }
 
-float PhPbrMaterial3dResource::getSpecularWeight() const {
+float PhPbrMaterial3dResource::specularWeight() const {
   return _impl->specularWeight;
 }
 void PhPbrMaterial3dResource::setSpecularWeight(float v) {
@@ -150,7 +148,7 @@ void PhPbrMaterial3dResource::setSpecularWeight(float v) {
   notifyPropertyChanged("specularWeight");
 }
 
-float PhPbrMaterial3dResource::getSpecularIor() const {
+float PhPbrMaterial3dResource::specularIor() const {
   return _impl->specularIor;
 }
 void PhPbrMaterial3dResource::setSpecularIor(float v) {
@@ -164,7 +162,7 @@ void PhPbrMaterial3dResource::setSpecularIor(float v) {
   notifyPropertyChanged("specularIor");
 }
 
-PhColor PhPbrMaterial3dResource::getSpecularColor() const {
+PhColor PhPbrMaterial3dResource::specularColor() const {
   return _impl->specularColor;
 }
 void PhPbrMaterial3dResource::setSpecularColor(const PhColor &c) {
@@ -175,9 +173,7 @@ void PhPbrMaterial3dResource::setSpecularColor(const PhColor &c) {
   notifyPropertyChanged("specularColor");
 }
 
-float PhPbrMaterial3dResource::getCoatWeight() const {
-  return _impl->coatWeight;
-}
+float PhPbrMaterial3dResource::coatWeight() const { return _impl->coatWeight; }
 void PhPbrMaterial3dResource::setCoatWeight(float v) {
   v = std::clamp(v, 0.0f, 1.0f);
   if (_impl->coatWeight == v)
@@ -187,7 +183,7 @@ void PhPbrMaterial3dResource::setCoatWeight(float v) {
   notifyPropertyChanged("coatWeight");
 }
 
-float PhPbrMaterial3dResource::getCoatRoughness() const {
+float PhPbrMaterial3dResource::coatRoughness() const {
   return _impl->coatRoughness;
 }
 void PhPbrMaterial3dResource::setCoatRoughness(float v) {
@@ -199,7 +195,7 @@ void PhPbrMaterial3dResource::setCoatRoughness(float v) {
   notifyPropertyChanged("coatRoughness");
 }
 
-float PhPbrMaterial3dResource::getCoatIor() const { return _impl->coatIor; }
+float PhPbrMaterial3dResource::coatIor() const { return _impl->coatIor; }
 void PhPbrMaterial3dResource::setCoatIor(float v) {
   v = std::clamp(v, 1.0f, 5.0f);
   if (_impl->coatIor == v)
@@ -209,9 +205,7 @@ void PhPbrMaterial3dResource::setCoatIor(float v) {
   notifyPropertyChanged("coatIor");
 }
 
-PhVector2f PhPbrMaterial3dResource::getUvScale() const {
-  return _impl->uvScale;
-}
+PhVector2f PhPbrMaterial3dResource::uvScale() const { return _impl->uvScale; }
 void PhPbrMaterial3dResource::setUvScale(const PhVector2f &s) {
   if (_impl->uvScale == s)
     return;
@@ -220,7 +214,7 @@ void PhPbrMaterial3dResource::setUvScale(const PhVector2f &s) {
   notifyPropertyChanged("uvScale");
 }
 
-PhColor PhPbrMaterial3dResource::getEmissionColor() const {
+PhColor PhPbrMaterial3dResource::emissionColor() const {
   return _impl->emissionColor;
 }
 void PhPbrMaterial3dResource::setEmissionColor(const PhColor &c) {
@@ -231,7 +225,7 @@ void PhPbrMaterial3dResource::setEmissionColor(const PhColor &c) {
   notifyPropertyChanged("emissionColor");
 }
 
-float PhPbrMaterial3dResource::getEmissionLuminance() const {
+float PhPbrMaterial3dResource::emissionLuminance() const {
   return _impl->emissionLuminance;
 }
 void PhPbrMaterial3dResource::setEmissionLuminance(float v) {
@@ -282,21 +276,20 @@ void PhPbrMaterial3dResource::setEmissionColorMap(PhRef<PhTextureResource> t) {
   notifyPropertyChanged("emissionColorMap");
 }
 
-PhRef<PhTextureResource> PhPbrMaterial3dResource::getBaseColorMap() const {
+PhRef<PhTextureResource> PhPbrMaterial3dResource::baseColorMap() const {
   return _impl->baseColorMap.shared();
 }
-PhRef<PhTextureResource> PhPbrMaterial3dResource::getNormalMap() const {
+PhRef<PhTextureResource> PhPbrMaterial3dResource::normalMap() const {
   return _impl->normalMap.shared();
 }
 PhRef<PhTextureResource>
-PhPbrMaterial3dResource::getMetalnessRoughnessMap() const {
+PhPbrMaterial3dResource::metalnessRoughnessMap() const {
   return _impl->metalnessRoughnessMap.shared();
 }
-PhRef<PhTextureResource>
-PhPbrMaterial3dResource::getGeometryOcclusionMap() const {
+PhRef<PhTextureResource> PhPbrMaterial3dResource::geometryOcclusionMap() const {
   return _impl->geometryOcclusionMap.shared();
 }
-PhRef<PhTextureResource> PhPbrMaterial3dResource::getEmissionColorMap() const {
+PhRef<PhTextureResource> PhPbrMaterial3dResource::emissionColorMap() const {
   return _impl->emissionColorMap.shared();
 }
 
@@ -347,7 +340,7 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.specularParams[0] = p->specularWeight;
   mb.specularParams[1] = p->specularIor;
   mb.specularParams[2] = p->baseDiffuseRoughness;
-  mb.specularParams[3] = getAlphaCutoff();
+  mb.specularParams[3] = alphaCutoff();
 
   mb.specularColor[0] = p->specularColor.r;
   mb.specularColor[1] = p->specularColor.g;
@@ -397,7 +390,7 @@ void PhPbrMaterial3dResource::bindSimpleParameters(
   mb.litParams[1] =
       2.0f / std::max(p->specularRoughness * p->specularRoughness, 1e-3f);
   mb.litParams[2] = p->emissionLuminance;
-  mb.litParams[3] = getAlphaCutoff();
+  mb.litParams[3] = alphaCutoff();
 
   mb.cameraPos[0] = ctx.cameraPosition.x();
   mb.cameraPos[1] = ctx.cameraPosition.y();
@@ -446,8 +439,8 @@ void PhPbrMaterial3dResource::updateTextures() {
 std::optional<PhMaterial3dResource::ShadowCutout>
 PhPbrMaterial3dResource::alphaSource() const {
   ShadowCutout out;
-  out.texture = getBaseColorMap().shared();
-  out.alpha = getBaseColor().a;
+  out.texture = baseColorMap().shared();
+  out.alpha = baseColor().a;
   return out;
 }
 
@@ -456,49 +449,48 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhSurfaceMaterial3dResource>()
-      .property("baseColor", &PhPbrMaterial3dResource::getBaseColor,
+      .property("baseColor", &PhPbrMaterial3dResource::baseColor,
                 &PhPbrMaterial3dResource::setBaseColor)
-      .property("baseMetalness", &PhPbrMaterial3dResource::getBaseMetalness,
+      .property("baseMetalness", &PhPbrMaterial3dResource::baseMetalness,
                 &PhPbrMaterial3dResource::setBaseMetalness)
       .property("specularRoughness",
-                &PhPbrMaterial3dResource::getSpecularRoughness,
+                &PhPbrMaterial3dResource::specularRoughness,
                 &PhPbrMaterial3dResource::setSpecularRoughness)
       .property("geometryOcclusion",
-                &PhPbrMaterial3dResource::getGeometryOcclusion,
+                &PhPbrMaterial3dResource::geometryOcclusion,
                 &PhPbrMaterial3dResource::setGeometryOcclusion)
       .property("baseDiffuseRoughness",
-                &PhPbrMaterial3dResource::getBaseDiffuseRoughness,
+                &PhPbrMaterial3dResource::baseDiffuseRoughness,
                 &PhPbrMaterial3dResource::setBaseDiffuseRoughness)
-      .property("specularWeight", &PhPbrMaterial3dResource::getSpecularWeight,
+      .property("specularWeight", &PhPbrMaterial3dResource::specularWeight,
                 &PhPbrMaterial3dResource::setSpecularWeight)
-      .property("specularIor", &PhPbrMaterial3dResource::getSpecularIor,
+      .property("specularIor", &PhPbrMaterial3dResource::specularIor,
                 &PhPbrMaterial3dResource::setSpecularIor)
-      .property("specularColor", &PhPbrMaterial3dResource::getSpecularColor,
+      .property("specularColor", &PhPbrMaterial3dResource::specularColor,
                 &PhPbrMaterial3dResource::setSpecularColor)
-      .property("coatWeight", &PhPbrMaterial3dResource::getCoatWeight,
+      .property("coatWeight", &PhPbrMaterial3dResource::coatWeight,
                 &PhPbrMaterial3dResource::setCoatWeight)
-      .property("coatRoughness", &PhPbrMaterial3dResource::getCoatRoughness,
+      .property("coatRoughness", &PhPbrMaterial3dResource::coatRoughness,
                 &PhPbrMaterial3dResource::setCoatRoughness)
-      .property("coatIor", &PhPbrMaterial3dResource::getCoatIor,
+      .property("coatIor", &PhPbrMaterial3dResource::coatIor,
                 &PhPbrMaterial3dResource::setCoatIor)
-      .property("uvScale", &PhPbrMaterial3dResource::getUvScale,
+      .property("uvScale", &PhPbrMaterial3dResource::uvScale,
                 &PhPbrMaterial3dResource::setUvScale)
-      .property("emissionColor", &PhPbrMaterial3dResource::getEmissionColor,
+      .property("emissionColor", &PhPbrMaterial3dResource::emissionColor,
                 &PhPbrMaterial3dResource::setEmissionColor)
       .property("emissionLuminance",
-                &PhPbrMaterial3dResource::getEmissionLuminance,
+                &PhPbrMaterial3dResource::emissionLuminance,
                 &PhPbrMaterial3dResource::setEmissionLuminance)
-      .property("baseColorMap", &PhPbrMaterial3dResource::getBaseColorMap,
+      .property("baseColorMap", &PhPbrMaterial3dResource::baseColorMap,
                 &PhPbrMaterial3dResource::setBaseColorMap)
-      .property("normalMap", &PhPbrMaterial3dResource::getNormalMap,
+      .property("normalMap", &PhPbrMaterial3dResource::normalMap,
                 &PhPbrMaterial3dResource::setNormalMap)
       .property("metalnessRoughnessMap",
-                &PhPbrMaterial3dResource::getMetalnessRoughnessMap,
+                &PhPbrMaterial3dResource::metalnessRoughnessMap,
                 &PhPbrMaterial3dResource::setMetalnessRoughnessMap)
       .property("geometryOcclusionMap",
-                &PhPbrMaterial3dResource::getGeometryOcclusionMap,
+                &PhPbrMaterial3dResource::geometryOcclusionMap,
                 &PhPbrMaterial3dResource::setGeometryOcclusionMap)
-      .property("emissionColorMap",
-                &PhPbrMaterial3dResource::getEmissionColorMap,
+      .property("emissionColorMap", &PhPbrMaterial3dResource::emissionColorMap,
                 &PhPbrMaterial3dResource::setEmissionColorMap);
 }

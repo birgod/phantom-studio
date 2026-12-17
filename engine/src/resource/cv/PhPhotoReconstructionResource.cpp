@@ -209,7 +209,7 @@ struct PhPhotoReconstructionResource::Impl {
   }
 
   void say(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   void publish() {
@@ -346,7 +346,7 @@ struct PhPhotoReconstructionResource::Impl {
     }
     PhMeshFrame frame;
     frame.mesh = std::make_shared<const PhMesh3d>(std::move(mesh));
-    const size_t triangles = frame.mesh->getIndexCount() / 3;
+    const size_t triangles = frame.mesh->indexCount() / 3;
     surface->publish(std::move(frame));
     {
       std::lock_guard lock(mutex);
@@ -426,7 +426,7 @@ struct PhPhotoReconstructionResource::Impl {
                               "the plugin that can (OpenCV)."));
       return false;
     }
-    const PhCalibrationBoard board = asset->getBoard();
+    const PhCalibrationBoard board = asset->board();
     const fs::path root = PhFilePath::resolve(folder);
     std::vector<PhBoardDetection> found(names.size());
     int looked = 0;
@@ -519,11 +519,11 @@ struct PhPhotoReconstructionResource::Impl {
     }
     if (kept.empty())
       kept = std::format("project://scans/{}/sparse/0",
-                         owner->getName().empty() ? std::string("Photos")
-                                                  : owner->getName());
+                         owner->name().empty() ? std::string("Photos")
+                                               : owner->name());
     if (!phWriteColmapModel(PhFilePath::resolve(kept).string(), made, names,
                             error))
-      PH_LOG_ERROR("{}: {}", owner->getName(), error);
+      PH_LOG_ERROR("{}: {}", owner->name(), error);
     {
       std::lock_guard lock(mutex);
       result = std::make_shared<PhSfmReconstruction>(std::move(made));
@@ -544,7 +544,7 @@ PhPhotoReconstructionResource::PhPhotoReconstructionResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->picture, _impl->points, _impl->cameras, _impl->surface});
-  status().info("Not reconstructed.");
+  statusReporter().info("Not reconstructed.");
 }
 
 PhPhotoReconstructionResource::~PhPhotoReconstructionResource() {
@@ -555,7 +555,7 @@ PhPhotoReconstructionResource::~PhPhotoReconstructionResource() {
   _impl->stopDrawing();
 }
 
-const std::string &PhPhotoReconstructionResource::getPhotos() const {
+const std::string &PhPhotoReconstructionResource::photos() const {
   return _impl->photos;
 }
 
@@ -570,12 +570,12 @@ void PhPhotoReconstructionResource::setPhotos(const std::string &folder) {
     _impl->drawPicture();
 }
 
-std::vector<std::string> PhPhotoReconstructionResource::getPhotoNames() const {
+std::vector<std::string> PhPhotoReconstructionResource::photoNames() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->photoNames;
 }
 
-int PhPhotoReconstructionResource::getPhotoCount() const {
+int PhPhotoReconstructionResource::photoCount() const {
   std::lock_guard lock(_impl->mutex);
   return int(_impl->photoNames.size());
 }
@@ -592,22 +592,21 @@ int PhPhotoReconstructionResource::getPhotoCount() const {
     }                                                                          \
     notifyPropertyChanged(name);                                               \
   }
-PH_SFM_SETTING(PhSfmLensModel, getLensModel, setLensModel, settings.lensModel,
+PH_SFM_SETTING(PhSfmLensModel, lensModel, setLensModel, settings.lensModel,
                "lensModel", value)
-PH_SFM_SETTING(bool, getOneLens, setOneLens, oneLens, "oneLens", value)
-PH_SFM_SETTING(float, getFieldOfView, setFieldOfView, settings.fieldOfView,
+PH_SFM_SETTING(bool, oneLens, setOneLens, oneLens, "oneLens", value)
+PH_SFM_SETTING(float, fieldOfView, setFieldOfView, settings.fieldOfView,
                "fieldOfView", std::clamp(value, 0.0f, 179.0f))
-PH_SFM_SETTING(PhSfmDensity, getDensity, setDensity, settings.density,
-               "density", value)
-PH_SFM_SETTING(PhSfmMatching, getMatching, setMatching, settings.matching,
+PH_SFM_SETTING(PhSfmDensity, density, setDensity, settings.density, "density",
+               value)
+PH_SFM_SETTING(PhSfmMatching, matching, setMatching, settings.matching,
                "matching", value)
-PH_SFM_SETTING(int, getNeighbours, setNeighbours, settings.neighbours,
+PH_SFM_SETTING(int, neighbours, setNeighbours, settings.neighbours,
                "neighbours", std::max(value, 1))
-PH_SFM_SETTING(int, getMaxSize, setMaxSize, maxSize, "maxSize",
-               std::max(value, 0))
+PH_SFM_SETTING(int, maxSize, setMaxSize, maxSize, "maxSize", std::max(value, 0))
 #undef PH_SFM_SETTING
 
-const std::string &PhPhotoReconstructionResource::getMethod() const {
+const std::string &PhPhotoReconstructionResource::method() const {
   return _impl->settings.method;
 }
 
@@ -619,12 +618,12 @@ void PhPhotoReconstructionResource::setMethod(const std::string &method) {
   notifyPropertyChanged("method");
 }
 
-std::string PhPhotoReconstructionResource::getMethodListStr() const {
+std::string PhPhotoReconstructionResource::methodListStr() const {
   return joined(phSfmMethodNames());
 }
 
 std::map<std::string, std::string>
-PhPhotoReconstructionResource::getOptions() const {
+PhPhotoReconstructionResource::options() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->settings.options;
 }
@@ -638,7 +637,7 @@ void PhPhotoReconstructionResource::setOptions(
   notifyPropertyChanged("options");
 }
 
-const std::string &PhPhotoReconstructionResource::getModel() const {
+const std::string &PhPhotoReconstructionResource::model() const {
   return _impl->model;
 }
 
@@ -689,32 +688,32 @@ bool PhPhotoReconstructionResource::hasResult() const {
   return _impl->result != nullptr;
 }
 
-PhSfmReconstruction PhPhotoReconstructionResource::getResult() const {
+PhSfmReconstruction PhPhotoReconstructionResource::result() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->result ? *_impl->result : PhSfmReconstruction{};
 }
 
-std::vector<std::string> PhPhotoReconstructionResource::getResultNames() const {
+std::vector<std::string> PhPhotoReconstructionResource::resultNames() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->resultNames;
 }
 
-int PhPhotoReconstructionResource::getPlacedCount() const {
+int PhPhotoReconstructionResource::placedCount() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->result ? _impl->result->placedCount() : 0;
 }
 
-int PhPhotoReconstructionResource::getPointCount() const {
+int PhPhotoReconstructionResource::pointCount() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->result ? int(_impl->result->points.size()) : 0;
 }
 
-float PhPhotoReconstructionResource::getMeanError() const {
+float PhPhotoReconstructionResource::meanError() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->result ? _impl->result->meanError() : 0.0f;
 }
 
-std::vector<std::string> PhPhotoReconstructionResource::getPlacedNames() const {
+std::vector<std::string> PhPhotoReconstructionResource::placedNames() const {
   std::lock_guard lock(_impl->mutex);
   std::vector<std::string> names;
   if (_impl->result)
@@ -735,7 +734,7 @@ PhPhotoReconstructionResource::getPose(const std::string &photo) const {
   return PhMatrix4f::Identity();
 }
 
-const std::string &PhPhotoReconstructionResource::getSurfaceMethod() const {
+const std::string &PhPhotoReconstructionResource::surfaceMethod() const {
   return _impl->surfaceSettings.method;
 }
 
@@ -748,11 +747,11 @@ void PhPhotoReconstructionResource::setSurfaceMethod(
   notifyPropertyChanged("surfaceMethod");
 }
 
-std::string PhPhotoReconstructionResource::getSurfaceMethodListStr() const {
+std::string PhPhotoReconstructionResource::surfaceMethodListStr() const {
   return joined(phSurfaceMethodNames());
 }
 
-int PhPhotoReconstructionResource::getSurfaceDepth() const {
+int PhPhotoReconstructionResource::surfaceDepth() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->surfaceSettings.depth;
 }
@@ -765,7 +764,7 @@ void PhPhotoReconstructionResource::setSurfaceDepth(int depth) {
   notifyPropertyChanged("surfaceDepth");
 }
 
-float PhPhotoReconstructionResource::getSurfaceTrim() const {
+float PhPhotoReconstructionResource::surfaceTrim() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->surfaceSettings.trim;
 }
@@ -778,7 +777,7 @@ void PhPhotoReconstructionResource::setSurfaceTrim(float fraction) {
   notifyPropertyChanged("surfaceTrim");
 }
 
-const std::string &PhPhotoReconstructionResource::getSurfaceFile() const {
+const std::string &PhPhotoReconstructionResource::surfaceFile() const {
   return _impl->surfaceFile;
 }
 
@@ -844,13 +843,13 @@ bool PhPhotoReconstructionResource::isScaled() const {
   return _impl->scaledBy > 0.0f;
 }
 
-float PhPhotoReconstructionResource::getScaledBy() const {
+float PhPhotoReconstructionResource::scaledBy() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->scaledBy > 0.0f ? _impl->scaledBy : 1.0f;
 }
 
 PhRef<PhCalibrationBoardResource>
-PhPhotoReconstructionResource::getScaleBoard() const {
+PhPhotoReconstructionResource::scaleBoard() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->scaleBoard.shared();
 }
@@ -876,7 +875,7 @@ bool PhPhotoReconstructionResource::hasSurface() const {
   return _impl->surfaceMade;
 }
 
-const std::string &PhPhotoReconstructionResource::getExportFolder() const {
+const std::string &PhPhotoReconstructionResource::exportFolder() const {
   return _impl->exportFolder;
 }
 
@@ -932,13 +931,13 @@ bool PhPhotoReconstructionResource::exportForSplats() {
     _impl->say(PhDiagnostic::error("Could not export: " + error));
     return false;
   }
-  PH_LOG_INFO("{}: exported for splats to {}", getName(), folder);
+  PH_LOG_INFO("{}: exported for splats to {}", name(), folder);
   _impl->sayResult();
   return true;
 }
 
-std::vector<PhProcedureStep> PhPhotoReconstructionResource::getSteps() const {
-  const int photos = getPhotoCount();
+std::vector<PhProcedureStep> PhPhotoReconstructionResource::steps() const {
+  const int photos = photoCount();
   const bool made = hasResult();
   return {
       {"photos",
@@ -1042,7 +1041,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Photo Reconstruction"))
       .property(
-          "photos", [](const R &r) { return r.getPhotos(); },
+          "photos", [](const R &r) { return r.photos(); },
           [](R &r, const std::string &v) { r.setPhotos(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
@@ -1050,31 +1049,31 @@ PH_REGISTRATION {
             "A folder of photos (project:// works): every JPEG, PNG, TIFF, "
             "BMP or WebP in it, in name order.")
       .meta(PhMeta::ProcedureStep, "photos")
-      .readonly_property("photoCount", &R::getPhotoCount)
+      .readonly_property("photoCount", &R::photoCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "How many photos the folder has.")
       .meta(PhMeta::ProcedureStep, "photos")
       .property(
-          "method", [](const R &r) { return r.getMethod(); },
+          "method", [](const R &r) { return r.method(); },
           [](R &r, const std::string &v) { r.setMethod(v); })
       .meta(PhMeta::ProviderKind, "sfm")
-      .meta("options_method", "getMethodListStr")
+      .meta("options_method", "methodListStr")
       .meta(PhMeta::Description,
             "The way of working it out. Empty is the first there is.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .method("getMethodListStr", &R::getMethodListStr)
+      .method("methodListStr", &R::methodListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("lensModel", &R::getLensModel, &R::setLensModel)
+      .property("lensModel", &R::lensModel, &R::setLensModel)
       .meta(PhMeta::Description,
             "How much of the lens's bending is solved: Radial3 suits most "
             "cameras, Pinhole one already straightened, Fisheye a fisheye.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .property("oneLens", &R::getOneLens, &R::setOneLens)
+      .property("oneLens", &R::oneLens, &R::setOneLens)
       .meta(PhMeta::Description,
             "Every photo taken with one camera at one zoom: one lens is "
             "solved for them all, which holds it better.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .property("fieldOfView", &R::getFieldOfView, &R::setFieldOfView)
+      .property("fieldOfView", &R::fieldOfView, &R::setFieldOfView)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 179.0f)
@@ -1082,22 +1081,22 @@ PH_REGISTRATION {
             "A guess at the horizontal field of view in degrees, for photos "
             "whose EXIF does not tell the focal length. 0 guesses for you.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .property("density", &R::getDensity, &R::setDensity)
+      .property("density", &R::density, &R::setDensity)
       .meta(PhMeta::Description,
             "How many features are looked for in each photo: more finds more "
             "in plain surfaces and takes longer.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .property("matching", &R::getMatching, &R::setMatching)
+      .property("matching", &R::matching, &R::setMatching)
       .meta(PhMeta::Description,
             "Which photos are compared: every pair, or each with its "
             "neighbours in name order (frames of a video, a walk around).")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .property("neighbours", &R::getNeighbours, &R::setNeighbours)
+      .property("neighbours", &R::neighbours, &R::setNeighbours)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "With Sequential matching, how many photos on each side.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .property("maxSize", &R::getMaxSize, &R::setMaxSize)
+      .property("maxSize", &R::maxSize, &R::setMaxSize)
       .meta(PhMeta::Unit, "px")
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
@@ -1105,11 +1104,11 @@ PH_REGISTRATION {
             "(0: as they are). Smaller is faster; trainers rarely want more "
             "than 2000.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .property("options", &R::getOptions, &R::setOptions)
+      .property("options", &R::options, &R::setOptions)
       .meta(PhMeta::Description, "The way's own settings, by its names.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
       .property(
-          "model", [](const R &r) { return r.getModel(); },
+          "model", [](const R &r) { return r.model(); },
           [](R &r, const std::string &v) { r.setModel(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
@@ -1121,15 +1120,15 @@ PH_REGISTRATION {
       .readonly_property("busy", &R::isBusy)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("placedCount", &R::getPlacedCount)
+      .readonly_property("placedCount", &R::placedCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "How many photos were placed.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .readonly_property("pointCount", &R::getPointCount)
+      .readonly_property("pointCount", &R::pointCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "How many points were found.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .readonly_property("meanError", &R::getMeanError)
+      .readonly_property("meanError", &R::meanError)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "How far off its observations a point lands, on average, in "
@@ -1147,7 +1146,7 @@ PH_REGISTRATION {
       .method("reconstructAndWait", &R::reconstructAndWait)
       .meta(PhMeta::Description,
             "Reconstructs and waits for it; false when it did not finish.")
-      .method("getPlacedNames", &R::getPlacedNames)
+      .method("placedNames", &R::placedNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description, "The photos that were placed, by name.")
       .method("getPose", &R::getPose)
@@ -1155,23 +1154,23 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A placed photo's camera (scene axes) -> the reconstruction.")
       .property(
-          "surfaceMethod", [](const R &r) { return r.getSurfaceMethod(); },
+          "surfaceMethod", [](const R &r) { return r.surfaceMethod(); },
           [](R &r, const std::string &v) { r.setSurfaceMethod(v); })
       .meta(PhMeta::ProviderKind, "surface")
-      .meta("options_method", "getSurfaceMethodListStr")
+      .meta("options_method", "surfaceMethodListStr")
       .meta(PhMeta::Description,
             "The way of making the surface. Empty is the first there is.")
       .meta(PhMeta::ProcedureStep, "surface")
-      .method("getSurfaceMethodListStr", &R::getSurfaceMethodListStr)
+      .method("surfaceMethodListStr", &R::surfaceMethodListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("surfaceDepth", &R::getSurfaceDepth, &R::setSurfaceDepth)
+      .property("surfaceDepth", &R::surfaceDepth, &R::setSurfaceDepth)
       .meta(PhMeta::Min, 4)
       .meta(PhMeta::Max, 13)
       .meta(PhMeta::Description,
             "How finely: 2^depth cells across the points. 8 is coarse and "
             "quick, 10 fine; each step more is about four times the work.")
       .meta(PhMeta::ProcedureStep, "surface")
-      .property("surfaceTrim", &R::getSurfaceTrim, &R::setSurfaceTrim)
+      .property("surfaceTrim", &R::surfaceTrim, &R::setSurfaceTrim)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 0.9f)
       .meta(PhMeta::Step, 0.01f)
@@ -1180,7 +1179,7 @@ PH_REGISTRATION {
             "cut away: what was closed over and never seen.")
       .meta(PhMeta::ProcedureStep, "surface")
       .property(
-          "surfaceFile", [](const R &r) { return r.getSurfaceFile(); },
+          "surfaceFile", [](const R &r) { return r.surfaceFile(); },
           [](R &r, const std::string &v) { r.setSurfaceFile(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
@@ -1188,7 +1187,7 @@ PH_REGISTRATION {
             "Where Build Surface writes (.glb, replaced). Empty names "
             "surface.glb beside the model.")
       .meta(PhMeta::ProcedureStep, "surface")
-      .property("scaleBoard", &R::getScaleBoard, &R::setScaleBoard)
+      .property("scaleBoard", &R::scaleBoard, &R::setScaleBoard)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The calibration board in the photos, as printed: its size is "
@@ -1209,7 +1208,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Makes the reconstruction this many times as big, and keeps it "
             "so: for a size known some other way.")
-      .readonly_property("scaledBy", &R::getScaledBy)
+      .readonly_property("scaledBy", &R::scaledBy)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "What the reconstruction has been scaled by since it was made or "
@@ -1224,7 +1223,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Builds the surface and waits for it; false when it did not.")
       .property(
-          "exportFolder", [](const R &r) { return r.getExportFolder(); },
+          "exportFolder", [](const R &r) { return r.exportFolder(); },
           [](R &r, const std::string &v) { r.setExportFolder(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")

@@ -51,7 +51,7 @@ struct OllamaGraph : ::testing::Test {
   void SetUp() override {
     if (ollamaModel().empty())
       GTEST_SKIP() << "set PH_OLLAMA_MODEL to run against Ollama";
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     if (!engine.findSubsystem<PhAiServer>())
       engine.registerSubsystem(std::make_unique<PhAiServer>());
     // An agent's tool loop runs on the engine's catalog, as in the app.

@@ -87,8 +87,8 @@ bool eventually(Predicate predicate, std::chrono::milliseconds timeout) {
 
 void expectTheSdksPoints(const PhPointCloud &cloud,
                          const std::vector<PhVector3f> &reference) {
-  ASSERT_EQ(cloud.getPointCount(), reference.size());
-  for (uint32_t i = 0; i < cloud.getPointCount(); ++i) {
+  ASSERT_EQ(cloud.pointCount(), reference.size());
+  for (uint32_t i = 0; i < cloud.pointCount(); ++i) {
     PhVector3f p;
     ASSERT_TRUE(cloud.readPosition(i, p));
     ASSERT_LT((p - reference[i]).norm(), 1e-4f) << i;
@@ -117,21 +117,21 @@ TEST(PhantomOuster, ItsSettingsSurviveAnAsset) {
   saved.setMinDistance(1.0f);
   saved.setIntensity(PhOusterIntensity::Signal);
   saved.setImu(false);
-  const PhArchive node = PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive node = PhReflectionArchive::save(&saved, saved.typeInfo());
   for (const char *key : {"input", "capturePath", "captureRate", "hostname",
                           "minDistance", "intensity", "imu"})
     EXPECT_TRUE(node.has(key)) << key;
   EXPECT_EQ(node.find("input")->asString(), "Capture");
 
   PhOusterLidarResource loaded;
-  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), node));
-  EXPECT_EQ(loaded.getInput(), PhLidarInput::Capture);
-  EXPECT_EQ(loaded.getCapturePath(), "project://take.pcap");
-  EXPECT_FLOAT_EQ(loaded.getCaptureRate(), 50.0f);
-  EXPECT_EQ(loaded.getHostname(), "os-1.local");
-  EXPECT_FLOAT_EQ(loaded.getMinDistance(), 1.0f);
-  EXPECT_EQ(loaded.getIntensity(), PhOusterIntensity::Signal);
-  EXPECT_FALSE(loaded.getImu());
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), node));
+  EXPECT_EQ(loaded.input(), PhLidarInput::Capture);
+  EXPECT_EQ(loaded.capturePath(), "project://take.pcap");
+  EXPECT_FLOAT_EQ(loaded.captureRate(), 50.0f);
+  EXPECT_EQ(loaded.hostname(), "os-1.local");
+  EXPECT_FLOAT_EQ(loaded.minDistance(), 1.0f);
+  EXPECT_EQ(loaded.intensity(), PhOusterIntensity::Signal);
+  EXPECT_FALSE(loaded.imu());
   EXPECT_FALSE(loaded.find<PhImuSensor>("IMU"));
 }
 
@@ -159,13 +159,13 @@ TEST(PhantomOuster, DeclaresItsSensorsInTheSensorsFrame) {
 
 TEST(PhantomOuster, OnlyTakesModesTheSensorsHave) {
   PhOusterLidarResource lidar;
-  EXPECT_EQ(lidar.getLidarMode(), "");
+  EXPECT_EQ(lidar.lidarMode(), "");
   lidar.setLidarMode("1024x20");
-  EXPECT_EQ(lidar.getLidarMode(), "1024x20");
+  EXPECT_EQ(lidar.lidarMode(), "1024x20");
   lidar.setLidarMode("1000x7");
-  EXPECT_EQ(lidar.getLidarMode(), "1024x20");
+  EXPECT_EQ(lidar.lidarMode(), "1024x20");
   lidar.setLidarMode("");
-  EXPECT_EQ(lidar.getLidarMode(), "");
+  EXPECT_EQ(lidar.lidarMode(), "");
   EXPECT_NE(lidar.lidarModeChoices().find("2048x10\t2048 columns, 10 Hz"),
             std::string::npos);
 }
@@ -190,15 +190,15 @@ TEST(PhantomOuster, ReplaysACapture) {
   EXPECT_TRUE(eventually([&] { return imu->frameCount() > 0; }, 2s));
   expectAtRest(*imu);
   EXPECT_TRUE(eventually([&] { return lidar.isStreaming(); }, 1s));
-  EXPECT_EQ(lidar.getSerialNumber(), "992137000142");
-  EXPECT_EQ(lidar.getProductLine(), "OS-0-32-U1");
+  EXPECT_EQ(lidar.serialNumber(), "992137000142");
+  EXPECT_EQ(lidar.productLine(), "OS-0-32-U1");
 
   // Cut from the next revolution on, without reconnecting.
   lidar.setMaxDistance(2.0f);
   auto near = frameAfter(*points, points->frameCount() + 1, 5s);
   ASSERT_TRUE(near && near->points);
-  EXPECT_LT(near->points->getPointCount(), reference.size());
-  for (uint32_t i = 0; i < near->points->getPointCount(); ++i) {
+  EXPECT_LT(near->points->pointCount(), reference.size());
+  for (uint32_t i = 0; i < near->points->pointCount(); ++i) {
     PhVector3f p;
     ASSERT_TRUE(near->points->readPosition(i, p));
     // Range is measured from the beam's origin, a few centimetres out.

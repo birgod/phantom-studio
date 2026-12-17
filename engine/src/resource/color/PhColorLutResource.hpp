@@ -48,7 +48,7 @@ public:
   PhColorLutResource &operator=(const PhColorLutResource &) = delete;
 
   void setSourcePath(const std::string &path);
-  const std::string &getSourcePath() const;
+  const std::string &sourcePath() const;
   bool loadSource(const std::string &path) override;
   void sourceMoved(const std::string &newPath) override;
 
@@ -58,8 +58,8 @@ public:
   // A table made in code rather than read from a file.
   void setLut(PhColorLut lut);
 
-  int getLutSize() const;
-  std::string getTitle() const;
+  int lutSize() const;
+  std::string title() const;
 
   bool loadsInBackground() const override;
   // A table read from its file is let go while nothing uses it, and read

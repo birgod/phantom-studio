@@ -33,17 +33,17 @@ struct PH_API PhScriptLanguageCaps {
 class PH_API PhScriptingLanguage {
 public:
   virtual ~PhScriptingLanguage() = default;
-  virtual const std::string &getName() = 0;
+  virtual const std::string &name() = 0;
   // The primary extension, used when one has to be named (a New Script file,
   // the language list in the console).
-  virtual const std::string &getExtension() = 0;
+  virtual const std::string &extension() = 0;
   // Every extension this language claims. Defaults to just the primary one, so
   // a backend only overrides it when it has alternates (.py / .pyw).
-  virtual std::vector<std::string> getExtensions();
+  virtual std::vector<std::string> extensions();
 
   // What a person calls it: "C#" rather than "csharp". Defaults to the name,
   // which reads well enough for most ("python").
-  virtual std::string getDisplayName();
+  virtual std::string displayName();
 
   // The starting contents of a new script asset of this language.
   //

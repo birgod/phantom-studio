@@ -29,11 +29,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -73,7 +73,7 @@ struct LineSceneFixture {
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
     auto *lightNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     lightNode->transform().setPosition({0.0f, 4.0f, 0.0f});
     lightNode->transform().lookAt(PhVector3f::Zero());
     auto light = std::make_shared<PhLightComponent3d>();
@@ -81,7 +81,7 @@ struct LineSceneFixture {
     lightNode->addComponent(light);
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
@@ -93,8 +93,7 @@ struct LineSceneFixture {
 
   void add(std::shared_ptr<PhMesh3dResource> mesh,
            std::shared_ptr<PhMaterial3dResource> material) {
-    auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Line"));
+    auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Line"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
     node->addComponent(std::move(meshComp));

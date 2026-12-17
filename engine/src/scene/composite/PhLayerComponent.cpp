@@ -6,7 +6,7 @@
 PhLayerComponent::PhLayerComponent() = default;
 PhLayerComponent::~PhLayerComponent() = default;
 
-PhLayer *PhLayerComponent::getLayer() const {
+PhLayer *PhLayerComponent::layer() const {
   return static_cast<PhLayer *>(ownerNode());
 }
 
@@ -21,6 +21,5 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Composite")
       .scriptable()
       .base_class<PhComponent>()
-      .readonly_property("layer", &PhLayerComponent::getLayer)
-      .method("getLayer", &PhLayerComponent::getLayer);
+      .readonly_property("layer", &PhLayerComponent::layer);
 }

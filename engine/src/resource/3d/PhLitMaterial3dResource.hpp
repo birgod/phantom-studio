@@ -29,30 +29,30 @@ public:
   PhLitMaterial3dResource(const PhLitMaterial3dResource &) = delete;
   PhLitMaterial3dResource &operator=(const PhLitMaterial3dResource &) = delete;
 
-  PhColor getBaseColor() const;
+  PhColor baseColor() const;
   void setBaseColor(const PhColor &color);
 
   // Strength of the highlight, and how tight it is. Shininess is a Blinn-Phong
   // exponent: bigger is a smaller, sharper spot.
-  float getSpecular() const;
+  float specular() const;
   void setSpecular(float v);
-  float getShininess() const;
+  float shininess() const;
   void setShininess(float v);
 
-  PhVector2f getUvScale() const;
+  PhVector2f uvScale() const;
   void setUvScale(const PhVector2f &scale);
-  PhColor getEmissionColor() const;
+  PhColor emissionColor() const;
   void setEmissionColor(const PhColor &color);
-  float getEmissionLuminance() const;
+  float emissionLuminance() const;
   void setEmissionLuminance(float v);
 
   void setBaseColorMap(PhRef<PhTextureResource> tex);
   void setNormalMap(PhRef<PhTextureResource> tex);
   void setEmissionColorMap(PhRef<PhTextureResource> tex);
 
-  PhRef<PhTextureResource> getBaseColorMap() const;
-  PhRef<PhTextureResource> getNormalMap() const;
-  PhRef<PhTextureResource> getEmissionColorMap() const;
+  PhRef<PhTextureResource> baseColorMap() const;
+  PhRef<PhTextureResource> normalMap() const;
+  PhRef<PhTextureResource> emissionColorMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   bool hasLiveTexture() const override;

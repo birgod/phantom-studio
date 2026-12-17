@@ -20,13 +20,13 @@ public:
   PhOpenXrViewComponent3d();
   ~PhOpenXrViewComponent3d() override;
 
-  PhRef<PhOpenXrDeviceResource> getDevice() const;
+  PhRef<PhOpenXrDeviceResource> device() const;
   void setDevice(PhRef<PhOpenXrDeviceResource> device);
-  float getNearPlane() const;
+  float nearPlane() const;
   void setNearPlane(float nearPlane);
-  float getFarPlane() const;
+  float farPlane() const;
   void setFarPlane(float farPlane);
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   void onUpdateContent() override;
   bool hasLiveContent() const override;

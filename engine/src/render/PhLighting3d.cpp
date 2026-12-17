@@ -150,7 +150,7 @@ bool phLightViewProjection(const PhLightRenderData &light, const PhAABB &bounds,
     // in each direction so nothing behind the centre is clipped away.
     projection.setOrthographic(-radius, radius, -radius, radius, 0.01f,
                                radius * 4.0f);
-    out = projection.getMatrix() * viewFrom(center - forward * (radius * 2.0f));
+    out = projection.matrix() * viewFrom(center - forward * (radius * 2.0f));
     return true;
   }
 
@@ -162,7 +162,7 @@ bool phLightViewProjection(const PhLightRenderData &light, const PhAABB &bounds,
     const float fovDegrees = std::min(
         179.0f, 2.0f * halfAngle * (180.0f / std::numbers::pi_v<float>)*1.1f);
     projection.setPerspective(fovDegrees, 1.0f, farPlane * 0.005f, farPlane);
-    out = projection.getMatrix() * viewFrom(light.position);
+    out = projection.matrix() * viewFrom(light.position);
     return true;
   }
 

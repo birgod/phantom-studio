@@ -57,7 +57,7 @@ void PhPropertyPinCommand::undo() {
 
 std::string PhPropertyPinCommand::whyNot() const {
   const auto *node = _node.get();
-  return node ? phWhyNotEditGroup(node->getParent()) : "no such node";
+  return node ? phWhyNotEditGroup(node->parent()) : "no such node";
 }
 
 PH_REGISTRATION {

@@ -27,17 +27,17 @@ public:
   ~PhKimodoPerformerComponent3d() override;
 
   // Writing a prompt performs it next (a graph's Set Property can).
-  const std::string &getPrompt() const;
+  const std::string &prompt() const;
   void setPrompt(const std::string &prompt);
-  const std::string &getIdlePrompt() const;
+  const std::string &idlePrompt() const;
   void setIdlePrompt(const std::string &prompt);
-  double getSeconds() const;
+  double seconds() const;
   void setSeconds(double seconds);
-  int getDiffusionSteps() const;
+  int diffusionSteps() const;
   void setDiffusionSteps(int steps);
-  double getLead() const;
+  double lead() const;
   void setLead(double seconds);
-  int getSeed() const;
+  int seed() const;
   void setSeed(int seed);
 
   // Queues `prompt` after the ones waiting.
@@ -45,8 +45,8 @@ public:
   // Forgets the prompts waiting.
   void clearQueue();
 
-  int getQueued() const;
-  PhDiagnostic getStatus() const;
+  int queued() const;
+  PhDiagnostic status() const;
 
   // Every performer's generation is let finish: the plugin is about to go.
   static void joinAll();

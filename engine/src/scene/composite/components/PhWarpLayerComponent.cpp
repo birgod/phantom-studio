@@ -36,7 +36,6 @@ PhWarpLayerComponent::PhWarpLayerComponent()
 PhWarpLayerComponent::~PhWarpLayerComponent() = default;
 
 const PhWarp2d &PhWarpLayerComponent::warp() const { return _impl->warp; }
-PhWarp2d PhWarpLayerComponent::getWarp() const { return _impl->warp; }
 void PhWarpLayerComponent::setWarp(PhWarp2d warp) {
   _impl->warp = std::move(warp);
   _impl->meshDirty = true;
@@ -65,17 +64,15 @@ void PhWarpLayerComponent::setControlPoint(int col, int row,
   notifyPropertyChanged("warp");
 }
 
-PhWarpMode PhWarpLayerComponent::getWarpMode() const {
-  return _impl->warp.mode();
-}
-PhSplineInterpolation PhWarpLayerComponent::getWarpInterpolation() const {
+PhWarpMode PhWarpLayerComponent::warpMode() const { return _impl->warp.mode(); }
+PhSplineInterpolation PhWarpLayerComponent::warpInterpolation() const {
   return _impl->warp.interpolation();
 }
-PhVector2i PhWarpLayerComponent::getGrid() const { return _impl->warp.grid(); }
+PhVector2i PhWarpLayerComponent::grid() const { return _impl->warp.grid(); }
 void PhWarpLayerComponent::setGrid(const PhVector2i &grid) {
   setWarpGrid(grid.x(), grid.y());
 }
-int PhWarpLayerComponent::getTessellation() const {
+int PhWarpLayerComponent::tessellation() const {
   return _impl->warp.tessellation();
 }
 void PhWarpLayerComponent::setTessellation(int tessellation) {
@@ -110,19 +107,19 @@ PH_REGISTRATION {
       .type_meta(PhMeta::EditComponent, "WarpEditLayerComponent")
       // Flat warp settings shown in the inspector (enum dropdowns / ints). The
       // data lives in the `warp` object below, so these are not serialized.
-      .property("warpMode", &PhWarpLayerComponent::getWarpMode,
+      .property("warpMode", &PhWarpLayerComponent::warpMode,
                 &PhWarpLayerComponent::setWarpMode)
       .meta(PhMeta::Transient, true)
       // Both belong to the spline surface: a keystone is a homography through
       // the four corners, so it reads neither the interpolation nor anything
       // the grid holds beyond those corners -- which is why switching to it
       // collapses the grid to 2x2.
-      .property("interpolation", &PhWarpLayerComponent::getWarpInterpolation,
+      .property("interpolation", &PhWarpLayerComponent::warpInterpolation,
                 &PhWarpLayerComponent::setWarpInterpolation)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisibleWhen, "warpMode")
       .meta(PhMeta::EditorVisibleEquals, static_cast<int>(PhWarpMode::Warp))
-      .property("grid", &PhWarpLayerComponent::getGrid,
+      .property("grid", &PhWarpLayerComponent::grid,
                 &PhWarpLayerComponent::setGrid)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisibleWhen, "warpMode")
@@ -130,13 +127,13 @@ PH_REGISTRATION {
       // Stays: buildMesh() subdivides in both modes, and a keystone needs it
       // most -- a homography is projective, so too few vertices interpolate the
       // perspective wrongly.
-      .property("tessellation", &PhWarpLayerComponent::getTessellation,
+      .property("tessellation", &PhWarpLayerComponent::tessellation,
                 &PhWarpLayerComponent::setTessellation)
       .meta(PhMeta::Transient, true)
       // The stored value. Edited through the flat rows above and the viewport
       // handles; a value object has no editor of its own, so showing it would
       // be an empty row.
-      .property("warp", &PhWarpLayerComponent::getWarp,
+      .property("warp", &PhWarpLayerComponent::warp,
                 &PhWarpLayerComponent::setWarp)
       .meta(PhMeta::EditorVisible, false);
 }

@@ -61,7 +61,7 @@ PhVariant PhMethodInfo::call(void *object,
 
 PhInvokeResult PhMethodInfo::tryCall(void *object,
                                      std::span<const PhVariant> args) const {
-  const std::string &name = getName();
+  const std::string &name = this->name();
 
   if (!_impl->invoke) {
     return PhInvokeResult::fail(
@@ -73,10 +73,10 @@ PhInvokeResult PhMethodInfo::tryCall(void *object,
         std::format("Method '{}' requires an object instance", name));
   }
 
-  const auto &parameterTypes = getParameterTypes();
+  const auto &parameterTypes = this->parameterTypes();
   const size_t parameterCount = parameterTypes.size();
-  const auto &defaultArguments = getDefaultArguments();
-  const size_t requiredParams = getRequiredParameterCount();
+  const auto &defaultArguments = this->defaultArguments();
+  const size_t requiredParams = requiredParameterCount();
 
   if (args.size() < requiredParams || args.size() > parameterCount) {
     return PhInvokeResult::fail(
@@ -88,7 +88,7 @@ PhInvokeResult PhMethodInfo::tryCall(void *object,
     if (parameterTypes[i] && !acceptsArgument(args[i], *parameterTypes[i])) {
       return PhInvokeResult::fail(std::format(
           "Method '{}' argument {} type mismatch: expected {}, got {}", name, i,
-          typeName(parameterTypes[i]), args[i].getTypeInfo().name()));
+          typeName(parameterTypes[i]), args[i].typeInfo().name()));
     }
   }
 
@@ -117,14 +117,14 @@ PhInvokeResult PhMethodInfo::tryCall(void *object,
   }
 }
 
-const std::type_info *PhMethodInfo::getReturnTypeId() const {
+const std::type_info *PhMethodInfo::returnTypeId() const {
   return _impl->returnTypeId;
 }
 void PhMethodInfo::setReturnTypeId(const std::type_info *typeId) {
   _impl->returnTypeId = typeId;
   _impl->returnType = nullptr;
 }
-PhTypeInfo *PhMethodInfo::getReturnType() const {
+PhTypeInfo *PhMethodInfo::returnType() const {
   if (!_impl->returnType && _impl->returnTypeId)
     _impl->returnType = PhTypeRegistry::getType(_impl->returnTypeId);
   return _impl->returnType;

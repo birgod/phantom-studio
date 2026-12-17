@@ -74,7 +74,7 @@ struct Board {
   PhScenePointer at(PhScenePointer::Phase phase, float u, float v) const {
     PhScenePointer e;
     e.phase = phase;
-    e.cameraId = camera->getId();
+    e.cameraId = camera->id();
     e.uv = {u, v};
     e.aspect = 1.0f;
     return e;
@@ -184,7 +184,7 @@ struct Show {
   PhLayer *canvas = nullptr;
 
   Show() {
-    canvas = scene->getRootLayer()->addChild(std::make_unique<PhLayer>("Main"));
+    canvas = scene->rootLayer()->addChild(std::make_unique<PhLayer>("Main"));
     canvas->setSize({200.0f, 100.0f});
     canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
   }
@@ -220,8 +220,8 @@ TEST(PhPointerRouting, ACanvasTakesItsPixelToTheTopmostCameraLayer) {
   // 0..50 down.
   show.cameraLayer("Board", {50.0f, 25.0f}, {100.0f, 50.0f}, "eye");
   show.scene->publishPointerRoutes();
-  const std::string canvasId = show.canvas->getId();
-  const std::string sceneId = show.scene->getId();
+  const std::string canvasId = show.canvas->id();
+  const std::string sceneId = show.scene->id();
 
   auto route = PhPointerRoutes::resolve(sceneId, canvasId, 150.0f, 25.0f);
   ASSERT_TRUE(route);
@@ -269,8 +269,8 @@ TEST(PhPointerRouting, ACanvasShownOnAnotherPassesThePointerOn) {
   Show show;
   // 100 x 100, its upper right quarter a camera layer: its pixels 50..100
   // across, 0..50 down.
-  auto *content = show.scene->getRootLayer()->addChild(
-      std::make_unique<PhLayer>("Content"));
+  auto *content =
+      show.scene->rootLayer()->addChild(std::make_unique<PhLayer>("Content"));
   content->setPosition({1000.0f, 0.0f});
   content->setSize({100.0f, 100.0f});
   content->addComponent(std::make_shared<PhCanvasLayerComponent>());
@@ -286,18 +286,18 @@ TEST(PhPointerRouting, ACanvasShownOnAnotherPassesThePointerOn) {
   mapped->setPosition({-50.0f, 0.0f});
   mapped->setSize({100.0f, 50.0f});
   auto shown = std::make_shared<PhCanvasSourceLayerComponent>();
-  shown->setSourceCanvas(content->getId());
+  shown->setSourceCanvas(content->id());
   mapped->addComponent(std::move(shown));
   // And back: the content shows the main canvas, which shows nothing.
   auto *loop = content->addChild(std::make_unique<PhLayer>("Loop"));
   loop->setSize({10.0f, 10.0f});
   loop->setPosition({-40.0f, -40.0f});
   auto back = std::make_shared<PhCanvasSourceLayerComponent>();
-  back->setSourceCanvas(show.canvas->getId());
+  back->setSourceCanvas(show.canvas->id());
   loop->addComponent(std::move(back));
   show.scene->publishPointerRoutes();
-  const std::string sceneId = show.scene->getId();
-  const std::string mainId = show.canvas->getId();
+  const std::string sceneId = show.scene->id();
+  const std::string mainId = show.canvas->id();
 
   auto route = PhPointerRoutes::resolve(sceneId, mainId, 75.0f, 37.5f);
   ASSERT_TRUE(route);
@@ -310,7 +310,7 @@ TEST(PhPointerRouting, ACanvasShownOnAnotherPassesThePointerOn) {
   EXPECT_FALSE(PhPointerRoutes::resolve(sceneId, mainId, 25.0f, 37.5f));
   EXPECT_FALSE(PhPointerRoutes::resolve(sceneId, mainId, 75.0f, 80.0f));
   // The content canvas is reached on its own too.
-  route = PhPointerRoutes::resolve(sceneId, content->getId(), 75.0f, 25.0f);
+  route = PhPointerRoutes::resolve(sceneId, content->id(), 75.0f, 25.0f);
   ASSERT_TRUE(route);
   EXPECT_NEAR(route->pictureUv(75.0f, 25.0f).x(), 0.5f, 1e-5f);
 
@@ -321,29 +321,29 @@ TEST(PhPointerRouting, ACanvasShownOnAnotherPassesThePointerOn) {
 // The whole way: a press on an output window's canvas pixel, in the input
 // server's records, reaches the button in the 2D scene the canvas shows.
 TEST(PhPointerRouting, AnOutputWindowsPressReachesTheNodeUnderIt) {
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
-  auto *input = PhEngine::getInstance().findSubsystem<PhInputServer>();
+  ASSERT_TRUE(PhEngine::instance().initialize());
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  auto *input = PhEngine::instance().findSubsystem<PhInputServer>();
   ASSERT_TRUE(scenes && input);
 
   Board board;
   ASSERT_TRUE(scenes->registerScene("scenes/board.scene", board.scene));
-  ASSERT_TRUE(scenes->loadScene(board.scene->getId()));
-  ASSERT_TRUE(scenes->startScene(board.scene->getId()));
+  ASSERT_TRUE(scenes->loadScene(board.scene->id()));
+  ASSERT_TRUE(scenes->startScene(board.scene->id()));
   Show show;
   ASSERT_TRUE(scenes->registerScene("scenes/show.scene", show.scene));
-  ASSERT_TRUE(scenes->loadScene(show.scene->getId()));
-  auto boardRuntime = scenes->getRuntimeForSceneId(board.scene->getId());
-  auto showRuntime = scenes->getRuntimeForSceneId(show.scene->getId());
+  ASSERT_TRUE(scenes->loadScene(show.scene->id()));
+  auto boardRuntime = scenes->getRuntimeForSceneId(board.scene->id());
+  auto showRuntime = scenes->getRuntimeForSceneId(show.scene->id());
 
   // The board publishes its camera; the show its route to it.
   boardRuntime->update();
   show.cameraLayer("Board", {50.0f, 25.0f}, {100.0f, 50.0f},
-                   board.camera->getId());
+                   board.camera->id());
   showRuntime->update();
   scenes->updateRuntimes(); // the router starts from here
 
-  const std::string surface = show.scene->getId() + "/" + show.canvas->getId();
+  const std::string surface = show.scene->id() + "/" + show.canvas->id();
   PhPointerRecord press;
   press.kind = PhPointerRecord::Kind::Press;
   press.hasPosition = true;
@@ -375,5 +375,5 @@ TEST(PhPointerRouting, AnOutputWindowsPressReachesTheNodeUnderIt) {
 
   scenes->unregisterScene("scenes/show.scene");
   scenes->unregisterScene("scenes/board.scene");
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

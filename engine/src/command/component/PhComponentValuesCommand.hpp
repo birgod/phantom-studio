@@ -22,7 +22,7 @@ class PH_API PhComponentValuesCommand : public PhCommand {
 public:
   void execute() override;
   void undo() override;
-  std::string getName() const override { return _name; }
+  std::string name() const override { return _name; }
 
   // Whether anything differs. A command that changes nothing need not be run.
   bool changesAnything() const { return !_edits.empty(); }

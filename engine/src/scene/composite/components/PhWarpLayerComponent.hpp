@@ -30,7 +30,6 @@ public:
 
   // The warp definition is a reflected value; editor edits flow through these.
   const PhWarp2d &warp() const;
-  PhWarp2d getWarp() const;
   void setWarp(PhWarp2d warp);
 
   // Fine-grained mutators for the editor overlay (mark the mesh dirty).
@@ -41,11 +40,11 @@ public:
 
   // Flat accessors mirroring the warp's fields, exposed as inspector
   // properties.
-  PhWarpMode getWarpMode() const;
-  PhSplineInterpolation getWarpInterpolation() const;
-  PhVector2i getGrid() const;
+  PhWarpMode warpMode() const;
+  PhSplineInterpolation warpInterpolation() const;
+  PhVector2i grid() const;
   void setGrid(const PhVector2i &grid);
-  int getTessellation() const;
+  int tessellation() const;
   void setTessellation(int tessellation);
 
   // PhShapeProvider2d: the warp mesh (rebuilt in onUpdateContent when dirty).

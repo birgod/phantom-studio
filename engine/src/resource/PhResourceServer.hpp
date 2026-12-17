@@ -100,6 +100,6 @@ public:
   std::shared_ptr<PhResource> getById(const std::string &id) const;
   bool isCreated(const std::string &id) const;
 
-  std::vector<std::string> getCreatedIds() const;
-  size_t getCacheSize() const;
+  std::vector<std::string> createdIds() const;
+  size_t cacheSize() const;
 };

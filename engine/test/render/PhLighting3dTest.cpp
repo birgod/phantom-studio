@@ -117,17 +117,17 @@ TEST(PhLighting3dTest, CollectsEnabledLightsInDocumentOrder) {
   auto *nested = scene.createNode("B");
   auto *second = addLight(nested, PhLightComponent3d::LightType::Point);
 
-  auto lights = scene.getLights();
+  auto lights = scene.lights();
   ASSERT_EQ(lights.size(), 2u);
   EXPECT_EQ(lights[0], first);
   EXPECT_EQ(lights[1], second);
 
   // A disabled component and an inactive node both drop out.
   second->setEnabled(false);
-  EXPECT_EQ(scene.getLights().size(), 1u);
+  EXPECT_EQ(scene.lights().size(), 1u);
   second->setEnabled(true);
   nested->setActive(false);
-  EXPECT_EQ(scene.getLights().size(), 1u);
+  EXPECT_EQ(scene.lights().size(), 1u);
 }
 
 TEST(PhLighting3dTest, EditorOnlyLightsStayOutOfRuntime) {
@@ -136,7 +136,7 @@ TEST(PhLighting3dTest, EditorOnlyLightsStayOutOfRuntime) {
   node->setFlag(PhNodeFlag::EditorOnly, true);
   addLight(node, PhLightComponent3d::LightType::Directional);
 
-  EXPECT_TRUE(scene.getLights().empty());
+  EXPECT_TRUE(scene.lights().empty());
 }
 
 // ============================================================================

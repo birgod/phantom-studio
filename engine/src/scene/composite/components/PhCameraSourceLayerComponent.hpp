@@ -68,24 +68,24 @@ public:
   // The camera to show, by id (PhCameraComponent3d, PhProjectorComponent3d,
   // PhCameraComponent2d), or the node it is on.
   void setSourceCamera(const std::string &cameraId);
-  const std::string &getSourceCamera() const;
+  const std::string &sourceCamera() const;
 
   // Dropdown choices, "id\tscene / camera" per line: every camera of every
   // open scene.
-  std::string getSourceCameraOptions() const;
+  std::string sourceCameraOptions() const;
 
   void setFitMode(FitMode mode);
-  FitMode getFitMode() const;
+  FitMode fitMode() const;
 
   void setResolutionMode(ResolutionMode mode);
-  ResolutionMode getResolutionMode() const;
+  ResolutionMode resolutionMode() const;
 
   // The size the picture is asked for at, per the two modes: of the frame's
   // shape, or of the layer's for Fill.
   int pictureWidth() const;
   int pictureHeight() const;
 
-  PhTextureResource *texture() const override;
+  PhTextureResource *providedTexture() const override;
   // Fit's letterbox: the frame's shape, centred in the layer.
   PhRectf contentRect() const override;
 

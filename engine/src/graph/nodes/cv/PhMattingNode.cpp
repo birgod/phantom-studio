@@ -45,7 +45,7 @@ PhMattingNode::PhMattingNode() : _impl(std::make_unique<Impl>()) {
 
 PhMattingNode::~PhMattingNode() = default;
 
-PhRef<PhModelResource> PhMattingNode::getModel() const { return _impl->model; }
+PhRef<PhModelResource> PhMattingNode::model() const { return _impl->model; }
 void PhMattingNode::setModel(PhRef<PhModelResource> model) {
   if (_impl->model.shared() == model.shared())
     return;
@@ -62,15 +62,14 @@ void PhMattingNode::setModel(PhRef<PhModelResource> model) {
     _impl->settings.member = value;                                            \
     notifyPropertyChanged(name);                                               \
   }
-PH_MATTING_NODE_SETTING(int, getResolution, setResolution, resolution,
+PH_MATTING_NODE_SETTING(int, resolution, setResolution, resolution,
                         "resolution", value = std::max(0, value))
-PH_MATTING_NODE_SETTING(PhMattingValues, getValues, setValues, values,
-                        "values", )
-PH_MATTING_NODE_SETTING(float, getClipBlack, setClipBlack, clipBlack,
-                        "clipBlack", value = std::clamp(value, 0.0f, 1.0f))
-PH_MATTING_NODE_SETTING(float, getClipWhite, setClipWhite, clipWhite,
-                        "clipWhite", value = std::clamp(value, 0.0f, 1.0f))
-PH_MATTING_NODE_SETTING(bool, getDecontaminate, setDecontaminate, decontaminate,
+PH_MATTING_NODE_SETTING(PhMattingValues, values, setValues, values, "values", )
+PH_MATTING_NODE_SETTING(float, clipBlack, setClipBlack, clipBlack, "clipBlack",
+                        value = std::clamp(value, 0.0f, 1.0f))
+PH_MATTING_NODE_SETTING(float, clipWhite, setClipWhite, clipWhite, "clipWhite",
+                        value = std::clamp(value, 0.0f, 1.0f))
+PH_MATTING_NODE_SETTING(bool, decontaminate, setDecontaminate, decontaminate,
                         "decontaminate", )
 #undef PH_MATTING_NODE_SETTING
 
@@ -80,7 +79,7 @@ bool PhMattingNode::prepareJob() {
   if (!picture)
     return false;
   // A new picture, or the same one with the settings changed.
-  const uint64_t revision = getPropertyRevision();
+  const uint64_t revision = propertyRevision();
   if (picture.get() == _impl->lastPicture && revision == _impl->lastRevision)
     return false;
   _impl->lastPicture = picture.get();
@@ -97,7 +96,7 @@ void PhMattingNode::runJob() {
   _impl->error.clear();
   const std::string path =
       _impl->jobModel ? _impl->jobModel->path() : std::string();
-  const uint64_t version = _impl->jobModel ? _impl->jobModel->getVersion() : 0;
+  const uint64_t version = _impl->jobModel ? _impl->jobModel->version() : 0;
   if (path != _impl->loadedPath || version != _impl->loadedVersion) {
     _impl->loadedPath = path;
     _impl->loadedVersion = version;
@@ -142,30 +141,30 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Matting"))
-      .property("model", &PhMattingNode::getModel, &PhMattingNode::setModel)
+      .property("model", &PhMattingNode::model, &PhMattingNode::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The matting model (.onnx): Robust Video Matting, MODNet, "
             "BiRefNet or MediaPipe's selfie segmenter.")
-      .property("resolution", &PhMattingNode::getResolution,
+      .property("resolution", &PhMattingNode::resolution,
                 &PhMattingNode::setResolution)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "The shorter side of the picture the model looks at, in pixels; "
             "0 is the model's own.")
-      .property("values", &PhMattingNode::getValues, &PhMattingNode::setValues)
+      .property("values", &PhMattingNode::values, &PhMattingNode::setValues)
       .meta(PhMeta::Description,
             "How the model wants the picture's values; Auto reads it off the "
             "model.")
-      .property("clipBlack", &PhMattingNode::getClipBlack,
+      .property("clipBlack", &PhMattingNode::clipBlack,
                 &PhMattingNode::setClipBlack)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
-      .property("clipWhite", &PhMattingNode::getClipWhite,
+      .property("clipWhite", &PhMattingNode::clipWhite,
                 &PhMattingNode::setClipWhite)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
-      .property("decontaminate", &PhMattingNode::getDecontaminate,
+      .property("decontaminate", &PhMattingNode::decontaminate,
                 &PhMattingNode::setDecontaminate)
       .meta(PhMeta::Description,
             "Take the background's colour out of the edges.");

@@ -60,7 +60,7 @@ PhNullAudioDevice *switchToNullOutput(PhAudioServer &server) {
   server.registerBackend(std::make_shared<PhNullAudioBackend>());
   server.setOutputDeviceId(
       PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
-  return static_cast<PhNullAudioDevice *>(server.getOutputDevice());
+  return static_cast<PhNullAudioDevice *>(server.outputDevice());
 }
 
 } // namespace
@@ -139,7 +139,7 @@ TEST(PhAudioBackendTest, TheBuiltinBackendIsRegisteredAtStartup) {
   ASSERT_TRUE(server.initialize());
   EXPECT_TRUE(server.hasBackend(PhMiniaudioBackend::kName));
   server.finalize();
-  EXPECT_TRUE(server.getBackendNames().empty());
+  EXPECT_TRUE(server.backendNames().empty());
   EXPECT_FALSE(server.isDeviceOpen());
 }
 
@@ -160,7 +160,7 @@ TEST(PhAudioBackendTest, EveryBackendIsLiveAndADeviceNamesItsOwn) {
   EXPECT_EQ(rack->lastOpened, "hw:0,0")
       << "the backend sees its own id whole, colons and all, and nothing of "
          "the prefix";
-  EXPECT_EQ(server.getOutputDeviceName(), "hw:0,0");
+  EXPECT_EQ(server.outputDeviceName(), "hw:0,0");
   EXPECT_EQ(desk->opens, 0) << "naming one backend's device asks no other";
 }
 
@@ -204,16 +204,16 @@ TEST(PhAudioBackendTest, ABackendThatArrivesLateTakesTheOutputThatNamesIt) {
 
   // The settings are read before the plugin that owns the device has loaded.
   server.setOutputDeviceId("rack:iface");
-  EXPECT_EQ(server.getOutputDeviceName(), "main");
+  EXPECT_EQ(server.outputDeviceName(), "main");
   const int opensBefore = desk->opens;
 
   server.registerBackend(std::make_shared<FakeBackend>("other", "unrelated"));
-  EXPECT_EQ(server.getOutputDeviceName(), "main");
+  EXPECT_EQ(server.outputDeviceName(), "main");
   EXPECT_EQ(desk->opens, opensBefore)
       << "a backend that merely exists is no reason to move the sound";
 
   server.registerBackend(std::make_shared<FakeBackend>("rack", "iface"));
-  EXPECT_EQ(server.getOutputDeviceName(), "iface");
+  EXPECT_EQ(server.outputDeviceName(), "iface");
 }
 
 TEST(PhAudioBackendTest, UnregisteringTheBackendInUseFallsBack) {
@@ -221,16 +221,16 @@ TEST(PhAudioBackendTest, UnregisteringTheBackendInUseFallsBack) {
   server.registerBackend(std::make_shared<FakeBackend>("desk", "main"));
   server.registerBackend(std::make_shared<FakeBackend>("rack", "iface"));
   server.setOutputDeviceId("rack:iface");
-  ASSERT_EQ(server.getOutputDeviceName(), "iface");
+  ASSERT_EQ(server.outputDeviceName(), "iface");
 
   server.unregisterBackend("rack");
   EXPECT_FALSE(server.hasBackend("rack"));
-  EXPECT_EQ(server.getOutputDeviceName(), "main")
+  EXPECT_EQ(server.outputDeviceName(), "main")
       << "removing the backend in use must fall back, not leave none";
 
   server.unregisterBackend("desk");
   EXPECT_FALSE(server.isDeviceOpen());
-  EXPECT_TRUE(server.getOutputDeviceName().empty());
+  EXPECT_TRUE(server.outputDeviceName().empty());
 }
 
 TEST(PhAudioBackendTest, TheNullBackendIsNeverOpenedUnlessNamed) {
@@ -314,7 +314,7 @@ TEST(PhAudioBackendTest, AServerNobodyStartedIsRenderedOnlyByHand) {
 TEST(PhAudioBackendTest, DeviceOpenIsFalseWithNoBackend) {
   PhAudioServer server; // never initialized
   EXPECT_FALSE(server.isDeviceOpen());
-  EXPECT_TRUE(server.getBackendNames().empty());
+  EXPECT_TRUE(server.backendNames().empty());
 
   PhAudioDeviceDesc desc;
   EXPECT_EQ(server.openDevice(desc), nullptr);
@@ -424,7 +424,7 @@ protected:
     rack->hardwareChannels = kOutputs;
     server.registerBackend(rack);
     server.setOutputDeviceId("rack:iface");
-    device = static_cast<PhNullAudioDevice *>(server.getOutputDevice());
+    device = static_cast<PhNullAudioDevice *>(server.outputDevice());
     ASSERT_NE(device, nullptr);
   }
 
@@ -618,7 +618,7 @@ protected:
 };
 
 TEST_F(PhAudioOutputsTest, AnOutputIsNotOpenUntilThisMachineSaysWhichDevice) {
-  auto outputs = server.getOutputs();
+  auto outputs = server.outputs();
   ASSERT_EQ(outputs.size(), 2u);
   EXPECT_EQ(outputs[0].name, "") << "the main output comes first";
   EXPECT_TRUE(outputs[0].open);
@@ -628,7 +628,7 @@ TEST_F(PhAudioOutputsTest, AnOutputIsNotOpenUntilThisMachineSaysWhichDevice) {
       << "the project names an output; it does not pick a sound card";
 
   patchMonitors();
-  outputs = server.getOutputs();
+  outputs = server.outputs();
   EXPECT_TRUE(outputs[1].open);
   EXPECT_EQ(outputs[1].device, "iface");
   EXPECT_EQ(outputs[1].channels, kOutputs);
@@ -637,7 +637,7 @@ TEST_F(PhAudioOutputsTest, AnOutputIsNotOpenUntilThisMachineSaysWhichDevice) {
 TEST_F(PhAudioOutputsTest, ADeviceThatIsNotThereIsNotReplacedByTheDefault) {
   const int deskOpens = desk->opens;
   server.setOutputDevices({{"Monitors", "rack:left at the venue"}});
-  EXPECT_FALSE(server.getOutputs()[1].open);
+  EXPECT_FALSE(server.outputs()[1].open);
   EXPECT_EQ(desk->opens, deskOpens)
       << "the default is where the main output already is; a second mix "
          "landing on it is not a fallback";
@@ -707,26 +707,26 @@ TEST_F(PhAudioOutputsTest, ATestToneCanBeSentToOneChannelOfAnOutput) {
 
 TEST_F(PhAudioOutputsTest, RemovingAnOutputClosesItsDevice) {
   patchMonitors();
-  ASSERT_TRUE(server.getOutputs()[1].open);
+  ASSERT_TRUE(server.outputs()[1].open);
   server.setOutputNames({});
-  EXPECT_EQ(server.getOutputs().size(), 1u);
+  EXPECT_EQ(server.outputs().size(), 1u);
 
   // Declared again, it finds the device this machine already said it has.
   server.setOutputNames({"Monitors"});
-  EXPECT_TRUE(server.getOutputs()[1].open);
+  EXPECT_TRUE(server.outputs()[1].open);
 }
 
 // ── Devices that go away and come back ──────────────────────────────────────
 
 TEST_F(PhAudioOutputsTest, AnUnpluggedMainDeviceFallsBackAndIsTakenBackLater) {
   server.setOutputDeviceId("rack:iface");
-  ASSERT_EQ(server.getOutputDeviceName(), "iface");
+  ASSERT_EQ(server.outputDeviceName(), "iface");
 
   rack->detach("iface");
   server.checkDevices();
-  EXPECT_EQ(server.getOutputDeviceName(), "main")
+  EXPECT_EQ(server.outputDeviceName(), "main")
       << "the default, rather than silence";
-  EXPECT_EQ(server.getOutputs()[0].wanted, "rack:iface")
+  EXPECT_EQ(server.outputs()[0].wanted, "rack:iface")
       << "what was asked for is not forgotten";
 
   // Nothing is reopened while it is still away.
@@ -736,23 +736,23 @@ TEST_F(PhAudioOutputsTest, AnUnpluggedMainDeviceFallsBackAndIsTakenBackLater) {
 
   rack->attach("iface");
   server.checkDevices();
-  EXPECT_EQ(server.getOutputDeviceName(), "iface");
+  EXPECT_EQ(server.outputDeviceName(), "iface");
 }
 
 TEST_F(PhAudioOutputsTest, AnUnpluggedOutputClosesAndReopensWhenItReturns) {
   patchMonitors();
   server.setRoutes({{"Cue", 0, 1.0f, "Monitors"}});
-  ASSERT_TRUE(server.getOutputs()[1].open);
+  ASSERT_TRUE(server.outputs()[1].open);
 
   rack->detach("iface");
   server.checkDevices();
-  EXPECT_FALSE(server.getOutputs()[1].open);
-  EXPECT_EQ(server.getOutputDeviceName(), "main") << "the main output stays";
+  EXPECT_FALSE(server.outputs()[1].open);
+  EXPECT_EQ(server.outputDeviceName(), "main") << "the main output stays";
   desk->last->pump(4800); // the mix goes on without it
 
   rack->attach("iface");
   server.checkDevices();
-  ASSERT_TRUE(server.getOutputs()[1].open);
+  ASSERT_TRUE(server.outputs()[1].open);
   EXPECT_FLOAT_EQ(monitors()[0], 0.5f) << "and its routes are in force again";
 }
 
@@ -762,7 +762,7 @@ TEST_F(PhAudioOutputsTest, AnUnpluggedOutputClosesAndReopensWhenItReturns) {
 TEST_F(PhAudioOutputsTest, ADeviceThatRefusesDoesNotDisturbItsStandIn) {
   rack->busy = {"iface"};
   server.setOutputDeviceId("rack:iface");
-  EXPECT_EQ(server.getOutputDeviceName(), "main");
+  EXPECT_EQ(server.outputDeviceName(), "main");
   const int deskOpens = desk->opens;
 
   // The watcher's first look tries it, since it is listed...
@@ -784,7 +784,7 @@ TEST_F(PhAudioOutputsTest, ADeviceThatRefusesDoesNotDisturbItsStandIn) {
   rack->busy.clear();
   rack->attach("iface");
   server.checkDevices();
-  EXPECT_EQ(server.getOutputDeviceName(), "iface");
+  EXPECT_EQ(server.outputDeviceName(), "iface");
 }
 
 TEST_F(PhAudioOutputsTest, ChangingTheSettingsAsksARefusedDeviceAgain) {
@@ -792,14 +792,14 @@ TEST_F(PhAudioOutputsTest, ChangingTheSettingsAsksARefusedDeviceAgain) {
   patchMonitors();
   server.checkDevices();
   server.checkDevices();
-  EXPECT_FALSE(server.getOutputs()[1].open);
+  EXPECT_FALSE(server.outputs()[1].open);
 
   rack->busy.clear();
   server.checkDevices();
-  EXPECT_FALSE(server.getOutputs()[1].open) << "nothing said it changed";
+  EXPECT_FALSE(server.outputs()[1].open) << "nothing said it changed";
   server.setOutputDevices({});
   patchMonitors();
-  EXPECT_TRUE(server.getOutputs()[1].open);
+  EXPECT_TRUE(server.outputs()[1].open);
 }
 
 TEST_F(PhAudioOutputsTest, ADriversSettingsWindowIsReachedThroughItsOutput) {
@@ -969,7 +969,7 @@ TEST(PhAudioBackendTest, SourcesComeAndGoFromSeveralThreadsAtOnce) {
   for (auto &scene : scenes)
     scene.join();
   EXPECT_EQ(rounds, 800);
-  EXPECT_EQ(server.getBusNames().size(), 2u);
+  EXPECT_EQ(server.busNames().size(), 2u);
 }
 
 // ── Settings at startup ─────────────────────────────────────────────────────
@@ -995,15 +995,13 @@ TEST(PhAudioBackendTest, TheSavedSettingsAreInForceFromTheStart) {
 
   PhAudioServer server;
   ASSERT_TRUE(server.initialize());
-  EXPECT_EQ(server.getOutputDeviceId(), "rack:an interface");
+  EXPECT_EQ(server.outputDeviceId(), "rack:an interface");
   EXPECT_EQ(server.sampleRate(), 44100);
-  EXPECT_EQ(server.getBusNames(),
-            (std::vector<std::string>{"Master", "Stream"}));
+  EXPECT_EQ(server.busNames(), (std::vector<std::string>{"Master", "Stream"}));
   EXPECT_FLOAT_EQ(server.masterBus()->gain(), 0.25f);
-  EXPECT_EQ(server.getRoutes(),
-            (std::vector<PhAudioRoute>{{"Stream", 2, 1.0f}}));
-  ASSERT_EQ(server.getOutputs().size(), 2u);
-  EXPECT_EQ(server.getOutputs()[1].name, "Monitors");
+  EXPECT_EQ(server.routes(), (std::vector<PhAudioRoute>{{"Stream", 2, 1.0f}}));
+  ASSERT_EQ(server.outputs().size(), 2u);
+  EXPECT_EQ(server.outputs()[1].name, "Monitors");
   server.finalize();
 
   *audio = audioWas;
@@ -1176,7 +1174,7 @@ TEST(PhAudioBackendTest, NothingIsOpenedUntilSomethingIsToBeHeard) {
   server.addSource(&source);
   EXPECT_TRUE(server.isOpened());
   EXPECT_TRUE(server.isDeviceOpen());
-  EXPECT_EQ(server.getOutputDeviceName(), "main");
+  EXPECT_EQ(server.outputDeviceName(), "main");
   server.removeSource(&source);
   server.finalize();
 }
@@ -1192,6 +1190,6 @@ TEST(PhAudioBackendTest, ChoosingADeviceOpensIt) {
   ASSERT_FALSE(server.isOpened());
   server.setOutputDeviceId("rack:iface");
   EXPECT_TRUE(server.isOpened());
-  EXPECT_EQ(server.getOutputDeviceName(), "iface");
+  EXPECT_EQ(server.outputDeviceName(), "iface");
   server.finalize();
 }

@@ -26,7 +26,7 @@ PhVector2f drawnAt(const PhProjection3d &projection, const PhVector3f &optical,
                    int width, int height) {
   // A scene camera looks down its +z with y up; the GPU's view space flips z.
   const PhVector4f view(optical.x(), -optical.y(), -optical.z(), 1.0f);
-  const PhVector4f clip(projection.getMatrix() * view);
+  const PhVector4f clip(projection.matrix() * view);
   const float ndcX = clip.x() / clip.w();
   const float ndcY = clip.y() / clip.w();
   return PhVector2f((ndcX * 0.5f + 0.5f) * width - 0.5f,
@@ -200,11 +200,11 @@ TEST(PhProjection3d, ACentredPinholeIsPlainPerspective) {
       PhCameraIntrinsics::fromFovY(1280, 720,
                                    40.0f * std::numbers::pi_v<float> / 180.0f),
       0.1f, 100.0f);
-  EXPECT_NEAR(projection.getFieldOfView(), 40.0f, 1e-4f);
-  EXPECT_FLOAT_EQ(projection.getAspectRatio(), 1280.0f / 720.0f);
-  EXPECT_FLOAT_EQ(projection.getPixelAspect(), 1.0f);
-  EXPECT_NEAR(projection.getLensShift().x(), 0.0f, 1e-6f);
-  EXPECT_NEAR(projection.getLensShift().y(), 0.0f, 1e-6f);
+  EXPECT_NEAR(projection.fieldOfView(), 40.0f, 1e-4f);
+  EXPECT_FLOAT_EQ(projection.aspectRatio(), 1280.0f / 720.0f);
+  EXPECT_FLOAT_EQ(projection.pixelAspect(), 1.0f);
+  EXPECT_NEAR(projection.lensShift().x(), 0.0f, 1e-6f);
+  EXPECT_NEAR(projection.lensShift().y(), 0.0f, 1e-6f);
 }
 
 TEST(PhProjection3d, IntrinsicsReadBackAsTheyWentIn) {

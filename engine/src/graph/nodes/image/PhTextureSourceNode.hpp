@@ -10,7 +10,7 @@ class PhTextureResource;
 
 // Source node: emits the CPU image of a referenced texture resource onto the
 // graph, so an image added to the project's resources can be processed by image
-// nodes. Currently supports PhImageTextureResource (CPU-direct via getImage);
+// nodes. Currently supports PhImageTextureResource (CPU-direct via image);
 // GPU-only textures (render targets) would need async readback and are not
 // handled yet.
 class PH_API PhTextureSourceNode : public PhGraphNode {

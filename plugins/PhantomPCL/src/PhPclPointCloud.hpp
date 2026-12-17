@@ -10,7 +10,7 @@
 // through to reach the renderer.
 //
 // The header travels too: frame id, timestamp (PCL counts microseconds) and
-// the sensor pose (PhPointCloud::getSensorToLocal <-> sensor_origin_ /
+// the sensor pose (PhPointCloud::sensorToLocal <-> sensor_origin_ /
 // sensor_orientation_), so a cloud keeps saying where it was measured from.
 // Intensity has no slot in PointXYZRGB and is dropped.
 namespace PhPcl {

@@ -30,12 +30,10 @@ PhModuleInfo::PhModuleInfo(std::string_view name)
 
 PhModuleInfo::~PhModuleInfo() = default;
 
-const std::string &PhModuleInfo::getName() const { return _impl->name; }
-const std::string &PhModuleInfo::getShortName() const {
-  return _impl->shortName;
-}
+const std::string &PhModuleInfo::name() const { return _impl->name; }
+const std::string &PhModuleInfo::shortName() const { return _impl->shortName; }
 
-PhModuleInfo *PhModuleInfo::getParent() const { return _impl->parent; }
+PhModuleInfo *PhModuleInfo::parent() const { return _impl->parent; }
 void PhModuleInfo::setParent(PhModuleInfo *parent) { _impl->parent = parent; }
 
 void PhModuleInfo::addSubmodule(PhModuleInfo *module) {
@@ -45,13 +43,13 @@ void PhModuleInfo::addSubmodule(PhModuleInfo *module) {
   }
 }
 
-const std::vector<PhModuleInfo *> &PhModuleInfo::getSubmodules() const {
+const std::vector<PhModuleInfo *> &PhModuleInfo::submodules() const {
   return _impl->submodules;
 }
 
 void PhModuleInfo::addConstant(PhConstantInfo &&constant) {
   _impl->constants.push_back(std::move(constant));
-  _impl->constantMap[_impl->constants.back().getName()] =
+  _impl->constantMap[_impl->constants.back().name()] =
       _impl->constants.size() - 1;
 }
 
@@ -61,13 +59,13 @@ PhConstantInfo *PhModuleInfo::getConstant(std::string_view name) const {
                                         : nullptr;
 }
 
-const std::vector<PhConstantInfo> &PhModuleInfo::getConstants() const {
+const std::vector<PhConstantInfo> &PhModuleInfo::constants() const {
   return _impl->constants;
 }
 
 void PhModuleInfo::addFunction(PhMethodInfo &&function) {
   _impl->functions.push_back(std::move(function));
-  _impl->functionMap[_impl->functions.back().getName()] =
+  _impl->functionMap[_impl->functions.back().name()] =
       _impl->functions.size() - 1;
 }
 
@@ -77,7 +75,7 @@ PhMethodInfo *PhModuleInfo::getFunction(std::string_view name) const {
                                         : nullptr;
 }
 
-const std::vector<PhMethodInfo> &PhModuleInfo::getFunctions() const {
+const std::vector<PhMethodInfo> &PhModuleInfo::functions() const {
   return _impl->functions;
 }
 
@@ -95,6 +93,6 @@ void PhModuleInfo::removeType(PhTypeInfo *type) {
   std::erase(_impl->types, type);
 }
 
-const std::vector<PhTypeInfo *> &PhModuleInfo::getTypes() const {
+const std::vector<PhTypeInfo *> &PhModuleInfo::types() const {
   return _impl->types;
 }

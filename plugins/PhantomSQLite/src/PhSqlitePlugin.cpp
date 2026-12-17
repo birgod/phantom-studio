@@ -8,8 +8,7 @@
 bool PhSqlitePlugin::initialize() {
   // The provider server takes it out again with this plugin, closing the
   // connections it made first.
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     providers->add(std::make_shared<PhSqliteProvider>());
   return true;
 }

@@ -21,11 +21,11 @@ const std::string kExtension = "rs";
 PhRustLanguage::PhRustLanguage(std::string cargo, std::string crateDir)
     : _cargo(std::move(cargo)), _crateDir(std::move(crateDir)) {}
 
-const std::string &PhRustLanguage::getName() { return kName; }
+const std::string &PhRustLanguage::name() { return kName; }
 
-const std::string &PhRustLanguage::getExtension() { return kExtension; }
+const std::string &PhRustLanguage::extension() { return kExtension; }
 
-std::string PhRustLanguage::getDisplayName() { return "Rust"; }
+std::string PhRustLanguage::displayName() { return "Rust"; }
 
 PhScriptLanguageCaps PhRustLanguage::caps() const {
   PhScriptLanguageCaps caps;
@@ -55,8 +55,8 @@ std::string PhRustLanguage::getSourceTemplate(const std::string &className,
   // rather than guessed, and a base a plugin registered imports correctly.
   std::string traitModule;
   if (PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType))
-    if (PhModuleInfo *module = base->getModule())
-      traitModule = PhScriptNaming::snakeCase(module->getName());
+    if (PhModuleInfo *module = base->module())
+      traitModule = PhScriptNaming::snakeCase(module->name());
 
   const std::string import =
       traitModule.empty()
@@ -98,23 +98,23 @@ std::string PhRustLanguage::getSourceTemplate(const std::string &className,
   for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(baseType)) {
     std::string parameters;
     size_t index = 0;
-    for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
+    for (const PhParameterInfo &parameter : hook.signature.parameters()) {
       parameters += ", " +
-                    (parameter.getName().empty()
+                    (parameter.name().empty()
                          ? "arg" + std::to_string(index)
-                         : PhScriptNaming::snakeCase(parameter.getName())) +
+                         : PhScriptNaming::snakeCase(parameter.name())) +
                     ": " +
-                    PhScriptStubGenerator::rustAnnotation(parameter.getType());
+                    PhScriptStubGenerator::rustAnnotation(parameter.type());
       ++index;
     }
     const std::string returns =
         PhScriptStubGenerator::rustReturnAnnotation(hook.signature);
     const std::string answer = PhScriptStubGenerator::rustDefaultFor(returns);
     hooks += (hooks.empty() ? "" : "\n") + std::string("    fn ") +
-             PhScriptNaming::snakeCase(hook.signature.getName()) +
-             "(&mut self" + parameters + ")" +
-             (returns == "()" ? "" : " -> " + returns) + " {" +
-             (answer.empty() ? "" : "\n        " + answer + "\n    ") + "}\n";
+             PhScriptNaming::snakeCase(hook.signature.name()) + "(&mut self" +
+             parameters + ")" + (returns == "()" ? "" : " -> " + returns) +
+             " {" + (answer.empty() ? "" : "\n        " + answer + "\n    ") +
+             "}\n";
   }
 
   // No import for `println!`: the generated crate root puts it in textual
@@ -143,10 +143,10 @@ impl {1} for {0} {{
 }
 
 std::shared_ptr<PhScriptDomain> PhRustLanguage::createDomain() {
-  const PhProject *project = PhEngine::getInstance().getProject();
+  const PhProject *project = PhEngine::instance().project();
   if (!project)
     return nullptr; // nothing to compile until a project is open
-  const std::string &projectRoot = project->getRoot();
+  const std::string &projectRoot = project->root();
   return std::make_shared<PhRustDomain>(_cargo, projectRoot, _crateDir);
 }
 

@@ -154,25 +154,25 @@ public:
   // from the model's root: empty for the root itself and for no such node.
   std::string getNodePath(const std::string &id) const;
   // The file the contents were read from; empty when they were not.
-  const std::string &getSourcePath() const;
+  const std::string &sourcePath() const;
 
-  const std::vector<MeshEntry> &getMeshes() const;
-  const std::vector<MaterialEntry> &getMaterials() const;
-  const std::vector<TextureEntry> &getTextures() const;
-  const std::vector<CameraEntry> &getCameras() const;
-  const std::vector<LightEntry> &getLights() const;
-  const std::vector<SkinEntry> &getSkins() const;
-  const std::vector<AnimationEntry> &getAnimations() const;
-  const std::vector<Primitive> &getPrimitives() const;
-  const std::vector<Node> &getNodes() const;
+  const std::vector<MeshEntry> &meshes() const;
+  const std::vector<MaterialEntry> &materials() const;
+  const std::vector<TextureEntry> &textures() const;
+  const std::vector<CameraEntry> &cameras() const;
+  const std::vector<LightEntry> &lights() const;
+  const std::vector<SkinEntry> &skins() const;
+  const std::vector<AnimationEntry> &animations() const;
+  const std::vector<Primitive> &primitives() const;
+  const std::vector<Node> &nodes() const;
 
-  size_t getMeshCount() const;
-  size_t getMaterialCount() const;
-  size_t getTextureCount() const;
-  size_t getCameraCount() const;
-  size_t getLightCount() const;
-  size_t getPrimitiveCount() const;
-  size_t getNodeCount() const;
+  size_t meshCount() const;
+  size_t materialCount() const;
+  size_t textureCount() const;
+  size_t cameraCount() const;
+  size_t lightCount() const;
+  size_t primitiveCount() const;
+  size_t nodeCount() const;
 
   bool isLoaded() const;
   bool isGpuReady() const;
@@ -192,7 +192,7 @@ protected:
   // The material made of the file's material `index`, for a format with its
   // own (a VRM's MToon); null for the engine's PBR one. `textureOf` finds a
   // texture by its index in the file (Ph3dDecodeTexture::source). The file's
-  // path is getSourcePath() by then.
+  // path is sourcePath() by then.
   using TextureOf =
       std::function<std::shared_ptr<PhTextureResource>(int source)>;
   virtual std::shared_ptr<PhMaterial3dResource>

@@ -43,28 +43,28 @@ public:
   PhOAuth2Resource();
   ~PhOAuth2Resource() override;
 
-  PhOAuth2Provider getProvider() const;
+  PhOAuth2Provider provider() const;
   void setProvider(PhOAuth2Provider provider);
-  std::string getTenant() const;
+  std::string tenant() const;
   void setTenant(const std::string &tenant);
-  PhOAuth2Grant getGrant() const;
+  PhOAuth2Grant grant() const;
   void setGrant(PhOAuth2Grant grant);
-  std::string getAuthorizeUrl() const;
+  std::string authorizeUrl() const;
   void setAuthorizeUrl(const std::string &url);
-  std::string getTokenUrl() const;
+  std::string tokenUrl() const;
   void setTokenUrl(const std::string &url);
-  std::string getClientId() const;
+  std::string clientId() const;
   void setClientId(const std::string &id);
-  std::string getClientSecret() const;
+  std::string clientSecret() const;
   void setClientSecret(const std::string &name);
-  std::vector<std::string> getScopes() const;
+  std::vector<std::string> scopes() const;
   void setScopes(const std::vector<std::string> &scopes);
-  std::string getUser() const;
+  std::string user() const;
   void setUser(const std::string &user);
-  std::string getCredential() const;
+  std::string credential() const;
   void setCredential(const std::string &name);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   // A token to use now. Any thread; blocks while it asks the provider. A
   // refusal (revoked, never signed in) is kept, without asking again, until

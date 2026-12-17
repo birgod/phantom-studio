@@ -87,7 +87,7 @@ PhCliAgent::completeTurn(const PhAgentTurn &turn,
 
 PhMcpServer *PhCliAgent::mcpServer() const {
   return _mcpServer ? _mcpServer
-                    : PhEngine::getInstance().findSubsystem<PhMcpServer>();
+                    : PhEngine::instance().findSubsystem<PhMcpServer>();
 }
 
 bool PhCliAgent::prepareMcp() {

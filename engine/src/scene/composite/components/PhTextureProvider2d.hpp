@@ -24,7 +24,7 @@ public:
 
   // The GPU texture the renderer should sample (nullptr until ready). Kept
   // uploaded by the provider in onUpdateContent().
-  virtual PhTextureResource *texture() const = 0;
+  virtual PhTextureResource *providedTexture() const = 0;
 
   // Texture orientation on the default rect (a source concern). The renderer
   // honors these when it draws its default rect; a shape provider carries its

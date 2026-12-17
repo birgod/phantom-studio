@@ -60,7 +60,7 @@ class PH_API PhPlaceProjectorFromScanCommand
     : public PhPlaceFromCalibratorCommand {
 public:
   using PhPlaceFromCalibratorCommand::PhPlaceFromCalibratorCommand;
-  std::string getName() const override { return "Place From Scan"; }
+  std::string name() const override { return "Place From Scan"; }
 
 protected:
   bool work(PhObject &component, PhMatrix4f &world) override;
@@ -80,7 +80,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Bake Scan To UV"; }
+  std::string name() const override { return "Bake Scan To UV"; }
 
 private:
   PhRef<PhObject> _procedure;
@@ -96,7 +96,7 @@ class PH_API PhApplyProjectorCalibrationCommand
     : public PhPlaceFromCalibratorCommand {
 public:
   using PhPlaceFromCalibratorCommand::PhPlaceFromCalibratorCommand;
-  std::string getName() const override { return "Apply Calibration"; }
+  std::string name() const override { return "Apply Calibration"; }
 
 protected:
   bool work(PhObject &component, PhMatrix4f &world) override;
@@ -114,7 +114,7 @@ class PH_API PhPlaceCameraOnCarrierCommand
     : public PhPlaceFromCalibratorCommand {
 public:
   using PhPlaceFromCalibratorCommand::PhPlaceFromCalibratorCommand;
-  std::string getName() const override { return "Place On Carrier"; }
+  std::string name() const override { return "Place On Carrier"; }
 
 protected:
   bool work(PhObject &component, PhMatrix4f &world) override;
@@ -127,7 +127,7 @@ class PH_API PhPlaceCameraFromPairCommand
     : public PhPlaceFromCalibratorCommand {
 public:
   using PhPlaceFromCalibratorCommand::PhPlaceFromCalibratorCommand;
-  std::string getName() const override { return "Place From Pair"; }
+  std::string name() const override { return "Place From Pair"; }
 
 protected:
   bool work(PhObject &component, PhMatrix4f &world) override;
@@ -141,7 +141,7 @@ class PH_API PhPlaceCameraFromGroupCommand
     : public PhPlaceFromCalibratorCommand {
 public:
   using PhPlaceFromCalibratorCommand::PhPlaceFromCalibratorCommand;
-  std::string getName() const override { return "Place From Multi-Camera"; }
+  std::string name() const override { return "Place From Multi-Camera"; }
 
 protected:
   bool work(PhObject &component, PhMatrix4f &world) override;
@@ -154,7 +154,7 @@ class PH_API PhPlaceScannerFromCalibratorCommand
     : public PhPlaceFromCalibratorCommand {
 public:
   using PhPlaceFromCalibratorCommand::PhPlaceFromCalibratorCommand;
-  std::string getName() const override { return "Place From Camera"; }
+  std::string name() const override { return "Place From Camera"; }
 
 protected:
   bool work(PhObject &component, PhMatrix4f &world) override;

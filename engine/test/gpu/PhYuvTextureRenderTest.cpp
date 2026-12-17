@@ -178,19 +178,19 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    auto *server = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!server || !server->getDevice())
+    auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!server || !server->device())
       GTEST_SKIP() << "no GPU device";
-    _device = server->getDevice();
+    _device = server->device();
   }
 
   std::unique_ptr<PhGpuTexture> makeTexture(PhGpuTextureFormat format,
@@ -254,14 +254,14 @@ protected:
 
   std::vector<uint8_t> resolveOnGpu(const PhImage &image) {
     TestTexture texture;
-    if (!texture.uploadImageToGpu(image) || !texture.getGpuTexture())
+    if (!texture.uploadImageToGpu(image) || !texture.gpuTexture())
       return {};
-    EXPECT_EQ(texture.getGpuTexture()->format(), PhGpuTextureFormat::RGBA8);
+    EXPECT_EQ(texture.gpuTexture()->format(), PhGpuTextureFormat::RGBA8);
     std::vector<uint8_t> pixels(
         static_cast<size_t>(image.width()) * image.height() * 4, 0);
     auto commandBuffer = _device->acquireCommandBuffer();
     if (!commandBuffer ||
-        !texture.getGpuTexture()->download(*commandBuffer, pixels.data()))
+        !texture.gpuTexture()->download(*commandBuffer, pixels.data()))
       return {};
     return pixels;
   }
@@ -353,7 +353,7 @@ TEST_F(PhYuvTextureRender, ReuploadsWhenTheEncodingChanges) {
   std::vector<uint8_t> pixels(16 * 16 * 4, 0);
   auto commandBuffer = _device->acquireCommandBuffer();
   ASSERT_TRUE(commandBuffer);
-  ASSERT_TRUE(texture.getGpuTexture()->download(*commandBuffer, pixels.data()));
+  ASSERT_TRUE(texture.gpuTexture()->download(*commandBuffer, pixels.data()));
   EXPECT_NEAR(pixels[0], 255, 2);
   EXPECT_NEAR(pixels[1], 0, 2);
   EXPECT_NEAR(pixels[2], 0, 2);
@@ -566,14 +566,14 @@ TEST_F(PhYuvTextureRender, ATextureKeepsAnHdrFrameAsLinearLight) {
   hdr.setColorSpace({PhColorPrimaries::BT2020, PhColorTransfer::Pq});
   TestTexture texture;
   ASSERT_TRUE(texture.uploadImageToGpu(hdr));
-  ASSERT_NE(texture.getGpuTexture(), nullptr);
-  EXPECT_EQ(texture.getGpuTexture()->format(), PhGpuTextureFormat::RGBA16F);
-  EXPECT_TRUE(phHoldsLinearLight(texture.getGpuTexture()->format()));
+  ASSERT_NE(texture.gpuTexture(), nullptr);
+  EXPECT_EQ(texture.gpuTexture()->format(), PhGpuTextureFormat::RGBA16F);
+  EXPECT_TRUE(phHoldsLinearLight(texture.gpuTexture()->format()));
 
   std::vector<uint16_t> halves(16 * 16 * 4);
   auto commandBuffer = _device->acquireCommandBuffer();
   ASSERT_TRUE(commandBuffer);
-  ASSERT_TRUE(texture.getGpuTexture()->download(*commandBuffer, halves.data()));
+  ASSERT_TRUE(texture.gpuTexture()->download(*commandBuffer, halves.data()));
   const PhRgbF expected = phSignalToLinear(
       decodedSignal(16, 16, {240, 240, 240}, {PhYuvMatrix::BT2020, false}),
       hdr.colorSpace());
@@ -585,7 +585,7 @@ TEST_F(PhYuvTextureRender, ATextureKeepsAnHdrFrameAsLinearLight) {
   // Back to SDR, the same texture is rebuilt as RGBA8.
   ASSERT_TRUE(texture.uploadImageToGpu(
       solidP010(16, 16, {128, 128, 128}, {PhYuvMatrix::BT709, false})));
-  EXPECT_EQ(texture.getGpuTexture()->format(), PhGpuTextureFormat::RGBA8);
+  EXPECT_EQ(texture.gpuTexture()->format(), PhGpuTextureFormat::RGBA8);
 }
 
 TEST(PhYuvImage, TenBitLayouts) {
@@ -694,7 +694,7 @@ TEST_F(PhYuvTextureRender, SwitchesBetweenNv12AndUyvy) {
   std::vector<uint8_t> pixels(16 * 16 * 4, 0);
   auto commandBuffer = _device->acquireCommandBuffer();
   ASSERT_TRUE(commandBuffer);
-  ASSERT_TRUE(texture.getGpuTexture()->download(*commandBuffer, pixels.data()));
+  ASSERT_TRUE(texture.gpuTexture()->download(*commandBuffer, pixels.data()));
   EXPECT_NEAR(pixels[0], 0, 2);
   EXPECT_NEAR(pixels[1], 0, 2);
   EXPECT_NEAR(pixels[2], 255, 2);

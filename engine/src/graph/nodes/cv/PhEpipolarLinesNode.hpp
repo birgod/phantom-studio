@@ -23,9 +23,9 @@ public:
   PhEpipolarLinesNode();
   ~PhEpipolarLinesNode() override;
 
-  PhEpipolarSide getSide() const;
+  PhEpipolarSide side() const;
   void setSide(PhEpipolarSide side);
-  int getMostLines() const;
+  int mostLines() const;
   void setMostLines(int lines);
 
   void process() override;

@@ -96,7 +96,7 @@ void PhLayer::applyPreferredSize() {
   // otherwise never learn what it was joining.
   if (_impl->sizeAuthored)
     return;
-  for (auto *component : getAllComponents()) {
+  for (auto *component : allComponents()) {
     if (!component)
       continue;
     const PhVector2f preferred = component->preferredLayerSize();
@@ -133,23 +133,23 @@ void PhLayer::setOpacity(float v) {
   _impl->opacity = v;
   notifyPropertyChanged("opacity");
 }
-PhMatrix4f PhLayer::getWorldMatrix() const {
+PhMatrix4f PhLayer::worldMatrix() const {
   float rad = deg2rad(_impl->rotation);
   Eigen::Affine3f local =
       Eigen::Translation3f(_impl->position.x(), _impl->position.y(), 0.0f) *
       Eigen::AngleAxisf(rad, Eigen::Vector3f::UnitZ()) *
       Eigen::Scaling(_impl->scale.x(), _impl->scale.y(), 1.0f);
   PhMatrix4f localMat(local.matrix());
-  if (auto *parent = getParent())
-    return parent->getWorldMatrix() * localMat;
+  if (auto *parent = this->parent())
+    return parent->worldMatrix() * localMat;
   return localMat;
 }
 
-PhMatrix4f PhLayer::getRenderMatrix() const {
+PhMatrix4f PhLayer::renderMatrix() const {
   Eigen::Affine3f geom =
       Eigen::Scaling(_impl->size.x(), _impl->size.y(), 1.0f) *
       Eigen::Translation3f(-_impl->pivot.x(), -_impl->pivot.y(), 0.0f);
-  return getWorldMatrix() * PhMatrix4f(geom.matrix());
+  return worldMatrix() * PhMatrix4f(geom.matrix());
 }
 
 PhRectf PhLayer::localBounds() const {
@@ -160,7 +160,7 @@ PhRectf PhLayer::localBounds() const {
 
 PhRectf PhLayer::worldBounds() const {
   const PhRectf local = localBounds();
-  const PhMatrix4f w = getWorldMatrix();
+  const PhMatrix4f w = worldMatrix();
   auto xf = [&](float x, float y) -> PhVector2f {
     return {w(0, 0) * x + w(0, 1) * y + w(0, 3),
             w(1, 0) * x + w(1, 1) * y + w(1, 3)};
@@ -174,7 +174,7 @@ PhRectf PhLayer::worldBounds() const {
 }
 
 bool PhLayer::containsPoint(const PhVector2f &canvasPos) const {
-  PhMatrix4f inv = getWorldMatrix().inverse();
+  PhMatrix4f inv = worldMatrix().inverse();
   PhVector2f local(
       inv(0, 0) * canvasPos.x() + inv(0, 1) * canvasPos.y() + inv(0, 3),
       inv(1, 0) * canvasPos.x() + inv(1, 1) * canvasPos.y() + inv(1, 3));
@@ -186,9 +186,9 @@ PhLayer *PhLayer::createChild(const std::string &name) {
 }
 
 void PhLayer::rewind() {
-  for (auto *c : getAllComponents())
+  for (auto *c : allComponents())
     c->onRewind();
-  for (auto *child : getChildren())
+  for (auto *child : children())
     child->rewind();
 }
 
@@ -243,14 +243,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
-      .readonly_property("parent", &PhLayer::getParent)
-      .readonly_property("children", &PhLayer::getChildren)
-      .readonly_property("components", &PhLayer::getAllComponents<>)
+      .readonly_property("parent", &PhLayer::parent)
+      .readonly_property("children", &PhLayer::children)
+      .readonly_property("components", &PhLayer::allComponents<>)
       .method("createChild", &PhLayer::createChild)
       .params({"name"})
       .defaults({"Layer"})
-      .method("getParent", &PhLayer::getParent)
-      .method("getChildren", &PhLayer::getChildren)
       .method("getChild", &PhLayer::getChild)
       .params({"index"})
       .method("findChild", &PhLayer::findChild)
@@ -276,5 +274,5 @@ PH_REGISTRATION {
       .method("findComponentInParent", &PhLayer::findComponentInParent<>)
       .params({"typeName"})
       .meta(PhMeta::ReturnsTypeNamedBy, "LayerComponent")
-      .method("getAllComponents", &PhLayer::getAllComponents<>);
+      .method("allComponents", &PhLayer::allComponents<>);
 }

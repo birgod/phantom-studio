@@ -70,7 +70,7 @@ template <typename Node> struct Wired {
 };
 
 PhAiServer *ensureAiServer() {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhAiServer>())
     engine.registerSubsystem(std::make_unique<PhAiServer>());
   return engine.findSubsystem<PhAiServer>();
@@ -93,13 +93,13 @@ TEST(PhEmbedNode, EmitsEmbeddingTensor) {
   {
     Wired<PhEmbedNode> graph;
     PhEmbedNode &node = *graph.node;
-    ASSERT_GT(node.getInputs().size(), 1u);
-    node.getInputs()[1]->setValue(PhVariant(std::string("a cat")));
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+    ASSERT_GT(node.inputs().size(), 1u);
+    node.inputs()[1]->setValue(PhVariant(std::string("a cat")));
+    node.inputs()[0]->setValue(PhVariant(std::string("go")));
 
     std::shared_ptr<PhTensor> tensor;
     ASSERT_TRUE(driveUntil(node, [&] {
-      tensor = node.getOutputs()[0]->value().getAs<PhTensor>();
+      tensor = node.outputs()[0]->value().getAs<PhTensor>();
       return tensor != nullptr;
     }));
 
@@ -111,25 +111,25 @@ TEST(PhEmbedNode, EmitsEmbeddingTensor) {
     EXPECT_FLOAT_EQ(tensor->floatData()[1], 0.0f);
   }
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 TEST(PhEmbedNode, ErrorsWithoutAnEmbedder) {
   {
     Wired<PhEmbedNode> graph(false);
     PhEmbedNode &node = *graph.node;
-    node.getInputs()[1]->setValue(PhVariant(std::string("hi")));
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+    node.inputs()[1]->setValue(PhVariant(std::string("hi")));
+    node.inputs()[0]->setValue(PhVariant(std::string("go")));
 
     std::string error;
     ASSERT_TRUE(driveUntil(node, [&] {
-      error = node.getOutputs()[1]->value().toString();
+      error = node.outputs()[1]->value().toString();
       return !error.empty();
     }));
     EXPECT_NE(error.find("no embedder"), std::string::npos) << error;
   }
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 TEST(PhRetrieveNode, RetrievesNearestDocument) {
@@ -138,9 +138,9 @@ TEST(PhRetrieveNode, RetrievesNearestDocument) {
     PhRetrieveNode &node = *graph.node;
     node.setDocuments("The cat sat\nThe dog ran\nThe car drove");
     node.setTopK(1);
-    ASSERT_GT(node.getInputs().size(), 1u);
-    node.getInputs()[1]->setValue(PhVariant(std::string("where is the cat")));
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+    ASSERT_GT(node.inputs().size(), 1u);
+    node.inputs()[1]->setValue(PhVariant(std::string("where is the cat")));
+    node.inputs()[0]->setValue(PhVariant(std::string("go")));
 
     std::string context;
     ASSERT_TRUE(driveUntil(node, [&] {
@@ -152,7 +152,7 @@ TEST(PhRetrieveNode, RetrievesNearestDocument) {
     EXPECT_EQ(node.findOutput("count")->value().toInteger(), 1);
   }
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 TEST(PhRetrieveNode, JoinsTopKDocuments) {
@@ -161,8 +161,8 @@ TEST(PhRetrieveNode, JoinsTopKDocuments) {
     PhRetrieveNode &node = *graph.node;
     node.setDocuments("The cat sat\nThe cat and dog\nThe car drove");
     node.setTopK(2);
-    node.getInputs()[1]->setValue(PhVariant(std::string("cat")));
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+    node.inputs()[1]->setValue(PhVariant(std::string("cat")));
+    node.inputs()[0]->setValue(PhVariant(std::string("go")));
 
     int count = 0;
     ASSERT_TRUE(driveUntil(node, [&] {
@@ -176,7 +176,7 @@ TEST(PhRetrieveNode, JoinsTopKDocuments) {
     EXPECT_NE(context.find("cat"), std::string::npos);
   }
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 TEST(PhRetrieveNode, RetrievesFromKnowledgeBaseResource) {
@@ -192,8 +192,8 @@ TEST(PhRetrieveNode, RetrievesFromKnowledgeBaseResource) {
     PhRetrieveNode node;
     node.setKnowledgeBase(kb);
     node.setTopK(1);
-    node.getInputs()[1]->setValue(PhVariant(std::string("where is the cat")));
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+    node.inputs()[1]->setValue(PhVariant(std::string("where is the cat")));
+    node.inputs()[0]->setValue(PhVariant(std::string("go")));
 
     std::string context;
     ASSERT_TRUE(driveUntil(node, [&] {
@@ -211,7 +211,7 @@ TEST(PhRetrieveNode, RetrievesFromKnowledgeBaseResource) {
     EXPECT_GT(phValueAt(matches, "[0].score")->toReal(), 0.5);
   }
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // A workflow adds what it is given, a file read as a document under its path.
@@ -245,5 +245,5 @@ TEST(PhAddKnowledgeNode, AddsTextAndFiles) {
       << car[0].id;
   EXPECT_NE(car[0].text.find("the car drove"), std::string::npos);
   std::filesystem::remove(file);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

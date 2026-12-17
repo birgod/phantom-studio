@@ -29,7 +29,7 @@ PhTextureResource *PhColorAdjustMaterial2d::lookupTexture() const {
   // Only once it can actually be bound. Until then the answer is the shader
   // without a table, not a pipeline waiting on a texture.
   PhTextureResource *texture = lut->texture.get();
-  PhGpuTexture *gpu = texture ? texture->getGpuTexture() : nullptr;
+  PhGpuTexture *gpu = texture ? texture->gpuTexture() : nullptr;
   return gpu && gpu->isValid() ? texture : nullptr;
 }
 

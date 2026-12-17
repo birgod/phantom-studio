@@ -50,8 +50,8 @@ PhConsoleServer::createSession(const std::string &id) {
     if (!id.empty())
       session->setId(id);
     session->setScriptingServer(
-        PhEngine::getInstance().findSubsystem<PhScriptingServer>());
-    _impl->sessions[session->getId()] = session;
+        PhEngine::instance().findSubsystem<PhScriptingServer>());
+    _impl->sessions[session->id()] = session;
     created = true;
   }
 

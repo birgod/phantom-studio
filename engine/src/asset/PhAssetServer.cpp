@@ -107,7 +107,7 @@ std::string sourceFileTemplate(const std::string &typeName,
       const PhInvokeResult made = method->tryCall(nullptr, {&argument, 1});
       return made.success ? made.value.toString() : std::string{};
     }
-  auto *scripting = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+  auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
   if (!scripting)
     return {};
   const std::string language = scripting->getLanguageForExtension(extension);
@@ -146,21 +146,21 @@ std::string canonicalAssetTypeName(const std::string &typeName) {
 PhArchiveRefResolver PhAssetServer::referenceResolver() {
   PhArchiveRefResolver r;
   r.idOf = [](const PhVariant &v) -> std::string {
-    if (auto sp = v.getObjectRef())
-      return std::static_pointer_cast<PhObject>(sp)->getId();
+    if (auto sp = v.objectRef())
+      return std::static_pointer_cast<PhObject>(sp)->id();
     return {};
   };
   r.resolve = [](const std::string &id, PhTypeInfo *type) -> PhVariant {
     if (id.empty())
       return {};
-    auto *rs = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+    auto *rs = PhEngine::instance().findSubsystem<PhResourceServer>();
     if (!rs)
       return {};
     // Cached, or opened on demand -- opening hands the resource straight back,
     // so the id is resolved once either way.
     auto obj = rs->getById(id);
     if (!obj)
-      if (auto *as = PhEngine::getInstance().findSubsystem<PhAssetServer>()) {
+      if (auto *as = PhEngine::instance().findSubsystem<PhAssetServer>()) {
         // A sub-resource is published when the asset that owns it opens.
         const std::string owner = PhSubAsset::ownerOf(id);
         obj = as->openAssetById(owner);
@@ -170,8 +170,7 @@ PhArchiveRefResolver PhAssetServer::referenceResolver() {
     if (!obj)
       return {};
     return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
-                                    type ? &type->getTypeInfo()
-                                         : &typeid(void));
+                                    type ? &type->typeInfo() : &typeid(void));
   };
   return r;
 }
@@ -180,15 +179,14 @@ PhVariant PhAssetServer::resolveReference(const std::string &id,
                                           PhTypeInfo *holder,
                                           PhTypeInfo *target,
                                           std::string *error) {
-  const std::type_info *wrapper =
-      holder ? &holder->getTypeInfo() : &typeid(void);
+  const std::type_info *wrapper = holder ? &holder->typeInfo() : &typeid(void);
   if (id.empty())
     return PhVariant::fromSharedPtr(std::shared_ptr<void>(), wrapper);
 
   PhVariant resolved = referenceResolver().resolve(id, holder);
   PhObject *object = nullptr;
   if (resolved.isValid())
-    object = static_cast<PhObject *>(resolved.getObjectRef().get());
+    object = static_cast<PhObject *>(resolved.objectRef().get());
   else if ((object = PhObjectRegistry::resolve(id)))
     // A live object that is not a resource: not owned by the reference.
     resolved = PhVariant::fromSharedPtr(
@@ -199,15 +197,14 @@ PhVariant PhAssetServer::resolveReference(const std::string &id,
     return {};
   }
 
-  PhTypeInfo *actual = object->getTypeInfo();
+  PhTypeInfo *actual = object->typeInfo();
   if (target && actual && actual != target &&
       !PhTypeRegistry::isDerivedFrom(actual, target)) {
     if (PhObject *standIn = object->standInFor(*target))
       return PhVariant::fromSharedPtr(
           std::shared_ptr<void>(std::shared_ptr<void>{}, standIn), wrapper);
     if (error)
-      *error =
-          id + " is a " + actual->getName() + ", not a " + target->getName();
+      *error = id + " is a " + actual->name() + ", not a " + target->name();
     return {};
   }
   return resolved;
@@ -229,8 +226,7 @@ void loadInstanceData(PhResource &resource, const std::string &resPath) {
   if (!node || !node->isObject())
     return; // freshly created asset -- keep defaults
   PhArchiveRefResolver resolver = PhAssetServer::referenceResolver();
-  PhReflectionArchive::load(&resource, resource.getTypeInfo(), *node,
-                            &resolver);
+  PhReflectionArchive::load(&resource, resource.typeInfo(), *node, &resolver);
 }
 
 // Generic source-backed resource factory: instantiate the reflected type and
@@ -238,13 +234,13 @@ void loadInstanceData(PhResource &resource, const std::string &resPath) {
 bool isSourceBackedResource(PhTypeInfo *ti) {
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base) &&
-         !ti->isAbstract() && ti->getConstructorCount() > 0;
+         !ti->isAbstract() && ti->constructorCount() > 0;
 }
 
 std::shared_ptr<PhResource> makeResource(PhTypeInfo *ti,
                                          const std::string &source) {
   PhVariant created = ti->create();
-  auto res = std::static_pointer_cast<PhResource>(created.getObjectRef());
+  auto res = std::static_pointer_cast<PhResource>(created.objectRef());
   if (res) {
     // Read back here, symmetric with saveInstanceAsset(): a .res written for
     // every type must be restored for every type, not only the ones that ask.
@@ -254,7 +250,7 @@ std::shared_ptr<PhResource> makeResource(PhTypeInfo *ti,
       res->loadSource(source);
     // Give it the source base name (matches the asset's originalName) so it
     // shows a readable name everywhere instead of falling back to its id.
-    if (res->getName().empty())
+    if (res->name().empty())
       res->setName(pathString(pathFromString(source).stem()));
   }
   return res;
@@ -291,7 +287,7 @@ PhArchive::Format sceneFileFormat(const std::string &path) {
 PhArchive editableState(PhResource &resource) {
   const PhArchiveRefResolver resolver = PhAssetServer::referenceResolver();
   PhArchive state =
-      PhReflectionArchive::save(&resource, resource.getTypeInfo(), &resolver);
+      PhReflectionArchive::save(&resource, resource.typeInfo(), &resolver);
   state.remove("__type");
   state.remove("id");
   state.remove("name");
@@ -315,7 +311,7 @@ void applyArchive(PhResource &resource, const PhArchive &overrides) {
   if (!overrides.isObject() || overrides.size() == 0)
     return;
   const PhArchiveRefResolver resolver = PhAssetServer::referenceResolver();
-  PhReflectionArchive::load(&resource, resource.getTypeInfo(), overrides,
+  PhReflectionArchive::load(&resource, resource.typeInfo(), overrides,
                             &resolver);
 }
 
@@ -330,8 +326,7 @@ bool PhAssetServer::initialize() {
 
 void PhAssetServer::finalize() {
   if (_historyCallback != 0) {
-    if (auto *commands =
-            PhEngine::getInstance().findSubsystem<PhCommandServer>())
+    if (auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>())
       commands->historyChanged().disconnect(_historyCallback);
     _historyCallback = 0;
   }
@@ -400,7 +395,7 @@ void PhAssetServer::unloadProjectAssets() {
   // tell it from its file (no baseline), and to the next project made from
   // the same template, which has the same ids.
   if (PhResourceServer *rs = resourceServer())
-    for (const std::string &id : rs->getCreatedIds())
+    for (const std::string &id : rs->createdIds())
       if (ids.contains(PhSubAsset::ownerOf(id)))
         rs->destroy(id);
   // Whoever shows what needs saving hears that these no longer do.
@@ -717,9 +712,10 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     // An empty scene, written by its own type: each kind of scene keeps its
     // own format in a .scene.
     PhTypeInfo *sceneType = PhTypeRegistry::getTypeByName(canonicalType);
-    auto scene = sceneType ? std::static_pointer_cast<PhScene>(
-                                 sceneType->create().getObjectRef())
-                           : nullptr;
+    auto scene =
+        sceneType
+            ? std::static_pointer_cast<PhScene>(sceneType->create().objectRef())
+            : nullptr;
     // ⚠️ Stopped: the file says whether it was left running, and a scene's
     // own default is "running". Without this every new scene began playing
     // the moment it was first opened.
@@ -848,7 +844,7 @@ void PhAssetServer::setResourceServer(PhResourceServer *rs) {
 PhResourceServer *PhAssetServer::resourceServer() const {
   return _resourceServer
              ? _resourceServer
-             : PhEngine::getInstance().findSubsystem<PhResourceServer>();
+             : PhEngine::instance().findSubsystem<PhResourceServer>();
 }
 
 std::shared_ptr<PhResource>
@@ -916,7 +912,7 @@ void PhAssetServer::trackResource(const PhAsset &asset,
   std::unordered_map<std::string, std::shared_ptr<const PhArchive>>
       subresources;
   if (container) {
-    for (const auto &entry : container->getResourceEntries())
+    for (const auto &entry : container->resourceEntries())
       if (entry.resource)
         subresources[entry.id] =
             std::make_shared<const PhArchive>(editableState(*entry.resource));
@@ -1001,7 +997,7 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
     if (!base)
       continue;
     for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
-      if (ti->isAbstract() || ti->getConstructorCount() == 0)
+      if (ti->isAbstract() || ti->constructorCount() == 0)
         continue;
       // File-backed types (extensions meta) come in through import, not
       // creation, unless a type explicitly supports internal authoring.
@@ -1009,7 +1005,7 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
       const bool internalCreatable = creatable.isValid() && creatable.toBool();
       if (ti->getMetadata("extensions").isValid() && !internalCreatable)
         continue;
-      result.push_back(ti->getName());
+      result.push_back(ti->name());
     }
   }
   std::ranges::sort(result);
@@ -1040,7 +1036,7 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) {
   auto res = rs->getById(asset.id);
   if (!res)
     return false;
-  auto *ti = res->getTypeInfo();
+  auto *ti = res->typeInfo();
   if (!ti)
     return false;
 
@@ -1084,10 +1080,9 @@ PhAssetServer::pendingSave(const std::string &canonicalPath, bool forSaving) {
     baseline = it->second;
   }
   const auto resource = baseline.resource.lock();
-  if (resource && forSaving &&
-      resource->getStatus() == PhResourceStatus::Loading)
+  if (resource && forSaving && resource->status() == PhResourceStatus::Loading)
     resource->waitLoaded(std::chrono::seconds(30));
-  if (!resource || resource->getStatus() == PhResourceStatus::Loading)
+  if (!resource || resource->status() == PhResourceStatus::Loading)
     return pending;
 
   if (!baseline.state)
@@ -1104,7 +1099,7 @@ PhAssetServer::pendingSave(const std::string &canonicalPath, bool forSaving) {
   // back.
   pending.subresources = asset.subresourceOverrides;
   if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
-    for (const auto &entry : container->getResourceEntries()) {
+    for (const auto &entry : container->resourceEntries()) {
       const auto base = baseline.subresources.find(entry.id);
       if (!entry.resource || base == baseline.subresources.end() ||
           !base->second)
@@ -1166,19 +1161,19 @@ uint64_t PhAssetServer::revisionsOf(const std::string &canonicalPath) {
       return 0;
     resource = it->second.resource.lock();
   }
-  if (!resource || resource->getStatus() == PhResourceStatus::Loading)
+  if (!resource || resource->status() == PhResourceStatus::Loading)
     return 0;
   uint64_t folded = 1469598103934665603ull;
   const auto fold = [&folded](uint64_t value) {
     folded = (folded ^ value) * 1099511628211ull;
   };
   fold(reinterpret_cast<uintptr_t>(resource.get()));
-  fold(resource->getPropertyRevision());
+  fold(resource->propertyRevision());
   if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
-    for (const auto &entry : container->getResourceEntries())
+    for (const auto &entry : container->resourceEntries())
       if (entry.resource) {
         fold(reinterpret_cast<uintptr_t>(entry.resource.get()));
-        fold(entry.resource->getPropertyRevision());
+        fold(entry.resource->propertyRevision());
       }
   return folded ? folded : 1;
 }
@@ -1210,7 +1205,7 @@ bool PhAssetServer::isAssetModified(const std::string &assetPath) {
   return pendingSave(canonicalPath(assetPath)).modified;
 }
 
-std::vector<std::string> PhAssetServer::getModifiedAssets() {
+std::vector<std::string> PhAssetServer::modifiedAssets() {
   std::vector<std::string> result;
   for (const auto &[path, asset] : _byPath)
     if (pendingSave(path).modified)
@@ -1245,12 +1240,11 @@ void PhAssetServer::update() {
 
   // Most edits are commands; it is the moment to look again.
   if (_historyCallback == 0)
-    if (auto *commands =
-            PhEngine::getInstance().findSubsystem<PhCommandServer>())
+    if (auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>())
       _historyCallback = commands->historyChanged().connect(
           [this](const PhHistoryChangedEvent &) {
             _modifiedCheckOwed = true;
-            PhEngine::getInstance().wake();
+            PhEngine::instance().wake();
           });
 
   const auto nowNs = static_cast<uint64_t>(
@@ -1322,7 +1316,7 @@ bool PhAssetServer::deleteAsset(const std::string &assetPath) {
   // is the fact that matters and the only one it can be wrong about.
   if (!id.empty())
     if (auto *scripting =
-            PhEngine::getInstance().findSubsystem<PhScriptingServer>())
+            PhEngine::instance().findSubsystem<PhScriptingServer>())
       scripting->forgetScriptAsset(id);
   unloadAsset(assetPath);
   if (!PhFile::moveToTrash(assetPath))
@@ -1438,8 +1432,7 @@ bool PhAssetServer::deleteFolder(const std::string &dirPath) {
   }
   // A folder of scripts is deleted the same way one script is, so the classes
   // in it go the same way too (see deleteAsset).
-  if (auto *scripting =
-          PhEngine::getInstance().findSubsystem<PhScriptingServer>())
+  if (auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>())
     for (const std::string &id : containedIds)
       scripting->forgetScriptAsset(id);
   for (const std::string &p : contained)
@@ -1521,7 +1514,7 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
   // A script's class is named after its asset and is unique across the
   // project, so the copy's class follows the copy's name. Left alone, both
   // files would declare the same type and the second would fail to load.
-  auto *scripting = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+  auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
   std::string oldClass;
   if (ownsData && scripting &&
       PhTypeChain::derivesFrom(original.typeName, "ScriptResource"))
@@ -1576,13 +1569,13 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
         PhIdRemap::freshen(*scene);
         written = PhArchiveFile::write(to, std::move(*scene), format);
       }
-    } else if (live && live->getTypeInfo()) {
+    } else if (live && live->typeInfo()) {
       // The resource as it is now, which is what the Property panel shows --
       // not as it was when the project was last saved.
       PhArchiveRefResolver resolver = referenceResolver();
       written = PhArchiveFile::write(
           to,
-          PhReflectionArchive::save(live.get(), live->getTypeInfo(), &resolver),
+          PhReflectionArchive::save(live.get(), live->typeInfo(), &resolver),
           PhArchive::Format::TOML);
     } else if (!oldClass.empty() && newClass != oldClass) {
       PhFile in(from);
@@ -1878,7 +1871,7 @@ PH_REGISTRATION {
             "made in the project (.res) that no longer holds what its file "
             "does, or an imported one whose edits differ from the overrides "
             "its .asset keeps.")
-      .method("getModifiedAssets", &PhAssetServer::getModifiedAssets)
+      .method("modifiedAssets", &PhAssetServer::modifiedAssets)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The paths of the opened assets that saveAssets would write (see "

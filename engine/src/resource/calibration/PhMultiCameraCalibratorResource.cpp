@@ -121,7 +121,7 @@ struct PhMultiCameraCalibratorResource::Impl {
   std::atomic<uint64_t> captured{0};
 
   void say(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   std::vector<std::shared_ptr<PhCameraSensor>> findPictures() {
@@ -142,7 +142,7 @@ struct PhMultiCameraCalibratorResource::Impl {
       count = cameras.size();
       fewest = minCorners;
       if (auto *chosen = board.get()) {
-        asked = chosen->getBoard();
+        asked = chosen->board();
         hasBoard = true;
       }
     }
@@ -244,7 +244,7 @@ struct PhMultiCameraCalibratorResource::Impl {
         {
           std::lock_guard lock(mutex);
           if (auto *chosen = board.get()) {
-            asked = chosen->getBoard();
+            asked = chosen->board();
             hasBoard = true;
           }
           fewest = minCorners;
@@ -271,7 +271,7 @@ PhMultiCameraCalibratorResource::PhMultiCameraCalibratorResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->output});
-  status().info("Not solved.");
+  statusReporter().info("Not solved.");
 }
 
 PhMultiCameraCalibratorResource::~PhMultiCameraCalibratorResource() {
@@ -285,7 +285,7 @@ PhMultiCameraCalibratorResource::~PhMultiCameraCalibratorResource() {
 }
 
 std::vector<std::shared_ptr<PhSensorSourceResource>>
-PhMultiCameraCalibratorResource::getCameras() const {
+PhMultiCameraCalibratorResource::cameras() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->cameras;
 }
@@ -300,7 +300,7 @@ void PhMultiCameraCalibratorResource::setCameras(
 }
 
 std::vector<std::shared_ptr<PhLensCalibratorResource>>
-PhMultiCameraCalibratorResource::getLenses() const {
+PhMultiCameraCalibratorResource::lenses() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lenses;
 }
@@ -314,7 +314,7 @@ void PhMultiCameraCalibratorResource::setLenses(
   notifyPropertyChanged("lenses");
 }
 
-const std::string &PhMultiCameraCalibratorResource::getSensor() const {
+const std::string &PhMultiCameraCalibratorResource::sensor() const {
   return _impl->sensor;
 }
 
@@ -327,7 +327,7 @@ void PhMultiCameraCalibratorResource::setSensor(const std::string &name) {
 }
 
 PhRef<PhCalibrationBoardResource>
-PhMultiCameraCalibratorResource::getBoard() const {
+PhMultiCameraCalibratorResource::board() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->board;
 }
@@ -341,7 +341,7 @@ void PhMultiCameraCalibratorResource::setBoard(
   notifyPropertyChanged("board");
 }
 
-int PhMultiCameraCalibratorResource::getMinCorners() const {
+int PhMultiCameraCalibratorResource::minCorners() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->minCorners;
 }
@@ -354,8 +354,7 @@ void PhMultiCameraCalibratorResource::setMinCorners(int corners) {
   notifyPropertyChanged("minCorners");
 }
 
-std::vector<PhCameraGroupView>
-PhMultiCameraCalibratorResource::getViews() const {
+std::vector<PhCameraGroupView> PhMultiCameraCalibratorResource::views() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->views;
 }
@@ -369,7 +368,7 @@ void PhMultiCameraCalibratorResource::setViews(
   notifyPropertyChanged("views");
 }
 
-int PhMultiCameraCalibratorResource::getViewCount() const {
+int PhMultiCameraCalibratorResource::viewCount() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->views.size());
 }
@@ -409,7 +408,7 @@ bool PhMultiCameraCalibratorResource::solve() {
     chosen = _impl->lenses;
     count = _impl->cameras.size();
     if (auto *b = _impl->board.get())
-      asked = b->getBoard();
+      asked = b->board();
   }
   if (count < 2) {
     _impl->say(PhDiagnostic::info("Choose two cameras at least."));
@@ -430,7 +429,7 @@ bool PhMultiCameraCalibratorResource::solve() {
   std::vector<PhCameraIntrinsics> lenses(count);
   for (size_t c = 0; c < count; ++c) {
     if (c < chosen.size() && chosen[c])
-      lenses[c] = chosen[c]->getIntrinsics();
+      lenses[c] = chosen[c]->intrinsics();
     if (!lenses[c].isValid()) {
       _impl->say(PhDiagnostic::error(std::format(
           "Camera {}'s lens is not known: choose its solved Lens Calibrator.",
@@ -502,7 +501,8 @@ void PhMultiCameraCalibratorResource::removeWorstView() {
     std::lock_guard lock(_impl->mutex);
     if (_impl->viewErrors.empty() ||
         _impl->viewErrors.size() != _impl->views.size()) {
-      status().info("Solve first: which place fits worst is not known yet.");
+      statusReporter().info(
+          "Solve first: which place fits worst is not known yet.");
     } else {
       worst = static_cast<size_t>(
           std::max_element(_impl->viewErrors.begin(), _impl->viewErrors.end()) -
@@ -520,7 +520,7 @@ void PhMultiCameraCalibratorResource::removeWorstView() {
   notifyPropertyChanged("views");
   if (solve())
     _impl->say(PhDiagnostic::ok(
-        std::format("Dropped place {}. Solved: {}", worst, getSolution())));
+        std::format("Dropped place {}. Solved: {}", worst, solution())));
 }
 
 void PhMultiCameraCalibratorResource::clearViews() {
@@ -545,7 +545,7 @@ PhMatrix4f PhMultiCameraCalibratorResource::getFromFirst(int camera) const {
   return _impl->fromFirst[static_cast<size_t>(camera)];
 }
 
-std::vector<float> PhMultiCameraCalibratorResource::getPlacements() const {
+std::vector<float> PhMultiCameraCalibratorResource::placements() const {
   std::lock_guard lock(_impl->mutex);
   std::vector<float> out;
   for (const PhMatrix4f &pose : _impl->fromFirst)
@@ -571,7 +571,7 @@ void PhMultiCameraCalibratorResource::setPlacements(
   notifyPropertyChanged("placements");
 }
 
-double PhMultiCameraCalibratorResource::getRms() const {
+double PhMultiCameraCalibratorResource::rms() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->rms;
 }
@@ -584,12 +584,12 @@ void PhMultiCameraCalibratorResource::setRms(double rms) {
   notifyPropertyChanged("rms");
 }
 
-std::vector<double> PhMultiCameraCalibratorResource::getCameraErrors() const {
+std::vector<double> PhMultiCameraCalibratorResource::cameraErrors() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->cameraErrors;
 }
 
-std::vector<double> PhMultiCameraCalibratorResource::getViewErrors() const {
+std::vector<double> PhMultiCameraCalibratorResource::viewErrors() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->viewErrors;
 }
@@ -605,7 +605,7 @@ int PhMultiCameraCalibratorResource::indexOfLens(
   return -1;
 }
 
-std::string PhMultiCameraCalibratorResource::getSolution() const {
+std::string PhMultiCameraCalibratorResource::solution() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->solution;
 }
@@ -622,12 +622,12 @@ void PhMultiCameraCalibratorResource::onDisable() {
   }
 }
 
-std::vector<PhProcedureStep> PhMultiCameraCalibratorResource::getSteps() const {
-  const auto cameras = getCameras();
-  const auto lenses = getLenses();
-  const bool setUp = cameras.size() >= 2 && lenses.size() == cameras.size() &&
-                     getBoard().get();
-  const int views = getViewCount();
+std::vector<PhProcedureStep> PhMultiCameraCalibratorResource::steps() const {
+  const auto cameras = this->cameras();
+  const auto lenses = this->lenses();
+  const bool setUp =
+      cameras.size() >= 2 && lenses.size() == cameras.size() && board().get();
+  const int views = viewCount();
   return {
       {"setup",
        "Cameras and Lenses",
@@ -670,12 +670,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "camera-plus")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Multi-Camera Calibrator"))
-      .property("cameras", &R::getCameras, &R::setCameras)
+      .property("cameras", &R::cameras, &R::setCameras)
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The cameras, the first of which the others are placed from.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("lenses", &R::getLenses, &R::setLenses)
+      .property("lenses", &R::lenses, &R::setLenses)
       .meta(PhMeta::RefElement, "LensCalibratorResource")
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
@@ -684,34 +684,34 @@ PH_REGISTRATION {
             "Calibrator it has.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property(
-          "sensor", [](const R &r) { return r.getSensor(); },
+          "sensor", [](const R &r) { return r.sensor(); },
           [](R &r, const std::string &v) { r.setSensor(v); })
       .meta(PhMeta::Description, "Each camera's picture. Empty is its first.")
-      .property("board", &R::getBoard, &R::setBoard)
+      .property("board", &R::board, &R::setBoard)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("minCorners", &R::getMinCorners, &R::setMinCorners)
+      .property("minCorners", &R::minCorners, &R::setMinCorners)
       .meta(PhMeta::Min, 4)
       .meta(PhMeta::Description,
             "The fewest corners a camera has to see for its picture of a "
             "place to count.")
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("views", &R::getViews, &R::setViews)
+      .property("views", &R::views, &R::setViews)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("viewCount", &R::getViewCount)
+      .readonly_property("viewCount", &R::viewCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("placements", &R::getPlacements, &R::setPlacements)
+      .property("placements", &R::placements, &R::setPlacements)
       .meta(PhMeta::EditorVisible, false)
-      .property("rms", &R::getRms, &R::setRms)
+      .property("rms", &R::rms, &R::setRms)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("cameraErrors", &R::getCameraErrors)
+      .readonly_property("cameraErrors", &R::cameraErrors)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("viewErrors", &R::getViewErrors)
+      .readonly_property("viewErrors", &R::viewErrors)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("solution", &R::getSolution)
+      .readonly_property("solution", &R::solution)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("startCapture", &R::startCapture)

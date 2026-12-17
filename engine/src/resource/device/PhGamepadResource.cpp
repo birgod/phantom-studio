@@ -50,7 +50,7 @@ float applyTriggerDeadZone(float value, float deadZone) {
 }
 
 PhInputServer *inputServer() {
-  return PhEngine::getInstance().findSubsystem<PhInputServer>();
+  return PhEngine::instance().findSubsystem<PhInputServer>();
 }
 
 } // namespace
@@ -134,7 +134,7 @@ struct PhGamepadResource::Impl {
 
   static std::string nameOf(uint32_t pad) {
     if (auto *server = inputServer())
-      for (const auto &info : server->getGamepads())
+      for (const auto &info : server->gamepads())
         if (info.id == pad)
           return info.name;
     return {};
@@ -344,9 +344,9 @@ std::string PhGamepadResource::connectedName() const {
   return _impl->connectedName;
 }
 
-std::string PhGamepadResource::getControllerListStr() const {
+std::string PhGamepadResource::controllerListStr() const {
   auto *server = inputServer();
-  return server ? server->getGamepadListStr() : std::string();
+  return server ? server->gamepadListStr() : std::string();
 }
 
 void PhGamepadResource::onEnable() { _impl->start(); }
@@ -376,7 +376,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "device-gamepad-2")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .method("getControllerListStr", &PhGamepadResource::getControllerListStr)
+      .method("controllerListStr", &PhGamepadResource::controllerListStr)
       .method("getAxis", &PhGamepadResource::getAxis)
       .meta(PhMeta::Description,
             "The latest reading of a stick (-1..1, +x right, +y up) or "
@@ -391,7 +391,7 @@ PH_REGISTRATION {
           [](PhGamepadResource &r, const std::string &v) {
             r.setController(v);
           })
-      .meta("options_method", "getControllerListStr")
+      .meta("options_method", "controllerListStr")
       .meta(PhMeta::Description,
             "Which connected pads it may be: those whose name contains this. "
             "Empty is any pad.")

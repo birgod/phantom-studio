@@ -40,12 +40,12 @@ struct PhMesh3dResource::Geometry {
     const std::lock_guard lock(gpuMutex);
     if (gpuReady)
       return true;
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
       return false;
-    auto *device = gs->getDevice();
-    const PhByteArray &vertexData = mesh->getVertexData();
-    const PhByteArray &indexData = mesh->getIndexData();
+    auto *device = gs->device();
+    const PhByteArray &vertexData = mesh->vertexData();
+    const PhByteArray &indexData = mesh->indexData();
     if (!vertexData.empty() && !vertexBuffer) {
       auto buffer = device->newBuffer();
       buffer->setType(PhGpuBufferType::Vertex);
@@ -95,14 +95,14 @@ const PhMesh3d &PhMesh3dResource::View::mesh() const {
 }
 
 PhGpuBuffer *PhMesh3dResource::View::vertexBuffer() const {
-  if (!_geometry || _geometry->mesh->getVertexData().empty())
+  if (!_geometry || _geometry->mesh->vertexData().empty())
     return nullptr;
   _geometry->prepare();
   return _geometry->vertexBuffer.get();
 }
 
 PhGpuBuffer *PhMesh3dResource::View::indexBuffer() const {
-  if (!_geometry || _geometry->mesh->getIndexData().empty())
+  if (!_geometry || _geometry->mesh->indexData().empty())
     return nullptr;
   _geometry->prepare();
   return _geometry->indexBuffer.get();
@@ -149,38 +149,37 @@ PhMesh3dResource::View PhMesh3dResource::view() const {
   return taken;
 }
 
-std::shared_ptr<PhMesh3d> PhMesh3dResource::getMesh() const {
+std::shared_ptr<PhMesh3d> PhMesh3dResource::mesh() const {
   return _impl->geometry()->mesh;
 }
 
-const PhByteArray &PhMesh3dResource::getVertexData() const {
-  return _impl->current->mesh->getVertexData();
+const PhByteArray &PhMesh3dResource::vertexData() const {
+  return _impl->current->mesh->vertexData();
 }
 
-const PhByteArray &PhMesh3dResource::getIndexData() const {
-  return _impl->current->mesh->getIndexData();
+const PhByteArray &PhMesh3dResource::indexData() const {
+  return _impl->current->mesh->indexData();
 }
 
-uint32_t PhMesh3dResource::getVertexCount() const {
-  return _impl->geometry()->mesh->getVertexCount();
+uint32_t PhMesh3dResource::vertexCount() const {
+  return _impl->geometry()->mesh->vertexCount();
 }
 
-uint32_t PhMesh3dResource::getIndexCount() const {
-  return _impl->geometry()->mesh->getIndexCount();
+uint32_t PhMesh3dResource::indexCount() const {
+  return _impl->geometry()->mesh->indexCount();
 }
 
-PhMesh3dResource::Topology PhMesh3dResource::getTopology() const {
-  return _impl->geometry()->mesh->getTopology();
+PhMesh3dResource::Topology PhMesh3dResource::topology() const {
+  return _impl->geometry()->mesh->topology();
 }
 
 const std::vector<PhMesh3dResource::PhSubMesh3d> &
-PhMesh3dResource::getSubMeshes() const {
-  return _impl->current->mesh->getSubMeshes();
+PhMesh3dResource::subMeshes() const {
+  return _impl->current->mesh->subMeshes();
 }
 
-const PhAABB &PhMesh3dResource::getLocalBounds() const {
-  return _impl->bounds ? *_impl->bounds
-                       : _impl->current->mesh->getLocalBounds();
+const PhAABB &PhMesh3dResource::localBounds() const {
+  return _impl->bounds ? *_impl->bounds : _impl->current->mesh->localBounds();
 }
 
 void PhMesh3dResource::setLocalBounds(const PhAABB &bounds) {
@@ -198,11 +197,11 @@ void PhMesh3dResource::prepareGpuResources() {
     clearDirty();
 }
 
-PhGpuBuffer *PhMesh3dResource::getVertexBuffer() const {
+PhGpuBuffer *PhMesh3dResource::vertexBuffer() const {
   return view().vertexBuffer();
 }
 
-PhGpuBuffer *PhMesh3dResource::getIndexBuffer() const {
+PhGpuBuffer *PhMesh3dResource::indexBuffer() const {
   return view().indexBuffer();
 }
 
@@ -221,8 +220,8 @@ size_t PhMesh3dResource::contentBytes() const {
   const auto geometry = _impl->geometry();
   if (!geometry || !geometry->mesh)
     return 0;
-  return geometry->mesh->getVertexData().size() +
-         geometry->mesh->getIndexData().size();
+  return geometry->mesh->vertexData().size() +
+         geometry->mesh->indexData().size();
 }
 
 bool PhMesh3dResource::canReleaseContent() const {
@@ -253,7 +252,7 @@ void PhMesh3dResource::onUnload() {
 }
 
 void PhMesh3dResource::onEnable() {
-  if (isDirty() && !getVertexData().empty())
+  if (isDirty() && !vertexData().empty())
     prepareGpuResources();
 }
 
@@ -263,7 +262,7 @@ PhMeshProjection::Result
 PhMesh3dResource::project(const PhMeshProjection::View &view,
                           const std::vector<PhVector2f> &probes) const {
   PhMeshProjection projection;
-  if (!projection.render(*getMesh(), view))
+  if (!projection.render(*mesh(), view))
     throw std::runtime_error("nothing to draw: the mesh has no triangles in "
                              "that region, or the view has no direction");
   return projection.result(probes);
@@ -295,22 +294,22 @@ PH_REGISTRATION {
             "turn into the surface point under them. Returns the image and "
             "the exact mapping: local = origin + x*right + y*down (+ depth*"
             "forward) for pixel x, y. A model's meshes are in its resources.")
-      .readonly_property("vertexCount", &PhMesh3dResource::getVertexCount)
-      .readonly_property("indexCount", &PhMesh3dResource::getIndexCount)
+      .readonly_property("vertexCount", &PhMesh3dResource::vertexCount)
+      .readonly_property("indexCount", &PhMesh3dResource::indexCount)
       .readonly_property("isGpuReady", &PhMesh3dResource::isGpuReady)
       // Geometry in the mesh's local coordinates (meters).
       .readonly_property("bounds",
                          [](const PhMesh3dResource &resource) {
-                           const auto &mesh = resource.getMesh();
-                           return mesh ? mesh->getLocalBounds() : PhAABB{};
+                           const auto &mesh = resource.mesh();
+                           return mesh ? mesh->localBounds() : PhAABB{};
                          })
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true)
       .readonly_property("topology",
                          [](const PhMesh3dResource &resource) {
-                           const auto &mesh = resource.getMesh();
+                           const auto &mesh = resource.mesh();
                            return static_cast<int>(
-                               mesh ? mesh->getTopology()
+                               mesh ? mesh->topology()
                                     : PhMesh3d::Topology::Triangles);
                          })
       .meta(PhMeta::Enum, "MeshTopology")
@@ -318,14 +317,13 @@ PH_REGISTRATION {
       .readonly_property(
           "primitiveCount",
           [](const PhMesh3dResource &resource) -> uint32_t {
-            const auto &mesh = resource.getMesh();
+            const auto &mesh = resource.mesh();
             if (!mesh)
               return 0;
-            const uint32_t count = mesh->getIndexCount()
-                                       ? mesh->getIndexCount()
-                                       : mesh->getVertexCount();
+            const uint32_t count =
+                mesh->indexCount() ? mesh->indexCount() : mesh->vertexCount();
             return count /
-                   (mesh->getTopology() == PhMesh3d::Topology::Lines ? 2 : 3);
+                   (mesh->topology() == PhMesh3d::Topology::Lines ? 2 : 3);
           })
       .meta(PhMeta::Transient, true);
 }

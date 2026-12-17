@@ -106,9 +106,8 @@ struct PhArtNetTimecodeResource::Impl {
 
   // Listening, or why not.
   bool listen(std::string &why) {
-    server = injected
-                 ? injected
-                 : PhEngine::getInstance().findSubsystem<PhNetworkServer>();
+    server = injected ? injected
+                      : PhEngine::instance().findSubsystem<PhNetworkServer>();
     if (!server) {
       why = "No network.";
       return false;
@@ -182,10 +181,10 @@ std::unique_ptr<PhDeviceResource::Driver>
 PhArtNetTimecodeResource::openDriver(std::string &why) {
   if (!_impl->listen(why))
     return nullptr;
-  return std::make_unique<ArtNetDriver>(*_impl, status());
+  return std::make_unique<ArtNetDriver>(*_impl, statusReporter());
 }
 
-int PhArtNetTimecodeResource::getPort() const { return _impl->port; }
+int PhArtNetTimecodeResource::port() const { return _impl->port; }
 void PhArtNetTimecodeResource::setPort(int port) {
   if (_impl->port == port)
     return;
@@ -194,7 +193,7 @@ void PhArtNetTimecodeResource::setPort(int port) {
   notifyPropertyChanged("port");
 }
 
-int PhArtNetTimecodeResource::getStream() const { return _impl->stream; }
+int PhArtNetTimecodeResource::stream() const { return _impl->stream; }
 void PhArtNetTimecodeResource::setStream(int stream) {
   stream = std::clamp(stream, -1, 255);
   if (_impl->stream == stream)
@@ -203,9 +202,7 @@ void PhArtNetTimecodeResource::setStream(int stream) {
   notifyPropertyChanged("stream");
 }
 
-double PhArtNetTimecodeResource::getFreewheel() const {
-  return _impl->freewheel;
-}
+double PhArtNetTimecodeResource::freewheel() const { return _impl->freewheel; }
 void PhArtNetTimecodeResource::setFreewheel(double seconds) {
   seconds = std::clamp(seconds, 0.05, 10.0);
   if (_impl->freewheel == seconds)
@@ -214,7 +211,7 @@ void PhArtNetTimecodeResource::setFreewheel(double seconds) {
   notifyPropertyChanged("freewheel");
 }
 
-std::string PhArtNetTimecodeResource::getTimecode() const {
+std::string PhArtNetTimecodeResource::timecode() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->timecode;
 }
@@ -231,22 +228,22 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "clock")
       .type_meta("label", std::string("Art-Net Timecode"))
-      .property("port", &PhArtNetTimecodeResource::getPort,
+      .property("port", &PhArtNetTimecodeResource::port,
                 &PhArtNetTimecodeResource::setPort)
       .meta(PhMeta::Description, "The UDP port: Art-Net's is 6454.")
-      .property("stream", &PhArtNetTimecodeResource::getStream,
+      .property("stream", &PhArtNetTimecodeResource::stream,
                 &PhArtNetTimecodeResource::setStream)
       .meta(PhMeta::Min, -1)
       .meta(PhMeta::Max, 255)
       .meta(PhMeta::Description,
             "Which timecode to follow when several are sent on the network. "
             "-1: any.")
-      .property("freewheel", &PhArtNetTimecodeResource::getFreewheel,
+      .property("freewheel", &PhArtNetTimecodeResource::freewheel,
                 &PhArtNetTimecodeResource::setFreewheel)
       .meta(PhMeta::Min, 0.05)
       .meta(PhMeta::Max, 10.0)
       .meta(PhMeta::Description,
             "Seconds without a packet before the code counts as stopped.")
-      .readonly_property("timecode", &PhArtNetTimecodeResource::getTimecode)
+      .readonly_property("timecode", &PhArtNetTimecodeResource::timecode)
       .meta(PhMeta::Transient, true);
 }

@@ -45,13 +45,13 @@ void expandWorldBounds(PhNode3d *node, PhAABB &out) {
   if (!node)
     return;
   for (auto *meshComp : node->getComponents<PhMeshComponent3d>()) {
-    PhMesh3dResource *mesh = meshComp->getMesh().get();
+    PhMesh3dResource *mesh = meshComp->mesh().get();
     if (!mesh)
       continue;
-    const PhAABB &local = mesh->getLocalBounds();
+    const PhAABB &local = mesh->localBounds();
     if (!local.isValid())
       continue;
-    const PhMatrix4f world = node->getWorldMatrix();
+    const PhMatrix4f world = node->worldMatrix();
     for (int i = 0; i < 8; ++i) {
       const PhVector3f corner(i & 1 ? local.max.x() : local.min.x(),
                               i & 2 ? local.max.y() : local.min.y(),
@@ -61,7 +61,7 @@ void expandWorldBounds(PhNode3d *node, PhAABB &out) {
       out.expand(PhVector3f(p(0), p(1), p(2)));
     }
   }
-  for (auto *child : node->getChildren())
+  for (auto *child : node->children())
     expandWorldBounds(child, out);
 }
 
@@ -106,7 +106,7 @@ bool PhScene3dPreview::Impl::addFramingCamera(PhScene3d &scn,
   const float farPlane = distance + radius * 4.0f;
   orbit.frame(center, distance, kHomeDirection);
 
-  auto *builtCameraNode = scn.getRootNode()->createChild("PreviewCamera");
+  auto *builtCameraNode = scn.rootNode()->createChild("PreviewCamera");
   auto camera = std::make_shared<PhCameraComponent3d>();
   builtCameraNode->addComponent(camera);
   // Square, drawn at whatever size the thumbnail is: only the shape matters.
@@ -122,7 +122,7 @@ bool PhScene3dPreview::Impl::addFramingCamera(PhScene3d &scn,
 // destroys it on failure too).
 bool PhScene3dPreview::Impl::setupScene(std::unique_ptr<PhNode3d> root) {
   auto builtScene = std::make_unique<PhScene3d>();
-  PhNode3d *placed = builtScene->getRootNode()->addChild(std::move(root));
+  PhNode3d *placed = builtScene->rootNode()->addChild(std::move(root));
   if (!addFramingCamera(*builtScene, placed))
     return false;
   scene = std::move(builtScene);
@@ -135,7 +135,7 @@ bool PhScene3dPreview::open(const std::string &sourcePath) {
   // A plugin's whole-file importer wins over the container, as it does on a
   // drop: an MJCF container publishes only visuals, and the node tree comes
   // from the importer.
-  if (auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>()) {
+  if (auto *drops = PhEngine::instance().findSubsystem<PhDropServer>()) {
     if (auto root = drops->importFile3d(sourcePath))
       return _impl->setupScene(std::move(root));
     // The importer owns the format and has said why it failed. No codec reads
@@ -182,7 +182,7 @@ bool PhScene3dPreview::openScene(const std::string &scenePath) {
   close();
 
   auto scn = std::make_unique<PhScene3d>();
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   // Fresh ids: this copy is throwaway and must not claim the ids of the same
   // scene open in the editor -- both would register under them, and closing the
   // preview would take the live entries with it.
@@ -192,8 +192,7 @@ bool PhScene3dPreview::openScene(const std::string &scenePath) {
     return false;
 
   // Keep the scene's own camera when it has one; otherwise frame everything.
-  if (!scn->getRuntimeCamera() &&
-      !_impl->addFramingCamera(*scn, scn->getRootNode()))
+  if (!scn->runtimeCamera() && !_impl->addFramingCamera(*scn, scn->rootNode()))
     return false;
   _impl->scene = std::move(scn);
   return true;
@@ -206,7 +205,7 @@ bool PhScene3dPreview::openAnimation(
   if (!clip)
     return false;
   // Framing reads the geometry, which may have been let go while unused.
-  for (const auto &entry : container.getMeshes())
+  for (const auto &entry : container.meshes())
     entry.mesh->load();
   auto root = PhScene3dArchive::instantiateContainer(container);
   if (!root)

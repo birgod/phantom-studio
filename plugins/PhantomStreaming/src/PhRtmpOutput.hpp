@@ -39,17 +39,17 @@ public:
 
   // rtmp://host[:port]/app, or with the stream key as its last segment.
   void setUrl(const std::string &url);
-  std::string getUrl() const { return _url; }
+  std::string url() const { return _url; }
   // Kept apart from the URL so the URL can be shown without the secret.
   void setStreamKey(const std::string &key);
-  std::string getStreamKey() const { return _streamKey; }
+  std::string streamKey() const { return _streamKey; }
   void setResolution(const PhVector2i &resolution);
-  PhVector2i getResolution() const { return _resolution; }
+  PhVector2i resolution() const { return _resolution; }
   void setBitrate(int kbps);
-  int getBitrate() const { return _bitrateKbps; }
+  int bitrate() const { return _bitrateKbps; }
   // Seconds; YouTube and Twitch ask for two.
   void setKeyframeInterval(double seconds);
-  double getKeyframeInterval() const { return _keyframeInterval; }
+  double keyframeInterval() const { return _keyframeInterval; }
 
 private:
   std::string _url = "rtmp://localhost:1935/live";

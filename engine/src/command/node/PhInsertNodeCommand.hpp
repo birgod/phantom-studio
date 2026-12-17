@@ -31,7 +31,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return _label; }
+  std::string name() const override { return _label; }
 
   PhSceneNode *insertedNode() const { return _nodeRef.get(); }
 };

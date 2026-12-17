@@ -226,7 +226,7 @@ const PhGraphRunStep *stepOf(const std::vector<PhGraphRunStep> &steps,
                              const PhGraphNode *node,
                              const std::string &item = {}) {
   const auto it = std::ranges::find_if(steps, [&](const PhGraphRunStep &step) {
-    return step.nodeId == node->getId() && step.item == item;
+    return step.nodeId == node->id() && step.item == item;
   });
   return it == steps.end() ? nullptr : &*it;
 }
@@ -274,7 +274,7 @@ TEST_F(PhForEachTest, AnItemThatFailsStopsOrIsMarkedOrIsDropped) {
   const Lists lists = makeLists(scene, false);
   auto run = runOnce(runServer(), scene, lists.input, kBad);
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
-  EXPECT_EQ(run.nodeId, lists.each->getId());
+  EXPECT_EQ(run.nodeId, lists.each->id());
   EXPECT_EQ(run.error, "item 2: Total: no price for B");
 
   lists.each->setOnError(PhForEachOnError::KeepError);
@@ -378,7 +378,7 @@ TEST_F(PhForEachTest, OneInAnotherAndInputsTheSameForAll) {
   PhGraphScene loaded;
   ASSERT_TRUE(loaded.graph().loadArchiveText(scene.graph().dumpArchive()));
   const auto run =
-      runOnce(runServer(), loaded, loaded.graph().findNode(input->getId()),
+      runOnce(runServer(), loaded, loaded.graph().findNode(input->id()),
               R"({"rows":[["a","b"],[],["c"]],"unit":"m"})");
   EXPECT_EQ(outputOf(run, "result"), R"([["0.0=am","0.1=bm"],[],["2.0=cm"]])")
       << run.error;
@@ -512,9 +512,9 @@ TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
   wire(scene, total, "line", output, "result");
   wire(scene, total, "done", output, "finish");
 
-  PhGroupNodesCommand group(&scene.graph(), "", {total->getId()});
+  PhGroupNodesCommand group(&scene.graph(), "", {total->id()});
   group.execute();
-  auto *made = dynamic_cast<PhContainerNode *>(total->getParent());
+  auto *made = dynamic_cast<PhContainerNode *>(total->parent());
   ASSERT_NE(made, nullptr);
   const std::string before = scene.graph().dumpArchive();
 
@@ -529,8 +529,7 @@ TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
             R"({"name":"C","total":500}])")
       << run.error;
   EXPECT_NE(PhTurnIntoForEachCommand(each).whyNot(), "");
-  EXPECT_NE(PhUngroupNodesCommand(&scene.graph(), "", each->getId()).whyNot(),
-            "");
+  EXPECT_NE(PhUngroupNodesCommand(&scene.graph(), "", each->id()).whyNot(), "");
 
   turn.undo();
   EXPECT_EQ(scene.graph().dumpArchive(), before);
@@ -547,11 +546,11 @@ TEST_F(PhForEachTest, AGroupMadeAGraphKeepsItsWires) {
   a->setFormat("a");
   b->setFormat("{{a}}b");
   wire(scene, a, "text", b, "a");
-  PhGroupNodesCommand group(&scene.graph(), "", {a->getId(), b->getId()});
+  PhGroupNodesCommand group(&scene.graph(), "", {a->id(), b->id()});
   group.execute();
   PhGraphScene graph;
   ASSERT_TRUE(graph.loadArchive(phExtractGraph(*group.group())));
-  EXPECT_EQ(graph.graph().rootContainer().getConnections().size(), 1u);
+  EXPECT_EQ(graph.graph().rootContainer().connections().size(), 1u);
 }
 
 // ---------------------------------------------------------- Wait All, Fail
@@ -583,9 +582,9 @@ TEST_F(PhForEachTest, WaitAllGoesOnOnceAllCame) {
   // Its pins keep their wires as it is loaded.
   PhGraphScene loaded;
   ASSERT_TRUE(loaded.graph().loadArchiveText(scene.graph().dumpArchive()));
-  EXPECT_EQ(loaded.graph().findNode(wait->getId())->getInputs().size(), 3u);
+  EXPECT_EQ(loaded.graph().findNode(wait->id())->inputs().size(), 3u);
   wait->setBranches(2);
-  EXPECT_EQ(wait->getInputs().size(), 2u);
+  EXPECT_EQ(wait->inputs().size(), 2u);
 }
 
 TEST_F(PhForEachTest, FailSaysWhy) {
@@ -602,7 +601,7 @@ TEST_F(PhForEachTest, FailSaysWhy) {
   const auto run = runOnce(runServer(), scene, input, R"({"name":"Ada"})");
   EXPECT_EQ(run.state, PhGraphRunState::Failed);
   EXPECT_EQ(run.error, "Ada is not here");
-  EXPECT_EQ(run.nodeId, fail->getId());
+  EXPECT_EQ(run.nodeId, fail->id());
   // The log names the run, which is what its record is looked up by.
   EXPECT_TRUE(log->waitFor("(run " + run.id + "): Ada is not here"));
 }
@@ -616,7 +615,7 @@ TEST_F(PhForEachTest, ARunIsThereToBeLookedInto) {
   const uint64_t before = runServer().revision();
   const auto run = runOnce(runServer(), scene, lists.input, kBad);
   EXPECT_GT(runServer().revision(), before);
-  EXPECT_EQ(run.graphId, scene.graph().getId());
+  EXPECT_EQ(run.graphId, scene.graph().id());
   const auto steps = runServer().getSteps(run.id);
 
   const auto *each = stepOf(steps, lists.each);
@@ -697,7 +696,7 @@ TEST_F(PhForEachTest, APartInARunIsOfThatRun) {
 
   (void)lists;
   EXPECT_TRUE(runServer().getRuns(path).empty());
-  EXPECT_EQ(runServer().getRuns(outer.graph().getId()).size(), 1u);
+  EXPECT_EQ(runServer().getRuns(outer.graph().id()).size(), 1u);
 }
 
 TEST_F(PhForEachTest, OnlyTheLastFewAreKeptAndLargeValuesAreCut) {

@@ -42,7 +42,7 @@ struct PhBodyTrackerResource::Impl {
   std::atomic<float> rate{0.0f};
 
   void report(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   void start() {
@@ -165,7 +165,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
     }
     if (!load(detectorSession, detectorModel.get(), "person detector") ||
         !load(poseSession, poseModelRef.get(), "pose")) {
-      idle(owner->getStatus());
+      idle(owner->status());
       continue;
     }
     const bool landmarkModel = isLandmarkModel(poseSession);
@@ -433,7 +433,7 @@ PhBodyTrackerResource::PhBodyTrackerResource()
 // worker, before the asset server -- and so before any plugin -- is done.
 PhBodyTrackerResource::~PhBodyTrackerResource() { _impl->stop(); }
 
-PhRef<PhSensorSourceResource> PhBodyTrackerResource::getCamera() const {
+PhRef<PhSensorSourceResource> PhBodyTrackerResource::camera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera.shared();
 }
@@ -447,7 +447,7 @@ void PhBodyTrackerResource::setCamera(PhRef<PhSensorSourceResource> camera) {
   notifyPropertyChanged("camera");
 }
 
-const std::string &PhBodyTrackerResource::getSensor() const {
+const std::string &PhBodyTrackerResource::sensor() const {
   return _impl->sensor;
 }
 void PhBodyTrackerResource::setSensor(const std::string &name) {
@@ -459,7 +459,7 @@ void PhBodyTrackerResource::setSensor(const std::string &name) {
   }
   notifyPropertyChanged("sensor");
 }
-std::string PhBodyTrackerResource::getSensorListStr() const {
+std::string PhBodyTrackerResource::sensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *camera = _impl->camera.get();
   if (!camera)
@@ -472,7 +472,7 @@ std::string PhBodyTrackerResource::getSensorListStr() const {
   return list + pictures;
 }
 
-PhRef<PhModelResource> PhBodyTrackerResource::getDetector() const {
+PhRef<PhModelResource> PhBodyTrackerResource::detector() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->detector;
 }
@@ -483,7 +483,7 @@ void PhBodyTrackerResource::setDetector(PhRef<PhModelResource> model) {
   }
   notifyPropertyChanged("detector");
 }
-PhRef<PhModelResource> PhBodyTrackerResource::getPoseModel() const {
+PhRef<PhModelResource> PhBodyTrackerResource::poseModel() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->poseModel;
 }
@@ -495,7 +495,7 @@ void PhBodyTrackerResource::setPoseModel(PhRef<PhModelResource> model) {
   notifyPropertyChanged("poseModel");
 }
 
-float PhBodyTrackerResource::getKeypointThreshold() const {
+float PhBodyTrackerResource::keypointThreshold() const {
   return _impl->threshold;
 }
 void PhBodyTrackerResource::setKeypointThreshold(float threshold) {
@@ -505,7 +505,7 @@ void PhBodyTrackerResource::setKeypointThreshold(float threshold) {
   }
   notifyPropertyChanged("keypointThreshold");
 }
-float PhBodyTrackerResource::getCameraHeight() const {
+float PhBodyTrackerResource::cameraHeight() const {
   return _impl->cameraHeight;
 }
 void PhBodyTrackerResource::setCameraHeight(float metres) {
@@ -515,7 +515,7 @@ void PhBodyTrackerResource::setCameraHeight(float metres) {
   }
   notifyPropertyChanged("cameraHeight");
 }
-float PhBodyTrackerResource::getCameraTilt() const { return _impl->cameraTilt; }
+float PhBodyTrackerResource::cameraTilt() const { return _impl->cameraTilt; }
 void PhBodyTrackerResource::setCameraTilt(float degrees) {
   {
     std::lock_guard lock(_impl->mutex);
@@ -523,7 +523,7 @@ void PhBodyTrackerResource::setCameraTilt(float degrees) {
   }
   notifyPropertyChanged("cameraTilt");
 }
-bool PhBodyTrackerResource::getMirror() const { return _impl->mirror; }
+bool PhBodyTrackerResource::mirror() const { return _impl->mirror; }
 void PhBodyTrackerResource::setMirror(bool mirror) {
   {
     std::lock_guard lock(_impl->mutex);
@@ -531,7 +531,7 @@ void PhBodyTrackerResource::setMirror(bool mirror) {
   }
   notifyPropertyChanged("mirror");
 }
-float PhBodyTrackerResource::getSmoothing() const { return _impl->smoothing; }
+float PhBodyTrackerResource::smoothing() const { return _impl->smoothing; }
 void PhBodyTrackerResource::setSmoothing(float smoothing) {
   {
     std::lock_guard lock(_impl->mutex);
@@ -540,7 +540,7 @@ void PhBodyTrackerResource::setSmoothing(float smoothing) {
   notifyPropertyChanged("smoothing");
 }
 
-float PhBodyTrackerResource::getRate() const { return _impl->rate; }
+float PhBodyTrackerResource::rate() const { return _impl->rate; }
 
 void PhBodyTrackerResource::onEnable() {
   {
@@ -564,30 +564,29 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "walk")
       .type_meta("label", std::string("Body Tracker"))
-      .property("camera", &PhBodyTrackerResource::getCamera,
+      .property("camera", &PhBodyTrackerResource::camera,
                 &PhBodyTrackerResource::setCamera)
       .meta(PhMeta::Description,
             "A depth camera handing its colour over on the depth grid (a "
             "RealSense with registerColor on), or a webcam -- which needs a "
             "pose model that gives 3D (BlazePose).")
-      .method("getSensorListStr", &PhBodyTrackerResource::getSensorListStr)
+      .method("sensorListStr", &PhBodyTrackerResource::sensorListStr)
       .property(
-          "sensor",
-          [](const PhBodyTrackerResource &r) { return r.getSensor(); },
+          "sensor", [](const PhBodyTrackerResource &r) { return r.sensor(); },
           [](PhBodyTrackerResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "The camera's sensor: a Depth one, or a picture (a webcam's "
             "Color). Empty: its first Depth sensor, else its first picture.")
-      .property("detector", &PhBodyTrackerResource::getDetector,
+      .property("detector", &PhBodyTrackerResource::detector,
                 &PhBodyTrackerResource::setDetector)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The person detector: a YOLOX exported by mmdeploy (rtmlib's "
             "yolox_*_humanart end2end.onnx).")
-      .property("poseModel", &PhBodyTrackerResource::getPoseModel,
+      .property("poseModel", &PhBodyTrackerResource::poseModel,
                 &PhBodyTrackerResource::setPoseModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
@@ -596,38 +595,37 @@ PH_REGISTRATION {
             "MediaPipe's BlazePose from opencv_zoo "
             "(pose_estimation_mediapipe, which gives the body in 3D, so a "
             "webcam is enough).")
-      .property("keypointThreshold",
-                &PhBodyTrackerResource::getKeypointThreshold,
+      .property("keypointThreshold", &PhBodyTrackerResource::keypointThreshold,
                 &PhBodyTrackerResource::setKeypointThreshold)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How sure the pose model must be of a keypoint for it to count.")
-      .property("cameraHeight", &PhBodyTrackerResource::getCameraHeight,
+      .property("cameraHeight", &PhBodyTrackerResource::cameraHeight,
                 &PhBodyTrackerResource::setCameraHeight)
       .meta(PhMeta::Description,
             "How high the camera is above the floor, in metres: where the "
             "body stands is measured from the floor.")
-      .property("cameraTilt", &PhBodyTrackerResource::getCameraTilt,
+      .property("cameraTilt", &PhBodyTrackerResource::cameraTilt,
                 &PhBodyTrackerResource::setCameraTilt)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, -90.0)
       .meta(PhMeta::Max, 90.0)
       .meta(PhMeta::Description,
             "How far the camera is pitched down, in degrees (up is negative).")
-      .property("mirror", &PhBodyTrackerResource::getMirror,
+      .property("mirror", &PhBodyTrackerResource::mirror,
                 &PhBodyTrackerResource::setMirror)
       .meta(PhMeta::Description,
             "As in a mirror: the performer's right hand moves the figure's "
             "left.")
-      .property("smoothing", &PhBodyTrackerResource::getSmoothing,
+      .property("smoothing", &PhBodyTrackerResource::smoothing,
                 &PhBodyTrackerResource::setSmoothing)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How much jitter is smoothed away: more is steadier and lags a "
             "slow move more.")
-      .readonly_property("rate", &PhBodyTrackerResource::getRate)
+      .readonly_property("rate", &PhBodyTrackerResource::rate)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Camera frames looked at per second.");
 }

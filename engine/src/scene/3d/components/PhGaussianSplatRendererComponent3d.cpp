@@ -20,7 +20,7 @@ PhGaussianSplatRendererComponent3d::~PhGaussianSplatRendererComponent3d() =
     default;
 
 PhRef<PhGaussianSplatResource>
-PhGaussianSplatRendererComponent3d::getSplats() const {
+PhGaussianSplatRendererComponent3d::splats() const {
   return _impl->splats;
 }
 
@@ -32,7 +32,7 @@ void PhGaussianSplatRendererComponent3d::setSplats(
   notifyPropertyChanged("splats");
 }
 
-float PhGaussianSplatRendererComponent3d::getSplatScale() const {
+float PhGaussianSplatRendererComponent3d::splatScale() const {
   return _impl->style.scale;
 }
 
@@ -44,7 +44,7 @@ void PhGaussianSplatRendererComponent3d::setSplatScale(float scale) {
   notifyPropertyChanged("splatScale");
 }
 
-int PhGaussianSplatRendererComponent3d::getShDegree() const {
+int PhGaussianSplatRendererComponent3d::shDegree() const {
   return _impl->style.shDegree;
 }
 
@@ -74,24 +74,23 @@ void PhGaussianSplatRendererComponent3d::render3d(
     const PhRender3dContext &context) {
   if (auto *resource = _impl->splats.get())
     _impl->draw.draw(context, *resource,
-                     getNode() ? getNode()->getWorldMatrix()
-                               : PhMatrix4f::Identity(),
+                     node() ? node()->worldMatrix() : PhMatrix4f::Identity(),
                      _impl->style);
 }
 
 float PhGaussianSplatRendererComponent3d::pick(
     const PhPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
     return -1.0f;
   auto *resource = _impl->splats.get();
   if (!resource)
     return -1.0f;
   // The box round the splats' centres: picking one of a million is not what
   // a click on a scan means.
-  const PhAABB bounds = resource->getLocalBounds();
+  const PhAABB bounds = resource->localBounds();
   if (!bounds.isValid())
     return -1.0f;
-  const PhMatrix4f toLocal = getNode()->getWorldMatrix().inverse();
+  const PhMatrix4f toLocal = node()->worldMatrix().inverse();
   const auto o =
       toLocal * PhVector4f(context.rayOrigin.x(), context.rayOrigin.y(),
                            context.rayOrigin.z(), 1.0f);
@@ -117,11 +116,10 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Shows a Gaussian splatted scene (a 3DGS .ply or a .splat) "
                  "where its node is.")
-      .property("splats", &PhGaussianSplatRendererComponent3d::getSplats,
+      .property("splats", &PhGaussianSplatRendererComponent3d::splats,
                 &PhGaussianSplatRendererComponent3d::setSplats)
       .meta(PhMeta::Description, "The splats to show.")
-      .property("splatScale",
-                &PhGaussianSplatRendererComponent3d::getSplatScale,
+      .property("splatScale", &PhGaussianSplatRendererComponent3d::splatScale,
                 &PhGaussianSplatRendererComponent3d::setSplatScale)
       .meta(PhMeta::Min, 0.01f)
       .meta(PhMeta::Max, 10.0f)
@@ -129,7 +127,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much bigger than they are the splats are drawn: below 1 "
             "shows the scene coming apart into them.")
-      .property("shDegree", &PhGaussianSplatRendererComponent3d::getShDegree,
+      .property("shDegree", &PhGaussianSplatRendererComponent3d::shDegree,
                 &PhGaussianSplatRendererComponent3d::setShDegree)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 3)

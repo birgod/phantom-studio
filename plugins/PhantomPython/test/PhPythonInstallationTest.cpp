@@ -41,7 +41,7 @@ TEST(PhPythonInstallation, AVirtualEnvironmentsPackagesImport) {
         "[PythonSettings]\ninstallation = '" + PhFilePath::toUtf8(venv) +
             "'\n");
 
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize());
   auto *scripting = engine.findSubsystem<PhScriptingServer>();
   ASSERT_NE(scripting, nullptr);
@@ -62,7 +62,7 @@ TEST(PhPythonInstallation, AVirtualEnvironmentsPackagesImport) {
 // and crashes -- only where the plugin really leaves memory (an LTO build), so
 // the entry itself is what is checked.
 TEST(PhPythonInstallation, TheEngineModuleComesBackWhenTheEngineStartsAgain) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   for (int start = 0; start < 2; ++start) {
     ASSERT_TRUE(engine.initialize()) << "start " << start;
     auto *scripting = engine.findSubsystem<PhScriptingServer>();

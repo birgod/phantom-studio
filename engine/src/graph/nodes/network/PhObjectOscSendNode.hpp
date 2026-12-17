@@ -23,19 +23,19 @@ public:
   PhObjectOscSendNode();
   ~PhObjectOscSendNode() override;
 
-  const std::string &getHost() const;
+  const std::string &host() const;
   void setHost(const std::string &host);
-  int getPort() const;
+  int port() const;
   void setPort(int port);
-  const std::string &getAddress() const;
+  const std::string &address() const;
   void setAddress(const std::string &address);
-  const std::string &getArguments() const;
+  const std::string &arguments() const;
   void setArguments(const std::string &arguments);
-  bool getNormalized() const;
+  bool normalized() const;
   void setNormalized(bool normalized);
-  PhVector2f getAreaMin() const;
+  PhVector2f areaMin() const;
   void setAreaMin(const PhVector2f &corner);
-  PhVector2f getAreaMax() const;
+  PhVector2f areaMax() const;
   void setAreaMax(const PhVector2f &corner);
 
   void onStart() override;

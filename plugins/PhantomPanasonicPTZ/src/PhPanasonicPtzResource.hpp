@@ -48,18 +48,18 @@ public:
   PhPanasonicPtzResource();
   ~PhPanasonicPtzResource() override;
 
-  const std::string &getHost() const;
+  const std::string &host() const;
   void setHost(const std::string &host);
-  int getPort() const;
+  int port() const;
   void setPort(int port);
   // Position units in a degree: 65536 / 540 for the AW-HE / UE heads (pan
   // 2D08h to D2F5h is -175 to +175 degrees). Negative turns the other way.
-  double getUnitsPerDegree() const;
+  double unitsPerDegree() const;
   void setUnitsPerDegree(double units);
   // The head's fastest turn, degrees a second: what speed 99 means.
-  double getFastestPan() const;
+  double fastestPan() const;
   void setFastestPan(double degreesPerSecond);
-  double getFastestTilt() const;
+  double fastestTilt() const;
   void setFastestTilt(double degreesPerSecond);
 
   // Testing: the gap the specification wants between commands, milliseconds.

@@ -773,7 +773,7 @@ bool PhAzureKinectDeviceResource::repeatsWhenEnded() const {
   return _impl->get(_impl->source, &Source::recordingRepeat);
 }
 
-PhAzureKinectInput PhAzureKinectDeviceResource::getInput() const {
+PhAzureKinectInput PhAzureKinectDeviceResource::input() const {
   return _impl->get(_impl->source, &Source::input);
 }
 void PhAzureKinectDeviceResource::setInput(PhAzureKinectInput input) {
@@ -783,7 +783,7 @@ void PhAzureKinectDeviceResource::setInput(PhAzureKinectInput input) {
   }
 }
 
-std::string PhAzureKinectDeviceResource::getRecordingPath() const {
+std::string PhAzureKinectDeviceResource::recordingPath() const {
   return _impl->get(_impl->source, &Source::recordingPath);
 }
 void PhAzureKinectDeviceResource::setRecordingPath(const std::string &path) {
@@ -793,7 +793,7 @@ void PhAzureKinectDeviceResource::setRecordingPath(const std::string &path) {
   }
 }
 
-bool PhAzureKinectDeviceResource::getRecordingRepeat() const {
+bool PhAzureKinectDeviceResource::recordingRepeat() const {
   return _impl->get(_impl->source, &Source::recordingRepeat);
 }
 void PhAzureKinectDeviceResource::setRecordingRepeat(bool repeat) {
@@ -803,7 +803,7 @@ void PhAzureKinectDeviceResource::setRecordingRepeat(bool repeat) {
   }
 }
 
-PhAzureKinectSync PhAzureKinectDeviceResource::getSyncMode() const {
+PhAzureKinectSync PhAzureKinectDeviceResource::syncMode() const {
   return _impl->get(_impl->source, &Source::syncMode);
 }
 void PhAzureKinectDeviceResource::setSyncMode(PhAzureKinectSync mode) {
@@ -813,7 +813,7 @@ void PhAzureKinectDeviceResource::setSyncMode(PhAzureKinectSync mode) {
   }
 }
 
-int PhAzureKinectDeviceResource::getSubordinateDelay() const {
+int PhAzureKinectDeviceResource::subordinateDelay() const {
   return _impl->get(_impl->source, &Source::subordinateDelay);
 }
 void PhAzureKinectDeviceResource::setSubordinateDelay(int microseconds) {
@@ -823,7 +823,7 @@ void PhAzureKinectDeviceResource::setSubordinateDelay(int microseconds) {
   }
 }
 
-bool PhAzureKinectDeviceResource::getStreamingLight() const {
+bool PhAzureKinectDeviceResource::streamingLight() const {
   return _impl->get(_impl->source, &Source::streamingLight);
 }
 void PhAzureKinectDeviceResource::setStreamingLight(bool on) {
@@ -833,7 +833,7 @@ void PhAzureKinectDeviceResource::setStreamingLight(bool on) {
   }
 }
 
-bool PhAzureKinectDeviceResource::getAutoExposure() const {
+bool PhAzureKinectDeviceResource::autoExposure() const {
   return _impl->get(_impl->options, &Options::autoExposure);
 }
 void PhAzureKinectDeviceResource::setAutoExposure(bool automatic) {
@@ -843,7 +843,7 @@ void PhAzureKinectDeviceResource::setAutoExposure(bool automatic) {
   }
 }
 
-int PhAzureKinectDeviceResource::getExposureTime() const {
+int PhAzureKinectDeviceResource::exposureTime() const {
   return _impl->get(_impl->options, &Options::exposureTime);
 }
 void PhAzureKinectDeviceResource::setExposureTime(int microseconds) {
@@ -853,7 +853,7 @@ void PhAzureKinectDeviceResource::setExposureTime(int microseconds) {
   }
 }
 
-PhAzureKinectPowerline PhAzureKinectDeviceResource::getPowerline() const {
+PhAzureKinectPowerline PhAzureKinectDeviceResource::powerline() const {
   return _impl->get(_impl->options, &Options::powerline);
 }
 void PhAzureKinectDeviceResource::setPowerline(
@@ -891,14 +891,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .property("input", &PhAzureKinectDeviceResource::getInput,
+      .property("input", &PhAzureKinectDeviceResource::input,
                 &PhAzureKinectDeviceResource::setInput)
       .meta(PhMeta::Description,
             "A camera on USB, or an .mkv recorded from one.")
       .property(
           "recordingPath",
           [](const PhAzureKinectDeviceResource &r) {
-            return r.getRecordingPath();
+            return r.recordingPath();
           },
           [](PhAzureKinectDeviceResource &r, const std::string &v) {
             r.setRecordingPath(v);
@@ -910,12 +910,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A recording made with k4arecorder or the Azure Kinect Viewer.")
       .property("recordingRepeat",
-                &PhAzureKinectDeviceResource::getRecordingRepeat,
+                &PhAzureKinectDeviceResource::recordingRepeat,
                 &PhAzureKinectDeviceResource::setRecordingRepeat)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kRecording)
       .meta(PhMeta::Description, "Play the recording again when it ends.")
-      .property("syncMode", &PhAzureKinectDeviceResource::getSyncMode,
+      .property("syncMode", &PhAzureKinectDeviceResource::syncMode,
                 &PhAzureKinectDeviceResource::setSyncMode)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kCamera)
@@ -923,31 +923,30 @@ PH_REGISTRATION {
             "This camera's part in a rig wired through its sync jacks. A "
             "subordinate waits for its master's signal.")
       .property("subordinateDelay",
-                &PhAzureKinectDeviceResource::getSubordinateDelay,
+                &PhAzureKinectDeviceResource::subordinateDelay,
                 &PhAzureKinectDeviceResource::setSubordinateDelay)
       .meta(PhMeta::EditorVisibleWhen, "syncMode")
       .meta(PhMeta::EditorVisibleEquals, kSubordinate)
       .meta(PhMeta::Description,
             "Microseconds after the master, at least 160 apart between "
             "cameras so that one's laser does not reach another.")
-      .property("streamingLight",
-                &PhAzureKinectDeviceResource::getStreamingLight,
+      .property("streamingLight", &PhAzureKinectDeviceResource::streamingLight,
                 &PhAzureKinectDeviceResource::setStreamingLight)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kCamera)
       .meta(PhMeta::Description, "The white light on the front while it runs.")
-      .property("autoExposure", &PhAzureKinectDeviceResource::getAutoExposure,
+      .property("autoExposure", &PhAzureKinectDeviceResource::autoExposure,
                 &PhAzureKinectDeviceResource::setAutoExposure)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kCamera)
-      .property("exposureTime", &PhAzureKinectDeviceResource::getExposureTime,
+      .property("exposureTime", &PhAzureKinectDeviceResource::exposureTime,
                 &PhAzureKinectDeviceResource::setExposureTime)
       .meta(PhMeta::EditorVisibleWhen, "autoExposure")
       .meta(PhMeta::EditorVisibleEquals, false)
       .meta(PhMeta::Description,
             "Colour exposure in microseconds. A rig keeps its colour in step "
             "only with this fixed, and the same on every camera.")
-      .property("powerline", &PhAzureKinectDeviceResource::getPowerline,
+      .property("powerline", &PhAzureKinectDeviceResource::powerline,
                 &PhAzureKinectDeviceResource::setPowerline)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kCamera)

@@ -41,7 +41,7 @@ PhLidarCameraCalibratorResource::PhLidarCameraCalibratorResource()
 PhLidarCameraCalibratorResource::~PhLidarCameraCalibratorResource() = default;
 
 PhRef<PhCalibrationBoardResource>
-PhLidarCameraCalibratorResource::getBoard() const {
+PhLidarCameraCalibratorResource::board() const {
   return _impl->board.shared();
 }
 void PhLidarCameraCalibratorResource::setBoard(
@@ -53,8 +53,7 @@ void PhLidarCameraCalibratorResource::setBoard(
   notifyPropertyChanged("board");
 }
 
-PhRef<PhSensorSourceResource>
-PhLidarCameraCalibratorResource::getScanner() const {
+PhRef<PhSensorSourceResource> PhLidarCameraCalibratorResource::scanner() const {
   return _impl->scanner.shared();
 }
 void PhLidarCameraCalibratorResource::setScanner(
@@ -66,14 +65,14 @@ void PhLidarCameraCalibratorResource::setScanner(
   notifyPropertyChanged("scanner");
 }
 
-const std::string &PhLidarCameraCalibratorResource::getPointSensor() const {
+const std::string &PhLidarCameraCalibratorResource::pointSensor() const {
   return _impl->pointSensor;
 }
 void PhLidarCameraCalibratorResource::setPointSensor(const std::string &name) {
   _impl->pointSensor = name;
   notifyPropertyChanged("pointSensor");
 }
-std::string PhLidarCameraCalibratorResource::getPointSensorListStr() const {
+std::string PhLidarCameraCalibratorResource::pointSensorListStr() const {
   auto *device = _impl->scanner.get();
   return device ? device->getSensorListStr(PhPointCloudFrame::kKind)
                 : std::string();
@@ -85,25 +84,25 @@ std::string PhLidarCameraCalibratorResource::getPointSensorListStr() const {
     _impl->member = value;                                                     \
     notifyPropertyChanged(property);                                           \
   }
-PH_LIDAR_SETTING(PhVector3f, getRegionMin, setRegionMin, regionMin, "regionMin")
-PH_LIDAR_SETTING(PhVector3f, getRegionMax, setRegionMax, regionMax, "regionMax")
+PH_LIDAR_SETTING(PhVector3f, regionMin, setRegionMin, regionMin, "regionMin")
+PH_LIDAR_SETTING(PhVector3f, regionMax, setRegionMax, regionMax, "regionMax")
 #undef PH_LIDAR_SETTING
 
-float PhLidarCameraCalibratorResource::getTolerance() const {
+float PhLidarCameraCalibratorResource::tolerance() const {
   return _impl->tolerance;
 }
 void PhLidarCameraCalibratorResource::setTolerance(float metres) {
   _impl->tolerance = std::max(metres, 0.0001f);
   notifyPropertyChanged("tolerance");
 }
-int PhLidarCameraCalibratorResource::getMinPoints() const {
+int PhLidarCameraCalibratorResource::minPoints() const {
   return _impl->minPoints;
 }
 void PhLidarCameraCalibratorResource::setMinPoints(int points) {
   _impl->minPoints = std::max(points, 3);
   notifyPropertyChanged("minPoints");
 }
-int PhLidarCameraCalibratorResource::getMinCorners() const {
+int PhLidarCameraCalibratorResource::minCorners() const {
   return _impl->minCorners;
 }
 void PhLidarCameraCalibratorResource::setMinCorners(int corners) {
@@ -111,8 +110,7 @@ void PhLidarCameraCalibratorResource::setMinCorners(int corners) {
   notifyPropertyChanged("minCorners");
 }
 
-std::vector<PhLidarCameraView>
-PhLidarCameraCalibratorResource::getViews() const {
+std::vector<PhLidarCameraView> PhLidarCameraCalibratorResource::views() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->views;
 }
@@ -124,7 +122,7 @@ void PhLidarCameraCalibratorResource::setViews(
   }
   notifyPropertyChanged("views");
 }
-int PhLidarCameraCalibratorResource::getViewCount() const {
+int PhLidarCameraCalibratorResource::viewCount() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->views.size());
 }
@@ -133,7 +131,7 @@ std::vector<PhCalibrationBoard>
 PhLidarCameraCalibratorResource::boardsToFind() const {
   std::lock_guard lock(_impl->mutex);
   auto *board = _impl->board.get();
-  return board ? std::vector<PhCalibrationBoard>{board->getBoard()}
+  return board ? std::vector<PhCalibrationBoard>{board->board()}
                : std::vector<PhCalibrationBoard>{};
 }
 
@@ -161,7 +159,7 @@ bool PhLidarCameraCalibratorResource::capture() {
   const PhVector3f low = _impl->regionMin;
   const PhVector3f high = _impl->regionMax;
   std::vector<PhVector3f> inRegion;
-  const uint32_t pointCount = frame->points->getPointCount();
+  const uint32_t pointCount = frame->points->pointCount();
   for (uint32_t i = 0; i < pointCount; ++i) {
     PhVector3f p;
     if (!frame->points->readPosition(i, p))
@@ -218,7 +216,7 @@ bool PhLidarCameraCalibratorResource::solve() {
       say(PhDiagnostic::info("Choose a calibration board."));
       return false;
     }
-    board = resource->getBoard();
+    board = resource->board();
     views = _impl->views;
   }
   if (views.size() < kFewestViews) {
@@ -270,21 +268,21 @@ bool PhLidarCameraCalibratorResource::hasSolution() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->solved;
 }
-PhMatrix4f PhLidarCameraCalibratorResource::getCameraFromScanner() const {
+PhMatrix4f PhLidarCameraCalibratorResource::cameraFromScanner() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->cameraFromScanner;
 }
-PhMatrix4f PhLidarCameraCalibratorResource::getCameraFromDevice() const {
+PhMatrix4f PhLidarCameraCalibratorResource::cameraFromDevice() const {
   std::lock_guard lock(_impl->mutex);
   return PhMatrix4f(_impl->cameraFromScanner *
                     _impl->scannerToDevice.inverse());
 }
-double PhLidarCameraCalibratorResource::getRms() const {
+double PhLidarCameraCalibratorResource::rms() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->rms;
 }
 
-std::string PhLidarCameraCalibratorResource::getSolution() const {
+std::string PhLidarCameraCalibratorResource::solution() const {
   std::lock_guard lock(_impl->mutex);
   if (!_impl->solved)
     return {};
@@ -301,10 +299,9 @@ void PhLidarCameraCalibratorResource::onDisable() {
   PhBoardCalibratorResource::onDisable();
 }
 
-std::vector<PhProcedureStep> PhLidarCameraCalibratorResource::getSteps() const {
-  const bool setUp =
-      getCamera().get() && getBoard().get() && getScanner().get();
-  const auto views = static_cast<size_t>(getViewCount());
+std::vector<PhProcedureStep> PhLidarCameraCalibratorResource::steps() const {
+  const bool setUp = camera().get() && board().get() && scanner().get();
+  const auto views = static_cast<size_t>(viewCount());
   return {
       {"setup",
        "Camera, Board and Scanner",
@@ -353,55 +350,54 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("LiDAR Camera Calibrator"))
-      .property("board", &PhLidarCameraCalibratorResource::getBoard,
+      .property("board", &PhLidarCameraCalibratorResource::board,
                 &PhLidarCameraCalibratorResource::setBoard)
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("scanner", &PhLidarCameraCalibratorResource::getScanner,
+      .property("scanner", &PhLidarCameraCalibratorResource::scanner,
                 &PhLidarCameraCalibratorResource::setScanner)
       .meta(PhMeta::Description, "The 3D scanner, or any device with points.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("getPointSensorListStr",
-              &PhLidarCameraCalibratorResource::getPointSensorListStr)
+      .method("pointSensorListStr",
+              &PhLidarCameraCalibratorResource::pointSensorListStr)
       .property(
           "pointSensor",
           [](const PhLidarCameraCalibratorResource &c) {
-            return c.getPointSensor();
+            return c.pointSensor();
           },
           [](PhLidarCameraCalibratorResource &c, const std::string &v) {
             c.setPointSensor(v);
           })
-      .meta("options_method", "getPointSensorListStr")
+      .meta("options_method", "pointSensorListStr")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("regionMin", &PhLidarCameraCalibratorResource::getRegionMin,
+      .property("regionMin", &PhLidarCameraCalibratorResource::regionMin,
                 &PhLidarCameraCalibratorResource::setRegionMin)
       .meta(PhMeta::Description,
             "The box to look for the board in, in the scanner's frame: nothing "
             "flatter or bigger than the board may be in it.")
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("regionMax", &PhLidarCameraCalibratorResource::getRegionMax,
+      .property("regionMax", &PhLidarCameraCalibratorResource::regionMax,
                 &PhLidarCameraCalibratorResource::setRegionMax)
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("tolerance", &PhLidarCameraCalibratorResource::getTolerance,
+      .property("tolerance", &PhLidarCameraCalibratorResource::tolerance,
                 &PhLidarCameraCalibratorResource::setTolerance)
       .meta(PhMeta::Description,
             "How far off the plane a point may be and still count, in metres: "
             "about the scanner's range noise.")
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("minPoints", &PhLidarCameraCalibratorResource::getMinPoints,
+      .property("minPoints", &PhLidarCameraCalibratorResource::minPoints,
                 &PhLidarCameraCalibratorResource::setMinPoints)
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("minCorners", &PhLidarCameraCalibratorResource::getMinCorners,
+      .property("minCorners", &PhLidarCameraCalibratorResource::minCorners,
                 &PhLidarCameraCalibratorResource::setMinCorners)
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("views", &PhLidarCameraCalibratorResource::getViews,
+      .property("views", &PhLidarCameraCalibratorResource::views,
                 &PhLidarCameraCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("viewCount",
-                         &PhLidarCameraCalibratorResource::getViewCount)
+                         &PhLidarCameraCalibratorResource::viewCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "capture")
-      .readonly_property("solution",
-                         &PhLidarCameraCalibratorResource::getSolution)
+      .readonly_property("solution", &PhLidarCameraCalibratorResource::solution)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhLidarCameraCalibratorResource::capture)

@@ -73,7 +73,7 @@ TEST_F(PhAudioBusTest, MixRendersWithNoDeviceOpen) {
 TEST_F(PhAudioBusTest, MasterBusAlwaysExists) {
   ASSERT_NE(server.masterBus(), nullptr);
   EXPECT_EQ(server.masterBus()->name(), "Master");
-  EXPECT_EQ(server.getBusNames().size(), 1u);
+  EXPECT_EQ(server.busNames().size(), 1u);
   server.removeBus("Master");
   EXPECT_NE(server.masterBus(), nullptr) << "the master mix cannot be removed";
 }
@@ -209,7 +209,7 @@ TEST_F(PhAudioBusTest, ANameNoBusHasIsHeardOnTheMaster) {
   ConstantSource source(0.5f);
   server.addSource(&source, "Typo");
   EXPECT_NEAR(render()[0], 0.5f, 1e-5f);
-  EXPECT_EQ(server.getBusNames().size(), 1u) << "and naming it made no bus";
+  EXPECT_EQ(server.busNames().size(), 1u) << "and naming it made no bus";
   server.removeSource(&source);
 }
 
@@ -255,7 +255,7 @@ TEST_F(PhAudioBusTest, ATapFollowsItsBusNameToo) {
 TEST_F(PhAudioBusTest, ALayoutReplacesTheOneBeforeAndLeavesHandMadeBusesAlone) {
   server.bus("ByHand");
   server.setBusLayout({{"A", 0, 1.0f, true}, {"B", 0, 1.0f, true}});
-  EXPECT_EQ(server.getBusNames(),
+  EXPECT_EQ(server.busNames(),
             (std::vector<std::string>{"Master", "ByHand", "A", "B"}));
 
   // The master mix is not a row, an unnamed row is one still being typed, and
@@ -264,7 +264,7 @@ TEST_F(PhAudioBusTest, ALayoutReplacesTheOneBeforeAndLeavesHandMadeBusesAlone) {
                        {"Master", 6, 1.0f, true},
                        {"", 2, 1.0f, true},
                        {"B", 8, 1.0f, true}});
-  EXPECT_EQ(server.getBusNames(),
+  EXPECT_EQ(server.busNames(),
             (std::vector<std::string>{"Master", "ByHand", "B"}));
   ASSERT_NE(server.getBus("B"), nullptr);
   EXPECT_FLOAT_EQ(server.getBus("B")->gain(), 0.5f);

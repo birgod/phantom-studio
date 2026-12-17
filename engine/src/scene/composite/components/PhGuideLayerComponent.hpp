@@ -34,12 +34,12 @@ public:
   PhGuideLayerComponent &operator=(const PhGuideLayerComponent &) = delete;
 
   void setRows(int rows);
-  int getRows() const;
+  int rows() const;
   void setColumns(int columns);
-  int getColumns() const;
+  int columns() const;
 
   void setColor(const PhColor &color);
-  PhColor getColor() const;
+  PhColor color() const;
 
   // The guide lines in world coordinates. Empty while the component or its node
   // is disabled: switching a guide off should stop it drawing and stop it

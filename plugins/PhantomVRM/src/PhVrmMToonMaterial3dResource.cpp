@@ -132,11 +132,11 @@ PhVrmMToonMaterial3dResource::fromVrm(
 std::shared_ptr<PhVrmMToonMaterial3dResource>
 PhVrmMToonMaterial3dResource::copy() const {
   auto out = std::make_shared<PhVrmMToonMaterial3dResource>();
-  out->setName(getName());
-  out->setDoubleSided(getDoubleSided());
-  out->setTransparent(getTransparent());
-  out->setAlphaCutoff(getAlphaCutoff());
-  out->setRenderOrder(getRenderOrder());
+  out->setName(name());
+  out->setDoubleSided(doubleSided());
+  out->setTransparent(transparent());
+  out->setAlphaCutoff(alphaCutoff());
+  out->setRenderOrder(renderOrder());
   out->setTransparentWithZWrite(_transparentWithZWrite);
   out->edit([&](Parameters &p) { p = _parameters; }, nullptr);
   return out;
@@ -208,8 +208,8 @@ void PhVrmMToonMaterial3dResource::bindFor(
   block.cameraPos[0] = ctx.cameraPosition.x();
   block.cameraPos[1] = ctx.cameraPosition.y();
   block.cameraPos[2] = ctx.cameraPosition.z();
-  block.alpha[0] = getAlphaCutoff();
-  block.alpha[1] = getTransparent() ? 1.0f : 0.0f;
+  block.alpha[0] = alphaCutoff();
+  block.alpha[1] = transparent() ? 1.0f : 0.0f;
   block.maps[0] = present;
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
@@ -242,7 +242,7 @@ PhVrmMToonOutlineMaterial3dResource::PhVrmMToonOutlineMaterial3dResource() {
 }
 
 PhRef<PhVrmMToonMaterial3dResource>
-PhVrmMToonOutlineMaterial3dResource::getSurface() const {
+PhVrmMToonOutlineMaterial3dResource::surface() const {
   return _surface;
 }
 
@@ -257,10 +257,10 @@ bool PhVrmMToonOutlineMaterial3dResource::isTransparent() const {
   return surface && surface->isTransparent();
 }
 
-int PhVrmMToonOutlineMaterial3dResource::getRenderOrder() const {
+int PhVrmMToonOutlineMaterial3dResource::renderOrder() const {
   const auto *surface = _surface.get();
-  return surface ? surface->getRenderOrder()
-                 : PhSurfaceMaterial3dResource::getRenderOrder();
+  return surface ? surface->renderOrder()
+                 : PhSurfaceMaterial3dResource::renderOrder();
 }
 
 bool PhVrmMToonOutlineMaterial3dResource::bind(
@@ -290,7 +290,7 @@ namespace {
 using Material = PhVrmMToonMaterial3dResource;
 
 template <auto Member> auto get() {
-  return [](const Material &m) { return m.getParameters().*Member; };
+  return [](const Material &m) { return m.parameters().*Member; };
 }
 
 template <auto Member, PhVrmPropertyName property> auto set() {
@@ -318,7 +318,7 @@ PH_REGISTRATION {
                  "VRM's toon shading (MToon): lit towards the base colour, "
                  "shaded towards the shade colour, with a rim, a matcap and an "
                  "outline.")
-      .property("transparentWithZWrite", &Material::getTransparentWithZWrite,
+      .property("transparentWithZWrite", &Material::transparentWithZWrite,
                 &Material::setTransparentWithZWrite)
       .meta(PhMeta::Description,
             "Blended, yet writes depth, so its own far side stays hidden "
@@ -326,14 +326,14 @@ PH_REGISTRATION {
       .property("baseColor", get<&Parameters::baseColor>(),
                 set<&Parameters::baseColor, "baseColor">())
       .meta(PhMeta::Description, "The colour where light falls (linear).")
-      .property("baseColorMap", &Material::getMap<&Parameters::baseColorMap>,
+      .property("baseColorMap", &Material::map<&Parameters::baseColorMap>,
                 &Material::setMap<&Parameters::baseColorMap, "baseColorMap">)
       .meta(PhMeta::Description, "Multiplies the base colour and opacity.")
       .property("shadeColor", get<&Parameters::shadeColor>(),
                 set<&Parameters::shadeColor, "shadeColor">())
       .meta(PhMeta::Description, "The colour in shade (linear).")
       .property(
-          "shadeMultiplyMap", &Material::getMap<&Parameters::shadeMultiplyMap>,
+          "shadeMultiplyMap", &Material::map<&Parameters::shadeMultiplyMap>,
           &Material::setMap<&Parameters::shadeMultiplyMap, "shadeMultiplyMap">)
       .meta(PhMeta::Description, "Multiplies the shade colour.")
       .property("shadingShift", get<&Parameters::shadingShift>(),
@@ -341,7 +341,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Moves where the shade begins: up lights more of the surface.")
       .property(
-          "shadingShiftMap", &Material::getMap<&Parameters::shadingShiftMap>,
+          "shadingShiftMap", &Material::map<&Parameters::shadingShiftMap>,
           &Material::setMap<&Parameters::shadingShiftMap, "shadingShiftMap">)
       .meta(PhMeta::Description, "Adds to the shift, by its red, scaled.")
       .property(
@@ -361,7 +361,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How evenly the light from everywhere falls: 1 the same from every "
             "side.")
-      .property("normalMap", &Material::getMap<&Parameters::normalMap>,
+      .property("normalMap", &Material::map<&Parameters::normalMap>,
                 &Material::setMap<&Parameters::normalMap, "normalMap">)
       .meta(PhMeta::Description, "Bends the surface's normal.")
       .property("normalScale", get<&Parameters::normalScale>(),
@@ -371,13 +371,13 @@ PH_REGISTRATION {
                 set<&Parameters::emissionColor, "emissionColor">())
       .meta(PhMeta::Description, "Light the surface gives off (linear).")
       .property(
-          "emissionColorMap", &Material::getMap<&Parameters::emissionColorMap>,
+          "emissionColorMap", &Material::map<&Parameters::emissionColorMap>,
           &Material::setMap<&Parameters::emissionColorMap, "emissionColorMap">)
       .meta(PhMeta::Description, "Multiplies the emission.")
       .property("matcapColor", get<&Parameters::matcapColor>(),
                 set<&Parameters::matcapColor, "matcapColor">())
       .meta(PhMeta::Description, "Multiplies the matcap (linear).")
-      .property("matcapMap", &Material::getMap<&Parameters::matcapMap>,
+      .property("matcapMap", &Material::map<&Parameters::matcapMap>,
                 &Material::setMap<&Parameters::matcapMap, "matcapMap">)
       .meta(PhMeta::Description,
             "Added by the normal as the camera sees it: a sheen.")
@@ -386,7 +386,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Added at the edge of the silhouette (linear).")
       .property(
-          "rimMultiplyMap", &Material::getMap<&Parameters::rimMultiplyMap>,
+          "rimMultiplyMap", &Material::map<&Parameters::rimMultiplyMap>,
           &Material::setMap<&Parameters::rimMultiplyMap, "rimMultiplyMap">)
       .meta(PhMeta::Description, "Multiplies the rim and the matcap.")
       .property("rimLightingMix", get<&Parameters::rimLightingMix>(),
@@ -401,7 +401,7 @@ PH_REGISTRATION {
       .property("rimLift", get<&Parameters::rimLift>(),
                 set<&Parameters::rimLift, "rimLift">())
       .meta(PhMeta::Description, "Widens the rim inwards.")
-      .property("outlineWidthMode", &Material::getOutlineWidthMode,
+      .property("outlineWidthMode", &Material::outlineWidthMode,
                 &Material::setOutlineWidthMode)
       .meta(PhMeta::Description,
             "How the outline is measured: in metres, or of the screen's "
@@ -411,7 +411,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "How wide the outline is.")
       .property(
-          "outlineWidthMap", &Material::getMap<&Parameters::outlineWidthMap>,
+          "outlineWidthMap", &Material::map<&Parameters::outlineWidthMap>,
           &Material::setMap<&Parameters::outlineWidthMap, "outlineWidthMap">)
       .meta(PhMeta::Description,
             "Multiplies the width, by its green: black draws none.")
@@ -425,7 +425,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much the outline takes the surface's light: 0 none.")
       .property("uvAnimationMaskMap",
-                &Material::getMap<&Parameters::uvAnimationMaskMap>,
+                &Material::map<&Parameters::uvAnimationMaskMap>,
                 &Material::setMap<&Parameters::uvAnimationMaskMap,
                                   "uvAnimationMaskMap">)
       .meta(PhMeta::Description, "Where the UV animation moves, by its blue.")
@@ -453,7 +453,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "The outline of a VRM MToon material: its mesh pushed out and "
                  "drawn inside out, as the surface's outline parameters say.")
-      .property("surface", &PhVrmMToonOutlineMaterial3dResource::getSurface,
+      .property("surface", &PhVrmMToonOutlineMaterial3dResource::surface,
                 &PhVrmMToonOutlineMaterial3dResource::setSurface)
       .meta(PhMeta::Description,
             "The MToon material whose outline this draws.");

@@ -33,21 +33,21 @@ public:
   PhExpressionsComponent3d &
   operator=(const PhExpressionsComponent3d &) = delete;
 
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
   // The device's Expressions sensor. Empty: its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
   // An expression's target, where it is not the one of the same name.
-  std::map<std::string, std::string> getTargets() const;
+  std::map<std::string, std::string> targets() const;
   void setTargets(const std::map<std::string, std::string> &targets);
   // How much of each expression shows: 0 none, 1 all of it.
-  double getWeight() const;
+  double weight() const;
   void setWeight(double weight);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   bool hasLiveContent() const override;
   void onUpdateContent() override;

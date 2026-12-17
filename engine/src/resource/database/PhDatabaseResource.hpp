@@ -52,40 +52,40 @@ public:
   PhDatabaseResource();
   ~PhDatabaseResource() override;
 
-  std::string getDriver() const;
+  std::string driver() const;
   void setDriver(const std::string &driver);
   // A file database's file (SQLite, DuckDB), as a project path.
-  std::string getFile() const;
+  std::string file() const;
   void setFile(const std::string &file);
-  PhDatabaseLocation getLocation() const;
+  PhDatabaseLocation location() const;
   void setLocation(PhDatabaseLocation location);
   // The file a file database opens: `file`, or its copy under the user data.
-  std::string getOpenedFile() const;
-  std::string getHost() const;
+  std::string openedFile() const;
+  std::string host() const;
   void setHost(const std::string &host);
   // 0: the driver's.
-  int getPort() const;
+  int port() const;
   void setPort(int port);
-  std::string getDatabase() const;
+  std::string database() const;
   void setDatabase(const std::string &database);
-  std::string getUser() const;
+  std::string user() const;
   void setUser(const std::string &user);
-  std::string getCredential() const;
+  std::string credential() const;
   void setCredential(const std::string &credential);
-  bool getReadOnly() const;
+  bool readOnly() const;
   void setReadOnly(bool readOnly);
-  std::map<std::string, std::string> getOptions() const;
+  std::map<std::string, std::string> options() const;
   void setOptions(const std::map<std::string, std::string> &options);
   // Seconds a blocking call waits for its answer before it stops the
   // statement.
-  double getTimeout() const;
+  double timeout() const;
   void setTimeout(double seconds);
   // Rows insert() holds while there is no connection, at most: past it the
   // oldest are dropped.
-  int getQueueLimit() const;
+  int queueLimit() const;
   void setQueueLimit(int rows);
 
-  std::string getDriverListStr() const;
+  std::string driverListStr() const;
 
   struct Outcome {
     bool ok = false;
@@ -126,7 +126,7 @@ public:
 
   std::vector<std::string> knownTables();
   std::vector<PhSqlColumn> knownColumns(const std::string &table);
-  std::string getTableListStr();
+  std::string tableListStr();
 
   // For scripts and the MCP tools: JSON in (an object of argument by name)
   // and JSON out (phSqlResultJson, or {"error"}).

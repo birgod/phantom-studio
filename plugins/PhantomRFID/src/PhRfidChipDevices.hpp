@@ -30,7 +30,7 @@ public:
 
   // The reader, as its finder names it ("054c:06c3/0876716", "/dev/ttyS0").
   // Empty takes the first one found.
-  std::string getReader() const {
+  std::string reader() const {
     std::lock_guard<std::mutex> lock(_mutex);
     return _reader;
   }
@@ -47,7 +47,7 @@ public:
   }
 
   // "id\tname" per line, for the property's dropdown (options_method).
-  std::string getReaderListStr() const {
+  std::string readerListStr() const {
     std::string list;
     for (const PhRfidReaderInfo &info : readers()) {
       if (!list.empty())
@@ -59,7 +59,7 @@ public:
 
 protected:
   std::unique_ptr<PhRfidReader> openReader() override {
-    std::string id = getReader();
+    std::string id = reader();
     if (id.empty()) {
       const auto found = readers();
       if (found.empty())
@@ -109,12 +109,12 @@ public:
   ~PhMfrc522ReaderResource() override;
 
   // The pin header: any device that offers pins.
-  PhRef<PhSensorSourceResource> getHeader() const;
+  PhRef<PhSensorSourceResource> header() const;
   void setHeader(PhRef<PhSensorSourceResource> header);
 
-  int getBus() const;
+  int bus() const;
   void setBus(int bus);
-  int getChipSelect() const;
+  int chipSelect() const;
   void setChipSelect(int chipSelect);
 
 protected:

@@ -23,10 +23,10 @@ void PhSetScanCameraCommand::execute() {
     PH_LOG_WARN("Set Scan Camera: that is not a camera in a 3D scene.");
     return;
   }
-  _previous = scanner->getScanCamera();
-  scanner->setScanCamera(node->getId());
-  _previousTarget = scanner->getAppliedTo();
-  scanner->setAppliedTo(target->getId());
+  _previous = scanner->scanCamera();
+  scanner->setScanCamera(node->id());
+  _previousTarget = scanner->appliedTo();
+  scanner->setAppliedTo(target->id());
   _done = true;
 }
 

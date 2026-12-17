@@ -42,7 +42,7 @@ namespace {
 void forEachContainer(PhGraphContainer &container,
                       const std::function<void(PhGraphContainer &)> &fn) {
   fn(container);
-  for (auto *node : container.getNodes())
+  for (auto *node : container.nodes())
     if (auto *group = dynamic_cast<PhContainerNode *>(node))
       forEachContainer(group->container(), fn);
 }
@@ -51,14 +51,14 @@ std::shared_ptr<PhGraphNode> constructGraphNode(const std::string &typeName) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
   if (!type || !base || type->isAbstract() || !type->isDerivedFrom(base) ||
-      type->getConstructorCount() == 0)
+      type->constructorCount() == 0)
     return nullptr;
 
   PhCreateResult result = type->tryCreate();
   if (!result.success)
     return nullptr;
 
-  std::shared_ptr<void> object = result.value.getObjectRef();
+  std::shared_ptr<void> object = result.value.objectRef();
   if (!object)
     return nullptr;
 
@@ -90,7 +90,7 @@ PhArchive::Format archiveFormatForName(const std::string &name) {
 bool isConstructibleGraphNodeType(PhTypeInfo *type) {
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
   return type && base && !type->isAbstract() && type->isDerivedFrom(base) &&
-         type->getConstructorCount() > 0;
+         type->constructorCount() > 0;
 }
 
 // Resolved through the base-class chain, so a node subclass inherits its
@@ -103,8 +103,8 @@ PhVariant portDescriptor(const PhGraphPort *port) {
   std::map<std::string, PhVariant> item;
   if (!port)
     return std::make_shared<std::map<std::string, PhVariant>>(std::move(item));
-  item["id"] = port->getId();
-  item["name"] = port->getName();
+  item["id"] = port->id();
+  item["name"] = port->name();
   item["dataType"] = port->dataType();
   item["direction"] =
       port->isInput() ? std::string("input") : std::string("output");
@@ -245,11 +245,11 @@ void PhGraph::removeNode(PhGraphNode *node) {
   detachNode(node); // dropped here -> deleted
 }
 
-std::vector<PhGraphNode *> PhGraph::getNodes() const {
-  return _impl->container.getNodes();
+std::vector<PhGraphNode *> PhGraph::nodes() const {
+  return _impl->container.nodes();
 }
 
-size_t PhGraph::getNodeCount() const { return _impl->container.getNodeCount(); }
+size_t PhGraph::nodeCount() const { return _impl->container.nodeCount(); }
 
 PhGraphNode *PhGraph::findNode(const std::string &id) const {
   return _impl->container.findNode(id);
@@ -283,36 +283,36 @@ PhObject *PhGraph::findObjectById(const std::string &id) const {
   return findPort(id);
 }
 
-std::vector<PhGraphNode *> PhGraph::getAllNodesRecursive() const {
+std::vector<PhGraphNode *> PhGraph::allNodesRecursive() const {
   std::vector<PhGraphNode *> out;
   forEachContainer(_impl->container, [&](PhGraphContainer &c) {
-    for (auto *n : c.getNodes())
+    for (auto *n : c.nodes())
       out.push_back(n);
   });
   return out;
 }
 
-std::vector<PhGraphConnection *> PhGraph::getAllConnectionsRecursive() const {
+std::vector<PhGraphConnection *> PhGraph::allConnectionsRecursive() const {
   std::vector<PhGraphConnection *> out;
   forEachContainer(_impl->container, [&](PhGraphContainer &c) {
-    for (auto *conn : c.getConnections())
+    for (auto *conn : c.connections())
       out.push_back(conn);
   });
   return out;
 }
 
-std::vector<std::string> PhGraph::getNodeTypeNames() const {
+std::vector<std::string> PhGraph::nodeTypeNames() const {
   std::vector<std::string> names;
-  for (auto *type : PhTypeRegistry::getAllTypes())
+  for (auto *type : PhTypeRegistry::allTypes())
     if (isConstructibleGraphNodeType(type))
-      names.push_back(type->getName());
+      names.push_back(type->name());
   std::ranges::sort(names);
   return names;
 }
 
-std::vector<PhVariant> PhGraph::getNodeTypeCatalog() const {
+std::vector<PhVariant> PhGraph::nodeTypeCatalog() const {
   std::vector<PhVariant> catalog;
-  for (const auto &typeName : getNodeTypeNames()) {
+  for (const auto &typeName : nodeTypeNames()) {
     auto description = describeNodeType(typeName);
     if (!description.empty())
       catalog.emplace_back(std::make_shared<std::map<std::string, PhVariant>>(
@@ -328,24 +328,23 @@ PhGraph::describeNodeType(const std::string &typeName) const {
   if (!isConstructibleGraphNodeType(type))
     return result;
 
-  result["typeName"] = type->getName();
+  result["typeName"] = type->name();
   result["category"] = nodeTypeCategory(type);
   result["abstract"] = type->isAbstract();
   result["constructible"] = true;
-  result["constructorCount"] =
-      static_cast<int64_t>(type->getConstructorCount());
+  result["constructorCount"] = static_cast<int64_t>(type->constructorCount());
 
   if (auto node = constructGraphNode(typeName)) {
-    result["name"] = node->getName();
-    result["inputCount"] = static_cast<int64_t>(node->getInputCount());
-    result["outputCount"] = static_cast<int64_t>(node->getOutputCount());
-    result["portCount"] = static_cast<int64_t>(node->getPortCount());
+    result["name"] = node->name();
+    result["inputCount"] = static_cast<int64_t>(node->inputCount());
+    result["outputCount"] = static_cast<int64_t>(node->outputCount());
+    result["portCount"] = static_cast<int64_t>(node->portCount());
     result["inputs"] = std::make_shared<std::vector<PhVariant>>(
-        portDescriptors(node->getInputs()));
+        portDescriptors(node->inputs()));
     result["outputs"] = std::make_shared<std::vector<PhVariant>>(
-        portDescriptors(node->getOutputs()));
+        portDescriptors(node->outputs()));
   } else {
-    result["name"] = type->getName();
+    result["name"] = type->name();
     result["inputCount"] = int64_t(0);
     result["outputCount"] = int64_t(0);
     result["portCount"] = int64_t(0);
@@ -393,17 +392,17 @@ void PhGraph::removeConnection(PhGraphConnection *conn) {
   _impl->container.removeConnection(conn);
 }
 
-std::vector<PhGraphConnection *> PhGraph::getConnections() const {
-  return _impl->container.getConnections();
+std::vector<PhGraphConnection *> PhGraph::connections() const {
+  return _impl->container.connections();
 }
 
-size_t PhGraph::getConnectionCount() const {
-  return _impl->container.getConnections().size();
+size_t PhGraph::connectionCount() const {
+  return _impl->container.connections().size();
 }
 
 PhGraphConnection *PhGraph::findConnection(const std::string &id) const {
-  for (auto *connection : getAllConnectionsRecursive())
-    if (connection && connection->getId() == id)
+  for (auto *connection : allConnectionsRecursive())
+    if (connection && connection->id() == id)
       return connection;
   return nullptr;
 }
@@ -483,14 +482,14 @@ PhVariant PhGraph::getOutputValueByNodeId(const std::string &nodeId,
 
 void PhGraph::rebindConnections() {
   forEachContainer(_impl->container, [&](PhGraphContainer &c) {
-    for (auto *node : c.getNodes())
+    for (auto *node : c.nodes())
       if (auto *group = dynamic_cast<PhContainerNode *>(node))
         group->rebindInterface();
-    for (auto *conn : c.getConnections()) {
+    for (auto *conn : c.connections()) {
       conn->setFromPort(findPort(conn->fromPortId()));
       conn->setToPort(findPort(conn->toPortId()));
     }
-    for (auto *node : c.getNodes())
+    for (auto *node : c.nodes())
       if (auto *part = dynamic_cast<PhGraphPartNode *>(node))
         part->dropAbsentPins();
   });
@@ -503,7 +502,7 @@ void PhGraph::setExecution(PhGraphExecution execution) {
     return;
   _impl->execution = execution;
   if (isStarted())
-    for (auto *node : _impl->container.getNodes()) {
+    for (auto *node : _impl->container.nodes()) {
       if (_impl->plays(*node) && !node->isStarted())
         node->startNode();
       else if (!_impl->plays(*node) && node->isStarted())
@@ -546,7 +545,7 @@ void PhGraph::process() {
   }
   // Open, it only listens: a trigger that takes events starts a run for each
   // (PhGraphNode::startRunFor) and fires nothing here.
-  for (auto *node : _impl->container.getNodes())
+  for (auto *node : _impl->container.nodes())
     if (node->isStarted() && node->startsRun() &&
         node->executionPolicy() == PhGraphExecutionPolicy::EveryFrame)
       node->process();
@@ -562,7 +561,7 @@ void PhGraph::refreshParts() {
   if (_impl->run)
     return;
   const auto refreshIn = [](auto &self, PhGraphContainer &container) -> void {
-    for (auto *node : container.getNodes()) {
+    for (auto *node : container.nodes()) {
       if (auto *part = dynamic_cast<PhGraphPartNode *>(node);
           part && part->refresh())
         continue;
@@ -574,8 +573,8 @@ void PhGraph::refreshParts() {
 }
 
 void PhGraph::forgetPulses(const PhGraphPort *port) {
-  if (auto *around = port->getNode()
-                         ? PhStartableNode::startableAround(*port->getNode())
+  if (auto *around = port->node()
+                         ? PhStartableNode::startableAround(*port->node())
                          : nullptr)
     around->executor().forgetPulses(port);
   else
@@ -606,11 +605,11 @@ double PhGraph::startMoment() { return _impl->executor.startMoment(); }
 std::string PhGraph::beginSession(const PhVariant &input,
                                   std::shared_ptr<PhGraphRun> run) {
   PhGraphInputNode *start = nullptr;
-  for (auto *node : _impl->container.getNodes())
+  for (auto *node : _impl->container.nodes())
     if (!start)
       start = dynamic_cast<PhGraphInputNode *>(node);
   const std::string why =
-      _impl->session.begin(start, input, getName(), nullptr, std::move(run));
+      _impl->session.begin(start, input, name(), nullptr, std::move(run));
   if (why.empty())
     start->startRun(input);
   return why;
@@ -624,12 +623,12 @@ void PhGraph::endSession(PhGraphRunState state, const std::string &why) {
 
 void PhGraph::processNode(PhGraphNode *node) {
   if (auto *input = dynamic_cast<PhGraphInputNode *>(node);
-      input && _impl->trial && input->getParent() == nullptr) {
+      input && _impl->trial && input->parent() == nullptr) {
     _impl->trial(phValueFromJson(input->sample()).value_or(PhVariant()));
     return;
   }
   if (node && _impl->execution == PhGraphExecution::OneShot && !_impl->run) {
-    if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
+    if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
         runs && node->startsRun())
       runs->startGraph(*this, *node);
     return;
@@ -645,7 +644,7 @@ void PhGraph::processNode(PhGraphNode *node) {
   if (PhContainerNode::apartAround(*node))
     return;
   if (auto *input = dynamic_cast<PhGraphInputNode *>(node);
-      input && !_impl->run && input->getParent() == nullptr) {
+      input && !_impl->run && input->parent() == nullptr) {
     input->startRun({}); // nothing else starts one that goes on
     return;
   }
@@ -668,7 +667,7 @@ int64_t PhGraph::processUntilIdle(int64_t maxTicks, int64_t sleepMilliseconds) {
   for (; ticks < maxTicks; ++ticks) {
     process();
 
-    if (std::ranges::none_of(getAllNodesRecursive(),
+    if (std::ranges::none_of(allNodesRecursive(),
                              &PhGraphNode::needsGraphTick)) {
       ++ticks;
       break;
@@ -700,24 +699,24 @@ const std::function<void()> &PhGraph::wake() const { return _impl->wake; }
 
 std::vector<PhObject *> PhGraph::collectObjects() const {
   std::vector<PhObject *> out;
-  for (auto *n : getAllNodesRecursive())
+  for (auto *n : allNodesRecursive())
     out.push_back(n);
   return out;
 }
 
 void PhGraph::onLoad() {
-  for (auto *n : _impl->container.getNodes())
+  for (auto *n : _impl->container.nodes())
     n->loadNode();
 }
 void PhGraph::onUnload() {
-  for (auto *n : _impl->container.getNodes())
+  for (auto *n : _impl->container.nodes())
     n->unloadNode();
 }
 void PhGraph::onStart() {
   _impl->executor.startOver();
   _impl->time = 0.0;
   _impl->frameIndex = 0;
-  for (auto *n : _impl->container.getNodes())
+  for (auto *n : _impl->container.nodes())
     if (_impl->plays(*n))
       n->startNode();
 }
@@ -764,20 +763,19 @@ void PhGraph::endGoingAndWait() {
 
 void PhGraph::onStop() {
   endGoingAndWait();
-  for (auto *n : _impl->container.getNodes())
+  for (auto *n : _impl->container.nodes())
     n->stopNode();
   _impl->executor.reset();
 }
 void PhGraph::onUpdate(double deltaTime) {
   if (!_impl->run)
-    if (auto *runs =
-            PhEngine::getInstance().findSubsystem<PhGraphRunServer>()) {
+    if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>()) {
       const uint64_t revision = runs->library().revision();
       if (_impl->partsWaiting || revision != _impl->partsRevision)
         refreshParts();
       _impl->partsRevision = revision;
     }
-  for (auto *n : _impl->container.getNodes())
+  for (auto *n : _impl->container.nodes())
     n->updateNode(deltaTime);
   _impl->time += deltaTime;
   if (_impl->execution == PhGraphExecution::OneShot && !_impl->run) {
@@ -788,7 +786,7 @@ void PhGraph::onUpdate(double deltaTime) {
       PhGraphFrameContext{deltaTime, _impl->time, _impl->frameIndex++});
   if (_impl->session.settle(deltaTime) &&
       _impl->session.info().state != PhGraphRunState::Failed)
-    PH_LOG_INFO("{} {} after {:.1f} s", getName(),
+    PH_LOG_INFO("{} {} after {:.1f} s", name(),
                 _impl->session.info().state == PhGraphRunState::Succeeded
                     ? "finished"
                     : "was stopped",
@@ -808,18 +806,18 @@ void PhGraph::recordAudioPreviews(double deltaTime) {
   // only a closed preview loses it.
   std::unordered_set<std::string> open;
   forEachContainer(_impl->container, [&](PhGraphContainer &c) {
-    for (auto *node : c.getNodes()) {
+    for (auto *node : c.nodes()) {
       if (!node->previewVisible())
         continue;
-      for (auto *port : node->getAllPorts()) {
+      for (auto *port : node->allPorts()) {
         if (port->isExec())
           continue;
         auto block = port->value().getAs<PhAudioBuffer>();
         if (block && block->isValid())
-          _impl->audioPreviews[port->getId()].append(block);
-        else if (!_impl->audioPreviews.contains(port->getId()))
+          _impl->audioPreviews[port->id()].append(block);
+        else if (!_impl->audioPreviews.contains(port->id()))
           continue;
-        open.insert(port->getId());
+        open.insert(port->id());
       }
     }
   });
@@ -849,22 +847,19 @@ PH_REGISTRATION {
             "has each event (a call, a mail, a press of a trigger) run a copy "
             "of it of its own to its end, many at once. A Graph has none: what "
             "plays it decides.")
-      .readonly_property("nodes", &PhGraph::getNodes)
-      .readonly_property("nodeCount",
-                         [](const PhGraph &g) {
-                           return static_cast<int64_t>(g.getNodeCount());
-                         })
-      .readonly_property("allNodes", &PhGraph::getAllNodesRecursive)
-      .readonly_property("connections", &PhGraph::getConnections)
+      .readonly_property("nodes", &PhGraph::nodes)
+      .readonly_property(
+          "nodeCount",
+          [](const PhGraph &g) { return static_cast<int64_t>(g.nodeCount()); })
+      .readonly_property("allNodes", &PhGraph::allNodesRecursive)
+      .readonly_property("connections", &PhGraph::connections)
       .readonly_property("connectionCount",
                          [](const PhGraph &g) {
-                           return static_cast<int64_t>(g.getConnectionCount());
+                           return static_cast<int64_t>(g.connectionCount());
                          })
-      .readonly_property("allConnections", &PhGraph::getAllConnectionsRecursive)
-      .readonly_property("nodeTypeNames", &PhGraph::getNodeTypeNames)
-      .readonly_property("nodeTypeCatalog", &PhGraph::getNodeTypeCatalog)
-      .method("getNodeTypeNames", &PhGraph::getNodeTypeNames)
-      .method("getNodeTypeCatalog", &PhGraph::getNodeTypeCatalog)
+      .readonly_property("allConnections", &PhGraph::allConnectionsRecursive)
+      .readonly_property("nodeTypeNames", &PhGraph::nodeTypeNames)
+      .readonly_property("nodeTypeCatalog", &PhGraph::nodeTypeCatalog)
       .method("describeNodeType", &PhGraph::describeNodeType)
       .params({"typeName"})
       .method("createNode", &PhGraph::createNode)

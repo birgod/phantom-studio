@@ -310,7 +310,7 @@ struct PhAxisCameraResource::Impl {
   }
 
   // ── The picture ──────────────────────────────────────────────────────────
-  PhStatus &status() const { return owner->status(); }
+  PhStatus &statusReporter() const { return owner->statusReporter(); }
 
   // Until stopped, a setting changes, or `seconds` pass.
   void pause(std::stop_token stop, double seconds) {
@@ -349,17 +349,17 @@ struct PhAxisCameraResource::Impl {
   void receiveH264(std::stop_token stop, const Settings &s, uint64_t made,
                    const std::string &name) {
     PhMediaDecoder decoder;
-    status().info("Opening " + name + "'s H.264 at " + s.host + ":" +
-                  std::to_string(s.rtspPort) + "...");
+    statusReporter().info("Opening " + name + "'s H.264 at " + s.host + ":" +
+                          std::to_string(s.rtspPort) + "...");
     if (!decoder.open(rtspUrlOf(s, phAxisPassword(s.user, s.host)), true,
                       false)) {
-      status().error("The camera's RTSP stream does not open: " +
-                     decoder.lastError());
+      statusReporter().error("The camera's RTSP stream does not open: " +
+                             decoder.lastError());
       owner->setStreaming(false);
       pause(stop, 2.0);
       return;
     }
-    status().ok("Receiving H.264 from " + name + " at " + s.host + ".");
+    statusReporter().ok("Receiving H.264 from " + name + " at " + s.host + ".");
     while (!stop.stop_requested() && generation == made) {
       auto picture = decoder.readVideoFrame();
       if (!picture)
@@ -370,8 +370,8 @@ struct PhAxisCameraResource::Impl {
     owner->setStreaming(false);
     if (stop.stop_requested() || generation != made)
       return;
-    status().warning("The RTSP stream from " + s.host +
-                     " ended; trying again.");
+    statusReporter().warning("The RTSP stream from " + s.host +
+                             " ended; trying again.");
     pause(stop, 1.0);
   }
 
@@ -385,7 +385,7 @@ struct PhAxisCameraResource::Impl {
         made = generation;
       }
       if (s.host.empty()) {
-        status().info("Set the camera's host.");
+        statusReporter().info("Set the camera's host.");
         pause(stop, 1.0);
         continue;
       }
@@ -394,12 +394,13 @@ struct PhAxisCameraResource::Impl {
       // Short, so a camera gone quiet is noticed, and stopping is not held up
       // by a read that waits.
       client.setTimeouts(2, 3);
-      status().info("Connecting to " + s.host + "...");
+      statusReporter().info("Connecting to " + s.host + "...");
       const auto info = client.deviceInfo();
       if (!info) {
-        status().error(!client.problem().empty()
-                           ? client.problem()
-                           : "The camera at " + s.host + " does not answer.");
+        statusReporter().error(!client.problem().empty()
+                                   ? client.problem()
+                                   : "The camera at " + s.host +
+                                         " does not answer.");
         owner->setStreaming(false);
         pause(stop, 2.0);
         continue;
@@ -431,7 +432,8 @@ struct PhAxisCameraResource::Impl {
 
       PhAxisMjpegParser parser(
           [&](std::string_view jpeg) { publish(jpeg, s.horizontalFov); });
-      status().ok("Receiving Motion JPEG from " + name + " at " + s.host + ".");
+      statusReporter().ok("Receiving Motion JPEG from " + name + " at " +
+                          s.host + ".");
       const int answered =
           client.stream(videoUriOf(s), [&](const char *data, size_t size) {
             if (stop.stop_requested() || generation != made)
@@ -445,15 +447,16 @@ struct PhAxisCameraResource::Impl {
       if (generation != made)
         continue; // new settings: at once
       if (answered == 401)
-        status().error(client.problem().empty()
-                           ? "The camera refused the user and password."
-                           : client.problem());
+        statusReporter().error(client.problem().empty()
+                                   ? "The camera refused the user and password."
+                                   : client.problem());
       else if (answered == 0 || answered == 200)
-        status().warning("The connection to " + s.host +
-                         " dropped; trying again.");
+        statusReporter().warning("The connection to " + s.host +
+                                 " dropped; trying again.");
       else
-        status().error("The camera answered the picture's request with HTTP " +
-                       std::to_string(answered) + ".");
+        statusReporter().error(
+            "The camera answered the picture's request with HTTP " +
+            std::to_string(answered) + ".");
       pause(stop, 1.0);
     }
   }
@@ -500,7 +503,7 @@ void PhAxisCameraResource::onDisable() {
   _impl->stopLens();
   setStreaming(false);
   // What it was told is not what it is doing when it is next used.
-  for (const auto &actuator : getActuators())
+  for (const auto &actuator : actuators())
     actuator->reset();
   PhDeviceResource::onDisable();
 }
@@ -522,18 +525,17 @@ void PhAxisCameraResource::onDisable() {
     wakeWorker();                                                              \
     notifyPropertyChanged(name);                                               \
   }
-PH_AXIS_SETTING(int, getPort, setPort, port, "port",
+PH_AXIS_SETTING(int, port, setPort, port, "port", std::clamp(value, 1, 65535))
+PH_AXIS_SETTING(PhAxisStream, stream, setStream, stream, "stream", value)
+PH_AXIS_SETTING(int, rtspPort, setRtspPort, rtspPort, "rtspPort",
                 std::clamp(value, 1, 65535))
-PH_AXIS_SETTING(PhAxisStream, getStream, setStream, stream, "stream", value)
-PH_AXIS_SETTING(int, getRtspPort, setRtspPort, rtspPort, "rtspPort",
-                std::clamp(value, 1, 65535))
-PH_AXIS_SETTING(int, getFrameRate, setFrameRate, fps, "frameRate",
+PH_AXIS_SETTING(int, frameRate, setFrameRate, fps, "frameRate",
                 std::clamp(value, 0, 60))
-PH_AXIS_SETTING(int, getCompression, setCompression, compression, "compression",
+PH_AXIS_SETTING(int, compression, setCompression, compression, "compression",
                 std::clamp(value, -1, 100))
-PH_AXIS_SETTING(int, getChannel, setChannel, channel, "channel",
+PH_AXIS_SETTING(int, channel, setChannel, channel, "channel",
                 std::max(value, 1))
-PH_AXIS_SETTING(float, getHorizontalFov, setHorizontalFov, horizontalFov,
+PH_AXIS_SETTING(float, horizontalFov, setHorizontalFov, horizontalFov,
                 "horizontalFov", std::clamp(value, 1.0f, 179.0f))
 #undef PH_AXIS_SETTING
 
@@ -553,12 +555,12 @@ PH_AXIS_SETTING(float, getHorizontalFov, setHorizontalFov, horizontalFov,
     wakeWorker();                                                              \
     notifyPropertyChanged(name);                                               \
   }
-PH_AXIS_TEXT(getHost, setHost, host, "host")
-PH_AXIS_TEXT(getUser, setUser, user, "user")
-PH_AXIS_TEXT(getResolution, setResolution, resolution, "resolution")
+PH_AXIS_TEXT(host, setHost, host, "host")
+PH_AXIS_TEXT(user, setUser, user, "user")
+PH_AXIS_TEXT(resolution, setResolution, resolution, "resolution")
 #undef PH_AXIS_TEXT
 
-float PhAxisCameraResource::getZoom() const {
+float PhAxisCameraResource::zoom() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->settings.zoom;
 }
@@ -581,7 +583,7 @@ void PhAxisCameraResource::setZoom(float magnification) {
   notifyPropertyChanged("zoom");
 }
 
-bool PhAxisCameraResource::getFocusAfterZoom() const {
+bool PhAxisCameraResource::focusAfterZoom() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->settings.focusAfterZoom;
 }
@@ -599,36 +601,36 @@ void PhAxisCameraResource::autofocus() {
   _impl->commandLens([](LensCommand &c) { c.autofocus = true; });
 }
 
-float PhAxisCameraResource::getMaxZoom() const {
+float PhAxisCameraResource::maxZoom() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lensKnown ? _impl->optics.maxMagnification : 0.0f;
 }
-float PhAxisCameraResource::getCurrentZoom() const {
+float PhAxisCameraResource::currentZoom() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lensKnown ? _impl->optics.magnification : 0.0f;
 }
-float PhAxisCameraResource::getCurrentFocus() const {
+float PhAxisCameraResource::currentFocus() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lensKnown ? _impl->optics.focusPosition : -1.0f;
 }
-std::string PhAxisCameraResource::getLensProblem() const {
+std::string PhAxisCameraResource::lensProblem() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lensProblem;
 }
 
-std::string PhAxisCameraResource::getModel() const {
+std::string PhAxisCameraResource::model() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->model;
 }
-std::string PhAxisCameraResource::getFirmware() const {
+std::string PhAxisCameraResource::firmware() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->firmware;
 }
-std::string PhAxisCameraResource::getSerial() const {
+std::string PhAxisCameraResource::serial() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->serial;
 }
-uint64_t PhAxisCameraResource::getFrameCount() const { return _impl->frames; }
+uint64_t PhAxisCameraResource::frameCount() const { return _impl->frames; }
 
 std::string PhAxisCameraResource::videoUri() const {
   std::lock_guard lock(_impl->mutex);
@@ -650,61 +652,61 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#ffcc33")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .property("host", &PhAxisCameraResource::getHost,
+      .property("host", &PhAxisCameraResource::host,
                 &PhAxisCameraResource::setHost)
       .meta(PhMeta::Description,
             "The camera's address (\"10.10.10.2\") or host name.")
-      .property("port", &PhAxisCameraResource::getPort,
+      .property("port", &PhAxisCameraResource::port,
                 &PhAxisCameraResource::setPort)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
-      .property("user", &PhAxisCameraResource::getUser,
+      .property("user", &PhAxisCameraResource::user,
                 &PhAxisCameraResource::setUser)
       .meta(PhMeta::Description,
             "The camera's user. Its password is in the AXIS settings under "
             "\"user@host\" (or \"host\"), never in the project.")
-      .property("stream", &PhAxisCameraResource::getStream,
+      .property("stream", &PhAxisCameraResource::stream,
                 &PhAxisCameraResource::setStream)
       .meta(PhMeta::Description,
             "MJPEG: Motion JPEG over HTTP, each picture whole. H264: H.264 "
             "over RTSP, a tenth of the bytes, decoded here (on the GPU where "
             "it can be) -- for 1080p from several cameras over Wi-Fi.")
-      .property("rtspPort", &PhAxisCameraResource::getRtspPort,
+      .property("rtspPort", &PhAxisCameraResource::rtspPort,
                 &PhAxisCameraResource::setRtspPort)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description,
             "The camera's RTSP port, for H264: 554 unless changed on it.")
-      .property("resolution", &PhAxisCameraResource::getResolution,
+      .property("resolution", &PhAxisCameraResource::resolution,
                 &PhAxisCameraResource::setResolution)
       .meta(PhMeta::Description,
             "\"1920x1080\", as the camera lists them; empty is its default.")
-      .property("frameRate", &PhAxisCameraResource::getFrameRate,
+      .property("frameRate", &PhAxisCameraResource::frameRate,
                 &PhAxisCameraResource::setFrameRate)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 60)
       .meta(PhMeta::Description,
             "Pictures a second asked of the camera; 0 is as many as it "
             "sends.")
-      .property("compression", &PhAxisCameraResource::getCompression,
+      .property("compression", &PhAxisCameraResource::compression,
                 &PhAxisCameraResource::setCompression)
       .meta(PhMeta::Min, -1)
       .meta(PhMeta::Max, 100)
       .meta(PhMeta::Description,
             "JPEG compression, 0 (best) to 100 (smallest); -1 is the "
             "camera's. Higher sends less over the network.")
-      .property("channel", &PhAxisCameraResource::getChannel,
+      .property("channel", &PhAxisCameraResource::channel,
                 &PhAxisCameraResource::setChannel)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "Which video source, for a camera with several; 1 otherwise.")
-      .property("horizontalFov", &PhAxisCameraResource::getHorizontalFov,
+      .property("horizontalFov", &PhAxisCameraResource::horizontalFov,
                 &PhAxisCameraResource::setHorizontalFov)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Horizontal field of view in degrees, from the data sheet at the "
             "zoom set: the frames' intrinsics.")
-      .property("zoom", &PhAxisCameraResource::getZoom,
+      .property("zoom", &PhAxisCameraResource::zoom,
                 &PhAxisCameraResource::setZoom)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.1)
@@ -713,7 +715,7 @@ PH_REGISTRATION {
             "For a motorised lens: the magnification to put it at, 1 (its "
             "widest) to Max Zoom, whenever the camera is connected -- the "
             "framing, kept with the project. 0 leaves the lens where it is.")
-      .property("focusAfterZoom", &PhAxisCameraResource::getFocusAfterZoom,
+      .property("focusAfterZoom", &PhAxisCameraResource::focusAfterZoom,
                 &PhAxisCameraResource::setFocusAfterZoom)
       .meta(PhMeta::Description,
             "Search for the focus once the zoom has moved.")
@@ -721,27 +723,27 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Autofocus")
       .meta(PhMeta::Description,
             "Has the camera search for the focus now (a motorised lens).")
-      .readonly_property("maxZoom", &PhAxisCameraResource::getMaxZoom)
+      .readonly_property("maxZoom", &PhAxisCameraResource::maxZoom)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The lens's longest magnification, once read; 0 until then.")
-      .readonly_property("currentZoom", &PhAxisCameraResource::getCurrentZoom)
+      .readonly_property("currentZoom", &PhAxisCameraResource::currentZoom)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The magnification the lens is at, read every two seconds while "
             "in use.")
-      .readonly_property("currentFocus", &PhAxisCameraResource::getCurrentFocus)
+      .readonly_property("currentFocus", &PhAxisCameraResource::currentFocus)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The focus, 0 to 1 as the camera counts it; -1 until read.")
-      .readonly_property("lensProblem", &PhAxisCameraResource::getLensProblem)
+      .readonly_property("lensProblem", &PhAxisCameraResource::lensProblem)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Why the last lens request did not go through; empty when it "
             "did.")
-      .readonly_property("model", &PhAxisCameraResource::getModel)
-      .readonly_property("firmware", &PhAxisCameraResource::getFirmware)
+      .readonly_property("model", &PhAxisCameraResource::model)
+      .readonly_property("firmware", &PhAxisCameraResource::firmware)
       .meta(PhMeta::Description, "AXIS OS version, as the camera reports it.")
-      .readonly_property("serial", &PhAxisCameraResource::getSerial)
-      .readonly_property("frameCount", &PhAxisCameraResource::getFrameCount);
+      .readonly_property("serial", &PhAxisCameraResource::serial)
+      .readonly_property("frameCount", &PhAxisCameraResource::frameCount);
 }

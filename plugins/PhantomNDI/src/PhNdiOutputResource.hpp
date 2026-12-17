@@ -25,12 +25,12 @@ public:
   // What receivers see this called. Empty means the asset's own name, so a
   // stream is named by naming the asset and nothing has to be typed twice.
   void setStreamName(const std::string &name);
-  std::string getStreamName() const;
+  std::string streamName() const;
 
   // The size frames go out at. Not the surface's: a 4K canvas may legitimately
   // be sent at 1080, and the compositor scales into whatever this asks for.
   void setResolution(const PhVector2i &resolution);
-  PhVector2i getResolution() const { return _resolution; }
+  PhVector2i resolution() const { return _resolution; }
 
 private:
   std::string _streamName;

@@ -48,7 +48,7 @@ TEST(PhImageGraphTest, LoadFlowsToPreview) {
   load->setPath(path);
   EXPECT_EQ(load->executionPolicy(), PhGraphExecutionPolicy::OnInputChanged);
 
-  scene.graph().connect(load->getOutputs()[0], preview->getInputs()[0]);
+  scene.graph().connect(load->outputs()[0], preview->inputs()[0]);
   scene.graph().process();
 
   ASSERT_TRUE(preview->hasImage());
@@ -56,8 +56,8 @@ TEST(PhImageGraphTest, LoadFlowsToPreview) {
   EXPECT_EQ(preview->imageHeight(), 5);
 
   // width/height number outputs carry the geometry too.
-  EXPECT_EQ(load->getOutputs()[1]->value().toInt64(), 7);
-  EXPECT_EQ(load->getOutputs()[2]->value().toInt64(), 5);
+  EXPECT_EQ(load->outputs()[1]->value().toInt64(), 7);
+  EXPECT_EQ(load->outputs()[2]->value().toInt64(), 5);
 
   std::filesystem::remove(path);
 }
@@ -69,11 +69,11 @@ TEST(PhImageGraphTest, EmptyPathYieldsNoImage) {
   auto *preview = static_cast<PhImagePreviewNode *>(
       scene.graph().addNode(std::make_shared<PhImagePreviewNode>()));
 
-  scene.graph().connect(load->getOutputs()[0], preview->getInputs()[0]);
+  scene.graph().connect(load->outputs()[0], preview->inputs()[0]);
   scene.graph().process();
 
   EXPECT_FALSE(preview->hasImage());
-  EXPECT_EQ(load->getOutputs()[1]->value().toInt64(), 0);
+  EXPECT_EQ(load->outputs()[1]->value().toInt64(), 0);
 }
 
 TEST(PhImageGraphTest, LoadResizeConvertChain) {
@@ -94,9 +94,9 @@ TEST(PhImageGraphTest, LoadResizeConvertChain) {
   resize->setHeight(8);
   convert->setTargetFormat(PhPixelFormat::R8);
 
-  scene.graph().connect(load->getOutputs()[0], resize->getInputs()[0]);
-  scene.graph().connect(resize->getOutputs()[0], convert->getInputs()[0]);
-  scene.graph().connect(convert->getOutputs()[0], preview->getInputs()[0]);
+  scene.graph().connect(load->outputs()[0], resize->inputs()[0]);
+  scene.graph().connect(resize->outputs()[0], convert->inputs()[0]);
+  scene.graph().connect(convert->outputs()[0], preview->inputs()[0]);
   scene.graph().process();
 
   ASSERT_TRUE(preview->hasImage());
@@ -115,12 +115,12 @@ TEST(PhImageGraphTest, ImageTextureLivePush) {
   img->fill(1, 2, 3, 255);
   tex->pushImage(img);
   EXPECT_TRUE(tex->isLive());
-  EXPECT_EQ(tex->getImage(), nullptr); // not swapped in until update()
+  EXPECT_EQ(tex->image(), nullptr); // not swapped in until update()
 
   tex->update(); // owner-thread swap (+ GPU upload no-op without device)
-  ASSERT_TRUE(tex->getImage());
-  EXPECT_EQ(tex->getImage()->width(), 3);
-  EXPECT_EQ(tex->getImage()->height(), 2);
+  ASSERT_TRUE(tex->image());
+  EXPECT_EQ(tex->image()->width(), 3);
+  EXPECT_EQ(tex->image()->height(), 2);
 }
 
 TEST(PhImageGraphTest, LoadToTextureNodeBridges) {
@@ -136,13 +136,13 @@ TEST(PhImageGraphTest, LoadToTextureNodeBridges) {
   load->setPath(path);
   toTex->setTexture(PhRef<PhTextureResource>(tex));
 
-  scene.graph().connect(load->getOutputs()[0], toTex->getInputs()[0]);
+  scene.graph().connect(load->outputs()[0], toTex->inputs()[0]);
   scene.graph().process();
 
   tex->update();
-  ASSERT_TRUE(tex->getImage());
-  EXPECT_EQ(tex->getImage()->width(), 9);
-  EXPECT_EQ(tex->getImage()->height(), 4);
+  ASSERT_TRUE(tex->image());
+  EXPECT_EQ(tex->image()->width(), 9);
+  EXPECT_EQ(tex->image()->height(), 4);
 
   std::filesystem::remove(path);
 }
@@ -154,12 +154,12 @@ TEST(PhImageGraphTest, VideoFrameNodeNoPlayerIsSafe) {
   auto *preview = static_cast<PhImagePreviewNode *>(
       scene.graph().addNode(std::make_shared<PhImagePreviewNode>()));
   EXPECT_EQ(video->executionPolicy(), PhGraphExecutionPolicy::EveryFrame);
-  scene.graph().connect(video->getOutputs()[0], preview->getInputs()[0]);
+  scene.graph().connect(video->outputs()[0], preview->inputs()[0]);
   scene.graph().process();
 
   EXPECT_FALSE(preview->hasImage());
-  EXPECT_FALSE(video->getOutputs()[1]->value().toBool());   // playing
-  EXPECT_EQ(video->getOutputs()[2]->value().toDouble(), 0); // position
+  EXPECT_FALSE(video->outputs()[1]->value().toBool());   // playing
+  EXPECT_EQ(video->outputs()[2]->value().toDouble(), 0); // position
 }
 
 TEST(PhImageGraphTest, ToBase64Encodes) {
@@ -172,12 +172,12 @@ TEST(PhImageGraphTest, ToBase64Encodes) {
       scene.graph().addNode(std::make_shared<PhImageToBase64Node>()));
   load->setPath(path);
 
-  scene.graph().connect(load->getOutputs()[0], b64->getInputs()[0]);
+  scene.graph().connect(load->outputs()[0], b64->inputs()[0]);
   scene.graph().process();
 
-  const std::string base64 = b64->getOutputs()[0]->value().toString();
-  const std::string mediaType = b64->getOutputs()[1]->value().toString();
-  const std::string dataUri = b64->getOutputs()[2]->value().toString();
+  const std::string base64 = b64->outputs()[0]->value().toString();
+  const std::string mediaType = b64->outputs()[1]->value().toString();
+  const std::string dataUri = b64->outputs()[2]->value().toString();
   EXPECT_FALSE(base64.empty());
   EXPECT_EQ(mediaType, "image/png");
   EXPECT_EQ(dataUri.rfind("data:image/png;base64,", 0), 0u);
@@ -202,20 +202,20 @@ TEST(PhImageGraphTest, SaveWritesFileOnTrigger) {
   load->setPath(srcPath);
   save->setPath(outPath);
 
-  ASSERT_TRUE(save->getInputs()[0]->isExec());
-  ASSERT_TRUE(save->getInputs()[1]->isData());
-  scene.graph().connect(trigger->getOutputs()[0], save->getInputs()[0]);
-  scene.graph().connect(load->getOutputs()[0], save->getInputs()[1]);
+  ASSERT_TRUE(save->inputs()[0]->isExec());
+  ASSERT_TRUE(save->inputs()[1]->isData());
+  scene.graph().connect(trigger->outputs()[0], save->inputs()[0]);
+  scene.graph().connect(load->outputs()[0], save->inputs()[1]);
   scene.start();
   scene.update(0.016);
   scene.stop();
 
-  EXPECT_TRUE(save->getOutputs()[0]->value().toBool());
-  ASSERT_GT(save->getOutputs().size(), 2u);
-  EXPECT_TRUE(save->getOutputs()[1]->isExec());
-  EXPECT_TRUE(save->getOutputs()[2]->isExec());
-  EXPECT_EQ(save->getOutputs()[1]->value().toInteger(), 1);
-  EXPECT_FALSE(save->getOutputs()[2]->value().isValid());
+  EXPECT_TRUE(save->outputs()[0]->value().toBool());
+  ASSERT_GT(save->outputs().size(), 2u);
+  EXPECT_TRUE(save->outputs()[1]->isExec());
+  EXPECT_TRUE(save->outputs()[2]->isExec());
+  EXPECT_EQ(save->outputs()[1]->value().toInteger(), 1);
+  EXPECT_FALSE(save->outputs()[2]->value().isValid());
   EXPECT_TRUE(std::filesystem::exists(outPath));
 
   // The written file is a valid, reloadable image.
@@ -240,17 +240,17 @@ TEST(PhImageGraphTest, SaveFailedExecPulsesOnMissingImage) {
       scene.graph().addNode(std::make_shared<PhImageSaveNode>()));
   save->setPath(outPath);
 
-  scene.graph().connect(trigger->getOutputs()[0], save->getInputs()[0]);
+  scene.graph().connect(trigger->outputs()[0], save->inputs()[0]);
   scene.start();
   scene.update(0.016);
   scene.stop();
 
-  EXPECT_FALSE(save->getOutputs()[0]->value().toBool());
-  ASSERT_GT(save->getOutputs().size(), 2u);
-  EXPECT_TRUE(save->getOutputs()[1]->isExec());
-  EXPECT_TRUE(save->getOutputs()[2]->isExec());
-  EXPECT_EQ(save->getOutputs()[1]->value().toInteger(), 0);
-  EXPECT_EQ(save->getOutputs()[2]->value().toInteger(), 1);
+  EXPECT_FALSE(save->outputs()[0]->value().toBool());
+  ASSERT_GT(save->outputs().size(), 2u);
+  EXPECT_TRUE(save->outputs()[1]->isExec());
+  EXPECT_TRUE(save->outputs()[2]->isExec());
+  EXPECT_EQ(save->outputs()[1]->value().toInteger(), 0);
+  EXPECT_EQ(save->outputs()[2]->value().toInteger(), 1);
   EXPECT_FALSE(std::filesystem::exists(outPath));
 
   std::filesystem::remove(outPath);
@@ -270,7 +270,7 @@ TEST(PhImageGraphTest, TextureSourceEmitsResourceImage) {
   source->setTexture(PhRef<PhTextureResource>(tex));
   EXPECT_EQ(source->executionPolicy(), PhGraphExecutionPolicy::EveryFrame);
 
-  scene.graph().connect(source->getOutputs()[0], preview->getInputs()[0]);
+  scene.graph().connect(source->outputs()[0], preview->inputs()[0]);
   scene.graph().process();
 
   ASSERT_TRUE(preview->hasImage());
@@ -283,7 +283,7 @@ TEST(PhImageGraphTest, TextureSourceNoTextureIsSafe) {
   auto *source = static_cast<PhTextureSourceNode *>(
       scene.graph().addNode(std::make_shared<PhTextureSourceNode>()));
   scene.graph().process();
-  EXPECT_EQ(source->getOutputs()[0]->value().getAs<PhImage>(), nullptr);
+  EXPECT_EQ(source->outputs()[0]->value().getAs<PhImage>(), nullptr);
 }
 
 TEST(PhImageGraphTest, BadPathYieldsNoImage) {
@@ -293,5 +293,5 @@ TEST(PhImageGraphTest, BadPathYieldsNoImage) {
   load->setPath("/nonexistent/does-not-exist.png");
   scene.graph().process();
 
-  EXPECT_EQ(load->getOutputs()[0]->value().getAs<PhImage>(), nullptr);
+  EXPECT_EQ(load->outputs()[0]->value().getAs<PhImage>(), nullptr);
 }

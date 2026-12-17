@@ -63,7 +63,7 @@ PhSceneCompositeArchive::instantiateLayer(const PhArchive &node) {
 
 PhArchive
 PhSceneCompositeArchive::saveComponent(const PhLayerComponent &component) {
-  PhTypeInfo *type = component.getTypeInfo();
+  PhTypeInfo *type = component.typeInfo();
   if (!type)
     return {};
   PhArchiveRefResolver refs = makeResolver(nullptr);
@@ -77,8 +77,8 @@ PhSceneCompositeArchive::instantiateComponent(const PhArchive &component) {
   PhIdRemap::freshen(fresh);
   PhArchiveRefResolver refs = makeResolver(nullptr);
   PhVariant created = PhReflectionArchive::create(fresh, &refs);
-  auto object = created.getObjectRef();
-  PhTypeInfo *type = PhTypeRegistry::getType(&created.getTypeInfo());
+  auto object = created.objectRef();
+  PhTypeInfo *type = PhTypeRegistry::getType(&created.typeInfo());
   void *base =
       object && type
           ? PhTypeChain::upcast(
@@ -92,15 +92,14 @@ PhSceneCompositeArchive::instantiateComponent(const PhArchive &component) {
 
 PhArchive PhSceneCompositeArchive::saveScene(const PhSceneComposite &scene) {
   return PhSceneNodeArchive::saveScene(
-      scene, PhTypeRegistry::getType<PhSceneComposite>(),
-      *scene.getRootLayer());
+      scene, PhTypeRegistry::getType<PhSceneComposite>(), *scene.rootLayer());
 }
 
 bool PhSceneCompositeArchive::loadScene(PhSceneComposite &scene,
                                         const PhArchive &node,
                                         PhAssetServer *as) {
   return PhSceneNodeArchive::loadScene(
-      scene, PhTypeRegistry::getType<PhSceneComposite>(), *scene.getRootLayer(),
+      scene, PhTypeRegistry::getType<PhSceneComposite>(), *scene.rootLayer(),
       node, makeLayer, nullptr, as);
 }
 

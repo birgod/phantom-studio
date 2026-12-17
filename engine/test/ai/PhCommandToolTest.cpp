@@ -28,7 +28,7 @@ struct CommandToolFixture {
   std::string path = "scenes/commands.scene";
 
   CommandToolFixture() {
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     if (!engine.findSubsystem<PhSceneServer>())
       engine.registerSubsystem(std::make_unique<PhSceneServer>());
     if (!engine.findSubsystem<PhCommandServer>())
@@ -59,15 +59,15 @@ struct CommandToolFixture {
   }
 
   PhContainerNode *firstGroup() const {
-    for (auto *node : graph->graph().getNodes())
+    for (auto *node : graph->graph().nodes())
       if (auto *group = dynamic_cast<PhContainerNode *>(node))
         return group;
     return nullptr;
   }
 
   PhNode3d *childNamed(const std::string &name) const {
-    for (auto *child : scene->getRootNode()->getChildren())
-      if (child->getName() == name)
+    for (auto *child : scene->rootNode()->children())
+      if (child->name() == name)
         return child;
     return nullptr;
   }
@@ -77,7 +77,7 @@ struct CommandToolFixture {
 
 TEST(PhCommandTool, CreatesAndUndoesThroughTheCommandItNames) {
   CommandToolFixture f;
-  const std::string rootId = f.scene->getRootNode()->getId();
+  const std::string rootId = f.scene->rootNode()->id();
 
   f.catalog.call(
       "command_execute",
@@ -93,8 +93,8 @@ TEST(PhCommandTool, CreatesAndUndoesThroughTheCommandItNames) {
       "command_execute",
       Json::object(
           {{"type", "AddComponentCommand"},
-           {"kwargs", Json::object({{"node", made->getId()}, // a plain id
-                                                             // works too
+           {"kwargs", Json::object({{"node", made->id()}, // a plain id
+                                                          // works too
                                     {"componentType", "LightComponent3d"}})}}));
   EXPECT_NE(made->getComponent<PhLightComponent3d>(), nullptr);
 
@@ -121,7 +121,7 @@ TEST(PhCommandTool, CreatesAndUndoesThroughTheCommandItNames) {
 TEST(PhCommandTool, CarriesEnumsListsAndDefaultsIntoGraphCommands) {
   CommandToolFixture f;
   PhGraphScene *graph = f.openGraph();
-  const std::string graphId = graph->getId();
+  const std::string graphId = graph->id();
 
   for (int i = 0; i < 2; ++i)
     f.catalog.call(
@@ -129,10 +129,10 @@ TEST(PhCommandTool, CarriesEnumsListsAndDefaultsIntoGraphCommands) {
         Json::object({{"type", "CreateGraphNodeCommand"},
                       {"kwargs", Json::object({{"graph", graphId},
                                                {"nodeType", "MathNode"}})}}));
-  ASSERT_EQ(graph->graph().getNodes().size(), 2u);
+  ASSERT_EQ(graph->graph().nodes().size(), 2u);
 
-  const std::string firstId = graph->graph().getNodes()[0]->getId();
-  const std::string secondId = graph->graph().getNodes()[1]->getId();
+  const std::string firstId = graph->graph().nodes()[0]->id();
+  const std::string secondId = graph->graph().nodes()[1]->id();
 
   f.catalog.call(
       "command_execute",
@@ -155,7 +155,7 @@ TEST(PhCommandTool, CarriesEnumsListsAndDefaultsIntoGraphCommands) {
       "command_execute",
       Json::object({{"type", "AddGroupSlotCommand"},
                     {"kwargs", Json::object({{"graph", graphId},
-                                             {"groupId", group->getId()},
+                                             {"groupId", group->id()},
                                              {"direction", "Input"},
                                              {"name", "amount"}})}}));
 
@@ -170,12 +170,12 @@ TEST(PhCommandTool, CarriesEnumsListsAndDefaultsIntoGraphCommands) {
   EXPECT_TRUE(group->interfaceSlots().empty());
   f.commands->undo();
   EXPECT_EQ(f.firstGroup(), nullptr);
-  EXPECT_EQ(graph->graph().getNodes().size(), 2u);
+  EXPECT_EQ(graph->graph().nodes().size(), 2u);
 }
 
 TEST(PhCommandTool, RefusesWhatIsNotACommandOrWillNotBuild) {
   CommandToolFixture f;
-  const std::string rootId = f.scene->getRootNode()->getId();
+  const std::string rootId = f.scene->rootNode()->id();
 
   // A reflected type, but not an editing command.
   EXPECT_THROW(
@@ -206,18 +206,18 @@ TEST(PhCommandTool, RefusesWhatIsNotACommandOrWillNotBuild) {
 TEST(PhCommandTool, AConnectionThePortsRefuseIsAnError) {
   CommandToolFixture f;
   PhGraphScene *graph = f.openGraph();
-  const std::string graphId = graph->getId();
+  const std::string graphId = graph->id();
   for (const char *type : {"TextNode", "MathNode"})
     f.catalog.call(
         "command_execute",
         Json::object({{"type", "CreateGraphNodeCommand"},
                       {"kwargs", Json::object({{"graph", graphId},
                                                {"nodeType", type}})}}));
-  ASSERT_EQ(graph->graph().getNodes().size(), 2u);
-  PhGraphNode *text = graph->graph().getNodes()[0];
-  PhGraphNode *value = graph->graph().getNodes()[1];
-  const std::string from = text->findOutput("out")->getId();
-  const std::string to = value->findInput("a")->getId();
+  ASSERT_EQ(graph->graph().nodes().size(), 2u);
+  PhGraphNode *text = graph->graph().nodes()[0];
+  PhGraphNode *value = graph->graph().nodes()[1];
+  const std::string from = text->findOutput("out")->id();
+  const std::string to = value->findInput("a")->id();
   const bool couldUndo = f.commands->canUndo();
   try {
     f.catalog.call("command_execute",

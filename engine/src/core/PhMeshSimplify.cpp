@@ -23,16 +23,16 @@ struct Triangles {
 Triangles trianglesOf(const PhMesh3d &mesh) {
   Triangles out;
   std::vector<uint32_t> all;
-  if (mesh.getIndexCount() > 0) {
+  if (mesh.indexCount() > 0) {
     const auto *data =
-        reinterpret_cast<const uint32_t *>(mesh.getIndexData().data());
-    all.assign(data, data + mesh.getIndexCount());
+        reinterpret_cast<const uint32_t *>(mesh.indexData().data());
+    all.assign(data, data + mesh.indexCount());
   } else {
     // Without indices the vertices themselves are the triangle list.
-    all.resize(mesh.getVertexCount());
+    all.resize(mesh.vertexCount());
     std::iota(all.begin(), all.end(), 0u);
   }
-  auto subMeshes = mesh.getSubMeshes();
+  auto subMeshes = mesh.subMeshes();
   if (subMeshes.empty())
     subMeshes.push_back({0, static_cast<uint32_t>(all.size()), 0, 0});
   for (const auto &sub : subMeshes) {
@@ -57,17 +57,17 @@ std::shared_ptr<const PhMesh3d>
 phSimplifyCollisionMesh(const std::shared_ptr<const PhMesh3d> &mesh,
                         float error, size_t maxTriangles) {
   if (!mesh || !mesh->isValid() || error <= 0.0f ||
-      mesh->getTopology() != PhMesh3d::Topology::Triangles)
+      mesh->topology() != PhMesh3d::Topology::Triangles)
     return mesh;
 
-  const uint32_t vertexCount = mesh->getVertexCount();
+  const uint32_t vertexCount = mesh->vertexCount();
   const auto *vertices =
-      reinterpret_cast<const PhMesh3d::Vertex *>(mesh->getVertexData().data());
+      reinterpret_cast<const PhMesh3d::Vertex *>(mesh->vertexData().data());
   std::vector<uint32_t> indices;
-  if (mesh->getIndexCount() > 0) {
+  if (mesh->indexCount() > 0) {
     const auto *data =
-        reinterpret_cast<const uint32_t *>(mesh->getIndexData().data());
-    indices.assign(data, data + mesh->getIndexCount());
+        reinterpret_cast<const uint32_t *>(mesh->indexData().data());
+    indices.assign(data, data + mesh->indexCount());
   } else {
     // Without indices the vertices themselves are the triangle list.
     indices.resize(vertexCount);
@@ -148,7 +148,7 @@ std::shared_ptr<PhMesh3d>
 phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
                      float creaseDegrees) {
   if (!mesh || !mesh->isValid() || error <= 0.0f ||
-      mesh->getTopology() != PhMesh3d::Topology::Triangles)
+      mesh->topology() != PhMesh3d::Topology::Triangles)
     return mesh;
   Triangles source = trianglesOf(*mesh);
   if (source.indices.empty())
@@ -157,9 +157,9 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
 
   // Welded by what a corner shows apart from its normal, which is made again
   // below: a flat-shaded export repeats each corner once per face.
-  const size_t vertexCount = mesh->getVertexCount();
+  const size_t vertexCount = mesh->vertexCount();
   const auto *vertices =
-      reinterpret_cast<const PhMesh3d::Vertex *>(mesh->getVertexData().data());
+      reinterpret_cast<const PhMesh3d::Vertex *>(mesh->vertexData().data());
   std::vector<float> positions(vertexCount * 3), uvs(vertexCount * 2),
       colors(vertexCount * 4);
   bool textured = false;

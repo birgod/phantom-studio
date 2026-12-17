@@ -39,41 +39,41 @@ public:
   PhObjectDetectorComponent2d();
   ~PhObjectDetectorComponent2d() override;
 
-  PhRef<PhModelResource> getModel() const;
+  PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);
-  PhRef<PhModelResource> getExtraModel() const;
+  PhRef<PhModelResource> extraModel() const;
   void setExtraModel(PhRef<PhModelResource> model);
-  float getMinScore() const;
+  float minScore() const;
   void setMinScore(float score);
-  float getOverlap() const;
+  float overlap() const;
   void setOverlap(float overlap);
   // Class names to keep, comma-separated ("person, car"); empty keeps all.
-  const std::string &getClasses() const;
+  const std::string &classes() const;
   void setClasses(const std::string &classes);
-  int getInputSize() const;
+  int inputSize() const;
   void setInputSize(int size);
-  bool getImageNetValues() const;
+  bool imageNetValues() const;
   void setImageNetValues(bool imageNet);
-  PhDetectorResize getResize() const;
+  PhDetectorResize resize() const;
   void setResize(PhDetectorResize resize);
-  PhDetectionMerge getMerge() const;
+  PhDetectionMerge merge() const;
   void setMerge(PhDetectionMerge merge);
-  float getSoftSigma() const;
+  float softSigma() const;
   void setSoftSigma(float sigma);
-  bool getFlip() const;
+  bool flip() const;
   void setFlip(bool flip);
   // A part looked at again on its own: corners as fractions of the picture
   // (from its top-left); the same for none.
-  PhVector2f getFocusMin() const;
+  PhVector2f focusMin() const;
   void setFocusMin(PhVector2f corner);
-  PhVector2f getFocusMax() const;
+  PhVector2f focusMax() const;
   void setFocusMax(PhVector2f corner);
-  bool getFocusOnly() const;
+  bool focusOnly() const;
   void setFocusOnly(bool only);
-  bool getShowBoxes() const;
+  bool showBoxes() const;
   void setShowBoxes(bool show);
   // Each box's class and score over it ("car 0.82").
-  bool getShowLabels() const;
+  bool showLabels() const;
   void setShowLabels(bool show);
 
   // What was found in the last picture looked at, most certain first, in its
@@ -86,17 +86,17 @@ public:
   // a tracker steps by.
   PhVector2i pictureSize() const;
   double pictureTime() const;
-  int getCount() const;
+  int count() const;
   // "person 0.92, cup 0.61": the found, for a panel.
-  std::string getSummary() const;
+  std::string summary() const;
   // The names of the model's classes, by the labels it gives
   // (PhClassNames); empty for COCO's. Those of the last answer.
   const std::vector<std::string> &classNames() const;
-  std::string getClassesInfo() const;
-  PhDiagnostic getStatus() const;
+  std::string classesInfo() const;
+  PhDiagnostic status() const;
   // How many pictures it has looked at: a tracker, a test or a script
   // waiting for the next answer.
-  int getFramesDetected() const;
+  int framesDetected() const;
 
   // Between the picture's pixels and the world: through the sprite on this
   // node, or the camera.

@@ -41,7 +41,7 @@ PhRigidBodyComponent3d::PhRigidBodyComponent3d()
 
 PhRigidBodyComponent3d::~PhRigidBodyComponent3d() = default;
 
-PhPhysicsBodyMotion PhRigidBodyComponent3d::getMotionType() const {
+PhPhysicsBodyMotion PhRigidBodyComponent3d::motionType() const {
   return _impl->motionType;
 }
 
@@ -60,12 +60,12 @@ void PhRigidBodyComponent3d::setPosedFromOutside(bool posed) {
   _impl->posedFromOutside = posed;
 }
 
-PhPhysicsBodyMotion PhRigidBodyComponent3d::getEffectiveMotionType() const {
+PhPhysicsBodyMotion PhRigidBodyComponent3d::effectiveMotionType() const {
   return _impl->posedFromOutside ? PhPhysicsBodyMotion::Kinematic
                                  : _impl->motionType;
 }
 
-float PhRigidBodyComponent3d::getMass() const { return _impl->mass; }
+float PhRigidBodyComponent3d::mass() const { return _impl->mass; }
 
 void PhRigidBodyComponent3d::setMass(float mass) {
   mass = std::max(0.0f, mass);
@@ -75,7 +75,7 @@ void PhRigidBodyComponent3d::setMass(float mass) {
   notifyPropertyChanged("mass");
 }
 
-PhVector3f PhRigidBodyComponent3d::getLinearVelocity() const {
+PhVector3f PhRigidBodyComponent3d::linearVelocity() const {
   return _impl->linearVelocity;
 }
 
@@ -86,7 +86,7 @@ void PhRigidBodyComponent3d::setLinearVelocity(const PhVector3f &velocity) {
   notifyPropertyChanged("linearVelocity");
 }
 
-PhVector3f PhRigidBodyComponent3d::getAngularVelocity() const {
+PhVector3f PhRigidBodyComponent3d::angularVelocity() const {
   return _impl->angularVelocity;
 }
 
@@ -97,7 +97,7 @@ void PhRigidBodyComponent3d::setAngularVelocity(const PhVector3f &velocity) {
   notifyPropertyChanged("angularVelocity");
 }
 
-float PhRigidBodyComponent3d::getGravityScale() const {
+float PhRigidBodyComponent3d::gravityScale() const {
   return _impl->gravityScale;
 }
 
@@ -108,7 +108,7 @@ void PhRigidBodyComponent3d::setGravityScale(float gravityScale) {
   notifyPropertyChanged("gravityScale");
 }
 
-float PhRigidBodyComponent3d::getLinearDamping() const {
+float PhRigidBodyComponent3d::linearDamping() const {
   return _impl->linearDamping;
 }
 
@@ -120,7 +120,7 @@ void PhRigidBodyComponent3d::setLinearDamping(float damping) {
   notifyPropertyChanged("linearDamping");
 }
 
-float PhRigidBodyComponent3d::getAngularDamping() const {
+float PhRigidBodyComponent3d::angularDamping() const {
   return _impl->angularDamping;
 }
 
@@ -132,9 +132,7 @@ void PhRigidBodyComponent3d::setAngularDamping(float damping) {
   notifyPropertyChanged("angularDamping");
 }
 
-uint32_t PhRigidBodyComponent3d::getLockFlags() const {
-  return _impl->lockFlags;
-}
+uint32_t PhRigidBodyComponent3d::lockFlags() const { return _impl->lockFlags; }
 
 void PhRigidBodyComponent3d::setLockFlags(uint32_t flags) {
   constexpr uint32_t validFlags =
@@ -151,7 +149,7 @@ void PhRigidBodyComponent3d::setLockFlags(uint32_t flags) {
   notifyPropertyChanged("lockFlags");
 }
 
-bool PhRigidBodyComponent3d::getContinuousCollision() const {
+bool PhRigidBodyComponent3d::continuousCollision() const {
   return _impl->continuousCollision;
 }
 
@@ -162,9 +160,7 @@ void PhRigidBodyComponent3d::setContinuousCollision(bool enabled) {
   notifyPropertyChanged("continuousCollision");
 }
 
-bool PhRigidBodyComponent3d::getStartAsleep() const {
-  return _impl->startAsleep;
-}
+bool PhRigidBodyComponent3d::startAsleep() const { return _impl->startAsleep; }
 
 void PhRigidBodyComponent3d::setStartAsleep(bool asleep) {
   if (_impl->startAsleep == asleep)
@@ -174,7 +170,7 @@ void PhRigidBodyComponent3d::setStartAsleep(bool asleep) {
 }
 
 const std::vector<std::string> &
-PhRigidBodyComponent3d::getCollisionExclusions() const {
+PhRigidBodyComponent3d::collisionExclusions() const {
   return _impl->collisionExclusions;
 }
 
@@ -184,7 +180,7 @@ void PhRigidBodyComponent3d::setCollisionExclusions(
   notifyPropertyChanged("collisionExclusions");
 }
 
-bool PhRigidBodyComponent3d::getSleepEnabled() const {
+bool PhRigidBodyComponent3d::sleepEnabled() const {
   return _impl->sleepEnabled;
 }
 
@@ -195,7 +191,7 @@ void PhRigidBodyComponent3d::setSleepEnabled(bool enabled) {
   notifyPropertyChanged("sleepEnabled");
 }
 
-PhPhysicsFluidModel PhRigidBodyComponent3d::getFluidModel() const {
+PhPhysicsFluidModel PhRigidBodyComponent3d::fluidModel() const {
   return _impl->fluidModel;
 }
 
@@ -206,7 +202,7 @@ void PhRigidBodyComponent3d::setFluidModel(PhPhysicsFluidModel model) {
   notifyPropertyChanged("fluidModel");
 }
 
-float PhRigidBodyComponent3d::getBuoyancyScale() const {
+float PhRigidBodyComponent3d::buoyancyScale() const {
   return _impl->buoyancyScale;
 }
 
@@ -218,7 +214,7 @@ void PhRigidBodyComponent3d::setBuoyancyScale(float value) {
   notifyPropertyChanged("buoyancyScale");
 }
 
-float PhRigidBodyComponent3d::getBluntDrag() const { return _impl->bluntDrag; }
+float PhRigidBodyComponent3d::bluntDrag() const { return _impl->bluntDrag; }
 
 void PhRigidBodyComponent3d::setBluntDrag(float value) {
   value = std::max(0.0f, value);
@@ -228,9 +224,7 @@ void PhRigidBodyComponent3d::setBluntDrag(float value) {
   notifyPropertyChanged("bluntDrag");
 }
 
-float PhRigidBodyComponent3d::getSlenderDrag() const {
-  return _impl->slenderDrag;
-}
+float PhRigidBodyComponent3d::slenderDrag() const { return _impl->slenderDrag; }
 
 void PhRigidBodyComponent3d::setSlenderDrag(float value) {
   value = std::max(0.0f, value);
@@ -240,7 +234,7 @@ void PhRigidBodyComponent3d::setSlenderDrag(float value) {
   notifyPropertyChanged("slenderDrag");
 }
 
-float PhRigidBodyComponent3d::getFluidAngularDrag() const {
+float PhRigidBodyComponent3d::fluidAngularDrag() const {
   return _impl->fluidAngularDrag;
 }
 
@@ -252,7 +246,7 @@ void PhRigidBodyComponent3d::setFluidAngularDrag(float value) {
   notifyPropertyChanged("fluidAngularDrag");
 }
 
-PhVector3f PhRigidBodyComponent3d::getFluidSemiAxes() const {
+PhVector3f PhRigidBodyComponent3d::fluidSemiAxes() const {
   return _impl->fluidSemiAxes;
 }
 
@@ -263,7 +257,7 @@ void PhRigidBodyComponent3d::setFluidSemiAxes(const PhVector3f &semiAxes) {
   notifyPropertyChanged("fluidSemiAxes");
 }
 
-PhVector3f PhRigidBodyComponent3d::getFluidCenter() const {
+PhVector3f PhRigidBodyComponent3d::fluidCenter() const {
   return _impl->fluidCenter;
 }
 
@@ -274,7 +268,7 @@ void PhRigidBodyComponent3d::setFluidCenter(const PhVector3f &center) {
   notifyPropertyChanged("fluidCenter");
 }
 
-PhQuaternionf PhRigidBodyComponent3d::getFluidRotation() const {
+PhQuaternionf PhRigidBodyComponent3d::fluidRotation() const {
   return _impl->fluidRotation;
 }
 
@@ -283,7 +277,7 @@ void PhRigidBodyComponent3d::setFluidRotation(const PhQuaternionf &rotation) {
   notifyPropertyChanged("fluidRotation");
 }
 
-PhRef<PhPhysicsSettingsResource> PhRigidBodyComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhRigidBodyComponent3d::settings() const {
   return _impl->settings;
 }
 
@@ -295,7 +289,7 @@ void PhRigidBodyComponent3d::setSettings(
   notifyPropertyChanged("settings");
 }
 
-float PhRigidBodyComponent3d::getKuttaLift() const { return _impl->kuttaLift; }
+float PhRigidBodyComponent3d::kuttaLift() const { return _impl->kuttaLift; }
 
 void PhRigidBodyComponent3d::setKuttaLift(float value) {
   value = std::max(0.0f, value);
@@ -305,9 +299,7 @@ void PhRigidBodyComponent3d::setKuttaLift(float value) {
   notifyPropertyChanged("kuttaLift");
 }
 
-float PhRigidBodyComponent3d::getMagnusLift() const {
-  return _impl->magnusLift;
-}
+float PhRigidBodyComponent3d::magnusLift() const { return _impl->magnusLift; }
 
 void PhRigidBodyComponent3d::setMagnusLift(float value) {
   value = std::max(0.0f, value);
@@ -317,7 +309,7 @@ void PhRigidBodyComponent3d::setMagnusLift(float value) {
   notifyPropertyChanged("magnusLift");
 }
 
-float PhRigidBodyComponent3d::getFluidDensity() const {
+float PhRigidBodyComponent3d::fluidDensity() const {
   return _impl->fluidDensity;
 }
 
@@ -329,7 +321,7 @@ void PhRigidBodyComponent3d::setFluidDensity(float density) {
   notifyPropertyChanged("fluidDensity");
 }
 
-float PhRigidBodyComponent3d::getFluidViscosity() const {
+float PhRigidBodyComponent3d::fluidViscosity() const {
   return _impl->fluidViscosity;
 }
 
@@ -341,7 +333,7 @@ void PhRigidBodyComponent3d::setFluidViscosity(float viscosity) {
   notifyPropertyChanged("fluidViscosity");
 }
 
-PhVector3f PhRigidBodyComponent3d::getCenterOfMass() const {
+PhVector3f PhRigidBodyComponent3d::centerOfMass() const {
   return _impl->centerOfMass;
 }
 
@@ -352,7 +344,7 @@ void PhRigidBodyComponent3d::setCenterOfMass(const PhVector3f &center) {
   notifyPropertyChanged("centerOfMass");
 }
 
-PhVector3f PhRigidBodyComponent3d::getInertiaDiagonal() const {
+PhVector3f PhRigidBodyComponent3d::inertiaDiagonal() const {
   return _impl->inertiaDiagonal;
 }
 
@@ -363,7 +355,7 @@ void PhRigidBodyComponent3d::setInertiaDiagonal(const PhVector3f &inertia) {
   notifyPropertyChanged("inertiaDiagonal");
 }
 
-PhQuaternionf PhRigidBodyComponent3d::getInertiaRotation() const {
+PhQuaternionf PhRigidBodyComponent3d::inertiaRotation() const {
   return _impl->inertiaRotation;
 }
 
@@ -402,68 +394,67 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Rigid Body")
       .type_meta(PhMeta::PresetCategory, "Physics")
       .type_meta(PhMeta::Unique, true)
-      .property("motionType", &PhRigidBodyComponent3d::getMotionType,
+      .property("motionType", &PhRigidBodyComponent3d::motionType,
                 &PhRigidBodyComponent3d::setMotionType)
-      .property("mass", &PhRigidBodyComponent3d::getMass,
+      .property("mass", &PhRigidBodyComponent3d::mass,
                 &PhRigidBodyComponent3d::setMass)
-      .property("centerOfMass", &PhRigidBodyComponent3d::getCenterOfMass,
+      .property("centerOfMass", &PhRigidBodyComponent3d::centerOfMass,
                 &PhRigidBodyComponent3d::setCenterOfMass)
-      .property("inertiaDiagonal", &PhRigidBodyComponent3d::getInertiaDiagonal,
+      .property("inertiaDiagonal", &PhRigidBodyComponent3d::inertiaDiagonal,
                 &PhRigidBodyComponent3d::setInertiaDiagonal)
-      .property("inertiaRotation", &PhRigidBodyComponent3d::getInertiaRotation,
+      .property("inertiaRotation", &PhRigidBodyComponent3d::inertiaRotation,
                 &PhRigidBodyComponent3d::setInertiaRotation)
-      .property("linearVelocity", &PhRigidBodyComponent3d::getLinearVelocity,
+      .property("linearVelocity", &PhRigidBodyComponent3d::linearVelocity,
                 &PhRigidBodyComponent3d::setLinearVelocity)
-      .property("angularVelocity", &PhRigidBodyComponent3d::getAngularVelocity,
+      .property("angularVelocity", &PhRigidBodyComponent3d::angularVelocity,
                 &PhRigidBodyComponent3d::setAngularVelocity)
-      .property("gravityScale", &PhRigidBodyComponent3d::getGravityScale,
+      .property("gravityScale", &PhRigidBodyComponent3d::gravityScale,
                 &PhRigidBodyComponent3d::setGravityScale)
-      .property("linearDamping", &PhRigidBodyComponent3d::getLinearDamping,
+      .property("linearDamping", &PhRigidBodyComponent3d::linearDamping,
                 &PhRigidBodyComponent3d::setLinearDamping)
-      .property("angularDamping", &PhRigidBodyComponent3d::getAngularDamping,
+      .property("angularDamping", &PhRigidBodyComponent3d::angularDamping,
                 &PhRigidBodyComponent3d::setAngularDamping)
-      .property("lockFlags", &PhRigidBodyComponent3d::getLockFlags,
+      .property("lockFlags", &PhRigidBodyComponent3d::lockFlags,
                 &PhRigidBodyComponent3d::setLockFlags)
       .meta(PhMeta::RequiresFeature, "AxisLocks")
       .property("continuousCollision",
-                &PhRigidBodyComponent3d::getContinuousCollision,
+                &PhRigidBodyComponent3d::continuousCollision,
                 &PhRigidBodyComponent3d::setContinuousCollision)
       .meta(PhMeta::RequiresFeature, "ContinuousCollision")
-      .property("sleepEnabled", &PhRigidBodyComponent3d::getSleepEnabled,
+      .property("sleepEnabled", &PhRigidBodyComponent3d::sleepEnabled,
                 &PhRigidBodyComponent3d::setSleepEnabled)
       .meta(PhMeta::RequiresFeature, "Sleeping")
-      .property("startAsleep", &PhRigidBodyComponent3d::getStartAsleep,
+      .property("startAsleep", &PhRigidBodyComponent3d::startAsleep,
                 &PhRigidBodyComponent3d::setStartAsleep)
       .meta(PhMeta::RequiresFeature, "Sleeping")
       .property("collisionExclusions",
-                &PhRigidBodyComponent3d::getCollisionExclusions,
+                &PhRigidBodyComponent3d::collisionExclusions,
                 &PhRigidBodyComponent3d::setCollisionExclusions)
-      .property("fluidModel", &PhRigidBodyComponent3d::getFluidModel,
+      .property("fluidModel", &PhRigidBodyComponent3d::fluidModel,
                 &PhRigidBodyComponent3d::setFluidModel)
-      .property("buoyancyScale", &PhRigidBodyComponent3d::getBuoyancyScale,
+      .property("buoyancyScale", &PhRigidBodyComponent3d::buoyancyScale,
                 &PhRigidBodyComponent3d::setBuoyancyScale)
-      .property("bluntDrag", &PhRigidBodyComponent3d::getBluntDrag,
+      .property("bluntDrag", &PhRigidBodyComponent3d::bluntDrag,
                 &PhRigidBodyComponent3d::setBluntDrag)
-      .property("slenderDrag", &PhRigidBodyComponent3d::getSlenderDrag,
+      .property("slenderDrag", &PhRigidBodyComponent3d::slenderDrag,
                 &PhRigidBodyComponent3d::setSlenderDrag)
-      .property("fluidAngularDrag",
-                &PhRigidBodyComponent3d::getFluidAngularDrag,
+      .property("fluidAngularDrag", &PhRigidBodyComponent3d::fluidAngularDrag,
                 &PhRigidBodyComponent3d::setFluidAngularDrag)
-      .property("kuttaLift", &PhRigidBodyComponent3d::getKuttaLift,
+      .property("kuttaLift", &PhRigidBodyComponent3d::kuttaLift,
                 &PhRigidBodyComponent3d::setKuttaLift)
-      .property("fluidSemiAxes", &PhRigidBodyComponent3d::getFluidSemiAxes,
+      .property("fluidSemiAxes", &PhRigidBodyComponent3d::fluidSemiAxes,
                 &PhRigidBodyComponent3d::setFluidSemiAxes)
-      .property("fluidCenter", &PhRigidBodyComponent3d::getFluidCenter,
+      .property("fluidCenter", &PhRigidBodyComponent3d::fluidCenter,
                 &PhRigidBodyComponent3d::setFluidCenter)
-      .property("fluidRotation", &PhRigidBodyComponent3d::getFluidRotation,
+      .property("fluidRotation", &PhRigidBodyComponent3d::fluidRotation,
                 &PhRigidBodyComponent3d::setFluidRotation)
-      .property("settings", &PhRigidBodyComponent3d::getSettings,
+      .property("settings", &PhRigidBodyComponent3d::settings,
                 &PhRigidBodyComponent3d::setSettings)
       .meta(PhMeta::NoClaim, true)
-      .property("magnusLift", &PhRigidBodyComponent3d::getMagnusLift,
+      .property("magnusLift", &PhRigidBodyComponent3d::magnusLift,
                 &PhRigidBodyComponent3d::setMagnusLift)
-      .property("fluidDensity", &PhRigidBodyComponent3d::getFluidDensity,
+      .property("fluidDensity", &PhRigidBodyComponent3d::fluidDensity,
                 &PhRigidBodyComponent3d::setFluidDensity)
-      .property("fluidViscosity", &PhRigidBodyComponent3d::getFluidViscosity,
+      .property("fluidViscosity", &PhRigidBodyComponent3d::fluidViscosity,
                 &PhRigidBodyComponent3d::setFluidViscosity);
 }

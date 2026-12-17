@@ -62,7 +62,7 @@ void PhMicrophoneResource::setChannel(int channel) {
   incrementVersion();
   notifyPropertyChanged("channel");
 }
-int PhMicrophoneResource::getChannel() const { return _impl->channel; }
+int PhMicrophoneResource::channel() const { return _impl->channel; }
 
 void PhMicrophoneResource::setChannels(int channels) {
   channels = std::max(1, channels);
@@ -77,24 +77,24 @@ void PhMicrophoneResource::setChannels(int channels) {
   incrementVersion();
   notifyPropertyChanged("channels");
 }
-int PhMicrophoneResource::getChannels() const { return _impl->channels; }
+int PhMicrophoneResource::channels() const { return _impl->channels; }
 
-std::string PhMicrophoneResource::getDevice() const {
-  return PhAudioSettings::inputDevice(getId());
+std::string PhMicrophoneResource::device() const {
+  return PhAudioSettings::inputDevice(id());
 }
 
 void PhMicrophoneResource::setDevice(const std::string &device) {
-  if (getDevice() == device)
+  if (this->device() == device)
     return;
   // The server moves the listener to the new device by itself.
-  PhAudioSettings::setInputDevice(getId(), device);
+  PhAudioSettings::setInputDevice(id(), device);
   notifyPropertyChanged("device");
 }
 
 void PhMicrophoneResource::onEnable() {
   if (_impl->server)
     return;
-  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
   if (!server)
     return;
   _impl->tap =
@@ -104,7 +104,7 @@ void PhMicrophoneResource::onEnable() {
   _impl->server = server;
   // The input's name is this asset's id: what the machine's settings know it
   // by, so it finds the same device after being renamed or moved.
-  server->addInputListener(_impl.get(), getId());
+  server->addInputListener(_impl.get(), id());
 }
 
 void PhMicrophoneResource::onDisable() {
@@ -117,16 +117,15 @@ void PhMicrophoneResource::onDisable() {
 }
 
 bool PhMicrophoneResource::isCapturing() const {
-  return _impl->server && _impl->server->getInput(getId()).open;
+  return _impl->server && _impl->server->getInput(id()).open;
 }
 
 std::string PhMicrophoneResource::deviceName() const {
-  return _impl->server ? _impl->server->getInput(getId()).device
-                       : std::string();
+  return _impl->server ? _impl->server->getInput(id()).device : std::string();
 }
 
 int PhMicrophoneResource::deviceChannels() const {
-  return _impl->server ? _impl->server->getInput(getId()).channels : 0;
+  return _impl->server ? _impl->server->getInput(id()).channels : 0;
 }
 
 std::shared_ptr<PhAudioBuffer> PhMicrophoneResource::acquireAudioBuffer() {
@@ -149,7 +148,7 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhDeviceResource>()
-      .property("device", &PhMicrophoneResource::getDevice,
+      .property("device", &PhMicrophoneResource::device,
                 &PhMicrophoneResource::setDevice)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Widget, "audioInputDevice")
@@ -158,12 +157,12 @@ PH_REGISTRATION {
             "this computer's settings rather than the project, so the same "
             "project picks its own interface on each machine. Empty is the "
             "default recording device.")
-      .property("channel", &PhMicrophoneResource::getChannel,
+      .property("channel", &PhMicrophoneResource::channel,
                 &PhMicrophoneResource::setChannel)
       .meta(PhMeta::Description,
             "The first of the device's channels this input is, counted from "
             "0.")
-      .property("channels", &PhMicrophoneResource::getChannels,
+      .property("channels", &PhMicrophoneResource::channels,
                 &PhMicrophoneResource::setChannels)
       .meta(PhMeta::Description,
             "How many channels the input is: 1 for a microphone, 2 for a "

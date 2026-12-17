@@ -33,7 +33,7 @@ void PhRfidReadNode::process() {
     }
   }
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   outs[0]->setValue(PhVariant(_impl->tag.uid));
   outs[1]->setValue(PhVariant(_impl->tag.cardType));
   outs[2]->setValue(PhVariant(_impl->present));

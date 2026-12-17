@@ -18,19 +18,19 @@
 // type "std_msgs::msg::dds_::String_".
 class PhDdsNode : public PhGraphNode {
 public:
-  int getDomain() const { return _domain; }
+  int domain() const { return _domain; }
   void setDomain(int domain);
-  const std::string &getTopic() const { return _topic; }
+  const std::string &topic() const { return _topic; }
   void setTopic(const std::string &topic);
   // "reliable", "best effort" or "transient local".
-  const std::string &getQos() const { return _qos; }
+  const std::string &qos() const { return _qos; }
   void setQos(const std::string &qos);
 
   // Topics the domain carries, "topic\ttopic  (type)" per line
   // (options_method).
-  std::string getTopicListStr() const;
-  std::string getQosListStr() const { return phDdsQosOptions(); }
-  std::string getStatus() const;
+  std::string topicListStr() const;
+  std::string qosListStr() const { return phDdsQosOptions(); }
+  std::string status() const;
 
   void onStart() override;
   void onStop() override;
@@ -48,7 +48,7 @@ protected:
   void reopen() { _stale = true; }
   void setStatus(std::string status);
   // What the type comes from, for the nodes that take any.
-  std::string typeListStr(const std::string &chosen) const;
+  std::string listTypes(const std::string &chosen) const;
 
 private:
   int _domain = 0;
@@ -69,16 +69,16 @@ public:
   PhDdsSubscribeNode();
   ~PhDdsSubscribeNode() override;
 
-  const std::string &getType() const { return _type; }
+  const std::string &type() const { return _type; }
   void setType(const std::string &type);
-  const std::string &getIdl() const { return _idl; }
+  const std::string &idl() const { return _idl; }
   void setIdl(const std::string &idl);
-  const std::vector<std::string> &getFields() const { return _fields; }
+  const std::vector<std::string> &fields() const { return _fields; }
   void setFields(const std::vector<std::string> &fields);
-  bool getQueue() const { return _queue; }
+  bool queue() const { return _queue; }
   void setQueue(bool queue);
 
-  std::string getTypeListStr() const { return typeListStr(_type); }
+  std::string typeListStr() const { return listTypes(_type); }
 
   void process() override;
 
@@ -101,16 +101,16 @@ public:
   PhDdsPublishNode();
   ~PhDdsPublishNode() override;
 
-  const std::string &getType() const { return _type; }
+  const std::string &type() const { return _type; }
   void setType(const std::string &type);
-  const std::string &getIdl() const { return _idl; }
+  const std::string &idl() const { return _idl; }
   void setIdl(const std::string &idl);
-  const std::vector<std::string> &getFields() const { return _fields; }
+  const std::vector<std::string> &fields() const { return _fields; }
   void setFields(const std::vector<std::string> &fields);
 
-  std::string getTypeListStr() const { return typeListStr(_type); }
+  std::string typeListStr() const { return listTypes(_type); }
   // A sample of the type with every member at its default, as JSON.
-  std::string getMessageTemplate() const;
+  std::string messageTemplate() const;
 
   void process() override;
 
@@ -150,7 +150,7 @@ class PhDdsReceiveNode : public PhDdsNode {
 public:
   PhDdsReceiveNode();
   ~PhDdsReceiveNode() override;
-  bool getQueue() const { return _queue; }
+  bool queue() const { return _queue; }
   void setQueue(bool queue);
   void process() override;
 

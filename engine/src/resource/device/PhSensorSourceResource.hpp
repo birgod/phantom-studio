@@ -62,7 +62,7 @@ public:
   // settings do (a stream switched off), so a consumer looks its sensor up
   // again rather than holding on to one; a sensor it still holds just stops
   // receiving samples.
-  std::vector<std::shared_ptr<PhSensor>> getSensors() const;
+  std::vector<std::shared_ptr<PhSensor>> sensors() const;
 
   // The sensor of `kind` (a sample type's kKind) called `name`; with an empty
   // name, the first of that kind. Null when there is none.
@@ -77,19 +77,19 @@ public:
   // sensor" property offers (options_method).
   std::string getSensorListStr(const std::string &kind) const;
   // Every sensor as "Kind/Name", for scripts and the MCP tools.
-  std::vector<std::string> getSensorNames() const;
+  std::vector<std::string> sensorNames() const;
 
   // ── Actuators ──────────────────────────────────────────────────────────
   // In the order the plugin declared them; may change with the settings, as
   // sensors do.
-  std::vector<std::shared_ptr<PhActuator>> getActuators() const;
+  std::vector<std::shared_ptr<PhActuator>> actuators() const;
   // The actuator called `name`; with an empty name, the first one. Null when
   // there is none.
   std::shared_ptr<PhActuator> findActuator(const std::string &name = {}) const;
   // Names of the actuators, one per line (options_method).
-  std::string getActuatorListStr() const;
+  std::string actuatorListStr() const;
   // Every actuator as "Type/Name", for scripts and the MCP tools.
-  std::vector<std::string> getActuatorNames() const;
+  std::vector<std::string> actuatorNames() const;
   // Command the actuator called `name` (PhActuator::command), for scripts and
   // the MCP tools, which hold no actuator. False when there is none.
   bool commandActuator(const std::string &name, float value);
@@ -101,7 +101,7 @@ public:
   float actuatorFeedback(const std::string &name) const;
 
   // ── Services ───────────────────────────────────────────────────────────
-  std::vector<std::shared_ptr<PhDeviceService>> getServices() const;
+  std::vector<std::shared_ptr<PhDeviceService>> services() const;
   // The service of `kind` called `name`; with an empty name, the first of
   // that kind. Null when there is none.
   std::shared_ptr<PhDeviceService>
@@ -111,7 +111,7 @@ public:
     return phServiceCast<S>(findService(S::kKind, name));
   }
   // Every service as "kind/Name", for scripts and the MCP tools.
-  std::vector<std::string> getServiceNames() const;
+  std::vector<std::string> serviceNames() const;
 
   // ── Running ────────────────────────────────────────────────────────────
   // A source that runs on a thread of its own -- a device it opens, a
@@ -128,7 +128,8 @@ public:
   public:
     virtual ~Driver();
     // A turn's work, back within about `budget`. False: it failed, and is
-    // opened again after retryInterval() (report why on status() first).
+    // opened again after retryInterval() (report why on statusReporter()
+    // first).
     virtual bool pump(std::chrono::milliseconds budget) = 0;
     // When it last heard from the device, for silenceTimeout(). Never (the
     // default) counts as heard while it is open.
@@ -157,10 +158,10 @@ public:
   // Bumped whenever setSensors(), setActuators() or setServices() changes
   // what is offered, so a consumer can tell a reconfiguration from a quiet
   // sensor.
-  uint64_t getSensorsVersion() const;
+  uint64_t sensorsVersion() const;
 
   // How it is doing, and what to press when it is not (PhDiagnostic).
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   // Stop the worker of every live source whose type `which` picks. The plugin
   // server does it for a plugin's types before the plugin is unmapped: the
@@ -172,8 +173,8 @@ protected:
   // Open it, on its thread. Null with the reason in `why` when it
   // cannot now: an error, logged once. Null with `why` empty when what it
   // waits for is a step of the person's ("Choose its port"), which it reports
-  // on status() itself. Either way it is asked again after retryInterval().
-  // May throw (the message is the reason).
+  // on statusReporter() itself. Either way it is asked again after
+  // retryInterval(). May throw (the message is the reason).
   virtual std::unique_ptr<Driver> openDriver(std::string &why);
 
   // How long one that would not open (or failed) waits to be tried again.
@@ -199,8 +200,8 @@ protected:
   // ends a refusal (refuseUntilChanged).
   void restartDriver();
   // A refusal no try fixes -- a password refused, a certificate not trusted:
-  // said on status() with `actions` and logged once, and not opened again
-  // until restartDriver() (a setting changed, or a person pressed Test).
+  // said on statusReporter() with `actions` and logged once, and not opened
+  // again until restartDriver() (a setting changed, or a person pressed Test).
   // Tried every retryInterval, a server would lock the account. From
   // openDriver, a driver or any thread; a driver returns false after it.
   void refuseUntilChanged(const std::string &why,
@@ -217,8 +218,8 @@ protected:
   void onEnable() override;
   void onDisable() override;
 
-  // What getStatus() says; report on it from any thread.
-  PhStatus &status() const;
+  // What status() says; report on it from any thread.
+  PhStatus &statusReporter() const;
 
   // A thread that runs `body` while the source is in use: started from
   // onEnable (again after a stop), stopped by stopWorker(). The body returns

@@ -88,14 +88,14 @@ PhOpticalFlowNode::PhOpticalFlowNode() : _impl(std::make_unique<Impl>()) {
 
 PhOpticalFlowNode::~PhOpticalFlowNode() = default;
 
-std::string PhOpticalFlowNode::getMethod() const { return _impl->method; }
+std::string PhOpticalFlowNode::method() const { return _impl->method; }
 void PhOpticalFlowNode::setMethod(const std::string &method) {
   if (_impl->method == method)
     return;
   _impl->method = method;
   notifyPropertyChanged("method");
 }
-PhRef<PhResource> PhOpticalFlowNode::getModel() const { return _impl->model; }
+PhRef<PhResource> PhOpticalFlowNode::model() const { return _impl->model; }
 void PhOpticalFlowNode::setModel(PhRef<PhResource> model) {
   if (_impl->model.shared() == model.shared())
     return;
@@ -121,15 +121,15 @@ std::string PhOpticalFlowNode::modelChoices() const {
     _impl->member = value;                                                     \
     notifyPropertyChanged(name);                                               \
   }
-PH_FLOW_NODE_SETTING(PhOpticalFlowNode, PhFlowQuality, getQuality, setQuality,
+PH_FLOW_NODE_SETTING(PhOpticalFlowNode, PhFlowQuality, quality, setQuality,
                      options.quality, "quality", )
-PH_FLOW_NODE_SETTING(PhOpticalFlowNode, PhFlowModelValues, getModelValues,
+PH_FLOW_NODE_SETTING(PhOpticalFlowNode, PhFlowModelValues, modelValues,
                      setModelValues, options.modelValues, "modelValues", )
-PH_FLOW_NODE_SETTING(PhOpticalFlowNode, int, getResolution, setResolution,
+PH_FLOW_NODE_SETTING(PhOpticalFlowNode, int, resolution, setResolution,
                      resolution, "resolution", value = std::max(0, value))
-PH_FLOW_NODE_SETTING(PhOpticalFlowNode, float, getMaxMotion, setMaxMotion,
+PH_FLOW_NODE_SETTING(PhOpticalFlowNode, float, maxMotion, setMaxMotion,
                      maxMotion, "maxMotion", value = std::max(0.0f, value))
-PH_FLOW_NODE_SETTING(PhOpticalFlowNode, PhFlowColours, getColours, setColours,
+PH_FLOW_NODE_SETTING(PhOpticalFlowNode, PhFlowColours, colours, setColours,
                      colours, "colours", )
 
 bool PhOpticalFlowNode::prepareJob() {
@@ -139,7 +139,7 @@ bool PhOpticalFlowNode::prepareJob() {
   if (!picture)
     return false;
   // A new picture; the same one again is no motion.
-  const uint64_t revision = getPropertyRevision();
+  const uint64_t revision = propertyRevision();
   if (picture.get() == _impl->lastPicture && revision == _impl->lastRevision)
     return false;
   _impl->lastPicture = picture.get();
@@ -275,23 +275,23 @@ PhFlowStatsNode::PhFlowStatsNode() : _impl(std::make_unique<Impl>()) {
 
 PhFlowStatsNode::~PhFlowStatsNode() = default;
 
-PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, getRegionX, setRegionX, region.x,
+PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, regionX, setRegionX, region.x,
                      "regionX", value = std::clamp(value, 0.0f, 1.0f))
-PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, getRegionY, setRegionY, region.y,
+PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, regionY, setRegionY, region.y,
                      "regionY", value = std::clamp(value, 0.0f, 1.0f))
-PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, getRegionWidth, setRegionWidth,
+PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, regionWidth, setRegionWidth,
                      region.width, "regionWidth",
                      value = std::clamp(value, 0.0f, 1.0f))
-PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, getRegionHeight, setRegionHeight,
+PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, regionHeight, setRegionHeight,
                      region.height, "regionHeight",
                      value = std::clamp(value, 0.0f, 1.0f))
-PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, getThreshold, setThreshold,
-                     threshold, "threshold", value = std::max(0.0f, value))
-PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, getTrigger, setTrigger, trigger,
+PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, threshold, setThreshold, threshold,
+                     "threshold", value = std::max(0.0f, value))
+PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, trigger, setTrigger, trigger,
                      "trigger", value = std::clamp(value, 0.0f, 1.0f))
-PH_FLOW_NODE_SETTING(PhFlowStatsNode, int, getColumns, setColumns, columns,
+PH_FLOW_NODE_SETTING(PhFlowStatsNode, int, columns, setColumns, columns,
                      "columns", value = std::clamp(value, 0, 256))
-PH_FLOW_NODE_SETTING(PhFlowStatsNode, int, getRows, setRows, rows, "rows",
+PH_FLOW_NODE_SETTING(PhFlowStatsNode, int, rows, setRows, rows, "rows",
                      value = std::clamp(value, 0, 256))
 
 void PhFlowStatsNode::onStart() {
@@ -336,9 +336,9 @@ void PhFlowStatsNode::process() {
     _impl->moving = false;
   findOutput("moving")->setValue(_impl->moving);
   if (_impl->moving && !was)
-    trigger("started");
+    PhGraphNode::trigger("started");
   else if (!_impl->moving && was)
-    trigger("stopped");
+    PhGraphNode::trigger("stopped");
 }
 
 // ── Track Points ──────────────────────────────────────────────────────────
@@ -385,14 +385,14 @@ PhTrackPointsNode::PhTrackPointsNode() : _impl(std::make_unique<Impl>()) {
 
 PhTrackPointsNode::~PhTrackPointsNode() = default;
 
-std::string PhTrackPointsNode::getMethod() const { return _impl->method; }
+std::string PhTrackPointsNode::method() const { return _impl->method; }
 void PhTrackPointsNode::setMethod(const std::string &method) {
   if (_impl->method == method)
     return;
   _impl->method = method;
   notifyPropertyChanged("method");
 }
-PhRef<PhResource> PhTrackPointsNode::getModel() const { return _impl->model; }
+PhRef<PhResource> PhTrackPointsNode::model() const { return _impl->model; }
 void PhTrackPointsNode::setModel(PhRef<PhResource> model) {
   if (_impl->model.shared() == model.shared())
     return;
@@ -409,17 +409,16 @@ std::string PhTrackPointsNode::modelChoices() const {
   return PhOpticalFlowResource::modelChoicesOf(_impl->method);
 }
 
-PH_FLOW_NODE_SETTING(PhTrackPointsNode, PhFlowQuality, getQuality, setQuality,
+PH_FLOW_NODE_SETTING(PhTrackPointsNode, PhFlowQuality, quality, setQuality,
                      options.quality, "quality", )
-PH_FLOW_NODE_SETTING(PhTrackPointsNode, int, getWindow, setWindow,
-                     options.window, "window",
-                     value = std::clamp(value, 0, 255))
-PH_FLOW_NODE_SETTING(PhTrackPointsNode, int, getLevels, setLevels,
-                     options.levels, "levels", value = std::clamp(value, 0, 10))
-PH_FLOW_NODE_SETTING(PhTrackPointsNode, float, getMaxError, setMaxError,
-                     maxError, "maxError", value = std::max(0.0f, value))
-PH_FLOW_NODE_SETTING(PhTrackPointsNode, int, getMinPoints, setMinPoints,
-                     minPoints, "minPoints", value = std::max(0, value))
+PH_FLOW_NODE_SETTING(PhTrackPointsNode, int, window, setWindow, options.window,
+                     "window", value = std::clamp(value, 0, 255))
+PH_FLOW_NODE_SETTING(PhTrackPointsNode, int, levels, setLevels, options.levels,
+                     "levels", value = std::clamp(value, 0, 10))
+PH_FLOW_NODE_SETTING(PhTrackPointsNode, float, maxError, setMaxError, maxError,
+                     "maxError", value = std::max(0.0f, value))
+PH_FLOW_NODE_SETTING(PhTrackPointsNode, int, minPoints, setMinPoints, minPoints,
+                     "minPoints", value = std::max(0, value))
 #undef PH_FLOW_NODE_SETTING
 
 bool PhTrackPointsNode::prepareJob() {
@@ -435,7 +434,7 @@ bool PhTrackPointsNode::prepareJob() {
         points && points->floatData() && points->rank() == 2 &&
         points->dim(1) >= 2)
       seed = std::move(points);
-  const uint64_t revision = getPropertyRevision();
+  const uint64_t revision = propertyRevision();
   if (picture.get() == _impl->lastPicture && revision == _impl->lastRevision &&
       !seed)
     return false;
@@ -586,7 +585,7 @@ PH_REGISTRATION {
       .method("modelChoices", &PhOpticalFlowNode::modelChoices)
       .meta(PhMeta::ReadOnly, true)
       .property(
-          "method", [](const PhOpticalFlowNode &n) { return n.getMethod(); },
+          "method", [](const PhOpticalFlowNode &n) { return n.method(); },
           [](PhOpticalFlowNode &n, const std::string &v) { n.setMethod(v); })
       .meta(PhMeta::ProviderKind, "opticalFlow")
       .meta("options_method", "methodChoices")
@@ -594,35 +593,35 @@ PH_REGISTRATION {
       .readonly_property("methodNeedsModel",
                          &PhOpticalFlowNode::methodNeedsModel)
       .meta(PhMeta::EditorVisible, false)
-      .property("model", &PhOpticalFlowNode::getModel,
+      .property("model", &PhOpticalFlowNode::model,
                 &PhOpticalFlowNode::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "modelChoices")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description, kModelText)
-      .property("modelValues", &PhOpticalFlowNode::getModelValues,
+      .property("modelValues", &PhOpticalFlowNode::modelValues,
                 &PhOpticalFlowNode::setModelValues)
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description,
             "How the network wants the pictures' values: Byte (0..255, as "
             "RAFT; Auto), Unit (0..1) or Centered (-1..1).")
-      .property("quality", &PhOpticalFlowNode::getQuality,
+      .property("quality", &PhOpticalFlowNode::quality,
                 &PhOpticalFlowNode::setQuality)
       .meta(PhMeta::Description, "Fast, Balanced or Fine.")
-      .property("resolution", &PhOpticalFlowNode::getResolution,
+      .property("resolution", &PhOpticalFlowNode::resolution,
                 &PhOpticalFlowNode::setResolution)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "The shorter side of the picture the flow is found at, in "
             "pixels; 0 is the picture's own.")
-      .property("maxMotion", &PhOpticalFlowNode::getMaxMotion,
+      .property("maxMotion", &PhOpticalFlowNode::maxMotion,
                 &PhOpticalFlowNode::setMaxMotion)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.005)
       .meta(PhMeta::Description,
             "The motion `image` draws in full colour, in the picture's "
             "widths. 0 is the largest in each.")
-      .property("colours", &PhOpticalFlowNode::getColours,
+      .property("colours", &PhOpticalFlowNode::colours,
                 &PhOpticalFlowNode::setColours)
       .meta(PhMeta::Description, kColoursText);
 
@@ -632,14 +631,14 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Flow Colorize"))
-      .property("maxMotion", &PhFlowColorizeNode::getMaxMotion,
+      .property("maxMotion", &PhFlowColorizeNode::maxMotion,
                 &PhFlowColorizeNode::setMaxMotion)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.005)
       .meta(PhMeta::Description,
             "The motion in full colour, in the picture's widths. 0 is the "
             "largest in each.")
-      .property("colours", &PhFlowColorizeNode::getColours,
+      .property("colours", &PhFlowColorizeNode::colours,
                 &PhFlowColorizeNode::setColours)
       .meta(PhMeta::Description, kColoursText);
 
@@ -649,27 +648,27 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Flow Stats"))
-      .property("regionX", &PhFlowStatsNode::getRegionX,
+      .property("regionX", &PhFlowStatsNode::regionX,
                 &PhFlowStatsNode::setRegionX)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "Where the region starts, a share of the picture from its left.")
-      .property("regionY", &PhFlowStatsNode::getRegionY,
+      .property("regionY", &PhFlowStatsNode::regionY,
                 &PhFlowStatsNode::setRegionY)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "Where the region starts, a share of the picture from its top.")
-      .property("regionWidth", &PhFlowStatsNode::getRegionWidth,
+      .property("regionWidth", &PhFlowStatsNode::regionWidth,
                 &PhFlowStatsNode::setRegionWidth)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
-      .property("regionHeight", &PhFlowStatsNode::getRegionHeight,
+      .property("regionHeight", &PhFlowStatsNode::regionHeight,
                 &PhFlowStatsNode::setRegionHeight)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
-      .property("threshold", &PhFlowStatsNode::getThreshold,
+      .property("threshold", &PhFlowStatsNode::threshold,
                 &PhFlowStatsNode::setThreshold)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.001)
@@ -677,7 +676,7 @@ PH_REGISTRATION {
             "Faster than this a pixel moves, in the picture's widths a "
             "frame (0.002 is a pixel and a bit of 640): what counts as "
             "moving. Below it is the camera's noise.")
-      .property("trigger", &PhFlowStatsNode::getTrigger,
+      .property("trigger", &PhFlowStatsNode::trigger,
                 &PhFlowStatsNode::setTrigger)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -685,13 +684,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The share of the region moving at which `moving` turns on (and "
             "`started` pulses); it turns off under half of it.")
-      .property("columns", &PhFlowStatsNode::getColumns,
+      .property("columns", &PhFlowStatsNode::columns,
                 &PhFlowStatsNode::setColumns)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "The grid's columns: `grid` is a row a cell, from the top left -- "
             "dx, dy, speed, activity. 0 gives no grid.")
-      .property("rows", &PhFlowStatsNode::getRows, &PhFlowStatsNode::setRows)
+      .property("rows", &PhFlowStatsNode::rows, &PhFlowStatsNode::setRows)
       .meta(PhMeta::Min, 0);
 
   PhType<PhTrackPointsNode>("TrackPointsNode")
@@ -705,7 +704,7 @@ PH_REGISTRATION {
       .method("modelChoices", &PhTrackPointsNode::modelChoices)
       .meta(PhMeta::ReadOnly, true)
       .property(
-          "method", [](const PhTrackPointsNode &n) { return n.getMethod(); },
+          "method", [](const PhTrackPointsNode &n) { return n.method(); },
           [](PhTrackPointsNode &n, const std::string &v) { n.setMethod(v); })
       .meta(PhMeta::ProviderKind, "opticalFlow")
       .meta("options_method", "methodChoices")
@@ -716,28 +715,28 @@ PH_REGISTRATION {
       .readonly_property("methodNeedsModel",
                          &PhTrackPointsNode::methodNeedsModel)
       .meta(PhMeta::EditorVisible, false)
-      .property("model", &PhTrackPointsNode::getModel,
+      .property("model", &PhTrackPointsNode::model,
                 &PhTrackPointsNode::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "modelChoices")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description, kModelText)
-      .property("quality", &PhTrackPointsNode::getQuality,
+      .property("quality", &PhTrackPointsNode::quality,
                 &PhTrackPointsNode::setQuality)
       .meta(PhMeta::Description, "Fast, Balanced or Fine.")
-      .property("window", &PhTrackPointsNode::getWindow,
+      .property("window", &PhTrackPointsNode::window,
                 &PhTrackPointsNode::setWindow)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "The pixels a side of what each point is matched by; 0 is the "
             "way's own (21). Larger follows faster motion, less finely.")
-      .property("levels", &PhTrackPointsNode::getLevels,
+      .property("levels", &PhTrackPointsNode::levels,
                 &PhTrackPointsNode::setLevels)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "The pyramid's levels; 0 is the way's own. Each doubles how far "
             "a point may move between frames.")
-      .property("maxError", &PhTrackPointsNode::getMaxError,
+      .property("maxError", &PhTrackPointsNode::maxError,
                 &PhTrackPointsNode::setMaxError)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.1)
@@ -746,7 +745,7 @@ PH_REGISTRATION {
             "(pixels) from where it started is lost: it was on something "
             "that went behind something else. 0 does not check (half the "
             "time).")
-      .property("minPoints", &PhTrackPointsNode::getMinPoints,
+      .property("minPoints", &PhTrackPointsNode::minPoints,
                 &PhTrackPointsNode::setMinPoints)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,

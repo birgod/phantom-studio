@@ -27,7 +27,7 @@ public:
   PhLineCrossingsNode();
   ~PhLineCrossingsNode() override;
 
-  const std::string &getLine() const;
+  const std::string &line() const;
   void setLine(const std::string &id);
 
   void process() override;

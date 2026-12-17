@@ -44,7 +44,7 @@ PhRtmpOutputResource::createTarget(const PhOutputBinding &binding) {
   PhRtmpPublisher::Destination destination;
   std::string error;
   if (!PhRtmpPublisher::parse(_url, _streamKey, destination, error)) {
-    PH_LOG_ERROR("PhantomStreaming: RTMP output '{}': {}", getName(), error);
+    PH_LOG_ERROR("PhantomStreaming: RTMP output '{}': {}", name(), error);
     return nullptr;
   }
   PhCanvasEncoder::Settings settings;
@@ -102,14 +102,14 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "broadcast")
       .type_meta(PhMeta::AssetColor, "#e5a50a")
-      .property("url", &PhRtmpOutputResource::getUrl,
+      .property("url", &PhRtmpOutputResource::url,
                 &PhRtmpOutputResource::setUrl)
-      .property("streamKey", &PhRtmpOutputResource::getStreamKey,
+      .property("streamKey", &PhRtmpOutputResource::streamKey,
                 &PhRtmpOutputResource::setStreamKey)
-      .property("resolution", &PhRtmpOutputResource::getResolution,
+      .property("resolution", &PhRtmpOutputResource::resolution,
                 &PhRtmpOutputResource::setResolution)
-      .property("bitrate", &PhRtmpOutputResource::getBitrate,
+      .property("bitrate", &PhRtmpOutputResource::bitrate,
                 &PhRtmpOutputResource::setBitrate)
-      .property("keyframeInterval", &PhRtmpOutputResource::getKeyframeInterval,
+      .property("keyframeInterval", &PhRtmpOutputResource::keyframeInterval,
                 &PhRtmpOutputResource::setKeyframeInterval);
 }

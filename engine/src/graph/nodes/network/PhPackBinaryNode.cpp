@@ -90,7 +90,7 @@ PhPackBinaryNode::PhPackBinaryNode() : _impl(std::make_unique<Impl>()) {
 
 PhPackBinaryNode::~PhPackBinaryNode() = default;
 
-const std::string &PhPackBinaryNode::getFormat() const { return _impl->format; }
+const std::string &PhPackBinaryNode::format() const { return _impl->format; }
 
 void PhPackBinaryNode::setFormat(const std::string &format) {
   if (_impl->format == format)
@@ -193,7 +193,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("Pack Binary"))
       .property(
-          "format", [](const PhPackBinaryNode &n) { return n.getFormat(); },
+          "format", [](const PhPackBinaryNode &n) { return n.format(); },
           [](PhPackBinaryNode &n, const std::string &v) { n.setFormat(v); })
       .meta(PhMeta::Description,
             "The bytes, the way Python's struct writes them: < > byte order; "

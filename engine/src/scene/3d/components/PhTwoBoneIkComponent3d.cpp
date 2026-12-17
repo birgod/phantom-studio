@@ -16,13 +16,13 @@ using Vec3 = Eigen::Vector3d;
 using Quat = Eigen::Quaterniond;
 
 Vec3 worldPosition(const PhNode3d &node) {
-  return node.getWorldMatrix().toEigen().topRightCorner<3, 1>().cast<double>();
+  return node.worldMatrix().toEigen().topRightCorner<3, 1>().cast<double>();
 }
 
 Quat worldRotation(const PhNode3d *node) {
   if (!node)
     return Quat::Identity();
-  return PhTransformf(node->getWorldMatrix())
+  return PhTransformf(node->worldMatrix())
       .rotation()
       .toEigen()
       .cast<double>()
@@ -65,30 +65,28 @@ PhTwoBoneIkComponent3d::PhTwoBoneIkComponent3d()
 
 PhTwoBoneIkComponent3d::~PhTwoBoneIkComponent3d() = default;
 
-PhRef<PhNode3d> PhTwoBoneIkComponent3d::getTip() const { return _impl->tip; }
+PhRef<PhNode3d> PhTwoBoneIkComponent3d::tip() const { return _impl->tip; }
 void PhTwoBoneIkComponent3d::setTip(PhRef<PhNode3d> tip) {
   _impl->pose.release(); // the bones it held may no longer be its
   _impl->tip = std::move(tip);
   notifyPropertyChanged("tip");
 }
-PhRef<PhNode3d> PhTwoBoneIkComponent3d::getTarget() const {
-  return _impl->target;
-}
+PhRef<PhNode3d> PhTwoBoneIkComponent3d::target() const { return _impl->target; }
 void PhTwoBoneIkComponent3d::setTarget(PhRef<PhNode3d> target) {
   _impl->target = std::move(target);
   notifyPropertyChanged("target");
 }
-PhRef<PhNode3d> PhTwoBoneIkComponent3d::getPole() const { return _impl->pole; }
+PhRef<PhNode3d> PhTwoBoneIkComponent3d::pole() const { return _impl->pole; }
 void PhTwoBoneIkComponent3d::setPole(PhRef<PhNode3d> pole) {
   _impl->pole = std::move(pole);
   notifyPropertyChanged("pole");
 }
-double PhTwoBoneIkComponent3d::getWeight() const { return _impl->weight; }
+double PhTwoBoneIkComponent3d::weight() const { return _impl->weight; }
 void PhTwoBoneIkComponent3d::setWeight(double weight) {
   _impl->weight = std::clamp(weight, 0.0, 1.0);
   notifyPropertyChanged("weight");
 }
-bool PhTwoBoneIkComponent3d::getMatchRotation() const {
+bool PhTwoBoneIkComponent3d::matchRotation() const {
   return _impl->matchRotation;
 }
 void PhTwoBoneIkComponent3d::setMatchRotation(bool match) {
@@ -96,35 +94,33 @@ void PhTwoBoneIkComponent3d::setMatchRotation(bool match) {
   notifyPropertyChanged("matchRotation");
 }
 
-double PhTwoBoneIkComponent3d::getMaxStretch() const {
-  return _impl->maxStretch;
-}
+double PhTwoBoneIkComponent3d::maxStretch() const { return _impl->maxStretch; }
 void PhTwoBoneIkComponent3d::setMaxStretch(double factor) {
   _impl->maxStretch = std::clamp(factor, 1.0, 10.0);
   notifyPropertyChanged("maxStretch");
 }
 
-PhDiagnostic PhTwoBoneIkComponent3d::getStatus() const {
+PhDiagnostic PhTwoBoneIkComponent3d::status() const {
   return _impl->status.get();
 }
 
 std::optional<PhKinematicTargetPlacement>
 PhTwoBoneIkComponent3d::targetPlacement() const {
   PhNode3d *tip = _impl->tip.get();
-  PhNode3d *mid = tip ? tip->getParent() : nullptr;
-  PhNode3d *root = mid ? mid->getParent() : nullptr;
+  PhNode3d *mid = tip ? tip->parent() : nullptr;
+  PhNode3d *root = mid ? mid->parent() : nullptr;
   if (!root)
     return std::nullopt;
-  return PhKinematicTargetPlacement{
-      tip->getWorldMatrix(), root->getParent() ? root->getParent() : root,
-      tip->getName() + " Target"};
+  return PhKinematicTargetPlacement{tip->worldMatrix(),
+                                    root->parent() ? root->parent() : root,
+                                    tip->name() + " Target"};
 }
 
 std::optional<PhKinematicTargetPlacement>
 PhTwoBoneIkComponent3d::polePlacement() const {
   PhNode3d *tip = _impl->tip.get();
-  PhNode3d *mid = tip ? tip->getParent() : nullptr;
-  PhNode3d *root = mid ? mid->getParent() : nullptr;
+  PhNode3d *mid = tip ? tip->parent() : nullptr;
+  PhNode3d *root = mid ? mid->parent() : nullptr;
   if (!root)
     return std::nullopt;
   const Vec3 a = worldPosition(*root);
@@ -140,16 +136,15 @@ PhTwoBoneIkComponent3d::polePlacement() const {
   PhMatrix4f world = PhMatrix4f::Identity();
   world.toEigen().topRightCorner<3, 1>() = at.cast<float>();
   return PhKinematicTargetPlacement{
-      world, root->getParent() ? root->getParent() : root,
-      mid->getName() + " Pole"};
+      world, root->parent() ? root->parent() : root, mid->name() + " Pole"};
 }
 
 void PhTwoBoneIkComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
   PhNode3d *tip = impl.tip.get();
-  PhNode3d *mid = tip ? tip->getParent() : nullptr;
-  PhNode3d *root = mid ? mid->getParent() : nullptr;
+  PhNode3d *mid = tip ? tip->parent() : nullptr;
+  PhNode3d *root = mid ? mid->parent() : nullptr;
   const PhNode3d *target = impl.target.get();
   if (!root)
     return impl.stop(
@@ -189,7 +184,7 @@ void PhTwoBoneIkComponent3d::onUpdateContent() {
     b = a + (b - a) * stretch;
     c = b + (worldPosition(*tip) - worldPosition(*mid)) * stretch;
   }
-  const Quat parentR = worldRotation(root->getParent());
+  const Quat parentR = worldRotation(root->parent());
   const Quat aR = worldRotation(root);
   const Quat bR = worldRotation(mid);
 
@@ -266,32 +261,32 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Kinematics")
       .type_meta(PhMeta::ComponentCommands,
                  "CreateIkTargetCommand CreatePoleTargetCommand")
-      .property("tip", &PhTwoBoneIkComponent3d::getTip,
+      .property("tip", &PhTwoBoneIkComponent3d::tip,
                 &PhTwoBoneIkComponent3d::setTip)
       .meta(PhMeta::Description,
             "The end of the limb: the hand or the foot. Its parent turns at "
             "the elbow or knee, and theirs at the shoulder or hip.")
-      .property("target", &PhTwoBoneIkComponent3d::getTarget,
+      .property("target", &PhTwoBoneIkComponent3d::target,
                 &PhTwoBoneIkComponent3d::setTarget)
       .meta(PhMeta::Description, "The node the tip is put on.")
-      .property("pole", &PhTwoBoneIkComponent3d::getPole,
+      .property("pole", &PhTwoBoneIkComponent3d::pole,
                 &PhTwoBoneIkComponent3d::setPole)
       .meta(PhMeta::Description,
             "Which way the elbow or knee points. Empty: the way the limb "
             "already bends.")
-      .property("weight", &PhTwoBoneIkComponent3d::getWeight,
+      .property("weight", &PhTwoBoneIkComponent3d::weight,
                 &PhTwoBoneIkComponent3d::setWeight)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How much of the solve shows over the pose under it (an "
             "animation's): 0 none, 1 all of it.")
-      .property("matchRotation", &PhTwoBoneIkComponent3d::getMatchRotation,
+      .property("matchRotation", &PhTwoBoneIkComponent3d::matchRotation,
                 &PhTwoBoneIkComponent3d::setMatchRotation)
       .meta(
           PhMeta::Description,
           "Turn the tip as the target is turned, as well as putting it there.")
-      .property("maxStretch", &PhTwoBoneIkComponent3d::getMaxStretch,
+      .property("maxStretch", &PhTwoBoneIkComponent3d::maxStretch,
                 &PhTwoBoneIkComponent3d::setMaxStretch)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 3.0)
@@ -299,6 +294,6 @@ PH_REGISTRATION {
             "How long the limb may grow to reach a target out of reach, as a "
             "factor of its length -- and how short, to its inverse, for one "
             "nearer than it folds: 1 keeps it as long as it is.")
-      .readonly_property("status", &PhTwoBoneIkComponent3d::getStatus)
+      .readonly_property("status", &PhTwoBoneIkComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

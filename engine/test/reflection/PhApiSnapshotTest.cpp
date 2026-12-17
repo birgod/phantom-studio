@@ -60,9 +60,9 @@ std::string graphPins() {
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
   std::vector<std::string> kinds;
   for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base))
-    if (!type->isAbstract() && type->getConstructorCount() > 0 &&
+    if (!type->isAbstract() && type->constructorCount() > 0 &&
         !type->hasMetadata(PhMeta::EditorOnly))
-      kinds.push_back(type->getName());
+      kinds.push_back(type->name());
   std::ranges::sort(kinds);
   std::string out;
   for (const std::string &kind : kinds) {
@@ -71,10 +71,10 @@ std::string graphPins() {
       continue;
     out += "node " + kind + "\n";
     std::vector<std::string> pins;
-    for (PhGraphPort *port : node->getAllPorts())
+    for (PhGraphPort *port : node->allPorts())
       pins.push_back(std::string("  ") +
-                     (port->isInput() ? "input " : "output ") +
-                     port->getName() + ": " +
+                     (port->isInput() ? "input " : "output ") + port->name() +
+                     ": " +
                      (port->isExec() ? std::string("exec") : port->dataType()));
     std::ranges::sort(pins);
     for (const std::string &pin : pins)

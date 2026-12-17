@@ -229,7 +229,7 @@ struct PhLensCalibratorResource::Impl {
       now = note.empty() ? PhDiagnostic{statusSeverity, status, {}}
                          : PhDiagnostic{noteSeverity, note, {}};
     }
-    owner->status().report(std::move(now));
+    owner->statusReporter().report(std::move(now));
   }
   void report(PhDiagnostic diagnostic) {
     {
@@ -351,7 +351,7 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
       if (auto *device = camera.get())
         picture = device->find<PhCameraSensor>(sensor);
       if (auto *resource = board.get()) {
-        description = resource->getBoard();
+        description = resource->board();
         hasBoard = true;
       }
     }
@@ -487,7 +487,7 @@ bool PhLensCalibratorResource::Impl::solveViews() {
       return false;
     }
     input = views;
-    description = resource->getBoard();
+    description = resource->board();
     settings = options;
   }
 
@@ -532,7 +532,7 @@ PhLensCalibratorResource::~PhLensCalibratorResource() {
     _impl->solver.join();
 }
 
-PhRef<PhSensorSourceResource> PhLensCalibratorResource::getCamera() const {
+PhRef<PhSensorSourceResource> PhLensCalibratorResource::camera() const {
   std::lock_guard lock(_impl->mutex);
   return PhRef<PhSensorSourceResource>(_impl->camera.shared());
 }
@@ -547,7 +547,7 @@ void PhLensCalibratorResource::setCamera(PhRef<PhSensorSourceResource> camera) {
   notifyPropertyChanged("camera");
 }
 
-const std::string &PhLensCalibratorResource::getSensor() const {
+const std::string &PhLensCalibratorResource::sensor() const {
   return _impl->sensor;
 }
 
@@ -561,14 +561,14 @@ void PhLensCalibratorResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhLensCalibratorResource::getSensorListStr() const {
+std::string PhLensCalibratorResource::sensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->camera.get();
   return device ? device->getSensorListStr(PhCameraFrame::kKind)
                 : std::string();
 }
 
-PhRef<PhCalibrationBoardResource> PhLensCalibratorResource::getBoard() const {
+PhRef<PhCalibrationBoardResource> PhLensCalibratorResource::board() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->board;
 }
@@ -599,25 +599,25 @@ void PhLensCalibratorResource::setBoard(
     notifyPropertyChanged(name);                                               \
   }
 
-PH_CALIBRATOR_FIELD(float, getLensZoom, setLensZoom, lensZoom, "lensZoom")
-PH_CALIBRATOR_FIELD(float, getLensFocus, setLensFocus, lensFocus, "lensFocus")
-PH_CALIBRATOR_FIELD(PhLensModel, getModel, setModel, options.model, "model")
-PH_CALIBRATOR_FIELD(bool, getFixPrincipalPoint, setFixPrincipalPoint,
+PH_CALIBRATOR_FIELD(float, lensZoom, setLensZoom, lensZoom, "lensZoom")
+PH_CALIBRATOR_FIELD(float, lensFocus, setLensFocus, lensFocus, "lensFocus")
+PH_CALIBRATOR_FIELD(PhLensModel, model, setModel, options.model, "model")
+PH_CALIBRATOR_FIELD(bool, fixPrincipalPoint, setFixPrincipalPoint,
                     options.fixPrincipalPoint, "fixPrincipalPoint")
-PH_CALIBRATOR_FIELD(bool, getFixAspectRatio, setFixAspectRatio,
+PH_CALIBRATOR_FIELD(bool, fixAspectRatio, setFixAspectRatio,
                     options.fixAspectRatio, "fixAspectRatio")
-PH_CALIBRATOR_FIELD(bool, getZeroTangent, setZeroTangent, options.zeroTangent,
+PH_CALIBRATOR_FIELD(bool, zeroTangent, setZeroTangent, options.zeroTangent,
                     "zeroTangent")
-PH_CALIBRATOR_FIELD(bool, getAutoCapture, setAutoCapture, autoCapture,
+PH_CALIBRATOR_FIELD(bool, autoCapture, setAutoCapture, autoCapture,
                     "autoCapture")
-PH_CALIBRATOR_FIELD(bool, getShowUndistorted, setShowUndistorted,
-                    showUndistorted, "showUndistorted")
-PH_CALIBRATOR_FIELD(int, getMinCorners, setMinCorners, minCorners, "minCorners")
-PH_CALIBRATOR_FIELD(double, getRms, setRms, rms, "rms")
+PH_CALIBRATOR_FIELD(bool, showUndistorted, setShowUndistorted, showUndistorted,
+                    "showUndistorted")
+PH_CALIBRATOR_FIELD(int, minCorners, setMinCorners, minCorners, "minCorners")
+PH_CALIBRATOR_FIELD(double, rms, setRms, rms, "rms")
 
 #undef PH_CALIBRATOR_FIELD
 
-std::vector<PhBoardView> PhLensCalibratorResource::getViews() const {
+std::vector<PhBoardView> PhLensCalibratorResource::views() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->views;
 }
@@ -631,7 +631,7 @@ void PhLensCalibratorResource::setViews(const std::vector<PhBoardView> &views) {
   notifyPropertyChanged("views");
 }
 
-PhCameraIntrinsics PhLensCalibratorResource::getIntrinsics() const {
+PhCameraIntrinsics PhLensCalibratorResource::intrinsics() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->intrinsics;
 }
@@ -652,7 +652,7 @@ bool PhLensCalibratorResource::hasSolution() const {
   return _impl->intrinsics.isValid();
 }
 
-PhRef<PhLensResource> PhLensCalibratorResource::getLens() const {
+PhRef<PhLensResource> PhLensCalibratorResource::lens() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lens;
 }
@@ -775,7 +775,7 @@ void PhLensCalibratorResource::removeWorstView() {
   solve();
 }
 
-std::vector<double> PhLensCalibratorResource::getViewErrors() const {
+std::vector<double> PhLensCalibratorResource::viewErrors() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->viewRms;
 }
@@ -801,7 +801,7 @@ PhPoseSolution PhLensCalibratorResource::solveBoardPose(
     std::lock_guard lock(_impl->mutex);
     detection = _impl->latest;
     if (auto *resource = _impl->board.get())
-      description = resource->getBoard();
+      description = resource->board();
   }
   PhPoseSolution solution;
   if (detection.ids.size() < 4) {
@@ -821,7 +821,7 @@ PhPoseSolution PhLensCalibratorResource::solveBoardPose(
                      view);
 }
 
-std::string PhLensCalibratorResource::getSolution() const {
+std::string PhLensCalibratorResource::solution() const {
   std::lock_guard lock(_impl->mutex);
   const PhCameraIntrinsics &k = _impl->intrinsics;
   if (!k.isValid())
@@ -834,24 +834,24 @@ std::string PhLensCalibratorResource::getSolution() const {
   return text;
 }
 
-int PhLensCalibratorResource::getViewCount() const {
+int PhLensCalibratorResource::viewCount() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->views.size());
 }
 
-float PhLensCalibratorResource::getCoverage() const {
+float PhLensCalibratorResource::coverage() const {
   std::lock_guard lock(_impl->mutex);
   const auto cells = coverageOf(_impl->views);
   return static_cast<float>(std::ranges::count(cells, true)) /
          static_cast<float>(cells.size());
 }
 
-std::string PhLensCalibratorResource::getBoardSeen() const {
+std::string PhLensCalibratorResource::boardSeen() const {
   std::lock_guard lock(_impl->mutex);
   return nameOf(_impl->boardSeen);
 }
 
-int PhLensCalibratorResource::getCornersInView() const {
+int PhLensCalibratorResource::cornersInView() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->latest.ids.size());
 }
@@ -872,10 +872,10 @@ void PhLensCalibratorResource::onDisable() {
   }
 }
 
-std::vector<PhProcedureStep> PhLensCalibratorResource::getSteps() const {
+std::vector<PhProcedureStep> PhLensCalibratorResource::steps() const {
   using State = PhProcedureState;
-  const bool setUp = getCamera().get() && getBoard().get();
-  const size_t views = static_cast<size_t>(getViewCount());
+  const bool setUp = camera().get() && board().get();
+  const size_t views = static_cast<size_t>(viewCount());
   const bool solved = hasSolution();
   auto after = [](bool before, bool done) {
     return !before ? State::NotReady : done ? State::Done : State::Ready;
@@ -922,30 +922,30 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("Lens Calibrator"))
-      .property("camera", &PhLensCalibratorResource::getCamera,
+      .property("camera", &PhLensCalibratorResource::camera,
                 &PhLensCalibratorResource::setCamera)
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("getSensorListStr", &PhLensCalibratorResource::getSensorListStr)
+      .method("sensorListStr", &PhLensCalibratorResource::sensorListStr)
       .property(
           "sensor",
-          [](const PhLensCalibratorResource &r) { return r.getSensor(); },
+          [](const PhLensCalibratorResource &r) { return r.sensor(); },
           [](PhLensCalibratorResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("board", &PhLensCalibratorResource::getBoard,
+      .property("board", &PhLensCalibratorResource::board,
                 &PhLensCalibratorResource::setBoard)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("lens", &PhLensCalibratorResource::getLens,
+      .property("lens", &PhLensCalibratorResource::lens,
                 &PhLensCalibratorResource::setLens)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The Lens asset Add To Lens adds this solution to, as what the "
             "lens does at the position below.")
       .meta(PhMeta::ProcedureStep, "apply")
-      .property("lensZoom", &PhLensCalibratorResource::getLensZoom,
+      .property("lensZoom", &PhLensCalibratorResource::lensZoom,
                 &PhLensCalibratorResource::setLensZoom)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.0f)
@@ -953,7 +953,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where the zoom ring is for these views, 0 to 1.")
       .meta(PhMeta::ProcedureStep, "apply")
-      .property("lensFocus", &PhLensCalibratorResource::getLensFocus,
+      .property("lensFocus", &PhLensCalibratorResource::lensFocus,
                 &PhLensCalibratorResource::setLensFocus)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.0f)
@@ -961,7 +961,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where the focus ring is for these views, 0 to 1.")
       .meta(PhMeta::ProcedureStep, "apply")
-      .property("model", &PhLensCalibratorResource::getModel,
+      .property("model", &PhLensCalibratorResource::model,
                 &PhLensCalibratorResource::setModel)
       .meta(
           PhMeta::Description,
@@ -970,57 +970,56 @@ PH_REGISTRATION {
           "and bends the corners, however low its error.")
       .meta(PhMeta::ProcedureStep, "solve")
       .property("fixPrincipalPoint",
-                &PhLensCalibratorResource::getFixPrincipalPoint,
+                &PhLensCalibratorResource::fixPrincipalPoint,
                 &PhLensCalibratorResource::setFixPrincipalPoint)
       .meta(PhMeta::Description,
             "Keeps the optical centre in the middle of the picture. For a long "
             "lens, where it cannot be told from a small turn of the camera.")
       .meta(PhMeta::ProcedureStep, "solve")
-      .property("fixAspectRatio", &PhLensCalibratorResource::getFixAspectRatio,
+      .property("fixAspectRatio", &PhLensCalibratorResource::fixAspectRatio,
                 &PhLensCalibratorResource::setFixAspectRatio)
       .meta(PhMeta::Description, "Square pixels: fx and fy are one number.")
       .meta(PhMeta::ProcedureStep, "solve")
-      .property("zeroTangent", &PhLensCalibratorResource::getZeroTangent,
+      .property("zeroTangent", &PhLensCalibratorResource::zeroTangent,
                 &PhLensCalibratorResource::setZeroTangent)
       .meta(PhMeta::ProcedureStep, "solve")
-      .property("showUndistorted",
-                &PhLensCalibratorResource::getShowUndistorted,
+      .property("showUndistorted", &PhLensCalibratorResource::showUndistorted,
                 &PhLensCalibratorResource::setShowUndistorted)
       .meta(PhMeta::Description,
             "Shows the picture with the solved lens taken out. Lines in the "
             "world coming out straight, out to the corners, are how to see "
             "that a solution is good.")
       .meta(PhMeta::ProcedureStep, "solve")
-      .property("autoCapture", &PhLensCalibratorResource::getAutoCapture,
+      .property("autoCapture", &PhLensCalibratorResource::autoCapture,
                 &PhLensCalibratorResource::setAutoCapture)
       .meta(PhMeta::Description,
             "Takes a view by itself when the board holds still somewhere new.")
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("minCorners", &PhLensCalibratorResource::getMinCorners,
+      .property("minCorners", &PhLensCalibratorResource::minCorners,
                 &PhLensCalibratorResource::setMinCorners)
       .meta(PhMeta::Min, 4)
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("views", &PhLensCalibratorResource::getViews,
+      .property("views", &PhLensCalibratorResource::views,
                 &PhLensCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
-      .property("intrinsics", &PhLensCalibratorResource::getIntrinsics,
+      .property("intrinsics", &PhLensCalibratorResource::intrinsics,
                 &PhLensCalibratorResource::setIntrinsics)
       .meta(PhMeta::EditorVisible, false)
-      .property("rms", &PhLensCalibratorResource::getRms,
+      .property("rms", &PhLensCalibratorResource::rms,
                 &PhLensCalibratorResource::setRms)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("solution", &PhLensCalibratorResource::getSolution)
+      .readonly_property("solution", &PhLensCalibratorResource::solution)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "solve")
-      .readonly_property("viewCount", &PhLensCalibratorResource::getViewCount)
+      .readonly_property("viewCount", &PhLensCalibratorResource::viewCount)
       .meta(PhMeta::Transient, true)
-      .readonly_property("coverage", &PhLensCalibratorResource::getCoverage)
+      .readonly_property("coverage", &PhLensCalibratorResource::coverage)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "How much of the picture the captured corners have covered. The "
             "edges are where a lens bends most.")
       .meta(PhMeta::ProcedureStep, "capture")
-      .readonly_property("boardSeen", &PhLensCalibratorResource::getBoardSeen)
+      .readonly_property("boardSeen", &PhLensCalibratorResource::boardSeen)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
@@ -1028,7 +1027,7 @@ PH_REGISTRATION {
             "Part: too little of it. Known: this view is already taken. New: "
             "hold it there.")
       .readonly_property("cornersInView",
-                         &PhLensCalibratorResource::getCornersInView)
+                         &PhLensCalibratorResource::cornersInView)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .method("capture", &PhLensCalibratorResource::capture)
@@ -1046,7 +1045,7 @@ PH_REGISTRATION {
             "The same, returning true once solved. Seconds, with many views.")
       .method("isSolving", &PhLensCalibratorResource::isSolving)
       .meta(PhMeta::ReadOnly, true)
-      .readonly_property("viewErrors", &PhLensCalibratorResource::getViewErrors)
+      .readonly_property("viewErrors", &PhLensCalibratorResource::viewErrors)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Each view's error as last solved, in pixels: the one far above "

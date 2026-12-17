@@ -19,7 +19,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Apply Measured Delay"; }
+  std::string name() const override { return "Apply Measured Delay"; }
 
 private:
   PhRef<PhObject> _procedure;

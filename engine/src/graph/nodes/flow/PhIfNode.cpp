@@ -33,8 +33,8 @@ uint64_t PhIfNode::trueCount() const { return _impl->trueCount; }
 uint64_t PhIfNode::falseCount() const { return _impl->falseCount; }
 
 void PhIfNode::process() {
-  auto inputs = getInputs();
-  auto outputs = getOutputs();
+  auto inputs = this->inputs();
+  auto outputs = this->outputs();
   if (inputs.size() < 2 || outputs.size() < 2)
     return;
 

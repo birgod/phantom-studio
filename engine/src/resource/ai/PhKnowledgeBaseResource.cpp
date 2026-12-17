@@ -176,7 +176,7 @@ struct PhKnowledgeBaseResource::Impl {
   std::string ensureEmbedder() {
     if (knowledge.hasEmbedder())
       return {};
-    auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>();
+    auto *server = PhEngine::instance().findSubsystem<PhAiServer>();
     if (!server)
       return "No AI server.";
     const std::string provider = snapshot().provider;
@@ -448,7 +448,7 @@ void PhKnowledgeBaseResource::rebuild() {
 
 bool PhKnowledgeBaseResource::isUpdating() const { return _impl->working; }
 
-PhDiagnostic PhKnowledgeBaseResource::getStatus() const {
+PhDiagnostic PhKnowledgeBaseResource::status() const {
   return _impl->status.get();
 }
 
@@ -550,7 +550,7 @@ PH_REGISTRATION {
       // them, so every open embedded everything again, and with nothing to
       // embed with it answered from nothing.
       .type_meta(PhMeta::CreatesSourceFile, true)
-      .readonly_property("status", &PhKnowledgeBaseResource::getStatus)
+      .readonly_property("status", &PhKnowledgeBaseResource::status)
       .meta(PhMeta::Description,
             "How far it is in reading its sources, and what it could not "
             "read.")

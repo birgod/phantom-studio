@@ -12,14 +12,14 @@
 namespace {
 
 std::vector<PhMesh3d::Vertex> verticesOf(const PhMesh3d &mesh) {
-  std::vector<PhMesh3d::Vertex> out(mesh.getVertices().begin(),
-                                    mesh.getVertices().end());
+  std::vector<PhMesh3d::Vertex> out(mesh.vertices().begin(),
+                                    mesh.vertices().end());
   return out;
 }
 
 std::vector<uint32_t> indicesOf(const PhMesh3d &mesh) {
-  std::vector<uint32_t> out(mesh.getIndexCount());
-  std::memcpy(out.data(), mesh.getIndexData().data(),
+  std::vector<uint32_t> out(mesh.indexCount());
+  std::memcpy(out.data(), mesh.indexData().data(),
               out.size() * sizeof(uint32_t));
   return out;
 }

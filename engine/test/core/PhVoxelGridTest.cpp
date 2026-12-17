@@ -41,7 +41,7 @@ TEST(PhVoxelGrid, ACloudGoesInThroughItsPoseAndComesOutAsCentres) {
 
   // The lone point is a stray reading: at least 2 leaves only the pair.
   const PhPointCloud centres = grid.toPointCloud(PhVoxelPoint::Centre, 2);
-  ASSERT_EQ(centres.getPointCount(), 1u);
+  ASSERT_EQ(centres.pointCount(), 1u);
   PhVector3f p;
   PhColor c;
   float points = 0;
@@ -75,13 +75,13 @@ TEST(PhVoxelizeNode, MergesPointsSharingAVoxel) {
 
   PhVoxelizeNode node;
   node.setVoxelSize(0.1f);
-  node.getInputs()[0]->setValue(PhVariant(cloud));
+  node.inputs()[0]->setValue(PhVariant(cloud));
   node.process();
 
-  auto out = node.getOutputs()[0]->value().getAs<PhPointCloud>();
+  auto out = node.outputs()[0]->value().getAs<PhPointCloud>();
   ASSERT_TRUE(out);
-  ASSERT_EQ(out->getPointCount(), 2u);
-  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 2);
+  ASSERT_EQ(out->pointCount(), 2u);
+  EXPECT_EQ(node.outputs()[1]->value().toInteger(), 2);
   // Each survivor is its cluster's centroid in its cluster's colour.
   for (uint32_t i = 0; i < 2; ++i) {
     PhVector3f p;
@@ -94,7 +94,7 @@ TEST(PhVoxelizeNode, MergesPointsSharingAVoxel) {
     EXPECT_NEAR(c.b, red ? 0.0f : 1.0f, 1.0f / 255.0f);
   }
   // Where it was measured from goes with it.
-  EXPECT_EQ(out->getFrameId(), "realsense:123");
-  EXPECT_EQ(out->getTimestampNs(), 5'000'000u);
-  EXPECT_TRUE(out->getSensorToLocal().isApprox(pose, 1e-5f));
+  EXPECT_EQ(out->frameId(), "realsense:123");
+  EXPECT_EQ(out->timestampNs(), 5'000'000u);
+  EXPECT_TRUE(out->sensorToLocal().isApprox(pose, 1e-5f));
 }

@@ -70,10 +70,10 @@ MetresCache *ensureMetres() {
   if (cache.pipeline && cache.pipeline->isValid())
     return &cache;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return nullptr;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
   if (cache.teardownServer != gs) {
     cache.teardownServer = gs;
     gs->addDeviceTeardownHandler([] {
@@ -166,9 +166,8 @@ struct PhScene3dRenderer::Impl {
       return false;
     if (!metresTarget || int(metresTarget->width()) != width ||
         int(metresTarget->height()) != height) {
-      auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-      auto target =
-          gs && gs->getDevice() ? gs->getDevice()->newTexture() : nullptr;
+      auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+      auto target = gs && gs->device() ? gs->device()->newTexture() : nullptr;
       if (!target)
         return false;
       target->setType(PhGpuTextureType::Texture2D);
@@ -209,10 +208,9 @@ struct PhScene3dRenderer::Impl {
                                                pipelinedReadback);
     if (depthDrawn) {
       depthDrawn = false;
-      auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-      auto depthBuffer = gs && gs->getDevice()
-                             ? gs->getDevice()->acquireCommandBuffer()
-                             : nullptr;
+      auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+      auto depthBuffer =
+          gs && gs->device() ? gs->device()->acquireCommandBuffer() : nullptr;
       depthValid = depthBuffer && depthBuffer->isValid() &&
                    metresTarget->download(*depthBuffer, cpuDepth.data(), false);
     }
@@ -267,8 +265,8 @@ void PhScene3dRenderer::setSize(int width, int height) {
     return;
   }
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice()) {
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device()) {
     return;
   }
 
@@ -276,13 +274,13 @@ void PhScene3dRenderer::setSize(int width, int height) {
   // anti-aliasing instead of MSAA, so the depth buffer survives into the
   // overlay pass -- an MSAA depth buffer cannot be attached to the
   // single-sampled pass that draws over the tone-mapped image.
-  auto sceneTarget = newSceneTarget(*gs->getDevice(), width, height,
-                                    toLinear(_impl->clearColor));
+  auto sceneTarget =
+      newSceneTarget(*gs->device(), width, height, toLinear(_impl->clearColor));
   if (!sceneTarget) {
     return;
   }
 
-  auto displayTarget = gs->getDevice()->newTexture();
+  auto displayTarget = gs->device()->newTexture();
   if (!displayTarget) {
     return;
   }
@@ -295,7 +293,7 @@ void PhScene3dRenderer::setSize(int width, int height) {
     return;
   }
 
-  auto depthTarget = gs->getDevice()->newTexture();
+  auto depthTarget = gs->device()->newTexture();
   if (!depthTarget) {
     return;
   }
@@ -344,11 +342,11 @@ void PhScene3dRenderer::setClearColor(const PhColor &color) {
   const PhColor linear = toLinear(color);
   if (!_impl->sceneTarget || _impl->sceneTarget->clearColor() == linear)
     return;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
   if (auto target =
-          newSceneTarget(*gs->getDevice(), _impl->width, _impl->height, linear))
+          newSceneTarget(*gs->device(), _impl->width, _impl->height, linear))
     _impl->sceneTarget = std::move(target);
 }
 
@@ -356,12 +354,12 @@ void PhScene3dRenderer::setShadingMode(PhShadingMode mode) {
   _impl->shadingMode = mode;
 }
 
-PhShadingMode PhScene3dRenderer::getShadingMode() const {
+PhShadingMode PhScene3dRenderer::shadingMode() const {
   return _impl->shadingMode;
 }
 
 bool PhScene3dRenderer::render(PhScene3d &scene) {
-  return renderImpl(scene, scene.getRuntimeCamera(), nullptr);
+  return renderImpl(scene, scene.runtimeCamera(), nullptr);
 }
 
 bool PhScene3dRenderer::render(PhScene3d &scene, PhCameraComponent3d &camera) {
@@ -380,17 +378,17 @@ bool PhScene3dRenderer::render(PhScene3d &scene,
   if (!isReady())
     return false;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
 
-  auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
+  auto commandBuffer = gs->device()->acquireCommandBuffer();
   if (!commandBuffer || !commandBuffer->isValid())
     return false;
 
   scene.prepareLightMaps(*commandBuffer, PhScene3dRenderMode::Runtime);
   scene.prepareEnvironment(*commandBuffer, PhScene3dRenderMode::Runtime);
-  if (const auto *environment = scene.getFrameEnvironment()) {
+  if (const auto *environment = scene.frameEnvironment()) {
     _impl->postProcess.setToneMapping(environment->toneMapping);
     _impl->postProcess.setExposure(environment->exposure);
   }
@@ -423,12 +421,12 @@ bool PhScene3dRenderer::renderImpl(
     return false;
   }
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice()) {
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device()) {
     return false;
   }
 
-  auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
+  auto commandBuffer = gs->device()->acquireCommandBuffer();
   if (!commandBuffer || !commandBuffer->isValid()) {
     return false;
   }
@@ -449,7 +447,7 @@ bool PhScene3dRenderer::renderImpl(
   // The scene says how it is graded; a view applies it. Set before the scene
   // pass so the same frame is what gets tone mapped, and left alone when the
   // scene has no environment so a caller's own choice still stands.
-  if (const auto *environment = scene.getFrameEnvironment()) {
+  if (const auto *environment = scene.frameEnvironment()) {
     _impl->postProcess.setToneMapping(environment->toneMapping);
     _impl->postProcess.setExposure(environment->exposure);
   }
@@ -472,7 +470,7 @@ bool PhScene3dRenderer::renderImpl(
   bool outline = false;
   if (selectedNodes && !selectedNodes->empty())
     outline = _impl->outline.renderMask(*commandBuffer, *selectedNodes,
-                                        camera->getViewProjectionMatrix());
+                                        camera->viewProjectionMatrix());
 
   const PhScene3dRenderMode mode = selectedNodes ? PhScene3dRenderMode::Editor
                                                  : PhScene3dRenderMode::Runtime;
@@ -487,7 +485,7 @@ bool PhScene3dRenderer::renderImpl(
       _impl->lensWarp = std::make_unique<PhLensWarp>();
     if (_impl->lensWarp->prepare(
             *commandBuffer,
-            camera->getIntrinsics().filling(_impl->width, _impl->height),
+            camera->intrinsics().filling(_impl->width, _impl->height),
             PhGpuSampleCount::Count1))
       warp = _impl->lensWarp.get();
   } else {
@@ -526,12 +524,12 @@ bool PhScene3dRenderer::renderImpl(
   // Exposure, tone mapping and FXAA, once, into the display image. Eye-dome
   // lighting when something drawn asked for it; through a lens the depth is
   // the straight one, which does not line up with the picture.
-  const PhRender3dRequests &requests = scene.getFrameRequests();
+  const PhRender3dRequests &requests = scene.frameRequests();
   _impl->postProcess.setEyeDome(warp ? 0.0f : requests.eyeDome,
                                 requests.eyeDomeRadius);
   PhPostProcessChain::Depth depth;
   depth.texture = _impl->depthTarget.get();
-  depth.projection = camera->getProjectionMatrix();
+  depth.projection = camera->projectionMatrix();
   if (!_impl->postProcess.render(*commandBuffer, *_impl->sceneTarget,
                                  *_impl->displayTarget,
                                  warp ? nullptr : &depth)) {

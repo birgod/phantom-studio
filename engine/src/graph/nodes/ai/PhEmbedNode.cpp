@@ -46,7 +46,7 @@ void PhEmbedNode::onAsyncReset() {
 }
 
 bool PhEmbedNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
   if (!detectTrigger(triggerValue))
     return false;
@@ -86,7 +86,7 @@ void PhEmbedNode::publishResult() {
 }
 
 void PhEmbedNode::onProcessTick() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0)
     outs[0]->setValue(_impl->embedding ? PhVariant(_impl->embedding)
                                        : PhVariant());

@@ -264,7 +264,7 @@ TEST(PhSceneArchiveTest, SkipsNotSerializableNodes) {
   auto gridOwned = std::make_unique<PhNode3d>("EditorGrid");
   auto *grid = gridOwned.get();
   grid->setFlag(PhNodeFlag::NotSerializable);
-  scene.getRootNode()->addChild(std::move(gridOwned));
+  scene.rootNode()->addChild(std::move(gridOwned));
 
   auto parentOwned = std::make_unique<PhNode3d>("Parent");
   auto *parent = parentOwned.get();
@@ -272,7 +272,7 @@ TEST(PhSceneArchiveTest, SkipsNotSerializableNodes) {
   auto *nestedGrid = nestedGridOwned.get();
   nestedGrid->setFlag(PhNodeFlag::NotSerializable);
   parent->addChild(std::move(nestedGridOwned));
-  scene.getRootNode()->addChild(std::move(parentOwned));
+  scene.rootNode()->addChild(std::move(parentOwned));
 
   const std::string yaml =
       PhScene3dArchive::saveScene(scene).dump(PhArchive::Format::YAML);
@@ -284,14 +284,14 @@ TEST(PhSceneArchiveTest, SkipsNotSerializableNodes) {
 TEST(PhSceneArchiveTest, LoadSceneDeletesExistingRootChildren) {
   CountingArchiveNode3d::destroyed = 0;
   PhScene3d scene;
-  scene.getRootNode()->addChild(std::make_unique<CountingArchiveNode3d>("Old"));
+  scene.rootNode()->addChild(std::make_unique<CountingArchiveNode3d>("Old"));
 
   PhScene3d emptyScene;
   const PhArchive archive = PhScene3dArchive::saveScene(emptyScene);
   ASSERT_TRUE(PhScene3dArchive::loadScene(scene, archive));
 
   EXPECT_EQ(CountingArchiveNode3d::destroyed, 1);
-  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+  EXPECT_EQ(scene.rootNode()->childCount(), 0u);
 }
 
 // Reflection-driven node subtree round-trip: transform, polymorphic component
@@ -314,18 +314,18 @@ TEST(PhSceneArchiveTest, NodeSubtreeRoundtrip) {
 
   auto restored = PhScene3dArchive::createNode(archive);
   ASSERT_NE(restored, nullptr);
-  EXPECT_EQ(restored->getName(), "Root");
+  EXPECT_EQ(restored->name(), "Root");
   EXPECT_FLOAT_EQ(restored->transform().position().x(), 1.f);
   EXPECT_FLOAT_EQ(restored->transform().position().z(), 3.f);
 
   auto *restoredCam = restored->getComponent<PhCameraComponent3d>();
   ASSERT_NE(restoredCam, nullptr);
-  EXPECT_FLOAT_EQ(restoredCam->getFieldOfView(), 50.f);
-  EXPECT_EQ(restoredCam->getResolution(), PhVector2i(1500, 1000));
-  EXPECT_FLOAT_EQ(restoredCam->getAspectRatio(), 1.5f);
+  EXPECT_FLOAT_EQ(restoredCam->fieldOfView(), 50.f);
+  EXPECT_EQ(restoredCam->resolution(), PhVector2i(1500, 1000));
+  EXPECT_FLOAT_EQ(restoredCam->aspectRatio(), 1.5f);
 
-  ASSERT_EQ(restored->getChildCount(), 1u);
-  EXPECT_EQ(restored->getChild(0)->getTag(), "player");
+  ASSERT_EQ(restored->childCount(), 1u);
+  EXPECT_EQ(restored->getChild(0)->tag(), "player");
 }
 
 // The angles a rotation was typed as are saved with it: 270 opens as 270,
@@ -354,7 +354,7 @@ TEST(PhReflectionArchiveTest, ReferenceContainerRoundtrip) {
                                                                 {"matB", b}};
   PhArchiveRefResolver refs;
   refs.idOf = [](const PhVariant &v) -> std::string {
-    auto sp = std::static_pointer_cast<RefTarget>(v.getObjectRef());
+    auto sp = std::static_pointer_cast<RefTarget>(v.objectRef());
     return sp ? sp->id : std::string{};
   };
   refs.resolve = [&registry](const std::string &id, PhTypeInfo *) -> PhVariant {
@@ -393,7 +393,7 @@ TEST(PhReflectionArchiveTest, AnEmptyRowOfAReferenceListKeepsItsPlace) {
                                                                 {"last", b}};
   PhArchiveRefResolver refs;
   refs.idOf = [](const PhVariant &v) -> std::string {
-    auto sp = std::static_pointer_cast<RefTarget>(v.getObjectRef());
+    auto sp = std::static_pointer_cast<RefTarget>(v.objectRef());
     return sp ? sp->id : std::string{};
   };
   refs.resolve = [&](const std::string &id, PhTypeInfo *) -> PhVariant {
@@ -457,7 +457,7 @@ TEST(PhReflectionArchiveTest, ReferenceAssociativeContainerRoundtrip) {
                                                                 {"texB", b}};
   PhArchiveRefResolver refs;
   refs.idOf = [](const PhVariant &v) -> std::string {
-    auto sp = std::static_pointer_cast<RefTarget>(v.getObjectRef());
+    auto sp = std::static_pointer_cast<RefTarget>(v.objectRef());
     return sp ? sp->id : std::string{};
   };
   refs.resolve = [&registry](const std::string &id, PhTypeInfo *) -> PhVariant {
@@ -573,8 +573,8 @@ TEST(PhSceneArchiveTest, ContainerPublishAndInstantiate) {
   auto mat = rs.getById("owner123#mat:mat0");
   ASSERT_TRUE(mesh);
   ASSERT_TRUE(mat);
-  EXPECT_EQ(mesh->getId(), "owner123#mesh:m0");
-  EXPECT_EQ(mat->getId(), "owner123#mat:mat0");
+  EXPECT_EQ(mesh->id(), "owner123#mesh:m0");
+  EXPECT_EQ(mat->id(), "owner123#mat:mat0");
 
   // Instantiation references those published resources; saving emits the ids.
   auto node = PhScene3dArchive::instantiateContainer(*container);
@@ -627,19 +627,19 @@ TEST(PhSceneArchiveTest, PrefabFileRoundtrip) {
 
   auto loaded = PhScene3dArchive::instantiatePrefab(path);
   ASSERT_NE(loaded, nullptr);
-  EXPECT_EQ(loaded->getName(), "Prefab");
+  EXPECT_EQ(loaded->name(), "Prefab");
   EXPECT_FLOAT_EQ(loaded->transform().position().x(), 3.f);
   ASSERT_NE(loaded->getComponent<PhCameraComponent3d>(), nullptr);
-  ASSERT_EQ(loaded->getChildCount(), 1u);
-  EXPECT_EQ(loaded->getChild(0)->getTag(), "leaf");
+  ASSERT_EQ(loaded->childCount(), 1u);
+  EXPECT_EQ(loaded->getChild(0)->tag(), "leaf");
 
   // Instantiating is id-fresh, so the same prefab can be dropped repeatedly
   // into the scene that already holds the original.
   auto second = PhScene3dArchive::instantiatePrefab(path);
   ASSERT_NE(second, nullptr);
-  EXPECT_NE(loaded->getId(), root->getId());
-  EXPECT_NE(loaded->getId(), second->getId());
-  EXPECT_NE(loaded->getChild(0)->getId(), second->getChild(0)->getId());
+  EXPECT_NE(loaded->id(), root->id());
+  EXPECT_NE(loaded->id(), second->id());
+  EXPECT_NE(loaded->getChild(0)->id(), second->getChild(0)->id());
 }
 
 // The same archive serializes identically through any backend format.
@@ -655,7 +655,7 @@ TEST(PhSceneArchiveTest, FormatNeutralRoundtrip) {
     ASSERT_TRUE(ok);
     auto restored = PhScene3dArchive::createNode(reparsed);
     ASSERT_NE(restored, nullptr);
-    EXPECT_EQ(restored->getName(), "Fmt");
+    EXPECT_EQ(restored->name(), "Fmt");
     EXPECT_FLOAT_EQ(restored->transform().position().x(), 7.f);
   }
 }

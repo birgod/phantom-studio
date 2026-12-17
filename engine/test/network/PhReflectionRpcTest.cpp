@@ -195,7 +195,7 @@ struct RpcFixture : ::testing::Test {
 } // namespace
 
 TEST_F(RpcFixture, CallMethod) {
-  Json params = Json::object({{"object", object->getId()},
+  Json params = Json::object({{"object", object->id()},
                               {"method", "add"},
                               {"args", Json::array({2, 3})}});
   auto res = client->call("reflect.call", params);
@@ -209,13 +209,13 @@ TEST_F(RpcFixture, AnEnumAMethodReturnsComesBackByName) {
   object->mode = static_cast<int>(RpcCalcMode::Manual);
   auto res = client->call(
       "reflect.call",
-      Json::object({{"object", object->getId()}, {"method", "getMode"}}));
+      Json::object({{"object", object->id()}, {"method", "getMode"}}));
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_EQ(res.result, "Manual");
 }
 
 TEST_F(RpcFixture, CallMethodWithKeywordArguments) {
-  Json params = Json::object({{"object", object->getId()},
+  Json params = Json::object({{"object", object->id()},
                               {"method", "add"},
                               {"kwargs", Json::object({{"b", 6}, {"a", 4}})}});
   auto res = client->call("reflect.call", params);
@@ -225,7 +225,7 @@ TEST_F(RpcFixture, CallMethodWithKeywordArguments) {
 
 TEST_F(RpcFixture, CallMethodWithJsonObjectArgument) {
   Json params = Json::object(
-      {{"object", object->getId()},
+      {{"object", object->id()},
        {"method", "configure"},
        {"args", Json::array({Json::object({{"sum", 9}, {"label", "rpc"}})})}});
   auto res = client->call("reflect.call", params);
@@ -253,23 +253,21 @@ TEST_F(RpcFixture, JsonVariantRoundTripSupportsContainers) {
 
 TEST_F(RpcFixture, GetProperty) {
   object->sum = 17;
-  auto res = client->call(
-      "reflect.get",
-      Json::object({{"object", object->getId()}, {"property", "sum"}}));
+  auto res = client->call("reflect.get", Json::object({{"object", object->id()},
+                                                       {"property", "sum"}}));
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_EQ(res.result.as<int>(), 17);
 }
 
 TEST_F(RpcFixture, SetProperty) {
-  auto res =
-      client->call("reflect.set", Json::object({{"object", object->getId()},
-                                                {"property", "sum"},
-                                                {"value", 42}}));
+  auto res = client->call("reflect.set", Json::object({{"object", object->id()},
+                                                       {"property", "sum"},
+                                                       {"value", 42}}));
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_EQ(object->sum, 42);
 
   auto enumRes =
-      client->call("reflect.set", Json::object({{"object", object->getId()},
+      client->call("reflect.set", Json::object({{"object", object->id()},
                                                 {"property", "mode"},
                                                 {"value", "Manual"}}));
   ASSERT_TRUE(enumRes.ok) << enumRes.errorMessage;
@@ -278,9 +276,8 @@ TEST_F(RpcFixture, SetProperty) {
 
 // A value left out is refused as bad params, not taken as null.
 TEST_F(RpcFixture, SetPropertyWithoutAValueIsRefused) {
-  auto res = client->call(
-      "reflect.set",
-      Json::object({{"object", object->getId()}, {"property", "sum"}}));
+  auto res = client->call("reflect.set", Json::object({{"object", object->id()},
+                                                       {"property", "sum"}}));
   EXPECT_FALSE(res.ok);
   EXPECT_EQ(res.errorCode, PhJsonRpcPeer::kInvalidParams);
 }
@@ -289,8 +286,7 @@ TEST_F(RpcFixture, SetPropertyWithoutAValueIsRefused) {
 // answered with an internal error.
 TEST_F(RpcFixture, ANameThatIsNotTextIsBadParams) {
   auto res = client->call(
-      "reflect.get",
-      Json::object({{"object", object->getId()}, {"property", 5}}));
+      "reflect.get", Json::object({{"object", object->id()}, {"property", 5}}));
   EXPECT_FALSE(res.ok);
   EXPECT_EQ(res.errorCode, PhJsonRpcPeer::kInvalidParams);
 }
@@ -299,7 +295,7 @@ TEST_F(RpcFixture, GetAndSetManyProperties) {
   auto setRes = client->call(
       "reflect.setMany",
       Json::object(
-          {{"object", object->getId()},
+          {{"object", object->id()},
            {"values", Json::object({{"sum", 31}, {"label", "Bulk Rpc"}})}}));
   ASSERT_TRUE(setRes.ok) << setRes.errorMessage;
   EXPECT_TRUE(setRes.result.asBool());
@@ -308,14 +304,14 @@ TEST_F(RpcFixture, GetAndSetManyProperties) {
 
   auto getRes = client->call(
       "reflect.getMany",
-      Json::object({{"object", object->getId()},
+      Json::object({{"object", object->id()},
                     {"properties", Json::array({"sum", "label"})}}));
   ASSERT_TRUE(getRes.ok) << getRes.errorMessage;
   EXPECT_EQ(getRes.result["sum"].as<int>(), 31);
   EXPECT_EQ(getRes.result["label"], "Bulk Rpc");
 
-  auto allRes = client->call("reflect.getMany",
-                             Json::object({{"object", object->getId()}}));
+  auto allRes =
+      client->call("reflect.getMany", Json::object({{"object", object->id()}}));
   ASSERT_TRUE(allRes.ok) << allRes.errorMessage;
   EXPECT_EQ(allRes.result["sum"].as<int>(), 31);
   EXPECT_EQ(allRes.result["label"], "Bulk Rpc");
@@ -336,14 +332,14 @@ TEST_F(RpcFixture, ObjectNotFound) {
 // whose parameters fit, not simply the first declared.
 TEST_F(RpcFixture, CallsResolveOverloads) {
   auto intRes =
-      client->call("reflect.call", Json::object({{"object", object->getId()},
+      client->call("reflect.call", Json::object({{"object", object->id()},
                                                  {"method", "tag"},
                                                  {"args", Json::array({5})}}));
   ASSERT_TRUE(intRes.ok) << intRes.errorMessage;
   EXPECT_EQ(intRes.result.asString(), "int:5");
 
   auto textRes = client->call("reflect.call",
-                              Json::object({{"object", object->getId()},
+                              Json::object({{"object", object->id()},
                                             {"method", "tag"},
                                             {"args", Json::array({"hello"})}}));
   ASSERT_TRUE(textRes.ok) << textRes.errorMessage;
@@ -477,10 +473,10 @@ TEST_F(RpcFixture, DescribeObject) {
   object->mode = static_cast<int>(RpcCalcMode::Manual);
   object->label = "described";
   auto res = client->call("reflect.describeObject",
-                          Json::object({{"object", object->getId()}}));
+                          Json::object({{"object", object->id()}}));
   ASSERT_TRUE(res.ok) << res.errorMessage;
   const Json &described = res.result;
-  EXPECT_EQ(described["id"], object->getId());
+  EXPECT_EQ(described["id"], object->id());
   EXPECT_EQ(described["type"], "RpcCalc");
   EXPECT_EQ(described["typeMetadata"]["category"], "Test");
   EXPECT_TRUE(described["baseTypes"].isArray());
@@ -579,7 +575,7 @@ TEST_F(RpcFixture, ListAndDescribeEnums) {
 // only the fields it changes.
 TEST(PhReflectionRpcValueTypes, ReadAndWriteVectorAndQuaternionFields) {
   auto node = std::make_shared<PhNode3d>();
-  const std::string id = node->getId();
+  const std::string id = node->id();
   auto set = [&id](const char *property, Json value) {
     return PhReflectionRpc::setProperty(Json::object(
         {{"object", id}, {"property", property}, {"value", std::move(value)}}));
@@ -613,7 +609,7 @@ TEST(PhReflectionRpcValueTypes, ReadAndWriteVectorAndQuaternionFields) {
 // down, and a name written back failed with "bad variant access".
 TEST(PhReflectionRpcValues, ATimelineTravelsWholeAndTakesEnumNamesBack) {
   auto component = std::make_shared<PhTimelineComponent3d>();
-  const std::string id = component->getId();
+  const std::string id = component->id();
   const Json key0 = Json::object({{"time", 0.0}, {"value", 1.0}});
   const Json key1 = Json::object({{"time", 2.0}, {"value", 3.0}});
   const Json animation = Json::object(
@@ -639,7 +635,7 @@ TEST(PhReflectionRpcValues, ATimelineTravelsWholeAndTakesEnumNamesBack) {
                                       {{"start", 1.0},
                                        {"animation", animation}})})}})})}})}}));
 
-  const PhTimeline timeline = component->getTimeline();
+  const PhTimeline timeline = component->timeline();
   EXPECT_EQ(timeline.frameRate(), PhFrameRate::Fps_30);
   ASSERT_EQ(timeline.tracks().size(), 2u);
   EXPECT_EQ(timeline.tracks()[0].kind, PhTimelineTrackKind::Media);
@@ -664,7 +660,7 @@ TEST(PhReflectionRpcValues, ATimelineTravelsWholeAndTakesEnumNamesBack) {
 TEST(PhReflectionRpcValues, AnObjectFillsAMap) {
   auto node = std::make_shared<PhLookupNode>();
   PhReflectionRpc::setProperty(Json::object(
-      {{"object", node->getId()},
+      {{"object", node->id()},
        {"property", "table"},
        {"value", Json::object({{"9BD6C8CA", "0"}, {"9B77C3CA", "1"}})}}));
   const std::map<std::string, std::string> expected{{"9BD6C8CA", "0"},
@@ -676,27 +672,27 @@ TEST(PhReflectionRpcReferences, AssignByIdOrFailLoudly) {
   auto component = std::make_shared<PhMeshComponent3d>();
   auto mesh = std::make_shared<PhMesh3dResource>();
   auto material = std::make_shared<PhPbrMaterial3dResource>();
-  const std::string id = component->getId();
+  const std::string id = component->id();
   auto setMesh = [&id](Json value) {
     return PhReflectionRpc::setProperty(Json::object(
         {{"object", id}, {"property", "mesh"}, {"value", std::move(value)}}));
   };
 
-  setMesh(mesh->getId());
-  EXPECT_EQ(component->getMesh().get(), mesh.get());
+  setMesh(mesh->id());
+  EXPECT_EQ(component->mesh().get(), mesh.get());
   EXPECT_EQ(PhReflectionRpc::getProperty(
                 Json::object({{"object", id}, {"property", "mesh"}})),
-            Json::object({{"$ref", mesh->getId()}}));
+            Json::object({{"$ref", mesh->id()}}));
 
-  setMesh(Json::object({{"$ref", mesh->getId()}}));
-  EXPECT_EQ(component->getMesh().get(), mesh.get());
+  setMesh(Json::object({{"$ref", mesh->id()}}));
+  EXPECT_EQ(component->mesh().get(), mesh.get());
 
-  EXPECT_THROW(setMesh(material->getId()), PhJsonRpcPeer::Error);
+  EXPECT_THROW(setMesh(material->id()), PhJsonRpcPeer::Error);
   EXPECT_THROW(setMesh("no-such-id"), PhJsonRpcPeer::Error);
-  EXPECT_EQ(component->getMesh().get(), mesh.get()); // untouched by failures
+  EXPECT_EQ(component->mesh().get(), mesh.get()); // untouched by failures
 
   setMesh(nullptr);
-  EXPECT_EQ(component->getMesh().get(), nullptr);
+  EXPECT_EQ(component->mesh().get(), nullptr);
 }
 
 // Reported: a script source's asset, given by id inside the value, stayed an
@@ -706,15 +702,15 @@ TEST(PhReflectionRpcReferences, AssignByIdOrFailLoudly) {
 TEST(PhReflectionRpcReferences, AReferenceInsideAValueIsGivenById) {
   auto node = std::make_shared<PhNode3d>();
   auto script = std::make_shared<PhScriptResource>();
-  const std::string id = node->getId();
+  const std::string id = node->id();
 
   PhReflectionRpc::setProperty(
       Json::object({{"object", id},
                     {"property", "script"},
-                    {"value", Json::object({{"asset", script->getId()}})}}));
+                    {"value", Json::object({{"asset", script->id()}})}}));
   const Json read = PhReflectionRpc::getProperty(
       Json::object({{"object", id}, {"property", "script"}}));
-  EXPECT_EQ(read["asset"], Json::object({{"$ref", script->getId()}}))
+  EXPECT_EQ(read["asset"], Json::object({{"$ref", script->id()}}))
       << read.toJson();
 
   EXPECT_THROW(PhReflectionRpc::setProperty(Json::object(
@@ -733,11 +729,11 @@ TEST(PhReflectionRpcReferences, AListOfReferencesHoldsTheObjects) {
   auto first = std::make_shared<PhPbrMaterial3dResource>();
   auto second = std::make_shared<PhPbrMaterial3dResource>();
 
-  PhReflectionRpc::setProperty(Json::object(
-      {{"object", renderer->getId()},
-       {"property", "materials"},
-       {"value", Json::array({first->getId(), second->getId()})}}));
-  const auto materials = renderer->getMaterials();
+  PhReflectionRpc::setProperty(
+      Json::object({{"object", renderer->id()},
+                    {"property", "materials"},
+                    {"value", Json::array({first->id(), second->id()})}}));
+  const auto materials = renderer->materials();
   ASSERT_EQ(materials.size(), 2u);
   EXPECT_EQ(materials[0].get(), first.get());
   EXPECT_EQ(materials[1].get(), second.get());
@@ -755,9 +751,9 @@ TEST(PhReflectionRpcReferences, AnIdOfTheWrongTypeIsRefused) {
     return Json::object({{"args", Json::array({parent, "some.asset"})}});
   };
   EXPECT_TRUE(
-      PhReflectionRpc::createInstance(*command, args(node->getId())).isValid());
+      PhReflectionRpc::createInstance(*command, args(node->id())).isValid());
   try {
-    PhReflectionRpc::createInstance(*command, args(mesh->getId()));
+    PhReflectionRpc::createInstance(*command, args(mesh->id()));
     ADD_FAILURE() << "a mesh was taken as a node";
   } catch (const PhJsonRpcPeer::Error &error) {
     EXPECT_NE(error.message.find("not a"), std::string::npos) << error.message;

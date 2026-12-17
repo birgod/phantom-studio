@@ -72,7 +72,7 @@ PhTrackDetectionsNode::PhTrackDetectionsNode()
 
 PhTrackDetectionsNode::~PhTrackDetectionsNode() = default;
 
-PhDetectionTrackerMethod PhTrackDetectionsNode::getMethod() const {
+PhDetectionTrackerMethod PhTrackDetectionsNode::method() const {
   return _impl->options.method;
 }
 void PhTrackDetectionsNode::setMethod(PhDetectionTrackerMethod method) {
@@ -91,30 +91,30 @@ void PhTrackDetectionsNode::setMethod(PhDetectionTrackerMethod method) {
     _impl->options.member = value;                                             \
     notifyPropertyChanged(name);                                               \
   }
-PH_TRACK_FIELD(float, getHighScore, setHighScore, highScore, "highScore",
+PH_TRACK_FIELD(float, highScore, setHighScore, highScore, "highScore",
                std::clamp(value, 0.0f, 1.0f))
-PH_TRACK_FIELD(float, getLowScore, setLowScore, lowScore, "lowScore",
+PH_TRACK_FIELD(float, lowScore, setLowScore, lowScore, "lowScore",
                std::clamp(value, 0.0f, 1.0f))
-PH_TRACK_FIELD(float, getNewTrackScore, setNewTrackScore, newTrackScore,
+PH_TRACK_FIELD(float, newTrackScore, setNewTrackScore, newTrackScore,
                "newTrackScore", std::clamp(value, 0.0f, 1.0f))
-PH_TRACK_FIELD(float, getMatchOverlap, setMatchOverlap, matchOverlap,
+PH_TRACK_FIELD(float, matchOverlap, setMatchOverlap, matchOverlap,
                "matchOverlap", std::clamp(value, 0.0f, 1.0f))
-PH_TRACK_FIELD(float, getLowMatchOverlap, setLowMatchOverlap, lowMatchOverlap,
+PH_TRACK_FIELD(float, lowMatchOverlap, setLowMatchOverlap, lowMatchOverlap,
                "lowMatchOverlap", std::clamp(value, 0.0f, 1.0f))
-PH_TRACK_FIELD(int, getConfirmHits, setConfirmHits, confirmHits, "confirmHits",
+PH_TRACK_FIELD(int, confirmHits, setConfirmHits, confirmHits, "confirmHits",
                std::max(value, 1))
-PH_TRACK_FIELD(float, getLostTime, setLostTime, lostTime, "lostTime",
+PH_TRACK_FIELD(float, lostTime, setLostTime, lostTime, "lostTime",
                std::max(value, 0.0f))
-PH_TRACK_FIELD(float, getFrameRate, setFrameRate, frameRate, "frameRate",
+PH_TRACK_FIELD(float, frameRate, setFrameRate, frameRate, "frameRate",
                std::max(value, 1.0f))
-PH_TRACK_FIELD(float, getInertia, setInertia, inertia, "inertia",
+PH_TRACK_FIELD(float, inertia, setInertia, inertia, "inertia",
                std::max(value, 0.0f))
-PH_TRACK_FIELD(float, getAppearanceDistance, setAppearanceDistance,
+PH_TRACK_FIELD(float, appearanceDistance, setAppearanceDistance,
                appearanceDistance, "appearanceDistance",
                std::clamp(value, 0.0f, 1.0f))
 #undef PH_TRACK_FIELD
 
-float PhTrackDetectionsNode::getFixedStep() const { return _impl->fixedStep; }
+float PhTrackDetectionsNode::fixedStep() const { return _impl->fixedStep; }
 void PhTrackDetectionsNode::setFixedStep(float seconds) {
   seconds = std::max(seconds, 0.0f);
   if (_impl->fixedStep == seconds)
@@ -256,14 +256,14 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Track Detections"))
-      .property("method", &PhTrackDetectionsNode::getMethod,
+      .property("method", &PhTrackDetectionsNode::method,
                 &PhTrackDetectionsNode::setMethod)
       .meta(PhMeta::Description,
             "ByteTrack: overlap, the unsure detections carrying tracks on. "
             "OC-SORT: overlap and the way each was going, re-found where it "
             "was lost; for things hidden a while or turning. BoT-SORT: "
             "ByteTrack with appearance, when features come in.")
-      .property("highScore", &PhTrackDetectionsNode::getHighScore,
+      .property("highScore", &PhTrackDetectionsNode::highScore,
                 &PhTrackDetectionsNode::setHighScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -271,20 +271,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Detections at least this sure are matched first; less sure "
             "(down to Low Score) only carry on what is already followed.")
-      .property("lowScore", &PhTrackDetectionsNode::getLowScore,
+      .property("lowScore", &PhTrackDetectionsNode::lowScore,
                 &PhTrackDetectionsNode::setLowScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description, "Less sure than this is not used at all.")
-      .property("newTrackScore", &PhTrackDetectionsNode::getNewTrackScore,
+      .property("newTrackScore", &PhTrackDetectionsNode::newTrackScore,
                 &PhTrackDetectionsNode::setNewTrackScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "A detection left over at least this sure starts a track.")
-      .property("matchOverlap", &PhTrackDetectionsNode::getMatchOverlap,
+      .property("matchOverlap", &PhTrackDetectionsNode::matchOverlap,
                 &PhTrackDetectionsNode::setMatchOverlap)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -292,31 +292,31 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The least overlap (intersection over union; times the score for "
             "ByteTrack and BoT-SORT) a sure detection may be matched with.")
-      .property("lowMatchOverlap", &PhTrackDetectionsNode::getLowMatchOverlap,
+      .property("lowMatchOverlap", &PhTrackDetectionsNode::lowMatchOverlap,
                 &PhTrackDetectionsNode::setLowMatchOverlap)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "The least overlap an unsure detection may be matched with.")
-      .property("confirmHits", &PhTrackDetectionsNode::getConfirmHits,
+      .property("confirmHits", &PhTrackDetectionsNode::confirmHits,
                 &PhTrackDetectionsNode::setConfirmHits)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "Detections in a row before a track counts and gets its id.")
-      .property("lostTime", &PhTrackDetectionsNode::getLostTime,
+      .property("lostTime", &PhTrackDetectionsNode::lostTime,
                 &PhTrackDetectionsNode::setLostTime)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds a track goes on being expected with nothing found of "
             "it.")
-      .property("frameRate", &PhTrackDetectionsNode::getFrameRate,
+      .property("frameRate", &PhTrackDetectionsNode::frameRate,
                 &PhTrackDetectionsNode::setFrameRate)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description,
             "The pictures a second the motion model is tuned for (the "
             "methods' own: 30). Steps of other lengths are scaled to it.")
-      .property("inertia", &PhTrackDetectionsNode::getInertia,
+      .property("inertia", &PhTrackDetectionsNode::inertia,
                 &PhTrackDetectionsNode::setInertia)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.05)
@@ -324,7 +324,7 @@ PH_REGISTRATION {
             "OC-SORT: how much agreeing with the way it was going weighs "
             "against overlap.")
       .property("appearanceDistance",
-                &PhTrackDetectionsNode::getAppearanceDistance,
+                &PhTrackDetectionsNode::appearanceDistance,
                 &PhTrackDetectionsNode::setAppearanceDistance)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -332,7 +332,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "BoT-SORT: features farther apart than this (cosine distance, "
             "halved) do not look alike.")
-      .property("fixedStep", &PhTrackDetectionsNode::getFixedStep,
+      .property("fixedStep", &PhTrackDetectionsNode::fixedStep,
                 &PhTrackDetectionsNode::setFixedStep)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,

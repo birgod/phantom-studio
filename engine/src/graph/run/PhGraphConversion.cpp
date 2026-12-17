@@ -28,10 +28,8 @@ namespace {
 
 std::shared_ptr<const PhGraphDefinition>
 definitionOf(const PhGraphPartNode &part) {
-  return PhEngine::getInstance()
-      .getSubsystem<PhGraphRunServer>()
-      .library()
-      .latest(part.asset());
+  return PhEngine::instance().getSubsystem<PhGraphRunServer>().library().latest(
+      part.asset());
 }
 
 } // namespace
@@ -59,7 +57,7 @@ std::string phDeclaredName(std::string name,
 
 std::string phWhyNotUnpack(const PhGraphPartNode &part) {
   if (part.asset().empty())
-    return "\"" + part.getName() + "\" has no graph";
+    return "\"" + part.name() + "\" has no graph";
   return definitionOf(part)->error;
 }
 
@@ -68,7 +66,7 @@ std::shared_ptr<PhGroupNode> phUnpackGraph(const PhGraphPartNode &part) {
     return nullptr;
   const auto definition = definitionOf(part);
   // Its Graph as it is: a Group is written as a Graph is.
-  auto group = std::make_shared<PhGroupNode>(part.getName());
+  auto group = std::make_shared<PhGroupNode>(part.name());
   group->setMode(part.mode());
   group->clearContents();
   PhArchive archive = definition->archive;
@@ -109,15 +107,15 @@ std::shared_ptr<PhForEachNode> phForEachOf(const PhGroupNode &group,
   if (!copy)
     return nullptr;
   auto each = std::make_shared<PhForEachNode>();
-  if (group.getName() != PhGroupNode().getName())
-    each->setName(group.getName());
+  if (group.name() != PhGroupNode().name())
+    each->setName(group.name());
   PhGraphInterfaceNode *in = each->inputAnchor();
   PhGraphInterfaceNode *out = each->outputAnchor();
   const auto isEnd = [](const PhGraphNode *node) {
     return dynamic_cast<const PhGraphInputNode *>(node) ||
            dynamic_cast<const PhGraphOutputNode *>(node);
   };
-  for (const auto *node : copy->container().getNodes()) {
+  for (const auto *node : copy->container().nodes()) {
     if (dynamic_cast<const PhGraphInputNode *>(node))
       in->setPosition(node->position());
     else if (dynamic_cast<const PhGraphOutputNode *>(node))
@@ -164,25 +162,25 @@ std::shared_ptr<PhForEachNode> phForEachOf(const PhGroupNode &group,
   }
 
   std::vector<std::pair<PhGraphPort *, PhGraphPort *>> wires;
-  for (const auto *wire : copy->container().getConnections()) {
+  for (const auto *wire : copy->container().connections()) {
     PhGraphPort *from = wire->fromPort();
     PhGraphPort *to = wire->toPort();
     if (!from || !to)
       continue;
     // What is not one of its pins inside -- "started", "finish" -- has no
     // place in a For Each.
-    if (isEnd(from->getNode())) {
-      const auto start = starts.find(from->getId());
+    if (isEnd(from->node())) {
+      const auto start = starts.find(from->id());
       from = start != starts.end() ? start->second : nullptr;
     }
-    if (isEnd(to->getNode())) {
-      const auto end = ends.find(to->getName());
+    if (isEnd(to->node())) {
+      const auto end = ends.find(to->name());
       to = end != ends.end() ? end->second : nullptr;
     }
     if (from && to)
       wires.emplace_back(from, to);
   }
-  for (auto *node : copy->container().getNodes())
+  for (auto *node : copy->container().nodes())
     if (!isEnd(node))
       each->addNode(copy->detachNode(node));
   for (const auto &[from, to] : wires)
@@ -195,9 +193,9 @@ namespace {
 // A Group is written as a Graph is already: what is in it, as it is.
 PhArchive extractGroup(PhGroupNode &part, PhGraph &graph) {
   std::vector<std::pair<PhGraphPort *, PhGraphPort *>> wires;
-  for (const auto *wire : part.container().getConnections())
+  for (const auto *wire : part.container().connections())
     wires.emplace_back(wire->fromPort(), wire->toPort());
-  for (auto *node : part.container().getNodes())
+  for (auto *node : part.container().nodes())
     if (!dynamic_cast<PhGraphInterfaceNode *>(node))
       graph.addNode(part.detachNode(node));
   for (const auto &[from, to] : wires)
@@ -211,7 +209,7 @@ PhArchive extractGroup(PhGroupNode &part, PhGraph &graph) {
 PhArchive extractMachine(std::shared_ptr<PhStateMachineNode> machine,
                          PhGraph &graph) {
   std::vector<std::string> inputLines, outputLines;
-  for (auto *node : machine->container().getNodes()) {
+  for (auto *node : machine->container().nodes()) {
     if (const auto *inner = dynamic_cast<PhGraphInputNode *>(node);
         inner && inputLines.empty())
       inputLines = inner->inputs();
@@ -259,7 +257,7 @@ PhArchive phExtractGraph(const PhContainerNode &group) {
 std::string phWhyNotCreateGraphAsset(const std::string &assetPath) {
   if (!assetPath.ends_with(".asset"))
     return "\"" + assetPath + "\" does not end in .asset";
-  const auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  const auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     return "there are no assets here";
   return assets->getByPath(assetPath)
@@ -269,7 +267,7 @@ std::string phWhyNotCreateGraphAsset(const std::string &assetPath) {
 
 std::string phCreateGraphAsset(const std::string &assetPath,
                                const PhArchive &graph) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *assets = engine.findSubsystem<PhAssetServer>();
   if (!assets || !assets->createAsset("GraphResource", assetPath))
     return {};

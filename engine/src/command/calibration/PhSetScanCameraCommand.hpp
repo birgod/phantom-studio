@@ -18,7 +18,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Set Scan Camera"; }
+  std::string name() const override { return "Set Scan Camera"; }
 
 private:
   PhRef<PhObject> _procedure;

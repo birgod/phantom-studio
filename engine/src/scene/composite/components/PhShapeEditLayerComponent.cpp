@@ -26,7 +26,7 @@ bool PhShapeEditLayerComponent::onEvent(const PhEvent &event) {
   // Nothing to edit, or a locked node: leave the event to the picker below.
   if (!hasTarget())
     return false;
-  if (auto *node = getLayer(); node && node->isLockedInHierarchy())
+  if (auto *node = layer(); node && node->isLockedInHierarchy())
     return false;
   if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
     return onMouseButton(*e);
@@ -37,48 +37,45 @@ bool PhShapeEditLayerComponent::onEvent(const PhEvent &event) {
 
 PhVector2f
 PhShapeEditLayerComponent::localToWorld(const PhVector2f &local) const {
-  auto *node = getLayer();
-  return node ? transformPoint2d(node->getRenderMatrix(), local) : local;
+  auto *node = layer();
+  return node ? transformPoint2d(node->renderMatrix(), local) : local;
 }
 
 PhVector2f
 PhShapeEditLayerComponent::worldToLocal(const PhVector2f &world) const {
-  auto *node = getLayer();
-  return node ? transformPoint2d(node->getRenderMatrix().inverse(), world)
-              : world;
+  auto *node = layer();
+  return node ? transformPoint2d(node->renderMatrix().inverse(), world) : world;
 }
 
 PhVector2f PhShapeEditLayerComponent::worldVectorToLocal(
     const PhVector2f &worldDelta) const {
-  auto *node = getLayer();
-  return node ? transformVector2d(node->getRenderMatrix().inverse(), worldDelta)
+  auto *node = layer();
+  return node ? transformVector2d(node->renderMatrix().inverse(), worldDelta)
               : worldDelta;
 }
 
 PhVector2f
 PhShapeEditLayerComponent::localToViewport(const PhVector2f &local) const {
-  auto *node = getLayer();
-  auto *scene =
-      node ? static_cast<PhSceneComposite *>(node->getScene()) : nullptr;
+  auto *node = layer();
+  auto *scene = node ? static_cast<PhSceneComposite *>(node->scene()) : nullptr;
   if (!scene)
     return {};
-  const PhVector2f world = transformPoint2d(node->getRenderMatrix(), local);
-  const float centerX = scene->getViewportWidth() * 0.5f;
-  const float centerY = scene->getViewportHeight() * 0.5f;
-  const float zoom = scene->getViewZoom();
-  return {world.x() * zoom + centerX + scene->getViewOffsetX(),
-          -world.y() * zoom + centerY + scene->getViewOffsetY()};
+  const PhVector2f world = transformPoint2d(node->renderMatrix(), local);
+  const float centerX = scene->viewportWidth() * 0.5f;
+  const float centerY = scene->viewportHeight() * 0.5f;
+  const float zoom = scene->viewZoom();
+  return {world.x() * zoom + centerX + scene->viewOffsetX(),
+          -world.y() * zoom + centerY + scene->viewOffsetY()};
 }
 
 PhVector2f PhShapeEditLayerComponent::viewportToLocal(float viewportX,
                                                       float viewportY) const {
-  auto *node = getLayer();
-  auto *scene =
-      node ? static_cast<PhSceneComposite *>(node->getScene()) : nullptr;
+  auto *node = layer();
+  auto *scene = node ? static_cast<PhSceneComposite *>(node->scene()) : nullptr;
   if (!scene)
     return {};
   const PhVector2f world = scene->viewportToWorld(viewportX, viewportY);
-  return transformPoint2d(node->getRenderMatrix().inverse(), world);
+  return transformPoint2d(node->renderMatrix().inverse(), world);
 }
 
 void PhShapeEditLayerComponent::selectPointsInRect(
@@ -117,9 +114,9 @@ int PhShapeEditLayerComponent::hitTest(const PhVector2f &viewportMouse) const {
 
 PhVector2f PhShapeEditLayerComponent::snapLocalToLines(const PhVector2f &local,
                                                        bool disableSnap) const {
-  auto *node = getLayer();
+  auto *node = layer();
   auto *scene =
-      node ? dynamic_cast<PhSceneComposite *>(node->getScene()) : nullptr;
+      node ? dynamic_cast<PhSceneComposite *>(node->scene()) : nullptr;
   if (disableSnap || !scene)
     return local;
 
@@ -130,7 +127,7 @@ PhVector2f PhShapeEditLayerComponent::snapLocalToLines(const PhVector2f &local,
   if (xs.empty() && ys.empty())
     return local;
 
-  const float zoom = std::max(scene->getViewZoom(), 1e-4f);
+  const float zoom = std::max(scene->viewZoom(), 1e-4f);
   const float threshold = kSnapThresholdPx / zoom;
   auto nearest = [threshold](const std::vector<float> &lines, float value) {
     float best = value;

@@ -43,10 +43,10 @@ public:
 
   // Topics the graph carries, "topic\ttopic  (type)" per line
   // (options_method).
-  std::string getTopicListStr() const;
+  std::string topicListStr() const;
   // The topic's types first, then every installed one (options_method).
-  std::string getTypeListStr() const;
-  std::string getStatus() const;
+  std::string typeListStr() const;
+  std::string status() const;
 
   void process() override;
 
@@ -80,12 +80,12 @@ public:
   const std::vector<std::string> &fields() const;
   void setFields(const std::vector<std::string> &fields);
 
-  std::string getTopicListStr() const;
-  std::string getTypeListStr() const;
-  std::string getQosListStr() const;
+  std::string topicListStr() const;
+  std::string typeListStr() const;
+  std::string qosListStr() const;
   // A message of the type at its defaults, as JSON: the fields there are.
-  std::string getMessageTemplate() const;
-  std::string getStatus() const;
+  std::string messageTemplate() const;
+  std::string status() const;
 
   void process() override;
 

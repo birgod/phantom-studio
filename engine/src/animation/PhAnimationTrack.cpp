@@ -49,6 +49,6 @@ PH_REGISTRATION {
       .property("path", &PhAnimationTrack::path, &PhAnimationTrack::setPath)
       .property("typeName", &PhAnimationTrack::typeName,
                 &PhAnimationTrack::setTypeName)
-      .property("channels", &PhAnimationTrack::getChannels,
+      .property("channels", &PhAnimationTrack::channels,
                 &PhAnimationTrack::setChannels);
 }

@@ -37,28 +37,28 @@ public:
   operator=(const PhVrmExpressionsComponent3d &) = delete;
 
   // Every expression of the avatar and its weight, 0..1.
-  std::map<std::string, double> getWeights() const;
+  std::map<std::string, double> weights() const;
   void setWeights(const std::map<std::string, double> &weights);
   double getExpressionWeight(const std::string &name) const;
   void setExpressionWeight(const std::string &name, double weight);
 
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
   // The device's Expressions sensor. Empty: its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
   // A device's expression -> the avatar's, where the names do not say; an
   // empty one leaves the device's out.
-  std::map<std::string, std::string> getTargets() const;
+  std::map<std::string, std::string> targets() const;
   void setTargets(const std::map<std::string, std::string> &targets);
   // How much of the device's expressions shows: 0 none, 1 all of it.
-  double getDeviceWeight() const;
+  double deviceWeight() const;
   void setDeviceWeight(double weight);
 
   // What each expression shows now, everything mixed.
-  std::map<std::string, double> getShown() const;
-  PhDiagnostic getStatus() const;
+  std::map<std::string, double> shown() const;
+  PhDiagnostic status() const;
 
   // The look expressions the look-at works out (lookLeft, lookUp...), laid
   // over everything else this step; empty, none.

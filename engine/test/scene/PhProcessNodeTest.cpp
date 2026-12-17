@@ -29,7 +29,7 @@ public:
 
   void process() override {
     ++count;
-    auto outs = getOutputs();
+    auto outs = outputs();
     if (!outs.empty())
       outs.front()->setValue(count);
   }
@@ -62,7 +62,7 @@ std::string printText(const std::string &text) {
 bool waitForStatus(PhProcessNode &node, const std::string &expected) {
   for (int i = 0; i < 300; ++i) {
     node.process();
-    auto outs = node.getOutputs();
+    auto outs = node.outputs();
     if (outs.size() > 4 && outs[4]->value().toString() == expected)
       return true;
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -74,7 +74,7 @@ bool waitForGraphStatus(PhGraphScene &scene, PhProcessNode &node,
                         const std::string &expected) {
   for (int i = 0; i < 300; ++i) {
     scene.update(0.016);
-    auto outs = node.getOutputs();
+    auto outs = node.outputs();
     if (outs.size() > 4 && outs[4]->value().toString() == expected)
       return true;
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -83,27 +83,27 @@ bool waitForGraphStatus(PhGraphScene &scene, PhProcessNode &node,
 }
 
 std::string outputOf(PhProcessNode &node) {
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   return outs.size() > 2 ? outs[2]->value().toString() : std::string();
 }
 
 int exitCodeOf(PhProcessNode &node) {
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   return outs.size() > 1 ? static_cast<int>(outs[1]->value().toInteger()) : -1;
 }
 
 bool timedOutOf(PhProcessNode &node) {
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   return outs.size() > 3 && outs[3]->value().toBool();
 }
 
 int donePulseOf(PhProcessNode &node) {
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   return outs.size() > 5 ? static_cast<int>(outs[5]->value().toInteger()) : 0;
 }
 
 int failedPulseOf(PhProcessNode &node) {
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   return outs.size() > 6 ? static_cast<int>(outs[6]->value().toInteger()) : 0;
 }
 
@@ -112,22 +112,22 @@ int failedPulseOf(PhProcessNode &node) {
 TEST(PhProcessNode, RunsProcessAndPublishesOutput) {
   PhProcessNode node;
   EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
-  ASSERT_FALSE(node.getInputs().empty());
-  EXPECT_TRUE(node.getInputs()[0]->isExec());
+  ASSERT_FALSE(node.inputs().empty());
+  EXPECT_TRUE(node.inputs()[0]->isExec());
   const auto command = shellCommand(printText("process-node"));
   node.setProgram(command.program);
   node.setArguments(command.arguments);
   node.startNode();
 
-  node.getInputs()[0]->setValue("go");
+  node.inputs()[0]->setValue("go");
 
   ASSERT_TRUE(waitForStatus(node, "done"));
   EXPECT_EQ(exitCodeOf(node), 0);
   EXPECT_EQ(outputOf(node), "process-node\n");
   EXPECT_FALSE(timedOutOf(node));
-  ASSERT_GT(node.getOutputs().size(), 6u);
-  EXPECT_TRUE(node.getOutputs()[6]->isExec());
-  EXPECT_FALSE(node.getOutputs()[6]->value().isValid());
+  ASSERT_GT(node.outputs().size(), 6u);
+  EXPECT_TRUE(node.outputs()[6]->isExec());
+  EXPECT_FALSE(node.outputs()[6]->value().isValid());
 
   node.stopNode();
 }
@@ -143,9 +143,9 @@ TEST(PhProcessNode, RunsFromGraphExecTrigger) {
   auto *tickPtr = static_cast<PhTickNode *>(scene.graph().addNode(tick));
   auto *processPtr =
       static_cast<PhProcessNode *>(scene.graph().addNode(process));
-  ASSERT_NE(scene.graph().connect(tickPtr->getOutputs()[0],
-                                  processPtr->getInputs()[0]),
-            nullptr);
+  ASSERT_NE(
+      scene.graph().connect(tickPtr->outputs()[0], processPtr->inputs()[0]),
+      nullptr);
 
   scene.start();
   ASSERT_TRUE(waitForGraphStatus(scene, *processPtr, "done"));
@@ -170,14 +170,14 @@ TEST(PhProcessNode, DoneExecTriggersDownstreamNode) {
       static_cast<PhProcessNode *>(scene.graph().addNode(process));
   auto *counterPtr =
       static_cast<ExecCounterNode *>(scene.graph().addNode(counter));
-  ASSERT_NE(scene.graph().connect(timerPtr->getOutputs()[0],
-                                  processPtr->getInputs()[0]),
-            nullptr);
-  ASSERT_GT(processPtr->getOutputs().size(), 5u);
-  ASSERT_TRUE(processPtr->getOutputs()[5]->isExec());
-  ASSERT_NE(scene.graph().connect(processPtr->getOutputs()[5],
-                                  counterPtr->getInputs()[0]),
-            nullptr);
+  ASSERT_NE(
+      scene.graph().connect(timerPtr->outputs()[0], processPtr->inputs()[0]),
+      nullptr);
+  ASSERT_GT(processPtr->outputs().size(), 5u);
+  ASSERT_TRUE(processPtr->outputs()[5]->isExec());
+  ASSERT_NE(
+      scene.graph().connect(processPtr->outputs()[5], counterPtr->inputs()[0]),
+      nullptr);
 
   scene.start();
   for (int i = 0; i < 600 && counterPtr->count < 2; ++i) {
@@ -187,7 +187,7 @@ TEST(PhProcessNode, DoneExecTriggersDownstreamNode) {
   scene.stop();
 
   EXPECT_EQ(counterPtr->count, 2);
-  EXPECT_EQ(processPtr->getOutputs()[5]->value().toInteger(), 2);
+  EXPECT_EQ(processPtr->outputs()[5]->value().toInteger(), 2);
   EXPECT_EQ(exitCodeOf(*processPtr), 0);
   EXPECT_EQ(outputOf(*processPtr), "done-chain\n");
 }
@@ -212,13 +212,13 @@ TEST(PhProcessNode, TriggerWhileRunningRunsAgainAfterFinish) {
       static_cast<PhProcessNode *>(scene.graph().addNode(process));
   auto *counterPtr =
       static_cast<ExecCounterNode *>(scene.graph().addNode(counter));
-  ASSERT_NE(scene.graph().connect(timerPtr->getOutputs()[0],
-                                  processPtr->getInputs()[0]),
-            nullptr);
-  ASSERT_GT(processPtr->getOutputs().size(), 5u);
-  ASSERT_NE(scene.graph().connect(processPtr->getOutputs()[5],
-                                  counterPtr->getInputs()[0]),
-            nullptr);
+  ASSERT_NE(
+      scene.graph().connect(timerPtr->outputs()[0], processPtr->inputs()[0]),
+      nullptr);
+  ASSERT_GT(processPtr->outputs().size(), 5u);
+  ASSERT_NE(
+      scene.graph().connect(processPtr->outputs()[5], counterPtr->inputs()[0]),
+      nullptr);
 
   scene.start();
   for (int i = 0; i < 500 && counterPtr->count < 2; ++i) {
@@ -229,7 +229,7 @@ TEST(PhProcessNode, TriggerWhileRunningRunsAgainAfterFinish) {
 
   EXPECT_GE(timerPtr->tickCount(), 2u);
   EXPECT_EQ(counterPtr->count, 2);
-  EXPECT_EQ(processPtr->getOutputs()[5]->value().toInteger(), 2);
+  EXPECT_EQ(processPtr->outputs()[5]->value().toInteger(), 2);
   EXPECT_EQ(exitCodeOf(*processPtr), 0);
   EXPECT_EQ(outputOf(*processPtr), "slow-chain\n");
 }
@@ -249,12 +249,12 @@ TEST(PhProcessNode, ReportsAsyncRunningAndDeferredTriggerState) {
   EXPECT_FALSE(node.running());
   EXPECT_FALSE(node.deferredTriggerPending());
 
-  node.getInputs()[0]->setValue("first");
+  node.inputs()[0]->setValue("first");
   node.process();
   EXPECT_TRUE(node.running());
   EXPECT_FALSE(node.deferredTriggerPending());
 
-  node.getInputs()[0]->setValue("second");
+  node.inputs()[0]->setValue("second");
   node.process();
   EXPECT_TRUE(node.running());
   EXPECT_TRUE(node.deferredTriggerPending());
@@ -288,9 +288,9 @@ TEST(PhProcessNode, IgnoreWhileRunningConsumesBusyTriggers) {
   node.setArguments(command.arguments);
   node.startNode();
 
-  node.getInputs()[0]->setValue("first");
+  node.inputs()[0]->setValue("first");
   node.process();
-  node.getInputs()[0]->setValue("second");
+  node.inputs()[0]->setValue("second");
 
   ASSERT_TRUE(waitForStatus(node, "done"));
   EXPECT_EQ(donePulseOf(node), 1);
@@ -324,8 +324,8 @@ TEST(PhProcessNode, SendsEnvironmentAndStdin) {
   node.setEnvironment("PH_NODE_VALUE=env");
   node.startNode();
 
-  node.getInputs()[1]->setValue("stdin");
-  node.getInputs()[0]->setValue("go");
+  node.inputs()[1]->setValue("stdin");
+  node.inputs()[0]->setValue("go");
 
   ASSERT_TRUE(waitForStatus(node, "done"));
   EXPECT_EQ(exitCodeOf(node), 0);
@@ -346,7 +346,7 @@ TEST(PhProcessNode, TimesOutLongRunningProcess) {
   node.setTimeoutSeconds(0.05);
   node.startNode();
 
-  node.getInputs()[0]->setValue("go");
+  node.inputs()[0]->setValue("go");
 
   ASSERT_TRUE(waitForStatus(node, "timeout"));
   EXPECT_TRUE(timedOutOf(node));
@@ -359,7 +359,7 @@ TEST(PhProcessNode, TimesOutLongRunningProcess) {
 TEST(PhProcessNode, RegistersForGraphCatalog) {
   auto *type = PhTypeRegistry::getTypeByName("ProcessNode");
   ASSERT_NE(type, nullptr);
-  EXPECT_GT(type->getConstructorCount(), 0u);
+  EXPECT_GT(type->constructorCount(), 0u);
 
   auto *policyEnum = PhTypeRegistry::getEnumInfoByName("AsyncTriggerPolicy");
   ASSERT_NE(policyEnum, nullptr);

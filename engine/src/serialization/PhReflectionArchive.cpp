@@ -40,8 +40,8 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
 
 PhArchive containerToArchive(void *ptr, PhTypeInfo *containerType,
                              const PhArchiveRefResolver *refs) {
-  auto *ci = containerType->getContainerInfo();
-  if (ci->getType() == PhContainerType::Associative) {
+  auto *ci = containerType->containerInfo();
+  if (ci->type() == PhContainerType::Associative) {
     PhArchive out = PhArchive::object();
     for (const auto &k : ci->getKeys(ptr))
       out[k.toString()] = valueToArchive(ci->getValue(ptr, k), nullptr, refs);
@@ -62,9 +62,9 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
   if (prop) {
     if (holdsList(*prop) && isStructured(v))
       return PhArchive::fromVariant(v);
-    PhTypeInfo *pt = prop->getType();
+    PhTypeInfo *pt = prop->type();
     if (pt && pt->isEnum()) {
-      if (auto *ei = pt->getEnumInfo())
+      if (auto *ei = pt->enumInfo())
         return PhArchive(ei->toString(v.toInteger()));
     }
     // References serialize as an id string, never inlined.
@@ -75,9 +75,9 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
     // A container of references -> sequential: array of id strings;
     // associative: object mapping key -> id string.
     if (prop->hasMetadata("refElement")) {
-      void *ptr = v.isRawRef() ? v.getRawPtr() : v.getObjectRef().get();
+      void *ptr = v.isRawRef() ? v.rawPtr() : v.objectRef().get();
       PhTypeInfo *subType =
-          ptr ? PhTypeRegistry::getType(&v.getTypeInfo()) : nullptr;
+          ptr ? PhTypeRegistry::getType(&v.typeInfo()) : nullptr;
       // What the file holds for one element. A container of resources holds the
       // resources and the id is asked of the resolver; a script's container of
       // object references holds the ids already -- an object is not a resource,
@@ -88,8 +88,8 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
         return (refs && *refs) ? refs->idOf(element) : std::string{};
       };
       if (subType && subType->isContainer()) {
-        auto *ci = subType->getContainerInfo();
-        if (ci->getType() == PhContainerType::Associative) {
+        auto *ci = subType->containerInfo();
+        if (ci->type() == PhContainerType::Associative) {
           PhArchive obj = PhArchive::object();
           for (const auto &k : ci->getKeys(ptr))
             obj[k.toString()] = PhArchive(elementId(ci->getValue(ptr, k)));
@@ -105,7 +105,7 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
     }
   }
 
-  switch (v.getValueType()) {
+  switch (v.valueType()) {
   case PhVariant::ValueType::BOOL:
     return PhArchive(v.toBool());
   case PhVariant::ValueType::INT8:
@@ -125,15 +125,15 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
     return PhArchive(v.toString());
   case PhVariant::ValueType::OBJECT_SHARED:
   case PhVariant::ValueType::OBJECT_RAW: {
-    void *ptr = v.isRawRef() ? v.getRawPtr() : v.getObjectRef().get();
+    void *ptr = v.isRawRef() ? v.rawPtr() : v.objectRef().get();
     if (!ptr)
       return PhArchive{};
-    PhTypeInfo *subType = PhTypeRegistry::getType(&v.getTypeInfo());
+    PhTypeInfo *subType = PhTypeRegistry::getType(&v.typeInfo());
     if (!subType)
       return PhArchive{};
     if (subType->isContainer())
       return containerToArchive(ptr, subType, refs);
-    if (subType->getPropertyCount() > 0)
+    if (subType->propertyCount() > 0)
       return PhReflectionArchive::save(ptr, subType, refs);
     return PhArchive{};
   }
@@ -144,9 +144,9 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
 
 void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
                     const PhArchiveRefResolver *refs) {
-  for (size_t i = 0; i < typeInfo->getPropertyCount(); ++i) {
+  for (size_t i = 0; i < typeInfo->propertyCount(); ++i) {
     PhPropertyInfo *prop = typeInfo->getPropertyAt(i);
-    if (!prop || prop->getName().empty() || prop->isReadOnly())
+    if (!prop || prop->name().empty() || prop->isReadOnly())
       continue; // read-only / computed state is not persisted
     if (prop->hasMetadata("transient"))
       continue; // writable runtime state explicitly excluded from persistence
@@ -156,9 +156,9 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
     // entry nobody filled into every object's file.
     if (const PhVariant &omit = prop->getMetadata(PhMeta::OmitWhen);
         omit.isString()) {
-      PhTypeInfo *valueType = prop->getType();
-      void *value = held.isRawRef()      ? held.getRawPtr()
-                    : held.isObjectRef() ? held.getObjectRef().get()
+      PhTypeInfo *valueType = prop->type();
+      void *value = held.isRawRef()      ? held.rawPtr()
+                    : held.isObjectRef() ? held.objectRef().get()
                                          : nullptr;
       if (valueType && value &&
           valueType->getPropertyValue(value, omit.toString()).toBool())
@@ -166,13 +166,13 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
     }
     PhArchive value = valueToArchive(held, prop, refs);
     if (!value.isNull())
-      node[prop->getName()] = std::move(value);
+      node[prop->name()] = std::move(value);
   }
-  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
     const PhBaseClassInfo *base = typeInfo->getBaseClassAt(i);
     if (!base)
       continue;
-    PhTypeInfo *baseType = base->getType();
+    PhTypeInfo *baseType = base->type();
     void *basePtr = baseType ? base->cast(obj) : nullptr;
     if (basePtr)
       saveProperties(node, basePtr, baseType, refs);
@@ -201,9 +201,9 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
     return false;
 
   // Enum from string.
-  PhTypeInfo *pt = prop->getType();
+  PhTypeInfo *pt = prop->type();
   if (pt && pt->isEnum() && value.isString()) {
-    if (auto *ei = pt->getEnumInfo()) {
+    if (auto *ei = pt->enumInfo()) {
       prop->setValue(obj, PhVariant(ei->fromString(value.asString())));
       return true;
     }
@@ -215,12 +215,12 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
       return true;
     const std::string id = value.asString();
     if (!id.empty() && refs && *refs) {
-      PhVariant resolved = refs->resolve(id, prop->getType());
+      PhVariant resolved = refs->resolve(id, prop->type());
       if (resolved.isValid())
         prop->setValue(obj, resolved);
       else if (refs->deferReference)
         // The target may not be built yet; retry after the whole graph loads.
-        refs->deferReference(obj, prop, id, prop->getType());
+        refs->deferReference(obj, prop, id, prop->type());
     }
     return true;
   }
@@ -229,14 +229,14 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
   // Sequential consumes an id array; associative consumes a {key: id} object.
   if (prop->hasMetadata("refElement")) {
     PhVariant cur = prop->getValue(obj);
-    void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
-                   : cur.isObjectRef() ? cur.getObjectRef().get()
+    void *subPtr = cur.isRawRef()      ? cur.rawPtr()
+                   : cur.isObjectRef() ? cur.objectRef().get()
                                        : nullptr;
     PhTypeInfo *subType =
-        subPtr ? PhTypeRegistry::getType(&cur.getTypeInfo()) : nullptr;
+        subPtr ? PhTypeRegistry::getType(&cur.typeInfo()) : nullptr;
     if (!subType || !subType->isContainer())
       return true;
-    auto *ci = subType->getContainerInfo();
+    auto *ci = subType->containerInfo();
     PhVariant elemMeta = prop->getMetadata("refElement");
     PhTypeInfo *elemType =
         elemMeta.isValid() ? PhTypeRegistry::getTypeByName(elemMeta.toString())
@@ -246,8 +246,8 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
     // object references as ids, which is what survives the target being rebuilt
     // on the next load.
     const std::type_info *elementTypeId =
-        ci->getType() == PhContainerType::Associative ? ci->getValueTypeId()
-                                                      : ci->getElementTypeId();
+        ci->type() == PhContainerType::Associative ? ci->valueTypeId()
+                                                   : ci->elementTypeId();
     const bool keepsIds = elementTypeId && *elementTypeId == typeid(PhVariant);
 
     auto resolveId = [&](const std::string &id) -> PhVariant {
@@ -262,7 +262,7 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
       return resolved;
     };
     ci->clear(subPtr);
-    if (ci->getType() == PhContainerType::Associative && value.isObject()) {
+    if (ci->type() == PhContainerType::Associative && value.isObject()) {
       for (const auto &[k, v] : value.members()) {
         if (!v.isString())
           continue;
@@ -294,18 +294,18 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
 
   if (value.isObject()) {
     PhVariant cur = prop->getValue(obj);
-    void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
-                   : cur.isObjectRef() ? cur.getObjectRef().get()
+    void *subPtr = cur.isRawRef()      ? cur.rawPtr()
+                   : cur.isObjectRef() ? cur.objectRef().get()
                                        : nullptr;
     // A null object-valued, non-reference property (e.g. an inline resource
     // like a collider's collision shape) is instantiated from its declared type
     // and loaded into, otherwise its data would be dropped on load.
     if (!subPtr) {
-      PhTypeInfo *declType = value.find("__type") ? nullptr : prop->getType();
+      PhTypeInfo *declType = value.find("__type") ? nullptr : prop->type();
       if (declType && !declType->isAbstract() &&
-          declType->getConstructorCount() > 0) {
+          declType->constructorCount() > 0) {
         PhVariant inst = declType->create();
-        if (auto sp = inst.getObjectRef()) {
+        if (auto sp = inst.objectRef()) {
           PhReflectionArchive::load(sp.get(), declType, value, refs);
           prop->setValue(obj, inst);
           return true;
@@ -319,12 +319,12 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
       }
       return false;
     }
-    PhTypeInfo *subType = PhTypeRegistry::getType(&cur.getTypeInfo());
+    PhTypeInfo *subType = PhTypeRegistry::getType(&cur.typeInfo());
     if (!subType)
       return false;
     if (subType->isContainer()) {
-      auto *ci = subType->getContainerInfo();
-      if (ci && ci->getType() == PhContainerType::Associative) {
+      auto *ci = subType->containerInfo();
+      if (ci && ci->type() == PhContainerType::Associative) {
         ci->clear(subPtr);
         for (const auto &[k, v] : value.members()) {
           // An entry can be a whole object, exactly as an array's element can:
@@ -347,15 +347,15 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
 
   if (value.isArray()) {
     PhVariant cur = prop->getValue(obj);
-    void *subPtr = cur.isRawRef()      ? cur.getRawPtr()
-                   : cur.isObjectRef() ? cur.getObjectRef().get()
+    void *subPtr = cur.isRawRef()      ? cur.rawPtr()
+                   : cur.isObjectRef() ? cur.objectRef().get()
                                        : nullptr;
     if (!subPtr)
       return false;
-    PhTypeInfo *subType = PhTypeRegistry::getType(&cur.getTypeInfo());
+    PhTypeInfo *subType = PhTypeRegistry::getType(&cur.typeInfo());
     if (subType && subType->isContainer()) {
-      auto *ci = subType->getContainerInfo();
-      if (ci && ci->getType() == PhContainerType::Sequential) {
+      auto *ci = subType->containerInfo();
+      if (ci && ci->type() == PhContainerType::Sequential) {
         ci->clear(subPtr);
         for (const auto &elem : value.elements()) {
           PhVariant ev = elem.isObject()
@@ -387,11 +387,11 @@ bool setPropertyRecursive(void *obj, PhTypeInfo *typeInfo,
                           const PhArchiveRefResolver *refs) {
   if (trySetProperty(obj, typeInfo, key, value, refs))
     return true;
-  for (size_t i = 0; i < typeInfo->getBaseClassCount(); ++i) {
+  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
     const PhBaseClassInfo *base = typeInfo->getBaseClassAt(i);
     if (!base)
       continue;
-    PhTypeInfo *baseType = base->getType();
+    PhTypeInfo *baseType = base->type();
     void *basePtr = baseType ? base->cast(obj) : nullptr;
     if (basePtr && setPropertyRecursive(basePtr, baseType, key, value, refs))
       return true;
@@ -405,7 +405,7 @@ PhArchive PhReflectionArchive::save(void *obj, PhTypeInfo *typeInfo,
                                     const PhArchiveRefResolver *refs) {
   PhArchive node = PhArchive::object();
   if (typeInfo) {
-    node["__type"] = typeInfo->getName();
+    node["__type"] = typeInfo->name();
     saveProperties(node, obj, typeInfo, refs);
   }
   return node;
@@ -415,38 +415,37 @@ bool PhReflectionArchive::valueEquals(const PhVariant &a, const PhVariant &b) {
   const bool aObj = a.isObjectRef() || a.isRawRef();
   const bool bObj = b.isObjectRef() || b.isRawRef();
   if (aObj || bObj) {
-    if (!aObj || !bObj || a.getTypeInfo() != b.getTypeInfo())
+    if (!aObj || !bObj || a.typeInfo() != b.typeInfo())
       return false;
     if (isStructured(a))
       return PhArchive::fromVariant(a).toJson() ==
              PhArchive::fromVariant(b).toJson();
-    PhTypeInfo *ti = PhTypeRegistry::getType(&a.getTypeInfo());
+    PhTypeInfo *ti = PhTypeRegistry::getType(&a.typeInfo());
     if (!ti)
       return false;
     // Keep shared owners alive while we read through the raw pointers.
-    std::shared_ptr<void> sa = a.getObjectRef();
-    std::shared_ptr<void> sb = b.getObjectRef();
-    void *pa = sa ? sa.get() : a.getRawPtr();
-    void *pb = sb ? sb.get() : b.getRawPtr();
+    std::shared_ptr<void> sa = a.objectRef();
+    std::shared_ptr<void> sb = b.objectRef();
+    void *pa = sa ? sa.get() : a.rawPtr();
+    void *pb = sb ? sb.get() : b.rawPtr();
     if (!pa || !pb)
       return pa == pb;
     // Containers carry no reflected properties, so save() can't see their
     // contents — compare element-wise. References compare by object identity
     // (a different referenced object is a change); scalars compare by value.
     if (ti->isContainer()) {
-      auto *ci = ti->getContainerInfo();
+      auto *ci = ti->containerInfo();
       auto elementEquals = [](const PhVariant &x, const PhVariant &y) {
         const bool xo = x.isObjectRef() || x.isRawRef();
         const bool yo = y.isObjectRef() || y.isRawRef();
         if (xo || yo) {
-          std::shared_ptr<void> sx = x.getObjectRef();
-          std::shared_ptr<void> sy = y.getObjectRef();
-          return (sx ? sx.get() : x.getRawPtr()) ==
-                 (sy ? sy.get() : y.getRawPtr());
+          std::shared_ptr<void> sx = x.objectRef();
+          std::shared_ptr<void> sy = y.objectRef();
+          return (sx ? sx.get() : x.rawPtr()) == (sy ? sy.get() : y.rawPtr());
         }
         return x == y;
       };
-      if (ci->getType() == PhContainerType::Associative) {
+      if (ci->type() == PhContainerType::Associative) {
         auto keys = ci->getKeys(pa);
         if (keys.size() != ci->getSize(pb))
           return false;
@@ -492,10 +491,10 @@ PhVariant PhReflectionArchive::create(const PhArchive &node,
   if (!typeNode || !typeNode->isString())
     return PhVariant();
   PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeNode->asString());
-  if (!ti || ti->isAbstract() || ti->getConstructorCount() == 0)
+  if (!ti || ti->isAbstract() || ti->constructorCount() == 0)
     return PhVariant();
   PhVariant inst = ti->create();
-  if (auto sp = inst.getObjectRef())
+  if (auto sp = inst.objectRef())
     load(sp.get(), ti, node, refs);
   return inst;
 }

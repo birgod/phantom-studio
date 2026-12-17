@@ -31,7 +31,7 @@ float fieldOfViewAt(const PhLensTable &table, float zoom) {
 std::shared_ptr<PhImage> PhLensPreviewProvider::generate(const PhAsset &asset,
                                                          const std::string &,
                                                          int size) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *resources = engine.findSubsystem<PhResourceServer>();
   auto *assets = engine.findSubsystem<PhAssetServer>();
   if (!resources || !assets)
@@ -43,7 +43,7 @@ std::shared_ptr<PhImage> PhLensPreviewProvider::generate(const PhAsset &asset,
   if (!lens)
     return nullptr;
   lens->load();
-  const PhLensTable table = lens->getTable();
+  const PhLensTable table = lens->table();
   if (table.points().empty())
     return nullptr;
 

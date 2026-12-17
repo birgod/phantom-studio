@@ -58,7 +58,7 @@ bool PhRfidAccessNode::snapshotAccess() {
   // A node that cannot do its job says so. Silence here is what "I tapped the
   // card and nothing was written" looks like from the outside.
   if (!_impl->jobAccess) {
-    PH_LOG_WARN("rfid: '{}' has {}", getName(),
+    PH_LOG_WARN("rfid: '{}' has {}", name(),
                 device ? "a device with no RFID access" : "no reader device");
     return false;
   }

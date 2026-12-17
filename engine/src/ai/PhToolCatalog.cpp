@@ -146,7 +146,7 @@ PhToolCatalog::Json targetSchema(std::vector<const char *> required) {
 
 // Every id an argument names, so the runtime that owns them can be found.
 PhSceneServer *sceneServer() {
-  return PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  return PhEngine::instance().findSubsystem<PhSceneServer>();
 }
 
 // What a model can take in whole, on its longest side.
@@ -217,8 +217,7 @@ runReflection(const PhToolCatalog::Json &params,
 PhVariant valueFor(PhObject &target, const std::string &name,
                    const PhToolCatalog::Json &value) {
   void *owner = &target;
-  PhPropertyInfo *prop =
-      target.getTypeInfo()->findProperty(name, &target, &owner);
+  PhPropertyInfo *prop = target.typeInfo()->findProperty(name, &target, &owner);
   if (!prop)
     throw std::runtime_error("no property: " + name);
   // What the reflection RPC refuses, an edit refuses too.
@@ -265,7 +264,7 @@ PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
     throw std::runtime_error("'property' must be a property name");
   if (!args.has("value"))
     throw std::runtime_error("missing 'value'");
-  auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+  auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
   std::shared_ptr<PhSceneRuntime> runtime;
   if (auto *server = sceneServer(); server && !objectId.empty())
     runtime = server->findRuntimeForObject(objectId);
@@ -316,7 +315,7 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
     runtime = server->findRuntimeForObject(objectId);
   if (!args["values"].isObject())
     throw std::runtime_error("'values' must be an object");
-  auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+  auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
 
   if (!runtime) {
     PhResource *resource = resourceFor(objectId);
@@ -527,7 +526,7 @@ void PhToolCatalog::installReflectionTools() {
   add({"object_call",
        "Call a reflected method: on { object: <id> } (a live object, or an "
        "asset, opened on demand), on { subsystem: <name> } (an engine service: "
-       "e.g. Engine.getConfig, SceneServer.getSceneInfos, "
+       "e.g. Engine.config, SceneServer.sceneInfos, "
        "AssetServer.allAssets, PluginServer."
        "plugins, ProviderServer.getNames, CommandServer.undo, "
        "ScriptingServer.runString to write and run Python, SceneServer.capture "

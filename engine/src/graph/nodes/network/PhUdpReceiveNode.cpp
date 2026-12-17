@@ -47,9 +47,8 @@ void PhUdpReceiveNode::setNetworkServer(PhNetworkServer *server) {
 
 void PhUdpReceiveNode::onStart() {
   PhNetworkServer *server =
-      _impl->injected
-          ? _impl->injected
-          : PhEngine::getInstance().findSubsystem<PhNetworkServer>();
+      _impl->injected ? _impl->injected
+                      : PhEngine::instance().findSubsystem<PhNetworkServer>();
   if (!server) {
     return;
   }
@@ -82,7 +81,7 @@ void PhUdpReceiveNode::process() {
     data = _impl->data;
     from = _impl->from;
   }
-  auto outputs = getOutputs();
+  auto outputs = this->outputs();
   if (outputs.size() >= 1) {
     outputs[0]->setValue(PhVariant(data));
   }

@@ -142,7 +142,7 @@ struct PhRobotSupervisorResource::Impl {
   std::shared_ptr<PhJointStateSensor> joints =
       std::make_shared<PhJointStateSensor>("Joints", 64);
 
-  PhStatus &status() const { return owner->status(); }
+  PhStatus &statusReporter() const { return owner->statusReporter(); }
 
   // The actuator of `name` on one of the devices.
   std::shared_ptr<PhActuator> inner(const std::string &name) const {
@@ -231,7 +231,7 @@ private:
       if (!sensor)
         continue; // one that does not report (a simulation) is not watched
       const auto frame = sensor->latest();
-      const std::string name = device->getName();
+      const std::string name = device->name();
       if (!frame) {
         waiting.push_back(name);
         continue;
@@ -247,7 +247,7 @@ private:
       if (age > timeout)
         stale.push_back(std::format("{} ({:.0f} ms)", name, age * 1000.0f));
       size_t offered = 0;
-      for (const auto &actuator : device->getActuators())
+      for (const auto &actuator : device->actuators())
         offered += actuator ? 1 : 0;
       // A frame short of a joint is a servo that did not answer that cycle;
       // the bus is gone when it keeps on. Every frame is counted, also those
@@ -364,7 +364,7 @@ private:
     std::vector<std::shared_ptr<PhActuator>> all;
     for (const auto &device : devices)
       if (device)
-        for (const auto &actuator : device->getActuators())
+        for (const auto &actuator : device->actuators())
           if (actuator)
             all.push_back(actuator);
 
@@ -412,7 +412,7 @@ private:
     }
 
     // The offered actuators show what the devices' measured.
-    for (const auto &proxy : _impl.owner->getActuators()) {
+    for (const auto &proxy : _impl.owner->actuators()) {
       const auto actuator = _impl.inner(proxy->name());
       if (!actuator)
         continue;
@@ -439,7 +439,7 @@ private:
       text += "; waiting for " + join(waiting);
     if (!warnings.empty())
       text += "; " + join(warnings);
-    auto &status = _impl.status();
+    auto &status = _impl.statusReporter();
     if (!tripText.empty())
       status.error(text + "; tripped: " + tripText, {"clearTrip"});
     else if (!warnings.empty() || !waiting.empty())
@@ -476,7 +476,7 @@ PhRobotSupervisorResource::PhRobotSupervisorResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->joints});
-  status().info("Choose the devices that move the robot.");
+  statusReporter().info("Choose the devices that move the robot.");
 }
 
 PhRobotSupervisorResource::~PhRobotSupervisorResource() { stopDriver(); }
@@ -486,7 +486,7 @@ PhRobotSupervisorResource::openDriver(std::string &) {
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
     if (_impl->devices.empty()) {
-      status().info("Choose the devices that move the robot.");
+      statusReporter().info("Choose the devices that move the robot.");
       return nullptr;
     }
     // Opened (or opened again), it starts with the robot limp.
@@ -513,13 +513,13 @@ void PhRobotSupervisorResource::rebuild() {
     devices = _impl->devices;
   }
   // An actuator still offered keeps its object, for whoever holds it.
-  const auto previous = getActuators();
+  const auto previous = actuators();
   std::vector<std::shared_ptr<PhActuator>> proxies;
   std::weak_ptr<Impl> weak = _impl;
   for (const auto &device : devices) {
     if (!device)
       continue;
-    for (const auto &actuator : device->getActuators()) {
+    for (const auto &actuator : device->actuators()) {
       if (!actuator)
         continue;
       std::shared_ptr<PhActuator> proxy;
@@ -543,7 +543,7 @@ void PhRobotSupervisorResource::rebuild() {
 }
 
 std::vector<std::shared_ptr<PhSensorSourceResource>>
-PhRobotSupervisorResource::getDevices() const {
+PhRobotSupervisorResource::devices() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->devices;
 }
@@ -561,7 +561,7 @@ void PhRobotSupervisorResource::setDevices(
   notifyPropertyChanged("devices");
 }
 
-PhRef<PhSensorSourceResource> PhRobotSupervisorResource::getImu() const {
+PhRef<PhSensorSourceResource> PhRobotSupervisorResource::imu() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->imu.shared();
 }
@@ -576,7 +576,7 @@ void PhRobotSupervisorResource::setImu(PhRef<PhSensorSourceResource> imu) {
   notifyPropertyChanged("imu");
 }
 
-PhRobotSupervisorMode PhRobotSupervisorResource::getMode() const {
+PhRobotSupervisorMode PhRobotSupervisorResource::mode() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->mode;
 }
@@ -599,7 +599,7 @@ void PhRobotSupervisorResource::setMode(PhRobotSupervisorMode mode) {
   notifyPropertyChanged("mode");
 }
 
-std::string PhRobotSupervisorResource::getHoldPose() const {
+std::string PhRobotSupervisorResource::holdPose() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->holdPoseText;
 }
@@ -615,7 +615,7 @@ void PhRobotSupervisorResource::setHoldPose(const std::string &pose) {
   notifyPropertyChanged("holdPose");
 }
 
-std::string PhRobotSupervisorResource::getCoupledLimits() const {
+std::string PhRobotSupervisorResource::coupledLimits() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->coupledText;
 }
@@ -632,7 +632,7 @@ void PhRobotSupervisorResource::setCoupledLimits(const std::string &limits) {
 }
 
 #define PH_SUPERVISOR_VALUE(Type, Name, field)                                 \
-  Type PhRobotSupervisorResource::get##Name() const {                          \
+  Type PhRobotSupervisorResource::field() const {                              \
     std::lock_guard<std::mutex> lock(_impl->mutex);                            \
     return _impl->field;                                                       \
   }                                                                            \
@@ -661,12 +661,12 @@ PH_SUPERVISOR_VALUE(bool, StandingUp, standingUp)
 
 #undef PH_SUPERVISOR_VALUE
 
-std::string PhRobotSupervisorResource::getTrip() const {
+std::string PhRobotSupervisorResource::trip() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->trip;
 }
 
-std::string PhRobotSupervisorResource::getWarnings() const {
+std::string PhRobotSupervisorResource::warnings() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->warnings;
 }
@@ -714,100 +714,98 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "robot")
       .type_meta("label", std::string("Robot Supervisor"))
-      .property("devices", &PhRobotSupervisorResource::getDevices,
+      .property("devices", &PhRobotSupervisorResource::devices,
                 &PhRobotSupervisorResource::setDevices)
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The devices that move the robot (a servo bus each, or its "
             "simulation). Their actuators are offered here, passed on while "
             "Active.")
-      .property("imu", &PhRobotSupervisorResource::getImu,
+      .property("imu", &PhRobotSupervisorResource::imu,
                 &PhRobotSupervisorResource::setImu)
       .meta(PhMeta::Description,
             "A source with an IMU on the robot's body, z up, for the tilt. "
             "Empty: no fall detection.")
-      .property("mode", &PhRobotSupervisorResource::getMode,
+      .property("mode", &PhRobotSupervisorResource::mode,
                 &PhRobotSupervisorResource::setMode)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Damp: every actuator let go. Active: commands pass, clamped. "
             "Hold: commands refused, the joints go to the hold pose. Not "
             "Active or Hold while tripped.")
-      .property("holdPose", &PhRobotSupervisorResource::getHoldPose,
+      .property("holdPose", &PhRobotSupervisorResource::holdPose,
                 &PhRobotSupervisorResource::setHoldPose)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "Where Hold takes the joints, one a line: <name> <value>. A joint "
             "not listed holds where it is.")
-      .property("holdSpeed", &PhRobotSupervisorResource::getHoldSpeed,
+      .property("holdSpeed", &PhRobotSupervisorResource::holdSpeed,
                 &PhRobotSupervisorResource::setHoldSpeed)
       .meta(PhMeta::Description,
             "How fast Hold moves each joint, rad/s (m/s for a slider).")
-      .property("coupledLimits", &PhRobotSupervisorResource::getCoupledLimits,
+      .property("coupledLimits", &PhRobotSupervisorResource::coupledLimits,
                 &PhRobotSupervisorResource::setCoupledLimits)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "One row a line: <joint> <other> <at> <min> <max>. With <joint> "
             "at <at>, <other> is kept in [<min>, <max>]; rows of a pair are "
             "interpolated, flat past the ends.")
-      .property("commandTimeout", &PhRobotSupervisorResource::getCommandTimeout,
+      .property("commandTimeout", &PhRobotSupervisorResource::commandTimeout,
                 &PhRobotSupervisorResource::setCommandTimeout)
       .meta(PhMeta::Description,
             "Seconds Active waits for a command before it trips to Hold. 0: "
             "no watchdog.")
-      .property("staleTimeout", &PhRobotSupervisorResource::getStaleTimeout,
+      .property("staleTimeout", &PhRobotSupervisorResource::staleTimeout,
                 &PhRobotSupervisorResource::setStaleTimeout)
       .meta(PhMeta::Description,
             "Seconds a device's joint states may be old before it counts as "
             "gone, which damps the robot.")
-      .property("missedFrames", &PhRobotSupervisorResource::getMissedFrames,
+      .property("missedFrames", &PhRobotSupervisorResource::missedFrames,
                 &PhRobotSupervisorResource::setMissedFrames)
       .meta(PhMeta::Description,
             "Joint-state frames in a row a device may send short of a joint "
             "(a servo that did not answer) before it counts as gone, which "
             "damps the robot. 0: the first one does.")
-      .property("warnTemperature",
-                &PhRobotSupervisorResource::getWarnTemperature,
+      .property("warnTemperature", &PhRobotSupervisorResource::warnTemperature,
                 &PhRobotSupervisorResource::setWarnTemperature)
       .meta(PhMeta::Description, "A joint this hot (C) is warned of.")
-      .property("maxTemperature", &PhRobotSupervisorResource::getMaxTemperature,
+      .property("maxTemperature", &PhRobotSupervisorResource::maxTemperature,
                 &PhRobotSupervisorResource::setMaxTemperature)
       .meta(PhMeta::Description,
             "A joint this hot (C) trips: Hold, then Damp. Below the servos' "
             "own cut-off, so the robot sits before it drops.")
-      .property("cells", &PhRobotSupervisorResource::getCells,
+      .property("cells", &PhRobotSupervisorResource::cells,
                 &PhRobotSupervisorResource::setCells)
       .meta(PhMeta::Description,
             "Cells in series in the supply (3 for 3S); 0 turns the voltage "
             "checks off.")
-      .property("warnCellVoltage",
-                &PhRobotSupervisorResource::getWarnCellVoltage,
+      .property("warnCellVoltage", &PhRobotSupervisorResource::warnCellVoltage,
                 &PhRobotSupervisorResource::setWarnCellVoltage)
       .meta(PhMeta::Description, "Volts a cell under which it warns.")
-      .property("minCellVoltage", &PhRobotSupervisorResource::getMinCellVoltage,
+      .property("minCellVoltage", &PhRobotSupervisorResource::minCellVoltage,
                 &PhRobotSupervisorResource::setMinCellVoltage)
       .meta(PhMeta::Description,
             "Volts a cell under which it trips: Hold, then Damp.")
-      .property("maxVoltage", &PhRobotSupervisorResource::getMaxVoltage,
+      .property("maxVoltage", &PhRobotSupervisorResource::maxVoltage,
                 &PhRobotSupervisorResource::setMaxVoltage)
       .meta(PhMeta::Description,
             "Supply volts above which it warns of the wrong pack.")
-      .property("maxTilt", &PhRobotSupervisorResource::getMaxTilt,
+      .property("maxTilt", &PhRobotSupervisorResource::maxTilt,
                 &PhRobotSupervisorResource::setMaxTilt)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Degrees from upright past which the robot has fallen: Damp.")
-      .property("standingUp", &PhRobotSupervisorResource::getStandingUp,
+      .property("standingUp", &PhRobotSupervisorResource::standingUp,
                 &PhRobotSupervisorResource::setStandingUp)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "While set, a tilt past maxTilt is not a trip and does not keep "
             "one from clearing: a stand-up behavior is getting the robot up. "
             "Every other trip stands.")
-      .readonly_property("trip", &PhRobotSupervisorResource::getTrip)
+      .readonly_property("trip", &PhRobotSupervisorResource::trip)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Why it tripped; empty when it has not.")
-      .readonly_property("warnings", &PhRobotSupervisorResource::getWarnings)
+      .readonly_property("warnings", &PhRobotSupervisorResource::warnings)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "What it warns of now, short of a trip (a hot servo, the supply "

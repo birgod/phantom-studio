@@ -92,10 +92,10 @@ struct PhSensorComponent3d::Impl {
   void rebuild(PhSensorSourceResource *target) {
     visuals.clear();
     builtFor = target;
-    builtVersion = target ? target->getSensorsVersion() : 0;
+    builtVersion = target ? target->sensorsVersion() : 0;
     if (!target)
       return;
-    for (auto &each : target->getSensors()) {
+    for (auto &each : target->sensors()) {
       if (!sensor.empty() && each->name() != sensor)
         continue;
       Visual visual;
@@ -144,7 +144,7 @@ PhSensorComponent3d::PhSensorComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhSensorComponent3d::~PhSensorComponent3d() = default;
 
-PhRef<PhSensorSourceResource> PhSensorComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhSensorComponent3d::device() const {
   return _impl->device.shared();
 }
 
@@ -156,9 +156,7 @@ void PhSensorComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("device");
 }
 
-const std::string &PhSensorComponent3d::getSensor() const {
-  return _impl->sensor;
-}
+const std::string &PhSensorComponent3d::sensor() const { return _impl->sensor; }
 
 void PhSensorComponent3d::setSensor(const std::string &name) {
   if (_impl->sensor == name)
@@ -168,10 +166,10 @@ void PhSensorComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhSensorComponent3d::getSensorListStr() const {
+std::string PhSensorComponent3d::sensorListStr() const {
   std::string list;
   if (auto *device = _impl->device.get())
-    for (const auto &sensor : device->getSensors()) {
+    for (const auto &sensor : device->sensors()) {
       if (!list.empty())
         list += '\n';
       list += sensor->name();
@@ -179,7 +177,7 @@ std::string PhSensorComponent3d::getSensorListStr() const {
   return list;
 }
 
-bool PhSensorComponent3d::getShowPoints() const { return _impl->showPoints; }
+bool PhSensorComponent3d::showPoints() const { return _impl->showPoints; }
 void PhSensorComponent3d::setShowPoints(bool show) {
   if (_impl->showPoints == show)
     return;
@@ -188,7 +186,7 @@ void PhSensorComponent3d::setShowPoints(bool show) {
   notifyPropertyChanged("showPoints");
 }
 
-int PhSensorComponent3d::getStride() const { return _impl->stride; }
+int PhSensorComponent3d::stride() const { return _impl->stride; }
 void PhSensorComponent3d::setStride(int stride) {
   stride = std::max(1, stride);
   if (_impl->stride == stride)
@@ -198,7 +196,7 @@ void PhSensorComponent3d::setStride(int stride) {
   notifyPropertyChanged("stride");
 }
 
-float PhSensorComponent3d::getMaxDepth() const { return _impl->maxDepth; }
+float PhSensorComponent3d::maxDepth() const { return _impl->maxDepth; }
 void PhSensorComponent3d::setMaxDepth(float metres) {
   metres = std::max(0.0f, metres);
   if (_impl->maxDepth == metres)
@@ -208,9 +206,7 @@ void PhSensorComponent3d::setMaxDepth(float metres) {
   notifyPropertyChanged("maxDepth");
 }
 
-float PhSensorComponent3d::getPointSize() const {
-  return _impl->style.pointSize;
-}
+float PhSensorComponent3d::pointSize() const { return _impl->style.pointSize; }
 void PhSensorComponent3d::setPointSize(float size) {
   size = std::max(0.0001f, size);
   if (_impl->style.pointSize == size)
@@ -220,22 +216,22 @@ void PhSensorComponent3d::setPointSize(float size) {
 }
 
 #define PH_SENSOR_STYLE_VALUE(Type, Name, member, property, value)             \
-  Type PhSensorComponent3d::get##Name() const { return _impl->style.member; }  \
+  Type PhSensorComponent3d::property() const { return _impl->style.member; }   \
   void PhSensorComponent3d::set##Name(Type given) {                            \
     const Type next = value;                                                   \
     if (_impl->style.member == next)                                           \
       return;                                                                  \
     _impl->style.member = next;                                                \
-    notifyPropertyChanged(property);                                           \
+    notifyPropertyChanged(#property);                                          \
   }
-PH_SENSOR_STYLE_VALUE(PhPointSizeUnit, SizeUnit, sizeUnit, "sizeUnit", given)
-PH_SENSOR_STYLE_VALUE(PhPointShape, PointShape, shape, "pointShape", given)
-PH_SENSOR_STYLE_VALUE(float, EyeDome, eyeDome, "eyeDome", std::max(given, 0.0f))
-PH_SENSOR_STYLE_VALUE(float, EyeDomeRadius, eyeDomeRadius, "eyeDomeRadius",
+PH_SENSOR_STYLE_VALUE(PhPointSizeUnit, SizeUnit, sizeUnit, sizeUnit, given)
+PH_SENSOR_STYLE_VALUE(PhPointShape, PointShape, shape, pointShape, given)
+PH_SENSOR_STYLE_VALUE(float, EyeDome, eyeDome, eyeDome, std::max(given, 0.0f))
+PH_SENSOR_STYLE_VALUE(float, EyeDomeRadius, eyeDomeRadius, eyeDomeRadius,
                       std::clamp(given, 0.5f, 8.0f))
 #undef PH_SENSOR_STYLE_VALUE
 
-PhPointCloudColorMode PhSensorComponent3d::getColorMode() const {
+PhPointCloudColorMode PhSensorComponent3d::colorMode() const {
   return _impl->style.colorMode;
 }
 void PhSensorComponent3d::setColorMode(PhPointCloudColorMode mode) {
@@ -245,7 +241,7 @@ void PhSensorComponent3d::setColorMode(PhPointCloudColorMode mode) {
   notifyPropertyChanged("colorMode");
 }
 
-PhColor PhSensorComponent3d::getConstantColor() const {
+PhColor PhSensorComponent3d::constantColor() const {
   return _impl->style.constantColor;
 }
 void PhSensorComponent3d::setConstantColor(const PhColor &color) {
@@ -255,9 +251,7 @@ void PhSensorComponent3d::setConstantColor(const PhColor &color) {
   notifyPropertyChanged("constantColor");
 }
 
-bool PhSensorComponent3d::getShowFrustums() const {
-  return _impl->showFrustums;
-}
+bool PhSensorComponent3d::showFrustums() const { return _impl->showFrustums; }
 void PhSensorComponent3d::setShowFrustums(bool show) {
   if (_impl->showFrustums == show)
     return;
@@ -265,9 +259,7 @@ void PhSensorComponent3d::setShowFrustums(bool show) {
   notifyPropertyChanged("showFrustums");
 }
 
-float PhSensorComponent3d::getFrustumDepth() const {
-  return _impl->frustumDepth;
-}
+float PhSensorComponent3d::frustumDepth() const { return _impl->frustumDepth; }
 void PhSensorComponent3d::setFrustumDepth(float metres) {
   metres = std::max(0.01f, metres);
   if (_impl->frustumDepth == metres)
@@ -276,9 +268,7 @@ void PhSensorComponent3d::setFrustumDepth(float metres) {
   notifyPropertyChanged("frustumDepth");
 }
 
-bool PhSensorComponent3d::getShowActuators() const {
-  return _impl->showActuators;
-}
+bool PhSensorComponent3d::showActuators() const { return _impl->showActuators; }
 void PhSensorComponent3d::setShowActuators(bool show) {
   if (_impl->showActuators == show)
     return;
@@ -286,9 +276,7 @@ void PhSensorComponent3d::setShowActuators(bool show) {
   notifyPropertyChanged("showActuators");
 }
 
-float PhSensorComponent3d::getActuatorSize() const {
-  return _impl->actuatorSize;
-}
+float PhSensorComponent3d::actuatorSize() const { return _impl->actuatorSize; }
 void PhSensorComponent3d::setActuatorSize(float metres) {
   metres = std::max(0.001f, metres);
   if (_impl->actuatorSize == metres)
@@ -297,11 +285,11 @@ void PhSensorComponent3d::setActuatorSize(float metres) {
   notifyPropertyChanged("actuatorSize");
 }
 
-uint32_t PhSensorComponent3d::getPointCount() const {
+uint32_t PhSensorComponent3d::pointCount() const {
   uint32_t count = 0;
   for (const auto &visual : _impl->visuals)
     if (visual.cloud)
-      count += visual.cloud->getPointCount();
+      count += visual.cloud->pointCount();
   return count;
 }
 
@@ -321,15 +309,15 @@ void PhSensorComponent3d::onStop() { _impl->draw.release(); }
 void PhSensorComponent3d::onUpdateContent() {
   auto *device = _impl->device.get();
   if (device != _impl->builtFor ||
-      (device && device->getSensorsVersion() != _impl->builtVersion))
+      (device && device->sensorsVersion() != _impl->builtVersion))
     _impl->rebuild(device);
   _impl->refresh();
 }
 
 void PhSensorComponent3d::render3d(const PhRender3dContext &context) {
-  if (!_impl->showPoints || !getNode())
+  if (!_impl->showPoints || !node())
     return;
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   for (const auto &visual : _impl->visuals) {
     if (visual.cloud)
       _impl->draw.draw(context, *visual.cloud,
@@ -344,7 +332,7 @@ void PhSensorComponent3d::renderSurface(const PhRender3dContext &context,
                                         const PhMatrix4f &model) {
   // Held for the whole draw (see PhMesh3dResource::View).
   const PhMesh3dResource::View view = mesh.view();
-  if (!view || view.mesh().getIndexCount() == 0)
+  if (!view || view.mesh().indexCount() == 0)
     return;
   auto *vertices = view.vertexBuffer();
   auto *indices = view.indexBuffer();
@@ -371,13 +359,13 @@ void PhSensorComponent3d::renderSurface(const PhRender3dContext &context,
   commandBuffer.bindVertexBuffer(0, *vertices, 0);
   commandBuffer.bindIndexBuffer(*indices, 0, false);
   if (_impl->surfaceMaterial->bind(commandBuffer, ctx))
-    commandBuffer.drawIndexed(view.mesh().getIndexCount(), 1, 0, 0, 0);
+    commandBuffer.drawIndexed(view.mesh().indexCount(), 1, 0, 0, 0);
 }
 
 void PhSensorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
-  if (!getNode())
+  if (!node())
     return;
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   const PhColor &color =
       context.selected ? SENSOR_SELECTED_COLOR : SENSOR_COLOR;
 
@@ -423,7 +411,7 @@ void PhSensorComponent3d::renderActuators(const PhEditorDrawContext &context,
     return;
   // Looked up each frame: an actuator's command is the thing that moves, and
   // asking it is a lock and a copy.
-  for (const auto &actuator : device->getActuators()) {
+  for (const auto &actuator : device->actuators()) {
     const PhMatrix4f m =
         world * phSensorOpticalToScene() * actuator->toDevice();
     const PhActuatorGlyph glyph =
@@ -452,12 +440,12 @@ void PhSensorComponent3d::renderActuators(const PhEditorDrawContext &context,
 }
 
 float PhSensorComponent3d::pick(const PhPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
     return -1.0f;
   // A ball around the device's origin: points are a view of the world, not
   // the device, and clicking the wall should not select the camera.
   const PhVector3f centre =
-      transformPoint(getNode()->getWorldMatrix(), PhVector3f(0, 0, 0));
+      transformPoint(node()->worldMatrix(), PhVector3f(0, 0, 0));
   const PhVector3f toCentre = centre - context.rayOrigin;
   const float t = toCentre.dot(context.rayDirection);
   if (t < 0.0f)
@@ -467,9 +455,9 @@ float PhSensorComponent3d::pick(const PhPickContext &context) const {
 }
 
 bool PhSensorComponent3d::pickRect(const PhRectPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
     return false;
-  return context.withModel(getNode()->getWorldMatrix())
+  return context.withModel(node()->worldMatrix())
       .containsPoint(PhVector3f(0, 0, 0));
 }
 
@@ -480,36 +468,36 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Sensor")
       .type_meta(PhMeta::PresetCategory, "Sensor")
-      .property("device", &PhSensorComponent3d::getDevice,
+      .property("device", &PhSensorComponent3d::device,
                 &PhSensorComponent3d::setDevice)
-      .method("getSensorListStr", &PhSensorComponent3d::getSensorListStr)
+      .method("sensorListStr", &PhSensorComponent3d::sensorListStr)
       .property(
-          "sensor", [](const PhSensorComponent3d &c) { return c.getSensor(); },
+          "sensor", [](const PhSensorComponent3d &c) { return c.sensor(); },
           [](PhSensorComponent3d &c, const std::string &v) { c.setSensor(v); })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description, "Show only this sensor. Empty shows all.")
-      .property("showPoints", &PhSensorComponent3d::getShowPoints,
+      .property("showPoints", &PhSensorComponent3d::showPoints,
                 &PhSensorComponent3d::setShowPoints)
-      .property("stride", &PhSensorComponent3d::getStride,
+      .property("stride", &PhSensorComponent3d::stride,
                 &PhSensorComponent3d::setStride)
-      .property("maxDepth", &PhSensorComponent3d::getMaxDepth,
+      .property("maxDepth", &PhSensorComponent3d::maxDepth,
                 &PhSensorComponent3d::setMaxDepth)
-      .property("pointSize", &PhSensorComponent3d::getPointSize,
+      .property("pointSize", &PhSensorComponent3d::pointSize,
                 &PhSensorComponent3d::setPointSize)
       .meta(PhMeta::Description,
             "How big a point is, in the size unit: pixels, or metres in the "
             "scene.")
-      .property("sizeUnit", &PhSensorComponent3d::getSizeUnit,
+      .property("sizeUnit", &PhSensorComponent3d::sizeUnit,
                 &PhSensorComponent3d::setSizeUnit)
       .meta(PhMeta::Description,
             "Pixels stay the same at any distance; metres keep a surface of "
             "points closed as you come near.")
-      .property("pointShape", &PhSensorComponent3d::getPointShape,
+      .property("pointShape", &PhSensorComponent3d::pointShape,
                 &PhSensorComponent3d::setPointShape)
       .meta(PhMeta::Description,
             "Square, round, or a cube point size metres a side whatever the "
             "size unit: voxel centres drawn as the voxels.")
-      .property("eyeDome", &PhSensorComponent3d::getEyeDome,
+      .property("eyeDome", &PhSensorComponent3d::eyeDome,
                 &PhSensorComponent3d::setEyeDome)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.1f)
@@ -517,7 +505,7 @@ PH_REGISTRATION {
             "Eye-dome lighting: shading from depth that shows the points' "
             "shape. Darkens edges over the whole picture while this is in "
             "view. 0 is off.")
-      .property("eyeDomeRadius", &PhSensorComponent3d::getEyeDomeRadius,
+      .property("eyeDomeRadius", &PhSensorComponent3d::eyeDomeRadius,
                 &PhSensorComponent3d::setEyeDomeRadius)
       .meta(PhMeta::Min, 0.5f)
       .meta(PhMeta::Max, 8.0f)
@@ -525,20 +513,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How far round each pixel eye-dome lighting looks: wider is "
             "softer, thicker edges.")
-      .property("colorMode", &PhSensorComponent3d::getColorMode,
+      .property("colorMode", &PhSensorComponent3d::colorMode,
                 &PhSensorComponent3d::setColorMode)
-      .property("constantColor", &PhSensorComponent3d::getConstantColor,
+      .property("constantColor", &PhSensorComponent3d::constantColor,
                 &PhSensorComponent3d::setConstantColor)
-      .property("showFrustums", &PhSensorComponent3d::getShowFrustums,
+      .property("showFrustums", &PhSensorComponent3d::showFrustums,
                 &PhSensorComponent3d::setShowFrustums)
-      .property("frustumDepth", &PhSensorComponent3d::getFrustumDepth,
+      .property("frustumDepth", &PhSensorComponent3d::frustumDepth,
                 &PhSensorComponent3d::setFrustumDepth)
-      .property("showActuators", &PhSensorComponent3d::getShowActuators,
+      .property("showActuators", &PhSensorComponent3d::showActuators,
                 &PhSensorComponent3d::setShowActuators)
-      .property("actuatorSize", &PhSensorComponent3d::getActuatorSize,
+      .property("actuatorSize", &PhSensorComponent3d::actuatorSize,
                 &PhSensorComponent3d::setActuatorSize)
       .meta(PhMeta::Description,
             "How big an actuator is drawn: a servo's arc radius, in metres.")
-      .readonly_property("pointCount", &PhSensorComponent3d::getPointCount)
+      .readonly_property("pointCount", &PhSensorComponent3d::pointCount)
       .meta(PhMeta::Transient, true);
 }

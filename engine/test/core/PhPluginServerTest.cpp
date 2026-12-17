@@ -392,16 +392,16 @@ TEST_F(PluginLifecycle, UnloadFinalizesAnInitializedPlugin) {
 // its code is unmapped -- without the plugin saying so.
 TEST_F(PluginLifecycle, UnloadTakesThePluginsSubsystemsFirst) {
   PhEnvironment::set("PH_TEST_PLUGIN_SUBSYSTEM", "1");
-  auto &engine = PhEngine::getInstance();
-  const size_t before = engine.getSubsystemTypeNames().size();
+  auto &engine = PhEngine::instance();
+  const size_t before = engine.subsystemTypeNames().size();
   {
     PhPluginServer server;
     server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
     server.initializePlugins();
-    EXPECT_EQ(engine.getSubsystemTypeNames().size(), before + 1);
+    EXPECT_EQ(engine.subsystemTypeNames().size(), before + 1);
 
     server.unloadPlugin("TestA");
-    EXPECT_EQ(engine.getSubsystemTypeNames().size(), before);
+    EXPECT_EQ(engine.subsystemTypeNames().size(), before);
   }
   PhEnvironment::unset("PH_TEST_PLUGIN_SUBSYSTEM");
 

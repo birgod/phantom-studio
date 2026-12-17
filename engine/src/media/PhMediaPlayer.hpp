@@ -44,12 +44,12 @@ public:
 
   // Source: the shared data asset this playhead decodes. Reopens when open.
   void setSource(PhRef<PhMovieResource> source);
-  PhRef<PhMovieResource> getSource() const;
+  PhRef<PhMovieResource> source() const;
 
   // Convenience path fallback used when no source ref is set (programmatic /
   // headless). The source ref takes precedence when present.
   void setSourcePath(const std::string &path);
-  const std::string &getSourcePath() const;
+  const std::string &sourcePath() const;
 
   // Take frames in the form the GPU takes them: GPU-ready blocks (HAP) or the
   // decoder's NV12. Set by owners that hand frames to a texture; a CPU

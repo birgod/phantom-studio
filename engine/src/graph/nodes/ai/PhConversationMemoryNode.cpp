@@ -136,7 +136,7 @@ void PhConversationMemoryNode::clear() {
 
 void PhConversationMemoryNode::process() {
   if (auto *out = findOutput("conversation"))
-    out->setValue(PhVariant(getId()));
+    out->setValue(PhVariant(id()));
 }
 
 std::shared_ptr<PhConversationMemory>

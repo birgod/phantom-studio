@@ -504,7 +504,7 @@ TEST(PhSegmentationModels, TheModelsSegmentAsTheReferenceDid) {
   const auto reference = env("PHANTOM_SEGMENTATION_REFERENCE");
   if (models.empty() || imagePath.empty() || reference.empty())
     GTEST_SKIP() << "PHANTOM_SEGMENTATION_* are not set";
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   PhImage picture(imagePath.string().c_str());
   ASSERT_TRUE(picture.isValid());
   int tried = 0;
@@ -545,7 +545,7 @@ TEST(PhSegmentationModels, TheModelsSegmentAsTheReferenceDid) {
                 s.segments.size(), agreement, ms);
   }
   EXPECT_GT(tried, 0) << "no model in " << models;
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // ── The asset and the node ───────────────────────────────────────────────
@@ -605,12 +605,10 @@ bool waitFor(const std::function<bool()> &condition, double seconds = 8.0) {
 class PhSegmentationFixture : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
@@ -680,7 +678,7 @@ TEST_F(PhSegmentationFixture, ADepthCamerasThingsAreFoundAndNamed) {
   auto camera = std::make_shared<FakeDepthCamera>();
   auto segmentation = std::make_shared<PhSegmentationResource>();
   segmentation->setSource(PhRef<PhSensorSourceResource>(camera));
-  EXPECT_EQ(segmentation->getSensorListStr(), "Depth");
+  EXPECT_EQ(segmentation->sensorListStr(), "Depth");
   segmentation->enable();
   const auto objects = segmentation->find<PhObjectSensor>("Objects");
   const auto points = segmentation->find<PhPointCloudSensor>("Points");
@@ -699,7 +697,7 @@ TEST_F(PhSegmentationFixture, ADepthCamerasThingsAreFoundAndNamed) {
     });
   };
   ASSERT_TRUE(found(2, false))
-      << segmentation->getStatus().message << ", "
+      << segmentation->status().message << ", "
       << (objects->latest() ? objects->latest()->objects.size() : 0)
       << " objects: " <<
       [&] {
@@ -717,7 +715,7 @@ TEST_F(PhSegmentationFixture, ADepthCamerasThingsAreFoundAndNamed) {
 
   segmentation->setModel(
       PhRef<PhModelResource>(model("red.fakesemantic", "background, person")));
-  ASSERT_TRUE(found(2, true)) << segmentation->getStatus().message;
+  ASSERT_TRUE(found(2, true)) << segmentation->status().message;
   const auto frame = objects->latest();
   const auto person = std::ranges::find(frame->objects, std::string("person"),
                                         &PhTrackedObject::label);
@@ -738,7 +736,7 @@ TEST_F(PhSegmentationFixture, ADepthCamerasThingsAreFoundAndNamed) {
     return o.id == id && o.label == "person";
   }));
   ASSERT_TRUE(points->latest() && points->latest()->points);
-  EXPECT_GT(points->latest()->points->getPointCount(), 500u);
+  EXPECT_GT(points->latest()->points->pointCount(), 500u);
   ASSERT_TRUE(picture->latest() && picture->latest()->image);
   EXPECT_EQ(picture->latest()->image->format(), PhPixelFormat::RGBA8);
   segmentation->disable();
@@ -809,7 +807,7 @@ TEST_F(PhSegmentationFixture, ARecordedWalkIsLookedAt) {
     const uint64_t before = objects->frameCount();
     phSensorRecordingCodec(PhDepthFrame::kKind)->play(*camera->depth, data, 0);
     if (!waitFor([&] { return objects->frameCount() > before; }, 30.0)) {
-      ADD_FAILURE() << segmentation->getStatus().message;
+      ADD_FAILURE() << segmentation->status().message;
       return false;
     }
     ++frames;
@@ -844,7 +842,7 @@ TEST_F(PhSegmentationFixture, ARecordedWalkIsLookedAt) {
           const Eigen::Matrix4f toOptical =
               (camera->depth->toDevice().inverse() * cloud->toDevice())
                   .toEigen();
-          for (uint32_t i = 0; i < latest->points->getPointCount(); ++i) {
+          for (uint32_t i = 0; i < latest->points->pointCount(); ++i) {
             PhVector3f p;
             PhColor c;
             latest->points->readPosition(i, p);

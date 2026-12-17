@@ -40,8 +40,8 @@ void PhMediaTextureResource::setSource(PhRef<PhResource> source) {
   notifyPropertyChanged("source");
 }
 
-PhRef<PhResource> PhMediaTextureResource::getSource() const {
-  return _impl->playback.getSource();
+PhRef<PhResource> PhMediaTextureResource::source() const {
+  return _impl->playback.source();
 }
 
 void PhMediaTextureResource::setSensor(const std::string &name) {
@@ -53,15 +53,15 @@ void PhMediaTextureResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-const std::string &PhMediaTextureResource::getSensor() const {
+const std::string &PhMediaTextureResource::sensor() const {
   return _impl->playback.sensor();
 }
 
-std::string PhMediaTextureResource::getSourceChoices() const {
+std::string PhMediaTextureResource::sourceChoices() const {
   return PhMediaPlayback::sourceChoices();
 }
 
-std::string PhMediaTextureResource::getSensorChoices() const {
+std::string PhMediaTextureResource::sensorChoices() const {
   return _impl->playback.sensorChoices();
 }
 
@@ -73,13 +73,13 @@ void PhMediaTextureResource::setLoop(bool loop) {
   if (_impl->playback.setLoop(loop))
     notifyPropertyChanged("loop");
 }
-bool PhMediaTextureResource::getLoop() const { return _impl->playback.loop(); }
+bool PhMediaTextureResource::loop() const { return _impl->playback.loop(); }
 
 void PhMediaTextureResource::setAutoPlay(bool autoPlay) {
   if (_impl->playback.setAutoPlay(autoPlay))
     notifyPropertyChanged("autoPlay");
 }
-bool PhMediaTextureResource::getAutoPlay() const {
+bool PhMediaTextureResource::autoPlay() const {
   return _impl->playback.autoPlay();
 }
 
@@ -87,7 +87,7 @@ void PhMediaTextureResource::setVolume(float volume) {
   if (_impl->playback.setVolume(volume))
     notifyPropertyChanged("volume");
 }
-float PhMediaTextureResource::getVolume() const {
+float PhMediaTextureResource::volume() const {
   return _impl->playback.volume();
 }
 
@@ -95,7 +95,7 @@ void PhMediaTextureResource::setAudioBus(const std::string &bus) {
   if (_impl->playback.setAudioBus(bus))
     notifyPropertyChanged("audioBus");
 }
-const std::string &PhMediaTextureResource::getAudioBus() const {
+const std::string &PhMediaTextureResource::audioBus() const {
   return _impl->playback.audioBus();
 }
 
@@ -103,7 +103,7 @@ void PhMediaTextureResource::setMute(bool mute) {
   if (_impl->playback.setMute(mute))
     notifyPropertyChanged("mute");
 }
-bool PhMediaTextureResource::getMute() const { return _impl->playback.mute(); }
+bool PhMediaTextureResource::mute() const { return _impl->playback.mute(); }
 
 void PhMediaTextureResource::setPlaying(bool playing) {
   _impl->playback.setPlaying(playing);
@@ -189,14 +189,14 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhTextureResource>()
-      .method("getSourceChoices", &PhMediaTextureResource::getSourceChoices)
+      .method("sourceChoices", &PhMediaTextureResource::sourceChoices)
       .meta(PhMeta::ReadOnly, true)
-      .method("getSensorChoices", &PhMediaTextureResource::getSensorChoices)
+      .method("sensorChoices", &PhMediaTextureResource::sensorChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("source", &PhMediaTextureResource::getSource,
+      .property("source", &PhMediaTextureResource::source,
                 &PhMediaTextureResource::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "getSourceChoices")
+      .meta("options_method", "sourceChoices")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
             "with a picture (a webcam, a depth camera).")
@@ -204,25 +204,24 @@ PH_REGISTRATION {
                          &PhMediaTextureResource::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
       .property(
-          "sensor",
-          [](const PhMediaTextureResource &t) { return t.getSensor(); },
+          "sensor", [](const PhMediaTextureResource &t) { return t.sensor(); },
           [](PhMediaTextureResource &t, const std::string &v) {
             t.setSensor(v);
           })
-      .meta("options_method", "getSensorChoices")
+      .meta("options_method", "sensorChoices")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "
             "picture.")
-      .property("loop", &PhMediaTextureResource::getLoop,
+      .property("loop", &PhMediaTextureResource::loop,
                 &PhMediaTextureResource::setLoop)
-      .property("autoPlay", &PhMediaTextureResource::getAutoPlay,
+      .property("autoPlay", &PhMediaTextureResource::autoPlay,
                 &PhMediaTextureResource::setAutoPlay)
-      .property("volume", &PhMediaTextureResource::getVolume,
+      .property("volume", &PhMediaTextureResource::volume,
                 &PhMediaTextureResource::setVolume)
-      .property("mute", &PhMediaTextureResource::getMute,
+      .property("mute", &PhMediaTextureResource::mute,
                 &PhMediaTextureResource::setMute)
-      .property("audioBus", &PhMediaTextureResource::getAudioBus,
+      .property("audioBus", &PhMediaTextureResource::audioBus,
                 &PhMediaTextureResource::setAudioBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,

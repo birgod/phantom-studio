@@ -209,12 +209,10 @@ namespace {
 class PhMonoDepthFixture : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
@@ -248,13 +246,13 @@ TEST_F(PhMonoDepthFixture, ACameraBecomesADepthCamera) {
   auto camera = std::make_shared<FakeCamera>();
   PhMonoDepthResource mono;
   mono.setSource(PhRef<PhSensorSourceResource>(camera));
-  EXPECT_EQ(mono.getSensorListStr(), "Color");
-  mono.setNear(1.0f);
-  mono.setFar(4.0f);
+  EXPECT_EQ(mono.sensorListStr(), "Color");
+  mono.setNearDepth(1.0f);
+  mono.setFarDepth(4.0f);
   mono.enable();
   EXPECT_TRUE(waitFor([&] {
-    return mono.getStatus().message.find("model") != std::string::npos;
-  })) << mono.getStatus().message;
+    return mono.status().message.find("model") != std::string::npos;
+  })) << mono.status().message;
 
   mono.setModel(PhRef<PhModelResource>(model()));
   const auto depth = mono.find<PhDepthSensor>("Depth");
@@ -263,7 +261,7 @@ TEST_F(PhMonoDepthFixture, ACameraBecomesADepthCamera) {
     camera->color->publish(PhCameraFrame{{}, grey(160, 120), {}});
     const auto frame = depth->latest();
     return frame && frame->depth;
-  })) << mono.getStatus().message;
+  })) << mono.status().message;
   const auto frame = depth->latest();
   EXPECT_EQ(frame->depth->width(), 160);
   EXPECT_EQ(frame->depth->format(), PhPixelFormat::R32F);
@@ -313,7 +311,7 @@ TEST(PhMonoDepthModels, TheModelsAgreeWithADepthCamera) {
   const auto take = env("PHANTOM_DEPTH_TAKE");
   if (models.empty() || take.empty())
     GTEST_SKIP() << "PHANTOM_DEPTH_MODELS / PHANTOM_DEPTH_TAKE are not set";
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   PhSensorRecordingReader reader;
   std::string error;
   ASSERT_TRUE(reader.open(take, error)) << error;
@@ -428,7 +426,7 @@ TEST(PhMonoDepthModels, TheModelsAgreeWithADepthCamera) {
     EXPECT_LT(absRel, metric ? 0.5 : 0.3) << name;
   }
   EXPECT_GT(tried, 0) << "no model in " << models;
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // The real models on a picture, against the same steps in Python with
@@ -441,7 +439,7 @@ TEST(PhMonoDepthModels, TheModelsGiveWhatPythonGives) {
   const auto reference = env("PHANTOM_DEPTH_REFERENCE");
   if (models.empty() || image.empty() || reference.empty())
     GTEST_SKIP() << "PHANTOM_DEPTH_MODELS / _IMAGE / _REFERENCE are not set";
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   PhImage picture(image.string().c_str());
   ASSERT_TRUE(picture.isValid());
   int tried = 0;
@@ -473,5 +471,5 @@ TEST(PhMonoDepthModels, TheModelsGiveWhatPythonGives) {
     EXPECT_LT(mean, 0.01) << name;
   }
   EXPECT_GT(tried, 0);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

@@ -19,8 +19,7 @@ constexpr float kSize = 1200.0f;
 // by `rows`.
 PhGuideLayerComponent *makeGuide(PhSceneComposite &scene, int columns,
                                  int rows) {
-  auto *node =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Guide"));
+  auto *node = scene.rootLayer()->addChild(std::make_unique<PhLayer>("Guide"));
   node->setSize({kSize, kSize / 2.0f});
   auto guide = std::make_shared<PhGuideLayerComponent>();
   guide->setColumns(columns);
@@ -63,7 +62,7 @@ TEST(PhGuideSnapTest, TheLatticeIncludesItsOwnEdges) {
 TEST(PhGuideSnapTest, LinesFollowTheNode) {
   PhSceneComposite scene;
   auto *guide = makeGuide(scene, 2, 1);
-  guide->getLayer()->setPosition({100.0f, 0.0f});
+  guide->layer()->setPosition({100.0f, 0.0f});
 
   std::vector<float> xs;
   std::vector<float> ys;
@@ -89,7 +88,7 @@ TEST(PhGuideSnapTest, DisablingTheGuideStopsItPulling) {
   // And the node's own active flag does it too: hiding the node hides its
   // lines, which is what hiding it looks like it should do.
   guide->setEnabled(true);
-  guide->getLayer()->setActive(false);
+  guide->layer()->setActive(false);
   guide->collectSnapLines(xs, ys);
   EXPECT_TRUE(xs.empty());
   EXPECT_TRUE(ys.empty());
@@ -101,7 +100,7 @@ TEST(PhGuideSnapTest, EveryGuideInTheSceneContributes) {
   PhSceneComposite scene;
   makeGuide(scene, 2, 1);
   auto *second = makeGuide(scene, 2, 1);
-  second->getLayer()->setPosition({0.0f, 1000.0f});
+  second->layer()->setPosition({0.0f, 1000.0f});
 
   std::vector<float> xs;
   std::vector<float> ys;

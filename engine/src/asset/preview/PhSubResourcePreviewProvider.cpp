@@ -31,7 +31,7 @@ bool PhSubResourcePreviewProvider::handles(const PhAsset &asset) const {
 
 std::shared_ptr<PhImage> PhSubResourcePreviewProvider::generate(
     const PhAsset &asset, const std::string &sourcePath, int size) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *rs = engine.findSubsystem<PhResourceServer>();
   auto *as = engine.findSubsystem<PhAssetServer>();
   if (!rs || !as)

@@ -32,7 +32,7 @@ public:
       : _command(std::move(command)) {}
   void execute() override { _command->execute(); }
   void undo() override { _command->undo(); }
-  std::string getName() const override { return _command->getName(); }
+  std::string name() const override { return _command->name(); }
   // ⚠️ Every hook goes through: one left out answers with the default, and a
   // refused command reports success.
   std::string whyNot() const override { return _command->whyNot(); }
@@ -71,7 +71,7 @@ std::vector<std::string> referencedIds(const PhArchive &args) {
 
 std::unique_ptr<PhCommand> phAdoptCommand(const PhTypeInfo &type,
                                           const PhVariant &instance) {
-  std::shared_ptr<void> object = instance.getObjectRef();
+  std::shared_ptr<void> object = instance.objectRef();
   PhCommand *command = commandOf(type, object.get());
   if (!command)
     return nullptr;
@@ -108,12 +108,12 @@ bool phExecuteCommand(const std::string &typeName, const PhArchive &params,
   // The command names what it acts on, so its arguments say which scene's
   // thread it has to run on.
   std::shared_ptr<PhSceneRuntime> runtime;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhSceneServer>())
+  if (auto *server = PhEngine::instance().findSubsystem<PhSceneServer>())
     for (const std::string &id : referencedIds(params))
       if ((runtime = server->findRuntimeForObject(id)))
         break;
 
-  auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+  auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
   std::string why;
   bool done = false;
   auto run = [&] {

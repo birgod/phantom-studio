@@ -35,7 +35,7 @@ size_t PhAiModelResource::fileBytes() const { return _impl->fileBytes; }
 std::string phAiModelFile(const std::string &model) {
   if (model.empty())
     return model;
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   // The resource when it is open; the asset's file when it is not.
   if (auto *resources = engine.findSubsystem<PhResourceServer>())
     if (auto resource = std::dynamic_pointer_cast<PhAiModelResource>(
@@ -53,7 +53,7 @@ std::string phAiModelFile(const std::string &model) {
 
 std::vector<std::string> phAiModelAssets(const std::string &typeName) {
   std::vector<std::string> ids;
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     return ids;
   for (const auto &path : assets->assetPathsOfType(typeName))

@@ -51,84 +51,84 @@ public:
 
   // The depth camera; empty, the Clearance component's. Which depth sensor
   // (empty: the first).
-  PhRef<PhSensorSourceResource> getDepthSource() const;
+  PhRef<PhSensorSourceResource> depthSource() const;
   void setDepthSource(PhRef<PhSensorSourceResource> source);
-  const std::string &getDepthSensor() const;
+  const std::string &depthSensor() const;
   void setDepthSensor(const std::string &name);
-  std::string getDepthSensorListStr() const;
+  std::string depthSensorListStr() const;
   // How far along the view the depth is taken, metres.
-  float getRange() const;
+  float range() const;
   void setRange(float metres);
 
   // What counts: from `low` to `high` over the floor, in cells `cellSize`
   // across joined `groupDistance` apart, at most `largest` across.
-  float getLow() const;
+  float low() const;
   void setLow(float metres);
-  float getHigh() const;
+  float high() const;
   void setHigh(float metres);
-  float getCellSize() const;
+  float cellSize() const;
   void setCellSize(float metres);
-  float getGroupDistance() const;
+  float groupDistance() const;
   void setGroupDistance(float metres);
-  float getLargest() const;
+  float largest() const;
   void setLargest(float metres);
 
   // Following it from frame to frame (PhObjectTrackerOptions).
-  float getTrackDistance() const;
+  float trackDistance() const;
   void setTrackDistance(float metres);
-  float getLostTime() const;
+  float lostTime() const;
   void setLostTime(float seconds);
-  float getStopSpeed() const;
+  float stopSpeed() const;
   void setStopSpeed(float metresPerSecond);
 
   // Which to take.
-  float getAcquireRange() const;
+  float acquireRange() const;
   void setAcquireRange(float metres);
-  float getAcquireAngle() const;
+  float acquireAngle() const;
   void setAcquireAngle(float degrees);
-  float getReacquireDistance() const;
+  float reacquireDistance() const;
   void setReacquireDistance(float metres);
-  float getPredictTime() const;
+  float predictTime() const;
   void setPredictTime(float seconds);
   // How far behind it to stay.
-  float getKeepDistance() const;
+  float keepDistance() const;
   void setKeepDistance(float metres);
   // The map keeps the target in the way wherever a keyframe saw it, on the
   // very way a robot following it walks: the Clearance component takes the
   // cells this near the target's trail as free (PhClearanceComponent3d::
   // setPassedBy), not those where it is now. 0 leaves them.
-  float getTrailRadius() const;
+  float trailRadius() const;
   void setTrailRadius(float metres);
   // Only what has looked like a person's legs is taken; a leg is at most
   // `legWidth` wide.
   bool isPeopleOnly() const;
   void setPeopleOnly(bool only);
-  float getLegWidth() const;
+  float legWidth() const;
   void setLegWidth(float metres);
 
   // A target is kept now (seen, or where it was going for up to lostTime).
   bool isTracking() const;
-  int getTargetId() const;
+  int targetId() const;
   // On the map's floor (y the floor's); lost, where it would be now.
-  PhVector3f getTarget() const;
-  float getTargetSpeed() const;
+  PhVector3f target() const;
+  float targetSpeed() const;
   // From the base to the target, metres; and to the left of its heading,
   // radians.
-  float getDistance() const;
-  float getBearing() const;
+  float distance() const;
+  float bearing() const;
   // For how long the target has not been seen (hidden, out of view, or
   // lost); 0 while it is.
-  float getLostFor() const;
+  float lostFor() const;
   // The target has looked like a person; things seen in the last frame that
   // have.
   bool isTargetPerson() const;
-  int getPeopleSeen() const;
+  int peopleSeen() const;
   // Half the depth camera's view across, at its narrower side; 0 before the
   // first depth frame.
-  float getViewAngle() const;
+  float viewAngle() const;
   // Things found in the last frame.
-  int getObjects() const;
-  PhDiagnostic getStatus() const;
+  int objects() const;
+  PhDiagnostic status() const;
 
 protected:
   void onStart() override;

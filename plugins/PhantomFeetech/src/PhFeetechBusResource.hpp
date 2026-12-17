@@ -58,40 +58,40 @@ public:
   ~PhFeetechBusResource() override;
 
   // The serial port of the bus adapter: COM3, /dev/ttyACM0, /dev/serial0.
-  std::string getPort() const;
+  std::string port() const;
   void setPort(const std::string &port);
 
   // 1 Mbps unless the servos were set otherwise.
-  int getBaud() const;
+  int baud() const;
   void setBaud(int baud);
 
   // One servo a line (see PhFeetechServos.hpp):
   //   <id> <name> [velocity] [reverse] [zero=<steps>] [min=<rad>] [max=<rad>]
-  std::string getServos() const;
+  std::string servos() const;
   void setServos(const std::string &servos);
 
   // How often goals are sent and positions read, per second.
-  float getRate() const;
+  float rate() const;
   void setRate(float hz);
 
   // Seconds a wheel at speed runs on without a new command before it is
   // stopped. 0 lets it run on its last one.
-  float getCommandTimeout() const;
+  float commandTimeout() const;
   void setCommandTimeout(float seconds);
 
   // How fast a position servo speeds up towards its goal, in its units (100
   // steps/s^2 each); 0 is as fast as it can.
-  int getAcceleration() const;
+  int acceleration() const;
   void setAcceleration(int acceleration);
 
   // The most torque a servo may use, 0..1 of what it can: set on each servo
   // when the bus opens.
-  float getTorqueLimit() const;
+  float torqueLimit() const;
   void setTorqueLimit(float limit);
 
   // The servos that faulted and are not sent goals, one a line; empty when
   // none.
-  std::string getFaults() const;
+  std::string faults() const;
   // Send the faulted servos goals again (which clears their fault). For the
   // person or the supervisor that dealt with the cause. False when the bus is
   // not running.

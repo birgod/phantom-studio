@@ -29,7 +29,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override;
+  std::string name() const override;
 
   // The robot's root, once imported; null when the file could not be.
   PhNode3d *importedNode() const;

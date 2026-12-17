@@ -36,11 +36,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -62,7 +62,7 @@ struct SurfaceSceneFixture {
     plane = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makePlaneGeometry(10.0f, 10.0f));
     auto *planeNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
@@ -71,7 +71,7 @@ struct SurfaceSceneFixture {
     planeNode->addComponent(std::move(meshRenderer));
 
     auto *lightNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     lightNode->transform().setPosition({0.0f, 4.0f, 0.0f});
     lightNode->transform().lookAt(PhVector3f::Zero());
     auto light = std::make_shared<PhLightComponent3d>();
@@ -79,7 +79,7 @@ struct SurfaceSceneFixture {
     lightNode->addComponent(light);
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
@@ -371,7 +371,7 @@ TEST_F(PhSurfaceMaterialRender, TransparentMeshesDrawInTheirRenderOrder) {
   SurfaceSceneFixture fixture;
   fixture.use(layer(PhColor(1.0f, 0.0f, 0.0f, 1.0f), 1));
   auto *over =
-      fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Over"));
+      fixture.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Over"));
   auto mesh = std::make_shared<PhMeshComponent3d>();
   mesh->setMesh(PhRef<PhMesh3dResource>(fixture.plane));
   over->addComponent(std::move(mesh));
@@ -443,7 +443,7 @@ std::shared_ptr<PhShaderMaterial3dResource> whiteShader() {
 void overlay(SurfaceSceneFixture &fixture,
              std::shared_ptr<PhMaterial3dResource> material) {
   auto *node =
-      fixture.scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Over"));
+      fixture.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Over"));
   auto mesh = std::make_shared<PhMeshComponent3d>();
   mesh->setMesh(PhRef<PhMesh3dResource>(fixture.plane));
   node->addComponent(std::move(mesh));

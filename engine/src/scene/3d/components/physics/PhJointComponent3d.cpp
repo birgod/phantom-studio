@@ -29,7 +29,7 @@ PhJointComponent3d::PhJointComponent3d() : _impl(std::make_unique<Impl>()) {}
 
 PhJointComponent3d::~PhJointComponent3d() = default;
 
-PhPhysicsJointType PhJointComponent3d::getJointType() const {
+PhPhysicsJointType PhJointComponent3d::jointType() const {
   return _impl->jointType;
 }
 
@@ -40,7 +40,7 @@ void PhJointComponent3d::setJointType(PhPhysicsJointType type) {
   notifyPropertyChanged("jointType");
 }
 
-PhRef<PhRigidBodyComponent3d> PhJointComponent3d::getConnectedBody() const {
+PhRef<PhRigidBodyComponent3d> PhJointComponent3d::connectedBody() const {
   return _impl->connectedBody;
 }
 
@@ -49,7 +49,7 @@ void PhJointComponent3d::setConnectedBody(PhRef<PhRigidBodyComponent3d> body) {
   notifyPropertyChanged("connectedBody");
 }
 
-PhVector3f PhJointComponent3d::getAnchor() const { return _impl->anchor; }
+PhVector3f PhJointComponent3d::anchor() const { return _impl->anchor; }
 
 void PhJointComponent3d::setAnchor(const PhVector3f &anchor) {
   if (_impl->anchor == anchor)
@@ -58,7 +58,7 @@ void PhJointComponent3d::setAnchor(const PhVector3f &anchor) {
   notifyPropertyChanged("anchor");
 }
 
-PhVector3f PhJointComponent3d::getAxis() const { return _impl->axis; }
+PhVector3f PhJointComponent3d::axis() const { return _impl->axis; }
 
 void PhJointComponent3d::setAxis(const PhVector3f &axis) {
   if (_impl->axis == axis)
@@ -67,7 +67,7 @@ void PhJointComponent3d::setAxis(const PhVector3f &axis) {
   notifyPropertyChanged("axis");
 }
 
-float PhJointComponent3d::getLowerLimit() const { return _impl->lowerLimit; }
+float PhJointComponent3d::lowerLimit() const { return _impl->lowerLimit; }
 
 void PhJointComponent3d::setLowerLimit(float limit) {
   if (_impl->lowerLimit == limit)
@@ -76,7 +76,7 @@ void PhJointComponent3d::setLowerLimit(float limit) {
   notifyPropertyChanged("lowerLimit");
 }
 
-float PhJointComponent3d::getUpperLimit() const { return _impl->upperLimit; }
+float PhJointComponent3d::upperLimit() const { return _impl->upperLimit; }
 
 void PhJointComponent3d::setUpperLimit(float limit) {
   if (_impl->upperLimit == limit)
@@ -94,7 +94,7 @@ void PhJointComponent3d::setMotorEnabled(bool enabled) {
   notifyPropertyChanged("motorEnabled");
 }
 
-float PhJointComponent3d::getMotorTarget() const { return _impl->motorTarget; }
+float PhJointComponent3d::motorTarget() const { return _impl->motorTarget; }
 
 void PhJointComponent3d::setMotorTarget(float target) {
   if (_impl->motorTarget == target)
@@ -103,9 +103,7 @@ void PhJointComponent3d::setMotorTarget(float target) {
   notifyPropertyChanged("motorTarget");
 }
 
-float PhJointComponent3d::getMotorStrength() const {
-  return _impl->motorStrength;
-}
+float PhJointComponent3d::motorStrength() const { return _impl->motorStrength; }
 
 void PhJointComponent3d::setMotorStrength(float strength) {
   strength = std::max(0.0f, strength);
@@ -115,7 +113,7 @@ void PhJointComponent3d::setMotorStrength(float strength) {
   notifyPropertyChanged("motorStrength");
 }
 
-float PhJointComponent3d::getDamping() const { return _impl->damping; }
+float PhJointComponent3d::damping() const { return _impl->damping; }
 
 void PhJointComponent3d::setDamping(float value) {
   value = std::max(0.0f, value);
@@ -125,7 +123,7 @@ void PhJointComponent3d::setDamping(float value) {
   notifyPropertyChanged("damping");
 }
 
-float PhJointComponent3d::getStiffness() const { return _impl->stiffness; }
+float PhJointComponent3d::stiffness() const { return _impl->stiffness; }
 
 void PhJointComponent3d::setStiffness(float value) {
   value = std::max(0.0f, value);
@@ -135,7 +133,7 @@ void PhJointComponent3d::setStiffness(float value) {
   notifyPropertyChanged("stiffness");
 }
 
-float PhJointComponent3d::getSpringReference() const {
+float PhJointComponent3d::springReference() const {
   return _impl->springReference;
 }
 
@@ -146,7 +144,7 @@ void PhJointComponent3d::setSpringReference(float value) {
   notifyPropertyChanged("springReference");
 }
 
-float PhJointComponent3d::getSpringYield() const { return _impl->springYield; }
+float PhJointComponent3d::springYield() const { return _impl->springYield; }
 
 void PhJointComponent3d::setSpringYield(float value) {
   value = std::max(0.0f, value);
@@ -156,7 +154,7 @@ void PhJointComponent3d::setSpringYield(float value) {
   notifyPropertyChanged("springYield");
 }
 
-float PhJointComponent3d::getArmature() const { return _impl->armature; }
+float PhJointComponent3d::armature() const { return _impl->armature; }
 
 void PhJointComponent3d::setArmature(float value) {
   value = std::max(0.0f, value);
@@ -166,7 +164,7 @@ void PhJointComponent3d::setArmature(float value) {
   notifyPropertyChanged("armature");
 }
 
-PhRef<PhPhysicsSettingsResource> PhJointComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhJointComponent3d::settings() const {
   return _impl->settings;
 }
 
@@ -178,9 +176,7 @@ void PhJointComponent3d::setSettings(
   notifyPropertyChanged("settings");
 }
 
-float PhJointComponent3d::getFrictionLoss() const {
-  return _impl->frictionLoss;
-}
+float PhJointComponent3d::frictionLoss() const { return _impl->frictionLoss; }
 
 void PhJointComponent3d::setFrictionLoss(float value) {
   value = std::max(0.0f, value);
@@ -190,7 +186,7 @@ void PhJointComponent3d::setFrictionLoss(float value) {
   notifyPropertyChanged("frictionLoss");
 }
 
-float PhJointComponent3d::getInitialPosition() const {
+float PhJointComponent3d::initialPosition() const {
   return _impl->initialPosition;
 }
 
@@ -219,39 +215,38 @@ PH_REGISTRATION {
       // Inert on a backend without it; the panel says so rather than letting it
       // look configured.
       .type_meta(PhMeta::RequiresFeature, "Joints")
-      .property("damping", &PhJointComponent3d::getDamping,
+      .property("damping", &PhJointComponent3d::damping,
                 &PhJointComponent3d::setDamping)
-      .property("stiffness", &PhJointComponent3d::getStiffness,
+      .property("stiffness", &PhJointComponent3d::stiffness,
                 &PhJointComponent3d::setStiffness)
-      .property("springReference", &PhJointComponent3d::getSpringReference,
+      .property("springReference", &PhJointComponent3d::springReference,
                 &PhJointComponent3d::setSpringReference)
-      .property("springYield", &PhJointComponent3d::getSpringYield,
+      .property("springYield", &PhJointComponent3d::springYield,
                 &PhJointComponent3d::setSpringYield)
-      .property("armature", &PhJointComponent3d::getArmature,
+      .property("armature", &PhJointComponent3d::armature,
                 &PhJointComponent3d::setArmature)
-      .property("frictionLoss", &PhJointComponent3d::getFrictionLoss,
+      .property("frictionLoss", &PhJointComponent3d::frictionLoss,
                 &PhJointComponent3d::setFrictionLoss)
-      .property("settings", &PhJointComponent3d::getSettings,
+      .property("settings", &PhJointComponent3d::settings,
                 &PhJointComponent3d::setSettings)
       .meta(PhMeta::NoClaim, true)
-      .property("initialPosition", &PhJointComponent3d::getInitialPosition,
+      .property("initialPosition", &PhJointComponent3d::initialPosition,
                 &PhJointComponent3d::setInitialPosition)
-      .property("jointType", &PhJointComponent3d::getJointType,
+      .property("jointType", &PhJointComponent3d::jointType,
                 &PhJointComponent3d::setJointType)
-      .property("connectedBody", &PhJointComponent3d::getConnectedBody,
+      .property("connectedBody", &PhJointComponent3d::connectedBody,
                 &PhJointComponent3d::setConnectedBody)
-      .property("anchor", &PhJointComponent3d::getAnchor,
+      .property("anchor", &PhJointComponent3d::anchor,
                 &PhJointComponent3d::setAnchor)
-      .property("axis", &PhJointComponent3d::getAxis,
-                &PhJointComponent3d::setAxis)
-      .property("lowerLimit", &PhJointComponent3d::getLowerLimit,
+      .property("axis", &PhJointComponent3d::axis, &PhJointComponent3d::setAxis)
+      .property("lowerLimit", &PhJointComponent3d::lowerLimit,
                 &PhJointComponent3d::setLowerLimit)
-      .property("upperLimit", &PhJointComponent3d::getUpperLimit,
+      .property("upperLimit", &PhJointComponent3d::upperLimit,
                 &PhJointComponent3d::setUpperLimit)
       .property("motorEnabled", &PhJointComponent3d::isMotorEnabled,
                 &PhJointComponent3d::setMotorEnabled)
-      .property("motorTarget", &PhJointComponent3d::getMotorTarget,
+      .property("motorTarget", &PhJointComponent3d::motorTarget,
                 &PhJointComponent3d::setMotorTarget)
-      .property("motorStrength", &PhJointComponent3d::getMotorStrength,
+      .property("motorStrength", &PhJointComponent3d::motorStrength,
                 &PhJointComponent3d::setMotorStrength);
 }

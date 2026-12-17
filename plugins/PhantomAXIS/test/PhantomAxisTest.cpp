@@ -354,8 +354,8 @@ TEST(PhAxisCameraResource, PublishesTheCamerasPictures) {
   ASSERT_TRUE(color);
 
   camera.enable();
-  ASSERT_TRUE(waitFor([&] { return camera.getFrameCount() >= 3; }))
-      << camera.getStatus().message;
+  ASSERT_TRUE(waitFor([&] { return camera.frameCount() >= 3; }))
+      << camera.status().message;
   const auto frame = color->latest();
   ASSERT_TRUE(frame);
   ASSERT_TRUE(frame->image);
@@ -363,15 +363,15 @@ TEST(PhAxisCameraResource, PublishesTheCamerasPictures) {
   EXPECT_EQ(frame->image->height(), 48);
   EXPECT_EQ(frame->intrinsics.width, 64);
   EXPECT_GT(frame->intrinsics.fx, 0.0f);
-  EXPECT_EQ(camera.getModel(), "P1465-LE");
-  EXPECT_EQ(camera.getFirmware(), "11.11.92");
+  EXPECT_EQ(camera.model(), "P1465-LE");
+  EXPECT_EQ(camera.firmware(), "11.11.92");
   {
     std::lock_guard lock(fake.mutex);
     EXPECT_EQ(fake.lastVideoQuery, "resolution=64x48&fps=10");
   }
 
   camera.disable();
-  EXPECT_EQ(camera.getStatus().message, "Not in use.");
+  EXPECT_EQ(camera.status().message, "Not in use.");
   const int streams = fake.streams;
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   EXPECT_EQ(fake.streams, streams);
@@ -411,13 +411,13 @@ TEST(PhAxisCameraResource, ReceivesH264OverRtsp) {
   const auto color = camera.find<PhCameraSensor>("Color");
   ASSERT_TRUE(color);
   camera.enable();
-  ASSERT_TRUE(waitFor([&] { return camera.getFrameCount() >= 10; }, 15000))
-      << camera.getStatus().message;
+  ASSERT_TRUE(waitFor([&] { return camera.frameCount() >= 10; }, 15000))
+      << camera.status().message;
   const auto frame = color->latest();
   ASSERT_TRUE(frame && frame->image);
   EXPECT_GT(frame->image->width(), 0);
-  EXPECT_NE(camera.getStatus().message.find("H.264"), std::string::npos)
-      << camera.getStatus().message;
+  EXPECT_NE(camera.status().message.find("H.264"), std::string::npos)
+      << camera.status().message;
   const auto began = std::chrono::steady_clock::now();
   camera.disable();
   EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(4));
@@ -431,9 +431,8 @@ TEST(PhAxisCameraResource, SaysWhenTheCameraIsNotThere) {
   camera.setPort(9); // discard: nothing listens
   camera.enable();
   ASSERT_TRUE(waitFor([&] {
-    return camera.getStatus().message.find("does not answer") !=
-           std::string::npos;
-  })) << camera.getStatus().message;
+    return camera.status().message.find("does not answer") != std::string::npos;
+  })) << camera.status().message;
   const auto began = std::chrono::steady_clock::now();
   camera.disable();
   EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(4));
@@ -479,13 +478,13 @@ TEST(PhAxisCameraResource, PutsTheLensWhereTheAssetSays) {
 
   camera.enable();
   ASSERT_TRUE(waitFor([&] {
-    return std::abs(camera.getCurrentZoom() - 2.0f) < 1e-3f &&
+    return std::abs(camera.currentZoom() - 2.0f) < 1e-3f &&
            fake.movesSince(0).size() >= 2;
-  })) << camera.getLensProblem();
+  })) << camera.lensProblem();
   EXPECT_EQ(fake.movesSince(0),
             (std::vector<std::string>{"setMagnification", "performAutofocus"}));
-  EXPECT_FLOAT_EQ(camera.getMaxZoom(), 2.905f);
-  EXPECT_EQ(camera.getLensProblem(), "");
+  EXPECT_FLOAT_EQ(camera.maxZoom(), 2.905f);
+  EXPECT_EQ(camera.lensProblem(), "");
 
   // The actuators: Zoom 0..1 over the lens's span, Focus as the camera
   // counts it; the Lens sensor reports where it got to.
@@ -503,12 +502,12 @@ TEST(PhAxisCameraResource, PutsTheLensWhereTheAssetSays) {
   camera.setFocusAfterZoom(false);
   zoom->command(1.0f);
   ASSERT_TRUE(waitFor([&] {
-    return std::abs(camera.getCurrentZoom() - 2.905f) < 1e-3f;
-  })) << camera.getLensProblem();
+    return std::abs(camera.currentZoom() - 2.905f) < 1e-3f;
+  })) << camera.lensProblem();
   focus->command(0.7f);
   ASSERT_TRUE(waitFor([&] {
-    return std::abs(camera.getCurrentFocus() - 0.7f) < 1e-3f;
-  })) << camera.getLensProblem();
+    return std::abs(camera.currentFocus() - 0.7f) < 1e-3f;
+  })) << camera.lensProblem();
   EXPECT_EQ(fake.movesSince(before),
             (std::vector<std::string>{"setMagnification", "setFocus"}));
   const auto lens = camera.find<PhLensEncoderSensor>("Lens");
@@ -522,8 +521,8 @@ TEST(PhAxisCameraResource, PutsTheLensWhereTheAssetSays) {
   // The Autofocus button.
   camera.autofocus();
   ASSERT_TRUE(waitFor([&] {
-    return std::abs(camera.getCurrentFocus() - 0.38f) < 1e-3f;
-  })) << camera.getLensProblem();
+    return std::abs(camera.currentFocus() - 0.38f) < 1e-3f;
+  })) << camera.lensProblem();
   camera.disable();
 }
 
@@ -783,25 +782,25 @@ TEST(PhAxisLiveCamera, AssetZoomMovesTheLens) {
   camera.enable();
   ASSERT_TRUE(waitFor(
       [&] {
-        return std::abs(camera.getCurrentZoom() - 1.5f) < 0.02f &&
-               camera.getCurrentFocus() >= 0.0f;
+        return std::abs(camera.currentZoom() - 1.5f) < 0.02f &&
+               camera.currentFocus() >= 0.0f;
       },
       30000))
-      << camera.getCurrentZoom() << " " << camera.getLensProblem();
-  EXPECT_NEAR(camera.getMaxZoom(), 2.905f, 0.01f);
-  EXPECT_EQ(camera.getLensProblem(), "");
-  std::cout << "at x" << camera.getCurrentZoom() << ", focus "
-            << camera.getCurrentFocus() << "\n";
+      << camera.currentZoom() << " " << camera.lensProblem();
+  EXPECT_NEAR(camera.maxZoom(), 2.905f, 0.01f);
+  EXPECT_EQ(camera.lensProblem(), "");
+  std::cout << "at x" << camera.currentZoom() << ", focus "
+            << camera.currentFocus() << "\n";
 
   // Back where it was, by the Zoom actuator this time.
   camera.setZoom(0.0f);
-  const float level = (was.magnification - 1.0f) / (camera.getMaxZoom() - 1.0f);
+  const float level = (was.magnification - 1.0f) / (camera.maxZoom() - 1.0f);
   camera.findActuator("Zoom")->command(level);
   EXPECT_TRUE(waitFor(
       [&] {
-        return std::abs(camera.getCurrentZoom() - was.magnification) < 0.02f;
+        return std::abs(camera.currentZoom() - was.magnification) < 0.02f;
       },
       30000))
-      << camera.getCurrentZoom() << " " << camera.getLensProblem();
+      << camera.currentZoom() << " " << camera.lensProblem();
   camera.disable();
 }

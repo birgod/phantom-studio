@@ -27,7 +27,7 @@ constexpr const char *kFastGlobal = "Open3D Fast Global";
 
 o3d::PointCloud cloudOf(const PhPointCloud &points) {
   o3d::PointCloud out;
-  const uint32_t count = points.getPointCount();
+  const uint32_t count = points.pointCount();
   out.points_.reserve(count);
   const bool coloured = points.hasAttribute("color");
   if (coloured)

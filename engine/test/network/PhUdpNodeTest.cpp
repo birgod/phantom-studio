@@ -122,7 +122,7 @@ TEST(PhUdpReceiveNode, PortPropertyIsInteger) {
   node.setPort(5000);
   const PhVariant value = prop->getValue(&node);
   EXPECT_TRUE(value.isInteger())
-      << "valueType=" << static_cast<int>(value.getValueType());
+      << "valueType=" << static_cast<int>(value.valueType());
 }
 
 TEST(PhUdpReceiveNode, OutputsReceivedPacket) {
@@ -140,7 +140,7 @@ TEST(PhUdpReceiveNode, OutputsReceivedPacket) {
   std::string out;
   for (int i = 0; i < 200; ++i) {
     node.process();
-    auto outputs = node.getOutputs();
+    auto outputs = node.outputs();
     if (!outputs.empty() && outputs[0]->value().isString()) {
       out = outputs[0]->value().toString();
     }
@@ -163,17 +163,17 @@ TEST(PhUdpSendNode, SendsWhenExecuted) {
 
   PhUdpSendNode node;
   EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
-  ASSERT_GT(node.getInputs().size(), 1u);
-  EXPECT_TRUE(node.getInputs()[0]->isExec());
-  EXPECT_TRUE(node.getInputs()[1]->isData());
+  ASSERT_GT(node.inputs().size(), 1u);
+  EXPECT_TRUE(node.inputs()[0]->isExec());
+  EXPECT_TRUE(node.inputs()[1]->isData());
   node.setAddress("127.0.0.1");
   node.setPort(port);
   node.startNode();
 
   int triggerPulse = 0;
   auto feed = [&](const std::string &s) {
-    node.getInputs()[1]->setValue(PhVariant(s));
-    node.getInputs()[0]->setValue(PhVariant(std::to_string(++triggerPulse)));
+    node.inputs()[1]->setValue(PhVariant(s));
+    node.inputs()[0]->setValue(PhVariant(std::to_string(++triggerPulse)));
     node.process();
   };
   auto waitRecv = [&](std::string &out) -> bool {
@@ -193,21 +193,21 @@ TEST(PhUdpSendNode, SendsWhenExecuted) {
   feed("hello");
   ASSERT_TRUE(waitRecv(got));
   EXPECT_EQ(got, "hello");
-  ASSERT_GT(node.getOutputs().size(), 2u);
-  EXPECT_TRUE(node.getOutputs()[0]->value().toBool());
-  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 1);
-  EXPECT_FALSE(node.getOutputs()[2]->value().isValid());
+  ASSERT_GT(node.outputs().size(), 2u);
+  EXPECT_TRUE(node.outputs()[0]->value().toBool());
+  EXPECT_EQ(node.outputs()[1]->value().toInteger(), 1);
+  EXPECT_FALSE(node.outputs()[2]->value().isValid());
 
   // An explicit exec trigger sends again even when the payload is unchanged.
   feed("hello");
   ASSERT_TRUE(waitRecv(got));
   EXPECT_EQ(got, "hello");
-  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 2);
+  EXPECT_EQ(node.outputs()[1]->value().toInteger(), 2);
 
   feed("world");
   ASSERT_TRUE(waitRecv(got));
   EXPECT_EQ(got, "world");
-  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 3);
+  EXPECT_EQ(node.outputs()[1]->value().toInteger(), 3);
 
   node.stopNode();
 }
@@ -223,14 +223,14 @@ TEST(PhUdpSendNode, FailedExecPulsesOnEmptyPayload) {
   node.setPort(port);
   node.startNode();
 
-  node.getInputs()[1]->setValue(PhVariant(std::string()));
-  node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+  node.inputs()[1]->setValue(PhVariant(std::string()));
+  node.inputs()[0]->setValue(PhVariant(std::string("go")));
   node.process();
 
-  ASSERT_GT(node.getOutputs().size(), 2u);
-  EXPECT_FALSE(node.getOutputs()[0]->value().toBool());
-  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), 0);
-  EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
+  ASSERT_GT(node.outputs().size(), 2u);
+  EXPECT_FALSE(node.outputs()[0]->value().toBool());
+  EXPECT_EQ(node.outputs()[1]->value().toInteger(), 0);
+  EXPECT_EQ(node.outputs()[2]->value().toInteger(), 1);
 
   node.stopNode();
 }

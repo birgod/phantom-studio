@@ -182,10 +182,10 @@ TEST(PhScanPlacing, AgreesWithTheCloudAScanMakesOfItself) {
   std::vector<PhVector2f> points;
   phPlaceScan(scan, place, {}, 0.0f, points);
   const PhPointCloud cloud = PhRangeOps::scanToPointCloud(scan);
-  ASSERT_EQ(cloud.getPointCount(), points.size());
+  ASSERT_EQ(cloud.pointCount(), points.size());
   ASSERT_GT(points.size(), 10u);
   const auto *packed = reinterpret_cast<const PhPointCloud::PackedPoint *>(
-      cloud.getPointData().data());
+      cloud.pointData().data());
   for (size_t i = 0; i < points.size(); ++i) {
     EXPECT_NEAR(packed[i].position.x(), points[i].x(), 1e-4f);
     EXPECT_NEAR(packed[i].position.z(), points[i].y(), 1e-4f);
@@ -662,7 +662,7 @@ TEST(PhObjectTrackerAsset, ScannersInTwoPlacesSeeOneRoom) {
   tracker.setGroupDistance(0.3f);
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) == 1; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
   EXPECT_TRUE(tracker.isStreaming());
   const auto frame = objectsOf(tracker)->latest();
   EXPECT_NEAR(frame->objects[0].position.x(), 2.0f, 0.12f);
@@ -672,7 +672,7 @@ TEST(PhObjectTrackerAsset, ScannersInTwoPlacesSeeOneRoom) {
   // What is left of the scans, in the frame this kind has: x forward, y left.
   const auto returned = tracker.find<PhPointCloudSensor>("Returns")->latest();
   ASSERT_TRUE(returned);
-  EXPECT_GT(returned->points->getPointCount(), 10u);
+  EXPECT_GT(returned->points->pointCount(), 10u);
 
   // A picture from above, with something on it.
   ASSERT_TRUE(waitFor([&] {
@@ -689,8 +689,8 @@ TEST(PhObjectTrackerAsset, ScannersInTwoPlacesSeeOneRoom) {
   EXPECT_GT(bright, 30);
 
   EXPECT_TRUE(waitFor([&] {
-    return tracker.getStatus().message.find("2 of 2") != std::string::npos;
-  })) << tracker.getStatus().message;
+    return tracker.status().message.find("2 of 2") != std::string::npos;
+  })) << tracker.status().message;
   tracker.disable();
   EXPECT_FALSE(tracker.isStreaming());
 }
@@ -706,7 +706,7 @@ TEST(PhObjectTrackerAsset, AFlippedScannerIsTheOtherWayRound) {
   tracker.setFlipped({true});
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) == 1; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
   EXPECT_NEAR(objectsOf(tracker)->latest()->objects[0].position.x(), 2.0f,
               0.15f);
   tracker.disable();
@@ -728,13 +728,13 @@ TEST(PhObjectTrackerAsset, TheBackgroundIsLearnedThenLeftOut) {
   tracker.enable();
   // The walls are objects until it knows better.
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) >= 1; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
 
   tracker.learnBackground();
   EXPECT_TRUE(tracker.isLearning());
   ASSERT_TRUE(waitFor([&] { return !tracker.isLearning(); }))
-      << tracker.getStatus().message;
-  EXPECT_FALSE(tracker.getBackground().empty());
+      << tracker.status().message;
+  EXPECT_FALSE(tracker.background().empty());
   EXPECT_TRUE(waitFor([&] { return objectCount(tracker) == 0; }));
 
   {
@@ -760,7 +760,7 @@ TEST(PhObjectTrackerAsset, OutsideTheAreaIsNothing) {
   tracker.setAreaMax(PhVector2f(3.0f, 5.0f));
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) >= 1; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   ASSERT_EQ(objectCount(tracker), 1u);
   EXPECT_NEAR(objectsOf(tracker)->latest()->objects[0].position.x(), 1.0f,
@@ -777,7 +777,7 @@ TEST(PhObjectTrackerAsset, TooBigToBeAnythingButAWallIsNothing) {
   tracker.setLargestObject(1.5f);
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) >= 1; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
   std::this_thread::sleep_for(std::chrono::milliseconds(400));
   EXPECT_EQ(objectCount(tracker), 1u);
   tracker.disable();
@@ -793,14 +793,14 @@ TEST(PhObjectTrackerAsset, WhenEveryScannerGoesQuietWhatItFollowedGoesToo) {
   tracker.setLostTime(0.2f);
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectCount(tracker) == 1; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
   scanning.reset();
   // The last scan stands in for what is there until it is a second old.
   EXPECT_TRUE(waitFor([&] { return objectCount(tracker) == 0; }));
   EXPECT_TRUE(waitFor([&] { return !tracker.isStreaming(); }));
   EXPECT_TRUE(waitFor([&] {
-    return tracker.getStatus().message.find("No scanner") != std::string::npos;
-  })) << tracker.getStatus().message;
+    return tracker.status().message.find("No scanner") != std::string::npos;
+  })) << tracker.status().message;
   tracker.disable();
 }
 
@@ -827,26 +827,26 @@ TEST(PhObjectTrackerAsset, ItsSettingsSurviveAnAsset) {
 
   PhObjectTrackerResource loaded;
   ASSERT_TRUE(PhReflectionArchive::load(
-      &loaded, loaded.getTypeInfo(),
-      PhReflectionArchive::save(&tracker, tracker.getTypeInfo())));
-  ASSERT_EQ(loaded.getPlacements().size(), 2u);
-  EXPECT_FLOAT_EQ(loaded.getPlacements()[1].z(), 60.0f);
-  ASSERT_EQ(loaded.getFlipped().size(), 2u);
-  EXPECT_TRUE(loaded.getFlipped()[1]);
-  EXPECT_FLOAT_EQ(loaded.getAreaMax().x(), 3.0f);
-  EXPECT_FLOAT_EQ(loaded.getGroupDistance(), 0.3f);
-  EXPECT_EQ(loaded.getFewestPoints(), 5);
-  EXPECT_FLOAT_EQ(loaded.getLargestObject(), 2.0f);
-  EXPECT_FLOAT_EQ(loaded.getTrackDistance(), 0.9f);
-  EXPECT_FLOAT_EQ(loaded.getAppearTime(), 0.4f);
-  EXPECT_FLOAT_EQ(loaded.getLostTime(), 1.1f);
-  EXPECT_FLOAT_EQ(loaded.getStopSpeed(), 0.2f);
-  EXPECT_FLOAT_EQ(loaded.getSettleTime(), 0.7f);
-  EXPECT_FLOAT_EQ(loaded.getStopTime(), 3.0f);
-  EXPECT_FLOAT_EQ(loaded.getMeasurementNoise(), 0.08f);
-  EXPECT_FLOAT_EQ(loaded.getManoeuvre(), 2.0f);
-  EXPECT_FLOAT_EQ(loaded.getBackgroundMargin(), 0.1f);
-  EXPECT_EQ(loaded.getBackground(), tracker.getBackground());
+      &loaded, loaded.typeInfo(),
+      PhReflectionArchive::save(&tracker, tracker.typeInfo())));
+  ASSERT_EQ(loaded.placements().size(), 2u);
+  EXPECT_FLOAT_EQ(loaded.placements()[1].z(), 60.0f);
+  ASSERT_EQ(loaded.flipped().size(), 2u);
+  EXPECT_TRUE(loaded.flipped()[1]);
+  EXPECT_FLOAT_EQ(loaded.areaMax().x(), 3.0f);
+  EXPECT_FLOAT_EQ(loaded.groupDistance(), 0.3f);
+  EXPECT_EQ(loaded.fewestPoints(), 5);
+  EXPECT_FLOAT_EQ(loaded.largestObject(), 2.0f);
+  EXPECT_FLOAT_EQ(loaded.trackDistance(), 0.9f);
+  EXPECT_FLOAT_EQ(loaded.appearTime(), 0.4f);
+  EXPECT_FLOAT_EQ(loaded.lostTime(), 1.1f);
+  EXPECT_FLOAT_EQ(loaded.stopSpeed(), 0.2f);
+  EXPECT_FLOAT_EQ(loaded.settleTime(), 0.7f);
+  EXPECT_FLOAT_EQ(loaded.stopTime(), 3.0f);
+  EXPECT_FLOAT_EQ(loaded.measurementNoise(), 0.08f);
+  EXPECT_FLOAT_EQ(loaded.manoeuvre(), 2.0f);
+  EXPECT_FLOAT_EQ(loaded.backgroundMargin(), 0.1f);
+  EXPECT_EQ(loaded.background(), tracker.background());
 }
 
 namespace {
@@ -1196,7 +1196,7 @@ TEST(PhObjectTrackerAsset, AZoneLeavesOutAndSaysWhereOneStands) {
   ASSERT_TRUE(waitFor([&] {
     const auto frame = objectsOf(tracker)->latest();
     return frame && frame->objects.size() == 1 && frame->objects[0].dwelling;
-  })) << tracker.getStatus().message;
+  })) << tracker.status().message;
   const PhTrackedObject seen = objectsOf(tracker)->latest()->objects[0];
   EXPECT_EQ(seen.zone, 3);
   EXPECT_NEAR(seen.position.x(), 1.0f, 0.15f);
@@ -1219,9 +1219,9 @@ TEST(PhTrackingZoneAsset, ItsSettingsSurviveAnAsset) {
   zone.setDwellTime(2.0f);
   PhTrackingZoneResource loaded;
   ASSERT_TRUE(PhReflectionArchive::load(
-      &loaded, loaded.getTypeInfo(),
-      PhReflectionArchive::save(&zone, zone.getTypeInfo())));
-  const PhTrackingZone back = loaded.getZone();
+      &loaded, loaded.typeInfo(),
+      PhReflectionArchive::save(&zone, zone.typeInfo())));
+  const PhTrackingZone back = loaded.zone();
   EXPECT_EQ(back.number, 7);
   EXPECT_EQ(back.shape, PhZoneShape::Cylinder);
   EXPECT_EQ(back.use, PhZoneUse::Exclude);
@@ -1449,10 +1449,10 @@ TEST(PhPaintMask, AStrokePaintsWhereItGoesAndIsKeptInThePicture) {
   // The picture is what is saved, and it says its size.
   PhPaintMaskResource loaded;
   ASSERT_TRUE(PhReflectionArchive::load(
-      &loaded, loaded.getTypeInfo(),
-      PhReflectionArchive::save(&mask, mask.getTypeInfo())));
-  EXPECT_EQ(loaded.getWidth(), 100);
-  EXPECT_EQ(loaded.getHeight(), 50);
+      &loaded, loaded.typeInfo(),
+      PhReflectionArchive::save(&mask, mask.typeInfo())));
+  EXPECT_EQ(loaded.width(), 100);
+  EXPECT_EQ(loaded.height(), 50);
   EXPECT_FLOAT_EQ(loaded.valueAt(PhVector2f(0.3f, 0.5f)), 1.0f);
   const auto image = loaded.acquireImage();
   ASSERT_TRUE(image);
@@ -1489,14 +1489,14 @@ TEST(PhTrackingZone, APaintedZoneHoldsOnlyWhereItIsWhite) {
   PhTrackingZoneResource zone;
   zone.setSize(PhVector3f(4.0f, 2.0f, 4.0f));
   zone.setMask(PhRef<PhPaintMaskResource>(mask));
-  const PhTrackingZone painted = zone.getZone();
+  const PhTrackingZone painted = zone.zone();
   ASSERT_TRUE(painted.mask);
   EXPECT_TRUE(phZoneHolds(painted, PhVector3f(-1.0f, 1.0f, -1.0f)));
   EXPECT_FALSE(phZoneHolds(painted, PhVector3f(1.0f, 1.0f, -1.0f)));
   EXPECT_FALSE(phZoneHolds(painted, PhVector3f(-1.0f, 1.0f, 1.0f)));
   // As it is painted now: more paint, more zone.
   mask->setPicture(mask->paintedWith({PhVector2f(0.75f, 0.25f)}, false));
-  EXPECT_TRUE(phZoneHolds(zone.getZone(), PhVector3f(1.0f, 1.0f, 1.0f)));
+  EXPECT_TRUE(phZoneHolds(zone.zone(), PhVector3f(1.0f, 1.0f, 1.0f)));
 }
 
 namespace {

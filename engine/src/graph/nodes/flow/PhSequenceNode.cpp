@@ -21,7 +21,7 @@ uint64_t PhSequenceNode::pulseCount() const { return _impl->pulseCount; }
 
 void PhSequenceNode::process() {
   ++_impl->pulseCount;
-  for (auto *output : getOutputs())
+  for (auto *output : outputs())
     if (output && output->isExec())
       output->setValue(_impl->pulseCount);
 }

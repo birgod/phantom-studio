@@ -202,7 +202,7 @@ public:
   PhComponent3d(PhComponent3d &&) = delete;
   PhComponent3d &operator=(PhComponent3d &&) = delete;
 
-  PhNode3d *getNode() const;
+  PhNode3d *node() const;
 
   PhTransformf &transform();
   const PhTransformf &transform() const;

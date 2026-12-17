@@ -52,12 +52,12 @@ public:
   void pause();
   void resume();
 
-  SceneType getSceneType() const;
-  SceneState getSceneState() const;
+  SceneType sceneType() const;
+  SceneState sceneState() const;
 
   void setRenderTargetSize(uint32_t width, uint32_t height);
-  uint32_t getRenderTargetWidth() const;
-  uint32_t getRenderTargetHeight() const;
+  uint32_t renderTargetWidth() const;
+  uint32_t renderTargetHeight() const;
 
   virtual void onSceneRender(PhGpuCommandBuffer &commandBuffer);
   virtual void onSceneEvent(const PhEvent &event);
@@ -72,7 +72,7 @@ public:
   virtual std::vector<PhObject *> collectObjects() const;
   // The root of the scene's node tree, for scenes that have one (3D,
   // Composite, 2D); null for one that does not (a graph).
-  virtual PhSceneNode *getRootSceneNode() const { return nullptr; }
+  virtual PhSceneNode *rootSceneNode() const { return nullptr; }
   // Where a node the editor adds under `parent` goes: what the editor's view
   // looks at (a 3D camera's pivot, the middle of a 2D view). Called once the
   // node is in the tree. Nothing by default.
@@ -97,8 +97,8 @@ public:
   virtual void updateContent() {}
 
   // A scene stepped by what arrives rather than by a clock: the live picture
-  // it draws for (PhScene3d::getPlate), or a tracker's samples
-  // (PhScene3d::getStepDevice). Whether it has one, and the count that rises
+  // it draws for (PhScene3d::plate), or a tracker's samples
+  // (PhScene3d::stepDevice). Whether it has one, and the count that rises
   // with each arrival. Asked between steps.
   virtual bool hasStepSource() const { return false; }
   virtual uint64_t stepSourceCount() const { return 0; }

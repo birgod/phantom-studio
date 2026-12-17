@@ -73,8 +73,8 @@ void PhInsertRowNode::setColumns(const std::vector<std::string> &columns) {
     return;
   _impl->columns = wanted;
   // A column that stays keeps its port, and what it is wired to.
-  for (auto *port : getInputs()) {
-    const std::string &name = port->getName();
+  for (auto *port : inputs()) {
+    const std::string &name = port->name();
     if (name != kTrigger && port->drivesProperty().empty() &&
         std::ranges::find(wanted, name) == wanted.end())
       removePort(port);
@@ -85,9 +85,9 @@ void PhInsertRowNode::setColumns(const std::vector<std::string> &columns) {
   notifyPropertyChanged("columns");
 }
 
-std::string PhInsertRowNode::getTableListStr() const {
+std::string PhInsertRowNode::tableListStr() const {
   const auto database = _impl->database.shared();
-  return database ? database->getTableListStr() : std::string();
+  return database ? database->tableListStr() : std::string();
 }
 
 std::vector<std::string> PhInsertRowNode::tableColumns() const {
@@ -167,13 +167,13 @@ PH_REGISTRATION {
       .property(
           "table", [](const PhInsertRowNode &n) { return n.table(); },
           [](PhInsertRowNode &n, const std::string &v) { n.setTable(v); })
-      .meta("options_method", "getTableListStr")
+      .meta("options_method", "tableListStr")
       // The list is what was last seen: a table made since is typed.
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The table to write to (schema.table where the database has "
             "schemas).")
-      .method("getTableListStr", &PhInsertRowNode::getTableListStr)
+      .method("tableListStr", &PhInsertRowNode::tableListStr)
       .meta(PhMeta::Internal, true)
       .property(
           "columns", [](const PhInsertRowNode &n) { return n.columns(); },

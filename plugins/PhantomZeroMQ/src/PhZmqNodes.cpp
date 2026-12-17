@@ -66,9 +66,10 @@ bool PhZmqNode::ready() {
     return false;
   _lastTryNs = now;
   std::string error;
-  if (!_socket.open(pattern(), _endpoint, _bind, error) || !afterOpen(error)) {
+  if (!_socket.open(socketPattern(), _endpoint, _bind, error) ||
+      !afterOpen(error)) {
     _socket.close();
-    PH_LOG_WARN("{}: {}", getName(), error);
+    PH_LOG_WARN("{}: {}", name(), error);
     say(error);
     return false;
   }
@@ -98,7 +99,7 @@ void PhZmqSendNode::setPattern(PhZmqSendPattern pattern) {
   notifyPropertyChanged("pattern");
 }
 
-PhZmqPattern PhZmqSendNode::pattern() const {
+PhZmqPattern PhZmqSendNode::socketPattern() const {
   return _pattern == PhZmqSendPattern::Push ? PhZmqPattern::Push
                                             : PhZmqPattern::Publish;
 }
@@ -157,7 +158,7 @@ void PhZmqReceiveNode::setQueue(bool queue) {
   notifyPropertyChanged("queue");
 }
 
-PhZmqPattern PhZmqReceiveNode::pattern() const {
+PhZmqPattern PhZmqReceiveNode::socketPattern() const {
   return _pattern == PhZmqReceivePattern::Pull ? PhZmqPattern::Pull
                                                : PhZmqPattern::Subscribe;
 }
@@ -335,10 +336,10 @@ PH_REGISTRATION {
       .module("ZeroMQ")
       .base_class<PhGraphNode>()
       .property(
-          "endpoint", [](const PhZmqNode &n) { return n.getEndpoint(); },
+          "endpoint", [](const PhZmqNode &n) { return n.endpoint(); },
           [](PhZmqNode &n, const std::string &v) { n.setEndpoint(v); })
       .meta(PhMeta::Description, endpoint)
-      .property("bind", &PhZmqNode::getBind, &PhZmqNode::setBind)
+      .property("bind", &PhZmqNode::bind, &PhZmqNode::setBind)
       .meta(PhMeta::Description, bind);
 
   PhType<PhZmqSendNode>("ZmqSendNode")
@@ -347,8 +348,7 @@ PH_REGISTRATION {
       .base_class<PhZmqNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("ZeroMQ Send"))
-      .property("pattern", &PhZmqSendNode::getPattern,
-                &PhZmqSendNode::setPattern)
+      .property("pattern", &PhZmqSendNode::pattern, &PhZmqSendNode::setPattern)
       .meta(PhMeta::Description,
             "Publish: to every subscriber, with a topic as the first frame. "
             "Push: to one puller after another.");
@@ -360,18 +360,16 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("ZeroMQ Receive"))
-      .property("pattern", &PhZmqReceiveNode::getPattern,
+      .property("pattern", &PhZmqReceiveNode::pattern,
                 &PhZmqReceiveNode::setPattern)
       .meta(PhMeta::Description,
             "Subscribe: from a publisher. Pull: from a pusher.")
       .property(
-          "subscribe",
-          [](const PhZmqReceiveNode &n) { return n.getSubscribe(); },
+          "subscribe", [](const PhZmqReceiveNode &n) { return n.subscribe(); },
           [](PhZmqReceiveNode &n, const std::string &v) { n.setSubscribe(v); })
       .meta(PhMeta::Description,
             "Subscribe to topics beginning with this; empty for all of them.")
-      .property("queue", &PhZmqReceiveNode::getQueue,
-                &PhZmqReceiveNode::setQueue)
+      .property("queue", &PhZmqReceiveNode::queue, &PhZmqReceiveNode::setQueue)
       .meta(PhMeta::Description,
             "One message a step, every one in order, rather than the latest.");
 
@@ -381,7 +379,7 @@ PH_REGISTRATION {
       .base_class<PhZmqNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("ZeroMQ Request"))
-      .property("timeout", &PhZmqRequestNode::getTimeout,
+      .property("timeout", &PhZmqRequestNode::timeout,
                 &PhZmqRequestNode::setTimeout)
       .meta(PhMeta::Min, 0.01f)
       .meta(PhMeta::Description, "Seconds to wait for the reply.");
@@ -392,7 +390,7 @@ PH_REGISTRATION {
       .base_class<PhZmqNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("ZeroMQ Reply"))
-      .property("timeout", &PhZmqReplyNode::getTimeout,
+      .property("timeout", &PhZmqReplyNode::timeout,
                 &PhZmqReplyNode::setTimeout)
       .meta(PhMeta::Min, 0.01f)
       .meta(PhMeta::Description,

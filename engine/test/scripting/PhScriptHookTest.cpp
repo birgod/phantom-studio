@@ -33,12 +33,12 @@ namespace {
 class PhScriptHookTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    server = PhEngine::instance().findSubsystem<PhScriptingServer>();
     ASSERT_NE(server, nullptr);
     language = std::make_shared<FakeLanguage>();
     server->registerLanguage(language);
@@ -46,7 +46,7 @@ protected:
 
   void TearDown() override {
     if (server)
-      server->unregisterLanguage(language->getName());
+      server->unregisterLanguage(language->name());
     language.reset();
   }
 
@@ -69,8 +69,8 @@ TEST_F(PhScriptHookTest, ExtensionPointsAreDeclaredWhereTheyBelong) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
     EXPECT_NE(type, nullptr) << typeName;
     if (type)
-      for (const PhScriptHookInfo &hook : type->getScriptHooks())
-        names.insert(hook.signature.getName());
+      for (const PhScriptHookInfo &hook : type->scriptHooks())
+        names.insert(hook.signature.name());
     return names;
   };
 
@@ -92,7 +92,7 @@ TEST_F(PhScriptHookTest, ExtensionPointsAreDeclaredWhereTheyBelong) {
   // The set a script extending one of them may implement is the whole chain.
   std::set<std::string> available;
   for (const PhScriptHookInfo &hook : PhScriptType::hooksFor("GraphNode"))
-    available.insert(hook.signature.getName());
+    available.insert(hook.signature.name());
   EXPECT_TRUE(available.contains("process"));
   EXPECT_TRUE(available.contains("onUpdate"))
       << "a graph node script cannot implement the lifecycle";
@@ -107,10 +107,10 @@ TEST_F(PhScriptHookTest, ExtensionPointsAreDeclaredWhereTheyBelong) {
 // where the name was missing.
 TEST_F(PhScriptHookTest, AHookCarriesTheParameterNamesItWasDeclaredWith) {
   for (const PhScriptHookInfo &hook : PhScriptType::hooksFor("Component3d")) {
-    if (hook.signature.getName() != "onUpdate")
+    if (hook.signature.name() != "onUpdate")
       continue;
-    ASSERT_EQ(hook.signature.getParameters().size(), 1u);
-    EXPECT_EQ(hook.signature.getParameters().front().getName(), "deltaTime");
+    ASSERT_EQ(hook.signature.parameters().size(), 1u);
+    EXPECT_EQ(hook.signature.parameters().front().name(), "deltaTime");
     return;
   }
   FAIL()
@@ -131,7 +131,7 @@ TEST_F(PhScriptHookTest, AnObjectRunsAScriptWithNoHostClass) {
 
   // The object now reports the script's type as its own, all the way from
   // PhObject.
-  EXPECT_EQ(node->getTypeName(), "Spinner");
+  EXPECT_EQ(node->typeName(), "Spinner");
 
   // The engine's own virtual is the call site.
   node->loadNode();
@@ -179,12 +179,12 @@ TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {
   auto node = std::make_unique<PhComponent3d>();
   EXPECT_EQ(node->scriptHost(), nullptr);
   EXPECT_FALSE(node->hasScript());
-  EXPECT_EQ(node->getTypeName(), "Component3d");
+  EXPECT_EQ(node->typeName(), "Component3d");
 
   node->loadNode();
   node->startNode();
   node->updateNode(0.25);
-  EXPECT_EQ(node->getTypeName(), "Component3d");
+  EXPECT_EQ(node->typeName(), "Component3d");
 }
 
 TEST_F(PhScriptHookTest, AHookTheScriptDoesNotImplementFallsThrough) {

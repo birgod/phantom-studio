@@ -36,53 +36,53 @@ public:
   PhPbrMaterial3dResource &operator=(const PhPbrMaterial3dResource &) = delete;
 
   // Base layer (OpenPBR base_*)
-  PhColor getBaseColor() const;
+  PhColor baseColor() const;
   void setBaseColor(const PhColor &color);
-  float getBaseMetalness() const;
+  float baseMetalness() const;
   void setBaseMetalness(float v);
   // Roughness of the diffuse lobe itself. Zero is Lambert; higher values add
   // the flat, dusty retroreflection of clay or unfinished plaster.
-  float getBaseDiffuseRoughness() const;
+  float baseDiffuseRoughness() const;
   void setBaseDiffuseRoughness(float v);
 
   // Specular lobe (OpenPBR specular_*). The index of refraction sets
   // normal-incidence reflectance (1.5 = common dielectric, 1.33 = water,
   // 2.4 = diamond); weight scales it and colour tints it. Metals ignore all
   // three and reflect the base colour instead.
-  float getSpecularRoughness() const;
+  float specularRoughness() const;
   void setSpecularRoughness(float v);
-  float getSpecularWeight() const;
+  float specularWeight() const;
   void setSpecularWeight(float v);
-  float getSpecularIor() const;
+  float specularIor() const;
   void setSpecularIor(float v);
-  PhColor getSpecularColor() const;
+  PhColor specularColor() const;
   void setSpecularColor(const PhColor &color);
 
   // Coat layer (OpenPBR coat_*): a second smooth lobe over everything else,
   // attenuating what is below it. Car paint, lacquer, a wet surface.
-  float getCoatWeight() const;
+  float coatWeight() const;
   void setCoatWeight(float v);
-  float getCoatRoughness() const;
+  float coatRoughness() const;
   void setCoatRoughness(float v);
-  float getCoatIor() const;
+  float coatIor() const;
   void setCoatIor(float v);
 
   // Emission (OpenPBR emission_*). Luminance is relative here, on the same
   // footing as a light's intensity, until the renderer carries absolute units.
-  PhColor getEmissionColor() const;
+  PhColor emissionColor() const;
   void setEmissionColor(const PhColor &color);
-  float getEmissionLuminance() const;
+  float emissionLuminance() const;
   void setEmissionLuminance(float v);
 
   // Ambient occlusion. Not an OpenPBR parameter -- a real-time stand-in for the
   // shadowing a full light transport would compute -- so it takes OpenPBR's
   // `geometry_*` naming for attributes that describe the surface's shape.
-  float getGeometryOcclusion() const;
+  float geometryOcclusion() const;
   void setGeometryOcclusion(float v);
 
   // Texture coordinate transform. Not a shading parameter: it changes where the
   // maps are sampled, not what the surface is.
-  PhVector2f getUvScale() const;
+  PhVector2f uvScale() const;
   void setUvScale(const PhVector2f &scale);
 
   // Texture maps (all optional), each named for the parameter it drives. Held
@@ -95,11 +95,11 @@ public:
   void setGeometryOcclusionMap(PhRef<PhTextureResource> tex);
   void setEmissionColorMap(PhRef<PhTextureResource> tex);
 
-  PhRef<PhTextureResource> getBaseColorMap() const;
-  PhRef<PhTextureResource> getNormalMap() const;
-  PhRef<PhTextureResource> getMetalnessRoughnessMap() const;
-  PhRef<PhTextureResource> getGeometryOcclusionMap() const;
-  PhRef<PhTextureResource> getEmissionColorMap() const;
+  PhRef<PhTextureResource> baseColorMap() const;
+  PhRef<PhTextureResource> normalMap() const;
+  PhRef<PhTextureResource> metalnessRoughnessMap() const;
+  PhRef<PhTextureResource> geometryOcclusionMap() const;
+  PhRef<PhTextureResource> emissionColorMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   bool hasLiveTexture() const override;

@@ -62,7 +62,7 @@ TEST(PhSimulatedImuTest, AtRestItReadsGravityUpAlongZ) {
   EXPECT_TRUE(frame->hasAccel);
   expectNear(frame->accel, 0.0f, 0.0f, kG);
   expectNear(frame->gyro, 0.0f, 0.0f, 0.0f);
-  EXPECT_EQ(rig.imu->getSampleCount(), 2);
+  EXPECT_EQ(rig.imu->sampleCount(), 2);
 }
 
 // A URDF link sits in the engine with its forward along the node's +z, its
@@ -135,6 +135,6 @@ TEST(PhSimulatedImuTest, NeedsABodyAndASimulatedDevice) {
   imu->setDevice(std::static_pointer_cast<PhSensorSourceResource>(device));
   scene.start();
   scene.step(0.01);
-  EXPECT_EQ(imu->getSampleCount(), 0);
-  EXPECT_EQ(imu->getStatus().severity, PhSeverity::Warning);
+  EXPECT_EQ(imu->sampleCount(), 0);
+  EXPECT_EQ(imu->status().severity, PhSeverity::Warning);
 }

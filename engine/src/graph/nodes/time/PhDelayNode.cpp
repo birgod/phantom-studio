@@ -37,7 +37,7 @@ uint64_t PhDelayNode::pulseCount() const { return _impl->pulseCount; }
 bool PhDelayNode::needsGraphTick() const { return _impl->waiting; }
 
 void PhDelayNode::process() {
-  auto inputs = getInputs();
+  auto inputs = this->inputs();
   if (!inputs.empty()) {
     const uint64_t inputRevision = inputs.front()->revision();
     if (inputRevision != 0 && inputRevision != _impl->lastInputRevision) {
@@ -54,7 +54,7 @@ void PhDelayNode::process() {
 
   _impl->waiting = false;
   ++_impl->pulseCount;
-  auto outputs = getOutputs();
+  auto outputs = this->outputs();
   if (!outputs.empty())
     outputs.front()->setValue(_impl->pulseCount);
 }

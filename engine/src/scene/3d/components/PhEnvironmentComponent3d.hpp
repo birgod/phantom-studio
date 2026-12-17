@@ -34,42 +34,42 @@ public:
   operator=(const PhEnvironmentComponent3d &) = delete;
 
   void setTexture(PhRef<PhTextureResource> texture);
-  PhRef<PhTextureResource> getTexture() const;
+  PhRef<PhTextureResource> texture() const;
 
   // How a direction maps into the source image.
   void setLayout(PhEnvironmentLayout layout);
-  PhEnvironmentLayout getLayout() const;
+  PhEnvironmentLayout layout() const;
 
   // Multiplies the environment everywhere: background, ambient and reflections.
   void setIntensity(float intensity);
-  float getIntensity() const;
+  float intensity() const;
   void setTint(const PhColor &tint);
-  PhColor getTint() const;
+  PhColor tint() const;
 
   // Rotation about the world up axis, in degrees. A sky is rarely authored
   // facing the way the scene wants it.
   void setRotation(float degrees);
-  float getRotation() const;
+  float rotation() const;
 
   // Draw the environment behind the geometry. Off leaves the clear colour
   // showing while the environment still lights the scene -- what a product
   // shot on a plain background wants.
   void setShowBackground(bool show);
-  bool getShowBackground() const;
+  bool showBackground() const;
 
   // How this scene's light is fitted into the display range. Not a property of
   // whoever is looking: a scene is authored to look a certain way, and the
   // viewport, a render texture and an output all have to agree about it.
   void setToneMapping(PhToneMapping mode);
-  PhToneMapping getToneMapping() const;
+  PhToneMapping toneMapping() const;
 
   void setExposure(float exposure);
-  float getExposure() const;
+  float exposure() const;
 
   // Scales the environment's contribution to surface lighting, independently of
   // how bright it is drawn as a backdrop.
   void setLightingIntensity(float intensity);
-  float getLightingIntensity() const;
+  float lightingIntensity() const;
 
   // Resolve this environment for a frame. Returns false when it cannot
   // contribute (no texture, or nothing resident on the GPU yet).

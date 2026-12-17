@@ -28,7 +28,7 @@ PhFundamentalMatrixNode::PhFundamentalMatrixNode()
 
 PhFundamentalMatrixNode::~PhFundamentalMatrixNode() = default;
 
-float PhFundamentalMatrixNode::getTolerance() const { return _impl->tolerance; }
+float PhFundamentalMatrixNode::tolerance() const { return _impl->tolerance; }
 
 void PhFundamentalMatrixNode::setTolerance(float pixels) {
   pixels = std::max(pixels, 0.05f);
@@ -38,7 +38,7 @@ void PhFundamentalMatrixNode::setTolerance(float pixels) {
   notifyPropertyChanged("tolerance");
 }
 
-int PhFundamentalMatrixNode::getAttempts() const { return _impl->attempts; }
+int PhFundamentalMatrixNode::attempts() const { return _impl->attempts; }
 
 void PhFundamentalMatrixNode::setAttempts(int attempts) {
   attempts = std::clamp(attempts, 1, 100000);
@@ -108,14 +108,14 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Fundamental Matrix"))
-      .property("tolerance", &PhFundamentalMatrixNode::getTolerance,
+      .property("tolerance", &PhFundamentalMatrixNode::tolerance,
                 &PhFundamentalMatrixNode::setTolerance)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Min, 0.05f)
       .meta(PhMeta::Description,
             "Pixels a pair may be from agreeing (Sampson distance) and still "
             "count.")
-      .property("attempts", &PhFundamentalMatrixNode::getAttempts,
+      .property("attempts", &PhFundamentalMatrixNode::attempts,
                 &PhFundamentalMatrixNode::setAttempts)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,

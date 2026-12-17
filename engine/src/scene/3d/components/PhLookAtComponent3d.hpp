@@ -34,24 +34,24 @@ public:
   PhLookAtComponent3d &operator=(const PhLookAtComponent3d &) = delete;
 
   // The node that turns; empty is this component's own.
-  PhRef<PhNode3d> getBone() const;
+  PhRef<PhNode3d> bone() const;
   void setBone(PhRef<PhNode3d> bone);
-  PhRef<PhNode3d> getTarget() const override;
+  PhRef<PhNode3d> target() const override;
   void setTarget(PhRef<PhNode3d> target) override;
   // The bone's own axis that is to point at the target; +Z (forward) by
   // default.
-  PhVector3f getAxis() const;
+  PhVector3f axis() const;
   void setAxis(const PhVector3f &axis);
-  double getWeight() const;
+  double weight() const;
   void setWeight(double weight);
   // Degrees.
-  double getMaxAngle() const;
+  double maxAngle() const;
   void setMaxAngle(double degrees);
 
   // A target a metre out along the axis, beside the bone.
   std::optional<PhKinematicTargetPlacement> targetPlacement() const override;
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   void onUpdateContent() override;
   void peelPose() override;

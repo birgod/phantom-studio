@@ -119,7 +119,7 @@ void PhSlamMap::labelKeyframe(int64_t id, const PhSegmentation &segmentation,
       !intrinsics.isValid() || segmentation.width <= 0)
     return;
   Keyframe &keyframe = found->second;
-  const uint32_t count = keyframe.points.getPointCount();
+  const uint32_t count = keyframe.points.pointCount();
   keyframe.labels.assign(count, -1);
   // The segmentation may be of another size than the lens was measured on.
   const float sx = static_cast<float>(segmentation.width) / intrinsics.width;

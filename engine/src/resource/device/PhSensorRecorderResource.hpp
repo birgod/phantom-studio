@@ -27,12 +27,12 @@ public:
   PhSensorRecorderResource();
   ~PhSensorRecorderResource() override;
 
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
 
   // The file to write. Empty names one in the project's recordings folder after
   // the device and the time, so no take overwrites another.
-  const std::string &getPath() const;
+  const std::string &path() const;
   void setPath(const std::string &path);
 
   bool isRecording() const;
@@ -41,6 +41,6 @@ public:
   void stopRecording();
 
   // The last take written, to point a Sensor Playback at.
-  std::string getLastTake() const;
-  PhDiagnostic getStatus() const;
+  std::string lastTake() const;
+  PhDiagnostic status() const;
 };

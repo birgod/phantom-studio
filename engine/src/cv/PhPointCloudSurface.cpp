@@ -7,7 +7,7 @@
 namespace {
 
 std::vector<PhProviderServer::Lease<PhSurfaceProvider>> surfaceProviders() {
-  auto *server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhProviderServer>();
   return server ? server->leaseAll<PhSurfaceProvider>()
                 : std::vector<PhProviderServer::Lease<PhSurfaceProvider>>{};
 }
@@ -39,7 +39,7 @@ bool phBuildSurface(const PhPointCloud &points,
       PhSurfaceSettings chosen = settings;
       chosen.method = offered.name;
       PhProviderCallStop halt(
-          PhEngine::getInstance().getSubsystem<PhProviderServer>(),
+          PhEngine::instance().getSubsystem<PhProviderServer>(),
           PhSurfaceProvider::kKind, provider->name(), stop);
       out = PhMesh3d();
       if (provider->build(points, chosen, halt.token(), out, error))

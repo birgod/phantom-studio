@@ -212,7 +212,7 @@ struct PhPluginServer::Impl {
   static void release(Plugin &plugin) {
     // Its assets and its paths go first: nothing may keep resolving into a
     // bundle whose code is about to be unmapped.
-    if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
+    if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
       assets->unmountPluginAssets(plugin.info.id);
     PhFilePath::clearPluginRoot(plugin.info.id);
     // Codecs found by reflection are objects of this module's classes; they go
@@ -255,7 +255,7 @@ struct PhPluginServer::Impl {
   static void stopWorkers(const Plugin &plugin) {
     PhSensorSourceResource::stopWorkersOf([&](const PhTypeInfo *type) {
       return type &&
-             std::ranges::find(plugin.info.providedTypes, type->getName()) !=
+             std::ranges::find(plugin.info.providedTypes, type->name()) !=
                  plugin.info.providedTypes.end();
     });
   }
@@ -268,7 +268,7 @@ struct PhPluginServer::Impl {
     // The subsystems and providers it registered from initialize() go first,
     // last made first: they are its code, and its finalize() may take down
     // what they use.
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     engine.removeSubsystemsOf(plugin.info.id);
     if (auto *providers = engine.findSubsystem<PhProviderServer>())
       providers->removeAllOf(plugin.info.id);
@@ -420,8 +420,7 @@ void PhPluginServer::Impl::quarantineCrashedPlugins() {
   }
 
   if (recorded)
-    if (auto *server =
-            PhEngine::getInstance().findSubsystem<PhSettingsServer>())
+    if (auto *server = PhEngine::instance().findSubsystem<PhSettingsServer>())
       server->saveScope(PhSettingsScope::User);
 }
 
@@ -616,9 +615,9 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
   // names: the registry is keyed by type_index and does not enumerate in
   // registration order.
   std::unordered_set<std::string> typesBefore;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes())
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes())
     if (type)
-      typesBefore.insert(type->getName());
+      typesBefore.insert(type->name());
 
   // From here until the module is mapped, a crash is attributable: the marker
   // is on disk and nothing of ours would run to remove it.
@@ -695,10 +694,10 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
 
   // Types registered while this module was mapping belong to it. Recorded
   // rather than declared, so it stays true as the plugin changes.
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
     if (!type)
       continue;
-    const std::string &name = type->getName();
+    const std::string &name = type->name();
     if (!typesBefore.contains(name)) {
       typeOwners[name] = plugin.info.id;
       plugin.info.providedTypes.push_back(name);
@@ -1047,7 +1046,7 @@ void PhPluginServer::applyPendingInstalls() {
 }
 
 void PhPluginServer::initializePlugins() {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
 
   for (auto &plugin : _impl->plugins) {
     if (plugin.initialized || plugin.info.state != PhPluginState::Loaded)

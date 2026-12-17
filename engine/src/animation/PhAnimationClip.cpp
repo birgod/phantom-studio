@@ -113,8 +113,7 @@ PH_REGISTRATION {
   PhType<PhAnimationClip>("AnimationClip")
       .module("Animation")
       .constructor<>()
-      .property("tracks", &PhAnimationClip::getTracks,
-                &PhAnimationClip::setTracks)
+      .property("tracks", &PhAnimationClip::tracks, &PhAnimationClip::setTracks)
       .property("duration", &PhAnimationClip::duration,
                 &PhAnimationClip::setDuration)
       .property(

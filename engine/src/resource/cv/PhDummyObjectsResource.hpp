@@ -30,29 +30,29 @@ public:
   PhDummyObjectsResource();
   ~PhDummyObjectsResource() override;
 
-  int getWanderers() const;
+  int wanderers() const;
   void setWanderers(int count);
-  float getSpeed() const;
+  float speed() const;
   void setSpeed(float metresPerSecond);
-  float getLifetime() const;
+  float lifetime() const;
   void setLifetime(float seconds);
-  float getSize() const;
+  float size() const;
   void setSize(float metres);
   // (x, z) corner to corner, as a tracker's area.
-  PhVector2f getAreaMin() const;
+  PhVector2f areaMin() const;
   void setAreaMin(const PhVector2f &corner);
-  PhVector2f getAreaMax() const;
+  PhVector2f areaMax() const;
   void setAreaMax(const PhVector2f &corner);
-  std::vector<PhVector2f> getFixed() const;
+  std::vector<PhVector2f> fixed() const;
   void setFixed(const std::vector<PhVector2f> &positions);
-  std::vector<std::shared_ptr<PhTrackingZoneResource>> getZones() const;
+  std::vector<std::shared_ptr<PhTrackingZoneResource>> zones() const;
   void
   setZones(const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones);
   // Frames a second.
-  float getRate() const;
+  float rate() const;
   void setRate(float hz);
   // The same walks every time from the same seed.
-  int getSeed() const;
+  int seed() const;
   void setSeed(int seed);
 
 protected:

@@ -9,8 +9,7 @@ bool PhDlibPlugin::initialize() {
   if (_initialized)
     return false;
   _initialized = true;
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     providers->add(phCreateDlibFaceProvider());
   return true;
 }

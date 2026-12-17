@@ -53,7 +53,7 @@ void PhTransportNode::process() {
     return;
 
   // A player node in this graph: on this thread, so now.
-  if (auto *graph = getGraph())
+  if (auto *graph = this->graph())
     if (auto *object = graph->findObjectById(id)) {
       if (PhTransport *transport = phFindTransport(object)) {
         commands.applyTo(*transport);
@@ -63,7 +63,7 @@ void PhTransportNode::process() {
       return;
     }
 
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   auto runtime = scenes ? scenes->findRuntimeForObject(id) : nullptr;
   if (!runtime) {
     // In no scene: a resource -- a media texture on a material. Its player

@@ -25,7 +25,7 @@ std::vector<const PhTypeInfo *> presentTypes(const PhSceneNode &node) {
   std::vector<const PhTypeInfo *> present;
   for (auto *component : node.nodeComponents())
     if (component)
-      present.push_back(component->getTypeInfo());
+      present.push_back(component->typeInfo());
   return present;
 }
 
@@ -45,7 +45,7 @@ std::string refusal(const Drop &drop, bool copy) {
       !conflict.empty())
     return "The node already has a " + conflict;
   if (const std::string missing = phComponentMissingRequirement(
-          component->getTypeInfo(), presentTypes(*drop.target));
+          component->typeInfo(), presentTypes(*drop.target));
       !missing.empty())
     return "It needs a " + missing + " on the node";
   return {};
@@ -70,14 +70,14 @@ std::string drop(PhCommandServer *commands, const Drop &drop, bool copy) {
       drop.source->removeComponent(moved.get());
       drop.target->insertNodeComponent(moved, SIZE_MAX);
     }
-    return moved->getId();
+    return moved->id();
   }
   if (commands)
     commands->execute(
         std::make_unique<PhAddComponentCommand>(drop.target, moved));
   else
     drop.target->insertNodeComponent(moved, SIZE_MAX);
-  return moved->getId();
+  return moved->id();
 }
 
 // The drop, or the reason there is none.

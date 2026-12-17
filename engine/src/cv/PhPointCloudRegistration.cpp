@@ -26,7 +26,7 @@ void level(const PhPointCloud &source, float maxTilt, PhRegistration &found) {
                         Eigen::Vector3f::UnitY())
           .toRotationMatrix();
   Eigen::Vector3f middle = Eigen::Vector3f::Zero();
-  const uint32_t count = source.getPointCount();
+  const uint32_t count = source.pointCount();
   for (uint32_t i = 0; i < count; ++i) {
     PhVector3f p;
     source.readPosition(i, p);
@@ -43,7 +43,7 @@ void level(const PhPointCloud &source, float maxTilt, PhRegistration &found) {
 
 std::vector<PhProviderServer::Lease<PhRegistrationProvider>>
 registrationProviders() {
-  auto *server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhProviderServer>();
   return server
              ? server->leaseAll<PhRegistrationProvider>()
              : std::vector<PhProviderServer::Lease<PhRegistrationProvider>>{};
@@ -77,7 +77,7 @@ bool phAlignPointClouds(const PhPointCloud &source, const PhPointCloud &target,
       PhRegistrationSettings chosen = settings;
       chosen.method = offered.name;
       PhProviderCallStop halt(
-          PhEngine::getInstance().getSubsystem<PhProviderServer>(),
+          PhEngine::instance().getSubsystem<PhProviderServer>(),
           PhRegistrationProvider::kKind, provider->name(), stop);
       out = {};
       if (!provider->align(source, target, chosen, halt.token(), out, error))

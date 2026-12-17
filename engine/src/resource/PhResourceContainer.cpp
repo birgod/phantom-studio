@@ -64,16 +64,16 @@ PhResourceContainer::getResourceEntry(const std::string &id) const {
 }
 
 const std::vector<PhResourceContainer::Entry> &
-PhResourceContainer::getResourceEntries() const {
+PhResourceContainer::resourceEntries() const {
   return _impl->entries;
 }
 
-size_t PhResourceContainer::getResourceCount() const {
+size_t PhResourceContainer::resourceCount() const {
   return _impl->entries.size();
 }
 
 void PhResourceContainer::publishInto(PhResourceServer &rs) const {
-  const std::string owner = getId();
+  const std::string owner = id();
   if (owner.empty())
     return;
   for (const auto &entry : _impl->entries) {
@@ -88,10 +88,10 @@ void PhResourceContainer::publishInto(PhResourceServer &rs) const {
 
 std::shared_ptr<PhResourceContainer>
 PhResourceContainer::ownerOf(const PhResource &resource) {
-  const std::string &id = resource.getId();
+  const std::string &id = resource.id();
   if (!PhSubAsset::isSubAsset(id))
     return nullptr;
-  auto *server = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhResourceServer>();
   return server ? std::dynamic_pointer_cast<PhResourceContainer>(
                       server->getById(PhSubAsset::ownerOf(id)))
                 : nullptr;
@@ -119,15 +119,15 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhResource>()
-      .method("getResourceCount", &PhResourceContainer::getResourceCount)
+      .method("resourceCount", &PhResourceContainer::resourceCount)
       // Each by the global id a reference to it takes ("<container>#<local>"),
       // not the local one the container files it under.
       .readonly_property("resources",
                          [](const PhResourceContainer &container) {
-                           auto entries = container.getResourceEntries();
+                           auto entries = container.resourceEntries();
                            for (auto &entry : entries)
-                             entry.id = PhSubAsset::makeId(container.getId(),
-                                                           entry.id);
+                             entry.id =
+                                 PhSubAsset::makeId(container.id(), entry.id);
                            return entries;
                          })
       .meta(PhMeta::EditorVisible, false)

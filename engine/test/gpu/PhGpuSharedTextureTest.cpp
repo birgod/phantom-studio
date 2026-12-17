@@ -845,20 +845,20 @@ class PhGpuSharedTexture : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
     if (!PhGpuTexture::supportsExternal())
       GTEST_SKIP() << "built against an SDL without external textures";
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    _device = gs ? gs->getDevice() : nullptr;
-    if (!_device || _device->getDriverName() != NativeDevice::kDriver)
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    _device = gs ? gs->device() : nullptr;
+    if (!_device || _device->driverName() != NativeDevice::kDriver)
       GTEST_SKIP() << "not on the " << NativeDevice::kDriver << " driver";
     // After the engine's, and on its GPU: a texture is shared within one.
     if (!_native.init(*_device))
@@ -893,13 +893,13 @@ std::vector<uint8_t> bytesOf(const PhImage &image) {
 std::shared_ptr<PhScene3d> emptyScene(std::string &cameraId) {
   auto scene = std::make_shared<PhScene3d>();
   auto *cameraNode =
-      scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+      scene->rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   cameraNode->transform().setPosition({0.0f, 0.0f, 5.0f});
   cameraNode->transform().lookAt(PhVector3f::Zero());
   auto camera = std::make_shared<PhCameraComponent3d>();
   camera->setResolution({512, 512});
   camera->setPerspective(60.0f, 0.1f, 100.0f);
-  cameraId = camera->getId();
+  cameraId = camera->id();
   cameraNode->addComponent(camera);
   return scene;
 }

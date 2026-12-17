@@ -27,8 +27,8 @@ uint64_t PhSwitchNode::pulseCount() const { return _impl->pulseCount; }
 int PhSwitchNode::lastIndex() const { return _impl->lastIndex; }
 
 void PhSwitchNode::process() {
-  auto inputs = getInputs();
-  auto outputs = getOutputs();
+  auto inputs = this->inputs();
+  auto outputs = this->outputs();
   if (inputs.size() < 2 || outputs.empty())
     return;
 

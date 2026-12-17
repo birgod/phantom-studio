@@ -255,7 +255,7 @@ float angleBetween(const PhQuaternionf &a, const PhQuaternionf &b) {
 }
 
 std::vector<PhQuaternionf> solvedRotations(const PhCameraRigResource &asset) {
-  const std::vector<float> flat = asset.getRotations();
+  const std::vector<float> flat = asset.rotations();
   std::vector<PhQuaternionf> rotations;
   for (size_t i = 0; i + 4 <= flat.size(); i += 4)
     rotations.emplace_back(flat[i], flat[i + 1], flat[i + 2], flat[i + 3]);
@@ -316,17 +316,15 @@ Difference fromTheWorld(const PhImage &panorama) {
 class PhCvCameraRig : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+    server = PhEngine::instance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
     server->add(phCreateCvCalibrationProvider());
   }
@@ -389,25 +387,24 @@ TEST_F(PhCvCameraRig, ARigFindsItselfFromWhatItSeesAndShowsTheWorld) {
 
   using Clock = std::chrono::steady_clock;
   auto start = Clock::now();
-  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->getStatus().message;
+  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->status().message;
   const double captured =
       std::chrono::duration<double>(Clock::now() - start).count();
   start = Clock::now();
-  ASSERT_TRUE(rig.asset->solveAndWait())
-      << rig.asset->getStatus().message << "\n"
-      << rig.asset->getReport();
+  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->status().message << "\n"
+                                         << rig.asset->report();
   const double solved =
       std::chrono::duration<double>(Clock::now() - start).count();
   std::printf("%s\n%s\nCapture %.2f s, solve %.3f s\n",
-              rig.asset->getStatus().message.c_str(),
-              rig.asset->getReport().c_str(), captured, solved);
+              rig.asset->status().message.c_str(), rig.asset->report().c_str(),
+              captured, solved);
 
   const std::vector<PhQuaternionf> found = solvedRotations(*rig.asset);
   ASSERT_EQ(found.size(), truth.size());
   // The first camera is the frame, and is where the truth puts it.
   for (size_t c = 0; c < truth.size(); ++c)
     EXPECT_LT(angleBetween(found[c], truth[c]), 0.1f) << c;
-  EXPECT_LT(rig.asset->getRmsDegrees(), 0.2f);
+  EXPECT_LT(rig.asset->rmsDegrees(), 0.2f);
 
   rig.asset->enable();
   const auto panorama = nextPanorama(*rig.asset);
@@ -454,8 +451,8 @@ TEST_F(PhCvCameraRig, FisheyesSeeingPastAHemisphereAreSolved) {
   Rig rig = rigOf(truth, fisheye());
   rig.asset->setOutputHeight(512);
   rig.asset->setMaxAngle(100.0f);
-  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->getStatus().message;
-  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->getStatus().message;
+  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->status().message;
+  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->status().message;
   const std::vector<PhQuaternionf> found = solvedRotations(*rig.asset);
   ASSERT_EQ(found.size(), truth.size());
   for (size_t c = 0; c < truth.size(); ++c)
@@ -482,18 +479,18 @@ TEST_F(PhCvCameraRig, AChosenLensIsUsedAndACameraWithoutOneIsNamed) {
     devices.push_back(rig.cameras.back());
   }
   rig.asset->setCameras(devices);
-  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->getStatus().message;
+  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->status().message;
   auto calibrator = std::make_shared<PhLensCalibratorResource>();
   calibrator->setIntrinsics(lens);
   // The second has none: a list needs no more entries than there are lenses.
   rig.asset->setLenses({calibrator});
   EXPECT_FALSE(rig.asset->solveAndWait());
-  EXPECT_NE(rig.asset->getStatus().message.find("Camera 2"), std::string::npos)
-      << rig.asset->getStatus().message;
+  EXPECT_NE(rig.asset->status().message.find("Camera 2"), std::string::npos)
+      << rig.asset->status().message;
   EXPECT_FALSE(rig.asset->isSolved());
 
   rig.asset->setLenses({calibrator, calibrator});
-  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->getStatus().message;
+  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->status().message;
   EXPECT_LT(angleBetween(solvedRotations(*rig.asset)[1], truth[1]), 0.1f);
 }
 
@@ -501,11 +498,11 @@ TEST_F(PhCvCameraRig, ALensMeasuredOnAnotherGridIsScaledToThePicture) {
   const std::vector<PhQuaternionf> truth = {turned(0.0f, 0.0f),
                                             turned(60.0f, 0.0f)};
   Rig rig = rigOf(truth, barrel());
-  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->getStatus().message;
+  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->status().message;
   auto calibrator = std::make_shared<PhLensCalibratorResource>();
   calibrator->setIntrinsics(barrel().resized(1600, 1200));
   rig.asset->setLenses({calibrator, calibrator});
-  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->getStatus().message;
+  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->status().message;
   EXPECT_LT(angleBetween(solvedRotations(*rig.asset)[1], truth[1]), 0.1f);
 }
 
@@ -578,14 +575,13 @@ TEST_F(PhCvCameraRig, ABoardAcrossANarrowOverlapJoinsTheCameras) {
   for (const float pitch : {-20.0f, 0.0f, 20.0f}) {
     for (size_t c = 0; c < truth.size(); ++c)
       rig.cameras[c]->show(seen(truth[c], 34.0f, pitch));
-    ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->getStatus().message;
+    ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->status().message;
   }
-  ASSERT_TRUE(rig.asset->solveAndWait())
-      << rig.asset->getStatus().message << "\n"
-      << rig.asset->getReport();
-  std::printf("Board: %s\n", rig.asset->getReport().c_str());
+  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->status().message << "\n"
+                                         << rig.asset->report();
+  std::printf("Board: %s\n", rig.asset->report().c_str());
   EXPECT_LT(angleBetween(solvedRotations(*rig.asset)[1], truth[1]), 0.1f)
-      << rig.asset->getReport();
+      << rig.asset->report();
 }
 
 TEST_F(PhCvCameraRig, ParallaxIsSaidRatherThanHidden) {
@@ -598,28 +594,27 @@ TEST_F(PhCvCameraRig, ParallaxIsSaidRatherThanHidden) {
     truth.push_back(turned(360.0f * i / 7.0f, 0.0f));
   Rig close = rigOf(truth, barrel(), {}, 0.1f, 2.0f);
   close.asset->setOutputHeight(512);
-  ASSERT_TRUE(close.asset->captureAndWait())
-      << close.asset->getStatus().message;
-  ASSERT_TRUE(close.asset->solveAndWait()) << close.asset->getStatus().message;
-  std::printf("%s\n%s\n", close.asset->getStatus().message.c_str(),
-              close.asset->getReport().c_str());
+  ASSERT_TRUE(close.asset->captureAndWait()) << close.asset->status().message;
+  ASSERT_TRUE(close.asset->solveAndWait()) << close.asset->status().message;
+  std::printf("%s\n%s\n", close.asset->status().message.c_str(),
+              close.asset->report().c_str());
 
   Rig far = rigOf(truth, barrel());
   far.asset->setOutputHeight(512);
-  ASSERT_TRUE(far.asset->captureAndWait()) << far.asset->getStatus().message;
-  ASSERT_TRUE(far.asset->solveAndWait()) << far.asset->getStatus().message;
+  ASSERT_TRUE(far.asset->captureAndWait()) << far.asset->status().message;
+  ASSERT_TRUE(far.asset->solveAndWait()) << far.asset->status().message;
   std::printf("Parallax: %.3f degrees at 10 cm and 2 m, %.3f with none\n",
-              close.asset->getRmsDegrees(), far.asset->getRmsDegrees());
-  EXPECT_GT(close.asset->getRmsDegrees(), 1.0f);
-  EXPECT_LT(far.asset->getRmsDegrees(), 0.2f);
+              close.asset->rmsDegrees(), far.asset->rmsDegrees());
+  EXPECT_GT(close.asset->rmsDegrees(), 1.0f);
+  EXPECT_LT(far.asset->rmsDegrees(), 0.2f);
 }
 
 TEST_F(PhCvCameraRig, ACameraThatGoesQuietLeavesTheRestRunning) {
   const std::vector<PhQuaternionf> truth = ringOfEight();
   Rig rig = rigOf(truth, barrel());
   rig.asset->setOutputHeight(256);
-  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->getStatus().message;
-  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->getStatus().message;
+  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->status().message;
+  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->status().message;
   rig.asset->enable();
   const auto before = nextPanorama(*rig.asset);
   ASSERT_TRUE(before);
@@ -644,8 +639,8 @@ TEST_F(PhCvCameraRig, ExposureIsBroughtTogetherAsItRuns) {
   Rig rig = rigOf(truth, barrel(), exposures);
   rig.asset->setOutputHeight(512);
   rig.asset->setMatchExposure(false);
-  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->getStatus().message;
-  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->getStatus().message;
+  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->status().message;
+  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->status().message;
   // Exposure does not get in the way of finding the cameras.
   EXPECT_LT(angleBetween(solvedRotations(*rig.asset)[2], truth[2]), 0.1f);
 
@@ -706,32 +701,32 @@ TEST_F(PhCvCameraRig, ItIsKeptWithTheProjectAndSolvedAgainWithoutTheRig) {
   rig.asset->setMatchExposure(false);
   rig.asset->setOrientation(PhVector3f(1.0f, 2.0f, 3.0f));
   rig.asset->setTolerance(1.5f);
-  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->getStatus().message;
-  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->getStatus().message;
+  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->status().message;
+  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->status().message;
 
   PhCameraRigResource loaded;
   ASSERT_TRUE(PhReflectionArchive::load(
-      &loaded, loaded.getTypeInfo(),
-      PhReflectionArchive::save(rig.asset.get(), rig.asset->getTypeInfo())));
-  EXPECT_EQ(loaded.getLayout(), PhEnvironmentLayout::Domemaster);
-  EXPECT_EQ(loaded.getOutputHeight(), 600);
-  EXPECT_FLOAT_EQ(loaded.getMaxAngle(), 77.0f);
-  EXPECT_FLOAT_EQ(loaded.getSeamSharpness(), 9.0f);
-  EXPECT_FALSE(loaded.getMatchExposure());
-  EXPECT_FLOAT_EQ(loaded.getOrientation().z(), 3.0f);
-  EXPECT_FLOAT_EQ(loaded.getTolerance(), 1.5f);
-  EXPECT_EQ(loaded.getMatches(), rig.asset->getMatches());
-  EXPECT_EQ(loaded.getPictureSizes(), rig.asset->getPictureSizes());
-  ASSERT_EQ(loaded.getRotations(), rig.asset->getRotations());
+      &loaded, loaded.typeInfo(),
+      PhReflectionArchive::save(rig.asset.get(), rig.asset->typeInfo())));
+  EXPECT_EQ(loaded.layout(), PhEnvironmentLayout::Domemaster);
+  EXPECT_EQ(loaded.outputHeight(), 600);
+  EXPECT_FLOAT_EQ(loaded.maxAngle(), 77.0f);
+  EXPECT_FLOAT_EQ(loaded.seamSharpness(), 9.0f);
+  EXPECT_FALSE(loaded.matchExposure());
+  EXPECT_FLOAT_EQ(loaded.orientation().z(), 3.0f);
+  EXPECT_FLOAT_EQ(loaded.tolerance(), 1.5f);
+  EXPECT_EQ(loaded.matches(), rig.asset->matches());
+  EXPECT_EQ(loaded.pictureSizes(), rig.asset->pictureSizes());
+  ASSERT_EQ(loaded.rotations(), rig.asset->rotations());
   EXPECT_TRUE(loaded.isSolved());
 }
 
 TEST_F(PhCvCameraRig, WithNothingToSolveItSaysSo) {
   PhCameraRigResource asset;
   EXPECT_FALSE(asset.captureAndWait());
-  EXPECT_NE(asset.getStatus().message.find("two cameras"), std::string::npos);
+  EXPECT_NE(asset.status().message.find("two cameras"), std::string::npos);
   EXPECT_FALSE(asset.solveAndWait());
-  EXPECT_NE(asset.getStatus().message.find("captured"), std::string::npos);
+  EXPECT_NE(asset.status().message.find("captured"), std::string::npos);
   EXPECT_FALSE(asset.isSolved());
 
   // Cameras looking different ways with nothing between them.
@@ -741,8 +736,8 @@ TEST_F(PhCvCameraRig, WithNothingToSolveItSaysSo) {
   rig.asset->captureAndWait();
   EXPECT_FALSE(rig.asset->solveAndWait());
   EXPECT_FALSE(rig.asset->isSolved());
-  EXPECT_FALSE(rig.asset->getStatus().message.empty());
-  std::printf("%s\n", rig.asset->getStatus().message.c_str());
+  EXPECT_FALSE(rig.asset->status().message.empty());
+  std::printf("%s\n", rig.asset->status().message.c_str());
 }
 
 TEST_F(PhCvCameraRig, BlankPicturesAreSaidToBeBlank) {
@@ -757,9 +752,9 @@ TEST_F(PhCvCameraRig, BlankPicturesAreSaidToBeBlank) {
   }
   rig.asset->setCameras(devices);
   EXPECT_FALSE(rig.asset->captureAndWait());
-  EXPECT_NE(rig.asset->getStatus().message.find("nothing in common"),
+  EXPECT_NE(rig.asset->status().message.find("nothing in common"),
             std::string::npos)
-      << rig.asset->getStatus().message;
+      << rig.asset->status().message;
 }
 
 TEST_F(PhCvCameraRig, ItIsASourceForAPlayer) {
@@ -768,8 +763,8 @@ TEST_F(PhCvCameraRig, ItIsASourceForAPlayer) {
                                             turned(60.0f, 0.0f)};
   Rig rig = rigOf(truth, barrel());
   rig.asset->setOutputHeight(128);
-  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->getStatus().message;
-  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->getStatus().message;
+  ASSERT_TRUE(rig.asset->captureAndWait()) << rig.asset->status().message;
+  ASSERT_TRUE(rig.asset->solveAndWait()) << rig.asset->status().message;
   PhMediaPlayback playback;
   ASSERT_TRUE(playback.setSource(PhRef<PhResource>(rig.asset)));
   playback.setActive(true);

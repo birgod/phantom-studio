@@ -34,11 +34,11 @@ PhMatrix4f poseOf(const PhVector3f &position, const PhVector3f &degrees) {
 std::shared_ptr<PhPointCloud> placedShape(const PhPointCloud &shape,
                                           const PhMatrix4f &transform) {
   std::vector<PhPointCloud::Point> points;
-  points.reserve(shape.getPointCount());
+  points.reserve(shape.pointCount());
   const Eigen::Matrix4f m = transform.toEigen();
   PhVector3f p;
   PhColor colour;
-  for (uint32_t i = 0; i < shape.getPointCount(); ++i) {
+  for (uint32_t i = 0; i < shape.pointCount(); ++i) {
     if (!shape.readPosition(i, p))
       continue;
     PhPointCloud::Point point;

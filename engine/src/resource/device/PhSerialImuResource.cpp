@@ -169,7 +169,7 @@ struct PhSerialImuResource::Impl {
   std::deque<std::pair<int64_t, PhVector3f>> recent;
 
   // The driver is outside the class, where status() is out of reach.
-  PhStatus &status() const { return owner->status(); }
+  PhStatus &statusReporter() const { return owner->statusReporter(); }
 
   void publish(const std::vector<double> &numbers, uint64_t sequence,
                int64_t deviceTimeNs) {
@@ -214,7 +214,7 @@ public:
     const long got =
         _link->readFor(chunk, std::min(budget, std::chrono::milliseconds(20)));
     if (got < 0) {
-      _impl.status().error(std::format("{} closed", _where));
+      _impl.statusReporter().error(std::format("{} closed", _where));
       return false;
     }
     _pending += chunk;
@@ -229,7 +229,7 @@ public:
         _heard = Clock::now();
         if (!_reading) {
           _reading = true;
-          _impl.status().ok(std::format("Reading {}", _where));
+          _impl.statusReporter().ok(std::format("Reading {}", _where));
         }
       }
       _pending.erase(0, newline + 1);
@@ -295,7 +295,7 @@ PhSerialImuResource::openDriver(std::string &why) {
     bps = _impl->baud;
   }
   if (where.empty()) {
-    status().info("Choose the port the IMU's board is on.");
+    statusReporter().info("Choose the port the IMU's board is on.");
     return nullptr;
   }
   auto link = openLink(where, bps);
@@ -303,11 +303,11 @@ PhSerialImuResource::openDriver(std::string &why) {
     why = std::format("{} will not open (unplugged, or in use)", where);
     return nullptr;
   }
-  status().info(std::format("{} is open; waiting for samples.", where));
+  statusReporter().info(std::format("{} is open; waiting for samples.", where));
   return std::make_unique<ImuDriver>(*_impl, std::move(link), where);
 }
 
-std::string PhSerialImuResource::getPort() const {
+std::string PhSerialImuResource::port() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->port;
 }
@@ -323,7 +323,7 @@ void PhSerialImuResource::setPort(const std::string &port) {
   notifyPropertyChanged("port");
 }
 
-int PhSerialImuResource::getBaud() const {
+int PhSerialImuResource::baud() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->baud;
 }
@@ -339,7 +339,7 @@ void PhSerialImuResource::setBaud(int baud) {
   notifyPropertyChanged("baud");
 }
 
-std::string PhSerialImuResource::getAxes() const {
+std::string PhSerialImuResource::axes() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->axesText;
 }
@@ -359,7 +359,7 @@ void PhSerialImuResource::setAxes(const std::string &axes) {
   notifyPropertyChanged("axes");
 }
 
-std::string PhSerialImuResource::getGyroBias() const {
+std::string PhSerialImuResource::gyroBias() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->biasText;
 }
@@ -412,24 +412,24 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Take the mean gyro of the last second as the bias: hold the body "
             "still first.")
-      .property("port", &PhSerialImuResource::getPort,
+      .property("port", &PhSerialImuResource::port,
                 &PhSerialImuResource::setPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::Description,
             "The serial port the board prints on: COM3, /dev/ttyACM0.")
-      .property("baud", &PhSerialImuResource::getBaud,
+      .property("baud", &PhSerialImuResource::baud,
                 &PhSerialImuResource::setBaud)
       .meta(PhMeta::Min, 300)
       .meta(PhMeta::Description,
             "The line's speed, as the firmware sets it. A USB microcontroller "
             "ignores it.")
-      .property("axes", &PhSerialImuResource::getAxes,
+      .property("axes", &PhSerialImuResource::axes,
                 &PhSerialImuResource::setAxes)
       .meta(PhMeta::Description,
             "The body's x, y and z as the IMU's signed axes: \"x y z\" when "
             "they agree, \"-y x z\" when the body's x is the IMU's -y. Only a "
             "turn is taken, not a mirror.")
-      .property("gyroBias", &PhSerialImuResource::getGyroBias,
+      .property("gyroBias", &PhSerialImuResource::gyroBias,
                 &PhSerialImuResource::setGyroBias)
       .meta(PhMeta::Description,
             "The gyro at rest in the body's axes, \"bx, by, bz\" rad/s, taken "

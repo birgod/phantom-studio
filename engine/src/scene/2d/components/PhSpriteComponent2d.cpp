@@ -38,11 +38,11 @@ void PhSpriteComponent2d::setTexture(PhRef<PhTextureResource> texture) {
   notifyPropertyChanged("texture");
 }
 
-PhRef<PhTextureResource> PhSpriteComponent2d::getTexture() const {
+PhRef<PhTextureResource> PhSpriteComponent2d::texture() const {
   return _impl->texture.shared();
 }
 
-PhColor PhSpriteComponent2d::getColor() const { return _impl->color; }
+PhColor PhSpriteComponent2d::color() const { return _impl->color; }
 
 void PhSpriteComponent2d::setColor(const PhColor &color) {
   if (_impl->color == color)
@@ -51,7 +51,7 @@ void PhSpriteComponent2d::setColor(const PhColor &color) {
   notifyPropertyChanged("color");
 }
 
-bool PhSpriteComponent2d::getFlipX() const { return _impl->flipX; }
+bool PhSpriteComponent2d::flipX() const { return _impl->flipX; }
 
 void PhSpriteComponent2d::setFlipX(bool flip) {
   if (_impl->flipX == flip)
@@ -60,7 +60,7 @@ void PhSpriteComponent2d::setFlipX(bool flip) {
   notifyPropertyChanged("flipX");
 }
 
-bool PhSpriteComponent2d::getFlipY() const { return _impl->flipY; }
+bool PhSpriteComponent2d::flipY() const { return _impl->flipY; }
 
 void PhSpriteComponent2d::setFlipY(bool flip) {
   if (_impl->flipY == flip)
@@ -69,7 +69,7 @@ void PhSpriteComponent2d::setFlipY(bool flip) {
   notifyPropertyChanged("flipY");
 }
 
-float PhSpriteComponent2d::getPixelsPerUnit() const {
+float PhSpriteComponent2d::pixelsPerUnit() const {
   return _impl->pixelsPerUnit;
 }
 
@@ -81,7 +81,7 @@ void PhSpriteComponent2d::setPixelsPerUnit(float pixelsPerUnit) {
   notifyPropertyChanged("pixelsPerUnit");
 }
 
-PhVector2f PhSpriteComponent2d::getPivot() const { return _impl->pivot; }
+PhVector2f PhSpriteComponent2d::pivot() const { return _impl->pivot; }
 
 void PhSpriteComponent2d::setPivot(const PhVector2f &pivot) {
   if (fuzzyEqual(_impl->pivot.x(), pivot.x()) &&
@@ -91,7 +91,7 @@ void PhSpriteComponent2d::setPivot(const PhVector2f &pivot) {
   notifyPropertyChanged("pivot");
 }
 
-int PhSpriteComponent2d::getSortingOrder() const { return _impl->sortingOrder; }
+int PhSpriteComponent2d::sortingOrder() const { return _impl->sortingOrder; }
 
 void PhSpriteComponent2d::setSortingOrder(int order) {
   if (_impl->sortingOrder == order)
@@ -102,7 +102,7 @@ void PhSpriteComponent2d::setSortingOrder(int order) {
 
 PhVector2f PhSpriteComponent2d::size() const {
   PhTextureResource *texture = _impl->texture.get();
-  PhGpuTexture *gpu = texture ? texture->getGpuTexture() : nullptr;
+  PhGpuTexture *gpu = texture ? texture->gpuTexture() : nullptr;
   if (!gpu || !gpu->isValid())
     return {0.0f, 0.0f};
   return {static_cast<float>(gpu->width()) / _impl->pixelsPerUnit,
@@ -111,7 +111,7 @@ PhVector2f PhSpriteComponent2d::size() const {
 
 PhVector2i PhSpriteComponent2d::pictureSize() const {
   PhTextureResource *texture = _impl->texture.get();
-  PhGpuTexture *gpu = texture ? texture->getGpuTexture() : nullptr;
+  PhGpuTexture *gpu = texture ? texture->gpuTexture() : nullptr;
   if (!gpu || !gpu->isValid())
     return {0, 0};
   return {static_cast<int>(gpu->width()), static_cast<int>(gpu->height())};
@@ -151,16 +151,16 @@ PhVector2f PhSpriteComponent2d::localToPixel(const PhVector2f &local) const {
 
 PhVector2f PhSpriteComponent2d::pixelToWorld(const PhVector2f &pixel) const {
   const PhVector2f local = pixelToLocal(pixel);
-  auto *node = getNode();
+  auto *node = this->node();
   if (!node)
     return local;
-  const PhMatrix4f world = node->getWorldMatrix();
+  const PhMatrix4f world = node->worldMatrix();
   return {world(0, 0) * local.x() + world(0, 1) * local.y() + world(0, 3),
           world(1, 0) * local.x() + world(1, 1) * local.y() + world(1, 3)};
 }
 
 PhVector2f PhSpriteComponent2d::worldToPixel(const PhVector2f &world) const {
-  auto *node = getNode();
+  auto *node = this->node();
   return localToPixel(node ? node->worldToLocal(world) : world);
 }
 
@@ -173,7 +173,7 @@ std::optional<PhRectf> PhSpriteComponent2d::localBounds() const {
 }
 
 void PhSpriteComponent2d::draw2d(const PhDraw2dContext &context) {
-  auto *node = getNode();
+  auto *node = this->node();
   PhTextureResource *texture = _impl->texture.get();
   if (!node || !texture)
     return;
@@ -188,10 +188,10 @@ void PhSpriteComponent2d::draw2d(const PhDraw2dContext &context) {
   const Eigen::Affine3f place =
       Eigen::Translation3f(bounds->x(), bounds->y(), 0.0f) *
       Eigen::Scaling(bounds->width(), bounds->height(), 1.0f);
-  draw.mvp = context.viewProjection * node->getWorldMatrix() *
-             PhMatrix4f(place.matrix());
-  draw.texture = texture->getGpuTexture();
-  draw.sampler = texture->getGpuSampler();
+  draw.mvp =
+      context.viewProjection * node->worldMatrix() * PhMatrix4f(place.matrix());
+  draw.texture = texture->gpuTexture();
+  draw.sampler = texture->gpuSampler();
   draw.flipHorizontal = _impl->flipX;
   draw.flipVertical = _impl->flipY;
   draw.tint = _impl->color;
@@ -222,26 +222,26 @@ PH_REGISTRATION {
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Sprite")
       .type_meta(PhMeta::PresetCategory, "2D")
-      .property("texture", &PhSpriteComponent2d::getTexture,
+      .property("texture", &PhSpriteComponent2d::texture,
                 &PhSpriteComponent2d::setTexture)
-      .property("color", &PhSpriteComponent2d::getColor,
+      .property("color", &PhSpriteComponent2d::color,
                 &PhSpriteComponent2d::setColor)
       .meta(PhMeta::Description, "Multiplied into the picture")
-      .property("flipX", &PhSpriteComponent2d::getFlipX,
+      .property("flipX", &PhSpriteComponent2d::flipX,
                 &PhSpriteComponent2d::setFlipX)
-      .property("flipY", &PhSpriteComponent2d::getFlipY,
+      .property("flipY", &PhSpriteComponent2d::flipY,
                 &PhSpriteComponent2d::setFlipY)
-      .property("pixelsPerUnit", &PhSpriteComponent2d::getPixelsPerUnit,
+      .property("pixelsPerUnit", &PhSpriteComponent2d::pixelsPerUnit,
                 &PhSpriteComponent2d::setPixelsPerUnit)
       .meta(PhMeta::Description,
             "How many of the picture's pixels make one world unit")
       .meta(PhMeta::Min, 0.001)
-      .property("pivot", &PhSpriteComponent2d::getPivot,
+      .property("pivot", &PhSpriteComponent2d::pivot,
                 &PhSpriteComponent2d::setPivot)
       .meta(PhMeta::Description,
             "The point of the picture on the node's origin: 0..1 across it, "
             "from the bottom-left")
-      .property("sortingOrder", &PhSpriteComponent2d::getSortingOrder,
+      .property("sortingOrder", &PhSpriteComponent2d::sortingOrder,
                 &PhSpriteComponent2d::setSortingOrder)
       .meta(PhMeta::Description,
             "Lower draws first; equal orders keep the hierarchy's order")

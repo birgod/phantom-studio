@@ -52,9 +52,9 @@ std::string join(const std::vector<std::string> &items) {
 }
 
 std::vector<PhTypeInfo *> sortedTypes() {
-  std::vector<PhTypeInfo *> types = PhTypeRegistry::getAllTypes();
+  std::vector<PhTypeInfo *> types = PhTypeRegistry::allTypes();
   std::erase(types, nullptr);
-  std::ranges::sort(types, {}, [](PhTypeInfo *t) { return t->getName(); });
+  std::ranges::sort(types, {}, [](PhTypeInfo *t) { return t->name(); });
   return types;
 }
 
@@ -111,10 +111,10 @@ constexpr std::string_view kReferenceMetadataKeys[] = {"refType", "refElement"};
 // reached by name from Python, MCP or the console. The engine lists one by its
 // C++ name, which resolves to no type.
 TEST(ReflectionCoverage, SubsystemsAreReflected) {
-  PhEngine &engine = PhEngine::getInstance();
+  PhEngine &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize());
 
-  const std::vector<std::string> names = engine.getSubsystemTypeNames();
+  const std::vector<std::string> names = engine.subsystemTypeNames();
   EXPECT_FALSE(names.empty());
   for (const std::string &name : names)
     EXPECT_NE(PhTypeRegistry::getTypeByName(name), nullptr)
@@ -124,14 +124,14 @@ TEST(ReflectionCoverage, SubsystemsAreReflected) {
 }
 
 // A property whose type did not resolve cannot be serialized, shown or bound:
-// PhPropertyInfo::getType() is how every consumer decides what it is.
+// PhPropertyInfo::type() is how every consumer decides what it is.
 TEST(ReflectionCoverage, PropertyTypesResolve) {
   std::set<std::string> found;
   for (PhTypeInfo *type : sortedTypes()) {
-    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    for (size_t i = 0; i < type->propertyCount(); ++i) {
       const PhPropertyInfo *prop = type->getPropertyAt(i);
-      if (prop && !prop->getType())
-        found.insert(std::format("{}::{}", type->getName(), prop->getName()));
+      if (prop && !prop->type())
+        found.insert(std::format("{}::{}", type->name(), prop->name()));
     }
   }
   expectMatchesKnownGaps(found, kUnresolvedPropertyTypes,
@@ -144,14 +144,14 @@ TEST(ReflectionCoverage, PropertyTypesResolve) {
 TEST(ReflectionCoverage, EnumPropertiesHaveValues) {
   std::set<std::string> found;
   for (PhTypeInfo *type : sortedTypes()) {
-    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    for (size_t i = 0; i < type->propertyCount(); ++i) {
       const PhPropertyInfo *prop = type->getPropertyAt(i);
-      if (!prop || !prop->getType() || !prop->getType()->isEnum())
+      if (!prop || !prop->type() || !prop->type()->isEnum())
         continue;
-      const PhEnumInfo *enumInfo = prop->getType()->getEnumInfo();
-      if (!enumInfo || enumInfo->getValues().empty())
-        found.insert(std::format("{}::{} ({})", type->getName(),
-                                 prop->getName(), prop->getType()->getName()));
+      const PhEnumInfo *enumInfo = prop->type()->enumInfo();
+      if (!enumInfo || enumInfo->values().empty())
+        found.insert(std::format("{}::{} ({})", type->name(), prop->name(),
+                                 prop->type()->name()));
     }
   }
   expectMatchesKnownGaps(found, kEnumsWithoutValues,
@@ -164,19 +164,18 @@ TEST(ReflectionCoverage, EnumPropertiesHaveValues) {
 TEST(ReflectionCoverage, EnumParametersHaveValues) {
   std::set<std::string> found;
   for (PhTypeInfo *type : sortedTypes()) {
-    for (size_t i = 0; i < type->getMethodCount(); ++i) {
+    for (size_t i = 0; i < type->methodCount(); ++i) {
       const PhMethodInfo *method = type->getMethodAt(i);
       if (!method)
         continue;
-      for (const PhParameterInfo &parameter : method->getParameters()) {
-        PhTypeInfo *parameterType = parameter.getType();
+      for (const PhParameterInfo &parameter : method->parameters()) {
+        PhTypeInfo *parameterType = parameter.type();
         if (!parameterType || !parameterType->isEnum())
           continue;
-        const PhEnumInfo *enumInfo = parameterType->getEnumInfo();
-        if (!enumInfo || enumInfo->getValues().empty())
-          found.insert(std::format("{}::{}({})", type->getName(),
-                                   method->getName(),
-                                   parameterType->getName()));
+        const PhEnumInfo *enumInfo = parameterType->enumInfo();
+        if (!enumInfo || enumInfo->values().empty())
+          found.insert(std::format("{}::{}({})", type->name(), method->name(),
+                                   parameterType->name()));
       }
     }
   }
@@ -189,7 +188,7 @@ TEST(ReflectionCoverage, EnumParametersHaveValues) {
 TEST(ReflectionCoverage, ReferenceMetadataResolves) {
   std::set<std::string> found;
   for (PhTypeInfo *type : sortedTypes()) {
-    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    for (size_t i = 0; i < type->propertyCount(); ++i) {
       const PhPropertyInfo *prop = type->getPropertyAt(i);
       if (!prop)
         continue;
@@ -199,8 +198,8 @@ TEST(ReflectionCoverage, ReferenceMetadataResolves) {
           continue;
         const std::string name = meta.toString();
         if (name.empty() || !PhTypeRegistry::getTypeByName(name))
-          found.insert(std::format("{}::{} {}=\"{}\"", type->getName(),
-                                   prop->getName(), key, name));
+          found.insert(std::format("{}::{} {}=\"{}\"", type->name(),
+                                   prop->name(), key, name));
       }
     }
   }
@@ -214,7 +213,7 @@ TEST(ReflectionCoverage, ReferenceMetadataResolves) {
 TEST(ReflectionCoverage, NewAssetNamesACreatableType) {
   std::set<std::string> found;
   for (PhTypeInfo *type : sortedTypes())
-    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    for (size_t i = 0; i < type->propertyCount(); ++i) {
       const PhPropertyInfo *prop = type->getPropertyAt(i);
       const PhVariant meta =
           prop ? prop->getMetadata(PhMeta::NewAsset) : PhVariant();
@@ -223,7 +222,7 @@ TEST(ReflectionCoverage, NewAssetNamesACreatableType) {
       PhTypeInfo *made = PhTypeRegistry::getTypeByName(meta.toString());
       if (!made || !made->getMetadata(PhMeta::Creatable).isValid() ||
           !prop->getMetadata("options_method").isValid())
-        found.insert(std::format("{}::{}", type->getName(), prop->getName()));
+        found.insert(std::format("{}::{}", type->name(), prop->name()));
     }
   EXPECT_TRUE(found.empty()) << [&] {
     std::string all;
@@ -240,24 +239,24 @@ TEST(ReflectionCoverage, NoDuplicateMemberNames) {
   std::vector<std::string> duplicates;
   for (PhTypeInfo *type : sortedTypes()) {
     std::set<std::string> propertyNames;
-    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    for (size_t i = 0; i < type->propertyCount(); ++i) {
       const PhPropertyInfo *prop = type->getPropertyAt(i);
-      if (prop && !propertyNames.insert(prop->getName()).second)
+      if (prop && !propertyNames.insert(prop->name()).second)
         duplicates.push_back(
-            std::format("property {}::{}", type->getName(), prop->getName()));
+            std::format("property {}::{}", type->name(), prop->name()));
     }
 
     std::set<std::string> signatures;
-    for (size_t i = 0; i < type->getMethodCount(); ++i) {
+    for (size_t i = 0; i < type->methodCount(); ++i) {
       const PhMethodInfo *method = type->getMethodAt(i);
       if (!method)
         continue;
-      std::string signature = method->getName();
-      for (const std::type_info *parameter : method->getParameterTypes())
+      std::string signature = method->name();
+      for (const std::type_info *parameter : method->parameterTypes())
         signature += "|" + std::string(parameter ? parameter->name() : "?");
       if (!signatures.insert(signature).second)
         duplicates.push_back(
-            std::format("method {}::{}", type->getName(), method->getName()));
+            std::format("method {}::{}", type->name(), method->name()));
     }
   }
 
@@ -272,16 +271,16 @@ TEST(ReflectionCoverage, NoDuplicateMemberNames) {
 TEST(ReflectionCoverage, DeclaredTypesBelongToAModule) {
   std::set<std::string> found;
   for (PhTypeInfo *type : sortedTypes()) {
-    const PhTypeKind kind = type->getKind();
+    const PhTypeKind kind = type->kind();
     if (kind != PhTypeKind::Class && kind != PhTypeKind::Enum)
       continue;
     // An inner enum belongs to its declaring type, which carries the module.
-    if (const PhEnumInfo *enumInfo = type->getEnumInfo();
+    if (const PhEnumInfo *enumInfo = type->enumInfo();
         enumInfo && enumInfo->isInnerEnum())
       continue;
-    PhModuleInfo *module = type->getModule();
-    if (!module || module->getName().empty())
-      found.insert(type->getName());
+    PhModuleInfo *module = type->module();
+    if (!module || module->name().empty())
+      found.insert(type->name());
   }
   expectMatchesKnownGaps(found, kModulelessTypes, "types with no module");
 }
@@ -296,7 +295,7 @@ TEST(ReflectionCoverage, EngineModulesArePopulated) {
     if (!module)
       missing.emplace_back(name);
     // A module of functions alone (ML: which backends there are) is in use.
-    else if (module->getTypes().empty() && module->getFunctions().empty())
+    else if (module->types().empty() && module->functions().empty())
       empty.emplace_back(name);
   }
   EXPECT_TRUE(missing.empty())
@@ -309,11 +308,10 @@ TEST(ReflectionCoverage, EngineModulesArePopulated) {
 // so the two must never disagree.
 TEST(ReflectionCoverage, ModuleMembershipIsBidirectional) {
   std::vector<std::string> broken;
-  for (PhModuleInfo *module : PhTypeRegistry::getAllModules()) {
-    for (PhTypeInfo *type : module->getTypes()) {
-      if (type->getModule() != module)
-        broken.push_back(
-            std::format("{} in {}", type->getName(), module->getName()));
+  for (PhModuleInfo *module : PhTypeRegistry::allModules()) {
+    for (PhTypeInfo *type : module->types()) {
+      if (type->module() != module)
+        broken.push_back(std::format("{} in {}", type->name(), module->name()));
     }
   }
   EXPECT_TRUE(broken.empty())
@@ -326,7 +324,7 @@ TEST(ReflectionCoverage, ModuleMembershipIsBidirectional) {
 TEST(ReflectionCoverage, TypeNamesAreDemangled) {
   std::vector<std::string> mangled;
   for (PhTypeInfo *type : sortedTypes()) {
-    const std::string &name = type->getName();
+    const std::string &name = type->name();
     // An Itanium nested name is 'N' followed by the length of the first
     // component, so the digit is what tells `N4Phic...` from `Node3d` -- and
     // with the vendor prefix gone, plenty of real names start with N.
@@ -356,8 +354,8 @@ TEST(ReflectionCoverage, ConstructorParameterNamesSayWhereValuesLand) {
   std::vector<std::string> lying;
 
   for (PhTypeInfo *type : sortedTypes()) {
-    for (const PhConstructorInfo &constructor : type->getConstructors()) {
-      const auto &parameters = constructor.getParameters();
+    for (const PhConstructorInfo &constructor : type->constructors()) {
+      const auto &parameters = constructor.parameters();
       if (parameters.empty())
         continue;
 
@@ -367,10 +365,9 @@ TEST(ReflectionCoverage, ConstructorParameterNamesSayWhereValuesLand) {
       bool checkable = true;
       for (const PhParameterInfo &parameter : parameters) {
         const PhPropertyInfo *property =
-            parameter.getName().empty()
-                ? nullptr
-                : type->getProperty(parameter.getName());
-        PhTypeInfo *held = property ? property->getType() : nullptr;
+            parameter.name().empty() ? nullptr
+                                     : type->getProperty(parameter.name());
+        PhTypeInfo *held = property ? property->type() : nullptr;
         if (!property || property->isReadOnly() ||
             (held != PhTypeRegistry::getType<float>() &&
              held != PhTypeRegistry::getType<double>() &&
@@ -379,7 +376,7 @@ TEST(ReflectionCoverage, ConstructorParameterNamesSayWhereValuesLand) {
           checkable = false;
           break;
         }
-        names.push_back(parameter.getName());
+        names.push_back(parameter.name());
       }
       if (!checkable)
         continue;
@@ -391,7 +388,7 @@ TEST(ReflectionCoverage, ConstructorParameterNamesSayWhereValuesLand) {
         arguments.push_back(PhVariant(static_cast<float>(i + 1)));
 
       const PhVariant built = type->create(arguments);
-      void *object = built.getObjectRef().get();
+      void *object = built.objectRef().get();
       if (!object)
         continue; // no such overload after conversion; not this test's business
 
@@ -400,7 +397,7 @@ TEST(ReflectionCoverage, ConstructorParameterNamesSayWhereValuesLand) {
             type->getPropertyValue(object, names[i]).toDouble();
         if (actual != static_cast<double>(i + 1))
           lying.push_back(std::format("{}({}): '{}' got {} instead of {}",
-                                      type->getName(), join(names), names[i],
+                                      type->name(), join(names), names[i],
                                       actual, i + 1));
       }
     }

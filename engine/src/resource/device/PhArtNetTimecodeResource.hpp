@@ -27,15 +27,15 @@ public:
   PhArtNetTimecodeResource();
   ~PhArtNetTimecodeResource() override;
 
-  int getPort() const;
+  int port() const;
   void setPort(int port);
   // Which stream to follow when several are sent; -1: any.
-  int getStream() const;
+  int stream() const;
   void setStream(int stream);
-  double getFreewheel() const;
+  double freewheel() const;
   void setFreewheel(double seconds);
 
-  std::string getTimecode() const;
+  std::string timecode() const;
 
   // Testing: a network server other than the engine's.
   void setNetworkServer(PhNetworkServer *server);

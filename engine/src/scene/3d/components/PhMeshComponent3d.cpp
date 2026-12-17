@@ -24,14 +24,14 @@ PhMeshComponent3d::SurfaceHit raycastMeshLocal(const PhMesh3dResource &mesh,
                                                const PhVector3f &origin,
                                                const PhVector3f &dir) {
   PhMeshComponent3d::SurfaceHit best;
-  const uint8_t *vbytes = mesh.getVertexData().data();
-  const uint8_t *ibytes = mesh.getIndexData().data();
+  const uint8_t *vbytes = mesh.vertexData().data();
+  const uint8_t *ibytes = mesh.indexData().data();
   if (!vbytes || !ibytes)
     return best;
 
   const size_t vstride = sizeof(PhMesh3dResource::Vertex);
-  const uint32_t vcount = mesh.getVertexCount();
-  const uint32_t icount = mesh.getIndexCount();
+  const uint32_t vcount = mesh.vertexCount();
+  const uint32_t icount = mesh.indexCount();
   const uint32_t *indices = reinterpret_cast<const uint32_t *>(ibytes);
   auto pos = [&](uint32_t idx) -> PhVector3f {
     return reinterpret_cast<const PhMesh3dResource::Vertex *>(vbytes +
@@ -74,7 +74,7 @@ PhMeshComponent3d::SurfaceHit raycastMeshLocal(const PhMesh3dResource &mesh,
   // Sub-mesh index ranges are relative to each sub-mesh's vertexOffset (the GPU
   // adds it at draw time), so mirror that here. No sub-meshes => flat range,
   // drawn with the first slot.
-  const auto &subs = mesh.getSubMeshes();
+  const auto &subs = mesh.subMeshes();
   if (subs.empty()) {
     for (uint32_t i = 0; i + 2 < icount; i += 3)
       testTri(indices[i], indices[i + 1], indices[i + 2], 0);
@@ -99,14 +99,14 @@ PhMeshComponent3d::SurfaceHit raycastMeshLocal(const PhMesh3dResource &mesh,
 float pickLines(const PhMesh3dResource &mesh, const PhMatrix4f &world,
                 const PhPickContext &context) {
   constexpr float radiusPx = 5.0f;
-  const uint8_t *vbytes = mesh.getVertexData().data();
-  const uint8_t *ibytes = mesh.getIndexData().data();
+  const uint8_t *vbytes = mesh.vertexData().data();
+  const uint8_t *ibytes = mesh.indexData().data();
   if (!vbytes || !ibytes || context.viewportWidth <= 0.0f ||
       context.viewportHeight <= 0.0f)
     return -1.0f;
 
-  const uint32_t vcount = mesh.getVertexCount();
-  const uint32_t icount = mesh.getIndexCount();
+  const uint32_t vcount = mesh.vertexCount();
+  const uint32_t icount = mesh.indexCount();
   const auto *vertices =
       reinterpret_cast<const PhMesh3dResource::Vertex *>(vbytes);
   const auto *indices = reinterpret_cast<const uint32_t *>(ibytes);
@@ -165,17 +165,17 @@ float pickLines(const PhMesh3dResource &mesh, const PhMatrix4f &world,
 // Stops when `visit` returns true and says so.
 template <typename Visit>
 bool anyPrimitive(const PhMesh3dResource &mesh, Visit &&visit) {
-  const uint8_t *vbytes = mesh.getVertexData().data();
-  const uint8_t *ibytes = mesh.getIndexData().data();
+  const uint8_t *vbytes = mesh.vertexData().data();
+  const uint8_t *ibytes = mesh.indexData().data();
   if (!vbytes || !ibytes)
     return false;
-  const uint32_t vcount = mesh.getVertexCount();
-  const uint32_t icount = mesh.getIndexCount();
+  const uint32_t vcount = mesh.vertexCount();
+  const uint32_t icount = mesh.indexCount();
   const auto *vertices =
       reinterpret_cast<const PhMesh3dResource::Vertex *>(vbytes);
   const auto *indices = reinterpret_cast<const uint32_t *>(ibytes);
 
-  if (mesh.getTopology() == PhMesh3d::Topology::Lines) {
+  if (mesh.topology() == PhMesh3d::Topology::Lines) {
     for (uint32_t i = 0; i + 1 < icount; i += 2) {
       if (indices[i] >= vcount || indices[i + 1] >= vcount)
         continue;
@@ -194,7 +194,7 @@ bool anyPrimitive(const PhMesh3dResource &mesh, Visit &&visit) {
                                    vertices[i2].position};
     return visit(std::span<const PhVector3f>(corners));
   };
-  const auto &subs = mesh.getSubMeshes();
+  const auto &subs = mesh.subMeshes();
   if (subs.empty()) {
     for (uint32_t i = 0; i + 2 < icount; i += 3)
       if (triangle(indices[i], indices[i + 1], indices[i + 2]))
@@ -232,68 +232,68 @@ void PhMeshComponent3d::setMesh(PhRef<PhMesh3dResource> mesh) {
   notifyPropertyChanged("mesh");
 }
 
-PhRef<PhMesh3dResource> PhMeshComponent3d::getMesh() const {
+PhRef<PhMesh3dResource> PhMeshComponent3d::mesh() const {
   return _impl->mesh.shared();
 }
 
-PhMesh3dResource *PhMeshComponent3d::getRenderMesh() const {
-  if (auto *node = getNode()) {
+PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
+  if (auto *node = this->node()) {
     if (auto *body = node->getComponent<PhDeformableComponent3d>();
-        body && body->isEnabled() && body->getDeformedMesh())
-      return getDrawnMesh();
+        body && body->isEnabled() && body->deformedMesh())
+      return drawnMesh();
     if (auto *skin = node->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())
-      if (PhMesh3dResource *bent = skin->getGpuSkinnedMesh())
+      if (PhMesh3dResource *bent = skin->gpuSkinnedMesh())
         return bent;
   }
-  return getDrawnMesh();
+  return drawnMesh();
 }
 
-PhMesh3dResource *PhMeshComponent3d::getDrawnMesh() const {
-  if (auto *node = getNode()) {
+PhMesh3dResource *PhMeshComponent3d::drawnMesh() const {
+  if (auto *node = this->node()) {
     // A soft body's own shape, then a skin's bend, then the blend shapes.
     if (auto *body = node->getComponent<PhDeformableComponent3d>();
         body && body->isEnabled())
-      if (PhMesh3dResource *deformed = body->getDeformedMesh())
+      if (PhMesh3dResource *deformed = body->deformedMesh())
         return deformed;
     if (auto *skin = node->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())
-      if (PhMesh3dResource *bent = skin->getSkinnedMesh())
+      if (PhMesh3dResource *bent = skin->skinnedMesh())
         return bent;
     if (auto *morphs = node->getComponent<PhMorphTargetsComponent3d>();
         morphs && morphs->isEnabled())
-      if (PhMesh3dResource *moved = morphs->getMorphedMesh())
+      if (PhMesh3dResource *moved = morphs->morphedMesh())
         return moved;
   }
   return _impl->mesh.get();
 }
 
 float PhMeshComponent3d::pick(const PhPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
     return -1.0f;
-  PhMesh3dResource *mesh = getDrawnMesh();
+  PhMesh3dResource *mesh = drawnMesh();
   if (!mesh)
     return -1.0f;
-  if (mesh->getTopology() == PhMesh3d::Topology::Lines)
-    return pickLines(*mesh, getNode()->getWorldMatrix(), context);
+  if (mesh->topology() == PhMesh3d::Topology::Lines)
+    return pickLines(*mesh, node()->worldMatrix(), context);
   return pickSurface(context).t;
 }
 
 PhMeshComponent3d::SurfaceHit
 PhMeshComponent3d::pickSurface(const PhPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
     return {};
-  PhMesh3dResource *mesh = getDrawnMesh();
-  if (!mesh || mesh->getTopology() == PhMesh3d::Topology::Lines)
+  PhMesh3dResource *mesh = drawnMesh();
+  if (!mesh || mesh->topology() == PhMesh3d::Topology::Lines)
     return {};
-  const PhAABB &bounds = mesh->getLocalBounds();
+  const PhAABB &bounds = mesh->localBounds();
   if (!bounds.isValid())
     return {};
 
   // Transform the ray into the node's local space once (cheaper than per
   // triangle). Direction stays un-normalized so t is preserved across the
   // transform and stays comparable with other components' world-space t.
-  const PhMatrix4f invWorld = getNode()->getWorldMatrix().inverse();
+  const PhMatrix4f invWorld = node()->worldMatrix().inverse();
   auto toLocal = [&](const PhVector3f &v, float wc) -> PhVector3f {
     auto r = invWorld * PhVector4f(v.x(), v.y(), v.z(), wc);
     return PhVector3f(r(0), r(1), r(2));
@@ -318,14 +318,13 @@ PhMeshComponent3d::pickSurface(const PhPickContext &context) const {
 }
 
 bool PhMeshComponent3d::pickRect(const PhRectPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
     return false;
-  PhMesh3dResource *mesh = getDrawnMesh();
+  PhMesh3dResource *mesh = drawnMesh();
   if (!mesh)
     return false;
-  const PhRectPickContext local =
-      context.withModel(getNode()->getWorldMatrix());
-  if (!local.mayOverlap(mesh->getLocalBounds()))
+  const PhRectPickContext local = context.withModel(node()->worldMatrix());
+  if (!local.mayOverlap(mesh->localBounds()))
     return false;
   return anyPrimitive(*mesh, [&](std::span<const PhVector3f> primitive) {
     return local.overlaps(primitive);
@@ -343,6 +342,5 @@ PH_REGISTRATION {
       // Mesh is stored as a resource reference (id), resolved on load. Imported
       // model parts are published into the ResourceServer with stable ids, so
       // it edits as an ordinary object reference in the inspector.
-      .property("mesh", &PhMeshComponent3d::getMesh,
-                &PhMeshComponent3d::setMesh);
+      .property("mesh", &PhMeshComponent3d::mesh, &PhMeshComponent3d::setMesh);
 }

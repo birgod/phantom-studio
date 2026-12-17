@@ -180,17 +180,15 @@ namespace {
 class PhCvOpticalFlowFixture : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+    server = PhEngine::instance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
     server->add(phCreateCvFlowProvider());
   }
@@ -455,7 +453,7 @@ TEST_F(PhCvOpticalFlowFixture, AMovieFlowsAsItPlays) {
   while (data->frameCount() == 0 &&
          std::chrono::steady_clock::now() - start < std::chrono::seconds(20))
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  ASSERT_GT(data->frameCount(), 0u) << flow->getStatus().message;
+  ASSERT_GT(data->frameCount(), 0u) << flow->status().message;
   const uint64_t first = data->frameCount();
   PhFlowStatsNode stats;
   stats.onStart();
@@ -480,9 +478,9 @@ TEST_F(PhCvOpticalFlowFixture, AMovieFlowsAsItPlays) {
   EXPECT_EQ(shown->latest()->image->format(), PhPixelFormat::RGB8);
   // A hand-held camera: most of the picture moves most of the time.
   EXPECT_GT(activity / read, 0.3f);
-  EXPECT_GT(frames, 40u) << flow->getStatus().message;
+  EXPECT_GT(frames, 40u) << flow->status().message;
   std::printf("%s; %.1f flows a second, %.0f%% of the picture moving\n",
-              flow->getStatus().message.c_str(), frames / 4.0,
+              flow->status().message.c_str(), frames / 4.0,
               100.0f * activity / read);
   if (const char *dump = std::getenv("PHANTOM_FLOW_DUMP"))
     shown->latest()->image->save(

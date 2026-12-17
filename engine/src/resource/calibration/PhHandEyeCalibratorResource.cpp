@@ -43,8 +43,7 @@ PhHandEyeCalibratorResource::PhHandEyeCalibratorResource()
 
 PhHandEyeCalibratorResource::~PhHandEyeCalibratorResource() = default;
 
-PhRef<PhCalibrationBoardResource>
-PhHandEyeCalibratorResource::getBoard() const {
+PhRef<PhCalibrationBoardResource> PhHandEyeCalibratorResource::board() const {
   return _impl->board.shared();
 }
 void PhHandEyeCalibratorResource::setBoard(
@@ -56,7 +55,7 @@ void PhHandEyeCalibratorResource::setBoard(
   notifyPropertyChanged("board");
 }
 
-PhRef<PhSensorSourceResource> PhHandEyeCalibratorResource::getTracker() const {
+PhRef<PhSensorSourceResource> PhHandEyeCalibratorResource::tracker() const {
   return _impl->tracker.shared();
 }
 void PhHandEyeCalibratorResource::setTracker(
@@ -68,19 +67,19 @@ void PhHandEyeCalibratorResource::setTracker(
   notifyPropertyChanged("tracker");
 }
 
-const std::string &PhHandEyeCalibratorResource::getPoseSensor() const {
+const std::string &PhHandEyeCalibratorResource::poseSensor() const {
   return _impl->poseSensor;
 }
 void PhHandEyeCalibratorResource::setPoseSensor(const std::string &name) {
   _impl->poseSensor = name;
   notifyPropertyChanged("poseSensor");
 }
-std::string PhHandEyeCalibratorResource::getPoseSensorListStr() const {
+std::string PhHandEyeCalibratorResource::poseSensorListStr() const {
   auto *device = _impl->tracker.get();
   return device ? device->getSensorListStr(PhPoseFrame::kKind) : std::string();
 }
 
-int PhHandEyeCalibratorResource::getMinCorners() const {
+int PhHandEyeCalibratorResource::minCorners() const {
   return _impl->minCorners;
 }
 void PhHandEyeCalibratorResource::setMinCorners(int corners) {
@@ -88,7 +87,7 @@ void PhHandEyeCalibratorResource::setMinCorners(int corners) {
   notifyPropertyChanged("minCorners");
 }
 
-std::vector<PhHandEyeView> PhHandEyeCalibratorResource::getViews() const {
+std::vector<PhHandEyeView> PhHandEyeCalibratorResource::views() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->views;
 }
@@ -100,7 +99,7 @@ void PhHandEyeCalibratorResource::setViews(
   }
   notifyPropertyChanged("views");
 }
-int PhHandEyeCalibratorResource::getViewCount() const {
+int PhHandEyeCalibratorResource::viewCount() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->views.size());
 }
@@ -109,7 +108,7 @@ std::vector<PhCalibrationBoard>
 PhHandEyeCalibratorResource::boardsToFind() const {
   std::lock_guard lock(_impl->mutex);
   auto *board = _impl->board.get();
-  return board ? std::vector<PhCalibrationBoard>{board->getBoard()}
+  return board ? std::vector<PhCalibrationBoard>{board->board()}
                : std::vector<PhCalibrationBoard>{};
 }
 
@@ -175,7 +174,7 @@ bool PhHandEyeCalibratorResource::solve() {
       say(PhDiagnostic::info("Choose a calibration board."));
       return false;
     }
-    board = resource->getBoard();
+    board = resource->board();
     views = _impl->views;
   }
   if (views.size() < kFewestViews) {
@@ -236,20 +235,20 @@ bool PhHandEyeCalibratorResource::hasSolution() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->solved;
 }
-PhMatrix4f PhHandEyeCalibratorResource::getCameraInCarrier() const {
+PhMatrix4f PhHandEyeCalibratorResource::cameraInCarrier() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->cameraInCarrier;
 }
-PhMatrix4f PhHandEyeCalibratorResource::getBoardInBase() const {
+PhMatrix4f PhHandEyeCalibratorResource::boardInBase() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->boardInBase;
 }
-double PhHandEyeCalibratorResource::getRms() const {
+double PhHandEyeCalibratorResource::rms() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->rms;
 }
 
-std::string PhHandEyeCalibratorResource::getSolution() const {
+std::string PhHandEyeCalibratorResource::solution() const {
   std::lock_guard lock(_impl->mutex);
   if (!_impl->solved)
     return {};
@@ -267,10 +266,9 @@ void PhHandEyeCalibratorResource::onDisable() {
   PhBoardCalibratorResource::onDisable();
 }
 
-std::vector<PhProcedureStep> PhHandEyeCalibratorResource::getSteps() const {
-  const bool setUp =
-      getCamera().get() && getBoard().get() && getTracker().get();
-  const auto views = static_cast<size_t>(getViewCount());
+std::vector<PhProcedureStep> PhHandEyeCalibratorResource::steps() const {
+  const bool setUp = camera().get() && board().get() && tracker().get();
+  const auto views = static_cast<size_t>(viewCount());
   return {
       {"setup",
        "Camera, Board and Tracker",
@@ -319,40 +317,37 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Hand-Eye Calibrator"))
-      .property("board", &PhHandEyeCalibratorResource::getBoard,
+      .property("board", &PhHandEyeCalibratorResource::board,
                 &PhHandEyeCalibratorResource::setBoard)
       .meta(PhMeta::Description, "The board, standing still throughout.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("tracker", &PhHandEyeCalibratorResource::getTracker,
+      .property("tracker", &PhHandEyeCalibratorResource::tracker,
                 &PhHandEyeCalibratorResource::setTracker)
       .meta(PhMeta::Description,
             "The device that says where the carrier is: a tracked head. A "
             "script or a robot can hand poses in instead (captureAt).")
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("getPoseSensorListStr",
-              &PhHandEyeCalibratorResource::getPoseSensorListStr)
+      .method("poseSensorListStr",
+              &PhHandEyeCalibratorResource::poseSensorListStr)
       .property(
           "poseSensor",
-          [](const PhHandEyeCalibratorResource &c) {
-            return c.getPoseSensor();
-          },
+          [](const PhHandEyeCalibratorResource &c) { return c.poseSensor(); },
           [](PhHandEyeCalibratorResource &c, const std::string &v) {
             c.setPoseSensor(v);
           })
-      .meta("options_method", "getPoseSensorListStr")
+      .meta("options_method", "poseSensorListStr")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("minCorners", &PhHandEyeCalibratorResource::getMinCorners,
+      .property("minCorners", &PhHandEyeCalibratorResource::minCorners,
                 &PhHandEyeCalibratorResource::setMinCorners)
       .meta(PhMeta::Min, 4)
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("views", &PhHandEyeCalibratorResource::getViews,
+      .property("views", &PhHandEyeCalibratorResource::views,
                 &PhHandEyeCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("viewCount",
-                         &PhHandEyeCalibratorResource::getViewCount)
+      .readonly_property("viewCount", &PhHandEyeCalibratorResource::viewCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "capture")
-      .readonly_property("solution", &PhHandEyeCalibratorResource::getSolution)
+      .readonly_property("solution", &PhHandEyeCalibratorResource::solution)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhHandEyeCalibratorResource::capture)

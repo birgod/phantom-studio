@@ -40,18 +40,18 @@ phSyncParameterPorts(PhGraphNode &node, PhGraphPortDirection direction,
     return std::ranges::find(fixed, name) != fixed.end();
   };
   std::vector<std::string> kept;
-  for (auto *port : input ? node.getInputs() : node.getOutputs()) {
-    if (isFixed(port->getName()) || !port->drivesProperty().empty())
+  for (auto *port : input ? node.inputs() : node.outputs()) {
+    if (isFixed(port->name()) || !port->drivesProperty().empty())
       continue;
     const auto parameter =
-        std::ranges::find(parameters, port->getName(), &PhGraphParameter::name);
+        std::ranges::find(parameters, port->name(), &PhGraphParameter::name);
     // A pulse and a value are not wired to the same things.
     if (parameter != parameters.end() && parameter->isExec() == port->isExec())
       continue;
     if (parameter == parameters.end() &&
         (absent == PhAbsentPin::Keep ||
          (absent == PhAbsentPin::KeepWired && isWired(node, port))))
-      kept.push_back(port->getName());
+      kept.push_back(port->name());
     else
       node.removePort(port);
   }

@@ -426,7 +426,7 @@ PhViscaCameraResource::openCamera(std::string &why) {
   if (settings.transport == PhViscaTransport::Serial) {
     auto link = std::make_unique<SerialLink>();
     if (!serial)
-      serial = PhEngine::getInstance().findSubsystem<PhSerialServer>();
+      serial = PhEngine::instance().findSubsystem<PhSerialServer>();
     if (!link->open(serial, settings.serialPort, settings.baud, why))
       return nullptr;
     const std::string source =
@@ -463,26 +463,26 @@ void PhViscaCameraResource::setSerialServer(PhSerialServer *server) {
     restartDriver();                                                           \
     notifyPropertyChanged(property);                                           \
   }
-PH_VISCA_SETTING(PhViscaTransport, getTransport, setTransport, transport,
+PH_VISCA_SETTING(PhViscaTransport, transport, setTransport, transport,
                  "transport")
-PH_VISCA_SETTING(int, getPort, setPort, port, "port")
-PH_VISCA_SETTING(int, getBaud, setBaud, baud, "baud")
-PH_VISCA_SETTING(int, getAddress, setAddress, address, "address")
-PH_VISCA_SETTING(double, getPanUnitsPerDegree, setPanUnitsPerDegree,
+PH_VISCA_SETTING(int, port, setPort, port, "port")
+PH_VISCA_SETTING(int, baud, setBaud, baud, "baud")
+PH_VISCA_SETTING(int, address, setAddress, address, "address")
+PH_VISCA_SETTING(double, panUnitsPerDegree, setPanUnitsPerDegree,
                  panUnitsPerDegree, "panUnitsPerDegree")
-PH_VISCA_SETTING(double, getTiltUnitsPerDegree, setTiltUnitsPerDegree,
+PH_VISCA_SETTING(double, tiltUnitsPerDegree, setTiltUnitsPerDegree,
                  tiltUnitsPerDegree, "tiltUnitsPerDegree")
-PH_VISCA_SETTING(int, getZoomWide, setZoomWide, zoomWide, "zoomWide")
-PH_VISCA_SETTING(int, getZoomTele, setZoomTele, zoomTele, "zoomTele")
-PH_VISCA_SETTING(int, getFocusNear, setFocusNear, focusNear, "focusNear")
-PH_VISCA_SETTING(int, getFocusFar, setFocusFar, focusFar, "focusFar")
-PH_VISCA_SETTING(int, getIrisClosed, setIrisClosed, irisClosed, "irisClosed")
-PH_VISCA_SETTING(int, getIrisOpen, setIrisOpen, irisOpen, "irisOpen")
+PH_VISCA_SETTING(int, zoomWide, setZoomWide, zoomWide, "zoomWide")
+PH_VISCA_SETTING(int, zoomTele, setZoomTele, zoomTele, "zoomTele")
+PH_VISCA_SETTING(int, focusNear, setFocusNear, focusNear, "focusNear")
+PH_VISCA_SETTING(int, focusFar, setFocusFar, focusFar, "focusFar")
+PH_VISCA_SETTING(int, irisClosed, setIrisClosed, irisClosed, "irisClosed")
+PH_VISCA_SETTING(int, irisOpen, setIrisOpen, irisOpen, "irisOpen")
 #undef PH_VISCA_SETTING
 
 // The strings are returned by reference, so they are read without the lock:
 // only the asset's own thread writes them.
-const std::string &PhViscaCameraResource::getHost() const {
+const std::string &PhViscaCameraResource::host() const {
   return _impl->settings.host;
 }
 void PhViscaCameraResource::setHost(const std::string &host) {
@@ -495,7 +495,7 @@ void PhViscaCameraResource::setHost(const std::string &host) {
   restartDriver();
   notifyPropertyChanged("host");
 }
-const std::string &PhViscaCameraResource::getSerialPort() const {
+const std::string &PhViscaCameraResource::serialPort() const {
   return _impl->settings.serialPort;
 }
 void PhViscaCameraResource::setSerialPort(const std::string &path) {
@@ -523,64 +523,64 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "camera")
       .type_meta("label", std::string("VISCA Camera"))
-      .property("transport", &R::getTransport, &R::setTransport)
+      .property("transport", &R::transport, &R::setTransport)
       .meta(PhMeta::Description,
             "VISCA over IP (UDP, Sony's header), or bare on a serial line.")
       .property(
-          "host", [](const R &r) { return r.getHost(); },
+          "host", [](const R &r) { return r.host(); },
           [](R &r, const std::string &v) { r.setHost(v); })
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description, "The camera's address or name.")
-      .property("port", &R::getPort, &R::setPort)
+      .property("port", &R::port, &R::setPort)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description, "The camera's VISCA over IP port: 52381.")
       .property(
-          "serialPort", [](const R &r) { return r.getSerialPort(); },
+          "serialPort", [](const R &r) { return r.serialPort(); },
           [](R &r, const std::string &v) { r.setSerialPort(v); })
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kSerialTransport)
       .meta(PhMeta::Description, "The serial port the camera is on.")
-      .property("baud", &R::getBaud, &R::setBaud)
+      .property("baud", &R::baud, &R::setBaud)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kSerialTransport)
       .meta(PhMeta::Description, "The line's speed: 9600 for most cameras.")
-      .property("address", &R::getAddress, &R::setAddress)
+      .property("address", &R::address, &R::setAddress)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 7)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kSerialTransport)
       .meta(PhMeta::Description,
             "The camera's address on the line, 1 to 7 in a daisy chain.")
-      .property("panUnitsPerDegree", &R::getPanUnitsPerDegree,
+      .property("panUnitsPerDegree", &R::panUnitsPerDegree,
                 &R::setPanUnitsPerDegree)
       .meta(PhMeta::Description,
             "Pan position units in a degree: 51.2 for a BRC-X400. Negative "
             "if the head counts the other way.")
-      .property("tiltUnitsPerDegree", &R::getTiltUnitsPerDegree,
+      .property("tiltUnitsPerDegree", &R::tiltUnitsPerDegree,
                 &R::setTiltUnitsPerDegree)
       .meta(PhMeta::Description,
             "Tilt position units in a degree: 51.2 for a BRC-X400. Negative "
             "if the head counts the other way.")
-      .property("zoomWide", &R::getZoomWide, &R::setZoomWide)
+      .property("zoomWide", &R::zoomWide, &R::setZoomWide)
       .meta(PhMeta::Description, "The zoom position at the wide end: 0.")
-      .property("zoomTele", &R::getZoomTele, &R::setZoomTele)
+      .property("zoomTele", &R::zoomTele, &R::setZoomTele)
       .meta(PhMeta::Description,
             "The zoom position at the long end: 4000h (16384) for a BRC-X400's "
             "optical zoom.")
-      .property("focusNear", &R::getFocusNear, &R::setFocusNear)
+      .property("focusNear", &R::focusNear, &R::setFocusNear)
       .meta(PhMeta::Description,
             "The focus position at the near end: F000h (61440).")
-      .property("focusFar", &R::getFocusFar, &R::setFocusFar)
+      .property("focusFar", &R::focusFar, &R::setFocusFar)
       .meta(PhMeta::Description,
             "The focus position at infinity: 1000h (4096).")
-      .property("irisClosed", &R::getIrisClosed, &R::setIrisClosed)
+      .property("irisClosed", &R::irisClosed, &R::setIrisClosed)
       .meta(PhMeta::Description, "The iris position closed: 0.")
-      .property("irisOpen", &R::getIrisOpen, &R::setIrisOpen)
+      .property("irisOpen", &R::irisOpen, &R::setIrisOpen)
       .meta(PhMeta::Description,
             "The iris position fully open: 19h (25) for a BRC-X400 (F2.0).");
 }

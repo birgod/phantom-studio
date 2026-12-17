@@ -286,7 +286,7 @@ std::string PhPreviewServer::requestThumbnail(const PhAsset &asset, int size,
     // Drained by update() on the engine loop; shared-resource providers are
     // not safe on the worker.
     _impl->mainThreadJobs.push_back(std::move(job));
-    PhEngine::getInstance().wake();
+    PhEngine::instance().wake();
     return {};
   }
   _impl->jobs.push_back(std::move(job));
@@ -300,7 +300,7 @@ std::string PhPreviewServer::requestThumbnail(const PhAsset &asset, int size,
 
 std::shared_ptr<PhImage> PhPreviewServer::thumbnail(const std::string &ref,
                                                     int size) {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     throw std::runtime_error("asset server unavailable");
   const std::string base = PhSubAsset::ownerOf(ref);

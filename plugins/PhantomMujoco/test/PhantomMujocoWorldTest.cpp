@@ -550,18 +550,18 @@ TEST(PhantomMujocoWorldTest, ARefusedWorldIsNotCompiledAgainEveryFrame) {
 // rather than misread.
 TEST(PhantomMujocoWorldTest, ClampsLargeModelRuntimeSettings) {
   PhMujocoSettingsResource settings;
-  EXPECT_EQ(settings.getMemoryMegabytes(), 0);
-  EXPECT_EQ(settings.getThreadCount(), 0);
+  EXPECT_EQ(settings.memoryMegabytes(), 0);
+  EXPECT_EQ(settings.threadCount(), 0);
 
   settings.setMemoryMegabytes(-1);
   settings.setThreadCount(-1);
-  EXPECT_EQ(settings.getMemoryMegabytes(), 0);
-  EXPECT_EQ(settings.getThreadCount(), 0);
+  EXPECT_EQ(settings.memoryMegabytes(), 0);
+  EXPECT_EQ(settings.threadCount(), 0);
 
   settings.setMemoryMegabytes(5000);
   settings.setThreadCount(100);
-  EXPECT_EQ(settings.getMemoryMegabytes(), 4096);
-  EXPECT_EQ(settings.getThreadCount(), 64);
+  EXPECT_EQ(settings.memoryMegabytes(), 4096);
+  EXPECT_EQ(settings.threadCount(), 64);
 }
 
 TEST(PhantomMujocoWorldTest, AppliesItsOwnSettingsAndIgnoresForeignOnes) {

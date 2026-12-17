@@ -362,7 +362,7 @@ TEST(PhantomBulletPluginTest, AddsItsBackendWhichGoesWithIt) {
   plugin->finalize();
   EXPECT_EQ(providers.find<PhPhysicsProvider>("bullet"), nullptr);
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // A Wrench actuator pushes its body as the body's own frame says, turned as

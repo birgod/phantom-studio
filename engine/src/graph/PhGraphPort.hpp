@@ -49,7 +49,7 @@ public:
   bool allowsMultipleConnections() const;
   void setAllowsMultipleConnections(bool allows);
 
-  PhGraphNode *getNode() const;
+  PhGraphNode *node() const;
   void setNode(PhGraphNode *node);
 
   // The property of its node this input drives (PhGraphNode::exposeProperty),

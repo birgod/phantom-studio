@@ -71,11 +71,11 @@ void PhOllamaModelNode::setKeepAliveMinutes(int minutes) {
 
 std::shared_ptr<PhChatModel>
 PhOllamaModelNode::chatModel(std::string &error) const {
-  auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhAiServer>();
   auto ollama = std::dynamic_pointer_cast<PhOllamaProvider>(
       server ? server->getProvider(provider()) : nullptr);
   if (!ollama) {
-    error = getName() + ": Ollama is not available here";
+    error = name() + ": Ollama is not available here";
     return nullptr;
   }
   return std::make_shared<OllamaChatModel>(

@@ -33,11 +33,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -68,7 +68,7 @@ template <typename Device = PhSimulatedCameraResource> struct Stage {
         PhPrimitiveMesh3d::makeQuadGeometry(1.0f, 1.0f));
     quad->prepareGpuResources();
     auto *square =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Square"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Square"));
     square->transform().setPosition({-0.6f, 0.0f, 0.0f});
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(quad));
@@ -79,8 +79,7 @@ template <typename Device = PhSimulatedCameraResource> struct Stage {
     renderer->setMaterialAt(0, std::move(material));
     square->addComponent(std::move(renderer));
 
-    auto *eye =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+    auto *eye = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
     eye->transform().setPosition({0.0f, 0.0f, 3.0f});
     eye->transform().lookAt(PhVector3f::Zero());
     auto camera = std::make_shared<PhCameraComponent3d>();
@@ -106,13 +105,13 @@ TEST_F(PhSimulatedCameraRender, FilmsWhatTheNodesCameraSeesWhileItIsRead) {
 
   stage.scene.load();
   updateContent(stage.scene);
-  EXPECT_EQ(stage.film->getFrameCount(), 0) << "nobody reads it";
+  EXPECT_EQ(stage.film->frameCount(), 0) << "nobody reads it";
   EXPECT_FALSE(sensor->latest());
 
   stage.device->enable();
   ASSERT_TRUE(stage.device->isStreaming());
   updateContent(stage.scene);
-  ASSERT_EQ(stage.film->getFrameCount(), 1) << stage.film->getStatus().message;
+  ASSERT_EQ(stage.film->frameCount(), 1) << stage.film->status().message;
   const auto frame = sensor->latest();
   ASSERT_TRUE(frame && frame->image);
   ASSERT_EQ(frame->image->width(), 96);
@@ -148,9 +147,9 @@ TEST_F(PhSimulatedCameraRender, MeasuresDepthWhenTheDeviceHasADepthSensor) {
   stage.scene.load();
   stage.device->enable();
   updateContent(stage.scene);
-  ASSERT_EQ(stage.film->getFrameCount(), 1) << stage.film->getStatus().message;
+  ASSERT_EQ(stage.film->frameCount(), 1) << stage.film->status().message;
   const auto frame = depth->latest();
-  ASSERT_TRUE(frame && frame->depth) << stage.film->getStatus().message;
+  ASSERT_TRUE(frame && frame->depth) << stage.film->status().message;
   ASSERT_EQ(frame->depth->format(), PhImage::Format::R32F);
   ASSERT_EQ(frame->depth->width(), 96);
   ASSERT_EQ(frame->depth->height(), 64);

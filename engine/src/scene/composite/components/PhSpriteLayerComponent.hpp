@@ -33,7 +33,7 @@ public:
   PhSpriteLayerComponent &operator=(const PhSpriteLayerComponent &) = delete;
 
   void setTexture(PhRef<PhTextureResource> texture);
-  PhRef<PhTextureResource> getTexture() const;
+  PhRef<PhTextureResource> texture() const;
 
   void setFlipHorizontal(bool flip);
   void setFlipVertical(bool flip);
@@ -41,20 +41,20 @@ public:
   // What is trimmed off each edge of the picture (see PhTextureCrop2d). Only
   // what is drawn: the node keeps its size, so a crop without a matching resize
   // stretches what is left -- keeping the scale is the crop tool's job.
-  PhTextureCrop2d getCrop() const override;
+  PhTextureCrop2d crop() const override;
   void setCrop(const PhTextureCrop2d &crop) override;
   // Flat accessors for the property panel, one row per edge; the crop value
   // above stays what is stored.
-  float getCropLeft() const;
+  float cropLeft() const;
   void setCropLeft(float crop);
-  float getCropTop() const;
+  float cropTop() const;
   void setCropTop(float crop);
-  float getCropRight() const;
+  float cropRight() const;
   void setCropRight(float crop);
-  float getCropBottom() const;
+  float cropBottom() const;
   void setCropBottom(float crop);
 
-  PhTextureResource *texture() const override;
+  PhTextureResource *providedTexture() const override;
   bool flipHorizontal() const override;
   bool flipVertical() const override;
   PhRectf sourceRect() const override;

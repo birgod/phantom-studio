@@ -47,34 +47,34 @@ public:
   PhAzureKinectDeviceResource();
   ~PhAzureKinectDeviceResource() override;
 
-  PhAzureKinectInput getInput() const;
+  PhAzureKinectInput input() const;
   void setInput(PhAzureKinectInput input);
 
   // Recording. The .mkv, and whether it plays again from the start when it
   // ends.
-  std::string getRecordingPath() const;
+  std::string recordingPath() const;
   void setRecordingPath(const std::string &path);
-  bool getRecordingRepeat() const;
+  bool recordingRepeat() const;
   void setRecordingRepeat(bool repeat);
 
-  PhAzureKinectSync getSyncMode() const;
+  PhAzureKinectSync syncMode() const;
   void setSyncMode(PhAzureKinectSync mode);
   // How long after the master this camera captures, in microseconds. Several
   // cameras in one room are kept from seeing each other's lasers by at least
   // 160 apart.
-  int getSubordinateDelay() const;
+  int subordinateDelay() const;
   void setSubordinateDelay(int microseconds);
   // The white light on the front while it streams.
-  bool getStreamingLight() const;
+  bool streamingLight() const;
   void setStreamingLight(bool on);
 
-  bool getAutoExposure() const;
+  bool autoExposure() const;
   void setAutoExposure(bool automatic);
   // In microseconds, when not automatic. A rig keeps its colour cameras in step
   // only with this fixed and the same on each.
-  int getExposureTime() const;
+  int exposureTime() const;
   void setExposureTime(int microseconds);
-  PhAzureKinectPowerline getPowerline() const;
+  PhAzureKinectPowerline powerline() const;
   void setPowerline(PhAzureKinectPowerline frequency);
 
   // Let the SDK's log go. Called by the plugin before it is unloaded, once the

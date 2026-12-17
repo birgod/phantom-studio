@@ -132,8 +132,8 @@ std::string PhCompositeWindow::describe() const {
 }
 
 bool PhCompositeWindow::open() {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
 
   // A utility window: an output is part of the editor, not an application of
@@ -169,7 +169,7 @@ bool PhCompositeWindow::open() {
     _impl->clock = PhDisplayClock::forWindow(_impl->window.nativeWindow());
   }
 
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
   if (!device->claimWindow(_impl->window.nativeWindow())) {
     _impl->window.destroy();
     return false;
@@ -236,9 +236,9 @@ void PhCompositeWindow::close() {
   // a blank screen and then a blank rectangle.
   _impl->window.hide();
   if (_impl->claimed) {
-    if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-        gs && gs->getDevice())
-      gs->getDevice()->releaseWindow(_impl->window.nativeWindow());
+    if (auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+        gs && gs->device())
+      gs->device()->releaseWindow(_impl->window.nativeWindow());
     _impl->claimed = false;
   }
   _impl->window.destroy();
@@ -258,10 +258,10 @@ void PhCompositeWindow::present(PhOutputCompositor &compositor,
   _impl->delivered = false;
   if (!_impl->claimed)
     return;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
   auto cb = device->acquireCommandBuffer();
   if (!cb || !cb->isValid())
     return;

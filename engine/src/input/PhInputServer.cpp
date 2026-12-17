@@ -210,7 +210,7 @@ struct PhInputServer::Impl {
       pointerRecords.pop_front();
     // Routed on to the scenes by the main thread (PhPointerRouting); keys are
     // read from here by the scenes themselves.
-    PhEngine::getInstance().wake();
+    PhEngine::instance().wake();
   }
 
   void releasePointerLocked(uint8_t bits) {
@@ -602,7 +602,7 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
     record.dx = dx;
     record.dy = dy;
     std::string surface;
-    if (auto hit = PhEngine::getInstance()
+    if (auto hit = PhEngine::instance()
                        .getSubsystem<PhOutputServer>()
                        .locateWindowPoint(window, x, y)) {
       record.hasPosition = true;
@@ -621,7 +621,7 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
   case SDL_EVENT_QUIT:
     // SIGINT / SIGTERM, which SDL turns into this event. A front end that
     // runs the engine's loop stops (PhEngine::run); the editor runs its own.
-    PhEngine::getInstance().quit();
+    PhEngine::instance().quit();
     break;
   case SDL_EVENT_GAMEPAD_ADDED:
     _impl->openSdlPad(e.gdevice.which);
@@ -912,12 +912,12 @@ bool PhInputServer::isGlobalInputActive() const {
   return _impl->globalActive;
 }
 
-std::string PhInputServer::getGlobalInputStatus() const {
+std::string PhInputServer::globalInputStatus() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->globalStatus;
 }
 
-std::vector<std::string> PhInputServer::getGlobalInputDevices() const {
+std::vector<std::string> PhInputServer::globalInputDevices() const {
   std::lock_guard lock(_impl->globalMutex);
   return _impl->global ? _impl->global->deviceNames()
                        : std::vector<std::string>();
@@ -966,13 +966,13 @@ void PhInputServer::applySettings() {
 }
 
 void PhInputSettings::applied() {
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhInputServer>())
+  if (auto *server = PhEngine::instance().findSubsystem<PhInputServer>())
     server->applySettings();
 }
 
 // ── Gamepads ─────────────────────────────────────────────────────────────────
 
-std::vector<PhGamepadInfo> PhInputServer::getGamepads() const {
+std::vector<PhGamepadInfo> PhInputServer::gamepads() const {
   std::lock_guard lock(_impl->mutex);
   std::vector<PhGamepadInfo> infos;
   for (const auto &pad : _impl->pads)
@@ -1000,9 +1000,9 @@ bool PhInputServer::isGamepadButtonDown(uint32_t pad,
   return found && !found->silent && (found->buttons & phGamepadBit(button));
 }
 
-std::string PhInputServer::getGamepadListStr() const {
+std::string PhInputServer::gamepadListStr() const {
   std::string list;
-  for (const auto &info : getGamepads()) {
+  for (const auto &info : gamepads()) {
     if (list.find(info.name) != std::string::npos)
       continue;
     if (!list.empty())
@@ -1074,14 +1074,14 @@ uint32_t PhInputServer::connectVirtualGamepad(const std::string &name) {
   Impl::VirtualCommand command{PhGamepadEvent::Kind::Connected, id};
   command.name = name.empty() ? "Virtual Gamepad" : name;
   _impl->virtualCommands.push_back(std::move(command));
-  PhEngine::getInstance().wake();
+  PhEngine::instance().wake();
   return id;
 }
 
 void PhInputServer::disconnectVirtualGamepad(uint32_t pad) {
   std::lock_guard lock(_impl->mutex);
   _impl->virtualCommands.push_back({PhGamepadEvent::Kind::Disconnected, pad});
-  PhEngine::getInstance().wake();
+  PhEngine::instance().wake();
 }
 
 void PhInputServer::submitVirtualGamepad(
@@ -1092,7 +1092,7 @@ void PhInputServer::submitVirtualGamepad(
   command.axes = axes;
   command.buttons = buttons;
   _impl->virtualCommands.push_back(std::move(command));
-  PhEngine::getInstance().wake();
+  PhEngine::instance().wake();
 }
 
 void PhInputServer::submitVirtualGamepadReading(uint32_t pad,
@@ -1112,7 +1112,7 @@ void PhInputServer::submitVirtualGamepadMotion(uint32_t pad,
   command.accel = accel;
   command.gyro = gyro;
   _impl->virtualCommands.push_back(std::move(command));
-  PhEngine::getInstance().wake();
+  PhEngine::instance().wake();
 }
 
 PH_REGISTRATION {
@@ -1146,7 +1146,7 @@ PH_REGISTRATION {
       .meta(PhMeta::LocalOnly, true)
       .meta(PhMeta::Description,
             "Devices taken away from every other program while global input "
-            "runs (names as InputServer.getGlobalInputDevices lists them). A "
+            "runs (names as InputServer.globalInputDevices lists them). A "
             "grabbed keyboard types into nothing else.");
 
   // Keys and pointers are Internal: a script reads them, a remote caller
@@ -1162,11 +1162,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .method("isGlobalInputActive", &PhInputServer::isGlobalInputActive)
       .meta(PhMeta::ReadOnly, true)
-      .method("getGlobalInputStatus", &PhInputServer::getGlobalInputStatus)
+      .method("globalInputStatus", &PhInputServer::globalInputStatus)
       .meta(PhMeta::ReadOnly, true)
-      .method("getGlobalInputDevices", &PhInputServer::getGlobalInputDevices)
+      .method("globalInputDevices", &PhInputServer::globalInputDevices)
       .meta(PhMeta::ReadOnly, true)
-      .method("getGamepads", &PhInputServer::getGamepads)
+      .method("gamepads", &PhInputServer::gamepads)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "Connected gamepads, in the order they were connected. An id "
@@ -1177,7 +1177,7 @@ PH_REGISTRATION {
       .method("isGamepadButtonDown", &PhInputServer::isGamepadButtonDown)
       .params({"pad", "button"})
       .meta(PhMeta::ReadOnly, true)
-      .method("getGamepadListStr", &PhInputServer::getGamepadListStr)
+      .method("gamepadListStr", &PhInputServer::gamepadListStr)
       .meta(PhMeta::ReadOnly, true)
       .method("connectVirtualGamepad", &PhInputServer::connectVirtualGamepad)
       .params({"name"})

@@ -214,22 +214,22 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
     }
     PhMicrophoneResource *mic = in.get();
     if (mic)
-      channel = mic->getChannel();
-    owner->status().report(describe(mic));
+      channel = mic->channel();
+    owner->statusReporter().report(describe(mic));
   }
 
   PhDiagnostic describe(PhMicrophoneResource *mic) {
     if (!mic)
       return PhDiagnostic::info("Choose the input that carries the code.");
-    const auto info = server->getInput(mic->getId());
+    const auto info = server->getInput(mic->id());
     if (!info.open)
       return PhDiagnostic::warning(
-          std::format("Waiting for {}'s device.", mic->getName()));
+          std::format("Waiting for {}'s device.", mic->name()));
     std::lock_guard lock(statusMutex);
     if (sequence == 0)
       return PhDiagnostic::info(
-          std::format("Listening to {} on {}; no code heard yet.",
-                      mic->getName(), info.device));
+          std::format("Listening to {} on {}; no code heard yet.", mic->name(),
+                      info.device));
     if (!running)
       return PhDiagnostic::info(std::format("Stopped at {} ({}).",
                                             last.timecode.toString(),
@@ -240,7 +240,7 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
   }
 
   bool start(std::string &why) {
-    server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+    server = PhEngine::instance().findSubsystem<PhAudioServer>();
     if (!server) {
       why = "No audio.";
       return false;
@@ -260,8 +260,8 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
     starts.clear();
     lastLook = 0;
     if (PhMicrophoneResource *mic = in.get()) {
-      channel = mic->getChannel();
-      server->addInputListener(this, mic->getId());
+      channel = mic->channel();
+      server->addInputListener(this, mic->id());
     }
     return true;
   }
@@ -309,7 +309,7 @@ PhLtcReaderResource::openDriver(std::string &why) {
   return std::make_unique<LtcDriver>(*_impl);
 }
 
-PhRef<PhMicrophoneResource> PhLtcReaderResource::getInput() const {
+PhRef<PhMicrophoneResource> PhLtcReaderResource::input() const {
   std::lock_guard lock(_impl->settingsMutex);
   return _impl->input;
 }
@@ -325,7 +325,7 @@ void PhLtcReaderResource::setInput(PhRef<PhMicrophoneResource> input) {
   notifyPropertyChanged("input");
 }
 
-bool PhLtcReaderResource::getDetectRate() const { return _impl->detectRate; }
+bool PhLtcReaderResource::detectRate() const { return _impl->detectRate; }
 void PhLtcReaderResource::setDetectRate(bool detect) {
   if (_impl->detectRate == detect)
     return;
@@ -333,7 +333,7 @@ void PhLtcReaderResource::setDetectRate(bool detect) {
   notifyPropertyChanged("detectRate");
 }
 
-PhTimecodeRate PhLtcReaderResource::getRate() const { return _impl->rate; }
+PhTimecodeRate PhLtcReaderResource::rate() const { return _impl->rate; }
 void PhLtcReaderResource::setRate(PhTimecodeRate rate) {
   if (_impl->rate == rate)
     return;
@@ -341,7 +341,7 @@ void PhLtcReaderResource::setRate(PhTimecodeRate rate) {
   notifyPropertyChanged("rate");
 }
 
-double PhLtcReaderResource::getFreewheel() const { return _impl->freewheel; }
+double PhLtcReaderResource::freewheel() const { return _impl->freewheel; }
 void PhLtcReaderResource::setFreewheel(double seconds) {
   seconds = std::clamp(seconds, 0.05, 10.0);
   if (_impl->freewheel == seconds)
@@ -350,7 +350,7 @@ void PhLtcReaderResource::setFreewheel(double seconds) {
   notifyPropertyChanged("freewheel");
 }
 
-double PhLtcReaderResource::getLatency() const { return _impl->latency; }
+double PhLtcReaderResource::latency() const { return _impl->latency; }
 void PhLtcReaderResource::setLatency(double seconds) {
   seconds = std::clamp(seconds, 0.0, 1.0);
   if (_impl->latency == seconds)
@@ -359,12 +359,12 @@ void PhLtcReaderResource::setLatency(double seconds) {
   notifyPropertyChanged("latency");
 }
 
-std::string PhLtcReaderResource::getTimecode() const {
+std::string PhLtcReaderResource::timecode() const {
   std::lock_guard lock(_impl->statusMutex);
   return _impl->timecode;
 }
 
-double PhLtcReaderResource::getSpeed() const {
+double PhLtcReaderResource::speed() const {
   std::lock_guard lock(_impl->statusMutex);
   return _impl->speed;
 }
@@ -377,41 +377,41 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "clock")
       .type_meta("label", std::string("LTC Reader"))
-      .property("input", &PhLtcReaderResource::getInput,
+      .property("input", &PhLtcReaderResource::input,
                 &PhLtcReaderResource::setInput)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The audio input the timecode arrives on (its first channel). "
             "Listened to directly, so a Microphone node on the same input "
             "still hears all of it.")
-      .property("detectRate", &PhLtcReaderResource::getDetectRate,
+      .property("detectRate", &PhLtcReaderResource::detectRate,
                 &PhLtcReaderResource::setDetectRate)
       .meta(PhMeta::Description,
             "Take the rate from the code: what its labels count to, and "
             "whether it runs 1000/1001 slow. Off, Rate says.")
-      .property("rate", &PhLtcReaderResource::getRate,
+      .property("rate", &PhLtcReaderResource::rate,
                 &PhLtcReaderResource::setRate)
       .meta(PhMeta::EditorVisibleWhen, "detectRate")
       .meta(PhMeta::EditorVisibleEquals, false)
       .meta(PhMeta::Description,
             "The code's rate, when it is not detected: a code not run at "
             "real time cannot tell 29.97 from 30 non-drop.")
-      .property("freewheel", &PhLtcReaderResource::getFreewheel,
+      .property("freewheel", &PhLtcReaderResource::freewheel,
                 &PhLtcReaderResource::setFreewheel)
       .meta(PhMeta::Min, 0.05)
       .meta(PhMeta::Max, 10.0)
       .meta(PhMeta::Description,
             "Seconds without a frame before the code counts as stopped. A "
             "dropout shorter than this is counted across.")
-      .property("latency", &PhLtcReaderResource::getLatency,
+      .property("latency", &PhLtcReaderResource::latency,
                 &PhLtcReaderResource::setLatency)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "Seconds the input's sound reaches the computer late by: every "
             "frame is taken to have begun this much earlier.")
-      .readonly_property("timecode", &PhLtcReaderResource::getTimecode)
+      .readonly_property("timecode", &PhLtcReaderResource::timecode)
       .meta(PhMeta::Transient, true)
-      .readonly_property("speed", &PhLtcReaderResource::getSpeed)
+      .readonly_property("speed", &PhLtcReaderResource::speed)
       .meta(PhMeta::Transient, true);
 }

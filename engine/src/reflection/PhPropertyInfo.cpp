@@ -15,7 +15,7 @@ std::string propertyName(const std::string &name) {
 }
 
 std::string propertyTypeName(const PhTypeInfo *type) {
-  return type ? type->getName() : "<unknown>";
+  return type ? type->name() : "<unknown>";
 }
 } // namespace
 
@@ -113,7 +113,7 @@ PhPropertyResult PhPropertyInfo::trySetValue(void *object,
     return PhPropertyResult::fail(
         std::format("Property '{}' type mismatch: expected {}, got {}",
                     propertyName(_impl->name), propertyTypeName(_impl->type),
-                    value.getTypeInfo().name()));
+                    value.typeInfo().name()));
   } catch (const std::exception &e) {
     return PhPropertyResult::fail(std::format(
         "Property '{}' setter threw: {}", propertyName(_impl->name), e.what()));
@@ -124,10 +124,10 @@ PhPropertyResult PhPropertyInfo::trySetValue(void *object,
   }
 }
 
-const std::string &PhPropertyInfo::getName() const { return _impl->name; }
+const std::string &PhPropertyInfo::name() const { return _impl->name; }
 void PhPropertyInfo::setName(const std::string &name) { _impl->name = name; }
 
-PhTypeInfo *PhPropertyInfo::getType() const {
+PhTypeInfo *PhPropertyInfo::type() const {
   if (!_impl->type && _impl->typeId)
     _impl->type = PhTypeRegistry::getType(_impl->typeId);
   return _impl->type;
@@ -140,7 +140,7 @@ bool PhPropertyInfo::holdsAnything() const {
   return _impl->typeId && *_impl->typeId == typeid(PhVariant);
 }
 
-const std::function<PhVariant(void *)> &PhPropertyInfo::getGetter() const {
+const std::function<PhVariant(void *)> &PhPropertyInfo::getter() const {
   return _impl->getter;
 }
 void PhPropertyInfo::setGetter(std::function<PhVariant(void *)> func) {
@@ -148,7 +148,7 @@ void PhPropertyInfo::setGetter(std::function<PhVariant(void *)> func) {
 }
 
 const std::function<void(void *, const PhVariant &)> &
-PhPropertyInfo::getSetter() const {
+PhPropertyInfo::setter() const {
   return _impl->setter;
 }
 void PhPropertyInfo::setSetter(

@@ -24,125 +24,125 @@ public:
   PhDeformableComponent3d(const PhDeformableComponent3d &) = delete;
   PhDeformableComponent3d &operator=(const PhDeformableComponent3d &) = delete;
 
-  int getDimension() const;
+  int dimension() const;
   void setDimension(int dimension);
-  PhPhysicsDeformableDof getDof() const;
+  PhPhysicsDeformableDof dof() const;
   void setDof(PhPhysicsDeformableDof dof);
   // Interpolation cells along each axis of the bounding box.
-  PhVector3i getCellCount() const;
+  PhVector3i cellCount() const;
   void setCellCount(const PhVector3i &count);
   // The vertices keep to the plane the deformable is authored in.
-  bool getPlanar() const;
+  bool planar() const;
   void setPlanar(bool planar);
-  const std::vector<PhVector3f> &getVertices() const;
+  const std::vector<PhVector3f> &vertices() const;
   void setVertices(std::vector<PhVector3f> vertices);
   // Where the same vertices are at rest, for a deformable that starts out
   // deformed. Empty has it start at rest.
-  const std::vector<PhVector3f> &getRestVertices() const;
+  const std::vector<PhVector3f> &restVertices() const;
   void setRestVertices(std::vector<PhVector3f> vertices);
-  const std::vector<uint32_t> &getElements() const;
+  const std::vector<uint32_t> &elements() const;
   void setElements(std::vector<uint32_t> elements);
-  const std::vector<uint32_t> &getFixedVertices() const;
+  const std::vector<uint32_t> &fixedVertices() const;
   void setFixedVertices(std::vector<uint32_t> vertices);
-  const std::vector<PhPhysicsDeformablePin> &getPins() const;
+  const std::vector<PhPhysicsDeformablePin> &pins() const;
   void setPins(std::vector<PhPhysicsDeformablePin> pins);
   // Of the fixed and pinned vertices, the ones held by a constraint that can
   // give rather than welded in place.
-  const std::vector<uint32_t> &getSoftPins() const;
+  const std::vector<uint32_t> &softPins() const;
   void setSoftPins(std::vector<uint32_t> vertices);
-  const std::vector<PhPhysicsDeformableControlPin> &getControlPins() const;
+  const std::vector<PhPhysicsDeformableControlPin> &controlPins() const;
   void setControlPins(std::vector<PhPhysicsDeformableControlPin> pins);
   // Of the control pins, the ones held by a constraint that can give.
-  const std::vector<uint32_t> &getSoftControlPins() const;
+  const std::vector<uint32_t> &softControlPins() const;
   void setSoftControlPins(std::vector<uint32_t> controlPoints);
-  const std::vector<PhVector2f> &getTextureCoordinates() const;
+  const std::vector<PhVector2f> &textureCoordinates() const;
   void setTextureCoordinates(std::vector<PhVector2f> coordinates);
-  const std::vector<uint32_t> &getElementTextureCoordinates() const;
+  const std::vector<uint32_t> &elementTextureCoordinates() const;
   void setElementTextureCoordinates(std::vector<uint32_t> coordinates);
-  float getMass() const;
+  float mass() const;
   void setMass(float mass);
-  float getRadius() const;
+  float radius() const;
   void setRadius(float radius);
 
-  uint32_t getLayer() const;
+  uint32_t layer() const;
   void setLayer(uint32_t layer);
-  uint32_t getMask() const;
+  uint32_t mask() const;
   void setMask(uint32_t mask);
-  int getContactDimensions() const;
+  int contactDimensions() const;
   void setContactDimensions(int dimensions);
-  PhVector3f getFriction() const;
+  PhVector3f friction() const;
   void setFriction(const PhVector3f &friction);
-  std::array<float, 2> getContactSolref() const;
+  std::array<float, 2> contactSolref() const;
   void setContactSolref(const std::array<float, 2> &value);
-  std::array<float, 5> getContactSolimp() const;
+  std::array<float, 5> contactSolimp() const;
   void setContactSolimp(const std::array<float, 5> &value);
-  float getContactMargin() const;
+  float contactMargin() const;
   void setContactMargin(float margin);
-  float getContactGap() const;
+  float contactGap() const;
   void setContactGap(float gap);
-  int getContactPriority() const;
+  int contactPriority() const;
   void setContactPriority(int priority);
-  bool getInternalCollision() const;
+  bool internalCollision() const;
   void setInternalCollision(bool enabled);
   // Solve contact so that surfaces never pass through each other.
-  bool getIntersectionFreeContact() const;
+  bool intersectionFreeContact() const;
   void setIntersectionFreeContact(bool enabled);
   // The peak stress (N/m^2) with which the surface holds on to what it touches,
   // and the side of a 2D deformable that does. Needs intersectionFreeContact.
-  float getAdhesion() const;
+  float adhesion() const;
   void setAdhesion(float adhesion);
-  PhPhysicsDeformableSide getAdhesionSide() const;
+  PhPhysicsDeformableSide adhesionSide() const;
   void setAdhesionSide(PhPhysicsDeformableSide side);
-  PhPhysicsDeformableSelfCollision getSelfCollision() const;
+  PhPhysicsDeformableSelfCollision selfCollision() const;
   void setSelfCollision(PhPhysicsDeformableSelfCollision mode);
 
-  PhPhysicsDeformableEquality getEquality() const;
+  PhPhysicsDeformableEquality equality() const;
   void setEquality(PhPhysicsDeformableEquality equality);
-  std::array<float, 2> getEdgeSolref() const;
+  std::array<float, 2> edgeSolref() const;
   void setEdgeSolref(const std::array<float, 2> &value);
-  std::array<float, 2> getSoftPinSolref() const;
+  std::array<float, 2> softPinSolref() const;
   void setSoftPinSolref(const std::array<float, 2> &value);
-  std::array<float, 5> getSoftPinSolimp() const;
+  std::array<float, 5> softPinSolimp() const;
   void setSoftPinSolimp(const std::array<float, 5> &value);
-  std::array<float, 5> getEdgeSolimp() const;
+  std::array<float, 5> edgeSolimp() const;
   void setEdgeSolimp(const std::array<float, 5> &value);
-  float getEdgeStiffness() const;
+  float edgeStiffness() const;
   void setEdgeStiffness(float stiffness);
-  float getEdgeDamping() const;
+  float edgeDamping() const;
   void setEdgeDamping(float damping);
-  float getYoung() const;
+  float young() const;
   void setYoung(float young);
-  float getPoisson() const;
+  float poisson() const;
   void setPoisson(float poisson);
-  float getThickness() const;
+  float thickness() const;
   void setThickness(float thickness);
-  float getElasticDamping() const;
+  float elasticDamping() const;
   void setElasticDamping(float damping);
   // Damping on each free vertex's own motion.
-  float getVertexDamping() const;
+  float vertexDamping() const;
   void setVertexDamping(float damping);
-  PhPhysicsDeformableElastic2d getElastic2d() const;
+  PhPhysicsDeformableElastic2d elastic2d() const;
   void setElastic2d(PhPhysicsDeformableElastic2d mode);
-  PhPhysicsDeformableSection getSection() const;
+  PhPhysicsDeformableSection section() const;
   void setSection(PhPhysicsDeformableSection section);
-  PhVector2f getSectionSize() const;
+  PhVector2f sectionSize() const;
   void setSectionSize(const PhVector2f &size);
   // The shear modulus a 1D deformable twists with, or a 2D one shears in its
   // plane with; zero derives it from young and poisson.
-  float getShear() const;
+  float shear() const;
   void setShear(float shear);
   // The strain past which stretching (x) and bending (y) stay; zero keeps the
   // deformable elastic.
-  PhVector2f getYieldStrain() const;
+  PhVector2f yieldStrain() const;
   void setYieldStrain(const PhVector2f &strain);
 
   PhPhysicsDeformableDesc buildPhysicsDesc() const;
   void applyWorldVertices(const std::vector<PhVector3f> &vertices);
   void refreshRenderMesh();
   // The body as it is now: the mesh the node's mesh component draws in place
-  // of its own (PhMeshComponent3d::getDrawnMesh); null before there is one.
+  // of its own (PhMeshComponent3d::drawnMesh); null before there is one.
   // The mesh component keeps the mesh it was given, which is what is saved.
-  PhMesh3dResource *getDeformedMesh() const;
+  PhMesh3dResource *deformedMesh() const;
 
 protected:
   void onLoad() override;

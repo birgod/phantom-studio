@@ -198,11 +198,11 @@ class FakeLanguage : public PhScriptingLanguage {
 public:
   std::shared_ptr<FakeDomain> lastDomain;
 
-  const std::string &getName() override {
+  const std::string &name() override {
     static const std::string name = "fake";
     return name;
   }
-  const std::string &getExtension() override {
+  const std::string &extension() override {
     static const std::string extension = ".fake";
     return extension;
   }

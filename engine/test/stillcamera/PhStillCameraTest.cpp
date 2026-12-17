@@ -221,7 +221,7 @@ TEST(PhStillCameraResource, OffersItsSensorsAndServiceAndIsNoDeviceOfItsOwn) {
   EXPECT_TRUE(camera.findService<PhStillCameraAccess>());
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("StillCameraResource");
   ASSERT_NE(base, nullptr);
-  EXPECT_EQ(base->getConstructorCount(), 0u);
+  EXPECT_EQ(base->constructorCount(), 0u);
 }
 
 TEST(PhStillCameraResource, PublishesLiveViewWhileInUseAndClosesAfter) {
@@ -376,14 +376,14 @@ TEST(PhStillCameraResource, RetriesUntilTheCameraOpensAndSaysWhyItCannot) {
   camera.setLiveView(false);
   camera.enable();
   ASSERT_TRUE(waitFor(
-      [&] { return camera.getStatus().message == "held by another program"; }));
+      [&] { return camera.status().message == "held by another program"; }));
   EXPECT_FALSE(camera.isStreaming());
   {
     std::lock_guard<std::mutex> lock(body->mutex);
     body->openRefused = false;
   }
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }));
-  EXPECT_EQ(camera.getStatus().message, "Canon EOS 100D");
+  EXPECT_EQ(camera.status().message, "Canon EOS 100D");
   camera.disable();
 }
 
@@ -425,7 +425,7 @@ TEST(PhStillCameraResource, ACameraIsFoundOnAnotherPortByItsModel) {
   other.setLiveView(false);
   other.enable();
   ASSERT_TRUE(
-      waitFor([&] { return other.getStatus() != PhDiagnostic::notInUse(); }));
+      waitFor([&] { return other.status() != PhDiagnostic::notInUse(); }));
   EXPECT_FALSE(other.isStreaming());
   other.disable();
 }
@@ -441,7 +441,7 @@ TEST(PhStillCameraResource, TwoAssetsCannotDriveOneCamera) {
   ASSERT_TRUE(waitFor([&] { return a.isStreaming(); }));
   b.enable();
   ASSERT_TRUE(waitFor([&] {
-    return b.getStatus().message.find("another asset") != std::string::npos;
+    return b.status().message.find("another asset") != std::string::npos;
   }));
   EXPECT_FALSE(b.isStreaming());
   // Let go of it, and the other takes it.
@@ -470,9 +470,9 @@ TEST(PhStillCameraResource,
   }));
   // The dropdown comes from the body once it is open.
   ASSERT_TRUE(waitFor([&] {
-    return camera.getIsoListStr().find("\n400\t400") != std::string::npos;
+    return camera.isoListStr().find("\n400\t400") != std::string::npos;
   }));
-  EXPECT_NE(camera.getIsoListStr().find("(200)"), std::string::npos);
+  EXPECT_NE(camera.isoListStr().find("(200)"), std::string::npos);
   camera.disable();
 }
 
@@ -505,7 +505,7 @@ TEST(PhStillCameraResource, AValueTheDialRefusesWaitsForTheDial) {
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }));
   ASSERT_TRUE(waitFor([&] {
-    return camera.getApertureListStr().find("not available now") !=
+    return camera.apertureListStr().find("not available now") !=
            std::string::npos;
   }));
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -537,7 +537,7 @@ TEST(PhStillCameraResource, AnyControlCanBeSetOnceAndIsListed) {
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }));
   EXPECT_FALSE(camera.setControl("imageformat", "nonsense"));
   EXPECT_TRUE(camera.setControl("imageformat", "S1"));
-  const auto controls = camera.getControls();
+  const auto controls = camera.controls();
   auto it =
       std::ranges::find(controls, "imageformat", &PhStillCameraControl::name);
   ASSERT_NE(it, controls.end());
@@ -548,12 +548,10 @@ TEST(PhStillCameraResource, AnyControlCanBeSetOnceAndIsListed) {
 TEST(PhStillCameraResource, AListedCameraIsNamedAndAMissingOneStaysListed) {
   auto body = std::make_shared<Body>();
   FakeCameraResource camera(body);
-  EXPECT_NE(
-      camera.getCameraListStr().find("Canon EOS 100D@3-7\tCanon EOS 100D"),
-      std::string::npos);
-  camera.setCamera("Nikon D750@1-1");
-  EXPECT_NE(camera.getCameraListStr().find("(not connected)"),
+  EXPECT_NE(camera.cameraListStr().find("Canon EOS 100D@3-7\tCanon EOS 100D"),
             std::string::npos);
+  camera.setCamera("Nikon D750@1-1");
+  EXPECT_NE(camera.cameraListStr().find("(not connected)"), std::string::npos);
 }
 
 TEST(PhStillCameraResource, StopAllStopsWhatItPicks) {
@@ -587,8 +585,8 @@ TEST(PhStillCaptureNode, AnUnwiredNodeSaysSo) {
   PhStillCaptureNode node;
   node.loadNode();
   node.startNode();
-  auto ins = node.getInputs();
-  auto outs = node.getOutputs();
+  auto ins = node.inputs();
+  auto outs = node.outputs();
   const uint64_t failed = outs[4]->revision();
   ins[0]->receivePulse();
   node.process();
@@ -612,8 +610,8 @@ TEST(PhStillCaptureNode, ShootsOnThePulseAndFiresDone) {
   node.startNode();
   ASSERT_TRUE(waitFor([&] { return camera->isStreaming(); }));
 
-  auto ins = node.getInputs();
-  auto outs = node.getOutputs();
+  auto ins = node.inputs();
+  auto outs = node.outputs();
   node.process();
   EXPECT_EQ(body->captures, 0); // no pulse, no picture
   const uint64_t done = outs[3]->revision();
@@ -657,7 +655,7 @@ TEST(PhStillCaptureNode, FocusesFirstWhenBothArriveTogether) {
   node.loadNode();
   node.startNode();
   ASSERT_TRUE(waitFor([&] { return camera->isStreaming(); }));
-  auto ins = node.getInputs();
+  auto ins = node.inputs();
   node.process();
 
   ins[0]->receivePulse();

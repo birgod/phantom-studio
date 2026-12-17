@@ -47,7 +47,7 @@ public:
   PhEdgeBlendLayerComponent &
   operator=(const PhEdgeBlendLayerComponent &) = delete;
 
-  const PhEdgeBlend &getBlend() const;
+  const PhEdgeBlend &blend() const;
   void setBlend(const PhEdgeBlend &blend);
 
   // Flat accessors for the property panel. It resolves an editor by type name
@@ -58,22 +58,22 @@ public:
   // Widths are fractions of this node's rect, so the band moves and scales with
   // it. Gamma shapes the ramp; the pair of overlapping ramps only sums to one
   // when both sides use the same one.
-  float getWidthLeft() const;
+  float widthLeft() const;
   void setWidthLeft(float width);
-  float getWidthRight() const;
+  float widthRight() const;
   void setWidthRight(float width);
-  float getWidthTop() const;
+  float widthTop() const;
   void setWidthTop(float width);
-  float getWidthBottom() const;
+  float widthBottom() const;
   void setWidthBottom(float width);
 
-  float getGammaLeft() const;
+  float gammaLeft() const;
   void setGammaLeft(float gamma);
-  float getGammaRight() const;
+  float gammaRight() const;
   void setGammaRight(float gamma);
-  float getGammaTop() const;
+  float gammaTop() const;
   void setGammaTop(float gamma);
-  float getGammaBottom() const;
+  float gammaBottom() const;
   void setGammaBottom(float gamma);
 
   // PhShapeProvider2d / PhMaterialProvider2d.

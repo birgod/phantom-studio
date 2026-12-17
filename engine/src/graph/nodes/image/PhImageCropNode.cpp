@@ -54,8 +54,8 @@ void PhImageCropNode::setHeight(int height) {
 }
 
 void PhImageCropNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   std::shared_ptr<PhImage> src =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
   std::shared_ptr<PhImage> out =

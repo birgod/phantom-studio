@@ -27,7 +27,7 @@ PhSolidColorLayerComponent::PhSolidColorLayerComponent()
     : _impl(std::make_unique<Impl>()) {}
 PhSolidColorLayerComponent::~PhSolidColorLayerComponent() = default;
 
-PhColor PhSolidColorLayerComponent::getColor() const {
+PhColor PhSolidColorLayerComponent::color() const {
   return _impl->material.color;
 }
 
@@ -52,6 +52,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhMaterialProvider2d::Role))
-      .property("color", &PhSolidColorLayerComponent::getColor,
+      .property("color", &PhSolidColorLayerComponent::color,
                 &PhSolidColorLayerComponent::setColor);
 }

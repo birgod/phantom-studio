@@ -12,7 +12,7 @@
 TEST(PhJetsonHeaderResource, IsANewPinHeaderAsset) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("JetsonHeaderResource");
   ASSERT_NE(type, nullptr);
-  EXPECT_EQ(type->getConstructorCount(), 1u);
+  EXPECT_EQ(type->constructorCount(), 1u);
 }
 
 TEST(PhJetsonHeaderResource, ExposesHeaderPins) {

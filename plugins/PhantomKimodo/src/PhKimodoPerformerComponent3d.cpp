@@ -171,7 +171,7 @@ void PhKimodoPerformerComponent3d::joinAll() {
       worker.join();
 }
 
-const std::string &PhKimodoPerformerComponent3d::getPrompt() const {
+const std::string &PhKimodoPerformerComponent3d::prompt() const {
   return _impl->prompt;
 }
 void PhKimodoPerformerComponent3d::setPrompt(const std::string &prompt) {
@@ -183,7 +183,7 @@ void PhKimodoPerformerComponent3d::setPrompt(const std::string &prompt) {
     perform(prompt);
 }
 
-const std::string &PhKimodoPerformerComponent3d::getIdlePrompt() const {
+const std::string &PhKimodoPerformerComponent3d::idlePrompt() const {
   return _impl->idlePrompt;
 }
 void PhKimodoPerformerComponent3d::setIdlePrompt(const std::string &prompt) {
@@ -194,9 +194,7 @@ void PhKimodoPerformerComponent3d::setIdlePrompt(const std::string &prompt) {
   notifyPropertyChanged("idlePrompt");
 }
 
-double PhKimodoPerformerComponent3d::getSeconds() const {
-  return _impl->seconds;
-}
+double PhKimodoPerformerComponent3d::seconds() const { return _impl->seconds; }
 void PhKimodoPerformerComponent3d::setSeconds(double seconds) {
   seconds = std::clamp(seconds, 1.0, PhKimodoRuntime::kMaxSegmentSeconds);
   if (_impl->seconds == seconds)
@@ -206,7 +204,7 @@ void PhKimodoPerformerComponent3d::setSeconds(double seconds) {
   notifyPropertyChanged("seconds");
 }
 
-int PhKimodoPerformerComponent3d::getDiffusionSteps() const {
+int PhKimodoPerformerComponent3d::diffusionSteps() const {
   return _impl->diffusionSteps;
 }
 void PhKimodoPerformerComponent3d::setDiffusionSteps(int steps) {
@@ -218,7 +216,7 @@ void PhKimodoPerformerComponent3d::setDiffusionSteps(int steps) {
   notifyPropertyChanged("diffusionSteps");
 }
 
-double PhKimodoPerformerComponent3d::getLead() const { return _impl->lead; }
+double PhKimodoPerformerComponent3d::lead() const { return _impl->lead; }
 void PhKimodoPerformerComponent3d::setLead(double seconds) {
   seconds = std::clamp(seconds, 0.0, 30.0);
   if (_impl->lead == seconds)
@@ -228,7 +226,7 @@ void PhKimodoPerformerComponent3d::setLead(double seconds) {
   notifyPropertyChanged("lead");
 }
 
-int PhKimodoPerformerComponent3d::getSeed() const { return _impl->seed; }
+int PhKimodoPerformerComponent3d::seed() const { return _impl->seed; }
 void PhKimodoPerformerComponent3d::setSeed(int seed) {
   seed = std::max(0, seed);
   if (_impl->seed == seed)
@@ -256,12 +254,12 @@ void PhKimodoPerformerComponent3d::clearQueue() {
   notifyPropertyChanged("queued");
 }
 
-int PhKimodoPerformerComponent3d::getQueued() const {
+int PhKimodoPerformerComponent3d::queued() const {
   const std::lock_guard lock(_impl->shared->mutex);
   return static_cast<int>(_impl->shared->queue.size());
 }
 
-PhDiagnostic PhKimodoPerformerComponent3d::getStatus() const {
+PhDiagnostic PhKimodoPerformerComponent3d::status() const {
   const std::lock_guard lock(_impl->shared->mutex);
   return _impl->shared->status;
 }
@@ -292,7 +290,7 @@ void PhKimodoPerformerComponent3d::onStop() {
 }
 
 void PhKimodoPerformerComponent3d::onUpdate(double deltaTime) {
-  PhNode3d *figure = getNode();
+  PhNode3d *figure = node();
   if (!figure)
     return;
   {
@@ -336,33 +334,32 @@ PH_REGISTRATION {
                  "each prompt is the next part, continuing from where the "
                  "motion is. Put it on a figure made from a Kimodo motion and "
                  "retarget a character onto that figure.")
-      .property("prompt", &PhKimodoPerformerComponent3d::getPrompt,
+      .property("prompt", &PhKimodoPerformerComponent3d::prompt,
                 &PhKimodoPerformerComponent3d::setPrompt)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Write a prompt to perform it next (a graph's Set Property, from "
             "an LLM's answer, say). In English.")
-      .property("idlePrompt", &PhKimodoPerformerComponent3d::getIdlePrompt,
+      .property("idlePrompt", &PhKimodoPerformerComponent3d::idlePrompt,
                 &PhKimodoPerformerComponent3d::setIdlePrompt)
       .meta(PhMeta::Description,
             "What the figure does while no prompt waits. Empty: it holds its "
             "last pose.")
-      .property("seconds", &PhKimodoPerformerComponent3d::getSeconds,
+      .property("seconds", &PhKimodoPerformerComponent3d::seconds,
                 &PhKimodoPerformerComponent3d::setSeconds)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 10.0)
       .meta(PhMeta::Description,
             "How long each part is: shorter answers sooner, longer looks "
             "steadier.")
-      .property("diffusionSteps",
-                &PhKimodoPerformerComponent3d::getDiffusionSteps,
+      .property("diffusionSteps", &PhKimodoPerformerComponent3d::diffusionSteps,
                 &PhKimodoPerformerComponent3d::setDiffusionSteps)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 200)
       .meta(PhMeta::Description,
             "Denoising steps per part: fewer keeps up better, more is finer. "
             "0: the Kimodo settings'.")
-      .property("lead", &PhKimodoPerformerComponent3d::getLead,
+      .property("lead", &PhKimodoPerformerComponent3d::lead,
                 &PhKimodoPerformerComponent3d::setLead)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 30.0)
@@ -370,15 +367,15 @@ PH_REGISTRATION {
             "How far ahead of playing the next part starts being generated, "
             "in seconds of motion. Further keeps a slow GPU from stopping, "
             "and a new prompt waits behind more.")
-      .property("seed", &PhKimodoPerformerComponent3d::getSeed,
+      .property("seed", &PhKimodoPerformerComponent3d::seed,
                 &PhKimodoPerformerComponent3d::setSeed)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "Where the parts' seeds start: the same prompts from the same "
             "seed make the same performance.")
-      .readonly_property("queued", &PhKimodoPerformerComponent3d::getQueued)
+      .readonly_property("queued", &PhKimodoPerformerComponent3d::queued)
       .meta(PhMeta::Transient, true)
-      .readonly_property("status", &PhKimodoPerformerComponent3d::getStatus)
+      .readonly_property("status", &PhKimodoPerformerComponent3d::status)
       .meta(PhMeta::Transient, true)
       .method("perform", &PhKimodoPerformerComponent3d::perform)
       .meta(PhMeta::Description, "Performs `prompt` after those waiting.")

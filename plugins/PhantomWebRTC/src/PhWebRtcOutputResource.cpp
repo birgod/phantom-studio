@@ -37,7 +37,7 @@ PhWebRtcOutputResource::createTarget(const PhOutputBinding &binding) {
   settings.minBitrate = std::min(settings.bitrate, 300000);
   settings.ice.iceServers = splitList(_iceServers);
   return std::make_unique<PhWebRtcOutputTarget>(
-      getStreamName(), static_cast<uint16_t>(_port), std::move(settings));
+      streamName(), static_cast<uint16_t>(_port), std::move(settings));
 }
 
 void PhWebRtcOutputResource::setStreamName(const std::string &name) {
@@ -47,8 +47,8 @@ void PhWebRtcOutputResource::setStreamName(const std::string &name) {
   invalidateTarget();
 }
 
-std::string PhWebRtcOutputResource::getStreamName() const {
-  return _streamName.empty() ? getName() : _streamName;
+std::string PhWebRtcOutputResource::streamName() const {
+  return _streamName.empty() ? name() : _streamName;
 }
 
 void PhWebRtcOutputResource::setResolution(const PhVector2i &resolution) {
@@ -81,9 +81,9 @@ void PhWebRtcOutputResource::setIceServers(const std::string &servers) {
   invalidateTarget();
 }
 
-std::string PhWebRtcOutputResource::getUrl() const {
+std::string PhWebRtcOutputResource::url() const {
   return "http://localhost:" + std::to_string(_port) +
-         PhWebRtcServer::path(PhWebRtcServer::Kind::Whep, getStreamName());
+         PhWebRtcServer::path(PhWebRtcServer::Kind::Whep, streamName());
 }
 
 PH_REGISTRATION {
@@ -93,15 +93,15 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "broadcast")
       .type_meta(PhMeta::AssetColor, "#4fc1ff")
-      .property("streamName", &PhWebRtcOutputResource::getStreamName,
+      .property("streamName", &PhWebRtcOutputResource::streamName,
                 &PhWebRtcOutputResource::setStreamName)
-      .property("resolution", &PhWebRtcOutputResource::getResolution,
+      .property("resolution", &PhWebRtcOutputResource::resolution,
                 &PhWebRtcOutputResource::setResolution)
-      .property("bitrate", &PhWebRtcOutputResource::getBitrate,
+      .property("bitrate", &PhWebRtcOutputResource::bitrate,
                 &PhWebRtcOutputResource::setBitrate)
-      .property("port", &PhWebRtcOutputResource::getPort,
+      .property("port", &PhWebRtcOutputResource::port,
                 &PhWebRtcOutputResource::setPort)
-      .property("iceServers", &PhWebRtcOutputResource::getIceServers,
+      .property("iceServers", &PhWebRtcOutputResource::iceServers,
                 &PhWebRtcOutputResource::setIceServers)
-      .readonly_property("url", &PhWebRtcOutputResource::getUrl);
+      .readonly_property("url", &PhWebRtcOutputResource::url);
 }

@@ -44,36 +44,36 @@ public:
   operator=(const PhLegOdometryComponent3d &) = delete;
 
   // Whose actuators report the joints: the robot's device.
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
 
   // The body IMU, and which of its IMU sensors (empty: the first).
-  PhRef<PhSensorSourceResource> getImu() const;
+  PhRef<PhSensorSourceResource> imu() const;
   void setImu(PhRef<PhSensorSourceResource> imu);
-  const std::string &getImuSensor() const;
+  const std::string &imuSensor() const;
   void setImuSensor(const std::string &name);
-  std::string getImuSensorListStr() const;
+  std::string imuSensorListStr() const;
 
   // Where to publish: an Odometry asset (or anything with a Pose sensor).
-  PhRef<PhSensorSourceResource> getOutput() const;
+  PhRef<PhSensorSourceResource> output() const;
   void setOutput(PhRef<PhSensorSourceResource> output);
 
   // The link the IMU is on and the pose is of, and the feet, by name
   // (spaces between).
-  const std::string &getBaseLink() const;
+  const std::string &baseLink() const;
   void setBaseLink(const std::string &name);
-  const std::string &getFeet() const;
+  const std::string &feet() const;
   void setFeet(const std::string &names);
 
   // How far above the lowest foot another still counts as standing, m.
-  double getContactBand() const;
+  double contactBand() const;
   void setContactBand(double band);
   // How fast a foot may move against the lowest standing one and still count
   // as standing, m/s.
-  double getSlipSpeed() const;
+  double slipSpeed() const;
   void setSlipSpeed(double speed);
   // The radius of a round foot about the foot link's origin, m: it rolls.
-  double getFootRadius() const;
+  double footRadius() const;
   void setFootRadius(double radius);
 
   // Starts again from here: the pose back to zero.
@@ -82,11 +82,11 @@ public:
   // The last pose published, in ROS axes (x forward, y left, z up), the
   // heading in degrees, and what it took: the feet standing, the distance
   // walked.
-  PhVector3f getPosition() const;
-  double getYaw() const;
-  int getStance() const;
-  double getTravelled() const;
-  PhDiagnostic getStatus() const;
+  PhVector3f position() const;
+  double yaw() const;
+  int stance() const;
+  double travelled() const;
+  PhDiagnostic status() const;
 
 protected:
   void onStart() override;

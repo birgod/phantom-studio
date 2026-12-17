@@ -19,8 +19,7 @@
 QList<QPair<QString, QString>> phScriptLanguageChoices() {
   QList<QPair<QString, QString>> choices;
   auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
-  for (const PhScriptLanguageInfo &info :
-       scripting.getRegisteredLanguageInfos()) {
+  for (const PhScriptLanguageInfo &info : scripting.registeredLanguageInfos()) {
     const QString label = QString::fromStdString(
         info.displayName.empty() ? info.name : info.displayName);
     choices.append({label, QString::fromStdString(info.extension)});

@@ -70,7 +70,7 @@ public:
 
   // The project's graphs, for whoever is to choose one: {graph, name,
   // execution, description, inputs, outputs}. The engine's thread.
-  std::vector<PhVariant> getGraphs() const;
+  std::vector<PhVariant> graphs() const;
 
   // One without an id when it is unknown, or forgotten since: the last few
   // hundred are kept.

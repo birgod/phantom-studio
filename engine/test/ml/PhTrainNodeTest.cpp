@@ -78,27 +78,26 @@ TEST(PhTrainNode, TrainsAndSavesModel) {
 
     float feats[4] = {0.0f, 1.0f, 2.0f, 3.0f};
     float labs[2] = {0.0f, 1.0f};
-    node.getInputs()[1]->setValue(
-        PhVariant(PhTensor::fromFloats({2, 2}, feats)));
-    node.getInputs()[2]->setValue(PhVariant(PhTensor::fromFloats({2}, labs)));
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+    node.inputs()[1]->setValue(PhVariant(PhTensor::fromFloats({2, 2}, feats)));
+    node.inputs()[2]->setValue(PhVariant(PhTensor::fromFloats({2}, labs)));
+    node.inputs()[0]->setValue(PhVariant(std::string("go")));
 
     std::string modelPath;
     ASSERT_TRUE(driveUntil(node, [&] {
-      modelPath = node.getOutputs()[0]->value().toString();
+      modelPath = node.outputs()[0]->value().toString();
       return !modelPath.empty();
     }));
 
     EXPECT_EQ(modelPath, path);
     // Final metric was the last reported loss (1.0 / iterations).
-    EXPECT_NEAR(node.getOutputs()[1]->value().toDouble(), 1.0 / 5, 1e-9);
+    EXPECT_NEAR(node.outputs()[1]->value().toDouble(), 1.0 / 5, 1e-9);
 
     std::ifstream check(path);
     EXPECT_TRUE(check.good()); // model file was written
   }
 
   std::remove(path.c_str());
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 TEST(PhTrainNode, ErrorsWhenBackendMissing) {
@@ -109,18 +108,17 @@ TEST(PhTrainNode, ErrorsWhenBackendMissing) {
     node.setBackend("does-not-exist");
     float feats[2] = {1.0f, 2.0f};
     float labs[1] = {1.0f};
-    node.getInputs()[1]->setValue(
-        PhVariant(PhTensor::fromFloats({1, 2}, feats)));
-    node.getInputs()[2]->setValue(PhVariant(PhTensor::fromFloats({1}, labs)));
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+    node.inputs()[1]->setValue(PhVariant(PhTensor::fromFloats({1, 2}, feats)));
+    node.inputs()[2]->setValue(PhVariant(PhTensor::fromFloats({1}, labs)));
+    node.inputs()[0]->setValue(PhVariant(std::string("go")));
 
     std::string error;
     ASSERT_TRUE(driveUntil(node, [&] {
-      error = node.getOutputs()[2]->value().toString();
+      error = node.outputs()[2]->value().toString();
       return !error.empty();
     }));
     EXPECT_NE(error.find("backend not found"), std::string::npos);
   }
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

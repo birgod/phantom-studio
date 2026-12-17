@@ -74,19 +74,19 @@ PhCvBlobsNode::~PhCvBlobsNode() = default;
     _impl->member = value;                                                     \
     notifyPropertyChanged(name);                                               \
   }
-PH_BLOB_FIELD(float, getThreshold, setThreshold, threshold, "threshold",
+PH_BLOB_FIELD(float, threshold, setThreshold, threshold, "threshold",
               std::clamp(value, 0.0f, 255.0f))
-PH_BLOB_FIELD(bool, getAutomatic, setAutomatic, automatic, "automatic", value)
-PH_BLOB_FIELD(bool, getInvert, setInvert, invert, "invert", value)
-PH_BLOB_FIELD(float, getBlur, setBlur, blur, "blur",
+PH_BLOB_FIELD(bool, automatic, setAutomatic, automatic, "automatic", value)
+PH_BLOB_FIELD(bool, invert, setInvert, invert, "invert", value)
+PH_BLOB_FIELD(float, blur, setBlur, blur, "blur",
               std::clamp(value, 0.0f, 50.0f))
-PH_BLOB_FIELD(float, getMinArea, setMinArea, minArea, "minArea",
+PH_BLOB_FIELD(float, minArea, setMinArea, minArea, "minArea",
               std::max(value, 0.0f))
-PH_BLOB_FIELD(float, getMaxArea, setMaxArea, maxArea, "maxArea",
+PH_BLOB_FIELD(float, maxArea, setMaxArea, maxArea, "maxArea",
               std::max(value, 0.0f))
-PH_BLOB_FIELD(float, getMinRoundness, setMinRoundness, minRoundness,
+PH_BLOB_FIELD(float, minRoundness, setMinRoundness, minRoundness,
               "minRoundness", std::clamp(value, 0.0f, 1.0f))
-PH_BLOB_FIELD(int, getMaxBlobs, setMaxBlobs, maxBlobs, "maxBlobs",
+PH_BLOB_FIELD(int, maxBlobs, setMaxBlobs, maxBlobs, "maxBlobs",
               std::clamp(value, 1, 10000))
 #undef PH_BLOB_FIELD
 
@@ -206,7 +206,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Find Blobs"))
-      .property("threshold", &PhCvBlobsNode::getThreshold,
+      .property("threshold", &PhCvBlobsNode::threshold,
                 &PhCvBlobsNode::setThreshold)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 255.0f)
@@ -214,37 +214,35 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, false)
       .meta(PhMeta::Description,
             "How bright a pixel has to be to be in a blob, 0 to 255.")
-      .property("automatic", &PhCvBlobsNode::getAutomatic,
+      .property("automatic", &PhCvBlobsNode::automatic,
                 &PhCvBlobsNode::setAutomatic)
       .meta(PhMeta::Description,
             "Choose the threshold from each picture (Otsu's): for a scene "
             "whose light changes.")
-      .property("invert", &PhCvBlobsNode::getInvert, &PhCvBlobsNode::setInvert)
+      .property("invert", &PhCvBlobsNode::invert, &PhCvBlobsNode::setInvert)
       .meta(PhMeta::Description, "Dark patches on a light ground.")
-      .property("blur", &PhCvBlobsNode::getBlur, &PhCvBlobsNode::setBlur)
+      .property("blur", &PhCvBlobsNode::blur, &PhCvBlobsNode::setBlur)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 50.0f)
       .meta(PhMeta::Description,
             "Pixels of blur first, so that noise does not break a blob up. 0: "
             "none.")
-      .property("minArea", &PhCvBlobsNode::getMinArea,
-                &PhCvBlobsNode::setMinArea)
+      .property("minArea", &PhCvBlobsNode::minArea, &PhCvBlobsNode::setMinArea)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description, "Pixels: anything smaller is noise.")
-      .property("maxArea", &PhCvBlobsNode::getMaxArea,
-                &PhCvBlobsNode::setMaxArea)
+      .property("maxArea", &PhCvBlobsNode::maxArea, &PhCvBlobsNode::setMaxArea)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Pixels: anything larger is not a thing (the light itself). 0: no "
             "bound.")
-      .property("minRoundness", &PhCvBlobsNode::getMinRoundness,
+      .property("minRoundness", &PhCvBlobsNode::minRoundness,
                 &PhCvBlobsNode::setMinRoundness)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 1.0f)
       .meta(PhMeta::Description,
             "How much of the circle round it a blob must fill, 0..1: a ball "
             "about 0.8, an arc or a bar far less. 0 keeps every shape.")
-      .property("maxBlobs", &PhCvBlobsNode::getMaxBlobs,
+      .property("maxBlobs", &PhCvBlobsNode::maxBlobs,
                 &PhCvBlobsNode::setMaxBlobs)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description, "The most to give, the largest first.");

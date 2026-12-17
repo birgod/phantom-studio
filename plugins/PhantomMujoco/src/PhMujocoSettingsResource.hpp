@@ -22,59 +22,59 @@ public:
   operator=(const PhMujocoSettingsResource &) = delete;
 
   // mjtIntegrator: 0 Euler, 1 RK4, 2 implicit, 3 implicitfast, 4 discrete.
-  int getIntegrator() const;
+  int integrator() const;
   void setIntegrator(int integrator);
 
   // mjtSolver: 0 PGS, 1 CG, 2 Newton.
-  int getSolver() const;
+  int solver() const;
   void setSolver(int solver);
 
   // mjtCone: 0 pyramidal, 1 elliptic.
-  int getCone() const;
+  int cone() const;
   void setCone(int cone);
 
   // How equal-priority contacts combine their two sides.
   // mjtFricMix: 0 max, 1 geometric mean, 2 min.
-  int getFrictionMix() const;
+  int frictionMix() const;
   void setFrictionMix(int mix);
   // mjtSolMix: 0 average, 1 series (the softer side dominates).
-  int getSolverMix() const;
+  int solverMix() const;
   void setSolverMix(int mix);
 
-  double getImpedanceRatio() const;
+  double impedanceRatio() const;
   void setImpedanceRatio(double ratio);
 
-  int getIterations() const;
+  int iterations() const;
   void setIterations(int iterations);
 
-  double getTolerance() const;
+  double tolerance() const;
   void setTolerance(double tolerance);
 
-  double getTimestep() const;
+  double timestep() const;
   void setTimestep(double timestep);
 
   // Post-solve passes that stop resting contacts from creeping. 0 is off.
-  int getNoslipIterations() const;
+  int noslipIterations() const;
   void setNoslipIterations(int iterations);
 
   // Steps that polish each contact found on a signed distance field. MuJoCo
   // takes three at most; 0 is off.
-  int getSdfIterations() const;
+  int sdfIterations() const;
   void setSdfIterations(int iterations);
 
   // The model's <flag>: mjtDisableBit / mjtEnableBit masks. Sleeping and the
   // primal noslip solver are enable bits, so a model that asks for either is a
   // different simulation without them.
-  int getDisableFlags() const;
+  int disableFlags() const;
   void setDisableFlags(int flags);
-  int getEnableFlags() const;
+  int enableFlags() const;
   void setEnableFlags(int flags);
 
   // mjData arena size. 0 leaves MuJoCo's automatic size in effect.
-  int getMemoryMegabytes() const;
+  int memoryMegabytes() const;
   void setMemoryMegabytes(int memoryMegabytes);
 
   // 0 selects an automatic count, 1 disables the internal pool.
-  int getThreadCount() const;
+  int threadCount() const;
   void setThreadCount(int threadCount);
 };

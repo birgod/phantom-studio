@@ -92,13 +92,13 @@ void PhTimelineMarkerNode::process() {
     return;
   std::shared_ptr<Inbox> inbox = _impl->inbox;
   bool here = false;
-  if (auto *graph = getGraph())
+  if (auto *graph = this->graph())
     if (auto *timeline = timelineOf(graph->findObjectById(id))) {
       readInto(*timeline, *inbox);
       here = true;
     }
   if (!here) {
-    auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     if (auto runtime = scenes ? scenes->findRuntimeForObject(id) : nullptr;
         runtime && !inbox->asking.exchange(true))
       runtime->postTask([id, inbox](PhScene &scene) {

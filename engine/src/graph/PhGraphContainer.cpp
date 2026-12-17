@@ -27,7 +27,7 @@ std::shared_ptr<PhGraphNode> PhGraphContainer::detachNode(PhGraphNode *node) {
   return owned;
 }
 
-std::vector<PhGraphNode *> PhGraphContainer::getNodes() const {
+std::vector<PhGraphNode *> PhGraphContainer::nodes() const {
   std::vector<PhGraphNode *> result;
   result.reserve(_nodes.size());
   for (const auto &n : _nodes)
@@ -43,7 +43,7 @@ PhGraphContainer::nodeShared(const PhGraphNode *node) const {
   return nullptr;
 }
 
-size_t PhGraphContainer::getNodeCount() const { return _nodes.size(); }
+size_t PhGraphContainer::nodeCount() const { return _nodes.size(); }
 
 PhGraphNode *PhGraphContainer::nodeAt(size_t index) const {
   return index < _nodes.size() ? _nodes[index].get() : nullptr;
@@ -51,7 +51,7 @@ PhGraphNode *PhGraphContainer::nodeAt(size_t index) const {
 
 PhGraphNode *PhGraphContainer::findNode(const std::string &id) const {
   for (const auto &n : _nodes)
-    if (n->getId() == id)
+    if (n->id() == id)
       return n.get();
   return nullptr;
 }
@@ -71,7 +71,7 @@ bool PhGraphContainer::canConnect(const PhGraphPort *from,
     return false;
   if (from->kind() != to->kind())
     return false;
-  if (from->getNode() == to->getNode())
+  if (from->node() == to->node())
     return from->isExec();
   if (from->isExec())
     return true;
@@ -141,7 +141,7 @@ void PhGraphContainer::removeConnectionsForNode(const PhGraphNode *node) {
     removeConnection(conn);
 }
 
-std::vector<PhGraphConnection *> PhGraphContainer::getConnections() const {
+std::vector<PhGraphConnection *> PhGraphContainer::connections() const {
   std::vector<PhGraphConnection *> result;
   result.reserve(_connections.size());
   for (const auto &c : _connections)
@@ -165,7 +165,7 @@ PhGraphContainer::connectionsForNode(const PhGraphNode *node) const {
   for (const auto &c : _connections) {
     auto *from = c->fromPort();
     auto *to = c->toPort();
-    if ((from && from->getNode() == node) || (to && to->getNode() == node))
+    if ((from && from->node() == node) || (to && to->node() == node))
       result.push_back(c.get());
   }
   return result;

@@ -67,7 +67,7 @@ public:
     scene->rebindConnections();
   }
 
-  std::string getName() const override { return "Edit Group Slot"; }
+  std::string name() const override { return "Edit Group Slot"; }
 
 private:
   PhContainerNode *resolveGroup() {
@@ -79,8 +79,8 @@ private:
 
   static PhGraphContainer *enclosingContainer(PhGraph &scene,
                                               PhContainerNode &group) {
-    return group.getParent() ? &group.getParent()->container()
-                             : &scene.rootContainer();
+    return group.parent() ? &group.parent()->container()
+                          : &scene.rootContainer();
   }
 
   void apply(PhGraph &, PhContainerNode &group, const std::string &name,
@@ -97,11 +97,11 @@ private:
     if (!slot)
       return;
     if (auto *enclosing = enclosingContainer(scene, group))
-      for (auto *c : enclosing->getConnections())
+      for (auto *c : enclosing->connections())
         if (c->fromPortId() == slot->externalPortId ||
             c->toPortId() == slot->externalPortId)
           _extConns.push_back(enclosing->detachConnection(c));
-    for (auto *c : group.container().getConnections())
+    for (auto *c : group.container().connections())
       if (c->fromPortId() == slot->proxyPortId ||
           c->toPortId() == slot->proxyPortId)
         _proxyConns.push_back(group.container().detachConnection(c));

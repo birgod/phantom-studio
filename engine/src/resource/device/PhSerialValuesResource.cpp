@@ -103,7 +103,7 @@ struct PhSerialValuesResource::Impl {
   std::vector<double> latest; // the last line's numbers, as printed
 
   // The driver is outside the class, where status() is out of reach.
-  PhStatus &status() const { return owner->status(); }
+  PhStatus &statusReporter() const { return owner->statusReporter(); }
 
   std::string get(std::string Impl::*field) const {
     std::lock_guard<std::mutex> lock(mutex);
@@ -153,7 +153,7 @@ public:
     const long got =
         _link->readFor(chunk, std::min(budget, std::chrono::milliseconds(50)));
     if (got < 0) {
-      _impl.status().error(std::format("{} closed", _where));
+      _impl.statusReporter().error(std::format("{} closed", _where));
       return false;
     }
     _pending += chunk;
@@ -167,7 +167,7 @@ public:
         _heard = Clock::now();
         if (!_reading) {
           _reading = true;
-          _impl.status().ok(std::format("Reading {}", _where));
+          _impl.statusReporter().ok(std::format("Reading {}", _where));
         }
       }
       _pending.erase(0, newline + 1);
@@ -217,7 +217,7 @@ PhSerialValuesResource::openDriver(std::string &why) {
     bps = _impl->baud;
   }
   if (where.empty()) {
-    status().info("Choose the port the device is on.");
+    statusReporter().info("Choose the port the device is on.");
     return nullptr;
   }
   auto link = openLink(where, bps);
@@ -225,12 +225,12 @@ PhSerialValuesResource::openDriver(std::string &why) {
     why = std::format("{} will not open (unplugged, or in use)", where);
     return nullptr;
   }
-  status().info(
+  statusReporter().info(
       std::format("{} is open; waiting for a line of numbers.", where));
   return std::make_unique<ValuesDriver>(*_impl, std::move(link), where);
 }
 
-std::string PhSerialValuesResource::getPort() const {
+std::string PhSerialValuesResource::port() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->port;
 }
@@ -246,7 +246,7 @@ void PhSerialValuesResource::setPort(const std::string &port) {
   notifyPropertyChanged("port");
 }
 
-int PhSerialValuesResource::getBaud() const {
+int PhSerialValuesResource::baud() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->baud;
 }
@@ -262,7 +262,7 @@ void PhSerialValuesResource::setBaud(int baud) {
   notifyPropertyChanged("baud");
 }
 
-std::string PhSerialValuesResource::getNames() const {
+std::string PhSerialValuesResource::names() const {
   return _impl->get(&Impl::names);
 }
 void PhSerialValuesResource::setNames(const std::string &names) {
@@ -270,7 +270,7 @@ void PhSerialValuesResource::setNames(const std::string &names) {
     notifyPropertyChanged("names");
 }
 
-std::string PhSerialValuesResource::getScales() const {
+std::string PhSerialValuesResource::scales() const {
   return _impl->get(&Impl::scales);
 }
 void PhSerialValuesResource::setScales(const std::string &scales) {
@@ -278,7 +278,7 @@ void PhSerialValuesResource::setScales(const std::string &scales) {
     notifyPropertyChanged("scales");
 }
 
-std::string PhSerialValuesResource::getZeros() const {
+std::string PhSerialValuesResource::zeros() const {
   return _impl->get(&Impl::zeros);
 }
 void PhSerialValuesResource::setZeros(const std::string &zeros) {
@@ -311,28 +311,28 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Take the latest numbers as the zeros: a load cell with nothing "
             "on it reads 0 from now on.")
-      .property("port", &PhSerialValuesResource::getPort,
+      .property("port", &PhSerialValuesResource::port,
                 &PhSerialValuesResource::setPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::Description,
             "The serial port the device prints on: COM3, /dev/ttyACM0.")
-      .property("baud", &PhSerialValuesResource::getBaud,
+      .property("baud", &PhSerialValuesResource::baud,
                 &PhSerialValuesResource::setBaud)
       .meta(PhMeta::Min, 300)
       .meta(PhMeta::Description,
             "The line's speed, as the firmware sets it. A USB microcontroller "
             "ignores it.")
-      .property("names", &PhSerialValuesResource::getNames,
+      .property("names", &PhSerialValuesResource::names,
                 &PhSerialValuesResource::setNames)
       .meta(PhMeta::Description,
             "A name for each number on a line, comma separated, in order "
             "(force_n, raw). One without a name is value<i>.")
-      .property("scales", &PhSerialValuesResource::getScales,
+      .property("scales", &PhSerialValuesResource::scales,
                 &PhSerialValuesResource::setScales)
       .meta(PhMeta::Description,
             "What each number is multiplied by after its zero is taken off, "
             "comma separated (a load cell's newtons per count). Missing: 1.")
-      .property("zeros", &PhSerialValuesResource::getZeros,
+      .property("zeros", &PhSerialValuesResource::zeros,
                 &PhSerialValuesResource::setZeros)
       .meta(PhMeta::Description,
             "What each number reads at zero, in its printed units, comma "

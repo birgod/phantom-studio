@@ -17,7 +17,7 @@ uint8_t toByte(float v) {
 
 pcl::PointCloud<pcl::PointXYZRGB>::Ptr toPcl(const PhPointCloud &cloud) {
   auto out = std::make_shared<pcl::PointCloud<pcl::PointXYZRGB>>();
-  const uint32_t count = cloud.getPointCount();
+  const uint32_t count = cloud.pointCount();
   out->reserve(count);
   PhVector3f position;
   PhColor color;
@@ -36,9 +36,9 @@ pcl::PointCloud<pcl::PointXYZRGB>::Ptr toPcl(const PhPointCloud &cloud) {
   out->height = 1;
   out->is_dense = true;
 
-  out->header.frame_id = cloud.getFrameId();
-  out->header.stamp = cloud.getTimestampNs() / 1000;
-  const Eigen::Matrix4f pose = cloud.getSensorToLocal().toEigen();
+  out->header.frame_id = cloud.frameId();
+  out->header.stamp = cloud.timestampNs() / 1000;
+  const Eigen::Matrix4f pose = cloud.sensorToLocal().toEigen();
   out->sensor_origin_ = pose.col(3);
   out->sensor_orientation_ =
       Eigen::Quaternionf(Eigen::Matrix3f(pose.topLeftCorner<3, 3>()));

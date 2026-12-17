@@ -64,7 +64,7 @@ PhSceneComposite::PhSceneComposite()
     : PhSceneComposite(SceneType::SceneComposite) {}
 
 PhSceneComposite::~PhSceneComposite() {
-  if (getSceneState() != SceneState::Stopped)
+  if (sceneState() != SceneState::Stopped)
     stop();
   if (isLoaded())
     unload();
@@ -73,12 +73,10 @@ PhSceneComposite::~PhSceneComposite() {
 void PhSceneComposite::setClearColor(const PhColor &c) {
   _impl->clearColor = c;
 }
-PhColor PhSceneComposite::getClearColor() const { return _impl->clearColor; }
+PhColor PhSceneComposite::clearColor() const { return _impl->clearColor; }
 
-PhLayer *PhSceneComposite::getRootLayer() { return _impl->root.get(); }
-const PhLayer *PhSceneComposite::getRootLayer() const {
-  return _impl->root.get();
-}
+PhLayer *PhSceneComposite::rootLayer() { return _impl->root.get(); }
+const PhLayer *PhSceneComposite::rootLayer() const { return _impl->root.get(); }
 
 PhLayer *PhSceneComposite::createLayer(const std::string &name) {
   return _impl->root ? _impl->root->createChild(name) : nullptr;
@@ -114,11 +112,11 @@ PhLayer *PhSceneComposite::createLayerWithComponentProperties(
   return node;
 }
 
-std::vector<std::string> PhSceneComposite::getComponentTypeNames() const {
+std::vector<std::string> PhSceneComposite::componentTypeNames() const {
   return phComponentTypeNames("LayerComponent");
 }
 
-std::vector<PhVariant> PhSceneComposite::getComponentTypeCatalog() const {
+std::vector<PhVariant> PhSceneComposite::componentTypeCatalog() const {
   return phComponentTypeCatalog("LayerComponent");
 }
 
@@ -127,9 +125,9 @@ PhSceneComposite::describeComponentType(const std::string &typeName) const {
   return phDescribeComponentType("LayerComponent", typeName);
 }
 
-std::vector<PhLayer *> PhSceneComposite::getCanvases() const {
+std::vector<PhLayer *> PhSceneComposite::canvases() const {
   std::vector<PhLayer *> out;
-  for (auto *child : _impl->root->getChildren())
+  for (auto *child : _impl->root->children())
     if (child && child->getComponent<PhCanvasLayerComponent>())
       out.push_back(child);
   return out;
@@ -138,8 +136,8 @@ std::vector<PhLayer *> PhSceneComposite::getCanvases() const {
 PhLayer *PhSceneComposite::findCanvas(const std::string &name) const {
   if (name.empty())
     return nullptr;
-  for (auto *canvas : getCanvases())
-    if (canvas->getName() == name)
+  for (auto *canvas : canvases())
+    if (canvas->name() == name)
       return canvas;
   return nullptr;
 }
@@ -147,14 +145,14 @@ PhLayer *PhSceneComposite::findCanvas(const std::string &name) const {
 PhLayer *PhSceneComposite::findCanvasById(const std::string &id) const {
   if (id.empty())
     return nullptr;
-  for (auto *canvas : getCanvases())
-    if (canvas->getId() == id)
+  for (auto *canvas : canvases())
+    if (canvas->id() == id)
       return canvas;
   return nullptr;
 }
 
 PhLayer *PhSceneComposite::enclosingCanvas(PhLayer *node) {
-  for (; node; node = node->getParent())
+  for (; node; node = node->parent())
     if (node->getComponent<PhCanvasLayerComponent>())
       return node;
   return nullptr;
@@ -166,7 +164,7 @@ namespace {
 // content.
 void collectShown(const PhSceneComposite &scene, const PhLayer *node,
                   std::vector<PhLayer *> &out) {
-  for (size_t i = 0; i < node->getChildCount(); ++i) {
+  for (size_t i = 0; i < node->childCount(); ++i) {
     auto *child = node->getChild(i);
     if (!child || child->getComponent<PhCanvasLayerComponent>())
       continue;
@@ -202,7 +200,7 @@ bool PhSceneComposite::canvasShows(const PhLayer *canvas,
 
 std::optional<PhRectf> PhSceneComposite::canvasesBounds() const {
   std::optional<PhRectf> bounds;
-  for (auto *canvas : getCanvases()) {
+  for (auto *canvas : canvases()) {
     const PhRectf wb = canvas->worldBounds();
     bounds = bounds ? bounds->merged(wb) : wb;
   }
@@ -229,21 +227,19 @@ void PhSceneComposite::fitView(float coverage) {
 }
 
 void PhSceneComposite::setViewZoom(float z) { _impl->viewZoom = z; }
-float PhSceneComposite::getViewZoom() const { return _impl->viewZoom; }
+float PhSceneComposite::viewZoom() const { return _impl->viewZoom; }
 void PhSceneComposite::setViewOffset(float x, float y) {
   _impl->viewOffsetX = x;
   _impl->viewOffsetY = y;
 }
-float PhSceneComposite::getViewOffsetX() const { return _impl->viewOffsetX; }
-float PhSceneComposite::getViewOffsetY() const { return _impl->viewOffsetY; }
+float PhSceneComposite::viewOffsetX() const { return _impl->viewOffsetX; }
+float PhSceneComposite::viewOffsetY() const { return _impl->viewOffsetY; }
 void PhSceneComposite::setViewportSize(int w, int h) {
   _impl->viewportWidth = w;
   _impl->viewportHeight = h;
 }
-int PhSceneComposite::getViewportWidth() const { return _impl->viewportWidth; }
-int PhSceneComposite::getViewportHeight() const {
-  return _impl->viewportHeight;
-}
+int PhSceneComposite::viewportWidth() const { return _impl->viewportWidth; }
+int PhSceneComposite::viewportHeight() const { return _impl->viewportHeight; }
 
 bool PhSceneComposite::dispatchEvent(const PhEvent &event) {
   if (auto *e = std::get_if<PhViewportResizeEvent>(&event)) {
@@ -288,7 +284,7 @@ void PhSceneComposite::collectRenderLayers(PhLayer *parent,
     return;
 
   // Painter's order: a later sibling draws over an earlier one.
-  for (size_t i = 0; i < parent->getChildCount(); ++i) {
+  for (size_t i = 0; i < parent->childCount(); ++i) {
     auto *c = parent->getChild(i);
     if (!c || !c->isShown())
       continue;
@@ -320,8 +316,8 @@ namespace {
 // over "shows": a canvas comes once everything it shows has. A loop is refused
 // by the layer that would close it, so a canvas met again while still open is
 // simply not waited for.
-std::vector<PhLayer *> canvasRenderOrder(const PhSceneComposite &scene,
-                                         const std::vector<PhLayer *> &roots) {
+std::vector<PhLayer *> orderCanvases(const PhSceneComposite &scene,
+                                     const std::vector<PhLayer *> &roots) {
   std::vector<PhLayer *> order;
   std::vector<const PhLayer *> open;
   auto visit = [&](auto &self, PhLayer *node) -> void {
@@ -343,16 +339,16 @@ std::vector<PhLayer *> canvasRenderOrder(const PhSceneComposite &scene,
 
 std::vector<PhLayer *> targetCanvases(const PhSceneComposite &scene) {
   std::vector<PhLayer *> out;
-  for (auto *node : scene.getCanvases())
+  for (auto *node : scene.canvases())
     if (auto *canvas = node->getComponent<PhCanvasLayerComponent>();
-        canvas && canvas->getTargetTexture())
+        canvas && canvas->targetTexture())
       out.push_back(node);
   return out;
 }
 } // namespace
 
-std::vector<PhLayer *> PhSceneComposite::getCanvasRenderOrder() const {
-  return canvasRenderOrder(*this, getCanvases());
+std::vector<PhLayer *> PhSceneComposite::canvasRenderOrder() const {
+  return orderCanvases(*this, canvases());
 }
 
 namespace {
@@ -367,7 +363,7 @@ PhMatrix4f canvasPixelToWorld(const PhLayer &canvas) {
   m(1, 1) = -1.0f;
   m(0, 3) = -pivot.x() * size.x();
   m(1, 3) = (1.0f - pivot.y()) * size.y();
-  return canvas.getWorldMatrix() * m;
+  return canvas.worldMatrix() * m;
 }
 
 // A layer's own frame to 0..1 across it, from its top-left.
@@ -426,10 +422,10 @@ routesThrough(PhLayer &canvas,
   for (auto it = drawn.rbegin(); it != drawn.rend(); ++it) {
     PhLayer *layer = *it;
     const PhPointerAffine toLayer = affineOf(
-        layerToUv(*layer) * layer->getWorldMatrix().inverse() * fromPixel);
+        layerToUv(*layer) * layer->worldMatrix().inverse() * fromPixel);
     if (auto *source =
             layer->getEnabledComponent<PhCameraSourceLayerComponent>()) {
-      const auto camera = PhCameraFeed::findCamera(source->getSourceCamera());
+      const auto camera = PhCameraFeed::findCamera(source->sourceCamera());
       if (!camera || !camera->pointable)
         continue;
       PhPointerRoute route;
@@ -473,18 +469,18 @@ routesThrough(PhLayer &canvas,
 
 void PhSceneComposite::publishPointerRoutes() {
   // Republished whole: a canvas gone takes its routes with it.
-  PhPointerRoutes::forgetScene(getId());
+  PhPointerRoutes::forgetScene(id());
   std::map<PhLayer *, std::vector<PhPointerRoute>> done;
   std::set<PhLayer *> open;
-  for (PhLayer *canvas : getCanvases()) {
+  for (PhLayer *canvas : canvases()) {
     auto routes = routesThrough(*canvas, done, open);
     if (!routes.empty())
-      PhPointerRoutes::publish(getId(), canvas->getId(), std::move(routes));
+      PhPointerRoutes::publish(id(), canvas->id(), std::move(routes));
   }
 }
 
 void PhSceneComposite::renderCanvases(PhGpuCommandBuffer &cb) {
-  for (auto *node : getCanvasRenderOrder())
+  for (auto *node : canvasRenderOrder())
     if (auto *canvas = node->getComponent<PhCanvasLayerComponent>())
       canvas->render(cb);
 }
@@ -503,7 +499,7 @@ void PhSceneComposite::renderCanvasTargets(PhGpuCommandBuffer &cb,
   }
   // Only these and what they show: a canvas nothing consumes this step is not
   // drawn for nothing.
-  for (auto *node : canvasRenderOrder(*this, targets))
+  for (auto *node : orderCanvases(*this, targets))
     if (auto *canvas = node->getComponent<PhCanvasLayerComponent>())
       canvas->render(cb);
 }
@@ -512,7 +508,7 @@ void PhSceneComposite::beginRenderEpoch() { ++_impl->renderEpoch; }
 uint64_t PhSceneComposite::renderEpoch() const { return _impl->renderEpoch; }
 
 bool PhSceneComposite::hasLiveContent() const {
-  return getRootLayer() && getRootLayer()->nodeHasLiveContent();
+  return rootLayer() && rootLayer()->nodeHasLiveContent();
 }
 
 // ---------------------------------------------------------------------------
@@ -554,7 +550,7 @@ void PhSceneComposite::renderOverlays(PhGpuCommandBuffer &cb,
   std::vector<PhLayer *> nodes;
   collectRenderLayers(_impl->root.get(), nodes);
   for (auto *node : nodes)
-    for (auto *component : node->getAllComponents())
+    for (auto *component : node->allComponents())
       if (component && component->isEnabled() && component->drawsSceneOverlay())
         component->renderOverlay(cb, ortho);
 
@@ -575,7 +571,7 @@ namespace {
 // outliner selects by id and never asks this question, so a locked node is
 // still reachable there -- which is where its lock is switched back off.
 bool pickable(const PhLayer &node, uint32_t excludeFlags) {
-  return (node.getFlags() & excludeFlags) == 0 && !node.isLockedInHierarchy();
+  return (node.flags() & excludeFlags) == 0 && !node.isLockedInHierarchy();
 }
 
 // Separating axes of an axis-aligned rectangle and a (rotated) quad.
@@ -646,7 +642,7 @@ PhSceneComposite::pickLayersInRect(const PhVector2f &corner0,
       continue;
     // The node's rectangle as it lies in the canvas, possibly rotated.
     const PhRectf local = node->localBounds();
-    const PhMatrix4f world = node->getWorldMatrix();
+    const PhMatrix4f world = node->worldMatrix();
     std::array<PhVector2f, 4> quad;
     const PhVector2f corners[4] = {local.min(),
                                    {local.max().x(), local.y()},
@@ -679,9 +675,9 @@ void PhSceneComposite::setHoverLayer(PhLayer *node) {
 }
 
 // Taken out of the scene and waiting to be destroyed is not hovered either.
-PhLayer *PhSceneComposite::getHoverLayer() const {
+PhLayer *PhSceneComposite::hoverLayer() const {
   PhLayer *node = _impl->hoverLayer.get();
-  return node && node->getScene() == this ? node : nullptr;
+  return node && node->scene() == this ? node : nullptr;
 }
 
 void PhSceneComposite::removeLayerSafe(PhLayer *node) {
@@ -693,7 +689,7 @@ void PhSceneComposite::removeLayerSafe(PhLayer *node) {
   if (node->isLoaded())
     node->unloadNode();
   // A node with no parent is the root, which the scene keeps.
-  if (auto *parent = node->getParent())
+  if (auto *parent = node->parent())
     _impl->pendingDestroyLayers.push_back(parent->takeChild(node));
 }
 
@@ -701,9 +697,9 @@ void PhSceneComposite::flushPendingDeletions() {
   // See PhScene3d::flushPendingDeletions.
   std::function<void(PhLayer *)> invalidate = [&](PhLayer *node) {
     node->invalidateRefs();
-    for (auto *c : node->getAllComponents())
+    for (auto *c : node->allComponents())
       c->invalidateRefs();
-    for (auto *child : node->getChildren())
+    for (auto *child : node->children())
       invalidate(child);
   };
   for (auto &node : _impl->pendingDestroyLayers)
@@ -717,12 +713,12 @@ std::vector<PhObject *> PhSceneComposite::collectObjects() const {
     if (!node)
       return;
     out.push_back(node);
-    for (auto *c : node->getAllComponents())
+    for (auto *c : node->allComponents())
       out.push_back(c);
-    for (auto *child : node->getChildren())
+    for (auto *child : node->children())
       walk(child);
   };
-  for (auto *child : _impl->root->getChildren())
+  for (auto *child : _impl->root->children())
     walk(child);
   return out;
 }
@@ -734,25 +730,25 @@ void PhSceneComposite::placeNewNode(PhSceneNode &parent,
                                     PhSceneNode &node) const {
   auto *to = dynamic_cast<PhLayer *>(&parent);
   auto *placed = dynamic_cast<PhLayer *>(&node);
-  const int width = getViewportWidth();
-  const int height = getViewportHeight();
+  const int width = viewportWidth();
+  const int height = viewportHeight();
   if (!to || !placed || width <= 0 || height <= 0)
     return;
-  const bool nested = to != getRootLayer();
+  const bool nested = to != rootLayer();
   if (nested && placed->size() == to->size())
     return;
   const PhVector2f center = viewportToWorld(width * 0.5f, height * 0.5f);
   if (nested && !to->containsPoint(center))
     return;
-  const PhMatrix4f inverse = to->getWorldMatrix().inverse();
+  const PhMatrix4f inverse = to->worldMatrix().inverse();
   placed->setPosition(
       {inverse(0, 0) * center.x() + inverse(0, 1) * center.y() + inverse(0, 3),
        inverse(1, 0) * center.x() + inverse(1, 1) * center.y() +
            inverse(1, 3)});
 }
 
-PhSceneNode *PhSceneComposite::getRootSceneNode() const {
-  return const_cast<PhSceneComposite *>(this)->getRootLayer();
+PhSceneNode *PhSceneComposite::rootSceneNode() const {
+  return const_cast<PhSceneComposite *>(this)->rootLayer();
 }
 
 PH_REGISTRATION {
@@ -768,25 +764,25 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#4ec9b0")
       .readonly_property("rootLayer",
                          [](const PhSceneComposite &s) {
-                           return const_cast<PhLayer *>(s.getRootLayer());
+                           return const_cast<PhLayer *>(s.rootLayer());
                          })
       .readonly_property("componentTypeNames",
-                         &PhSceneComposite::getComponentTypeNames)
+                         &PhSceneComposite::componentTypeNames)
       .readonly_property("componentTypeCatalog",
-                         &PhSceneComposite::getComponentTypeCatalog)
-      .readonly_property("canvases", &PhSceneComposite::getCanvases)
+                         &PhSceneComposite::componentTypeCatalog)
+      .readonly_property("canvases", &PhSceneComposite::canvases)
       .readonly_property("viewportWidth",
                          [](const PhSceneComposite &s) {
-                           return static_cast<int32_t>(s.getViewportWidth());
+                           return static_cast<int32_t>(s.viewportWidth());
                          })
       .readonly_property("viewportHeight",
                          [](const PhSceneComposite &s) {
-                           return static_cast<int32_t>(s.getViewportHeight());
+                           return static_cast<int32_t>(s.viewportHeight());
                          })
       // Where the editor is looking and whether it snaps: the editor's, kept
       // in its session, not the scene's. Saved, a pan would be an edit.
       .property(
-          "viewZoom", [](const PhSceneComposite &s) { return s.getViewZoom(); },
+          "viewZoom", [](const PhSceneComposite &s) { return s.viewZoom(); },
           [](PhSceneComposite &s, float v) { s.setViewZoom(v); })
       .meta(PhMeta::Transient, true)
       .property(
@@ -794,14 +790,12 @@ PH_REGISTRATION {
           [](const PhSceneComposite &s) { return s.isSnapEnabled(); },
           [](PhSceneComposite &s, bool v) { s.setSnapEnabled(v); })
       .meta(PhMeta::Transient, true)
-      .readonly_property("viewOffsetX", &PhSceneComposite::getViewOffsetX)
-      .readonly_property("viewOffsetY", &PhSceneComposite::getViewOffsetY)
+      .readonly_property("viewOffsetX", &PhSceneComposite::viewOffsetX)
+      .readonly_property("viewOffsetY", &PhSceneComposite::viewOffsetY)
       .property(
           "clearColor",
-          [](const PhSceneComposite &s) { return s.getClearColor(); },
+          [](const PhSceneComposite &s) { return s.clearColor(); },
           [](PhSceneComposite &s, const PhColor &v) { s.setClearColor(v); })
-      .method("getRootLayer", static_cast<PhLayer *(PhSceneComposite::*)()>(
-                                  &PhSceneComposite::getRootLayer))
       .method("createLayer", &PhSceneComposite::createLayer)
       .params({"name"})
       .defaults({"Layer"})
@@ -813,12 +807,8 @@ PH_REGISTRATION {
               &PhSceneComposite::createLayerWithComponentProperties)
       .params({"componentTypeName", "properties", "name"})
       .defaults({std::string()})
-      .method("getComponentTypeNames", &PhSceneComposite::getComponentTypeNames)
-      .method("getComponentTypeCatalog",
-              &PhSceneComposite::getComponentTypeCatalog)
       .method("describeComponentType", &PhSceneComposite::describeComponentType)
       .params({"typeName"})
-      .method("getCanvases", &PhSceneComposite::getCanvases)
       .method("fitView", &PhSceneComposite::fitView)
       .params({"coverage"})
       .defaults({0.9f})
@@ -827,7 +817,5 @@ PH_REGISTRATION {
       .method("setViewOffset", &PhSceneComposite::setViewOffset)
       .params({"x", "y"})
       .method("setViewportSize", &PhSceneComposite::setViewportSize)
-      .params({"width", "height"})
-      .method("getViewportWidth", &PhSceneComposite::getViewportWidth)
-      .method("getViewportHeight", &PhSceneComposite::getViewportHeight);
+      .params({"width", "height"});
 }

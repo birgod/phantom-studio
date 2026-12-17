@@ -33,7 +33,7 @@ public:
   // fewer triangles (phSimplifyRenderMesh). A robot's meshes are CAD exports,
   // far finer than a screen shows -- and a Raspberry Pi has to draw them.
   // 0 keeps every triangle. Read when the URDF is loaded.
-  float getVisualSimplifyError() const { return _visualSimplifyError; }
+  float visualSimplifyError() const { return _visualSimplifyError; }
   void setVisualSimplifyError(float metres);
 
 private:

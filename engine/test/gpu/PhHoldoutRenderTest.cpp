@@ -40,12 +40,10 @@ constexpr float kRadian = std::numbers::pi_v<float> / 180.0f;
 class PhHoldoutRender : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
@@ -70,7 +68,7 @@ struct Stage {
     scene.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
     scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kWidth, kHeight});
     camera->setPerspective(50.0f, 0.1f, 100.0f);
@@ -92,7 +90,7 @@ struct Stage {
     auto nodeOwned = std::make_unique<PhNode3d>(name);
     auto *node = nodeOwned.get();
     node->transform().setPosition(at);
-    scene.getRootNode()->addChild(std::move(nodeOwned));
+    scene.rootNode()->addChild(std::move(nodeOwned));
     auto component = std::make_shared<PhMeshComponent3d>();
     component->setMesh(PhRef<PhMesh3dResource>(mesh));
     node->addComponent(std::move(component));
@@ -114,7 +112,7 @@ struct Stage {
     auto nodeOwned = std::make_unique<PhNode3d>("Sun");
     auto *node = nodeOwned.get();
     node->transform().setRotation(PhQuaternionf(turn));
-    scene.getRootNode()->addChild(std::move(nodeOwned));
+    scene.rootNode()->addChild(std::move(nodeOwned));
     auto light = std::make_shared<PhLightComponent3d>();
     light->setLightType(PhLightComponent3d::LightType::Directional);
     light->setIntensity(intensity);
@@ -125,7 +123,7 @@ struct Stage {
   bool draw() {
     // What draws target textures: a view of anything else.
     auto *other =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Other"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Other"));
     auto viewer = std::make_shared<PhCameraComponent3d>();
     viewer->setPerspective(50.0f, 0.1f, 50.0f);
     other->addComponent(viewer);
@@ -133,9 +131,9 @@ struct Stage {
     renderer.setSize(8, 8);
     if (!renderer.isReady() || !renderer.render(scene, *viewer))
       return false;
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    auto cb = gs->getDevice()->acquireCommandBuffer();
-    PhGpuTexture *color = target->getColorTarget();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    auto cb = gs->device()->acquireCommandBuffer();
+    PhGpuTexture *color = target->colorTarget();
     return color && color->download(*cb, image.data());
   }
 

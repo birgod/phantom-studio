@@ -27,11 +27,11 @@ class PhNodeSizingTest : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -47,8 +47,7 @@ bool PhNodeSizingTest::_engineReady = false;
 // explain is the one everything else already is.
 TEST_F(PhNodeSizingTest, ANewCanvasIs1080p) {
   PhSceneComposite scene;
-  auto *node =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+  auto *node = scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   node->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
   EXPECT_FLOAT_EQ(node->size().x(), 1920.0f);
@@ -60,8 +59,7 @@ TEST_F(PhNodeSizingTest, ANewCanvasIs1080p) {
 // the device runs at something else. The compositor fits it instead.
 TEST_F(PhNodeSizingTest, SendingACanvasOutLeavesItsSizeAlone) {
   PhSceneComposite scene;
-  auto *node =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Main"));
+  auto *node = scene.rootLayer()->addChild(std::make_unique<PhLayer>("Main"));
   node->addComponent(std::make_shared<PhCanvasLayerComponent>());
   ASSERT_FALSE(node->hasAuthoredSize());
 
@@ -80,7 +78,7 @@ TEST_F(PhNodeSizingTest, SendingACanvasOutLeavesItsSizeAlone) {
 TEST_F(PhNodeSizingTest, ANewLayerFillsItsParent) {
   PhSceneComposite scene;
   auto *canvas =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
   auto *layer = canvas->addChild(std::make_unique<PhLayer>("Layer"));
@@ -97,7 +95,7 @@ TEST_F(PhNodeSizingTest, ANewLayerFillsItsParent) {
 TEST_F(PhNodeSizingTest, ALayerFitsWhenItIsParentedAfterwards) {
   PhSceneComposite scene;
   auto *canvas =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
   // Built and filled with no parent, exactly as the preset path does.
@@ -116,7 +114,7 @@ TEST_F(PhNodeSizingTest, ALayerFitsWhenItIsParentedAfterwards) {
 TEST_F(PhNodeSizingTest, ANewOutputStartsSwitchedOff) {
   PhSceneComposite scene;
   auto *node =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Projector L"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Projector L"));
   node->addComponent(std::make_shared<PhCanvasLayerComponent>());
   auto output = std::make_shared<PhOutputLayerComponent>();
   auto *raw = output.get();
@@ -134,15 +132,14 @@ TEST_F(PhNodeSizingTest, AChosenSizeIsNeverOverruled) {
 
   // Chosen first, as a load that applies properties before components does.
   auto *before =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Before"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Before"));
   before->setSize({640.0f, 480.0f});
   before->addComponent(std::make_shared<PhCanvasLayerComponent>());
   EXPECT_FLOAT_EQ(before->size().x(), 640.0f);
   EXPECT_FLOAT_EQ(before->size().y(), 480.0f);
 
   // Chosen after, as a load that applies them the other way round does.
-  auto *after =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("After"));
+  auto *after = scene.rootLayer()->addChild(std::make_unique<PhLayer>("After"));
   after->addComponent(std::make_shared<PhCanvasLayerComponent>());
   after->setSize({640.0f, 480.0f});
   EXPECT_FLOAT_EQ(after->size().x(), 640.0f);
@@ -154,8 +151,7 @@ TEST_F(PhNodeSizingTest, AChosenSizeIsNeverOverruled) {
 // keeps that true.
 TEST_F(PhNodeSizingTest, ChoosingTheDefaultSizeStillCounts) {
   PhSceneComposite scene;
-  auto *node =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Node"));
+  auto *node = scene.rootLayer()->addChild(std::make_unique<PhLayer>("Node"));
   ASSERT_FALSE(node->hasAuthoredSize());
 
   node->setSize(node->size()); // the same value it already had
@@ -173,7 +169,7 @@ TEST_F(PhNodeSizingTest, ChoosingTheDefaultSizeStillCounts) {
 TEST_F(PhNodeSizingTest, WritingTheProposedSizeChoosesIt) {
   PhSceneComposite scene;
   auto *canvas =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
   auto *layer = canvas->addChild(std::make_unique<PhLayer>("Sprite"));
   layer->addComponent(std::make_shared<PhRendererLayerComponent>());
@@ -200,7 +196,7 @@ TEST_F(PhNodeSizingTest, WritingTheProposedSizeChoosesIt) {
 TEST_F(PhNodeSizingTest, ContentNeverResizesARestoredNode) {
   PhSceneComposite scene;
   auto *canvas =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
   auto *layer = canvas->addChild(std::make_unique<PhLayer>("Media Player"));
@@ -224,7 +220,7 @@ TEST_F(PhNodeSizingTest, ContentNeverResizesARestoredNode) {
 TEST_F(PhNodeSizingTest, ContentKeepsSizingAnUnchosenNode) {
   PhSceneComposite scene;
   auto *canvas =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
   auto *layer = canvas->addChild(std::make_unique<PhLayer>("Media Player"));
@@ -247,7 +243,7 @@ TEST_F(PhNodeSizingTest, ContentKeepsSizingAnUnchosenNode) {
 TEST_F(PhNodeSizingTest, AGuideCoversWhatItGuides) {
   PhSceneComposite scene;
   auto *surface =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Projector L"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Projector L"));
   surface->setSize({1280.0f, 800.0f});
   surface->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
@@ -269,7 +265,7 @@ TEST_F(PhNodeSizingTest, ASavedSizeSurvivesTheReloadAndTheMedia) {
   {
     PhSceneComposite scene;
     auto *canvas =
-        scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+        scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
     canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
     auto *layer = canvas->addChild(std::make_unique<PhLayer>("Media Player"));
@@ -282,9 +278,9 @@ TEST_F(PhNodeSizingTest, ASavedSizeSurvivesTheReloadAndTheMedia) {
   ASSERT_TRUE(PhSceneCompositeArchive::loadScene(restored, saved));
 
   PhLayer *layer = nullptr;
-  for (auto *canvas : restored.getCanvases())
-    for (size_t i = 0; i < canvas->getChildCount(); ++i)
-      if (canvas->getChild(i)->getName() == "Media Player")
+  for (auto *canvas : restored.canvases())
+    for (size_t i = 0; i < canvas->childCount(); ++i)
+      if (canvas->getChild(i)->name() == "Media Player")
         layer = canvas->getChild(i);
   ASSERT_NE(layer, nullptr) << "the layer did not come back at all";
   EXPECT_FLOAT_EQ(layer->size().x(), 480.0f) << "the file did not restore it";

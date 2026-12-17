@@ -14,7 +14,7 @@ namespace {
 
 TEST(PhScriptHandleTest, AWatchedObjectThatIsGoneSaysWhatItWas) {
   auto node = std::make_unique<PhNode3d>("Target");
-  const std::string id = node->getId();
+  const std::string id = node->id();
   const auto handle = PhScriptHandle::watching(node.get());
   ASSERT_NE(handle, nullptr);
   EXPECT_TRUE(handle->isObject());

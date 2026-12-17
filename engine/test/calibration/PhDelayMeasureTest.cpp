@@ -314,9 +314,9 @@ public:
 // All of it, on the clock: a camera and a tracker running, a Measure, and a
 // Tracked Pose and a Tracked Lens taking the answers.
 TEST(PhTrackingDelayResource, MeasuresARigAndGivesTheAnswersToWhatFollowsIt) {
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   struct Finalize {
-    ~Finalize() { PhEngine::getInstance().finalize(); }
+    ~Finalize() { PhEngine::instance().finalize(); }
   } finalize;
   const Wall wall(9);
   auto rig = std::make_shared<FakeRig>();
@@ -361,27 +361,27 @@ TEST(PhTrackingDelayResource, MeasuresARigAndGivesTheAnswersToWhatFollowsIt) {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
   });
-  ASSERT_TRUE(meter->measureAndWait()) << meter->getStatus().message;
+  ASSERT_TRUE(meter->measureAndWait()) << meter->status().message;
   sender.request_stop();
   sender.join();
-  std::cout << meter->getStatus().message << "\n";
-  ASSERT_TRUE(meter->hasPoseDelay()) << meter->getStatus().message;
-  EXPECT_NEAR(meter->getPoseDelay(), poseTruth, 0.012);
-  ASSERT_TRUE(meter->hasLensDelay()) << meter->getStatus().message;
-  EXPECT_NEAR(meter->getLensDelay(), lensTruth, 0.03);
+  std::cout << meter->status().message << "\n";
+  ASSERT_TRUE(meter->hasPoseDelay()) << meter->status().message;
+  EXPECT_NEAR(meter->poseDelay(), poseTruth, 0.012);
+  ASSERT_TRUE(meter->hasLensDelay()) << meter->status().message;
+  EXPECT_NEAR(meter->lensDelay(), lensTruth, 0.03);
 
   auto pose = std::make_shared<PhTrackedPoseComponent3d>();
   pose->setDelay(0.02);
   PhApplyTrackingDelayCommand applyPose(meter.get(), pose.get());
   applyPose.execute();
-  EXPECT_NEAR(pose->getDelay(), meter->getPoseDelay(), 1e-6);
+  EXPECT_NEAR(pose->delay(), meter->poseDelay(), 1e-6);
   applyPose.undo();
-  EXPECT_DOUBLE_EQ(pose->getDelay(), 0.02);
+  EXPECT_DOUBLE_EQ(pose->delay(), 0.02);
 
   auto lens = std::make_shared<PhTrackedLensComponent3d>();
   PhApplyTrackingDelayCommand applyLens(meter.get(), lens.get());
   applyLens.execute();
-  EXPECT_NEAR(lens->getDelay(), meter->getLensDelay(), 1e-6);
+  EXPECT_NEAR(lens->delay(), meter->lensDelay(), 1e-6);
 
   // Without a meter it does nothing, and says so in the log.
   auto none = std::make_shared<PhTrackedPoseComponent3d>();
@@ -389,7 +389,7 @@ TEST(PhTrackingDelayResource, MeasuresARigAndGivesTheAnswersToWhatFollowsIt) {
   PhApplyTrackingDelayCommand nothing(nullptr, none.get());
   nothing.execute();
   nothing.undo();
-  EXPECT_DOUBLE_EQ(none->getDelay(), 0.01);
+  EXPECT_DOUBLE_EQ(none->delay(), 0.01);
 }
 
 TEST(PhTrackingDelayResource, SaysWhatItNeeds) {
@@ -398,7 +398,7 @@ TEST(PhTrackingDelayResource, SaysWhatItNeeds) {
   for (int i = 0; i < 200 && meter.isMeasuring(); ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   EXPECT_FALSE(meter.isMeasuring());
-  EXPECT_NE(meter.getStatus().message.find("Choose"), std::string::npos)
-      << meter.getStatus().message;
+  EXPECT_NE(meter.status().message.find("Choose"), std::string::npos)
+      << meter.status().message;
   EXPECT_FALSE(meter.hasPoseDelay());
 }

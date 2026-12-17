@@ -55,10 +55,10 @@ std::string executable(const std::string &name) {
 class PhRuntimeTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    if (!PhEngine::getInstance().initialize())
+    if (!PhEngine::instance().initialize())
       FAIL() << "Failed to initialize PhEngine";
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
     root = fs::temp_directory_path() /
@@ -72,7 +72,7 @@ protected:
   // A project with a graph scene saved playing; `launch` names it as what the
   // project runs at launch.
   void makeProject(bool launch) {
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     const std::string project =
         PhFilePath::toUtf8(root / "project" / "phantom.toml");
     ASSERT_TRUE(
@@ -295,9 +295,9 @@ TEST_F(PhRuntimeTest, ItsEndpointLooksButDoesNotEdit) {
     EXPECT_EQ(reply.status, 200) << reply.body;
     return reply.status == 200 ? Json::fromJson(reply.body) : Json();
   };
-  const Json infos = call(1, "object_call",
-                          Json::object({{"subsystem", "SceneServer"},
-                                        {"method", "getSceneInfos"}}));
+  const Json infos = call(
+      1, "object_call",
+      Json::object({{"subsystem", "SceneServer"}, {"method", "sceneInfos"}}));
   EXPECT_NE(infos.toJson().find("Show"), std::string::npos) << infos.toJson();
   const Json edit =
       call(2, "command_execute", Json::object({{"type", "CreateNodeCommand"}}));
@@ -313,7 +313,7 @@ TEST_F(PhRuntimeTest, ItsEndpointLooksButDoesNotEdit) {
 // brought in. Started without arguments it plays the project beside it.
 TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
   makeProject(true);
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *assets = engine.findSubsystem<PhAssetServer>();
   auto *scenes = engine.findSubsystem<PhSceneServer>();
 
@@ -431,7 +431,7 @@ TEST_F(PhRuntimeTest, AnExportDoesNotWriteOverAFolderOfSomethingElse) {
 // all at once, each caller answered by its own.
 TEST_F(PhRuntimeTest, AnExportedWorkflowAnswersCallsAtOnce) {
   makeProject(true);
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *assets = engine.findSubsystem<PhAssetServer>();
   auto *scenes = engine.findSubsystem<PhSceneServer>();
 

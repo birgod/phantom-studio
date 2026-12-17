@@ -10,7 +10,7 @@
 // The built-in value types: C++ primitives plus PhVariant.
 //
 // Primitives need registry entries like everything else. Without them
-// PhPropertyInfo::getType() is null for every bool / int / float / string
+// PhPropertyInfo::type() is null for every bool / int / float / string
 // property -- the majority of all properties -- and consumers have to guess
 // from a missing pointer what the property actually is.
 //

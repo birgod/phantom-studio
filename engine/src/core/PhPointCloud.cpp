@@ -146,14 +146,13 @@ bool PhPointCloud::isPacked() const {
          intensity->offset == offsetof(PackedPoint, intensity);
 }
 
-const PhByteArray &PhPointCloud::getPointData() const { return _pointData; }
+const PhByteArray &PhPointCloud::pointData() const { return _pointData; }
 
-uint32_t PhPointCloud::getPointCount() const { return _pointCount; }
+uint32_t PhPointCloud::pointCount() const { return _pointCount; }
 
-uint32_t PhPointCloud::getPointStride() const { return _pointStride; }
+uint32_t PhPointCloud::pointStride() const { return _pointStride; }
 
-const std::vector<PhPointCloud::Attribute> &
-PhPointCloud::getAttributes() const {
+const std::vector<PhPointCloud::Attribute> &PhPointCloud::attributes() const {
   return _attributes;
 }
 
@@ -168,7 +167,7 @@ bool PhPointCloud::hasAttribute(const std::string &name) const {
   return findAttribute(name) != nullptr;
 }
 
-const PhAABB &PhPointCloud::getBounds() const { return _bounds; }
+const PhAABB &PhPointCloud::bounds() const { return _bounds; }
 
 void PhPointCloud::recomputeBounds() {
   _bounds = PhAABB{};
@@ -287,18 +286,16 @@ void PhPointCloud::setTimestampNs(uint64_t timestampNs) {
   _timestampNs = timestampNs;
 }
 
-uint64_t PhPointCloud::getTimestampNs() const { return _timestampNs; }
+uint64_t PhPointCloud::timestampNs() const { return _timestampNs; }
 
 void PhPointCloud::setFrameId(std::string frameId) {
   _frameId = std::move(frameId);
 }
 
-const std::string &PhPointCloud::getFrameId() const { return _frameId; }
+const std::string &PhPointCloud::frameId() const { return _frameId; }
 
 void PhPointCloud::setSensorToLocal(const PhMatrix4f &sensorToLocal) {
   _sensorToLocal = sensorToLocal;
 }
 
-const PhMatrix4f &PhPointCloud::getSensorToLocal() const {
-  return _sensorToLocal;
-}
+const PhMatrix4f &PhPointCloud::sensorToLocal() const { return _sensorToLocal; }

@@ -27,5 +27,5 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Delete Node"; }
+  std::string name() const override { return "Delete Node"; }
 };

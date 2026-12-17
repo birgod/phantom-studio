@@ -42,7 +42,7 @@ PhShadowCatcherMaterial3dResource::PhShadowCatcherMaterial3dResource()
 PhShadowCatcherMaterial3dResource::~PhShadowCatcherMaterial3dResource() =
     default;
 
-float PhShadowCatcherMaterial3dResource::getShadowStrength() const {
+float PhShadowCatcherMaterial3dResource::shadowStrength() const {
   return _impl->strength;
 }
 
@@ -55,7 +55,7 @@ void PhShadowCatcherMaterial3dResource::setShadowStrength(float strength) {
   notifyPropertyChanged("shadowStrength");
 }
 
-PhColor PhShadowCatcherMaterial3dResource::getShadowColor() const {
+PhColor PhShadowCatcherMaterial3dResource::shadowColor() const {
   return _impl->color;
 }
 
@@ -88,14 +88,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhSurfaceMaterial3dResource>()
       .property("shadowStrength",
-                &PhShadowCatcherMaterial3dResource::getShadowStrength,
+                &PhShadowCatcherMaterial3dResource::shadowStrength,
                 &PhShadowCatcherMaterial3dResource::setShadowStrength)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 1.0f)
       .meta(PhMeta::Description,
             "How much of the shadow shows: 1 is as dark as the lights say.")
-      .property("shadowColor",
-                &PhShadowCatcherMaterial3dResource::getShadowColor,
+      .property("shadowColor", &PhShadowCatcherMaterial3dResource::shadowColor,
                 &PhShadowCatcherMaterial3dResource::setShadowColor)
       .meta(PhMeta::Description,
             "What the shadow is tinted towards. Black is the camera's picture "

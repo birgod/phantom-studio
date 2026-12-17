@@ -24,10 +24,10 @@ int pictureSide(float pixels) {
 // by whatever lies between it and the canvas, and not by where the canvas
 // sits.
 PhVector2f layerPixels(PhLayer &node) {
-  PhMatrix4f toCanvas = node.getWorldMatrix();
+  PhMatrix4f toCanvas = node.worldMatrix();
   if (auto *canvas = PhSceneComposite::enclosingCanvas(&node);
       canvas && canvas != &node)
-    toCanvas = canvas->getWorldMatrix().inverse() * toCanvas;
+    toCanvas = canvas->worldMatrix().inverse() * toCanvas;
   return {node.size().x() * std::hypot(toCanvas(0, 0), toCanvas(1, 0)),
           node.size().y() * std::hypot(toCanvas(0, 1), toCanvas(1, 1))};
 }
@@ -112,11 +112,11 @@ void PhCameraSourceLayerComponent::setSourceCamera(
   notifyPropertyChanged("sourceCamera");
 }
 
-const std::string &PhCameraSourceLayerComponent::getSourceCamera() const {
+const std::string &PhCameraSourceLayerComponent::sourceCamera() const {
   return _impl->sourceCamera;
 }
 
-std::string PhCameraSourceLayerComponent::getSourceCameraOptions() const {
+std::string PhCameraSourceLayerComponent::sourceCameraOptions() const {
   // The leading blank is the empty id, meaning "nothing selected".
   std::string options;
   // As the scenes last published them -- not asked of the scene server,
@@ -134,7 +134,7 @@ void PhCameraSourceLayerComponent::setFitMode(FitMode mode) {
 }
 
 PhCameraSourceLayerComponent::FitMode
-PhCameraSourceLayerComponent::getFitMode() const {
+PhCameraSourceLayerComponent::fitMode() const {
   return _impl->fitMode;
 }
 
@@ -146,12 +146,12 @@ void PhCameraSourceLayerComponent::setResolutionMode(ResolutionMode mode) {
 }
 
 PhCameraSourceLayerComponent::ResolutionMode
-PhCameraSourceLayerComponent::getResolutionMode() const {
+PhCameraSourceLayerComponent::resolutionMode() const {
   return _impl->resolutionMode;
 }
 
 int PhCameraSourceLayerComponent::pictureWidth() const {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return 0;
   return pictureSide(pictureSize(layerPixels(*node),
@@ -161,7 +161,7 @@ int PhCameraSourceLayerComponent::pictureWidth() const {
 }
 
 int PhCameraSourceLayerComponent::pictureHeight() const {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return 0;
   return pictureSide(pictureSize(layerPixels(*node),
@@ -170,14 +170,14 @@ int PhCameraSourceLayerComponent::pictureHeight() const {
                          .y());
 }
 
-PhTextureResource *PhCameraSourceLayerComponent::texture() const {
+PhTextureResource *PhCameraSourceLayerComponent::providedTexture() const {
   const auto &feed = _impl->feed;
   return feed && feed->hasFrame() ? &feed->texture() : nullptr;
 }
 
 PhRectf PhCameraSourceLayerComponent::contentRect() const {
   const PhRectf whole(0.0f, 0.0f, 1.0f, 1.0f);
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node || _impl->fitMode != FitMode::Fit)
     return whole;
   // The shape of what was drawn, which is the frame's: the camera's
@@ -246,14 +246,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
-      .method("getSourceCameraOptions",
-              &PhCameraSourceLayerComponent::getSourceCameraOptions)
-      .property("sourceCamera", &PhCameraSourceLayerComponent::getSourceCamera,
+      .method("sourceCameraOptions",
+              &PhCameraSourceLayerComponent::sourceCameraOptions)
+      .property("sourceCamera", &PhCameraSourceLayerComponent::sourceCamera,
                 &PhCameraSourceLayerComponent::setSourceCamera)
       // An object reference, picked from the cameras the options method
       // lists; a camera node dropped from another scene's outliner fits too.
       .meta(PhMeta::Ref, "object")
-      .meta("options_method", "getSourceCameraOptions")
+      .meta("options_method", "sourceCameraOptions")
       .begin_enum<PhCameraSourceLayerComponent::FitMode>("CameraSourceFitMode")
       .value("Fill", PhCameraSourceLayerComponent::FitMode::Fill)
       .value("Fit", PhCameraSourceLayerComponent::FitMode::Fit)
@@ -262,7 +262,7 @@ PH_REGISTRATION {
       .property(
           "fitMode",
           [](const PhCameraSourceLayerComponent &c) {
-            return static_cast<int>(c.getFitMode());
+            return static_cast<int>(c.fitMode());
           },
           [](PhCameraSourceLayerComponent &c, int v) {
             c.setFitMode(static_cast<PhCameraSourceLayerComponent::FitMode>(v));
@@ -276,7 +276,7 @@ PH_REGISTRATION {
       .property(
           "resolutionMode",
           [](const PhCameraSourceLayerComponent &c) {
-            return static_cast<int>(c.getResolutionMode());
+            return static_cast<int>(c.resolutionMode());
           },
           [](PhCameraSourceLayerComponent &c, int v) {
             c.setResolutionMode(

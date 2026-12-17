@@ -55,63 +55,63 @@ public:
   ~PhRosDeviceResource() override;
 
   // ── Nodes ──────────────────────────────────────────────────────────────
-  std::string getNode() const;
+  std::string node() const;
   void setNode(const std::string &className);
-  std::string getNodeArguments() const;
+  std::string nodeArguments() const;
   void setNodeArguments(const std::string &arguments);
-  std::string getMoreNodes() const;
+  std::string moreNodes() const;
   void setMoreNodes(const std::string &lines);
   // Commands run as child processes (PhRosProcess), one per line: what is
   // not a composable node -- Python nodes, launch files, plain executables.
-  std::string getProcesses() const;
+  std::string processes() const;
   void setProcesses(const std::string &lines);
   // Installed composable nodes, "class\tclass (package)" per line, none first
   // (options_method). Starts ROS to ask.
-  std::string getNodeListStr() const;
+  std::string nodeListStr() const;
 
   // ── Topics ─────────────────────────────────────────────────────────────
-  std::string getCameraTopic() const;
+  std::string cameraTopic() const;
   void setCameraTopic(const std::string &topic);
-  std::string getCameraInfoTopic() const;
+  std::string cameraInfoTopic() const;
   void setCameraInfoTopic(const std::string &topic);
-  std::string getDepthTopic() const;
+  std::string depthTopic() const;
   void setDepthTopic(const std::string &topic);
-  std::string getDepthInfoTopic() const;
+  std::string depthInfoTopic() const;
   void setDepthInfoTopic(const std::string &topic);
-  std::string getImuTopic() const;
+  std::string imuTopic() const;
   void setImuTopic(const std::string &topic);
-  std::string getRangeTopic() const;
+  std::string rangeTopic() const;
   void setRangeTopic(const std::string &topic);
-  std::string getScanTopic() const;
+  std::string scanTopic() const;
   void setScanTopic(const std::string &topic);
-  std::string getPointsTopic() const;
+  std::string pointsTopic() const;
   void setPointsTopic(const std::string &topic);
-  std::string getOdometryTopic() const;
+  std::string odometryTopic() const;
   void setOdometryTopic(const std::string &topic);
 
   // The topics this device's nodes are remapped onto ("-r image:=/cam/image"),
   // fully qualified: what they will publish once the device runs.
-  std::vector<std::string> getRemappedTopics() const;
+  std::vector<std::string> remappedTopics() const;
 
   // Topics of each type, "topic\ttopic" per line, none first (options_method):
-  // what the graph carries, then getRemappedTopics(). Start ROS to ask; a topic
+  // what the graph carries, then remappedTopics(). Start ROS to ask; a topic
   // set but not (yet) seen stays listed. Suggestions -- the field also takes a
   // typed name.
-  std::string getImageTopicListStr() const;
-  std::string getCameraInfoTopicListStr() const;
-  std::string getImuTopicListStr() const;
-  std::string getRangeTopicListStr() const;
-  std::string getScanTopicListStr() const;
-  std::string getPointsTopicListStr() const;
-  std::string getOdometryTopicListStr() const;
+  std::string imageTopicListStr() const;
+  std::string cameraInfoTopicListStr() const;
+  std::string imuTopicListStr() const;
+  std::string rangeTopicListStr() const;
+  std::string scanTopicListStr() const;
+  std::string pointsTopicListStr() const;
+  std::string odometryTopicListStr() const;
 
   // ── Placement ──────────────────────────────────────────────────────────
   // The TF frame the device sits at ("base_link"); empty places nothing.
-  std::string getDeviceFrame() const;
+  std::string deviceFrame() const;
   void setDeviceFrame(const std::string &frame);
   // The frames TF has named, "frame\tframe" per line, none first
   // (options_method).
-  std::string getTfFrameListStr() const;
+  std::string tfFrameListStr() const;
 
   // A sensor's pose as the engine holds it (PhSensor::toDevice), from where
   // TF puts the frame it is stamped in relative to the device's frame. The

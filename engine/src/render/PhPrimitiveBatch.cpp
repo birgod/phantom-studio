@@ -331,14 +331,14 @@ bool PhPrimitiveBatch::ensurePipelines() {
   if (_impl->linePipeline && _impl->fillPipeline)
     return true;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   auto setBlendAndTarget = [&](PhGpuGraphicsPipelineDesc &desc) {
     desc.colorAttachmentFormats = {PhGpuTextureFormat::RGBA8};
-    desc.sampleCount = _impl->sampleCount.value_or(gs->getMsaaSampleCount());
+    desc.sampleCount = _impl->sampleCount.value_or(gs->msaaSampleCount());
     desc.depthTestEnable = _impl->depthTest;
     desc.depthWriteEnable = false;
     desc.depthAttachmentFormat = _impl->depthFormat;
@@ -440,10 +440,10 @@ bool PhPrimitiveBatch::flush(PhGpuCommandBuffer &cb,
   if (!ensurePipelines())
     return false;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   const bool hasFills = !_impl->fillIndices.empty();
   const bool hasLines = !_impl->lines.empty();

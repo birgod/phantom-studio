@@ -9,7 +9,7 @@ void PhSkin3dResource::setJoints(std::vector<Joint> joints) {
   notifyPropertyChanged("jointPaths");
 }
 
-std::vector<std::string> PhSkin3dResource::getJointPaths() const {
+std::vector<std::string> PhSkin3dResource::jointPaths() const {
   std::vector<std::string> paths;
   paths.reserve(_joints.size());
   for (const auto &joint : _joints)
@@ -23,8 +23,8 @@ PH_REGISTRATION {
       .module("Resource")
       .base_class<PhResource>()
       .type_meta(PhMeta::Category, "Animation")
-      .readonly_property("jointCount", &PhSkin3dResource::getJointCount)
-      .readonly_property("jointPaths", &PhSkin3dResource::getJointPaths)
+      .readonly_property("jointCount", &PhSkin3dResource::jointCount)
+      .readonly_property("jointPaths", &PhSkin3dResource::jointPaths)
       .meta(PhMeta::Description,
             "Each joint's node path under the skeleton's root, in the order "
             "the mesh's influences count them.");

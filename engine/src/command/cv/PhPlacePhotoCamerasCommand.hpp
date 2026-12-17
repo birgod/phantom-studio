@@ -22,7 +22,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Place Cameras"; }
+  std::string name() const override { return "Place Cameras"; }
 
   PhNode3d *createdNode() const { return _placed.get(); }
 

@@ -23,56 +23,56 @@ public:
   PhJointComponent3d(const PhJointComponent3d &) = delete;
   PhJointComponent3d &operator=(const PhJointComponent3d &) = delete;
 
-  PhPhysicsJointType getJointType() const;
+  PhPhysicsJointType jointType() const;
   void setJointType(PhPhysicsJointType type);
 
-  PhRef<PhRigidBodyComponent3d> getConnectedBody() const;
+  PhRef<PhRigidBodyComponent3d> connectedBody() const;
   void setConnectedBody(PhRef<PhRigidBodyComponent3d> body);
 
-  PhVector3f getAnchor() const;
+  PhVector3f anchor() const;
   void setAnchor(const PhVector3f &anchor);
 
-  PhVector3f getAxis() const;
+  PhVector3f axis() const;
   void setAxis(const PhVector3f &axis);
 
-  float getLowerLimit() const;
+  float lowerLimit() const;
   void setLowerLimit(float limit);
 
-  float getUpperLimit() const;
+  float upperLimit() const;
   void setUpperLimit(float limit);
 
   bool isMotorEnabled() const;
   void setMotorEnabled(bool enabled);
 
-  float getMotorTarget() const;
+  float motorTarget() const;
   void setMotorTarget(float target);
 
-  float getMotorStrength() const;
+  float motorStrength() const;
   void setMotorStrength(float strength);
 
   // Dynamics of the degree of freedom. Damping is the one that matters most:
   // an undamped articulated model oscillates rather than settling.
-  float getDamping() const;
+  float damping() const;
   void setDamping(float damping);
-  float getStiffness() const;
+  float stiffness() const;
   void setStiffness(float stiffness);
-  float getSpringReference() const;
+  float springReference() const;
   void setSpringReference(float reference);
   // The displacement past which the spring's reference moves with the joint
   // and the bend stays. Zero keeps the spring elastic.
-  float getSpringYield() const;
+  float springYield() const;
   void setSpringYield(float yield);
-  float getArmature() const;
+  float armature() const;
   void setArmature(float armature);
-  float getFrictionLoss() const;
+  float frictionLoss() const;
   void setFrictionLoss(float friction);
 
   // Backend-specific tuning of how the limits are enforced. Ignored by a
   // backend it was not written for.
-  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  PhRef<PhPhysicsSettingsResource> settings() const;
   void setSettings(PhRef<PhPhysicsSettingsResource> settings);
 
   // Coordinate the joint starts at (the model's home pose).
-  float getInitialPosition() const;
+  float initialPosition() const;
   void setInitialPosition(float position);
 };

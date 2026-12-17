@@ -1450,13 +1450,11 @@ TEST(PhantomPcapNode, ItsSettingsSurviveAProject) {
   saved.setLoop(true);
   saved.setRate(2.0);
   saved.setPlayOnStart(true);
-  const PhArchive archive =
-      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive archive = PhReflectionArchive::save(&saved, saved.typeInfo());
   EXPECT_FALSE(archive.has("status"));
 
   PhPcapPlayerNode loaded;
-  ASSERT_TRUE(
-      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), archive));
   EXPECT_EQ(loaded.path(), "project://take.pcap");
   EXPECT_EQ(loaded.target(), "192.168.1.50");
   EXPECT_EQ(loaded.portMap(), "2368=12368");
@@ -1559,12 +1557,10 @@ TEST(PhantomPcapNode, GraphGivesThePayloadsToTheGraphAndSendsNothing) {
   // The output is kept by name.
   PhPcapPlayerNode saved;
   saved.setOutput(PhPcapOutput::Graph);
-  const PhArchive archive =
-      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive archive = PhReflectionArchive::save(&saved, saved.typeInfo());
   EXPECT_EQ(archive.find("output")->asString(), "Graph");
   PhPcapPlayerNode loaded;
-  ASSERT_TRUE(
-      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), archive));
   EXPECT_EQ(loaded.output(), PhPcapOutput::Graph);
 }
 
@@ -2476,8 +2472,7 @@ TEST(PhantomPcapRecorderNode, ItsSettingsSurviveAProject) {
   saved.setPromiscuous(true);
   saved.setBufferMegabytes(256);
   saved.setRecordOnStart(true);
-  const PhArchive archive =
-      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive archive = PhReflectionArchive::save(&saved, saved.typeInfo());
   EXPECT_TRUE(archive.has("interface"));
   // What is happening now is not a setting.
   EXPECT_FALSE(archive.has("recording"));
@@ -2485,8 +2480,7 @@ TEST(PhantomPcapRecorderNode, ItsSettingsSurviveAProject) {
   EXPECT_FALSE(archive.has("lastFile"));
 
   PhPcapRecorderNode loaded;
-  ASSERT_TRUE(
-      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), archive));
   EXPECT_EQ(loaded.path(), "project://take.pcap");
   EXPECT_EQ(loaded.device(), "eth3");
   EXPECT_EQ(loaded.filter(), "udp port 2368");
@@ -2519,7 +2513,7 @@ TEST(PhantomPcapRecorderNode, StartsNarrow) {
 // The panel finds the choices by the name in the property's metadata.
 TEST(PhantomPcapRecorderNode, ThePanelCanAskForTheInterfaces) {
   PhPcapRecorderNode node;
-  auto *type = node.getTypeInfo();
+  auto *type = node.typeInfo();
   ASSERT_NE(type, nullptr);
   auto *property = type->getProperty("interface");
   ASSERT_NE(property, nullptr);
@@ -3347,15 +3341,13 @@ TEST(PhantomPcapNode, ArmingIsNeverSaved) {
   saved.setArmed(true);
   ASSERT_TRUE(saved.armed());
 
-  const PhArchive archive =
-      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive archive = PhReflectionArchive::save(&saved, saved.typeInfo());
   EXPECT_FALSE(archive.has("armed"));
   // By name, so a value added later cannot change what a project meant.
   EXPECT_EQ(archive.find("output")->asString(), "Interface");
 
   PhPcapPlayerNode loaded;
-  ASSERT_TRUE(
-      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), archive));
   EXPECT_FALSE(loaded.armed());
   EXPECT_EQ(loaded.output(), PhPcapOutput::Interface);
   EXPECT_EQ(loaded.device(), "eth3");
@@ -3368,7 +3360,7 @@ TEST(PhantomPcapNode, ArmingIsNeverSaved) {
 
 TEST(PhantomPcapNode, ThePanelCanAskForTheInterfacesToSendOn) {
   PhPcapPlayerNode node;
-  auto *type = node.getTypeInfo();
+  auto *type = node.typeInfo();
   auto *property = type->getProperty("interface");
   ASSERT_NE(property, nullptr);
   const PhVariant method = property->getMetadata("options_method");
@@ -4272,15 +4264,13 @@ TEST(PhantomPcapWriteNode, ItsSettingsSurviveAProject) {
   saved.setPath("project://messages.pcap");
   saved.setChannel(4242);
   saved.setRecordOnStart(true);
-  const PhArchive archive =
-      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive archive = PhReflectionArchive::save(&saved, saved.typeInfo());
   EXPECT_FALSE(archive.has("recording"));
   EXPECT_FALSE(archive.has("status"));
   EXPECT_FALSE(archive.has("lastFile"));
 
   PhPcapWriteNode loaded;
-  ASSERT_TRUE(
-      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), archive));
   EXPECT_EQ(loaded.path(), "project://messages.pcap");
   EXPECT_EQ(loaded.channel(), 4242);
   EXPECT_TRUE(loaded.recordOnStart());
@@ -4333,14 +4323,12 @@ TEST(PhantomPcapRecorderNode, ItsSourceSurvivesAProject) {
   PhPcapRecorderNode saved;
   saved.setSource(PhPcapRecordSource::Engine);
   saved.setPorts("9000, 6454");
-  const PhArchive archive =
-      PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive archive = PhReflectionArchive::save(&saved, saved.typeInfo());
   // By name, so a value added later cannot change what a project meant.
   EXPECT_EQ(archive.find("source")->asString(), "Engine");
 
   PhPcapRecorderNode loaded;
-  ASSERT_TRUE(
-      PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), archive));
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), archive));
   EXPECT_EQ(loaded.source(), PhPcapRecordSource::Engine);
   EXPECT_EQ(loaded.ports(), "9000, 6454");
 }

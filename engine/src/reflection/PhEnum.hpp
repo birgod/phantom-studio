@@ -42,5 +42,5 @@ public:
     return *this;
   }
 
-  PhEnumInfo *getEnumInfo() const { return _enumInfo; }
+  PhEnumInfo *enumInfo() const { return _enumInfo; }
 };

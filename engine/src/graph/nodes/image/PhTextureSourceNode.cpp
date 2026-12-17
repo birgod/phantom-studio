@@ -32,7 +32,7 @@ void PhTextureSourceNode::process() {
   auto *tex = _impl->texture.get();
   std::shared_ptr<const PhImage> image = tex ? tex->acquireImage() : nullptr;
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     // A texture lends its pixels const; PhVariant cannot hold a const
     // shared_ptr (it casts to void to erase the type), so the const stops

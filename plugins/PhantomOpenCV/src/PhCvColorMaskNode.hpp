@@ -21,15 +21,15 @@ public:
   PhCvColorMaskNode();
   ~PhCvColorMaskNode() override;
 
-  PhColor getColor() const;
+  PhColor color() const;
   void setColor(const PhColor &color);
-  float getHueRange() const;
+  float hueRange() const;
   void setHueRange(float degrees);
-  float getMinSaturation() const;
+  float minSaturation() const;
   void setMinSaturation(float saturation);
-  float getMinValue() const;
+  float minValue() const;
   void setMinValue(float value);
-  int getClean() const;
+  int clean() const;
   void setClean(int pixels);
 
   void process() override;

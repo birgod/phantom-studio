@@ -100,15 +100,15 @@ TEST(PhGPhoto2Bundle, FindsItsDriversAndTakesAPicture) {
     auto camera =
         std::dynamic_pointer_cast<PhStillCameraResource>(phNewObjectOf(type));
     ASSERT_TRUE(camera);
-    EXPECT_NE(camera->getCameraListStr().find(real ? "Canon" : "D750"),
+    EXPECT_NE(camera->cameraListStr().find(real ? "Canon" : "D750"),
               std::string::npos)
-        << camera->getCameraListStr();
+        << camera->cameraListStr();
 
     camera->setSaveDirectory(pictures.string());
     camera->setLiveView(real);
     camera->enable();
     ASSERT_TRUE(waitFor([&] { return camera->isStreaming(); }))
-        << camera->getStatus().message;
+        << camera->status().message;
     if (real) {
       auto sensor = camera->find<PhCameraSensor>("Live View");
       EXPECT_TRUE(waitFor([&] { return sensor->frameCount() > 2; }));

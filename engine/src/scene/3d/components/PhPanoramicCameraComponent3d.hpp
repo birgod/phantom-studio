@@ -36,25 +36,25 @@ public:
   operator=(const PhPanoramicCameraComponent3d &) = delete;
 
   void setLayout(PhEnvironmentLayout layout);
-  PhEnvironmentLayout getLayout() const;
+  PhEnvironmentLayout layout() const;
 
   // Pixels along one edge of each of the six views. The output's size is the
   // target texture's; this is how much detail goes into it.
   void setFaceSize(int size);
-  int getFaceSize() const;
+  int faceSize() const;
 
   void setNearPlane(float nearPlane);
-  float getNearPlane() const;
+  float nearPlane() const;
   void setFarPlane(float farPlane);
-  float getFarPlane() const;
+  float farPlane() const;
 
   // What the layout's uncovered parts are filled with -- a domemaster's
   // corners, the blank cells of a cross.
   void setBackgroundColor(const PhColor &color);
-  PhColor getBackgroundColor() const;
+  PhColor backgroundColor() const;
 
   void setTargetTexture(PhRef<PhRenderTextureResource> texture);
-  PhRef<PhRenderTextureResource> getTargetTexture() const;
+  PhRef<PhRenderTextureResource> targetTexture() const;
 
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;

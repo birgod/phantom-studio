@@ -54,12 +54,12 @@ int clipForKeyIn(const PhTimelineTrack &track, double time) {
 // of every path when `path` is empty; answers whether `f` changed any.
 template <typename F>
 bool forChannels(PhTimelineClip &clip, const std::string &path, F &&f) {
-  auto tracks = clip.animation.getTracks();
+  auto tracks = clip.animation.tracks();
   bool changed = false;
   for (auto &t : tracks) {
     if (!path.empty() && t.path() != path)
       continue;
-    auto channels = t.getChannels();
+    auto channels = t.channels();
     for (auto &ch : channels)
       changed |= f(ch);
     t.setChannels(std::move(channels));
@@ -101,7 +101,7 @@ double clipsEnd(const PhTimeline &timeline) {
 
 bool setClip(PhTimeline &timeline, int track, int clip, double start,
              double duration, const std::string &reference) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   if (!validClip(tracks, track, clip))
     return false;
   auto &c = tracks[static_cast<size_t>(track)].clips[static_cast<size_t>(clip)];
@@ -117,7 +117,7 @@ bool setClip(PhTimeline &timeline, int track, int clip, double start,
 }
 
 bool duplicateClip(PhTimeline &timeline, int track, int clip) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   if (!validClip(tracks, track, clip))
     return false;
   auto &clips = tracks[static_cast<size_t>(track)].clips;
@@ -129,7 +129,7 @@ bool duplicateClip(PhTimeline &timeline, int track, int clip) {
 }
 
 bool packClip(PhTimeline &timeline, int track, int clip) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   if (!validClip(tracks, track, clip))
     return false;
   auto &clips = tracks[static_cast<size_t>(track)].clips;
@@ -156,7 +156,7 @@ bool packClip(PhTimeline &timeline, int track, int clip) {
 }
 
 bool renameTrack(PhTimeline &timeline, int track, const std::string &name) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   if (!validTrack(tracks, track) ||
       tracks[static_cast<size_t>(track)].name == name)
     return false;
@@ -166,7 +166,7 @@ bool renameTrack(PhTimeline &timeline, int track, const std::string &name) {
 }
 
 bool deleteTrack(PhTimeline &timeline, int track) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   if (!validTrack(tracks, track))
     return false;
   tracks.erase(tracks.begin() + track);
@@ -175,7 +175,7 @@ bool deleteTrack(PhTimeline &timeline, int track) {
 }
 
 bool moveTrack(PhTimeline &timeline, int track, int to) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   if (!validTrack(tracks, track) || !validTrack(tracks, to) || track == to)
     return false;
   PhTimelineTrack moved = std::move(tracks[static_cast<size_t>(track)]);
@@ -187,7 +187,7 @@ bool moveTrack(PhTimeline &timeline, int track, int to) {
 
 bool setTrackTarget(PhTimeline &timeline, int track,
                     const std::string &target) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   if (!validTrack(tracks, track) ||
       tracks[static_cast<size_t>(track)].target == target)
     return false;
@@ -208,7 +208,7 @@ int clipForKey(const PhTimeline &timeline, int track, double time) {
 bool addKey(PhTimeline &timeline, int track, double time,
             const std::string &path, const std::string &typeName,
             const PhVariant &value) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   if (!validTrack(tracks, track) || path.empty() || !value.isValid())
     return false;
   auto &target = tracks[static_cast<size_t>(track)];
@@ -254,7 +254,7 @@ bool addKey(PhTimeline &timeline, int track, double time,
 
 bool moveKeys(PhTimeline &timeline, int track, int clip,
               const std::string &path, double from, double to) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   PhTimelineClip *c = clipIn(tracks, track, clip);
   to = std::max(to, 0.0);
   if (!c || std::abs(from - to) < kKeyEpsilon)
@@ -276,7 +276,7 @@ bool moveKeys(PhTimeline &timeline, int track, int clip,
 
 bool deleteKeys(PhTimeline &timeline, int track, int clip,
                 const std::string &path, double time) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   PhTimelineClip *c = clipIn(tracks, track, clip);
   if (!c)
     return false;
@@ -294,7 +294,7 @@ bool deleteKeys(PhTimeline &timeline, int track, int clip,
 
 bool setKeyInterp(PhTimeline &timeline, int track, int clip,
                   const std::string &path, double time, PhKeyInterp interp) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   PhTimelineClip *c = clipIn(tracks, track, clip);
   if (!c)
     return false;
@@ -315,7 +315,7 @@ bool setKeyInterp(PhTimeline &timeline, int track, int clip,
 bool moveChannelKey(PhTimeline &timeline, int track, int clip,
                     const std::string &path, int channel, double from,
                     double to, double value) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   PhTimelineClip *c = clipIn(tracks, track, clip);
   if (!c || path.empty())
     return false;
@@ -342,7 +342,7 @@ bool moveChannelKey(PhTimeline &timeline, int track, int clip,
 }
 
 bool removeProperty(PhTimeline &timeline, int track, const std::string &path) {
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   if (!validTrack(tracks, track))
     return false;
   bool changed = false;

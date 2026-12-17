@@ -8,7 +8,7 @@
 #include <algorithm>
 
 void PhAudioSettings::applied() {
-  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
   if (!server)
     return;
 
@@ -47,7 +47,7 @@ void PhAudioSettings::setInputDevice(const std::string &input,
     machine->inputs.push_back({input, device});
   else
     found->device = device;
-  auto *settings = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+  auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>();
   if (!settings) {
     machine->applied();
     return;
@@ -63,7 +63,7 @@ PH_REGISTRATION {
       .property("output", &PhAudioOutputBinding::output)
       .property("device", &PhAudioOutputBinding::device)
       .meta(PhMeta::Description,
-            "A device id from AudioServer.getOutputDevices. Empty leaves the "
+            "A device id from AudioServer.outputDevices. Empty leaves the "
             "output unopened on this machine.");
 
   PhType<PhAudioInputBinding>("AudioInputBinding")
@@ -72,7 +72,7 @@ PH_REGISTRATION {
       .property("input", &PhAudioInputBinding::input)
       .property("device", &PhAudioInputBinding::device)
       .meta(PhMeta::Description,
-            "A device id from AudioServer.getInputDevices. Empty is the "
+            "A device id from AudioServer.inputDevices. Empty is the "
             "default recording device.");
 
   PhType<PhAudioSettings>("AudioSettings")
@@ -85,7 +85,7 @@ PH_REGISTRATION {
       .property("outputDevice", &PhAudioSettings::outputDevice)
       .meta(PhMeta::Widget, "audioOutputDevice")
       .meta(PhMeta::Description,
-            "Output device, as an id from AudioServer.getOutputDevices. Empty "
+            "Output device, as an id from AudioServer.outputDevices. Empty "
             "follows the system default, and so does a device that is not "
             "attached.")
       .property("outputs", &PhAudioSettings::outputs)

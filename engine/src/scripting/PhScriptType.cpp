@@ -70,9 +70,9 @@ PhVariant phResolveScriptReference(const PhVariant &authored) {
     return {};
   // The object's own type, not PhObject: it is what tells the .NET bridge which
   // wrapper class to build, and a member declared as a Node3d only accepts one.
-  PhTypeInfo *type = target->getTypeInfo();
+  PhTypeInfo *type = target->typeInfo();
   return PhVariant::fromRawPtr(target,
-                               type ? &type->getTypeInfo() : &typeid(PhObject));
+                               type ? &type->typeInfo() : &typeid(PhObject));
 }
 
 bool phIsScriptReferenceProperty(const PhPropertyInfo *property) {
@@ -120,19 +120,18 @@ std::map<std::string, std::string> g_definedEnums;
 // object that is edited edit it for every object of that class that has not
 // been -- including ones created later.
 PhVariant copyScriptDefault(const PhVariant &value) {
-  void *ptr = value.isRawRef()      ? value.getRawPtr()
-              : value.isObjectRef() ? value.getObjectRef().get()
+  void *ptr = value.isRawRef()      ? value.rawPtr()
+              : value.isObjectRef() ? value.objectRef().get()
                                     : nullptr;
-  PhTypeInfo *type =
-      ptr ? PhTypeRegistry::getType(&value.getTypeInfo()) : nullptr;
+  PhTypeInfo *type = ptr ? PhTypeRegistry::getType(&value.typeInfo()) : nullptr;
   // A number, a string, an id -- or one of the engine's own objects, which a
   // script never declares as a default and must never be duplicated.
   if (!type || phIsScriptReferenceType(type) || phIsScriptResourceType(type))
     return value;
 
   if (type->isContainer()) {
-    PhContainerInfo *container = type->getContainerInfo();
-    if (container->getType() == PhContainerType::Associative) {
+    PhContainerInfo *container = type->containerInfo();
+    if (container->type() == PhContainerType::Associative) {
       auto entries = std::make_shared<std::map<std::string, PhVariant>>();
       for (const PhVariant &key : container->getKeys(ptr))
         entries->emplace(key.toString(),
@@ -147,17 +146,17 @@ PhVariant copyScriptDefault(const PhVariant &value) {
     return PhVariant(std::move(values));
   }
 
-  if (type->getConstructorCount() == 0)
+  if (type->constructorCount() == 0)
     return value;
   PhVariant copy = type->create();
-  void *target = copy.getObjectRef().get();
+  void *target = copy.objectRef().get();
   if (!target)
     return value;
-  for (const PhPropertyInfo &property : type->getProperties()) {
+  for (const PhPropertyInfo &property : type->properties()) {
     if (property.isReadOnly())
       continue;
-    type->trySetPropertyValue(target, property.getName(),
-                              type->getPropertyValue(ptr, property.getName()));
+    type->trySetPropertyValue(target, property.name(),
+                              type->getPropertyValue(ptr, property.name()));
   }
   return copy;
 }
@@ -178,9 +177,9 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   const bool isList = property.type && property.type->isContainer();
   // A dictionary is a container too, and the one difference that matters here
   // is what an empty one is.
-  const bool isMap = isList && property.type->getContainerInfo() &&
-                     property.type->getContainerInfo()->getType() ==
-                         PhContainerType::Associative;
+  const bool isMap =
+      isList && property.type->containerInfo() &&
+      property.type->containerInfo()->type() == PhContainerType::Associative;
   // What a list holds, when that is one of the engine's own things. Both kinds
   // are marked the same way -- the row is a picker either way -- and which
   // picker it is follows from the type.
@@ -207,9 +206,9 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   // that is what gives the row an asset picker and a drop target from the asset
   // browser rather than a list of scene objects.
   else if (phIsScriptResourceType(property.type))
-    info.addMetadata(PhMeta::RefType, PhVariant(property.type->getName()));
+    info.addMetadata(PhMeta::RefType, PhVariant(property.type->name()));
   if (isReferenceList || isResourceList)
-    info.addMetadata("refElement", PhVariant(elementType->getName()));
+    info.addMetadata("refElement", PhVariant(elementType->name()));
 
   // A running object answers for itself; the rest of the time the value comes
   // from what the user authored, and failing that from the class's own default.
@@ -312,49 +311,47 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
   const std::string moduleId = cls.moduleId;
 
   PhConstructorInfo ctor;
-  ctor.setConstruct(
-      [baseType, className, moduleId](PhVariant *, size_t) -> PhVariant {
-        PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
-        if (!base || base->getConstructorCount() == 0)
-          return {};
+  ctor.setConstruct([baseType, className, moduleId](PhVariant *,
+                                                    size_t) -> PhVariant {
+    PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
+    if (!base || base->constructorCount() == 0)
+      return {};
 
-        PhVariant created = base->create();
-        // Created, not recovered: the object is an ordinary one of its type and
-        // has no script until it is given one, which is what this constructor
-        // is for.
-        auto *object = static_cast<PhObject *>(created.getObjectRef().get());
-        if (!object)
-          return created;
-        PhScriptHost *scriptHost = &object->ensureScriptHost();
+    PhVariant created = base->create();
+    // Created, not recovered: the object is an ordinary one of its type and
+    // has no script until it is given one, which is what this constructor
+    // is for.
+    auto *object = static_cast<PhObject *>(created.objectRef().get());
+    if (!object)
+      return created;
+    PhScriptHost *scriptHost = &object->ensureScriptHost();
 
-        PhScriptSource source;
-        source.className = className;
-        // The module names the asset that holds it.
-        if (moduleId.starts_with("asset:")) {
-          const std::string assetId = moduleId.substr(6);
-          auto *resources =
-              PhEngine::getInstance().findSubsystem<PhResourceServer>();
-          auto script = resources ? std::dynamic_pointer_cast<PhScriptResource>(
-                                        resources->getById(assetId))
-                                  : nullptr;
-          if (!script)
-            if (auto *assets =
-                    PhEngine::getInstance().findSubsystem<PhAssetServer>())
-              script = std::dynamic_pointer_cast<PhScriptResource>(
-                  assets->openAssetById(assetId));
-          if (!script) {
-            PH_LOG_WARN("Script class {}: its asset {} could not be opened",
-                        className, assetId);
-            return created;
-          }
-          source.asset.set(script);
-        }
-        scriptHost->setScriptSource(std::move(source));
-        // The class, not an instance: creating a component must not run
-        // anything.
-        scriptHost->resolveScriptClass();
+    PhScriptSource source;
+    source.className = className;
+    // The module names the asset that holds it.
+    if (moduleId.starts_with("asset:")) {
+      const std::string assetId = moduleId.substr(6);
+      auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
+      auto script = resources ? std::dynamic_pointer_cast<PhScriptResource>(
+                                    resources->getById(assetId))
+                              : nullptr;
+      if (!script)
+        if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
+          script = std::dynamic_pointer_cast<PhScriptResource>(
+              assets->openAssetById(assetId));
+      if (!script) {
+        PH_LOG_WARN("Script class {}: its asset {} could not be opened",
+                    className, assetId);
         return created;
-      });
+      }
+      source.asset.set(script);
+    }
+    scriptHost->setScriptSource(std::move(source));
+    // The class, not an instance: creating a component must not run
+    // anything.
+    scriptHost->resolveScriptClass();
+    return created;
+  });
   type->addConstructor(std::move(ctor));
 }
 
@@ -445,13 +442,13 @@ const std::vector<PhScriptHookInfo> &declaredHooks(PhTypeInfo *type) {
   collected.clear();
   std::set<std::string> seen;
   for (PhTypeInfo *current = type; current;) {
-    for (const PhScriptHookInfo &hook : current->getScriptHooks())
-      if (seen.insert(hook.signature.getName()).second)
+    for (const PhScriptHookInfo &hook : current->scriptHooks())
+      if (seen.insert(hook.signature.name()).second)
         collected.push_back(hook);
     PhTypeInfo *next = nullptr;
-    for (const PhBaseClassInfo &base : current->getBaseClasses())
-      if (base.getType()) {
-        next = base.getType();
+    for (const PhBaseClassInfo &base : current->baseClasses())
+      if (base.type()) {
+        next = base.type();
         break;
       }
     current = next;
@@ -469,16 +466,16 @@ const std::vector<PhScriptHookInfo> &declaredHooks(PhTypeInfo *type) {
 // Not cached: types come and go as plugins load.
 bool isScriptableBase(const PhTypeInfo *type) {
   return type && type->isScriptable() && !type->isAbstract() &&
-         type->getConstructorCount() > 0;
+         type->constructorCount() > 0;
 }
 
 } // namespace
 
 std::vector<std::string> PhScriptType::allowedBaseTypes() {
   std::vector<std::string> names;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes())
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes())
     if (isScriptableBase(type))
-      names.push_back(type->getName());
+      names.push_back(type->name());
   // By name, so the order a plugin happened to load in is not the order a menu
   // shows.
   std::ranges::sort(names);
@@ -516,12 +513,11 @@ PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
   // simply absent is indistinguishable from one that does nothing -- and where
   // a hook with a return value would have no answer to give.
   for (const PhScriptHookInfo &hook : hooksFor(cls.baseTypeName)) {
-    if (!hook.required || cls.hasMethod(hook.signature.getName()))
+    if (!hook.required || cls.hasMethod(hook.signature.name()))
       continue;
     PH_LOG_ERROR("Script class {}: {} must implement {}(), which {} does not "
                  "provide",
-                 cls.name, cls.name, hook.signature.getName(),
-                 cls.baseTypeName);
+                 cls.name, cls.name, hook.signature.name(), cls.baseTypeName);
     return nullptr;
   }
 
@@ -674,7 +670,7 @@ const PhScriptClass *PhScriptType::classOf(const PhTypeInfo *type) {
   if (!type)
     return nullptr;
   std::lock_guard lock(g_mutex);
-  auto it = g_defined.find(type->getName());
+  auto it = g_defined.find(type->name());
   return it == g_defined.end() || it->second.type != type ? nullptr
                                                           : &it->second.cls;
 }

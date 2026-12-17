@@ -25,10 +25,10 @@ PhVector3f placeOf(const PhAlignPoint &point) {
   auto *object = PhObjectRegistry::resolve(point.anchor);
   auto *node = dynamic_cast<PhNode3d *>(object);
   if (auto *component = dynamic_cast<PhComponent3d *>(object))
-    node = component->getNode();
+    node = component->node();
   if (!node)
     return point.position;
-  const PhMatrix4f world = node->getWorldMatrix();
+  const PhMatrix4f world = node->worldMatrix();
   return PhVector3f(world(0, 3), world(1, 3), world(2, 3));
 }
 
@@ -57,8 +57,8 @@ void PhPlaceFromPointsCommand::execute() {
   PhObject *component = _component.get();
   auto *camera = dynamic_cast<PhCameraComponent3d *>(component);
   auto *projector = dynamic_cast<PhProjectorComponent3d *>(component);
-  PhNode3d *node = camera      ? camera->getNode()
-                   : projector ? projector->getNode()
+  PhNode3d *node = camera      ? camera->node()
+                   : projector ? projector->node()
                                : nullptr;
   if (!node)
     return;
@@ -72,26 +72,26 @@ void PhPlaceFromPointsCommand::execute() {
     _rotation->execute();
     if (_lens)
       setLens(*_lens);
-    align->setAppliedTo(component->getId());
+    align->setAppliedTo(component->id());
     return;
   }
 
   PhCalibrationView view;
-  const std::vector<PhAlignPoint> points = align->getPoints();
+  const std::vector<PhAlignPoint> points = align->points();
   for (const PhAlignPoint &point : points) {
     view.objectPoints.push_back(toObject(placeOf(point)));
     view.imagePoints.push_back(point.pixel);
   }
-  const PhVector2i picture = align->getPictureSize();
+  const PhVector2i picture = align->pictureSize();
   const int width = picture.x();
   const int height = picture.y();
   const PhCameraIntrinsics current =
-      camera ? camera->getIntrinsics() : projector->getIntrinsics();
+      camera ? camera->intrinsics() : projector->intrinsics();
 
   PhCameraIntrinsics lens;
   PhMatrix4f pose = PhMatrix4f::Identity();
   std::string failure;
-  if (align->getSolveLens()) {
+  if (align->solveLens()) {
     const PhProjectionSolution solved =
         phSolveProjection(view.objectPoints, view.imagePoints, width, height);
     if (solved.solved) {
@@ -135,13 +135,13 @@ void PhPlaceFromPointsCommand::execute() {
   // The solution is where the lens's centre is; a node with a lens asset has it
   // some way along its axis.
   const PhMatrix4f eyeInNode(
-      node->getWorldMatrix().inverse() *
-      (camera ? camera->getEyeMatrix() : projector->getEyeMatrix()));
+      node->worldMatrix().inverse() *
+      (camera ? camera->eyeMatrix() : projector->eyeMatrix()));
   const PhMatrix4f world(phCameraWorldFromPose(pose, PhMatrix4f::Identity()) *
                          eyeInNode.inverse());
   const PhMatrix4f local =
-      node->getParent()
-          ? PhMatrix4f(node->getParent()->getWorldMatrix().inverse() * world)
+      node->parent()
+          ? PhMatrix4f(node->parent()->worldMatrix().inverse() * world)
           : world;
   const PhTransformf transform(local);
   _position = std::make_unique<PhSetPropertyCommand>(
@@ -152,13 +152,13 @@ void PhPlaceFromPointsCommand::execute() {
       PhVariant(std::make_shared<PhQuaternionf>(transform.rotation())));
   _position->execute();
   _rotation->execute();
-  if (align->getSolveLens()) {
+  if (align->solveLens()) {
     _lens = lens;
     _previousLens = current;
     setLens(lens);
   }
-  _previousTarget = align->getAppliedTo();
-  align->setAppliedTo(component->getId());
+  _previousTarget = align->appliedTo();
+  align->setAppliedTo(component->id());
 }
 
 void PhPlaceFromPointsCommand::undo() {

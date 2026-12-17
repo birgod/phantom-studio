@@ -9,8 +9,8 @@ PhAnimationLayerComponent::PhAnimationLayerComponent() { setName("Animation"); }
 PhAnimationLayerComponent::~PhAnimationLayerComponent() = default;
 
 PhScene *PhAnimationLayerComponent::scene() const {
-  PhLayer *node = getLayer();
-  return node ? node->getScene() : nullptr;
+  PhLayer *node = layer();
+  return node ? node->scene() : nullptr;
 }
 
 PhRef<PhAnimationClipResource> PhAnimationLayerComponent::clipResource() const {
@@ -75,9 +75,9 @@ PH_REGISTRATION {
       .base_class<PhLayerComponent>()
       .property("clipResource", &PhAnimationLayerComponent::clipResource,
                 &PhAnimationLayerComponent::setClipResource)
-      .property("clip", &PhAnimationLayerComponent::getClip,
+      .property("clip", &PhAnimationLayerComponent::clip,
                 &PhAnimationLayerComponent::setClip)
-      .property("bindings", &PhAnimationLayerComponent::getBindings,
+      .property("bindings", &PhAnimationLayerComponent::bindings,
                 &PhAnimationLayerComponent::setBindings)
       .property("targetId", &PhAnimationLayerComponent::targetId,
                 &PhAnimationLayerComponent::setTargetId)

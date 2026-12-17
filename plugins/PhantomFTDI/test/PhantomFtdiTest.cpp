@@ -140,7 +140,7 @@ TEST(PhantomFTDITest, AMachineWithNoDeviceOffersNoPins) {
   const std::vector<PhFtdiDeviceInfo> devices = provider->devices();
   if (devices.empty()) {
     EXPECT_TRUE(pins->pins().empty());
-    EXPECT_EQ(header.getDeviceListStr(), "");
+    EXPECT_EQ(header.deviceListStr(), "");
     GTEST_SKIP() << "no FTDI device attached";
   }
 
@@ -161,7 +161,7 @@ TEST(PhantomFTDITest, AMachineWithNoDeviceOffersNoPins) {
 TEST(PhantomFTDITest, ACableIsANewPinHeaderAsset) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("FtdiHeaderResource");
   ASSERT_NE(type, nullptr);
-  EXPECT_EQ(type->getConstructorCount(), 1u);
+  EXPECT_EQ(type->constructorCount(), 1u);
   EXPECT_TRUE(
       PhTypeChain::derivesFrom("FtdiHeaderResource", "PinHeaderResource"));
   EXPECT_EQ(PhTypeChain::metadataString(type, PhMeta::Category), "Device");

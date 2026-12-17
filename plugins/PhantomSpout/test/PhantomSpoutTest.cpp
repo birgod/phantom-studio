@@ -35,18 +35,18 @@ class PhantomSpoutTest : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed";
     if (!PhSpoutD3D11::available())
       GTEST_SKIP() << PhSpoutD3D11::unavailableReason();
-    _device = PhEngine::getInstance().getSubsystem<PhGpuServer>().getDevice();
+    _device = PhEngine::instance().getSubsystem<PhGpuServer>().device();
   }
   PhGpuDevice *_device = nullptr;
 };

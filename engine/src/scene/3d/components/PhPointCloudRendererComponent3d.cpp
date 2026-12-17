@@ -40,7 +40,7 @@ void PhPointCloudRendererComponent3d::setPointCloud(
 }
 
 PhRef<PhPointCloudResource>
-PhPointCloudRendererComponent3d::getPointCloud() const {
+PhPointCloudRendererComponent3d::pointCloud() const {
   return _impl->pointCloud.shared();
 }
 
@@ -52,7 +52,7 @@ void PhPointCloudRendererComponent3d::setColorMode(PhPointCloudColorMode mode) {
   notifyPropertyChanged("colorMode");
 }
 
-PhPointCloudColorMode PhPointCloudRendererComponent3d::getColorMode() const {
+PhPointCloudColorMode PhPointCloudRendererComponent3d::colorMode() const {
   return _impl->colorMode;
 }
 
@@ -64,7 +64,7 @@ void PhPointCloudRendererComponent3d::setConstantColor(const PhColor &color) {
   notifyPropertyChanged("constantColor");
 }
 
-PhColor PhPointCloudRendererComponent3d::getConstantColor() const {
+PhColor PhPointCloudRendererComponent3d::constantColor() const {
   return _impl->constantColor;
 }
 
@@ -77,7 +77,7 @@ void PhPointCloudRendererComponent3d::setPointSize(float pointSize) {
   notifyPropertyChanged("pointSize");
 }
 
-float PhPointCloudRendererComponent3d::getPointSize() const {
+float PhPointCloudRendererComponent3d::pointSize() const {
   return _impl->pointSize;
 }
 
@@ -87,15 +87,15 @@ float PhPointCloudRendererComponent3d::getPointSize() const {
     if (_impl->member == next)                                                 \
       return;                                                                  \
     _impl->member = next;                                                      \
-    notifyPropertyChanged(property);                                           \
+    notifyPropertyChanged(#property);                                          \
   }                                                                            \
-  Type PhPointCloudRendererComponent3d::get##Name() const {                    \
+  Type PhPointCloudRendererComponent3d::property() const {                     \
     return _impl->member;                                                      \
   }
-PH_POINT_STYLE_VALUE(PhPointSizeUnit, SizeUnit, sizeUnit, "sizeUnit", given)
-PH_POINT_STYLE_VALUE(PhPointShape, PointShape, shape, "pointShape", given)
-PH_POINT_STYLE_VALUE(float, EyeDome, eyeDome, "eyeDome", std::max(given, 0.0f))
-PH_POINT_STYLE_VALUE(float, EyeDomeRadius, eyeDomeRadius, "eyeDomeRadius",
+PH_POINT_STYLE_VALUE(PhPointSizeUnit, SizeUnit, sizeUnit, sizeUnit, given)
+PH_POINT_STYLE_VALUE(PhPointShape, PointShape, shape, pointShape, given)
+PH_POINT_STYLE_VALUE(float, EyeDome, eyeDome, eyeDome, std::max(given, 0.0f))
+PH_POINT_STYLE_VALUE(float, EyeDomeRadius, eyeDomeRadius, eyeDomeRadius,
                      std::clamp(given, 0.5f, 8.0f))
 #undef PH_POINT_STYLE_VALUE
 
@@ -114,11 +114,11 @@ void PhPointCloudRendererComponent3d::setIntensityRange(float minIntensity,
   notifyPropertyChanged("maxIntensity");
 }
 
-float PhPointCloudRendererComponent3d::getMinIntensity() const {
+float PhPointCloudRendererComponent3d::minIntensity() const {
   return _impl->minIntensity;
 }
 
-float PhPointCloudRendererComponent3d::getMaxIntensity() const {
+float PhPointCloudRendererComponent3d::maxIntensity() const {
   return _impl->maxIntensity;
 }
 
@@ -131,7 +131,7 @@ void PhPointCloudRendererComponent3d::setPickRadius(float radius) {
   notifyPropertyChanged("pickRadius");
 }
 
-float PhPointCloudRendererComponent3d::getPickRadius() const {
+float PhPointCloudRendererComponent3d::pickRadius() const {
   return _impl->pickRadius;
 }
 
@@ -150,28 +150,28 @@ void PhPointCloudRendererComponent3d::render3d(
   style.eyeDomeRadius = _impl->eyeDomeRadius;
   style.minIntensity = _impl->minIntensity;
   style.maxIntensity = _impl->maxIntensity;
-  _impl->draw.draw(
-      context, *resource,
-      getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity(), style);
+  _impl->draw.draw(context, *resource,
+                   node() ? node()->worldMatrix() : PhMatrix4f::Identity(),
+                   style);
 }
 
 float PhPointCloudRendererComponent3d::pick(
     const PhPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode()) {
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node()) {
     return -1.0f;
   }
 
   auto *resource = _impl->pointCloud.get();
-  if (!resource || resource->getPointCount() == 0) {
+  if (!resource || resource->pointCount() == 0) {
     return -1.0f;
   }
 
-  const PhAABB &bounds = resource->getLocalBounds();
+  const PhAABB &bounds = resource->localBounds();
   if (!bounds.isValid()) {
     return -1.0f;
   }
 
-  const PhMatrix4f invWorld = getNode()->getWorldMatrix().inverse();
+  const PhMatrix4f invWorld = node()->worldMatrix().inverse();
   auto toLocal = [&](const PhVector3f &v, float wc) -> PhVector3f {
     auto r = invWorld * PhVector4f(v.x(), v.y(), v.z(), wc);
     return PhVector3f(r(0), r(1), r(2));
@@ -189,11 +189,11 @@ float PhPointCloudRendererComponent3d::pick(
     return -1.0f;
   }
 
-  const auto cloud = resource->getPointCloud();
+  const auto cloud = resource->pointCloud();
   const float radiusSq = _impl->pickRadius * _impl->pickRadius;
   float bestT = std::numeric_limits<float>::max();
   PhVector3f p;
-  for (uint32_t i = 0; i < cloud->getPointCount(); ++i) {
+  for (uint32_t i = 0; i < cloud->pointCount(); ++i) {
     if (!cloud->readPosition(i, p)) {
       continue;
     }
@@ -212,18 +212,17 @@ float PhPointCloudRendererComponent3d::pick(
 
 bool PhPointCloudRendererComponent3d::pickRect(
     const PhRectPickContext &context) const {
-  if (hasFlag(PhComponentFlag::EditorOnly) || !getNode())
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
     return false;
   auto *resource = _impl->pointCloud.get();
-  if (!resource || resource->getPointCount() == 0)
+  if (!resource || resource->pointCount() == 0)
     return false;
-  const PhRectPickContext local =
-      context.withModel(getNode()->getWorldMatrix());
-  if (!local.mayOverlap(resource->getLocalBounds()))
+  const PhRectPickContext local = context.withModel(node()->worldMatrix());
+  if (!local.mayOverlap(resource->localBounds()))
     return false;
-  const auto cloud = resource->getPointCloud();
+  const auto cloud = resource->pointCloud();
   PhVector3f p;
-  for (uint32_t i = 0; i < cloud->getPointCount(); ++i)
+  for (uint32_t i = 0; i < cloud->pointCount(); ++i)
     if (cloud->readPosition(i, p) && local.containsPoint(p))
       return true;
   return false;
@@ -244,29 +243,29 @@ PH_REGISTRATION {
       .value("Intensity", PhPointCloudColorMode::Intensity)
       .value("Height", PhPointCloudColorMode::Height)
       .end_enum()
-      .property("pointCloud", &PhPointCloudRendererComponent3d::getPointCloud,
+      .property("pointCloud", &PhPointCloudRendererComponent3d::pointCloud,
                 &PhPointCloudRendererComponent3d::setPointCloud)
-      .property("colorMode", &PhPointCloudRendererComponent3d::getColorMode,
+      .property("colorMode", &PhPointCloudRendererComponent3d::colorMode,
                 &PhPointCloudRendererComponent3d::setColorMode)
       .property("constantColor",
-                &PhPointCloudRendererComponent3d::getConstantColor,
+                &PhPointCloudRendererComponent3d::constantColor,
                 &PhPointCloudRendererComponent3d::setConstantColor)
-      .property("pointSize", &PhPointCloudRendererComponent3d::getPointSize,
+      .property("pointSize", &PhPointCloudRendererComponent3d::pointSize,
                 &PhPointCloudRendererComponent3d::setPointSize)
       .meta(PhMeta::Description,
             "How big a point is, in the size unit: pixels, or metres in the "
             "scene.")
-      .property("sizeUnit", &PhPointCloudRendererComponent3d::getSizeUnit,
+      .property("sizeUnit", &PhPointCloudRendererComponent3d::sizeUnit,
                 &PhPointCloudRendererComponent3d::setSizeUnit)
       .meta(PhMeta::Description,
             "Pixels stay the same at any distance; metres keep a surface of "
             "points closed as you come near.")
-      .property("pointShape", &PhPointCloudRendererComponent3d::getPointShape,
+      .property("pointShape", &PhPointCloudRendererComponent3d::pointShape,
                 &PhPointCloudRendererComponent3d::setPointShape)
       .meta(PhMeta::Description,
             "Square, round, or a cube point size metres a side whatever the "
             "size unit: voxel centres drawn as the voxels.")
-      .property("eyeDome", &PhPointCloudRendererComponent3d::getEyeDome,
+      .property("eyeDome", &PhPointCloudRendererComponent3d::eyeDome,
                 &PhPointCloudRendererComponent3d::setEyeDome)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.1f)
@@ -275,7 +274,7 @@ PH_REGISTRATION {
             "shape. Darkens edges over the whole picture while this is in "
             "view. 0 is off.")
       .property("eyeDomeRadius",
-                &PhPointCloudRendererComponent3d::getEyeDomeRadius,
+                &PhPointCloudRendererComponent3d::eyeDomeRadius,
                 &PhPointCloudRendererComponent3d::setEyeDomeRadius)
       .meta(PhMeta::Min, 0.5f)
       .meta(PhMeta::Max, 8.0f)
@@ -286,19 +285,19 @@ PH_REGISTRATION {
       .property(
           "minIntensity",
           [](const PhPointCloudRendererComponent3d &r) {
-            return r.getMinIntensity();
+            return r.minIntensity();
           },
           [](PhPointCloudRendererComponent3d &r, float v) {
-            r.setIntensityRange(v, r.getMaxIntensity());
+            r.setIntensityRange(v, r.maxIntensity());
           })
       .property(
           "maxIntensity",
           [](const PhPointCloudRendererComponent3d &r) {
-            return r.getMaxIntensity();
+            return r.maxIntensity();
           },
           [](PhPointCloudRendererComponent3d &r, float v) {
-            r.setIntensityRange(r.getMinIntensity(), v);
+            r.setIntensityRange(r.minIntensity(), v);
           })
-      .property("pickRadius", &PhPointCloudRendererComponent3d::getPickRadius,
+      .property("pickRadius", &PhPointCloudRendererComponent3d::pickRadius,
                 &PhPointCloudRendererComponent3d::setPickRadius);
 }

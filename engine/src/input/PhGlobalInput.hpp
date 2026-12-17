@@ -53,7 +53,7 @@ class PH_API PhInputSettings : public PhSettings {
 public:
   bool globalInput = false;
   // Devices taken away from the rest of the system while global input runs,
-  // by name (InputServer.getGlobalInputDevices). A grabbed keyboard types
+  // by name (InputServer.globalInputDevices). A grabbed keyboard types
   // into nothing else: name only a device that is the show's own (a numpad
   // used as a control surface, a second mouse).
   std::vector<std::string> grabDevices;

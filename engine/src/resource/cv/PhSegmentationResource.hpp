@@ -36,49 +36,49 @@ public:
   PhSegmentationResource();
   ~PhSegmentationResource() override;
 
-  PhRef<PhSensorSourceResource> getSource() const;
+  PhRef<PhSensorSourceResource> source() const;
   void setSource(PhRef<PhSensorSourceResource> source);
   // The source's depth or camera sensor; empty, its first depth sensor, else
   // its first camera.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
-  PhRef<PhModelResource> getModel() const;
+  PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);
-  float getMinScore() const;
+  float minScore() const;
   void setMinScore(float score);
-  int getMinPixels() const;
+  int minPixels() const;
   void setMinPixels(int pixels);
-  const std::string &getClasses() const;
+  const std::string &classes() const;
   void setClasses(const std::string &classes);
-  int getInputSize() const;
+  int inputSize() const;
   void setInputSize(int size);
 
-  bool getUnnamed() const;
+  bool unnamed() const;
   void setUnnamed(bool on);
-  float getJumpAngle() const;
+  float jumpAngle() const;
   void setJumpAngle(float degrees);
-  float getJoinDistance() const;
+  float joinDistance() const;
   void setJoinDistance(float metres);
-  float getSmallest() const;
+  float smallest() const;
   void setSmallest(float metres);
-  int getMinPoints() const;
+  int minPoints() const;
   void setMinPoints(int points);
-  float getLargest() const;
+  float largest() const;
   void setLargest(float metres);
-  float getFarthest() const;
+  float farthest() const;
   void setFarthest(float metres);
-  int getStride() const;
+  int stride() const;
   void setStride(int stride);
-  bool getUseImu() const;
+  bool useImu() const;
   void setUseImu(bool on);
   // Degrees the camera looks down, when no IMU says.
-  float getTilt() const;
+  float tilt() const;
   void setTilt(float degrees);
 
   // Pictures segmented a second.
-  float getRate() const;
+  float rate() const;
 
 protected:
   void onEnable() override;

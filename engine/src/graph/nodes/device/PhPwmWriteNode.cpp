@@ -70,7 +70,7 @@ void PhPwmWriteNode::process() {
     return;
 
   float duty = 0.0f;
-  auto ins = getInputs();
+  auto ins = inputs();
   if (!ins.empty()) {
     const PhVariant &value = ins[0]->value();
     if (value.isValid())
@@ -79,7 +79,7 @@ void PhPwmWriteNode::process() {
   duty = std::clamp(duty, 0.0f, 1.0f);
   _impl->access->setPwmDuty(_impl->acquiredPin, duty);
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs[0]->setValue(PhVariant(duty));
 }
@@ -90,13 +90,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Device")
-      .method("getPwmPinListStr",
+      .method("pwmPinListStr",
               static_cast<std::string (PhPwmWriteNode::*)() const>(
-                  &PhPwmWriteNode::getPwmPinListStr))
+                  &PhPwmWriteNode::pwmPinListStr))
       .property(
           "pin", [](const PhPwmWriteNode &n) { return n.pin(); },
           [](PhPwmWriteNode &n, int v) { n.setPin(v); })
-      .meta("options_method", "getPwmPinListStr")
+      .meta("options_method", "pwmPinListStr")
       .property(
           "frequency", [](const PhPwmWriteNode &n) { return n.frequency(); },
           [](PhPwmWriteNode &n, int v) { n.setFrequency(v); });

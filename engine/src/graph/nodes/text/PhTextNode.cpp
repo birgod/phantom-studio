@@ -24,7 +24,7 @@ void PhTextNode::setText(const std::string &text) {
 }
 
 void PhTextNode::process() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs.front()->setValue(PhVariant(_impl->text));
 }

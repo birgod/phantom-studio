@@ -23,11 +23,11 @@ public:
   // sender of that name already running elsewhere makes this one "<name>_1":
   // Spout's rule, not ours, and describe() says which it got.
   void setSenderName(const std::string &name);
-  std::string getSenderName() const;
+  std::string senderName() const;
 
   // The size the shared texture is. The compositor fits the canvas into it.
   void setResolution(const PhVector2i &resolution);
-  PhVector2i getResolution() const { return _resolution; }
+  PhVector2i resolution() const { return _resolution; }
 
 private:
   std::string _senderName;

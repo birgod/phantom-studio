@@ -43,7 +43,7 @@ void PhPanoramicCameraComponent3d::setLayout(PhEnvironmentLayout layout) {
   notifyPropertyChanged("layout");
 }
 
-PhEnvironmentLayout PhPanoramicCameraComponent3d::getLayout() const {
+PhEnvironmentLayout PhPanoramicCameraComponent3d::layout() const {
   return _impl->layout;
 }
 
@@ -55,9 +55,7 @@ void PhPanoramicCameraComponent3d::setFaceSize(int size) {
   notifyPropertyChanged("faceSize");
 }
 
-int PhPanoramicCameraComponent3d::getFaceSize() const {
-  return _impl->faceSize;
-}
+int PhPanoramicCameraComponent3d::faceSize() const { return _impl->faceSize; }
 
 void PhPanoramicCameraComponent3d::setNearPlane(float nearPlane) {
   const float clamped = std::max(nearPlane, 1e-4f);
@@ -67,7 +65,7 @@ void PhPanoramicCameraComponent3d::setNearPlane(float nearPlane) {
   notifyPropertyChanged("nearPlane");
 }
 
-float PhPanoramicCameraComponent3d::getNearPlane() const {
+float PhPanoramicCameraComponent3d::nearPlane() const {
   return _impl->nearPlane;
 }
 
@@ -78,9 +76,7 @@ void PhPanoramicCameraComponent3d::setFarPlane(float farPlane) {
   notifyPropertyChanged("farPlane");
 }
 
-float PhPanoramicCameraComponent3d::getFarPlane() const {
-  return _impl->farPlane;
-}
+float PhPanoramicCameraComponent3d::farPlane() const { return _impl->farPlane; }
 
 void PhPanoramicCameraComponent3d::setBackgroundColor(const PhColor &color) {
   if (_impl->backgroundColor == color)
@@ -89,7 +85,7 @@ void PhPanoramicCameraComponent3d::setBackgroundColor(const PhColor &color) {
   notifyPropertyChanged("backgroundColor");
 }
 
-PhColor PhPanoramicCameraComponent3d::getBackgroundColor() const {
+PhColor PhPanoramicCameraComponent3d::backgroundColor() const {
   return _impl->backgroundColor;
 }
 
@@ -102,16 +98,16 @@ void PhPanoramicCameraComponent3d::setTargetTexture(
 }
 
 PhRef<PhRenderTextureResource>
-PhPanoramicCameraComponent3d::getTargetTexture() const {
+PhPanoramicCameraComponent3d::targetTexture() const {
   return _impl->target.shared();
 }
 
 void PhPanoramicCameraComponent3d::renderGizmo(
     const PhEditorDrawContext &context) {
-  if (!getNode())
+  if (!node())
     return;
 
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   const PhVector3f origin(world(0, 3), world(1, 3), world(2, 3));
   const PhColor &color =
       context.selected ? CAMERA_SELECTED_COLOR : CAMERA_COLOR;
@@ -135,10 +131,10 @@ void PhPanoramicCameraComponent3d::renderGizmo(
 }
 
 float PhPanoramicCameraComponent3d::pick(const PhPickContext &context) const {
-  if (!getNode())
+  if (!node())
     return -1.0f;
 
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   const PhVector3f origin(world(0, 3), world(1, 3), world(2, 3));
 
   // Picked at the size it is drawn, in pixels; see PhLightComponent3d::pick.
@@ -161,9 +157,9 @@ float PhPanoramicCameraComponent3d::pick(const PhPickContext &context) const {
 // centred.
 bool PhPanoramicCameraComponent3d::pickRect(
     const PhRectPickContext &context) const {
-  if (!getNode())
+  if (!node())
     return false;
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   return context.containsPoint(
       PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
 }
@@ -178,22 +174,21 @@ PH_REGISTRATION {
       .property(
           "layout",
           [](const PhPanoramicCameraComponent3d &c) {
-            return static_cast<int>(c.getLayout());
+            return static_cast<int>(c.layout());
           },
           [](PhPanoramicCameraComponent3d &c, int v) {
             c.setLayout(static_cast<PhEnvironmentLayout>(v));
           })
       .meta(PhMeta::Enum, "EnvironmentLayout")
-      .property("faceSize", &PhPanoramicCameraComponent3d::getFaceSize,
+      .property("faceSize", &PhPanoramicCameraComponent3d::faceSize,
                 &PhPanoramicCameraComponent3d::setFaceSize)
-      .property("nearPlane", &PhPanoramicCameraComponent3d::getNearPlane,
+      .property("nearPlane", &PhPanoramicCameraComponent3d::nearPlane,
                 &PhPanoramicCameraComponent3d::setNearPlane)
-      .property("farPlane", &PhPanoramicCameraComponent3d::getFarPlane,
+      .property("farPlane", &PhPanoramicCameraComponent3d::farPlane,
                 &PhPanoramicCameraComponent3d::setFarPlane)
       .property("backgroundColor",
-                &PhPanoramicCameraComponent3d::getBackgroundColor,
+                &PhPanoramicCameraComponent3d::backgroundColor,
                 &PhPanoramicCameraComponent3d::setBackgroundColor)
-      .property("targetTexture",
-                &PhPanoramicCameraComponent3d::getTargetTexture,
+      .property("targetTexture", &PhPanoramicCameraComponent3d::targetTexture,
                 &PhPanoramicCameraComponent3d::setTargetTexture);
 }

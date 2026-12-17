@@ -31,43 +31,43 @@ public:
   PhLidarCameraCalibratorResource();
   ~PhLidarCameraCalibratorResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
-  PhRef<PhCalibrationBoardResource> getBoard() const;
+  PhRef<PhCalibrationBoardResource> board() const;
   void setBoard(PhRef<PhCalibrationBoardResource> board);
-  PhRef<PhSensorSourceResource> getScanner() const;
+  PhRef<PhSensorSourceResource> scanner() const;
   void setScanner(PhRef<PhSensorSourceResource> scanner);
-  const std::string &getPointSensor() const;
+  const std::string &pointSensor() const;
   void setPointSensor(const std::string &name);
-  std::string getPointSensorListStr() const;
+  std::string pointSensorListStr() const;
   // The box to look for the board in, in the scanner's frame, in metres.
-  PhVector3f getRegionMin() const;
+  PhVector3f regionMin() const;
   void setRegionMin(const PhVector3f &corner);
-  PhVector3f getRegionMax() const;
+  PhVector3f regionMax() const;
   void setRegionMax(const PhVector3f &corner);
   // How far off the plane a point may be and still be on it, in metres. About
   // what the scanner's range noise is.
-  float getTolerance() const;
+  float tolerance() const;
   void setTolerance(float metres);
-  int getMinPoints() const;
+  int minPoints() const;
   void setMinPoints(int points);
-  int getMinCorners() const;
+  int minCorners() const;
   void setMinCorners(int corners);
 
-  std::vector<PhLidarCameraView> getViews() const;
+  std::vector<PhLidarCameraView> views() const;
   void setViews(const std::vector<PhLidarCameraView> &views);
-  int getViewCount() const;
+  int viewCount() const;
 
   bool capture();
   void clearViews();
   bool solve();
   bool hasSolution() const;
   // The camera's optical frame <- the scanner's own frame.
-  PhMatrix4f getCameraFromScanner() const;
+  PhMatrix4f cameraFromScanner() const;
   // The same, for placing it: the device frame a scanner's node stands for.
-  PhMatrix4f getCameraFromDevice() const;
-  double getRms() const;
-  std::string getSolution() const;
+  PhMatrix4f cameraFromDevice() const;
+  double rms() const;
+  std::string solution() const;
 
 protected:
   std::vector<PhCalibrationBoard> boardsToFind() const override;

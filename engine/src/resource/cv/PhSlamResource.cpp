@@ -152,24 +152,24 @@ struct PhSlamResource::Impl {
       if (auto imu = device->find<PhImuSensor>(imuSensor))
         return imu;
       auto *filter = dynamic_cast<PhDepthFilterResource *>(device);
-      device = filter ? filter->getSource().get() : nullptr;
+      device = filter ? filter->source().get() : nullptr;
     }
     return nullptr;
   }
 
   void run(std::stop_token stop);
 
-  // Said in the log and in getLastSurface(): the status line is the
+  // Said in the log and in lastSurface(): the status line is the
   // tracking's, rewritten every frame.
   // `provided`: a provider's surface, the last made; null for the map's own.
   void writeSurface(const PhSlamMap &built, bool fromProvider,
                     const std::shared_ptr<const PhMesh3d> &provided) {
     if (!fromProvider && !built.options().surface) {
-      PH_LOG_WARN("{}: turn on Surface to save one.", owner->getName());
+      PH_LOG_WARN("{}: turn on Surface to save one.", owner->name());
       return;
     }
     if (fromProvider && !provided) {
-      PH_LOG_WARN("{}: the surface is still being made.", owner->getName());
+      PH_LOG_WARN("{}: the surface is still being made.", owner->name());
       return;
     }
     std::string path;
@@ -182,7 +182,7 @@ struct PhSlamResource::Impl {
       const PhDateTime now = PhDateTime::now();
       path = std::format(
           "project://scans/{} {:04}-{:02}-{:02} {:02}-{:02}-{:02}.glb",
-          owner->getName().empty() ? std::string("Surface") : owner->getName(),
+          owner->name().empty() ? std::string("Surface") : owner->name(),
           now.year(), now.month(), now.day(), now.hour(), now.minute(),
           now.second());
     }
@@ -191,14 +191,14 @@ struct PhSlamResource::Impl {
                                         ec);
     std::string error;
     if (!phWriteGlb(fromProvider ? *provided : built.surface(), path, error)) {
-      PH_LOG_ERROR("{}: {}", owner->getName(), error);
+      PH_LOG_ERROR("{}: {}", owner->name(), error);
       return;
     }
     {
       std::lock_guard lock(mutex);
       lastSurface = path;
     }
-    PH_LOG_INFO("{}: wrote the surface to {}", owner->getName(), path);
+    PH_LOG_INFO("{}: wrote the surface to {}", owner->name(), path);
     owner->notifyPropertyChanged("lastSurface");
   }
 };
@@ -383,7 +383,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
         }
         // Said once: the status line is the tracking's.
         if (skin->error != skinProblem && !skin->error.empty())
-          PH_LOG_WARN("{}: {}", owner->getName(), skin->error);
+          PH_LOG_WARN("{}: {}", owner->name(), skin->error);
         skinProblem = skin->error;
         skin.reset();
       }
@@ -407,7 +407,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     asked.method = surfaceWay;
     // Cells about the map's voxels across it: finer invents detail the
     // points do not have, and costs eight times a level.
-    const PhAABB box = points->getBounds();
+    const PhAABB box = points->bounds();
     const float across = (box.max - box.min).maxCoeff();
     asked.depth = std::clamp(
         static_cast<int>(
@@ -551,7 +551,8 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     }
 
     if (!depth) {
-      owner->status().report(PhDiagnostic::info("Choose a depth camera."));
+      owner->statusReporter().report(
+          PhDiagnostic::info("Choose a depth camera."));
       owner->setStreaming(false);
       owner->waitWorker(stop, std::chrono::milliseconds(100));
       continue;
@@ -566,7 +567,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       placed = false;
       odometrySince = 0;
       if (!session) {
-        owner->status().report(PhDiagnostic::error(error));
+        owner->statusReporter().report(PhDiagnostic::error(error));
         owner->waitWorker(stop, std::chrono::seconds(1));
         continue;
       }
@@ -575,11 +576,11 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     if (saveAsked.exchange(false)) {
       std::string error;
       if (settings.mapFile.empty())
-        owner->status().report(
+        owner->statusReporter().report(
             PhDiagnostic::warning("Say which map file to save to."));
       else if (!session->save(PhFilePath::resolveString(settings.mapFile),
                               error))
-        owner->status().report(PhDiagnostic::error(error));
+        owner->statusReporter().report(PhDiagnostic::error(error));
     }
     if (surfaceAsked.exchange(false))
       writeSurface(built, fromProvider, provided);
@@ -656,7 +657,8 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
         odometrySince = sample->stamp.hostTimeNs;
       if (!frame.odometry ||
           sample->stamp.hostTimeNs - odometrySince < kOdometrySettleNs) {
-        owner->status().report(PhDiagnostic::info("Waiting for the odometry."));
+        owner->statusReporter().report(
+            PhDiagnostic::info("Waiting for the odometry."));
         continue;
       }
     }
@@ -665,7 +667,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
     PhSlamResult result;
     std::string error;
     if (!session->process(frame, result, error)) {
-      owner->status().report(PhDiagnostic::error(error));
+      owner->statusReporter().report(PhDiagnostic::error(error));
       owner->setStreaming(false);
       continue;
     }
@@ -717,10 +719,10 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       classProblem = labelProblem;
     }
     if (!classProblem.empty())
-      owner->status().report(PhDiagnostic::warning(
+      owner->statusReporter().report(PhDiagnostic::warning(
           "Tracking without classes: " + classProblem + " " + said));
     else
-      owner->status().report(
+      owner->statusReporter().report(
           result.tracking ? PhDiagnostic::ok("Tracking: " + said)
                           : PhDiagnostic::warning(
                                 "Lost: move back to somewhere seen. " + said));
@@ -745,7 +747,7 @@ PhSlamResource::PhSlamResource() : _impl(std::make_shared<Impl>()) {
 PhSlamResource::~PhSlamResource() { stopWorker(); }
 
 void PhSlamResource::onEnable() {
-  status().info("Starting.");
+  statusReporter().info("Starting.");
   startWorker(
       "SLAM", [this](std::stop_token stop) { _impl->run(stop); },
       PhThread::Priority::Normal);
@@ -754,7 +756,7 @@ void PhSlamResource::onEnable() {
 void PhSlamResource::onDisable() { stopWorker(); }
 
 #define PH_SLAM_REF(Name, member, property)                                    \
-  PhRef<PhSensorSourceResource> PhSlamResource::get##Name() const {            \
+  PhRef<PhSensorSourceResource> PhSlamResource::member() const {               \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member.shared();                                             \
   }                                                                            \
@@ -782,33 +784,30 @@ PH_SLAM_REF(OdometrySource, odometrySource, "odometrySource")
     }                                                                          \
     notifyPropertyChanged(property);                                           \
   }
-PH_SLAM_VALUE(bool, getUseImu, setUseImu, useImu, "useImu", given)
-PH_SLAM_VALUE(PhVector3f, getCameraOnRobot, setCameraOnRobot, cameraOnRobot,
+PH_SLAM_VALUE(bool, useImu, setUseImu, useImu, "useImu", given)
+PH_SLAM_VALUE(PhVector3f, cameraOnRobot, setCameraOnRobot, cameraOnRobot,
               "cameraOnRobot", given)
-PH_SLAM_VALUE(PhVector3f, getCameraOnRobotRotation, setCameraOnRobotRotation,
+PH_SLAM_VALUE(PhVector3f, cameraOnRobotRotation, setCameraOnRobotRotation,
               cameraOnRobotRotation, "cameraOnRobotRotation", given)
-PH_SLAM_VALUE(bool, getLocalizeOnly, setLocalizeOnly, settings.localizeOnly,
+PH_SLAM_VALUE(bool, localizeOnly, setLocalizeOnly, settings.localizeOnly,
               "localizeOnly", given)
-PH_SLAM_VALUE(float, getMaxDepth, setMaxDepth, mapOptions.maxDepth, "maxDepth",
+PH_SLAM_VALUE(float, maxDepth, setMaxDepth, mapOptions.maxDepth, "maxDepth",
               std::max(given, 0.1f))
-PH_SLAM_VALUE(float, getResolution, setResolution, mapOptions.resolution,
+PH_SLAM_VALUE(float, resolution, setResolution, mapOptions.resolution,
               "resolution", std::max(given, 0.005f))
-PH_SLAM_VALUE(int, getStride, setStride, mapOptions.stride, "stride",
+PH_SLAM_VALUE(int, stride, setStride, mapOptions.stride, "stride",
               std::clamp(given, 1, 16))
-PH_SLAM_VALUE(bool, getSurface, setSurface, mapOptions.surface, "surface",
-              given)
-PH_SLAM_VALUE(bool, getRoomPlanes, setRoomPlanes, roomPlanes, "roomPlanes",
-              given)
-PH_SLAM_VALUE(PhRef<PhModelResource>, getClassModel, setClassModel, classModel,
+PH_SLAM_VALUE(bool, surface, setSurface, mapOptions.surface, "surface", given)
+PH_SLAM_VALUE(bool, roomPlanes, setRoomPlanes, roomPlanes, "roomPlanes", given)
+PH_SLAM_VALUE(PhRef<PhModelResource>, classModel, setClassModel, classModel,
               "classModel", given.shared())
-PH_SLAM_VALUE(float, getObstacleLow, setObstacleLow,
-              occupancyOptions.obstacleLow, "obstacleLow",
-              std::max(given, 0.0f))
-PH_SLAM_VALUE(float, getObstacleHigh, setObstacleHigh,
+PH_SLAM_VALUE(float, obstacleLow, setObstacleLow, occupancyOptions.obstacleLow,
+              "obstacleLow", std::max(given, 0.0f))
+PH_SLAM_VALUE(float, obstacleHigh, setObstacleHigh,
               occupancyOptions.obstacleHigh, "obstacleHigh",
               std::max(given, 0.01f))
-PH_SLAM_VALUE(bool, getAutoFloor, setAutoFloor, autoFloor, "autoFloor", given)
-PH_SLAM_VALUE(float, getFloorHeight, setFloorHeight, floorHeight, "floorHeight",
+PH_SLAM_VALUE(bool, autoFloor, setAutoFloor, autoFloor, "autoFloor", given)
+PH_SLAM_VALUE(float, floorHeight, setFloorHeight, floorHeight, "floorHeight",
               given)
 #undef PH_SLAM_VALUE
 
@@ -823,17 +822,17 @@ PH_SLAM_VALUE(float, getFloorHeight, setFloorHeight, floorHeight, "floorHeight",
     }                                                                          \
     notifyPropertyChanged(property);                                           \
   }
-PH_SLAM_TEXT(getDepthSensor, setDepthSensor, depthSensor, "depthSensor")
-PH_SLAM_TEXT(getImuSensor, setImuSensor, imuSensor, "imuSensor")
-PH_SLAM_TEXT(getOdometrySensor, setOdometrySensor, odometrySensor,
+PH_SLAM_TEXT(depthSensor, setDepthSensor, depthSensor, "depthSensor")
+PH_SLAM_TEXT(imuSensor, setImuSensor, imuSensor, "imuSensor")
+PH_SLAM_TEXT(odometrySensor, setOdometrySensor, odometrySensor,
              "odometrySensor")
-PH_SLAM_TEXT(getMethod, setMethod, settings.method, "method")
-PH_SLAM_TEXT(getMapFile, setMapFile, settings.mapFile, "mapFile")
-PH_SLAM_TEXT(getClasses, setClasses, classes, "classes")
-PH_SLAM_TEXT(getSurfaceMethod, setSurfaceMethod, surfaceMethod, "surfaceMethod")
+PH_SLAM_TEXT(method, setMethod, settings.method, "method")
+PH_SLAM_TEXT(mapFile, setMapFile, settings.mapFile, "mapFile")
+PH_SLAM_TEXT(classes, setClasses, classes, "classes")
+PH_SLAM_TEXT(surfaceMethod, setSurfaceMethod, surfaceMethod, "surfaceMethod")
 #undef PH_SLAM_TEXT
 
-std::map<std::string, std::string> PhSlamResource::getOptions() const {
+std::map<std::string, std::string> PhSlamResource::options() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->settings.options;
 }
@@ -847,7 +846,7 @@ void PhSlamResource::setOptions(
   notifyPropertyChanged("options");
 }
 
-int PhSlamResource::getMinKeyframes() const {
+int PhSlamResource::minKeyframes() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->mapOptions.minPoints);
 }
@@ -860,34 +859,34 @@ void PhSlamResource::setMinKeyframes(int keyframes) {
   notifyPropertyChanged("minKeyframes");
 }
 
-std::string PhSlamResource::getDepthSensorListStr() const {
+std::string PhSlamResource::depthSensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->camera.get();
   return device ? device->getSensorListStr(PhDepthFrame::kKind) : std::string();
 }
 
-std::string PhSlamResource::getImuSensorListStr() const {
+std::string PhSlamResource::imuSensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *device =
       _impl->imuSource.get() ? _impl->imuSource.get() : _impl->camera.get();
   return device ? device->getSensorListStr(PhImuFrame::kKind) : std::string();
 }
 
-std::string PhSlamResource::getOdometrySensorListStr() const {
+std::string PhSlamResource::odometrySensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *source = _impl->odometrySource.get();
   return source ? source->getSensorListStr(PhPoseFrame::kKind) : std::string();
 }
 
-std::string PhSlamResource::getMethodListStr() const {
+std::string PhSlamResource::methodListStr() const {
   return joined(phSlamMethodNames());
 }
 
-std::string PhSlamResource::getSurfaceMethodListStr() const {
+std::string PhSlamResource::surfaceMethodListStr() const {
   return joined(phSurfaceMethodNames());
 }
 
-int PhSlamResource::getKeyframeCount() const { return _impl->keyframes; }
+int PhSlamResource::keyframeCount() const { return _impl->keyframes; }
 
 bool PhSlamResource::isTracking() const { return _impl->tracking; }
 
@@ -903,7 +902,7 @@ void PhSlamResource::saveSurface() {
   wakeWorker();
 }
 
-const std::string &PhSlamResource::getSurfaceFile() const {
+const std::string &PhSlamResource::surfaceFile() const {
   return _impl->surfaceFile;
 }
 
@@ -915,7 +914,7 @@ void PhSlamResource::setSurfaceFile(const std::string &path) {
   notifyPropertyChanged("surfaceFile");
 }
 
-std::string PhSlamResource::getLastSurface() const {
+std::string PhSlamResource::lastSurface() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lastSurface;
 }
@@ -941,40 +940,39 @@ PH_REGISTRATION {
                  "A moving depth camera mapping where it goes while finding "
                  "where it is in that map: Pose, Map and Path. The way of "
                  "doing it comes from a plugin (RTAB-Map).")
-      .method("getDepthSensorListStr", &PhSlamResource::getDepthSensorListStr)
+      .method("depthSensorListStr", &PhSlamResource::depthSensorListStr)
       .meta(PhMeta::ReadOnly, true)
-      .method("getImuSensorListStr", &PhSlamResource::getImuSensorListStr)
+      .method("imuSensorListStr", &PhSlamResource::imuSensorListStr)
       .meta(PhMeta::ReadOnly, true)
-      .method("getMethodListStr", &PhSlamResource::getMethodListStr)
+      .method("methodListStr", &PhSlamResource::methodListStr)
       .meta(PhMeta::ReadOnly, true)
-      .method("getOdometrySensorListStr",
-              &PhSlamResource::getOdometrySensorListStr)
+      .method("odometrySensorListStr", &PhSlamResource::odometrySensorListStr)
       .meta(PhMeta::ReadOnly, true)
-      .PH_SLAM_PROPERTY("camera", getCamera, setCamera)
+      .PH_SLAM_PROPERTY("camera", camera, setCamera)
       .meta(PhMeta::Description,
             "The depth camera: a camera, or a Depth Filter in front of one.")
       .property(
           "depthSensor",
-          [](const PhSlamResource &r) { return r.getDepthSensor(); },
+          [](const PhSlamResource &r) { return r.depthSensor(); },
           [](PhSlamResource &r, const std::string &v) { r.setDepthSensor(v); })
-      .meta("options_method", "getDepthSensorListStr")
+      .meta("options_method", "depthSensorListStr")
       .meta(PhMeta::Description,
             "Which of the camera's depth sensors, by name. Empty is its "
             "first.")
-      .PH_SLAM_PROPERTY("useImu", getUseImu, setUseImu)
+      .PH_SLAM_PROPERTY("useImu", useImu, setUseImu)
       .meta(PhMeta::Description,
             "Use an IMU's motion between frames, and its gravity for up, when "
             "there is one and the way of mapping takes it.")
-      .PH_SLAM_PROPERTY("imuSource", getImuSource, setImuSource)
+      .PH_SLAM_PROPERTY("imuSource", imuSource, setImuSource)
       .meta(PhMeta::Description,
             "Where the IMU is, when it is not the camera's own. Taken as "
             "sitting where the camera does.")
       .property(
-          "imuSensor", [](const PhSlamResource &r) { return r.getImuSensor(); },
+          "imuSensor", [](const PhSlamResource &r) { return r.imuSensor(); },
           [](PhSlamResource &r, const std::string &v) { r.setImuSensor(v); })
-      .meta("options_method", "getImuSensorListStr")
+      .meta("options_method", "imuSensorListStr")
       .meta(PhMeta::Description, "Which IMU, by name. Empty is the first.")
-      .PH_SLAM_PROPERTY("odometrySource", getOdometrySource, setOdometrySource)
+      .PH_SLAM_PROPERTY("odometrySource", odometrySource, setOdometrySource)
       .meta(PhMeta::Description,
             "Where the robot's legs or wheels say it is: a ROS Device with "
             "its Odometry topic, or anything with a Pose sensor. Used to "
@@ -983,62 +981,62 @@ PH_REGISTRATION {
             "camera). Empty: none, and the map starts at the camera.")
       .property(
           "odometrySensor",
-          [](const PhSlamResource &r) { return r.getOdometrySensor(); },
+          [](const PhSlamResource &r) { return r.odometrySensor(); },
           [](PhSlamResource &r, const std::string &v) {
             r.setOdometrySensor(v);
           })
-      .meta("options_method", "getOdometrySensorListStr")
+      .meta("options_method", "odometrySensorListStr")
       .meta(PhMeta::Description,
             "Which Pose sensor, by name. Empty is the first.")
-      .PH_SLAM_PROPERTY("cameraOnRobot", getCameraOnRobot, setCameraOnRobot)
+      .PH_SLAM_PROPERTY("cameraOnRobot", cameraOnRobot, setCameraOnRobot)
       .meta(PhMeta::Description,
             "Where the camera sits on the robot's base, in metres: x right, "
             "y up, z forward of the base's origin.")
-      .PH_SLAM_PROPERTY("cameraOnRobotRotation", getCameraOnRobotRotation,
+      .PH_SLAM_PROPERTY("cameraOnRobotRotation", cameraOnRobotRotation,
                         setCameraOnRobotRotation)
       .meta(PhMeta::Description,
             "How the camera is turned on the base, in degrees as a node's "
             "rotation is (x tilts it down, y turns it right).")
       .property(
-          "method", [](const PhSlamResource &r) { return r.getMethod(); },
+          "method", [](const PhSlamResource &r) { return r.method(); },
           [](PhSlamResource &r, const std::string &v) { r.setMethod(v); })
       .meta(PhMeta::ProviderKind, "slam")
-      .meta("options_method", "getMethodListStr")
+      .meta("options_method", "methodListStr")
       .meta(PhMeta::Description,
             "The way of mapping, from the plugins there are. Empty is the "
             "first.")
       .property(
-          "mapFile", [](const PhSlamResource &r) { return r.getMapFile(); },
+          "mapFile", [](const PhSlamResource &r) { return r.mapFile(); },
           [](PhSlamResource &r, const std::string &v) { r.setMapFile(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
             "A map saved before (Save Map), to start from; Save Map writes "
             "it. Empty, or a file not there yet, starts a new one.")
-      .PH_SLAM_PROPERTY("localizeOnly", getLocalizeOnly, setLocalizeOnly)
+      .PH_SLAM_PROPERTY("localizeOnly", localizeOnly, setLocalizeOnly)
       .meta(PhMeta::Description,
             "With a map file: find where the camera is in it and follow, "
             "adding nothing to it.")
-      .PH_SLAM_PROPERTY("options", getOptions, setOptions)
+      .PH_SLAM_PROPERTY("options", options, setOptions)
       .meta(PhMeta::Description,
             "The way of mapping's own settings, by its names: RTAB-Map's "
             "Odom/ImageDecimation, Rtabmap/DetectionRate, Reg/Strategy... "
             "Changing them starts again.")
-      .PH_SLAM_PROPERTY("maxDepth", getMaxDepth, setMaxDepth)
+      .PH_SLAM_PROPERTY("maxDepth", maxDepth, setMaxDepth)
       .meta(PhMeta::Min, 0.1f)
       .meta(PhMeta::Step, 0.5f)
       .meta(PhMeta::Description,
             "Readings further than this many metres are left out: a depth "
             "camera's error grows with distance.")
-      .PH_SLAM_PROPERTY("resolution", getResolution, setResolution)
+      .PH_SLAM_PROPERTY("resolution", resolution, setResolution)
       .meta(PhMeta::Min, 0.005f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description, "The side of the map's voxels, in metres.")
-      .PH_SLAM_PROPERTY("stride", getStride, setStride)
+      .PH_SLAM_PROPERTY("stride", stride, setStride)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 16)
       .meta(PhMeta::Description,
             "Every how many depth pixels, each way, go into the map.")
-      .PH_SLAM_PROPERTY("surface", getSurface, setSurface)
+      .PH_SLAM_PROPERTY("surface", surface, setSurface)
       .meta(PhMeta::Description,
             "Also the map's surface as triangles (the Surface sensor), made "
             "as surfaceMethod says. Its own way (the keyframes' depth "
@@ -1046,26 +1044,25 @@ PH_REGISTRATION {
             "several times the work of the points alone.")
       .property(
           "surfaceMethod",
-          [](const PhSlamResource &r) { return r.getSurfaceMethod(); },
+          [](const PhSlamResource &r) { return r.surfaceMethod(); },
           [](PhSlamResource &r, const std::string &v) {
             r.setSurfaceMethod(v);
           })
       .meta(PhMeta::ProviderKind, "surface")
-      .meta("options_method", "getSurfaceMethodListStr")
+      .meta("options_method", "surfaceMethodListStr")
       .meta(PhMeta::Description,
             "How the surface is made. Empty: the map's own -- a distance "
             "field meshed, quick, kept up as the map grows, open where "
             "nothing was seen. A plugin's (Open3D Poisson): closed and "
             "smooth, made from the map's points every few seconds.")
-      .method("getSurfaceMethodListStr",
-              &PhSlamResource::getSurfaceMethodListStr)
+      .method("surfaceMethodListStr", &PhSlamResource::surfaceMethodListStr)
       .meta(PhMeta::ReadOnly, true)
-      .PH_SLAM_PROPERTY("roomPlanes", getRoomPlanes, setRoomPlanes)
+      .PH_SLAM_PROPERTY("roomPlanes", roomPlanes, setRoomPlanes)
       .meta(PhMeta::Description,
             "Also the room's flat parts as a simple model (the Room sensor): "
             "the floor, the walls, the ceiling and tables, found in the map "
             "every few seconds.")
-      .PH_SLAM_PROPERTY("classModel", getClassModel, setClassModel)
+      .PH_SLAM_PROPERTY("classModel", classModel, setClassModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "A segmentation model (.onnx: Mask R-CNN, LRASPP, DeepLabV3, "
@@ -1073,40 +1070,40 @@ PH_REGISTRATION {
             "segmented and its classes voted into the voxels it saw (the "
             "Classes and Objects sensors). Empty: no classes.")
       .property(
-          "classes", [](const PhSlamResource &r) { return r.getClasses(); },
+          "classes", [](const PhSlamResource &r) { return r.classes(); },
           [](PhSlamResource &r, const std::string &v) { r.setClasses(v); })
       .meta(PhMeta::Description,
             "Class names to keep, comma-separated (\"person, chair\"); "
             "empty keeps all.")
-      .PH_SLAM_PROPERTY("minKeyframes", getMinKeyframes, setMinKeyframes)
+      .PH_SLAM_PROPERTY("minKeyframes", minKeyframes, setMinKeyframes)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "A voxel is in the map once this many keyframes saw it: 2 drops "
             "what one glance alone made up.")
-      .PH_SLAM_PROPERTY("obstacleLow", getObstacleLow, setObstacleLow)
+      .PH_SLAM_PROPERTY("obstacleLow", obstacleLow, setObstacleLow)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Occupancy: how high over the floor, in metres, something is in "
             "the way. Lower is the floor's own roughness: a rug, a "
             "threshold.")
-      .PH_SLAM_PROPERTY("obstacleHigh", getObstacleHigh, setObstacleHigh)
+      .PH_SLAM_PROPERTY("obstacleHigh", obstacleHigh, setObstacleHigh)
       .meta(PhMeta::Min, 0.01f)
       .meta(PhMeta::Step, 0.05f)
       .meta(PhMeta::Description,
             "Occupancy: up to how high over the floor, in metres -- the "
             "robot's height. What is above it passes over.")
-      .PH_SLAM_PROPERTY("autoFloor", getAutoFloor, setAutoFloor)
+      .PH_SLAM_PROPERTY("autoFloor", autoFloor, setAutoFloor)
       .meta(PhMeta::Description,
             "Find the floor in the map (its lowest wide layer); off, it is "
             "at Floor Height.")
-      .PH_SLAM_PROPERTY("floorHeight", getFloorHeight, setFloorHeight)
+      .PH_SLAM_PROPERTY("floorHeight", floorHeight, setFloorHeight)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "The floor's height in the map, in metres, when it is not found: "
             "without odometry the map starts where the camera did, so this "
             "is minus the camera's height over the floor then.")
-      .readonly_property("keyframeCount", &PhSlamResource::getKeyframeCount)
+      .readonly_property("keyframeCount", &PhSlamResource::keyframeCount)
       .meta(PhMeta::Transient, true)
       .readonly_property("tracking", &PhSlamResource::isTracking)
       .meta(PhMeta::Transient, true)
@@ -1125,7 +1122,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Write the map to the map file.")
       .property(
           "surfaceFile",
-          [](const PhSlamResource &r) { return r.getSurfaceFile(); },
+          [](const PhSlamResource &r) { return r.surfaceFile(); },
           [](PhSlamResource &r, const std::string &v) { r.setSurfaceFile(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
@@ -1139,7 +1136,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Write the surface as it is now to a .glb (with Surface on): a "
             "model to drop into a scene, or to open in Blender.")
-      .readonly_property("lastSurface", &PhSlamResource::getLastSurface)
+      .readonly_property("lastSurface", &PhSlamResource::lastSurface)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "The surface file last written.");
 }

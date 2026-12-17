@@ -80,10 +80,10 @@ PhGpuPipeline *ensurePipeline(Kind kind, PhGpuTextureFormat targetFormat) {
   if (pass.pipelines[target] && pass.pipelines[target]->isValid())
     return pass.pipelines[target].get();
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return nullptr;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   if (cache.teardownServer != gs) {
     cache.teardownServer = gs;

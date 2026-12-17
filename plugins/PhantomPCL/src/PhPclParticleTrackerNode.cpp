@@ -67,8 +67,8 @@ bool PhPclParticleTrackerNode::wantsRun() {
     _impl->lastReset = reset->revision();
     _impl->resetSeen = true;
   }
-  if (getPropertyRevision() != _impl->lastRevision) {
-    _impl->lastRevision = getPropertyRevision();
+  if (propertyRevision() != _impl->lastRevision) {
+    _impl->lastRevision = propertyRevision();
     _impl->restart = true;
   }
   return _impl->restart;

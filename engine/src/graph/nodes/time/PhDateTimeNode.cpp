@@ -14,7 +14,7 @@ PhDateTimeNode::PhDateTimeNode() {
 }
 
 void PhDateTimeNode::process() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   auto dt = std::make_shared<PhDateTime>(PhDateTime::now());
   if (outs.size() > 0)
     outs[0]->setValue(PhVariant(dt));

@@ -299,11 +299,11 @@ PhRPLidarResource::Impl::start(std::string &why) {
 
   const bool serial = how == PhRPLidarConnection::Serial;
   if (serial && port.empty()) {
-    owner->status().info("Choose the serial port it is on.");
+    owner->statusReporter().info("Choose the serial port it is on.");
     return nullptr;
   }
   const std::string where = serial ? port : std::format("{}:{}", host, tcpPort);
-  owner->status().info(std::format("Opening {}.", where));
+  owner->statusReporter().info(std::format("Opening {}.", where));
 
   // A scanner that answers at a rate says what it is.
   std::unique_ptr<Link> link;
@@ -385,7 +385,7 @@ PhRPLidarResource::Impl::start(std::string &why) {
       choices += " (" + nameOf(mode) + ")";
   for (const auto &mode : modes)
     choices += "\n" + nameOf(mode);
-  report(&Impl::scanModeList, choices, "scanModeList");
+  report(&Impl::scanModeList, choices, "scanMode");
 
   sl::LidarScanMode used{};
   std::string note;
@@ -409,9 +409,9 @@ PhRPLidarResource::Impl::start(std::string &why) {
   const std::string modeName =
       used.scan_mode[0] ? nameOf(used) : std::string("its own mode");
 
-  return std::make_unique<ScanDriver>(*this, owner->status(), std::move(link),
-                                      name, where, modeName, note,
-                                      used.max_distance);
+  return std::make_unique<ScanDriver>(*this, owner->statusReporter(),
+                                      std::move(link), name, where, modeName,
+                                      note, used.max_distance);
 }
 
 PhRPLidarResource::PhRPLidarResource() : _impl(std::make_shared<Impl>()) {
@@ -427,11 +427,11 @@ PhRPLidarResource::openDriver(std::string &why) {
 }
 
 bool PhRPLidarResource::isNetworked() const {
-  return getConnection() != PhRPLidarConnection::Serial;
+  return connection() != PhRPLidarConnection::Serial;
 }
 
 #define PH_RPLIDAR_GET(Type, Name, member)                                     \
-  Type PhRPLidarResource::get##Name() const {                                  \
+  Type PhRPLidarResource::member() const {                                     \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member;                                                      \
   }
@@ -488,7 +488,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "radar-2")
       .type_meta("label", std::string("Slamtec RPLIDAR"))
-      .property("connection", &PhRPLidarResource::getConnection,
+      .property("connection", &PhRPLidarResource::connection,
                 &PhRPLidarResource::setConnection)
       .meta(PhMeta::Description,
             "Serial for USB and UART. Udp for the Ethernet models (T1, S2E), "
@@ -496,7 +496,7 @@ PH_REGISTRATION {
       .readonly_property("networked", &PhRPLidarResource::isNetworked)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property("serialPort", &PhRPLidarResource::getSerialPort,
+      .property("serialPort", &PhRPLidarResource::serialPort,
                 &PhRPLidarResource::setSerialPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "connection")
@@ -504,7 +504,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Its USB adapter is a CP210x or CH340, which other boards use as "
             "well, so it is not looked for.")
-      .property("baudRate", &PhRPLidarResource::getBaudRate,
+      .property("baudRate", &PhRPLidarResource::baudRate,
                 &PhRPLidarResource::setBaudRate)
       .meta(PhMeta::EditorVisibleWhen, "connection")
       .meta(PhMeta::EditorVisibleEquals, kSerial)
@@ -512,33 +512,30 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "0 tries 115200 (A1, A2), 256000 (A2M12, A3, S1), 460800 (C1) and "
             "1000000 (S2, S3) and keeps the one it answers at.")
-      .property("address", &PhRPLidarResource::getAddress,
+      .property("address", &PhRPLidarResource::address,
                 &PhRPLidarResource::setAddress)
       .meta(PhMeta::EditorVisibleWhen, "networked")
       .meta(PhMeta::Description, "192.168.11.2 is what they come set to.")
-      .property("networkPort", &PhRPLidarResource::getNetworkPort,
+      .property("networkPort", &PhRPLidarResource::networkPort,
                 &PhRPLidarResource::setNetworkPort)
       .meta(PhMeta::EditorVisibleWhen, "networked")
       .meta(PhMeta::Description,
             "8089 for the Ethernet models; a bridge's own over TCP (Slamtec's "
             "uses 20108).")
-      .method("getScanModeList", &PhRPLidarResource::getScanModeList)
-      .property("scanMode", &PhRPLidarResource::getScanMode,
+      .method("scanModeList", &PhRPLidarResource::scanModeList)
+      .property("scanMode", &PhRPLidarResource::scanMode,
                 &PhRPLidarResource::setScanMode)
-      .meta("options_method", "getScanModeList")
+      .meta("options_method", "scanModeList")
       .meta(PhMeta::Description,
             "Which of its scan modes. Empty is its own choice; the list fills "
             "in once it has been opened.")
-      .readonly_property("product", &PhRPLidarResource::getProduct)
+      .readonly_property("product", &PhRPLidarResource::product)
       .meta(PhMeta::Transient, true)
-      .readonly_property("serialNumber", &PhRPLidarResource::getSerialNumber)
+      .readonly_property("serialNumber", &PhRPLidarResource::serialNumber)
       .meta(PhMeta::Transient, true)
-      .readonly_property("firmware", &PhRPLidarResource::getFirmware)
+      .readonly_property("firmware", &PhRPLidarResource::firmware)
       .meta(PhMeta::Transient, true)
-      .readonly_property("frequency", &PhRPLidarResource::getFrequency)
+      .readonly_property("frequency", &PhRPLidarResource::frequency)
       .meta(PhMeta::Transient, true)
-      .meta(PhMeta::Description, "Turns a second, measured.")
-      .readonly_property("scanModeList", &PhRPLidarResource::getScanModeList)
-      .meta(PhMeta::Transient, true)
-      .meta(PhMeta::EditorVisible, false);
+      .meta(PhMeta::Description, "Turns a second, measured.");
 }

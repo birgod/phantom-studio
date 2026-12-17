@@ -196,15 +196,14 @@ PhTestPatternResource::~PhTestPatternResource() = default;
     notifyPropertyChanged(name);                                               \
   }
 
-PH_PATTERN_SETTING(PhTestPatternKind, getPattern, setPattern, pattern,
-                   "pattern")
-PH_PATTERN_SETTING(PhTestPatternArea, getArea, setArea, area, "area")
-PH_PATTERN_SETTING(bool, getDarkOnLight, setDarkOnLight, darkOnLight,
+PH_PATTERN_SETTING(PhTestPatternKind, pattern, setPattern, pattern, "pattern")
+PH_PATTERN_SETTING(PhTestPatternArea, area, setArea, area, "area")
+PH_PATTERN_SETTING(bool, darkOnLight, setDarkOnLight, darkOnLight,
                    "darkOnLight")
 
 #undef PH_PATTERN_SETTING
 
-PhColor PhTestPatternResource::getColor() const {
+PhColor PhTestPatternResource::color() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->color;
 }
@@ -221,7 +220,7 @@ void PhTestPatternResource::setColor(const PhColor &color) {
   notifyPropertyChanged("color");
 }
 
-PhVector2f PhTestPatternResource::getCursor() const {
+PhVector2f PhTestPatternResource::cursor() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->cursor;
 }
@@ -237,7 +236,7 @@ void PhTestPatternResource::setCursor(const PhVector2f &pixel) {
   notifyPropertyChanged("cursor");
 }
 
-std::vector<PhVector2f> PhTestPatternResource::getMarks() const {
+std::vector<PhVector2f> PhTestPatternResource::marks() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->marks;
 }
@@ -271,18 +270,17 @@ void PhTestPatternResource::setMarks(const std::vector<PhVector2f> &pixels) {
     notifyPropertyChanged(name);                                               \
   }
 
-PH_PATTERN_LIMITED(int, getWidth, setWidth, width, "width", 2)
-PH_PATTERN_LIMITED(int, getHeight, setHeight, height, "height", 2)
-PH_PATTERN_LIMITED(int, getCircleColumns, setCircleColumns, circleColumns,
+PH_PATTERN_LIMITED(int, width, setWidth, width, "width", 2)
+PH_PATTERN_LIMITED(int, height, setHeight, height, "height", 2)
+PH_PATTERN_LIMITED(int, circleColumns, setCircleColumns, circleColumns,
                    "circleColumns", 1)
-PH_PATTERN_LIMITED(int, getCircleRows, setCircleRows, circleRows, "circleRows",
-                   1)
-PH_PATTERN_LIMITED(float, getCircleDiameter, setCircleDiameter, circleDiameter,
+PH_PATTERN_LIMITED(int, circleRows, setCircleRows, circleRows, "circleRows", 1)
+PH_PATTERN_LIMITED(float, circleDiameter, setCircleDiameter, circleDiameter,
                    "circleDiameter", 1.0f)
 
 #undef PH_PATTERN_LIMITED
 
-int PhTestPatternResource::getStep() const {
+int PhTestPatternResource::step() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->step;
 }
@@ -299,15 +297,15 @@ void PhTestPatternResource::setStep(int step) {
   notifyPropertyChanged("step");
 }
 
-int PhTestPatternResource::getStepCount() const {
+int PhTestPatternResource::stepCount() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->layout().stepCount();
 }
 
 void PhTestPatternResource::next() {
-  const PhTestPatternKind kind = getPattern();
-  if (kind == PhTestPatternKind::GrayCode && getStep() + 1 < getStepCount()) {
-    setStep(getStep() + 1);
+  const PhTestPatternKind kind = pattern();
+  if (kind == PhTestPatternKind::GrayCode && step() + 1 < stepCount()) {
+    setStep(step() + 1);
     return;
   }
   constexpr int kKinds = static_cast<int>(PhTestPatternKind::Color) + 1;
@@ -317,24 +315,24 @@ void PhTestPatternResource::next() {
 }
 
 void PhTestPatternResource::previous() {
-  const PhTestPatternKind kind = getPattern();
-  if (kind == PhTestPatternKind::GrayCode && getStep() > 0) {
-    setStep(getStep() - 1);
+  const PhTestPatternKind kind = pattern();
+  if (kind == PhTestPatternKind::GrayCode && step() > 0) {
+    setStep(step() - 1);
     return;
   }
   constexpr int kKinds = static_cast<int>(PhTestPatternKind::Color) + 1;
   const auto before = static_cast<PhTestPatternKind>(
       (static_cast<int>(kind) + kKinds - 1) % kKinds);
   setPattern(before);
-  setStep(before == PhTestPatternKind::GrayCode ? getStepCount() - 1 : 0);
+  setStep(before == PhTestPatternKind::GrayCode ? stepCount() - 1 : 0);
 }
 
-PhGrayCodeLayout PhTestPatternResource::getLayout() const {
+PhGrayCodeLayout PhTestPatternResource::layout() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->layout();
 }
 
-PhDiagnostic PhTestPatternResource::getStatus() const {
+PhDiagnostic PhTestPatternResource::status() const {
   std::lock_guard lock(_impl->mutex);
   const std::string size = std::format("{} x {}", _impl->width, _impl->height);
   if (_impl->pattern != PhTestPatternKind::GrayCode)
@@ -407,22 +405,22 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "grid-dots")
       .type_meta("label", std::string("Test Pattern"))
-      .property("pattern", &PhTestPatternResource::getPattern,
+      .property("pattern", &PhTestPatternResource::pattern,
                 &PhTestPatternResource::setPattern)
-      .property("area", &PhTestPatternResource::getArea,
+      .property("area", &PhTestPatternResource::area,
                 &PhTestPatternResource::setArea)
       .meta(PhMeta::Description,
             "Which part of the picture shows it, the rest black. For an output "
             "that feeds several projectors, a part of its picture to each.")
-      .property("width", &PhTestPatternResource::getWidth,
+      .property("width", &PhTestPatternResource::width,
                 &PhTestPatternResource::setWidth)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Description,
             "The projector's pixels across. Show it on a canvas of this size.")
-      .property("height", &PhTestPatternResource::getHeight,
+      .property("height", &PhTestPatternResource::height,
                 &PhTestPatternResource::setHeight)
       .meta(PhMeta::Min, 2)
-      .property("step", &PhTestPatternResource::getStep,
+      .property("step", &PhTestPatternResource::step,
                 &PhTestPatternResource::setStep)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
@@ -431,45 +429,45 @@ PH_REGISTRATION {
             "Which picture of the sequence: black, white, then each bit of the "
             "columns and the rows and its inverse. A Structured Light asset "
             "drives this by itself.")
-      .readonly_property("stepCount", &PhTestPatternResource::getStepCount)
+      .readonly_property("stepCount", &PhTestPatternResource::stepCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
       .meta(PhMeta::EditorVisibleEquals, kGrayCode)
-      .property("circleColumns", &PhTestPatternResource::getCircleColumns,
+      .property("circleColumns", &PhTestPatternResource::circleColumns,
                 &PhTestPatternResource::setCircleColumns)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
       .meta(PhMeta::EditorVisibleEquals, kCircles)
-      .property("circleRows", &PhTestPatternResource::getCircleRows,
+      .property("circleRows", &PhTestPatternResource::circleRows,
                 &PhTestPatternResource::setCircleRows)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
       .meta(PhMeta::EditorVisibleEquals, kCircles)
-      .property("circleDiameter", &PhTestPatternResource::getCircleDiameter,
+      .property("circleDiameter", &PhTestPatternResource::circleDiameter,
                 &PhTestPatternResource::setCircleDiameter)
       .meta(PhMeta::Step, 1.0f)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
       .meta(PhMeta::EditorVisibleEquals, kCircles)
       .meta(PhMeta::Description, "In the projector's pixels.")
-      .property("darkOnLight", &PhTestPatternResource::getDarkOnLight,
+      .property("darkOnLight", &PhTestPatternResource::darkOnLight,
                 &PhTestPatternResource::setDarkOnLight)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
       .meta(PhMeta::EditorVisibleEquals, kCircles)
-      .property("color", &PhTestPatternResource::getColor,
+      .property("color", &PhTestPatternResource::color,
                 &PhTestPatternResource::setColor)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
       .meta(PhMeta::EditorVisibleEquals, kColor)
       .meta(PhMeta::Description,
             "The colour shown, as the projector is sent it. A Projector Color "
             "Calibrator drives this by itself.")
-      .readonly_property("status", &PhTestPatternResource::getStatus)
+      .readonly_property("status", &PhTestPatternResource::status)
       .meta(PhMeta::Transient, true)
       .method("next", &PhTestPatternResource::next)
       .meta(PhMeta::AssetAction, "Next")
       .method("previous", &PhTestPatternResource::previous)
       .meta(PhMeta::AssetAction, "Previous")
-      .property("cursor", &PhTestPatternResource::getCursor,
+      .property("cursor", &PhTestPatternResource::cursor,
                 &PhTestPatternResource::setCursor)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
@@ -477,7 +475,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where Crosshair crosses, in the area's pixels. A Point Align that "
             "shows this pattern moves it.")
-      .property("marks", &PhTestPatternResource::getMarks,
+      .property("marks", &PhTestPatternResource::marks,
                 &PhTestPatternResource::setMarks)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false);

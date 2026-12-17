@@ -72,9 +72,6 @@ PhVectorShapeLayerComponent::~PhVectorShapeLayerComponent() = default;
 const PhVectorShape2d &PhVectorShapeLayerComponent::vectorShape() const {
   return _impl->mask;
 }
-PhVectorShape2d PhVectorShapeLayerComponent::getVectorShape() const {
-  return _impl->mask;
-}
 void PhVectorShapeLayerComponent::setVectorShape(PhVectorShape2d m) {
   _impl->material.fadeGamma = m.fadeGamma();
   _impl->mask = std::move(m);
@@ -82,7 +79,7 @@ void PhVectorShapeLayerComponent::setVectorShape(PhVectorShape2d m) {
   notifyPropertyChanged("vectorShape");
 }
 
-PhColor PhVectorShapeLayerComponent::getFillColor() const {
+PhColor PhVectorShapeLayerComponent::fillColor() const {
   return _impl->material.fillColor;
 }
 void PhVectorShapeLayerComponent::setFillColor(const PhColor &c) {
@@ -92,7 +89,7 @@ void PhVectorShapeLayerComponent::setFillColor(const PhColor &c) {
   notifyPropertyChanged("fillColor");
 }
 
-PhSplineInterpolation PhVectorShapeLayerComponent::getInterpolation() const {
+PhSplineInterpolation PhVectorShapeLayerComponent::interpolation() const {
   return _impl->mask.interpolation();
 }
 void PhVectorShapeLayerComponent::setInterpolation(PhSplineInterpolation i) {
@@ -101,7 +98,7 @@ void PhVectorShapeLayerComponent::setInterpolation(PhSplineInterpolation i) {
   notifyPropertyChanged("vectorShape");
 }
 
-float PhVectorShapeLayerComponent::getFadeWidth() const {
+float PhVectorShapeLayerComponent::fadeWidth() const {
   return _impl->mask.fadeWidth();
 }
 void PhVectorShapeLayerComponent::setFadeWidth(float w) {
@@ -110,7 +107,7 @@ void PhVectorShapeLayerComponent::setFadeWidth(float w) {
   notifyPropertyChanged("vectorShape");
 }
 
-float PhVectorShapeLayerComponent::getFadeGamma() const {
+float PhVectorShapeLayerComponent::fadeGamma() const {
   return _impl->mask.fadeGamma();
 }
 void PhVectorShapeLayerComponent::setFadeGamma(float gamma) {
@@ -120,7 +117,7 @@ void PhVectorShapeLayerComponent::setFadeGamma(float gamma) {
 }
 
 PhVector2f PhVectorShapeLayerComponent::preferredLayerSize() const {
-  for (const PhLayer *n = getLayer(); n; n = n->getParent())
+  for (const PhLayer *n = layer(); n; n = n->parent())
     if (n->getComponent<PhCanvasLayerComponent>())
       return n->size();
   return {0.0f, 0.0f};
@@ -152,22 +149,22 @@ PH_REGISTRATION {
           PhMeta::ExclusiveRoles,
           phExclusiveRoles(PhShapeProvider2d::Role, PhMaterialProvider2d::Role))
       .type_meta(PhMeta::EditComponent, "VectorShapeEditLayerComponent")
-      .property("fillColor", &PhVectorShapeLayerComponent::getFillColor,
+      .property("fillColor", &PhVectorShapeLayerComponent::fillColor,
                 &PhVectorShapeLayerComponent::setFillColor)
-      .property("interpolation", &PhVectorShapeLayerComponent::getInterpolation,
+      .property("interpolation", &PhVectorShapeLayerComponent::interpolation,
                 &PhVectorShapeLayerComponent::setInterpolation)
       .meta(PhMeta::Transient, true)
-      .property("fadeWidth", &PhVectorShapeLayerComponent::getFadeWidth,
+      .property("fadeWidth", &PhVectorShapeLayerComponent::fadeWidth,
                 &PhVectorShapeLayerComponent::setFadeWidth)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
-      .property("fadeGamma", &PhVectorShapeLayerComponent::getFadeGamma,
+      .property("fadeGamma", &PhVectorShapeLayerComponent::fadeGamma,
                 &PhVectorShapeLayerComponent::setFadeGamma)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0.01f)
       // The mask value carries the outline + fade + persistence; edited via the
       // viewport handles, not a raw inspector row.
-      .property("vectorShape", &PhVectorShapeLayerComponent::getVectorShape,
+      .property("vectorShape", &PhVectorShapeLayerComponent::vectorShape,
                 &PhVectorShapeLayerComponent::setVectorShape)
       .meta(PhMeta::EditorVisible, false);
 }

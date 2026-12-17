@@ -45,30 +45,30 @@ public:
   // primary display is the standing answer, so choosing it is also how a
   // screen assignment is undone.
   void setScreen(const std::string &screen);
-  std::string getScreen() const;
+  std::string screen() const;
 
   // What is stored: the screen's name, and the connector it was chosen on.
   // Set apart from each other, so a file can give them in any order.
   void setScreenName(const std::string &name);
-  const std::string &getScreenName() const { return _screen; }
+  const std::string &screenName() const { return _screen; }
   void setScreenPort(const std::string &port);
-  const std::string &getScreenPort() const { return _screenPort; }
+  const std::string &screenPort() const { return _screenPort; }
 
   // The screens attached right now, for the property panel's dropdown. A screen
   // this device names but which is not attached is listed too: snapping the
   // shown value to "primary" would hide an unplugged projector behind an answer
   // that looks deliberate.
-  std::string getScreenOptions() const;
+  std::string screenOptions() const;
 
   void setFullscreen(bool fullscreen);
-  bool getFullscreen() const;
+  bool fullscreen() const;
 
   // How large the window is when it is not fullscreen. The canvas is fitted
   // into it, so a 4K canvas can perfectly well be watched in a small window
   // while rigging. 1920x1080 by default, the resolution most content and most
   // devices start from -- a camera's and a projector's default too.
   void setWindowSize(const PhVector2i &size);
-  PhVector2i getWindowSize() const { return _windowSize; }
+  PhVector2i windowSize() const { return _windowSize; }
 
 private:
   void assignScreen(const std::string &name, const std::string &port);

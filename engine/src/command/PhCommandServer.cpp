@@ -44,9 +44,7 @@ public:
         _inner->undo();
     });
   }
-  std::string getName() const override {
-    return _inner ? _inner->getName() : _name;
-  }
+  std::string name() const override { return _inner ? _inner->name() : _name; }
 
   bool canMerge(const PhCommand *other) const override {
     auto *o = dynamic_cast<const PhDispatchedCommand *>(other);
@@ -66,7 +64,7 @@ public:
   // and stays in the history as a step that does nothing.
   std::unique_ptr<PhCommand> release() {
     if (_inner)
-      _name = _inner->getName();
+      _name = _inner->name();
     return std::move(_inner);
   }
 
@@ -142,7 +140,7 @@ void PhCommandServer::execute(std::unique_ptr<PhCommand> cmd) {
   if (!cmd)
     return;
   if (const std::string why = cmd->whyNot(); !why.empty()) {
-    PH_LOG_WARN("{}: {}", cmd->getName(), why);
+    PH_LOG_WARN("{}: {}", cmd->name(), why);
     return;
   }
   if (tCurrentDispatch)
@@ -344,17 +342,17 @@ void PhCommandServer::forget(const PhCommandDispatch &dispatch) {
     _impl->historyChanged.notify(*changed);
 }
 
-size_t PhCommandServer::getCursorPosition() const {
+size_t PhCommandServer::cursorPosition() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->cursor;
 }
 
-std::vector<std::string> PhCommandServer::getHistoryNames() const {
+std::vector<std::string> PhCommandServer::historyNames() const {
   std::lock_guard lock(_impl->mutex);
   std::vector<std::string> names;
   names.reserve(_impl->history.size());
   for (const auto &cmd : _impl->history)
-    names.push_back(cmd->getName());
+    names.push_back(cmd->name());
   return names;
 }
 
@@ -381,6 +379,6 @@ PH_REGISTRATION {
       .method("canRedo", &PhCommandServer::canRedo)
       .method("clear", &PhCommandServer::clear)
       .method("endGroup", &PhCommandServer::endGroup)
-      .method("getCursorPosition", &PhCommandServer::getCursorPosition)
-      .method("getHistoryNames", &PhCommandServer::getHistoryNames);
+      .method("cursorPosition", &PhCommandServer::cursorPosition)
+      .method("historyNames", &PhCommandServer::historyNames);
 }

@@ -26,24 +26,24 @@ public:
   PhKimodoMotionResource();
   ~PhKimodoMotionResource() override;
 
-  const std::string &getPrompt() const;
+  const std::string &prompt() const;
   void setPrompt(const std::string &prompt);
-  double getSeconds() const;
+  double seconds() const;
   void setSeconds(double seconds);
-  int getSeed() const;
+  int seed() const;
   void setSeed(int seed);
   // 0: the Kimodo settings'.
-  int getDiffusionSteps() const;
+  int diffusionSteps() const;
   void setDiffusionSteps(int steps);
   // Where the root passes on the ground (x, z in metres; the motion starts at
   // the origin facing -Z), evenly in time, the last at the end.
-  std::vector<PhVector2f> getWaypoints() const;
+  std::vector<PhVector2f> waypoints() const;
   void setWaypoints(std::vector<PhVector2f> waypoints);
   // The BVH asset the last generation wrote (its .asset path); empty before.
-  const std::string &getMotion() const;
+  const std::string &motion() const;
   void setMotion(const std::string &assetPath);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
   bool isGenerating() const;
 
   // Starts generating with the current seed. False when one is running

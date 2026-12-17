@@ -36,102 +36,102 @@ public:
   ~PhSlamResource() override;
 
   // The depth camera: a camera, or a Depth Filter in front of one.
-  PhRef<PhSensorSourceResource> getCamera() const;
+  PhRef<PhSensorSourceResource> camera() const;
   void setCamera(PhRef<PhSensorSourceResource> camera);
   // Its depth sensor; empty, its first.
-  const std::string &getDepthSensor() const;
+  const std::string &depthSensor() const;
   void setDepthSensor(const std::string &name);
-  std::string getDepthSensorListStr() const;
+  std::string depthSensorListStr() const;
   // Where the IMU is: a device of its own, or empty for the camera's (or,
   // behind a Depth Filter, the camera the filter reads).
-  PhRef<PhSensorSourceResource> getImuSource() const;
+  PhRef<PhSensorSourceResource> imuSource() const;
   void setImuSource(PhRef<PhSensorSourceResource> source);
   // Its IMU sensor; empty, its first.
-  const std::string &getImuSensor() const;
+  const std::string &imuSensor() const;
   void setImuSensor(const std::string &name);
-  std::string getImuSensorListStr() const;
-  bool getUseImu() const;
+  std::string imuSensorListStr() const;
+  bool useImu() const;
   void setUseImu(bool use);
 
   // Where the robot's legs or wheels say it is: a Pose sensor (a ROS
   // Device's Odometry), its base in its own odometry frame, scene axes. What
   // a way of mapping may use to guess each step and to carry on where it
   // cannot see. Empty: none.
-  PhRef<PhSensorSourceResource> getOdometrySource() const;
+  PhRef<PhSensorSourceResource> odometrySource() const;
   void setOdometrySource(PhRef<PhSensorSourceResource> source);
-  const std::string &getOdometrySensor() const;
+  const std::string &odometrySensor() const;
   void setOdometrySensor(const std::string &name);
-  std::string getOdometrySensorListStr() const;
+  std::string odometrySensorListStr() const;
   // Where the camera sits on the robot's base: metres, and degrees as the
   // editor shows a node's rotation, in the base's scene axes (its forward
   // +z, its up +y).
-  PhVector3f getCameraOnRobot() const;
+  PhVector3f cameraOnRobot() const;
   void setCameraOnRobot(PhVector3f position);
-  PhVector3f getCameraOnRobotRotation() const;
+  PhVector3f cameraOnRobotRotation() const;
   void setCameraOnRobotRotation(PhVector3f degrees);
 
   // One of the ways the providers offer (PhSlamMethod::name); empty, the
   // first.
-  const std::string &getMethod() const;
+  const std::string &method() const;
   void setMethod(const std::string &method);
-  std::string getMethodListStr() const;
+  std::string methodListStr() const;
   // A map saved before, to start from; empty starts a new one.
-  const std::string &getMapFile() const;
+  const std::string &mapFile() const;
   void setMapFile(const std::string &path);
   // With a map file: find where the camera is in it and follow, adding
   // nothing.
-  bool getLocalizeOnly() const;
+  bool localizeOnly() const;
   void setLocalizeOnly(bool on);
 
   // The provider's own settings by its names (RTAB-Map's
   // "Odom/ImageDecimation"), for what only one way has.
-  std::map<std::string, std::string> getOptions() const;
+  std::map<std::string, std::string> options() const;
   void setOptions(const std::map<std::string, std::string> &options);
 
-  float getMaxDepth() const;
+  float maxDepth() const;
   void setMaxDepth(float metres);
-  float getResolution() const;
+  float resolution() const;
   void setResolution(float metres);
-  int getStride() const;
+  int stride() const;
   void setStride(int stride);
   // Also a surface: the "Surface" sensor (PhSlamMap::surface).
-  bool getSurface() const;
+  bool surface() const;
   void setSurface(bool on);
   // How: empty is the map's own (a distance field, Surface Nets: quick, kept
   // up as the map grows); a surface provider's way (PhPointCloudSurface.hpp,
   // "Open3D Poisson": closed and smooth, made again every few seconds).
-  const std::string &getSurfaceMethod() const;
+  const std::string &surfaceMethod() const;
   void setSurfaceMethod(const std::string &name);
-  std::string getSurfaceMethodListStr() const;
+  std::string surfaceMethodListStr() const;
   // Also the room's flat parts: the "Room" sensor (phFindRoomPlanes).
-  bool getRoomPlanes() const;
+  bool roomPlanes() const;
   void setRoomPlanes(bool on);
   // A segmentation model (.onnx, PhSegmentation) for what is in the map:
   // each keyframe's colour picture is segmented on a thread of its own, and
   // its classes voted into the voxels it saw. Keyframes taken while there is
   // none stay unnamed.
-  PhRef<PhModelResource> getClassModel() const;
+  PhRef<PhModelResource> classModel() const;
   void setClassModel(PhRef<PhModelResource> model);
   // Class names to keep, comma-separated; empty keeps all.
-  const std::string &getClasses() const;
+  const std::string &classes() const;
   void setClasses(const std::string &classes);
-  int getMinKeyframes() const;
+  int minKeyframes() const;
   void setMinKeyframes(int keyframes);
 
   // The occupancy grid ("Occupancy"): what is between these heights over the
   // floor is in the robot's way.
-  float getObstacleLow() const;
+  float obstacleLow() const;
   void setObstacleLow(float metres);
-  float getObstacleHigh() const;
+  float obstacleHigh() const;
   void setObstacleHigh(float metres);
   // The floor's height in the map, found from it (the lowest wide layer) or
   // as given.
-  bool getAutoFloor() const;
+  bool autoFloor() const;
   void setAutoFloor(bool on);
-  float getFloorHeight() const;
+  float floorHeight() const;
   void setFloorHeight(float y);
 
-  int getKeyframeCount() const;
+  int keyframeCount() const;
   bool isTracking() const;
   // In the map's frame: with a map file loaded, once found in it again.
   bool isLocated() const;
@@ -144,12 +144,12 @@ public:
 
   // Where Save Surface writes the surface (.glb); empty names a new file in
   // the project's scans folder after the asset and the time.
-  const std::string &getSurfaceFile() const;
+  const std::string &surfaceFile() const;
   void setSurfaceFile(const std::string &path);
   // Writes the surface as it is now (needs `surface` on); done between two
-  // frames, the file written then in getLastSurface().
+  // frames, the file written then in lastSurface().
   void saveSurface();
-  std::string getLastSurface() const;
+  std::string lastSurface() const;
 
 protected:
   void onEnable() override;

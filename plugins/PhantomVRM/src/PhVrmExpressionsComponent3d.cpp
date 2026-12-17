@@ -44,8 +44,8 @@ std::vector<PhNode3d *> drawnAt(PhNode3d &node) {
   if (node.getComponent<PhMorphTargetsComponent3d>())
     return {&node};
   std::vector<PhNode3d *> out;
-  for (auto *child : node.getChildren())
-    if (child->getName().starts_with("primitives_") &&
+  for (auto *child : node.children())
+    if (child->name().starts_with("primitives_") &&
         child->getComponent<PhMorphTargetsComponent3d>())
       out.push_back(child);
   return out;
@@ -76,7 +76,7 @@ void eachRenderer(
     const std::function<void(PhNode3d &, PhMeshRendererComponent3d &)> &visit) {
   for (auto *renderer : node.getComponents<PhMeshRendererComponent3d>())
     visit(node, *renderer);
-  for (auto *child : node.getChildren())
+  for (auto *child : node.children())
     eachRenderer(*child, visit);
 }
 
@@ -103,12 +103,12 @@ PhColor Parameters::*colorOf(PhVrmExpression::ColorTarget target) {
 
 std::string targetName(PhNode3d &node, int index) {
   auto *mesh = node.getComponent<PhMeshComponent3d>();
-  auto *resource = mesh ? mesh->getMesh().get() : nullptr;
-  const auto source = resource ? resource->getMesh() : nullptr;
+  auto *resource = mesh ? mesh->mesh().get() : nullptr;
+  const auto source = resource ? resource->mesh() : nullptr;
   if (!source || index < 0 ||
-      static_cast<size_t>(index) >= source->getMorphTargets().size())
+      static_cast<size_t>(index) >= source->morphTargets().size())
     return {};
-  return source->getMorphTargets()[static_cast<size_t>(index)].name;
+  return source->morphTargets()[static_cast<size_t>(index)].name;
 }
 
 } // namespace
@@ -193,7 +193,7 @@ struct PhVrmExpressionsComponent3d::Impl {
       material.sharedOutline = container.getMaterial(id + "/outline");
       eachRenderer(
           root, [&](PhNode3d &node, PhMeshRendererComponent3d &renderer) {
-            const auto materials = renderer.getMaterials();
+            const auto materials = renderer.materials();
             for (uint32_t slot = 0; slot < materials.size(); ++slot) {
               const auto &at = materials[slot];
               if (at && (at == material.shared || at == material.sharedOutline))
@@ -216,7 +216,7 @@ struct PhVrmExpressionsComponent3d::Impl {
   // as far as it shows, and the moves add up.
   void tint(const PhVrmModel &vrm) {
     for (Tinted &material : tinted) {
-      const Parameters &base = material.shared->getParameters();
+      const Parameters &base = material.shared->parameters();
       Parameters p = base;
       bool any = false;
       for (size_t e = 0; e < vrm.expressions.size() && e < shown.size(); ++e) {
@@ -302,14 +302,14 @@ namespace {
 
 std::shared_ptr<const PhVrmModel> vrmOf(const PhNode3d *node) {
   auto *component = node ? node->getComponent<PhVrmComponent3d>() : nullptr;
-  return component ? component->getVrm() : nullptr;
+  return component ? component->vrm() : nullptr;
 }
 
 } // namespace
 
-std::map<std::string, double> PhVrmExpressionsComponent3d::getWeights() const {
+std::map<std::string, double> PhVrmExpressionsComponent3d::weights() const {
   std::map<std::string, double> out;
-  if (const auto vrm = vrmOf(getNode()))
+  if (const auto vrm = vrmOf(node()))
     for (const auto &expression : vrm->expressions)
       out[expression.name] = 0.0;
   for (const auto &[name, weight] : _impl->weights)
@@ -340,7 +340,7 @@ void PhVrmExpressionsComponent3d::setExpressionWeight(const std::string &name,
   setWeights(weights);
 }
 
-PhRef<PhSensorSourceResource> PhVrmExpressionsComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhVrmExpressionsComponent3d::device() const {
   return _impl->device.shared();
 }
 
@@ -352,7 +352,7 @@ void PhVrmExpressionsComponent3d::setDevice(
   notifyPropertyChanged("device");
 }
 
-const std::string &PhVrmExpressionsComponent3d::getSensor() const {
+const std::string &PhVrmExpressionsComponent3d::sensor() const {
   return _impl->sensor;
 }
 
@@ -363,14 +363,14 @@ void PhVrmExpressionsComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhVrmExpressionsComponent3d::getSensorListStr() const {
+std::string PhVrmExpressionsComponent3d::sensorListStr() const {
   auto *device = _impl->device.get();
   return device ? device->getSensorListStr(PhExpressionFrame::kKind)
                 : std::string();
 }
 
 std::map<std::string, std::string>
-PhVrmExpressionsComponent3d::getTargets() const {
+PhVrmExpressionsComponent3d::targets() const {
   return _impl->targets;
 }
 
@@ -380,7 +380,7 @@ void PhVrmExpressionsComponent3d::setTargets(
   notifyPropertyChanged("targets");
 }
 
-double PhVrmExpressionsComponent3d::getDeviceWeight() const {
+double PhVrmExpressionsComponent3d::deviceWeight() const {
   return _impl->deviceWeight;
 }
 
@@ -389,7 +389,7 @@ void PhVrmExpressionsComponent3d::setDeviceWeight(double weight) {
   notifyPropertyChanged("deviceWeight");
 }
 
-std::map<std::string, double> PhVrmExpressionsComponent3d::getShown() const {
+std::map<std::string, double> PhVrmExpressionsComponent3d::shown() const {
   std::map<std::string, double> out;
   const auto &vrm = _impl->foundFor;
   if (!vrm)
@@ -400,7 +400,7 @@ std::map<std::string, double> PhVrmExpressionsComponent3d::getShown() const {
   return out;
 }
 
-PhDiagnostic PhVrmExpressionsComponent3d::getStatus() const {
+PhDiagnostic PhVrmExpressionsComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -417,10 +417,10 @@ void PhVrmExpressionsComponent3d::lateUpdateContent() { show(); }
 
 void PhVrmExpressionsComponent3d::show() {
   Impl &impl = *_impl;
-  PhNode3d *root = getNode();
+  PhNode3d *root = node();
   auto *component = root ? root->getComponent<PhVrmComponent3d>() : nullptr;
-  auto *container = component ? component->getModel().get() : nullptr;
-  const auto vrm = container ? container->getVrm() : nullptr;
+  auto *container = component ? component->model().get() : nullptr;
+  const auto vrm = container ? container->vrm() : nullptr;
   if (!vrm) {
     impl.letGo();
     impl.status.error("No VRM here: this goes on a VRM avatar's root.");
@@ -535,7 +535,7 @@ PH_REGISTRATION {
                  "Shows a VRM avatar's expressions on its blend shapes: the "
                  "weights set, a device's expressions over them, and the look "
                  "expressions over those.")
-      .property("weights", &PhVrmExpressionsComponent3d::getWeights,
+      .property("weights", &PhVrmExpressionsComponent3d::weights,
                 &PhVrmExpressionsComponent3d::setWeights)
       .meta(PhMeta::Description,
             "Every expression of the avatar and how far it shows, 0 to 1: the "
@@ -549,37 +549,36 @@ PH_REGISTRATION {
               &PhVrmExpressionsComponent3d::setExpressionWeight)
       .params({"name", "weight"})
       .meta(PhMeta::Description, "Sets how far the expression shows, 0 to 1.")
-      .property("device", &PhVrmExpressionsComponent3d::getDevice,
+      .property("device", &PhVrmExpressionsComponent3d::device,
                 &PhVrmExpressionsComponent3d::setDevice)
       .meta(PhMeta::Description,
             "The device whose expressions the avatar makes: a face tracker, a "
             "VMC performer app.")
-      .method("getSensorListStr",
-              &PhVrmExpressionsComponent3d::getSensorListStr)
+      .method("sensorListStr", &PhVrmExpressionsComponent3d::sensorListStr)
       .property(
           "sensor",
-          [](const PhVrmExpressionsComponent3d &c) { return c.getSensor(); },
+          [](const PhVrmExpressionsComponent3d &c) { return c.sensor(); },
           [](PhVrmExpressionsComponent3d &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "The device's Expressions sensor. Empty: its first.")
-      .property("targets", &PhVrmExpressionsComponent3d::getTargets,
+      .property("targets", &PhVrmExpressionsComponent3d::targets,
                 &PhVrmExpressionsComponent3d::setTargets)
       .meta(PhMeta::Description,
             "A device's expression to the avatar's, where the names do not "
             "say: \"browInnerUp\" -> \"sad\". An empty one leaves the "
             "device's out.")
-      .property("deviceWeight", &PhVrmExpressionsComponent3d::getDeviceWeight,
+      .property("deviceWeight", &PhVrmExpressionsComponent3d::deviceWeight,
                 &PhVrmExpressionsComponent3d::setDeviceWeight)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description, "How much of the device's expressions shows.")
-      .readonly_property("shown", &PhVrmExpressionsComponent3d::getShown)
+      .readonly_property("shown", &PhVrmExpressionsComponent3d::shown)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "What each expression shows now, everything mixed and overridden.")
-      .readonly_property("status", &PhVrmExpressionsComponent3d::getStatus)
+      .readonly_property("status", &PhVrmExpressionsComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

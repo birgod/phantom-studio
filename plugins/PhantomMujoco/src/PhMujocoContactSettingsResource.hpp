@@ -26,20 +26,20 @@ public:
   // frictionless, 3 sliding (the default), 4 adds torsion, 6 adds rolling.
   // Engines that model friction differently have no equivalent, which is why it
   // lives here.
-  int getContactDimensions() const;
+  int contactDimensions() const;
   void setContactDimensions(int dimensions);
 
   // gap: how far inside the margin contact is generated but exerts no force.
-  float getContactGap() const;
+  float contactGap() const;
   void setContactGap(float gap);
 
   // Whose parameters a contact between two geoms uses: the higher priority
   // wins outright, equal priorities mix by the world's fricmix / solmix.
-  int getPriority() const;
+  int priority() const;
   void setPriority(int priority);
 
   // A force pulling the two geoms together while they are within the gap --
   // what holds wet sand in a pile.
-  float getAdhesion() const;
+  float adhesion() const;
   void setAdhesion(float force);
 };

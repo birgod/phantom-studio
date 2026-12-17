@@ -58,17 +58,17 @@ protected:
   bool _registered = false;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
   }
 
@@ -85,7 +85,7 @@ protected:
     _scene->setColorMode(mode);
 
     auto *canvasNode =
-        _scene->getRootLayer()->addChild(std::make_unique<PhLayer>("Main"));
+        _scene->rootLayer()->addChild(std::make_unique<PhLayer>("Main"));
     canvasNode->setSize({static_cast<float>(kSize), static_cast<float>(kSize)});
     auto canvas = std::make_shared<PhCanvasLayerComponent>();
     _canvas = canvas.get();
@@ -123,13 +123,13 @@ protected:
   // The canvas's own texture, a float canvas as floats. Empty when it never
   // rendered.
   std::vector<float> canvasPixels(PhGpuTextureFormat &format) {
-    auto master = _canvas->getSharedGpuTexture();
+    auto master = _canvas->sharedGpuTexture();
     if (!master)
       return {};
     format = master->format();
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     std::lock_guard lock(PhGpuServer::renderMutex());
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     std::vector<float> pixels(kSize * kSize * 4);
     if (format == PhGpuTextureFormat::RGBA16F) {
       std::vector<uint16_t> halves(pixels.size());
@@ -157,7 +157,7 @@ protected:
     edit([&] { _canvas->setTargetTexture({}); });
     if (!image)
       return NAN;
-    EXPECT_EQ(target->getColorTarget()->format(), PhGpuTextureFormat::RGBA8);
+    EXPECT_EQ(target->colorTarget()->format(), PhGpuTextureFormat::RGBA8);
     return image->getPixel(kSize / 2, kSize / 2).r;
   }
 };

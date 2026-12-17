@@ -27,30 +27,30 @@ public:
   PhTrackingDelayResource();
   ~PhTrackingDelayResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
   // The camera's picture: a device or a media input, as a plate is.
-  PhRef<PhResource> getPicture() const;
+  PhRef<PhResource> picture() const;
   void setPicture(PhRef<PhResource> picture);
-  const std::string &getPictureSensor() const;
+  const std::string &pictureSensor() const;
   void setPictureSensor(const std::string &name);
-  std::string getPictureChoices() const;
-  std::string getPictureSensorChoices() const;
+  std::string pictureChoices() const;
+  std::string pictureSensorChoices() const;
 
-  PhRef<PhSensorSourceResource> getTracker() const;
+  PhRef<PhSensorSourceResource> tracker() const;
   void setTracker(PhRef<PhSensorSourceResource> tracker);
-  const std::string &getPoseSensor() const;
+  const std::string &poseSensor() const;
   void setPoseSensor(const std::string &name);
-  std::string getPoseSensorListStr() const;
-  const std::string &getLensSensor() const;
+  std::string poseSensorListStr() const;
+  const std::string &lensSensor() const;
   void setLensSensor(const std::string &name);
-  std::string getLensSensorListStr() const;
+  std::string lensSensorListStr() const;
 
   // How long it listens.
-  float getSeconds() const;
+  float seconds() const;
   void setSeconds(float seconds);
   // The longest delay it looks for, either way round the shortest.
-  float getLongestDelay() const;
+  float longestDelay() const;
   void setLongestDelay(float seconds);
 
   // Listening, on a thread of its own: Measure returns at once.
@@ -61,9 +61,9 @@ public:
   bool measureAndWait();
 
   bool hasPoseDelay() const;
-  double getPoseDelay() const; // seconds; negative when the picture came first
-  double getPoseMatch() const; // how well the two agreed there, 0 to 1
+  double poseDelay() const; // seconds; negative when the picture came first
+  double poseMatch() const; // how well the two agreed there, 0 to 1
   bool hasLensDelay() const;
-  double getLensDelay() const;
-  double getLensMatch() const;
+  double lensDelay() const;
+  double lensMatch() const;
 };

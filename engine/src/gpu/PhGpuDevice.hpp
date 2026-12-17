@@ -26,9 +26,9 @@ public:
 
   // Device info
   // The GPU itself, as its driver names it ("Intel(R) Iris(R) Xe Graphics").
-  std::string getDeviceName() const;
+  std::string deviceName() const;
   // The SDL_GPU driver in use ("vulkan", "direct3d12", "metal").
-  std::string getDriverName() const;
+  std::string driverName() const;
   // Which GPU this is, to compare with the one another device is on. Invalid
   // where no comparison is needed for sharing a texture (Direct3D, Metal).
   PhGpuAdapterId adapterId() const;

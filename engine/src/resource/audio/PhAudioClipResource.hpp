@@ -35,14 +35,14 @@ public:
   PhAudioClipResource &operator=(PhAudioClipResource &&) = delete;
 
   void setSourcePath(const std::string &path);
-  const std::string &getSourcePath() const;
+  const std::string &sourcePath() const;
   bool loadSource(const std::string &path) override;
 
   // The decoded clip, never null (empty until loaded). A reload or a new file
   // replaces it whole; one taken here stays as it was for as long as it is
   // held. Players follow the replacement through changed().
   void setClip(std::shared_ptr<const PhAudioClip> clip);
-  std::shared_ptr<const PhAudioClip> getClip() const;
+  std::shared_ptr<const PhAudioClip> clip() const;
 
   int frameCount() const;
   int channels() const;

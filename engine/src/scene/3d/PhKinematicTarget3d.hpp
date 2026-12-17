@@ -24,7 +24,7 @@ class PH_API PhKinematicTargetHolder3d {
 public:
   virtual ~PhKinematicTargetHolder3d() = default;
 
-  virtual PhRef<PhNode3d> getTarget() const = 0;
+  virtual PhRef<PhNode3d> target() const = 0;
   virtual void setTarget(PhRef<PhNode3d> target) = 0;
   // Nothing while the component cannot say (no tip chosen yet).
   virtual std::optional<PhKinematicTargetPlacement> targetPlacement() const = 0;

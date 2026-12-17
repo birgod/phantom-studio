@@ -23,11 +23,11 @@ public:
   // the asset's own name. Syphon names need not be unique; a client tells two
   // of the same name apart by their applications, and not at all within one.
   void setServerName(const std::string &name);
-  std::string getServerName() const;
+  std::string serverName() const;
 
   // The size the shared surface is. The compositor fits the canvas into it.
   void setResolution(const PhVector2i &resolution);
-  PhVector2i getResolution() const { return _resolution; }
+  PhVector2i resolution() const { return _resolution; }
 
 private:
   std::string _serverName;

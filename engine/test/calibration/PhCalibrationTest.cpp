@@ -122,17 +122,15 @@ bool waitFor(Condition condition, int milliseconds = 5000) {
 class PhCalibrationFixture : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+    server = PhEngine::instance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
     // A plugin's may be here already, and the first registered answers.
     for (const std::string &name :
@@ -150,7 +148,7 @@ protected:
   void TearDown() override {
     if (!_ready)
       return;
-    if (calibrator && calibrator->getEnableCount() > 0)
+    if (calibrator && calibrator->enableCount() > 0)
       calibrator->disable();
     calibrator.reset();
     server->remove(PhCalibrationProvider::kKind, "scripted");
@@ -158,11 +156,11 @@ protected:
 
   // Shows the board at `where` until the calibrator has looked at it.
   void showAndWait(int where) {
-    const int corners = where == 0 ? 0 : board->getBoard().pointCount();
+    const int corners = where == 0 ? 0 : board->board().pointCount();
     camera->show(where);
     ASSERT_TRUE(waitFor([&] {
       camera->show(where);
-      return calibrator->getCornersInView() == corners;
+      return calibrator->cornersInView() == corners;
     }));
   }
 
@@ -370,12 +368,12 @@ TEST_F(PhCalibrationFixture, WithNoProviderItSaysWhatIsMissing) {
   const auto solution = phSolveIntrinsics({}, 64, 48, {});
   EXPECT_FALSE(solution.solved);
   EXPECT_NE(solution.error.find("OpenCV"), std::string::npos);
-  EXPECT_NE(board->getStatus().message.find("OpenCV"), std::string::npos);
+  EXPECT_NE(board->status().message.find("OpenCV"), std::string::npos);
   EXPECT_EQ(board->acquireImage(), nullptr);
 
   calibrator->enable();
   EXPECT_TRUE(waitFor([&] {
-    return calibrator->getStatus().message.find("OpenCV") != std::string::npos;
+    return calibrator->status().message.find("OpenCV") != std::string::npos;
   }));
   calibrator->disable();
 }
@@ -438,19 +436,18 @@ TEST_F(PhCalibrationFixture, ItCapturesWhatIsInViewAndSaysWhenItCannot) {
 
   showAndWait(0);
   EXPECT_FALSE(calibrator->capture());
-  EXPECT_NE(calibrator->getStatus().message.find("no board"),
-            std::string::npos);
+  EXPECT_NE(calibrator->status().message.find("no board"), std::string::npos);
 
   calibrator->setMinCorners(1000);
   showAndWait(10);
   EXPECT_FALSE(calibrator->capture());
-  EXPECT_NE(calibrator->getStatus().message.find("corners"), std::string::npos);
-  EXPECT_EQ(calibrator->getViewCount(), 0);
+  EXPECT_NE(calibrator->status().message.find("corners"), std::string::npos);
+  EXPECT_EQ(calibrator->viewCount(), 0);
 
   calibrator->setMinCorners(12);
   EXPECT_TRUE(calibrator->capture());
-  EXPECT_EQ(calibrator->getViewCount(), 1);
-  EXPECT_GT(calibrator->getCoverage(), 0.0f);
+  EXPECT_EQ(calibrator->viewCount(), 1);
+  EXPECT_GT(calibrator->coverage(), 0.0f);
 
   // What it sees it shows, as a sensor anything can read.
   auto output = calibrator->find<PhCameraSensor>("Annotated");
@@ -472,8 +469,7 @@ TEST_F(PhCalibrationFixture, WhyACaptureFailedStaysUpWhileItKeepsLooking) {
     camera->show(0);
     return output->frameCount() > before + 3;
   }));
-  EXPECT_NE(calibrator->getStatus().message.find("no board"),
-            std::string::npos);
+  EXPECT_NE(calibrator->status().message.find("no board"), std::string::npos);
 }
 
 TEST_F(PhCalibrationFixture, AutoCaptureTakesAStillBoardOnlyWhereItIsNew) {
@@ -482,7 +478,7 @@ TEST_F(PhCalibrationFixture, AutoCaptureTakesAStillBoardOnlyWhereItIsNew) {
   // Held still, it is taken once however long it stays.
   ASSERT_TRUE(waitFor([&] {
     camera->show(5);
-    return calibrator->getViewCount() == 1;
+    return calibrator->viewCount() == 1;
   }));
   const auto end =
       std::chrono::steady_clock::now() + std::chrono::milliseconds(600);
@@ -490,11 +486,11 @@ TEST_F(PhCalibrationFixture, AutoCaptureTakesAStillBoardOnlyWhereItIsNew) {
     camera->show(5);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
-  EXPECT_EQ(calibrator->getViewCount(), 1);
+  EXPECT_EQ(calibrator->viewCount(), 1);
   // Somewhere new, it is taken again.
   EXPECT_TRUE(waitFor([&] {
     camera->show(40);
-    return calibrator->getViewCount() == 2;
+    return calibrator->viewCount() == 2;
   }));
 }
 
@@ -505,8 +501,7 @@ TEST_F(PhCalibrationFixture, SolvingAsksForTheBoardsPointsAndKeepsTheAnswer) {
   calibrator->enable();
 
   EXPECT_FALSE(calibrator->solveAndWait());
-  EXPECT_NE(calibrator->getStatus().message.find("at least"),
-            std::string::npos);
+  EXPECT_NE(calibrator->status().message.find("at least"), std::string::npos);
 
   for (const int where : {4, 8, 12}) {
     showAndWait(where);
@@ -514,24 +509,24 @@ TEST_F(PhCalibrationFixture, SolvingAsksForTheBoardsPointsAndKeepsTheAnswer) {
   }
   EXPECT_TRUE(calibrator->solveAndWait());
   EXPECT_TRUE(calibrator->hasSolution());
-  EXPECT_DOUBLE_EQ(calibrator->getRms(), 0.25);
-  EXPECT_EQ(calibrator->getIntrinsics().width, 64);
-  EXPECT_NE(calibrator->getSolution().find("fx"), std::string::npos);
+  EXPECT_DOUBLE_EQ(calibrator->rms(), 0.25);
+  EXPECT_EQ(calibrator->intrinsics().width, 64);
+  EXPECT_NE(calibrator->solution().find("fx"), std::string::npos);
 
   ASSERT_EQ(provider->lastViews.size(), 3u);
   EXPECT_TRUE(provider->lastOptions.fixPrincipalPoint);
   EXPECT_EQ(provider->lastOptions.model, PhLensModel::Rational);
-  const PhCalibrationBoard description = board->getBoard();
+  const PhCalibrationBoard description = board->board();
   EXPECT_EQ(provider->lastViews[0].objectPoints[3],
             description.pointPosition(3));
 
   // The worst of the last solution goes, and it is solved again.
   calibrator->removeWorstView();
-  EXPECT_EQ(calibrator->getViewCount(), 2);
+  EXPECT_EQ(calibrator->viewCount(), 2);
   EXPECT_TRUE(waitFor([&] { return !calibrator->isSolving(); }));
 
   calibrator->clearViews();
-  EXPECT_EQ(calibrator->getViewCount(), 0);
+  EXPECT_EQ(calibrator->viewCount(), 0);
   EXPECT_FALSE(calibrator->hasSolution());
 }
 
@@ -551,7 +546,7 @@ TEST_F(PhCalibrationFixture, ThePictureChangingSizeIsSaid) {
     return latest && latest->image->width() == 128;
   }));
   EXPECT_FALSE(calibrator->capture());
-  EXPECT_NE(calibrator->getStatus().message.find("128x96"), std::string::npos);
+  EXPECT_NE(calibrator->status().message.find("128x96"), std::string::npos);
 }
 
 // Shot once, solved as often as you like: the views come back with the asset.
@@ -565,13 +560,13 @@ TEST_F(PhCalibrationFixture, TheViewsAndTheAnswerAreSavedWithTheAsset) {
   ASSERT_TRUE(calibrator->solveAndWait());
 
   const PhArchive saved =
-      PhReflectionArchive::save(calibrator.get(), calibrator->getTypeInfo());
+      PhReflectionArchive::save(calibrator.get(), calibrator->typeInfo());
   auto loaded = std::make_shared<PhLensCalibratorResource>();
   ASSERT_TRUE(
-      PhReflectionArchive::load(loaded.get(), loaded->getTypeInfo(), saved));
-  EXPECT_EQ(loaded->getViews(), calibrator->getViews());
-  EXPECT_EQ(loaded->getIntrinsics(), calibrator->getIntrinsics());
-  EXPECT_DOUBLE_EQ(loaded->getRms(), 0.25);
+      PhReflectionArchive::load(loaded.get(), loaded->typeInfo(), saved));
+  EXPECT_EQ(loaded->views(), calibrator->views());
+  EXPECT_EQ(loaded->intrinsics(), calibrator->intrinsics());
+  EXPECT_DOUBLE_EQ(loaded->rms(), 0.25);
   EXPECT_TRUE(loaded->hasSolution());
 }
 
@@ -585,27 +580,25 @@ TEST_F(PhCalibrationFixture, ACameraTakesTheLensAndGivesItBack) {
   ASSERT_TRUE(calibrator->solveAndWait());
 
   PhScene3d scene;
-  auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
   component->setResolution({1920, 1080});
   component->setFieldOfView(40.0f);
   PhApplyLensCalibrationCommand apply(calibrator.get(), component.get());
   apply.execute();
-  EXPECT_EQ(component->getResolution(), PhVector2i(64, 48));
-  EXPECT_NEAR(component->getIntrinsics().fy, calibrator->getIntrinsics().fy,
-              1e-2f);
+  EXPECT_EQ(component->resolution(), PhVector2i(64, 48));
+  EXPECT_NEAR(component->intrinsics().fy, calibrator->intrinsics().fy, 1e-2f);
   apply.undo();
-  EXPECT_EQ(component->getResolution(), PhVector2i(1920, 1080));
-  EXPECT_FLOAT_EQ(component->getFieldOfView(), 40.0f);
+  EXPECT_EQ(component->resolution(), PhVector2i(1920, 1080));
+  EXPECT_FLOAT_EQ(component->fieldOfView(), 40.0f);
 }
 
 // The calibrator is a procedure: its steps say where it is, and its last step's
 // commands are made by name from {procedure, target} and remember the camera.
 TEST_F(PhCalibrationFixture, AProcedureGoesStepByStepAndRemembersItsCamera) {
   auto stateOf = [&](const std::string &name) {
-    for (const PhProcedureStep &step : calibrator->getSteps())
+    for (const PhProcedureStep &step : calibrator->steps())
       if (step.name == name)
         return step.state;
     ADD_FAILURE() << "no step " << name;
@@ -627,14 +620,13 @@ TEST_F(PhCalibrationFixture, AProcedureGoesStepByStepAndRemembersItsCamera) {
   EXPECT_EQ(stateOf("solve"), PhProcedureState::Done);
   EXPECT_EQ(stateOf("apply"), PhProcedureState::Ready);
 
-  const auto steps = calibrator->getSteps();
+  const auto steps = calibrator->steps();
   const PhProcedureStep &apply = steps.back();
   EXPECT_EQ(apply.targetType, "CameraComponent3d");
   ASSERT_FALSE(apply.commands.empty());
 
   PhScene3d scene;
-  auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
   component->setResolution({1920, 1080});
@@ -643,30 +635,30 @@ TEST_F(PhCalibrationFixture, AProcedureGoesStepByStepAndRemembersItsCamera) {
   std::string why;
   auto made = phCreateCommand(
       "ApplyLensCalibrationCommand",
-      PhArchive::object({{"args", PhArchive::array({calibrator->getId(),
-                                                    component->getId()})}}),
+      PhArchive::object(
+          {{"args", PhArchive::array({calibrator->id(), component->id()})}}),
       &why);
   ASSERT_TRUE(made) << why;
   made->execute();
-  EXPECT_EQ(component->getResolution(), PhVector2i(64, 48));
-  EXPECT_EQ(calibrator->getAppliedTo(), component->getId());
+  EXPECT_EQ(component->resolution(), PhVector2i(64, 48));
+  EXPECT_EQ(calibrator->appliedTo(), component->id());
   made->undo();
-  EXPECT_EQ(component->getResolution(), PhVector2i(1920, 1080));
-  EXPECT_TRUE(calibrator->getAppliedTo().empty());
+  EXPECT_EQ(component->resolution(), PhVector2i(1920, 1080));
+  EXPECT_TRUE(calibrator->appliedTo().empty());
 
   // Nothing in the camera says which calibrator: the scene never names a tool.
-  EXPECT_EQ(component->getTypeInfo()->getProperty("calibrator"), nullptr);
+  EXPECT_EQ(component->typeInfo()->getProperty("calibrator"), nullptr);
 }
 
 TEST_F(PhCalibrationFixture, ASolutionJoinsALensAtItsPosition) {
   calibrator->setAutoCapture(false);
   // Nothing to add to yet, then nothing to add.
   EXPECT_FALSE(calibrator->addToLens());
-  EXPECT_NE(calibrator->getStatus().message.find("lens"), std::string::npos);
+  EXPECT_NE(calibrator->status().message.find("lens"), std::string::npos);
   auto lens = std::make_shared<PhLensResource>();
   calibrator->setLens(PhRef<PhLensResource>(lens));
   EXPECT_FALSE(calibrator->addToLens());
-  EXPECT_NE(calibrator->getStatus().message.find("Solve"), std::string::npos);
+  EXPECT_NE(calibrator->status().message.find("Solve"), std::string::npos);
 
   calibrator->enable();
   for (const int where : {4, 8, 12}) {
@@ -677,19 +669,19 @@ TEST_F(PhCalibrationFixture, ASolutionJoinsALensAtItsPosition) {
   calibrator->setLensZoom(0.25f);
   calibrator->setLensFocus(0.75f);
   EXPECT_TRUE(calibrator->addToLens());
-  ASSERT_EQ(lens->getPointCount(), 1);
-  EXPECT_FLOAT_EQ(lens->getPoints()[0].zoom, 0.25f);
-  EXPECT_FLOAT_EQ(lens->getPoints()[0].focus, 0.75f);
+  ASSERT_EQ(lens->pointCount(), 1);
+  EXPECT_FLOAT_EQ(lens->points()[0].zoom, 0.25f);
+  EXPECT_FLOAT_EQ(lens->points()[0].focus, 0.75f);
   EXPECT_EQ(lens->intrinsicsAt(0.25f, 0.75f).distortion,
             PhLensDistortion::BrownConrady);
-  EXPECT_NEAR(lens->intrinsicsAt(0.25f, 0.75f).fy,
-              calibrator->getIntrinsics().fy, 1e-2f);
+  EXPECT_NEAR(lens->intrinsicsAt(0.25f, 0.75f).fy, calibrator->intrinsics().fy,
+              1e-2f);
 
   // Saying where it was measured is what matters: another position, another
   // point.
   calibrator->setLensZoom(0.5f);
   EXPECT_TRUE(calibrator->addToLens());
-  EXPECT_EQ(lens->getPointCount(), 2);
+  EXPECT_EQ(lens->pointCount(), 2);
 }
 
 TEST_F(PhCalibrationFixture, ACameraIsPlacedFromTheBoardAndPutBack) {
@@ -699,8 +691,7 @@ TEST_F(PhCalibrationFixture, ACameraIsPlacedFromTheBoardAndPutBack) {
   provider->pose(2, 3) = 2.0f; // the board 2 m in front
 
   PhScene3d scene;
-  auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   node->transform().setPosition(PhVector3f(9.0f, 9.0f, 9.0f));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
@@ -708,28 +699,27 @@ TEST_F(PhCalibrationFixture, ACameraIsPlacedFromTheBoardAndPutBack) {
   place.execute();
   // No board in the scene: it stands at the origin, so the camera is 2 m
   // behind it along -z.
-  EXPECT_NEAR(node->getWorldMatrix()(2, 3), -2.0f, 1e-5f);
-  EXPECT_NEAR(node->getWorldMatrix()(0, 3), 0.0f, 1e-5f);
+  EXPECT_NEAR(node->worldMatrix()(2, 3), -2.0f, 1e-5f);
+  EXPECT_NEAR(node->worldMatrix()(0, 3), 0.0f, 1e-5f);
   place.undo();
-  EXPECT_NEAR(node->getWorldMatrix()(0, 3), 9.0f, 1e-5f);
+  EXPECT_NEAR(node->worldMatrix()(0, 3), 9.0f, 1e-5f);
   place.execute();
-  EXPECT_NEAR(node->getWorldMatrix()(2, 3), -2.0f, 1e-5f);
+  EXPECT_NEAR(node->worldMatrix()(2, 3), -2.0f, 1e-5f);
 }
 
 TEST_F(PhCalibrationFixture, WithNoBoardInViewACameraStaysPut) {
   calibrator->enable();
   showAndWait(0);
   PhScene3d scene;
-  auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+  auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
   node->transform().setPosition(PhVector3f(1.0f, 2.0f, 3.0f));
   auto component = std::make_shared<PhCameraComponent3d>();
   node->addComponent(component);
   PhPlaceCameraFromBoardCommand place(calibrator.get(), component.get());
   place.execute();
-  EXPECT_NEAR(node->getWorldMatrix()(0, 3), 1.0f, 1e-5f);
+  EXPECT_NEAR(node->worldMatrix()(0, 3), 1.0f, 1e-5f);
   place.undo();
-  EXPECT_NEAR(node->getWorldMatrix()(0, 3), 1.0f, 1e-5f);
+  EXPECT_NEAR(node->worldMatrix()(0, 3), 1.0f, 1e-5f);
 }
 
 // Every pattern says where its points are from one place, and the sizes that
@@ -846,7 +836,7 @@ TEST_F(PhCalibrationFixture, AProjectedPointIsWhereTheScreenShowsIt) {
   board->setSizing(PhCalibrationBoardSizing::Screen);
   board->setScreenWidth(1920);
   board->setScreenHeight(1080);
-  const PhCalibrationBoard description = board->getBoard();
+  const PhCalibrationBoard description = board->board();
   const int cell = phScreenPixelsPerCell(description, 1920, 1080);
   ASSERT_EQ(cell, 108); // 10 cells down
   PhVector2f pixel;
@@ -867,11 +857,11 @@ TEST(PhCalibrationBoardAsset, ItsPatternSurvivesAnAsset) {
   asset.setCircleDiameter(0.012f);
   PhCalibrationBoardResource back;
   PhReflectionArchive::load(
-      &back, back.getTypeInfo(),
-      PhReflectionArchive::save(&asset, asset.getTypeInfo()));
-  EXPECT_EQ(back.getBoard(), asset.getBoard());
-  EXPECT_EQ(back.getBoard().pattern, PhBoardPattern::AsymmetricCircles);
-  EXPECT_FLOAT_EQ(back.getBoard().circleDiameter, 0.012f);
+      &back, back.typeInfo(),
+      PhReflectionArchive::save(&asset, asset.typeInfo()));
+  EXPECT_EQ(back.board(), asset.board());
+  EXPECT_EQ(back.board().pattern, PhBoardPattern::AsymmetricCircles);
+  EXPECT_FLOAT_EQ(back.board().circleDiameter, 0.012f);
 }
 
 // With the toggle on the picture is the straight one, and the lens it comes

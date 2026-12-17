@@ -77,9 +77,9 @@ public:
   static bool isTransformProperty(std::string_view name);
 
   void setLayer(uint32_t layer);
-  uint32_t getLayer() const;
+  uint32_t layer() const;
 
-  PhMatrix4f getWorldMatrix() const;
+  PhMatrix4f worldMatrix() const;
 
   // A world-space direction expressed in the space this node's own transform is
   // stated in (its parent's). Anything computed in world space -- a gizmo drag

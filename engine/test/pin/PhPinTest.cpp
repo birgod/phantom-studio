@@ -185,18 +185,18 @@ TEST(PhPinHeaderResource, OffersPinAccess) {
   MockHeader header;
   auto pins = pinsOf(header);
   ASSERT_TRUE(pins);
-  EXPECT_EQ(header.getServiceNames(), std::vector<std::string>{"pins/Pins"});
+  EXPECT_EQ(header.serviceNames(), std::vector<std::string>{"pins/Pins"});
   EXPECT_EQ(pins->pins().size(), 28u);
 
   // The base is no device of its own: a plugin's header type is.
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PinHeaderResource");
   ASSERT_NE(base, nullptr);
-  EXPECT_EQ(base->getConstructorCount(), 0u);
+  EXPECT_EQ(base->constructorCount(), 0u);
 }
 
 TEST(PhPinHeaderResource, ListsItsPinsForAPicker) {
   MockHeader header;
-  const std::string all = header.getPinListStr();
+  const std::string all = header.pinListStr();
   EXPECT_NE(all.find("17\tGPIO17"), std::string::npos);
 
   const std::string pwm = phPinListStr(pinsOf(header)->pins(), true);
@@ -339,12 +339,12 @@ TEST(PhPinNodes, ThePinPickerOffersTheDevicesPins) {
   auto header = std::make_shared<MockHeader>();
   PhGpioWriteNode gpio;
   PhPwmWriteNode pwm;
-  EXPECT_EQ(gpio.getPinListStr(), ""); // no device, nothing to offer
+  EXPECT_EQ(gpio.pinListStr(), ""); // no device, nothing to offer
 
   gpio.setDevice(asDevice(header));
   pwm.setDevice(asDevice(header));
-  EXPECT_EQ(gpio.getPinListStr(), header->getPinListStr());
-  EXPECT_EQ(pwm.getPwmPinListStr(),
+  EXPECT_EQ(gpio.pinListStr(), header->pinListStr());
+  EXPECT_EQ(pwm.pwmPinListStr(),
             "12\tGPIO12\n13\tGPIO13\n18\tGPIO18\n19\tGPIO19");
 
   for (const char *typeName :
@@ -366,12 +366,12 @@ TEST(PhGpioWriteNode, DrivesPinFromLevelInput) {
   node.startNode();
   ASSERT_TRUE(pinsOf(*header)->isGpioAcquired(17));
 
-  node.getInputs()[0]->setValue(PhVariant(true));
+  node.inputs()[0]->setValue(PhVariant(true));
   node.process();
   EXPECT_TRUE(header->pinLevel(17));
-  EXPECT_TRUE(node.getOutputs()[0]->value().toBool());
+  EXPECT_TRUE(node.outputs()[0]->value().toBool());
 
-  node.getInputs()[0]->setValue(PhVariant(false));
+  node.inputs()[0]->setValue(PhVariant(false));
   node.process();
   EXPECT_FALSE(header->pinLevel(17));
 
@@ -391,10 +391,10 @@ TEST(PhGpioWriteNode, ActiveLowInvertsElectricalLevel) {
   node.startNode();
   EXPECT_TRUE(header->pinLevel(18)); // off, which is high when active-low
 
-  node.getInputs()[0]->setValue(PhVariant(true));
+  node.inputs()[0]->setValue(PhVariant(true));
   node.process();
   EXPECT_FALSE(header->pinLevel(18));
-  EXPECT_TRUE(node.getOutputs()[0]->value().toBool()); // logical state
+  EXPECT_TRUE(node.outputs()[0]->value().toBool()); // logical state
 
   node.stopNode();
   node.unloadNode();
@@ -414,9 +414,9 @@ TEST(PhGpioWriteNode, DrivesOnlyItsOwnDevice) {
     node->startNode();
   }
 
-  first.getInputs()[0]->setValue(PhVariant(true));
+  first.inputs()[0]->setValue(PhVariant(true));
   first.process();
-  other.getInputs()[0]->setValue(PhVariant(false));
+  other.inputs()[0]->setValue(PhVariant(false));
   other.process();
   EXPECT_TRUE(a->pinLevel(17));
   EXPECT_FALSE(b->pinLevel(17));
@@ -434,9 +434,9 @@ TEST(PhGpioWriteNode, WithoutAHeaderDoesNothing) {
   node.setPin(17);
   node.loadNode();
   node.startNode();
-  node.getInputs()[0]->setValue(PhVariant(true));
+  node.inputs()[0]->setValue(PhVariant(true));
   node.process();
-  EXPECT_FALSE(node.getOutputs()[0]->value().isValid());
+  EXPECT_FALSE(node.outputs()[0]->value().isValid());
   node.stopNode();
   node.unloadNode();
 }
@@ -453,20 +453,20 @@ TEST(PhGpioReadNode, SamplesLevelAndPulsesEdges) {
   ASSERT_TRUE(pinsOf(*header)->isGpioAcquired(5));
 
   node.process();
-  EXPECT_FALSE(node.getOutputs()[0]->value().toBool());
-  const int64_t rising0 = node.getOutputs()[1]->value().toInteger();
+  EXPECT_FALSE(node.outputs()[0]->value().toBool());
+  const int64_t rising0 = node.outputs()[1]->value().toInteger();
 
   // Button pressed -> rising edge.
   header->setPinLevel(5, true);
   node.process();
-  EXPECT_TRUE(node.getOutputs()[0]->value().toBool());
-  EXPECT_EQ(node.getOutputs()[1]->value().toInteger(), rising0 + 1);
+  EXPECT_TRUE(node.outputs()[0]->value().toBool());
+  EXPECT_EQ(node.outputs()[1]->value().toInteger(), rising0 + 1);
 
   // Released -> falling edge.
   header->setPinLevel(5, false);
   node.process();
-  EXPECT_FALSE(node.getOutputs()[0]->value().toBool());
-  EXPECT_EQ(node.getOutputs()[2]->value().toInteger(), 1);
+  EXPECT_FALSE(node.outputs()[0]->value().toBool());
+  EXPECT_EQ(node.outputs()[2]->value().toInteger(), 1);
 
   node.stopNode();
   EXPECT_FALSE(pinsOf(*header)->isGpioAcquired(5));
@@ -485,7 +485,7 @@ TEST(PhGpioReadNode, ActiveLowInvertsLogicalLevel) {
   node.startNode();
 
   node.process();
-  EXPECT_TRUE(node.getOutputs()[0]->value().toBool());
+  EXPECT_TRUE(node.outputs()[0]->value().toBool());
 
   node.stopNode();
   node.unloadNode();
@@ -501,19 +501,19 @@ TEST(PhPwmWriteNode, DrivesDutyFromInput) {
   node.startNode();
   ASSERT_TRUE(pinsOf(*header)->isPwmAcquired(18));
 
-  node.getInputs()[0]->setValue(PhVariant(0.5f));
+  node.inputs()[0]->setValue(PhVariant(0.5f));
   node.process();
   EXPECT_FLOAT_EQ(header->pwmDuty(18), 0.5f);
-  EXPECT_FLOAT_EQ(node.getOutputs()[0]->value().toFloat(), 0.5f);
+  EXPECT_FLOAT_EQ(node.outputs()[0]->value().toFloat(), 0.5f);
 
   // Out-of-range duty is clamped to [0,1].
-  node.getInputs()[0]->setValue(PhVariant(2.0f));
+  node.inputs()[0]->setValue(PhVariant(2.0f));
   node.process();
   EXPECT_FLOAT_EQ(header->pwmDuty(18), 1.0f);
 
   // A retarget reopens the channel at the duty it was left at.
   header->retarget();
-  node.getInputs()[0]->setValue(PhVariant(0.25f));
+  node.inputs()[0]->setValue(PhVariant(0.25f));
   node.process();
   EXPECT_FLOAT_EQ(header->pwmDuty(18), 0.25f);
 
@@ -533,11 +533,11 @@ TEST(PhI2cNode, WriteThenReadRoundTrips) {
   node.startNode();
   ASSERT_TRUE(pinsOf(*header)->isI2cAcquired(1));
 
-  node.getInputs()[1]->setValue(PhVariant(std::string("AB")));
-  node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+  node.inputs()[1]->setValue(PhVariant(std::string("AB")));
+  node.inputs()[0]->setValue(PhVariant(std::string("go")));
   node.process();
 
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   EXPECT_TRUE(outs[1]->value().toBool());
   EXPECT_EQ(outs[0]->value().toString(), "AB");
 
@@ -556,11 +556,11 @@ TEST(PhSpiNode, FullDuplexEchoesTx) {
   node.startNode();
   ASSERT_TRUE(pinsOf(*header)->isSpiAcquired(0, 0));
 
-  node.getInputs()[1]->setValue(PhVariant(std::string("\x01\x02\x03")));
-  node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+  node.inputs()[1]->setValue(PhVariant(std::string("\x01\x02\x03")));
+  node.inputs()[0]->setValue(PhVariant(std::string("go")));
   node.process();
 
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   EXPECT_TRUE(outs[1]->value().toBool());
   EXPECT_EQ(outs[0]->value().toString(), "\x01\x02\x03");
 

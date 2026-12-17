@@ -25,7 +25,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Apply Calibration"; }
+  std::string name() const override { return "Apply Calibration"; }
 
 private:
   struct Optics {
@@ -54,7 +54,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Place From Board"; }
+  std::string name() const override { return "Place From Board"; }
 
 private:
   PhRef<PhLensCalibratorResource> _calibrator;

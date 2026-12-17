@@ -50,12 +50,12 @@ PhContainerNode *splicedGroup(PhGraphNode *node) {
 void collect(const PhGraphContainer &contents,
              std::vector<PhGraphNode *> &nodes,
              std::vector<PhGraphConnection *> *connections) {
-  for (auto *node : contents.getNodes())
+  for (auto *node : contents.nodes())
     nodes.push_back(node);
   if (connections)
-    for (auto *connection : contents.getConnections())
+    for (auto *connection : contents.connections())
       connections->push_back(connection);
-  for (auto *node : contents.getNodes())
+  for (auto *node : contents.nodes())
     if (auto *group = splicedGroup(node))
       collect(group->container(), nodes, connections);
 }
@@ -73,7 +73,7 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
   // Each has in it, instantiated, are in no group: the ends of their graph.
   const auto isExecutable = [face](PhGraphNode *node) {
     return node && node != face && !splicedGroup(node) &&
-           !(node->getParent() && dynamic_cast<PhGraphInterfaceNode *>(node));
+           !(node->parent() && dynamic_cast<PhGraphInterfaceNode *>(node));
   };
 
   // Group boundaries. dataBridge maps a producer-face output port to the input
@@ -160,7 +160,7 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
   for (auto *node : allNodes) {
     if (!isExecutable(node))
       continue;
-    for (auto *input : node->getInputs()) {
+    for (auto *input : node->inputs()) {
       if (!input->isData())
         continue;
       auto feed = rawFeeder.find(input);
@@ -170,7 +170,7 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
       if (!producer)
         continue;
       plan.dataFeeders[input] = producer;
-      auto *src = producer->getNode();
+      auto *src = producer->node();
       if (!isExecutable(src) || src == node)
         continue;
       plan.dataDownstream[src].push_back(node);
@@ -190,7 +190,7 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
         continue;
       auto forward = execForward.find(cur);
       if (forward == execForward.end()) {
-        if (isExecutable(cur->getNode()))
+        if (isExecutable(cur->node()))
           out.push_back(cur);
         continue;
       }
@@ -203,7 +203,7 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
   };
 
   for (auto &[execOut, targets] : rawExecOut) {
-    if (!isExecutable(execOut->getNode()))
+    if (!isExecutable(execOut->node()))
       continue;
     std::vector<PhGraphPort *> resolved;
     for (auto *target : targets)
@@ -318,9 +318,9 @@ struct PhGraphExecutor::Impl {
     const PhVariant &value = output.value();
     if (!phIsStructured(value))
       return value;
-    auto &text = texts[output.getId()];
-    if (text.first != value.getObjectRef())
-      text = {value.getObjectRef(), PhVariant(phValueText(value))};
+    auto &text = texts[output.id()];
+    if (text.first != value.objectRef())
+      text = {value.objectRef(), PhVariant(phValueText(value))};
     return text.second;
   }
 
@@ -330,10 +330,10 @@ struct PhGraphExecutor::Impl {
   // last one a pulse ran have had their turn.
   void refreshFeeders(PhGraphNode &node, const PhGraphPlan &plan,
                       std::unordered_set<PhGraphNode *> &seen) {
-    for (auto *input : node.getInputs()) {
+    for (auto *input : node.inputs()) {
       const auto feeder = plan.dataFeeders.find(input);
       auto *source = feeder != plan.dataFeeders.end() && feeder->second
-                         ? feeder->second->getNode()
+                         ? feeder->second->node()
                          : nullptr;
       if (!source ||
           source->executionPolicy() != PhGraphExecutionPolicy::OnInputChanged ||
@@ -349,7 +349,7 @@ struct PhGraphExecutor::Impl {
   }
 
   void pullDataInputs(PhGraphNode &node, const PhGraphPlan &plan) {
-    for (auto *input : node.getInputs()) {
+    for (auto *input : node.inputs()) {
       if (!input->isData())
         continue;
       if (auto it = plan.dataFeeders.find(input);
@@ -364,8 +364,8 @@ struct PhGraphExecutor::Impl {
 
   bool consumeInputChanges(PhGraphNode &node, PhGraphPortKind kind) {
     bool changed = false;
-    const std::string propertyKey = node.getId() + ":properties";
-    const uint64_t propertyRevision = node.getPropertyRevision();
+    const std::string propertyKey = node.id() + ":properties";
+    const uint64_t propertyRevision = node.propertyRevision();
     auto [propertyIt, propertyInserted] =
         inputRevisions.emplace(propertyKey, propertyRevision);
     if (propertyInserted) {
@@ -375,12 +375,12 @@ struct PhGraphExecutor::Impl {
       propertyIt->second = propertyRevision;
     }
 
-    for (auto *input : node.getInputs()) {
+    for (auto *input : node.inputs()) {
       if (input->kind() != kind)
         continue;
 
       const uint64_t revision = input->revision();
-      auto [it, inserted] = inputRevisions.emplace(input->getId(), revision);
+      auto [it, inserted] = inputRevisions.emplace(input->id(), revision);
       if (inserted) {
         changed = true;
       } else if (it->second != revision) {
@@ -392,8 +392,8 @@ struct PhGraphExecutor::Impl {
   }
 
   void snapshotInputs(PhGraphNode &node) {
-    for (auto *input : node.getInputs())
-      inputRevisions[input->getId()] = input->revision();
+    for (auto *input : node.inputs())
+      inputRevisions[input->id()] = input->revision();
   }
 
   void pushExecEvent(std::deque<PhGraphExecEvent> &queue,
@@ -408,13 +408,13 @@ struct PhGraphExecutor::Impl {
 
   void enqueueExecOutputs(PhGraphNode &node, const PhGraphPlan &plan,
                           const std::unordered_set<PhGraphNode *> &ranNodes) {
-    for (auto *output : node.getOutputs()) {
+    for (auto *output : node.outputs()) {
       if (!output->isExec())
         continue;
 
       const uint64_t revision = output->revision();
       auto [revisionIt, inserted] =
-          execOutputRevisions.emplace(output->getId(), revision);
+          execOutputRevisions.emplace(output->id(), revision);
       if (inserted) {
         if (revision == 0)
           continue;
@@ -429,13 +429,13 @@ struct PhGraphExecutor::Impl {
 
       auto targetsIt = plan.execTargets.find(output);
       if (targetsIt == plan.execTargets.end() || targetsIt->second.empty()) {
-        if (run && output->getName() == "failed")
+        if (run && output->name() == "failed")
           run->fail(node, node.failureMessage());
         continue;
       }
 
       for (auto *target : targetsIt->second) {
-        auto *targetNode = target ? target->getNode() : nullptr;
+        auto *targetNode = target ? target->node() : nullptr;
         if (followed && targetNode)
           followed->insert(targetNode);
         PhGraphExecEvent event{output, target};
@@ -452,7 +452,7 @@ struct PhGraphExecutor::Impl {
   bool takeQueuedPulses(PhGraphNode &node) {
     std::unordered_set<PhGraphPort *> took;
     for (auto it = execQueue.begin(); it != execQueue.end();) {
-      if (it->target && it->target->getNode() == &node &&
+      if (it->target && it->target->node() == &node &&
           took.insert(it->target).second) {
         it->target->receivePulse();
         it = execQueue.erase(it);
@@ -480,7 +480,7 @@ struct PhGraphExecutor::Impl {
       execQueue.pop_front();
 
       auto *target = event.target;
-      auto *targetNode = target ? target->getNode() : nullptr;
+      auto *targetNode = target ? target->node() : nullptr;
       if (!targetNode)
         continue;
 
@@ -566,7 +566,7 @@ void PhGraphExecutor::readInputs(PhGraphNode &node) {
 // set: a missed flag leaves the audio thread running the previous patch, and
 // nothing about the sound says which edit failed to arrive.
 void PhGraphExecutor::syncSignalChain() {
-  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
   if (!server)
     return;
 
@@ -658,9 +658,9 @@ void PhGraphExecutor::forgetPulses(const PhGraphPort *port) {
   };
   std::erase_if(_impl->execQueue, of);
   std::erase_if(_impl->nextExecQueue, of);
-  std::erase(_impl->pulsed, port->getNode());
+  std::erase(_impl->pulsed, port->node());
   if (_impl->followed)
-    _impl->followed->erase(port->getNode());
+    _impl->followed->erase(port->node());
 }
 
 bool PhGraphExecutor::isStepping() const { return _impl->depth > 0; }
@@ -685,7 +685,7 @@ void PhGraphExecutor::routePulses(PhGraphNode &node) {
 
 double PhGraphExecutor::startMoment() {
   if (!_impl->moment) {
-    auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+    auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>();
     _impl->moment = audio ? audio->mixTime() + kStartLead : -1.0;
   }
   return *_impl->moment;
@@ -739,16 +739,16 @@ void PhGraphExecutor::reset() {
   // Pulses given before are over: started again, the nodes would pass on
   // their last ones.
   for (auto *node : phNodesSteppedWith(_impl->contents))
-    for (const auto *output : node->getOutputs())
+    for (const auto *output : node->outputs())
       if (output->isExec())
-        _impl->execOutputRevisions[output->getId()] = output->revision();
+        _impl->execOutputRevisions[output->id()] = output->revision();
 }
 
 void PhGraphExecutor::startOver() {
   // A node counting its pulses from 0 again would not fire on a count its
   // output still has.
   for (auto *node : phNodesSteppedWith(_impl->contents))
-    for (auto *output : node->getOutputs())
+    for (auto *output : node->outputs())
       if (output->isExec())
         output->forgetPulses();
   reset();

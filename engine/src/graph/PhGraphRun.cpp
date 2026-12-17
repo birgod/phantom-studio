@@ -12,8 +12,8 @@ void PhGraphRun::give(const std::map<std::string, PhVariant> &values) {
 void PhGraphRun::fail(const PhGraphNode &node, std::string message) {
   if (failed())
     return;
-  _failedNode = node.getId();
-  _failedNodeName = node.getName();
+  _failedNode = node.id();
+  _failedNodeName = node.name();
   _failure = std::move(message);
   if (record)
     record->failed(node, _failure);

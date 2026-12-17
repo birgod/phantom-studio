@@ -288,9 +288,8 @@ TEST(PhPinActuators, AreDevicesWithOneActuator) {
   PhServoResource servo;
   ASSERT_TRUE(servo.findActuator());
   EXPECT_EQ(servo.findActuator("Servo"), servo.findActuator());
-  EXPECT_EQ(servo.getActuatorListStr(), "Servo");
-  EXPECT_EQ(servo.getActuatorNames(),
-            std::vector<std::string>{"Position/Servo"});
+  EXPECT_EQ(servo.actuatorListStr(), "Servo");
+  EXPECT_EQ(servo.actuatorNames(), std::vector<std::string>{"Position/Servo"});
   EXPECT_EQ(servo.findActuator("Nope"), nullptr);
 
   PhDigitalOutputResource relay;
@@ -299,28 +298,28 @@ TEST(PhPinActuators, AreDevicesWithOneActuator) {
   EXPECT_EQ(dimmer.findActuator()->type(), PhActuatorType::Level);
 
   // What New Asset offers: the three kinds, not their base.
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("PinActuatorResource")
-                ->getConstructorCount(),
-            0u);
+  EXPECT_EQ(
+      PhTypeRegistry::getTypeByName("PinActuatorResource")->constructorCount(),
+      0u);
   for (const char *name :
        {"ServoResource", "PwmOutputResource", "DigitalOutputResource"}) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
     ASSERT_NE(type, nullptr) << name;
-    EXPECT_EQ(type->getConstructorCount(), 1u) << name;
+    EXPECT_EQ(type->constructorCount(), 1u) << name;
   }
 }
 
 TEST(PhServoResource, OffersOnlyThePwmPinsOfItsHeader) {
   auto header = std::make_shared<RecordingHeader>();
   PhServoResource servo;
-  EXPECT_EQ(servo.getPinListStr(), "");
+  EXPECT_EQ(servo.pinListStr(), "");
   servo.setHeader(asDevice(header));
-  EXPECT_EQ(servo.getPinListStr(),
+  EXPECT_EQ(servo.pinListStr(),
             "12\tGPIO12\n13\tGPIO13\n18\tGPIO18\n19\tGPIO19");
 
   PhDigitalOutputResource relay;
   relay.setHeader(asDevice(header));
-  EXPECT_NE(relay.getPinListStr().find("17\tGPIO17"), std::string::npos);
+  EXPECT_NE(relay.pinListStr().find("17\tGPIO17"), std::string::npos);
 }
 
 TEST(PhServoResource, TurnsAnAngleIntoAPulse) {
@@ -439,27 +438,27 @@ TEST(PhActuatorNode, CommandsTheActuatorWhileLoaded) {
 
   PhActuatorNode node;
   node.setDevice(asDevice(servo));
-  EXPECT_EQ(node.getActuatorListStr(), "Servo");
+  EXPECT_EQ(node.actuatorListStr(), "Servo");
   node.loadNode();
   EXPECT_TRUE(servo->isStreaming());
   node.startNode();
 
-  node.getInputs()[0]->setValue(PhVariant(kPi / 2));
+  node.inputs()[0]->setValue(PhVariant(kPi / 2));
   node.process();
   EXPECT_NEAR(header->duty(18), dutyOf(2500.0f), 1e-6f);
-  EXPECT_FLOAT_EQ(node.getOutputs()[0]->value().toFloat(), kPi / 2);
-  EXPECT_FALSE(node.getOutputs()[2]->value().toBool()); // a hobby servo
-  EXPECT_FALSE(node.getOutputs()[1]->value().isValid());
+  EXPECT_FLOAT_EQ(node.outputs()[0]->value().toFloat(), kPi / 2);
+  EXPECT_FALSE(node.outputs()[2]->value().toBool()); // a hobby servo
+  EXPECT_FALSE(node.outputs()[1]->value().isValid());
 
   // Held, not resent: the device keeps the last command.
   node.process();
   node.process();
   EXPECT_EQ(actuator->commandCount(), 1u);
 
-  node.getInputs()[0]->setValue(PhVariant(10.0f)); // past the end
+  node.inputs()[0]->setValue(PhVariant(10.0f)); // past the end
   node.process();
   EXPECT_EQ(actuator->commandCount(), 2u);
-  EXPECT_FLOAT_EQ(node.getOutputs()[0]->value().toFloat(), kPi / 2);
+  EXPECT_FLOAT_EQ(node.outputs()[0]->value().toFloat(), kPi / 2);
 
   // Unloading the graph stops what it was driving.
   node.stopNode();
@@ -485,10 +484,10 @@ TEST(PhActuatorNode, ReportsFeedbackWhenTheDeviceHasIt) {
   PhActuatorNode node;
   node.setDevice(asDevice(device));
   node.loadNode();
-  node.getInputs()[0]->setValue(PhVariant(1.0f));
+  node.inputs()[0]->setValue(PhVariant(1.0f));
   node.process();
-  EXPECT_TRUE(node.getOutputs()[2]->value().toBool());
-  EXPECT_FLOAT_EQ(node.getOutputs()[1]->value().toFloat(), 0.5f);
+  EXPECT_TRUE(node.outputs()[2]->value().toBool());
+  EXPECT_FLOAT_EQ(node.outputs()[1]->value().toFloat(), 0.5f);
   node.unloadNode();
 }
 
@@ -568,9 +567,9 @@ TEST(PhSensorComponent3d, ShowsADevicesActuators) {
   EXPECT_NE(type->getProperty("actuatorSize"), nullptr);
 
   PhSensorComponent3d component;
-  EXPECT_TRUE(component.getShowActuators());
+  EXPECT_TRUE(component.showActuators());
   component.setActuatorSize(0.0f);
-  EXPECT_GT(component.getActuatorSize(), 0.0f); // never collapses to nothing
+  EXPECT_GT(component.actuatorSize(), 0.0f); // never collapses to nothing
 }
 
 // ── Many at once, as a tensor ────────────────────────────────────────────
@@ -582,24 +581,24 @@ TEST(PhActuatorArrayNode, CommandsEachActuatorFromItsElement) {
   node.loadNode();
   node.startNode();
 
-  node.getInputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, -2.0f})));
+  node.inputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, -2.0f})));
   node.process();
   EXPECT_EQ(node.count(), 3);
   EXPECT_FLOAT_EQ(arm->shoulder->target(), 0.5f);
   EXPECT_FLOAT_EQ(arm->gripper->target(), 0.3f);
   EXPECT_FLOAT_EQ(arm->wheel->target(), -2.0f);
 
-  EXPECT_EQ(valuesOf(node.getOutputs()[0]->value()),
+  EXPECT_EQ(valuesOf(node.outputs()[0]->value()),
             (std::vector<float>{0.5f, 0.3f, -2.0f}));
-  EXPECT_EQ(valuesOf(node.getOutputs()[1]->value()),
+  EXPECT_EQ(valuesOf(node.outputs()[1]->value()),
             (std::vector<float>{0.25f, 0.0f, 0.0f}));
-  EXPECT_EQ(valuesOf(node.getOutputs()[2]->value()),
+  EXPECT_EQ(valuesOf(node.outputs()[2]->value()),
             (std::vector<float>{1.0f, 0.0f, 0.0f}));
 
   // A policy that holds an output still does not re-command it.
   node.process();
   EXPECT_EQ(arm->shoulder->commandCount(), 1u);
-  node.getInputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.6f, -2.0f})));
+  node.inputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.6f, -2.0f})));
   node.process();
   EXPECT_EQ(arm->shoulder->commandCount(), 1u);
   EXPECT_EQ(arm->gripper->commandCount(), 2u);
@@ -617,14 +616,14 @@ TEST(PhActuatorArrayNode, AWheelAtSpeedIsToldAgainEveryFrame) {
   node.loadNode();
   node.startNode();
 
-  node.getInputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, -2.0f})));
+  node.inputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, -2.0f})));
   node.process();
   node.process();
   node.process();
   EXPECT_EQ(arm->wheel->commandCount(), 3u);
   EXPECT_EQ(arm->shoulder->commandCount(), 1u);
 
-  node.getInputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, 0.0f})));
+  node.inputs()[0]->setValue(PhVariant(tensorOf({0.5f, 0.3f, 0.0f})));
   node.process();
   node.process();
   EXPECT_EQ(arm->wheel->commandCount(), 4u);
@@ -641,13 +640,13 @@ TEST(PhActuatorArrayNode, NamesPickAndOrderTheActuators) {
   node.setActuators("wheel, elbow ,shoulder");
   node.loadNode();
 
-  node.getInputs()[0]->setValue(PhVariant(tensorOf({1.0f, 9.0f, -0.5f})));
+  node.inputs()[0]->setValue(PhVariant(tensorOf({1.0f, 9.0f, -0.5f})));
   node.process();
   EXPECT_EQ(node.count(), 3);
   EXPECT_FLOAT_EQ(arm->wheel->target(), 1.0f);
   EXPECT_FLOAT_EQ(arm->shoulder->target(), -0.5f); // after the missing one
   EXPECT_FALSE(arm->gripper->hasTarget());         // not named, not touched
-  EXPECT_EQ(valuesOf(node.getOutputs()[0]->value()),
+  EXPECT_EQ(valuesOf(node.outputs()[0]->value()),
             (std::vector<float>{1.0f, 0.0f, -0.5f}));
   node.unloadNode();
 }
@@ -660,19 +659,19 @@ TEST(PhActuatorArrayNode, SpeaksTheNormalizedRangeOfAPolicy) {
   node.setNormalized(true);
   node.loadNode();
 
-  node.getInputs()[0]->setValue(PhVariant(tensorOf({1.0f, -1.0f, 3.0f})));
+  node.inputs()[0]->setValue(PhVariant(tensorOf({1.0f, -1.0f, 3.0f})));
   node.process();
   EXPECT_FLOAT_EQ(arm->shoulder->target(), kPi / 2); // +1: the range's end
   EXPECT_FLOAT_EQ(arm->gripper->target(), 0.0f);     // -1: a level's 0
   EXPECT_FLOAT_EQ(arm->wheel->target(), 3.0f);       // no range: as it is
 
-  const std::vector<float> target = valuesOf(node.getOutputs()[0]->value());
+  const std::vector<float> target = valuesOf(node.outputs()[0]->value());
   ASSERT_EQ(target.size(), 3u);
   EXPECT_NEAR(target[0], 1.0f, 1e-6f);
   EXPECT_NEAR(target[1], -1.0f, 1e-6f);
   EXPECT_NEAR(target[2], 3.0f, 1e-6f);
   // Feedback in the same terms: the shoulder got halfway, to +pi/4.
-  EXPECT_NEAR(valuesOf(node.getOutputs()[1]->value())[0], 0.5f, 1e-6f);
+  EXPECT_NEAR(valuesOf(node.outputs()[1]->value())[0], 0.5f, 1e-6f);
   node.unloadNode();
 }
 
@@ -683,10 +682,10 @@ TEST(PhActuatorArrayNode, ANaNOrAMissingElementMovesNothing) {
   PhActuatorArrayNode node;
   node.setDevice(asDevice(arm));
   node.loadNode();
-  node.getInputs()[0]->setValue(PhVariant(tensorOf({0.2f, 0.2f, 0.2f})));
+  node.inputs()[0]->setValue(PhVariant(tensorOf({0.2f, 0.2f, 0.2f})));
   node.process();
 
-  node.getInputs()[0]->setValue(
+  node.inputs()[0]->setValue(
       PhVariant(tensorOf({std::numeric_limits<float>::quiet_NaN(), 0.4f})));
   node.process();
   EXPECT_FLOAT_EQ(arm->shoulder->target(), 0.2f);
@@ -701,11 +700,11 @@ namespace {
 
 std::vector<float> wheelsFor(PhOmniBaseNode &node, float forward, float left,
                              float turn) {
-  node.getInputs()[0]->setValue(PhVariant(static_cast<double>(forward)));
-  node.getInputs()[1]->setValue(PhVariant(static_cast<double>(left)));
-  node.getInputs()[2]->setValue(PhVariant(static_cast<double>(turn)));
+  node.inputs()[0]->setValue(PhVariant(static_cast<double>(forward)));
+  node.inputs()[1]->setValue(PhVariant(static_cast<double>(left)));
+  node.inputs()[2]->setValue(PhVariant(static_cast<double>(turn)));
   node.process();
-  return valuesOf(node.getOutputs()[0]->value());
+  return valuesOf(node.outputs()[0]->value());
 }
 
 void expectNear(const std::vector<float> &actual,
@@ -729,7 +728,7 @@ TEST(PhOmniBaseNode, TurnsHowTheBaseMovesIntoEachWheelsSpeed) {
   // Turning: all alike.
   const float spin = 0.125f * 0.5f / 0.05f;
   expectNear(wheelsFor(node, 0.0f, 0.0f, 0.5f), {spin, spin, spin});
-  EXPECT_FLOAT_EQ(node.getOutputs()[1]->value().toReal(), 1.0f);
+  EXPECT_FLOAT_EQ(node.outputs()[1]->value().toReal(), 1.0f);
 }
 
 // Asked for more than a wheel can do, the base goes slower the same way.
@@ -740,7 +739,7 @@ TEST(PhOmniBaseNode, AWheelPastItsLimitSlowsThemAllAlike) {
   ASSERT_EQ(wheels.size(), 3u);
   EXPECT_NEAR(wheels[0], -4.0f, 1e-4f);
   EXPECT_NEAR(wheels[2], 4.0f, 1e-4f);
-  EXPECT_NEAR(node.getOutputs()[1]->value().toReal(), 4.0f / 17.3205f, 1e-4f);
+  EXPECT_NEAR(node.outputs()[1]->value().toReal(), 4.0f / 17.3205f, 1e-4f);
 }
 
 // 5 cm forward at 0.1 m/s: half a second of what forward is, then nothing.
@@ -751,7 +750,7 @@ TEST(PhOmniBaseNode, MovesByAsFarAsAskedAndStops) {
   ASSERT_TRUE(node.moveBy(0.05f, 0.0f, 0.0f));
   EXPECT_TRUE(node.moving());
   node.process();
-  expectNear(valuesOf(node.getOutputs()[0]->value()), expected);
+  expectNear(valuesOf(node.outputs()[0]->value()), expected);
 
   const auto began = std::chrono::steady_clock::now();
   while (node.moving() &&
@@ -763,7 +762,7 @@ TEST(PhOmniBaseNode, MovesByAsFarAsAskedAndStops) {
       std::chrono::steady_clock::now() - began;
   EXPECT_NEAR(took.count(), 0.5f, 0.1f);
   node.process();
-  expectNear(valuesOf(node.getOutputs()[0]->value()), {0.0f, 0.0f, 0.0f});
+  expectNear(valuesOf(node.outputs()[0]->value()), {0.0f, 0.0f, 0.0f});
 }
 
 TEST(PhOmniBaseNode, RefusesAMovePastTheLimits) {
@@ -786,7 +785,7 @@ TEST(PhOmniBaseNode, AMoveKeepsToMaxSpeed) {
   node.setMoveSpeed(5.0f);
   ASSERT_TRUE(node.moveBy(0.5f, 0.0f, 0.0f));
   node.process();
-  expectNear(valuesOf(node.getOutputs()[0]->value()), expected);
+  expectNear(valuesOf(node.outputs()[0]->value()), expected);
 }
 
 // A hand on the stick outranks it, and it does not come back afterwards.
@@ -813,7 +812,7 @@ TEST(PhOmniBaseNode, AMoveEndsWithTheGraphAndWithAStall) {
   EXPECT_FALSE(node.moving());
   node.startNode();
   node.process();
-  expectNear(valuesOf(node.getOutputs()[0]->value()), {0.0f, 0.0f, 0.0f});
+  expectNear(valuesOf(node.outputs()[0]->value()), {0.0f, 0.0f, 0.0f});
 
   ASSERT_TRUE(node.moveBy(0.5f, 0.0f, 0.0f));
   node.process();
@@ -821,7 +820,7 @@ TEST(PhOmniBaseNode, AMoveEndsWithTheGraphAndWithAStall) {
   std::this_thread::sleep_for(std::chrono::milliseconds(600));
   node.process();
   EXPECT_FALSE(node.moving());
-  expectNear(valuesOf(node.getOutputs()[0]->value()), {0.0f, 0.0f, 0.0f});
+  expectNear(valuesOf(node.outputs()[0]->value()), {0.0f, 0.0f, 0.0f});
   node.stopNode();
   node.unloadNode();
 }
@@ -920,11 +919,11 @@ TEST(PhOmniBaseNode, ReversedWheelsMoveTheBaseTheSameWay) {
   for (size_t i = 0; i < wheels.size(); ++i)
     EXPECT_NEAR(wheels[i], -expected[i], 1e-4f) << "wheel " << i;
 
-  node.getInputs()[3]->setValue(PhVariant(tensorOf(wheels)));
+  node.inputs()[3]->setValue(PhVariant(tensorOf(wheels)));
   node.process();
-  EXPECT_NEAR(node.getOutputs()[2]->value().toReal(), 0.1f, 1e-4f);
-  EXPECT_NEAR(node.getOutputs()[3]->value().toReal(), -0.05f, 1e-4f);
-  EXPECT_NEAR(node.getOutputs()[4]->value().toReal(), 0.4f, 1e-4f);
+  EXPECT_NEAR(node.outputs()[2]->value().toReal(), 0.1f, 1e-4f);
+  EXPECT_NEAR(node.outputs()[3]->value().toReal(), -0.05f, 1e-4f);
+  EXPECT_NEAR(node.outputs()[4]->value().toReal(), 0.4f, 1e-4f);
 }
 
 // A stick's [-1, 1] in, and how the base moved back out in the same terms:
@@ -938,11 +937,11 @@ TEST(PhOmniBaseNode, SpeaksAStickAndMeasuresWhatTheWheelsDid) {
   PhOmniBaseNode plain;
   expectNear(wheels, wheelsFor(plain, 0.1f, -0.05f, 0.4f));
 
-  node.getInputs()[3]->setValue(PhVariant(tensorOf(wheels)));
+  node.inputs()[3]->setValue(PhVariant(tensorOf(wheels)));
   node.process();
-  EXPECT_NEAR(node.getOutputs()[2]->value().toReal(), 0.5f, 1e-4f);
-  EXPECT_NEAR(node.getOutputs()[3]->value().toReal(), -0.25f, 1e-4f);
-  EXPECT_NEAR(node.getOutputs()[4]->value().toReal(), 0.4f, 1e-4f);
+  EXPECT_NEAR(node.outputs()[2]->value().toReal(), 0.5f, 1e-4f);
+  EXPECT_NEAR(node.outputs()[3]->value().toReal(), -0.25f, 1e-4f);
+  EXPECT_NEAR(node.outputs()[4]->value().toReal(), 0.4f, 1e-4f);
 }
 
 TEST(PhOmniBaseNode, AnyNumberOfWheels) {
@@ -952,14 +951,14 @@ TEST(PhOmniBaseNode, AnyNumberOfWheels) {
   expectNear(wheelsFor(node, 0.0f, 0.05f, 0.0f), {1.0f, -1.0f});
   node.setWheelAngles("");
   node.process();
-  EXPECT_FALSE(node.getOutputs()[0]->value().isValid()) << "no wheels";
+  EXPECT_FALSE(node.outputs()[0]->value().isValid()) << "no wheels";
 }
 
 TEST(PhSplitVec2Node, TakesAStickApart) {
   PhSplitVec2Node node;
-  node.getInputs()[0]->setValue(
+  node.inputs()[0]->setValue(
       PhVariant(std::make_shared<PhVector2f>(0.25f, -0.75f)));
   node.process();
-  EXPECT_FLOAT_EQ(node.getOutputs()[0]->value().toReal(), 0.25f);
-  EXPECT_FLOAT_EQ(node.getOutputs()[1]->value().toReal(), -0.75f);
+  EXPECT_FLOAT_EQ(node.outputs()[0]->value().toReal(), 0.25f);
+  EXPECT_FLOAT_EQ(node.outputs()[1]->value().toReal(), -0.75f);
 }

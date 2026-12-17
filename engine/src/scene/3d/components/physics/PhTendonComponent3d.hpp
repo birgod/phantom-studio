@@ -29,44 +29,44 @@ public:
 
   // Ordered path of the cable. Two entries is a straight cord between them;
   // more route it through waypoints.
-  const std::vector<PhPhysicsTendonAttachment> &getAttachments() const;
+  const std::vector<PhPhysicsTendonAttachment> &attachments() const;
   void setAttachments(std::vector<PhPhysicsTendonAttachment> attachments);
 
   // Joint coordinates this tendon couples, as a weighted sum. Set instead of
   // attachments: a tendon measures either a path or joint coordinates.
-  const std::vector<PhPhysicsTendonJointTerm> &getJointTerms() const;
+  const std::vector<PhPhysicsTendonJointTerm> &jointTerms() const;
   void setJointTerms(std::vector<PhPhysicsTendonJointTerm> terms);
 
-  float getMinLength() const;
+  float minLength() const;
   void setMinLength(float length);
-  float getMaxLength() const;
+  float maxLength() const;
   void setMaxLength(float length);
 
   // A spring along the tendon: it pulls the length back into the rest band
   // [springMinLength, springMaxLength] and is slack inside it.
-  float getStiffness() const;
+  float stiffness() const;
   void setStiffness(float stiffness);
-  float getDamping() const;
+  float damping() const;
   void setDamping(float damping);
-  float getSpringMinLength() const;
+  float springMinLength() const;
   void setSpringMinLength(float length);
-  float getSpringMaxLength() const;
+  float springMaxLength() const;
   void setSpringMaxLength(float length);
   // How far the length may leave the rest band before the band moves with it
   // and the stretch stays. Zero keeps the spring elastic.
-  float getSpringYield() const;
+  float springYield() const;
   void setSpringYield(float yield);
 
   // Which tension the tendon's own force sets, where capstan friction at its
   // attachments makes it differ along the path.
-  PhPhysicsTendonTensionReference getTensionReference() const;
+  PhPhysicsTendonTensionReference tensionReference() const;
   void setTensionReference(PhPhysicsTendonTensionReference reference);
 
   // Backend-specific tuning of how the length limits are enforced.
-  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  PhRef<PhPhysicsSettingsResource> settings() const;
   void setSettings(PhRef<PhPhysicsSettingsResource> settings);
   // The same for the capstan friction.
-  PhRef<PhPhysicsSettingsResource> getFrictionSettings() const;
+  PhRef<PhPhysicsSettingsResource> frictionSettings() const;
   void setFrictionSettings(PhRef<PhPhysicsSettingsResource> settings);
 
   // Draw the cable as a polyline through its world anchors, with a marker at

@@ -86,9 +86,8 @@ std::vector<PhScriptPackageVersion> lockedOf(const std::string &lockText) {
 
 // Scripts depend on what was just fetched once they build again.
 void rebuildScripts() {
-  PhEngine::getInstance().post([] {
-    auto *scripting =
-        PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+  PhEngine::instance().post([] {
+    auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
     if (!scripting || !scripting->hasLanguage("rust"))
       return;
     if (auto domain = scripting->domain("rust"))
@@ -159,7 +158,7 @@ void PhRustPackageSettings::applied() {
   if (!packages)
     return;
   if (auto *server =
-          PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+          PhEngine::instance().findSubsystem<PhScriptPackageServer>())
     server->sync(packages->language());
 }
 
@@ -186,14 +185,14 @@ std::vector<PhScriptPackage> PhRustPackages::packages() const {
 }
 
 bool PhRustPackages::setPackages(const std::vector<PhScriptPackage> &packages) {
-  auto *server = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhSettingsServer>();
   PhTypeInfo *type = PhTypeRegistry::getType<PhRustPackageSettings>();
   if (!server ||
       !server->setValue(
           type, "packages",
           PhVariant(std::make_shared<std::vector<PhScriptPackage>>(packages))))
     return false;
-  if (PhEngine::getInstance().getProject())
+  if (PhEngine::instance().project())
     server->saveScope(PhSettingsScope::Project);
   return true;
 }

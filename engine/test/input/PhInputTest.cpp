@@ -30,7 +30,7 @@ PhInputServer &server() {
   static PhInputServer *instance = [] {
     auto owned = std::make_unique<PhInputServer>();
     PhInputServer *raw = owned.get();
-    PhEngine::getInstance().registerSubsystem(std::move(owned));
+    PhEngine::instance().registerSubsystem(std::move(owned));
     return raw;
   }();
   return *instance;
@@ -90,7 +90,7 @@ TEST(PhKey, NamesGoBothWays) {
   // The enum the property panel and scripts see is the same table.
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("Key");
   ASSERT_NE(type, nullptr);
-  EXPECT_EQ(type->getQualifiedName(), "Input.Key");
+  EXPECT_EQ(type->qualifiedName(), "Input.Key");
 }
 
 TEST(PhKey, EachPlatformsCodesMeanTheSameKeys) {
@@ -371,8 +371,8 @@ TEST(PhInputServer, AVirtualPadReachesListenersAsAnSdlOneWould) {
   input.update();
   ASSERT_EQ(heard.size(), 1u);
   EXPECT_EQ(heard[0].kind, PhGamepadEvent::Kind::Connected);
-  ASSERT_EQ(input.getGamepads().size(), 1u);
-  EXPECT_EQ(input.getGamepads()[0].name, "Test Pad");
+  ASSERT_EQ(input.gamepads().size(), 1u);
+  EXPECT_EQ(input.gamepads()[0].name, "Test Pad");
 
   // Pressed and released within one batch: both edges are told.
   const uint64_t south = phGamepadBit(PhGamepadButton::South);
@@ -390,7 +390,7 @@ TEST(PhInputServer, AVirtualPadReachesListenersAsAnSdlOneWould) {
   input.update();
   ASSERT_EQ(heard.size(), 1u);
   EXPECT_EQ(heard[0].kind, PhGamepadEvent::Kind::Disconnected);
-  EXPECT_TRUE(input.getGamepads().empty());
+  EXPECT_TRUE(input.gamepads().empty());
 }
 
 TEST(PhInputServer, ATriggerIsAButtonPastHalfWayWithSomeSlack) {
@@ -662,10 +662,10 @@ TEST(PhGlobalInput, ReadsTheKeyboardsOfThisMachine) {
 // --gtest_also_run_disabled_tests while one is plugged in.
 TEST(PhInputServer, DISABLED_ReadsAConnectedPad) {
   // The engine's: it opens SDL's gamepads, reading in the background too.
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto &input = *PhEngine::getInstance().findSubsystem<PhInputServer>();
+  ASSERT_TRUE(PhEngine::instance().initialize());
+  auto &input = *PhEngine::instance().findSubsystem<PhInputServer>();
   input.update();
-  const auto pads = input.getGamepads();
+  const auto pads = input.gamepads();
   if (pads.empty())
     GTEST_SKIP() << "no gamepad connected";
   const auto &pad = pads.front();
@@ -698,5 +698,5 @@ TEST(PhInputServer, DISABLED_ReadsAConnectedPad) {
     EXPECT_GT(motionEvents, 0);
     EXPECT_NEAR(accel.norm(), 9.8f, 1.5f); // gravity, the pad at rest
   }
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

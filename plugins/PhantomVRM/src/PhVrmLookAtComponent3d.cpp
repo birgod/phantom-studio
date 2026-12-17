@@ -29,19 +29,17 @@ PhVrmLookAtComponent3d::PhVrmLookAtComponent3d()
 
 PhVrmLookAtComponent3d::~PhVrmLookAtComponent3d() { _impl->pose.release(); }
 
-PhRef<PhNode3d> PhVrmLookAtComponent3d::getTarget() const {
-  return _impl->target;
-}
+PhRef<PhNode3d> PhVrmLookAtComponent3d::target() const { return _impl->target; }
 
 void PhVrmLookAtComponent3d::setTarget(PhRef<PhNode3d> target) {
   _impl->target = std::move(target);
   notifyPropertyChanged("target");
 }
 
-double PhVrmLookAtComponent3d::getYaw() const { return _impl->gaze.yaw; }
-double PhVrmLookAtComponent3d::getPitch() const { return _impl->gaze.pitch; }
+double PhVrmLookAtComponent3d::yaw() const { return _impl->gaze.yaw; }
+double PhVrmLookAtComponent3d::pitch() const { return _impl->gaze.pitch; }
 
-PhDiagnostic PhVrmLookAtComponent3d::getStatus() const {
+PhDiagnostic PhVrmLookAtComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -69,7 +67,7 @@ void PhVrmLookAtComponent3d::look() {
   if (impl.looked)
     return;
   impl.looked = true;
-  PhNode3d *root = getNode();
+  PhNode3d *root = node();
   auto *expressions =
       root ? root->getComponent<PhVrmExpressionsComponent3d>() : nullptr;
   const auto letGo = [&] {
@@ -79,7 +77,7 @@ void PhVrmLookAtComponent3d::look() {
       expressions->setLookWeights({});
   };
   auto *component = root ? root->getComponent<PhVrmComponent3d>() : nullptr;
-  const auto vrm = component ? component->getVrm() : nullptr;
+  const auto vrm = component ? component->vrm() : nullptr;
   auto *humanoid = root ? root->getComponent<PhHumanoidComponent3d>() : nullptr;
   if (!vrm || !humanoid) {
     letGo();
@@ -142,7 +140,7 @@ void PhVrmLookAtComponent3d::look() {
        {std::pair{PhHumanoidBone::LeftEye, turns.leftYaw},
         std::pair{PhHumanoidBone::RightEye, turns.rightYaw}}) {
     PhNode3d *eye = at(bone);
-    PhNode3d *parent = eye ? eye->getParent() : nullptr;
+    PhNode3d *parent = eye ? eye->parent() : nullptr;
     if (!parent)
       continue;
     // Turned in the look-at frame from where it rests, then into its
@@ -171,7 +169,7 @@ void PhVrmLookAtComponent3d::onEnabledChanged(bool enabled) {
   if (enabled)
     return;
   _impl->pose.release();
-  if (auto *node = getNode())
+  if (auto *node = this->node())
     if (auto *expressions = node->getComponent<PhVrmExpressionsComponent3d>())
       expressions->setLookWeights({});
 }
@@ -187,22 +185,22 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Turns a VRM avatar's eyes, or its look expressions, towards "
                  "a target as far as its look-at ranges let them.")
-      .property("target", &PhVrmLookAtComponent3d::getTarget,
+      .property("target", &PhVrmLookAtComponent3d::target,
                 &PhVrmLookAtComponent3d::setTarget)
       .meta(PhMeta::Description,
             "What the avatar looks at: a camera, a person. Empty: the eyes "
             "are left as the pose has them.")
-      .readonly_property("yaw", &PhVrmLookAtComponent3d::getYaw)
+      .readonly_property("yaw", &PhVrmLookAtComponent3d::yaw)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Where the target is from between the eyes, towards the avatar's "
             "left.")
-      .readonly_property("pitch", &PhVrmLookAtComponent3d::getPitch)
+      .readonly_property("pitch", &PhVrmLookAtComponent3d::pitch)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Where the target is from between the eyes, downwards.")
-      .readonly_property("status", &PhVrmLookAtComponent3d::getStatus)
+      .readonly_property("status", &PhVrmLookAtComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

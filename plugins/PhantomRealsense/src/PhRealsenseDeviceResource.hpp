@@ -14,13 +14,13 @@ public:
   ~PhRealsenseDeviceResource() override;
 
   // The IR projector, which gives the stereo matcher texture on blank walls.
-  bool getEmitterEnabled() const;
+  bool emitterEnabled() const;
   void setEmitterEnabled(bool enabled);
   // Its power in milliwatts (0-360 on a D400).
-  float getLaserPower() const;
+  float laserPower() const;
   void setLaserPower(float milliwatts);
   // Colour at its own frame rate in the dark (see the property).
-  bool getSteadyColorRate() const;
+  bool steadyColorRate() const;
   void setSteadyColorRate(bool steady);
 
 protected:

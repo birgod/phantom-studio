@@ -37,7 +37,7 @@ void PhImagePreviewNode::onStart() { _impl->image.reset(); }
 void PhImagePreviewNode::onStop() { _impl->image.reset(); }
 
 void PhImagePreviewNode::process() {
-  auto ins = getInputs();
+  auto ins = inputs();
   _impl->image = ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
 }
 

@@ -29,9 +29,9 @@ std::shared_ptr<PhPointCloud> part(const PhPointCloud &cloud,
   }
   auto out = std::make_shared<PhPointCloud>();
   out->setPoints(points);
-  out->setFrameId(cloud.getFrameId());
-  out->setTimestampNs(cloud.getTimestampNs());
-  out->setSensorToLocal(cloud.getSensorToLocal());
+  out->setFrameId(cloud.frameId());
+  out->setTimestampNs(cloud.timestampNs());
+  out->setSensorToLocal(cloud.sensorToLocal());
   return out;
 }
 

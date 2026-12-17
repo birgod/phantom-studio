@@ -85,17 +85,17 @@ public:
   // Another of the same, for one avatar alone (an expression tinting it).
   std::shared_ptr<PhVrmMToonMaterial3dResource> copy() const;
 
-  const Parameters &getParameters() const { return _parameters; }
+  const Parameters &parameters() const { return _parameters; }
   // Changes the parameters (`property` is the one reported changed), on the
   // engine's thread; the draws after see them.
   void edit(const std::function<void(Parameters &)> &change,
             const char *property);
   bool hasOutline() const;
   // Blended, yet writes depth: its own far side stays hidden behind its near.
-  bool getTransparentWithZWrite() const { return _transparentWithZWrite; }
+  bool transparentWithZWrite() const { return _transparentWithZWrite; }
   void setTransparentWithZWrite(bool write);
 
-  PhVrmOutlineWidthMode getOutlineWidthMode() const {
+  PhVrmOutlineWidthMode outlineWidthMode() const {
     return _parameters.outlineWidthMode;
   }
   void setOutlineWidthMode(PhVrmOutlineWidthMode mode) {
@@ -105,7 +105,7 @@ public:
   // One map of the parameters, as reflection reads and writes it: a
   // reference is registered through member functions.
   template <PhRef<PhTextureResource> Parameters::*Map>
-  PhRef<PhTextureResource> getMap() const {
+  PhRef<PhTextureResource> map() const {
     return _parameters.*Map;
   }
   template <PhRef<PhTextureResource> Parameters::*Map,
@@ -157,12 +157,12 @@ class PhVrmMToonOutlineMaterial3dResource : public PhSurfaceMaterial3dResource {
 public:
   PhVrmMToonOutlineMaterial3dResource();
 
-  PhRef<PhVrmMToonMaterial3dResource> getSurface() const;
+  PhRef<PhVrmMToonMaterial3dResource> surface() const;
   void setSurface(PhRef<PhVrmMToonMaterial3dResource> surface);
 
   bool isTransparent() const override;
   // Its surface's: an outline draws with what it outlines.
-  int getRenderOrder() const override;
+  int renderOrder() const override;
   bool bind(PhGpuCommandBuffer &cb,
             const PhMaterialRenderContext &ctx) override;
 

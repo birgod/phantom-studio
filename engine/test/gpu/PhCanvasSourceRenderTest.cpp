@@ -41,31 +41,31 @@ protected:
   PhRendererLayerComponent *_fill = nullptr;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
     _scene = std::make_shared<PhSceneComposite>();
 
     // The mapping surface comes first in the hierarchy on purpose: it shows
     // "Main", so it has to render after it whatever order they were made in.
-    _mappingNode = _scene->getRootLayer()->addChild(
-        std::make_unique<PhLayer>("Projector L"));
+    _mappingNode =
+        _scene->rootLayer()->addChild(std::make_unique<PhLayer>("Projector L"));
     _mappingNode->setSize(
         {static_cast<float>(kSize), static_cast<float>(kSize)});
     _mappingNode->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
     // The content: a canvas with something on it.
     _canvasNode =
-        _scene->getRootLayer()->addChild(std::make_unique<PhLayer>("Main"));
+        _scene->rootLayer()->addChild(std::make_unique<PhLayer>("Main"));
     _canvasNode->setSize(
         {static_cast<float>(kSize), static_cast<float>(kSize)});
     _canvasNode->addComponent(std::make_shared<PhCanvasLayerComponent>());
@@ -102,9 +102,9 @@ protected:
   // One frame as the runtime runs it for an output's render request: draw
   // every canvas in dependency order, then let content catch up.
   void renderFrame() {
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     ASSERT_NE(gs, nullptr);
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     ASSERT_TRUE(cb && cb->isValid());
     _scene->beginRenderEpoch();
     _scene->renderCanvases(*cb);
@@ -127,8 +127,8 @@ protected:
   PhGpuTexture &masterOf(PhLayer *node) {
     auto *canvas = node->getComponent<PhCanvasLayerComponent>();
     EXPECT_NE(canvas, nullptr);
-    auto texture = canvas->getSharedGpuTexture();
-    EXPECT_NE(texture, nullptr) << node->getName() << " never rendered";
+    auto texture = canvas->sharedGpuTexture();
+    EXPECT_NE(texture, nullptr) << node->name() << " never rendered";
     return *texture;
   }
 
@@ -141,9 +141,9 @@ protected:
   }
 
   static PhColor centrePixelOf(PhGpuTexture &texture) {
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     EXPECT_NE(gs, nullptr);
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     EXPECT_TRUE(cb && cb->isValid());
     PhImage image(kSize, kSize, PhImage::Format::RGBA8);
     EXPECT_TRUE(texture.download(*cb, image.data()));
@@ -163,9 +163,9 @@ TEST_F(PhCanvasSourceRender, NamingACanvasBringsItsPixelsAcross) {
   renderFrame();
   step();
 
-  PhTextureResource *texture = _source->texture();
+  PhTextureResource *texture = _source->providedTexture();
   ASSERT_NE(texture, nullptr) << "the source resolved to nothing";
-  PhGpuTexture *gpu = texture->getGpuTexture();
+  PhGpuTexture *gpu = texture->gpuTexture();
   ASSERT_NE(gpu, nullptr) << "the canvas drew but the source shows nothing";
 
   const PhColor pixel = centrePixelOf(*gpu);
@@ -189,12 +189,12 @@ TEST_F(PhCanvasSourceRender, TheMappingCanvasCarriesTheSourcePicture) {
 // says. Backwards costs a frame of lag that only shows once something moves.
 TEST_F(PhCanvasSourceRender, ACanvasRendersAfterTheCanvasesItShows) {
   _source->setSourceCanvas("Main");
-  const auto order = _scene->getCanvasRenderOrder();
+  const auto order = _scene->canvasRenderOrder();
   ASSERT_EQ(order.size(), 2u);
   EXPECT_EQ(order.front(), _canvasNode);
   EXPECT_EQ(order.back(), _mappingNode);
 
-  const auto hierarchy = _scene->getCanvases();
+  const auto hierarchy = _scene->canvases();
   EXPECT_EQ(hierarchy.front(), _mappingNode)
       << "the render order must not reorder what the viewport draws";
 }
@@ -205,15 +205,15 @@ TEST_F(PhCanvasSourceRender, ACanvasRendersAfterTheCanvasesItShows) {
 // mapping canvas first, which then refused to show itself.
 TEST_F(PhCanvasSourceRender, ACanvasSharingTheMappingsNameStillShows) {
   _canvasNode->setName("Projector L");
-  _source->setSourceCanvas(_canvasNode->getId());
+  _source->setSourceCanvas(_canvasNode->id());
   renderFrame();
   step();
 
-  PhTextureResource *texture = _source->texture();
+  PhTextureResource *texture = _source->providedTexture();
   ASSERT_NE(texture, nullptr);
-  ASSERT_NE(texture->getGpuTexture(), nullptr)
+  ASSERT_NE(texture->gpuTexture(), nullptr)
       << "the layer resolved to its own canvas";
-  EXPECT_NEAR(centrePixelOf(*texture->getGpuTexture()).r, kFill.r, 0.02f);
+  EXPECT_NEAR(centrePixelOf(*texture->gpuTexture()).r, kFill.r, 0.02f);
 }
 
 // A scene saved before ids holds the name. It resolves -- never to the canvas
@@ -225,17 +225,17 @@ TEST_F(PhCanvasSourceRender, AnOldNameIsResolvedAndBecomesTheId) {
   renderFrame();
   step();
 
-  EXPECT_EQ(_source->getSourceCanvas(), _canvasNode->getId())
+  EXPECT_EQ(_source->sourceCanvas(), _canvasNode->id())
       << "the name was not replaced by the id of the canvas it meant";
-  PhTextureResource *texture = _source->texture();
+  PhTextureResource *texture = _source->providedTexture();
   ASSERT_NE(texture, nullptr);
-  ASSERT_NE(texture->getGpuTexture(), nullptr);
-  EXPECT_NEAR(centrePixelOf(*texture->getGpuTexture()).r, kFill.r, 0.02f);
+  ASSERT_NE(texture->gpuTexture(), nullptr);
+  EXPECT_NEAR(centrePixelOf(*texture->gpuTexture()).r, kFill.r, 0.02f);
 }
 
 // Renaming the canvas shown is a rename, not a reconnection.
 TEST_F(PhCanvasSourceRender, RenamingTheShownCanvasKeepsTheRouting) {
-  _source->setSourceCanvas(_canvasNode->getId());
+  _source->setSourceCanvas(_canvasNode->id());
   renderFrame();
   step();
   _canvasNode->setName("Content");
@@ -243,28 +243,28 @@ TEST_F(PhCanvasSourceRender, RenamingTheShownCanvasKeepsTheRouting) {
   step();
 
   EXPECT_EQ(_source->sourceCanvasLayer(), _canvasNode);
-  PhTextureResource *texture = _source->texture();
+  PhTextureResource *texture = _source->providedTexture();
   ASSERT_NE(texture, nullptr);
-  ASSERT_NE(texture->getGpuTexture(), nullptr) << "the rename cut the routing";
+  ASSERT_NE(texture->gpuTexture(), nullptr) << "the rename cut the routing";
 }
 
 // The dropdown stores the id and shows the name; where names repeat, the size
 // tells the choices apart.
 TEST_F(PhCanvasSourceRender, TheChoicesShowNamesAndStoreIds) {
   _canvasNode->setName("Projector L");
-  const std::string options = _source->getSourceCanvasOptions();
-  EXPECT_NE(options.find(_canvasNode->getId() + "\tProjector L (32x32)"),
+  const std::string options = _source->sourceCanvasOptions();
+  EXPECT_NE(options.find(_canvasNode->id() + "\tProjector L (32x32)"),
             std::string::npos)
       << options;
-  EXPECT_EQ(options.find(_mappingNode->getId()), std::string::npos)
+  EXPECT_EQ(options.find(_mappingNode->id()), std::string::npos)
       << "the layer's own canvas was offered";
 }
 
 // Naming nothing is not an error -- a mapping being rigged has no source yet.
 TEST_F(PhCanvasSourceRender, NoSourceIsEmptyRatherThanBroken) {
   step();
-  PhTextureResource *texture = _source->texture();
-  EXPECT_TRUE(texture == nullptr || texture->getGpuTexture() == nullptr);
+  PhTextureResource *texture = _source->providedTexture();
+  EXPECT_TRUE(texture == nullptr || texture->gpuTexture() == nullptr);
 }
 
 // ⚠️ And a source with no picture draws nothing. It used to draw the renderer's
@@ -287,14 +287,13 @@ TEST_F(PhCanvasSourceRender, ASourceWithNoPictureLeavesTheSurfaceAlone) {
 // loops, and neither is ever what was meant.
 TEST_F(PhCanvasSourceRender, LoopsAreNotOffered) {
   _source->setSourceCanvas("Main");
-  const std::string options = _source->getSourceCanvasOptions();
+  const std::string options = _source->sourceCanvasOptions();
   EXPECT_NE(options.find("Main"), std::string::npos);
   EXPECT_EQ(options.find("Projector L"), std::string::npos)
       << "a canvas was offered to itself";
 
   auto *back = addLayer(_canvasNode, "");
-  EXPECT_EQ(back->getSourceCanvasOptions().find("Projector L"),
-            std::string::npos)
+  EXPECT_EQ(back->sourceCanvasOptions().find("Projector L"), std::string::npos)
       << "a canvas was offered to one it already shows";
 }
 
@@ -311,8 +310,8 @@ TEST_F(PhCanvasSourceRender, ALoopShowsNothing) {
   renderFrame();
 
   for (auto *loop : {self, back}) {
-    PhTextureResource *texture = loop->texture();
-    EXPECT_TRUE(texture == nullptr || texture->getGpuTexture() == nullptr)
+    PhTextureResource *texture = loop->providedTexture();
+    EXPECT_TRUE(texture == nullptr || texture->gpuTexture() == nullptr)
         << "a looping layer showed a canvas";
   }
 }
@@ -323,7 +322,7 @@ TEST_F(PhCanvasSourceRender, RemovingTheMappingLeavesTheCanvasIntact) {
   _source->setSourceCanvas("Main");
   renderFrame();
   step();
-  ASSERT_NE(_source->texture(), nullptr);
+  ASSERT_NE(_source->providedTexture(), nullptr);
 
   _scene->removeLayerSafe(_mappingNode);
   _mappingNode = nullptr;
@@ -347,7 +346,7 @@ TEST_F(PhCanvasSourceRender, ALayerTakesItsContentsSize) {
   renderFrame();
   step();
 
-  PhLayer *layer = _source->getLayer();
+  PhLayer *layer = _source->layer();
   ASSERT_NE(layer, nullptr);
   EXPECT_FLOAT_EQ(layer->size().x(), 64.0f);
   EXPECT_FLOAT_EQ(layer->size().y(), 48.0f);
@@ -361,7 +360,7 @@ TEST_F(PhCanvasSourceRender, AHandChosenSizeSurvivesTheNextFrames) {
   renderFrame();
   step();
 
-  PhLayer *layer = _source->getLayer();
+  PhLayer *layer = _source->layer();
   ASSERT_NE(layer, nullptr);
   layer->setSize({10.0f, 10.0f});
   renderFrame();
@@ -389,14 +388,14 @@ TEST_F(PhCanvasSourceRender, AReadSubmittedBeforeTheCanvasMissesItsFrame) {
   renderFrame(); // red, fully submitted
   _fill->setTint({0.0f, 1.0f, 0.0f, 1.0f});
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
-  auto writer = gs->getDevice()->acquireCommandBuffer();
+  auto writer = gs->device()->acquireCommandBuffer();
   ASSERT_TRUE(writer && writer->isValid());
   _scene->beginRenderEpoch();
   ASSERT_TRUE(canvas->render(*writer)); // recorded, not yet submitted
 
-  auto master = canvas->getSharedGpuTexture();
+  auto master = canvas->sharedGpuTexture();
   ASSERT_NE(master, nullptr);
   const PhColor early = centrePixelOf(*master); // submits and waits
   writer->submit(/*waitForIdle=*/true);

@@ -43,12 +43,12 @@ public:
   void setOrthographic(float left, float right, float bottom, float top,
                        float nearPlane, float farPlane);
 
-  ProjectionType getProjectionType() const;
+  ProjectionType projectionType() const;
   void setProjectionType(ProjectionType type);
 
-  PhMatrix4f getProjectionMatrix() const;
-  PhMatrix4f getViewMatrix() const;
-  PhMatrix4f getViewProjectionMatrix() const;
+  PhMatrix4f projectionMatrix() const;
+  PhMatrix4f viewMatrix() const;
+  PhMatrix4f viewProjectionMatrix() const;
   // The same frame in a picture of another shape: the middle of it, cropped
   // to that shape -- never more than the camera sees, and never stretched.
   // The camera itself is left alone: one camera shown in several places has
@@ -57,51 +57,51 @@ public:
   PhMatrix4f getViewProjectionMatrix(float aspectRatio) const;
 
   void setFieldOfView(float fov);
-  float getFieldOfView() const;
+  float fieldOfView() const;
 
   // The camera's native resolution, in pixels: what it is, not where it is
   // shown. The aspect ratio is derived from it, and a picture asked of the
   // camera at another size is the same frame (see the overload above).
   void setResolution(const PhVector2i &resolution);
-  PhVector2i getResolution() const;
+  PhVector2i resolution() const;
 
-  float getAspectRatio() const;
+  float aspectRatio() const;
 
   void setNearPlane(float nearPlane);
-  float getNearPlane() const;
+  float nearPlane() const;
 
   void setFarPlane(float farPlane);
-  float getFarPlane() const;
+  float farPlane() const;
 
   // Lens shift offsets the projection off-axis without rotating the camera
   // (like a tilt-shift lens). Units are fractions of the frame half-extent:
   // x=1 shifts the image by a half-frame horizontally, y=1 vertically.
   void setLensShift(const PhVector2f &shift);
-  PhVector2f getLensShift() const;
+  PhVector2f lensShift() const;
 
   // fx / fy (PhProjection3d::setPixelAspect).
   void setPixelAspect(float pixelAspect);
-  float getPixelAspect() const;
+  float pixelAspect() const;
 
   // Frames the same thing as measured optics: sets the resolution, the field
   // of view, the lens shift, the pixel aspect and the distortion from them,
   // keeping the clip planes.
   void setIntrinsics(const PhCameraIntrinsics &intrinsics);
   // What it looks through now: the lens at its zoom and focus if it has one.
-  PhCameraIntrinsics getIntrinsics() const;
+  PhCameraIntrinsics intrinsics() const;
 
   // A measured lens to look through. The field of view, the lens shift, the
   // pixel aspect and the distortion come from it for as long as it is set; the
   // ones typed here stay as they were, and the getters above answer with what
   // is in effect.
-  PhRef<PhLensResource> getLens() const;
+  PhRef<PhLensResource> lens() const;
   void setLens(PhRef<PhLensResource> lens);
   // Where its rings are, 0 to 1.
-  float getZoom() const;
+  float zoom() const;
   void setZoom(float zoom);
-  float getFocus() const;
+  float focus() const;
   void setFocus(float focus);
-  float getIris() const;
+  float iris() const;
   void setIris(float iris);
   // Rings an encoder is moving (PhTrackedLensComponent3d): looked through in
   // place of the three above, and not saved.
@@ -109,55 +109,55 @@ public:
   void clearLiveRings();
   // The rings looked through now: the live ones while an encoder moves them,
   // else the three above.
-  float getZoomInEffect() const;
-  float getFocusInEffect() const;
-  float getIrisInEffect() const;
+  float zoomInEffect() const;
+  float focusInEffect() const;
+  float irisInEffect() const;
   // What the lens says at those: metres, and an f-number. 0 when not measured.
-  float getFocusDistance() const;
-  float getAperture() const;
+  float focusDistance() const;
+  float aperture() const;
 
   // The bending of a lens with no asset, as a calibration gave it.
-  PhLensDistortion getDistortion() const;
+  PhLensDistortion distortion() const;
   void setDistortion(PhLensDistortion model);
-  std::vector<float> getDistortionCoefficients() const;
+  std::vector<float> distortionCoefficients() const;
   void setDistortionCoefficients(const std::vector<float> &coefficients);
 
   // Whether pictures of this camera bend as the lens does. A scene is drawn
   // straight and resampled after (PhLensWarp), so this costs a pass and some
   // resolution at the edges, and matters when the picture has to lie over what
   // the real lens saw.
-  bool getDrawDistortion() const;
+  bool drawDistortion() const;
   void setDrawDistortion(bool draw);
   bool bendsPicture() const;
 
   // What was typed, read or not: what is saved.
-  float getTypedFieldOfView() const;
-  PhVector2f getTypedLensShift() const;
-  float getTypedPixelAspect() const;
+  float typedFieldOfView() const;
+  PhVector2f typedLensShift() const;
+  float typedPixelAspect() const;
   bool isWithoutLens() const;
 
   // Where it really sees from: the node, moved along its axis by the lens's
   // nodal offset. The view matrix is this one's.
-  PhMatrix4f getEyeMatrix() const;
+  PhMatrix4f eyeMatrix() const;
 
   void setViewport(float x, float y, float width, float height);
-  PhVector4f getViewport() const;
+  PhVector4f viewport() const;
 
   void setCullingEnabled(bool enabled);
   bool isCullingEnabled() const;
 
   // FXAA by default.
   void setAntiAliasing(AntiAliasing mode);
-  AntiAliasing getAntiAliasing() const;
+  AntiAliasing antiAliasing() const;
   // The two halves of it a renderer asks for: whether the post chain runs FXAA,
   // and how many samples the scene pass takes (Count1 unless MSAA).
   bool usesFxaa() const;
-  PhGpuSampleCount getSampleCount() const;
+  PhGpuSampleCount sampleCount() const;
 
   // Render target. When set, this camera renders into the texture each frame
   // (like Unity's Camera.targetTexture). Null = renders to the main viewport.
   void setTargetTexture(PhRef<PhRenderTextureResource> texture);
-  PhRef<PhRenderTextureResource> getTargetTexture() const;
+  PhRef<PhRenderTextureResource> targetTexture() const;
 
   // Editor frustum + direction marker visualization and its screen-space pick.
   void renderGizmo(const PhEditorDrawContext &context) override;

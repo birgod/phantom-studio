@@ -38,11 +38,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -70,7 +70,7 @@ struct ProjectorSceneFixture {
     keepAlive.push_back(material);
 
     auto *floor =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
     floor->addComponent(std::move(meshComp));
@@ -79,7 +79,7 @@ struct ProjectorSceneFixture {
     floor->addComponent(std::move(renderer));
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 9.0f, 0.01f});
@@ -103,7 +103,7 @@ struct ProjectorSceneFixture {
     keepAlive.push_back(texture);
 
     auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     node->transform().setPosition({0.0f, 4.0f, 0.01f});
     node->transform().lookAt(PhVector3f::Zero());
 
@@ -222,7 +222,7 @@ TEST_F(PhProjectorLightRender, LightModeFallsOffWithDistance) {
     GTEST_SKIP() << "offscreen render unavailable";
   ASSERT_GT(near.r, 0.05f);
 
-  auto *node = projector->getNode();
+  auto *node = projector->node();
   ASSERT_NE(node, nullptr);
   node->transform().setPosition({0.0f, 12.0f, 0.01f});
   node->transform().lookAt(PhVector3f::Zero());

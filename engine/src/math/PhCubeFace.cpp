@@ -39,7 +39,7 @@ PhMatrix4f viewProjection(uint32_t face, const PhVector3f &position,
 
   PhProjection3d projection;
   projection.setPerspective(90.0f, 1.0f, nearPlane, farPlane);
-  return projection.getMatrix() * view;
+  return projection.matrix() * view;
 }
 
 } // namespace PhCubeFace

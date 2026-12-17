@@ -23,22 +23,22 @@ public:
   PhDepthFilterResource();
   ~PhDepthFilterResource() override;
 
-  PhRef<PhSensorSourceResource> getSource() const;
+  PhRef<PhSensorSourceResource> source() const;
   void setSource(PhRef<PhSensorSourceResource> source);
   // The source's depth sensor; empty, its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
-  int getMinSupport() const;
+  int minSupport() const;
   void setMinSupport(int neighbours);
-  float getEdgeTolerance() const;
+  float edgeTolerance() const;
   void setEdgeTolerance(float fraction);
-  float getSmoothing() const;
+  float smoothing() const;
   void setSmoothing(float amount);
-  float getMotionTolerance() const;
+  float motionTolerance() const;
   void setMotionTolerance(float fraction);
-  int getHoldFrames() const;
+  int holdFrames() const;
   void setHoldFrames(int frames);
 
 protected:

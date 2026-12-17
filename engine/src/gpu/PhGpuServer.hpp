@@ -35,12 +35,12 @@ public:
 
   // Null when the engine runs without a GPU (PhEngineConfig::gpu): everything
   // that draws asks and does nothing.
-  PhGpuDevice *getDevice();
-  const PhGpuDevice *getDevice() const;
+  PhGpuDevice *device();
+  const PhGpuDevice *device() const;
 
   // MSAA sample count shared by all scene render passes
   // (highest device-supported count up to 4x, clamped at initialization)
-  PhGpuSampleCount getMsaaSampleCount() const;
+  PhGpuSampleCount msaaSampleCount() const;
 
   // Run at the start of finalize(), before the device is destroyed. Caches that
   // outlive this server (e.g. pipelines shared by every instance of a

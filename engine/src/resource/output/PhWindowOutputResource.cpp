@@ -21,9 +21,8 @@ PhWindowOutputResource::createTarget(const PhOutputBinding &binding) {
   (void)binding; // a screen is chosen by the show, not by the machine
   // The window is named after the asset: an operator looking at a taskbar
   // needs the name the show calls this screen.
-  return std::make_unique<PhCompositeWindow>(getName(), occupiedDisplay(),
-                                             _fullscreen, _windowSize.x(),
-                                             _windowSize.y());
+  return std::make_unique<PhCompositeWindow>(
+      name(), occupiedDisplay(), _fullscreen, _windowSize.x(), _windowSize.y());
 }
 
 uint32_t PhWindowOutputResource::occupiedDisplay() const {
@@ -53,7 +52,7 @@ void PhWindowOutputResource::setScreen(const std::string &screen) {
   }
   // The entry already chosen, chosen again: for a screen that is not attached
   // that is its bare name, and taking it as one would lose the port.
-  if (screen == getScreen())
+  if (screen == this->screen())
     return;
   for (const PhDisplayInfo &display : PhDisplay::list()) {
     if (display.label == screen) {
@@ -64,7 +63,7 @@ void PhWindowOutputResource::setScreen(const std::string &screen) {
   assignScreen(screen, {});
 }
 
-std::string PhWindowOutputResource::getScreen() const {
+std::string PhWindowOutputResource::screen() const {
   if (_screen.empty())
     return kPrimaryScreen;
   // Where it lands, said the way the list of screens says it.
@@ -83,9 +82,9 @@ void PhWindowOutputResource::setScreenPort(const std::string &port) {
   assignScreen(_screen, port);
 }
 
-std::string PhWindowOutputResource::getScreenOptions() const {
+std::string PhWindowOutputResource::screenOptions() const {
   std::string options = kPrimaryScreen;
-  const std::string current = getScreen();
+  const std::string current = screen();
   bool sawCurrent = current == kPrimaryScreen;
   for (const PhDisplayInfo &display : PhDisplay::list()) {
     options += "\n" + display.label;
@@ -106,7 +105,7 @@ void PhWindowOutputResource::setFullscreen(bool fullscreen) {
   invalidateTarget();
 }
 
-bool PhWindowOutputResource::getFullscreen() const { return _fullscreen; }
+bool PhWindowOutputResource::fullscreen() const { return _fullscreen; }
 
 void PhWindowOutputResource::setWindowSize(const PhVector2i &size) {
   if (_windowSize == size || size.x() <= 0 || size.y() <= 0)
@@ -122,9 +121,9 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "window")
       .type_meta(PhMeta::Description, "A screen the show puts a picture on.")
-      .property("screen", &PhWindowOutputResource::getScreen,
+      .property("screen", &PhWindowOutputResource::screen,
                 &PhWindowOutputResource::setScreen)
-      .meta("options_method", "getScreenOptions")
+      .meta("options_method", "screenOptions")
       // Stored as screenName and screenPort; this is the choice over them.
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
@@ -132,25 +131,25 @@ PH_REGISTRATION {
             "connector it is on, so two screens of one model stay two. "
             "Resolved when the window opens, so a screen that is not attached "
             "falls back to the primary one.")
-      .property("screenName", &PhWindowOutputResource::getScreenName,
+      .property("screenName", &PhWindowOutputResource::screenName,
                 &PhWindowOutputResource::setScreenName)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "The name of the screen this plays on; empty for the primary "
             "display.")
-      .property("screenPort", &PhWindowOutputResource::getScreenPort,
+      .property("screenPort", &PhWindowOutputResource::screenPort,
                 &PhWindowOutputResource::setScreenPort)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "The connector the screen was chosen on, which tells screens of "
             "one name apart.")
-      .property("fullscreen", &PhWindowOutputResource::getFullscreen,
+      .property("fullscreen", &PhWindowOutputResource::fullscreen,
                 &PhWindowOutputResource::setFullscreen)
       .meta(PhMeta::Description, "Whether it takes that screen over.")
-      .property("windowSize", &PhWindowOutputResource::getWindowSize,
+      .property("windowSize", &PhWindowOutputResource::windowSize,
                 &PhWindowOutputResource::setWindowSize)
       .meta(PhMeta::Description,
             "How large the window is when it is not fullscreen. The canvas "
             "is fitted into it and keeps its own resolution.")
-      .method("getScreenOptions", &PhWindowOutputResource::getScreenOptions);
+      .method("screenOptions", &PhWindowOutputResource::screenOptions);
 }

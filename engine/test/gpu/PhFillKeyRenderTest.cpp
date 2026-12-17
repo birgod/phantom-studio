@@ -116,12 +116,12 @@ public:
       std::this_thread::sleep_for(std::chrono::milliseconds(_delayMs));
     auto image =
         std::make_shared<PhImage>(kWidth, kHeight, PhPixelFormat::RGBA8);
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     {
       std::lock_guard presentLock(_presentMutex);
       std::lock_guard lock(PhGpuServer::renderMutex());
       if (!_texture) {
-        _texture = gs->getDevice()->newTexture();
+        _texture = gs->device()->newTexture();
         _texture->setType(PhGpuTextureType::Texture2D);
         _texture->setFormat(PhGpuTextureFormat::RGBA8);
         _texture->setUsage(PhGpuTextureUsage::ColorTarget |
@@ -130,7 +130,7 @@ public:
         _texture->setMipLevels(1);
         ASSERT_TRUE(_texture->create());
       }
-      auto cb = gs->getDevice()->acquireCommandBuffer();
+      auto cb = gs->device()->acquireCommandBuffer();
       compositor.render(*cb, *_texture, layers,
                         PhColor(0.0f, 0.0f, 0.0f, 0.0f));
       _texture->download(*cb, image->data());
@@ -217,12 +217,10 @@ public:
 class PhFillKeyRender : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   PhSceneServer *_scenes = nullptr;
@@ -254,7 +252,7 @@ protected:
     auto nodeOwned = std::make_unique<PhNode3d>("Box");
     auto *node = nodeOwned.get();
     node->transform().setPosition(at);
-    _studio->getRootNode()->addChild(std::move(nodeOwned));
+    _studio->rootNode()->addChild(std::move(nodeOwned));
     auto component = std::make_shared<PhMeshComponent3d>();
     component->setMesh(PhRef<PhMesh3dResource>(mesh));
     node->addComponent(std::move(component));
@@ -264,8 +262,7 @@ protected:
   }
 
   PhLayer *canvas(const char *name, bool transparent) {
-    auto *node =
-        _show->getRootLayer()->addChild(std::make_unique<PhLayer>(name));
+    auto *node = _show->rootLayer()->addChild(std::make_unique<PhLayer>(name));
     node->setSize({static_cast<float>(kWidth), kHeight});
     auto component = std::make_shared<PhCanvasLayerComponent>();
     if (transparent)
@@ -278,26 +275,26 @@ protected:
     auto *node = under->addChild(std::make_unique<PhLayer>("CG"));
     node->setSize({static_cast<float>(kWidth), kHeight});
     auto layer = std::make_shared<PhCameraSourceLayerComponent>();
-    layer->setSourceCamera(_camera->getId());
+    layer->setSourceCamera(_camera->id());
     node->addComponent(std::move(layer));
     node->addComponent(std::make_shared<PhRendererLayerComponent>());
   }
 
   void SetUp() override {
     auto *gs =
-        _ready ? PhEngine::getInstance().findSubsystem<PhGpuServer>() : nullptr;
-    if (!gs || !gs->getDevice())
+        _ready ? PhEngine::instance().findSubsystem<PhGpuServer>() : nullptr;
+    if (!gs || !gs->device())
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
-    _outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
-    _resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+    _scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+    _outputs = PhEngine::instance().findSubsystem<PhOutputServer>();
+    _resources = PhEngine::instance().findSubsystem<PhResourceServer>();
     ASSERT_TRUE(_scenes && _outputs && _resources);
 
     _studio = std::make_shared<PhScene3d>();
     _studio->setName("Studio");
     _studio->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
     auto *cameraNode =
-        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kWidth, kHeight});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
@@ -425,7 +422,7 @@ TEST_F(PhFillKeyRender, AKeyerMakesWhatOurOwnCompositeMakes) {
   auto *sunNode = sunNodeOwned.get();
   sunNode->transform().setRotation(PhQuaternionf(
       Eigen::Quaternionf(Eigen::AngleAxisf(0.35f, Eigen::Vector3f::UnitY()))));
-  _studio->getRootNode()->addChild(std::move(sunNodeOwned));
+  _studio->rootNode()->addChild(std::move(sunNodeOwned));
   auto sun = std::make_shared<PhLightComponent3d>();
   sun->setLightType(PhLightComponent3d::LightType::Directional);
   sun->setIntensity(1.0f);

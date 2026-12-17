@@ -68,9 +68,9 @@ phPresentComponentTypes(const PhSceneNode &node);
 template <typename NodeT>
 std::vector<const PhTypeInfo *> phPresentComponentTypes(const NodeT &node) {
   std::vector<const PhTypeInfo *> present;
-  for (auto *component : node.getAllComponents())
+  for (auto *component : node.allComponents())
     if (component)
-      present.push_back(component->getTypeInfo());
+      present.push_back(component->typeInfo());
   return present;
 }
 

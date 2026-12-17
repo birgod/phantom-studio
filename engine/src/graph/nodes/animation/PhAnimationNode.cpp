@@ -36,7 +36,6 @@ PhAnimationNode::PhAnimationNode() : _impl(std::make_unique<Impl>()) {
 PhAnimationNode::~PhAnimationNode() = default;
 
 const PhAnimationClip &PhAnimationNode::clip() const { return _impl->clip; }
-PhAnimationClip PhAnimationNode::getClip() const { return _impl->clip; }
 void PhAnimationNode::setClip(PhAnimationClip clip) {
   _impl->clip = std::move(clip);
   notifyPropertyChanged("clip");
@@ -165,7 +164,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Animation")
       .type_meta(PhMeta::LiveOnly, true)
-      .property("clip", &PhAnimationNode::getClip, &PhAnimationNode::setClip)
+      .property("clip", &PhAnimationNode::clip, &PhAnimationNode::setClip)
       .property("autoPlay", &PhAnimationNode::autoPlay,
                 &PhAnimationNode::setAutoPlay)
       .property("loop", &PhAnimationNode::loop, &PhAnimationNode::setLoop)

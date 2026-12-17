@@ -238,7 +238,7 @@ PhOAuth2Result PhOAuth2Resource::accessToken() {
     refreshToken = _impl->refreshToken(s);
     if (s.credential.empty() || refreshToken.empty()) {
       result.error = std::format("Not signed in to {}: press Authorize on {}.",
-                                 providerName(s), getName());
+                                 providerName(s), name());
       _impl->status.info(result.error, {"authorize"});
       return result;
     }
@@ -346,9 +346,9 @@ std::string PhOAuth2Resource::authorize() {
               : std::format("Signed in to {} as {}.", providerName(s), s.user));
     });
   }
-  if (auto *network = PhEngine::getInstance().findSubsystem<PhNetworkServer>())
+  if (auto *network = PhEngine::instance().findSubsystem<PhNetworkServer>())
     network->requestOpenUrl(
-        url, std::format("Sign in to {} for '{}'", providerName(s), getName()));
+        url, std::format("Sign in to {} for '{}'", providerName(s), name()));
   out["ok"] = true;
   out["url"] = url;
   return dump(out);
@@ -387,7 +387,7 @@ std::string PhOAuth2Resource::test() {
   return dump(out);
 }
 
-PhDiagnostic PhOAuth2Resource::getStatus() const { return _impl->status.get(); }
+PhDiagnostic PhOAuth2Resource::status() const { return _impl->status.get(); }
 
 void PhOAuth2Resource::settingChanged(std::string_view name) {
   {
@@ -420,19 +420,18 @@ void PhOAuth2Resource::settingChanged(std::string_view name) {
 #define PH_OAUTH2_TEXT(Get, Set, field, name)                                  \
   PH_OAUTH2_SETTING(std::string, const std::string &, Get, Set, field, name)
 
-PH_OAUTH2_SETTING(PhOAuth2Provider, PhOAuth2Provider, getProvider, setProvider,
+PH_OAUTH2_SETTING(PhOAuth2Provider, PhOAuth2Provider, provider, setProvider,
                   provider, "provider")
-PH_OAUTH2_TEXT(getTenant, setTenant, tenant, "tenant")
-PH_OAUTH2_SETTING(PhOAuth2Grant, PhOAuth2Grant, getGrant, setGrant, grant,
-                  "grant")
-PH_OAUTH2_TEXT(getAuthorizeUrl, setAuthorizeUrl, authorizeUrl, "authorizeUrl")
-PH_OAUTH2_TEXT(getTokenUrl, setTokenUrl, tokenUrl, "tokenUrl")
-PH_OAUTH2_TEXT(getClientId, setClientId, clientId, "clientId")
-PH_OAUTH2_TEXT(getClientSecret, setClientSecret, clientSecret, "clientSecret")
+PH_OAUTH2_TEXT(tenant, setTenant, tenant, "tenant")
+PH_OAUTH2_SETTING(PhOAuth2Grant, PhOAuth2Grant, grant, setGrant, grant, "grant")
+PH_OAUTH2_TEXT(authorizeUrl, setAuthorizeUrl, authorizeUrl, "authorizeUrl")
+PH_OAUTH2_TEXT(tokenUrl, setTokenUrl, tokenUrl, "tokenUrl")
+PH_OAUTH2_TEXT(clientId, setClientId, clientId, "clientId")
+PH_OAUTH2_TEXT(clientSecret, setClientSecret, clientSecret, "clientSecret")
 PH_OAUTH2_SETTING(std::vector<std::string>, const std::vector<std::string> &,
-                  getScopes, setScopes, scopes, "scopes")
-PH_OAUTH2_TEXT(getUser, setUser, user, "user")
-PH_OAUTH2_TEXT(getCredential, setCredential, credential, "credential")
+                  scopes, setScopes, scopes, "scopes")
+PH_OAUTH2_TEXT(user, setUser, user, "user")
+PH_OAUTH2_TEXT(credential, setCredential, credential, "credential")
 
 PH_REGISTRATION {
   constexpr int kCustom = static_cast<int>(PhOAuth2Provider::Custom);
@@ -461,64 +460,63 @@ PH_REGISTRATION {
                  "other): a Mail Sender, a Mailbox, a Webhook Sender or an "
                  "HTTP Request names it and gets its access tokens from here. "
                  "A person signs in once in the browser (Authorize).")
-      .property("provider", &PhOAuth2Resource::getProvider,
+      .property("provider", &PhOAuth2Resource::provider,
                 &PhOAuth2Resource::setProvider)
       .meta(PhMeta::Description,
             "Google and Microsoft fill in the URLs, and the mail scopes when "
             "scopes is empty. Custom takes the URLs below.")
-      .property("tenant", &PhOAuth2Resource::getTenant,
+      .property("tenant", &PhOAuth2Resource::tenant,
                 &PhOAuth2Resource::setTenant)
       .meta(PhMeta::EditorVisibleWhen, "provider")
       .meta(PhMeta::EditorVisibleEquals, kMicrosoft)
       .meta(PhMeta::Description,
             "The Microsoft directory: common (any account), organizations, "
             "consumers, or the tenant's id or domain.")
-      .property("grant", &PhOAuth2Resource::getGrant,
-                &PhOAuth2Resource::setGrant)
+      .property("grant", &PhOAuth2Resource::grant, &PhOAuth2Resource::setGrant)
       .meta(PhMeta::Description,
             "AuthorizationCode: a person signs in once (Authorize). "
             "ClientCredentials: the app signs in with its own secret, with no "
             "person (a service's API).")
-      .property("authorizeUrl", &PhOAuth2Resource::getAuthorizeUrl,
+      .property("authorizeUrl", &PhOAuth2Resource::authorizeUrl,
                 &PhOAuth2Resource::setAuthorizeUrl)
       .meta(PhMeta::EditorVisibleWhen, "provider")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
       .meta(PhMeta::Description, "Where the browser signs in: "
                                  "https://auth.example.com/oauth2/authorize.")
-      .property("tokenUrl", &PhOAuth2Resource::getTokenUrl,
+      .property("tokenUrl", &PhOAuth2Resource::tokenUrl,
                 &PhOAuth2Resource::setTokenUrl)
       .meta(PhMeta::EditorVisibleWhen, "provider")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
       .meta(PhMeta::Description,
             "Where tokens are asked for: https://auth.example.com/oauth2/token "
             "(https only).")
-      .property("clientId", &PhOAuth2Resource::getClientId,
+      .property("clientId", &PhOAuth2Resource::clientId,
                 &PhOAuth2Resource::setClientId)
       .meta(PhMeta::Description,
             "The id of the app registered with the provider (Google Cloud "
             "console: a Desktop app; Microsoft Entra: a public client with "
             "the redirect http://localhost).")
-      .property("clientSecret", &PhOAuth2Resource::getClientSecret,
+      .property("clientSecret", &PhOAuth2Resource::clientSecret,
                 &PhOAuth2Resource::setClientSecret)
       .meta(PhMeta::Description,
             "The name of the secret that is the app's client secret, when it "
             "has one (Google's Desktop apps do; ClientCredentials needs one).")
-      .property("scopes", &PhOAuth2Resource::getScopes,
+      .property("scopes", &PhOAuth2Resource::scopes,
                 &PhOAuth2Resource::setScopes)
       .meta(PhMeta::Description,
             "What it asks to be let do. Empty: the provider's mail scopes "
             "(read and send mail).")
-      .property("user", &PhOAuth2Resource::getUser, &PhOAuth2Resource::setUser)
+      .property("user", &PhOAuth2Resource::user, &PhOAuth2Resource::setUser)
       .meta(PhMeta::Description,
             "The account (lobby@example.com): suggested when signing in, and "
             "the user a mail asset logs in as when it gives none.")
-      .property("credential", &PhOAuth2Resource::getCredential,
+      .property("credential", &PhOAuth2Resource::credential,
                 &PhOAuth2Resource::setCredential)
       .meta(PhMeta::Description,
             "The name of the secret the sign-in is kept in (its refresh "
             "token): Authorize writes it to this machine's settings; a "
             "runtime gets it with --secret name=....")
-      .readonly_property("status", &PhOAuth2Resource::getStatus)
+      .readonly_property("status", &PhOAuth2Resource::status)
       .meta(PhMeta::Transient, true)
       .method("authorize", &PhOAuth2Resource::authorize)
       .meta(PhMeta::AssetAction, "Authorize")

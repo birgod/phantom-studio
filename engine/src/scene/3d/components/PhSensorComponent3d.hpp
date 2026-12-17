@@ -50,55 +50,55 @@ public:
   PhSensorComponent3d(const PhSensorComponent3d &) = delete;
   PhSensorComponent3d &operator=(const PhSensorComponent3d &) = delete;
 
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
 
   void setDevice(PhRef<PhSensorSourceResource> device);
 
   // Show only this sensor of the device, by name; empty shows them all.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
-  bool getShowPoints() const;
+  bool showPoints() const;
   void setShowPoints(bool show);
   // Every stride-th depth pixel in each direction becomes a point.
-  int getStride() const;
+  int stride() const;
   void setStride(int stride);
   // Depth readings beyond this are left out; 0 = the sensor's own range.
-  float getMaxDepth() const;
+  float maxDepth() const;
   void setMaxDepth(float metres);
   // In pixels or metres, as the size unit says.
-  float getPointSize() const;
+  float pointSize() const;
   void setPointSize(float size);
-  PhPointSizeUnit getSizeUnit() const;
+  PhPointSizeUnit sizeUnit() const;
   void setSizeUnit(PhPointSizeUnit unit);
-  PhPointShape getPointShape() const;
+  PhPointShape pointShape() const;
   void setPointShape(PhPointShape shape);
   // Eye-dome lighting over the picture while the points are in view
   // (PhPointCloudRendererComponent3d::setEyeDome).
-  float getEyeDome() const;
+  float eyeDome() const;
   void setEyeDome(float strength);
-  float getEyeDomeRadius() const;
+  float eyeDomeRadius() const;
   void setEyeDomeRadius(float pixels);
-  PhPointCloudColorMode getColorMode() const;
+  PhPointCloudColorMode colorMode() const;
   void setColorMode(PhPointCloudColorMode mode);
-  PhColor getConstantColor() const;
+  PhColor constantColor() const;
   void setConstantColor(const PhColor &color);
 
-  bool getShowFrustums() const;
+  bool showFrustums() const;
   void setShowFrustums(bool show);
   // How far out a frustum is drawn, in metres.
-  float getFrustumDepth() const;
+  float frustumDepth() const;
   void setFrustumDepth(float metres);
 
-  bool getShowActuators() const;
+  bool showActuators() const;
   void setShowActuators(bool show);
   // How big an actuator is drawn: a servo's arc radius, in metres.
-  float getActuatorSize() const;
+  float actuatorSize() const;
   void setActuatorSize(float metres);
 
   // Points shown now, over every sensor.
-  uint32_t getPointCount() const;
+  uint32_t pointCount() const;
 
   bool hasLiveContent() const override;
   void render3d(const PhRender3dContext &context) override;

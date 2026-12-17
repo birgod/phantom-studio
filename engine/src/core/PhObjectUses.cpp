@@ -24,7 +24,7 @@ using Held = std::vector<std::shared_ptr<PhObject>>;
 // A property this object uses shared objects through: writable, a reference or
 // a container of them, and not one that only names its resource.
 bool usesThrough(const PhPropertyInfo &property) {
-  if (property.getName().empty() || property.isReadOnly())
+  if (property.name().empty() || property.isReadOnly())
     return false;
   if (property.hasMetadata(PhMeta::NoClaim))
     return false;
@@ -35,19 +35,19 @@ bool usesThrough(const PhPropertyInfo &property) {
 void collect(PhTypeInfo *type, std::set<std::string> &names) {
   if (!type)
     return;
-  for (size_t i = 0; i < type->getPropertyCount(); ++i)
+  for (size_t i = 0; i < type->propertyCount(); ++i)
     if (const PhPropertyInfo *property = type->getPropertyAt(i);
         property && usesThrough(*property))
-      names.insert(property->getName());
-  for (size_t i = 0; i < type->getBaseClassCount(); ++i)
+      names.insert(property->name());
+  for (size_t i = 0; i < type->baseClassCount(); ++i)
     if (const PhBaseClassInfo *base = type->getBaseClassAt(i))
-      collect(base->getType(), names);
+      collect(base->type(), names);
 }
 
 // What a reference property says it holds: the target of a reference, the
 // element of a container of them.
 PhTypeInfo *declaredTarget(const PhObject &owner, const std::string &name) {
-  PhTypeInfo *type = owner.getTypeInfo();
+  PhTypeInfo *type = owner.typeInfo();
   void *adjusted = nullptr;
   PhPropertyInfo *property =
       type ? type->findProperty(name, const_cast<PhObject *>(&owner), &adjusted)
@@ -55,7 +55,7 @@ PhTypeInfo *declaredTarget(const PhObject &owner, const std::string &name) {
   if (!property)
     return nullptr;
   if (property->hasMetadata(PhMeta::RefType))
-    return property->getType();
+    return property->type();
   return PhTypeRegistry::getTypeByName(
       property->getMetadata(PhMeta::RefElement).toString());
 }
@@ -72,7 +72,7 @@ void addShared(const PhVariant &value, PhTypeInfo *declared, Held &out) {
   // purpose, a test's stand-in). What the property holds is a pointer of the
   // type it declares, so that is what the cast starts from.
   static PhTypeInfo *const objectType = PhTypeRegistry::getType<PhObject>();
-  std::shared_ptr<void> held = value.getObjectRef();
+  std::shared_ptr<void> held = value.objectRef();
   if (!held || !declared || !objectType || !declared->isDerivedFrom(objectType))
     return;
   if (void *adjusted = declared->castTo(held.get(), objectType)) {
@@ -91,21 +91,21 @@ Held read(const PhObject &owner, const std::string &name) {
     value = owner.getProperty(name);
   } catch (const std::exception &e) {
     PH_LOG_WARN("{}: could not read '{}' to use what it holds: {}",
-                owner.getTypeName(), name, e.what());
+                owner.typeName(), name, e.what());
     return out;
   }
   PhTypeInfo *type = value.isObjectRef()
-                         ? PhTypeRegistry::getType(&value.getTypeInfo())
+                         ? PhTypeRegistry::getType(&value.typeInfo())
                          : nullptr;
   if (!type || !type->isContainer()) {
     addShared(value, declared, out);
     return out;
   }
-  void *container = value.getObjectRef().get();
-  PhContainerInfo *info = type->getContainerInfo();
+  void *container = value.objectRef().get();
+  PhContainerInfo *info = type->containerInfo();
   if (!container || !info)
     return out;
-  if (info->getType() == PhContainerType::Associative) {
+  if (info->type() == PhContainerType::Associative) {
     for (const PhVariant &key : info->getKeys(container))
       addShared(info->getValue(container, key), declared, out);
   } else {
@@ -125,8 +125,8 @@ Held useAll(Held objects, const PhObject &owner) {
       object->beginUse();
       used.push_back(std::move(object));
     } catch (const std::exception &e) {
-      PH_LOG_ERROR("{}: '{}' did not come up: {}", owner.getTypeName(),
-                   object->getName(), e.what());
+      PH_LOG_ERROR("{}: '{}' did not come up: {}", owner.typeName(),
+                   object->name(), e.what());
     }
   }
   return used;
@@ -171,7 +171,7 @@ struct PhObjectUses::Impl {
     if (!object)
       return;
     std::set<std::string> names;
-    collect(object->getTypeInfo(), names);
+    collect(object->typeInfo(), names);
     for (auto it = held.begin(); it != held.end();) {
       if (names.contains(it->first)) {
         ++it;

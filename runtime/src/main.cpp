@@ -181,13 +181,13 @@ HANDLE g_finished = nullptr;
 // last three Windows ends the process once this returns, so it waits (a few
 // seconds at most) for the engine to have stopped.
 BOOL WINAPI onConsoleEvent(DWORD event) {
-  PhEngine::getInstance().quit();
+  PhEngine::instance().quit();
   if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT && g_finished)
     WaitForSingleObject(g_finished, 4500);
   return TRUE;
 }
 #else
-void onSignal(int) { PhEngine::getInstance().quit(); }
+void onSignal(int) { PhEngine::instance().quit(); }
 #endif
 
 // Before the engine starts SDL, so SDL keeps the handlers it finds here.
@@ -197,7 +197,7 @@ void handleStopRequests() {
   SetConsoleCtrlHandler(onConsoleEvent, TRUE);
   // Started by another program, it has no console that program can signal:
   // PhProcess::interrupt() is how that one asks.
-  if (!PhProcess::listenForInterrupt([] { PhEngine::getInstance().quit(); }))
+  if (!PhProcess::listenForInterrupt([] { PhEngine::instance().quit(); }))
     std::fprintf(stderr, "PhantomRuntime: cannot be asked to stop by another "
                          "program, only ended\n");
 #else
@@ -270,7 +270,7 @@ int main(int argc, char *argv[]) {
     return kUsage;
   }
   if (!arguments.installs.empty()) {
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     if (!engine.initialize(arguments.engine)) {
       std::fprintf(stderr, "PhantomRuntime: the engine did not start\n");
       return kCouldNotStart;
@@ -287,7 +287,7 @@ int main(int argc, char *argv[]) {
     return kCouldNotStart;
   }
   // Made before the handlers go in, so none of them is the one to make it.
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   handleStopRequests();
 
   if (!engine.initialize(arguments.engine)) {
@@ -335,8 +335,8 @@ int main(int argc, char *argv[]) {
           "These at Launch in the editor), or give --scene.");
       code = kNothingToRun;
     } else {
-      PH_LOG_INFO("PhantomRuntime: running '{}' ({} scene{})",
-                  project->getName(), running, running == 1 ? "" : "s");
+      PH_LOG_INFO("PhantomRuntime: running '{}' ({} scene{})", project->name(),
+                  running, running == 1 ? "" : "s");
       engine.run();
       PH_LOG_INFO("PhantomRuntime: stopping");
     }

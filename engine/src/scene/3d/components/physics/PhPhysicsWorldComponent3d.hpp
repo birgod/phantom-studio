@@ -35,38 +35,38 @@ public:
   PhPhysicsWorldComponent3d &
   operator=(const PhPhysicsWorldComponent3d &) = delete;
 
-  PhVector3f getGravity() const;
+  PhVector3f gravity() const;
   void setGravity(const PhVector3f &gravity);
 
-  int getSubsteps() const;
+  int substeps() const;
   void setSubsteps(int substeps);
 
-  bool getDeterministic() const;
+  bool deterministic() const;
   void setDeterministic(bool deterministic);
 
-  PhPhysicsCollisionFilterMode getCollisionFilterMode() const;
+  PhPhysicsCollisionFilterMode collisionFilterMode() const;
   void setCollisionFilterMode(PhPhysicsCollisionFilterMode mode);
 
   // Ambient fluid the world's bodies and deformables can interact with
   // (0 density = none). Rigid bodies opt in via PhRigidBodyComponent3d.
-  float getFluidDensity() const;
+  float fluidDensity() const;
   void setFluidDensity(float density);
-  float getFluidViscosity() const;
+  float fluidViscosity() const;
   void setFluidViscosity(float viscosity);
-  PhVector3f getFluidVelocity() const;
+  PhVector3f fluidVelocity() const;
   void setFluidVelocity(const PhVector3f &velocity);
 
   // Physics backend for this world. Empty follows the engine default, which is
   // what lets one scene run on different backends per machine.
-  const std::string &getProviderName() const;
+  const std::string &providerName() const;
   void setProviderName(const std::string &name);
 
   // Newline-separated backends currently registered, for the property panel's
   // dropdown. Leads with an empty entry, which is "follow the engine default".
-  std::string getProviderOptions() const;
+  std::string providerOptions() const;
 
   // Tuning for whichever backend runs this world. Serialized inline, so a world
   // keeps its solver settings without anyone having to author an asset.
-  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  PhRef<PhPhysicsSettingsResource> settings() const;
   void setSettings(PhRef<PhPhysicsSettingsResource> settings);
 };

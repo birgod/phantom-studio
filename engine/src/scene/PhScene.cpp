@@ -102,17 +102,17 @@ void PhScene::resume() {
   onSceneResume();
 }
 
-PhScene::SceneType PhScene::getSceneType() const { return _impl->sceneType; }
+PhScene::SceneType PhScene::sceneType() const { return _impl->sceneType; }
 
-PhScene::SceneState PhScene::getSceneState() const { return _impl->sceneState; }
+PhScene::SceneState PhScene::sceneState() const { return _impl->sceneState; }
 
 void PhScene::setRenderTargetSize(uint32_t width, uint32_t height) {
   _impl->renderWidth = width;
   _impl->renderHeight = height;
 }
 
-uint32_t PhScene::getRenderTargetWidth() const { return _impl->renderWidth; }
-uint32_t PhScene::getRenderTargetHeight() const { return _impl->renderHeight; }
+uint32_t PhScene::renderTargetWidth() const { return _impl->renderWidth; }
+uint32_t PhScene::renderTargetHeight() const { return _impl->renderHeight; }
 
 void PhScene::onSceneRender(PhGpuCommandBuffer &) {}
 void PhScene::onSceneEvent(const PhEvent &) {}
@@ -210,7 +210,7 @@ PhObject *PhScene::findObjectById(std::string_view id) const {
   if (id.empty())
     return nullptr;
   for (auto *object : collectObjects())
-    if (object && object->getId() == id)
+    if (object && object->id() == id)
       return object;
   return nullptr;
 }
@@ -259,21 +259,19 @@ PH_REGISTRATION {
       .readonly_property("loaded", &PhScene::isLoaded)
       .readonly_property(
           "sceneType",
-          [](const PhScene &s) { return static_cast<int>(s.getSceneType()); })
+          [](const PhScene &s) { return static_cast<int>(s.sceneType()); })
       .meta(PhMeta::Enum, "SceneType")
       .readonly_property(
           "sceneState",
-          [](const PhScene &s) { return static_cast<int>(s.getSceneState()); })
+          [](const PhScene &s) { return static_cast<int>(s.sceneState()); })
       .meta(PhMeta::Enum, "SceneState")
       .readonly_property("renderTargetWidth",
                          [](const PhScene &s) {
-                           return static_cast<int64_t>(
-                               s.getRenderTargetWidth());
+                           return static_cast<int64_t>(s.renderTargetWidth());
                          })
       .readonly_property("renderTargetHeight",
                          [](const PhScene &s) {
-                           return static_cast<int64_t>(
-                               s.getRenderTargetHeight());
+                           return static_cast<int64_t>(s.renderTargetHeight());
                          })
       .readonly_property("resolvedFps", &PhScene::resolvedFps)
       .property("autoStart", &PhScene::autoStart, &PhScene::setAutoStart)
@@ -308,12 +306,8 @@ PH_REGISTRATION {
       .method("pause", &PhScene::pause)
       .method("resume", &PhScene::resume)
       .method("isRunning", &PhScene::isRunning)
-      .method("getSceneType", &PhScene::getSceneType)
-      .method("getSceneState", &PhScene::getSceneState)
       .method("setRenderTargetSize", &PhScene::setRenderTargetSize)
       .params({"width", "height"})
-      .method("getRenderTargetWidth", &PhScene::getRenderTargetWidth)
-      .method("getRenderTargetHeight", &PhScene::getRenderTargetHeight)
       .method("collectObjects", &PhScene::collectObjects)
       .method("findObjectById", &PhScene::findObjectByIdString)
       .params({"id"})

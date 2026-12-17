@@ -30,7 +30,7 @@ PhTendonComponent3d::PhTendonComponent3d() : _impl(std::make_unique<Impl>()) {}
 PhTendonComponent3d::~PhTendonComponent3d() = default;
 
 const std::vector<PhPhysicsTendonAttachment> &
-PhTendonComponent3d::getAttachments() const {
+PhTendonComponent3d::attachments() const {
   return _impl->attachments;
 }
 
@@ -41,7 +41,7 @@ void PhTendonComponent3d::setAttachments(
 }
 
 const std::vector<PhPhysicsTendonJointTerm> &
-PhTendonComponent3d::getJointTerms() const {
+PhTendonComponent3d::jointTerms() const {
   return _impl->jointTerms;
 }
 
@@ -51,14 +51,14 @@ void PhTendonComponent3d::setJointTerms(
   notifyPropertyChanged("jointTerms");
 }
 
-float PhTendonComponent3d::getMinLength() const { return _impl->minLength; }
+float PhTendonComponent3d::minLength() const { return _impl->minLength; }
 void PhTendonComponent3d::setMinLength(float length) {
   if (_impl->minLength == length)
     return;
   _impl->minLength = length;
   notifyPropertyChanged("minLength");
 }
-float PhTendonComponent3d::getMaxLength() const { return _impl->maxLength; }
+float PhTendonComponent3d::maxLength() const { return _impl->maxLength; }
 void PhTendonComponent3d::setMaxLength(float length) {
   if (_impl->maxLength == length)
     return;
@@ -66,21 +66,21 @@ void PhTendonComponent3d::setMaxLength(float length) {
   notifyPropertyChanged("maxLength");
 }
 
-float PhTendonComponent3d::getStiffness() const { return _impl->stiffness; }
+float PhTendonComponent3d::stiffness() const { return _impl->stiffness; }
 void PhTendonComponent3d::setStiffness(float stiffness) {
   if (_impl->stiffness == stiffness)
     return;
   _impl->stiffness = stiffness;
   notifyPropertyChanged("stiffness");
 }
-float PhTendonComponent3d::getDamping() const { return _impl->damping; }
+float PhTendonComponent3d::damping() const { return _impl->damping; }
 void PhTendonComponent3d::setDamping(float damping) {
   if (_impl->damping == damping)
     return;
   _impl->damping = damping;
   notifyPropertyChanged("damping");
 }
-float PhTendonComponent3d::getSpringMinLength() const {
+float PhTendonComponent3d::springMinLength() const {
   return _impl->springMinLength;
 }
 void PhTendonComponent3d::setSpringMinLength(float length) {
@@ -89,7 +89,7 @@ void PhTendonComponent3d::setSpringMinLength(float length) {
   _impl->springMinLength = length;
   notifyPropertyChanged("springMinLength");
 }
-float PhTendonComponent3d::getSpringMaxLength() const {
+float PhTendonComponent3d::springMaxLength() const {
   return _impl->springMaxLength;
 }
 void PhTendonComponent3d::setSpringMaxLength(float length) {
@@ -98,7 +98,7 @@ void PhTendonComponent3d::setSpringMaxLength(float length) {
   _impl->springMaxLength = length;
   notifyPropertyChanged("springMaxLength");
 }
-float PhTendonComponent3d::getSpringYield() const { return _impl->springYield; }
+float PhTendonComponent3d::springYield() const { return _impl->springYield; }
 void PhTendonComponent3d::setSpringYield(float yield) {
   yield = std::max(0.0f, yield);
   if (_impl->springYield == yield)
@@ -107,8 +107,7 @@ void PhTendonComponent3d::setSpringYield(float yield) {
   notifyPropertyChanged("springYield");
 }
 
-PhPhysicsTendonTensionReference
-PhTendonComponent3d::getTensionReference() const {
+PhPhysicsTendonTensionReference PhTendonComponent3d::tensionReference() const {
   return _impl->tensionReference;
 }
 void PhTendonComponent3d::setTensionReference(
@@ -119,7 +118,7 @@ void PhTendonComponent3d::setTensionReference(
   notifyPropertyChanged("tensionReference");
 }
 
-PhRef<PhPhysicsSettingsResource> PhTendonComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhTendonComponent3d::settings() const {
   return _impl->settings;
 }
 void PhTendonComponent3d::setSettings(
@@ -130,8 +129,7 @@ void PhTendonComponent3d::setSettings(
   notifyPropertyChanged("settings");
 }
 
-PhRef<PhPhysicsSettingsResource>
-PhTendonComponent3d::getFrictionSettings() const {
+PhRef<PhPhysicsSettingsResource> PhTendonComponent3d::frictionSettings() const {
   return _impl->frictionSettings;
 }
 void PhTendonComponent3d::setFrictionSettings(
@@ -150,7 +148,7 @@ PhNode3d *nodeForBodyId(const std::string &id) {
     return nullptr;
   if (auto *obj = PhObjectRegistry::resolve(id))
     if (auto *body = dynamic_cast<PhRigidBodyComponent3d *>(obj))
-      return body->getNode();
+      return body->node();
   return nullptr;
 }
 } // namespace
@@ -163,13 +161,13 @@ void PhTendonComponent3d::renderGizmo(const PhEditorDrawContext &context) {
     if (!node)
       return; // an incomplete path would draw a cable that is not there
     const auto &local = attachment.localAnchor;
-    const auto p = node->getWorldMatrix() *
-                   PhVector4f(local.x(), local.y(), local.z(), 1.0f);
+    const auto p =
+        node->worldMatrix() * PhVector4f(local.x(), local.y(), local.z(), 1.0f);
     points.emplace_back(p(0), p(1), p(2));
     if (attachment.wrappingActive) {
       const auto &exit = attachment.localExitAnchor;
-      const auto q = node->getWorldMatrix() *
-                     PhVector4f(exit.x(), exit.y(), exit.z(), 1.0f);
+      const auto q =
+          node->worldMatrix() * PhVector4f(exit.x(), exit.y(), exit.z(), 1.0f);
       points.emplace_back(q(0), q(1), q(2));
     }
   }
@@ -195,30 +193,30 @@ PH_REGISTRATION {
       // Inert on a backend without it; the panel says so rather than letting it
       // look configured.
       .type_meta(PhMeta::RequiresFeature, "Tendons")
-      .property("attachments", &PhTendonComponent3d::getAttachments,
+      .property("attachments", &PhTendonComponent3d::attachments,
                 &PhTendonComponent3d::setAttachments)
-      .property("jointTerms", &PhTendonComponent3d::getJointTerms,
+      .property("jointTerms", &PhTendonComponent3d::jointTerms,
                 &PhTendonComponent3d::setJointTerms)
-      .property("minLength", &PhTendonComponent3d::getMinLength,
+      .property("minLength", &PhTendonComponent3d::minLength,
                 &PhTendonComponent3d::setMinLength)
-      .property("maxLength", &PhTendonComponent3d::getMaxLength,
+      .property("maxLength", &PhTendonComponent3d::maxLength,
                 &PhTendonComponent3d::setMaxLength)
-      .property("stiffness", &PhTendonComponent3d::getStiffness,
+      .property("stiffness", &PhTendonComponent3d::stiffness,
                 &PhTendonComponent3d::setStiffness)
-      .property("damping", &PhTendonComponent3d::getDamping,
+      .property("damping", &PhTendonComponent3d::damping,
                 &PhTendonComponent3d::setDamping)
-      .property("springMinLength", &PhTendonComponent3d::getSpringMinLength,
+      .property("springMinLength", &PhTendonComponent3d::springMinLength,
                 &PhTendonComponent3d::setSpringMinLength)
-      .property("springMaxLength", &PhTendonComponent3d::getSpringMaxLength,
+      .property("springMaxLength", &PhTendonComponent3d::springMaxLength,
                 &PhTendonComponent3d::setSpringMaxLength)
-      .property("springYield", &PhTendonComponent3d::getSpringYield,
+      .property("springYield", &PhTendonComponent3d::springYield,
                 &PhTendonComponent3d::setSpringYield)
-      .property("tensionReference", &PhTendonComponent3d::getTensionReference,
+      .property("tensionReference", &PhTendonComponent3d::tensionReference,
                 &PhTendonComponent3d::setTensionReference)
-      .property("settings", &PhTendonComponent3d::getSettings,
+      .property("settings", &PhTendonComponent3d::settings,
                 &PhTendonComponent3d::setSettings)
       .meta(PhMeta::NoClaim, true)
-      .property("frictionSettings", &PhTendonComponent3d::getFrictionSettings,
+      .property("frictionSettings", &PhTendonComponent3d::frictionSettings,
                 &PhTendonComponent3d::setFrictionSettings)
       .meta(PhMeta::NoClaim, true);
 }

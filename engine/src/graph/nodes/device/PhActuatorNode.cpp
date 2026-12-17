@@ -47,9 +47,9 @@ void PhActuatorNode::setActuator(const std::string &name) {
   notifyPropertyChanged("actuator");
 }
 
-std::string PhActuatorNode::getActuatorListStr() const {
+std::string PhActuatorNode::actuatorListStr() const {
   auto *device = _impl->device.get();
-  return device ? device->getActuatorListStr() : std::string{};
+  return device ? device->actuatorListStr() : std::string{};
 }
 
 // The device is driven while a loaded graph uses it, as every device runs for
@@ -62,7 +62,7 @@ void PhActuatorNode::process() {
   const auto actuator =
       device ? device->findActuator(_impl->actuator) : nullptr;
 
-  auto ins = getInputs();
+  auto ins = inputs();
   if (actuator && !ins.empty()) {
     const PhVariant &value = ins[0]->value();
     if (value.isValid()) {
@@ -76,7 +76,7 @@ void PhActuatorNode::process() {
     }
   }
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   const bool hasTarget = actuator && actuator->hasTarget();
   const bool hasFeedback = actuator && actuator->hasFeedback();
   if (outs.size() > 0)
@@ -96,11 +96,11 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .property("device", &PhActuatorNode::device, &PhActuatorNode::setDevice)
       .meta(PhMeta::Description, "The device asset whose actuator to command.")
-      .method("getActuatorListStr", &PhActuatorNode::getActuatorListStr)
+      .method("actuatorListStr", &PhActuatorNode::actuatorListStr)
       .property(
           "actuator", [](const PhActuatorNode &n) { return n.actuator(); },
           [](PhActuatorNode &n, const std::string &v) { n.setActuator(v); })
-      .meta("options_method", "getActuatorListStr")
+      .meta("options_method", "actuatorListStr")
       .meta(PhMeta::Description,
             "Which of the device's actuators. Empty is the first one.");
 }

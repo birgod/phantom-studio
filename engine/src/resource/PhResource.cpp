@@ -66,7 +66,7 @@ void PhResource::load() {
     _impl->loadError.clear();
     _impl->loadingThread = std::this_thread::get_id();
   }
-  _impl->changed.notify({PhResourceStatus::Loading, getVersion()});
+  _impl->changed.notify({PhResourceStatus::Loading, version()});
 
   const auto settle = [this](PhResourceStatus status, std::string error) {
     _impl->touch();
@@ -77,7 +77,7 @@ void PhResource::load() {
       _impl->loadingThread = {};
     }
     _impl->settled.notify_all();
-    _impl->changed.notify({status, getVersion()});
+    _impl->changed.notify({status, version()});
   };
   try {
     onLoad();
@@ -94,9 +94,9 @@ void PhResource::load() {
 void PhResource::requestLoad() {
   if (isLoaded())
     return;
-  auto *server = PhEngine::getInstance().findSubsystem<PhResourceServer>();
-  if (server && !getId().empty() && server->getById(getId()).get() == this) {
-    server->loadInBackground(getId());
+  auto *server = PhEngine::instance().findSubsystem<PhResourceServer>();
+  if (server && !id().empty() && server->getById(id()).get() == this) {
+    server->loadInBackground(id());
     return;
   }
   try {
@@ -133,7 +133,7 @@ void PhResource::unload() {
   }
   onUnload();
   _impl->settled.notify_all();
-  _impl->changed.notify({PhResourceStatus::Unloaded, getVersion()});
+  _impl->changed.notify({PhResourceStatus::Unloaded, version()});
 }
 
 bool PhResource::releaseIfUnused() {
@@ -151,7 +151,7 @@ bool PhResource::releaseIfUnused() {
     _impl->releasing = false;
   }
   _impl->settled.notify_all();
-  _impl->changed.notify({PhResourceStatus::Unloaded, getVersion()});
+  _impl->changed.notify({PhResourceStatus::Unloaded, version()});
   return true;
 }
 
@@ -160,16 +160,16 @@ std::chrono::steady_clock::time_point PhResource::lastUsed() const {
       std::chrono::steady_clock::duration(_impl->lastUsed.load()));
 }
 
-PhResourceStatus PhResource::getStatus() const {
+PhResourceStatus PhResource::status() const {
   const std::lock_guard lock(_impl->lifecycleMutex);
   return _impl->status;
 }
 
 bool PhResource::isLoaded() const {
-  return getStatus() == PhResourceStatus::Ready;
+  return status() == PhResourceStatus::Ready;
 }
 
-std::string PhResource::getLoadError() const {
+std::string PhResource::loadError() const {
   const std::lock_guard lock(_impl->lifecycleMutex);
   return _impl->loadError;
 }
@@ -186,9 +186,8 @@ void PhResource::rebuild(bool reread) {
   if (!isLoaded())
     return;
   if (loadsInBackground())
-    if (auto *server =
-            PhEngine::getInstance().findSubsystem<PhResourceServer>())
-      if (auto self = server->getById(getId()); self.get() == this) {
+    if (auto *server = PhEngine::instance().findSubsystem<PhResourceServer>())
+      if (auto self = server->getById(id()); self.get() == this) {
         if (reread)
           _impl->rebuildRereads = true;
         if (_impl->rebuildQueued.exchange(true))
@@ -211,7 +210,7 @@ void PhResource::rebuildHere(bool reread) {
     onEdited();
   incrementVersion();
   markDirty();
-  _impl->changed.notify({PhResourceStatus::Ready, getVersion()});
+  _impl->changed.notify({PhResourceStatus::Ready, version()});
 }
 
 void PhResource::enable() {
@@ -270,9 +269,9 @@ void PhResource::disable() {
   }
 }
 
-bool PhResource::isEnabled() const { return getEnableCount() > 0; }
+bool PhResource::isEnabled() const { return enableCount() > 0; }
 
-int PhResource::getEnableCount() const {
+int PhResource::enableCount() const {
   std::lock_guard lock(_impl->lifecycleMutex);
   return _impl->enableCount;
 }
@@ -290,7 +289,7 @@ void PhResource::onEnable() {}
 
 void PhResource::onDisable() {}
 
-uint64_t PhResource::getVersion() const {
+uint64_t PhResource::version() const {
   return _impl->version.load(std::memory_order_acquire);
 }
 
@@ -330,19 +329,19 @@ PH_REGISTRATION {
       .base_class<PhObject>()
       .readonly_property("contentBytes", &PhResource::contentBytes)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("version", &PhResource::getVersion)
+      .readonly_property("version", &PhResource::version)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("dirty", &PhResource::isDirty)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("status", &PhResource::getStatus)
+      .readonly_property("status", &PhResource::status)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("loadError", &PhResource::getLoadError)
+      .readonly_property("loadError", &PhResource::loadError)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("loaded", &PhResource::isLoaded)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("enabled", &PhResource::isEnabled)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("enableCount", &PhResource::getEnableCount)
+      .readonly_property("enableCount", &PhResource::enableCount)
       .meta(PhMeta::EditorVisible, false)
       .signal("changed", &PhResource::changed)
       .method("load", &PhResource::load)

@@ -75,18 +75,18 @@ public:
                                  const std::string &typeName);
   std::shared_ptr<PhGraphNode> detachNode(PhGraphNode *node);
   void removeNode(PhGraphNode *node);
-  std::vector<PhGraphNode *> getNodes() const;
-  size_t getNodeCount() const;
+  std::vector<PhGraphNode *> nodes() const;
+  size_t nodeCount() const;
   PhGraphNode *findNode(const std::string &id) const;
   // Recursive lookups across the whole group tree (ids are globally unique).
   PhGraphNode *findNodeRecursive(const std::string &id) const;
   PhGraphPort *findPort(const std::string &portId) const;
   // A node or a port of it, at any depth, by id; null when none.
   PhObject *findObjectById(const std::string &id) const;
-  std::vector<PhGraphNode *> getAllNodesRecursive() const;
-  std::vector<PhGraphConnection *> getAllConnectionsRecursive() const;
-  std::vector<std::string> getNodeTypeNames() const;
-  std::vector<PhVariant> getNodeTypeCatalog() const;
+  std::vector<PhGraphNode *> allNodesRecursive() const;
+  std::vector<PhGraphConnection *> allConnectionsRecursive() const;
+  std::vector<std::string> nodeTypeNames() const;
+  std::vector<PhVariant> nodeTypeCatalog() const;
   std::map<std::string, PhVariant>
   describeNodeType(const std::string &typeName) const;
 
@@ -102,8 +102,8 @@ public:
   PhGraphConnection *addConnection(std::shared_ptr<PhGraphConnection> conn);
   std::shared_ptr<PhGraphConnection> detachConnection(PhGraphConnection *conn);
   void removeConnection(PhGraphConnection *conn);
-  std::vector<PhGraphConnection *> getConnections() const;
-  size_t getConnectionCount() const;
+  std::vector<PhGraphConnection *> connections() const;
+  size_t connectionCount() const;
   PhGraphConnection *findConnection(const std::string &id) const;
   std::vector<PhGraphConnection *>
   connectionsForNode(const PhGraphNode *node) const;

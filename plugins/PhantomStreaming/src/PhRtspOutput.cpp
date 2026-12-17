@@ -63,7 +63,7 @@ PhRtspOutputResource::createTarget(const PhOutputBinding &binding) {
   settings.bitstream = PhMediaBitstream::LengthPrefixed;
   settings.repeatParameterSets = false; // the stream adds them to each IDR
   return std::make_unique<PhRtspOutputTarget>(
-      getStreamName(), static_cast<uint16_t>(_port), settings);
+      streamName(), static_cast<uint16_t>(_port), settings);
 }
 
 void PhRtspOutputResource::setStreamName(const std::string &name) {
@@ -73,8 +73,8 @@ void PhRtspOutputResource::setStreamName(const std::string &name) {
   invalidateTarget();
 }
 
-std::string PhRtspOutputResource::getStreamName() const {
-  return _streamName.empty() ? getName() : _streamName;
+std::string PhRtspOutputResource::streamName() const {
+  return _streamName.empty() ? name() : _streamName;
 }
 
 void PhRtspOutputResource::setResolution(const PhVector2i &resolution) {
@@ -100,8 +100,8 @@ void PhRtspOutputResource::setPort(int port) {
   invalidateTarget();
 }
 
-std::string PhRtspOutputResource::getUrl() const {
-  return "rtsp://localhost:" + std::to_string(_port) + "/" + getStreamName();
+std::string PhRtspOutputResource::url() const {
+  return "rtsp://localhost:" + std::to_string(_port) + "/" + streamName();
 }
 
 PH_REGISTRATION {
@@ -111,13 +111,13 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "broadcast")
       .type_meta(PhMeta::AssetColor, "#e5a50a")
-      .property("streamName", &PhRtspOutputResource::getStreamName,
+      .property("streamName", &PhRtspOutputResource::streamName,
                 &PhRtspOutputResource::setStreamName)
-      .property("resolution", &PhRtspOutputResource::getResolution,
+      .property("resolution", &PhRtspOutputResource::resolution,
                 &PhRtspOutputResource::setResolution)
-      .property("bitrate", &PhRtspOutputResource::getBitrate,
+      .property("bitrate", &PhRtspOutputResource::bitrate,
                 &PhRtspOutputResource::setBitrate)
-      .property("port", &PhRtspOutputResource::getPort,
+      .property("port", &PhRtspOutputResource::port,
                 &PhRtspOutputResource::setPort)
-      .readonly_property("url", &PhRtspOutputResource::getUrl);
+      .readonly_property("url", &PhRtspOutputResource::url);
 }

@@ -95,7 +95,7 @@ struct PhOpenXrDeviceResource::Impl {
   std::atomic<bool> refusedPictures{false};
 
   void say(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   void start() {
@@ -238,13 +238,13 @@ struct Session {
 bool Session::open(std::string &why) {
   // The headset is given pictures in the API the engine draws them with: the
   // engine opens no images of another.
-  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  auto *gpuDevice = gpu ? gpu->getDevice() : nullptr;
+  auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
+  auto *gpuDevice = gpu ? gpu->device() : nullptr;
   if (!gpuDevice) {
     why = "The engine has no GPU device.";
     return false;
   }
-  const std::string driver = gpuDevice->getDriverName();
+  const std::string driver = gpuDevice->driverName();
   const char *graphicsExtension = PhXrGraphics::extensionFor(driver);
   if (!graphicsExtension) {
     why = std::format("The engine draws with {}, which has no way to a "
@@ -941,7 +941,7 @@ PhOpenXrDeviceResource::~PhOpenXrDeviceResource() {
   _impl->owner = nullptr;
 }
 
-float PhOpenXrDeviceResource::getRenderScale() const {
+float PhOpenXrDeviceResource::renderScale() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->renderScale;
 }
@@ -955,34 +955,34 @@ void PhOpenXrDeviceResource::setRenderScale(float scale) {
   notifyPropertyChanged("renderScale");
 }
 
-std::string PhOpenXrDeviceResource::getRuntimeName() const {
+std::string PhOpenXrDeviceResource::runtimeName() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->runtimeName;
 }
 
-int PhOpenXrDeviceResource::getEyeWidth() const {
+int PhOpenXrDeviceResource::eyeWidth() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->eyeWidth;
 }
 
-int PhOpenXrDeviceResource::getEyeHeight() const {
+int PhOpenXrDeviceResource::eyeHeight() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->eyeHeight;
 }
 
-uint64_t PhOpenXrDeviceResource::getFramesShown() const {
+uint64_t PhOpenXrDeviceResource::framesShown() const {
   return _impl->framesShown.load();
 }
 
-uint64_t PhOpenXrDeviceResource::getFramesBlank() const {
+uint64_t PhOpenXrDeviceResource::framesBlank() const {
   return _impl->framesBlank.load();
 }
 
-uint64_t PhOpenXrDeviceResource::getFramesRefused() const {
+uint64_t PhOpenXrDeviceResource::framesRefused() const {
   return _impl->framesRefused.load();
 }
 
-uint64_t PhOpenXrDeviceResource::getBindingsRefused() const {
+uint64_t PhOpenXrDeviceResource::bindingsRefused() const {
   return _impl->bindingsRefused.load();
 }
 
@@ -1016,17 +1016,17 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("OpenXR Headset"))
-      .property("renderScale", &PhOpenXrDeviceResource::getRenderScale,
+      .property("renderScale", &PhOpenXrDeviceResource::renderScale,
                 &PhOpenXrDeviceResource::setRenderScale)
       .meta(PhMeta::Min, 0.25)
       .meta(PhMeta::Max, 2.0)
       .meta(PhMeta::Description,
             "The size of the pictures, against what the runtime recommends for "
             "its headset.")
-      .readonly_property("runtimeName", &PhOpenXrDeviceResource::getRuntimeName)
+      .readonly_property("runtimeName", &PhOpenXrDeviceResource::runtimeName)
       .meta(PhMeta::Transient, true)
-      .readonly_property("eyeWidth", &PhOpenXrDeviceResource::getEyeWidth)
+      .readonly_property("eyeWidth", &PhOpenXrDeviceResource::eyeWidth)
       .meta(PhMeta::Transient, true)
-      .readonly_property("eyeHeight", &PhOpenXrDeviceResource::getEyeHeight)
+      .readonly_property("eyeHeight", &PhOpenXrDeviceResource::eyeHeight)
       .meta(PhMeta::Transient, true);
 }

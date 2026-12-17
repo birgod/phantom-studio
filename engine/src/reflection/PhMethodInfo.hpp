@@ -40,9 +40,9 @@ public:
   PhInvokeResult tryCall(void *object, std::span<const PhVariant> args) const;
 
   // Both representations, as on PhParameterInfo.
-  const std::type_info *getReturnTypeId() const;
+  const std::type_info *returnTypeId() const;
   void setReturnTypeId(const std::type_info *typeId);
-  PhTypeInfo *getReturnType() const;
+  PhTypeInfo *returnType() const;
 
   bool isConst() const;
   void setConst(bool isConst);

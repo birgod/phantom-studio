@@ -27,18 +27,18 @@ public:
   PhPaintMaskResource();
   ~PhPaintMaskResource() override;
 
-  int getWidth() const;
+  int width() const;
   void setWidth(int pixels);
-  int getHeight() const;
+  int height() const;
   void setHeight(int pixels);
   // Pixels across the brush, and how soft its edge is (0 hard, 1 all fall-off).
-  float getBrushSize() const;
+  float brushSize() const;
   void setBrushSize(float pixels);
-  float getBrushSoftness() const;
+  float brushSoftness() const;
   void setBrushSoftness(float softness);
 
   // The painting as a PNG, Base64: what is saved and what an edit sets.
-  const std::string &getPicture() const;
+  const std::string &picture() const;
   void setPicture(const std::string &picture);
 
   // What `picture` would be with a stroke through `points` (0 to 1 across and

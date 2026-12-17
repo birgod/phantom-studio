@@ -23,7 +23,7 @@ public:
   PhRigidBodyComponent3d(const PhRigidBodyComponent3d &) = delete;
   PhRigidBodyComponent3d &operator=(const PhRigidBodyComponent3d &) = delete;
 
-  PhPhysicsBodyMotion getMotionType() const;
+  PhPhysicsBodyMotion motionType() const;
   void setMotionType(PhPhysicsBodyMotion motionType);
 
   // Posed from outside for as long as something running says so (a robot
@@ -32,89 +32,89 @@ public:
   bool isPosedFromOutside() const;
   void setPosedFromOutside(bool posed);
   // What physics treats it as: the motion type, or kinematic while so posed.
-  PhPhysicsBodyMotion getEffectiveMotionType() const;
+  PhPhysicsBodyMotion effectiveMotionType() const;
 
-  float getMass() const;
+  float mass() const;
   void setMass(float mass);
 
   // Explicit mass distribution. A zeroed inertia diagonal leaves it to be
   // derived from the collision shapes, which is the usual case.
-  PhVector3f getCenterOfMass() const;
+  PhVector3f centerOfMass() const;
   void setCenterOfMass(const PhVector3f &center);
-  PhVector3f getInertiaDiagonal() const;
+  PhVector3f inertiaDiagonal() const;
   void setInertiaDiagonal(const PhVector3f &inertia);
-  PhQuaternionf getInertiaRotation() const;
+  PhQuaternionf inertiaRotation() const;
   void setInertiaRotation(const PhQuaternionf &rotation);
 
-  PhVector3f getLinearVelocity() const;
+  PhVector3f linearVelocity() const;
   void setLinearVelocity(const PhVector3f &velocity);
 
-  PhVector3f getAngularVelocity() const;
+  PhVector3f angularVelocity() const;
   void setAngularVelocity(const PhVector3f &velocity);
 
-  float getGravityScale() const;
+  float gravityScale() const;
   void setGravityScale(float gravityScale);
 
-  float getLinearDamping() const;
+  float linearDamping() const;
   void setLinearDamping(float damping);
 
-  float getAngularDamping() const;
+  float angularDamping() const;
   void setAngularDamping(float damping);
 
-  uint32_t getLockFlags() const;
+  uint32_t lockFlags() const;
   void setLockFlags(uint32_t flags);
 
-  bool getContinuousCollision() const;
+  bool continuousCollision() const;
   void setContinuousCollision(bool enabled);
 
-  bool getSleepEnabled() const;
+  bool sleepEnabled() const;
   void setSleepEnabled(bool enabled);
 
   // Starts at rest and stays there until something wakes it.
-  bool getStartAsleep() const;
+  bool startAsleep() const;
   void setStartAsleep(bool asleep);
 
   // Ids of the rigid bodies this one never collides with, whatever their
   // layers say. Stated on either body of a pair.
-  const std::vector<std::string> &getCollisionExclusions() const;
+  const std::vector<std::string> &collisionExclusions() const;
   void setCollisionExclusions(std::vector<std::string> bodies);
 
-  PhPhysicsFluidModel getFluidModel() const;
+  PhPhysicsFluidModel fluidModel() const;
   void setFluidModel(PhPhysicsFluidModel model);
 
-  float getBuoyancyScale() const;
+  float buoyancyScale() const;
   void setBuoyancyScale(float value);
 
-  float getBluntDrag() const;
+  float bluntDrag() const;
   void setBluntDrag(float value);
-  float getSlenderDrag() const;
+  float slenderDrag() const;
   void setSlenderDrag(float value);
-  float getFluidAngularDrag() const;
+  float fluidAngularDrag() const;
   void setFluidAngularDrag(float value);
-  float getKuttaLift() const;
+  float kuttaLift() const;
   void setKuttaLift(float value);
 
   // The ellipsoid the medium acts on, in the body's frame, when that is not
   // the colliders themselves. Zero semi-axes leave it to the colliders.
-  PhVector3f getFluidSemiAxes() const;
+  PhVector3f fluidSemiAxes() const;
   void setFluidSemiAxes(const PhVector3f &semiAxes);
-  PhVector3f getFluidCenter() const;
+  PhVector3f fluidCenter() const;
   void setFluidCenter(const PhVector3f &center);
-  PhQuaternionf getFluidRotation() const;
+  PhQuaternionf fluidRotation() const;
   void setFluidRotation(const PhQuaternionf &rotation);
 
   // Backend-specific behaviour of the body, such as a passive force model
   // only one engine has. Ignored by a backend it was not written for.
-  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  PhRef<PhPhysicsSettingsResource> settings() const;
   void setSettings(PhRef<PhPhysicsSettingsResource> settings);
-  float getMagnusLift() const;
+  float magnusLift() const;
   void setMagnusLift(float value);
 
   // Density/viscosity describe the surrounding medium; the world aggregates
   // them at snapshot time.
-  float getFluidDensity() const;
+  float fluidDensity() const;
   void setFluidDensity(float density);
 
-  float getFluidViscosity() const;
+  float fluidViscosity() const;
   void setFluidViscosity(float viscosity);
 };

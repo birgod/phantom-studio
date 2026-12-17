@@ -302,8 +302,8 @@ void PhOmniBaseNode::setMoveHoldoff(float seconds) {
 }
 
 void PhOmniBaseNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   const auto n = static_cast<int64_t>(_impl->angles.size());
   if (outs.size() < 5 || ins.size() < 4)
     return;

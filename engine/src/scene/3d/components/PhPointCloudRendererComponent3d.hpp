@@ -28,34 +28,34 @@ public:
   operator=(PhPointCloudRendererComponent3d &&) = delete;
 
   void setPointCloud(PhRef<PhPointCloudResource> pointCloud);
-  PhRef<PhPointCloudResource> getPointCloud() const;
+  PhRef<PhPointCloudResource> pointCloud() const;
 
   void setColorMode(PhPointCloudColorMode mode);
-  PhPointCloudColorMode getColorMode() const;
+  PhPointCloudColorMode colorMode() const;
 
   void setConstantColor(const PhColor &color);
-  PhColor getConstantColor() const;
+  PhColor constantColor() const;
 
   // In pixels or metres, as the size unit says.
   void setPointSize(float pointSize);
-  float getPointSize() const;
+  float pointSize() const;
   void setSizeUnit(PhPointSizeUnit unit);
-  PhPointSizeUnit getSizeUnit() const;
+  PhPointSizeUnit sizeUnit() const;
   void setPointShape(PhPointShape shape);
-  PhPointShape getPointShape() const;
+  PhPointShape pointShape() const;
   // Eye-dome lighting over the picture while this is in view: shading from
   // depth that shows the cloud's shape. 0 is off.
   void setEyeDome(float strength);
-  float getEyeDome() const;
+  float eyeDome() const;
   void setEyeDomeRadius(float pixels);
-  float getEyeDomeRadius() const;
+  float eyeDomeRadius() const;
 
   void setIntensityRange(float minIntensity, float maxIntensity);
-  float getMinIntensity() const;
-  float getMaxIntensity() const;
+  float minIntensity() const;
+  float maxIntensity() const;
 
   void setPickRadius(float radius);
-  float getPickRadius() const;
+  float pickRadius() const;
 
   void render3d(const PhRender3dContext &context) override;
   float pick(const PhPickContext &context) const override;

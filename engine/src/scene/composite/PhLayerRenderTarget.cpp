@@ -32,7 +32,7 @@ PhColor phColorForTarget(const PhColor &color, PhGpuTextureFormat format) {
 namespace {
 
 bool drawsOwnChildren(const PhLayer &node) {
-  for (auto *c : node.getAllComponents())
+  for (auto *c : node.allComponents())
     if (c && c->isEnabled() && c->drawsChildren())
       return true;
   return false;
@@ -66,14 +66,14 @@ void phCollectEditorOnlyDrawLayers(PhLayer *root, std::vector<PhLayer *> &out) {
     collectSubtree(root, out);
     return;
   }
-  for (size_t i = 0; i < root->getChildCount(); ++i)
+  for (size_t i = 0; i < root->childCount(); ++i)
     phCollectEditorOnlyDrawLayers(root->getChild(i), out);
 }
 
 void phCollectDrawLayers(PhLayer *parent, std::vector<PhLayer *> &out) {
   if (!parent)
     return;
-  for (size_t i = 0; i < parent->getChildCount(); ++i)
+  for (size_t i = 0; i < parent->childCount(); ++i)
     phCollectDrawLayerSubtree(parent->getChild(i), out);
 }
 
@@ -117,8 +117,8 @@ bool PhLayerRenderTarget::ensure(int w, int h, bool mipmaps,
                                  const PhColor &authoredClear,
                                  PhGpuTextureFormat format) {
   Impl &impl = *_impl;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice() || w <= 0 || h <= 0)
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device() || w <= 0 || h <= 0)
     return false;
 
   const PhColor clear = phColorForTarget(authoredClear, format);
@@ -128,7 +128,7 @@ bool PhLayerRenderTarget::ensure(int w, int h, bool mipmaps,
     return true;
 
   reset();
-  auto *dev = gs->getDevice();
+  auto *dev = gs->device();
 
   auto tex = dev->newTexture();
   tex->setType(PhGpuTextureType::Texture2D);
@@ -144,7 +144,7 @@ bool PhLayerRenderTarget::ensure(int w, int h, bool mipmaps,
 
   // The same sample count every 2D pipeline is built for: the layers drawn in
   // here are the ones drawn into any other 2D target.
-  const PhGpuSampleCount sampleCount = gs->getMsaaSampleCount();
+  const PhGpuSampleCount sampleCount = gs->msaaSampleCount();
   std::unique_ptr<PhGpuTexture> msaa;
   if (sampleCount != PhGpuSampleCount::Count1) {
     msaa = dev->newTexture();
@@ -187,7 +187,7 @@ bool PhLayerRenderTarget::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
     return false;
 
   for (auto *n : nodes)
-    for (auto *comp : n->getAllComponents())
+    for (auto *comp : n->allComponents())
       if (comp->isEnabled())
         comp->renderOffscreen2d(cb);
 
@@ -229,10 +229,10 @@ bool PhLayerRenderTarget::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
   local(3, 3) = 1.0f;
   local(0, 3) = 2.0f * piv.x() - 1.0f;
   local(1, 3) = 2.0f * piv.y() - 1.0f;
-  const PhMatrix4f ortho = local * frame.getWorldMatrix().inverse();
+  const PhMatrix4f ortho = local * frame.worldMatrix().inverse();
 
   for (auto *n : nodes)
-    for (auto *comp : n->getAllComponents())
+    for (auto *comp : n->allComponents())
       if (comp->isEnabled())
         comp->render2d(cb, ortho, impl.format);
 

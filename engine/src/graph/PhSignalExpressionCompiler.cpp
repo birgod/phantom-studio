@@ -22,12 +22,12 @@ using Feeders = std::map<const PhGraphPort *, PhSignalGraphNode *>;
 
 Feeders collectFeeders(const PhGraphContainer &container) {
   Feeders feeders;
-  for (PhGraphConnection *conn : container.getConnections()) {
+  for (PhGraphConnection *conn : container.connections()) {
     const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
     const PhGraphPort *to = conn ? conn->toPort() : nullptr;
     if (!isSignalPort(from) || !isSignalPort(to))
       continue;
-    if (auto *node = dynamic_cast<PhSignalGraphNode *>(from->getNode()))
+    if (auto *node = dynamic_cast<PhSignalGraphNode *>(from->node()))
       feeders[to] = node;
   }
   return feeders;
@@ -41,7 +41,7 @@ phCompileSignalExpressions(const PhGraphContainer &container, int inputChannels,
   PhSignalExpressionBuild build;
 
   std::vector<PhSignalGraphNode *> nodes;
-  for (PhGraphNode *node : container.getNodes())
+  for (PhGraphNode *node : container.nodes())
     if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node))
       nodes.push_back(signal);
 
@@ -60,7 +60,7 @@ phCompileSignalExpressions(const PhGraphContainer &container, int inputChannels,
       // loop that runs per sample. Saying so beats folding it away.
       build.error = std::format(
           "\"{}\" is not a per-sample operator, so this group cannot be folded",
-          node->getName());
+          node->name());
       return build;
     }
   }
@@ -103,7 +103,7 @@ phCompileSignalExpressions(const PhGraphContainer &container, int inputChannels,
     PhAudioInstruction write;
     write.op = PhAudioOp::DelayWrite;
     write.index = slot;
-    for (PhGraphPort *port : node->getInputs())
+    for (PhGraphPort *port : node->inputs())
       if (isSignalPort(port))
         if (auto it = feeders.find(port); it != feeders.end())
           write.a = allocate(it->second);
@@ -140,7 +140,7 @@ phCompileSignalExpressions(const PhGraphContainer &container, int inputChannels,
 
       std::vector<int> operands;
       bool waiting = false;
-      for (PhGraphPort *port : node->getInputs()) {
+      for (PhGraphPort *port : node->inputs()) {
         if (!isSignalPort(port))
           continue;
         auto feeder = feeders.find(port);
@@ -182,7 +182,7 @@ phCompileSignalExpressions(const PhGraphContainer &container, int inputChannels,
     out.op = PhAudioOp::Output;
     out.index = static_cast<int>(i) < outputChannels ? static_cast<int>(i) : -1;
     out.a = -1;
-    for (PhGraphPort *port : outputs[i]->getInputs())
+    for (PhGraphPort *port : outputs[i]->inputs())
       if (isSignalPort(port))
         if (auto it = feeders.find(port); it != feeders.end())
           out.a = registerOf.count(it->second) ? registerOf[it->second] : -1;

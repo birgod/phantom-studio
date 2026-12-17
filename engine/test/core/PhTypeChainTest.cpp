@@ -46,7 +46,7 @@ PH_REGISTRATION {
 TEST(PhTypeChainTest, WalksSelfThenBasesNearestFirst) {
   std::vector<std::string> visited;
   PhTypeChain::walk("ChainLeaf", [&](PhTypeInfo *t) {
-    visited.push_back(t->getName());
+    visited.push_back(t->name());
     return false;
   });
   ASSERT_EQ(visited.size(), 4u);

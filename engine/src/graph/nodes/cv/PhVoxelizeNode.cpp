@@ -58,8 +58,8 @@ void PhVoxelizeNode::setPoint(PhVoxelPoint point) {
 }
 
 void PhVoxelizeNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   std::shared_ptr<PhPointCloud> input =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhPointCloud>();
   if (!input) {
@@ -75,7 +75,7 @@ void PhVoxelizeNode::process() {
     outs[0]->setValue(_impl->cloud ? PhVariant(_impl->cloud) : PhVariant());
   if (outs.size() > 1)
     outs[1]->setValue(
-        static_cast<double>(_impl->cloud ? _impl->cloud->getPointCount() : 0));
+        static_cast<double>(_impl->cloud ? _impl->cloud->pointCount() : 0));
 }
 
 PH_REGISTRATION {

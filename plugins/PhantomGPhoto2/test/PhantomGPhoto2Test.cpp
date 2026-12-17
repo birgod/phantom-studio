@@ -171,7 +171,7 @@ TEST_F(VirtualCamera, TakesAPictureAndTheAssetSavesAndDecodesIt) {
   camera.setSaveDirectory((_dir / "saved").string());
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }))
-      << camera.getStatus().message;
+      << camera.status().message;
 
   auto access = camera.findService<PhStillCameraAccess>();
   const auto result = access->capture();
@@ -186,7 +186,7 @@ TEST_F(VirtualCamera, TakesAPictureAndTheAssetSavesAndDecodesIt) {
   EXPECT_TRUE(access->capture().ok);
 
   // The menu of settings reached the panel's lists.
-  EXPECT_NE(camera.getApertureListStr().find('\n'), std::string::npos);
+  EXPECT_NE(camera.apertureListStr().find('\n'), std::string::npos);
   camera.disable();
 }
 
@@ -223,13 +223,13 @@ TEST_F(RealCamera, ReadsItsSettings) {
   camera.setLiveView(false);
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }))
-      << camera.getStatus().message;
-  for (const auto &control : camera.getControls())
+      << camera.status().message;
+  for (const auto &control : camera.controls())
     if (!control.readOnly && !control.choices.empty())
       std::cout << control.name << " = " << control.value << " ("
                 << control.choices.size() << " choices)\n";
-  std::cout << camera.getIsoListStr() << "\n";
-  std::cout << camera.getExposureCompensationListStr() << "\n";
+  std::cout << camera.isoListStr() << "\n";
+  std::cout << camera.exposureCompensationListStr() << "\n";
   camera.disable();
 }
 
@@ -238,7 +238,7 @@ TEST_F(RealCamera, ShowsLiveViewAndHowFast) {
   auto sensor = camera.find<PhCameraSensor>("Live View");
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return sensor->frameCount() > 0; }))
-      << camera.getStatus().message;
+      << camera.status().message;
   const uint64_t first = sensor->frameCount();
   const auto start = std::chrono::steady_clock::now();
   std::this_thread::sleep_for(std::chrono::seconds(4));
@@ -259,7 +259,7 @@ TEST_F(RealCamera, TakesAPictureWithLiveViewOnAndLiveViewContinues) {
   auto sensor = camera.find<PhCameraSensor>("Live View");
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return sensor->frameCount() > 0; }))
-      << camera.getStatus().message;
+      << camera.status().message;
 
   auto access = camera.findService<PhStillCameraAccess>();
   std::string focusError;
@@ -294,9 +294,9 @@ TEST_F(RealCamera, HoldsASettingWithoutFightingItself) {
   auto sensor = camera.find<PhCameraSensor>("Live View");
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return sensor->frameCount() > 0; }))
-      << camera.getStatus().message;
+      << camera.status().message;
 
-  auto controls = camera.getControls();
+  auto controls = camera.controls();
   auto iso = std::ranges::find(controls, std::string(PhStillControl::kIso),
                                &PhStillCameraControl::name);
   ASSERT_NE(iso, controls.end());
@@ -305,7 +305,7 @@ TEST_F(RealCamera, HoldsASettingWithoutFightingItself) {
 
   camera.setIso(other);
   auto current = [&] {
-    auto now = camera.getControls();
+    auto now = camera.controls();
     auto it = std::ranges::find(now, std::string(PhStillControl::kIso),
                                 &PhStillCameraControl::name);
     return it == now.end() ? std::string() : it->value;

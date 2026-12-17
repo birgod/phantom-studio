@@ -121,7 +121,7 @@ struct Settings {
     const Server *server = serverOf(preset);
     if (server && *server->user)
       return server->user;
-    return user.empty() && oauth ? oauth->getUser() : user;
+    return user.empty() && oauth ? oauth->user() : user;
   }
   // The address it sends as: `from`, else the user when that is one.
   PhMailAddress sender() const {
@@ -495,7 +495,7 @@ private:
                           "that '{}' signs in as {} and asks for the mail "
                           "scopes.",
                           _smtp.host, result.code, result.reply,
-                          _settings.oauth->getName(), _smtp.user);
+                          _settings.oauth->name(), _smtp.user);
       } else if (result.authFailed) {
         const Server *server = serverOf(_settings.preset);
         why = std::format("{} refused the login ({}): {} -- check the secret "
@@ -585,7 +585,7 @@ PhMailSenderResource::openDriver(std::string &why) {
   const Settings s = _impl->snapshot();
   // Not able to send for a step of the person's: what is sent fails with it.
   const auto waitFor = [&](std::string step) {
-    status().info(step);
+    statusReporter().info(step);
     _impl->answerWaiting(std::move(step), true);
     return nullptr;
   };
@@ -622,7 +622,7 @@ PhMailSenderResource::openDriver(std::string &why) {
     if (!token.ok) {
       // Asked again each retryInterval: the OAuth2 asset answers at once
       // until a person signs in.
-      status().error(token.error);
+      statusReporter().error(token.error);
       _impl->answerWaiting(token.error, true);
       return nullptr;
     }
@@ -642,7 +642,7 @@ PhMailSenderResource::openDriver(std::string &why) {
 
   _impl->clearRefusal();
   return std::make_unique<SenderDriver>(
-      *_impl, status(), s, smtp,
+      *_impl, statusReporter(), s, smtp,
       [this](const std::string &why) { refuseUntilChanged(why, {"test"}); });
 }
 
@@ -843,18 +843,17 @@ std::string PhMailSenderResource::test() {
 
 using Patterns = std::vector<std::string>;
 
-PH_MAIL_SETTING(PhMailPreset, PhMailPreset, getPreset, setPreset, preset,
-                "preset")
-PH_MAIL_TEXT(getHost, setHost, host, "host")
-PH_MAIL_SETTING(int, int, getPort, setPort, port, "port")
-PH_MAIL_SETTING(PhMailSecurity, PhMailSecurity, getSecurity, setSecurity,
-                security, "security")
-PH_MAIL_SETTING(bool, bool, getVerifyCertificate, setVerifyCertificate,
+PH_MAIL_SETTING(PhMailPreset, PhMailPreset, preset, setPreset, preset, "preset")
+PH_MAIL_TEXT(host, setHost, host, "host")
+PH_MAIL_SETTING(int, int, port, setPort, port, "port")
+PH_MAIL_SETTING(PhMailSecurity, PhMailSecurity, security, setSecurity, security,
+                "security")
+PH_MAIL_SETTING(bool, bool, verifyCertificate, setVerifyCertificate,
                 verifyCertificate, "verifyCertificate")
-PH_MAIL_TEXT(getUser, setUser, user, "user")
-PH_MAIL_TEXT(getCredential, setCredential, credential, "credential")
+PH_MAIL_TEXT(user, setUser, user, "user")
+PH_MAIL_TEXT(credential, setCredential, credential, "credential")
 
-PhRef<PhOAuth2Resource> PhMailSenderResource::getOAuth() const {
+PhRef<PhOAuth2Resource> PhMailSenderResource::oauth() const {
   std::lock_guard lock(_impl->settingsMutex);
   return _impl->settings.oauth;
 }
@@ -869,20 +868,18 @@ void PhMailSenderResource::setOAuth(PhRef<PhOAuth2Resource> oauth) {
   restartDriver();
   notifyPropertyChanged("oauth");
 }
-PH_MAIL_TEXT(getFrom, setFrom, from, "from")
-PH_MAIL_TEXT(getReplyTo, setReplyTo, replyTo, "replyTo")
-PH_MAIL_SETTING(Patterns, const Patterns &, getAllowedRecipients,
+PH_MAIL_TEXT(from, setFrom, from, "from")
+PH_MAIL_TEXT(replyTo, setReplyTo, replyTo, "replyTo")
+PH_MAIL_SETTING(Patterns, const Patterns &, allowedRecipients,
                 setAllowedRecipients, allowedRecipients, "allowedRecipients")
-PH_MAIL_SETTING(int, int, getMaxPerMinute, setMaxPerMinute, maxPerMinute,
+PH_MAIL_SETTING(int, int, maxPerMinute, setMaxPerMinute, maxPerMinute,
                 "maxPerMinute")
-PH_MAIL_SETTING(int, int, getMaxPerHour, setMaxPerHour, maxPerHour,
-                "maxPerHour")
-PH_MAIL_SETTING(double, double, getTimeout, setTimeout, timeout, "timeout")
-PH_MAIL_SETTING(int, int, getRetries, setRetries, retries, "retries")
-PH_MAIL_SETTING(double, double, getRetryDelay, setRetryDelay, retryDelay,
+PH_MAIL_SETTING(int, int, maxPerHour, setMaxPerHour, maxPerHour, "maxPerHour")
+PH_MAIL_SETTING(double, double, timeout, setTimeout, timeout, "timeout")
+PH_MAIL_SETTING(int, int, retries, setRetries, retries, "retries")
+PH_MAIL_SETTING(double, double, retryDelay, setRetryDelay, retryDelay,
                 "retryDelay")
-PH_MAIL_SETTING(int, int, getQueueLimit, setQueueLimit, queueLimit,
-                "queueLimit")
+PH_MAIL_SETTING(int, int, queueLimit, setQueueLimit, queueLimit, "queueLimit")
 
 PH_REGISTRATION {
   // The rows a preset fills in are shown for Custom only.
@@ -918,20 +915,20 @@ PH_REGISTRATION {
                  "service, any server. What is sent goes in order, is sent "
                  "again while the server is away, and never faster than "
                  "maxPerMinute and maxPerHour.")
-      .property("preset", &PhMailSenderResource::getPreset,
+      .property("preset", &PhMailSenderResource::preset,
                 &PhMailSenderResource::setPreset)
       .meta(PhMeta::Description,
             "A service whose server is known (Gmail and iCloud want an app "
             "password; SendGrid and Resend an API key, their user fixed). "
             "Custom: give the host, port and security (Amazon SES, a "
             "company's server, a test server on this machine).")
-      .property("host", &PhMailSenderResource::getHost,
+      .property("host", &PhMailSenderResource::host,
                 &PhMailSenderResource::setHost)
       .meta(PhMeta::EditorVisibleWhen, "preset")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
       .meta(PhMeta::Description,
             "The SMTP server: email-smtp.us-east-1.amazonaws.com.")
-      .property("port", &PhMailSenderResource::getPort,
+      .property("port", &PhMailSenderResource::port,
                 &PhMailSenderResource::setPort)
       .meta(PhMeta::EditorVisibleWhen, "preset")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
@@ -940,15 +937,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "587 for StartTls, 465 for Tls; a test server's own (1025, "
             "3025).")
-      .property("security", &PhMailSenderResource::getSecurity,
+      .property("security", &PhMailSenderResource::security,
                 &PhMailSenderResource::setSecurity)
       .meta(PhMeta::EditorVisibleWhen, "preset")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
       .meta(PhMeta::Description,
             "Tls from the start (465), StartTls after the greeting (587), or "
             "None: in the clear, for a server on this machine only.")
-      .property("verifyCertificate",
-                &PhMailSenderResource::getVerifyCertificate,
+      .property("verifyCertificate", &PhMailSenderResource::verifyCertificate,
                 &PhMailSenderResource::setVerifyCertificate)
       .meta(PhMeta::EditorVisibleWhen, "preset")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
@@ -956,66 +952,65 @@ PH_REGISTRATION {
             "Whether the server's certificate is checked against this "
             "machine's authorities. Off for a company server with its own "
             "certificate, and the status says so while it is.")
-      .property("user", &PhMailSenderResource::getUser,
+      .property("user", &PhMailSenderResource::user,
                 &PhMailSenderResource::setUser)
       .meta(PhMeta::Description,
             "Who it logs in as: the account (lobby@example.com). Empty: no "
             "login. SendGrid and Resend have their own.")
-      .property("credential", &PhMailSenderResource::getCredential,
+      .property("credential", &PhMailSenderResource::credential,
                 &PhMailSenderResource::setCredential)
       .meta(PhMeta::Description,
             "The name of the secret it logs in with (a password, an app "
             "password, an API key), which this machine's settings "
             "(Credentials) or the launch (--secret name=...) give. After "
             "fixing a refused one, press Test.")
-      .property("oauth", &PhMailSenderResource::getOAuth,
+      .property("oauth", &PhMailSenderResource::oauth,
                 &PhMailSenderResource::setOAuth)
       .meta(PhMeta::Description,
             "An OAuth2 asset to log in with (XOAUTH2) instead of the "
             "credential: what Microsoft 365 wants, and Gmail without an app "
             "password. user defaults to the OAuth2 asset's.")
-      .property("from", &PhMailSenderResource::getFrom,
+      .property("from", &PhMailSenderResource::from,
                 &PhMailSenderResource::setFrom)
       .meta(PhMeta::Description,
             "Who the mail is from: Lobby <lobby@example.com>. Empty: the "
             "user, when that is an address. A service sends only as "
             "addresses it knows.")
-      .property("replyTo", &PhMailSenderResource::getReplyTo,
+      .property("replyTo", &PhMailSenderResource::replyTo,
                 &PhMailSenderResource::setReplyTo)
       .meta(PhMeta::Description,
             "Where answers go, when not to from: desk@example.com.")
-      .property("allowedRecipients",
-                &PhMailSenderResource::getAllowedRecipients,
+      .property("allowedRecipients", &PhMailSenderResource::allowedRecipients,
                 &PhMailSenderResource::setAllowedRecipients)
       .meta(PhMeta::Description,
             "Who it may send to: addresses, or *@example.com for a domain. "
             "Mail to anyone else fails without being sent. Empty: anyone "
             "(visitors). Give it when a script or a model sends.")
-      .property("maxPerMinute", &PhMailSenderResource::getMaxPerMinute,
+      .property("maxPerMinute", &PhMailSenderResource::maxPerMinute,
                 &PhMailSenderResource::setMaxPerMinute)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "How many go in a minute at most; more wait their turn. A "
             "service stops an account that sends too fast.")
-      .property("maxPerHour", &PhMailSenderResource::getMaxPerHour,
+      .property("maxPerHour", &PhMailSenderResource::maxPerHour,
                 &PhMailSenderResource::setMaxPerHour)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description, "How many go in an hour at most.")
-      .property("timeout", &PhMailSenderResource::getTimeout,
+      .property("timeout", &PhMailSenderResource::timeout,
                 &PhMailSenderResource::setTimeout)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 300.0)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "How long it waits for each answer of the server.")
-      .property("retries", &PhMailSenderResource::getRetries,
+      .property("retries", &PhMailSenderResource::retries,
                 &PhMailSenderResource::setRetries)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 100)
       .meta(PhMeta::Description,
             "How many times one is sent again when the server did not take "
             "it for now (4xx, no connection). One it refused (5xx) is not.")
-      .property("retryDelay", &PhMailSenderResource::getRetryDelay,
+      .property("retryDelay", &PhMailSenderResource::retryDelay,
                 &PhMailSenderResource::setRetryDelay)
       .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::Max, 300.0)
@@ -1023,7 +1018,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The wait before the first resend, doubled each time up to five "
             "minutes.")
-      .property("queueLimit", &PhMailSenderResource::getQueueLimit,
+      .property("queueLimit", &PhMailSenderResource::queueLimit,
                 &PhMailSenderResource::setQueueLimit)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,

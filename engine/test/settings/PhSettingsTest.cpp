@@ -147,9 +147,9 @@ TEST_F(PhSettingsTest, DiscoversSectionsThroughReflection) {
 
 TEST_F(PhSettingsTest, SectionsAreGroupedByScopeAndDomain) {
   const auto projectRuntime =
-      _server.getSections(PhSettingsScope::Project, PhSettingsDomain::Runtime);
+      _server.sectionTypes(PhSettingsScope::Project, PhSettingsDomain::Runtime);
   const auto userEditor =
-      _server.getSections(PhSettingsScope::User, PhSettingsDomain::Editor);
+      _server.sectionTypes(PhSettingsScope::User, PhSettingsDomain::Editor);
 
   EXPECT_NE(std::find(projectRuntime.begin(), projectRuntime.end(),
                       typeOf<TestSceneSettings>()),

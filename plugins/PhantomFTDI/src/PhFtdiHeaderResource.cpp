@@ -10,7 +10,7 @@ PhFtdiHeaderResource::PhFtdiHeaderResource()
 
 PhFtdiHeaderResource::~PhFtdiHeaderResource() { closePins(); }
 
-std::string PhFtdiHeaderResource::getDevice() const {
+std::string PhFtdiHeaderResource::device() const {
   std::lock_guard<std::mutex> lock(_mutex);
   return _device;
 }
@@ -26,7 +26,7 @@ void PhFtdiHeaderResource::setDevice(const std::string &id) {
   notifyPropertyChanged("device");
 }
 
-std::string PhFtdiHeaderResource::getDeviceListStr() const {
+std::string PhFtdiHeaderResource::deviceListStr() const {
   std::string list;
   for (const PhFtdiDeviceInfo &device : _provider->devices()) {
     if (!list.empty())
@@ -37,7 +37,7 @@ std::string PhFtdiHeaderResource::getDeviceListStr() const {
 }
 
 std::string PhFtdiHeaderResource::resolved() const {
-  const std::string wanted = getDevice();
+  const std::string wanted = device();
   const std::vector<PhFtdiDeviceInfo> devices = _provider->devices();
   if (wanted.empty())
     return devices.empty() ? std::string{} : devices.front().id();
@@ -86,13 +86,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinHeaderResource>()
       .type_meta(PhMeta::Category, "Device")
-      .method("getDeviceListStr", &PhFtdiHeaderResource::getDeviceListStr)
-      .method("getPinListStr",
+      .method("deviceListStr", &PhFtdiHeaderResource::deviceListStr)
+      .method("pinListStr",
               static_cast<std::string (PhFtdiHeaderResource::*)() const>(
-                  &PhFtdiHeaderResource::getPinListStr))
-      .property("device", &PhFtdiHeaderResource::getDevice,
+                  &PhFtdiHeaderResource::pinListStr))
+      .property("device", &PhFtdiHeaderResource::device,
                 &PhFtdiHeaderResource::setDevice)
-      .meta("options_method", "getDeviceListStr")
+      .meta("options_method", "deviceListStr")
       .meta(PhMeta::Description,
             "Which FTDI part. Empty takes the first one attached.");
 }

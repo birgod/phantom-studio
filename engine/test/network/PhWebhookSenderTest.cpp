@@ -121,8 +121,8 @@ TEST_F(SenderFixture, AReceiverTakesWhatItSignsWithStandardWebhooks) {
   auto listener = receiver.listen({});
   receiver.enable();
   ASSERT_TRUE(eventually([&] {
-    return receiver.getStatus().message.starts_with("Listening at");
-  })) << receiver.getStatus().message;
+    return receiver.status().message.starts_with("Listening at");
+  })) << receiver.status().message;
 
   hook->setUrl(receiver.url());
   hook->enable();
@@ -178,7 +178,7 @@ TEST_F(SenderFixture, ARefusalIsNotSentAgainAndNamesTheSecret) {
   EXPECT_EQ(outcome.status, 401);
   EXPECT_EQ(outcome.attempts, 1);
   EXPECT_NE(outcome.error.find("'out'"), std::string::npos) << outcome.error;
-  EXPECT_EQ(hook->getStatus().severity, PhSeverity::Error);
+  EXPECT_EQ(hook->status().severity, PhSeverity::Error);
   EXPECT_EQ(end.seen().size(), 1u);
 }
 
@@ -270,9 +270,9 @@ TEST_F(SenderFixture, AUrlThatIsASecretIsNeverShown) {
 
   hook->enable();
   ASSERT_TRUE(
-      eventually([&] { return hook->getStatus().severity == PhSeverity::Ok; }));
-  EXPECT_EQ(hook->getStatus().message.find("XXXX"), std::string::npos);
-  EXPECT_NE(hook->getStatus().message.find("127.0.0.1"), std::string::npos);
+      eventually([&] { return hook->status().severity == PhSeverity::Ok; }));
+  EXPECT_EQ(hook->status().message.find("XXXX"), std::string::npos);
+  EXPECT_NE(hook->status().message.find("127.0.0.1"), std::string::npos);
 }
 
 TEST_F(SenderFixture, DiscordTakesItsTextAsContent) {
@@ -328,9 +328,8 @@ TEST_F(SenderFixture, ARelayInAGraphPassesOnEveryCallInOrder) {
   receiver->setPort(freeTcpPort());
   receiver->setScheme(PhWebhookScheme::None);
   receiver->enable();
-  ASSERT_TRUE(eventually([&] {
-    return receiver->getStatus().message.starts_with("Listening at");
-  }));
+  ASSERT_TRUE(eventually(
+      [&] { return receiver->status().message.starts_with("Listening at"); }));
 
   PhGraphScene scene;
   auto *receive = static_cast<PhWebhookReceiveNode *>(

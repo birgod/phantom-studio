@@ -408,9 +408,9 @@ bool PhAgentNode::prepareJob() {
     for (auto *connection : container->connectionsForNode(this)) {
       const PhGraphPort *from = connection->fromPort();
       const PhGraphPort *to = connection->toPort();
-      if (!from || !to || from->getNode() != this || from->getName() != "agent")
+      if (!from || !to || from->node() != this || from->name() != "agent")
         continue;
-      PhGraphNode *node = to->getNode();
+      PhGraphNode *node = to->node();
       if (auto *observation = dynamic_cast<PhAgentObservationNode *>(node)) {
         observation->syncState();
         links.observations.emplace_back(observation, observation->state());
@@ -858,7 +858,7 @@ void PhAgentNode::onProcessTick() {
   }
 
   if (auto *agent = findOutput("agent"))
-    agent->setValue(PhVariant(getId()));
+    agent->setValue(PhVariant(id()));
   if (auto *response = findOutput("response"))
     response->setValue(PhVariant(_impl->response));
   if (auto *data = findOutput("data"))

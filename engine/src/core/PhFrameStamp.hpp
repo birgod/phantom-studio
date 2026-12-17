@@ -26,7 +26,7 @@ struct PhFrameStamp {
   std::string originSceneId;
   uint64_t originStep = 0;
   int64_t originTimeNs = 0;
-  // The live picture this one was drawn to lie over (PhScene3d::getPlate): CG
+  // The live picture this one was drawn to lie over (PhScene3d::plate): CG
   // and the camera's own frame have to go out together, so the CG carries it.
   // Null when it was drawn for no picture. Whoever shows the CG shows this
   // behind it, and a late CG brings its frame late with it instead of landing

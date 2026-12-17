@@ -13,8 +13,8 @@ PhSelectNode::PhSelectNode() {
 }
 
 void PhSelectNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   if (ins.size() < 3 || outs.empty())
     return;
   const PhVariant &c = ins[0]->value();

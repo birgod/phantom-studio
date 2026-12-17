@@ -29,8 +29,7 @@ bool PhOnnxRuntimePlugin::initialize() {
     _impl->initialized = true;
     return true;
   }
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     providers->add(std::make_shared<PhOnnxBackend>());
   _impl->initialized = true;
   return true;

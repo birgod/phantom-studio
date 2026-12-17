@@ -116,8 +116,8 @@ int main(int argc, char *argv[]) {
 #endif
 
   PhEditor::configureQtQuickGraphicsApi();
-  auto &engine = PhEngine::getInstance();
-  auto &editor = PhEditor::getInstance();
+  auto &engine = PhEngine::instance();
+  auto &editor = PhEditor::instance();
 
   if (!engine.initialize(engineConfig(argc, argv))) {
     QMessageBox::critical(nullptr, "Phantom Studio",

@@ -31,7 +31,7 @@ struct CounterCommand : public PhCommand {
   CounterCommand(int *v, int d) : value(v), delta(d) {}
   void execute() override { *value += delta; }
   void undo() override { *value -= delta; }
-  std::string getName() const override { return "Counter"; }
+  std::string name() const override { return "Counter"; }
 };
 
 class CountingNode3d : public PhNode3d {
@@ -80,7 +80,7 @@ TEST(PhCommandServerTest, RedoHistoryDiscardedOnNewCommand) {
   cs.execute(std::make_unique<CounterCommand>(&v, 10)); // discards redo
   EXPECT_FALSE(cs.canRedo());
   EXPECT_EQ(v, 11);
-  EXPECT_EQ(cs.getHistoryNames().size(), 2u);
+  EXPECT_EQ(cs.historyNames().size(), 2u);
 }
 
 TEST(PhCommandServerTest, GroupIsOneUndoStep) {
@@ -91,7 +91,7 @@ TEST(PhCommandServerTest, GroupIsOneUndoStep) {
   cs.execute(std::make_unique<CounterCommand>(&v, 3));
   cs.endGroup();
   EXPECT_EQ(v, 5);
-  EXPECT_EQ(cs.getHistoryNames().size(), 1u);
+  EXPECT_EQ(cs.historyNames().size(), 1u);
 
   cs.undo();
   EXPECT_EQ(v, 0);
@@ -104,8 +104,8 @@ TEST(PhCommandServerTest, HistoryTrimmedToLimit) {
   int v = 0;
   for (int i = 0; i < 250; ++i)
     cs.execute(std::make_unique<CounterCommand>(&v, 1));
-  EXPECT_EQ(cs.getHistoryNames().size(), 200u);
-  EXPECT_EQ(cs.getCursorPosition(), 200u);
+  EXPECT_EQ(cs.historyNames().size(), 200u);
+  EXPECT_EQ(cs.cursorPosition(), 200u);
 }
 
 TEST(PhCommandServerTest, HistoryCallbackCanQueryServer) {
@@ -116,7 +116,7 @@ TEST(PhCommandServerTest, HistoryCallbackCanQueryServer) {
   cs.historyChanged().connect([&](const PhHistoryChangedEvent &) {
     callbackRan = true;
     EXPECT_TRUE(cs.canUndo());
-    EXPECT_EQ(cs.getHistoryNames().size(), 1u);
+    EXPECT_EQ(cs.historyNames().size(), 1u);
   });
 
   cs.execute(std::make_unique<CounterCommand>(&v, 1));
@@ -139,8 +139,8 @@ TEST(PhCommandServerTest, SerializesConcurrentExecuteCalls) {
     thread.join();
 
   EXPECT_EQ(v, 100);
-  EXPECT_EQ(cs.getHistoryNames().size(), 100u);
-  EXPECT_EQ(cs.getCursorPosition(), 100u);
+  EXPECT_EQ(cs.historyNames().size(), 100u);
+  EXPECT_EQ(cs.cursorPosition(), 100u);
 }
 
 namespace {
@@ -151,7 +151,7 @@ struct ThreadRecordingCommand : public PhCommand {
       : threads(t) {}
   void execute() override { threads->push_back(std::this_thread::get_id()); }
   void undo() override { threads->push_back(std::this_thread::get_id()); }
-  std::string getName() const override { return "Record"; }
+  std::string name() const override { return "Record"; }
 };
 
 } // namespace
@@ -219,7 +219,7 @@ TEST(PhCommandServerTest, UndoDoesNotHoldHistoryWhileItsCommandRuns) {
   EXPECT_EQ(v, 10);
   // The edit made meanwhile took the undone one's place in the history.
   EXPECT_FALSE(cs.canRedo());
-  EXPECT_EQ(cs.getHistoryNames().size(), 1u);
+  EXPECT_EQ(cs.historyNames().size(), 1u);
   cs.undo();
   EXPECT_EQ(v, 0);
 }
@@ -239,7 +239,7 @@ struct QueryingOnDestroyCommand : public PhCommand {
   }
   void execute() override {}
   void undo() override {}
-  std::string getName() const override { return "Query"; }
+  std::string name() const override { return "Query"; }
 };
 
 } // namespace
@@ -303,9 +303,8 @@ TEST(PhCommandServerTest, ForgetDropsWhatRanThroughADispatch) {
 
   cs.forget(*closing);
   EXPECT_EQ(destroyed, 1);
-  EXPECT_EQ(cs.getHistoryNames(),
-            (std::vector<std::string>{"Counter", "Both"}));
-  EXPECT_EQ(cs.getCursorPosition(), 2u);
+  EXPECT_EQ(cs.historyNames(), (std::vector<std::string>{"Counter", "Both"}));
+  EXPECT_EQ(cs.cursorPosition(), 2u);
   EXPECT_FALSE(cs.canRedo());
 
   cs.undo();
@@ -333,9 +332,9 @@ TEST(PhCommandServerTest, ForgettingASceneThatEditedNothingKeepsTheHistory) {
   }
   cs.execute(std::make_unique<CounterCommand>(&value, 4)); // no scene's
   cs.forget(*closing);
-  EXPECT_EQ(cs.getHistoryNames(),
+  EXPECT_EQ(cs.historyNames(),
             (std::vector<std::string>{"Counter", "Counter", "Counter"}));
-  EXPECT_EQ(cs.getCursorPosition(), 3u);
+  EXPECT_EQ(cs.cursorPosition(), 3u);
   cs.undo();
   cs.undo();
   EXPECT_EQ(value, 1);
@@ -363,9 +362,9 @@ TEST(PhSetPropertyCommandTest, SetsInheritedBaseProperty) {
   PhNode3d node("Old");
   PhSetPropertyCommand cmd(&node, "name", PhVariant(std::string("New")));
   cmd.execute();
-  EXPECT_EQ(node.getName(), "New");
+  EXPECT_EQ(node.name(), "New");
   cmd.undo();
-  EXPECT_EQ(node.getName(), "Old");
+  EXPECT_EQ(node.name(), "Old");
 }
 
 TEST(PhSetPropertyCommandTest, ExplicitOldNewConstructor) {
@@ -388,7 +387,7 @@ TEST(PhSetPropertyCommandTest, MergeBoundary) {
       std::make_unique<PhSetPropertyCommand>(&node, "position", vec3(1, 0, 0)));
   cs.execute(
       std::make_unique<PhSetPropertyCommand>(&node, "position", vec3(2, 0, 0)));
-  EXPECT_EQ(cs.getHistoryNames().size(), 2u);
+  EXPECT_EQ(cs.historyNames().size(), 2u);
 
   PhCommandServer cs2;
   PhNode3d node2("N2");
@@ -397,7 +396,7 @@ TEST(PhSetPropertyCommandTest, MergeBoundary) {
                                                      vec3(1, 0, 0), 7));
   cs2.execute(std::make_unique<PhSetPropertyCommand>(&node2, "position",
                                                      vec3(9, 0, 0), 7));
-  EXPECT_EQ(cs2.getHistoryNames().size(), 1u);
+  EXPECT_EQ(cs2.historyNames().size(), 1u);
   EXPECT_FLOAT_EQ(node2.transform().position().x(), 9);
   cs2.undo();
   EXPECT_FLOAT_EQ(node2.transform().position().x(), 0);
@@ -417,9 +416,9 @@ TEST(PhSetPropertyCommandTest, SetsAndUndoesAMaterialList) {
   cs.execute(std::make_unique<PhSetPropertyCommand>(
       &renderer, "materials",
       PhVariant(std::make_shared<Materials>(Materials{kept, after}))));
-  EXPECT_EQ(renderer.getMaterials(), (Materials{kept, after}));
+  EXPECT_EQ(renderer.materials(), (Materials{kept, after}));
   cs.undo();
-  EXPECT_EQ(renderer.getMaterials(), (Materials{kept, before}));
+  EXPECT_EQ(renderer.materials(), (Materials{kept, before}));
 }
 
 TEST(PhSetPropertyCommandTest, SafeWhenTargetDestroyed) {
@@ -443,15 +442,15 @@ TEST(PhSetPropertyCommandTest, AfterApplyRunsOnExecuteUndoRedo) {
         EXPECT_EQ(object, &node);
         ++applyCount;
       }));
-  EXPECT_EQ(node.getName(), "New");
+  EXPECT_EQ(node.name(), "New");
   EXPECT_EQ(applyCount, 1);
 
   cs.undo();
-  EXPECT_EQ(node.getName(), "Old");
+  EXPECT_EQ(node.name(), "Old");
   EXPECT_EQ(applyCount, 2);
 
   cs.redo();
-  EXPECT_EQ(node.getName(), "New");
+  EXPECT_EQ(node.name(), "New");
   EXPECT_EQ(applyCount, 3);
 }
 
@@ -467,19 +466,19 @@ TEST(PhPropertyEditSessionTest, AfterApplySurvivesCommittedGestureUndoRedo) {
 
   session.begin();
   session.apply(&cs, &node, "name", PhVariant(std::string("Live")), afterApply);
-  EXPECT_EQ(node.getName(), "Live");
+  EXPECT_EQ(node.name(), "Live");
   EXPECT_EQ(applyCount, 1);
 
   session.end(&cs);
-  EXPECT_EQ(node.getName(), "Live");
+  EXPECT_EQ(node.name(), "Live");
   EXPECT_EQ(applyCount, 2);
 
   cs.undo();
-  EXPECT_EQ(node.getName(), "Old");
+  EXPECT_EQ(node.name(), "Old");
   EXPECT_EQ(applyCount, 3);
 
   cs.redo();
-  EXPECT_EQ(node.getName(), "Live");
+  EXPECT_EQ(node.name(), "Live");
   EXPECT_EQ(applyCount, 4);
 }
 
@@ -491,13 +490,13 @@ TEST(PhStructuralCommandTest, CreateNodeUndoRedo) {
   PhNode3d root("Root");
   PhCreateNodeCommand cmd(&root, "Child");
   cmd.execute();
-  EXPECT_EQ(root.getChildCount(), 1u);
-  EXPECT_EQ(cmd.createdNode()->getName(), "Child");
+  EXPECT_EQ(root.childCount(), 1u);
+  EXPECT_EQ(cmd.createdNode()->name(), "Child");
 
   cmd.undo();
-  EXPECT_EQ(root.getChildCount(), 0u);
+  EXPECT_EQ(root.childCount(), 0u);
   cmd.execute();
-  EXPECT_EQ(root.getChildCount(), 1u);
+  EXPECT_EQ(root.childCount(), 1u);
 }
 
 TEST(PhStructuralCommandTest, DeleteNodeRestoresAtIndex) {
@@ -514,11 +513,11 @@ TEST(PhStructuralCommandTest, DeleteNodeRestoresAtIndex) {
 
   PhDeleteNodeCommand cmd(b);
   cmd.execute();
-  EXPECT_EQ(root.getChildCount(), 2u);
+  EXPECT_EQ(root.childCount(), 2u);
 
   cmd.undo();
-  ASSERT_EQ(root.getChildCount(), 3u);
-  EXPECT_EQ(root.getChild(1)->getName(), "B"); // restored at original index
+  ASSERT_EQ(root.childCount(), 3u);
+  EXPECT_EQ(root.getChild(1)->name(), "B"); // restored at original index
 }
 
 TEST(PhStructuralCommandTest, DeleteNodeCommandDoesNotDeleteRestoredNode) {
@@ -533,7 +532,7 @@ TEST(PhStructuralCommandTest, DeleteNodeCommandDoesNotDeleteRestoredNode) {
   }
 
   EXPECT_EQ(CountingNode3d::destroyed, 0);
-  ASSERT_EQ(root.getChildCount(), 1u);
+  ASSERT_EQ(root.childCount(), 1u);
   EXPECT_EQ(root.getChild(0), node);
 
   root.takeChild(node);
@@ -548,7 +547,7 @@ TEST(PhStructuralCommandTest, DeleteNodeCommandOwnsDeletedNode) {
   {
     PhDeleteNodeCommand cmd(node);
     cmd.execute();
-    EXPECT_EQ(root.getChildCount(), 0u);
+    EXPECT_EQ(root.childCount(), 0u);
   }
 
   EXPECT_EQ(CountingNode3d::destroyed, 1);
@@ -567,7 +566,7 @@ TEST(PhStructuralCommandTest, DeleteNodeRedoSkipsNodeDestroyedElsewhere) {
 
   cmd.execute();
   cmd.undo();
-  EXPECT_EQ(root.getChildCount(), 0u);
+  EXPECT_EQ(root.childCount(), 0u);
 }
 
 // Stopping play rewinds the scene, which may rebuild a node as a new object
@@ -575,7 +574,7 @@ TEST(PhStructuralCommandTest, DeleteNodeRedoSkipsNodeDestroyedElsewhere) {
 TEST(PhStructuralCommandTest, DeleteNodeRedoFindsNodeRebuiltUnderItsId) {
   PhNode3d root("Root");
   auto *node = root.addChild(std::make_unique<PhNode3d>("Rebuilt"));
-  const std::string id = node->getId();
+  const std::string id = node->id();
 
   PhDeleteNodeCommand cmd(node);
   cmd.execute();
@@ -587,9 +586,9 @@ TEST(PhStructuralCommandTest, DeleteNodeRedoFindsNodeRebuiltUnderItsId) {
   root.addChild(std::move(rebuiltOwned));
 
   cmd.execute();
-  EXPECT_EQ(root.getChildCount(), 0u);
+  EXPECT_EQ(root.childCount(), 0u);
   cmd.undo();
-  ASSERT_EQ(root.getChildCount(), 1u);
+  ASSERT_EQ(root.childCount(), 1u);
   EXPECT_EQ(root.getChild(0), rebuilt);
 }
 
@@ -599,7 +598,7 @@ TEST(PhStructuralCommandTest, DeleteNodeUndoKeepsTheRebuiltNode) {
   CountingNode3d::destroyed = 0;
   PhNode3d root("Root");
   auto *node = root.addChild(std::make_unique<CountingNode3d>("Played"));
-  const std::string id = node->getId();
+  const std::string id = node->id();
 
   PhDeleteNodeCommand cmd(node);
   cmd.execute();
@@ -609,11 +608,11 @@ TEST(PhStructuralCommandTest, DeleteNodeUndoKeepsTheRebuiltNode) {
   root.addChild(std::move(rebuiltOwned));
 
   cmd.undo();
-  ASSERT_EQ(root.getChildCount(), 1u);
+  ASSERT_EQ(root.childCount(), 1u);
   EXPECT_EQ(root.getChild(0), rebuilt);
   EXPECT_EQ(CountingNode3d::destroyed, 1);
   cmd.execute();
-  EXPECT_EQ(root.getChildCount(), 0u);
+  EXPECT_EQ(root.childCount(), 0u);
 }
 
 // Inserted before play; play deleted it and stopping rebuilt it: undo takes the
@@ -622,7 +621,7 @@ TEST(PhStructuralCommandTest, InsertNodeUndoFindsNodeRebuiltUnderItsId) {
   PhNode3d root("Root");
   auto node = std::make_unique<PhNode3d>("Added");
   auto *inserted = node.get();
-  const std::string id = node->getId();
+  const std::string id = node->id();
 
   PhInsertNodeCommand cmd(&root, std::move(node));
   cmd.execute();
@@ -633,9 +632,9 @@ TEST(PhStructuralCommandTest, InsertNodeUndoFindsNodeRebuiltUnderItsId) {
   root.addChild(std::move(rebuiltOwned));
 
   cmd.undo();
-  EXPECT_EQ(root.getChildCount(), 0u);
+  EXPECT_EQ(root.childCount(), 0u);
   cmd.execute();
-  ASSERT_EQ(root.getChildCount(), 1u);
+  ASSERT_EQ(root.childCount(), 1u);
   EXPECT_EQ(root.getChild(0), rebuilt);
 }
 
@@ -645,7 +644,7 @@ TEST(PhStructuralCommandTest, InsertNodeRedoKeepsTheRebuiltNode) {
   CountingNode3d::destroyed = 0;
   PhNode3d root("Root");
   auto node = std::make_unique<CountingNode3d>("Added");
-  const std::string id = node->getId();
+  const std::string id = node->id();
 
   PhInsertNodeCommand cmd(&root, std::move(node));
   cmd.execute();
@@ -656,11 +655,11 @@ TEST(PhStructuralCommandTest, InsertNodeRedoKeepsTheRebuiltNode) {
   root.addChild(std::move(rebuiltOwned));
 
   cmd.execute();
-  ASSERT_EQ(root.getChildCount(), 1u);
+  ASSERT_EQ(root.childCount(), 1u);
   EXPECT_EQ(root.getChild(0), rebuilt);
   EXPECT_EQ(CountingNode3d::destroyed, 1);
   cmd.undo();
-  EXPECT_EQ(root.getChildCount(), 0u);
+  EXPECT_EQ(root.childCount(), 0u);
 }
 
 TEST(PhStructuralCommandTest, MoveNodeReparentsAndUndoes) {
@@ -677,9 +676,9 @@ TEST(PhStructuralCommandTest, MoveNodeReparentsAndUndoes) {
 
   PhMoveNodeCommand cmd(child, parentB, 0);
   cmd.execute();
-  EXPECT_EQ(child->getParent(), parentB);
+  EXPECT_EQ(child->parent(), parentB);
   cmd.undo();
-  EXPECT_EQ(child->getParent(), parentA);
+  EXPECT_EQ(child->parent(), parentA);
 }
 
 TEST(PhStructuralCommandTest, InsertPrebuiltNode) {
@@ -687,11 +686,11 @@ TEST(PhStructuralCommandTest, InsertPrebuiltNode) {
   auto node = std::make_unique<PhNode3d>("Pre");
   PhInsertNodeCommand cmd(&root, std::move(node), "Add");
   cmd.execute();
-  EXPECT_EQ(root.getChildCount(), 1u);
+  EXPECT_EQ(root.childCount(), 1u);
   cmd.undo();
-  EXPECT_EQ(root.getChildCount(), 0u);
+  EXPECT_EQ(root.childCount(), 0u);
   cmd.execute();
-  EXPECT_EQ(root.getChildCount(), 1u);
+  EXPECT_EQ(root.childCount(), 1u);
 }
 
 namespace {
@@ -705,17 +704,17 @@ TEST(PhStructuralCommandTest, AddRemoveComponent3d) {
 
   PhAddComponentCommand add(&node, comp);
   add.execute();
-  EXPECT_EQ(node.getAllComponents().size(), 1u);
+  EXPECT_EQ(node.allComponents().size(), 1u);
   add.undo();
-  EXPECT_EQ(node.getAllComponents().size(), 0u);
+  EXPECT_EQ(node.allComponents().size(), 0u);
   add.execute();
-  EXPECT_EQ(node.getAllComponents().size(), 1u);
+  EXPECT_EQ(node.allComponents().size(), 1u);
 
   PhRemoveComponentCommand rem(&node, 0);
   rem.execute();
-  EXPECT_EQ(node.getAllComponents().size(), 0u);
+  EXPECT_EQ(node.allComponents().size(), 0u);
   rem.undo();
-  EXPECT_EQ(node.getAllComponents().size(), 1u);
+  EXPECT_EQ(node.allComponents().size(), 1u);
 }
 
 TEST(PhStructuralCommandTest, AddComponentTakesALayerComponent) {
@@ -723,9 +722,9 @@ TEST(PhStructuralCommandTest, AddComponentTakesALayerComponent) {
   auto comp = std::make_shared<DummyLayerComponent>();
   PhAddComponentCommand add(&node, comp);
   add.execute();
-  EXPECT_EQ(node.getAllComponents().size(), 1u);
+  EXPECT_EQ(node.allComponents().size(), 1u);
   add.undo();
-  EXPECT_EQ(node.getAllComponents().size(), 0u);
+  EXPECT_EQ(node.allComponents().size(), 0u);
 }
 
 TEST(PhValueEqualsTest, ScalarsAndVectors) {

@@ -41,9 +41,9 @@ void PhCanvasControllerLayerComponent::beginGesture() {
   auto *s = sceneComposite();
   if (!s)
     return;
-  _impl->savedZoom = s->getViewZoom();
-  _impl->savedOffX = s->getViewOffsetX();
-  _impl->savedOffY = s->getViewOffsetY();
+  _impl->savedZoom = s->viewZoom();
+  _impl->savedOffX = s->viewOffsetX();
+  _impl->savedOffY = s->viewOffsetY();
 }
 
 void PhCanvasControllerLayerComponent::panBy(float dxPixels, float dyPixels) {
@@ -64,8 +64,8 @@ void PhCanvasControllerLayerComponent::zoomBy(float dyPixels) {
 }
 
 PhSceneComposite *PhCanvasControllerLayerComponent::sceneComposite() const {
-  auto *node = getLayer();
-  return node ? static_cast<PhSceneComposite *>(node->getScene()) : nullptr;
+  auto *node = layer();
+  return node ? static_cast<PhSceneComposite *>(node->scene()) : nullptr;
 }
 
 bool PhCanvasControllerLayerComponent::onEvent(const PhEvent &event) {
@@ -123,7 +123,7 @@ bool PhCanvasControllerLayerComponent::onMouseScroll(
   if (e.gesture == Gesture::Scroll && e.source == Source::Touchpad) {
     if (e.dx == 0.0f && e.dy == 0.0f)
       return false;
-    s->setViewOffset(s->getViewOffsetX() + e.dx, s->getViewOffsetY() + e.dy);
+    s->setViewOffset(s->viewOffsetX() + e.dx, s->viewOffsetY() + e.dy);
     return true;
   }
 
@@ -135,7 +135,7 @@ bool PhCanvasControllerLayerComponent::onMouseScroll(
   const float factor = e.gesture == Gesture::Zoom
                            ? std::exp(e.dy)
                            : (e.dy > 0.0f ? 1.05f : (1.0f / 1.05f));
-  zoomAboutCentre(*s, s->getViewZoom(), s->getViewOffsetX(),
-                  s->getViewOffsetY(), factor);
+  zoomAboutCentre(*s, s->viewZoom(), s->viewOffsetX(), s->viewOffsetY(),
+                  factor);
   return true;
 }

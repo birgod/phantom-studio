@@ -42,7 +42,7 @@ std::string PhScriptStubGenerator::pythonAnnotation(const PhTypeInfo *type) {
   if (!type)
     return "Any";
 
-  const std::string &name = type->getName();
+  const std::string &name = type->name();
   // Integers by the names reflection gives them (PhTypeTraits::integerName).
   static const std::map<std::string, std::string> primitives = {
       {"bool", "bool"},       {"char", "str"},
@@ -61,8 +61,8 @@ std::string PhScriptStubGenerator::pythonAnnotation(const PhTypeInfo *type) {
   // hand a sequence to something that only takes a mapping -- which the engine
   // then rejects at the call, with the annotation having said it was fine.
   if (type->isContainer()) {
-    const PhContainerInfo *container = type->getContainerInfo();
-    return container && container->getType() == PhContainerType::Associative
+    const PhContainerInfo *container = type->containerInfo();
+    return container && container->type() == PhContainerType::Associative
                ? "dict[str, Any]"
                : "list[Any]";
   }
@@ -88,10 +88,10 @@ std::string PhScriptStubGenerator::pythonAnnotation(const PhTypeInfo *type) {
 
 std::string
 PhScriptStubGenerator::pythonReturnAnnotation(const PhMethodInfo &method) {
-  const std::type_info *id = method.getReturnTypeId();
+  const std::type_info *id = method.returnTypeId();
   if (!id || *id == typeid(void))
     return "None";
-  return pythonAnnotation(method.getReturnType());
+  return pythonAnnotation(method.returnType());
 }
 
 namespace {
@@ -135,7 +135,7 @@ bool isEmittableName(const std::string &name) {
 
 // A constant's annotation, from the value it holds.
 std::string pythonValueType(const PhVariant &value) {
-  switch (value.getValueType()) {
+  switch (value.valueType()) {
   case PhVariant::ValueType::BOOL:
     return "bool";
   case PhVariant::ValueType::STRING:
@@ -158,14 +158,14 @@ std::string pythonValueType(const PhVariant &value) {
 }
 
 void emitEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
-  if (!enumInfo || !isEmittableName(enumInfo->getName()))
+  if (!enumInfo || !isEmittableName(enumInfo->name()))
     return;
-  out << "class " << pythonName(enumInfo->getName()) << "(IntEnum):\n";
+  out << "class " << pythonName(enumInfo->name()) << "(IntEnum):\n";
   bool any = false;
-  for (const auto &value : enumInfo->getValues()) {
-    if (!isEmittableName(value.getName()))
+  for (const auto &value : enumInfo->values()) {
+    if (!isEmittableName(value.name()))
       continue;
-    out << "    " << value.getName() << ": int\n";
+    out << "    " << value.name() << ": int\n";
     any = true;
   }
   if (!any)
@@ -185,35 +185,35 @@ std::vector<PhTypeInfo *> namedReturnCandidates(const PhMethodInfo &method) {
                              ? PhTypeRegistry::getTypeByName(base.toString())
                              : nullptr;
   // The name is the first parameter, so there has to be one to write.
-  if (!baseType || method.getParameters().empty() ||
-      !isEmittableName(method.getParameters().front().getName()))
+  if (!baseType || method.parameters().empty() ||
+      !isEmittableName(method.parameters().front().name()))
     return {};
 
   std::vector<PhTypeInfo *> candidates;
   for (PhTypeInfo *candidate : PhTypeRegistry::getAllDerivedTypes(baseType))
-    if (candidate && isEmittableName(candidate->getName()))
+    if (candidate && isEmittableName(candidate->name()))
       candidates.push_back(candidate);
-  std::ranges::sort(candidates, {}, [](PhTypeInfo *t) { return t->getName(); });
+  std::ranges::sort(candidates, {}, [](PhTypeInfo *t) { return t->name(); });
   return candidates;
 }
 
 void emitClass(std::ostringstream &out, PhTypeInfo *type,
                const std::set<const PhTypeInfo *> &declared) {
-  if (!type || !isEmittableName(type->getName()))
+  if (!type || !isEmittableName(type->name()))
     return;
 
   std::string bases;
-  for (const PhBaseClassInfo &base : type->getBaseClasses()) {
+  for (const PhBaseClassInfo &base : type->baseClasses()) {
     // A base that was filtered out is not in the file; naming it would be an
     // undefined name, which costs more than the missing link.
-    if (!base.getType() || !declared.contains(base.getType()))
+    if (!base.type() || !declared.contains(base.type()))
       continue;
     if (!bases.empty())
       bases += ", ";
-    bases += pythonName(base.getType()->getName());
+    bases += pythonName(base.type()->name());
   }
 
-  out << "class " << pythonName(type->getName());
+  out << "class " << pythonName(type->name());
   if (!bases.empty())
     out << "(" << bases << ")";
   out << ":\n";
@@ -229,14 +229,14 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
   // as overloads whenever there is more than one, which is how a .pyi says a
   // callable has several shapes.
   std::set<std::string> signatures;
-  for (const PhConstructorInfo &constructor : type->getConstructors()) {
+  for (const PhConstructorInfo &constructor : type->constructors()) {
     std::string parameters;
     size_t index = 0;
-    for (const PhParameterInfo &parameter : constructor.getParameters()) {
-      const std::string name = isEmittableName(parameter.getName())
-                                   ? parameter.getName()
+    for (const PhParameterInfo &parameter : constructor.parameters()) {
+      const std::string name = isEmittableName(parameter.name())
+                                   ? parameter.name()
                                    : "arg" + std::to_string(index);
-      parameters += ", " + name + ": " + pythonType(parameter.getType());
+      parameters += ", " + name + ": " + pythonType(parameter.type());
       ++index;
     }
     // A set, because two constructors can land on the same annotation -- float
@@ -253,21 +253,21 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
       ++members;
     }
   }
-  for (const PhPropertyInfo &property : type->getProperties()) {
-    if (!isEmittableName(property.getName()))
+  for (const PhPropertyInfo &property : type->properties()) {
+    if (!isEmittableName(property.name()))
       continue;
-    out << "    " << pythonMember(property.getName()) << ": "
-        << pythonType(property.getType()) << "\n";
+    out << "    " << pythonMember(property.name()) << ": "
+        << pythonType(property.type()) << "\n";
     ++members;
   }
 
   std::set<std::string> emitted;
-  for (const PhMethodInfo &method : type->getMethods()) {
-    if (!isEmittableName(method.getName()))
+  for (const PhMethodInfo &method : type->methods()) {
+    if (!isEmittableName(method.name()))
       continue;
     // Overloads collapse: a stub can only declare a name once without
     // @overload, and the first signature is the useful hint.
-    if (!emitted.insert(method.getName()).second)
+    if (!emitted.insert(method.name()).second)
       continue;
 
     // A method whose return type is picked by name is written as one overload
@@ -277,45 +277,45 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
     if (const std::vector<PhTypeInfo *> candidates =
             namedReturnCandidates(method);
         !candidates.empty()) {
-      const auto &parameters = method.getParameters();
-      const std::string parameter = pythonMember(parameters.front().getName());
+      const auto &parameters = method.parameters();
+      const std::string parameter = pythonMember(parameters.front().name());
       // Whatever else the method takes. Only the first parameter names a type;
       // the rest are ordinary and have to be written or every overload would
       // have the wrong shape.
       std::string rest;
       for (size_t i = 1; i < parameters.size(); ++i) {
-        const std::string name = isEmittableName(parameters[i].getName())
-                                     ? pythonMember(parameters[i].getName())
+        const std::string name = isEmittableName(parameters[i].name())
+                                     ? pythonMember(parameters[i].name())
                                      : "arg" + std::to_string(i);
-        rest += ", " + name + ": " + pythonType(parameters[i].getType());
+        rest += ", " + name + ": " + pythonType(parameters[i].type());
       }
       // The class itself, which is the form that reads best and needs no
       // overload per name: what comes back is what was asked for.
       out << "    @overload\n"
-          << "    def " << pythonMember(method.getName()) << "(self, "
-          << parameter << ": type[_T]" << rest << ") -> _T: ...\n";
+          << "    def " << pythonMember(method.name()) << "(self, " << parameter
+          << ": type[_T]" << rest << ") -> _T: ...\n";
       ++members;
       for (PhTypeInfo *candidate : candidates) {
         out << "    @overload\n"
-            << "    def " << pythonMember(method.getName()) << "(self, "
-            << parameter << ": Literal[\"" << candidate->getName() << "\"]"
-            << rest << ") -> " << pythonName(candidate->getName()) << ": ...\n";
+            << "    def " << pythonMember(method.name()) << "(self, "
+            << parameter << ": Literal[\"" << candidate->name() << "\"]" << rest
+            << ") -> " << pythonName(candidate->name()) << ": ...\n";
         ++members;
       }
       out << "    @overload\n"
-          << "    def " << pythonMember(method.getName()) << "(self, "
-          << parameter << ": str" << rest << ") -> Any: ...\n";
+          << "    def " << pythonMember(method.name()) << "(self, " << parameter
+          << ": str" << rest << ") -> Any: ...\n";
       ++members;
       continue;
     }
 
-    out << "    def " << pythonMember(method.getName()) << "(self";
+    out << "    def " << pythonMember(method.name()) << "(self";
     size_t index = 0;
-    for (const PhParameterInfo &parameter : method.getParameters()) {
-      const std::string name = isEmittableName(parameter.getName())
-                                   ? pythonMember(parameter.getName())
+    for (const PhParameterInfo &parameter : method.parameters()) {
+      const std::string name = isEmittableName(parameter.name())
+                                   ? pythonMember(parameter.name())
                                    : "arg" + std::to_string(index);
-      out << ", " << name << ": " << pythonType(parameter.getType());
+      out << ", " << name << ": " << pythonType(parameter.type());
       ++index;
     }
     out << ") -> " << pythonReturn(method) << ": ...\n";
@@ -330,8 +330,8 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
 // The module a type is bound into. Empty is the package root, which holds only
 // what declares no module.
 std::string moduleNameOf(const PhTypeInfo *type) {
-  PhModuleInfo *module = type ? type->getModule() : nullptr;
-  return module ? module->getName() : std::string();
+  PhModuleInfo *module = type ? type->module() : nullptr;
+  return module ? module->name() : std::string();
 }
 
 // An enum's module is the one its own type entry declares, or -- for an inner
@@ -340,14 +340,14 @@ std::string moduleNameOf(const PhTypeInfo *type) {
 std::string moduleNameOf(const PhEnumInfo *enumInfo) {
   if (!enumInfo)
     return {};
-  if (PhTypeInfo *parent = enumInfo->getParentType())
+  if (PhTypeInfo *parent = enumInfo->parentType())
     return moduleNameOf(parent);
-  return moduleNameOf(PhTypeRegistry::getTypeByName(enumInfo->getName()));
+  return moduleNameOf(PhTypeRegistry::getTypeByName(enumInfo->name()));
 }
 
 bool belongsTo(PhTypeInfo *type, const std::string &moduleName) {
-  return type && !type->isEnum() && type->getKind() != PhTypeKind::Primitive &&
-         isEmittableName(type->getName()) && moduleNameOf(type) == moduleName;
+  return type && !type->isEnum() && type->kind() != PhTypeKind::Primitive &&
+         isEmittableName(type->name()) && moduleNameOf(type) == moduleName;
 }
 
 // This module's classes, ordered so that a base always precedes what derives
@@ -360,10 +360,10 @@ bool belongsTo(PhTypeInfo *type, const std::string &moduleName) {
 // order that happens to be right for some pairs.
 std::vector<PhTypeInfo *> orderedClassesOf(const std::string &moduleName) {
   std::vector<PhTypeInfo *> candidates;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes())
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes())
     if (belongsTo(type, moduleName))
       candidates.push_back(type);
-  std::ranges::sort(candidates, {}, [](PhTypeInfo *t) { return t->getName(); });
+  std::ranges::sort(candidates, {}, [](PhTypeInfo *t) { return t->name(); });
 
   std::vector<PhTypeInfo *> ordered;
   std::set<PhTypeInfo *> visited;
@@ -372,8 +372,8 @@ std::vector<PhTypeInfo *> orderedClassesOf(const std::string &moduleName) {
     // only has to hold among the ones this file writes.
     if (!belongsTo(type, moduleName) || !visited.insert(type).second)
       return;
-    for (const PhBaseClassInfo &base : type->getBaseClasses())
-      visit(base.getType());
+    for (const PhBaseClassInfo &base : type->baseClasses())
+      visit(base.type());
     ordered.push_back(type);
   };
   for (PhTypeInfo *type : candidates)
@@ -384,16 +384,16 @@ std::vector<PhTypeInfo *> orderedClassesOf(const std::string &moduleName) {
 std::vector<PhEnumInfo *> enumsOf(const std::string &moduleName) {
   std::vector<PhEnumInfo *> result;
   std::set<std::string> seen;
-  for (PhEnumInfo *enumInfo : PhTypeRegistry::getAllEnums()) {
-    if (!enumInfo || !isEmittableName(enumInfo->getName()) ||
+  for (PhEnumInfo *enumInfo : PhTypeRegistry::allEnums()) {
+    if (!enumInfo || !isEmittableName(enumInfo->name()) ||
         moduleNameOf(enumInfo) != moduleName)
       continue;
     // Two inner enums in one module can share a short name, and a file cannot
     // declare the same class twice.
-    if (seen.insert(enumInfo->getName()).second)
+    if (seen.insert(enumInfo->name()).second)
       result.push_back(enumInfo);
   }
-  std::ranges::sort(result, {}, [](PhEnumInfo *e) { return e->getName(); });
+  std::ranges::sort(result, {}, [](PhEnumInfo *e) { return e->name(); });
   return result;
 }
 
@@ -405,7 +405,7 @@ std::string modulePath(const std::string &moduleName) {
 // Those are written with a TypeVar, which has to be declared in the file.
 bool needsTypeVar(const std::vector<PhTypeInfo *> &classes) {
   for (PhTypeInfo *type : classes)
-    for (const PhMethodInfo &method : type->getMethods())
+    for (const PhMethodInfo &method : type->methods())
       if (!namedReturnCandidates(method).empty())
         return true;
   return false;
@@ -426,18 +426,18 @@ void emitModuleBody(std::ostringstream &out, const std::string &moduleName) {
   // A type this file names but does not declare: a base class, or one of the
   // types a method can hand back when its return is chosen by name.
   const auto needs = [&](PhTypeInfo *named) {
-    if (!named || named->isEnum() || !isEmittableName(named->getName()))
+    if (!named || named->isEnum() || !isEmittableName(named->name()))
       return;
     const std::string home = moduleNameOf(named);
     if (home == moduleName)
       return;
-    imports[modulePath(home)].insert(pythonName(named->getName()));
+    imports[modulePath(home)].insert(pythonName(named->name()));
     declared.insert(named);
   };
   for (PhTypeInfo *type : classes) {
-    for (const PhBaseClassInfo &base : type->getBaseClasses())
-      needs(base.getType());
-    for (const PhMethodInfo &method : type->getMethods())
+    for (const PhBaseClassInfo &base : type->baseClasses())
+      needs(base.type());
+    for (const PhMethodInfo &method : type->methods())
       for (PhTypeInfo *candidate : namedReturnCandidates(method))
         needs(candidate);
   }
@@ -520,14 +520,14 @@ std::string PhScriptStubGenerator::generatePython() {
   //
   // By name, because the registry's order is whatever the plugins loaded in and
   // this file is rewritten on every build.
-  std::vector<PhModuleInfo *> modules = PhTypeRegistry::getAllModules();
+  std::vector<PhModuleInfo *> modules = PhTypeRegistry::allModules();
   std::ranges::sort(modules, {}, [](PhModuleInfo *m) {
-    return m ? m->getName() : std::string();
+    return m ? m->name() : std::string();
   });
   for (PhModuleInfo *module : modules) {
-    if (!module || module->getName().empty())
+    if (!module || module->name().empty())
       continue;
-    const std::string &path = module->getName();
+    const std::string &path = module->name();
     // Only top-level modules are re-exported here; a nested one is reached
     // through its parent's own stub.
     if (path.find('.') != std::string::npos)
@@ -552,10 +552,10 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
     return out.str();
 
   // Nested modules appear as attributes of their parent.
-  for (PhModuleInfo *candidate : PhTypeRegistry::getAllModules()) {
+  for (PhModuleInfo *candidate : PhTypeRegistry::allModules()) {
     if (!candidate)
       continue;
-    const std::string &path = candidate->getName();
+    const std::string &path = candidate->name();
     if (path.size() <= moduleName.size() + 1 ||
         !path.starts_with(moduleName + "."))
       continue;
@@ -579,25 +579,24 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
            "what\n"
         << "    to run on, and carries no value.\"\"\"\n\n";
 
-  for (const PhConstantInfo &constant : module->getConstants()) {
-    if (!isEmittableName(constant.getName()))
+  for (const PhConstantInfo &constant : module->constants()) {
+    if (!isEmittableName(constant.name()))
       continue;
-    out << constant.getName() << ": " << pythonValueType(constant.getValue())
-        << "\n";
+    out << constant.name() << ": " << pythonValueType(constant.value()) << "\n";
   }
 
-  for (const PhMethodInfo &function : module->getFunctions()) {
-    if (!isEmittableName(function.getName()))
+  for (const PhMethodInfo &function : module->functions()) {
+    if (!isEmittableName(function.name()))
       continue;
-    out << "def " << pythonMember(function.getName()) << "(";
+    out << "def " << pythonMember(function.name()) << "(";
     size_t index = 0;
-    for (const PhParameterInfo &parameter : function.getParameters()) {
+    for (const PhParameterInfo &parameter : function.parameters()) {
       if (index > 0)
         out << ", ";
-      const std::string name = isEmittableName(parameter.getName())
-                                   ? parameter.getName()
+      const std::string name = isEmittableName(parameter.name())
+                                   ? parameter.name()
                                    : "arg" + std::to_string(index);
-      out << name << ": " << pythonType(parameter.getType());
+      out << name << ": " << pythonType(parameter.type());
       ++index;
     }
     out << ") -> " << pythonReturn(function) << ": ...\n";
@@ -686,13 +685,13 @@ bool PhScriptStubGenerator::writePython(const std::string &projectRoot) {
   if (!tree.write(package / "__init__.pyi", generatePython()))
     return false;
 
-  for (PhModuleInfo *module : PhTypeRegistry::getAllModules()) {
-    if (!module || module->getName().empty())
+  for (PhModuleInfo *module : PhTypeRegistry::allModules()) {
+    if (!module || module->name().empty())
       continue;
     // "Scene.Graph" becomes Scene/Graph.pyi, and its parent needs an
     // __init__.pyi to be a package at all.
     fs::path path = package;
-    std::string remaining = module->getName();
+    std::string remaining = module->name();
     while (true) {
       const size_t dot = remaining.find('.');
       if (dot == std::string::npos)
@@ -703,7 +702,7 @@ bool PhScriptStubGenerator::writePython(const std::string &projectRoot) {
         tree.write(path / "__init__.pyi", "from typing import Any\n");
     }
     if (!tree.write(path / (remaining + ".pyi"),
-                    generatePythonModule(module->getName())))
+                    generatePythonModule(module->name())))
       return false;
   }
   tree.removeTheRest();
@@ -757,17 +756,16 @@ std::string pascalCase(const std::string &name) {
 // at the root, which is also where it is emitted -- naming it anywhere else
 // would compile to a type that is not there.
 std::string csharpNamespace(const PhTypeInfo *type) {
-  PhModuleInfo *module = type ? type->getModule() : nullptr;
-  return module && !module->getName().empty()
-             ? "PhantomEngine." + module->getName()
-             : std::string("PhantomEngine");
+  PhModuleInfo *module = type ? type->module() : nullptr;
+  return module && !module->name().empty() ? "PhantomEngine." + module->name()
+                                           : std::string("PhantomEngine");
 }
 
 std::string qualified(const PhTypeInfo *type) {
   if (!type)
     return "object";
   return "global::" + csharpNamespace(type) + "." +
-         csharpTypeName(type->getName());
+         csharpTypeName(type->name());
 }
 
 // Whether this is one of the engine's own objects rather than a plain value.
@@ -785,10 +783,10 @@ bool derivesFromObject(const PhTypeInfo *type) {
 const PhTypeInfo *csharpBaseOf(const PhTypeInfo *type) {
   if (!type)
     return nullptr;
-  for (const PhBaseClassInfo &info : type->getBaseClasses())
-    if (info.getType() && isEmittableName(info.getType()->getName()) &&
-        info.getType()->getName() != "Object")
-      return info.getType();
+  for (const PhBaseClassInfo &info : type->baseClasses())
+    if (info.type() && isEmittableName(info.type()->name()) &&
+        info.type()->name() != "Object")
+      return info.type();
   return nullptr;
 }
 
@@ -819,7 +817,7 @@ CSharpType csharpType(PhTypeInfo *type) {
 
   if (!type)
     return {"object?", ""};
-  const std::string &name = type->getName();
+  const std::string &name = type->name();
   if (auto it = primitives.find(name); it != primitives.end())
     return it->second;
   if (name == "void")
@@ -862,12 +860,12 @@ std::set<std::string> inheritedMembers(const PhTypeInfo *type) {
                                  "Log",    "Connect",  "Disconnect"};
   for (const PhTypeInfo *base = csharpBaseOf(type); base;
        base = csharpBaseOf(base)) {
-    for (const PhPropertyInfo &property : base->getProperties())
-      names.insert(pascalCase(property.getName()));
-    for (const PhMethodInfo &method : base->getMethods())
-      names.insert(pascalCase(method.getName()));
-    for (const PhSignalInfo &signal : base->getSignals())
-      names.insert(pascalCase(signal.getName()));
+    for (const PhPropertyInfo &property : base->properties())
+      names.insert(pascalCase(property.name()));
+    for (const PhMethodInfo &method : base->methods())
+      names.insert(pascalCase(method.name()));
+    for (const PhSignalInfo &signal : base->signalInfos())
+      names.insert(pascalCase(signal.name()));
   }
   return names;
 }
@@ -884,7 +882,7 @@ const std::vector<PhScriptHookInfo> &scriptHooks(const std::string &baseName) {
 // declaring one twice does not compile at all (CS0111). Both are compiler
 // errors rather than quiet ones, which is why this is worth being exact about.
 std::vector<PhScriptHookInfo> hooksDeclaredOn(PhTypeInfo *type) {
-  return type ? type->getScriptHooks() : std::vector<PhScriptHookInfo>{};
+  return type ? type->scriptHooks() : std::vector<PhScriptHookInfo>{};
 }
 
 bool isScriptBase(const std::string &baseName) {
@@ -892,46 +890,45 @@ bool isScriptBase(const std::string &baseName) {
 }
 
 void emitCSharpEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
-  if (!enumInfo || !isEmittableName(enumInfo->getName()))
+  if (!enumInfo || !isEmittableName(enumInfo->name()))
     return;
   // The same mark a generated class carries, and for the same second reason:
   // it says this enum is the engine's, so the loader does not take it for one
   // the script declared and register it a second time.
-  out << "[global::PhantomEngine.DotNet.EngineType(\"" << enumInfo->getName()
+  out << "[global::PhantomEngine.DotNet.EngineType(\"" << enumInfo->name()
       << "\")]\n";
   // long, because the bridge carries every integer that way and a narrower
   // underlying type would need a cast at each use.
-  out << "public enum " << csharpTypeName(enumInfo->getName())
-      << " : long\n{\n";
-  for (const auto &value : enumInfo->getValues()) {
-    if (!isEmittableName(value.getName()))
+  out << "public enum " << csharpTypeName(enumInfo->name()) << " : long\n{\n";
+  for (const auto &value : enumInfo->values()) {
+    if (!isEmittableName(value.name()))
       continue;
-    out << "    " << PhScriptNaming::csharpIdentifier(value.getName()) << " = "
-        << value.getValue() << ",\n";
+    out << "    " << PhScriptNaming::csharpIdentifier(value.name()) << " = "
+        << value.value() << ",\n";
   }
   out << "}\n\n";
 }
 
 void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
-  if (!type || !isEmittableName(type->getName()))
+  if (!type || !isEmittableName(type->name()))
     return;
   // Hand-written: it is the plumbing everything else stands on, and it cannot
   // forward its own Handle through itself.
-  if (type->getName() == "Object")
+  if (type->name() == "Object")
     return;
 
-  const std::string name = csharpTypeName(type->getName());
+  const std::string name = csharpTypeName(type->name());
 
   const PhTypeInfo *baseType = csharpBaseOf(type);
   const std::string base =
       baseType ? qualified(baseType) : "global::PhantomEngine.Core.PhObject";
 
-  out << "/// <summary>The engine's " << type->getName()
+  out << "/// <summary>The engine's " << type->name()
       << ", generated from its reflection data.\n";
   // Why `new X()` does not compile, said where a script author will meet the
   // question: on hover, at the point of the error. The rule below is the right
   // one, but "inaccessible due to its protection level" does not explain it.
-  if (derivesFromObject(type) && !isScriptBase(type->getName()))
+  if (derivesFromObject(type) && !isScriptBase(type->name()))
     out << "/// <para>Comes from the engine: a script refers to one rather "
            "than "
            "making one. Declare the member and leave it null -- an exported "
@@ -942,7 +939,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   // script's. The second matters as much: the bases a script extends are
   // generated too, so without a mark the loader would take every generated
   // component for a script class.
-  out << "[global::PhantomEngine.DotNet.EngineType(\"" << type->getName()
+  out << "[global::PhantomEngine.DotNet.EngineType(\"" << type->name()
       << "\")]\n";
   // A base with a required hook has no complete behaviour of its own, so C#
   // says so too: the script that supplies the hook is the first concrete class.
@@ -968,7 +965,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   //                          cannot call it. A Node3d comes from the engine,
   //                          and `new Node3d()` could only wrap nothing.
   const std::string engineName =
-      "new global::PhantomEngine.DotNet.EngineTypeName(\"" + type->getName() +
+      "new global::PhantomEngine.DotNet.EngineTypeName(\"" + type->name() +
       "\")";
 
   if (type->isSingleton()) {
@@ -976,14 +973,14 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
     // what is single is the engine object behind it, not the C# object in
     // front. Caching one would only add a lifetime to reason about.
     out << "    private " << name << "() : base(" << engineName << ") { }\n";
-    out << "\n    /// <summary>The one " << type->getName()
+    out << "\n    /// <summary>The one " << type->name()
         << " there is.</summary>\n";
     out << "    public static " << name << " Instance => new " << name
         << "();\n";
   } else if (!derivesFromObject(type))
     out << "    public " << name << "() : base(" << engineName << ") { }\n";
   else
-    out << "    " << (isScriptBase(type->getName()) ? "public" : "protected")
+    out << "    " << (isScriptBase(type->name()) ? "public" : "protected")
         << " " << name << "() { }\n";
   out << "    public " << name
       << "(global::System.IntPtr handle) : base(handle) { }\n";
@@ -998,18 +995,18 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   // offering its constructors would only mislead.
   if (!derivesFromObject(type)) {
     std::set<std::string> signatures;
-    for (const PhConstructorInfo &ctor : type->getConstructors()) {
-      if (ctor.getParameters().empty())
+    for (const PhConstructorInfo &ctor : type->constructors()) {
+      if (ctor.parameters().empty())
         continue; // already emitted just above
 
       std::string parameters;
       std::string arguments;
       size_t index = 0;
-      for (const PhParameterInfo &parameter : ctor.getParameters()) {
-        const CSharpType declared = csharpType(parameter.getType());
+      for (const PhParameterInfo &parameter : ctor.parameters()) {
+        const CSharpType declared = csharpType(parameter.type());
         const std::string parameterName =
-            isEmittableName(parameter.getName())
-                ? PhScriptNaming::csharpIdentifier(parameter.getName())
+            isEmittableName(parameter.name())
+                ? PhScriptNaming::csharpIdentifier(parameter.name())
                 : "arg" + std::to_string(index);
         if (!parameters.empty()) {
           parameters += ", ";
@@ -1035,51 +1032,51 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   // the virtual a script overrides. Emitting it again here would declare the
   // same member twice.
   for (const PhScriptHookInfo &hook : hooksDeclaredOn(type))
-    emitted.insert(pascalCase(hook.signature.getName()));
+    emitted.insert(pascalCase(hook.signature.name()));
 
-  for (const PhPropertyInfo &property : type->getProperties()) {
-    if (!isEmittableName(property.getName()))
+  for (const PhPropertyInfo &property : type->properties()) {
+    if (!isEmittableName(property.name()))
       continue;
     // No guard against a member spelled like its own class, which C# forbids:
     // the class is Ph-prefixed and a member is not, so the two cannot meet.
-    const std::string member = pascalCase(property.getName());
+    const std::string member = pascalCase(property.name());
     if (!emitted.insert(member).second)
       continue;
 
-    const CSharpType declared = csharpType(property.getType());
+    const CSharpType declared = csharpType(property.type());
     const std::string hide = inherited.contains(member) ? "new " : "";
     // Through the object rather than a free call: it supplies its own engine
     // type, which the bridge needs for anything that is not a PhObject.
-    const std::string read = "Get(\"" + property.getName() + "\")";
+    const std::string read = "Get(\"" + property.name() + "\")";
 
     out << "\n    public " << hide << declared.name << " "
         << PhScriptNaming::csharpIdentifier(member) << "\n    {\n";
     out << "        get => " << readAs(declared, read) << ";\n";
     if (!property.isReadOnly())
-      out << "        set => Set(\"" << property.getName() << "\", value);\n";
+      out << "        set => Set(\"" << property.name() << "\", value);\n";
     out << "    }\n";
   }
 
-  for (const PhMethodInfo &method : type->getMethods()) {
-    if (!isEmittableName(method.getName()))
+  for (const PhMethodInfo &method : type->methods()) {
+    if (!isEmittableName(method.name()))
       continue;
-    const std::string member = pascalCase(method.getName());
+    const std::string member = pascalCase(method.name());
     // Overloads collapse to the first: the generated parameters come from the
     // engine's own types, so two overloads can land on the same C# signature,
     // which does not compile.
     if (!emitted.insert(member).second)
       continue;
 
-    const CSharpType returns = csharpType(method.getReturnType());
+    const CSharpType returns = csharpType(method.returnType());
     const std::string hide = inherited.contains(member) ? "new " : "";
 
     std::string parameters;
     std::string arguments;
     size_t index = 0;
-    for (const PhParameterInfo &parameter : method.getParameters()) {
-      const CSharpType declared = csharpType(parameter.getType());
-      std::string parameterName = isEmittableName(parameter.getName())
-                                      ? parameter.getName()
+    for (const PhParameterInfo &parameter : method.parameters()) {
+      const CSharpType declared = csharpType(parameter.type());
+      std::string parameterName = isEmittableName(parameter.name())
+                                      ? parameter.name()
                                       : "arg" + std::to_string(index);
       if (!parameters.empty()) {
         parameters += ", ";
@@ -1091,7 +1088,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
       ++index;
     }
 
-    const std::string call = "Invoke(\"" + method.getName() + "\"" +
+    const std::string call = "Invoke(\"" + method.name() + "\"" +
                              (arguments.empty() ? "" : ", " + arguments) + ")";
 
     out << "\n    public " << hide << returns.name << " "
@@ -1118,7 +1115,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
       out << "\n    public T? " << PhScriptNaming::csharpIdentifier(member)
           << "<T>(" << (rest.empty() ? "" : rest.substr(2))
           << ") where T : global::PhantomEngine.Core.PhObject\n"
-          << "        => Invoke(\"" << method.getName()
+          << "        => Invoke(\"" << method.name()
           << "\", "
              "global::PhantomEngine.DotNet.Wrappers.EngineNameOf(typeof(T)) ?? "
              "\"\""
@@ -1129,19 +1126,18 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
   // The signals, as members to connect to: scenes.Opened.Connect(e => ...).
   // A fresh struct each read, like the handles: what is connected lives in the
   // engine, not in the member.
-  for (const PhSignalInfo &signal : type->getSignals()) {
-    if (!isEmittableName(signal.getName()))
+  for (const PhSignalInfo &signal : type->signalInfos()) {
+    if (!isEmittableName(signal.name()))
       continue;
-    const std::string member = pascalCase(signal.getName());
+    const std::string member = pascalCase(signal.name());
     if (!emitted.insert(member).second)
       continue;
-    const std::string event = signal.getEventType()
-                                  ? csharpType(signal.getEventType()).name
-                                  : "object?";
+    const std::string event =
+        signal.eventType() ? csharpType(signal.eventType()).name : "object?";
     const std::string hide = inherited.contains(member) ? "new " : "";
     out << "\n    public " << hide << "global::PhantomEngine.Core.Signal<"
         << event << "> " << PhScriptNaming::csharpIdentifier(member)
-        << " => new(this, \"" << signal.getName() << "\");\n";
+        << " => new(this, \"" << signal.name() << "\");\n";
   }
 
   // The lifecycle a script may implement, from the host that forwards it.
@@ -1156,19 +1152,18 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
     for (const PhScriptHookInfo &hook : hooks) {
       std::string parameters;
       size_t index = 0;
-      for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
+      for (const PhParameterInfo &parameter : hook.signature.parameters()) {
         if (!parameters.empty())
           parameters += ", ";
-        parameters +=
-            csharpType(parameter.getType()).name + " " +
-            (isEmittableName(parameter.getName())
-                 ? PhScriptNaming::csharpIdentifier(parameter.getName())
-                 : "arg" + std::to_string(index));
+        parameters += csharpType(parameter.type()).name + " " +
+                      (isEmittableName(parameter.name())
+                           ? PhScriptNaming::csharpIdentifier(parameter.name())
+                           : "arg" + std::to_string(index));
         ++index;
       }
       const std::string returns =
-          hook.signature.getReturnType()
-              ? csharpType(hook.signature.getReturnType()).name
+          hook.signature.returnType()
+              ? csharpType(hook.signature.returnType()).name
               : "void";
       // A hook that answers with a value needs a body that answers: an empty
       // one is CS0161, and this file is generated -- a class that will not
@@ -1176,7 +1171,7 @@ void emitCSharpClass(std::ostringstream &out, PhTypeInfo *type) {
       const std::string body =
           hook.required ? ";" : (returns == "void" ? " { }" : " => default;");
       out << "    protected " << (hook.required ? "abstract" : "virtual") << " "
-          << returns << " " << pascalCase(hook.signature.getName()) << "("
+          << returns << " " << pascalCase(hook.signature.name()) << "("
           << parameters << ")" << body << "\n";
     }
   }
@@ -1194,15 +1189,15 @@ namespace {
 // from a file and emitted in none, which does not compile.
 std::map<std::string, std::vector<PhTypeInfo *>> typesByModule() {
   std::map<std::string, std::vector<PhTypeInfo *>> grouped;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
-    if (!type || type->getKind() == PhTypeKind::Primitive ||
-        !isEmittableName(type->getName()))
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
+    if (!type || type->kind() == PhTypeKind::Primitive ||
+        !isEmittableName(type->name()))
       continue;
-    PhModuleInfo *module = type->getModule();
-    grouped[module ? module->getName() : std::string()].push_back(type);
+    PhModuleInfo *module = type->module();
+    grouped[module ? module->name() : std::string()].push_back(type);
   }
   for (auto &[name, types] : grouped)
-    std::ranges::sort(types, {}, [](PhTypeInfo *t) { return t->getName(); });
+    std::ranges::sort(types, {}, [](PhTypeInfo *t) { return t->name(); });
   return grouped;
 }
 
@@ -1227,7 +1222,7 @@ std::string csharpModule(const std::string &moduleName,
   // order, unlike the Python stub above.
   for (PhTypeInfo *type : *types)
     if (type->isEnum())
-      emitCSharpEnum(out, PhTypeRegistry::getEnumInfoByName(type->getName()));
+      emitCSharpEnum(out, PhTypeRegistry::getEnumInfoByName(type->name()));
 
   for (PhTypeInfo *type : *types)
     if (!type->isEnum())
@@ -1329,8 +1324,8 @@ std::string rustModuleName(const std::string &moduleName) {
 }
 
 std::string rustModuleOf(const PhTypeInfo *type) {
-  PhModuleInfo *module = type ? type->getModule() : nullptr;
-  return module ? rustModuleName(module->getName()) : std::string();
+  PhModuleInfo *module = type ? type->module() : nullptr;
+  return module ? rustModuleName(module->name()) : std::string();
 }
 
 // Fully qualified from the crate root, so nothing in a generated file depends
@@ -1349,12 +1344,12 @@ std::string rustQualified(const PhTypeInfo *type) {
   // is the one type whose path is not derived from its module. Everything
   // reaches it -- a method answering with a bare Object is common -- and naming
   // a type that was never emitted does not compile.
-  if (type->getName() == "Object")
+  if (type->name() == "Object")
     return "::phantom::PhObject";
   const std::string module = rustModuleOf(type);
-  return module.empty() ? g_rustRoot + "::" + rustTypeName(type->getName())
-                        : g_rustRoot + "::" + module +
-                              "::" + rustTypeName(type->getName());
+  return module.empty()
+             ? g_rustRoot + "::" + rustTypeName(type->name())
+             : g_rustRoot + "::" + module + "::" + rustTypeName(type->name());
 }
 
 bool rustDerivesFromObject(const PhTypeInfo *type) {
@@ -1370,10 +1365,10 @@ bool rustDerivesFromObject(const PhTypeInfo *type) {
 const PhTypeInfo *rustBaseOf(const PhTypeInfo *type) {
   if (!type)
     return nullptr;
-  for (const PhBaseClassInfo &info : type->getBaseClasses())
-    if (info.getType() && isEmittableName(info.getType()->getName()) &&
-        info.getType()->getName() != "Object")
-      return info.getType();
+  for (const PhBaseClassInfo &info : type->baseClasses())
+    if (info.type() && isEmittableName(info.type()->name()) &&
+        info.type()->name() != "Object")
+      return info.type();
   return nullptr;
 }
 
@@ -1404,7 +1399,7 @@ RustType rustType(PhTypeInfo *type) {
 
   if (!type)
     return {"::phantom::Value"};
-  const std::string &name = type->getName();
+  const std::string &name = type->name();
   if (auto it = primitives.find(name); it != primitives.end())
     return {it->second};
   if (name == "void")
@@ -1446,10 +1441,10 @@ std::string rustRead(const RustType &type, const std::string &expression) {
 // that can tell them apart is the type id. Reflection reports both as a type
 // this file would otherwise call Value.
 RustType rustReturnOf(const PhMethodInfo &method) {
-  const std::type_info *id = method.getReturnTypeId();
+  const std::type_info *id = method.returnTypeId();
   if (!id || *id == typeid(void))
     return {"()", false, true};
-  return rustType(method.getReturnType());
+  return rustType(method.returnType());
 }
 
 std::string rustReturnType(const RustType &type) {
@@ -1477,21 +1472,21 @@ std::string rustParameterValue(const RustType &type, const std::string &name) {
 }
 
 void emitRustEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
-  if (!enumInfo || !isEmittableName(enumInfo->getName()))
+  if (!enumInfo || !isEmittableName(enumInfo->name()))
     return;
-  const std::string name = rustTypeName(enumInfo->getName());
+  const std::string name = rustTypeName(enumInfo->name());
 
   std::vector<std::pair<std::string, int64_t>> values;
   std::set<int64_t> seen;
-  for (const auto &value : enumInfo->getValues()) {
-    if (!isEmittableName(value.getName()))
+  for (const auto &value : enumInfo->values()) {
+    if (!isEmittableName(value.name()))
       continue;
     // Two names for one number is legal in C++ and not in Rust: a duplicate
     // discriminant does not compile, and the file is generated -- one enum
     // would take every script in the project with it.
-    if (!seen.insert(value.getValue()).second)
+    if (!seen.insert(value.value()).second)
       continue;
-    values.emplace_back(value.getName(), value.getValue());
+    values.emplace_back(value.name(), value.value());
   }
   if (values.empty())
     return;
@@ -1504,8 +1499,7 @@ void emitRustEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
   out << "}\n";
 
   out << "impl ::phantom::PhMemberType for " << name
-      << " { const PH_TYPE: &'static str = \"" << enumInfo->getName()
-      << "\"; }\n";
+      << " { const PH_TYPE: &'static str = \"" << enumInfo->name() << "\"; }\n";
   out << "impl ::phantom::ToValue for " << name
       << " { fn to_value(&self) -> ::phantom::Value { "
          "::phantom::Value::Int(*self "
@@ -1529,30 +1523,30 @@ void emitRustEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
 // in `#[ph::script(base = X)]` is the engine's name for the base, with nothing
 // stripped or guessed at either end.
 void emitRustHookTrait(std::ostringstream &out, PhTypeInfo *type) {
-  if (!type || !PhScriptType::isAllowedBase(type->getName()))
+  if (!type || !PhScriptType::isAllowedBase(type->name()))
     return;
   const std::vector<PhScriptHookInfo> &hooks =
-      PhScriptType::hooksFor(type->getName());
+      PhScriptType::hooksFor(type->name());
 
-  out << "/// The extension points a script extending " << type->getName()
+  out << "/// The extension points a script extending " << type->name()
       << " may implement.\n";
   out << "///\n/// Every one has a default, except those the engine has no "
          "implementation\n/// for -- those must be written, and the compiler "
          "says so.\n";
-  out << "pub trait " << type->getName() << " {\n";
+  out << "pub trait " << type->name() << " {\n";
   std::set<std::string> emitted;
   for (const PhScriptHookInfo &hook : hooks) {
-    const std::string member = rustMember(hook.signature.getName());
+    const std::string member = rustMember(hook.signature.name());
     if (!emitted.insert(member).second)
       continue;
 
     std::string parameters;
     size_t index = 0;
-    for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
-      const RustType declared = rustType(parameter.getType());
+    for (const PhParameterInfo &parameter : hook.signature.parameters()) {
+      const RustType declared = rustType(parameter.type());
       const std::string parameterName =
-          isEmittableName(parameter.getName())
-              ? rustIdentifier(PhScriptNaming::snakeCase(parameter.getName()))
+          isEmittableName(parameter.name())
+              ? rustIdentifier(PhScriptNaming::snakeCase(parameter.name()))
               : "arg" + std::to_string(index);
       parameters +=
           ", " + parameterName + ": " +
@@ -1580,15 +1574,15 @@ void emitRustHookTrait(std::ostringstream &out, PhTypeInfo *type) {
 }
 
 void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
-  if (!type || !isEmittableName(type->getName()))
+  if (!type || !isEmittableName(type->name()))
     return;
   // PhObject is hand-written in the runtime crate: it is the plumbing
   // everything else stands on and cannot forward its own handle through itself.
-  if (type->getName() == "Object")
+  if (type->name() == "Object")
     return;
 
-  const std::string name = rustTypeName(type->getName());
-  const std::string engineName = type->getName();
+  const std::string name = rustTypeName(type->name());
+  const std::string engineName = type->name();
 
   out << "/// The engine's " << engineName
       << ", generated from its reflection data.\n";
@@ -1627,12 +1621,12 @@ void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
     // obvious name and the useful form under a generated one.
     std::vector<const PhConstructorInfo *> constructors;
     std::set<size_t> arities;
-    for (const PhConstructorInfo &ctor : type->getConstructors())
-      if (arities.insert(ctor.getParameters().size()).second)
+    for (const PhConstructorInfo &ctor : type->constructors())
+      if (arities.insert(ctor.parameters().size()).second)
         constructors.push_back(&ctor);
     std::ranges::sort(
         constructors, std::greater{},
-        [](const PhConstructorInfo *c) { return c->getParameters().size(); });
+        [](const PhConstructorInfo *c) { return c->parameters().size(); });
 
     bool primary = true;
     for (const PhConstructorInfo *ctorPtr : constructors) {
@@ -1641,11 +1635,11 @@ void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
       std::string parameters;
       std::string arguments;
       size_t index = 0;
-      for (const PhParameterInfo &parameter : ctor.getParameters()) {
-        const RustType declared = rustType(parameter.getType());
+      for (const PhParameterInfo &parameter : ctor.parameters()) {
+        const RustType declared = rustType(parameter.type());
         const std::string parameterName =
-            isEmittableName(parameter.getName())
-                ? rustIdentifier(PhScriptNaming::snakeCase(parameter.getName()))
+            isEmittableName(parameter.name())
+                ? rustIdentifier(PhScriptNaming::snakeCase(parameter.name()))
                 : "arg" + std::to_string(index);
         if (!parameters.empty()) {
           parameters += ", ";
@@ -1657,7 +1651,7 @@ void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
       }
       const std::string function =
           primary ? "new"
-                  : "new_with_" + std::to_string(ctor.getParameters().size()) +
+                  : "new_with_" + std::to_string(ctor.parameters().size()) +
                         "_args";
       primary = false;
       out << "\n    pub fn " << function << "(" << parameters
@@ -1674,35 +1668,35 @@ void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
   std::set<std::string> emitted = {"from_object", "as_object", "instance",
                                    "new"};
 
-  for (const PhPropertyInfo &property : type->getProperties()) {
-    if (!isEmittableName(property.getName()))
+  for (const PhPropertyInfo &property : type->properties()) {
+    if (!isEmittableName(property.name()))
       continue;
-    const std::string member = rustMember(property.getName());
+    const std::string member = rustMember(property.name());
     if (!emitted.insert(member).second)
       continue;
 
-    const RustType declared = rustType(property.getType());
+    const RustType declared = rustType(property.type());
     out << "\n    pub fn " << member << "(&self) -> "
         << rustReturnType(declared) << " {\n        "
-        << rustRead(declared, "self.0.get(\"" + property.getName() + "\")")
+        << rustRead(declared, "self.0.get(\"" + property.name() + "\")")
         << "\n    }\n";
     if (!property.isReadOnly()) {
       const std::string setter =
-          "set_" + PhScriptNaming::snakeCase(property.getName());
+          "set_" + PhScriptNaming::snakeCase(property.name());
       if (emitted.insert(rustIdentifier(setter)).second) {
         out << "    pub fn " << rustIdentifier(setter)
             << "(&self, value: " << rustParameterType(declared)
             << ") -> bool {\n";
-        out << "        self.0.set(\"" << property.getName() << "\", "
+        out << "        self.0.set(\"" << property.name() << "\", "
             << rustParameterValue(declared, "value") << ")\n    }\n";
       }
     }
   }
 
-  for (const PhMethodInfo &method : type->getMethods()) {
-    if (!isEmittableName(method.getName()))
+  for (const PhMethodInfo &method : type->methods()) {
+    if (!isEmittableName(method.name()))
       continue;
-    const std::string member = rustMember(method.getName());
+    const std::string member = rustMember(method.name());
     if (!emitted.insert(member).second)
       continue;
 
@@ -1710,11 +1704,11 @@ void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
     std::string parameters;
     std::string arguments;
     size_t index = 0;
-    for (const PhParameterInfo &parameter : method.getParameters()) {
-      const RustType declared = rustType(parameter.getType());
+    for (const PhParameterInfo &parameter : method.parameters()) {
+      const RustType declared = rustType(parameter.type());
       const std::string parameterName =
-          isEmittableName(parameter.getName())
-              ? rustIdentifier(PhScriptNaming::snakeCase(parameter.getName()))
+          isEmittableName(parameter.name())
+              ? rustIdentifier(PhScriptNaming::snakeCase(parameter.name()))
               : "arg" + std::to_string(index);
       parameters += ", " + parameterName + ": " + rustParameterType(declared);
       arguments += (arguments.empty() ? "" : ", ") +
@@ -1723,25 +1717,25 @@ void emitRustClass(std::ostringstream &out, PhTypeInfo *type) {
     }
 
     const std::string call =
-        "self.0.call(\"" + method.getName() + "\", &[" + arguments + "])";
+        "self.0.call(\"" + method.name() + "\", &[" + arguments + "])";
     out << "\n    pub fn " << member << "(&self" << parameters << ") -> "
         << rustReturnType(returns) << " {\n        " << rustRead(returns, call)
         << "\n    }\n";
   }
 
   // The signals: `let heard = scenes.opened().connect(|e| ...);`.
-  for (const PhSignalInfo &signal : type->getSignals()) {
-    if (!isEmittableName(signal.getName()))
+  for (const PhSignalInfo &signal : type->signalInfos()) {
+    if (!isEmittableName(signal.name()))
       continue;
-    const std::string member = rustMember(signal.getName());
+    const std::string member = rustMember(signal.name());
     if (!emitted.insert(member).second)
       continue;
-    const std::string event = signal.getEventType()
-                                  ? rustQualified(signal.getEventType())
+    const std::string event = signal.eventType()
+                                  ? rustQualified(signal.eventType())
                                   : "::phantom::Value";
     out << "\n    pub fn " << member << "(&self) -> ::phantom::Signal<" << event
         << "> {\n        ::phantom::Signal::new(self.0.clone(), \""
-        << signal.getName() << "\")\n    }\n";
+        << signal.name() << "\")\n    }\n";
   }
 
   out << "}\n\n";
@@ -1797,7 +1791,7 @@ std::string rustModule(const std::string &moduleName,
 
   for (PhTypeInfo *type : *types)
     if (type->isEnum())
-      emitRustEnum(out, PhTypeRegistry::getEnumInfoByName(type->getName()));
+      emitRustEnum(out, PhTypeRegistry::getEnumInfoByName(type->name()));
 
   for (PhTypeInfo *type : *types)
     if (!type->isEnum())

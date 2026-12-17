@@ -158,7 +158,7 @@ bool PhMediaPlayback::setSource(PhRef<PhResource> source) {
   return true;
 }
 
-PhRef<PhResource> PhMediaPlayback::getSource() const {
+PhRef<PhResource> PhMediaPlayback::source() const {
   return _impl->source.shared();
 }
 
@@ -197,7 +197,7 @@ bool PhMediaPlayback::isSourceType(const std::string &typeName) {
 }
 
 std::string PhMediaPlayback::sourceChoices() {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     return {};
   std::string choices;

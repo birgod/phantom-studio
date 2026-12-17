@@ -74,10 +74,10 @@ struct PhEnvironmentMap::Impl {
 };
 
 bool PhEnvironmentMap::Impl::ensureResources() {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   if (!sampler) {
     auto smp = device->newSampler();
@@ -223,21 +223,21 @@ bool PhEnvironmentMap::update(PhTextureResource &source,
   if (!_impl->ensureResources())
     return false;
 
-  PhGpuTexture *sourceTexture = source.getGpuTexture();
-  PhGpuSampler *sourceSampler = source.getGpuSampler();
+  PhGpuTexture *sourceTexture = source.gpuTexture();
+  PhGpuSampler *sourceSampler = source.gpuSampler();
   if (!sourceTexture || !sourceSampler)
     return false;
 
   const bool sourceChanged = _impl->convolvedSource != &source ||
-                             _impl->convolvedVersion != source.getVersion() ||
+                             _impl->convolvedVersion != source.version() ||
                              _impl->convolvedLayout != layout;
   if (!_impl->dirty && !sourceChanged)
     return true;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto cb = gs->getDevice()->acquireCommandBuffer();
+  auto cb = gs->device()->acquireCommandBuffer();
   if (!cb || !cb->isValid())
     return false;
 
@@ -274,7 +274,7 @@ bool PhEnvironmentMap::update(PhTextureResource &source,
 
   _impl->dirty = false;
   _impl->convolvedSource = &source;
-  _impl->convolvedVersion = source.getVersion();
+  _impl->convolvedVersion = source.version();
   _impl->convolvedLayout = layout;
   return true;
 }

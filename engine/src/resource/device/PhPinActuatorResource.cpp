@@ -37,7 +37,7 @@ struct PhPinActuatorResource::Impl {
     // Said, because a servo that does not move looks exactly like wiring that
     // is wrong.
     PH_LOG_WARN("actuator: '{}' could not claim pin {} of its header",
-                owner->getName(), pin);
+                owner->name(), pin);
   }
 
   void releaseLocked() {
@@ -79,7 +79,7 @@ PhPinActuatorResource::~PhPinActuatorResource() {
   _impl->actuator->setHandler(nullptr);
 }
 
-PhRef<PhSensorSourceResource> PhPinActuatorResource::getHeader() const {
+PhRef<PhSensorSourceResource> PhPinActuatorResource::header() const {
   return _impl->header.shared();
 }
 
@@ -103,7 +103,7 @@ void PhPinActuatorResource::setHeader(PhRef<PhSensorSourceResource> header) {
   notifyPropertyChanged("header");
 }
 
-int PhPinActuatorResource::getPin() const {
+int PhPinActuatorResource::pin() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->pin;
 }
@@ -123,7 +123,7 @@ void PhPinActuatorResource::setPin(int pin) {
   notifyPropertyChanged("pin");
 }
 
-std::string PhPinActuatorResource::getPinListStr() const {
+std::string PhPinActuatorResource::pinListStr() const {
   auto *header = _impl->header.get();
   auto pins = header ? header->findService<PhPinAccess>() : nullptr;
   return pins ? phPinListStr(pins->pins(), needsPwm()) : std::string{};
@@ -210,15 +210,13 @@ PhServoResource::~PhServoResource() { releasePin(); }
     notifyPropertyChanged(name);                                               \
   }
 
-PH_SERVO_SETTING(float, getMinAngle, setMinAngle, minAngle, "minAngle",
+PH_SERVO_SETTING(float, minAngle, setMinAngle, minAngle, "minAngle",
                  (updateRange(), reapply()))
-PH_SERVO_SETTING(float, getMaxAngle, setMaxAngle, maxAngle, "maxAngle",
+PH_SERVO_SETTING(float, maxAngle, setMaxAngle, maxAngle, "maxAngle",
                  (updateRange(), reapply()))
-PH_SERVO_SETTING(float, getMinPulse, setMinPulse, minPulse, "minPulse",
-                 reapply())
-PH_SERVO_SETTING(float, getMaxPulse, setMaxPulse, maxPulse, "maxPulse",
-                 reapply())
-PH_SERVO_SETTING(int, getFrequency, setFrequency, frequency, "frequency",
+PH_SERVO_SETTING(float, minPulse, setMinPulse, minPulse, "minPulse", reapply())
+PH_SERVO_SETTING(float, maxPulse, setMaxPulse, maxPulse, "maxPulse", reapply())
+PH_SERVO_SETTING(int, frequency, setFrequency, frequency, "frequency",
                  reclaim())
 
 #undef PH_SERVO_SETTING
@@ -235,7 +233,7 @@ void PhServoResource::updateRange() {
 
 bool PhServoResource::claim(PhPinAccess &pins, int pin) {
   PhPwmConfig config;
-  config.frequencyHz = getFrequency();
+  config.frequencyHz = frequency();
   config.duty = 0.0f; // no pulses until the first command: no jump on load
   return pins.acquirePwm(pin, config);
 }
@@ -272,7 +270,7 @@ PhPwmOutputResource::PhPwmOutputResource()
 
 PhPwmOutputResource::~PhPwmOutputResource() { releasePin(); }
 
-int PhPwmOutputResource::getFrequency() const { return _frequency; }
+int PhPwmOutputResource::frequency() const { return _frequency; }
 
 void PhPwmOutputResource::setFrequency(int hz) {
   if (_frequency.exchange(hz) == hz)
@@ -305,7 +303,7 @@ PhDigitalOutputResource::PhDigitalOutputResource()
 
 PhDigitalOutputResource::~PhDigitalOutputResource() { releasePin(); }
 
-bool PhDigitalOutputResource::getActiveLow() const { return _activeLow; }
+bool PhDigitalOutputResource::activeLow() const { return _activeLow; }
 
 void PhDigitalOutputResource::setActiveLow(bool activeLow) {
   if (_activeLow.exchange(activeLow) == activeLow)
@@ -346,18 +344,18 @@ PhType<Device> registerPinActuator(const char *name) {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .method("getPinListStr", static_cast<std::string (Device::*)() const>(
-                                   &Device::getPinListStr))
+      .method("pinListStr",
+              static_cast<std::string (Device::*)() const>(&Device::pinListStr))
       .property("header",
                 static_cast<PhRef<PhSensorSourceResource> (Device::*)() const>(
-                    &Device::getHeader),
+                    &Device::header),
                 static_cast<void (Device::*)(PhRef<PhSensorSourceResource>)>(
                     &Device::setHeader))
       .meta(PhMeta::Description,
             "The pin header it is wired to: a device that offers pins.")
-      .property("pin", static_cast<int (Device::*)() const>(&Device::getPin),
+      .property("pin", static_cast<int (Device::*)() const>(&Device::pin),
                 static_cast<void (Device::*)(int)>(&Device::setPin))
-      .meta("options_method", "getPinListStr");
+      .meta("options_method", "pinListStr");
 }
 
 } // namespace
@@ -370,32 +368,32 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device");
 
   registerPinActuator<PhServoResource>("ServoResource")
-      .property("minAngle", &PhServoResource::getMinAngle,
+      .property("minAngle", &PhServoResource::minAngle,
                 &PhServoResource::setMinAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description, "One end of the travel, in degrees.")
-      .property("maxAngle", &PhServoResource::getMaxAngle,
+      .property("maxAngle", &PhServoResource::maxAngle,
                 &PhServoResource::setMaxAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description, "The other end of the travel, in degrees.")
-      .property("minPulse", &PhServoResource::getMinPulse,
+      .property("minPulse", &PhServoResource::minPulse,
                 &PhServoResource::setMinPulse)
       .meta(PhMeta::Description,
             "Pulse width at minAngle, in microseconds (500 for most).")
-      .property("maxPulse", &PhServoResource::getMaxPulse,
+      .property("maxPulse", &PhServoResource::maxPulse,
                 &PhServoResource::setMaxPulse)
       .meta(PhMeta::Description,
             "Pulse width at maxAngle, in microseconds (2500 for most).")
-      .property("frequency", &PhServoResource::getFrequency,
+      .property("frequency", &PhServoResource::frequency,
                 &PhServoResource::setFrequency)
       .meta(PhMeta::Description, "Pulse rate in Hz (50 for analog servos).");
 
   registerPinActuator<PhPwmOutputResource>("PwmOutputResource")
-      .property("frequency", &PhPwmOutputResource::getFrequency,
+      .property("frequency", &PhPwmOutputResource::frequency,
                 &PhPwmOutputResource::setFrequency);
 
   registerPinActuator<PhDigitalOutputResource>("DigitalOutputResource")
-      .property("activeLow", &PhDigitalOutputResource::getActiveLow,
+      .property("activeLow", &PhDigitalOutputResource::activeLow,
                 &PhDigitalOutputResource::setActiveLow)
       .meta(PhMeta::Description,
             "On drives the line low: a load wired to the supply through it.");

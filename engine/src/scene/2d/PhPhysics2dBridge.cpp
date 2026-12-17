@@ -109,7 +109,7 @@ struct PhPhysics2dBridge::Impl {
 
   // The body a node belongs to, walking up: its id, or empty for the world.
   static std::string bodyAbove(const Gathered &g, PhNode2d *node) {
-    for (PhNode2d *n = node; n; n = n->getParent())
+    for (PhNode2d *n = node; n; n = n->parent())
       if (auto it = g.bodyOf.find(n); it != g.bodyOf.end())
         return it->second;
     return {};
@@ -136,23 +136,23 @@ struct PhPhysics2dBridge::Impl {
     if (owner == node) {
       g.snapshot.bodies.emplace_back();
       body = &g.snapshot.bodies.back();
-      body->id = node->getId();
+      body->id = node->id();
       body->position = PhPhysicsComponent2d::worldPositionOf(*node);
       body->angle = PhPhysicsComponent2d::worldAngleOf(*node);
       Body entry;
       entry.node = PhRef<PhNode2d>(node);
       entry.component = rigid;
       if (rigid) {
-        body->motion = rigid->getMotion();
-        body->linearVelocity = rigid->getLinearVelocity();
-        body->angularVelocity = rigid->getAngularVelocity() * kRadians;
-        body->linearDamping = rigid->getLinearDamping();
-        body->angularDamping = rigid->getAngularDamping();
-        body->gravityScale = rigid->getGravityScale();
-        body->mass = rigid->getMass();
-        body->fixedRotation = rigid->getFixedRotation();
-        body->bullet = rigid->getBullet();
-        body->sleepEnabled = rigid->getSleepEnabled();
+        body->motion = rigid->motion();
+        body->linearVelocity = rigid->linearVelocity();
+        body->angularVelocity = rigid->angularVelocity() * kRadians;
+        body->linearDamping = rigid->linearDamping();
+        body->angularDamping = rigid->angularDamping();
+        body->gravityScale = rigid->gravityScale();
+        body->mass = rigid->mass();
+        body->fixedRotation = rigid->fixedRotation();
+        body->bullet = rigid->bullet();
+        body->sleepEnabled = rigid->sleepEnabled();
         PhHash::combine(g.signature, rigid->physicsVersion());
       } else {
         body->motion = PhBody2dMotion::Static;
@@ -172,19 +172,19 @@ struct PhPhysics2dBridge::Impl {
       hashNode(g.signature, *node);
       body = nullptr;
       for (auto &b : g.snapshot.bodies)
-        if (b.id == owner->getId())
+        if (b.id == owner->id())
           body = &b;
     }
 
     if (body && hasCollider) {
       const PhMatrix4f toBody =
           frameMatrix(body->position, body->angle).inverse() *
-          node->getWorldMatrix();
+          node->worldMatrix();
       for (auto *collider : colliders) {
         if (!collider->isEnabled())
           continue;
         body->shapes.push_back(collider->describe(toBody));
-        hashString(g.signature, collider->getId());
+        hashString(g.signature, collider->id());
         PhHash::combine(g.signature, collider->physicsVersion());
       }
     }
@@ -192,12 +192,12 @@ struct PhPhysics2dBridge::Impl {
     for (auto *joint : node->getComponents<PhJointComponent2d>())
       if (joint->isEnabled()) {
         g.joints.emplace_back(node, joint);
-        hashString(g.signature, joint->getId());
+        hashString(g.signature, joint->id());
         PhHash::combine(g.signature, joint->physicsVersion());
-        hashString(g.signature, joint->getConnected().getId());
+        hashString(g.signature, joint->connected().id());
       }
 
-    for (auto *child : node->getChildren())
+    for (auto *child : node->children())
       gather(child, owner, g);
   }
 
@@ -206,7 +206,7 @@ struct PhPhysics2dBridge::Impl {
       const std::string a = bodyAbove(g, node);
       if (a.empty() || !g.bodies.contains(a))
         continue;
-      PhNode2d *connected = joint->getConnected().get();
+      PhNode2d *connected = joint->connected().get();
       const std::string b = connected ? bodyAbove(g, connected) : std::string();
       if (a == b)
         continue;
@@ -216,19 +216,18 @@ struct PhPhysics2dBridge::Impl {
       const float angA = PhPhysicsComponent2d::worldAngleOf(*bodyA.node);
 
       PhPhysics2dJoint desc;
-      desc.id = joint->getId();
-      desc.type = joint->getType();
+      desc.id = joint->id();
+      desc.type = joint->type();
       desc.bodyA = a;
       desc.bodyB = b;
-      const PhVector2f anchor =
-          apply(node->getWorldMatrix(), joint->getAnchor());
+      const PhVector2f anchor = apply(node->worldMatrix(), joint->anchor());
       const float axis = PhPhysicsComponent2d::worldAngleOf(*node) +
-                         joint->getAxisAngle() * kRadians;
+                         joint->axisAngle() * kRadians;
       PhVector2f other = anchor;
       if (desc.type == PhJoint2dType::Distance)
-        other = connected ? apply(connected->getWorldMatrix(),
-                                  joint->getConnectedAnchor())
-                          : joint->getConnectedAnchor();
+        other = connected
+                    ? apply(connected->worldMatrix(), joint->connectedAnchor())
+                    : joint->connectedAnchor();
       desc.frameA = frameIn(posA, angA, anchor, axis);
       if (b.empty()) {
         desc.frameB = {other, axis};
@@ -238,31 +237,30 @@ struct PhPhysics2dBridge::Impl {
             PhPhysicsComponent2d::worldPositionOf(*bodyB.node),
             PhPhysicsComponent2d::worldAngleOf(*bodyB.node), other, axis);
       }
-      desc.collideConnected = joint->getCollideConnected();
+      desc.collideConnected = joint->collideConnected();
       const bool angular = desc.type == PhJoint2dType::Revolute;
       const float unit = angular ? kRadians : 1.0f;
-      desc.enableLimit = joint->getEnableLimit();
-      desc.lower = joint->getLower() * unit;
-      desc.upper = joint->getUpper() * unit;
-      desc.enableMotor = joint->getEnableMotor();
+      desc.enableLimit = joint->enableLimit();
+      desc.lower = joint->lower() * unit;
+      desc.upper = joint->upper() * unit;
+      desc.enableMotor = joint->enableMotor();
       desc.motorSpeed =
-          joint->getMotorSpeed() *
+          joint->motorSpeed() *
           (angular || desc.type == PhJoint2dType::Wheel ? kRadians : 1.0f);
-      desc.maxMotorForce = joint->getMaxMotorForce();
-      desc.enableSpring = joint->getEnableSpring();
-      desc.hertz = joint->getHertz();
-      desc.dampingRatio = joint->getDampingRatio();
-      desc.length =
-          joint->getLength() > 0.0f
-              ? joint->getLength()
-              : std::hypot(other.x() - anchor.x(), other.y() - anchor.y());
+      desc.maxMotorForce = joint->maxMotorForce();
+      desc.enableSpring = joint->enableSpring();
+      desc.hertz = joint->hertz();
+      desc.dampingRatio = joint->dampingRatio();
+      desc.length = joint->length() > 0.0f ? joint->length()
+                                           : std::hypot(other.x() - anchor.x(),
+                                                        other.y() - anchor.y());
       g.snapshot.joints.push_back(std::move(desc));
     }
   }
 
   Gathered gatherAll() {
     Gathered g;
-    if (auto *root = scene.getRootNode())
+    if (auto *root = scene.rootNode())
       gather(root, nullptr, g);
     resolveJoints(g);
     PhHash::combine(g.signature, g.snapshot.bodies.size());
@@ -303,10 +301,10 @@ struct PhPhysics2dBridge::Impl {
     if (!world) {
       PhPhysics2dWorldDesc desc;
       if (g.settings) {
-        desc.gravity = g.settings->getGravity();
-        desc.subSteps = g.settings->getSubSteps();
+        desc.gravity = g.settings->gravity();
+        desc.subSteps = g.settings->subSteps();
       }
-      world = phCreate2dWorld(g.settings ? g.settings->getProviderName() : "",
+      world = phCreate2dWorld(g.settings ? g.settings->providerName() : "",
                               desc, &provider);
       if (!world) {
         if (!tried)
@@ -318,7 +316,7 @@ struct PhPhysics2dBridge::Impl {
         return;
       }
     }
-    timeStep = g.settings ? g.settings->getTimeStep() : 1.0f / 60.0f;
+    timeStep = g.settings ? g.settings->timeStep() : 1.0f / 60.0f;
     world->rebuild(snapshot);
     for (auto &[id, body] : bodies)
       if (body.component)
@@ -375,7 +373,7 @@ struct PhPhysics2dBridge::Impl {
       PhNode2d *node = body.node.get();
       if (!node)
         continue;
-      PhNode2d *parent = node->getParent();
+      PhNode2d *parent = node->parent();
       if (parent) {
         node->setPosition(parent->worldToLocal(state.position));
         node->setRotation(
@@ -412,7 +410,7 @@ struct PhPhysics2dBridge::Impl {
             it != bodies.end() && it->second.component)
           it->second.component->addContacts(begin ? 1 : -1);
       std::vector<PhRef<PhComponent2d>> components;
-      for (auto *c : node->getAllComponents())
+      for (auto *c : node->allComponents())
         components.emplace_back(c);
       for (auto &ref : components) {
         auto *c = ref.get();

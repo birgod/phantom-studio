@@ -49,42 +49,41 @@ PhJointComponent2d::~PhJointComponent2d() = default;
     authored(name);                                                            \
   }
 
-PH_JOINT_SETTING(PhJoint2dType, getType, setType, type, "type", )
-PH_JOINT_SETTING(float, getAxisAngle, setAxisAngle, axisAngle, "axisAngle", )
-PH_JOINT_SETTING(bool, getCollideConnected, setCollideConnected,
-                 collideConnected, "collideConnected", )
-PH_JOINT_SETTING(bool, getEnableLimit, setEnableLimit, enableLimit,
+PH_JOINT_SETTING(PhJoint2dType, type, setType, type, "type", )
+PH_JOINT_SETTING(float, axisAngle, setAxisAngle, axisAngle, "axisAngle", )
+PH_JOINT_SETTING(bool, collideConnected, setCollideConnected, collideConnected,
+                 "collideConnected", )
+PH_JOINT_SETTING(bool, enableLimit, setEnableLimit, enableLimit,
                  "enableLimit", )
-PH_JOINT_SETTING(float, getLower, setLower, lower, "lower", )
-PH_JOINT_SETTING(float, getUpper, setUpper, upper, "upper", )
-PH_JOINT_SETTING(bool, getEnableMotor, setEnableMotor, enableMotor,
+PH_JOINT_SETTING(float, lower, setLower, lower, "lower", )
+PH_JOINT_SETTING(float, upper, setUpper, upper, "upper", )
+PH_JOINT_SETTING(bool, enableMotor, setEnableMotor, enableMotor,
                  "enableMotor", )
-PH_JOINT_SETTING(float, getMotorSpeed, setMotorSpeed, motorSpeed,
-                 "motorSpeed", )
-PH_JOINT_SETTING(float, getMaxMotorForce, setMaxMotorForce, maxMotorForce,
+PH_JOINT_SETTING(float, motorSpeed, setMotorSpeed, motorSpeed, "motorSpeed", )
+PH_JOINT_SETTING(float, maxMotorForce, setMaxMotorForce, maxMotorForce,
                  "maxMotorForce", value = std::max(value, 0.0f))
-PH_JOINT_SETTING(bool, getEnableSpring, setEnableSpring, enableSpring,
+PH_JOINT_SETTING(bool, enableSpring, setEnableSpring, enableSpring,
                  "enableSpring", )
-PH_JOINT_SETTING(float, getHertz, setHertz, hertz, "hertz",
+PH_JOINT_SETTING(float, hertz, setHertz, hertz, "hertz",
                  value = std::max(value, 0.0f))
-PH_JOINT_SETTING(float, getDampingRatio, setDampingRatio, dampingRatio,
+PH_JOINT_SETTING(float, dampingRatio, setDampingRatio, dampingRatio,
                  "dampingRatio", value = std::max(value, 0.0f))
-PH_JOINT_SETTING(float, getLength, setLength, length, "length",
+PH_JOINT_SETTING(float, length, setLength, length, "length",
                  value = std::max(value, 0.0f))
 #undef PH_JOINT_SETTING
 
-PhRef<PhNode2d> PhJointComponent2d::getConnected() const {
+PhRef<PhNode2d> PhJointComponent2d::connected() const {
   return _impl->connected;
 }
 
 void PhJointComponent2d::setConnected(PhRef<PhNode2d> node) {
-  if (_impl->connected.getId() == node.getId())
+  if (_impl->connected.id() == node.id())
     return;
   _impl->connected = std::move(node);
   authored("connected");
 }
 
-PhVector2f PhJointComponent2d::getAnchor() const { return _impl->anchor; }
+PhVector2f PhJointComponent2d::anchor() const { return _impl->anchor; }
 void PhJointComponent2d::setAnchor(const PhVector2f &anchor) {
   if (_impl->anchor == anchor)
     return;
@@ -92,7 +91,7 @@ void PhJointComponent2d::setAnchor(const PhVector2f &anchor) {
   authored("anchor");
 }
 
-PhVector2f PhJointComponent2d::getConnectedAnchor() const {
+PhVector2f PhJointComponent2d::connectedAnchor() const {
   return _impl->connectedAnchor;
 }
 void PhJointComponent2d::setConnectedAnchor(const PhVector2f &anchor) {
@@ -103,10 +102,10 @@ void PhJointComponent2d::setConnectedAnchor(const PhVector2f &anchor) {
 }
 
 void PhJointComponent2d::drawGizmo(const PhGizmo2dContext &context) {
-  auto *node = getNode();
+  auto *node = this->node();
   if (!node)
     return;
-  const PhVector2f anchor = apply(node->getWorldMatrix(), _impl->anchor);
+  const PhVector2f anchor = apply(node->worldMatrix(), _impl->anchor);
   const PhColor color(0.3f, 0.75f, 1.0f, context.selected ? 1.0f : 0.7f);
   const float r = 5.0f * context.worldPerPixel;
   std::vector<PhVector3f> ring;
@@ -120,7 +119,7 @@ void PhJointComponent2d::drawGizmo(const PhGizmo2dContext &context) {
   PhVector2f to = _impl->connectedAnchor;
   if (auto *other = _impl->connected.get())
     to = _impl->type == PhJoint2dType::Distance
-             ? apply(other->getWorldMatrix(), _impl->connectedAnchor)
+             ? apply(other->worldMatrix(), _impl->connectedAnchor)
              : worldPositionOf(*other);
   else if (_impl->type != PhJoint2dType::Distance)
     return;
@@ -145,60 +144,60 @@ PH_REGISTRATION {
       .property(
           "type",
           [](const PhJointComponent2d &c) {
-            return static_cast<int>(c.getType());
+            return static_cast<int>(c.type());
           },
           [](PhJointComponent2d &c, int v) {
             c.setType(static_cast<PhJoint2dType>(v));
           })
       .meta(PhMeta::Enum, "Joint2dType")
-      .property("connected", &PhJointComponent2d::getConnected,
+      .property("connected", &PhJointComponent2d::connected,
                 &PhJointComponent2d::setConnected)
       .meta(PhMeta::Description,
             "The node whose body it joins to; none is the world")
-      .property("anchor", &PhJointComponent2d::getAnchor,
+      .property("anchor", &PhJointComponent2d::anchor,
                 &PhJointComponent2d::setAnchor)
       .meta(PhMeta::Description, "Where the joint is, in this node's frame")
-      .property("connectedAnchor", &PhJointComponent2d::getConnectedAnchor,
+      .property("connectedAnchor", &PhJointComponent2d::connectedAnchor,
                 &PhJointComponent2d::setConnectedAnchor)
       .meta(PhMeta::Description,
             "Distance: the other end, in the connected node's frame (the "
             "world's with none)")
-      .property("axisAngle", &PhJointComponent2d::getAxisAngle,
+      .property("axisAngle", &PhJointComponent2d::axisAngle,
                 &PhJointComponent2d::setAxisAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Prismatic, Wheel: the axis, degrees from the node's x")
-      .property("collideConnected", &PhJointComponent2d::getCollideConnected,
+      .property("collideConnected", &PhJointComponent2d::collideConnected,
                 &PhJointComponent2d::setCollideConnected)
-      .property("enableLimit", &PhJointComponent2d::getEnableLimit,
+      .property("enableLimit", &PhJointComponent2d::enableLimit,
                 &PhJointComponent2d::setEnableLimit)
-      .property("lower", &PhJointComponent2d::getLower,
+      .property("lower", &PhJointComponent2d::lower,
                 &PhJointComponent2d::setLower)
       .meta(PhMeta::Description,
             "Degrees (Revolute) or world units (Prismatic, Wheel, Distance)")
-      .property("upper", &PhJointComponent2d::getUpper,
+      .property("upper", &PhJointComponent2d::upper,
                 &PhJointComponent2d::setUpper)
-      .property("enableMotor", &PhJointComponent2d::getEnableMotor,
+      .property("enableMotor", &PhJointComponent2d::enableMotor,
                 &PhJointComponent2d::setEnableMotor)
-      .property("motorSpeed", &PhJointComponent2d::getMotorSpeed,
+      .property("motorSpeed", &PhJointComponent2d::motorSpeed,
                 &PhJointComponent2d::setMotorSpeed)
       .meta(PhMeta::Description, "Degrees or world units per second")
-      .property("maxMotorForce", &PhJointComponent2d::getMaxMotorForce,
+      .property("maxMotorForce", &PhJointComponent2d::maxMotorForce,
                 &PhJointComponent2d::setMaxMotorForce)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Torque (Revolute, Wheel) or force (Prismatic, Distance)")
-      .property("enableSpring", &PhJointComponent2d::getEnableSpring,
+      .property("enableSpring", &PhJointComponent2d::enableSpring,
                 &PhJointComponent2d::setEnableSpring)
-      .property("hertz", &PhJointComponent2d::getHertz,
+      .property("hertz", &PhJointComponent2d::hertz,
                 &PhJointComponent2d::setHertz)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "The spring's stiffness, as its frequency; Weld: zero is rigid")
-      .property("dampingRatio", &PhJointComponent2d::getDampingRatio,
+      .property("dampingRatio", &PhJointComponent2d::dampingRatio,
                 &PhJointComponent2d::setDampingRatio)
       .meta(PhMeta::Min, 0.0)
-      .property("length", &PhJointComponent2d::getLength,
+      .property("length", &PhJointComponent2d::length,
                 &PhJointComponent2d::setLength)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,

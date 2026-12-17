@@ -25,12 +25,12 @@ protected:
   static constexpr int kInputs = 4;
 
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+    server = PhEngine::instance().findSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
     desk = std::make_shared<FakeBackend>("desk", "out");
     rack = std::make_shared<FakeBackend>("rack", "iface");
@@ -42,7 +42,7 @@ protected:
     ASSERT_NE(output, nullptr);
 
     mic = std::make_shared<PhMicrophoneResource>();
-    server->setInputDevices({{mic->getId(), "rack:iface"}});
+    server->setInputDevices({{mic->id(), "rack:iface"}});
   }
 
   void TearDown() override {
@@ -115,7 +115,7 @@ TEST_F(PhAudioInputTest, AnInputComponentIsHeardOnceUnmuted) {
   PhAudioInputLayerComponent *input = component.get();
   node->addComponent(std::move(component));
   input->setInput(PhRef<PhMicrophoneResource>(mic));
-  EXPECT_TRUE(input->getMute())
+  EXPECT_TRUE(input->mute())
       << "a microphone is not put on the speakers by adding a component";
 
   scene.load();
@@ -144,8 +144,7 @@ TEST_F(PhAudioInputTest, AnInputComponentIsHeardOnceUnmuted) {
 
   scene.unload();
   EXPECT_FALSE(input->isOpen());
-  EXPECT_FALSE(server->getInput(mic->getId()).open)
-      << "and the device is let go";
+  EXPECT_FALSE(server->getInput(mic->id()).open) << "and the device is let go";
 }
 
 TEST_F(PhAudioInputTest, AnInputGoesToTheBusItNames) {

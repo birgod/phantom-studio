@@ -102,7 +102,7 @@ void PhVoxelGrid::vote(const PhPointCloud &cloud,
                        const std::vector<int16_t> &labels,
                        const PhMatrix4f &cloudToGrid) {
   const Eigen::Matrix4f m = cloudToGrid.toEigen();
-  const uint32_t n = std::min<uint32_t>(cloud.getPointCount(),
+  const uint32_t n = std::min<uint32_t>(cloud.pointCount(),
                                         static_cast<uint32_t>(labels.size()));
   for (uint32_t i = 0; i < n; ++i) {
     PhVector3f p;
@@ -123,7 +123,7 @@ int PhVoxelGrid::labelAt(const PhVector3i &index) const {
 
 void PhVoxelGrid::insert(const PhPointCloud &cloud,
                          const PhMatrix4f &cloudToGrid) {
-  const uint32_t count = cloud.getPointCount();
+  const uint32_t count = cloud.pointCount();
   const bool moved = !cloudToGrid.isIdentity();
   const auto place = [&](const PhVector3f &p) {
     if (!moved)
@@ -137,7 +137,7 @@ void PhVoxelGrid::insert(const PhPointCloud &cloud,
   _voxels.reserve(_voxels.size() + count / 4);
   if (cloud.isPacked()) {
     const auto *points = reinterpret_cast<const PhPointCloud::PackedPoint *>(
-        cloud.getPointData().data());
+        cloud.pointData().data());
     for (uint32_t i = 0; i < count; ++i) {
       const auto &p = points[i];
       const PhVector3f at = place(p.position);
@@ -221,8 +221,8 @@ PhPointCloud phVoxelDownsample(const PhPointCloud &cloud, float voxelSize,
   PhVoxelGrid grid(voxelSize);
   grid.insert(cloud);
   PhPointCloud out = grid.toPointCloud(point, minPoints);
-  out.setTimestampNs(cloud.getTimestampNs());
-  out.setFrameId(cloud.getFrameId());
-  out.setSensorToLocal(cloud.getSensorToLocal());
+  out.setTimestampNs(cloud.timestampNs());
+  out.setFrameId(cloud.frameId());
+  out.setSensorToLocal(cloud.sensorToLocal());
   return out;
 }

@@ -30,20 +30,20 @@ public:
   PhJointCouplingComponent3d &
   operator=(const PhJointCouplingComponent3d &) = delete;
 
-  PhRef<PhJointComponent3d> getJointA() const;
+  PhRef<PhJointComponent3d> jointA() const;
   void setJointA(PhRef<PhJointComponent3d> joint);
 
-  PhRef<PhJointComponent3d> getJointB() const;
+  PhRef<PhJointComponent3d> jointB() const;
   void setJointB(PhRef<PhJointComponent3d> joint);
 
   // Polynomial coefficients c0..c4 of qpos[A] = c0 + c1*x + c2*x^2 + ..., where
   // x is qpos[B] measured from B's reference. Only c0/c1 are portable to
   // non-native backends; higher terms are honoured by MuJoCo alone.
-  const std::array<float, 5> &getPolycoef() const;
+  const std::array<float, 5> &polycoef() const;
   void setPolycoef(const std::array<float, 5> &polycoef);
 
   // Backend-specific tuning of how stiffly the coupling is enforced. Ignored
   // by a backend it was not written for.
-  PhRef<PhPhysicsSettingsResource> getSettings() const;
+  PhRef<PhPhysicsSettingsResource> settings() const;
   void setSettings(PhRef<PhPhysicsSettingsResource> settings);
 };

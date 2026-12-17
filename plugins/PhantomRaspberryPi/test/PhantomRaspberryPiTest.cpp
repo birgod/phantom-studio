@@ -27,7 +27,7 @@ const PhPinInfo *findPin(const std::vector<PhPinInfo> &pins, int bcm) {
 TEST(PhRaspberryPiHeaderResource, IsANewPinHeaderAsset) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("RaspberryPiHeaderResource");
   ASSERT_NE(type, nullptr);
-  EXPECT_EQ(type->getConstructorCount(), 1u);
+  EXPECT_EQ(type->constructorCount(), 1u);
 }
 
 TEST(PhRaspberryPiHeaderResource, ExposesHeaderPins) {
@@ -96,12 +96,12 @@ TEST(PhRaspberryPiHeaderResource, BlinksLedThroughNodeStack) {
       << "could not acquire pin " << pin;
 
   for (int i = 0; i < 6; ++i) {
-    node.getInputs()[0]->setValue(PhVariant(i % 2 == 0));
+    node.inputs()[0]->setValue(PhVariant(i % 2 == 0));
     node.process();
     std::this_thread::sleep_for(std::chrono::milliseconds(250));
   }
   // Leave the LED off.
-  node.getInputs()[0]->setValue(PhVariant(false));
+  node.inputs()[0]->setValue(PhVariant(false));
   node.process();
 
   node.stopNode();

@@ -467,17 +467,15 @@ namespace {
 class PhOpticalFlowFixture : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+    server = PhEngine::instance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
     // The plugin's ways, if it is here, go: these tests choose their own.
     for (const std::string &name :
@@ -563,26 +561,26 @@ TEST_F(PhOpticalFlowFixture, AnAssetFollowsACamerasPicture) {
     camera->show(textured(64, 48, std::fmod(shift, 5.0f), 0.0f));
     const auto frame = data->latest();
     return frame && frame->image;
-  })) << flow->getStatus().message;
+  })) << flow->status().message;
   const auto made = data->latest()->image;
   EXPECT_EQ(made->format(), PhPixelFormat::RG32F);
   EXPECT_EQ(made->width(), 64);
   ASSERT_TRUE(waitFor([&] { return shown->latest() != nullptr; }));
   EXPECT_EQ(shown->latest()->image->format(), PhPixelFormat::RGB8);
   EXPECT_TRUE(waitFor([&] {
-    return flow->getStatus().message.find("Fake Shift at 64x48") !=
+    return flow->status().message.find("Fake Shift at 64x48") !=
            std::string::npos;
-  })) << flow->getStatus().message;
+  })) << flow->status().message;
   EXPECT_TRUE(flow->isStreaming());
 
   // A way that needs a model says so.
   flow->setMethod("Fake Model");
   EXPECT_TRUE(flow->methodNeedsModel());
   EXPECT_TRUE(waitFor([&] {
-    return flow->getStatus().message.find("needs a model") != std::string::npos;
-  })) << flow->getStatus().message;
+    return flow->status().message.find("needs a model") != std::string::npos;
+  })) << flow->status().message;
   flow->disable();
-  EXPECT_EQ(flow->getStatus(), PhDiagnostic::notInUse());
+  EXPECT_EQ(flow->status(), PhDiagnostic::notInUse());
 }
 
 TEST_F(PhOpticalFlowFixture, ItsSettingsSurviveAnAsset) {
@@ -591,13 +589,13 @@ TEST_F(PhOpticalFlowFixture, ItsSettingsSurviveAnAsset) {
   flow.setQuality(PhFlowQuality::Fine);
   flow.setResolution(120);
   flow.setMaxMotion(0.05f);
-  const auto saved = PhReflectionArchive::save(&flow, flow.getTypeInfo());
+  const auto saved = PhReflectionArchive::save(&flow, flow.typeInfo());
   PhOpticalFlowResource back;
-  ASSERT_TRUE(PhReflectionArchive::load(&back, back.getTypeInfo(), saved));
-  EXPECT_EQ(back.getMethod(), "Fake Shift");
-  EXPECT_EQ(back.getQuality(), PhFlowQuality::Fine);
-  EXPECT_EQ(back.getResolution(), 120);
-  EXPECT_FLOAT_EQ(back.getMaxMotion(), 0.05f);
+  ASSERT_TRUE(PhReflectionArchive::load(&back, back.typeInfo(), saved));
+  EXPECT_EQ(back.method(), "Fake Shift");
+  EXPECT_EQ(back.quality(), PhFlowQuality::Fine);
+  EXPECT_EQ(back.resolution(), 120);
+  EXPECT_FLOAT_EQ(back.maxMotion(), 0.05f);
 }
 
 TEST_F(PhOpticalFlowFixture, TheNodeGivesAFlowFromTheSecondPicture) {

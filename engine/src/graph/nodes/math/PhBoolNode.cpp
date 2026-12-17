@@ -37,8 +37,8 @@ void PhBoolNode::setOperation(Operation operation) {
 }
 
 void PhBoolNode::process() {
-  auto inputs = getInputs();
-  auto outputs = getOutputs();
+  auto inputs = this->inputs();
+  auto outputs = this->outputs();
   if (inputs.size() < 2 || outputs.empty())
     return;
 

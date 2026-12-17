@@ -209,8 +209,8 @@ TEST(PhColorLutResourceTest, LoadsACubeFileAndSurvivesABadOne) {
   resource.load();
   const auto read = resource.table();
   EXPECT_TRUE(read->lut.isValid());
-  EXPECT_EQ(resource.getLutSize(), 2);
-  EXPECT_EQ(resource.getTitle(), "Two");
+  EXPECT_EQ(resource.lutSize(), 2);
+  EXPECT_EQ(resource.title(), "Two");
   EXPECT_NE(read->texture, nullptr);
 
   // A new file replaces the table whole; the one taken before is as it was.

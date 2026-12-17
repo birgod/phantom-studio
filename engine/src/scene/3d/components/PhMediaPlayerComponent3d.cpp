@@ -41,8 +41,8 @@ void PhMediaPlayerComponent3d::setSource(PhRef<PhResource> source) {
     notifyPropertyChanged("source");
 }
 
-PhRef<PhResource> PhMediaPlayerComponent3d::getSource() const {
-  return _impl->playback.getSource();
+PhRef<PhResource> PhMediaPlayerComponent3d::source() const {
+  return _impl->playback.source();
 }
 
 void PhMediaPlayerComponent3d::setSensor(const std::string &name) {
@@ -50,15 +50,15 @@ void PhMediaPlayerComponent3d::setSensor(const std::string &name) {
     notifyPropertyChanged("sensor");
 }
 
-const std::string &PhMediaPlayerComponent3d::getSensor() const {
+const std::string &PhMediaPlayerComponent3d::sensor() const {
   return _impl->playback.sensor();
 }
 
-std::string PhMediaPlayerComponent3d::getSourceChoices() const {
+std::string PhMediaPlayerComponent3d::sourceChoices() const {
   return PhMediaPlayback::sourceChoices();
 }
 
-std::string PhMediaPlayerComponent3d::getSensorChoices() const {
+std::string PhMediaPlayerComponent3d::sensorChoices() const {
   return _impl->playback.sensorChoices();
 }
 
@@ -70,15 +70,13 @@ void PhMediaPlayerComponent3d::setLoop(bool loop) {
   if (_impl->playback.setLoop(loop))
     notifyPropertyChanged("loop");
 }
-bool PhMediaPlayerComponent3d::getLoop() const {
-  return _impl->playback.loop();
-}
+bool PhMediaPlayerComponent3d::loop() const { return _impl->playback.loop(); }
 
 void PhMediaPlayerComponent3d::setVolume(float volume) {
   if (_impl->playback.setVolume(volume))
     notifyPropertyChanged("volume");
 }
-float PhMediaPlayerComponent3d::getVolume() const {
+float PhMediaPlayerComponent3d::volume() const {
   return _impl->playback.volume();
 }
 
@@ -86,7 +84,7 @@ void PhMediaPlayerComponent3d::setAudioBus(const std::string &bus) {
   if (_impl->playback.setAudioBus(bus))
     notifyPropertyChanged("audioBus");
 }
-const std::string &PhMediaPlayerComponent3d::getAudioBus() const {
+const std::string &PhMediaPlayerComponent3d::audioBus() const {
   return _impl->playback.audioBus();
 }
 
@@ -94,9 +92,7 @@ void PhMediaPlayerComponent3d::setMute(bool mute) {
   if (_impl->playback.setMute(mute))
     notifyPropertyChanged("mute");
 }
-bool PhMediaPlayerComponent3d::getMute() const {
-  return _impl->playback.mute();
-}
+bool PhMediaPlayerComponent3d::mute() const { return _impl->playback.mute(); }
 
 void PhMediaPlayerComponent3d::setPlaying(bool playing) {
   _impl->playback.setPlaying(playing);
@@ -112,7 +108,7 @@ void PhMediaPlayerComponent3d::setPlayOnStart(bool playOnStart) {
   _impl->playOnStart = playOnStart;
   notifyPropertyChanged("playOnStart");
 }
-bool PhMediaPlayerComponent3d::getPlayOnStart() const {
+bool PhMediaPlayerComponent3d::playOnStart() const {
   return _impl->playOnStart;
 }
 
@@ -140,7 +136,7 @@ bool PhMediaPlayerComponent3d::hasLiveContent() const {
   // its own has to say so or its frames never reach the viewport -- a camera
   // shows one frame and freezes, a movie plays only while something else in the
   // scene happens to be moving.
-  return _impl->playback.getSource().isValid();
+  return _impl->playback.source().isValid();
 }
 
 bool PhMediaPlayerComponent3d::ensureGpu() {
@@ -149,8 +145,7 @@ bool PhMediaPlayerComponent3d::ensureGpu() {
   if (_impl->quad) {
     // Buffers were not ready last time (no device yet); retry the upload.
     _impl->quad->prepareGpuResources();
-    _impl->gpuReady =
-        _impl->quad->getVertexBuffer() && _impl->quad->getIndexBuffer();
+    _impl->gpuReady = _impl->quad->vertexBuffer() && _impl->quad->indexBuffer();
     return _impl->gpuReady;
   }
 
@@ -165,8 +160,7 @@ bool PhMediaPlayerComponent3d::ensureGpu() {
   _impl->material->setBaseColorMap(
       std::static_pointer_cast<PhTextureResource>(_impl->frameTexture));
 
-  _impl->gpuReady =
-      _impl->quad->getVertexBuffer() && _impl->quad->getIndexBuffer();
+  _impl->gpuReady = _impl->quad->vertexBuffer() && _impl->quad->indexBuffer();
   return _impl->gpuReady;
 }
 
@@ -195,13 +189,12 @@ void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
 
   // No picture yet, so nothing to show: the material would otherwise fall back
   // to white and draw a blank screen where the movie is going to be.
-  PhGpuTexture *picture = _impl->frameTexture->getGpuTexture();
+  PhGpuTexture *picture = _impl->frameTexture->gpuTexture();
   if (!picture || !picture->isValid())
     return;
 
-  auto *node = getNode();
-  const PhMatrix4f model =
-      node ? node->getWorldMatrix() : PhMatrix4f::Identity();
+  auto *node = this->node();
+  const PhMatrix4f model = node ? node->worldMatrix() : PhMatrix4f::Identity();
 
   PhMaterialRenderContext ctx;
   ctx.mvp = context.viewProjection * model;
@@ -209,8 +202,8 @@ void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
   ctx.cameraPosition = context.cameraPosition;
   ctx.sampleCount = context.sampleCount;
 
-  auto *vb = _impl->quad->getVertexBuffer();
-  auto *ib = _impl->quad->getIndexBuffer();
+  auto *vb = _impl->quad->vertexBuffer();
+  auto *ib = _impl->quad->indexBuffer();
   if (!vb || !ib)
     return;
 
@@ -219,7 +212,7 @@ void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
   cb.bindIndexBuffer(*ib, 0, false);
   if (!_impl->material->bind(cb, ctx))
     return;
-  cb.drawIndexed(_impl->quad->getIndexCount(), 1, 0, 0, 0);
+  cb.drawIndexed(_impl->quad->indexCount(), 1, 0, 0, 0);
 }
 
 void PhMediaPlayerComponent3d::onLoad() { _impl->playback.setActive(true); }
@@ -244,14 +237,14 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Media Player")
       .type_meta(PhMeta::PresetCategory, "3D")
-      .method("getSourceChoices", &PhMediaPlayerComponent3d::getSourceChoices)
+      .method("sourceChoices", &PhMediaPlayerComponent3d::sourceChoices)
       .meta(PhMeta::ReadOnly, true)
-      .method("getSensorChoices", &PhMediaPlayerComponent3d::getSensorChoices)
+      .method("sensorChoices", &PhMediaPlayerComponent3d::sensorChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("source", &PhMediaPlayerComponent3d::getSource,
+      .property("source", &PhMediaPlayerComponent3d::source,
                 &PhMediaPlayerComponent3d::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "getSourceChoices")
+      .meta("options_method", "sourceChoices")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
             "with a picture (a webcam, a depth camera).")
@@ -260,11 +253,11 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property(
           "sensor",
-          [](const PhMediaPlayerComponent3d &m) { return m.getSensor(); },
+          [](const PhMediaPlayerComponent3d &m) { return m.sensor(); },
           [](PhMediaPlayerComponent3d &m, const std::string &v) {
             m.setSensor(v);
           })
-      .meta("options_method", "getSensorChoices")
+      .meta("options_method", "sensorChoices")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "
@@ -274,16 +267,16 @@ PH_REGISTRATION {
       .readonly_property("hasPositionedSource",
                          &PhMediaPlayerComponent3d::hasPositionedSource)
       .meta(PhMeta::EditorVisible, false)
-      .property("loop", &PhMediaPlayerComponent3d::getLoop,
+      .property("loop", &PhMediaPlayerComponent3d::loop,
                 &PhMediaPlayerComponent3d::setLoop)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property("volume", &PhMediaPlayerComponent3d::getVolume,
+      .property("volume", &PhMediaPlayerComponent3d::volume,
                 &PhMediaPlayerComponent3d::setVolume)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property("mute", &PhMediaPlayerComponent3d::getMute,
+      .property("mute", &PhMediaPlayerComponent3d::mute,
                 &PhMediaPlayerComponent3d::setMute)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property("audioBus", &PhMediaPlayerComponent3d::getAudioBus,
+      .property("audioBus", &PhMediaPlayerComponent3d::audioBus,
                 &PhMediaPlayerComponent3d::setAudioBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,
@@ -293,7 +286,7 @@ PH_REGISTRATION {
                 &PhMediaPlayerComponent3d::setPlaying)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property("playOnStart", &PhMediaPlayerComponent3d::getPlayOnStart,
+      .property("playOnStart", &PhMediaPlayerComponent3d::playOnStart,
                 &PhMediaPlayerComponent3d::setPlayOnStart)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .readonly_property("duration", &PhMediaPlayerComponent3d::duration)

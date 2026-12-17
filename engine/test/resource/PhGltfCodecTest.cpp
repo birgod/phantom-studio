@@ -477,13 +477,13 @@ TEST(PhGltfWriter, AMeshComesBackAsItWent) {
   ASSERT_TRUE(decode(path, result));
   ASSERT_EQ(result.primitives.size(), 1u);
   const Ph3dDecodeMesh &back = result.primitives[0].mesh;
-  ASSERT_EQ(back.vertices.size(), mesh.getVertexCount());
-  ASSERT_EQ(back.indices.size(), mesh.getIndexCount());
+  ASSERT_EQ(back.vertices.size(), mesh.vertexCount());
+  ASSERT_EQ(back.indices.size(), mesh.indexCount());
 
-  std::vector<PhMesh3d::Vertex> sent(mesh.getVertices().begin(),
-                                     mesh.getVertices().end());
-  std::vector<uint32_t> sentIndices(mesh.getIndexCount());
-  std::memcpy(sentIndices.data(), mesh.getIndexData().data(),
+  std::vector<PhMesh3d::Vertex> sent(mesh.vertices().begin(),
+                                     mesh.vertices().end());
+  std::vector<uint32_t> sentIndices(mesh.indexCount());
+  std::memcpy(sentIndices.data(), mesh.indexData().data(),
               sentIndices.size() * sizeof(uint32_t));
   for (size_t i = 0; i < sent.size(); ++i) {
     EXPECT_TRUE(back.vertices[i].position.isApprox(sent[i].position, 1e-6f));

@@ -17,26 +17,26 @@ public:
   PhAjaInputResource &operator=(const PhAjaInputResource &) = delete;
 
   void setDeviceReference(const std::string &reference);
-  std::string getDeviceReference() const;
-  std::string getDeviceListStr() const;
+  std::string deviceReference() const;
+  std::string deviceListStr() const;
 
   void setChannel(int channel);
-  int getChannel() const;
+  int channel() const;
 
   void setInputSource(const std::string &source);
-  std::string getInputSource() const;
-  std::string getInputSourceOptions() const;
+  std::string inputSource() const;
+  std::string inputSourceOptions() const;
 
   void setVideoFormat(const std::string &format);
-  std::string getVideoFormat() const;
-  std::string getVideoFormatOptions() const;
+  std::string videoFormat() const;
+  std::string videoFormatOptions() const;
 
   void setPixelFormat(const std::string &format);
-  std::string getPixelFormat() const;
-  std::string getPixelFormatOptions() const;
+  std::string pixelFormat() const;
+  std::string pixelFormatOptions() const;
 
   bool isCapturing() const;
-  std::string getSignal() const;
+  std::string signal() const;
   uint64_t frameCount() const;
   PhVideoFrame acquireFrame() const;
   int readAudio(float *out, int frames, int channels);

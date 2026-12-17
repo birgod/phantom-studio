@@ -264,14 +264,14 @@ void PhMcpServer::serveFor(PhMcpHost host) {
   setDispatcher([this](std::function<void()> task) {
     auto done = std::make_shared<std::promise<void>>();
     auto finished = done->get_future();
-    PhEngine::getInstance().post([task = std::move(task), done] {
+    PhEngine::instance().post([task = std::move(task), done] {
       task();
       done->set_value();
     });
     while (finished.wait_for(std::chrono::milliseconds(100)) !=
            std::future_status::ready)
       if (_impl->stopping ||
-          PhEngine::getInstance().getState() == PhEngineState::Stopped)
+          PhEngine::instance().state() == PhEngineState::Stopped)
         throw std::runtime_error("the engine is stopping");
   });
   applySettings();

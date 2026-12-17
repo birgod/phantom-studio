@@ -30,8 +30,8 @@ public:
   // empty, the first with a picture.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSourceChoices() const;
-  std::string getSensorChoices() const;
+  std::string sourceChoices() const;
+  std::string sensorChoices() const;
   bool hasDeviceSource() const;
 
   bool playOnStart() const;

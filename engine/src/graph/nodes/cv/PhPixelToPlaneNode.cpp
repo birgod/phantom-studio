@@ -33,7 +33,7 @@ PhPixelToPlaneNode::PhPixelToPlaneNode() : _impl(std::make_unique<Impl>()) {
 
 PhPixelToPlaneNode::~PhPixelToPlaneNode() = default;
 
-float PhPixelToPlaneNode::getHeight() const { return _impl->height; }
+float PhPixelToPlaneNode::height() const { return _impl->height; }
 
 void PhPixelToPlaneNode::setHeight(float metres) {
   if (_impl->height == metres)
@@ -90,7 +90,7 @@ PH_REGISTRATION {
                  "Where a pixel of a camera's picture lies on a level surface "
                  "of known height: the camera's ray, through its lens, to the "
                  "plane.")
-      .property("height", &PhPixelToPlaneNode::getHeight,
+      .property("height", &PhPixelToPlaneNode::height,
                 &PhPixelToPlaneNode::setHeight)
       .meta(PhMeta::Description,
             "The plane's height (y), in metres, in the frame the camera's "

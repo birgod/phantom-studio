@@ -16,7 +16,7 @@ struct PhLensResource::Impl {
 PhLensResource::PhLensResource() : _impl(std::make_unique<Impl>()) {}
 PhLensResource::~PhLensResource() = default;
 
-PhLensTable PhLensResource::getTable() const {
+PhLensTable PhLensResource::table() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->table;
 }
@@ -54,17 +54,16 @@ PhCameraIntrinsics PhLensResource::intrinsicsAt(float zoom, float focus) const {
     notifyPropertyChanged(name);                                               \
   }
 
-PH_LENS_FIELD(std::vector<PhLensPoint>, getPoints, setPoints, points, setPoints,
+PH_LENS_FIELD(std::vector<PhLensPoint>, points, setPoints, points, setPoints,
               "points")
-PH_LENS_FIELD(std::vector<PhLensCurvePoint>, getFocusDistances,
-              setFocusDistances, focusDistances, setFocusDistances,
-              "focusDistances")
-PH_LENS_FIELD(std::vector<PhLensCurvePoint>, getApertures, setApertures,
-              apertures, setApertures, "apertures")
+PH_LENS_FIELD(std::vector<PhLensCurvePoint>, focusDistances, setFocusDistances,
+              focusDistances, setFocusDistances, "focusDistances")
+PH_LENS_FIELD(std::vector<PhLensCurvePoint>, apertures, setApertures, apertures,
+              setApertures, "apertures")
 
 #undef PH_LENS_FIELD
 
-int PhLensResource::getWidth() const {
+int PhLensResource::width() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->table.width();
 }
@@ -78,7 +77,7 @@ void PhLensResource::setWidth(int width) {
   notifyPropertyChanged("width");
 }
 
-int PhLensResource::getHeight() const {
+int PhLensResource::height() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->table.height();
 }
@@ -92,7 +91,7 @@ void PhLensResource::setHeight(int height) {
   notifyPropertyChanged("height");
 }
 
-PhLensDistortion PhLensResource::getDistortion() const {
+PhLensDistortion PhLensResource::distortion() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->table.distortion();
 }
@@ -138,12 +137,12 @@ bool PhLensResource::addMeasurement(float zoom, float focus,
   return true;
 }
 
-int PhLensResource::getPointCount() const {
+int PhLensResource::pointCount() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->table.points().size());
 }
 
-PhDiagnostic PhLensResource::getStatus() const {
+PhDiagnostic PhLensResource::status() const {
   std::lock_guard lock(_impl->mutex);
   const auto &points = _impl->table.points();
   if (points.empty())
@@ -177,33 +176,31 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("Lens"))
-      .property("width", &PhLensResource::getWidth, &PhLensResource::setWidth)
+      .property("width", &PhLensResource::width, &PhLensResource::setWidth)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "The picture the points were measured on, in pixels.")
-      .property("height", &PhLensResource::getHeight,
-                &PhLensResource::setHeight)
+      .property("height", &PhLensResource::height, &PhLensResource::setHeight)
       .meta(PhMeta::Min, 1)
-      .property("distortion", &PhLensResource::getDistortion,
+      .property("distortion", &PhLensResource::distortion,
                 &PhLensResource::setDistortion)
-      .property("points", &PhLensResource::getPoints,
-                &PhLensResource::setPoints)
+      .property("points", &PhLensResource::points, &PhLensResource::setPoints)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "What it was measured to do: at a zoom and focus (0 to 1 along "
             "their rings), fx fy cx cy in pixels, coeffs in the order of "
             "OpenCV's, and nodalOffset, metres forward of the camera's node "
             "that the picture is seen from.")
-      .property("focusDistances", &PhLensResource::getFocusDistances,
+      .property("focusDistances", &PhLensResource::focusDistances,
                 &PhLensResource::setFocusDistances)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "Where it focuses, in metres, at positions of the focus ring.")
-      .property("apertures", &PhLensResource::getApertures,
+      .property("apertures", &PhLensResource::apertures,
                 &PhLensResource::setApertures)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description, "The f-number at positions of the iris ring.")
-      .readonly_property("status", &PhLensResource::getStatus)
+      .readonly_property("status", &PhLensResource::status)
       .meta(PhMeta::Transient, true)
       .method("intrinsicsAt", &PhLensResource::intrinsicsAt)
       .params({"zoom", "focus"})

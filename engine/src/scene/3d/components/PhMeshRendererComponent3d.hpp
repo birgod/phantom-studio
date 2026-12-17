@@ -45,7 +45,7 @@ public:
 
   void
   setMaterials(std::vector<std::shared_ptr<PhMaterial3dResource>> materials);
-  std::vector<std::shared_ptr<PhMaterial3dResource>> getMaterials() const;
+  std::vector<std::shared_ptr<PhMaterial3dResource>> materials() const;
   void setMaterialAt(uint32_t slotIndex,
                      std::shared_ptr<PhMaterial3dResource> material);
   std::shared_ptr<PhMaterial3dResource> getMaterialAt(uint32_t slotIndex) const;
@@ -70,13 +70,13 @@ public:
   uint64_t depthSignature() const override;
 
   void setCastShadows(bool castShadows);
-  bool getCastShadows() const;
+  bool castShadows() const;
 
   void setReceiveShadows(bool receiveShadows);
-  bool getReceiveShadows() const;
+  bool receiveShadows() const;
 
   void setReceiveProjectors(bool receiveProjectors);
-  bool getReceiveProjectors() const;
+  bool receiveProjectors() const;
 
 protected:
   void onStart() override;

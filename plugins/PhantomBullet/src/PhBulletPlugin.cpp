@@ -16,8 +16,7 @@ PhBulletPlugin::~PhBulletPlugin() = default;
 bool PhBulletPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     providers->add(std::make_shared<PhBulletProvider>());
   _impl->initialized = true;
   return true;

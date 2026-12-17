@@ -506,7 +506,7 @@ bool PhAjaOutputTarget::open() {
   _impl->audioSystem = outputAudioSystemFor(_impl->card, _impl->channel);
   if (NTV2_IS_VALID_AUDIO_SYSTEM(_impl->audioSystem)) {
     int engineChannels = 2;
-    if (auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>())
+    if (auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>())
       engineChannels = std::max(2, audio->channels());
     _impl->audioChannels = std::min(
         engineChannels,
@@ -660,9 +660,9 @@ void PhAjaOutputTarget::present(PhOutputCompositor &compositor,
                                 const std::vector<PhOutputFeed> &layers) {
   if (!_impl->outputting.load(std::memory_order_acquire))
     return;
-  auto *gpuServer = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gpuServer || !gpuServer->getDevice() ||
-      !_impl->ensureSurface(*gpuServer->getDevice()))
+  auto *gpuServer = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gpuServer || !gpuServer->device() ||
+      !_impl->ensureSurface(*gpuServer->device()))
     return;
 
   _impl->sender.collectReleased(
@@ -670,7 +670,7 @@ void PhAjaOutputTarget::present(PhOutputCompositor &compositor,
   if (!_impl->surface->canDownloadBorrowed())
     return;
 
-  auto commandBuffer = gpuServer->getDevice()->acquireCommandBuffer();
+  auto commandBuffer = gpuServer->device()->acquireCommandBuffer();
   if (!commandBuffer || !commandBuffer->isValid() ||
       !compositor.render(*commandBuffer, *_impl->surface, layers,
                          PhColor(0.0f, 0.0f, 0.0f, 1.0f), _impl->signal))

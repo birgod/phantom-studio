@@ -79,7 +79,7 @@ void addPrimitiveComponents(PhNode3d &node,
                             const std::string &skinId) {
   auto meshResource = container.getMesh(prim.meshId);
   const bool morphs =
-      meshResource && !meshResource->getMesh()->getMorphTargets().empty();
+      meshResource && !meshResource->mesh()->morphTargets().empty();
   auto mesh = std::make_shared<PhMeshComponent3d>();
   mesh->setMesh(PhRef<PhMesh3dResource>(std::move(meshResource)));
   node.addComponent(std::move(mesh));
@@ -142,18 +142,18 @@ rigContainerNode(const PhSceneContainer3dResource &container,
   const std::function<void(PhNode3d &)> walk = [&](PhNode3d &node) {
     for (auto *skin : node.getComponents<PhSkinComponent3d>())
       skin->setSkeleton(PhRef<PhNode3d>(root.get()));
-    for (auto *child : node.getChildren())
+    for (auto *child : node.children())
       walk(*child);
   };
   walk(*root);
   // A skeleton with nothing to draw (a BVH) shows its bones, or nothing in
   // the scene says where it is.
-  if (container.getPrimitives().empty())
+  if (container.primitives().empty())
     root->addComponent(std::make_shared<PhBonesComponent3d>());
-  if (!container.getAnimations().empty()) {
+  if (!container.animations().empty()) {
     auto animation = std::make_shared<PhAnimationComponent3d>();
     animation->setClipResource(
-        PhRef<PhAnimationClipResource>(container.getAnimations().front().clip));
+        PhRef<PhAnimationClipResource>(container.animations().front().clip));
     root->addComponent(std::move(animation));
   }
   return root;
@@ -161,14 +161,14 @@ rigContainerNode(const PhSceneContainer3dResource &container,
 
 std::unique_ptr<PhNode3d>
 buildContainer(const PhSceneContainer3dResource &container) {
-  const auto &nodes = container.getNodes();
+  const auto &nodes = container.nodes();
   if (nodes.empty()) {
     // No explicit hierarchy: synthesize one node holding every primitive.
-    if (container.getPrimitives().empty())
+    if (container.primitives().empty())
       return nullptr;
     PhSceneContainer3dResource::Node synthetic;
     synthetic.name = "Model";
-    for (const auto &prim : container.getPrimitives())
+    for (const auto &prim : container.primitives())
       synthetic.primitiveIds.push_back(prim.id);
     return buildContainerNode(container, synthetic);
   }
@@ -228,7 +228,7 @@ PhScene3dArchive::instantiateNode(const PhArchive &node) {
 }
 
 PhArchive PhScene3dArchive::saveComponent(const PhComponent3d &component) {
-  PhTypeInfo *type = component.getTypeInfo();
+  PhTypeInfo *type = component.typeInfo();
   if (!type)
     return {};
   PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
@@ -243,8 +243,8 @@ PhScene3dArchive::instantiateComponent(const PhArchive &component) {
   PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
   PhVariant created = PhReflectionArchive::create(fresh, &refs);
   refs.runDeferred();
-  auto object = created.getObjectRef();
-  PhTypeInfo *type = PhTypeRegistry::getType(&created.getTypeInfo());
+  auto object = created.objectRef();
+  PhTypeInfo *type = PhTypeRegistry::getType(&created.typeInfo());
   void *base =
       object && type
           ? PhTypeChain::upcast(type, PhTypeRegistry::getType<PhComponent3d>(),
@@ -267,7 +267,7 @@ PhArchive PhScene3dArchive::saveScene(const PhScene3d &scene,
   root.remove("name");
 
   PhArchive nodes = PhArchive::array();
-  for (auto *child : scene.getRootNode()->getChildren())
+  for (auto *child : scene.rootNode()->children())
     if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
       nodes.push(saveNodeImpl(*child, refs));
   root["nodes"] = std::move(nodes);
@@ -282,8 +282,8 @@ bool PhScene3dArchive::loadScene(PhScene3d &scene, const PhArchive &node,
   PhReflectionArchive::load(&scene, PhTypeRegistry::getType<PhScene3d>(), node,
                             &refs);
 
-  auto *root = scene.getRootNode();
-  while (root->getChildCount() > 0)
+  auto *root = scene.rootNode();
+  while (root->childCount() > 0)
     root->takeChild(root->getChild(0));
 
   if (const PhArchive *nodes = node.find("nodes"); nodes && nodes->isArray())
@@ -295,7 +295,7 @@ bool PhScene3dArchive::loadScene(PhScene3d &scene, const PhArchive &node,
   // objects not yet built on the first pass can be reconnected.
   refs.runDeferred();
 
-  if (!scene.getRuntimeCamera())
+  if (!scene.runtimeCamera())
     if (auto *cam = root->getComponentInChildren<PhCameraComponent3d>())
       scene.setRuntimeCamera(cam);
 
@@ -321,12 +321,12 @@ bool PhScene3dArchive::restoreScene(PhScene3d &scene, const PhArchive &node,
   PhReflectionArchive::load(&scene, PhTypeRegistry::getType<PhScene3d>(), node,
                             &refs);
 
-  restoreChildrenImpl(*scene.getRootNode(), node.find("nodes"), refs);
+  restoreChildrenImpl(*scene.rootNode(), node.find("nodes"), refs);
   refs.runDeferred();
 
-  if (!scene.getRuntimeCamera())
+  if (!scene.runtimeCamera())
     if (auto *cam =
-            scene.getRootNode()->getComponentInChildren<PhCameraComponent3d>())
+            scene.rootNode()->getComponentInChildren<PhCameraComponent3d>())
       scene.setRuntimeCamera(cam);
 
   return true;

@@ -49,83 +49,83 @@ public:
   PhClearanceComponent3d &operator=(const PhClearanceComponent3d &) = delete;
 
   // The map and the pose, and which of its sensors (empty: the first).
-  PhRef<PhSensorSourceResource> getSource() const;
+  PhRef<PhSensorSourceResource> source() const;
   void setSource(PhRef<PhSensorSourceResource> source);
-  const std::string &getGridSensor() const;
+  const std::string &gridSensor() const;
   void setGridSensor(const std::string &name);
-  std::string getGridSensorListStr() const;
-  const std::string &getPoseSensor() const;
+  std::string gridSensorListStr() const;
+  const std::string &poseSensor() const;
   void setPoseSensor(const std::string &name);
-  std::string getPoseSensorListStr() const;
+  std::string poseSensorListStr() const;
 
   // What the tracked camera sees now, and which of its depth sensors (empty:
   // the first). Empty: the map alone.
-  PhRef<PhSensorSourceResource> getDepthSource() const;
+  PhRef<PhSensorSourceResource> depthSource() const;
   void setDepthSource(PhRef<PhSensorSourceResource> source);
-  const std::string &getDepthSensor() const;
+  const std::string &depthSensor() const;
   void setDepthSensor(const std::string &name);
-  std::string getDepthSensorListStr() const;
+  std::string depthSensorListStr() const;
   // Over the floor, metres: what is between is in the way, as the map has it.
-  float getObstacleLow() const;
+  float obstacleLow() const;
   void setObstacleLow(float metres);
-  float getObstacleHigh() const;
+  float obstacleHigh() const;
   void setObstacleHigh(float metres);
   // How far the depth is taken, metres along the view.
-  float getLiveRange() const;
+  float liveRange() const;
   void setLiveRange(float metres);
   // Seconds what the depth saw of a cell counts over the map.
-  float getLiveMemory() const;
+  float liveMemory() const;
   void setLiveMemory(float seconds);
 
   // Where the tracked pose sits on the base, in the base's scene axes (x
   // right, y up, z forward), metres; and how it is turned, degrees as a
   // node's rotation is (x tilts it down).
-  PhVector3f getPoseOnRobot() const;
+  PhVector3f poseOnRobot() const;
   void setPoseOnRobot(const PhVector3f &position);
-  PhVector3f getPoseOnRobotRotation() const;
+  PhVector3f poseOnRobotRotation() const;
   void setPoseOnRobotRotation(const PhVector3f &degrees);
 
   // The footprint about the base's origin, metres: along its heading, across.
-  float getLength() const;
+  float length() const;
   void setLength(float metres);
-  float getWidth() const;
+  float width() const;
   void setWidth(float metres);
   // How far it looks, metres: the most any direction reads.
-  float getRange() const;
+  float range() const;
   void setRange(float metres);
   // Floor never seen counts as in the way.
-  bool getUnknownBlocks() const;
+  bool unknownBlocks() const;
   void setUnknownBlocks(bool blocks);
   // Seconds the pose may be old and still count.
-  float getPoseTimeout() const;
+  float poseTimeout() const;
   void setPoseTimeout(float seconds);
 
   // The room, metres from the footprint's edge, `range` when nothing is
   // within it.
-  float getAhead() const;
-  float getBehind() const;
-  float getLeft() const;
-  float getRight() const;
-  float getNearest() const;
+  float ahead() const;
+  float behind() const;
+  float left() const;
+  float right() const;
+  float nearest() const;
   // Room to turn on the spot: from the footprint's corners' circle.
-  float getTurn() const;
+  float turn() const;
   // Occupied cells under the footprint.
-  int getInside() const;
+  int inside() const;
   // The depth is coming; what it saw lately changed these cells of the map:
   // in the way where the map had not, free where the map had in the way.
   bool isLive() const;
-  int getLiveOccupied() const;
-  int getLiveFreed() const;
+  int liveOccupied() const;
+  int liveFreed() const;
   bool isValid() const;
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   // What it measured on last -- the grid, with what the depth saw lately
   // laid over it -- and where the base was on it: its position and heading
   // on the floor (the scene's x and z). Null while not valid. A navigator on
   // the same node plans on it.
-  std::shared_ptr<const PhOccupancyGridFrame> getGrid() const;
-  PhVector2f getBasePosition() const;
-  PhVector2f getBaseHeading() const;
+  std::shared_ptr<const PhOccupancyGridFrame> grid() const;
+  PhVector2f basePosition() const;
+  PhVector2f baseHeading() const;
 
   // Where something that moves has passed -- a person being followed, as the
   // Follow Target component on the same node sets it; empty for nothing. The

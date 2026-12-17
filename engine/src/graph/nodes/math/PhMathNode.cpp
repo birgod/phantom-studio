@@ -29,8 +29,8 @@ void PhMathNode::setOperation(Operation operation) {
 }
 
 void PhMathNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   const double a = ins.size() > 0 ? ins[0]->value().toReal() : 0.0;
   const double b = ins.size() > 1 ? ins[1]->value().toReal() : 0.0;
   double r = 0.0;

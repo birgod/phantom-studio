@@ -43,7 +43,7 @@ bool isFixedWidthInteger(const std::type_info &type) {
 PhTypeRegistry::PhTypeRegistry() : _impl(std::make_unique<Impl>()) {}
 PhTypeRegistry::~PhTypeRegistry() = default;
 
-PhTypeRegistry &PhTypeRegistry::getInstance() {
+PhTypeRegistry &PhTypeRegistry::instance() {
   static auto *instance = new PhTypeRegistry();
   return *instance;
 }
@@ -52,7 +52,7 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
                                              std::string_view name,
                                              PhTypeKind kind,
                                              bool provisional) {
-  auto &registry = getInstance();
+  auto &registry = instance();
   auto &impl = *registry._impl;
   std::type_index typeIndex(typeInfo);
   std::unique_lock lock(impl.mutex);
@@ -61,12 +61,12 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
   // the fixed-width integer holds it, then a declared type over one only
   // reached.
   auto claimName = [&](PhTypeInfo *type) {
-    auto [named, added] = impl.typesByName.emplace(type->getName(), type);
+    auto [named, added] = impl.typesByName.emplace(type->name(), type);
     if (added || named->second == type)
       return;
     PhTypeInfo *holder = named->second;
-    bool fixed = isFixedWidthInteger(type->getTypeInfo());
-    bool holderFixed = isFixedWidthInteger(holder->getTypeInfo());
+    bool fixed = isFixedWidthInteger(type->typeInfo());
+    bool holderFixed = isFixedWidthInteger(holder->typeInfo());
     if (fixed != holderFixed ? fixed
                              : !impl.provisional.contains(type) &&
                                    impl.provisional.contains(holder))
@@ -78,8 +78,8 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
     PhTypeInfo *type = it->second.get();
     // Declared after it was reached: the declaration names it.
     if (!provisional && impl.provisional.erase(type)) {
-      if (type->getName() != name) {
-        if (auto named = impl.typesByName.find(type->getName());
+      if (type->name() != name) {
+        if (auto named = impl.typesByName.find(type->name());
             named != impl.typesByName.end() && named->second == type)
           impl.typesByName.erase(named);
         type->setName(name);
@@ -105,7 +105,7 @@ PhTypeInfo *PhTypeRegistry::getType(const std::type_info *typeInfo) {
   // What a script declares has no C++ type: a C# method's parameters.
   if (!typeInfo)
     return nullptr;
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::type_index typeIndex(*typeInfo);
   std::shared_lock lock(registry._impl->mutex);
   if (auto it = registry._impl->typesByIndex.find(typeIndex);
@@ -116,7 +116,7 @@ PhTypeInfo *PhTypeRegistry::getType(const std::type_info *typeInfo) {
 }
 
 PhTypeInfo *PhTypeRegistry::getTypeByName(std::string_view name) {
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   if (auto it = registry._impl->typesByName.find(std::string(name));
       it != registry._impl->typesByName.end()) {
@@ -125,8 +125,8 @@ PhTypeInfo *PhTypeRegistry::getTypeByName(std::string_view name) {
   return nullptr;
 }
 
-std::vector<PhTypeInfo *> PhTypeRegistry::getAllTypes() {
-  auto &registry = getInstance();
+std::vector<PhTypeInfo *> PhTypeRegistry::allTypes() {
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   std::vector<PhTypeInfo *> result;
   result.reserve(registry._impl->typesByIndex.size() +
@@ -143,20 +143,20 @@ std::vector<PhTypeInfo *> PhTypeRegistry::getAllTypes() {
 }
 
 bool PhTypeRegistry::isRegistered(const std::type_info *typeInfo) {
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::type_index typeIndex(*typeInfo);
   std::shared_lock lock(registry._impl->mutex);
   return registry._impl->typesByIndex.contains(typeIndex);
 }
 
 bool PhTypeRegistry::isRegistered(std::string_view name) {
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   return registry._impl->typesByName.contains(std::string(name));
 }
 
-size_t PhTypeRegistry::getTypeCount() {
-  auto &registry = getInstance();
+size_t PhTypeRegistry::typeCount() {
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   return registry._impl->typesByIndex.size() +
          registry._impl->dynamicTypes.size();
@@ -191,7 +191,7 @@ void PhTypeRegistry::registerInheritance(PhTypeInfo *derived,
                                          PhTypeInfo *base) {
   if (!derived || !base)
     return;
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::unique_lock lock(registry._impl->mutex);
   registry._impl->derivedTypes[base].push_back(derived);
   registry._impl->baseTypes[derived].push_back(base);
@@ -201,7 +201,7 @@ std::vector<PhTypeInfo *>
 PhTypeRegistry::getDerivedTypes(PhTypeInfo *baseType) {
   if (!baseType)
     return {};
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   if (auto it = registry._impl->derivedTypes.find(baseType);
       it != registry._impl->derivedTypes.end()) {
@@ -214,7 +214,7 @@ std::vector<PhTypeInfo *>
 PhTypeRegistry::getBaseTypes(PhTypeInfo *derivedType) {
   if (!derivedType)
     return {};
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   if (auto it = registry._impl->baseTypes.find(derivedType);
       it != registry._impl->baseTypes.end()) {
@@ -227,7 +227,7 @@ std::vector<PhTypeInfo *>
 PhTypeRegistry::getAllDerivedTypes(PhTypeInfo *baseType) {
   if (!baseType)
     return {};
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   std::vector<PhTypeInfo *> result;
   bfsTypes(baseType, registry._impl->derivedTypes, result);
@@ -239,7 +239,7 @@ bool PhTypeRegistry::isDerivedFrom(PhTypeInfo *derived, PhTypeInfo *base) {
     return false;
   if (derived == base)
     return true;
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   std::vector<PhTypeInfo *> ancestors;
   bfsTypes(derived, registry._impl->baseTypes, ancestors);
@@ -258,30 +258,30 @@ PhEnumInfo *PhTypeRegistry::registerEnum(const std::type_info *typeInfo,
   // declared -- so install the detail on whatever entry the type table holds.
   PhTypeInfo *type = registerTypeImpl(*typeInfo, name, PhTypeKind::Enum);
 
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::unique_lock lock(registry._impl->mutex);
-  if (!type->getEnumInfo()) {
+  if (!type->enumInfo()) {
     type->setEnumInfo(PhEnumInfo(name, typeInfo, underlyingType));
   }
-  return type->getEnumInfo();
+  return type->enumInfo();
 }
 
 PhEnumInfo *PhTypeRegistry::getEnumInfo(const std::type_info *typeInfo) {
   PhTypeInfo *type = getType(typeInfo);
-  return type ? type->getEnumInfo() : nullptr;
+  return type ? type->enumInfo() : nullptr;
 }
 
 PhEnumInfo *PhTypeRegistry::getEnumInfoByName(std::string_view name) {
   PhTypeInfo *type = getTypeByName(name);
-  return type ? type->getEnumInfo() : nullptr;
+  return type ? type->enumInfo() : nullptr;
 }
 
-std::vector<PhEnumInfo *> PhTypeRegistry::getAllEnums() {
-  auto &registry = getInstance();
+std::vector<PhEnumInfo *> PhTypeRegistry::allEnums() {
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   std::vector<PhEnumInfo *> result;
   for (const auto &[index, type] : registry._impl->typesByIndex) {
-    if (PhEnumInfo *enumInfo = type->getEnumInfo())
+    if (PhEnumInfo *enumInfo = type->enumInfo())
       result.push_back(enumInfo);
   }
   return result;
@@ -325,22 +325,22 @@ PhModuleInfo *ensureModule(
 } // namespace
 
 PhModuleInfo *PhTypeRegistry::registerModule(std::string_view name) {
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::unique_lock lock(registry._impl->mutex);
   return ensureModule(registry._impl->modules, name);
 }
 
 PhModuleInfo *PhTypeRegistry::getModule(std::string_view name) {
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   auto it = registry._impl->modules.find(std::string(name));
   return it != registry._impl->modules.end() ? it->second.get() : nullptr;
 }
 
-PhModuleInfo *PhTypeRegistry::getRootModule() { return registerModule(""); }
+PhModuleInfo *PhTypeRegistry::rootModule() { return registerModule(""); }
 
-std::vector<PhModuleInfo *> PhTypeRegistry::getAllModules() {
-  auto &registry = getInstance();
+std::vector<PhModuleInfo *> PhTypeRegistry::allModules() {
+  auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   std::vector<PhModuleInfo *> result;
   result.reserve(registry._impl->modules.size());
@@ -354,7 +354,7 @@ PhTypeInfo *PhTypeRegistry::registerDynamicType(std::string_view name,
   if (name.empty() || !base)
     return nullptr;
 
-  auto &registry = getInstance();
+  auto &registry = instance();
   PhTypeInfo *created = nullptr;
   {
     std::unique_lock lock(registry._impl->mutex);
@@ -385,14 +385,14 @@ PhEnumInfo *PhTypeRegistry::registerDynamicEnum(std::string_view name) {
   if (name.empty())
     return nullptr;
 
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::unique_lock lock(registry._impl->mutex);
 
   if (auto it = registry._impl->typesByName.find(std::string(name));
       it != registry._impl->typesByName.end())
     // Only a dynamic enum of the same name is ours to hand back. Anything else
     // owning that name is a collision the caller has to hear about.
-    return isDynamicType(it->second) ? it->second->getEnumInfo() : nullptr;
+    return isDynamicType(it->second) ? it->second->enumInfo() : nullptr;
 
   auto type = std::make_unique<PhTypeInfo>(name, typeid(PhDynamicType));
   type->setKind(PhTypeKind::Enum);
@@ -401,11 +401,11 @@ PhEnumInfo *PhTypeRegistry::registerDynamicEnum(std::string_view name) {
   PhTypeInfo *created = type.get();
   registry._impl->dynamicTypes.emplace(std::string(name), std::move(type));
   registry._impl->typesByName.emplace(std::string(name), created);
-  return created->getEnumInfo();
+  return created->enumInfo();
 }
 
 bool PhTypeRegistry::unregisterDynamicType(std::string_view name) {
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::unique_lock lock(registry._impl->mutex);
 
   auto it = registry._impl->dynamicTypes.find(std::string(name));
@@ -429,7 +429,7 @@ bool PhTypeRegistry::unregisterDynamicType(std::string_view name) {
 }
 
 bool PhTypeRegistry::unregisterType(std::string_view name) {
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::unique_lock lock(registry._impl->mutex);
 
   const std::string key(name);
@@ -449,7 +449,7 @@ bool PhTypeRegistry::unregisterType(std::string_view name) {
   registry._impl->derivedTypes.erase(type);
   registry._impl->provisional.erase(type);
 
-  if (PhModuleInfo *module = type->getModule())
+  if (PhModuleInfo *module = type->module())
     module->removeType(type);
 
   // Owned either by type_index (a C++ class) or by name (a script class); the
@@ -471,11 +471,11 @@ bool PhTypeRegistry::unregisterType(std::string_view name) {
 }
 
 bool PhTypeRegistry::isDynamicType(const PhTypeInfo *type) {
-  return type && type->getTypeInfo() == typeid(PhDynamicType);
+  return type && type->typeInfo() == typeid(PhDynamicType);
 }
 
 void PhTypeRegistry::clear() {
-  auto &registry = getInstance();
+  auto &registry = instance();
   std::unique_lock lock(registry._impl->mutex);
   registry._impl->dynamicTypes.clear();
   registry._impl->typesByIndex.clear();

@@ -39,38 +39,38 @@ public:
   PhFreeDReceiverResource();
   ~PhFreeDReceiverResource() override;
 
-  PhFreeDTransport getTransport() const;
+  PhFreeDTransport transport() const;
   void setTransport(PhFreeDTransport transport);
-  int getPort() const;
+  int port() const;
   void setPort(int port);
-  std::string getSerialPort() const;
+  std::string serialPort() const;
   void setSerialPort(const std::string &path);
   // Which camera on the port to follow. 255, FreeD's own "any": the first
   // heard.
-  int getCameraId() const;
+  int cameraId() const;
   void setCameraId(int id);
 
   // The raw value at each end of a ring: a range may run either way.
-  int getZoomWide() const;
+  int zoomWide() const;
   void setZoomWide(int raw);
-  int getZoomTele() const;
+  int zoomTele() const;
   void setZoomTele(int raw);
-  int getFocusNear() const;
+  int focusNear() const;
   void setFocusNear(int raw);
-  int getFocusFar() const;
+  int focusFar() const;
   void setFocusFar(int raw);
   // Whether the message's spare field carries the iris, as some senders' does.
-  bool getIrisInSpare() const;
+  bool irisInSpare() const;
   void setIrisInSpare(bool inSpare);
-  int getIrisOpen() const;
+  int irisOpen() const;
   void setIrisOpen(int raw);
-  int getIrisClosed() const;
+  int irisClosed() const;
   void setIrisClosed(int raw);
 
   // Where the rings are now, in the encoder's units.
-  int getRawZoom() const;
-  int getRawFocus() const;
-  int getRawSpare() const;
+  int rawZoom() const;
+  int rawFocus() const;
+  int rawSpare() const;
   // Takes where the ring is now as that end of it.
   void markZoomWide();
   void markZoomTele();

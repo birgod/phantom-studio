@@ -55,7 +55,7 @@ Board &board() {
 // material, the material at the texture a camera draws.
 std::vector<std::string> referencedResources(const PhObject &object) {
   std::vector<std::string> ids;
-  PhTypeInfo *type = object.getTypeInfo();
+  PhTypeInfo *type = object.typeInfo();
   if (!type)
     return ids;
   // Walk the type and its bases: the texture slots of a material are declared
@@ -63,22 +63,22 @@ std::vector<std::string> referencedResources(const PhObject &object) {
   // through the base's own pointer, as the archive does.
   std::function<void(void *, PhTypeInfo *)> walk = [&](void *instance,
                                                        PhTypeInfo *t) {
-    for (size_t i = 0; i < t->getPropertyCount(); ++i) {
+    for (size_t i = 0; i < t->propertyCount(); ++i) {
       const PhPropertyInfo *property = t->getPropertyAt(i);
       if (!property || !property->hasMetadata(PhMeta::RefType))
         continue;
       const PhVariant value = property->getValue(instance);
       const PhObject *target = nullptr;
-      if (auto held = value.getObjectRef())
+      if (auto held = value.objectRef())
         target = static_cast<const PhObject *>(held.get());
       else if (value.isRawRef())
-        target = static_cast<const PhObject *>(value.getRawPtr());
+        target = static_cast<const PhObject *>(value.rawPtr());
       if (target)
-        ids.push_back(target->getId());
+        ids.push_back(target->id());
     }
-    for (size_t i = 0; i < t->getBaseClassCount(); ++i) {
+    for (size_t i = 0; i < t->baseClassCount(); ++i) {
       const PhBaseClassInfo *base = t->getBaseClassAt(i);
-      PhTypeInfo *baseType = base ? base->getType() : nullptr;
+      PhTypeInfo *baseType = base ? base->type() : nullptr;
       if (void *basePtr = baseType ? base->cast(instance) : nullptr)
         walk(basePtr, baseType);
     }
@@ -134,7 +134,7 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
     }
   }
 
-  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
   for (const auto &scene : scenes) {
     if (!scene.directory)
       continue;

@@ -92,17 +92,16 @@ PhCountCrossingsNode::~PhCountCrossingsNode() = default;
     _impl->options.member = value;                                             \
     notifyPropertyChanged(name);                                               \
   }
-PH_COUNT_FIELD(float, getAnchor, setAnchor, anchor, "anchor",
+PH_COUNT_FIELD(float, anchor, setAnchor, anchor, "anchor",
                std::clamp(value, 0.0f, 1.0f))
-PH_COUNT_FIELD(float, getMargin, setMargin, margin, "margin",
+PH_COUNT_FIELD(float, margin, setMargin, margin, "margin",
                std::max(value, 0.0f))
-PH_COUNT_FIELD(int, getMinHits, setMinHits, minHits, "minHits",
-               std::max(value, 1))
-PH_COUNT_FIELD(float, getMinShare, setMinShare, minShare, "minShare",
+PH_COUNT_FIELD(int, minHits, setMinHits, minHits, "minHits", std::max(value, 1))
+PH_COUNT_FIELD(float, minShare, setMinShare, minShare, "minShare",
                std::clamp(value, 0.0f, 1.0f))
 #undef PH_COUNT_FIELD
 
-PhVector2f PhCountCrossingsNode::getLineStart() const {
+PhVector2f PhCountCrossingsNode::lineStart() const {
   return _impl->options.start;
 }
 void PhCountCrossingsNode::setLineStart(const PhVector2f &point) {
@@ -111,9 +110,7 @@ void PhCountCrossingsNode::setLineStart(const PhVector2f &point) {
   _impl->options.start = point;
   notifyPropertyChanged("lineStart");
 }
-PhVector2f PhCountCrossingsNode::getLineEnd() const {
-  return _impl->options.end;
-}
+PhVector2f PhCountCrossingsNode::lineEnd() const { return _impl->options.end; }
 void PhCountCrossingsNode::setLineEnd(const PhVector2f &point) {
   if (_impl->options.end == point)
     return;
@@ -121,7 +118,7 @@ void PhCountCrossingsNode::setLineEnd(const PhVector2f &point) {
   notifyPropertyChanged("lineEnd");
 }
 
-const std::string &PhCountCrossingsNode::getClasses() const {
+const std::string &PhCountCrossingsNode::classes() const {
   return _impl->options.classes;
 }
 void PhCountCrossingsNode::setClasses(const std::string &classes) {
@@ -130,7 +127,7 @@ void PhCountCrossingsNode::setClasses(const std::string &classes) {
   _impl->options.classes = classes;
   notifyPropertyChanged("classes");
 }
-const std::string &PhCountCrossingsNode::getForwardName() const {
+const std::string &PhCountCrossingsNode::forwardName() const {
   return _impl->forwardName;
 }
 void PhCountCrossingsNode::setForwardName(const std::string &name) {
@@ -139,7 +136,7 @@ void PhCountCrossingsNode::setForwardName(const std::string &name) {
   _impl->forwardName = name;
   notifyPropertyChanged("forwardName");
 }
-const std::string &PhCountCrossingsNode::getBackwardName() const {
+const std::string &PhCountCrossingsNode::backwardName() const {
   return _impl->backwardName;
 }
 void PhCountCrossingsNode::setBackwardName(const std::string &name) {
@@ -249,16 +246,16 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Count Crossings"))
-      .property("lineStart", &PhCountCrossingsNode::getLineStart,
+      .property("lineStart", &PhCountCrossingsNode::lineStart,
                 &PhCountCrossingsNode::setLineStart)
       .meta(PhMeta::Description,
             "One end of the line (pixels of the picture the tracks are in).")
-      .property("lineEnd", &PhCountCrossingsNode::getLineEnd,
+      .property("lineEnd", &PhCountCrossingsNode::lineEnd,
                 &PhCountCrossingsNode::setLineEnd)
       .meta(PhMeta::Description,
             "The other end. Crossing from the line's left to its right, "
             "looking from start to end, is forward: the drawn arrow's way.")
-      .property("anchor", &PhCountCrossingsNode::getAnchor,
+      .property("anchor", &PhCountCrossingsNode::anchor,
                 &PhCountCrossingsNode::setAnchor)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -266,18 +263,18 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where down its box a track is: 0 its top, 0.5 its middle, 1 its "
             "bottom (where a vehicle meets the road).")
-      .property("margin", &PhCountCrossingsNode::getMargin,
+      .property("margin", &PhCountCrossingsNode::margin,
                 &PhCountCrossingsNode::setMargin)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Pixels either side of the line that are neither side: a track "
             "has to be past them to have crossed.")
-      .property("minHits", &PhCountCrossingsNode::getMinHits,
+      .property("minHits", &PhCountCrossingsNode::minHits,
                 &PhCountCrossingsNode::setMinHits)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "Detections a track needs before its crossing counts.")
-      .property("minShare", &PhCountCrossingsNode::getMinShare,
+      .property("minShare", &PhCountCrossingsNode::minShare,
                 &PhCountCrossingsNode::setMinShare)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -286,7 +283,7 @@ PH_REGISTRATION {
             "The share of what a track was found as (by score) that one "
             "group has to hold for it to count: a trailer found now as a "
             "car, now as a boat or a motorcycle does not.")
-      .property("classes", &PhCountCrossingsNode::getClasses,
+      .property("classes", &PhCountCrossingsNode::classes,
                 &PhCountCrossingsNode::setClasses)
       .meta(PhMeta::Description,
             "What counts, in groups: comma-separated, the classes of a group "
@@ -294,10 +291,10 @@ PH_REGISTRATION {
             "when one group is most of what it was found as, as the class of "
             "that group it was found as most. Empty counts all. The rest are "
             "tallied in the summary all the same.")
-      .property("forwardName", &PhCountCrossingsNode::getForwardName,
+      .property("forwardName", &PhCountCrossingsNode::forwardName,
                 &PhCountCrossingsNode::setForwardName)
       .meta(PhMeta::Description, "What `event` says for a forward crossing.")
-      .property("backwardName", &PhCountCrossingsNode::getBackwardName,
+      .property("backwardName", &PhCountCrossingsNode::backwardName,
                 &PhCountCrossingsNode::setBackwardName)
       .meta(PhMeta::Description, "What `event` says for a backward crossing.");
 }

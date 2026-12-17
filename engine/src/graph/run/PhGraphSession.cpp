@@ -71,7 +71,7 @@ struct PhGraphSession::Impl {
     phase = Phase::Over;
     info.output = PhVariant(
         std::make_shared<std::map<std::string, PhVariant>>(run->output()));
-    if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>())
+    if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>())
       runs->claims().release(run);
     executor.setRun(nullptr);
     if (info.state == PhGraphRunState::Failed) {
@@ -110,11 +110,11 @@ PhVariant PhGraphSession::outputs() const {
   if (const auto given =
           _impl->info.output.getAs<std::map<std::string, PhVariant>>())
     *values = *given;
-  for (const auto *node : _impl->contents.getNodes())
+  for (const auto *node : _impl->contents.nodes())
     if (const auto *output = dynamic_cast<const PhGraphOutputNode *>(node))
-      for (const auto *pin : output->getInputs())
+      for (const auto *pin : output->inputs())
         if (pin->isData())
-          if (auto &value = (*values)[pin->getName()]; !value.isValid())
+          if (auto &value = (*values)[pin->name()]; !value.isValid())
             value = pin->value();
   return PhVariant(std::move(values));
 }
@@ -164,7 +164,7 @@ std::string PhGraphSession::begin(PhGraphInputNode *input,
     claimed.push_back(phValueText(
         given && value != given->end() ? value->second : parameter->fallback));
   }
-  if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>())
+  if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>())
     if (const std::string why = runs->claims().take(claimed, run, name);
         !why.empty())
       return refuse(why);
@@ -237,7 +237,7 @@ bool PhGraphSession::settle(double deltaTime) {
                 _impl->stopTimeout);
   }
   // What the clean-up said last.
-  for (auto *node : _impl->contents.getNodes())
+  for (auto *node : _impl->contents.nodes())
     if (dynamic_cast<PhGraphOutputNode *>(node))
       _impl->executor.readInputs(*node);
   return _impl->over();

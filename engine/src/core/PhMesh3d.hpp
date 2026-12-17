@@ -86,23 +86,23 @@ public:
   // Index data is a byte array of `count` uint32_t indices.
   void setIndexData(PhByteArray data, uint32_t count);
 
-  const PhByteArray &getVertexData() const { return _vertexData; }
+  const PhByteArray &vertexData() const { return _vertexData; }
   // The same bytes as records.
-  std::span<const Vertex> getVertices() const {
+  std::span<const Vertex> vertices() const {
     return {reinterpret_cast<const Vertex *>(_vertexData.data()), _vertexCount};
   }
-  const PhByteArray &getIndexData() const { return _indexData; }
-  uint32_t getVertexCount() const { return _vertexCount; }
-  uint32_t getIndexCount() const { return _indexCount; }
+  const PhByteArray &indexData() const { return _indexData; }
+  uint32_t vertexCount() const { return _vertexCount; }
+  uint32_t indexCount() const { return _indexCount; }
 
-  Topology getTopology() const { return _topology; }
+  Topology topology() const { return _topology; }
   void setTopology(Topology topology) { _topology = topology; }
 
   // One per vertex, or none when the mesh is not skinned.
   void setInfluences(std::vector<Influence> influences) {
     _influences = std::move(influences);
   }
-  const std::vector<Influence> &getInfluences() const { return _influences; }
+  const std::vector<Influence> &influences() const { return _influences; }
   bool isSkinned() const {
     return !_influences.empty() && _influences.size() == _vertexCount;
   }
@@ -111,15 +111,13 @@ public:
   void setMorphTargets(std::vector<MorphTarget> targets) {
     _morphTargets = std::move(targets);
   }
-  const std::vector<MorphTarget> &getMorphTargets() const {
-    return _morphTargets;
-  }
+  const std::vector<MorphTarget> &morphTargets() const { return _morphTargets; }
 
   void addSubMesh(PhSubMesh3d subMesh);
-  const std::vector<PhSubMesh3d> &getSubMeshes() const { return _subMeshes; }
+  const std::vector<PhSubMesh3d> &subMeshes() const { return _subMeshes; }
   void clearSubMeshes();
 
   // Local-space axis-aligned bounds, computed lazily from the vertex data and
   // cached (invalidated on setVertexData). Used for ray-pick broad-phase.
-  const PhAABB &getLocalBounds() const;
+  const PhAABB &localBounds() const;
 };

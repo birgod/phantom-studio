@@ -136,19 +136,18 @@ void PhTransformGizmoComponent2d::Impl::gatherTargets(PhNode2d &leader,
   for (auto *node : nodes) {
     // A node under another that moves is carried by it.
     bool carried = false;
-    for (auto *up = node->getParent(); up && !carried; up = up->getParent())
+    for (auto *up = node->parent(); up && !carried; up = up->parent())
       carried = std::ranges::find(nodes, up) != nodes.end();
     if (carried || node->isTransformLockedInHierarchy())
       continue;
-    const PhMatrix4f world = node->getWorldMatrix();
-    const PhMatrix4f parent = node->getParent()
-                                  ? node->getParent()->getWorldMatrix()
-                                  : PhMatrix4f::Identity();
+    const PhMatrix4f world = node->worldMatrix();
+    const PhMatrix4f parent =
+        node->parent() ? node->parent()->worldMatrix() : PhMatrix4f::Identity();
     PhVector2f x = column(world, 0), y = column(world, 1);
     x = x.norm() > 1e-8f ? x.normalized() : PhVector2f(1.0f, 0.0f);
     y = y.norm() > 1e-8f ? y.normalized() : PhVector2f(0.0f, 1.0f);
     targets.push_back(
-        {node->getId(), node->position(), node->rotation(), node->scale(),
+        {node->id(), node->position(), node->rotation(), node->scale(),
          node->worldPosition(), x, y,
          parent(0, 0) * parent(1, 1) - parent(0, 1) * parent(1, 0) < 0.0f});
   }
@@ -161,7 +160,7 @@ void PhTransformGizmoComponent2d::Impl::moveTargets(
     auto *node = dynamic_cast<PhNode2d *>(scene.findObjectById(target.id));
     if (!node)
       continue;
-    auto *parent = node->getParent();
+    auto *parent = node->parent();
     auto place = [&](const PhVector2f &world) {
       node->setPosition(parent ? parent->worldToLocal(world) : world);
     };
@@ -201,7 +200,7 @@ void PhTransformGizmoComponent2d::Impl::moveTargets(
 }
 
 void PhTransformGizmoComponent2d::Impl::commitTargets(PhScene2d &scene) {
-  auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+  auto *cs = PhEngine::instance().findSubsystem<PhCommandServer>();
   PhCommandGroupScope group(
       cs, targets.size(),
       operation == PhTransformGizmoMode::Translate ? "Move"
@@ -241,8 +240,8 @@ PhTransformGizmoComponent2d::PhTransformGizmoComponent2d()
 PhTransformGizmoComponent2d::~PhTransformGizmoComponent2d() = default;
 
 PhScene2d *PhTransformGizmoComponent2d::scene() const {
-  auto *node = getNode();
-  return node ? dynamic_cast<PhScene2d *>(node->getScene()) : nullptr;
+  auto *node = this->node();
+  return node ? dynamic_cast<PhScene2d *>(node->scene()) : nullptr;
 }
 
 void PhTransformGizmoComponent2d::setSelection(
@@ -257,12 +256,12 @@ void PhTransformGizmoComponent2d::setMode(PhTransformGizmoMode mode) {
   _impl->hover = PhTransformGizmo2dHandle::None;
 }
 
-PhTransformGizmoMode PhTransformGizmoComponent2d::getMode() const {
+PhTransformGizmoMode PhTransformGizmoComponent2d::mode() const {
   return _impl->mode;
 }
 
-PhVector2f PhTransformGizmoComponent2d::getPivot() const {
-  auto *node = getNode();
+PhVector2f PhTransformGizmoComponent2d::pivot() const {
+  auto *node = this->node();
   auto *s = scene();
   return node && s ? _impl->medianOf(*node, *s) : PhVector2f(0.0f, 0.0f);
 }
@@ -301,18 +300,18 @@ PhCursorShape PhTransformGizmoComponent2d::desiredCursor() const {
 PhTransformGizmo2dHandle PhTransformGizmoComponent2d::handleAt(float x,
                                                                float y) const {
   using H = PhTransformGizmo2dHandle;
-  auto *node = getNode();
+  auto *node = this->node();
   auto *s = scene();
   if (!node || !s || node->isTransformLockedInHierarchy())
     return H::None;
   // The pivot in view pixels (y down); the handles' offsets from it, with
   // screen y flipped so world y is up.
   const PhVector2f pivot = _impl->medianOf(*node, *s);
-  const PhVector2f center = s->getViewCenter();
-  const float scale = s->getViewScale();
+  const PhVector2f center = s->viewCenter();
+  const float scale = s->viewScale();
   const PhVector2f at(
-      (pivot.x() - center.x()) * scale + s->getViewportWidth() * 0.5f,
-      (center.y() - pivot.y()) * scale + s->getViewportHeight() * 0.5f);
+      (pivot.x() - center.x()) * scale + s->viewportWidth() * 0.5f,
+      (center.y() - pivot.y()) * scale + s->viewportHeight() * 0.5f);
   const PhVector2f d(x - at.x(), at.y() - y);
   const float r = d.norm();
   const float span = kSpanPixels;
@@ -360,7 +359,7 @@ PhTransformGizmo2dHandle PhTransformGizmoComponent2d::handleAt(float x,
 
 void PhTransformGizmoComponent2d::drawGizmo(const PhGizmo2dContext &context) {
   using H = PhTransformGizmo2dHandle;
-  auto *node = getNode();
+  auto *node = this->node();
   auto *s = scene();
   if (!node || !s || node->isTransformLockedInHierarchy())
     return;
@@ -466,7 +465,7 @@ void PhTransformGizmoComponent2d::drawGizmo(const PhGizmo2dContext &context) {
 
 bool PhTransformGizmoComponent2d::onEvent(const PhEvent &event) {
   using H = PhTransformGizmo2dHandle;
-  auto *node = getNode();
+  auto *node = this->node();
   auto *s = scene();
   if (!node || !s)
     return false;
@@ -542,7 +541,7 @@ bool PhTransformGizmoComponent2d::onEvent(const PhEvent &event) {
     if (handle == H::None && !node->isTransformLockedInHierarchy()) {
       // The body of anything selected moves the selection.
       if (auto *hit = s->pickNode(world);
-          hit && std::ranges::find(_impl->selection, hit->getId()) !=
+          hit && std::ranges::find(_impl->selection, hit->id()) !=
                      _impl->selection.end())
         handle = H::Body;
     }

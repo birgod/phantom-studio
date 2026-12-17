@@ -133,19 +133,19 @@ protected:
   std::vector<std::string> _devices;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed";
-    _outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
-    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
-    _resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+    _outputs = PhEngine::instance().findSubsystem<PhOutputServer>();
+    _scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+    _resources = PhEngine::instance().findSubsystem<PhResourceServer>();
     _bindings = PhSettingsServer::section<PhOutputBindings>();
     ASSERT_NE(_outputs, nullptr);
     ASSERT_NE(_scenes, nullptr);
@@ -198,8 +198,7 @@ protected:
   }
 
   PhLayer *addCanvas(PhSceneComposite &scene, const std::string &name) {
-    auto *node =
-        scene.getRootLayer()->addChild(std::make_unique<PhLayer>(name));
+    auto *node = scene.rootLayer()->addChild(std::make_unique<PhLayer>(name));
     node->setSize({1920.0f, 1080.0f});
     node->addComponent(std::make_shared<PhCanvasLayerComponent>());
     return node;
@@ -253,9 +252,9 @@ TEST_F(PhOutputSceneTest, ACanvasWithAnOutputBecomesATarget) {
   _outputs->syncOutputs();
   ASSERT_EQ(_outputs->outputCount(), 1u);
   EXPECT_EQ(_stub.openCount, 1);
-  const PhOutputInfo info = _outputs->getOutputs().front();
-  EXPECT_EQ(info.targetId, device->getId());
-  EXPECT_EQ(info.canvasId, canvas->getId()) << "the canvas itself goes out";
+  const PhOutputInfo info = _outputs->outputs().front();
+  EXPECT_EQ(info.targetId, device->id());
+  EXPECT_EQ(info.canvasId, canvas->id()) << "the canvas itself goes out";
 }
 
 // ⚠️ A frame the target could not take is offered again, not written off: the
@@ -323,8 +322,8 @@ TEST_F(PhOutputSceneTest, OneCanvasGoesOutThroughSeveralDevices) {
   _outputs->syncOutputs();
   ASSERT_EQ(_outputs->outputCount(), 2u);
   EXPECT_EQ(_stub.openCount, 2);
-  for (const auto &info : _outputs->getOutputs())
-    EXPECT_EQ(info.canvasId, canvas->getId());
+  for (const auto &info : _outputs->outputs())
+    EXPECT_EQ(info.canvasId, canvas->id());
 
   canvas->removeComponent(stream);
   publish(kShow);
@@ -337,8 +336,7 @@ TEST_F(PhOutputSceneTest, OneCanvasGoesOutThroughSeveralDevices) {
 // nothing to send -- and nothing to crash over either.
 TEST_F(PhOutputSceneTest, AnOutputWithoutACanvasSendsNothing) {
   auto scene = openScene(kShow);
-  auto *node =
-      scene->getRootLayer()->addChild(std::make_unique<PhLayer>("Loose"));
+  auto *node = scene->rootLayer()->addChild(std::make_unique<PhLayer>("Loose"));
   addOutputTo(*node, addDevice("Projector L"));
   publish(kShow);
 
@@ -515,7 +513,7 @@ TEST_F(PhOutputSceneTest, RepatchingADeviceRebuildsItsTarget) {
   _outputs->syncOutputs();
   ASSERT_EQ(_stub.openCount, 1);
 
-  _bindings->recordFor(device->getId()).deviceId = "card1";
+  _bindings->recordFor(device->id()).deviceId = "card1";
 
   _outputs->syncOutputs();
   EXPECT_EQ(_stub.openCount, 2) << "the output was left on the old hardware";

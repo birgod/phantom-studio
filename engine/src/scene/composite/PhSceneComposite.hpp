@@ -45,11 +45,11 @@ public:
 
   // Scene "void" background, shown behind all canvases in the viewport.
   void setClearColor(const PhColor &color);
-  PhColor getClearColor() const;
+  PhColor clearColor() const;
 
-  PhLayer *getRootLayer();
-  const PhLayer *getRootLayer() const;
-  PhSceneNode *getRootSceneNode() const override;
+  PhLayer *rootLayer();
+  const PhLayer *rootLayer() const;
+  PhSceneNode *rootSceneNode() const override;
   void placeNewNode(PhSceneNode &parent, PhSceneNode &node) const override;
   PhLayer *createLayer(const std::string &name = "Layer");
   PhLayer *createLayerWithComponent(const std::string &componentTypeName,
@@ -58,14 +58,14 @@ public:
       const std::string &componentTypeName,
       const std::map<std::string, PhVariant> &properties,
       const std::string &name = "");
-  std::vector<std::string> getComponentTypeNames() const;
-  std::vector<PhVariant> getComponentTypeCatalog() const;
+  std::vector<std::string> componentTypeNames() const;
+  std::vector<PhVariant> componentTypeCatalog() const;
   std::map<std::string, PhVariant>
   describeComponentType(const std::string &typeName) const;
 
   // Top-level canvas nodes (root children carrying a PhCanvasLayerComponent),
   // in hierarchy order.
-  std::vector<PhLayer *> getCanvases() const;
+  std::vector<PhLayer *> canvases() const;
   // The canvas with this name, or null; with two of one name, the first wins.
   PhLayer *findCanvas(const std::string &name) const;
   // The canvas whose node has this id, or null. What a layer showing a canvas
@@ -79,7 +79,7 @@ public:
   bool canvasShows(const PhLayer *canvas, const PhLayer *other) const;
   // The canvases in the order they have to render: each after the ones it
   // shows, otherwise hierarchy order.
-  std::vector<PhLayer *> getCanvasRenderOrder() const;
+  std::vector<PhLayer *> canvasRenderOrder() const;
   // World-space AABB enclosing all canvas rects. Empty when there are no
   // canvases.
   std::optional<PhRectf> canvasesBounds() const;
@@ -101,7 +101,7 @@ public:
   void publishPointerRoutes() override;
   uint64_t renderEpoch() const;
 
-  // Draw every canvas into its master in getCanvasRenderOrder() -- otherwise a
+  // Draw every canvas into its master in canvasRenderOrder() -- otherwise a
   // canvas shows the previous step of the ones it shows, a frame of lag that
   // only appears once something moves. Everything that consumes a canvas calls
   // this first: an output does not need a viewport open, and headless its
@@ -153,7 +153,7 @@ public:
   // Hover-highlighted node (maintained by the editor view; rendered as a
   // viewport overlay outline). Cleared automatically when the node goes away.
   void setHoverLayer(PhLayer *node);
-  PhLayer *getHoverLayer() const;
+  PhLayer *hoverLayer() const;
 
   // Fit all canvases into the viewport at the given coverage (e.g. 0.9 =
   // canvases span 90% of the viewport), centered.
@@ -167,13 +167,13 @@ public:
 
   // Viewport transform state (maintained by PhCanvasControllerLayerComponent).
   void setViewZoom(float zoom);
-  float getViewZoom() const;
+  float viewZoom() const;
   void setViewOffset(float x, float y);
-  float getViewOffsetX() const;
-  float getViewOffsetY() const;
+  float viewOffsetX() const;
+  float viewOffsetY() const;
   void setViewportSize(int w, int h);
-  int getViewportWidth() const;
-  int getViewportHeight() const;
+  int viewportWidth() const;
+  int viewportHeight() const;
 
   void removeLayerSafe(PhLayer *node);
   void flushPendingDeletions() override;

@@ -25,7 +25,7 @@ void PhMovieResource::setSourcePath(const std::string &path) {
   _impl->sourcePath = PhFilePath::shorten(path);
 }
 
-const std::string &PhMovieResource::getSourcePath() const {
+const std::string &PhMovieResource::sourcePath() const {
   return _impl->sourcePath;
 }
 
@@ -85,7 +85,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "video")
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#4fc1ff")
-      .property("sourcePath", &PhMovieResource::getSourcePath,
+      .property("sourcePath", &PhMovieResource::sourcePath,
                 &PhMovieResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v)")

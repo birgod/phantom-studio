@@ -30,7 +30,7 @@ PhBaseClassInfo &PhBaseClassInfo::operator=(const PhBaseClassInfo &other) {
   return *this;
 }
 
-PhTypeInfo *PhBaseClassInfo::getType() const {
+PhTypeInfo *PhBaseClassInfo::type() const {
   return _impl ? _impl->type : nullptr;
 }
 
@@ -46,7 +46,7 @@ void PhBaseClassInfo::setCastFunction(CastFunc *func) {
   }
 }
 
-PhBaseClassInfo::CastFunc *PhBaseClassInfo::getCastFunction() const {
+PhBaseClassInfo::CastFunc *PhBaseClassInfo::castFunction() const {
   return _impl ? _impl->castFunc : nullptr;
 }
 

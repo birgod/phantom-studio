@@ -34,22 +34,22 @@ public:
   operator=(const PhAudioPlayerLayerComponent &) = delete;
 
   void setClip(PhRef<PhAudioClipResource> clip);
-  PhRef<PhAudioClipResource> getClip() const;
+  PhRef<PhAudioClipResource> clip() const;
 
   void setLoop(bool loop);
-  bool getLoop() const;
+  bool loop() const;
   void setVolume(float volume);
-  float getVolume() const;
+  float volume() const;
 
   // Which mix the clip is heard on (PhAudioMixSettings). Empty = master.
   void setBus(const std::string &bus);
-  const std::string &getBus() const;
+  const std::string &bus() const;
   void setMute(bool mute);
-  bool getMute() const;
+  bool mute() const;
   void setPlaying(bool playing);
   bool isPlaying() const;
   void setPlayOnStart(bool playOnStart);
-  bool getPlayOnStart() const;
+  bool playOnStart() const;
   double duration() const;
 
   void play();

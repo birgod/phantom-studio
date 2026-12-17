@@ -19,7 +19,7 @@ bool PhAjaPlugin::initialize() {
 }
 
 void PhAjaPlugin::finalize() {
-  if (auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>())
+  if (auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>())
     outputs->removeOutputsOfTargetType("AjaOutputResource");
 }
 

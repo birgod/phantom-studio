@@ -64,7 +64,7 @@ std::shared_ptr<PhMediaSource> PhWebRtcInputResource::openSource() {
     PhWebRtcIceSettings ice;
     ice.iceServers = splitList(_impl->iceServers);
     _impl->ingest = std::make_shared<PhWebRtcIngest>(
-        getStreamName(), static_cast<uint16_t>(_impl->port), std::move(ice));
+        streamName(), static_cast<uint16_t>(_impl->port), std::move(ice));
   }
   if (!_impl->ingest->isOpen())
     _impl->ingest->open();
@@ -85,8 +85,8 @@ void PhWebRtcInputResource::setStreamName(const std::string &name) {
   notifyPropertyChanged("streamName");
 }
 
-std::string PhWebRtcInputResource::getStreamName() const {
-  return _impl->streamName.empty() ? getName() : _impl->streamName;
+std::string PhWebRtcInputResource::streamName() const {
+  return _impl->streamName.empty() ? name() : _impl->streamName;
 }
 
 void PhWebRtcInputResource::setPort(int port) {
@@ -103,7 +103,7 @@ void PhWebRtcInputResource::setPort(int port) {
   notifyPropertyChanged("port");
 }
 
-int PhWebRtcInputResource::getPort() const { return _impl->port; }
+int PhWebRtcInputResource::port() const { return _impl->port; }
 
 void PhWebRtcInputResource::setIceServers(const std::string &servers) {
   if (_impl->iceServers == servers)
@@ -112,13 +112,13 @@ void PhWebRtcInputResource::setIceServers(const std::string &servers) {
   notifyPropertyChanged("iceServers");
 }
 
-std::string PhWebRtcInputResource::getIceServers() const {
+std::string PhWebRtcInputResource::iceServers() const {
   return _impl->iceServers;
 }
 
-std::string PhWebRtcInputResource::getUrl() const {
+std::string PhWebRtcInputResource::url() const {
   return "http://localhost:" + std::to_string(_impl->port) +
-         PhWebRtcServer::path(PhWebRtcServer::Kind::Whip, getStreamName());
+         PhWebRtcServer::path(PhWebRtcServer::Kind::Whip, streamName());
 }
 
 bool PhWebRtcInputResource::isReceiving() const {
@@ -145,11 +145,11 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "broadcast")
       .type_meta(PhMeta::AssetColor, "#4fc1ff")
-      .property("streamName", &PhWebRtcInputResource::getStreamName,
+      .property("streamName", &PhWebRtcInputResource::streamName,
                 &PhWebRtcInputResource::setStreamName)
-      .property("port", &PhWebRtcInputResource::getPort,
+      .property("port", &PhWebRtcInputResource::port,
                 &PhWebRtcInputResource::setPort)
-      .property("iceServers", &PhWebRtcInputResource::getIceServers,
+      .property("iceServers", &PhWebRtcInputResource::iceServers,
                 &PhWebRtcInputResource::setIceServers)
-      .readonly_property("url", &PhWebRtcInputResource::getUrl);
+      .readonly_property("url", &PhWebRtcInputResource::url);
 }

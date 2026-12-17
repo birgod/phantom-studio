@@ -51,7 +51,7 @@ void PhCanvasLayerComponent::setBackgroundColor(const PhColor &color) {
   _impl->backgroundColor = color;
   notifyPropertyChanged("backgroundColor");
 }
-PhColor PhCanvasLayerComponent::getBackgroundColor() const {
+PhColor PhCanvasLayerComponent::backgroundColor() const {
   return _impl->backgroundColor;
 }
 
@@ -68,8 +68,7 @@ void PhCanvasLayerComponent::setTargetTexture(
   notifyPropertyChanged("targetTexture");
 }
 
-PhRef<PhRenderTextureResource>
-PhCanvasLayerComponent::getTargetTexture() const {
+PhRef<PhRenderTextureResource> PhCanvasLayerComponent::targetTexture() const {
   return _impl->targetTexture.shared();
 }
 
@@ -82,11 +81,11 @@ void PhCanvasLayerComponent::writeTargetTexture(PhGpuCommandBuffer &cb) {
   // Settings the texture was given since the last frame take effect here,
   // before its colour target is fetched (see syncTargets).
   texture->syncTargets();
-  PhGpuTexture *color = texture->getColorTarget();
+  PhGpuTexture *color = texture->colorTarget();
   if (!color || !color->isValid())
     return;
   if (!_impl->frameChanged && _impl->writtenTexture == texture &&
-      _impl->writtenVersion == texture->getVersion())
+      _impl->writtenVersion == texture->version())
     return;
 
   // The whole frame onto the whole texture: a texture is addressed 0..1
@@ -114,7 +113,7 @@ void PhCanvasLayerComponent::writeTargetTexture(PhGpuCommandBuffer &cb) {
   // A copy: the same picture, from the same place.
   color->setContentStamp(frame->contentStamp());
   _impl->writtenTexture = texture;
-  _impl->writtenVersion = texture->getVersion();
+  _impl->writtenVersion = texture->version();
   _impl->frameChanged = false;
 }
 
@@ -125,23 +124,22 @@ void PhCanvasLayerComponent::onUnload() {
   _impl->writtenTexture = nullptr;
 }
 
-PhGpuTexture *PhCanvasLayerComponent::getGpuTexture() const {
+PhGpuTexture *PhCanvasLayerComponent::gpuTexture() const {
   return _impl->target.texture();
 }
-PhGpuSampler *PhCanvasLayerComponent::getGpuSampler() const {
+PhGpuSampler *PhCanvasLayerComponent::gpuSampler() const {
   return _impl->target.sampler();
 }
-std::shared_ptr<PhGpuTexture>
-PhCanvasLayerComponent::getSharedGpuTexture() const {
+std::shared_ptr<PhGpuTexture> PhCanvasLayerComponent::sharedGpuTexture() const {
   return _impl->target.sharedTexture();
 }
 
 std::shared_ptr<PhGpuTexture>
 PhCanvasLayerComponent::renderToTexture(int &outWidth, int &outHeight) {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return nullptr;
-  auto cb = gs->getDevice()->acquireCommandBuffer();
+  auto cb = gs->device()->acquireCommandBuffer();
   if (!cb || !cb->isValid())
     return nullptr;
   if (!render(*cb) || !_impl->target.texture())
@@ -160,7 +158,7 @@ void PhCanvasLayerComponent::onStop() {
 }
 
 bool PhCanvasLayerComponent::render(PhGpuCommandBuffer &cb) {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return false;
 
@@ -168,7 +166,7 @@ bool PhCanvasLayerComponent::render(PhGpuCommandBuffer &cb) {
   // any window output share it, and the scene state is fixed across a step. A
   // later consumer reuses the already-rendered master (SDL orders its read
   // after that write). Falls back to rendering when not driven by a runtime.
-  auto *scene = dynamic_cast<PhSceneComposite *>(node->getScene());
+  auto *scene = dynamic_cast<PhSceneComposite *>(node->scene());
   auto *texture = _impl->target.texture();
   if (scene && texture && texture->isValid() &&
       _impl->renderedEpoch == scene->renderEpoch()) {
@@ -183,7 +181,7 @@ bool PhCanvasLayerComponent::render(PhGpuCommandBuffer &cb) {
   const PhVector2f sz = node->size();
   if (!_impl->target.ensure(static_cast<int>(sz.x()), static_cast<int>(sz.y()),
                             /*mipmaps=*/true, _impl->backgroundColor,
-                            phLayerTargetFormat(node->getScene())))
+                            phLayerTargetFormat(node->scene())))
     return false;
 
   std::vector<PhLayer *> nodes;
@@ -197,14 +195,14 @@ bool PhCanvasLayerComponent::render(PhGpuCommandBuffer &cb) {
   PhFrameStamp oldest;
   for (auto *drawn : nodes)
     if (auto *provider = drawn->getEnabledComponent<PhTextureProvider2d>())
-      if (auto *resource = provider->texture())
-        if (auto *gpu = resource->getGpuTexture()) {
+      if (auto *resource = provider->providedTexture())
+        if (auto *gpu = resource->gpuTexture()) {
           const PhFrameStamp stamp = gpu->contentStamp();
           if (stamp.isValid() &&
               (!oldest.isValid() || stamp.originTimeNs < oldest.originTimeNs))
             oldest = stamp;
         }
-  const std::string sceneId = scene ? scene->getId() : std::string{};
+  const std::string sceneId = scene ? scene->id() : std::string{};
   _impl->target.texture()->setContentStamp(PhFrameStamp::drawnFrom(
       sceneId, PhSceneBoard::stepCount(sceneId), oldest));
 
@@ -225,12 +223,10 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Unique, true)
       .property(
           "backgroundColor",
-          [](const PhCanvasLayerComponent &c) {
-            return c.getBackgroundColor();
-          },
+          [](const PhCanvasLayerComponent &c) { return c.backgroundColor(); },
           [](PhCanvasLayerComponent &c, const PhColor &v) {
             c.setBackgroundColor(v);
           })
-      .property("targetTexture", &PhCanvasLayerComponent::getTargetTexture,
+      .property("targetTexture", &PhCanvasLayerComponent::targetTexture,
                 &PhCanvasLayerComponent::setTargetTexture);
 }

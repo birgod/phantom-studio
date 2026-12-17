@@ -150,11 +150,11 @@ TEST(PhWavCodec, AClipReadsTheFileExactly) {
   clip.loadSource(
       writeFile("exact.wav", encodeWav(samples, 1, 48000)).string());
   clip.load();
-  ASSERT_TRUE(clip.getClip()->isValid());
+  ASSERT_TRUE(clip.clip()->isValid());
   EXPECT_EQ(clip.channels(), 1);
   EXPECT_EQ(clip.sampleRate(), 48000);
   ASSERT_EQ(clip.frameCount(), 960);
-  const auto &pcm = *clip.getClip()->samples();
+  const auto &pcm = *clip.clip()->samples();
   for (size_t i = 0; i < samples.size(); ++i)
     EXPECT_NEAR(pcm[i], samples[i], 1.0f / 32767.0f);
 }
@@ -167,11 +167,11 @@ TEST(PhWavCodec, AClipIsBroughtToTheMixersRate) {
                 encodeWav(std::vector<float>(4800, 0.25f), 2, 24000))
           .string());
   clip.load();
-  ASSERT_TRUE(clip.getClip()->isValid());
+  ASSERT_TRUE(clip.clip()->isValid());
   EXPECT_EQ(clip.channels(), 2);
   EXPECT_EQ(clip.sampleRate(), 48000);
   EXPECT_EQ(clip.frameCount(), 4800);
-  EXPECT_NEAR((*clip.getClip()->samples())[2400], 0.25f, 1e-3f);
+  EXPECT_NEAR((*clip.clip()->samples())[2400], 0.25f, 1e-3f);
 }
 
 // A stream cut mid-sample: the odd byte waits for its other half.

@@ -142,12 +142,12 @@ TEST(PhAssimpCodecTest, TheContainerPublishesATriangleMesh) {
   TempFile file("phantom_assimp_container.stl", AsciiTriangle);
   PhSceneContainer3dResource container;
   ASSERT_TRUE(container.loadFromFile(file.path()));
-  ASSERT_EQ(container.getPrimitiveCount(), 1u);
-  const auto mesh = container.getMesh(container.getPrimitives().front().meshId);
+  ASSERT_EQ(container.primitiveCount(), 1u);
+  const auto mesh = container.getMesh(container.primitives().front().meshId);
   ASSERT_NE(mesh, nullptr);
-  EXPECT_EQ(mesh->getTopology(), PhMesh3d::Topology::Triangles);
-  EXPECT_EQ(mesh->getIndexCount(), 3u);
-  EXPECT_NE(container.getMaterial(container.getPrimitives().front().materialId),
+  EXPECT_EQ(mesh->topology(), PhMesh3d::Topology::Triangles);
+  EXPECT_EQ(mesh->indexCount(), 3u);
+  EXPECT_NE(container.getMaterial(container.primitives().front().materialId),
             nullptr);
 }
 

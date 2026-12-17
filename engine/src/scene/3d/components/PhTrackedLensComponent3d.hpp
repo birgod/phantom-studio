@@ -28,19 +28,19 @@ public:
   PhTrackedLensComponent3d &
   operator=(const PhTrackedLensComponent3d &) = delete;
 
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
   // The device's LensEncoder sensor. Empty: its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
   // How far behind now to read the encoder, in seconds. A lens has its own
-  // delay, apart from the head's: see PhTrackedPoseComponent3d::getDelay.
-  double getDelay() const;
+  // delay, apart from the head's: see PhTrackedPoseComponent3d::delay.
+  double delay() const;
   void setDelay(double seconds);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   bool hasLiveContent() const override;
   void onUpdateContent() override;

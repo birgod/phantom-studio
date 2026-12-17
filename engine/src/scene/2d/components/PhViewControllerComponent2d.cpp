@@ -18,8 +18,8 @@ constexpr float kWheelStep = 1.1f;
 // Zooms by `factor` keeping the world point under view pixel (x, y) there.
 void zoomAbout(PhScene2d &scene, float scale, const PhVector2f &center, float x,
                float y, float factor) {
-  const float w = static_cast<float>(scene.getViewportWidth());
-  const float h = static_cast<float>(scene.getViewportHeight());
+  const float w = static_cast<float>(scene.viewportWidth());
+  const float h = static_cast<float>(scene.viewportHeight());
   const float newScale = std::clamp(scale * factor, kMinScale, kMaxScale);
   // The pixel's offset from the middle, in world units at each scale.
   const PhVector2f offset((x - w * 0.5f), (h * 0.5f - y));
@@ -45,16 +45,16 @@ PhViewControllerComponent2d::PhViewControllerComponent2d()
 PhViewControllerComponent2d::~PhViewControllerComponent2d() = default;
 
 PhScene2d *PhViewControllerComponent2d::scene() const {
-  auto *node = getNode();
-  return node ? dynamic_cast<PhScene2d *>(node->getScene()) : nullptr;
+  auto *node = this->node();
+  return node ? dynamic_cast<PhScene2d *>(node->scene()) : nullptr;
 }
 
 void PhViewControllerComponent2d::onStop() { _impl->panning = false; }
 
 void PhViewControllerComponent2d::beginGesture() {
   if (auto *s = scene()) {
-    _impl->savedCenter = s->getViewCenter();
-    _impl->savedScale = s->getViewScale();
+    _impl->savedCenter = s->viewCenter();
+    _impl->savedScale = s->viewScale();
   }
 }
 
@@ -74,7 +74,7 @@ void PhViewControllerComponent2d::zoomBy(float dyPixels) {
     return;
   // Exponential, so equal drags are equal ratios wherever the drag started.
   zoomAbout(*s, _impl->savedScale, _impl->savedCenter,
-            s->getViewportWidth() * 0.5f, s->getViewportHeight() * 0.5f,
+            s->viewportWidth() * 0.5f, s->viewportHeight() * 0.5f,
             std::exp(-dyPixels * kDragZoomSensitivity));
 }
 
@@ -115,8 +115,8 @@ bool PhViewControllerComponent2d::onEvent(const PhEvent &event) {
     if (e->gesture == Gesture::Scroll && e->source == Source::Touchpad) {
       if (e->dx == 0.0f && e->dy == 0.0f)
         return false;
-      s->setViewCenter(s->getViewCenter() +
-                       PhVector2f(-e->dx, e->dy) / s->getViewScale());
+      s->setViewCenter(s->viewCenter() +
+                       PhVector2f(-e->dx, e->dy) / s->viewScale());
       return true;
     }
     if (e->dy == 0.0f)
@@ -126,9 +126,9 @@ bool PhViewControllerComponent2d::onEvent(const PhEvent &event) {
                              : (e->dy > 0.0f ? kWheelStep : 1.0f / kWheelStep);
     // About the cursor, or the middle until the cursor has been seen.
     const bool seen = _impl->cursorX >= 0.0f;
-    zoomAbout(*s, s->getViewScale(), s->getViewCenter(),
-              seen ? _impl->cursorX : s->getViewportWidth() * 0.5f,
-              seen ? _impl->cursorY : s->getViewportHeight() * 0.5f, factor);
+    zoomAbout(*s, s->viewScale(), s->viewCenter(),
+              seen ? _impl->cursorX : s->viewportWidth() * 0.5f,
+              seen ? _impl->cursorY : s->viewportHeight() * 0.5f, factor);
     return true;
   }
   return false;

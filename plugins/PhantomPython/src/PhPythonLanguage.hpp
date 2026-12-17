@@ -22,10 +22,10 @@ public:
   PhPythonLanguage &operator=(PhPythonLanguage &&) = delete;
 
   // PhScriptingLanguage interface
-  const std::string &getName() override;
-  const std::string &getExtension() override;
-  std::vector<std::string> getExtensions() override;
-  std::string getDisplayName() override;
+  const std::string &name() override;
+  const std::string &extension() override;
+  std::vector<std::string> extensions() override;
+  std::string displayName() override;
   std::string getSourceTemplate(const std::string &className,
                                 const std::string &baseType) override;
   PhScriptResult runString(const std::string &code) override;

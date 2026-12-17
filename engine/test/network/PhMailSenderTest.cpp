@@ -383,7 +383,7 @@ TEST_F(MailSenderFixture, ARefusedLoginNamesTheSecretAndWaitsForTest) {
   const auto outcome = outcomeOf(future);
   EXPECT_FALSE(outcome.ok);
   EXPECT_NE(outcome.error.find("'mail'"), std::string::npos) << outcome.error;
-  EXPECT_EQ(mailer->getStatus().severity, PhSeverity::Error);
+  EXPECT_EQ(mailer->status().severity, PhSeverity::Error);
   for (int i = 0; i < 3; ++i) {
     auto again = mailer->submit(hello());
     EXPECT_FALSE(outcomeOf(again).ok);
@@ -408,9 +408,9 @@ TEST_F(MailSenderFixture, LimitsHoldBackWhatIsTooMany) {
   EXPECT_TRUE(outcomeOf(futures[1]).ok);
   EXPECT_EQ(futures[2].wait_for(500ms), std::future_status::timeout);
   EXPECT_EQ(server.received().size(), 2u);
-  EXPECT_EQ(mailer->getStatus().severity, PhSeverity::Warning);
-  EXPECT_NE(mailer->getStatus().message.find("2 a minute"), std::string::npos)
-      << mailer->getStatus().message;
+  EXPECT_EQ(mailer->status().severity, PhSeverity::Warning);
+  EXPECT_NE(mailer->status().message.find("2 a minute"), std::string::npos)
+      << mailer->status().message;
 }
 
 TEST_F(MailSenderFixture, OnlyAllowedRecipientsAreSentTo) {
@@ -494,9 +494,9 @@ TEST_F(MailSenderFixture, ThePresetsServerStands) {
   mailer->enable();
   // Not reachable from a test: what matters is what it says it uses.
   ASSERT_TRUE(eventually([&] {
-    return mailer->getStatus().message.find("smtp.sendgrid.net") !=
+    return mailer->status().message.find("smtp.sendgrid.net") !=
            std::string::npos;
-  })) << mailer->getStatus().message;
+  })) << mailer->status().message;
 }
 
 // ------------------------------------------------------------------ Node
@@ -558,9 +558,8 @@ TEST_F(MailSenderFixture, AGraphSendsEveryMailItIsAskedForInOrder) {
   receiver->setPort(port);
   receiver->setScheme(PhWebhookScheme::None);
   receiver->enable();
-  ASSERT_TRUE(eventually([&] {
-    return receiver->getStatus().message.starts_with("Listening at");
-  }));
+  ASSERT_TRUE(eventually(
+      [&] { return receiver->status().message.starts_with("Listening at"); }));
 
   PhGraphScene scene;
   auto *receive = static_cast<PhWebhookReceiveNode *>(

@@ -30,31 +30,31 @@ public:
   PhTrackDetectionsNode();
   ~PhTrackDetectionsNode() override;
 
-  PhDetectionTrackerMethod getMethod() const;
+  PhDetectionTrackerMethod method() const;
   void setMethod(PhDetectionTrackerMethod method);
-  float getHighScore() const;
+  float highScore() const;
   void setHighScore(float score);
-  float getLowScore() const;
+  float lowScore() const;
   void setLowScore(float score);
-  float getNewTrackScore() const;
+  float newTrackScore() const;
   void setNewTrackScore(float score);
-  float getMatchOverlap() const;
+  float matchOverlap() const;
   void setMatchOverlap(float overlap);
-  float getLowMatchOverlap() const;
+  float lowMatchOverlap() const;
   void setLowMatchOverlap(float overlap);
-  int getConfirmHits() const;
+  int confirmHits() const;
   void setConfirmHits(int hits);
-  float getLostTime() const;
+  float lostTime() const;
   void setLostTime(float seconds);
-  float getFrameRate() const;
+  float frameRate() const;
   void setFrameRate(float rate);
-  float getInertia() const;
+  float inertia() const;
   void setInertia(float weight);
-  float getAppearanceDistance() const;
+  float appearanceDistance() const;
   void setAppearanceDistance(float distance);
   // Seconds a step stands for; 0 takes the time between steps from the clock.
   // A video read faster or slower than it plays wants its frame time here.
-  float getFixedStep() const;
+  float fixedStep() const;
   void setFixedStep(float seconds);
 
   const PhDetectionTracker &tracker() const;

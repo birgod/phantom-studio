@@ -10,8 +10,8 @@
 namespace {
 
 PhGpuDevice *engineDevice() {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  return gs ? gs->getDevice() : nullptr;
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  return gs ? gs->device() : nullptr;
 }
 
 } // namespace
@@ -26,7 +26,7 @@ std::string PhSyphonSurface::unavailableReason() {
     return "the GPU is not initialized";
   // An IOSurface is opened by the Metal driver alone: Vulkan through MoltenVK
   // would need it imported another way, which nothing here does.
-  const std::string driver = device->getDriverName();
+  const std::string driver = device->driverName();
   if (driver != "metal")
     return "it needs the metal GPU driver, and the engine runs " + driver;
   return {};

@@ -21,7 +21,7 @@ uint16_t freeTcpPort() {
 }
 
 std::string outputOf(PhGraphNode &node) {
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   if (!outs.empty() && outs.front()->value().isString()) {
     return outs.front()->value().toString();
   }
@@ -30,8 +30,8 @@ std::string outputOf(PhGraphNode &node) {
 
 void executeSend(PhGraphNode &node, const std::string &value,
                  int &triggerPulse) {
-  node.getInputs()[1]->setValue(PhVariant(value));
-  node.getInputs()[0]->setValue(PhVariant(std::to_string(++triggerPulse)));
+  node.inputs()[1]->setValue(PhVariant(value));
+  node.inputs()[0]->setValue(PhVariant(std::to_string(++triggerPulse)));
 }
 
 } // namespace
@@ -41,17 +41,17 @@ TEST(PhWebSocketNodes, ClientServerRoundTrip) {
 
   PhWebSocketServerNode server;
   EXPECT_EQ(server.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
-  ASSERT_GT(server.getInputs().size(), 1u);
-  EXPECT_TRUE(server.getInputs()[0]->isExec());
-  EXPECT_TRUE(server.getInputs()[1]->isData());
+  ASSERT_GT(server.inputs().size(), 1u);
+  EXPECT_TRUE(server.inputs()[0]->isExec());
+  EXPECT_TRUE(server.inputs()[1]->isData());
   server.setPort(port);
   server.startNode();
 
   PhWebSocketClientNode client;
   EXPECT_EQ(client.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
-  ASSERT_GT(client.getInputs().size(), 1u);
-  EXPECT_TRUE(client.getInputs()[0]->isExec());
-  EXPECT_TRUE(client.getInputs()[1]->isData());
+  ASSERT_GT(client.inputs().size(), 1u);
+  EXPECT_TRUE(client.inputs()[0]->isExec());
+  EXPECT_TRUE(client.inputs()[1]->isData());
   client.setUrl("ws://127.0.0.1:" + std::to_string(port) + "/");
   client.startNode();
 
@@ -68,9 +68,9 @@ TEST(PhWebSocketNodes, ClientServerRoundTrip) {
     }
   }
   EXPECT_EQ(serverGot, "hello");
-  ASSERT_GT(client.getOutputs().size(), 3u);
-  EXPECT_TRUE(client.getOutputs()[1]->value().toBool());
-  EXPECT_GE(client.getOutputs()[2]->value().toInteger(), 1);
+  ASSERT_GT(client.outputs().size(), 3u);
+  EXPECT_TRUE(client.outputs()[1]->value().toBool());
+  EXPECT_GE(client.outputs()[2]->value().toInteger(), 1);
 
   // server -> client
   int serverTriggerPulse = 0;
@@ -85,9 +85,9 @@ TEST(PhWebSocketNodes, ClientServerRoundTrip) {
     }
   }
   EXPECT_EQ(clientGot, "reply");
-  ASSERT_GT(server.getOutputs().size(), 3u);
-  EXPECT_TRUE(server.getOutputs()[1]->value().toBool());
-  EXPECT_GE(server.getOutputs()[2]->value().toInteger(), 1);
+  ASSERT_GT(server.outputs().size(), 3u);
+  EXPECT_TRUE(server.outputs()[1]->value().toBool());
+  EXPECT_GE(server.outputs()[2]->value().toInteger(), 1);
 
   client.stopNode();
   server.stopNode();
@@ -132,10 +132,10 @@ TEST(PhWebSocketClientNode, NoServerStopsCleanly) {
   executeSend(client, "x", clientTriggerPulse);
   client.process(); // safe no-op (not connected)
   EXPECT_EQ(outputOf(client), "");
-  ASSERT_GT(client.getOutputs().size(), 3u);
-  EXPECT_FALSE(client.getOutputs()[1]->value().toBool());
-  EXPECT_EQ(client.getOutputs()[2]->value().toInteger(), 0);
-  EXPECT_EQ(client.getOutputs()[3]->value().toInteger(), 1);
+  ASSERT_GT(client.outputs().size(), 3u);
+  EXPECT_FALSE(client.outputs()[1]->value().toBool());
+  EXPECT_EQ(client.outputs()[2]->value().toInteger(), 0);
+  EXPECT_EQ(client.outputs()[3]->value().toInteger(), 1);
   client.stopNode(); // must not hang
 }
 
@@ -150,10 +150,10 @@ TEST(PhWebSocketServerNode, NoClientDoesNotCrash) {
   executeSend(server, "x", serverTriggerPulse);
   server.process(); // safe no-op (no current connection)
   EXPECT_EQ(outputOf(server), "");
-  ASSERT_GT(server.getOutputs().size(), 3u);
-  EXPECT_FALSE(server.getOutputs()[1]->value().toBool());
-  EXPECT_EQ(server.getOutputs()[2]->value().toInteger(), 0);
-  EXPECT_EQ(server.getOutputs()[3]->value().toInteger(), 1);
+  ASSERT_GT(server.outputs().size(), 3u);
+  EXPECT_FALSE(server.outputs()[1]->value().toBool());
+  EXPECT_EQ(server.outputs()[2]->value().toInteger(), 0);
+  EXPECT_EQ(server.outputs()[3]->value().toInteger(), 1);
 
   server.stopNode();
 }

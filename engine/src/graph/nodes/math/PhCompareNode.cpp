@@ -87,8 +87,8 @@ std::string textOf(const PhVariant &v) {
 } // namespace
 
 void PhCompareNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   const PhVariant a = ins.size() > 0 ? ins[0]->value() : PhVariant();
   const PhVariant b = ins.size() > 1 ? ins[1]->value() : PhVariant();
 

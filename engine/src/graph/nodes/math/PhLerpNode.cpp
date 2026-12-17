@@ -13,8 +13,8 @@ PhLerpNode::PhLerpNode() {
 }
 
 void PhLerpNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   const double a = ins.size() > 0 ? ins[0]->value().toReal() : 0.0;
   const double b = ins.size() > 1 ? ins[1]->value().toReal() : 0.0;
   const double t = ins.size() > 2 ? ins[2]->value().toReal() : 0.0;

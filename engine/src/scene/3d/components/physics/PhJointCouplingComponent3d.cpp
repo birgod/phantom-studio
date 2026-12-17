@@ -18,7 +18,7 @@ PhJointCouplingComponent3d::PhJointCouplingComponent3d()
 
 PhJointCouplingComponent3d::~PhJointCouplingComponent3d() = default;
 
-PhRef<PhJointComponent3d> PhJointCouplingComponent3d::getJointA() const {
+PhRef<PhJointComponent3d> PhJointCouplingComponent3d::jointA() const {
   return _impl->jointA;
 }
 
@@ -27,7 +27,7 @@ void PhJointCouplingComponent3d::setJointA(PhRef<PhJointComponent3d> joint) {
   notifyPropertyChanged("jointA");
 }
 
-PhRef<PhJointComponent3d> PhJointCouplingComponent3d::getJointB() const {
+PhRef<PhJointComponent3d> PhJointCouplingComponent3d::jointB() const {
   return _impl->jointB;
 }
 
@@ -36,7 +36,7 @@ void PhJointCouplingComponent3d::setJointB(PhRef<PhJointComponent3d> joint) {
   notifyPropertyChanged("jointB");
 }
 
-const std::array<float, 5> &PhJointCouplingComponent3d::getPolycoef() const {
+const std::array<float, 5> &PhJointCouplingComponent3d::polycoef() const {
   return _impl->polycoef;
 }
 
@@ -46,8 +46,7 @@ void PhJointCouplingComponent3d::setPolycoef(
   notifyPropertyChanged("polycoef");
 }
 
-PhRef<PhPhysicsSettingsResource>
-PhJointCouplingComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhJointCouplingComponent3d::settings() const {
   return _impl->settings;
 }
 
@@ -69,16 +68,16 @@ PH_REGISTRATION {
       // A coupling is an equality between joint coordinates; the same feature
       // that carries joint constraints carries it.
       .type_meta(PhMeta::RequiresFeature, "Joints")
-      .property("jointA", &PhJointCouplingComponent3d::getJointA,
+      .property("jointA", &PhJointCouplingComponent3d::jointA,
                 &PhJointCouplingComponent3d::setJointA)
-      .property("jointB", &PhJointCouplingComponent3d::getJointB,
+      .property("jointB", &PhJointCouplingComponent3d::jointB,
                 &PhJointCouplingComponent3d::setJointB)
       // Reflected as a plain float list so it serializes without a value-object
       // container; the fixed five coefficients pad or truncate on load.
       .property(
           "polycoef",
           [](const PhJointCouplingComponent3d &c) {
-            const auto &p = c.getPolycoef();
+            const auto &p = c.polycoef();
             return std::vector<float>(p.begin(), p.end());
           },
           [](PhJointCouplingComponent3d &c, const std::vector<float> &v) {
@@ -87,7 +86,7 @@ PH_REGISTRATION {
               p[i] = v[i];
             c.setPolycoef(p);
           })
-      .property("settings", &PhJointCouplingComponent3d::getSettings,
+      .property("settings", &PhJointCouplingComponent3d::settings,
                 &PhJointCouplingComponent3d::setSettings)
       .meta(PhMeta::NoClaim, true);
 }

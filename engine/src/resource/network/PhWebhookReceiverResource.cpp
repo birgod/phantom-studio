@@ -218,7 +218,7 @@ void PhWebhookReceiverResource::Impl::serve(
                                 url, inboxes.dropped()));
 
   if (!receivedSignal.empty()) {
-    PhEngine::getInstance().post(
+    PhEngine::instance().post(
         [self, delivery] { self->receivedSignal.notify(delivery); });
   }
 
@@ -287,7 +287,7 @@ std::vector<PhWebhookListener::Taken> PhWebhookListener::take() {
 
 PhWebhookReceiverResource::PhWebhookReceiverResource()
     : _impl(std::make_shared<Impl>()) {
-  _impl->status = &status();
+  _impl->status = &statusReporter();
 }
 
 PhWebhookReceiverResource::~PhWebhookReceiverResource() { stopDriver(); }
@@ -296,13 +296,14 @@ std::unique_ptr<PhDeviceResource::Driver>
 PhWebhookReceiverResource::openDriver(std::string &why) {
   Settings s = _impl->snapshot();
   if (s.path.empty() || s.path.front() != '/') {
-    status().info("Give its path, from /.");
+    statusReporter().info("Give its path, from /.");
     return nullptr;
   }
   if (s.auth.scheme != PhWebhookScheme::None) {
     if (s.credential.empty()) {
-      status().info("Name its secret (credential): the one its sender signs "
-                    "with.");
+      statusReporter().info(
+          "Name its secret (credential): the one its sender signs "
+          "with.");
       return nullptr;
     }
     const auto secret = phSecret(s.credential);
@@ -392,40 +393,40 @@ PhSignal<PhWebhookDelivery> &PhWebhookReceiverResource::received() {
 #define PH_WEBHOOK_TEXT(Get, Set, field, name)                                 \
   PH_WEBHOOK_SETTING(std::string, const std::string &, Get, Set, field, name)
 
-PH_WEBHOOK_TEXT(getAddress, setAddress, address, "address")
-PH_WEBHOOK_SETTING(int, int, getPort, setPort, port, "port")
-PH_WEBHOOK_TEXT(getPath, setPath, path, "path")
+PH_WEBHOOK_TEXT(address, setAddress, address, "address")
+PH_WEBHOOK_SETTING(int, int, port, setPort, port, "port")
+PH_WEBHOOK_TEXT(path, setPath, path, "path")
 PH_WEBHOOK_SETTING(std::vector<std::string>, const std::vector<std::string> &,
-                   getMethods, setMethods, methods, "methods")
-PH_WEBHOOK_SETTING(PhWebhookScheme, PhWebhookScheme, getScheme, setScheme,
+                   methods, setMethods, methods, "methods")
+PH_WEBHOOK_SETTING(PhWebhookScheme, PhWebhookScheme, scheme, setScheme,
                    auth.scheme, "scheme")
-PH_WEBHOOK_TEXT(getCredential, setCredential, credential, "credential")
-PH_WEBHOOK_TEXT(getTokenHeader, setTokenHeader, auth.tokenHeader, "tokenHeader")
-PH_WEBHOOK_TEXT(getSignatureHeader, setSignatureHeader, auth.signatureHeader,
+PH_WEBHOOK_TEXT(credential, setCredential, credential, "credential")
+PH_WEBHOOK_TEXT(tokenHeader, setTokenHeader, auth.tokenHeader, "tokenHeader")
+PH_WEBHOOK_TEXT(signatureHeader, setSignatureHeader, auth.signatureHeader,
                 "signatureHeader")
-PH_WEBHOOK_SETTING(PhHmacAlgorithm, PhHmacAlgorithm, getAlgorithm, setAlgorithm,
+PH_WEBHOOK_SETTING(PhHmacAlgorithm, PhHmacAlgorithm, algorithm, setAlgorithm,
                    auth.algorithm, "algorithm")
-PH_WEBHOOK_SETTING(PhDigestEncoding, PhDigestEncoding, getEncoding, setEncoding,
+PH_WEBHOOK_SETTING(PhDigestEncoding, PhDigestEncoding, encoding, setEncoding,
                    auth.encoding, "encoding")
-PH_WEBHOOK_TEXT(getPrefix, setPrefix, auth.prefix, "prefix")
-PH_WEBHOOK_TEXT(getIdHeader, setIdHeader, auth.idHeader, "idHeader")
-PH_WEBHOOK_TEXT(getEventHeader, setEventHeader, auth.eventHeader, "eventHeader")
-PH_WEBHOOK_SETTING(PhWebhookReply, PhWebhookReply, getReply, setReply, reply,
+PH_WEBHOOK_TEXT(prefix, setPrefix, auth.prefix, "prefix")
+PH_WEBHOOK_TEXT(idHeader, setIdHeader, auth.idHeader, "idHeader")
+PH_WEBHOOK_TEXT(eventHeader, setEventHeader, auth.eventHeader, "eventHeader")
+PH_WEBHOOK_SETTING(PhWebhookReply, PhWebhookReply, reply, setReply, reply,
                    "reply")
-PH_WEBHOOK_SETTING(double, double, getReplyTimeout, setReplyTimeout,
-                   replyTimeout, "replyTimeout")
-PH_WEBHOOK_SETTING(int, int, getQueueLimit, setQueueLimit, queueLimit,
+PH_WEBHOOK_SETTING(double, double, replyTimeout, setReplyTimeout, replyTimeout,
+                   "replyTimeout")
+PH_WEBHOOK_SETTING(int, int, queueLimit, setQueueLimit, queueLimit,
                    "queueLimit")
-PH_WEBHOOK_TEXT(getTlsCertificate, setTlsCertificate, tlsCertificate,
+PH_WEBHOOK_TEXT(tlsCertificate, setTlsCertificate, tlsCertificate,
                 "tlsCertificate")
-PH_WEBHOOK_TEXT(getTlsKey, setTlsKey, tlsKey, "tlsKey")
-PH_WEBHOOK_TEXT(getPublicUrl, setPublicUrl, publicUrl, "publicUrl")
-PH_WEBHOOK_SETTING(bool, bool, getTrustProxy, setTrustProxy, trustProxy,
+PH_WEBHOOK_TEXT(tlsKey, setTlsKey, tlsKey, "tlsKey")
+PH_WEBHOOK_TEXT(publicUrl, setPublicUrl, publicUrl, "publicUrl")
+PH_WEBHOOK_SETTING(bool, bool, trustProxy, setTrustProxy, trustProxy,
                    "trustProxy")
-PH_WEBHOOK_SETTING(int, int, getMaxBodySize, setMaxBodySize, maxBodySize,
+PH_WEBHOOK_SETTING(int, int, maxBodySize, setMaxBodySize, maxBodySize,
                    "maxBodySize")
 
-int PhWebhookReceiverResource::getTolerance() const {
+int PhWebhookReceiverResource::tolerance() const {
   std::lock_guard lock(_impl->settingsMutex);
   return static_cast<int>(_impl->settings.auth.toleranceSeconds);
 }
@@ -462,91 +463,90 @@ PH_REGISTRATION {
                  "GitHub push, a payment, the end of an n8n workflow. It "
                  "serves while something uses it (a Webhook Receive node), "
                  "checks each call as its scheme says and drops a resend.")
-      .property("address", &PhWebhookReceiverResource::getAddress,
+      .property("address", &PhWebhookReceiverResource::address,
                 &PhWebhookReceiverResource::setAddress)
       .meta(PhMeta::Description,
             "Where it listens: 0.0.0.0 for every network, 127.0.0.1 for this "
             "machine only. Off this machine it needs a scheme.")
-      .property("port", &PhWebhookReceiverResource::getPort,
+      .property("port", &PhWebhookReceiverResource::port,
                 &PhWebhookReceiverResource::setPort)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description,
             "Its port. Receivers (and HTTP Server nodes) on the same address "
             "and port share it, apart by path.")
-      .property("path", &PhWebhookReceiverResource::getPath,
+      .property("path", &PhWebhookReceiverResource::path,
                 &PhWebhookReceiverResource::setPath)
       .meta(PhMeta::Description, "Its path, from /: /hooks/github.")
-      .property("methods", &PhWebhookReceiverResource::getMethods,
+      .property("methods", &PhWebhookReceiverResource::methods,
                 &PhWebhookReceiverResource::setMethods)
       .meta(PhMeta::Description,
             "The methods it takes: POST, as most senders call; GET for one "
             "that calls with its query alone.")
-      .property("scheme", &PhWebhookReceiverResource::getScheme,
+      .property("scheme", &PhWebhookReceiverResource::scheme,
                 &PhWebhookReceiverResource::setScheme)
       .meta(PhMeta::Description,
             "How a caller proves itself: a named service's own signature, a "
             "Token in a header, an Hmac of the body, or None (this machine "
             "only).")
-      .property("credential", &PhWebhookReceiverResource::getCredential,
+      .property("credential", &PhWebhookReceiverResource::credential,
                 &PhWebhookReceiverResource::setCredential)
       .meta(PhMeta::Description,
             "The name of the secret, which this machine's settings "
             "(Credentials) or the launch (--secret name=...) give: the secret "
             "is never saved with the project.")
-      .property("tokenHeader", &PhWebhookReceiverResource::getTokenHeader,
+      .property("tokenHeader", &PhWebhookReceiverResource::tokenHeader,
                 &PhWebhookReceiverResource::setTokenHeader)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
       .meta(PhMeta::EditorVisibleEquals, kToken)
       .meta(PhMeta::Description,
             "Token: the header with it. Authorization carries \"Bearer "
             "<token>\", any other the token alone.")
-      .property("signatureHeader",
-                &PhWebhookReceiverResource::getSignatureHeader,
+      .property("signatureHeader", &PhWebhookReceiverResource::signatureHeader,
                 &PhWebhookReceiverResource::setSignatureHeader)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
       .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: the header with the signature.")
-      .property("algorithm", &PhWebhookReceiverResource::getAlgorithm,
+      .property("algorithm", &PhWebhookReceiverResource::algorithm,
                 &PhWebhookReceiverResource::setAlgorithm)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
       .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: the hash it signs with.")
-      .property("encoding", &PhWebhookReceiverResource::getEncoding,
+      .property("encoding", &PhWebhookReceiverResource::encoding,
                 &PhWebhookReceiverResource::setEncoding)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
       .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: how the signature is written.")
-      .property("prefix", &PhWebhookReceiverResource::getPrefix,
+      .property("prefix", &PhWebhookReceiverResource::prefix,
                 &PhWebhookReceiverResource::setPrefix)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
       .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description,
             "Hmac: what comes before the signature (sha256=).")
-      .property("idHeader", &PhWebhookReceiverResource::getIdHeader,
+      .property("idHeader", &PhWebhookReceiverResource::idHeader,
                 &PhWebhookReceiverResource::setIdHeader)
       .meta(PhMeta::Description,
             "None, Token, Hmac: the header naming a delivery, so a resend is "
             "dropped. A named service has its own.")
-      .property("eventHeader", &PhWebhookReceiverResource::getEventHeader,
+      .property("eventHeader", &PhWebhookReceiverResource::eventHeader,
                 &PhWebhookReceiverResource::setEventHeader)
       .meta(PhMeta::Description,
             "None, Token, Hmac: the header naming its kind of event. A "
             "named service has its own.")
-      .property("tolerance", &PhWebhookReceiverResource::getTolerance,
+      .property("tolerance", &PhWebhookReceiverResource::tolerance,
                 &PhWebhookReceiverResource::setTolerance)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "How far the time a call was signed may be from now (Standard "
             "Webhooks, Slack, Stripe): one sent again later is refused.")
-      .property("reply", &PhWebhookReceiverResource::getReply,
+      .property("reply", &PhWebhookReceiverResource::reply,
                 &PhWebhookReceiverResource::setReply)
       .meta(PhMeta::Description,
             "Immediately: 200 once it is checked and taken. FromGraph: what "
             "Webhook Receive's reply says, for a caller that reads the "
             "answer.")
-      .property("replyTimeout", &PhWebhookReceiverResource::getReplyTimeout,
+      .property("replyTimeout", &PhWebhookReceiverResource::replyTimeout,
                 &PhWebhookReceiverResource::setReplyTimeout)
       .meta(PhMeta::Min, 0.1)
       .meta(PhMeta::Max, 300.0)
@@ -554,34 +554,34 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "FromGraph: how long a call waits for the graph's reply before "
             "504.")
-      .property("queueLimit", &PhWebhookReceiverResource::getQueueLimit,
+      .property("queueLimit", &PhWebhookReceiverResource::queueLimit,
                 &PhWebhookReceiverResource::setQueueLimit)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "How many deliveries wait for a listener at most; past it the "
             "oldest are dropped.")
-      .property("tlsCertificate", &PhWebhookReceiverResource::getTlsCertificate,
+      .property("tlsCertificate", &PhWebhookReceiverResource::tlsCertificate,
                 &PhWebhookReceiverResource::setTlsCertificate)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
             "A certificate (PEM) to serve HTTPS with. Keep its key outside "
             "the project (user://): what is in the project is exported "
             "with it.")
-      .property("tlsKey", &PhWebhookReceiverResource::getTlsKey,
+      .property("tlsKey", &PhWebhookReceiverResource::tlsKey,
                 &PhWebhookReceiverResource::setTlsKey)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description, "The certificate's private key (PEM).")
-      .property("publicUrl", &PhWebhookReceiverResource::getPublicUrl,
+      .property("publicUrl", &PhWebhookReceiverResource::publicUrl,
                 &PhWebhookReceiverResource::setPublicUrl)
       .meta(PhMeta::Description,
             "The address senders reach it by, through a tunnel or a proxy "
             "(https://hooks.example.com): what url() says.")
-      .property("trustProxy", &PhWebhookReceiverResource::getTrustProxy,
+      .property("trustProxy", &PhWebhookReceiverResource::trustProxy,
                 &PhWebhookReceiverResource::setTrustProxy)
       .meta(PhMeta::Description,
             "Take the caller's address from X-Forwarded-For: only behind a "
             "proxy that sets it, as anyone can send it.")
-      .property("maxBodySize", &PhWebhookReceiverResource::getMaxBodySize,
+      .property("maxBodySize", &PhWebhookReceiverResource::maxBodySize,
                 &PhWebhookReceiverResource::setMaxBodySize)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Unit, "B")

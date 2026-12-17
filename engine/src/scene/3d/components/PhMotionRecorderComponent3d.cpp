@@ -41,7 +41,7 @@ struct Sample {
 // Where a node is in the figure's frame: down from the recorder's node.
 Eigen::Matrix4f inFrame(const PhNode3d *node, const PhNode3d &root, bool rest) {
   Eigen::Matrix4f m = Eigen::Matrix4f::Identity();
-  for (const PhNode3d *at = node; at && at != &root; at = at->getParent())
+  for (const PhNode3d *at = node; at && at != &root; at = at->parent())
     m = (rest ? phZeroTransformOf(*at) : at->transform()).toMatrix().toEigen() *
         m;
   return m;
@@ -59,10 +59,10 @@ uint64_t signatureOf(const PhNode3d &root) {
   const std::function<void(const PhNode3d &)> walk = [&](const PhNode3d &node) {
     signature =
         (signature ^ reinterpret_cast<uintptr_t>(&node)) * 1099511628211ULL;
-    signature = (signature ^ std::hash<std::string>{}(node.getName())) *
-                1099511628211ULL;
-    signature = (signature ^ node.getChildCount()) * 1099511628211ULL;
-    for (auto *child : node.getChildren())
+    signature =
+        (signature ^ std::hash<std::string>{}(node.name())) * 1099511628211ULL;
+    signature = (signature ^ node.childCount()) * 1099511628211ULL;
+    for (auto *child : node.children())
       walk(*child);
   };
   walk(root);
@@ -76,9 +76,9 @@ std::vector<Joint> skeletonOf(PhNode3d &root) {
   const std::function<bool(PhNode3d &, int)> walk = [&](PhNode3d &node,
                                                         int parent) {
     const int self = static_cast<int>(joints.size());
-    joints.push_back({&node, node.getName(), parent});
+    joints.push_back({&node, node.name(), parent});
     bool kept = false;
-    for (auto *child : node.getChildren())
+    for (auto *child : node.children())
       kept = walk(*child, self) || kept;
     if (!kept && node.getComponent<PhMeshComponent3d>()) {
       // A leaf that holds a mesh is not part of the skeleton. Nothing was
@@ -89,7 +89,7 @@ std::vector<Joint> skeletonOf(PhNode3d &root) {
     joints[self].end = !kept;
     return true;
   };
-  for (auto *child : root.getChildren())
+  for (auto *child : root.children())
     walk(*child, -1);
   for (Joint &joint : joints) {
     Vec3 p;
@@ -138,7 +138,7 @@ PhMotionRecorderComponent3d::PhMotionRecorderComponent3d()
 
 PhMotionRecorderComponent3d::~PhMotionRecorderComponent3d() = default;
 
-const std::string &PhMotionRecorderComponent3d::getPath() const {
+const std::string &PhMotionRecorderComponent3d::path() const {
   return _impl->path;
 }
 void PhMotionRecorderComponent3d::setPath(const std::string &path) {
@@ -146,9 +146,7 @@ void PhMotionRecorderComponent3d::setPath(const std::string &path) {
   notifyPropertyChanged("path");
 }
 
-bool PhMotionRecorderComponent3d::getRecording() const {
-  return _impl->recording;
-}
+bool PhMotionRecorderComponent3d::recording() const { return _impl->recording; }
 void PhMotionRecorderComponent3d::setRecording(bool recording) {
   if (_impl->recording == recording)
     return;
@@ -157,7 +155,7 @@ void PhMotionRecorderComponent3d::setRecording(bool recording) {
   notifyPropertyChanged("recording");
 }
 
-double PhMotionRecorderComponent3d::getFrameRate() const {
+double PhMotionRecorderComponent3d::frameRate() const {
   return _impl->frameRate;
 }
 void PhMotionRecorderComponent3d::setFrameRate(double rate) {
@@ -165,12 +163,12 @@ void PhMotionRecorderComponent3d::setFrameRate(double rate) {
   notifyPropertyChanged("frameRate");
 }
 
-int PhMotionRecorderComponent3d::getFrameCount() const {
+int PhMotionRecorderComponent3d::frameCount() const {
   std::lock_guard lock(_impl->statusMutex);
   return _impl->frames;
 }
 
-PhDiagnostic PhMotionRecorderComponent3d::getStatus() const {
+PhDiagnostic PhMotionRecorderComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -178,7 +176,7 @@ void PhMotionRecorderComponent3d::start() {
   Impl &impl = *_impl;
   impl.samples.clear();
   impl.joints.clear();
-  if (PhNode3d *root = getNode()) {
+  if (PhNode3d *root = node()) {
     impl.takeUp(*root);
     impl.joints = impl.skeleton;
   }
@@ -194,13 +192,13 @@ void PhMotionRecorderComponent3d::start() {
 
 void PhMotionRecorderComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
-  if (PhNode3d *root = getNode(); root && !_impl->recording)
+  if (PhNode3d *root = node(); root && !_impl->recording)
     _impl->takeUp(*root);
 }
 
 void PhMotionRecorderComponent3d::lateUpdateContent() {
   Impl &impl = *_impl;
-  PhNode3d *root = getNode();
+  PhNode3d *root = node();
   if (!impl.recording || !root || impl.joints.empty())
     return;
   Sample sample;
@@ -314,7 +312,7 @@ void PhMotionRecorderComponent3d::finish() {
 void PhMotionRecorderComponent3d::onLoad() {
   PhComponent3d::onLoad();
   _impl->signature = 0;
-  if (PhNode3d *root = getNode())
+  if (PhNode3d *root = node())
     _impl->takeUp(*root);
 }
 
@@ -333,26 +331,25 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .property("path", &PhMotionRecorderComponent3d::getPath,
+      .property("path", &PhMotionRecorderComponent3d::path,
                 &PhMotionRecorderComponent3d::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
       .meta(PhMeta::PathFilter, "BVH (*.bvh)")
       .meta(PhMeta::Description,
             "The BVH to write when recording stops (project:// works).")
-      .property("recording", &PhMotionRecorderComponent3d::getRecording,
+      .property("recording", &PhMotionRecorderComponent3d::recording,
                 &PhMotionRecorderComponent3d::setRecording)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "On starts a take; off writes it. Records every step, playing or "
             "not.")
-      .property("frameRate", &PhMotionRecorderComponent3d::getFrameRate,
+      .property("frameRate", &PhMotionRecorderComponent3d::frameRate,
                 &PhMotionRecorderComponent3d::setFrameRate)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description, "Frames per second in the file.")
-      .readonly_property("frameCount",
-                         &PhMotionRecorderComponent3d::getFrameCount)
+      .readonly_property("frameCount", &PhMotionRecorderComponent3d::frameCount)
       .meta(PhMeta::Transient, true)
-      .readonly_property("status", &PhMotionRecorderComponent3d::getStatus)
+      .readonly_property("status", &PhMotionRecorderComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

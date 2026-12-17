@@ -70,8 +70,8 @@ std::string textOf(const PhGraphNode *node, const char *output) {
 }
 
 PhGraphNode *inside(PhGraphPartNode *part, const char *name) {
-  for (auto *node : part->container().getNodes())
-    if (node->getName() == name)
+  for (auto *node : part->container().nodes())
+    if (node->name() == name)
       return node;
   return nullptr;
 }
@@ -320,10 +320,8 @@ TEST_F(PhStartedGraphTest, WhatOneHasToItselfAnotherDoesNotGet) {
 
   // An asset of the project is one thing, however it is written.
   auto &claims = runServer().claims();
-  const std::string id = PhEngine::getInstance()
-                             .getSubsystem<PhAssetServer>()
-                             .assetByPath(path)
-                             .id;
+  const std::string id =
+      PhEngine::instance().getSubsystem<PhAssetServer>().assetByPath(path).id;
   claims.readAssets();
   const auto run = std::make_shared<PhGraphRun>();
   EXPECT_EQ(claims.take({id}, run, "One"), "");
@@ -428,7 +426,7 @@ TEST_F(PhStartedGraphTest, SavedWhileItGoesOnItIsTheNewOneNextTime) {
   play(scene);
   pulse(part, "start");
   scene.update(0.01);
-  const std::string id = inside(part, "Delay")->getId();
+  const std::string id = inside(part, "Delay")->id();
 
   PhGraphScene changed;
   makeWork(changed, 0.2).output->setOutputs({"motor (number)", "more"});
@@ -439,7 +437,7 @@ TEST_F(PhStartedGraphTest, SavedWhileItGoesOnItIsTheNewOneNextTime) {
   scene.graph().refreshParts();
   scene.update(0.01);
   ASSERT_TRUE(part->isGoing());
-  EXPECT_EQ(inside(part, "Delay")->getId(), id);
+  EXPECT_EQ(inside(part, "Delay")->id(), id);
   EXPECT_EQ(part->findOutput("more"), nullptr);
   stepUntilOver(scene, part);
   scene.update(0.01);
@@ -501,7 +499,7 @@ TEST_F(PhStartedGraphTest, AModelsButtonTriesIt) {
 }
 
 TEST_F(PhStartedGraphTest, ANewOneIsReadyToStart) {
-  auto &assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
   const std::string path = "assets://New Graph.asset";
   ASSERT_TRUE(assets.createAsset("GraphResource", path));
   PhGraphScene scene;
@@ -600,7 +598,7 @@ TEST_F(PhStartedGraphTest, TheServerRunsOneForWhoeverIsNotAGraph) {
   EXPECT_EQ(runServer().getRun(id).state, PhGraphRunState::Succeeded);
 
   std::string listed;
-  for (const auto &graph : runServer().getGraphs())
+  for (const auto &graph : runServer().graphs())
     listed += phValueText(graph) + "\n";
   EXPECT_NE(listed.find("Picks the ball up."), std::string::npos) << listed;
   EXPECT_NE(listed.find("\"speed\""), std::string::npos) << listed;

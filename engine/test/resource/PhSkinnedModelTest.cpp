@@ -143,7 +143,7 @@ private:
 
 PhVector3f vertex(const PhMesh3dResource &mesh, size_t i) {
   const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
-      mesh.getMesh()->getVertexData().data());
+      mesh.mesh()->vertexData().data());
   return vertices[i].position;
 }
 
@@ -185,9 +185,9 @@ TEST(PhSkinnedModel, AJointThatMovesBendsTheVerticesItHolds) {
   Fixture fixture;
   auto container = std::make_shared<PhSceneContainer3dResource>();
   ASSERT_TRUE(container->loadFromFile(fixture.path()));
-  ASSERT_EQ(container->getSkins().size(), 1u);
+  ASSERT_EQ(container->skins().size(), 1u);
   EXPECT_EQ(
-      container->getSkins()[0].skin->getJointPaths(),
+      container->skins()[0].skin->jointPaths(),
       (std::vector<std::string>{"Armature/Bone0", "Armature/Bone0/Bone1"}));
 
   std::unique_ptr<PhNode3d> root(
@@ -201,13 +201,13 @@ TEST(PhSkinnedModel, AJointThatMovesBendsTheVerticesItHolds) {
   auto *mesh = meshNode->getComponent<PhMeshComponent3d>();
   ASSERT_NE(skin, nullptr);
   ASSERT_NE(mesh, nullptr);
-  EXPECT_EQ(skin->getSkeleton().get(), root.get());
+  EXPECT_EQ(skin->skeleton().get(), root.get());
 
   // At rest the deformed mesh is the mesh.
   skin->deform();
-  ASSERT_NE(skin->getSkinnedMesh(), nullptr) << skin->getStatus().message;
-  EXPECT_EQ(mesh->getDrawnMesh(), skin->getSkinnedMesh());
-  EXPECT_LT((vertex(*skin->getSkinnedMesh(), 2) - PhVector3f(0, 2, 0)).norm(),
+  ASSERT_NE(skin->skinnedMesh(), nullptr) << skin->status().message;
+  EXPECT_EQ(mesh->drawnMesh(), skin->skinnedMesh());
+  EXPECT_LT((vertex(*skin->skinnedMesh(), 2) - PhVector3f(0, 2, 0)).norm(),
             1e-5f);
 
   // A quarter turn of the upper bone about Z takes the tip from (0, 2, 0) to
@@ -215,19 +215,18 @@ TEST(PhSkinnedModel, AJointThatMovesBendsTheVerticesItHolds) {
   bone1->transform().setRotation(
       PhQuaternionf(PhVector3f::UnitZ(), std::numbers::pi_v<float> / 2.0f));
   skin->deform();
-  EXPECT_LT((vertex(*skin->getSkinnedMesh(), 2) - PhVector3f(-1, 1, 0)).norm(),
+  EXPECT_LT((vertex(*skin->skinnedMesh(), 2) - PhVector3f(-1, 1, 0)).norm(),
             1e-5f);
-  EXPECT_LT(
-      (vertex(*skin->getSkinnedMesh(), 1) - PhVector3f(0.1f, 0, 0)).norm(),
-      1e-5f);
+  EXPECT_LT((vertex(*skin->skinnedMesh(), 1) - PhVector3f(0.1f, 0, 0)).norm(),
+            1e-5f);
   // What is saved is still the mesh as authored.
-  EXPECT_LT((vertex(*mesh->getMesh().get(), 2) - PhVector3f(0, 2, 0)).norm(),
+  EXPECT_LT((vertex(*mesh->mesh().get(), 2) - PhVector3f(0, 2, 0)).norm(),
             1e-6f);
 
   // Moving the whole model moves nothing relative to it.
   root->transform().setPosition(PhVector3f(5, 0, 0));
   skin->deform();
-  EXPECT_LT((vertex(*skin->getSkinnedMesh(), 2) - PhVector3f(-1, 1, 0)).norm(),
+  EXPECT_LT((vertex(*skin->skinnedMesh(), 2) - PhVector3f(-1, 1, 0)).norm(),
             1e-5f);
 }
 
@@ -247,25 +246,23 @@ TEST(PhSkinnedModel, ABlendShapeMovesTheMeshTheSkinBends) {
   auto *mesh = meshNode->getComponent<PhMeshComponent3d>();
   ASSERT_NE(morphs, nullptr) << "a mesh with targets gets the component";
   ASSERT_NE(skin, nullptr);
-  EXPECT_EQ(morphs->getWeights(),
-            (std::map<std::string, double>{{"Reach", 0.0}}));
+  EXPECT_EQ(morphs->weights(), (std::map<std::string, double>{{"Reach", 0.0}}));
 
   // All at zero: nothing moved, nothing copied.
   morphs->morph();
-  EXPECT_EQ(morphs->getMorphedMesh(), nullptr);
+  EXPECT_EQ(morphs->morphedMesh(), nullptr);
 
   // Halfway, then all the way; with the skin at rest the bent mesh is the
   // moved one.
   morphs->setWeight("Reach", 0.5);
   morphs->morph();
-  ASSERT_NE(morphs->getMorphedMesh(), nullptr) << morphs->getStatus().message;
-  EXPECT_LT(
-      (vertex(*morphs->getMorphedMesh(), 2) - PhVector3f(0, 2.5f, 0)).norm(),
-      1e-5f);
+  ASSERT_NE(morphs->morphedMesh(), nullptr) << morphs->status().message;
+  EXPECT_LT((vertex(*morphs->morphedMesh(), 2) - PhVector3f(0, 2.5f, 0)).norm(),
+            1e-5f);
   morphs->setWeights({{"Reach", 1.0}});
   skin->deform();
-  EXPECT_EQ(mesh->getDrawnMesh(), skin->getSkinnedMesh());
-  EXPECT_LT((vertex(*skin->getSkinnedMesh(), 2) - PhVector3f(0, 3, 0)).norm(),
+  EXPECT_EQ(mesh->drawnMesh(), skin->skinnedMesh());
+  EXPECT_LT((vertex(*skin->skinnedMesh(), 2) - PhVector3f(0, 3, 0)).norm(),
             1e-5f);
 
   // The upper bone a quarter turn about Z: the moved tip, two units up from
@@ -275,14 +272,14 @@ TEST(PhSkinnedModel, ABlendShapeMovesTheMeshTheSkinBends) {
       .setRotation(
           PhQuaternionf(PhVector3f::UnitZ(), std::numbers::pi_v<float> / 2.0f));
   skin->deform();
-  EXPECT_LT((vertex(*skin->getSkinnedMesh(), 2) - PhVector3f(-2, 1, 0)).norm(),
+  EXPECT_LT((vertex(*skin->skinnedMesh(), 2) - PhVector3f(-2, 1, 0)).norm(),
             1e-5f);
 
   // Without the skin, the moved mesh is what is drawn; the mesh itself as
   // authored.
   skin->setEnabled(false);
-  EXPECT_EQ(mesh->getDrawnMesh(), morphs->getMorphedMesh());
-  EXPECT_LT((vertex(*mesh->getMesh().get(), 2) - PhVector3f(0, 2, 0)).norm(),
+  EXPECT_EQ(mesh->drawnMesh(), morphs->morphedMesh());
+  EXPECT_LT((vertex(*mesh->mesh().get(), 2) - PhVector3f(0, 2, 0)).norm(),
             1e-6f);
 }
 
@@ -290,9 +287,9 @@ TEST(PhSkinnedModel, TheAnimationTurnsTheJointByItsPath) {
   Fixture fixture;
   auto container = std::make_shared<PhSceneContainer3dResource>();
   ASSERT_TRUE(container->loadFromFile(fixture.path()));
-  ASSERT_EQ(container->getAnimations().size(), 1u);
-  EXPECT_EQ(container->getAnimations()[0].name, "Wave");
-  const PhAnimationClip &clip = container->getAnimations()[0].clip->clip();
+  ASSERT_EQ(container->animations().size(), 1u);
+  EXPECT_EQ(container->animations()[0].name, "Wave");
+  const PhAnimationClip &clip = container->animations()[0].clip->clip();
   ASSERT_EQ(clip.tracks().size(), 2u);
   EXPECT_EQ(clip.tracks()[0].path(), "Armature/Bone0/Bone1:rotation");
 
@@ -323,7 +320,7 @@ TEST(PhSkinnedModel, TheAnimationMovesTheBlendShapesWeights) {
   Fixture fixture;
   auto container = std::make_shared<PhSceneContainer3dResource>();
   ASSERT_TRUE(container->loadFromFile(fixture.path()));
-  const PhAnimationClip &clip = container->getAnimations()[0].clip->clip();
+  const PhAnimationClip &clip = container->animations()[0].clip->clip();
   ASSERT_EQ(clip.tracks().size(), 2u);
   EXPECT_EQ(clip.tracks()[1].path(),
             "Armature/Mesh#MorphTargetsComponent3d:weights[Reach]");
@@ -342,11 +339,11 @@ TEST(PhSkinnedModel, TheAnimationMovesTheBlendShapesWeights) {
   player.evaluate(nullptr, animation->nodeFinder());
   EXPECT_NEAR(morphs->getWeight("Reach"), 0.25, 1e-5);
   // The rest of the map as it was: one entry written.
-  EXPECT_EQ(morphs->getWeights().size(), 1u);
+  EXPECT_EQ(morphs->weights().size(), 1u);
   morphs->morph();
-  ASSERT_NE(morphs->getMorphedMesh(), nullptr);
+  ASSERT_NE(morphs->morphedMesh(), nullptr);
   EXPECT_LT(
-      (vertex(*morphs->getMorphedMesh(), 2) - PhVector3f(0, 2.25f, 0)).norm(),
+      (vertex(*morphs->morphedMesh(), 2) - PhVector3f(0, 2.25f, 0)).norm(),
       1e-5f);
 }
 
@@ -459,8 +456,8 @@ TEST(PhSkinnedModel, AnFbxsBlendShapesAndTheirWeights) {
   std::error_code ec;
   fs::remove_all(dir, ec);
 
-  ASSERT_EQ(container->getAnimations().size(), 1u);
-  const PhAnimationClip &clip = container->getAnimations()[0].clip->clip();
+  ASSERT_EQ(container->animations().size(), 1u);
+  const PhAnimationClip &clip = container->animations()[0].clip->clip();
   const PhAnimationTrack *weight = nullptr;
   for (const auto &track : clip.tracks())
     if (track.path().ends_with("#MorphTargetsComponent3d:weights[Smile]"))
@@ -474,13 +471,12 @@ TEST(PhSkinnedModel, AnFbxsBlendShapesAndTheirWeights) {
   const std::function<void(PhNode3d &)> find = [&](PhNode3d &node) {
     if (auto *m = node.getComponent<PhMorphTargetsComponent3d>())
       morphs = m;
-    for (size_t i = 0; i < node.getChildCount(); ++i)
+    for (size_t i = 0; i < node.childCount(); ++i)
       find(*node.getChild(i));
   };
   find(*root);
   ASSERT_NE(morphs, nullptr);
-  EXPECT_EQ(morphs->getWeights(),
-            (std::map<std::string, double>{{"Smile", 0.0}}));
+  EXPECT_EQ(morphs->weights(), (std::map<std::string, double>{{"Smile", 0.0}}));
 
   // Halfway through the take, half the weight: the top vertex (a metre from
   // the corner, in the mesh's own space as the vertices are) a quarter of a
@@ -493,14 +489,14 @@ TEST(PhSkinnedModel, AnFbxsBlendShapesAndTheirWeights) {
   player.evaluate(nullptr, animation->nodeFinder());
   EXPECT_NEAR(morphs->getWeight("Smile"), 0.5, 1e-3);
   morphs->morph();
-  ASSERT_NE(morphs->getMorphedMesh(), nullptr);
-  const auto *mesh = morphs->getNode()->getComponent<PhMeshComponent3d>();
-  const PhMesh3dResource &base = *mesh->getMesh().get();
-  const size_t count = base.getMesh()->getVertexCount();
+  ASSERT_NE(morphs->morphedMesh(), nullptr);
+  const auto *mesh = morphs->node()->getComponent<PhMeshComponent3d>();
+  const PhMesh3dResource &base = *mesh->mesh().get();
+  const size_t count = base.mesh()->vertexCount();
   int top = 0;
   for (size_t i = 0; i < count; ++i) {
     const PhVector3f at = vertex(base, i);
-    const PhVector3f moved = vertex(*morphs->getMorphedMesh(), i);
+    const PhVector3f moved = vertex(*morphs->morphedMesh(), i);
     if (std::abs(at.x()) < 1e-4f && std::abs(at.norm() - 1.0f) < 1e-4f) {
       ++top;
       EXPECT_LT((moved - at - at * 0.25f).norm(), 1e-4f);
@@ -557,9 +553,9 @@ TEST(PhSkinnedModel, DualQuaternionsKeepTheSkinsVolumeThroughATwist) {
   bone1->transform().setRotation(
       PhQuaternionf(PhVector3f::UnitY(), std::numbers::pi_v<float>));
   skin->deform();
-  ASSERT_NE(skin->getSkinnedMesh(), nullptr) << skin->getStatus().message;
+  ASSERT_NE(skin->skinnedMesh(), nullptr) << skin->status().message;
   const auto offAxis = [&] {
-    const PhVector3f at = vertex(*skin->getSkinnedMesh(), 0);
+    const PhVector3f at = vertex(*skin->skinnedMesh(), 0);
     return std::hypot(at.x(), at.z());
   };
   EXPECT_LT(offAxis(), 1e-4f) << "linear: pinched onto the bone";
@@ -567,9 +563,9 @@ TEST(PhSkinnedModel, DualQuaternionsKeepTheSkinsVolumeThroughATwist) {
   skin->setMethod(PhSkinMethod::DualQuaternion);
   skin->deform();
   EXPECT_NEAR(offAxis(), 0.2f, 1e-4f) << "dual quaternion: as far as it was";
-  EXPECT_NEAR(vertex(*skin->getSkinnedMesh(), 0).y(), 1.0f, 1e-4f);
+  EXPECT_NEAR(vertex(*skin->skinnedMesh(), 0).y(), 1.0f, 1e-4f);
   // A vertex on one joint only goes where that joint takes it, either way.
-  EXPECT_LT((vertex(*skin->getSkinnedMesh(), 2) - PhVector3f(0, 2, 0)).norm(),
+  EXPECT_LT((vertex(*skin->skinnedMesh(), 2) - PhVector3f(0, 2, 0)).norm(),
             1e-4f);
 }
 
@@ -606,24 +602,22 @@ TEST(PhExpressionsComponent3d, ADevicesExpressionsMoveTheBlendShapes) {
   device->face->publish(frame);
   expressions->updateNodeContent();
   morphs->morph();
-  ASSERT_NE(morphs->getMorphedMesh(), nullptr)
-      << expressions->getStatus().message;
-  EXPECT_LT(
-      (vertex(*morphs->getMorphedMesh(), 2) - PhVector3f(0, 2.5f, 0)).norm(),
-      1e-5f);
-  EXPECT_NE(expressions->getStatus().message.find("1 of 2"), std::string::npos)
-      << expressions->getStatus().message;
+  ASSERT_NE(morphs->morphedMesh(), nullptr) << expressions->status().message;
+  EXPECT_LT((vertex(*morphs->morphedMesh(), 2) - PhVector3f(0, 2.5f, 0)).norm(),
+            1e-5f);
+  EXPECT_NE(expressions->status().message.find("1 of 2"), std::string::npos)
+      << expressions->status().message;
   EXPECT_EQ(morphs->getWeight("Reach"), 0.0) << "the weight set, unchanged";
 
   // Mapped: "Joy" moves Reach; and switched off, the face as it was set.
   expressions->setTargets({{"Joy", "Reach"}, {"reach", ""}});
   expressions->updateNodeContent();
   morphs->morph();
-  EXPECT_LT((vertex(*morphs->getMorphedMesh(), 2) - PhVector3f(0, 3, 0)).norm(),
+  EXPECT_LT((vertex(*morphs->morphedMesh(), 2) - PhVector3f(0, 3, 0)).norm(),
             1e-5f);
   expressions->setEnabled(false);
   morphs->morph();
-  EXPECT_EQ(morphs->getMorphedMesh(), nullptr);
+  EXPECT_EQ(morphs->morphedMesh(), nullptr);
   root->unloadNode();
 }
 
@@ -636,8 +630,8 @@ TEST(PhSkinnedModel, AnFbxCharacterStandsBendsAndDances) {
     GTEST_SKIP() << "set PHANTOM_SKINNED_FBX to a skinned, animated .fbx";
   auto container = std::make_shared<PhSceneContainer3dResource>();
   ASSERT_TRUE(container->loadFromFile(path));
-  ASSERT_FALSE(container->getSkins().empty());
-  ASSERT_FALSE(container->getAnimations().empty());
+  ASSERT_FALSE(container->skins().empty());
+  ASSERT_FALSE(container->animations().empty());
   std::unique_ptr<PhNode3d> root(
       PhScene3dArchive::instantiateContainer(*container));
   ASSERT_NE(root, nullptr);
@@ -646,7 +640,7 @@ TEST(PhSkinnedModel, AnFbxCharacterStandsBendsAndDances) {
   std::function<void(PhNode3d &)> walk = [&](PhNode3d &node) {
     for (auto *skin : node.getComponents<PhSkinComponent3d>())
       skins.push_back(skin);
-    for (auto *child : node.getChildren())
+    for (auto *child : node.children())
       walk(*child);
   };
   walk(*root);
@@ -654,31 +648,29 @@ TEST(PhSkinnedModel, AnFbxCharacterStandsBendsAndDances) {
 
   for (auto *skin : skins) {
     skin->deform();
-    ASSERT_NE(skin->getSkinnedMesh(), nullptr) << skin->getStatus().message;
+    ASSERT_NE(skin->skinnedMesh(), nullptr) << skin->status().message;
     // At rest, the skin is where the mesh is: the bind matrices agree with
     // the skeleton as the file placed it.
-    const auto &rest = *skin->getSkinnedMesh()->getMesh();
-    const auto &mesh = *skin->getNode()
-                            ->getComponent<PhMeshComponent3d>()
-                            ->getMesh()
-                            ->getMesh();
+    const auto &rest = *skin->skinnedMesh()->mesh();
+    const auto &mesh =
+        *skin->node()->getComponent<PhMeshComponent3d>()->mesh()->mesh();
     const auto *a =
-        reinterpret_cast<const PhMesh3d::Vertex *>(rest.getVertexData().data());
+        reinterpret_cast<const PhMesh3d::Vertex *>(rest.vertexData().data());
     const auto *b =
-        reinterpret_cast<const PhMesh3d::Vertex *>(mesh.getVertexData().data());
+        reinterpret_cast<const PhMesh3d::Vertex *>(mesh.vertexData().data());
     float worst = 0.0f;
-    for (uint32_t i = 0; i < mesh.getVertexCount(); ++i)
+    for (uint32_t i = 0; i < mesh.vertexCount(); ++i)
       worst = std::max(worst, (a[i].position - b[i].position).norm());
     EXPECT_LT(worst, 1e-3f) << "the skin at rest moved a vertex";
   }
   // Standing, in metres: a person is between one and two and a half high.
-  const PhAABB bounds = skins.front()->getSkinnedMesh()->getLocalBounds();
+  const PhAABB bounds = skins.front()->skinnedMesh()->localBounds();
   const float height = bounds.max.y() - bounds.min.y();
   EXPECT_GT(height, 1.0f);
   EXPECT_LT(height, 2.5f);
 
   // Halfway through the take, the vertices have moved.
-  const PhAnimationClip &clip = container->getAnimations()[0].clip->clip();
+  const PhAnimationClip &clip = container->animations()[0].clip->clip();
   PhAnimationPlayer player;
   player.setClip(clip);
   player.setTime(clip.effectiveDuration() * 0.5);
@@ -686,18 +678,18 @@ TEST(PhSkinnedModel, AnFbxCharacterStandsBendsAndDances) {
     return root->findByPath(p);
   });
   skins.front()->deform();
-  const PhAABB moved = skins.front()->getSkinnedMesh()->getLocalBounds();
+  const PhAABB moved = skins.front()->skinnedMesh()->localBounds();
   EXPECT_GT((moved.min - bounds.min).norm() + (moved.max - bounds.max).norm(),
             0.01f);
 }
 
 TEST(PhSkinnedModel, TheClipsPreviewPlaysItOnTheModel) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
   Fixture fixture;
   auto container = std::make_shared<PhSceneContainer3dResource>();
   ASSERT_TRUE(container->loadFromFile(fixture.path()));
-  ASSERT_EQ(container->getAnimations().size(), 1u);
+  ASSERT_EQ(container->animations().size(), 1u);
 
   constexpr int kSize = 64;
   std::shared_ptr<PhImage> start, turned, again;
@@ -705,7 +697,7 @@ TEST(PhSkinnedModel, TheClipsPreviewPlaysItOnTheModel) {
     // Gone before the engine: its GPU targets belong to the device.
     PhScene3dPreview preview;
     ASSERT_TRUE(
-        preview.openAnimation(*container, container->getAnimations()[0].clip));
+        preview.openAnimation(*container, container->animations()[0].clip));
     EXPECT_NEAR(preview.animationDuration(), 1.0, 1e-6);
     start = preview.render(kSize);
     // Halfway: the clip loops, so its end is its start again.
@@ -714,7 +706,7 @@ TEST(PhSkinnedModel, TheClipsPreviewPlaysItOnTheModel) {
     preview.setAnimationTime(0.0);
     again = preview.render(kSize);
   }
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
   if (!start)
     GTEST_SKIP() << "offscreen render unavailable";
   ASSERT_TRUE(turned && again);

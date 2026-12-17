@@ -1,5 +1,5 @@
 type AI.AiServer : Subsystem
-  method getProviderNames() -> List<string> [reads]
+  method providerNames() -> List<string> [reads]
 type AI.McpServer : Subsystem
   method httpPort() -> unsigned short
   method isServing() -> bool
@@ -88,10 +88,10 @@ type Asset.AssetServer : Subsystem
   method createFolder(parentDir: string, name: string) -> bool
   method deleteAsset(assetPath: string) -> bool
   method deleteFolder(dirPath: string) -> bool
-  method getModifiedAssets() -> List<string> [reads]
   method importAsset(sourcePath: string, assetDir: string, mode: AssetMode, options: string) -> ImportResult
   method isAssetModified(assetPath: string) -> bool [reads]
   method loadAsset(assetPath: string) -> bool
+  method modifiedAssets() -> List<string> [reads]
   method openAsset(assetPath: string) -> Resource
   method openAssetById(id: string) -> Resource
   method preloadAll() -> void
@@ -175,18 +175,18 @@ type Audio.AudioRoute
   property gain: float
   property output: string
 type Audio.AudioServer : Subsystem
-  method getBackendNames() -> List<string> [reads]
+  method backendNames() -> List<string> [reads]
+  method busNames() -> List<string> [reads]
   method getBusLevels(bus: string) -> List<float> [reads]
-  method getBusNames() -> List<string> [reads]
   method getInput(input: string) -> AudioInputInfo [reads]
-  method getInputDevices() -> List<AudioDeviceInfo> [reads]
   method getInputLevels(input: string) -> List<float> [reads]
-  method getOutputDevices() -> List<AudioDeviceInfo> [reads]
   method getOutputLevels(output: string) -> List<float> [reads]
-  method getOutputs() -> List<AudioOutputInfo> [reads]
+  method inputDevices() -> List<AudioDeviceInfo> [reads]
   method isDeviceOpen() -> bool [reads]
   method isOpened() -> bool [reads]
   method mixTime() -> double [reads]
+  method outputDevices() -> List<AudioDeviceInfo> [reads]
+  method outputs() -> List<AudioOutputInfo> [reads]
   method playTestTone(channel: int, seconds: double, output: string) -> void
   method showControlPanel(output: string) -> bool
   property channels: int [readonly]
@@ -337,9 +337,9 @@ type Command.CommandServer : Subsystem
   method canRedo() -> bool
   method canUndo() -> bool
   method clear() -> void
+  method cursorPosition() -> unsigned long
   method endGroup() -> void
-  method getCursorPosition() -> unsigned long
-  method getHistoryNames() -> List<string>
+  method historyNames() -> List<string>
   method redo() -> void
   method undo() -> void
   signal historyChanged(HistoryChangedEvent)
@@ -554,9 +554,9 @@ type Core.ProviderRemovedEvent
   property name: string
 type Core.ProviderServer : Subsystem
   method getDefaultName(kind: string) -> string [reads]
-  method getKinds() -> List<string> [reads]
   method getNames(kind: string) -> List<string> [reads]
   method getOwner(kind: string, name: string) -> string [reads]
+  method kinds() -> List<string> [reads]
   method setDefault(kind: string, name: string) -> void
   signal removed(ProviderRemovedEvent)
 type Core.RecentProject
@@ -610,9 +610,9 @@ type Gpu.GpuCommandBuffer
   method isValid() -> bool
 type Gpu.GpuDevice
   constructor()
+  method deviceName() -> string
+  method driverName() -> string
   method finalize() -> void
-  method getDeviceName() -> string
-  method getDriverName() -> string
   method initialize(arg0: bool) -> bool
   method isInitialized() -> bool
 type Gpu.GpuPipeline
@@ -622,9 +622,9 @@ type Gpu.GpuPipeline
 type Gpu.GpuServer : Subsystem
   constructor()
   method finalize() -> void
-  method getMsaaSampleCount() -> GpuSampleCount
   method initialize() -> bool
   method isInitialized() -> bool
+  method msaaSampleCount() -> GpuSampleCount
 type Gpu.GpuSettings : Settings
   constructor()
   property msaa: MsaaMode
@@ -652,7 +652,7 @@ type Graph.ActuatorArrayNode : GraphNode
   property normalized: bool
 type Graph.ActuatorNode : GraphNode
   constructor()
-  method getActuatorListStr() -> string
+  method actuatorListStr() -> string
   property actuator: string
   property device: Ref<SensorSourceResource>
 type Graph.AddKnowledgeNode : RequestGraphNode
@@ -941,13 +941,13 @@ type Graph.GateNode : GraphNode
   property pulseCount: unsigned long [readonly]
 type Graph.GpioReadNode : PinNode
   constructor()
-  method getPinListStr() -> string
+  method pinListStr() -> string
   property activeLow: bool
   property pin: int
   property pull: PinPull
 type Graph.GpioWriteNode : PinNode
   constructor()
-  method getPinListStr() -> string
+  method pinListStr() -> string
   property activeLow: bool
   property pin: int
 type Graph.Graph : Node
@@ -966,8 +966,6 @@ type Graph.Graph : Node
   method findPort(arg0: string) -> GraphPort
   method getInputValue(node: GraphNode, portName: string) -> Variant
   method getInputValueByNodeId(nodeId: string, portName: string) -> Variant
-  method getNodeTypeCatalog() -> List<Variant>
-  method getNodeTypeNames() -> List<string>
   method getOutputValue(node: GraphNode, portName: string) -> Variant
   method getOutputValueByNodeId(nodeId: string, portName: string) -> Variant
   method getPortValueById(portId: string) -> Variant
@@ -1015,13 +1013,11 @@ type Graph.GraphNode : Node [scriptable]
   method addDataOutput(name: string, dataType: string = default) -> GraphPort
   method addExecInput(name: string) -> GraphPort
   method addExecOutput(name: string) -> GraphPort
+  method allPorts() -> List<GraphPort>
   method findInput(arg0: string) -> GraphPort
   method findOutput(arg0: string) -> GraphPort
   method findPort(arg0: string) -> GraphPort
   method findPortByName(arg0: string) -> GraphPort
-  method getAllPorts() -> List<GraphPort>
-  method getInputs() -> List<GraphPort>
-  method getOutputs() -> List<GraphPort>
   method process() -> void
   method removePort(port: GraphPort) -> void
   method removePortByName(name: string) -> bool
@@ -1079,12 +1075,12 @@ type Graph.GraphRunInfo
 type Graph.GraphRunServer : Subsystem
   method duplicateGraph(node: GraphPartNode, assetPath: string) -> Diagnostic
   method extractGraph(group: ContainerNode, assetPath: string) -> Diagnostic
-  method getGraphs() -> List<Variant> [reads]
   method getInstanceValues(instance: string) -> Variant [reads]
   method getInstances(graph: string) -> List<Variant> [reads]
   method getRun(runId: string) -> GraphRunInfo [reads]
   method getRuns(graph: string = default) -> List<GraphRunInfo> [reads]
   method getSteps(runId: string) -> List<GraphRunStep> [reads]
+  method graphs() -> List<Variant> [reads]
   method rerun(runId: string, nodeId: string) -> string
   method start(graph: string, input: Variant = default) -> string
   method stop(runId: string) -> bool
@@ -1193,8 +1189,8 @@ type Graph.ImuSensorNode : SensorNode
   constructor()
 type Graph.InsertRowNode : GraphNode
   constructor()
-  method getTableListStr() -> string [internal]
   method tableColumns() -> List<string> [reads]
+  method tableListStr() -> string [internal]
   property columns: List<string>
   property database: Ref<DatabaseResource>
   property table: string
@@ -1203,7 +1199,7 @@ type Graph.JsonGetNode : GraphNode
   property path: string
 type Graph.KeyboardNode : GraphNode
   constructor()
-  method getDeviceListStr() -> string
+  method deviceListStr() -> string
   property device: string
   property key: Key
   property scope: InputScope
@@ -1286,7 +1282,7 @@ type Graph.ModelInferNode : AsyncGraphNode
   property model: Ref<ModelResource>
 type Graph.MouseNode : GraphNode
   constructor()
-  method getDeviceListStr() -> string
+  method deviceListStr() -> string
   property button: MouseButton
   property device: string
   property scope: InputScope
@@ -1391,7 +1387,7 @@ type Graph.ProviderChatModelNode : ChatModelNode
 type Graph.ProviderEmbedderNode : EmbedderNode
 type Graph.PwmWriteNode : PinNode
   constructor()
-  method getPwmPinListStr() -> string
+  method pwmPinListStr() -> string
   property frequency: int
   property pin: int
 type Graph.RandomNode : GraphNode
@@ -1404,7 +1400,7 @@ type Graph.ReadMailNode : GraphNode
   constructor()
 type Graph.RegisterPointCloudsNode : AsyncGraphNode
   constructor()
-  method getMethodListStr() -> string [reads]
+  method methodListStr() -> string [reads]
   property method: string
   property refine: bool
   property upright: bool
@@ -1453,7 +1449,7 @@ type Graph.SendMailNode : GraphNode
   property imageName: string
   property mailer: Ref<MailSenderResource>
 type Graph.SensorNode : GraphNode
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property device: Ref<SensorSourceResource>
   property sensor: string
 type Graph.SequenceNode : GraphNode
@@ -1709,8 +1705,8 @@ type Graph.Vec3Node : GraphNode
   constructor()
 type Graph.VideoFrameNode : GraphNode
   constructor()
-  method getSensorChoices() -> string [reads]
-  method getSourceChoices() -> string [reads]
+  method sensorChoices() -> string [reads]
+  method sourceChoices() -> string [reads]
   property hasDeviceSource: bool [readonly]
   property playOnStart: bool
   property sensor: string
@@ -1766,11 +1762,11 @@ type Input.GamepadInfo
 type Input.InputServer : Subsystem
   method connectVirtualGamepad(name: string) -> unsigned int
   method disconnectVirtualGamepad(pad: unsigned int) -> void
+  method gamepadListStr() -> string [reads]
+  method gamepads() -> List<GamepadInfo> [reads]
   method getGamepadAxis(pad: unsigned int, axis: GamepadAxis) -> float [reads]
-  method getGamepadListStr() -> string [reads]
-  method getGamepads() -> List<GamepadInfo> [reads]
-  method getGlobalInputDevices() -> List<string> [reads]
-  method getGlobalInputStatus() -> string [reads]
+  method globalInputDevices() -> List<string> [reads]
+  method globalInputStatus() -> string [reads]
   method isGamepadButtonDown(pad: unsigned int, button: GamepadButton) -> bool [reads]
   method isGlobalInputActive() -> bool [reads]
   method isKeyDown(key: Key, scope: InputScope) -> bool [internal]
@@ -2011,8 +2007,8 @@ type Output.OutputLayout
   property signal: OutputSignal
 type Output.OutputServer : Subsystem
   method clear() -> void
-  method getOutputStats() -> List<OutputStats> [reads]
   method outputCount() -> unsigned long
+  method outputStats() -> List<OutputStats> [reads]
   method present() -> void [internal]
   method removeOutput(outputId: unsigned long) -> void
   method resetOutputStats() -> void
@@ -2321,13 +2317,13 @@ type Resource.AudioClipResource : Resource
   property duration: double [readonly]
   property sourcePath: string
 type Resource.BoardCalibratorResource : ProcedureResource [abstract]
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property camera: Ref<SensorSourceResource>
   property lensCalibrator: Ref<LensCalibratorResource>
   property sensor: string
 type Resource.BodyTrackerResource : ProcessorResource
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property camera: Ref<SensorSourceResource>
   property cameraHeight: float
   property cameraTilt: float [deg]
@@ -2379,7 +2375,7 @@ type Resource.CameraRigResource : ProcessorResource
   constructor()
   method captureAndWait() -> bool
   method clearCaptures() -> void
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   method solveAndWait() -> bool
   method startCapture() -> void
   method startSolve() -> void
@@ -2410,12 +2406,12 @@ type Resource.CapsuleMesh3dResource : PrimitiveMesh3dResource
   property segments: int
 type Resource.ChangeDetectorResource : ProcessorResource
   constructor()
-  method getAlignMethodListStr() -> string [reads]
-  method getMapSensorListStr() -> string
-  method getPoseSensorListStr() -> string
-  method getReferenceSensorListStr() -> string
-  method getSensorListStr() -> string
+  method alignMethodListStr() -> string [reads]
+  method mapSensorListStr() -> string
+  method poseSensorListStr() -> string
+  method referenceSensorListStr() -> string
   method saveReference() -> void
+  method sensorListStr() -> string
   method takeReference() -> void
   property alignFitness: float [readonly]
   property alignMethod: string
@@ -2466,9 +2462,9 @@ type Resource.CylinderMesh3dResource : PrimitiveMesh3dResource
 type Resource.DatabaseResource : DeviceResource
   constructor()
   method columns(table: string) -> string [reads]
+  method driverListStr() -> string [internal]
   method execute(sql: string, args: string) -> string
-  method getDriverListStr() -> string [internal]
-  method getOpenedFile() -> string [reads]
+  method openedFile() -> string [reads]
   method select(sql: string, args: string) -> string [reads]
   method tables() -> List<string> [reads]
   property credential: string
@@ -2484,9 +2480,9 @@ type Resource.DatabaseResource : DeviceResource
   property timeout: double [s]
   property user: string
 type Resource.DepthCameraResource : DeviceResource [abstract]
-  method getColorModeListStr() -> string [reads]
-  method getDepthModeListStr() -> string [reads]
-  method getDeviceListStr() -> string [reads]
+  method colorModeListStr() -> string [reads]
+  method depthModeListStr() -> string [reads]
+  method deviceListStr() -> string [reads]
   property alignDepthToColor: bool
   property color: bool
   property colorMode: string
@@ -2499,7 +2495,7 @@ type Resource.DepthCameraResource : DeviceResource [abstract]
   property serial: string
 type Resource.DepthFilterResource : ProcessorResource
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property edgeTolerance: float
   property holdFrames: int
   property minSupport: int
@@ -2510,7 +2506,7 @@ type Resource.DepthFilterResource : ProcessorResource
 type Resource.DeviceResource : SensorSourceResource
 type Resource.DigitalOutputResource : PinActuatorResource
   constructor()
-  method getPinListStr() -> string
+  method pinListStr() -> string
   property activeLow: bool
   property header: Ref<SensorSourceResource>
   property pin: int
@@ -2538,12 +2534,12 @@ type Resource.FaceTrackerResource : ProcessorResource
   method enroll() -> void
   method enrollAs(name: string) -> bool
   method forget() -> void
-  method getSensorListStr() -> string
   method landmarkChoices() -> string [reads]
   method landmarkModelChoices() -> string [reads]
   method recogniserChoices() -> string [reads]
   method recogniserModelChoices() -> string [reads]
   method resetNeutralFace() -> void
+  method sensorListStr() -> string
   method setNeutralFace() -> void
   property camera: Ref<SensorSourceResource>
   property detector: string
@@ -2572,8 +2568,8 @@ type Resource.FontResource : Resource [abstract]
   property faceReady: bool [readonly]
 type Resource.GamepadResource : DeviceResource
   constructor()
+  method controllerListStr() -> string
   method getAxis(arg0: GamepadAxis) -> float
-  method getControllerListStr() -> string
   method isButtonDown(arg0: GamepadButton) -> bool
   method isConnected() -> bool
   property connectedName: string [readonly] [transient]
@@ -2598,7 +2594,7 @@ type Resource.HandEyeCalibratorResource : BoardCalibratorResource
   method capture() -> bool
   method captureAt(position: Vector3f, rotation: Quaternionf) -> bool
   method clearViews() -> void
-  method getPoseSensorListStr() -> string
+  method poseSensorListStr() -> string
   method solve() -> bool
   property board: Ref<CalibrationBoardResource>
   property minCorners: int
@@ -2611,7 +2607,7 @@ type Resource.HoldoutMaterial3dResource : SurfaceMaterial3dResource
   constructor()
 type Resource.ImageTextureResource : TextureResource
   constructor()
-  method getImage() -> Image
+  method image() -> Image
   method prepareGpuResources() -> void
   method setImage(arg0: Image) -> void
   property sourcePath: string
@@ -2635,9 +2631,9 @@ type Resource.LensCalibratorResource : ProcedureResource
   method addToLens() -> bool
   method capture() -> bool
   method clearViews() -> void
-  method getSensorListStr() -> string
   method isSolving() -> bool [reads]
   method removeWorstView() -> void
+  method sensorListStr() -> string
   method solve() -> void
   method solveAndWait() -> bool
   property autoCapture: bool
@@ -2677,7 +2673,7 @@ type Resource.LidarCameraCalibratorResource : BoardCalibratorResource
   constructor()
   method capture() -> bool
   method clearViews() -> void
-  method getPointSensorListStr() -> string
+  method pointSensorListStr() -> string
   method solve() -> bool
   property board: Ref<CalibrationBoardResource>
   property minCorners: int
@@ -2792,8 +2788,8 @@ type Resource.MattingResource : ProcessorResource
 type Resource.McpConnectionResource : Resource
   constructor()
   method callTool(tool: string, arguments: string) -> string
-  method getToolChoicesStr() -> string [reads]
   method test() -> string
+  method toolChoicesStr() -> string [reads]
   property allowedTools: List<string>
   property arguments: List<string>
   property command: string
@@ -2810,12 +2806,12 @@ type Resource.McpConnectionResource : Resource
 type Resource.MediaResource : Resource [abstract]
 type Resource.MediaTextureResource : TextureResource
   constructor()
-  method getSensorChoices() -> string [reads]
-  method getSourceChoices() -> string [reads]
   method pause() -> void
   method play() -> void
   method prepareGpuResources() -> void
   method seek(arg0: double) -> void
+  method sensorChoices() -> string [reads]
+  method sourceChoices() -> string [reads]
   method stop() -> void
   method update() -> void
   property audioBus: string
@@ -2856,7 +2852,7 @@ type Resource.ModelResource : Resource
   property outputs: string [readonly]
 type Resource.MonoDepthResource : ProcessorResource
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property far: float
   property fieldOfView: float [deg]
   property inputSize: int
@@ -2915,8 +2911,8 @@ type Resource.OAuth2Resource : Resource
 type Resource.ObjectTrackerResource : ProcessorResource
   constructor()
   method clearBackground() -> void
-  method getSensorListStr() -> string
   method learnBackground() -> void
+  method sensorListStr() -> string
   property appearTime: float
   property areaMax: Vector2f
   property areaMin: Vector2f
@@ -3007,16 +3003,16 @@ type Resource.PhotoReconstructionResource : ProcedureResource
   method buildSurfaceAndWait() -> bool
   method cancel() -> void
   method exportForSplats() -> bool
-  method getMethodListStr() -> string [reads]
-  method getPlacedNames() -> List<string> [reads]
   method getPose(arg0: string) -> Matrix4f [reads]
-  method getSurfaceMethodListStr() -> string [reads]
+  method methodListStr() -> string [reads]
+  method placedNames() -> List<string> [reads]
   method reconstructAndWait() -> bool
   method scaleModel(factor: float) -> bool
   method scaleToBoardAndWait() -> bool
   method startBuildSurface() -> void
   method startReconstruct() -> void
   method startScaleToBoard() -> void
+  method surfaceMethodListStr() -> string [reads]
   property busy: bool [readonly] [transient]
   property density: SfmDensity
   property exportFolder: string
@@ -3052,7 +3048,7 @@ type Resource.PhysicsMaterialResource : Resource
 type Resource.PhysicsSettingsResource : Resource
 type Resource.PinActuatorResource : DeviceResource [abstract]
 type Resource.PinHeaderResource : DeviceResource [abstract]
-  method getPinListStr() -> string
+  method pinListStr() -> string
 type Resource.PlaneMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property size: Vector2f
@@ -3082,8 +3078,8 @@ type Resource.PointCloudTrackerResource : ProcessorResource
   constructor()
   method clearBackground() -> void
   method findFloor() -> void
-  method getSensorListStr() -> string
   method learnBackground() -> void
+  method sensorListStr() -> string
   property appearTime: float
   property areaMax: Vector2f
   property areaMin: Vector2f
@@ -3150,8 +3146,8 @@ type Resource.ProjectorColorCalibratorResource : ProcedureResource
   method bakeLut() -> bool
   method cancelMeasure() -> void
   method clearMeasurements() -> void
-  method getSensorListStr() -> string
   method measureAndWait() -> bool
+  method sensorListStr() -> string
   method startMeasure() -> void
   property camera: Ref<SensorSourceResource>
   property cameraGamma: float
@@ -3176,7 +3172,7 @@ type Resource.ProjectorColorCalibratorResource : ProcedureResource
 type Resource.PtzCameraResource : DeviceResource [abstract]
 type Resource.PwmOutputResource : PinActuatorResource
   constructor()
-  method getPinListStr() -> string
+  method pinListStr() -> string
   property frequency: int
   property header: Ref<SensorSourceResource>
   property pin: int
@@ -3221,7 +3217,7 @@ type Resource.ResourceChangedEvent
   property version: unsigned long
 type Resource.ResourceContainer : Resource
   constructor()
-  method getResourceCount() -> unsigned long
+  method resourceCount() -> unsigned long
   property resources: List<ResourceEntry> [readonly] [transient]
 type Resource.ResourceEntry
   constructor()
@@ -3230,14 +3226,14 @@ type Resource.ResourceEntry
   property typeName: string
 type Resource.ResourceServer : Subsystem
   constructor()
+  method cacheSize() -> unsigned long
   method contentBytes() -> unsigned long [reads]
   method create(typeName: string, id: string) -> Resource
+  method createdIds() -> List<string>
   method destroy(arg0: string) -> void [internal]
   method destroyAll() -> void [internal]
   method finalize() -> void
   method getById(id: string) -> Resource
-  method getCacheSize() -> unsigned long
-  method getCreatedIds() -> List<string>
   method initialize() -> bool
   method isCreated(arg0: string) -> bool
   method keepWithinBudget() -> void [internal]
@@ -3286,15 +3282,15 @@ type Resource.ScanSurfaceResource : PrimitiveMesh3dResource
   property tolerance: float
 type Resource.SceneContainer3dResource : ResourceContainer
   constructor()
-  method getCameraCount() -> unsigned long
-  method getLightCount() -> unsigned long
-  method getMaterialCount() -> unsigned long
-  method getMeshCount() -> unsigned long
-  method getNodeCount() -> unsigned long
-  method getPrimitiveCount() -> unsigned long
-  method getTextureCount() -> unsigned long
+  method cameraCount() -> unsigned long
+  method lightCount() -> unsigned long
   method loadFromFile(arg0: string) -> bool
+  method materialCount() -> unsigned long
+  method meshCount() -> unsigned long
+  method nodeCount() -> unsigned long
   method prepareGpuResources() -> void
+  method primitiveCount() -> unsigned long
+  method textureCount() -> unsigned long
   property isGpuReady: bool [readonly]
   property isLoaded: bool [readonly]
 type Resource.ScriptResource : TextResource
@@ -3308,7 +3304,7 @@ type Resource.ScriptResource : TextResource
   property sourcePath: string
 type Resource.SegmentationResource : ProcessorResource
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property classes: string
   property farthest: float
   property inputSize: int
@@ -3382,7 +3378,7 @@ type Resource.SerialValuesResource : DeviceResource
   property zeros: string
 type Resource.ServoResource : PinActuatorResource
   constructor()
-  method getPinListStr() -> string
+  method pinListStr() -> string
   property frequency: int
   property header: Ref<SensorSourceResource>
   property maxAngle: float [deg]
@@ -3413,14 +3409,14 @@ type Resource.Skin3dResource : Resource
   property jointPaths: List<string> [readonly]
 type Resource.SlamResource : ProcessorResource
   constructor()
-  method getDepthSensorListStr() -> string [reads]
-  method getImuSensorListStr() -> string [reads]
-  method getMethodListStr() -> string [reads]
-  method getOdometrySensorListStr() -> string [reads]
-  method getSurfaceMethodListStr() -> string [reads]
+  method depthSensorListStr() -> string [reads]
+  method imuSensorListStr() -> string [reads]
+  method methodListStr() -> string [reads]
+  method odometrySensorListStr() -> string [reads]
   method reset() -> void
   method saveMap() -> void
   method saveSurface() -> void
+  method surfaceMethodListStr() -> string [reads]
   property autoFloor: bool
   property camera: Ref<SensorSourceResource>
   property cameraOnRobot: Vector3f
@@ -3465,15 +3461,15 @@ type Resource.StillCameraControl
   property readOnly: bool
   property value: string
 type Resource.StillCameraResource : DeviceResource [abstract]
-  method getApertureListStr() -> string [reads]
-  method getCameraListStr() -> string [reads]
-  method getControls() -> List<StillCameraControl> [reads]
-  method getExposureCompensationListStr() -> string [reads]
-  method getIsoListStr() -> string [reads]
-  method getShutterSpeedListStr() -> string [reads]
-  method getWhiteBalanceListStr() -> string [reads]
+  method apertureListStr() -> string [reads]
+  method cameraListStr() -> string [reads]
+  method controls() -> List<StillCameraControl> [reads]
+  method exposureCompensationListStr() -> string [reads]
+  method isoListStr() -> string [reads]
   method setControl(name: string, value: string) -> bool
+  method shutterSpeedListStr() -> string [reads]
   method takePhoto() -> string
+  method whiteBalanceListStr() -> string [reads]
   property aperture: string
   property camera: string
   property exposureCompensation: string
@@ -3487,8 +3483,8 @@ type Resource.StructuredLightResource : ProcedureResource
   constructor()
   method cancelScan() -> void
   method clearScan() -> void
-  method getSensorListStr() -> string
   method scanAndWait() -> bool
+  method sensorListStr() -> string
   method startScan() -> void
   property camera: Ref<SensorSourceResource>
   property framesPerStep: int
@@ -3566,12 +3562,12 @@ type Resource.TorusMesh3dResource : PrimitiveMesh3dResource
 type Resource.TrackingDelayResource : ProcedureResource
   constructor()
   method cancel() -> void
-  method getLensSensorListStr() -> string
-  method getPictureChoices() -> string
-  method getPictureSensorChoices() -> string
-  method getPoseSensorListStr() -> string
+  method lensSensorListStr() -> string
   method measure() -> bool
   method measureAndWait() -> bool
+  method pictureChoices() -> string
+  method pictureSensorChoices() -> string
+  method poseSensorListStr() -> string
   property lensDelay: double [readonly] [transient]
   property lensMatch: double [readonly] [transient]
   property lensSensor: string
@@ -3614,8 +3610,8 @@ type Resource.VideoTimecodeResource : ProcessorResource
   property timecode: string [readonly] [transient]
 type Resource.WebCameraResource : DeviceResource
   constructor()
-  method getDeviceListStr() -> string
-  method getFormatListStr() -> string
+  method deviceListStr() -> string
+  method formatListStr() -> string
   property cx: float
   property cy: float
   property deviceName: string
@@ -3694,7 +3690,7 @@ type Resource.WebhookSenderResource : DeviceResource
   property urlSecret: string
 type Resource.WindowOutputResource : OutputResource
   constructor()
-  method getScreenOptions() -> string
+  method screenOptions() -> string
   property fullscreen: bool
   property screen: string [transient]
   property screenName: string
@@ -3705,7 +3701,7 @@ type Resource.ZoomSweepCalibratorResource : BoardCalibratorResource
   method capture() -> bool
   method captureAt(zoom: float, focus: float) -> bool
   method clearViews() -> void
-  method getEncoderSensorListStr() -> string
+  method encoderSensorListStr() -> string
   method solve() -> bool
   property autoCapture: bool
   property baseNodalOffset: float
@@ -3729,10 +3725,6 @@ type Scene.Scene : Object
   method collectObjects() -> List<Object>
   method findObjectById(id: string) -> Object
   method flushPendingDeletions() -> void
-  method getRenderTargetHeight() -> unsigned int
-  method getRenderTargetWidth() -> unsigned int
-  method getSceneState() -> SceneState
-  method getSceneType() -> SceneType
   method isLoaded() -> bool
   method isRunning() -> bool
   method load() -> void
@@ -3808,8 +3800,6 @@ type Scene.SceneModifiedEvent
   property modified: bool
   property sceneId: string
 type Scene.SceneNode : Node [abstract]
-  method getChildCount() -> unsigned long
-  method getComponentCount() -> unsigned long
   method getComponentIndex(component: Component) -> unsigned long
   method moveComponent(component: Component, index: unsigned long) -> bool
   property active: bool
@@ -3863,16 +3853,13 @@ type Scene.SceneResourceReference
   property resourceName: string
 type Scene.SceneServer : Subsystem
   method capture(request: SceneCaptureRequest) -> SceneCaptureResult [reads]
-  method getModifiedScenes() -> List<string> [reads]
   method getObjectDirectory(sceneId: string) -> SceneObjectDirectory [reads]
   method getScene(sceneId: string) -> Scene [reads]
-  method getSceneCount() -> unsigned long [reads]
-  method getSceneDependencies() -> List<SceneDependency> [reads]
   method getSceneId(name: string) -> string [reads]
-  method getSceneInfos() -> List<SceneInfo> [reads]
   method hasSceneId(sceneId: string) -> bool [reads]
   method isSceneModified(assetPath: string) -> bool [reads]
   method loadScene(sceneId: string) -> bool
+  method modifiedScenes() -> List<string> [reads]
   method openSceneAsset(assetPath: string) -> string
   method openSceneAssetInBackground(assetPath: string) -> void
   method pauseScene(sceneId: string) -> bool
@@ -3881,6 +3868,9 @@ type Scene.SceneServer : Subsystem
   method runLaunchScenes() -> unsigned long [internal]
   method runSceneAsset(assetPath: string) -> string
   method saveSceneAsset(assetPath: string) -> bool
+  method sceneCount() -> unsigned long [reads]
+  method sceneDependencies() -> List<SceneDependency> [reads]
+  method sceneInfos() -> List<SceneInfo> [reads]
   method startScene(sceneId: string) -> bool
   method stopScene(sceneId: string) -> bool
   method unloadScene(sceneId: string) -> bool
@@ -3923,7 +3913,6 @@ type Scene2d.ColliderComponent2d : PhysicsComponent2d
   property size: Vector2f
 type Scene2d.Component2d : Component [scriptable]
   constructor()
-  method getNode() -> Node2d
   method onContactBegin(other: Node2d) -> void
   method onContactEnd(other: Node2d) -> void
   method onPointerDown(event: PointerEvent2d) -> void
@@ -4015,6 +4004,7 @@ type Scene2d.JointComponent2d : PhysicsComponent2d
 type Scene2d.Node2d : SceneNode [scriptable]
   constructor()
   constructor(arg0: string)
+  method allComponents() -> List<Component2d>
   method createChild(name: string = default) -> Node2d
   method createComponent(typeName: string) -> Component2d
   method createComponentWithProperties(typeName: string, properties: Map<string, Variant>) -> Component2d
@@ -4024,11 +4014,8 @@ type Scene2d.Node2d : SceneNode [scriptable]
   method findComponentInChildren(typeName: string) -> Component2d
   method findComponentInParent(typeName: string) -> Component2d
   method findComponents(typeName: string) -> List<Component2d>
-  method getAllComponents() -> List<Component2d>
   method getChild(index: unsigned long) -> Node2d
-  method getChildren() -> List<Node2d>
   method getComponentShared(index: unsigned long) -> Component2d
-  method getParent() -> Node2d
   method worldPosition() -> Vector2f [reads]
   property children: List<Node2d> [readonly]
   property components: List<Component2d> [readonly]
@@ -4065,7 +4052,7 @@ type Scene2d.ObjectDetectorComponent2d : Component2d
 type Scene2d.PhysicsComponent2d : Component2d
 type Scene2d.PhysicsWorldComponent2d : PhysicsComponent2d
   constructor()
-  method getProviderOptions() -> string [reads]
+  method providerOptions() -> string [reads]
   property gravity: Vector2f
   property providerName: string
   property status: Diagnostic [readonly] [transient]
@@ -4104,10 +4091,6 @@ type Scene2d.Scene2d : Scene
   method createNodeWithComponentProperties(componentTypeName: string, properties: Map<string, Variant>, name: string = default) -> Node2d
   method describeComponentType(typeName: string) -> Map<string, Variant>
   method fitView(coverage: float = default) -> void
-  method getCameras() -> List<CameraComponent2d>
-  method getComponentTypeCatalog() -> List<Variant>
-  method getComponentTypeNames() -> List<string>
-  method getRootNode() -> Node2d
   method isPhysicsRunning() -> bool [reads]
   method raycast(origin: Vector2f, direction: Vector2f, distance: float, mask: unsigned int = default) -> RayHit2d [reads]
   method setViewportSize(width: int, height: int) -> void
@@ -4215,8 +4198,8 @@ type Scene3d.CameraComponent3d : Component3d
   property zoom: float
 type Scene3d.ClearanceComponent3d : Component3d
   constructor()
-  method getGridSensorListStr() -> string
-  method getPoseSensorListStr() -> string
+  method gridSensorListStr() -> string
+  method poseSensorListStr() -> string
   property ahead: float [m] [readonly] [transient]
   property baseHeading: Vector2f [readonly] [transient]
   property basePosition: Vector2f [m] [readonly] [transient]
@@ -4261,7 +4244,6 @@ type Scene3d.ColliderComponent3d : Component3d
   property trigger: bool
 type Scene3d.Component3d : Component [scriptable]
   constructor()
-  method getNode() -> Node3d
   property node: Node3d [readonly]
 type Scene3d.DeformableComponent3d : Component3d
   constructor()
@@ -4325,7 +4307,7 @@ type Scene3d.EnvironmentComponent3d : Component3d
   property toneMapping: ToneMapping
 type Scene3d.ExpressionsComponent3d : Component3d
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property device: Ref<SensorSourceResource>
   property sensor: string
   property status: Diagnostic [readonly] [transient]
@@ -4334,7 +4316,7 @@ type Scene3d.ExpressionsComponent3d : Component3d
 type Scene3d.FileImporter3dInterface [abstract]
 type Scene3d.FollowTargetComponent3d : Component3d
   constructor()
-  method getDepthSensorListStr() -> string
+  method depthSensorListStr() -> string
   property acquireAngle: float [deg]
   property acquireRange: float [m]
   property active: bool [transient]
@@ -4468,7 +4450,7 @@ type Scene3d.JointCouplingComponent3d : Component3d
   property settings: Ref<PhysicsSettingsResource>
 type Scene3d.LegOdometryComponent3d : Component3d
   constructor()
-  method getImuSensorListStr() -> string
+  method imuSensorListStr() -> string
   method reset() -> void
   property baseLink: string
   property contactBand: double [m]
@@ -4504,11 +4486,11 @@ type Scene3d.LookAtComponent3d : Component3d
   property weight: double
 type Scene3d.MediaPlayerComponent3d : Component3d
   constructor()
-  method getSensorChoices() -> string [reads]
-  method getSourceChoices() -> string [reads]
   method pause() -> void
   method play() -> void
   method seek(arg0: double) -> void
+  method sensorChoices() -> string [reads]
+  method sourceChoices() -> string [reads]
   method stop() -> void
   property audioBus: string
   property duration: double [readonly]
@@ -4583,6 +4565,7 @@ type Scene3d.NavigatorComponent3d : Component3d
 type Scene3d.Node3d : SceneNode [scriptable]
   constructor()
   constructor(arg0: string)
+  method allComponents() -> List<Component3d>
   method createChild(name: string = default) -> Node3d
   method createComponent(typeName: string) -> Component3d
   method createComponentWithProperties(typeName: string, properties: Map<string, Variant>) -> Component3d
@@ -4592,11 +4575,8 @@ type Scene3d.Node3d : SceneNode [scriptable]
   method findComponentInChildren(typeName: string) -> Component3d
   method findComponentInParent(typeName: string) -> Component3d
   method findComponents(typeName: string) -> List<Component3d>
-  method getAllComponents() -> List<Component3d>
   method getChild(index: unsigned long) -> Node3d
-  method getChildren() -> List<Node3d>
   method getComponentShared(index: unsigned long) -> Component3d
-  method getParent() -> Node3d
   property children: List<Node3d> [readonly]
   property components: List<Component3d> [readonly]
   property eulerAngles: Vector3f [deg] [transient]
@@ -4627,7 +4607,7 @@ type Scene3d.PanoramicProjectorComponent3d : LightSource3d
   property texture: Ref<TextureResource>
 type Scene3d.PhysicsWorldComponent3d : Component3d
   constructor()
-  method getProviderOptions() -> string
+  method providerOptions() -> string
   property collisionFilterMode: PhysicsCollisionFilterMode
   property deterministic: bool
   property fluidDensity: float
@@ -4680,7 +4660,7 @@ type Scene3d.ProjectorComponent3d : LightSource3d
   property zoom: float
 type Scene3d.RetargetComponent3d : Component3d
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property device: Ref<SensorSourceResource>
   property fit: RetargetFit
   property forearmTwist: double
@@ -4740,15 +4720,11 @@ type Scene3d.Scene3d : Scene
   method createNodeWithComponent(componentTypeName: string, name: string = default) -> Node3d
   method createNodeWithComponentProperties(componentTypeName: string, properties: Map<string, Variant>, name: string = default) -> Node3d
   method describeComponentType(typeName: string) -> Map<string, Variant>
-  method getComponentTypeCatalog() -> List<Variant>
-  method getComponentTypeNames() -> List<string>
-  method getLights() -> List<LightComponent3d>
-  method getPlateChoices() -> string [reads]
-  method getPlateSensorChoices() -> string [reads]
-  method getRootNode() -> Node3d
-  method getRuntimeCamera() -> CameraComponent3d
-  method getStepSensorChoices() -> string [reads]
+  method plateChoices() -> string [reads]
+  method plateSensorChoices() -> string [reads]
+  method runtimeCamera() -> CameraComponent3d
   method setRuntimeCamera(camera: CameraComponent3d) -> void
+  method stepSensorChoices() -> string [reads]
   property ambientLight: Color
   property clearColor: Color
   property componentTypeCatalog: List<Variant> [readonly]
@@ -4763,7 +4739,7 @@ type Scene3d.Scene3d : Scene
   property stepSensor: string
 type Scene3d.SensorComponent3d : Component3d
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property actuatorSize: float
   property colorMode: ColorMode
   property constantColor: Color
@@ -4783,7 +4759,7 @@ type Scene3d.SensorComponent3d : Component3d
   property stride: int
 type Scene3d.SimulatedCameraComponent3d : Component3d
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property device: Ref<SensorSourceResource>
   property frameCount: int [readonly] [transient]
   property maxRange: float [m]
@@ -4793,7 +4769,7 @@ type Scene3d.SimulatedCameraComponent3d : Component3d
   property status: Diagnostic [readonly] [transient]
 type Scene3d.SimulatedImuComponent3d : Component3d
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property accel: Vector3f [readonly] [transient]
   property device: Ref<SensorSourceResource>
   property gyro: Vector3f [readonly] [transient]
@@ -4849,14 +4825,14 @@ type Scene3d.TimelineComponent3d : Component3d
   property timelineResource: Ref<TimelineResource>
 type Scene3d.TrackedLensComponent3d : Component3d
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property delay: double
   property device: Ref<SensorSourceResource>
   property sensor: string
   property status: Diagnostic [readonly] [transient]
 type Scene3d.TrackedPoseComponent3d : Component3d
   constructor()
-  method getSensorListStr() -> string
+  method sensorListStr() -> string
   property delay: double
   property device: Ref<SensorSourceResource>
   property sensor: string
@@ -4905,7 +4881,7 @@ type SceneComposite.AudioPlayerLayerComponent : LayerComponent
   property volume: float
 type SceneComposite.CameraSourceLayerComponent : LayerComponent
   constructor()
-  method getSourceCameraOptions() -> string
+  method sourceCameraOptions() -> string
   property fitMode: CameraSourceFitMode
   property resolutionMode: CameraSourceResolutionMode
   property sourceCamera: string
@@ -4915,7 +4891,7 @@ type SceneComposite.CanvasLayerComponent : LayerComponent
   property targetTexture: Ref<RenderTextureResource>
 type SceneComposite.CanvasSourceLayerComponent : LayerComponent
   constructor()
-  method getSourceCanvasOptions() -> string
+  method sourceCanvasOptions() -> string
   property sourceCanvas: string
 type SceneComposite.ColorAdjustLayerComponent : LayerComponent
   constructor()
@@ -4967,6 +4943,7 @@ type SceneComposite.GuideLayerComponent : LayerComponent
 type SceneComposite.Layer : SceneNode [scriptable]
   constructor()
   constructor(arg0: string)
+  method allComponents() -> List<LayerComponent>
   method createChild(name: string = default) -> Layer
   method createComponent(typeName: string) -> LayerComponent
   method createComponentWithProperties(typeName: string, properties: Map<string, Variant>) -> LayerComponent
@@ -4975,11 +4952,8 @@ type SceneComposite.Layer : SceneNode [scriptable]
   method findComponentInChildren(typeName: string) -> LayerComponent
   method findComponentInParent(typeName: string) -> LayerComponent
   method findComponents(typeName: string) -> List<LayerComponent>
-  method getAllComponents() -> List<LayerComponent>
   method getChild(index: unsigned long) -> Layer
-  method getChildren() -> List<Layer>
   method getComponentShared(index: unsigned long) -> LayerComponent
-  method getParent() -> Layer
   property children: List<Layer> [readonly]
   property components: List<LayerComponent> [readonly]
   property opacity: float
@@ -4991,15 +4965,14 @@ type SceneComposite.Layer : SceneNode [scriptable]
   property size: Vector2f
 type SceneComposite.LayerComponent : Component [scriptable]
   constructor()
-  method getLayer() -> Layer
   property layer: Layer [readonly]
 type SceneComposite.MediaPlayerLayerComponent : LayerComponent
   constructor()
-  method getSensorChoices() -> string [reads]
-  method getSourceChoices() -> string [reads]
   method pause() -> void
   method play() -> void
   method seek(arg0: double) -> void
+  method sensorChoices() -> string [reads]
+  method sourceChoices() -> string [reads]
   method stop() -> void
   property audioBus: string
   property crop: TextureCrop2d
@@ -5036,7 +5009,7 @@ type SceneComposite.OutputLayerComponent : LayerComponent
   property target: Ref<OutputResource>
 type SceneComposite.PlateSourceLayerComponent : LayerComponent
   constructor()
-  method getCameraLayerOptions() -> string [reads]
+  method cameraLayerOptions() -> string [reads]
   property cameraLayer: string
   property shownSequence: unsigned long [readonly] [transient]
   property skippedFrames: unsigned long [readonly] [transient]
@@ -5052,12 +5025,6 @@ type SceneComposite.SceneComposite : Scene
   method createLayerWithComponentProperties(componentTypeName: string, properties: Map<string, Variant>, name: string = default) -> Layer
   method describeComponentType(typeName: string) -> Map<string, Variant>
   method fitView(coverage: float = default) -> void
-  method getCanvases() -> List<Layer>
-  method getComponentTypeCatalog() -> List<Variant>
-  method getComponentTypeNames() -> List<string>
-  method getRootLayer() -> Layer
-  method getViewportHeight() -> int
-  method getViewportWidth() -> int
   method setViewOffset(x: float, y: float) -> void
   method setViewZoom(zoom: float) -> void
   method setViewportSize(width: int, height: int) -> void
@@ -5346,8 +5313,8 @@ type Scripting.ScriptSource
 type Scripting.ScriptingLanguage [abstract]
   method complete(code: string, cursor: long = default) -> ScriptCompletionResult
   method completeWithContext(code: string, cursor: long, context: ScriptContext) -> ScriptCompletionResult
-  method getExtension() -> string
-  method getName() -> string
+  method extension() -> string
+  method name() -> string
   method runFile(path: string) -> ScriptResult
   method runString(code: string) -> ScriptResult
   method runStringWithContext(code: string, context: ScriptContext) -> ScriptResult
@@ -5358,11 +5325,11 @@ type Scripting.ScriptingServer : Subsystem
   method finalize() -> void
   method getLanguageForExtension(extension: string) -> string
   method getLanguageForPath(path: string) -> string
-  method getRegisteredLanguageInfos() -> List<ScriptLanguageInfo>
-  method getRegisteredLanguages() -> List<string>
   method hasLanguage(languageName: string) -> bool
   method initialize() -> bool
   method registerLanguage(backend: ScriptingLanguage) -> void [internal]
+  method registeredLanguageInfos() -> List<ScriptLanguageInfo>
+  method registeredLanguages() -> List<string>
   method runFile(path: string) -> ScriptResult
   method runString(code: string, languageName: string) -> ScriptResult
   method runStringWithContext(code: string, languageName: string, context: ScriptContext) -> ScriptResult

@@ -33,7 +33,7 @@ public:
   const PhTimelinePlayer &player() const { return _player; }
 
   // Embedded timeline (reflected / editor).
-  PhTimeline getTimeline() const { return _player.timeline(); }
+  PhTimeline timeline() const { return _player.timeline(); }
   void setTimeline(PhTimeline timeline) {
     _player.setTimeline(std::move(timeline));
   }

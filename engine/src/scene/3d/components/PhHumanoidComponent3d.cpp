@@ -40,8 +40,7 @@ PhHumanoidComponent3d::PhHumanoidComponent3d()
 
 PhHumanoidComponent3d::~PhHumanoidComponent3d() = default;
 
-const std::map<std::string, std::string> &
-PhHumanoidComponent3d::getBones() const {
+const std::map<std::string, std::string> &PhHumanoidComponent3d::bones() const {
   return _impl->bones;
 }
 
@@ -58,7 +57,7 @@ void PhHumanoidComponent3d::retakeRest() { _impl->map.reset(); }
 
 const PhHumanoidFigure3d &PhHumanoidComponent3d::figure() {
   static const PhHumanoidFigure3d kNone{};
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   if (!node)
     return kNone;
   const PhHumanoidFigure3d &figure = _impl->map.resolve(*node, _impl->bones);
@@ -69,7 +68,7 @@ const PhHumanoidFigure3d &PhHumanoidComponent3d::figure() {
   for (size_t b = 0; b < kPhHumanoidBoneCount; ++b)
     if (nodes[b]) {
       mapping[std::string(phHumanoidBoneName(static_cast<PhHumanoidBone>(b)))] =
-          nodes[b]->getName();
+          nodes[b]->name();
       ++found;
     }
   std::string missing;
@@ -94,12 +93,12 @@ void PhHumanoidComponent3d::onUpdateContent() {
   figure();
 }
 
-std::map<std::string, std::string> PhHumanoidComponent3d::getMapping() const {
+std::map<std::string, std::string> PhHumanoidComponent3d::mapping() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->mapping;
 }
 
-PhDiagnostic PhHumanoidComponent3d::getStatus() const {
+PhDiagnostic PhHumanoidComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -111,7 +110,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Kinematics")
       .type_meta(PhMeta::Unique, true)
       .property(
-          "bones", [](const PhHumanoidComponent3d &c) { return c.getBones(); },
+          "bones", [](const PhHumanoidComponent3d &c) { return c.bones(); },
           [](PhHumanoidComponent3d &c,
              const std::map<std::string, std::string> &bones) {
             c.setBones(bones);
@@ -120,11 +119,11 @@ PH_REGISTRATION {
             "Where the guess from the names is wrong: VRM's bone name "
             "(leftUpperArm) to the node's name, or a path from this node. An "
             "empty name leaves the bone out.")
-      .readonly_property("mapping", &PhHumanoidComponent3d::getMapping)
+      .readonly_property("mapping", &PhHumanoidComponent3d::mapping)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Which node each bone is, named and guessed together.")
-      .readonly_property("status", &PhHumanoidComponent3d::getStatus)
+      .readonly_property("status", &PhHumanoidComponent3d::status)
       .meta(PhMeta::Transient, true)
       .method("retakeRest", &PhHumanoidComponent3d::retakeRest)
       .meta(PhMeta::Description,

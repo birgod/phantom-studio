@@ -44,7 +44,7 @@ void PhTextLayerComponent::onOwnerChanged() {
       oldNode && _impl->nodeSizeConnection != 0)
     oldNode->disconnectPropertyChanged(_impl->nodeSizeConnection);
   _impl->nodeSizeConnection = 0;
-  _impl->connectedLayer = getLayer();
+  _impl->connectedLayer = layer();
   auto *node = _impl->connectedLayer;
   if (!node)
     return;
@@ -69,7 +69,7 @@ void PhTextLayerComponent::setText(const std::string &text) {
   updateLayout();
   notifyPropertyChanged("text");
 }
-const std::string &PhTextLayerComponent::getText() const { return _impl->text; }
+const std::string &PhTextLayerComponent::text() const { return _impl->text; }
 
 void PhTextLayerComponent::setFontSize(int pixelSize) {
   pixelSize = std::max(1, pixelSize);
@@ -83,7 +83,7 @@ void PhTextLayerComponent::setFontSize(int pixelSize) {
   }
   notifyPropertyChanged("fontSize");
 }
-int PhTextLayerComponent::getFontSize() const { return _impl->fontSize; }
+int PhTextLayerComponent::fontSize() const { return _impl->fontSize; }
 
 void PhTextLayerComponent::setColor(const PhColor &color) {
   if (_impl->material.color == color)
@@ -91,7 +91,7 @@ void PhTextLayerComponent::setColor(const PhColor &color) {
   _impl->material.color = color;
   notifyPropertyChanged("color");
 }
-PhColor PhTextLayerComponent::getColor() const { return _impl->material.color; }
+PhColor PhTextLayerComponent::color() const { return _impl->material.color; }
 
 void PhTextLayerComponent::setAlign(PhTextAlign align) {
   if (_impl->align == align)
@@ -102,7 +102,7 @@ void PhTextLayerComponent::setAlign(PhTextAlign align) {
   updateLayout();
   notifyPropertyChanged("align");
 }
-PhTextAlign PhTextLayerComponent::getAlign() const { return _impl->align; }
+PhTextAlign PhTextLayerComponent::align() const { return _impl->align; }
 
 void PhTextLayerComponent::setLineSpacing(float spacing) {
   spacing = std::max(0.01f, spacing);
@@ -114,11 +114,9 @@ void PhTextLayerComponent::setLineSpacing(float spacing) {
   updateLayout();
   notifyPropertyChanged("lineSpacing");
 }
-float PhTextLayerComponent::getLineSpacing() const {
-  return _impl->lineSpacing;
-}
+float PhTextLayerComponent::lineSpacing() const { return _impl->lineSpacing; }
 
-PhVector2f PhTextLayerComponent::getContentSize() const {
+PhVector2f PhTextLayerComponent::contentSize() const {
   return _impl->contentSize;
 }
 
@@ -131,7 +129,7 @@ void PhTextLayerComponent::setFont(PhRef<PhFontResource> font) {
   updateLayout();
   notifyPropertyChanged("font");
 }
-PhRef<PhFontResource> PhTextLayerComponent::getFont() const {
+PhRef<PhFontResource> PhTextLayerComponent::font() const {
   return _impl->font.shared();
 }
 
@@ -162,7 +160,7 @@ void PhTextLayerComponent::updateContentSize() {
 }
 
 void PhTextLayerComponent::syncLayerSize() {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return;
   _impl->syncingLayerSize = true;
@@ -172,7 +170,7 @@ void PhTextLayerComponent::syncLayerSize() {
 }
 
 void PhTextLayerComponent::syncFontSizeToLayer() {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node || _impl->layout.glyphs.empty())
     return;
 
@@ -283,21 +281,21 @@ PH_REGISTRATION {
       .value("Center", PhTextAlign::Center)
       .value("Right", PhTextAlign::Right)
       .end_enum()
-      .property("text", &PhTextLayerComponent::getText,
+      .property("text", &PhTextLayerComponent::text,
                 &PhTextLayerComponent::setText)
       // Stored as a resource reference (id), resolved on load.
-      .property("font", &PhTextLayerComponent::getFont,
+      .property("font", &PhTextLayerComponent::font,
                 &PhTextLayerComponent::setFont)
-      .property("fontSize", &PhTextLayerComponent::getFontSize,
+      .property("fontSize", &PhTextLayerComponent::fontSize,
                 &PhTextLayerComponent::setFontSize)
       .property(
-          "color", [](const PhTextLayerComponent &t) { return t.getColor(); },
+          "color", [](const PhTextLayerComponent &t) { return t.color(); },
           [](PhTextLayerComponent &t, const PhColor &v) { t.setColor(v); })
-      .property("align", &PhTextLayerComponent::getAlign,
+      .property("align", &PhTextLayerComponent::align,
                 &PhTextLayerComponent::setAlign)
-      .property("lineSpacing", &PhTextLayerComponent::getLineSpacing,
+      .property("lineSpacing", &PhTextLayerComponent::lineSpacing,
                 &PhTextLayerComponent::setLineSpacing)
-      .readonly_property("contentSize", &PhTextLayerComponent::getContentSize)
+      .readonly_property("contentSize", &PhTextLayerComponent::contentSize)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true);
 }

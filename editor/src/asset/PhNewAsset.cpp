@@ -42,7 +42,7 @@ phAskNewAssetFile(const QString &title, const QString &filter,
     return {};
   QString suggestion = QDir(root).filePath(suggestedFile);
   while (true) {
-    const QString chosen = PhEditor::getInstance().pickPath(
+    const QString chosen = PhEditor::instance().pickPath(
         QStringLiteral("save"), title, filter, suggestion);
     if (chosen.isEmpty())
       return {};
@@ -53,7 +53,7 @@ phAskNewAssetFile(const QString &title, const QString &filter,
     const QString relative = QDir(root).relativeFilePath(info.absolutePath());
     if (relative.startsWith(QStringLiteral("..")) ||
         QDir::isAbsolutePath(relative)) {
-      PhEditor::getInstance().warn(
+      PhEditor::instance().warn(
           title, QObject::tr("Assets live under the project's assets "
                              "folder.\n\n%1")
                      .arg(QDir::toNativeSeparators(root)));
@@ -61,7 +61,7 @@ phAskNewAssetFile(const QString &title, const QString &filter,
     }
     if (refuse)
       if (const QString why = refuse(info); !why.isEmpty()) {
-        PhEditor::getInstance().warn(title, why);
+        PhEditor::instance().warn(title, why);
         continue;
       }
     return chosen;
@@ -74,9 +74,9 @@ void phOpenMadeAsset(const QString &assetPath) {
           assetPath.toStdString());
   if (!asset)
     return;
-  QTimer::singleShot(0, &PhEditor::getInstance(),
+  QTimer::singleShot(0, &PhEditor::instance(),
                      [id = QString::fromStdString(asset->id)] {
-                       PhEditor::getInstance().revealResource(id);
+                       PhEditor::instance().revealResource(id);
                      });
 }
 
@@ -104,9 +104,9 @@ QString phCreateAskedAsset(const QString &typeName) {
       directory.toStdString(), info.completeBaseName().toStdString()));
   const QString assetPath = QDir(directory).filePath(base + ".asset");
   if (!assets.createAsset(typeName.toStdString(), assetPath.toStdString())) {
-    PhEditor::getInstance().warn(title,
-                                 QObject::tr("Could not make it:\n%1")
-                                     .arg(QDir::toNativeSeparators(assetPath)));
+    PhEditor::instance().warn(title,
+                              QObject::tr("Could not make it:\n%1")
+                                  .arg(QDir::toNativeSeparators(assetPath)));
     return {};
   }
   return assetPath;

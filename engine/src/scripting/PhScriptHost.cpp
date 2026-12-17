@@ -121,7 +121,7 @@ size_t PhScriptHost::forgetAsset(const std::string &assetId,
   size_t forgotten = 0;
   for (PhScriptHost *host : liveHosts()) {
     const auto *asset = host ? host->_impl->source.asset.get() : nullptr;
-    if (!asset || asset->getId() != assetId)
+    if (!asset || asset->id() != assetId)
       continue;
     host->_impl->instance.reset();
     host->_impl->type = nullptr;
@@ -148,7 +148,7 @@ bool PhScriptHost::resolveScriptClass() {
     return false;
   }
 
-  auto *server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhScriptingServer>();
   if (!server) {
     _impl->diagnostic = "PhScriptingServer is not available";
     return false;
@@ -176,7 +176,7 @@ bool PhScriptHost::attachScript() {
     return false;
   }
 
-  auto *server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhScriptingServer>();
   if (!server) {
     _impl->diagnostic = "PhScriptingServer is not available";
     return false;

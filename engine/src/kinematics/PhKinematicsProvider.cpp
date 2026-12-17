@@ -35,7 +35,7 @@ private:
 std::unique_ptr<PhKinematicsSolver>
 phCreateKinematicsSolver(const PhKinematicModel &model,
                          const std::string &provider) {
-  auto *providers = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+  auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>();
   // No engine (a tool, a test): the engine's own, which is the default.
   if (!providers)
     return phCreateDlsKinematicsProvider()->createSolver(model);

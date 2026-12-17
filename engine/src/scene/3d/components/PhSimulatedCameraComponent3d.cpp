@@ -41,7 +41,7 @@ PhSimulatedCameraComponent3d::PhSimulatedCameraComponent3d()
 
 PhSimulatedCameraComponent3d::~PhSimulatedCameraComponent3d() = default;
 
-PhRef<PhSensorSourceResource> PhSimulatedCameraComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhSimulatedCameraComponent3d::device() const {
   return _impl->device.shared();
 }
 
@@ -53,7 +53,7 @@ void PhSimulatedCameraComponent3d::setDevice(
   notifyPropertyChanged("device");
 }
 
-const std::string &PhSimulatedCameraComponent3d::getSensor() const {
+const std::string &PhSimulatedCameraComponent3d::sensor() const {
   return _impl->sensor;
 }
 
@@ -64,13 +64,13 @@ void PhSimulatedCameraComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhSimulatedCameraComponent3d::getSensorListStr() const {
+std::string PhSimulatedCameraComponent3d::sensorListStr() const {
   auto *device = _impl->device.get();
   return device ? device->getSensorListStr(PhCameraSensor::kKind)
                 : std::string();
 }
 
-float PhSimulatedCameraComponent3d::getRate() const { return _impl->rate; }
+float PhSimulatedCameraComponent3d::rate() const { return _impl->rate; }
 
 void PhSimulatedCameraComponent3d::setRate(float hz) {
   hz = std::clamp(hz, 0.1f, 240.0f);
@@ -80,9 +80,7 @@ void PhSimulatedCameraComponent3d::setRate(float hz) {
   notifyPropertyChanged("rate");
 }
 
-float PhSimulatedCameraComponent3d::getMinRange() const {
-  return _impl->minRange;
-}
+float PhSimulatedCameraComponent3d::minRange() const { return _impl->minRange; }
 
 void PhSimulatedCameraComponent3d::setMinRange(float metres) {
   metres = std::max(0.0f, metres);
@@ -92,9 +90,7 @@ void PhSimulatedCameraComponent3d::setMinRange(float metres) {
   notifyPropertyChanged("minRange");
 }
 
-float PhSimulatedCameraComponent3d::getMaxRange() const {
-  return _impl->maxRange;
-}
+float PhSimulatedCameraComponent3d::maxRange() const { return _impl->maxRange; }
 
 void PhSimulatedCameraComponent3d::setMaxRange(float metres) {
   metres = std::max(0.0f, metres);
@@ -104,11 +100,9 @@ void PhSimulatedCameraComponent3d::setMaxRange(float metres) {
   notifyPropertyChanged("maxRange");
 }
 
-int PhSimulatedCameraComponent3d::getFrameCount() const {
-  return _impl->frames;
-}
+int PhSimulatedCameraComponent3d::frameCount() const { return _impl->frames; }
 
-PhDiagnostic PhSimulatedCameraComponent3d::getStatus() const {
+PhDiagnostic PhSimulatedCameraComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -117,7 +111,7 @@ void PhSimulatedCameraComponent3d::onUnload() { _impl->renderer.reset(); }
 void PhSimulatedCameraComponent3d::onUpdateContent() {
   Impl &impl = *_impl;
   auto *device = impl.device.get();
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   if (!device || !node)
     return impl.report(PhDiagnostic::info("Choose the simulated camera."));
   if (!device->isSimulated())
@@ -129,7 +123,7 @@ void PhSimulatedCameraComponent3d::onUpdateContent() {
         "The device has no camera " +
         (impl.sensor.empty() ? std::string("sensor.") : impl.sensor + ".")));
   auto *camera = node->getComponent<PhCameraComponent3d>();
-  auto *scene = dynamic_cast<PhScene3d *>(node->getScene());
+  auto *scene = dynamic_cast<PhScene3d *>(node->scene());
   if (!camera || !scene)
     return impl.report(
         PhDiagnostic::warning("Put a Camera on this node: it films with it."));
@@ -143,7 +137,7 @@ void PhSimulatedCameraComponent3d::onUpdateContent() {
     return;
   impl.last = now;
 
-  const PhVector2i size = camera->getResolution();
+  const PhVector2i size = camera->resolution();
   if (size.x() <= 0 || size.y() <= 0)
     return impl.report(PhDiagnostic::warning("The camera has no resolution."));
   if (!impl.renderer)
@@ -188,7 +182,7 @@ void PhSimulatedCameraComponent3d::onUpdateContent() {
   PhCameraFrame frame;
   frame.stamp.hostTimeNs = PhFrameStamp::now();
   frame.image = image;
-  frame.intrinsics = camera->getIntrinsics().resized(size.x(), size.y());
+  frame.intrinsics = camera->intrinsics().resized(size.x(), size.y());
   if (!camera->bendsPicture())
     frame.intrinsics.distortion = PhLensDistortion::None;
   if (depth) {
@@ -222,29 +216,28 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Publishes what this node's camera sees as a simulated "
                  "camera's frames: the robot's camera in simulation.")
-      .method("getSensorListStr",
-              &PhSimulatedCameraComponent3d::getSensorListStr)
-      .property("device", &PhSimulatedCameraComponent3d::getDevice,
+      .method("sensorListStr", &PhSimulatedCameraComponent3d::sensorListStr)
+      .property("device", &PhSimulatedCameraComponent3d::device,
                 &PhSimulatedCameraComponent3d::setDevice)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The simulated camera to fill (a Simulated Camera asset). It is "
             "filmed while something reads it.")
-      .property("sensor", &PhSimulatedCameraComponent3d::getSensor,
+      .property("sensor", &PhSimulatedCameraComponent3d::sensor,
                 &PhSimulatedCameraComponent3d::setSensor)
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "Which of its camera sensors; empty is the first.")
-      .property("rate", &PhSimulatedCameraComponent3d::getRate,
+      .property("rate", &PhSimulatedCameraComponent3d::rate,
                 &PhSimulatedCameraComponent3d::setRate)
       .meta(PhMeta::Description, "Frames a second.")
-      .property("minRange", &PhSimulatedCameraComponent3d::getMinRange,
+      .property("minRange", &PhSimulatedCameraComponent3d::minRange,
                 &PhSimulatedCameraComponent3d::setMinRange)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "A depth device's working range, near end: nearer is no reading.")
-      .property("maxRange", &PhSimulatedCameraComponent3d::getMaxRange,
+      .property("maxRange", &PhSimulatedCameraComponent3d::maxRange,
                 &PhSimulatedCameraComponent3d::setMaxRange)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0)
@@ -252,10 +245,10 @@ PH_REGISTRATION {
             "A depth device's working range, far end: farther is no "
             "reading. The camera's far plane has to reach it.")
       .readonly_property("frameCount",
-                         &PhSimulatedCameraComponent3d::getFrameCount)
+                         &PhSimulatedCameraComponent3d::frameCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Frames published since the scene loaded.")
-      .readonly_property("status", &PhSimulatedCameraComponent3d::getStatus)
+      .readonly_property("status", &PhSimulatedCameraComponent3d::status)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Whether it is filming, or why not.");
 }

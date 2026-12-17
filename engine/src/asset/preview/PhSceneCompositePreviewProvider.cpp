@@ -33,12 +33,12 @@ std::shared_ptr<PhImage> PhSceneCompositePreviewProvider::generate(
   // PhScene3dArchive::instantiateScene).
   if (!PhSceneCompositeArchive::instantiateSceneFromFile(
           scene, sourcePath,
-          PhEngine::getInstance().findSubsystem<PhAssetServer>()))
+          PhEngine::instance().findSubsystem<PhAssetServer>()))
     return nullptr;
 
   // Frame the largest canvas (pivot is centered, so its position is its world
   // center). Nothing to show without a canvas.
-  const std::vector<PhLayer *> canvases = scene.getCanvases();
+  const std::vector<PhLayer *> canvases = scene.canvases();
   PhLayer *framed = nullptr;
   float bestArea = 0.0f;
   for (auto *canvas : canvases) {

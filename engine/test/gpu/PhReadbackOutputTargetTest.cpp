@@ -76,18 +76,18 @@ protected:
   PhGpuDevice *_device = nullptr;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     ASSERT_NE(gs, nullptr);
-    _device = gs->getDevice();
+    _device = gs->device();
     ASSERT_NE(_device, nullptr);
   }
 

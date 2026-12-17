@@ -118,9 +118,8 @@ bool hasNativeCode(const fs::path &cache, const std::string &name,
 
 // Scripts reference what was just restored once they build again.
 void rebuildScripts() {
-  PhEngine::getInstance().post([] {
-    auto *scripting =
-        PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+  PhEngine::instance().post([] {
+    auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
     if (!scripting || !scripting->hasLanguage("csharp"))
       return;
     if (auto domain = scripting->domain("csharp"))
@@ -190,7 +189,7 @@ void PhCSharpPackageSettings::applied() {
   if (!packages)
     return;
   if (auto *server =
-          PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+          PhEngine::instance().findSubsystem<PhScriptPackageServer>())
     server->sync(packages->language());
 }
 
@@ -273,14 +272,14 @@ std::vector<PhScriptPackage> PhCSharpPackages::packages() const {
 
 bool PhCSharpPackages::setPackages(
     const std::vector<PhScriptPackage> &packages) {
-  auto *server = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhSettingsServer>();
   PhTypeInfo *type = PhTypeRegistry::getType<PhCSharpPackageSettings>();
   if (!server ||
       !server->setValue(
           type, "packages",
           PhVariant(std::make_shared<std::vector<PhScriptPackage>>(packages))))
     return false;
-  if (PhEngine::getInstance().getProject())
+  if (PhEngine::instance().project())
     server->saveScope(PhSettingsScope::Project);
   return true;
 }

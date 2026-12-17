@@ -95,12 +95,11 @@ TEST(PhScriptStubTest, DescribesReflectedClasses) {
 TEST(PhScriptStubTest, EveryBaseIsDeclaredBeforeItIsUsed) {
   size_t checked = 0;
   checkBaseOrder(PhScriptStubGenerator::generatePython(), "__init__", checked);
-  for (PhModuleInfo *module : PhTypeRegistry::getAllModules()) {
-    if (!module || module->getName().empty())
+  for (PhModuleInfo *module : PhTypeRegistry::allModules()) {
+    if (!module || module->name().empty())
       continue;
-    checkBaseOrder(
-        PhScriptStubGenerator::generatePythonModule(module->getName()),
-        module->getName(), checked);
+    checkBaseOrder(PhScriptStubGenerator::generatePythonModule(module->name()),
+                   module->name(), checked);
   }
 
   // A run that checked nothing would pass vacuously.
@@ -339,12 +338,12 @@ TEST(PhScriptStubTest, EveryScriptableBaseIsExtendableFromCSharp) {
   for (const std::string &base : PhScriptType::allowedBaseTypes()) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(base);
     ASSERT_NE(type, nullptr) << base;
-    PhModuleInfo *module = type->getModule();
+    PhModuleInfo *module = type->module();
     ASSERT_NE(module, nullptr) << base;
 
     // Extendable: a script's `: PhX` needs a constructor it can reach.
     const std::string stub =
-        PhScriptStubGenerator::generateCSharpModule(module->getName());
+        PhScriptStubGenerator::generateCSharpModule(module->name());
     EXPECT_TRUE(contains(stub, "public Ph" + base + "() { }"))
         << base << " has no constructor a script can call:\n"
         << stub;
@@ -363,20 +362,20 @@ TEST(PhScriptStubTest, EveryScriptableBaseIsExtendableFromCSharp) {
 // because a subclass repeating one hides it.
 TEST(PhScriptStubTest, AHookIsDeclaredOnTheTypeThatOwnsIt) {
   size_t checked = 0;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
-    if (!type || type->getScriptHooks().empty())
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
+    if (!type || type->scriptHooks().empty())
       continue;
-    PhModuleInfo *module = type->getModule();
+    PhModuleInfo *module = type->module();
     if (!module)
       continue;
     const std::string stub =
-        PhScriptStubGenerator::generateCSharpModule(module->getName());
+        PhScriptStubGenerator::generateCSharpModule(module->name());
 
-    for (const PhScriptHookInfo &hook : type->getScriptHooks()) {
+    for (const PhScriptHookInfo &hook : type->scriptHooks()) {
       const std::string name =
-          PhScriptNaming::pascalCase(hook.signature.getName());
+          PhScriptNaming::pascalCase(hook.signature.name());
       EXPECT_TRUE(contains(stub, " " + name + "("))
-          << type->getName() << " is missing hook " << name << ":\n"
+          << type->name() << " is missing hook " << name << ":\n"
           << stub;
       ++checked;
     }

@@ -41,7 +41,7 @@ protected:
 };
 
 PhResourceServer &resources() {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhResourceServer>()) {
     engine.registerSubsystem(std::make_unique<PhResourceServer>());
     engine.getSubsystem<PhResourceServer>().initialize();

@@ -200,7 +200,7 @@ struct PhTransformGizmoComponent3d::Impl {
 PhNode3d *
 PhTransformGizmoComponent3d::Impl::resolve(const PhNode3d &leader,
                                            const std::string &id) const {
-  auto *scene = leader.getScene();
+  auto *scene = leader.scene();
   return scene ? dynamic_cast<PhNode3d *>(scene->findObjectById(id)) : nullptr;
 }
 
@@ -218,7 +218,7 @@ PhVector3f PhTransformGizmoComponent3d::Impl::pivot(PhNode3d &leader) const {
   const auto nodes = selected(leader);
   PhVector3f sum(0.0f, 0.0f, 0.0f);
   for (const auto *node : nodes)
-    sum = sum + PhTransformf(node->getWorldMatrix()).position();
+    sum = sum + PhTransformf(node->worldMatrix()).position();
   return sum / static_cast<float>(nodes.size());
 }
 
@@ -226,7 +226,7 @@ void PhTransformGizmoComponent3d::Impl::gatherTargets(PhNode3d &leader) {
   targets.clear();
   const auto nodes = selected(leader);
   auto isAncestor = [](const PhNode3d *ancestor, const PhNode3d *node) {
-    for (auto *p = node->getParent(); p; p = p->getParent())
+    for (auto *p = node->parent(); p; p = p->parent())
       if (p == ancestor)
         return true;
     return false;
@@ -238,8 +238,8 @@ void PhTransformGizmoComponent3d::Impl::gatherTargets(PhNode3d &leader) {
           return isAncestor(other, node);
         }))
       continue;
-    const PhTransformf world(node->getWorldMatrix());
-    targets.push_back({node->getId(), node->transform().position(),
+    const PhTransformf world(node->worldMatrix());
+    targets.push_back({node->id(), node->transform().position(),
                        node->transform().rotation(), node->transform().scale(),
                        world.position(), world.rotation()});
   }
@@ -252,9 +252,8 @@ void PhTransformGizmoComponent3d::Impl::moveTargets(PhNode3d &leader,
     auto *node = resolve(leader, target.id);
     if (!node)
       continue;
-    const PhMatrix4f parentWorld = node->getParent()
-                                       ? node->getParent()->getWorldMatrix()
-                                       : PhMatrix4f::Identity();
+    const PhMatrix4f parentWorld =
+        node->parent() ? node->parent()->worldMatrix() : PhMatrix4f::Identity();
     auto toParent = [&](const PhVector3f &world) {
       const auto local = parentWorld.inverse() *
                          PhVector4f(world.x(), world.y(), world.z(), 1);
@@ -340,8 +339,8 @@ void PhTransformGizmoComponent3d::setSelection(
   _impl->selection = std::move(objectIds);
 }
 
-PhVector3f PhTransformGizmoComponent3d::getPivot() const {
-  auto *node = getNode();
+PhVector3f PhTransformGizmoComponent3d::pivot() const {
+  auto *node = this->node();
   return node ? _impl->pivot(*node) : PhVector3f(0.0f, 0.0f, 0.0f);
 }
 
@@ -349,7 +348,7 @@ void PhTransformGizmoComponent3d::setMode(PhTransformGizmoMode mode) {
   _impl->mode = mode;
   _impl->dragAxis = -1;
 }
-PhTransformGizmoMode PhTransformGizmoComponent3d::getMode() const {
+PhTransformGizmoMode PhTransformGizmoComponent3d::mode() const {
   return _impl->mode;
 }
 bool PhTransformGizmoComponent3d::isDragging() const {
@@ -393,7 +392,7 @@ void PhTransformGizmoComponent3d::render(PhGpuCommandBuffer &cb,
                                          const PhVector3f &cameraPos,
                                          float viewportWidth,
                                          float viewportHeight) {
-  auto *node = getNode();
+  auto *node = this->node();
   if (!node)
     return;
   if (viewportWidth <= 0 || viewportHeight <= 0)
@@ -438,9 +437,9 @@ void PhTransformGizmoComponent3d::render(PhGpuCommandBuffer &cb,
 
   // Camera-facing circle for the center marker and the rotate/scale boundary.
   PhVector3f camR(1, 0, 0), camU(0, 1, 0);
-  if (auto *camera = _impl->camera.get(); camera && camera->getNode()) {
-    camR = camera->getNode()->transform().right();
-    camU = camera->getNode()->transform().up();
+  if (auto *camera = _impl->camera.get(); camera && camera->node()) {
+    camR = camera->node()->transform().right();
+    camU = camera->node()->transform().up();
   }
   auto drawFacingCircle = [&](float radius, float widthPx, const PhColor &col) {
     batch.addCircle(pos, camR, camU, radius * scale, widthPx, col, 48);
@@ -494,7 +493,7 @@ void PhTransformGizmoComponent3d::render(PhGpuCommandBuffer &cb,
 // ---------------------------------------------------------------------------
 std::pair<PhVector3f, PhVector3f>
 PhTransformGizmoComponent3d::computeRay(float screenX, float screenY) const {
-  auto *node = getNode();
+  auto *node = this->node();
   if (!node)
     return {{}, {}};
   auto *cam = _impl->camera.get();
@@ -539,8 +538,8 @@ void PhTransformGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
     return;
   }
 
-  const PhMatrix4f view = cam->getViewMatrix();
-  const PhMatrix4f proj = cam->getProjectionMatrix();
+  const PhMatrix4f view = cam->viewMatrix();
+  const PhMatrix4f proj = cam->projectionMatrix();
   float p11 = std::abs(proj(1, 1)); // frustum Y scale (1/tan(fov/2) or 1/top)
   if (p11 < 1e-6f)
     p11 = 1e-6f;
@@ -549,22 +548,22 @@ void PhTransformGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
   const auto cs =
       view * PhVector4f(gizmoPos.x(), gizmoPos.y(), gizmoPos.z(), 1.0f);
   const float camDepth = std::abs(cs(2));
-  const bool ortho = cam->getProjectionType() ==
+  const bool ortho = cam->projectionType() ==
                      PhCameraComponent3d::ProjectionType::Orthographic;
 
   // Frustum half-height at the gizmo. This ortho projection matches the
   // perspective frustum exactly at the gizmo's depth, so the gizmo keeps its
   // screen position and size but loses perspective foreshortening.
   const float halfH = (ortho ? 1.0f : camDepth) / p11;
-  const float halfW = halfH * cam->getAspectRatio() / cam->getPixelAspect();
+  const float halfW = halfH * cam->aspectRatio() / cam->pixelAspect();
 
   // World size mapping the gizmo span to GIZMO_PIXELS pixels.
   outScale = GIZMO_PIXELS * 2.0f * halfH / vpH;
 
   PhProjection3d gp;
-  gp.setOrthographic(-halfW, halfW, -halfH, halfH, cam->getNearPlane(),
-                     cam->getFarPlane());
-  outVP = gp.getMatrix() * view;
+  gp.setOrthographic(-halfW, halfW, -halfH, halfH, cam->nearPlane(),
+                     cam->farPlane());
+  outVP = gp.matrix() * view;
 }
 
 // ---------------------------------------------------------------------------
@@ -572,7 +571,7 @@ void PhTransformGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
 // ---------------------------------------------------------------------------
 bool PhTransformGizmoComponent3d::onEvent(const PhEvent &event) {
   // A locked node, or one whose transform is locked, is not moved here.
-  if (auto *node = getNode(); node && node->isTransformLockedInHierarchy())
+  if (auto *node = this->node(); node && node->isTransformLockedInHierarchy())
     return false;
   if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
     return onMouseButton(*e);
@@ -585,7 +584,7 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
   if (e.button != PhMouseButtonEvent::Button::Left)
     return false;
 
-  auto *node = getNode();
+  auto *node = this->node();
   if (!node)
     return false;
 
@@ -701,7 +700,7 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
     _impl->dragAxis = -1;
     // One command per node and property that actually changed (a click
     // without movement leaves them untouched), the whole selection one step.
-    auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+    auto *cs = PhEngine::instance().findSubsystem<PhCommandServer>();
     PhCommandGroupScope group(
         cs, _impl->targets.size(),
         _impl->mode == PhTransformGizmoMode::Translate ? "Move"
@@ -714,7 +713,7 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
 }
 
 bool PhTransformGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
-  auto *node = getNode();
+  auto *node = this->node();
   if (!node)
     return false;
 

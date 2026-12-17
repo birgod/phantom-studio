@@ -26,11 +26,11 @@ public:
   PhCameraComponent2d();
   ~PhCameraComponent2d() override;
 
-  float getSize() const;
+  float size() const;
   void setSize(float size);
-  PhVector2i getResolution() const;
+  PhVector2i resolution() const;
   void setResolution(const PhVector2i &resolution);
-  PhColor getBackgroundColor() const;
+  PhColor backgroundColor() const;
   void setBackgroundColor(const PhColor &color);
 
   // Width over height of the picture.
@@ -39,9 +39,9 @@ public:
   PhVector2f halfExtents() const;
 
   // World -> the camera's frame, and that frame -> clip.
-  PhMatrix4f getViewMatrix() const;
-  PhMatrix4f getProjectionMatrix() const;
-  PhMatrix4f getViewProjectionMatrix() const;
+  PhMatrix4f viewMatrix() const;
+  PhMatrix4f projectionMatrix() const;
+  PhMatrix4f viewProjectionMatrix() const;
   // For a picture of another shape: the middle of the frame, cut to that
   // shape -- never more than the camera sees (a layer showing it filled).
   PhMatrix4f getViewProjectionMatrix(float pictureAspect) const;

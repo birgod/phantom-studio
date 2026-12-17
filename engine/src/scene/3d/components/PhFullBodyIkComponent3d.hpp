@@ -55,39 +55,39 @@ public:
   std::optional<PhKinematicTargetPlacement>
   effectorPlacement(PhFullBodyEffector effector) const;
 
-  PhRef<PhNode3d> getHipsTarget() const;
+  PhRef<PhNode3d> hipsTarget() const;
   void setHipsTarget(PhRef<PhNode3d> target);
-  PhRef<PhNode3d> getHeadTarget() const;
+  PhRef<PhNode3d> headTarget() const;
   void setHeadTarget(PhRef<PhNode3d> target);
-  PhRef<PhNode3d> getLeftHandTarget() const;
+  PhRef<PhNode3d> leftHandTarget() const;
   void setLeftHandTarget(PhRef<PhNode3d> target);
-  PhRef<PhNode3d> getRightHandTarget() const;
+  PhRef<PhNode3d> rightHandTarget() const;
   void setRightHandTarget(PhRef<PhNode3d> target);
-  PhRef<PhNode3d> getLeftFootTarget() const;
+  PhRef<PhNode3d> leftFootTarget() const;
   void setLeftFootTarget(PhRef<PhNode3d> target);
-  PhRef<PhNode3d> getRightFootTarget() const;
+  PhRef<PhNode3d> rightFootTarget() const;
   void setRightFootTarget(PhRef<PhNode3d> target);
 
-  double getWeight() const;
+  double weight() const;
   void setWeight(double weight);
   // Turn the hands, feet, head and hips as their targets are turned too.
-  bool getMatchRotation() const;
+  bool matchRotation() const;
   void setMatchRotation(bool match);
-  bool getPinFeet() const;
+  bool pinFeet() const;
   void setPinFeet(bool pin);
   // Let the hips move (and not only turn) to help.
-  bool getMoveHips() const;
+  bool moveHips() const;
   void setMoveHips(bool move);
   // How much longer (or shorter, to its inverse) a bone may grow to get a
   // target turning cannot: 1, never.
-  double getMaxStretch() const;
+  double maxStretch() const;
   void setMaxStretch(double factor);
   // The solver, by name (ProviderServer.getNames("kinematics")); empty is the
   // engine's own.
-  const std::string &getProvider() const;
+  const std::string &provider() const;
   void setProvider(const std::string &name);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   void onUpdateContent() override;
   void peelPose() override;

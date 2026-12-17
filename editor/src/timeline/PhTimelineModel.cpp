@@ -84,10 +84,10 @@ PhObject *findOwner(PhScene &scene, const std::string &objectId) {
     return obj;
   std::vector<PhObject *> components;
   if (auto *n3 = dynamic_cast<PhNode3d *>(obj))
-    for (auto *c : n3->getAllComponents())
+    for (auto *c : n3->allComponents())
       components.push_back(c);
   if (auto *n2 = dynamic_cast<PhLayer *>(obj))
-    for (auto *c : n2->getAllComponents())
+    for (auto *c : n2->allComponents())
       components.push_back(c);
   for (PhObject *c : components)
     if (isTimeline(c))
@@ -252,11 +252,11 @@ bool isEditorObject(PhObject *obj) {
     return n2->hasFlag(PhNodeFlag::EditorOnly) ||
            n2->hasFlag(PhNodeFlag::HiddenInHierarchy);
   if (auto *c3 = dynamic_cast<PhComponent3d *>(obj))
-    return c3->hasFlag(PhComponentFlag::EditorOnly) || !c3->getNode() ||
-           isEditorObject(c3->getNode());
+    return c3->hasFlag(PhComponentFlag::EditorOnly) || !c3->node() ||
+           isEditorObject(c3->node());
   if (auto *c2 = dynamic_cast<PhLayerComponent *>(obj))
-    return c2->hasFlag(PhComponentFlag::EditorOnly) || !c2->getLayer() ||
-           isEditorObject(c2->getLayer());
+    return c2->hasFlag(PhComponentFlag::EditorOnly) || !c2->layer() ||
+           isEditorObject(c2->layer());
   return false;
 }
 
@@ -264,11 +264,11 @@ bool isEditorObject(PhObject *obj) {
 QString displayName(PhObject *obj) {
   PhObject *named = obj;
   if (auto *c3 = dynamic_cast<PhComponent3d *>(obj))
-    named = c3->getNode() ? static_cast<PhObject *>(c3->getNode()) : obj;
+    named = c3->node() ? static_cast<PhObject *>(c3->node()) : obj;
   else if (auto *c2 = dynamic_cast<PhLayerComponent *>(obj))
-    named = c2->getLayer() ? static_cast<PhObject *>(c2->getLayer()) : obj;
-  const std::string &name = named->getName();
-  return QString::fromStdString(name.empty() ? named->getId() : name);
+    named = c2->layer() ? static_cast<PhObject *>(c2->layer()) : obj;
+  const std::string &name = named->name();
+  return QString::fromStdString(name.empty() ? named->id() : name);
 }
 
 // How long a player plays: its transport's word once it has opened its source,
@@ -290,7 +290,7 @@ double playerLength(PhObject *obj) {
 QString targetName(PhObject *obj) {
   if (dynamic_cast<PhComponent3d *>(obj) ||
       dynamic_cast<PhLayerComponent *>(obj)) {
-    QString type = QString::fromStdString(obj->getTypeName());
+    QString type = QString::fromStdString(obj->typeName());
     for (const char *suffix : {"Component3d", "LayerComponent"})
       if (type.endsWith(QLatin1String(suffix)))
         type.chop(static_cast<int>(qstrlen(suffix)));
@@ -305,13 +305,13 @@ QVariantMap candidatesOf(PhScene &scene) {
     if (!obj || isEditorObject(obj))
       continue;
     QVariantMap target;
-    target["id"] = QString::fromStdString(obj->getId());
+    target["id"] = QString::fromStdString(obj->id());
     target["name"] = targetName(obj);
     target["duration"] = 0.0;
     objects.push_back(target);
 
     QVariantMap entry;
-    entry["id"] = QString::fromStdString(obj->getId());
+    entry["id"] = QString::fromStdString(obj->id());
     entry["name"] = displayName(obj);
     if (dynamic_cast<PhAudioPlayerLayerComponent *>(obj) ||
         dynamic_cast<PhAudioSourceComponent3d *>(obj)) {
@@ -357,8 +357,8 @@ QVariantList animatableOf(PhObject *obj) {
   QVariantList out;
   if (!obj)
     return out;
-  PhTypeInfo *type = obj->getTypeInfo();
-  for (const std::string &name : obj->getPropertyNames()) {
+  PhTypeInfo *type = obj->typeInfo();
+  for (const std::string &name : obj->propertyNames()) {
     if (skipped.contains(name))
       continue;
     PhPropertyInfo *info = type ? type->getProperty(name) : nullptr;
@@ -754,7 +754,7 @@ void PhTimelineModel::addTrack(int kind, const QString &name) {
 
 void PhTimelineModel::setTrackMuted(int track, bool muted) {
   postTimelineEdit([track, muted](PhScene &, PhTimeline &tl) {
-    auto tracks = tl.getTracks();
+    auto tracks = tl.tracks();
     if (track < 0 || track >= static_cast<int>(tracks.size()) ||
         tracks[static_cast<size_t>(track)].muted == muted)
       return false;
@@ -788,7 +788,7 @@ void PhTimelineModel::addClip(int track, double start, double duration,
   const std::string ref = reference.toStdString();
   postTimelineEdit(
       [track, start, duration, ref](PhScene &scene, PhTimeline &tl) {
-        auto tracks = tl.getTracks();
+        auto tracks = tl.tracks();
         if (track < 0 || track >= static_cast<int>(tracks.size()))
           return false;
         auto &target = tracks[static_cast<size_t>(track)];
@@ -826,7 +826,7 @@ void PhTimelineModel::setClip(int track, int clip, double start,
 
 void PhTimelineModel::moveClip(int track, int clip, double newStart) {
   postTimelineEdit([track, clip, newStart](PhScene &, PhTimeline &tl) {
-    auto tracks = tl.getTracks();
+    auto tracks = tl.tracks();
     if (track < 0 || track >= static_cast<int>(tracks.size()))
       return false;
     auto &clips = tracks[static_cast<size_t>(track)].clips;
@@ -852,7 +852,7 @@ void PhTimelineModel::packClip(int track, int clip) {
 
 void PhTimelineModel::deleteClip(int track, int clip) {
   postTimelineEdit([track, clip](PhScene &, PhTimeline &tl) {
-    auto tracks = tl.getTracks();
+    auto tracks = tl.tracks();
     if (track < 0 || track >= static_cast<int>(tracks.size()))
       return false;
     auto &clips = tracks[static_cast<size_t>(track)].clips;

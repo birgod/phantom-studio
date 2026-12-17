@@ -77,7 +77,7 @@ struct PhDummyObjectsResource::Impl {
         held = fixed;
         for (const auto &zone : zones)
           if (zone)
-            zoneList.push_back(zone->getZone());
+            zoneList.push_back(zone->zone());
         hz = rate;
         randomSeed = seed;
       }
@@ -188,7 +188,7 @@ PhDummyObjectsResource::PhDummyObjectsResource()
 PhDummyObjectsResource::~PhDummyObjectsResource() { stopWorker(); }
 
 #define PH_DUMMY_VALUE(Type, Name, SetType, member, property, value)           \
-  Type PhDummyObjectsResource::get##Name() const {                             \
+  Type PhDummyObjectsResource::member() const {                                \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member;                                                      \
   }                                                                            \
@@ -222,13 +222,13 @@ PH_DUMMY_VALUE(int, Seed, int, seed, "seed", given)
 void PhDummyObjectsResource::onEnable() {
   startWorker("DummyObjects",
               [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
-  status().ok("Making up objects.");
+  statusReporter().ok("Making up objects.");
 }
 
 void PhDummyObjectsResource::onDisable() { stopWorker(); }
 
 #define PH_DUMMY_PROPERTY(name, Name)                                          \
-  property(name, &PhDummyObjectsResource::get##Name,                           \
+  property(#name, &PhDummyObjectsResource::name,                               \
            &PhDummyObjectsResource::set##Name)
 
 PH_REGISTRATION {
@@ -239,39 +239,39 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "radar")
       .type_meta("label", std::string("Dummy Objects"))
-      .PH_DUMMY_PROPERTY("wanderers", Wanderers)
+      .PH_DUMMY_PROPERTY(wanderers, Wanderers)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description, "How many walk about the area.")
-      .PH_DUMMY_PROPERTY("speed", Speed)
+      .PH_DUMMY_PROPERTY(speed, Speed)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description, "How fast they walk, metres a second.")
-      .PH_DUMMY_PROPERTY("lifetime", Lifetime)
+      .PH_DUMMY_PROPERTY(lifetime, Lifetime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Seconds each stays before it goes and another comes. 0: they "
             "stay.")
-      .PH_DUMMY_PROPERTY("size", Size)
+      .PH_DUMMY_PROPERTY(size, Size)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.05f)
       .meta(PhMeta::Description, "How wide and deep each is, in metres.")
-      .PH_DUMMY_PROPERTY("areaMin", AreaMin)
+      .PH_DUMMY_PROPERTY(areaMin, AreaMin)
       .meta(PhMeta::Description, "Where they walk: x and z of one corner.")
-      .PH_DUMMY_PROPERTY("areaMax", AreaMax)
+      .PH_DUMMY_PROPERTY(areaMax, AreaMax)
       .meta(PhMeta::Description, "x and z of the other corner.")
-      .PH_DUMMY_PROPERTY("fixed", Fixed)
+      .PH_DUMMY_PROPERTY(fixed, Fixed)
       .meta(PhMeta::Description,
             "More that are where they are told (x, z each), id 1, 2 ... in "
             "this order: what a graph moves from a mouse or a touch.")
-      .PH_DUMMY_PROPERTY("zones", Zones)
+      .PH_DUMMY_PROPERTY(zones, Zones)
       .meta(PhMeta::RefElement, "TrackingZoneResource")
       .meta(PhMeta::Description,
             "Tracking zones, as a tracker's: which each is in, and for how "
             "long.")
-      .PH_DUMMY_PROPERTY("rate", Rate)
+      .PH_DUMMY_PROPERTY(rate, Rate)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Max, 240.0f)
       .meta(PhMeta::Description, "Frames a second.")
-      .PH_DUMMY_PROPERTY("seed", Seed)
+      .PH_DUMMY_PROPERTY(seed, Seed)
       .meta(PhMeta::Description, "The same walks every time from the same.");
 }

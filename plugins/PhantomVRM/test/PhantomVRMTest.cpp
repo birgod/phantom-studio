@@ -54,11 +54,11 @@ public:
 // The drawn corner the blend shape lifts, or where it was bound.
 float liftedCorner(PhMorphTargetsComponent3d &morphs) {
   morphs.morph();
-  auto *mesh = morphs.getMorphedMesh();
+  auto *mesh = morphs.morphedMesh();
   if (!mesh)
     return 1.0f;
   const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
-      mesh->getMesh()->getVertexData().data());
+      mesh->mesh()->vertexData().data());
   return vertices[2].position.y();
 }
 
@@ -128,7 +128,7 @@ TEST(PhVrmContainer3dResource, BuildsTheHumanoidTheFileNames) {
       writeGlb("PhantomVRMTest-skeleton.vrm", legacySkeleton());
   PhVrmContainer3dResource container;
   ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
-  const auto vrm = container.getVrm();
+  const auto vrm = container.vrm();
   ASSERT_TRUE(vrm);
   EXPECT_TRUE(vrm->legacy);
   EXPECT_EQ(vrm->meta.name, "Skeleton");
@@ -139,23 +139,23 @@ TEST(PhVrmContainer3dResource, BuildsTheHumanoidTheFileNames) {
   ASSERT_NE(root, nullptr);
   auto *component = root->getComponent<PhVrmComponent3d>();
   ASSERT_NE(component, nullptr);
-  EXPECT_EQ(component->getModel().get(), &container);
-  EXPECT_EQ(component->getName(), "Skeleton");
-  EXPECT_EQ(component->getStatus().severity, PhSeverity::Ok);
+  EXPECT_EQ(component->model().get(), &container);
+  EXPECT_EQ(component->name(), "Skeleton");
+  EXPECT_EQ(component->status().severity, PhSeverity::Ok);
 
   auto *humanoid = root->getComponent<PhHumanoidComponent3d>();
   ASSERT_NE(humanoid, nullptr);
-  EXPECT_EQ(humanoid->getBones().at("leftUpperArm"),
+  EXPECT_EQ(humanoid->bones().at("leftUpperArm"),
             "Root/J_Bip_C_Hips/J_Bip_C_Spine/J_Bip_L_UpperArm");
   const PhHumanoidFigure3d &figure = humanoid->figure();
   const auto at = [&](Bone b) { return figure.nodes[static_cast<size_t>(b)]; };
   ASSERT_NE(at(Bone::LeftUpperArm), nullptr);
-  EXPECT_EQ(at(Bone::LeftUpperArm)->getName(), "J_Bip_L_UpperArm");
+  EXPECT_EQ(at(Bone::LeftUpperArm)->name(), "J_Bip_L_UpperArm");
   ASSERT_NE(at(Bone::Hips), nullptr);
-  EXPECT_EQ(at(Bone::Hips)->getName(), "J_Bip_C_Hips");
+  EXPECT_EQ(at(Bone::Hips)->name(), "J_Bip_C_Hips");
   // Unity's proximal thumb is 1.0's metacarpal.
   ASSERT_NE(at(Bone::LeftThumbMetacarpal), nullptr);
-  EXPECT_EQ(at(Bone::LeftThumbMetacarpal)->getName(), "J_Bip_L_Thumb1");
+  EXPECT_EQ(at(Bone::LeftThumbMetacarpal)->name(), "J_Bip_L_Thumb1");
   EXPECT_EQ(at(Bone::LeftThumbProximal), nullptr);
   // Not guessed from its name: the VRM says it has no chest.
   EXPECT_EQ(at(Bone::Chest), nullptr);
@@ -183,7 +183,7 @@ TEST(PhVrmContainer3dResource, AGlbWithoutVrmIsAPlainModel) {
   const fs::path path = writeGlb("PhantomVRMTest-plain.vrm", json);
   PhVrmContainer3dResource container;
   ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
-  EXPECT_FALSE(container.getVrm());
+  EXPECT_FALSE(container.vrm());
   auto root = build(container);
   ASSERT_NE(root, nullptr);
   EXPECT_EQ(root->getComponent<PhVrmComponent3d>(), nullptr);
@@ -407,7 +407,7 @@ TEST(PhVrmExpressionsComponent3d, ShowsTheDevicesFaceAndTheOneSet) {
   auto *morphs =
       root->findByPath("Root/Body")->getComponent<PhMorphTargetsComponent3d>();
   ASSERT_NE(morphs, nullptr);
-  EXPECT_EQ(expressions->getWeights().size(), 3u) << "every expression listed";
+  EXPECT_EQ(expressions->weights().size(), 3u) << "every expression listed";
   root->loadNode();
 
   auto device = std::make_shared<FakeFace>();
@@ -416,12 +416,11 @@ TEST(PhVrmExpressionsComponent3d, ShowsTheDevicesFaceAndTheOneSet) {
   frame.weights = {{"A", 1.0f}, {"Joy", 1.0f}}; // the avatar has no happy
   device->face->publish(frame);
   expressions->lateUpdateContent();
-  EXPECT_FLOAT_EQ(liftedCorner(*morphs), 2.0f)
-      << expressions->getStatus().message;
-  EXPECT_DOUBLE_EQ(expressions->getShown().at("aa"), 1.0);
-  EXPECT_NE(expressions->getStatus().message.find("1 of the device's 2"),
+  EXPECT_FLOAT_EQ(liftedCorner(*morphs), 2.0f) << expressions->status().message;
+  EXPECT_DOUBLE_EQ(expressions->shown().at("aa"), 1.0);
+  EXPECT_NE(expressions->status().message.find("1 of the device's 2"),
             std::string::npos)
-      << expressions->getStatus().message;
+      << expressions->status().message;
 
   expressions->setDevice({});
   expressions->setExpressionWeight("Half", 1.0);
@@ -456,7 +455,7 @@ TEST(PhVrmExpressionsComponent3d, TintsItsAvatarsOwnMaterial) {
   auto *shared = dynamic_cast<PhVrmMToonMaterial3dResource *>(
       renderer->getMaterialAt(0).get());
   ASSERT_NE(shared, nullptr);
-  const PhColor before = shared->getParameters().baseColor;
+  const PhColor before = shared->parameters().baseColor;
 
   auto *expressions = blushing->getComponent<PhVrmExpressionsComponent3d>();
   expressions->setExpressionWeight("Blush", 0.5);
@@ -465,23 +464,23 @@ TEST(PhVrmExpressionsComponent3d, TintsItsAvatarsOwnMaterial) {
 
   auto *own = dynamic_cast<PhVrmMToonMaterial3dResource *>(
       renderer->getLiveMaterialAt(0).get());
-  ASSERT_NE(own, nullptr) << expressions->getStatus().message;
+  ASSERT_NE(own, nullptr) << expressions->status().message;
   EXPECT_NE(own, shared);
-  const auto &tinted = own->getParameters();
+  const auto &tinted = own->parameters();
   EXPECT_FLOAT_EQ(tinted.baseColor.r, before.r + (1.0f - before.r) * 0.5f);
   EXPECT_NEAR(tinted.baseColor.g, before.g + (0.2140f - before.g) * 0.5f,
               1e-4f);
-  const auto &base = shared->getParameters();
+  const auto &base = shared->parameters();
   EXPECT_FLOAT_EQ(tinted.uvScale.x(),
                   base.uvScale.x() + (4.0f - base.uvScale.x()) * 0.5f);
   EXPECT_FLOAT_EQ(tinted.uvScale.y(), base.uvScale.y()) << "across only";
   auto *outline = dynamic_cast<PhVrmMToonOutlineMaterial3dResource *>(
       renderer->getLiveMaterialAt(1).get());
   ASSERT_NE(outline, nullptr) << "the outline, of the tinted surface";
-  EXPECT_EQ(outline->getSurface().get(), own);
-  EXPECT_EQ(own->getRenderOrder(), shared->getRenderOrder());
+  EXPECT_EQ(outline->surface().get(), own);
+  EXPECT_EQ(own->renderOrder(), shared->renderOrder());
 
-  EXPECT_EQ(shared->getParameters().baseColor.r, before.r)
+  EXPECT_EQ(shared->parameters().baseColor.r, before.r)
       << "the file's material, shared by every avatar made from it";
   EXPECT_EQ(rendererOf(*other)->getLiveMaterialAt(0), nullptr);
   EXPECT_EQ(renderer->getMaterialAt(0).get(), shared) << "nothing saved";
@@ -513,7 +512,7 @@ TEST(PhVrmLookAtComponent3d, TheEyesTurnTowardsTheTarget) {
   avatar->transform().setPosition(PhVector3f(3, 0, 0)); // anywhere at all
   auto *lookAt = avatar->getComponent<PhVrmLookAtComponent3d>();
   ASSERT_NE(lookAt, nullptr);
-  const auto vrm = container.getVrm();
+  const auto vrm = container.vrm();
   const Eigen::Vector3f ahead = vrm->forward().toEigen();
   const Eigen::Vector3f left = vrm->left().toEigen();
   // Between the eyes: the head (1.5 up), and the offset above it.
@@ -525,8 +524,8 @@ TEST(PhVrmLookAtComponent3d, TheEyesTurnTowardsTheTarget) {
   world.loadNode();
   lookAt->peelPose();
   lookAt->lateUpdateContent();
-  EXPECT_NEAR(lookAt->getYaw(), 45.0, 1e-3) << lookAt->getStatus().message;
-  EXPECT_NEAR(lookAt->getPitch(), 0.0, 1e-3);
+  EXPECT_NEAR(lookAt->yaw(), 45.0, 1e-3) << lookAt->status().message;
+  EXPECT_NEAR(lookAt->pitch(), 0.0, 1e-3);
 
   const auto &figure = avatar->getComponent<PhHumanoidComponent3d>()->figure();
   const auto facing = [&](Bone b) {
@@ -571,14 +570,14 @@ TEST(PhVrmLookAtComponent3d, SaysWhenItHasNoLookExpressions) {
     auto *lookAt = avatar->getComponent<PhVrmLookAtComponent3d>();
     ASSERT_NE(lookAt, nullptr);
     PhNode3d *target = world.createChild("Target");
-    target->transform().setPosition(PhVector3f(container.getVrm()->left()));
+    target->transform().setPosition(PhVector3f(container.vrm()->left()));
     lookAt->setTarget(PhRef<PhNode3d>(target));
     world.loadNode();
     lookAt->peelPose();
     lookAt->lateUpdateContent();
-    EXPECT_EQ(lookAt->getStatus().severity,
+    EXPECT_EQ(lookAt->status().severity,
               hasThem ? PhSeverity::Ok : PhSeverity::Warning)
-        << lookAt->getStatus().message;
+        << lookAt->status().message;
     world.unloadNode();
     fs::remove(path);
   }
@@ -701,7 +700,7 @@ PhNode3d *hairNode(PhNode3d &avatar, const std::string &below) {
 }
 
 Eigen::Vector3f worldAt(const PhNode3d &node) {
-  return Eigen::Vector3f(node.getWorldMatrix().toEigen().col(3).head<3>());
+  return Eigen::Vector3f(node.worldMatrix().toEigen().col(3).head<3>());
 }
 
 void step(PhVrmSpringBoneComponent3d &springs, double dt) {
@@ -734,7 +733,7 @@ TEST(PhVrmSpringBoneComponent3d, TheHairFallsAndKeepsOffTheCollider) {
       worldAt(*head) + Eigen::Vector3f(0, -0.15f, -0.3f);
 
   step(*springs, 0.0);
-  EXPECT_EQ(springs->getStatus().message,
+  EXPECT_EQ(springs->status().message,
             "2 springs, 4 bones, 1 colliders, by VRM's verlet.");
   // Out by the collider's radius and the joint's. Swinging in, it may sink
   // a little for a step or two: VRM puts the tail back on the bone's length
@@ -781,8 +780,8 @@ TEST(PhVrmSpringBoneComponent3d, StiffHairTrailsAndComesBack) {
   PhNode3d *tip = hairNode(*avatar, "/J_Sec_Hair1/J_Sec_Hair2/J_Sec_Hair3");
   ASSERT_NE(tip, nullptr);
   const auto onAvatar = [&] {
-    const Eigen::Matrix4f m = avatar->getWorldMatrix().toEigen().inverse() *
-                              tip->getWorldMatrix().toEigen();
+    const Eigen::Matrix4f m = avatar->worldMatrix().toEigen().inverse() *
+                              tip->worldMatrix().toEigen();
     return Eigen::Vector3f(m.col(3).head<3>());
   };
   step(*springs, 0.0);
@@ -895,7 +894,7 @@ TEST(PhVrmContainer3dResource, DrawsWithMToonAndItsOutline) {
   auto *renderer =
       root->findByPath("Root/Body")->getComponent<PhMeshRendererComponent3d>();
   ASSERT_NE(renderer, nullptr);
-  const auto materials = renderer->getMaterials();
+  const auto materials = renderer->materials();
   ASSERT_EQ(materials.size(), 2u);
   auto *mtoon =
       dynamic_cast<PhVrmMToonMaterial3dResource *>(materials[0].get());
@@ -903,15 +902,15 @@ TEST(PhVrmContainer3dResource, DrawsWithMToonAndItsOutline) {
       dynamic_cast<PhVrmMToonOutlineMaterial3dResource *>(materials[1].get());
   ASSERT_NE(mtoon, nullptr);
   ASSERT_NE(outline, nullptr);
-  EXPECT_EQ(outline->getSurface().get(), mtoon);
-  EXPECT_FLOAT_EQ(mtoon->getAlphaCutoff(), 0.4f);
+  EXPECT_EQ(outline->surface().get(), mtoon);
+  EXPECT_FLOAT_EQ(mtoon->alphaCutoff(), 0.4f);
   EXPECT_FALSE(mtoon->isTransparent());
   EXPECT_FALSE(outline->isTransparent());
-  EXPECT_TRUE(mtoon->getDoubleSided());
+  EXPECT_TRUE(mtoon->doubleSided());
   EXPECT_TRUE(mtoon->hasOutline());
-  EXPECT_FLOAT_EQ(mtoon->getParameters().shadingToony, 0.95f);
-  EXPECT_EQ(mtoon->getRenderOrder(), 500);
-  EXPECT_EQ(outline->getRenderOrder(), 500) << "with what it outlines";
+  EXPECT_FLOAT_EQ(mtoon->parameters().shadingToony, 0.95f);
+  EXPECT_EQ(mtoon->renderOrder(), 500);
+  EXPECT_EQ(outline->renderOrder(), 500) << "with what it outlines";
   // Published, so a saved scene finds both again.
   EXPECT_EQ(container.getMaterial("materials/0").get(), mtoon);
   EXPECT_EQ(container.getMaterial("materials/0/outline").get(), outline);
@@ -940,7 +939,7 @@ TEST(PhVrmContainer3dResource, RealAvatarsStandAndFollow) {
     SCOPED_TRACE(file.string());
     PhVrmContainer3dResource container;
     ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(file)));
-    const auto vrm = container.getVrm();
+    const auto vrm = container.vrm();
     ASSERT_TRUE(vrm);
 
     PhNode3d world{"World"};
@@ -968,8 +967,8 @@ TEST(PhVrmContainer3dResource, RealAvatarsStandAndFollow) {
                               ->figure()
                               .nodes;
       const Eigen::Matrix4f m =
-          root.getWorldMatrix().toEigen().inverse() *
-          nodes[static_cast<size_t>(b)]->getWorldMatrix().toEigen();
+          root.worldMatrix().toEigen().inverse() *
+          nodes[static_cast<size_t>(b)]->worldMatrix().toEigen();
       return Eigen::Vector3f(m.topRightCorner<3, 1>());
     };
     // 0.x and 1.0 face opposite ways; standing, head over hips.
@@ -1002,15 +1001,15 @@ TEST(PhVrmContainer3dResource, RealAvatarsStandAndFollow) {
     EXPECT_GT(vrm->expressions.size(), 10u);
     expressions->setExpressionWeight("blink", 1.0);
     expressions->lateUpdateContent();
-    EXPECT_NE(expressions->getStatus().severity, PhSeverity::Error)
-        << expressions->getStatus().message;
+    EXPECT_NE(expressions->status().severity, PhSeverity::Error)
+        << expressions->status().message;
     size_t moved = 0;
     std::function<void(PhNode3d &)> walk = [&](PhNode3d &node) {
       if (auto *morphs = node.getComponent<PhMorphTargetsComponent3d>()) {
         morphs->morph();
-        moved += morphs->getMorphedMesh() ? 1 : 0;
+        moved += morphs->morphedMesh() ? 1 : 0;
       }
-      for (auto *child : node.getChildren())
+      for (auto *child : node.children())
         walk(*child);
     };
     walk(*source);
@@ -1025,7 +1024,7 @@ TEST(PhVrmContainer3dResource, RealAvatarsStandAndFollow) {
     lookAt->setTarget(PhRef<PhNode3d>(thing));
     lookAt->peelPose();
     lookAt->lateUpdateContent();
-    EXPECT_NEAR(lookAt->getYaw(), 45.0, 5.0) << lookAt->getStatus().message;
+    EXPECT_NEAR(lookAt->yaw(), 45.0, 5.0) << lookAt->status().message;
     if (vrm->lookAt.type == PhVrmLookAt::Type::Bone &&
         figure.nodes[static_cast<size_t>(Bone::LeftEye)]) {
       const PhKinematicPose eye = phPoseInFrameOf(
@@ -1056,17 +1055,16 @@ TEST(PhVrmContainer3dResource, RealAvatarsStandAndFollow) {
                                .count() /
                            240.0;
     EXPECT_TRUE(swayed);
-    EXPECT_EQ(springs->getStatus().severity, PhSeverity::Ok)
-        << springs->getStatus().message;
+    EXPECT_EQ(springs->status().severity, PhSeverity::Ok)
+        << springs->status().message;
     std::function<void(PhNode3d &)> finite = [&](PhNode3d &node) {
-      ASSERT_TRUE(node.getWorldMatrix().toEigen().allFinite())
-          << node.getName();
-      for (auto *child : node.getChildren())
+      ASSERT_TRUE(node.worldMatrix().toEigen().allFinite()) << node.name();
+      for (auto *child : node.children())
         finite(*child);
     };
     finite(*source);
     RecordProperty(vrm->meta.name + " ms per step", std::to_string(perStep));
-    std::cout << vrm->meta.name << ": " << springs->getStatus().message << " "
+    std::cout << vrm->meta.name << ": " << springs->status().message << " "
               << perStep << " ms a step\n";
   }
 }

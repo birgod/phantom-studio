@@ -128,7 +128,7 @@ void PhRetrieveNode::onAsyncReset() {
 }
 
 bool PhRetrieveNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
   if (!detectTrigger(triggerValue))
     return false;

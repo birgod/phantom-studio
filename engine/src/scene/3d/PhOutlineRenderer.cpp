@@ -40,14 +40,14 @@ void collectDraws(PhNode3d *node, std::vector<MeshDraw> &out) {
   for (auto *meshComp : node->getComponents<PhMeshComponent3d>()) {
     if (!meshComp || !meshComp->isEnabled())
       continue;
-    PhMesh3dResource *mesh = meshComp->getRenderMesh();
+    PhMesh3dResource *mesh = meshComp->renderMesh();
     PhMesh3dResource::View view =
         mesh ? mesh->view() : PhMesh3dResource::View();
     if (!view || !view.vertexBuffer() || !view.indexBuffer())
       continue;
-    out.push_back({node->getWorldMatrix(), std::move(view)});
+    out.push_back({node->worldMatrix(), std::move(view)});
   }
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     collectDraws(node->getChild(i), out);
 }
 
@@ -90,11 +90,11 @@ void PhOutlineRenderer::setSize(int width, int height) {
   if (width <= 0 || height <= 0)
     return;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
 
-  auto mask = gs->getDevice()->newTexture();
+  auto mask = gs->device()->newTexture();
   if (!mask)
     return;
   mask->setType(PhGpuTextureType::Texture2D);
@@ -115,10 +115,10 @@ bool PhOutlineRenderer::Impl::ensurePipelines() {
   if (maskPipeline[0] && maskPipeline[1] && compositePipeline && sampler)
     return true;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   if (!sampler) {
     auto smp = device->newSampler();
@@ -239,16 +239,16 @@ bool PhOutlineRenderer::renderMask(PhGpuCommandBuffer &cb,
 
   for (const auto &d : draws) {
     cb.bindGraphicsPipeline(
-        *_impl->maskPipeline[static_cast<size_t>(d.mesh.mesh().getTopology())]);
+        *_impl->maskPipeline[static_cast<size_t>(d.mesh.mesh().topology())]);
     PhMatrix4f mvp = viewProjection * d.world;
     cb.pushVertexUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(mvp.data()),
                        sizeof(float) * 16));
     cb.bindVertexBuffer(0, *d.mesh.vertexBuffer(), 0);
     cb.bindIndexBuffer(*d.mesh.indexBuffer(), 0, false);
-    const auto &subs = d.mesh.mesh().getSubMeshes();
+    const auto &subs = d.mesh.mesh().subMeshes();
     if (subs.empty()) {
-      cb.drawIndexed(d.mesh.mesh().getIndexCount(), 1, 0, 0, 0);
+      cb.drawIndexed(d.mesh.mesh().indexCount(), 1, 0, 0, 0);
     } else {
       for (const auto &sub : subs)
         cb.drawIndexed(sub.indexCount, 1, sub.firstIndex, sub.vertexOffset, 0);

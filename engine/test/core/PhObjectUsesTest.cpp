@@ -24,39 +24,41 @@ protected:
 // names, a list, and a read-only view.
 class User : public PhNode {
 public:
-  PhRef<UsedResource> used;
-  PhRef<UsedResource> named;
-  std::vector<std::shared_ptr<UsedResource>> list;
+  PhRef<UsedResource> _used;
+  PhRef<UsedResource> _named;
+  std::vector<std::shared_ptr<UsedResource>> _list;
   bool usedWasEnabledInOnLoad = false;
 
-  PhRef<UsedResource> getUsed() const { return used; }
+  PhRef<UsedResource> used() const { return _used; }
   void setUsed(PhRef<UsedResource> r) {
-    used = std::move(r);
+    _used = std::move(r);
     notifyPropertyChanged("used");
   }
-  PhRef<UsedResource> getNamed() const { return named; }
+  PhRef<UsedResource> named() const { return _named; }
   void setNamed(PhRef<UsedResource> r) {
-    named = std::move(r);
+    _named = std::move(r);
     notifyPropertyChanged("named");
   }
-  std::vector<std::shared_ptr<UsedResource>> getList() const { return list; }
+  std::vector<std::shared_ptr<UsedResource>> list() const { return _list; }
   void setList(std::vector<std::shared_ptr<UsedResource>> l) {
-    list = std::move(l);
+    _list = std::move(l);
     notifyPropertyChanged("list");
   }
-  PhRef<UsedResource> peek() const { return used; }
+  PhRef<UsedResource> peek() const { return _used; }
   void changedEverything() { notifyPropertyChanged(); }
 
-  void onLoad() override { usedWasEnabledInOnLoad = used && used->isEnabled(); }
+  void onLoad() override {
+    usedWasEnabledInOnLoad = _used && _used->isEnabled();
+  }
 };
 
 // A resource that uses another, as a material uses its textures.
 class UsingResource : public PhResource {
 public:
-  PhRef<UsedResource> inner;
-  PhRef<UsedResource> getInner() const { return inner; }
+  PhRef<UsedResource> _inner;
+  PhRef<UsedResource> inner() const { return _inner; }
   void setInner(PhRef<UsedResource> r) {
-    inner = std::move(r);
+    _inner = std::move(r);
     notifyPropertyChanged("inner");
   }
 };
@@ -71,15 +73,15 @@ PH_REGISTRATION {
   PhType<UsedResource>("UsesTestUsedResource").base_class<PhResource>();
   PhType<User>("UsesTestUser")
       .base_class<PhNode>()
-      .property("used", &User::getUsed, &User::setUsed)
-      .property("named", &User::getNamed, &User::setNamed)
+      .property("used", &User::used, &User::setUsed)
+      .property("named", &User::named, &User::setNamed)
       .meta(PhMeta::NoClaim, true)
-      .property("list", &User::getList, &User::setList)
+      .property("list", &User::list, &User::setList)
       .meta(PhMeta::RefElement, "UsesTestUsedResource")
       .readonly_property("peek", &User::peek);
   PhType<UsingResource>("UsesTestUsingResource")
       .base_class<PhResource>()
-      .property("inner", &UsingResource::getInner, &UsingResource::setInner);
+      .property("inner", &UsingResource::inner, &UsingResource::setInner);
 }
 
 TEST(PhObjectUses, ANodeUsesWhatItHoldsWhileLoaded) {
@@ -89,7 +91,7 @@ TEST(PhObjectUses, ANodeUsesWhatItHoldsWhileLoaded) {
   EXPECT_FALSE(a->isEnabled());
 
   user.loadNode();
-  EXPECT_EQ(a->getEnableCount(), 1);
+  EXPECT_EQ(a->enableCount(), 1);
   EXPECT_TRUE(user.usedWasEnabledInOnLoad) << "claimed before onLoad";
 
   user.unloadNode();
@@ -109,10 +111,10 @@ TEST(PhObjectUses, ANamedResourceIsNotUsed) {
 TEST(PhObjectUses, AReadOnlyViewIsNotAUse) {
   auto a = resource();
   User user;
-  user.used = a; // behind the setter's back: only peek and used see it
+  user._used = a; // behind the setter's back: only peek and used see it
   user.loadNode();
   // `used` reads it on load; peek (read-only) is not a second claim.
-  EXPECT_EQ(a->getEnableCount(), 1);
+  EXPECT_EQ(a->enableCount(), 1);
 }
 
 TEST(PhObjectUses, ChangingItWhileLoadedMovesTheClaim) {
@@ -124,7 +126,7 @@ TEST(PhObjectUses, ChangingItWhileLoadedMovesTheClaim) {
 
   user.setUsed(b);
   EXPECT_FALSE(a->isEnabled());
-  EXPECT_EQ(b->getEnableCount(), 1);
+  EXPECT_EQ(b->enableCount(), 1);
 
   // The same one again is no change: nothing goes down and comes back up.
   user.setUsed(b);
@@ -143,12 +145,12 @@ TEST(PhObjectUses, EachElementOfAListIsUsed) {
   User user;
   user.setList({a, b, a});
   user.loadNode();
-  EXPECT_EQ(a->getEnableCount(), 2);
-  EXPECT_EQ(b->getEnableCount(), 1);
+  EXPECT_EQ(a->enableCount(), 2);
+  EXPECT_EQ(b->enableCount(), 1);
 
   user.setList({b});
   EXPECT_FALSE(a->isEnabled());
-  EXPECT_EQ(b->getEnableCount(), 1);
+  EXPECT_EQ(b->enableCount(), 1);
   EXPECT_EQ(b->disables, 0);
 }
 
@@ -156,7 +158,7 @@ TEST(PhObjectUses, AChangeThatNamesNothingRereadsEverything) {
   auto a = resource();
   User user;
   user.loadNode();
-  user.used = a; // behind the setter's back
+  user._used = a; // behind the setter's back
   user.setName("renamed");
   EXPECT_FALSE(a->isEnabled()) << "a change to another property";
   user.changedEverything(); // what a script reload says
@@ -197,9 +199,9 @@ TEST(PhObjectUses, AResourceUsesWhatItHoldsWhileEnabled) {
   EXPECT_FALSE(inner->isEnabled());
 
   outer->enable();
-  EXPECT_EQ(inner->getEnableCount(), 1);
+  EXPECT_EQ(inner->enableCount(), 1);
   outer->enable(); // a second holder of the outer one is not a second use
-  EXPECT_EQ(inner->getEnableCount(), 1);
+  EXPECT_EQ(inner->enableCount(), 1);
 
   outer->disable();
   EXPECT_TRUE(inner->isEnabled());
@@ -218,7 +220,7 @@ TEST(PhObjectUses, AResourceOfAnUnreflectedClassIsUsedAsWhatItIsHeldAs) {
   user.setUsed(a);
   user.setList({a});
   user.loadNode();
-  EXPECT_EQ(a->getEnableCount(), 2);
+  EXPECT_EQ(a->enableCount(), 2);
   user.unloadNode();
   EXPECT_FALSE(a->isEnabled());
 }

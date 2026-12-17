@@ -16,7 +16,7 @@ class PH_API PhCroppableLayer {
 public:
   virtual ~PhCroppableLayer() = default;
 
-  virtual PhTextureCrop2d getCrop() const = 0;
+  virtual PhTextureCrop2d crop() const = 0;
   // Takes crop.normalized(); a crop that changes nothing notifies nothing.
   virtual void setCrop(const PhTextureCrop2d &crop) = 0;
 };

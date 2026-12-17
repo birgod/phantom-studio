@@ -17,7 +17,7 @@ struct PhCallableInfo::Impl {
     parameterTypes.clear();
     parameterTypes.reserve(parameters.size());
     for (const auto &parameter : parameters)
-      parameterTypes.push_back(parameter.getTypeId());
+      parameterTypes.push_back(parameter.typeId());
   }
 
   // Defaults bind to the trailing parameters, as they do in C++ itself.
@@ -51,21 +51,21 @@ PhCallableInfo &PhCallableInfo::operator=(const PhCallableInfo &other) {
 PhCallableInfo::PhCallableInfo(PhCallableInfo &&) noexcept = default;
 PhCallableInfo &PhCallableInfo::operator=(PhCallableInfo &&) noexcept = default;
 
-const std::string &PhCallableInfo::getName() const { return _impl->name; }
+const std::string &PhCallableInfo::name() const { return _impl->name; }
 
 void PhCallableInfo::setName(std::string name) {
   _impl->name = std::move(name);
 }
 
-size_t PhCallableInfo::getParameterCount() const {
+size_t PhCallableInfo::parameterCount() const {
   return _impl->parameters.size();
 }
 
-size_t PhCallableInfo::getRequiredParameterCount() const {
+size_t PhCallableInfo::requiredParameterCount() const {
   return _impl->parameters.size() - _impl->defaultArguments.size();
 }
 
-const std::vector<PhParameterInfo> &PhCallableInfo::getParameters() const {
+const std::vector<PhParameterInfo> &PhCallableInfo::parameters() const {
   return _impl->parameters;
 }
 
@@ -88,7 +88,7 @@ void PhCallableInfo::setParameterNames(
 }
 
 const std::vector<const std::type_info *> &
-PhCallableInfo::getParameterTypes() const {
+PhCallableInfo::parameterTypes() const {
   return _impl->parameterTypes;
 }
 
@@ -101,7 +101,7 @@ void PhCallableInfo::setParameterTypes(
   _impl->applyDefaultArguments();
 }
 
-const std::vector<PhVariant> &PhCallableInfo::getDefaultArguments() const {
+const std::vector<PhVariant> &PhCallableInfo::defaultArguments() const {
   return _impl->defaultArguments;
 }
 
@@ -123,21 +123,21 @@ std::optional<PhVariant>
 PhCallableInfo::upcastArgument(const PhVariant &value,
                                const std::type_info &parameter) {
   if ((!value.isRawRef() && !value.isObjectRef()) ||
-      value.getTypeInfo() == parameter)
+      value.typeInfo() == parameter)
     return std::nullopt;
-  PhTypeInfo *from = PhTypeRegistry::getType(&value.getTypeInfo());
+  PhTypeInfo *from = PhTypeRegistry::getType(&value.typeInfo());
   PhTypeInfo *to = PhTypeRegistry::getType(&parameter);
   if (!from || !to || from == to || !from->isDerivedFrom(to))
     return std::nullopt;
   if (value.isObjectRef()) {
-    auto shared = value.getObjectRef();
+    auto shared = value.objectRef();
     void *base = PhTypeChain::upcast(from, to, shared.get());
     if (!base)
       return std::nullopt;
     return PhVariant::fromSharedPtr(std::shared_ptr<void>(shared, base),
                                     &parameter);
   }
-  void *base = PhTypeChain::upcast(from, to, value.getRawPtr());
+  void *base = PhTypeChain::upcast(from, to, value.rawPtr());
   if (!base)
     return std::nullopt;
   return PhVariant::fromRawPtr(base, &parameter, false);

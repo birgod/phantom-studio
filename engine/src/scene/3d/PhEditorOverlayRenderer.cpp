@@ -51,13 +51,13 @@ static void collectGizmos(PhNode3d *node, const PhEditorDrawContext &base,
 
   PhEditorDrawContext ctx = base;
   ctx.selected = std::ranges::find(selectedNodes, node) != selectedNodes.end();
-  for (auto *c : node->getAllComponents()) {
+  for (auto *c : node->allComponents()) {
     if (!c || !c->isEnabled() || c == viewCamera)
       continue;
     c->renderGizmo(ctx);
   }
 
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     collectGizmos(node->getChild(i), base, viewCamera, selectedNodes, batch);
 }
 
@@ -77,13 +77,13 @@ void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
   PhEditorDrawContext base{batch,         viewProjection, camPos,
                            viewportWidth, viewportHeight, false};
   if (viewCamera) {
-    if (auto *cameraNode = viewCamera->getNode()) {
+    if (auto *cameraNode = viewCamera->node()) {
       base.cameraRight = cameraNode->transform().right();
       base.cameraUp = cameraNode->transform().up();
     }
-    const PhMatrix4f projection = viewCamera->getProjectionMatrix();
+    const PhMatrix4f projection = viewCamera->projectionMatrix();
     base.projectionYScale = std::abs(projection(1, 1));
-    base.orthographic = viewCamera->getProjectionType() ==
+    base.orthographic = viewCamera->projectionType() ==
                         PhCameraComponent3d::ProjectionType::Orthographic;
   }
   collectGizmos(root, base, viewCamera, selectedNodes, batch);
@@ -94,7 +94,7 @@ void PhEditorOverlayRenderer::render(PhGpuCommandBuffer &cb,
   for (const PhNode3d *node : selectedNodes) {
     if (!node || !node->isActiveInHierarchy())
       continue;
-    const PhMatrix4f world = node->getWorldMatrix();
+    const PhMatrix4f world = node->worldMatrix();
     const PhVector3f origin(world(0, 3), world(1, 3), world(2, 3));
     origins.addPoint(origin, kOriginRingPx, kOriginRingColor);
     origins.addPoint(origin, kOriginDotPx, kOriginDotColor);

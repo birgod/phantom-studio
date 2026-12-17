@@ -41,9 +41,9 @@ public:
   PhScene2d(const PhScene2d &) = delete;
   PhScene2d &operator=(const PhScene2d &) = delete;
 
-  PhNode2d *getRootNode();
-  const PhNode2d *getRootNode() const;
-  PhSceneNode *getRootSceneNode() const override;
+  PhNode2d *rootNode();
+  const PhNode2d *rootNode() const;
+  PhSceneNode *rootSceneNode() const override;
   void placeNewNode(PhSceneNode &parent, PhSceneNode &node) const override;
   PhNode2d *createNode(const std::string &name = "Node");
   PhNode2d *createNodeWithComponent(const std::string &componentTypeName,
@@ -53,13 +53,13 @@ public:
       const std::map<std::string, PhVariant> &properties,
       const std::string &name = "");
 
-  std::vector<std::string> getComponentTypeNames() const;
-  std::vector<PhVariant> getComponentTypeCatalog() const;
+  std::vector<std::string> componentTypeNames() const;
+  std::vector<PhVariant> componentTypeCatalog() const;
   std::map<std::string, PhVariant>
   describeComponentType(const std::string &typeName) const;
 
   // Every camera of an active node, in tree order.
-  std::vector<PhCameraComponent2d *> getCameras() const;
+  std::vector<PhCameraComponent2d *> cameras() const;
 
   // --- Drawing --------------------------------------------------------------
 
@@ -89,12 +89,12 @@ public:
   // --- The editor's view (not part of the scene) ---------------------------
 
   void setViewportSize(int width, int height);
-  int getViewportWidth() const;
-  int getViewportHeight() const;
-  PhVector2f getViewCenter() const;
+  int viewportWidth() const;
+  int viewportHeight() const;
+  PhVector2f viewCenter() const;
   void setViewCenter(const PhVector2f &center);
   // Screen pixels per world unit.
-  float getViewScale() const;
+  float viewScale() const;
   void setViewScale(float scale);
   PhMatrix4f editorViewProjection() const;
   // A point of the view (pixels, (0, 0) top-left) in the world.

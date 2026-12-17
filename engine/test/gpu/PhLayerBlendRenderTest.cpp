@@ -32,11 +32,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -59,7 +59,7 @@ struct OverlapFixture {
 
   OverlapFixture() {
     auto *canvasLayer =
-        scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+        scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
     canvasLayer->setSize(
         {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
     auto canvasComp = std::make_shared<PhCanvasLayerComponent>();
@@ -70,9 +70,9 @@ struct OverlapFixture {
     // Each covers three quarters of the width, offset either way, so they meet
     // over the middle half: pixels 16..48 see both, 0..16 and 48..64 see one.
     left = addRect(canvasLayer, "Left", -kCanvasSize * 0.125f);
-    leftNode = left->getLayer();
+    leftNode = left->layer();
     right = addRect(canvasLayer, "Right", kCanvasSize * 0.125f);
-    rightNode = right->getLayer();
+    rightNode = right->layer();
   }
 
   // A full-height rect centred at `centerX` in canvas coordinates, which run
@@ -97,10 +97,10 @@ struct OverlapFixture {
     if (!texture || w <= 0 || h <= 0)
       return false;
 
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
       return false;
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     if (!cb || !cb->isValid())
       return false;
     out.resize(w, h, PhImage::Format::RGBA8);
@@ -177,8 +177,8 @@ TEST_F(PhLayerBlendRender, ComplementaryRampsSumToOne) {
     OverlapFixture fixture;
     // Last: siblings draw back to front by index, so a layer that dims what
     // is under it goes after them.
-    auto *node = fixture.canvas->getLayer()->addChild(
-        std::make_unique<PhLayer>("Blend"));
+    auto *node =
+        fixture.canvas->layer()->addChild(std::make_unique<PhLayer>("Blend"));
     node->setSize(
         {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
     PhEdgeBlend blend;
@@ -215,7 +215,7 @@ TEST_F(PhLayerBlendRender, AMultiplyLayerOnlyDarkens) {
   // Last: siblings draw back to front by index, so a layer that dims what is
   // under it goes after them.
   auto *node =
-      fixture.canvas->getLayer()->addChild(std::make_unique<PhLayer>("Blend"));
+      fixture.canvas->layer()->addChild(std::make_unique<PhLayer>("Blend"));
   node->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   PhEdgeBlend blend;
@@ -255,7 +255,7 @@ TEST_F(PhLayerBlendRender, AFreshEdgeBlendDoesNotPaintOverTheShow) {
 
   // Added the way a person does: default settings, nothing configured.
   auto *node =
-      fixture.canvas->getLayer()->addChild(std::make_unique<PhLayer>("Blend"));
+      fixture.canvas->layer()->addChild(std::make_unique<PhLayer>("Blend"));
   node->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   node->addComponent(std::make_shared<PhEdgeBlendLayerComponent>());
@@ -274,7 +274,7 @@ TEST_F(PhLayerBlendRender, TheFlatWidthRowsShapeTheRamp) {
   OverlapFixture fixture;
 
   auto *node =
-      fixture.canvas->getLayer()->addChild(std::make_unique<PhLayer>("Blend"));
+      fixture.canvas->layer()->addChild(std::make_unique<PhLayer>("Blend"));
   node->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   auto edge = std::make_shared<PhEdgeBlendLayerComponent>();
@@ -283,14 +283,14 @@ TEST_F(PhLayerBlendRender, TheFlatWidthRowsShapeTheRamp) {
   node->addComponent(std::make_shared<PhRendererLayerComponent>());
 
   raw->setWidthLeft(1.0f);
-  EXPECT_FLOAT_EQ(raw->getBlend().widthL, 1.0f) << "the row missed the value";
+  EXPECT_FLOAT_EQ(raw->blend().widthL, 1.0f) << "the row missed the value";
 
   // A slider cannot leave its track, and neither can a value typed into the
   // field beside it: past 1 the ramp would run off the end of the node.
   raw->setWidthLeft(3.0f);
-  EXPECT_FLOAT_EQ(raw->getBlend().widthL, 1.0f);
+  EXPECT_FLOAT_EQ(raw->blend().widthL, 1.0f);
   raw->setWidthLeft(-1.0f);
-  EXPECT_FLOAT_EQ(raw->getBlend().widthL, 0.0f);
+  EXPECT_FLOAT_EQ(raw->blend().widthL, 0.0f);
   raw->setWidthLeft(1.0f);
 
   PhImage image;
@@ -303,7 +303,7 @@ TEST_F(PhLayerBlendRender, TheFlatWidthRowsShapeTheRamp) {
 TEST_F(PhLayerBlendRender, LinearVectorShapeFadeRendersFromDistanceField) {
   PhSceneComposite scene;
   auto *canvasLayer =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   canvasLayer->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
   auto canvas = std::make_shared<PhCanvasLayerComponent>();
@@ -335,10 +335,10 @@ TEST_F(PhLayerBlendRender, LinearVectorShapeFadeRendersFromDistanceField) {
   ASSERT_EQ(width, kCanvasSize);
   ASSERT_EQ(height, kCanvasSize);
 
-  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gpu, nullptr);
-  ASSERT_NE(gpu->getDevice(), nullptr);
-  auto cb = gpu->getDevice()->acquireCommandBuffer();
+  ASSERT_NE(gpu->device(), nullptr);
+  auto cb = gpu->device()->acquireCommandBuffer();
   ASSERT_NE(cb, nullptr);
   PhImage image(width, height, PhImage::Format::RGBA8);
   ASSERT_TRUE(texture->download(*cb, image.data()));

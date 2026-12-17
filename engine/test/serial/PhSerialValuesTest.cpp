@@ -68,12 +68,10 @@ protected:
 class PhSerialValues : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
@@ -94,9 +92,8 @@ TEST_F(PhSerialValues, WaitsForAPort) {
   FakeCell cell;
   cell.enable();
   EXPECT_TRUE(waitFor([&] {
-    return cell.getStatus().message.find("Choose the port") !=
-           std::string::npos;
-  })) << cell.getStatus().message;
+    return cell.status().message.find("Choose the port") != std::string::npos;
+  })) << cell.status().message;
   cell.disable();
 }
 
@@ -114,12 +111,12 @@ TEST_F(PhSerialValues, ALineOfNumbersIsASample) {
   cell.wire->print("0\r\n");           // ... and the rest
   cell.enable();
   ASSERT_TRUE(waitFor([&] { return latest(cell) != nullptr; }))
-      << cell.getStatus().message;
+      << cell.status().message;
   auto frame = latest(cell);
   ASSERT_EQ(frame->names, std::vector<std::string>{"force_n"});
   EXPECT_DOUBLE_EQ(frame->values[0], (110 - 10) * 0.5);
   EXPECT_GT(frame->stamp.hostTimeNs, 0) << "stamped as it arrived";
-  EXPECT_EQ(cell.getStatus().severity, PhSeverity::Ok);
+  EXPECT_EQ(cell.status().severity, PhSeverity::Ok);
 
   cell.wire->print("1.5, -2 3e2\n");
   ASSERT_TRUE(waitFor([&] { return latest(cell)->values.size() == 3; }));
@@ -140,7 +137,7 @@ TEST_F(PhSerialValues, TareTakesTheLatestAsZero) {
   cell.enable();
   ASSERT_TRUE(waitFor([&] { return latest(cell) != nullptr; }));
   EXPECT_TRUE(cell.tare());
-  EXPECT_EQ(cell.getZeros(), "84213");
+  EXPECT_EQ(cell.zeros(), "84213");
   cell.wire->print("84313\n");
   ASSERT_TRUE(waitFor([&] {
     const auto frame = latest(cell);

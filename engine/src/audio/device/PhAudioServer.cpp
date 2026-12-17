@@ -1672,7 +1672,7 @@ PhAudioBackend *PhAudioServer::getBackend(const std::string &name) const {
   return _impl->find(name);
 }
 
-std::vector<std::string> PhAudioServer::getBackendNames() const {
+std::vector<std::string> PhAudioServer::backendNames() const {
   std::lock_guard lock(_impl->control);
   std::vector<std::string> names;
   names.reserve(_impl->backends.size());
@@ -1789,7 +1789,7 @@ PhAudioBus *PhAudioServer::bus(const std::string &name) {
   return added;
 }
 
-std::vector<std::string> PhAudioServer::getBusNames() const {
+std::vector<std::string> PhAudioServer::busNames() const {
   std::lock_guard lock(_impl->control);
   std::vector<std::string> names;
   names.reserve(_impl->buses.size());
@@ -1860,7 +1860,7 @@ void PhAudioServer::setRoutes(const std::vector<PhAudioRoute> &routes) {
   _impl->reapAndRepublish();
 }
 
-std::vector<PhAudioRoute> PhAudioServer::getRoutes() const {
+std::vector<PhAudioRoute> PhAudioServer::routes() const {
   std::lock_guard lock(_impl->control);
   return _impl->routes;
 }
@@ -1911,7 +1911,7 @@ void PhAudioServer::setOutputDevices(
   _impl->hostCaptures();
 }
 
-std::vector<PhAudioOutputInfo> PhAudioServer::getOutputs() const {
+std::vector<PhAudioOutputInfo> PhAudioServer::outputs() const {
   std::lock_guard lock(_impl->control);
   std::vector<PhAudioOutputInfo> infos;
   PhAudioOutputInfo main;
@@ -2144,7 +2144,7 @@ bool PhAudioServer::isDeviceOpen() const {
   return _impl->device && _impl->device->isOpen();
 }
 
-PhAudioDevice *PhAudioServer::getOutputDevice() const {
+PhAudioDevice *PhAudioServer::outputDevice() const {
   std::lock_guard lock(_impl->control);
   // Asking for the device is wanting it.
   _impl->ensureOpen();
@@ -2172,7 +2172,7 @@ void PhAudioServer::setOutputDeviceId(const std::string &deviceId) {
     _impl->openOutput();
 }
 
-const std::string &PhAudioServer::getOutputDeviceId() const {
+const std::string &PhAudioServer::outputDeviceId() const {
   std::lock_guard lock(_impl->control);
   return _impl->outputDeviceId;
 }
@@ -2210,15 +2210,15 @@ PhAudioServer::getDevices(PhAudioDirection direction) const {
   return devices;
 }
 
-std::vector<PhAudioDeviceInfo> PhAudioServer::getOutputDevices() const {
+std::vector<PhAudioDeviceInfo> PhAudioServer::outputDevices() const {
   return getDevices(PhAudioDirection::Playback);
 }
 
-std::vector<PhAudioDeviceInfo> PhAudioServer::getInputDevices() const {
+std::vector<PhAudioDeviceInfo> PhAudioServer::inputDevices() const {
   return getDevices(PhAudioDirection::Capture);
 }
 
-std::string PhAudioServer::getOutputDeviceName() const {
+std::string PhAudioServer::outputDeviceName() const {
   std::lock_guard lock(_impl->control);
   return _impl->device ? _impl->device->name() : std::string();
 }
@@ -2271,24 +2271,23 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds of sound mixed so far: the clock PhTransport::playAt "
             "counts on.")
-      .method("getBackendNames", &PhAudioServer::getBackendNames)
+      .method("backendNames", &PhAudioServer::backendNames)
       .meta(PhMeta::ReadOnly, true)
-      .method("getBusNames", &PhAudioServer::getBusNames)
+      .method("busNames", &PhAudioServer::busNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The mixes a source or an output can name: the master mix, then "
             "the buses AudioMixSettings declares.")
-      .method("getOutputDevices", &PhAudioServer::getOutputDevices)
+      .method("outputDevices", &PhAudioServer::outputDevices)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "Devices sound can be sent to. An entry's id is what "
             "AudioSettings.outputDevice takes; an empty id there follows the "
             "system default.")
-      .method("getInputDevices", &PhAudioServer::getInputDevices)
+      .method("inputDevices", &PhAudioServer::inputDevices)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description, "Devices sound can be recorded from.")
-      .readonly_property("outputDeviceName",
-                         &PhAudioServer::getOutputDeviceName)
+      .readonly_property("outputDeviceName", &PhAudioServer::outputDeviceName)
       .meta(PhMeta::Description,
             "The device the mix is going to right now. Not necessarily the "
             "one the settings name: a device that is not attached falls back "
@@ -2298,7 +2297,7 @@ PH_REGISTRATION {
             "How many channels the open output device has -- what a route's "
             "channel counts into. Not the master mix's width, which is "
             "`channels`.")
-      .method("getOutputs", &PhAudioServer::getOutputs)
+      .method("outputs", &PhAudioServer::outputs)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "Every output as it stands on this machine: the main one first "

@@ -313,7 +313,7 @@ TEST(PhantomMariaDB, ADatabaseAssetTakesItsPasswordFromTheLaunch) {
   config.gpu = PhEngineGpu::Off;
   config.display = PhEngineDisplay::Off;
   config.addSecret("test-maria=" + info.password);
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize(config));
   {
     PhTestProviders providers;
@@ -372,7 +372,7 @@ TEST(PhantomMariaDB, AVectorIndexKeepsItsRecordsInATable) {
   config.gpu = PhEngineGpu::Off;
   config.display = PhEngineDisplay::Off;
   config.addSecret("test-maria=" + info.password);
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize(config));
   std::string skipped;
   {

@@ -72,7 +72,7 @@ struct PhSensorLoggerResource::Impl {
 
   bool makeTable(std::stop_token stop, PhDatabaseResource &db,
                  const std::string &table) {
-    const auto driver = phFindSqlDriver(db.getDriver());
+    const auto driver = phFindSqlDriver(db.driver());
     const PhSqlDialect dialect = driver ? driver->dialect : PhSqlDialect();
     const std::string sql = std::format(
         "CREATE TABLE IF NOT EXISTS {} (time_ns BIGINT, device VARCHAR(255), "
@@ -98,7 +98,7 @@ struct PhSensorLoggerResource::Impl {
     if (!makeTable(stop, *db, table))
       return;
 
-    const std::string deviceName = logged->getName();
+    const std::string deviceName = logged->name();
     // Each sensor's samples taken so far. Holding the sensor keeps its address
     // from being another's.
     std::map<std::shared_ptr<PhSensor>, uint64_t> taken;
@@ -126,7 +126,7 @@ struct PhSensorLoggerResource::Impl {
       // Samples are stamped on the steady clock; the table wants the wall's.
       const int64_t toUnix = unixNowNs() - PhFrameStamp::now();
       std::map<std::shared_ptr<PhSensor>, uint64_t> seen;
-      for (const auto &sensor : logged->getSensors()) {
+      for (const auto &sensor : logged->sensors()) {
         if (!names.empty() &&
             std::ranges::find(names, sensor->name()) == names.end())
           continue;
@@ -188,7 +188,7 @@ PhSensorLoggerResource::PhSensorLoggerResource()
 
 PhSensorLoggerResource::~PhSensorLoggerResource() { stopLogging(); }
 
-PhRef<PhSensorSourceResource> PhSensorLoggerResource::getDevice() const {
+PhRef<PhSensorSourceResource> PhSensorLoggerResource::device() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->device;
 }
@@ -203,7 +203,7 @@ void PhSensorLoggerResource::setDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("device");
 }
 
-PhRef<PhDatabaseResource> PhSensorLoggerResource::getDatabase() const {
+PhRef<PhDatabaseResource> PhSensorLoggerResource::database() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->database;
 }
@@ -218,7 +218,7 @@ void PhSensorLoggerResource::setDatabase(PhRef<PhDatabaseResource> database) {
   notifyPropertyChanged("database");
 }
 
-std::string PhSensorLoggerResource::getTable() const {
+std::string PhSensorLoggerResource::table() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->table;
 }
@@ -233,7 +233,7 @@ void PhSensorLoggerResource::setTable(const std::string &table) {
   notifyPropertyChanged("table");
 }
 
-std::vector<std::string> PhSensorLoggerResource::getSensors() const {
+std::vector<std::string> PhSensorLoggerResource::sensors() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->sensors;
 }
@@ -306,7 +306,7 @@ void PhSensorLoggerResource::stopLogging() {
   notifyPropertyChanged("logging");
 }
 
-PhDiagnostic PhSensorLoggerResource::getStatus() const {
+PhDiagnostic PhSensorLoggerResource::status() const {
   return _impl->status.get();
 }
 
@@ -322,23 +322,23 @@ PH_REGISTRATION {
                  "Writes every sample of a device's sensors to a database "
                  "table as it comes: when, which sensor, and its values as "
                  "JSON.")
-      .property("device", &PhSensorLoggerResource::getDevice,
+      .property("device", &PhSensorLoggerResource::device,
                 &PhSensorLoggerResource::setDevice)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The device to log. It runs while logging, whether or not "
             "anything else uses it.")
-      .property("database", &PhSensorLoggerResource::getDatabase,
+      .property("database", &PhSensorLoggerResource::database,
                 &PhSensorLoggerResource::setDatabase)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The Database asset to write to; connected while logging.")
-      .property("table", &PhSensorLoggerResource::getTable,
+      .property("table", &PhSensorLoggerResource::table,
                 &PhSensorLoggerResource::setTable)
       .meta(PhMeta::Description,
             "The table, made when it is not there: time_ns (Unix time), "
             "device, sensor, kind, data (JSON).")
-      .property("sensors", &PhSensorLoggerResource::getSensors,
+      .property("sensors", &PhSensorLoggerResource::sensors,
                 &PhSensorLoggerResource::setSensors)
       .meta(PhMeta::Description,
             "The sensors to log, by name, one per line. Empty: every one "
@@ -351,6 +351,6 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Log")
       .method("stopLogging", &PhSensorLoggerResource::stopLogging)
       .meta(PhMeta::AssetAction, "Stop Logging")
-      .readonly_property("status", &PhSensorLoggerResource::getStatus)
+      .readonly_property("status", &PhSensorLoggerResource::status)
       .meta(PhMeta::Transient, true);
 }

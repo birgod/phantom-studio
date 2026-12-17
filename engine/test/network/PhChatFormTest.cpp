@@ -59,17 +59,16 @@ template <typename T> T *add(PhGraphScene &scene) {
 void wire(PhGraphScene &scene, PhGraphNode *from, const char *output,
           PhGraphNode *to, const char *input) {
   ASSERT_NE(scene.graph().connectByPortNames(from, output, to, input), nullptr)
-      << from->getName() << "." << output << " -> " << to->getName() << "."
-      << input;
+      << from->name() << "." << output << " -> " << to->name() << "." << input;
 }
 
 class PhWebPageTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    if (!PhEngine::getInstance().initialize())
+    if (!PhEngine::instance().initialize())
       FAIL() << "Failed to initialize PhEngine";
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
     page->setAddress("127.0.0.1");
@@ -81,7 +80,7 @@ protected:
     scene.stop();
     while (page->isEnabled())
       page->disable();
-    PhEngine::getInstance().getSubsystem<PhGraphRunServer>().clear();
+    PhEngine::instance().getSubsystem<PhGraphRunServer>().clear();
   }
 
   bool playUntil(const std::function<bool()> &done,
@@ -91,7 +90,7 @@ protected:
       if (std::chrono::steady_clock::now() > end)
         return false;
       scene.update(0.005);
-      PhEngine::getInstance().update();
+      PhEngine::instance().update();
       std::this_thread::sleep_for(2ms);
     }
     return true;
@@ -102,8 +101,8 @@ protected:
     scene.start();
     page->enable();
     ASSERT_TRUE(playUntil([&] {
-      return page->getStatus().message.starts_with("Serving");
-    })) << page->getStatus().message;
+      return page->status().message.starts_with("Serving");
+    })) << page->status().message;
   }
 
   PhHttpClient client() const {
@@ -177,7 +176,7 @@ TEST_F(PhWebPageTest, TenConversationsAtOnceAreAnsweredEach) {
   }
 
   // A trigger stepped every frame while the run waits has not run each time.
-  auto &runs = PhEngine::getInstance().getSubsystem<PhGraphRunServer>();
+  auto &runs = PhEngine::instance().getSubsystem<PhGraphRunServer>();
   ASSERT_TRUE(playUntil([&] { return runs.getRuns("Chat").front().isOver(); }));
   const auto steps = runs.getSteps(runs.getRuns("Chat").front().id);
   const auto trigger = std::ranges::find(steps, std::string("Chat Trigger"),
@@ -238,8 +237,8 @@ TEST_F(PhWebPageTest, OpenToOthersOnlyWithAPassword) {
   page->setAddress("0.0.0.0");
   page->enable();
   ASSERT_TRUE(playUntil([&] {
-    return page->getStatus().message.find("no password") != std::string::npos;
-  })) << page->getStatus().message;
+    return page->status().message.find("no password") != std::string::npos;
+  })) << page->status().message;
 }
 
 // ------------------------------------------------------------------- Form

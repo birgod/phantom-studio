@@ -204,7 +204,7 @@ TEST_F(PhPreviewTest, MainThreadJobsDrainInUpdate) {
 // GPU smoke test: renders a unit cube .obj offscreen through the scene3d
 // provider. Skips when no GPU/display (engine init or the render fails).
 TEST(PhPreviewScene3d, RendersObjCube) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
   const auto dir = fs::temp_directory_path() / "ph_thumbnail_3d_test";
@@ -228,7 +228,7 @@ TEST(PhPreviewScene3d, RendersObjCube) {
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(objPath);
 
-  auto *server = PhEngine::getInstance().findSubsystem<PhPreviewServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhPreviewServer>();
   ASSERT_NE(server, nullptr);
   ASSERT_TRUE(server->supports(asset));
 
@@ -239,7 +239,7 @@ TEST(PhPreviewScene3d, RendersObjCube) {
   const std::string written = future.get();
   if (written.empty()) {
     fs::remove_all(dir);
-    PhEngine::getInstance().finalize();
+    PhEngine::instance().finalize();
     GTEST_SKIP() << "offscreen render unavailable";
   }
 
@@ -250,7 +250,7 @@ TEST(PhPreviewScene3d, RendersObjCube) {
   EXPECT_GT(thumbnail.getPixel(64, 64).a, 0.5f);
 
   fs::remove_all(dir);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // GPU smoke test for container subresources: registers a cube .obj as an
@@ -258,7 +258,7 @@ TEST(PhPreviewScene3d, RendersObjCube) {
 // ("<id>#mesh:<localId>"), which routes through the main-thread sub-resource
 // provider. Skips when no GPU/display.
 TEST(PhPreviewSubResource, RendersContainerMesh) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
   const auto dir = fs::temp_directory_path() / "ph_thumbnail_sub_test";
@@ -284,7 +284,7 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
   const fs::path assetPath = dir / "cube.asset";
   ASSERT_TRUE(owner.save(PhFilePath::toUtf8(assetPath)));
 
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *as = engine.findSubsystem<PhAssetServer>();
   auto *rs = engine.findSubsystem<PhResourceServer>();
   auto *server = engine.findSubsystem<PhPreviewServer>();
@@ -293,10 +293,10 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
   ASSERT_NE(as->openAssetById(owner.id), nullptr);
   auto container = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
       rs->getById(owner.id));
-  ASSERT_TRUE(container && container->getMeshCount() > 0);
+  ASSERT_TRUE(container && container->meshCount() > 0);
 
   PhAsset subAsset;
-  subAsset.id = owner.id + "#mesh:" + container->getMeshes().front().id;
+  subAsset.id = owner.id + "#mesh:" + container->meshes().front().id;
   subAsset.typeName = "Mesh3dResource";
   subAsset.mode = owner.mode;
   subAsset.source = owner.source;
@@ -324,7 +324,7 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
   server->update(); // drain the main-thread job
   if (written.empty()) {
     fs::remove_all(dir);
-    PhEngine::getInstance().finalize();
+    PhEngine::instance().finalize();
     GTEST_SKIP() << "offscreen render unavailable";
   }
 
@@ -333,14 +333,14 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
   EXPECT_GT(thumbnail.getPixel(64, 64).a, 0.5f);
 
   fs::remove_all(dir);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // An asset nobody has opened is addressed by its id like any live object, and
 // what the engine knows (its plugins, its physics backends) by naming the
 // subsystem that holds it. No tool per question.
 TEST(PhAssetObjectTool, ReadsAnUnopenedModelAndTheEnginesServices) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
   const auto dir = fs::temp_directory_path() / "ph_asset_object_tool_test";
@@ -362,7 +362,7 @@ TEST(PhAssetObjectTool, ReadsAnUnopenedModelAndTheEnginesServices) {
   model.source = PhFilePath::toUtf8(objPath);
   const fs::path assetPath = dir / "cube.asset";
   ASSERT_TRUE(model.save(PhFilePath::toUtf8(assetPath)));
-  auto *as = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *as = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_TRUE(as && as->loadAsset(PhFilePath::toUtf8(assetPath)));
 
   PhToolCatalog catalog;
@@ -413,7 +413,7 @@ TEST(PhAssetObjectTool, ReadsAnUnopenedModelAndTheEnginesServices) {
   // output-device setting takes. Empty on a machine with no sound card.
   const auto outputs = catalog.call(
       "object_call", PhArchive::object({{"subsystem", "AudioServer"},
-                                        {"method", "getOutputDevices"}}));
+                                        {"method", "outputDevices"}}));
   ASSERT_TRUE(outputs.isArray()) << outputs.toJson();
   for (const auto &device : outputs.elements()) {
     EXPECT_FALSE(device.value("id", std::string()).empty()) << device.toJson();
@@ -423,13 +423,13 @@ TEST(PhAssetObjectTool, ReadsAnUnopenedModelAndTheEnginesServices) {
   }
 
   fs::remove_all(dir);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // GPU smoke test: saves a 3D scene with a cube mesh node and renders its
 // thumbnail through the framing camera. Skips when no GPU/display.
 TEST(PhPreviewScene, RendersSavedScene) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
   const auto dir = fs::temp_directory_path() / "ph_thumbnail_scene_test";
@@ -450,7 +450,7 @@ TEST(PhPreviewScene, RendersSavedScene) {
     camera->setResolution({512, 512});
     camera->setPerspective(45.0f, 0.1f, 100.0f);
     cameraNode->addComponent(camera);
-    scene.getRootNode()->addChild(std::move(cameraNodeOwned));
+    scene.rootNode()->addChild(std::move(cameraNodeOwned));
     scene.setRuntimeCamera(camera.get());
     ASSERT_TRUE(
         PhScene3dArchive::saveToFile(scene, PhFilePath::toUtf8(scenePath)));
@@ -462,7 +462,7 @@ TEST(PhPreviewScene, RendersSavedScene) {
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 
-  auto *server = PhEngine::getInstance().findSubsystem<PhPreviewServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhPreviewServer>();
   ASSERT_TRUE(server && server->supports(asset));
 
   std::string written;
@@ -471,7 +471,7 @@ TEST(PhPreviewScene, RendersSavedScene) {
   server->update(); // drain the main-thread job
   if (written.empty()) {
     fs::remove_all(dir);
-    PhEngine::getInstance().finalize();
+    PhEngine::instance().finalize();
     GTEST_SKIP() << "offscreen render unavailable";
   }
 
@@ -480,13 +480,13 @@ TEST(PhPreviewScene, RendersSavedScene) {
   EXPECT_EQ(thumbnail.width(), 128);
 
   fs::remove_all(dir);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // GPU smoke test: saves a 2D scene with a colored canvas and renders its
 // thumbnail. Skips when no GPU/display.
 TEST(PhPreviewSceneComposite, RendersSavedScene) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
   const auto dir =
@@ -502,7 +502,7 @@ TEST(PhPreviewSceneComposite, RendersSavedScene) {
     auto *canvasNode = canvasNodeOwned.get();
     canvasNode->setSize({1920.0f, 1080.0f});
     canvasNode->addComponent(std::make_shared<PhCanvasLayerComponent>());
-    scene.getRootLayer()->addChild(std::move(canvasNodeOwned));
+    scene.rootLayer()->addChild(std::move(canvasNodeOwned));
     ASSERT_TRUE(PhSceneCompositeArchive::saveToFile(
         scene, PhFilePath::toUtf8(scenePath)));
   }
@@ -513,7 +513,7 @@ TEST(PhPreviewSceneComposite, RendersSavedScene) {
   asset.mode = PhAssetMode::Copy;
   asset.source = PhFilePath::toUtf8(scenePath);
 
-  auto *server = PhEngine::getInstance().findSubsystem<PhPreviewServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhPreviewServer>();
   ASSERT_TRUE(server && server->supports(asset));
 
   std::string written;
@@ -522,7 +522,7 @@ TEST(PhPreviewSceneComposite, RendersSavedScene) {
   server->update(); // drain the main-thread job
   if (written.empty()) {
     fs::remove_all(dir);
-    PhEngine::getInstance().finalize();
+    PhEngine::instance().finalize();
     GTEST_SKIP() << "offscreen render unavailable";
   }
 
@@ -531,18 +531,18 @@ TEST(PhPreviewSceneComposite, RendersSavedScene) {
   EXPECT_EQ(thumbnail.width(), 128);
 
   fs::remove_all(dir);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // GPU smoke test: clears a render texture to a known color and reads it back
 // through acquireImage(). Skips when no GPU/display.
 TEST(PhRenderTextureReadback, AcquiresClearedColor) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice()) {
-    PhEngine::getInstance().finalize();
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device()) {
+    PhEngine::instance().finalize();
     GTEST_SKIP() << "no GPU device";
   }
 
@@ -550,12 +550,12 @@ TEST(PhRenderTextureReadback, AcquiresClearedColor) {
   texture->setSize(64, 64);
   texture->enable(); // self-enabled: creates the color target
 
-  PhGpuTexture *color = texture->getColorTarget();
+  PhGpuTexture *color = texture->colorTarget();
   ASSERT_TRUE(color && color->isValid());
 
   // Clear the target to a known green via a render pass.
   {
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     ASSERT_TRUE(cb && cb->isValid());
     PhGpuColorTargetInfo target;
     target.texture = color;
@@ -576,14 +576,14 @@ TEST(PhRenderTextureReadback, AcquiresClearedColor) {
   EXPECT_NEAR(center.r, 0.0f, 0.05f);
 
   texture->disable();
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // PreviewServer.thumbnail, called through object_call, renders an image asset
 // and the tool sends it as an MCP image block (base64 PNG) beside the text.
 // Skips when no GPU/display.
 TEST(PhAssetThumbnailTool, ReturnsImageContent) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
   const auto dir = fs::temp_directory_path() / "ph_asset_tool_test";
@@ -604,7 +604,7 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
   const fs::path assetPath = dir / "tex.asset";
   ASSERT_TRUE(asset.save(PhFilePath::toUtf8(assetPath)));
 
-  auto *as = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *as = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_TRUE(as && as->loadAsset(PhFilePath::toUtf8(assetPath)));
 
   PhToolCatalog catalog;
@@ -642,13 +642,13 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
   EXPECT_FALSE(block.value("data", std::string()).empty());
 
   fs::remove_all(dir);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // GPU smoke test: renders a red PBR material on the preview sphere. Skips
 // when no GPU/display.
 TEST(PhPreviewMaterial, RendersMaterialBall) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
   bool rendered = false;
@@ -671,7 +671,7 @@ TEST(PhPreviewMaterial, RendersMaterialBall) {
     }
   }
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
   if (!rendered)
     GTEST_SKIP() << "offscreen render unavailable";
 }

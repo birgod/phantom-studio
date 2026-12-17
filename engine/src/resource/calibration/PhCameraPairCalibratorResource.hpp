@@ -35,29 +35,29 @@ public:
   PhCameraPairCalibratorResource();
   ~PhCameraPairCalibratorResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
-  PhRef<PhStructuredLightResource> getStructuredLight() const;
+  PhRef<PhStructuredLightResource> structuredLight() const;
   void setStructuredLight(PhRef<PhStructuredLightResource> scanner);
   // Which of the scan's Other Cameras is the second, from 1.
-  int getSecondCamera() const;
+  int secondCamera() const;
   void setSecondCamera(int camera);
-  PhRef<PhLensCalibratorResource> getFirstLens() const;
+  PhRef<PhLensCalibratorResource> firstLens() const;
   void setFirstLens(PhRef<PhLensCalibratorResource> lens);
-  PhRef<PhLensCalibratorResource> getSecondLens() const;
+  PhRef<PhLensCalibratorResource> secondLens() const;
   void setSecondLens(PhRef<PhLensCalibratorResource> lens);
-  float getBaseline() const;
+  float baseline() const;
   void setBaseline(float metres);
 
   bool solve();
   bool hasSolution() const;
   // Optical frame of the first camera -> the second's.
-  PhMatrix4f getSecondFromFirst() const;
+  PhMatrix4f secondFromFirst() const;
   // The lenses and the pairs as they were solved: a scan of the first camera
   // whose "projector" is the second.
-  PhCameraIntrinsics getFirstIntrinsics() const;
-  PhCameraIntrinsics getSecondIntrinsics() const;
-  PhProjectionSamples getCrossedSamples() const;
-  double getRms() const;
-  std::string getSolution() const;
+  PhCameraIntrinsics firstIntrinsics() const;
+  PhCameraIntrinsics secondIntrinsics() const;
+  PhProjectionSamples crossedSamples() const;
+  double rms() const;
+  std::string solution() const;
 };

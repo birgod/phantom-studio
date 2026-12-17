@@ -34,33 +34,33 @@ public:
   PhFootPlacementComponent3d &
   operator=(const PhFootPlacementComponent3d &) = delete;
 
-  double getWeight() const;
+  double weight() const;
   void setWeight(double weight);
   // How high above the floor a foot looks for ground (a step it climbs), and
   // how far below (a step down); metres.
-  double getStepHeight() const;
+  double stepHeight() const;
   void setStepHeight(double metres);
-  double getStepDepth() const;
+  double stepDepth() const;
   void setStepDepth(double metres);
-  bool getMoveHips() const;
+  bool moveHips() const;
   void setMoveHips(bool move);
   // Put each foot on the ground at the height it stands at rest, however
   // high the pose under has it: a foot in the air comes down (the hips with
   // it, if they must), one through the floor bends the knee. A foot lifted
   // on purpose comes down too.
-  bool getPlantFeet() const;
+  bool plantFeet() const;
   void setPlantFeet(bool plant);
-  bool getAlignFeet() const;
+  bool alignFeet() const;
   void setAlignFeet(bool align);
   // The steepest slope a foot tips to lie on, degrees.
-  double getMaxFootAngle() const;
+  double maxFootAngle() const;
   void setMaxFootAngle(double degrees);
   // How quickly the feet and hips follow the ground: the seconds they take to
   // go most of the way (0, at once).
-  double getSmoothing() const;
+  double smoothing() const;
   void setSmoothing(double seconds);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   void onUpdateContent() override;
   void peelPose() override;

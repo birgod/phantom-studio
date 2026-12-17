@@ -29,21 +29,21 @@ PhGraphPort *PhGraphConnection::toPort() const { return _impl->to.get(); }
 
 void PhGraphConnection::setFromPort(PhGraphPort *port) {
   _impl->from = port;
-  _impl->fromId = port ? port->getId() : std::string{};
+  _impl->fromId = port ? port->id() : std::string{};
 }
 void PhGraphConnection::setToPort(PhGraphPort *port) {
   _impl->to = port;
-  _impl->toId = port ? port->getId() : std::string{};
+  _impl->toId = port ? port->id() : std::string{};
 }
 
 std::string PhGraphConnection::fromPortId() const {
   if (auto *p = _impl->from.get())
-    return p->getId();
+    return p->id();
   return _impl->fromId;
 }
 std::string PhGraphConnection::toPortId() const {
   if (auto *p = _impl->to.get())
-    return p->getId();
+    return p->id();
   return _impl->toId;
 }
 void PhGraphConnection::setFromPortId(const std::string &id) {

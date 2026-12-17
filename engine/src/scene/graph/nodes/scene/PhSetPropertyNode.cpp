@@ -28,7 +28,7 @@ PhObject *resolveGraphLocalTarget(PhGraphNode &node,
                                   const std::string &targetId) {
   if (targetId.empty())
     return nullptr;
-  if (auto *graph = node.getGraph())
+  if (auto *graph = node.graph())
     return graph->findObjectById(targetId);
   return nullptr;
 }
@@ -37,7 +37,7 @@ std::optional<PhScenePropertyEdit>
 makePropertyEdit(PhObject *target, std::string propertyName, PhVariant value) {
   if (!target)
     return std::nullopt;
-  auto *type = target->getTypeInfo();
+  auto *type = target->typeInfo();
   if (!type)
     return std::nullopt;
   auto *prop = type->getProperty(propertyName);
@@ -77,7 +77,7 @@ void PhSetPropertyNode::setProperty(const std::string &name) {
 
 void PhSetPropertyNode::process() {
   _impl->success = false;
-  auto ins = getInputs();
+  auto ins = inputs();
   if (_impl->targetId.empty() || _impl->property.empty() || ins.size() < 2 ||
       !ins[1]->value().isValid()) {
     publishResult();
@@ -96,7 +96,7 @@ void PhSetPropertyNode::process() {
     return;
   }
 
-  auto *sceneServer = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *sceneServer = PhEngine::instance().findSubsystem<PhSceneServer>();
   if (!sceneServer) {
     publishResult();
     return;
@@ -126,7 +126,7 @@ void PhSetPropertyNode::publishResult() {
   else
     ++_impl->donePulse;
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs[0]->setValue(PhVariant(_impl->success));
   if (outs.size() > 1 && _impl->donePulse > 0)

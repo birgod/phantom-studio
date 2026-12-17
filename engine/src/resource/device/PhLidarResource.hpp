@@ -35,28 +35,28 @@ public:
   PhLidarResource();
   ~PhLidarResource() override;
 
-  PhLidarInput getInput() const;
+  PhLidarInput input() const;
   void setInput(PhLidarInput input);
 
   // Capture. The file, whether it plays again from the start when it ends, and
   // how fast (1 is as recorded).
-  std::string getCapturePath() const;
+  std::string capturePath() const;
   void setCapturePath(const std::string &path);
-  bool getCaptureRepeat() const;
+  bool captureRepeat() const;
   void setCaptureRepeat(bool repeat);
-  float getCaptureRate() const;
+  float captureRate() const;
   void setCaptureRate(float rate);
 
   // Returns closer or further than these are dropped, in metres. 0: no bound of
   // ours, which leaves the scanner's own. Safe from any thread, so a driver can
   // read them for every revolution.
-  float getMinDistance() const;
+  float minDistance() const;
   void setMinDistance(float metres);
-  float getMaxDistance() const;
+  float maxDistance() const;
   void setMaxDistance(float metres);
 
   // What the scanner says it is, once it has been heard from. Empty until then.
-  std::string getSerialNumber() const;
+  std::string serialNumber() const;
 
 protected:
   // Start listening, publishing into `sensors`. On the device's thread. Null

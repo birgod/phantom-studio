@@ -38,19 +38,19 @@ public:
 
   // The size of the pictures, against what the runtime recommends for its
   // headset. Starts the session over.
-  float getRenderScale() const;
+  float renderScale() const;
   void setRenderScale(float scale);
 
-  std::string getRuntimeName() const;
+  std::string runtimeName() const;
   // Both eyes' size, as drawn.
-  int getEyeWidth() const;
-  int getEyeHeight() const;
+  int eyeWidth() const;
+  int eyeHeight() const;
   // Frames handed in to the runtime with a picture, and without one.
-  uint64_t getFramesShown() const;
-  uint64_t getFramesBlank() const;
+  uint64_t framesShown() const;
+  uint64_t framesBlank() const;
   // Frames the runtime turned away, and controller bindings it would not take.
-  uint64_t getFramesRefused() const;
-  uint64_t getBindingsRefused() const;
+  uint64_t framesRefused() const;
+  uint64_t bindingsRefused() const;
 
   // Draws this scene for the headset, from the eyes on `anchorNodeId` (its node
   // stands for the tracking origin). One at a time: the last to ask has it.

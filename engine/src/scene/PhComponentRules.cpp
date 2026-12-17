@@ -53,10 +53,10 @@ phComponentConflict(const PhTypeInfo *candidate,
     if (!existing)
       continue;
     if (unique && existing == candidate)
-      return existing->getName();
+      return existing->name();
     for (const std::string &role : phComponentRoles(existing))
       if (std::find(roles.begin(), roles.end(), role) != roles.end())
-        return existing->getName();
+        return existing->name();
   }
   return {};
 }
@@ -86,6 +86,6 @@ phPresentComponentTypes(const PhSceneNode &node) {
   std::vector<const PhTypeInfo *> present;
   for (auto *component : node.nodeComponents())
     if (component)
-      present.push_back(component->getTypeInfo());
+      present.push_back(component->typeInfo());
   return present;
 }

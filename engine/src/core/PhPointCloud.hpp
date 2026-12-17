@@ -90,15 +90,15 @@ public:
   // dropped.
   void setPackedPoints(PhByteArray data, uint32_t pointCount);
 
-  const PhByteArray &getPointData() const;
-  uint32_t getPointCount() const;
-  uint32_t getPointStride() const;
-  const std::vector<Attribute> &getAttributes() const;
+  const PhByteArray &pointData() const;
+  uint32_t pointCount() const;
+  uint32_t pointStride() const;
+  const std::vector<Attribute> &attributes() const;
 
   const Attribute *findAttribute(const std::string &name) const;
   bool hasAttribute(const std::string &name) const;
 
-  const PhAABB &getBounds() const;
+  const PhAABB &bounds() const;
   void recomputeBounds();
 
   bool readPosition(uint32_t index, PhVector3f &out) const;
@@ -106,11 +106,11 @@ public:
   bool readIntensity(uint32_t index, float &out) const;
 
   void setTimestampNs(uint64_t timestampNs);
-  uint64_t getTimestampNs() const;
+  uint64_t timestampNs() const;
 
   void setFrameId(std::string frameId);
-  const std::string &getFrameId() const;
+  const std::string &frameId() const;
 
   void setSensorToLocal(const PhMatrix4f &sensorToLocal);
-  const PhMatrix4f &getSensorToLocal() const;
+  const PhMatrix4f &sensorToLocal() const;
 };

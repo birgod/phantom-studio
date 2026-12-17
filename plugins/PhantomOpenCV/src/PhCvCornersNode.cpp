@@ -45,18 +45,18 @@ PhCvCornersNode::~PhCvCornersNode() = default;
     notifyPropertyChanged(name);                                               \
   }
 
-PH_CORNER_FIELD(PhCvCornerMethod, getMethod, setMethod, method, "method", value)
-PH_CORNER_FIELD(int, getMaxCorners, setMaxCorners, maxCorners, "maxCorners",
+PH_CORNER_FIELD(PhCvCornerMethod, method, setMethod, method, "method", value)
+PH_CORNER_FIELD(int, maxCorners, setMaxCorners, maxCorners, "maxCorners",
                 std::clamp(value, 1, 100000))
-PH_CORNER_FIELD(float, getQuality, setQuality, quality, "quality",
+PH_CORNER_FIELD(float, quality, setQuality, quality, "quality",
                 std::clamp(value, 1e-4f, 1.0f))
-PH_CORNER_FIELD(float, getMinDistance, setMinDistance, minDistance,
-                "minDistance", std::max(value, 0.0f))
-PH_CORNER_FIELD(int, getBlockSize, setBlockSize, blockSize, "blockSize",
+PH_CORNER_FIELD(float, minDistance, setMinDistance, minDistance, "minDistance",
+                std::max(value, 0.0f))
+PH_CORNER_FIELD(int, blockSize, setBlockSize, blockSize, "blockSize",
                 std::clamp(value, 2, 31))
-PH_CORNER_FIELD(float, getHarrisK, setHarrisK, harrisK, "harrisK",
+PH_CORNER_FIELD(float, harrisK, setHarrisK, harrisK, "harrisK",
                 std::clamp(value, 0.0f, 0.25f))
-PH_CORNER_FIELD(bool, getSubPixel, setSubPixel, subPixel, "subPixel", value)
+PH_CORNER_FIELD(bool, subPixel, setSubPixel, subPixel, "subPixel", value)
 
 #undef PH_CORNER_FIELD
 
@@ -156,30 +156,29 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Detect Corners"))
-      .property("method", &PhCvCornersNode::getMethod,
-                &PhCvCornersNode::setMethod)
-      .property("maxCorners", &PhCvCornersNode::getMaxCorners,
+      .property("method", &PhCvCornersNode::method, &PhCvCornersNode::setMethod)
+      .property("maxCorners", &PhCvCornersNode::maxCorners,
                 &PhCvCornersNode::setMaxCorners)
       .meta(PhMeta::Min, 1)
-      .property("quality", &PhCvCornersNode::getQuality,
+      .property("quality", &PhCvCornersNode::quality,
                 &PhCvCornersNode::setQuality)
       .meta(PhMeta::Step, 0.005f)
       .meta(PhMeta::Min, 0.0001f)
       .meta(PhMeta::Max, 1.0f)
       .meta(PhMeta::Description,
             "How strong a corner has to be, next to the strongest.")
-      .property("minDistance", &PhCvCornersNode::getMinDistance,
+      .property("minDistance", &PhCvCornersNode::minDistance,
                 &PhCvCornersNode::setMinDistance)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Pixels between corners: of two nearer, the weaker goes.")
-      .property("blockSize", &PhCvCornersNode::getBlockSize,
+      .property("blockSize", &PhCvCornersNode::blockSize,
                 &PhCvCornersNode::setBlockSize)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, 31)
       .meta(PhMeta::Description,
             "Pixels a side of what each corner's measure is taken over.")
-      .property("harrisK", &PhCvCornersNode::getHarrisK,
+      .property("harrisK", &PhCvCornersNode::harrisK,
                 &PhCvCornersNode::setHarrisK)
       .meta(PhMeta::Step, 0.005f)
       .meta(PhMeta::EditorVisibleWhen, "method")
@@ -187,7 +186,7 @@ PH_REGISTRATION {
             static_cast<int>(PhCvCornerMethod::Harris))
       .meta(PhMeta::Description,
             "Harris's k: larger lets fewer edges pass for corners.")
-      .property("subPixel", &PhCvCornersNode::getSubPixel,
+      .property("subPixel", &PhCvCornersNode::subPixel,
                 &PhCvCornersNode::setSubPixel)
       .meta(PhMeta::Description,
             "Refines each corner below a pixel, from the picture around it.");

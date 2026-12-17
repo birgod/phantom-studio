@@ -185,17 +185,15 @@ public:
 class PhBoxTrackingFixture : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+    server = PhEngine::instance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
     for (const std::string &name :
          server->getNames(std::string(PhBoxTrackingProvider::kKind)))

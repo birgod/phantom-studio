@@ -41,11 +41,11 @@ PhCameraFromPointsNode::~PhCameraFromPointsNode() = default;
     notifyPropertyChanged(name);                                               \
   }
 
-PH_POINTS_FIELD(int, getWidth, setWidth, width, "width", std::max(value, 1))
-PH_POINTS_FIELD(int, getHeight, setHeight, height, "height", std::max(value, 1))
-PH_POINTS_FIELD(bool, getAllowStrays, setAllowStrays, allowStrays,
-                "allowStrays", value)
-PH_POINTS_FIELD(float, getTolerance, setTolerance, tolerance, "tolerance",
+PH_POINTS_FIELD(int, width, setWidth, width, "width", std::max(value, 1))
+PH_POINTS_FIELD(int, height, setHeight, height, "height", std::max(value, 1))
+PH_POINTS_FIELD(bool, allowStrays, setAllowStrays, allowStrays, "allowStrays",
+                value)
+PH_POINTS_FIELD(float, tolerance, setTolerance, tolerance, "tolerance",
                 std::max(value, 0.1f))
 
 #undef PH_POINTS_FIELD
@@ -121,19 +121,19 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Camera From Points"))
-      .property("width", &PhCameraFromPointsNode::getWidth,
+      .property("width", &PhCameraFromPointsNode::width,
                 &PhCameraFromPointsNode::setWidth)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "The picture's size, when no image is wired to say it.")
-      .property("height", &PhCameraFromPointsNode::getHeight,
+      .property("height", &PhCameraFromPointsNode::height,
                 &PhCameraFromPointsNode::setHeight)
       .meta(PhMeta::Min, 1)
-      .property("allowStrays", &PhCameraFromPointsNode::getAllowStrays,
+      .property("allowStrays", &PhCameraFromPointsNode::allowStrays,
                 &PhCameraFromPointsNode::setAllowStrays)
       .meta(PhMeta::Description,
             "Some places are wrong: solve from those most agree on.")
-      .property("tolerance", &PhCameraFromPointsNode::getTolerance,
+      .property("tolerance", &PhCameraFromPointsNode::tolerance,
                 &PhCameraFromPointsNode::setTolerance)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Min, 0.1f)

@@ -18,12 +18,12 @@ const PhVector3f kOutline(0.02f, 0.02f, 0.03f);
 const PhVector3f kGrid(0.25f, 0.75f, 0.95f);
 
 PhVector3f vertexPosition(const PhMesh3d &mesh, uint32_t index) {
-  return mesh.getVertices()[index].position;
+  return mesh.vertices()[index].position;
 }
 
 uint32_t indexAt(const PhMesh3d &mesh, uint32_t i) {
   uint32_t index = 0;
-  std::memcpy(&index, mesh.getIndexData().data() + i * sizeof(uint32_t),
+  std::memcpy(&index, mesh.indexData().data() + i * sizeof(uint32_t),
               sizeof(uint32_t));
   return index;
 }
@@ -31,29 +31,29 @@ uint32_t indexAt(const PhMesh3d &mesh, uint32_t i) {
 // Every triangle as vertex indices, whether the mesh is split into sub-meshes,
 // indexed as one, or not indexed at all.
 template <typename Fn> void forEachTriangle(const PhMesh3d &mesh, Fn &&fn) {
-  const uint32_t vertexCount = mesh.getVertexCount();
+  const uint32_t vertexCount = mesh.vertexCount();
   auto emit = [&](int64_t a, int64_t b, int64_t c) {
     if (a >= 0 && b >= 0 && c >= 0 && a < vertexCount && b < vertexCount &&
         c < vertexCount)
       fn(static_cast<uint32_t>(a), static_cast<uint32_t>(b),
          static_cast<uint32_t>(c));
   };
-  if (mesh.getIndexCount() == 0) {
+  if (mesh.indexCount() == 0) {
     for (uint32_t i = 0; i + 2 < vertexCount; i += 3)
       emit(i, i + 1, i + 2);
     return;
   }
   auto range = [&](uint32_t first, uint32_t count, int64_t offset) {
-    const uint32_t end = std::min(first + count, mesh.getIndexCount());
+    const uint32_t end = std::min(first + count, mesh.indexCount());
     for (uint32_t i = first; i + 2 < end; i += 3)
       emit(indexAt(mesh, i) + offset, indexAt(mesh, i + 1) + offset,
            indexAt(mesh, i + 2) + offset);
   };
-  if (mesh.getSubMeshes().empty()) {
-    range(0, mesh.getIndexCount(), 0);
+  if (mesh.subMeshes().empty()) {
+    range(0, mesh.indexCount(), 0);
     return;
   }
-  for (const auto &sub : mesh.getSubMeshes())
+  for (const auto &sub : mesh.subMeshes())
     range(sub.firstIndex, sub.indexCount, sub.vertexOffset);
 }
 
@@ -74,8 +74,8 @@ bool PhMeshProjection::render(const PhMesh3d &mesh, const View &view) {
   _width = _height = 0;
   _depth.clear();
   _normals.clear();
-  if (mesh.getTopology() != PhMesh3d::Topology::Triangles ||
-      mesh.getVertexCount() < 3)
+  if (mesh.topology() != PhMesh3d::Topology::Triangles ||
+      mesh.vertexCount() < 3)
     return false;
 
   const PhVector3f forward = view.direction.normalized();
@@ -88,7 +88,7 @@ bool PhMeshProjection::render(const PhMesh3d &mesh, const View &view) {
   right.normalize();
   const PhVector3f up = right.cross(forward);
 
-  _region = view.region.isValid() ? view.region : mesh.getLocalBounds();
+  _region = view.region.isValid() ? view.region : mesh.localBounds();
   if (!_region.isValid())
     return false;
 

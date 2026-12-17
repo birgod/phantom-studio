@@ -213,12 +213,12 @@ bool decodeMeshFile(
       PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
                   indexCount * sizeof(uint32_t)),
       indexCount);
-  const uint32_t before = meshData->getIndexCount() / 3;
+  const uint32_t before = meshData->indexCount() / 3;
   auto drawn = phSimplifyRenderMesh(meshData, simplifyError);
   if (drawn != meshData)
     PH_LOG_INFO("URDF: '{}' draws with {} of its {} triangles (within {} mm)",
                 PhFilePath::toUtf8(PhFilePath::fromUtf8(file).filename()),
-                drawn->getIndexCount() / 3, before, simplifyError * 1000.0f);
+                drawn->indexCount() / 3, before, simplifyError * 1000.0f);
   out.mesh = std::make_shared<PhMesh3dResource>(std::move(drawn));
   return true;
 }
@@ -262,7 +262,7 @@ std::string meshKey(const PhUrdfGeometry &g, const std::string &file) {
 
 uint32_t slotCount(const PhMesh3dResource &mesh) {
   uint32_t count = 1;
-  for (const auto &subMesh : mesh.getSubMeshes())
+  for (const auto &subMesh : mesh.subMeshes())
     count = std::max(count, subMesh.materialSlotIndex + 1);
   return count;
 }
@@ -406,9 +406,9 @@ bool PhUrdfContainer3dResource::loadSource(const std::string &path) {
         std::string id;
         if (const auto &material = decoded.slotMaterials[s]) {
           id = prefix + "file_material/" + std::to_string(s);
-          addMaterial(
-              id, material->getName().empty() ? fileName : material->getName(),
-              material);
+          addMaterial(id,
+                      material->name().empty() ? fileName : material->name(),
+                      material);
         }
         entry.slotMaterialIds.push_back(std::move(id));
       }
@@ -465,7 +465,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Extensions, "urdf")
       .type_meta(PhMeta::Preload, false)
       .property("visualSimplifyError",
-                &PhUrdfContainer3dResource::getVisualSimplifyError,
+                &PhUrdfContainer3dResource::visualSimplifyError,
                 &PhUrdfContainer3dResource::setVisualSimplifyError)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.0001)

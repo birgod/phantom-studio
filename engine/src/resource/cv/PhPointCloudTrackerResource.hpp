@@ -40,74 +40,74 @@ public:
   PhPointCloudTrackerResource();
   ~PhPointCloudTrackerResource() override;
 
-  std::vector<std::shared_ptr<PhSensorSourceResource>> getSources() const;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> sources() const;
   void setSources(
       const std::vector<std::shared_ptr<PhSensorSourceResource>> &sources);
-  const std::string &getSensor() const;
-  std::string getSensorListStr() const;
+  const std::string &sensor() const;
+  std::string sensorListStr() const;
   void setSensor(const std::string &name);
   // Every stride-th pixel of a depth picture each way.
-  int getStride() const;
+  int stride() const;
   void setStride(int stride);
   // x, height and z in metres, for each source. One without is a metre over
   // the origin.
-  std::vector<PhVector3f> getPositions() const;
+  std::vector<PhVector3f> positions() const;
   void setPositions(const std::vector<PhVector3f> &positions);
   // Yaw, tilt (down) and roll (its right side up) in degrees, for each source.
-  std::vector<PhVector3f> getRotations() const;
+  std::vector<PhVector3f> rotations() const;
   void setRotations(const std::vector<PhVector3f> &rotations);
 
   // What to look at: from this high above the floor to that.
-  float getLowest() const;
+  float lowest() const;
   void setLowest(float metres);
-  float getHighest() const;
+  float highest() const;
   void setHighest(float metres);
   // (x, z) corner to corner. Both the same is everywhere.
-  PhVector2f getAreaMin() const;
+  PhVector2f areaMin() const;
   void setAreaMin(const PhVector2f &corner);
-  PhVector2f getAreaMax() const;
+  PhVector2f areaMax() const;
   void setAreaMax(const PhVector2f &corner);
   // Where to look within the area and what the places in it are: boxes and
   // rings that hold what is tracked or leave it out, and that an object is said
   // to be in (PhTrackedObject::zone, dwell).
-  std::vector<std::shared_ptr<PhTrackingZoneResource>> getZones() const;
+  std::vector<std::shared_ptr<PhTrackingZoneResource>> zones() const;
   void
   setZones(const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones);
-  PhTrackingMapView getMapView() const;
+  PhTrackingMapView mapView() const;
   void setMapView(PhTrackingMapView view);
 
-  float getCellSize() const;
+  float cellSize() const;
   void setCellSize(float metres);
-  int getFewestPoints() const;
+  int fewestPoints() const;
   void setFewestPoints(int points);
-  float getGroupDistance() const;
+  float groupDistance() const;
   void setGroupDistance(float metres);
-  float getSmallestObject() const;
+  float smallestObject() const;
   void setSmallestObject(float metres);
-  float getLargestObject() const;
+  float largestObject() const;
   void setLargestObject(float metres);
 
-  float getTrackDistance() const;
+  float trackDistance() const;
   void setTrackDistance(float metres);
-  float getAppearTime() const;
+  float appearTime() const;
   void setAppearTime(float seconds);
-  float getLostTime() const;
+  float lostTime() const;
   void setLostTime(float seconds);
-  float getStopSpeed() const;
+  float stopSpeed() const;
   void setStopSpeed(float metresPerSecond);
-  float getSettleTime() const;
+  float settleTime() const;
   void setSettleTime(float seconds);
-  float getStopTime() const;
+  float stopTime() const;
   void setStopTime(float seconds);
-  float getMeasurementNoise() const;
+  float measurementNoise() const;
   void setMeasurementNoise(float metres);
-  float getManoeuvre() const;
+  float manoeuvre() const;
   void setManoeuvre(float metresPerSecondSquared);
 
-  float getBackgroundMargin() const;
+  float backgroundMargin() const;
   void setBackgroundMargin(float metres);
   // PhFloorBackground::save().
-  std::vector<float> getBackground() const;
+  std::vector<float> background() const;
   void setBackground(const std::vector<float> &background);
 
   // Each source's height, tilt and roll from the floor it sees next.

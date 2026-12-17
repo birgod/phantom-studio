@@ -30,7 +30,7 @@ PhCollisionShapeResource::PhCollisionShapeResource()
 
 PhCollisionShapeResource::~PhCollisionShapeResource() = default;
 
-PhCollisionShapeType PhCollisionShapeResource::getShapeType() const {
+PhCollisionShapeType PhCollisionShapeResource::shapeType() const {
   return _impl->shapeType;
 }
 
@@ -42,7 +42,7 @@ void PhCollisionShapeResource::setShapeType(PhCollisionShapeType type) {
   notifyPropertyChanged("shapeType");
 }
 
-PhVector3f PhCollisionShapeResource::getHalfExtents() const {
+PhVector3f PhCollisionShapeResource::halfExtents() const {
   return _impl->halfExtents;
 }
 
@@ -57,7 +57,7 @@ void PhCollisionShapeResource::setHalfExtents(const PhVector3f &halfExtents) {
   notifyPropertyChanged("halfExtents");
 }
 
-float PhCollisionShapeResource::getRadius() const { return _impl->radius; }
+float PhCollisionShapeResource::radius() const { return _impl->radius; }
 
 void PhCollisionShapeResource::setRadius(float radius) {
   radius = std::max(0.0f, radius);
@@ -68,7 +68,7 @@ void PhCollisionShapeResource::setRadius(float radius) {
   notifyPropertyChanged("radius");
 }
 
-float PhCollisionShapeResource::getHeight() const { return _impl->height; }
+float PhCollisionShapeResource::height() const { return _impl->height; }
 
 void PhCollisionShapeResource::setHeight(float height) {
   height = std::max(0.0f, height);
@@ -79,7 +79,7 @@ void PhCollisionShapeResource::setHeight(float height) {
   notifyPropertyChanged("height");
 }
 
-PhRef<PhMesh3dResource> PhCollisionShapeResource::getMesh() const {
+PhRef<PhMesh3dResource> PhCollisionShapeResource::mesh() const {
   return _impl->mesh;
 }
 
@@ -89,7 +89,7 @@ void PhCollisionShapeResource::setMesh(PhRef<PhMesh3dResource> mesh) {
   notifyPropertyChanged("mesh");
 }
 
-float PhCollisionShapeResource::getSimplifyError() const {
+float PhCollisionShapeResource::simplifyError() const {
   return _impl->simplifyError;
 }
 
@@ -103,10 +103,10 @@ void PhCollisionShapeResource::setSimplifyError(float metres) {
 }
 
 std::shared_ptr<const PhMesh3d>
-PhCollisionShapeResource::getCollisionMesh() const {
+PhCollisionShapeResource::collisionMesh() const {
   auto *resource = _impl->mesh.get();
   std::shared_ptr<const PhMesh3d> source =
-      resource ? resource->getMesh() : nullptr;
+      resource ? resource->mesh() : nullptr;
   const float error = _impl->simplifyError;
   if (!source || error <= 0.0f)
     return source;
@@ -117,13 +117,13 @@ PhCollisionShapeResource::getCollisionMesh() const {
     return _impl->collisionMesh;
   auto simplified = phSimplifyCollisionMesh(source, error);
   if (simplified != source)
-    PH_LOG_INFO("Collision shape '{}': {} triangles collide as {} (within "
-                "{} mm)",
-                getName().empty() ? getId() : getName(),
-                (source->getIndexCount() ? source->getIndexCount()
-                                         : source->getVertexCount()) /
-                    3,
-                simplified->getIndexCount() / 3, error * 1000.0f);
+    PH_LOG_INFO(
+        "Collision shape '{}': {} triangles collide as {} (within "
+        "{} mm)",
+        name().empty() ? id() : name(),
+        (source->indexCount() ? source->indexCount() : source->vertexCount()) /
+            3,
+        simplified->indexCount() / 3, error * 1000.0f);
   _impl->collisionSource = source;
   _impl->collisionError = error;
   _impl->collisionMesh = std::move(simplified);
@@ -148,18 +148,18 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Physics")
       .constructor<>()
       .base_class<PhResource>()
-      .property("shapeType", &PhCollisionShapeResource::getShapeType,
+      .property("shapeType", &PhCollisionShapeResource::shapeType,
                 &PhCollisionShapeResource::setShapeType)
-      .property("halfExtents", &PhCollisionShapeResource::getHalfExtents,
+      .property("halfExtents", &PhCollisionShapeResource::halfExtents,
                 &PhCollisionShapeResource::setHalfExtents)
-      .property("radius", &PhCollisionShapeResource::getRadius,
+      .property("radius", &PhCollisionShapeResource::radius,
                 &PhCollisionShapeResource::setRadius)
-      .property("height", &PhCollisionShapeResource::getHeight,
+      .property("height", &PhCollisionShapeResource::height,
                 &PhCollisionShapeResource::setHeight)
-      .property("mesh", &PhCollisionShapeResource::getMesh,
+      .property("mesh", &PhCollisionShapeResource::mesh,
                 &PhCollisionShapeResource::setMesh)
       .meta(PhMeta::NoClaim, true)
-      .property("simplifyError", &PhCollisionShapeResource::getSimplifyError,
+      .property("simplifyError", &PhCollisionShapeResource::simplifyError,
                 &PhCollisionShapeResource::setSimplifyError)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.0001)

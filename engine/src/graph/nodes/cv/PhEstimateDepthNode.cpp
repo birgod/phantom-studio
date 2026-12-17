@@ -53,7 +53,7 @@ PhEstimateDepthNode::PhEstimateDepthNode() : _impl(std::make_unique<Impl>()) {
 
 PhEstimateDepthNode::~PhEstimateDepthNode() = default;
 
-PhRef<PhModelResource> PhEstimateDepthNode::getModel() const {
+PhRef<PhModelResource> PhEstimateDepthNode::model() const {
   return _impl->model;
 }
 void PhEstimateDepthNode::setModel(PhRef<PhModelResource> model) {
@@ -72,16 +72,17 @@ void PhEstimateDepthNode::setModel(PhRef<PhModelResource> model) {
     _impl->member = value;                                                     \
     notifyPropertyChanged(name);                                               \
   }
-PH_ESTIMATE_FIELD(PhMonoDepthValues, getValues, setValues, values, "values",
-                  value)
-PH_ESTIMATE_FIELD(int, getInputSize, setInputSize, inputSize, "inputSize",
+PH_ESTIMATE_FIELD(PhMonoDepthValues, values, setValues, values, "values", value)
+PH_ESTIMATE_FIELD(int, inputSize, setInputSize, inputSize, "inputSize",
                   std::clamp(value, 0, 2048))
-PH_ESTIMATE_FIELD(float, getNear, setNear, near, "near", std::max(value, 0.01f))
-PH_ESTIMATE_FIELD(float, getFar, setFar, far, "far", std::max(value, 0.02f))
-PH_ESTIMATE_FIELD(float, getTrainedFieldOfView, setTrainedFieldOfView,
+PH_ESTIMATE_FIELD(float, nearDepth, setNearDepth, near, "near",
+                  std::max(value, 0.01f))
+PH_ESTIMATE_FIELD(float, farDepth, setFarDepth, far, "far",
+                  std::max(value, 0.02f))
+PH_ESTIMATE_FIELD(float, trainedFieldOfView, setTrainedFieldOfView,
                   trainedFieldOfView, "trainedFieldOfView",
                   std::clamp(value, 0.0f, 179.0f))
-PH_ESTIMATE_FIELD(float, getFieldOfView, setFieldOfView, fieldOfView,
+PH_ESTIMATE_FIELD(float, fieldOfView, setFieldOfView, fieldOfView,
                   "fieldOfView", std::clamp(value, 1.0f, 179.0f))
 #undef PH_ESTIMATE_FIELD
 
@@ -89,7 +90,7 @@ bool PhEstimateDepthNode::prepareJob() {
   auto picture = findInput("image")->value().getAs<PhImage>();
   if (!picture)
     return false;
-  const uint64_t revision = getPropertyRevision();
+  const uint64_t revision = propertyRevision();
   if (picture.get() == _impl->lastPicture && revision == _impl->lastRevision)
     return false;
   _impl->lastPicture = picture.get();
@@ -114,7 +115,7 @@ void PhEstimateDepthNode::runJob() {
     d.error = "Choose a depth model (.onnx: Depth Anything V2).";
     return;
   }
-  if (const uint64_t version = d.jobModel->getVersion();
+  if (const uint64_t version = d.jobModel->version();
       path != d.loadedPath || version != d.loadedVersion) {
     d.loadedPath = path;
     d.loadedVersion = version;
@@ -186,38 +187,37 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Estimate Depth"))
-      .property("model", &PhEstimateDepthNode::getModel,
+      .property("model", &PhEstimateDepthNode::model,
                 &PhEstimateDepthNode::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The depth model (.onnx): Depth Anything V2, relative or metric, "
             "as Hugging Face exports it.")
-      .property("values", &PhEstimateDepthNode::getValues,
+      .property("values", &PhEstimateDepthNode::values,
                 &PhEstimateDepthNode::setValues)
       .meta(PhMeta::Description,
             "What the model gives. Relative: nearer and farther only, spread "
             "from Near to Far. Metres: depth as it is.")
-      .property("inputSize", &PhEstimateDepthNode::getInputSize,
+      .property("inputSize", &PhEstimateDepthNode::inputSize,
                 &PhEstimateDepthNode::setInputSize)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 2048)
       .meta(PhMeta::Description,
             "The side the picture is fitted to for a model of a free size "
             "(0: 518). Larger is finer and slower.")
-      .property("near", &PhEstimateDepthNode::getNear,
-                &PhEstimateDepthNode::setNear)
+      .property("near", &PhEstimateDepthNode::nearDepth,
+                &PhEstimateDepthNode::setNearDepth)
       .meta(PhMeta::Min, 0.01f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description,
             "Relative: where the nearest of the picture is put, metres.")
-      .property("far", &PhEstimateDepthNode::getFar,
-                &PhEstimateDepthNode::setFar)
+      .property("far", &PhEstimateDepthNode::farDepth,
+                &PhEstimateDepthNode::setFarDepth)
       .meta(PhMeta::Min, 0.02f)
       .meta(PhMeta::Step, 0.5f)
       .meta(PhMeta::Description,
             "Relative: where the farthest of the picture is put, metres.")
-      .property("trainedFieldOfView",
-                &PhEstimateDepthNode::getTrainedFieldOfView,
+      .property("trainedFieldOfView", &PhEstimateDepthNode::trainedFieldOfView,
                 &PhEstimateDepthNode::setTrainedFieldOfView)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 179.0f)
@@ -226,7 +226,7 @@ PH_REGISTRATION {
             "Metres: how many degrees across the model's training pictures "
             "saw (about 60 for the indoor models), to scale its depth for "
             "this picture's lens. 0 takes the depth as it is.")
-      .property("fieldOfView", &PhEstimateDepthNode::getFieldOfView,
+      .property("fieldOfView", &PhEstimateDepthNode::fieldOfView,
                 &PhEstimateDepthNode::setFieldOfView)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Max, 179.0f)

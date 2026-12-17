@@ -28,11 +28,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -53,8 +53,7 @@ struct GizmoSceneFixture {
 
   explicit GizmoSceneFixture(PhLightComponent3d::LightType type =
                                  PhLightComponent3d::LightType::Point) {
-    lightNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
+    lightNode = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     lightNode->transform().lookAt(PhVector3f(0.0f, -1.0f, 0.0f));
     auto component = std::make_shared<PhLightComponent3d>();
     component->setLightType(type);
@@ -64,7 +63,7 @@ struct GizmoSceneFixture {
     lightNode->addComponent(std::move(component));
 
     cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto cameraComponent = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(cameraComponent);
     cameraNode->transform().setPosition({0.0f, 0.0f, 10.0f});
@@ -197,7 +196,7 @@ struct GizmoImage {
 // renderer uses rather than worked out by hand.
 PhVector2f project(PhCameraComponent3d &camera, const PhVector3f &world,
                    int size) {
-  const PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
+  const PhMatrix4f viewProjection = camera.viewProjectionMatrix();
   const auto clip =
       viewProjection * PhVector4f(world.x(), world.y(), world.z(), 1.0f);
   const float w = clip(3);
@@ -214,7 +213,7 @@ bool renderGizmo(PhScene3d &scene, std::vector<PhNode3d *> selection,
   renderer.postProcess().setToneMapping(PhToneMapping::None);
   renderer.postProcess().setFxaaEnabled(false);
 
-  auto *camera = scene.getRuntimeCamera();
+  auto *camera = scene.runtimeCamera();
   if (!camera)
     return false;
   if (!renderer.renderEditor(scene, *camera, selection))
@@ -302,7 +301,7 @@ TEST_F(PhLightGizmoRender, EverySelectedLightTurnsOrange) {
   auto *second = secondOwned.get();
   second->transform().setPosition({3.0f, 0.0f, 0.0f});
   second->addComponent(std::make_shared<PhLightComponent3d>());
-  fixture.scene.getRootNode()->addChild(std::move(secondOwned));
+  fixture.scene.rootNode()->addChild(std::move(secondOwned));
   const PhVector2f first =
       project(*fixture.camera, fixture.lightNode->transform().position(), 128);
   const PhVector2f other = project(*fixture.camera, {3.0f, 0.0f, 0.0f}, 128);
@@ -327,7 +326,7 @@ TEST_F(PhLightGizmoRender, ASelectedObjectShowsItsOrigin) {
   auto emptyOwned = std::make_unique<PhNode3d>("Empty");
   auto *empty = emptyOwned.get();
   empty->transform().setPosition({3.0f, 2.0f, 0.0f});
-  fixture.scene.getRootNode()->addChild(std::move(emptyOwned));
+  fixture.scene.rootNode()->addChild(std::move(emptyOwned));
   const PhVector2f origin = project(*fixture.camera, {3.0f, 2.0f, 0.0f}, 128);
 
   GizmoImage plain;
@@ -536,7 +535,7 @@ TEST_F(PhLightGizmoRender, ABoneShowsWhichWayItIsRolled) {
   for (const float roll : {0.0f, 45.0f}) {
     PhScene3d scene;
     auto *figure =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Figure"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Figure"));
     figure->addComponent(std::make_shared<PhBonesComponent3d>());
     auto *hips = figure->addChild(std::make_unique<PhNode3d>("Hips"));
     hips->transform().setPosition({0.0f, -2.0f, 0.0f});
@@ -548,7 +547,7 @@ TEST_F(PhLightGizmoRender, ABoneShowsWhichWayItIsRolled) {
                                    PhVector3f(0, 4, 0));
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 0.0f, 6.0f});

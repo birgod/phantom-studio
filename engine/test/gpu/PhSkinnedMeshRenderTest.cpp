@@ -30,11 +30,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -82,7 +82,7 @@ struct SceneFixture {
 
   SceneFixture() {
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
@@ -143,7 +143,7 @@ bool render(PhScene3d &scene, Green &out) {
 
 TEST_F(PhSkinnedMeshRender, WhatTheBonesBendIsWhatIsDrawn) {
   SceneFixture fixture;
-  auto *model = fixture.scene.getRootNode()->createChild("Model");
+  auto *model = fixture.scene.rootNode()->createChild("Model");
   auto *bone = model->createChild("Bone");
   auto *meshNode = fixture.drawn(model, "Mesh", square(true), true);
   auto skin = std::make_shared<PhSkin3dResource>();
@@ -163,7 +163,7 @@ TEST_F(PhSkinnedMeshRender, WhatTheBonesBendIsWhatIsDrawn) {
   bone->transform().setPosition({2.0f, 0.0f, 0.0f});
   Green after;
   ASSERT_TRUE(render(fixture.scene, after));
-  ASSERT_GT(after.count, 20) << skinComponent->getStatus().message;
+  ASSERT_GT(after.count, 20) << skinComponent->status().message;
   EXPECT_GT(std::abs(after.column - before.column), 5.0f)
       << "before " << before.column << ", after " << after.column;
   EXPECT_NEAR(after.count, before.count, before.count / 4);
@@ -171,11 +171,11 @@ TEST_F(PhSkinnedMeshRender, WhatTheBonesBendIsWhatIsDrawn) {
 
 TEST_F(PhSkinnedMeshRender, AMirroredNodeShowsItsFaces) {
   SceneFixture fixture;
-  auto *upright = fixture.drawn(fixture.scene.getRootNode(), "Upright",
-                                square(false), false);
+  auto *upright =
+      fixture.drawn(fixture.scene.rootNode(), "Upright", square(false), false);
   upright->transform().setPosition({-1.5f, 0.0f, 0.0f});
-  auto *mirrored = fixture.drawn(fixture.scene.getRootNode(), "Mirrored",
-                                 square(false), false);
+  auto *mirrored =
+      fixture.drawn(fixture.scene.rootNode(), "Mirrored", square(false), false);
   mirrored->transform().setPosition({1.5f, 0.0f, 0.0f});
   mirrored->transform().setScale(PhVector3f(-1.0f, 1.0f, 1.0f));
 
@@ -256,7 +256,7 @@ std::vector<bool> picture(PhScene3d &scene) {
 // CPU still gets it bent.
 TEST_F(PhSkinnedMeshRender, TheGpuBendsAsTheCpuDoes) {
   SceneFixture fixture;
-  auto *model = fixture.scene.getRootNode()->createChild("Model");
+  auto *model = fixture.scene.rootNode()->createChild("Model");
   auto *root = model->createChild("Root");
   auto *middle = root->createChild("Middle");
   auto *meshNode = fixture.drawn(model, "Mesh", strip(), true);
@@ -279,18 +279,17 @@ TEST_F(PhSkinnedMeshRender, TheGpuBendsAsTheCpuDoes) {
     const auto onGpu = picture(fixture.scene);
     if (onGpu.empty())
       GTEST_SKIP() << "offscreen render unavailable";
-    if (!bend->getGpuSkinnedMesh())
-      GTEST_SKIP() << "no compute on this device: "
-                   << bend->getStatus().message;
-    EXPECT_EQ(mesh->getRenderMesh(), bend->getGpuSkinnedMesh());
+    if (!bend->gpuSkinnedMesh())
+      GTEST_SKIP() << "no compute on this device: " << bend->status().message;
+    EXPECT_EQ(mesh->renderMesh(), bend->gpuSkinnedMesh());
     // Read on the CPU, it is bent there.
-    ASSERT_NE(mesh->getDrawnMesh(), nullptr);
-    EXPECT_NE(mesh->getDrawnMesh(), bend->getGpuSkinnedMesh());
+    ASSERT_NE(mesh->drawnMesh(), nullptr);
+    EXPECT_NE(mesh->drawnMesh(), bend->gpuSkinnedMesh());
 
     bend->setGpu(false);
     const auto onCpu = picture(fixture.scene);
     ASSERT_EQ(onCpu.size(), onGpu.size());
-    EXPECT_EQ(bend->getGpuSkinnedMesh(), nullptr);
+    EXPECT_EQ(bend->gpuSkinnedMesh(), nullptr);
 
     int green = 0, differ = 0;
     for (size_t i = 0; i < onCpu.size(); ++i) {

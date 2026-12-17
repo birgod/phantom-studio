@@ -76,24 +76,24 @@ PhColliderComponent2d::~PhColliderComponent2d() = default;
     authored(name);                                                            \
   }
 
-PH_COLLIDER_SETTING(PhShape2dType, getShape, setShape, shape, "shape", )
-PH_COLLIDER_SETTING(float, getRadius, setRadius, radius, "radius",
+PH_COLLIDER_SETTING(PhShape2dType, shape, setShape, shape, "shape", )
+PH_COLLIDER_SETTING(float, radius, setRadius, radius, "radius",
                     value = std::max(value, 0.0f))
-PH_COLLIDER_SETTING(float, getLength, setLength, length, "length",
+PH_COLLIDER_SETTING(float, length, setLength, length, "length",
                     value = std::max(value, 0.0f))
-PH_COLLIDER_SETTING(float, getAngle, setAngle, angle, "angle", )
-PH_COLLIDER_SETTING(float, getDensity, setDensity, density, "density",
+PH_COLLIDER_SETTING(float, angle, setAngle, angle, "angle", )
+PH_COLLIDER_SETTING(float, density, setDensity, density, "density",
                     value = std::max(value, 0.0f))
-PH_COLLIDER_SETTING(float, getFriction, setFriction, friction, "friction",
+PH_COLLIDER_SETTING(float, friction, setFriction, friction, "friction",
                     value = std::max(value, 0.0f))
-PH_COLLIDER_SETTING(float, getRestitution, setRestitution, restitution,
+PH_COLLIDER_SETTING(float, restitution, setRestitution, restitution,
                     "restitution", value = std::max(value, 0.0f))
 PH_COLLIDER_SETTING(bool, isSensor, setSensor, sensor, "sensor", )
-PH_COLLIDER_SETTING(uint32_t, getLayer, setLayer, layer, "layer", )
-PH_COLLIDER_SETTING(uint32_t, getMask, setMask, mask, "mask", )
+PH_COLLIDER_SETTING(uint32_t, layer, setLayer, layer, "layer", )
+PH_COLLIDER_SETTING(uint32_t, mask, setMask, mask, "mask", )
 #undef PH_COLLIDER_SETTING
 
-PhVector2f PhColliderComponent2d::getSize() const { return _impl->size; }
+PhVector2f PhColliderComponent2d::size() const { return _impl->size; }
 void PhColliderComponent2d::setSize(const PhVector2f &size) {
   const PhVector2f clamped(std::max(size.x(), 0.0f), std::max(size.y(), 0.0f));
   if (_impl->size == clamped)
@@ -102,7 +102,7 @@ void PhColliderComponent2d::setSize(const PhVector2f &size) {
   authored("size");
 }
 
-const std::vector<PhVector2f> &PhColliderComponent2d::getPoints() const {
+const std::vector<PhVector2f> &PhColliderComponent2d::points() const {
   return _impl->points;
 }
 void PhColliderComponent2d::setPoints(std::vector<PhVector2f> points) {
@@ -112,7 +112,7 @@ void PhColliderComponent2d::setPoints(std::vector<PhVector2f> points) {
   authored("points");
 }
 
-PhVector2f PhColliderComponent2d::getOffset() const { return _impl->offset; }
+PhVector2f PhColliderComponent2d::offset() const { return _impl->offset; }
 void PhColliderComponent2d::setOffset(const PhVector2f &offset) {
   if (_impl->offset == offset)
     return;
@@ -155,7 +155,7 @@ PhColliderComponent2d::describe(const PhMatrix4f &toBody) const {
   const PhMatrix4f m = toBody * im.local();
   const float scale = lengthScale(m);
   PhPhysics2dShape shape;
-  shape.id = getId();
+  shape.id = id();
   shape.type = im.shape;
   shape.radius = im.radius * scale;
   switch (im.shape) {
@@ -200,10 +200,10 @@ std::optional<PhRectf> PhColliderComponent2d::localBounds() const {
 }
 
 void PhColliderComponent2d::drawGizmo(const PhGizmo2dContext &context) {
-  auto *node = getNode();
+  auto *node = this->node();
   if (!node)
     return;
-  const PhMatrix4f world = node->getWorldMatrix();
+  const PhMatrix4f world = node->worldMatrix();
   auto points = outline();
   if (points.size() < 2)
     return;
@@ -241,7 +241,7 @@ PH_REGISTRATION {
       .property(
           "shape",
           [](const PhColliderComponent2d &c) {
-            return static_cast<int>(c.getShape());
+            return static_cast<int>(c.shape());
           },
           [](PhColliderComponent2d &c, int v) {
             c.setShape(static_cast<PhShape2dType>(v));
@@ -249,22 +249,22 @@ PH_REGISTRATION {
       .meta(PhMeta::Enum, "Shape2dType")
       .readonly_property("hasRadius",
                          [](const PhColliderComponent2d &c) {
-                           return c.getShape() == PhShape2dType::Circle ||
-                                  c.getShape() == PhShape2dType::Capsule;
+                           return c.shape() == PhShape2dType::Circle ||
+                                  c.shape() == PhShape2dType::Capsule;
                          })
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property("size", &PhColliderComponent2d::getSize,
+      .property("size", &PhColliderComponent2d::size,
                 &PhColliderComponent2d::setSize)
       .meta(PhMeta::Description, "The box's width and height")
       .meta(PhMeta::EditorVisibleWhen, "shape")
       .meta(PhMeta::EditorVisibleEquals, static_cast<int>(PhShape2dType::Box))
-      .property("radius", &PhColliderComponent2d::getRadius,
+      .property("radius", &PhColliderComponent2d::radius,
                 &PhColliderComponent2d::setRadius)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "The circle's, and the capsule's ends'")
       .meta(PhMeta::EditorVisibleWhen, "hasRadius")
-      .property("length", &PhColliderComponent2d::getLength,
+      .property("length", &PhColliderComponent2d::length,
                 &PhColliderComponent2d::setLength)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
@@ -272,27 +272,27 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "shape")
       .meta(PhMeta::EditorVisibleEquals,
             static_cast<int>(PhShape2dType::Capsule))
-      .property("points", &PhColliderComponent2d::getPoints,
+      .property("points", &PhColliderComponent2d::points,
                 &PhColliderComponent2d::setPoints)
       .meta(PhMeta::Description,
             "The polygon's corners, convex; more than 8 are hulled")
       .meta(PhMeta::EditorVisibleWhen, "shape")
       .meta(PhMeta::EditorVisibleEquals,
             static_cast<int>(PhShape2dType::Polygon))
-      .property("offset", &PhColliderComponent2d::getOffset,
+      .property("offset", &PhColliderComponent2d::offset,
                 &PhColliderComponent2d::setOffset)
-      .property("angle", &PhColliderComponent2d::getAngle,
+      .property("angle", &PhColliderComponent2d::angle,
                 &PhColliderComponent2d::setAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description, "Degrees, counter-clockwise")
-      .property("density", &PhColliderComponent2d::getDensity,
+      .property("density", &PhColliderComponent2d::density,
                 &PhColliderComponent2d::setDensity)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "Mass per square world unit")
-      .property("friction", &PhColliderComponent2d::getFriction,
+      .property("friction", &PhColliderComponent2d::friction,
                 &PhColliderComponent2d::setFriction)
       .meta(PhMeta::Min, 0.0)
-      .property("restitution", &PhColliderComponent2d::getRestitution,
+      .property("restitution", &PhColliderComponent2d::restitution,
                 &PhColliderComponent2d::setRestitution)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "Bounce: 0 stops, 1 keeps all its speed")
@@ -301,10 +301,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Feels what enters it (onSensorEnter / onSensorExit) and pushes "
             "nothing")
-      .property("layer", &PhColliderComponent2d::getLayer,
+      .property("layer", &PhColliderComponent2d::layer,
                 &PhColliderComponent2d::setLayer)
       .meta(PhMeta::Description, "What it is: category bits")
-      .property("mask", &PhColliderComponent2d::getMask,
+      .property("mask", &PhColliderComponent2d::mask,
                 &PhColliderComponent2d::setMask)
       .meta(PhMeta::Description,
             "What it touches: the layers it collides with");

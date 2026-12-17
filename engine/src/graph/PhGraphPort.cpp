@@ -6,7 +6,7 @@
 
 namespace {
 bool samePortValue(const PhVariant &a, const PhVariant &b) {
-  if (a.getValueType() != b.getValueType()) {
+  if (a.valueType() != b.valueType()) {
     if (a.isNumeric() && b.isNumeric())
       return a.toReal() == b.toReal();
     return false;
@@ -20,9 +20,9 @@ bool samePortValue(const PhVariant &a, const PhVariant &b) {
   if (a.isString())
     return a.toString() == b.toString();
   if (a.isObjectRef())
-    return a.getObjectRef() == b.getObjectRef();
+    return a.objectRef() == b.objectRef();
   if (a.isRawRef())
-    return a.getRawPtr() == b.getRawPtr();
+    return a.rawPtr() == b.rawPtr();
   return false;
 }
 } // namespace
@@ -99,11 +99,11 @@ void PhGraphPort::setAllowsMultipleConnections(bool allows) {
   notifyPropertyChanged("allowsMultiple");
 }
 
-PhGraphNode *PhGraphPort::getNode() const { return _impl->node; }
+PhGraphNode *PhGraphPort::node() const { return _impl->node; }
 void PhGraphPort::setNode(PhGraphNode *node) {
   _impl->node = node;
-  if (const PhGraph *graph = node ? node->getGraph() : nullptr)
-    setAffinity(graph->getAffinity());
+  if (const PhGraph *graph = node ? node->graph() : nullptr)
+    setAffinity(graph->affinity());
 }
 
 const PhVariant &PhGraphPort::value() const { return _impl->value; }
@@ -155,7 +155,7 @@ PH_REGISTRATION {
           "drivesProperty",
           [](const PhGraphPort &p) { return p.drivesProperty(); },
           [](PhGraphPort &p, const std::string &v) { p.setDrivesProperty(v); })
-      .readonly_property("node", &PhGraphPort::getNode)
+      .readonly_property("node", &PhGraphPort::node)
       .property("value", &PhGraphPort::value, &PhGraphPort::setValue)
       .readonly_property("revision",
                          [](const PhGraphPort &p) {

@@ -156,7 +156,7 @@ TEST(PhSceneRuntimeTest, ProcessesEventsInFifoOrderWhileStopped) {
 
   EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{10, 11}));
   EXPECT_EQ(scene->keys, (std::vector<uint32_t>{1, 2}));
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Stopped);
 }
 
 // Whoever starts or stops a scene, its runtime says so: what the editor
@@ -188,7 +188,7 @@ TEST(PhSceneRuntimeTest, ProcessesEventsWhilePaused) {
   runtime.update();
 
   EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{20}));
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Paused);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Paused);
 
   runtime.stop();
 }
@@ -216,7 +216,7 @@ TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsEventDispatch) {
 
   EXPECT_NE(scene->eventThread, callerThread);
   EXPECT_EQ(scene->sequences, (std::vector<uint64_t>{30}));
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Stopped);
 }
 
 namespace {
@@ -227,7 +227,7 @@ struct ThreadRecordingCommand : public PhCommand {
       : threads(t) {}
   void execute() override { threads->push_back(std::this_thread::get_id()); }
   void undo() override { threads->push_back(std::this_thread::get_id()); }
-  std::string getName() const override { return "Record"; }
+  std::string name() const override { return "Record"; }
 };
 
 } // namespace
@@ -261,7 +261,7 @@ TEST(PhSceneRuntimeTest, CommandsExecutedOnTheLoopAreReplayedThere) {
 // A runtime going away (its scene closed) takes its commands out of the
 // engine's history, a runtime without a thread of its own too.
 TEST(PhSceneRuntimeTest, ClosingARuntimeDropsItsCommands) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhCommandServer>())
     engine.registerSubsystem(std::make_unique<PhCommandServer>());
   auto *cs = engine.findSubsystem<PhCommandServer>();
@@ -280,7 +280,7 @@ TEST(PhSceneRuntimeTest, ClosingARuntimeDropsItsCommands) {
   ASSERT_TRUE(cs->canRedo());
 
   runtime.reset();
-  EXPECT_EQ(cs->getHistoryNames(), (std::vector<std::string>{"Record"}));
+  EXPECT_EQ(cs->historyNames(), (std::vector<std::string>{"Record"}));
   EXPECT_FALSE(cs->canRedo());
   cs->undo();
   EXPECT_EQ(threads.size(), 4u);
@@ -297,7 +297,7 @@ TEST(PhSceneRuntimeTest, ProcessesTasksInFifoOrderWhileStopped) {
   runtime.update();
 
   EXPECT_EQ(order, (std::vector<int>{1, 2}));
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Stopped);
 }
 
 TEST(PhSceneRuntimeTest, FlushProcessesQueuedRuntimeWork) {
@@ -309,7 +309,7 @@ TEST(PhSceneRuntimeTest, FlushProcessesQueuedRuntimeWork) {
   });
   runtime.flush();
 
-  EXPECT_EQ(scene->object.getName(), "Flushed");
+  EXPECT_EQ(scene->object.name(), "Flushed");
   EXPECT_TRUE(
       directoryContainsName(runtime.latestObjectDirectory(), "Flushed"));
 }
@@ -323,7 +323,7 @@ TEST(PhSceneRuntimeTest, RunTaskSyncProcessesNonThreadedRuntime) {
   });
 
   EXPECT_TRUE(ran);
-  EXPECT_EQ(scene->object.getName(), "Sync");
+  EXPECT_EQ(scene->object.name(), "Sync");
   EXPECT_TRUE(directoryContainsName(runtime.latestObjectDirectory(), "Sync"));
 }
 
@@ -345,7 +345,7 @@ TEST(PhSceneRuntimeTest, RunTaskSyncWaitsForThreadedRuntime) {
 
   EXPECT_TRUE(ran);
   EXPECT_NE(taskThread, callerThread);
-  EXPECT_EQ(scene->object.getName(), "ThreadedSync");
+  EXPECT_EQ(scene->object.name(), "ThreadedSync");
 }
 
 TEST(PhSceneRuntimeTest, RunTaskSyncRunsInlineOnRuntimeThread) {
@@ -385,7 +385,7 @@ TEST(PhSceneRuntimeTest, RunTaskSyncRunsInlineOnRuntimeThread) {
 
   EXPECT_TRUE(nestedRan);
   EXPECT_EQ(nestedThread, outerThread);
-  EXPECT_EQ(scene->object.getName(), "NestedSync");
+  EXPECT_EQ(scene->object.name(), "NestedSync");
 }
 
 TEST(PhSceneRuntimeTest, PublishesLifecycleSnapshotAtSafePoints) {
@@ -394,7 +394,7 @@ TEST(PhSceneRuntimeTest, PublishesLifecycleSnapshotAtSafePoints) {
   PhSceneRuntime runtime(scene);
 
   auto snapshot = runtime.lifecycleSnapshot();
-  EXPECT_EQ(snapshot.sceneId, scene->getId());
+  EXPECT_EQ(snapshot.sceneId, scene->id());
   EXPECT_EQ(snapshot.sceneType, PhScene::SceneType::Custom);
   EXPECT_EQ(snapshot.sceneState, PhScene::SceneState::Stopped);
   EXPECT_FALSE(snapshot.loaded);
@@ -473,7 +473,7 @@ TEST(PhSceneRuntimeTest, ThreadedRuntimeHoldsTargetRate) {
   std::this_thread::sleep_for(std::chrono::milliseconds(2500));
   // The reading shown to the user: an average, so it sits on the rate rather
   // than swinging around it frame to frame.
-  const float reported = runtime.getCurrentFPS();
+  const float reported = runtime.currentFPS();
   runtime.stop();
   runtime.setThreaded(false);
   EXPECT_NEAR(reported, 60.0f, 0.5f);
@@ -697,14 +697,14 @@ TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesWithinRuntimeTaskOrder) {
   runtime.endPropertyEdit(sessionId, &commands);
   runtime.update();
 
-  EXPECT_EQ(scene->object.getName(), "Second");
+  EXPECT_EQ(scene->object.name(), "Second");
   ASSERT_TRUE(commands.canUndo());
 
   commands.undo();
-  EXPECT_EQ(scene->object.getName(), "Initial");
+  EXPECT_EQ(scene->object.name(), "Initial");
 
   commands.redo();
-  EXPECT_EQ(scene->object.getName(), "Second");
+  EXPECT_EQ(scene->object.name(), "Second");
 }
 
 // The same row of every selected object, as one step to undo: discrete, and
@@ -727,11 +727,11 @@ TEST(PhSceneRuntimeTest, EditsOnSeveralObjectsAreOneStep) {
 
   runtime.postPropertyEdits(0, rename("Once"), &commands);
   runtime.update();
-  EXPECT_EQ(a->getName(), "Once");
-  EXPECT_EQ(b->getName(), "Once");
+  EXPECT_EQ(a->name(), "Once");
+  EXPECT_EQ(b->name(), "Once");
   commands.undo();
-  EXPECT_EQ(a->getName(), "A");
-  EXPECT_EQ(b->getName(), "B");
+  EXPECT_EQ(a->name(), "A");
+  EXPECT_EQ(b->name(), "B");
 
   constexpr uint64_t sessionId = 7;
   runtime.beginPropertyEdit(sessionId);
@@ -739,11 +739,11 @@ TEST(PhSceneRuntimeTest, EditsOnSeveralObjectsAreOneStep) {
   runtime.postPropertyEdits(sessionId, rename("Drag 2"), &commands);
   runtime.endPropertyEdit(sessionId, &commands);
   runtime.update();
-  EXPECT_EQ(a->getName(), "Drag 2");
-  EXPECT_EQ(b->getName(), "Drag 2");
+  EXPECT_EQ(a->name(), "Drag 2");
+  EXPECT_EQ(b->name(), "Drag 2");
   commands.undo();
-  EXPECT_EQ(a->getName(), "A") << "back to where the gesture began";
-  EXPECT_EQ(b->getName(), "B");
+  EXPECT_EQ(a->name(), "A") << "back to where the gesture began";
+  EXPECT_EQ(b->name(), "B");
   EXPECT_FALSE(commands.canUndo()) << "nothing left: it was one step";
 }
 
@@ -764,14 +764,14 @@ TEST(PhSceneRuntimeTest, PostPropertyEditResolvesTargetInsideRuntimeTask) {
       &commands);
   runtime.update();
 
-  EXPECT_EQ(scene->object.getName(), "RuntimeResolved");
+  EXPECT_EQ(scene->object.name(), "RuntimeResolved");
   ASSERT_TRUE(commands.canUndo());
 
   commands.undo();
-  EXPECT_EQ(scene->object.getName(), "Initial");
+  EXPECT_EQ(scene->object.name(), "Initial");
 
   commands.redo();
-  EXPECT_EQ(scene->object.getName(), "RuntimeResolved");
+  EXPECT_EQ(scene->object.name(), "RuntimeResolved");
 }
 
 TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesUnderThreadedRuntime) {
@@ -804,14 +804,14 @@ TEST(PhSceneRuntimeTest, PropertyEditSessionCoalescesUnderThreadedRuntime) {
   runtime.runTaskSync([](PhScene &) {});
   runtime.stop();
 
-  EXPECT_EQ(scene->object.getName(), "Second");
+  EXPECT_EQ(scene->object.name(), "Second");
   ASSERT_TRUE(commands.canUndo());
 
   commands.undo();
-  EXPECT_EQ(scene->object.getName(), "Initial");
+  EXPECT_EQ(scene->object.name(), "Initial");
 
   commands.redo();
-  EXPECT_EQ(scene->object.getName(), "Second");
+  EXPECT_EQ(scene->object.name(), "Second");
 }
 
 TEST(PhSceneRuntimeTest, DiscretePropertyEditUnderThreadedRuntimeIsUndoable) {
@@ -840,14 +840,14 @@ TEST(PhSceneRuntimeTest, DiscretePropertyEditUnderThreadedRuntimeIsUndoable) {
   runtime.runTaskSync([](PhScene &) {});
   runtime.stop();
 
-  EXPECT_EQ(scene->object.getName(), "ThreadedDiscrete");
+  EXPECT_EQ(scene->object.name(), "ThreadedDiscrete");
   ASSERT_TRUE(commands.canUndo());
 
   commands.undo();
-  EXPECT_EQ(scene->object.getName(), "Initial");
+  EXPECT_EQ(scene->object.name(), "Initial");
 
   commands.redo();
-  EXPECT_EQ(scene->object.getName(), "ThreadedDiscrete");
+  EXPECT_EQ(scene->object.name(), "ThreadedDiscrete");
 }
 
 TEST(PhSceneRuntimeTest, StopStopsSceneStartedOutsideRuntime) {
@@ -855,11 +855,11 @@ TEST(PhSceneRuntimeTest, StopStopsSceneStartedOutsideRuntime) {
   PhSceneRuntime runtime(scene);
 
   scene->start();
-  ASSERT_EQ(scene->getSceneState(), PhScene::SceneState::Running);
+  ASSERT_EQ(scene->sceneState(), PhScene::SceneState::Running);
 
   runtime.stop();
 
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Stopped);
 }
 
 TEST(PhSceneRuntimeTest, DedicatedRuntimeOwnsTaskExecution) {
@@ -935,45 +935,44 @@ TEST(PhSceneServerTest, ResolvesRuntimeBySceneId) {
   auto scene = std::make_shared<RecordingScene>();
   ASSERT_TRUE(server.registerScene("main", scene));
 
-  auto runtime = server.getRuntimeForSceneId(scene->getId());
+  auto runtime = server.getRuntimeForSceneId(scene->id());
 
   ASSERT_TRUE(runtime);
-  EXPECT_EQ(runtime, server.getRuntimeForSceneId(scene->getId()));
-  EXPECT_EQ(server.getSceneId("main"), scene->getId());
+  EXPECT_EQ(runtime, server.getRuntimeForSceneId(scene->id()));
+  EXPECT_EQ(server.getSceneId("main"), scene->id());
   EXPECT_EQ(server.getSceneId("missing-scene-name"), "");
   EXPECT_EQ(server.getSceneId({}), "");
-  auto infos = server.getSceneInfos();
+  auto infos = server.sceneInfos();
   ASSERT_EQ(infos.size(), 1u);
   EXPECT_EQ(infos[0].name, "main");
-  EXPECT_EQ(infos[0].id, scene->getId());
+  EXPECT_EQ(infos[0].id, scene->id());
   EXPECT_EQ(infos[0].type, PhScene::SceneType::Custom);
   EXPECT_EQ(infos[0].state, PhScene::SceneState::Stopped);
   EXPECT_FALSE(infos[0].loaded);
   EXPECT_TRUE(infos[0].hasRuntime);
-  EXPECT_TRUE(server.hasSceneId(scene->getId()));
+  EXPECT_TRUE(server.hasSceneId(scene->id()));
   EXPECT_FALSE(server.hasSceneId("missing-scene-id"));
   EXPECT_FALSE(server.hasSceneId({}));
   EXPECT_EQ(server.getRuntimeForSceneId("missing-scene-id"), nullptr);
   EXPECT_EQ(server.getRuntimeForSceneId({}), nullptr);
-  ASSERT_TRUE(server.getSceneTypeForId(scene->getId()).has_value());
-  EXPECT_EQ(*server.getSceneTypeForId(scene->getId()),
-            PhScene::SceneType::Custom);
+  ASSERT_TRUE(server.getSceneTypeForId(scene->id()).has_value());
+  EXPECT_EQ(*server.getSceneTypeForId(scene->id()), PhScene::SceneType::Custom);
   EXPECT_EQ(server.getSceneTypeForId("missing-scene-id"), std::nullopt);
-  ASSERT_TRUE(server.getSceneStateForId(scene->getId()).has_value());
-  EXPECT_EQ(*server.getSceneStateForId(scene->getId()),
+  ASSERT_TRUE(server.getSceneStateForId(scene->id()).has_value());
+  EXPECT_EQ(*server.getSceneStateForId(scene->id()),
             PhScene::SceneState::Stopped);
   runtime->load();
-  infos = server.getSceneInfos();
+  infos = server.sceneInfos();
   ASSERT_EQ(infos.size(), 1u);
   EXPECT_TRUE(infos[0].loaded);
   runtime->start();
-  EXPECT_EQ(*server.getSceneStateForId(scene->getId()),
+  EXPECT_EQ(*server.getSceneStateForId(scene->id()),
             PhScene::SceneState::Running);
   runtime->pause();
-  EXPECT_EQ(*server.getSceneStateForId(scene->getId()),
+  EXPECT_EQ(*server.getSceneStateForId(scene->id()),
             PhScene::SceneState::Paused);
   runtime->unload();
-  infos = server.getSceneInfos();
+  infos = server.sceneInfos();
   ASSERT_EQ(infos.size(), 1u);
   EXPECT_FALSE(infos[0].loaded);
   EXPECT_EQ(infos[0].state, PhScene::SceneState::Stopped);
@@ -985,7 +984,7 @@ TEST(PhSceneServerTest, RunsLifecycleBySceneId) {
   ASSERT_TRUE(server.initialize());
 
   auto scene = std::make_shared<LifecycleScene>();
-  const std::string sceneId = scene->getId();
+  const std::string sceneId = scene->id();
   ASSERT_TRUE(server.registerScene("main", scene));
 
   EXPECT_FALSE(server.loadScene({}));
@@ -1000,7 +999,7 @@ TEST(PhSceneServerTest, RunsLifecycleBySceneId) {
   EXPECT_EQ(scene->startCount, 1);
 
   EXPECT_TRUE(server.pauseScene(sceneId));
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Paused);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Paused);
   EXPECT_EQ(scene->pauseCount, 1);
 
   EXPECT_TRUE(server.resumeScene(sceneId));
@@ -1012,7 +1011,7 @@ TEST(PhSceneServerTest, RunsLifecycleBySceneId) {
 
   EXPECT_TRUE(server.unloadScene(sceneId));
   EXPECT_FALSE(scene->isLoaded());
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Stopped);
   EXPECT_EQ(scene->stopCount, 1);
   EXPECT_EQ(scene->unloadCount, 1);
 
@@ -1037,14 +1036,14 @@ TEST(PhSceneServerTest, RunsBulkLifecycleThroughRuntimes) {
 
   server.startAllScenes();
   EXPECT_TRUE(autoScene->isRunning());
-  EXPECT_EQ(manualScene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(manualScene->sceneState(), PhScene::SceneState::Stopped);
   EXPECT_EQ(autoScene->startCount, 1);
   EXPECT_EQ(manualScene->startCount, 0);
 
-  ASSERT_TRUE(server.startScene(manualScene->getId()));
+  ASSERT_TRUE(server.startScene(manualScene->id()));
   server.pauseAllScenes();
-  EXPECT_EQ(autoScene->getSceneState(), PhScene::SceneState::Paused);
-  EXPECT_EQ(manualScene->getSceneState(), PhScene::SceneState::Paused);
+  EXPECT_EQ(autoScene->sceneState(), PhScene::SceneState::Paused);
+  EXPECT_EQ(manualScene->sceneState(), PhScene::SceneState::Paused);
 
   server.resumeAllScenes();
   EXPECT_TRUE(autoScene->isRunning());
@@ -1057,8 +1056,8 @@ TEST(PhSceneServerTest, RunsBulkLifecycleThroughRuntimes) {
   EXPECT_GE(manualScene->updateCount, 1);
 
   server.stopAllScenes();
-  EXPECT_EQ(autoScene->getSceneState(), PhScene::SceneState::Stopped);
-  EXPECT_EQ(manualScene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(autoScene->sceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(manualScene->sceneState(), PhScene::SceneState::Stopped);
 
   server.unloadAllScenes();
   EXPECT_FALSE(autoScene->isLoaded());
@@ -1071,13 +1070,13 @@ TEST(PhSceneServerTest, ShutdownAllRuntimesJoinsThreadedScenes) {
 
   auto scene = std::make_shared<LifecycleScene>();
   ASSERT_TRUE(server.registerScene("threaded", scene));
-  auto runtime = server.getRuntimeForSceneId(scene->getId());
+  auto runtime = server.getRuntimeForSceneId(scene->id());
   ASSERT_TRUE(runtime);
   runtime->setThreaded(true);
   scene->setFrameRate(PhFrameRate::Fps_Custom);
   scene->setCustomFrameRate(240.0f);
 
-  ASSERT_TRUE(server.startScene(scene->getId()));
+  ASSERT_TRUE(server.startScene(scene->id()));
   ASSERT_TRUE(runtime->runTaskSync([](PhScene &) {}));
   ASSERT_TRUE(runtime->isThreaded());
   EXPECT_EQ(runtime->lifecycleSnapshot().sceneState,
@@ -1086,7 +1085,7 @@ TEST(PhSceneServerTest, ShutdownAllRuntimesJoinsThreadedScenes) {
   server.shutdownAllRuntimes();
 
   EXPECT_FALSE(runtime->isThreaded());
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Stopped);
   EXPECT_EQ(runtime->lifecycleSnapshot().sceneState,
             PhScene::SceneState::Stopped);
 
@@ -1099,7 +1098,7 @@ TEST(PhSceneServerTest, RenameScenePreservesRuntimeAndLifecycleState) {
   ASSERT_TRUE(server.initialize());
 
   auto scene = std::make_shared<LifecycleScene>();
-  const std::string sceneId = scene->getId();
+  const std::string sceneId = scene->id();
   ASSERT_TRUE(server.registerScene("old", scene));
   auto runtime = server.getRuntimeForSceneId(sceneId);
   ASSERT_TRUE(runtime);
@@ -1125,7 +1124,7 @@ TEST(PhSceneServerTest, FindsRegisteredSceneRuntimeForObjectId) {
   ASSERT_TRUE(server.initialize());
 
   auto scene = std::make_shared<DirectoryScene>();
-  const std::string objectId = scene->object.getId();
+  const std::string objectId = scene->object.id();
   ASSERT_TRUE(server.registerScene("directory", scene));
   {
     std::lock_guard lock(scene->collectMutex);
@@ -1139,7 +1138,7 @@ TEST(PhSceneServerTest, FindsRegisteredSceneRuntimeForObjectId) {
     collectThread = scene->collectThread;
   }
 
-  EXPECT_EQ(runtime, server.getRuntimeForSceneId(scene->getId()));
+  EXPECT_EQ(runtime, server.getRuntimeForSceneId(scene->id()));
   EXPECT_EQ(collectThread, std::thread::id{});
   EXPECT_EQ(server.findRuntimeForObject("missing-object-id"), nullptr);
 }
@@ -1149,9 +1148,9 @@ TEST(PhSceneServerTest, FindsThreadedSceneRuntimeByDirectoryOnly) {
   ASSERT_TRUE(server.initialize());
 
   auto scene = std::make_shared<DirectoryScene>();
-  const std::string objectId = scene->object.getId();
+  const std::string objectId = scene->object.id();
   ASSERT_TRUE(server.registerScene("directory", scene));
-  auto runtime = server.getRuntimeForSceneId(scene->getId());
+  auto runtime = server.getRuntimeForSceneId(scene->id());
   ASSERT_TRUE(runtime);
   runtime->setThreaded(true);
 
@@ -1253,8 +1252,8 @@ TEST(PhSceneRuntimePlayTest, StopRestoresPrePlayState) {
 
   // Restored in place: the node the editor is pointing at is still the one
   // here.
-  ASSERT_EQ(scene->getRootNode()->getChildCount(), 1u);
-  EXPECT_EQ(scene->getRootNode()->getChild(0), node);
+  ASSERT_EQ(scene->rootNode()->childCount(), 1u);
+  EXPECT_EQ(scene->rootNode()->getChild(0), node);
   EXPECT_NEAR(node->transform().position().y(), 5.0f, 1e-5f);
 }
 
@@ -1303,18 +1302,18 @@ TEST(PhSceneRuntimePlayTest, ThreadedControlsApplyBeforeReturning) {
   runtime.setThreaded(true);
 
   runtime.start();
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Running);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Running);
   EXPECT_EQ(runtime.lifecycleSnapshot().sceneState,
             PhScene::SceneState::Running);
 
   runtime.pause();
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Paused);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Paused);
 
   runtime.resume();
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Running);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Running);
 
   runtime.stop();
-  EXPECT_EQ(scene->getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Stopped);
 
   runtime.setThreaded(false);
 }
@@ -1391,7 +1390,7 @@ TEST(PhFrameRateTest, TheRuntimePublishesTheRatioNotANumber) {
   PhSceneRuntime runtime(scene);
 
   runtime.update(); // non-threaded: this call publishes
-  const PhFrameRatio ratio = runtime.getTargetFrameRatio();
+  const PhFrameRatio ratio = runtime.targetFrameRatio();
   EXPECT_EQ(ratio.numerator, 60000);
   EXPECT_EQ(ratio.denominator, 1001);
 }
@@ -1421,15 +1420,14 @@ TEST(PhSceneServerOwnership, FindsTheRuntimeOfSomethingJustCreated) {
 
   // The published snapshot does not know about it yet: that is the point.
   const auto directory = runtime->latestObjectDirectory();
-  ASSERT_TRUE(!directory || !directory->findObject(node->getId()));
-  EXPECT_EQ(server.findRuntimeForObject(node->getId()), runtime);
-  EXPECT_EQ(server.findRuntimeForObject(component->getId()), runtime);
-  EXPECT_EQ(server.findRuntimeForObject(scene->getRootNode()->getId()),
-            runtime);
+  ASSERT_TRUE(!directory || !directory->findObject(node->id()));
+  EXPECT_EQ(server.findRuntimeForObject(node->id()), runtime);
+  EXPECT_EQ(server.findRuntimeForObject(component->id()), runtime);
+  EXPECT_EQ(server.findRuntimeForObject(scene->rootNode()->id()), runtime);
 
   // An object of no scene still belongs to no runtime.
   auto orphan = std::make_unique<PhNode3d>("Orphan");
-  EXPECT_EQ(server.findRuntimeForObject(orphan->getId()), nullptr);
+  EXPECT_EQ(server.findRuntimeForObject(orphan->id()), nullptr);
   EXPECT_EQ(server.findRuntimeForObject("no-such-id"), nullptr);
 
   server.unregisterScene("scenes/ownership.scene");
@@ -1471,7 +1469,7 @@ TEST(PhSceneServerOwnership, CarriesACallToTheThreadThatOwnsTheObject) {
   EXPECT_LT(elapsed, std::chrono::seconds(2));
 
   std::string name;
-  phRunWhereOwned(node, [&] { name = node->getName(); });
+  phRunWhereOwned(node, [&] { name = node->name(); });
   EXPECT_EQ(name, "Owned 19");
 
   // Thrown on the scene's thread, caught on this one.
@@ -1593,7 +1591,7 @@ TEST(PhSceneRuntimeStepTest, TheStepSensorChoosesAmongTheDevicesSensors) {
   auto other = std::make_shared<PhPoseSensor>("Other", 8);
   tracker->offer({tracker->pose, other});
   scene->setStepDevice(PhRef<PhSensorSourceResource>(tracker));
-  EXPECT_EQ(scene->getStepSensorChoices(), "Pose/Pose\nPose/Other");
+  EXPECT_EQ(scene->stepSensorChoices(), "Pose/Pose\nPose/Other");
   tracker->sample();
   EXPECT_EQ(scene->stepSourceCount(), 1u);
   scene->setStepSensor("Pose/Other");

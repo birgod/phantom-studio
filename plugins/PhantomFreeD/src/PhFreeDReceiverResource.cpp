@@ -189,9 +189,8 @@ struct PhFreeDReceiverResource::Impl {
   // Listening, or why not in `why`; a step of the person's is said on the
   // status, with `why` empty.
   bool listenToNetwork(std::string &why) {
-    server = injected
-                 ? injected
-                 : PhEngine::getInstance().findSubsystem<PhNetworkServer>();
+    server = injected ? injected
+                      : PhEngine::instance().findSubsystem<PhNetworkServer>();
     if (!server) {
       why = "No network.";
       return false;
@@ -210,12 +209,12 @@ struct PhFreeDReceiverResource::Impl {
 
   bool listenToSerial(std::string &why) {
     if (serialPort.empty()) {
-      owner->status().info("Choose the serial port the head is on.");
+      owner->statusReporter().info("Choose the serial port the head is on.");
       return false;
     }
     serial = injectedSerial
                  ? injectedSerial
-                 : PhEngine::getInstance().findSubsystem<PhSerialServer>();
+                 : PhEngine::instance().findSubsystem<PhSerialServer>();
     if (!serial) {
       why = "No serial ports.";
       return false;
@@ -323,7 +322,7 @@ std::unique_ptr<PhDeviceResource::Driver>
 PhFreeDReceiverResource::openDriver(std::string &why) {
   if (!_impl->start(why))
     return nullptr;
-  return std::make_unique<ReceiverDriver>(*_impl, status());
+  return std::make_unique<ReceiverDriver>(*_impl, statusReporter());
 }
 
 std::chrono::milliseconds PhFreeDReceiverResource::silenceTimeout() const {
@@ -331,7 +330,7 @@ std::chrono::milliseconds PhFreeDReceiverResource::silenceTimeout() const {
 }
 
 // The listener reads these under the stream's lock, on its own thread.
-PhFreeDTransport PhFreeDReceiverResource::getTransport() const {
+PhFreeDTransport PhFreeDReceiverResource::transport() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->transport;
 }
@@ -346,7 +345,7 @@ void PhFreeDReceiverResource::setTransport(PhFreeDTransport transport) {
   notifyPropertyChanged("transport");
 }
 
-int PhFreeDReceiverResource::getPort() const {
+int PhFreeDReceiverResource::port() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->port;
 }
@@ -361,7 +360,7 @@ void PhFreeDReceiverResource::setPort(int port) {
   notifyPropertyChanged("port");
 }
 
-std::string PhFreeDReceiverResource::getSerialPort() const {
+std::string PhFreeDReceiverResource::serialPort() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->serialPort;
 }
@@ -376,7 +375,7 @@ void PhFreeDReceiverResource::setSerialPort(const std::string &path) {
   notifyPropertyChanged("serialPort");
 }
 
-int PhFreeDReceiverResource::getCameraId() const { return _impl->cameraId; }
+int PhFreeDReceiverResource::cameraId() const { return _impl->cameraId; }
 void PhFreeDReceiverResource::setCameraId(int id) {
   id = std::clamp(id, 0, kAnyCamera);
   if (_impl->cameraId == id)
@@ -395,17 +394,15 @@ void PhFreeDReceiverResource::setCameraId(int id) {
     _impl->member = raw;                                                       \
     notifyPropertyChanged(property);                                           \
   }
-PH_FREED_RAW(getZoomWide, setZoomWide, zoomWide, "zoomWide", kMost24)
-PH_FREED_RAW(getZoomTele, setZoomTele, zoomTele, "zoomTele", kMost24)
-PH_FREED_RAW(getFocusNear, setFocusNear, focusNear, "focusNear", kMost24)
-PH_FREED_RAW(getFocusFar, setFocusFar, focusFar, "focusFar", kMost24)
-PH_FREED_RAW(getIrisOpen, setIrisOpen, irisOpen, "irisOpen", kMost16)
-PH_FREED_RAW(getIrisClosed, setIrisClosed, irisClosed, "irisClosed", kMost16)
+PH_FREED_RAW(zoomWide, setZoomWide, zoomWide, "zoomWide", kMost24)
+PH_FREED_RAW(zoomTele, setZoomTele, zoomTele, "zoomTele", kMost24)
+PH_FREED_RAW(focusNear, setFocusNear, focusNear, "focusNear", kMost24)
+PH_FREED_RAW(focusFar, setFocusFar, focusFar, "focusFar", kMost24)
+PH_FREED_RAW(irisOpen, setIrisOpen, irisOpen, "irisOpen", kMost16)
+PH_FREED_RAW(irisClosed, setIrisClosed, irisClosed, "irisClosed", kMost16)
 #undef PH_FREED_RAW
 
-bool PhFreeDReceiverResource::getIrisInSpare() const {
-  return _impl->irisInSpare;
-}
+bool PhFreeDReceiverResource::irisInSpare() const { return _impl->irisInSpare; }
 void PhFreeDReceiverResource::setIrisInSpare(bool inSpare) {
   if (_impl->irisInSpare == inSpare)
     return;
@@ -413,9 +410,9 @@ void PhFreeDReceiverResource::setIrisInSpare(bool inSpare) {
   notifyPropertyChanged("irisInSpare");
 }
 
-int PhFreeDReceiverResource::getRawZoom() const { return _impl->rawZoom; }
-int PhFreeDReceiverResource::getRawFocus() const { return _impl->rawFocus; }
-int PhFreeDReceiverResource::getRawSpare() const { return _impl->rawSpare; }
+int PhFreeDReceiverResource::rawZoom() const { return _impl->rawZoom; }
+int PhFreeDReceiverResource::rawFocus() const { return _impl->rawFocus; }
+int PhFreeDReceiverResource::rawSpare() const { return _impl->rawSpare; }
 
 void PhFreeDReceiverResource::markZoomWide() { setZoomWide(_impl->rawZoom); }
 void PhFreeDReceiverResource::markZoomTele() { setZoomTele(_impl->rawZoom); }
@@ -443,19 +440,19 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("FreeD Receiver"))
-      .property("transport", &PhFreeDReceiverResource::getTransport,
+      .property("transport", &PhFreeDReceiverResource::transport,
                 &PhFreeDReceiverResource::setTransport)
       .meta(PhMeta::Description,
             "UDP, or the serial line (RS-422, 38400 baud 8O1) a head sends "
             "on.")
-      .property("port", &PhFreeDReceiverResource::getPort,
+      .property("port", &PhFreeDReceiverResource::port,
                 &PhFreeDReceiverResource::setPort)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description, "The UDP port the camera tracker sends to.")
       .property(
           "serialPort",
-          [](const PhFreeDReceiverResource &r) { return r.getSerialPort(); },
+          [](const PhFreeDReceiverResource &r) { return r.serialPort(); },
           [](PhFreeDReceiverResource &r, const std::string &v) {
             r.setSerialPort(v);
           })
@@ -465,51 +462,51 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The serial port the head is on (COM3, /dev/ttyUSB0), through an "
             "RS-422 adapter.")
-      .property("cameraId", &PhFreeDReceiverResource::getCameraId,
+      .property("cameraId", &PhFreeDReceiverResource::cameraId,
                 &PhFreeDReceiverResource::setCameraId)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, kAnyCamera)
       .meta(PhMeta::Description,
             "Which camera on the port to follow. 255: the first heard.")
-      .property("zoomWide", &PhFreeDReceiverResource::getZoomWide,
+      .property("zoomWide", &PhFreeDReceiverResource::zoomWide,
                 &PhFreeDReceiverResource::setZoomWide)
       .meta(PhMeta::Description,
             "The encoder's value at the wide end of the zoom ring: ring "
             "position 0 in a Lens asset.")
-      .property("zoomTele", &PhFreeDReceiverResource::getZoomTele,
+      .property("zoomTele", &PhFreeDReceiverResource::zoomTele,
                 &PhFreeDReceiverResource::setZoomTele)
       .meta(PhMeta::Description,
             "The encoder's value at the long end of the zoom ring: position "
             "1.")
-      .property("focusNear", &PhFreeDReceiverResource::getFocusNear,
+      .property("focusNear", &PhFreeDReceiverResource::focusNear,
                 &PhFreeDReceiverResource::setFocusNear)
       .meta(PhMeta::Description,
             "The encoder's value at the near end of the focus ring: position "
             "0.")
-      .property("focusFar", &PhFreeDReceiverResource::getFocusFar,
+      .property("focusFar", &PhFreeDReceiverResource::focusFar,
                 &PhFreeDReceiverResource::setFocusFar)
       .meta(PhMeta::Description,
             "The encoder's value at the far end of the focus ring: position "
             "1.")
-      .property("irisInSpare", &PhFreeDReceiverResource::getIrisInSpare,
+      .property("irisInSpare", &PhFreeDReceiverResource::irisInSpare,
                 &PhFreeDReceiverResource::setIrisInSpare)
       .meta(PhMeta::Description,
             "Whether the message's spare field carries the iris. FreeD itself "
             "leaves it to the sender.")
-      .property("irisOpen", &PhFreeDReceiverResource::getIrisOpen,
+      .property("irisOpen", &PhFreeDReceiverResource::irisOpen,
                 &PhFreeDReceiverResource::setIrisOpen)
       .meta(PhMeta::EditorVisibleWhen, "irisInSpare")
       .meta(PhMeta::Description, "The spare field's value with the iris open.")
-      .property("irisClosed", &PhFreeDReceiverResource::getIrisClosed,
+      .property("irisClosed", &PhFreeDReceiverResource::irisClosed,
                 &PhFreeDReceiverResource::setIrisClosed)
       .meta(PhMeta::EditorVisibleWhen, "irisInSpare")
       .meta(PhMeta::Description,
             "The spare field's value with the iris closed.")
-      .readonly_property("rawZoom", &PhFreeDReceiverResource::getRawZoom)
+      .readonly_property("rawZoom", &PhFreeDReceiverResource::rawZoom)
       .meta(PhMeta::Transient, true)
-      .readonly_property("rawFocus", &PhFreeDReceiverResource::getRawFocus)
+      .readonly_property("rawFocus", &PhFreeDReceiverResource::rawFocus)
       .meta(PhMeta::Transient, true)
-      .readonly_property("rawSpare", &PhFreeDReceiverResource::getRawSpare)
+      .readonly_property("rawSpare", &PhFreeDReceiverResource::rawSpare)
       .meta(PhMeta::Transient, true)
       .method("markZoomWide", &PhFreeDReceiverResource::markZoomWide)
       .meta(PhMeta::AssetAction, "Zoom Is Wide")

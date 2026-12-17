@@ -32,59 +32,59 @@ public:
   PhObjectTrackerResource();
   ~PhObjectTrackerResource() override;
 
-  std::vector<std::shared_ptr<PhSensorSourceResource>> getSources() const;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> sources() const;
   void setSources(
       const std::vector<std::shared_ptr<PhSensorSourceResource>> &sources);
-  const std::string &getSensor() const;
-  std::string getSensorListStr() const;
+  const std::string &sensor() const;
+  std::string sensorListStr() const;
   void setSensor(const std::string &name);
   // x, z in metres and yaw in degrees, for each source. One without is at the
   // origin, looking along +z.
-  std::vector<PhVector3f> getPlacements() const;
+  std::vector<PhVector3f> placements() const;
   void setPlacements(const std::vector<PhVector3f> &placements);
   // Those mounted upside down, whose scan runs the other way round.
-  std::vector<bool> getFlipped() const;
+  std::vector<bool> flipped() const;
   void setFlipped(const std::vector<bool> &flipped);
 
   // What to look at, (x, z) corner to corner. Both the same is everywhere.
-  PhVector2f getAreaMin() const;
+  PhVector2f areaMin() const;
   void setAreaMin(const PhVector2f &corner);
-  PhVector2f getAreaMax() const;
+  PhVector2f areaMax() const;
   void setAreaMax(const PhVector2f &corner);
   // Within the area: where to look and where not to, and the places an object
   // is said to be in. Asked of the plane alone (a zone's heights do not apply).
-  std::vector<std::shared_ptr<PhTrackingZoneResource>> getZones() const;
+  std::vector<std::shared_ptr<PhTrackingZoneResource>> zones() const;
   void
   setZones(const std::vector<std::shared_ptr<PhTrackingZoneResource>> &zones);
 
-  float getGroupDistance() const;
+  float groupDistance() const;
   void setGroupDistance(float metres);
-  int getFewestPoints() const;
+  int fewestPoints() const;
   void setFewestPoints(int points);
-  float getLargestObject() const;
+  float largestObject() const;
   void setLargestObject(float metres);
 
-  float getTrackDistance() const;
+  float trackDistance() const;
   void setTrackDistance(float metres);
-  float getAppearTime() const;
+  float appearTime() const;
   void setAppearTime(float seconds);
-  float getLostTime() const;
+  float lostTime() const;
   void setLostTime(float seconds);
-  float getStopSpeed() const;
+  float stopSpeed() const;
   void setStopSpeed(float metresPerSecond);
-  float getSettleTime() const;
+  float settleTime() const;
   void setSettleTime(float seconds);
-  float getStopTime() const;
+  float stopTime() const;
   void setStopTime(float seconds);
-  float getMeasurementNoise() const;
+  float measurementNoise() const;
   void setMeasurementNoise(float metres);
-  float getManoeuvre() const;
+  float manoeuvre() const;
   void setManoeuvre(float metresPerSecondSquared);
 
-  float getBackgroundMargin() const;
+  float backgroundMargin() const;
   void setBackgroundMargin(float metres);
   // For each source in turn, its number of beams and then the range of each.
-  std::vector<float> getBackground() const;
+  std::vector<float> background() const;
   void setBackground(const std::vector<float> &background);
 
   // Watch for this long, with nobody there. It carries on while it does.

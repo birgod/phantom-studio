@@ -9,9 +9,9 @@ std::string
 PhTurnIntoForEachCommand::whyNotSwap(const PhGraphNode &node) const {
   const auto *group = dynamic_cast<const PhGroupNode *>(&node);
   if (!group)
-    return "\"" + node.getName() + "\" is not a Group";
+    return "\"" + node.name() + "\" is not a Group";
   return group->runsApart()
-             ? "\"" + node.getName() + "\" is started: make it Always first"
+             ? "\"" + node.name() + "\" is started: make it Always first"
              : std::string();
 }
 
@@ -24,7 +24,7 @@ PhGraphPort *
 PhTurnIntoForEachCommand::counterpart(const PhGraphNode &next,
                                       const PhGraphPort &pin) const {
   const auto &names = pin.isInput() ? _pins.inputs : _pins.outputs;
-  const auto name = names.find(pin.getName());
+  const auto name = names.find(pin.name());
   if (name == names.end())
     return nullptr;
   return pin.isInput() ? next.findInput(name->second)

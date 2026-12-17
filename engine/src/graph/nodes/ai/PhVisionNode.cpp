@@ -72,7 +72,7 @@ void PhVisionNode::onAsyncReset() {
 }
 
 bool PhVisionNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
   if (!detectTrigger(triggerValue))
     return false;
@@ -154,7 +154,7 @@ void PhVisionNode::publishResult() {
 }
 
 void PhVisionNode::onProcessTick() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0)
     outs[0]->setValue(PhVariant(_impl->response));
   if (outs.size() > 1)

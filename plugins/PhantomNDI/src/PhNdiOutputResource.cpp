@@ -14,7 +14,7 @@ PhNdiOutputResource::createTarget(const PhOutputBinding &binding) {
   // computer is not something the show should be edited around.
   if (!PhNdiOutputTarget::available())
     return nullptr;
-  return std::make_unique<PhNdiOutputTarget>(getStreamName(), _resolution.x(),
+  return std::make_unique<PhNdiOutputTarget>(streamName(), _resolution.x(),
                                              _resolution.y());
 }
 
@@ -25,8 +25,8 @@ void PhNdiOutputResource::setStreamName(const std::string &name) {
   invalidateTarget();
 }
 
-std::string PhNdiOutputResource::getStreamName() const {
-  return _streamName.empty() ? getName() : _streamName;
+std::string PhNdiOutputResource::streamName() const {
+  return _streamName.empty() ? name() : _streamName;
 }
 
 void PhNdiOutputResource::setResolution(const PhVector2i &resolution) {
@@ -43,8 +43,8 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#4fc1ff")
-      .property("streamName", &PhNdiOutputResource::getStreamName,
+      .property("streamName", &PhNdiOutputResource::streamName,
                 &PhNdiOutputResource::setStreamName)
-      .property("resolution", &PhNdiOutputResource::getResolution,
+      .property("resolution", &PhNdiOutputResource::resolution,
                 &PhNdiOutputResource::setResolution);
 }

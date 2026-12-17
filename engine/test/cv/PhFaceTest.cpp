@@ -393,17 +393,15 @@ bool waitFor(const std::function<bool()> &condition, double seconds = 6.0) {
 class PhFaceFixture : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
       GTEST_SKIP() << "engine init failed";
-    server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+    server = PhEngine::instance().findSubsystem<PhProviderServer>();
     ASSERT_NE(server, nullptr);
     for (const std::string &name :
          server->getNames(std::string(PhFaceProvider::kKind)))
@@ -495,7 +493,7 @@ TEST_F(PhFaceFixture, ATrackerFollowsKnowsAndPublishes) {
   ASSERT_TRUE(waitFor([&] {
     const auto frame = faces->latest();
     return frame && frame->faces.size() == 1;
-  })) << tracker.getStatus().message;
+  })) << tracker.status().message;
   const auto frame = faces->latest();
   EXPECT_EQ(frame->width, 320);
   const PhFace &face = frame->faces[0];
@@ -516,16 +514,16 @@ TEST_F(PhFaceFixture, ATrackerFollowsKnowsAndPublishes) {
   EXPECT_EQ(drawn->latest()->image->format(), PhPixelFormat::RGBA8);
 
   // Shown who it is, it knows them from then on.
-  ASSERT_TRUE(tracker.enrollAs("Ann")) << tracker.getStatus().message;
-  EXPECT_EQ(tracker.getPeople().size(), 1u);
-  EXPECT_EQ(tracker.getKnown(), "Ann (1)");
+  ASSERT_TRUE(tracker.enrollAs("Ann")) << tracker.status().message;
+  EXPECT_EQ(tracker.people().size(), 1u);
+  EXPECT_EQ(tracker.known(), "Ann (1)");
   ASSERT_TRUE(waitFor([&] {
     const auto now = faces->latest();
     return now && now->faces.size() == 1 && now->faces[0].person == "Ann";
-  })) << tracker.getStatus().message;
+  })) << tracker.status().message;
   EXPECT_TRUE(waitFor([&] {
-    return tracker.getStatus().message.find("(Ann)") != std::string::npos;
-  })) << tracker.getStatus().message;
+    return tracker.status().message.find("(Ann)") != std::string::npos;
+  })) << tracker.status().message;
 
   // Somebody else, somewhere else: a new face, and nobody it knows.
   camera->who = 200;
@@ -542,17 +540,16 @@ TEST_F(PhFaceFixture, ATrackerFollowsKnowsAndPublishes) {
 
   // The people it knows are kept in the asset.
   const PhArchive saved =
-      PhReflectionArchive::save(&tracker, tracker.getTypeInfo());
+      PhReflectionArchive::save(&tracker, tracker.typeInfo());
   PhFaceTrackerResource reopened;
-  ASSERT_TRUE(
-      PhReflectionArchive::load(&reopened, reopened.getTypeInfo(), saved));
-  ASSERT_EQ(reopened.getPeople().size(), 1u);
-  EXPECT_EQ(reopened.getPeople()[0], tracker.getPeople()[0]);
-  EXPECT_EQ(reopened.getLandmarks(), "Fake Landmarks");
+  ASSERT_TRUE(PhReflectionArchive::load(&reopened, reopened.typeInfo(), saved));
+  ASSERT_EQ(reopened.people().size(), 1u);
+  EXPECT_EQ(reopened.people()[0], tracker.people()[0]);
+  EXPECT_EQ(reopened.landmarks(), "Fake Landmarks");
 
   tracker.setPersonName("Ann");
   tracker.forget();
-  EXPECT_TRUE(tracker.getPeople().empty());
+  EXPECT_TRUE(tracker.people().empty());
   showing = false;
   shower.join();
   tracker.disable();
@@ -576,7 +573,7 @@ TEST_F(PhFaceFixture, AFaceSensorNodeTellsWhoCameAndWent) {
       return frame && frame->faces.size() == count;
     });
   };
-  ASSERT_TRUE(showUntilSeen(1)) << tracker->getStatus().message;
+  ASSERT_TRUE(showUntilSeen(1)) << tracker->status().message;
   node.process();
   EXPECT_EQ(node.findOutput("count")->value().toDouble(), 1.0);
   const auto rows = node.findOutput("faces")->value().getAs<PhTensor>();

@@ -31,11 +31,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -69,7 +69,7 @@ struct PanoramaSceneFixture {
     keepAlive.push_back(target);
 
     auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Panorama"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Panorama"));
     auto component = std::make_shared<PhPanoramicCameraComponent3d>();
     component->setLayout(layout);
     component->setFaceSize(128);
@@ -81,7 +81,7 @@ struct PanoramaSceneFixture {
     // to show a frame with -- so the scene still needs an ordinary one for the
     // frame that carries this work.
     auto *viewNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("View"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("View"));
     auto view = std::make_shared<PhCameraComponent3d>();
     viewNode->addComponent(view);
     viewNode->transform().setPosition({0.0f, 0.0f, 12.0f});
@@ -106,7 +106,7 @@ struct PanoramaSceneFixture {
     keepAlive.push_back(material);
 
     auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plate"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Plate"));
     node->transform().setPosition(position);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
@@ -198,7 +198,7 @@ TEST_F(PhPanoramicCameraRender, SwitchingFormatBetweenFramesRebuildsTheTarget) {
     fixture.target->setFormat(format);
     auto image = renderPanorama(fixture);
     ASSERT_TRUE(image && image->isValid());
-    EXPECT_EQ(fixture.target->getColorTarget()->format(),
+    EXPECT_EQ(fixture.target->colorTarget()->format(),
               format == PhRenderTextureFormat::RGBA8
                   ? PhGpuTextureFormat::RGBA8
                   : (format == PhRenderTextureFormat::RGBA16F
@@ -218,19 +218,19 @@ TEST_F(PhPanoramicCameraRender, ResizingBetweenFramesRebuildsTheTarget) {
   if (!renderPanorama(fixture))
     GTEST_SKIP() << "offscreen render unavailable";
 
-  PhGpuTexture *before = fixture.target->getColorTarget();
+  PhGpuTexture *before = fixture.target->colorTarget();
   ASSERT_NE(before, nullptr);
   fixture.target->setSize(128, 64);
-  EXPECT_EQ(fixture.target->getWidth(), 128);
+  EXPECT_EQ(fixture.target->width(), 128);
   // Still the one in effect: nothing has synced the new size yet.
-  EXPECT_EQ(fixture.target->getColorTarget()->width(), 256u);
+  EXPECT_EQ(fixture.target->colorTarget()->width(), 256u);
 
   auto image = renderPanorama(fixture);
   ASSERT_TRUE(image && image->isValid());
   EXPECT_EQ(image->width(), 128);
   EXPECT_EQ(image->height(), 64);
-  EXPECT_EQ(fixture.target->getColorTarget()->width(), 128u);
-  EXPECT_EQ(fixture.target->getSceneTarget()->width(), 128u);
+  EXPECT_EQ(fixture.target->colorTarget()->width(), 128u);
+  EXPECT_EQ(fixture.target->sceneTarget()->width(), 128u);
 
   const PhColor back = image->getPixel(64, 32);
   EXPECT_GT(back.r, 0.4f) << "the -Z plate is not at the middle of the image";
@@ -244,18 +244,18 @@ TEST_F(PhPanoramicCameraRender, SamplerSettingsKeepTheTargetAndItsPixels) {
   if (!renderPanorama(fixture))
     GTEST_SKIP() << "offscreen render unavailable";
 
-  PhGpuTexture *color = fixture.target->getColorTarget();
-  PhGpuSampler *linear = fixture.target->getGpuSampler();
+  PhGpuTexture *color = fixture.target->colorTarget();
+  PhGpuSampler *linear = fixture.target->gpuSampler();
   ASSERT_NE(color, nullptr);
   ASSERT_NE(linear, nullptr);
 
-  const PhTextureWrap wrap = fixture.target->getWrapU();
+  const PhTextureWrap wrap = fixture.target->wrapU();
   fixture.target->setMinFilter(PhTextureFilter::Nearest);
   fixture.target->setWrapU(PhTextureWrap::MirroredRepeat);
 
-  EXPECT_EQ(fixture.target->getColorTarget(), color)
+  EXPECT_EQ(fixture.target->colorTarget(), color)
       << "a sampler setting rebuilt the texture";
-  PhGpuSampler *nearest = fixture.target->getGpuSampler();
+  PhGpuSampler *nearest = fixture.target->gpuSampler();
   ASSERT_NE(nearest, nullptr);
   EXPECT_NE(nearest, linear);
 
@@ -268,7 +268,7 @@ TEST_F(PhPanoramicCameraRender, SamplerSettingsKeepTheTargetAndItsPixels) {
   // Going back hands out the sampler from before, not yet another one.
   fixture.target->setMinFilter(PhTextureFilter::Linear);
   fixture.target->setWrapU(wrap);
-  EXPECT_EQ(fixture.target->getGpuSampler(), linear);
+  EXPECT_EQ(fixture.target->gpuSampler(), linear);
 }
 
 // Domemaster puts the zenith at the centre and the horizon at the rim, and
@@ -374,7 +374,7 @@ TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
   auto material = std::make_shared<PhUnlitMaterial3dResource>();
   material->setBaseColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
   auto *target =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Target"));
+      scene.rootNode()->addChild(std::make_unique<PhNode3d>("Target"));
   // Ahead and to the right, facing -z, and up a little: looking along -z with y
   // up, the right hand is -x.
   const PhVector3f where(-2.0f, 1.0f, -4.0f);
@@ -389,8 +389,7 @@ TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
 
   // A plain camera, as the anchor.
   {
-    auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+    auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
     node->transform().lookAt(PhVector3f(0.0f, 0.0f, -1.0f));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({320, 180});
@@ -415,7 +414,7 @@ TEST_F(PhPanoramicCameraRender, EveryLayoutHasTheWorldTheRightWayRound) {
   }
 
   auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Panorama"));
+      scene.rootNode()->addChild(std::make_unique<PhNode3d>("Panorama"));
   auto panorama = std::make_shared<PhPanoramicCameraComponent3d>();
   auto *raw = panorama.get();
   node->addComponent(std::move(panorama));

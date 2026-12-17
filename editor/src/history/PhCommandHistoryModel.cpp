@@ -72,21 +72,21 @@ void PhCommandHistoryModel::navigateTo(int index) {
     return;
 
   const int target = index + 1; // cursor past last applied entry
-  while (static_cast<int>(_cs->getCursorPosition()) > target && _cs->canUndo())
+  while (static_cast<int>(_cs->cursorPosition()) > target && _cs->canUndo())
     _cs->undo();
-  while (static_cast<int>(_cs->getCursorPosition()) < target && _cs->canRedo())
+  while (static_cast<int>(_cs->cursorPosition()) < target && _cs->canRedo())
     _cs->redo();
 }
 
 void PhCommandHistoryModel::refresh() {
   beginResetModel();
   if (_cs) {
-    const auto names = _cs->getHistoryNames();
+    const auto names = _cs->historyNames();
     _names.clear();
     _names.reserve(static_cast<qsizetype>(names.size()));
     for (const auto &n : names)
       _names.append(QString::fromStdString(n));
-    _cursor = static_cast<int>(_cs->getCursorPosition());
+    _cursor = static_cast<int>(_cs->cursorPosition());
   } else {
     _names.clear();
     _cursor = 0;

@@ -21,7 +21,7 @@ TEST(PhVariantTest, BoolType) {
   PhVariant prop(true);
   EXPECT_TRUE(prop.isBool());
   EXPECT_TRUE(prop.getValue<bool>());
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::BOOL);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::BOOL);
 
   prop.setValue(false);
   EXPECT_FALSE(prop.getValue<bool>());
@@ -31,7 +31,7 @@ TEST(PhVariantTest, Int8Type) {
   PhVariant prop(int8_t(127));
   EXPECT_TRUE(prop.isInt8());
   EXPECT_EQ(prop.getValue<int8_t>(), 127);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INT8);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::INT8);
 
   prop.setValue(int8_t(-128));
   EXPECT_EQ(prop.getValue<int8_t>(), -128);
@@ -41,14 +41,14 @@ TEST(PhVariantTest, Int16Type) {
   PhVariant prop(int16_t(32767));
   EXPECT_TRUE(prop.isInt16());
   EXPECT_EQ(prop.getValue<int16_t>(), 32767);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INT16);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::INT16);
 }
 
 TEST(PhVariantTest, Int32Type) {
   PhVariant prop(int32_t(42));
   EXPECT_TRUE(prop.isInt32());
   EXPECT_EQ(prop.getValue<int32_t>(), 42);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INT32);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::INT32);
 
   prop.setValue(int32_t(100));
   EXPECT_EQ(prop.getValue<int32_t>(), 100);
@@ -58,56 +58,56 @@ TEST(PhVariantTest, Int64Type) {
   PhVariant prop(int64_t(9223372036854775807LL));
   EXPECT_TRUE(prop.isInt64());
   EXPECT_EQ(prop.getValue<int64_t>(), 9223372036854775807LL);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INT64);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::INT64);
 }
 
 TEST(PhVariantTest, UInt8Type) {
   PhVariant prop(uint8_t(255));
   EXPECT_TRUE(prop.isUInt8());
   EXPECT_EQ(prop.getValue<uint8_t>(), 255);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::UINT8);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::UINT8);
 }
 
 TEST(PhVariantTest, UInt16Type) {
   PhVariant prop(uint16_t(65535));
   EXPECT_TRUE(prop.isUInt16());
   EXPECT_EQ(prop.getValue<uint16_t>(), 65535);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::UINT16);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::UINT16);
 }
 
 TEST(PhVariantTest, UInt32Type) {
   PhVariant prop(uint32_t(4294967295));
   EXPECT_TRUE(prop.isUInt32());
   EXPECT_EQ(prop.getValue<uint32_t>(), 4294967295);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::UINT32);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::UINT32);
 }
 
 TEST(PhVariantTest, UInt64Type) {
   PhVariant prop(uint64_t(18446744073709551615ULL));
   EXPECT_TRUE(prop.isUInt64());
   EXPECT_EQ(prop.getValue<uint64_t>(), 18446744073709551615ULL);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::UINT64);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::UINT64);
 }
 
 TEST(PhVariantTest, FloatType) {
   PhVariant prop(3.14f);
   EXPECT_TRUE(prop.isFloat());
   EXPECT_FLOAT_EQ(prop.getValue<float>(), 3.14f);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::FLOAT);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::FLOAT);
 }
 
 TEST(PhVariantTest, DoubleType) {
   PhVariant prop(3.14159265359);
   EXPECT_TRUE(prop.isDouble());
   EXPECT_DOUBLE_EQ(prop.getValue<double>(), 3.14159265359);
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::DOUBLE);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::DOUBLE);
 }
 
 TEST(PhVariantTest, StringType) {
   PhVariant prop(std::string("Hello, World!"));
   EXPECT_TRUE(prop.isString());
   EXPECT_EQ(prop.getValue<std::string>(), "Hello, World!");
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::STRING);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::STRING);
 
   PhVariant prop2("Test String");
   EXPECT_TRUE(prop2.isString());
@@ -118,9 +118,9 @@ TEST(PhVariantTest, SharedPtrType) {
   auto obj = std::make_shared<TestObject>(TestObject{123});
   PhVariant prop(obj);
   EXPECT_TRUE(prop.isObjectRef());
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::OBJECT_SHARED);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::OBJECT_SHARED);
 
-  auto base = prop.getObjectRef();
+  auto base = prop.objectRef();
   EXPECT_NE(base, nullptr);
 
   auto derived = prop.getAs<TestObject>();
@@ -145,38 +145,36 @@ TEST(PhVariantTest, GenericObjectHolder) {
 }
 
 TEST(PhVariantTest, GetTypeIndex) {
-  EXPECT_EQ(PhVariant(true).getTypeIndex(), std::type_index(typeid(bool)));
-  EXPECT_EQ(PhVariant(int8_t(1)).getTypeIndex(),
-            std::type_index(typeid(int8_t)));
-  EXPECT_EQ(PhVariant(int16_t(1)).getTypeIndex(),
+  EXPECT_EQ(PhVariant(true).typeIndex(), std::type_index(typeid(bool)));
+  EXPECT_EQ(PhVariant(int8_t(1)).typeIndex(), std::type_index(typeid(int8_t)));
+  EXPECT_EQ(PhVariant(int16_t(1)).typeIndex(),
             std::type_index(typeid(int16_t)));
-  EXPECT_EQ(PhVariant(int32_t(123)).getTypeIndex(),
+  EXPECT_EQ(PhVariant(int32_t(123)).typeIndex(),
             std::type_index(typeid(int32_t)));
-  EXPECT_EQ(PhVariant(int64_t(123)).getTypeIndex(),
+  EXPECT_EQ(PhVariant(int64_t(123)).typeIndex(),
             std::type_index(typeid(int64_t)));
-  EXPECT_EQ(PhVariant(uint8_t(1)).getTypeIndex(),
+  EXPECT_EQ(PhVariant(uint8_t(1)).typeIndex(),
             std::type_index(typeid(uint8_t)));
-  EXPECT_EQ(PhVariant(uint16_t(1)).getTypeIndex(),
+  EXPECT_EQ(PhVariant(uint16_t(1)).typeIndex(),
             std::type_index(typeid(uint16_t)));
-  EXPECT_EQ(PhVariant(uint32_t(123)).getTypeIndex(),
+  EXPECT_EQ(PhVariant(uint32_t(123)).typeIndex(),
             std::type_index(typeid(uint32_t)));
-  EXPECT_EQ(PhVariant(uint64_t(123)).getTypeIndex(),
+  EXPECT_EQ(PhVariant(uint64_t(123)).typeIndex(),
             std::type_index(typeid(uint64_t)));
-  EXPECT_EQ(PhVariant(3.14f).getTypeIndex(), std::type_index(typeid(float)));
-  EXPECT_EQ(PhVariant(3.14).getTypeIndex(), std::type_index(typeid(double)));
-  EXPECT_EQ(PhVariant(std::string("test")).getTypeIndex(),
+  EXPECT_EQ(PhVariant(3.14f).typeIndex(), std::type_index(typeid(float)));
+  EXPECT_EQ(PhVariant(3.14).typeIndex(), std::type_index(typeid(double)));
+  EXPECT_EQ(PhVariant(std::string("test")).typeIndex(),
             std::type_index(typeid(std::string)));
 
   auto obj = std::make_shared<TestObject>();
-  EXPECT_EQ(PhVariant(obj).getTypeIndex(), std::type_index(typeid(TestObject)));
+  EXPECT_EQ(PhVariant(obj).typeIndex(), std::type_index(typeid(TestObject)));
 
   auto another_obj = std::make_shared<AnotherObject>();
-  EXPECT_EQ(PhVariant(another_obj).getTypeIndex(),
+  EXPECT_EQ(PhVariant(another_obj).typeIndex(),
             std::type_index(typeid(AnotherObject)));
 
-  EXPECT_EQ(PhVariant().getTypeIndex(),
-            std::type_index(typeid(std::monostate)));
-  EXPECT_EQ(PhVariant(nullptr).getTypeIndex(),
+  EXPECT_EQ(PhVariant().typeIndex(), std::type_index(typeid(std::monostate)));
+  EXPECT_EQ(PhVariant(nullptr).typeIndex(),
             std::type_index(typeid(std::nullptr_t)));
 }
 
@@ -184,7 +182,7 @@ TEST(PhVariantTest, InvalidStateTest) {
   PhVariant prop;
   EXPECT_FALSE(prop.isValid());
   EXPECT_FALSE(prop.isNull());
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::INVALID);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::INVALID);
   EXPECT_EQ(prop.toString(), "[invalid]");
   EXPECT_THROW(prop.getValue<int32_t>(), std::bad_variant_access);
 }
@@ -193,7 +191,7 @@ TEST(PhVariantTest, NullStateTest) {
   PhVariant prop(nullptr);
   EXPECT_TRUE(prop.isValid());
   EXPECT_TRUE(prop.isNull());
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::NULLPTR);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::NULLPTR);
   EXPECT_EQ(prop.toString(), "[null]");
   EXPECT_TRUE(prop == nullptr);
 
@@ -258,7 +256,7 @@ TEST(PhVariantTest, NamedConversions) {
 
   auto obj = std::make_shared<TestObject>(TestObject{999});
   PhVariant objProp(obj);
-  std::shared_ptr<void> objValue = objProp.getObjectRef();
+  std::shared_ptr<void> objValue = objProp.objectRef();
   ASSERT_NE(objValue, nullptr);
   auto derived = std::static_pointer_cast<TestObject>(objValue);
   EXPECT_EQ(derived->id, 999);
@@ -561,7 +559,7 @@ TEST(PhVariantTest, RawPointerType) {
 
   EXPECT_TRUE(prop.isValid());
   EXPECT_TRUE(prop.isRawRef());
-  EXPECT_EQ(prop.getValueType(), PhVariant::ValueType::OBJECT_RAW);
+  EXPECT_EQ(prop.valueType(), PhVariant::ValueType::OBJECT_RAW);
   EXPECT_TRUE(prop.holdsType<std::vector<int>>());
 
   // Get reference and verify contents
@@ -617,17 +615,17 @@ TEST(PhVariantTest, RawPointerGetRawPtr) {
   std::vector<int> vec = {1, 2, 3};
   PhVariant prop = PhVariant::fromReference(vec);
 
-  void *rawPtr = prop.getRawPtr();
+  void *rawPtr = prop.rawPtr();
   EXPECT_NE(rawPtr, nullptr);
   EXPECT_EQ(rawPtr, static_cast<void *>(&vec));
 
   // Null variant returns nullptr
   PhVariant nullProp(nullptr);
-  EXPECT_EQ(nullProp.getRawPtr(), nullptr);
+  EXPECT_EQ(nullProp.rawPtr(), nullptr);
 
   // Basic type returns nullptr
   PhVariant intProp(42);
-  EXPECT_EQ(intProp.getRawPtr(), nullptr);
+  EXPECT_EQ(intProp.rawPtr(), nullptr);
 }
 
 TEST(PhVariantTest, RawPointerToString) {
@@ -654,7 +652,7 @@ TEST(PhVariantTest, RawPointerGetTypeIndex) {
   std::vector<int> vec = {1, 2, 3};
   PhVariant prop = PhVariant::fromReference(vec);
 
-  EXPECT_EQ(prop.getTypeIndex(), std::type_index(typeid(std::vector<int>)));
+  EXPECT_EQ(prop.typeIndex(), std::type_index(typeid(std::vector<int>)));
 }
 
 TEST(PhVariantTest, ConstReferenceFromReference) {
@@ -736,6 +734,6 @@ TEST(PhVariantTest, RawPointerLifetimeSafety) {
   // vec is destroyed here - accessing prop would be undefined behavior
   // This test just verifies the variant still holds the pointer
   EXPECT_TRUE(prop.isRawRef());
-  EXPECT_NE(prop.getRawPtr(), nullptr);
+  EXPECT_NE(prop.rawPtr(), nullptr);
   // Note: Actually dereferencing would be UB - don't do it!
 }

@@ -24,9 +24,9 @@ public:
   PhAnimationPlayer &player() { return _player; }
   const PhAnimationPlayer &player() const { return _player; }
 
-  PhAnimationClip getClip() const { return _player.clip(); }
+  PhAnimationClip clip() const { return _player.clip(); }
   void setClip(PhAnimationClip clip) { _player.setClip(std::move(clip)); }
-  std::vector<PhAnimationBinding> getBindings() const {
+  std::vector<PhAnimationBinding> bindings() const {
     return _player.bindings();
   }
   void setBindings(std::vector<PhAnimationBinding> bindings) {

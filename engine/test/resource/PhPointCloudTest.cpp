@@ -103,7 +103,7 @@ TEST(PhPointCloudCodecs, PlyAndPcdRoundTripWithoutAPlugin) {
     const auto path = (codecDir() / (std::string("round.") + ext)).string();
     ASSERT_TRUE(codec->encode(path, cloud));
     const PhPointCloud back = decodeFile(path);
-    ASSERT_EQ(back.getPointCount(), 2u);
+    ASSERT_EQ(back.pointCount(), 2u);
     EXPECT_TRUE(back.isPacked());
     EXPECT_FLOAT_EQ(positionOf(back, 1).z(), 4.0f);
     EXPECT_NEAR(colorOf(back, 1).g, 1.0f, 1e-3f);
@@ -129,7 +129,7 @@ TEST(PhPointCloudCodecs, ReadsAsciiPlyAndSkipsFaces) {
       "0 0 0 1 255 0 0\r\n1 0 0 1 0 255 0\r\n0 1 +2.5e0 1 0 0 255\r\n"
       "3 0 1 2\r\n");
   const PhPointCloud cloud = decodeFile(path);
-  ASSERT_EQ(cloud.getPointCount(), 3u);
+  ASSERT_EQ(cloud.pointCount(), 3u);
   EXPECT_FLOAT_EQ(positionOf(cloud, 2).z(), 2.5f);
   EXPECT_NEAR(colorOf(cloud, 2).b, 1.0f, 1e-3f);
   EXPECT_NEAR(colorOf(cloud, 2).r, 0.0f, 1e-3f);
@@ -151,7 +151,7 @@ TEST(PhPointCloudCodecs, ReadsBigEndianPlyWithAFaceBeforeTheVertices) {
       "property float x\nproperty float y\nproperty float z\nend_header\n" +
           body);
   const PhPointCloud cloud = decodeFile(path);
-  ASSERT_EQ(cloud.getPointCount(), 1u);
+  ASSERT_EQ(cloud.pointCount(), 1u);
   EXPECT_FLOAT_EQ(positionOf(cloud, 0).x(), 1.0f);
   EXPECT_FLOAT_EQ(positionOf(cloud, 0).z(), 3.0f);
 }
@@ -167,7 +167,7 @@ TEST(PhPointCloudCodecs, ReadsAsciiPcdDroppingHoles) {
       "1 2 3 0 0 1 16711680"
       "\nnan nan nan 0 0 1 0\n4 5 6 0 0 1 0\nnan nan nan 0 0 1 0\n");
   const PhPointCloud cloud = decodeFile(path);
-  ASSERT_EQ(cloud.getPointCount(), 2u);
+  ASSERT_EQ(cloud.pointCount(), 2u);
   EXPECT_FLOAT_EQ(positionOf(cloud, 1).y(), 5.0f);
   EXPECT_NEAR(colorOf(cloud, 0).r, 1.0f, 1e-3f);
 }
@@ -191,7 +191,7 @@ TEST(PhPointCloudCodecs, ReadsCompressedPcd) {
       "WIDTH 2\nHEIGHT 1\nPOINTS 2\nDATA binary_compressed\n" +
           sizes + lzf);
   const PhPointCloud cloud = decodeFile(path);
-  ASSERT_EQ(cloud.getPointCount(), 2u);
+  ASSERT_EQ(cloud.pointCount(), 2u);
   EXPECT_FLOAT_EQ(positionOf(cloud, 1).x(), 1.0f);
   EXPECT_FLOAT_EQ(positionOf(cloud, 0).y(), 2.0f);
   EXPECT_FLOAT_EQ(positionOf(cloud, 1).z(), 5.0f);
@@ -207,17 +207,17 @@ TEST(PhPointCloudTest, SetPointsBuildsStandardSchemaAndBounds) {
   });
 
   EXPECT_TRUE(cloud.isValid());
-  EXPECT_EQ(cloud.getFrameId(), "sensor");
-  EXPECT_EQ(cloud.getTimestampNs(), 123u);
-  EXPECT_EQ(cloud.getPointCount(), 2u);
+  EXPECT_EQ(cloud.frameId(), "sensor");
+  EXPECT_EQ(cloud.timestampNs(), 123u);
+  EXPECT_EQ(cloud.pointCount(), 2u);
   // The packed layout, which is also what the renderer draws.
-  EXPECT_EQ(cloud.getPointStride(), 20u);
+  EXPECT_EQ(cloud.pointStride(), 20u);
   EXPECT_TRUE(cloud.isPacked());
   EXPECT_TRUE(cloud.hasAttribute("position"));
   EXPECT_TRUE(cloud.hasAttribute("color"));
   EXPECT_TRUE(cloud.hasAttribute("intensity"));
 
-  const PhAABB &bounds = cloud.getBounds();
+  const PhAABB &bounds = cloud.bounds();
   ASSERT_TRUE(bounds.isValid());
   EXPECT_FLOAT_EQ(bounds.min.x(), -1.0f);
   EXPECT_FLOAT_EQ(bounds.min.y(), 2.0f);
@@ -246,16 +246,16 @@ TEST(PhPointCloudResourceTest, SetPointCloudUpdatesCountAndDirtyState) {
   });
 
   PhPointCloudResource resource;
-  EXPECT_EQ(resource.getPointCount(), 0u);
+  EXPECT_EQ(resource.pointCount(), 0u);
   EXPECT_FALSE(resource.isDirty());
 
   resource.setPointCloud(std::move(cloud));
 
-  EXPECT_EQ(resource.getPointCount(), 3u);
+  EXPECT_EQ(resource.pointCount(), 3u);
   EXPECT_TRUE(resource.isDirty());
   EXPECT_FALSE(resource.isGpuReady());
-  ASSERT_TRUE(resource.getLocalBounds().isValid());
-  EXPECT_FLOAT_EQ(resource.getLocalBounds().max.y(), 1.0f);
+  ASSERT_TRUE(resource.localBounds().isValid());
+  EXPECT_FLOAT_EQ(resource.localBounds().max.y(), 1.0f);
 }
 
 TEST(PhPointCloudResourceTest, LoadsAndSavesThroughCodecRegistry) {
@@ -268,9 +268,9 @@ TEST(PhPointCloudResourceTest, LoadsAndSavesThroughCodecRegistry) {
   ASSERT_TRUE(resource.loadSource("sensor.fakepc"));
   resource.load();
 
-  EXPECT_EQ(resource.getPointCount(), 2u);
-  EXPECT_TRUE(resource.getLocalBounds().isValid());
-  EXPECT_FLOAT_EQ(resource.getLocalBounds().max.y(), 3.0f);
+  EXPECT_EQ(resource.pointCount(), 2u);
+  EXPECT_TRUE(resource.localBounds().isValid());
+  EXPECT_FLOAT_EQ(resource.localBounds().max.y(), 3.0f);
   EXPECT_TRUE(resource.saveSource("out.fakepc"));
 
   registry.remove(FakePointCloudCodec::CodecName);
@@ -286,15 +286,15 @@ TEST(PhPointCloudRendererComponent3dTest,
   PhPointCloudRendererComponent3d renderer;
   renderer.setPointCloud(resource);
 
-  EXPECT_EQ(resource->getEnableCount(), 0);
+  EXPECT_EQ(resource->enableCount(), 0);
 
   renderer.loadNode();
-  EXPECT_EQ(resource->getEnableCount(), 1);
+  EXPECT_EQ(resource->enableCount(), 1);
   EXPECT_TRUE(resource->isLoaded());
   EXPECT_TRUE(resource->isEnabled());
 
   renderer.unloadNode();
-  EXPECT_EQ(resource->getEnableCount(), 0);
+  EXPECT_EQ(resource->enableCount(), 0);
   EXPECT_TRUE(resource->isLoaded());
   EXPECT_FALSE(resource->isEnabled());
 }

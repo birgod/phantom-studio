@@ -23,7 +23,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 namespace {
@@ -87,20 +87,20 @@ QStringList childDisplays(const PhOutlinerModel &model,
 class PhOutlinerModelTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
 
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 };
 
 TEST_F(PhOutlinerModelTest, AddedNodeAppearsAfterThreadedDirectoryPublish) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "outliner-publish-test";
   auto scene = std::make_shared<SlowDirectoryScene3d>();
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes->getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
@@ -126,12 +126,12 @@ TEST_F(PhOutlinerModelTest, AddedNodeAppearsAfterThreadedDirectoryPublish) {
 
 TEST_F(PhOutlinerModelTest,
        MoveAndReparentReturnPublishedIndexesWithThreadedRuntime) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "outliner-move-publish-test";
   auto scene = std::make_shared<SlowDirectoryScene3d>();
-  auto *root = scene->getRootNode();
+  auto *root = scene->rootNode();
   ASSERT_NE(root, nullptr);
   root->createChild("Parent");
   root->createChild("First");
@@ -139,7 +139,7 @@ TEST_F(PhOutlinerModelTest,
   root->createChild("Third");
 
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes->getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
@@ -172,18 +172,18 @@ TEST_F(PhOutlinerModelTest,
 
 TEST_F(PhOutlinerModelTest,
        ReparentAndUnparentAdjacentSiblingRefreshHierarchy) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "outliner-adjacent-reparent-test";
   auto scene = std::make_shared<SlowDirectoryScene3d>();
-  auto *root = scene->getRootNode();
+  auto *root = scene->rootNode();
   ASSERT_NE(root, nullptr);
   root->createChild("Parent");
   root->createChild("Child");
 
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes->getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
@@ -218,12 +218,12 @@ TEST_F(PhOutlinerModelTest,
 }
 
 TEST_F(PhOutlinerModelTest, StableKeyResolvesCurrentIndexAfterTreeReset) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "outliner-stable-drag-test";
   auto scene = std::make_shared<SlowDirectoryScene3d>();
-  scene->getRootNode()->createChild("Dragged");
+  scene->rootNode()->createChild("Dragged");
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
 
   PhOutlinerModel model;
@@ -248,7 +248,7 @@ TEST_F(PhOutlinerModelTest, StableKeyResolvesCurrentIndexAfterTreeReset) {
 }
 
 TEST_F(PhOutlinerModelTest, SelectingCurrentItemActivatesItAgain) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "outliner-reactivate-selection-test";
@@ -280,9 +280,9 @@ TEST_F(PhOutlinerModelTest, SelectingCurrentItemActivatesItAgain) {
 // A non-threaded runtime: the outliner's synchronous edits run on the spot.
 struct SetScene {
   explicit SetScene(const char *name) : name(name) {
-    scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     scene = std::make_shared<PhScene3d>();
-    auto *root = scene->getRootNode();
+    auto *root = scene->rootNode();
     for (const char *child : {"Parent", "A", "B", "C", "D"})
       root->createChild(child);
     scenes->registerScene(name, scene);
@@ -296,10 +296,10 @@ struct SetScene {
     return findChildIndex(model, sceneIndex, display);
   }
   std::string id(const QString &display) const {
-    for (size_t i = 0; i < scene->getRootNode()->getChildCount(); ++i) {
-      auto *child = scene->getRootNode()->getChild(i);
-      if (QString::fromStdString(child->getName()) == display)
-        return child->getId();
+    for (size_t i = 0; i < scene->rootNode()->childCount(); ++i) {
+      auto *child = scene->rootNode()->getChild(i);
+      if (QString::fromStdString(child->name()) == display)
+        return child->id();
     }
     return {};
   }

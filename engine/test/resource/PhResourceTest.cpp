@@ -80,11 +80,11 @@ void writeText(const std::filesystem::path &path, const std::string &text) {
 // so the language tests need a registered one.
 class TestScriptLanguage : public PhScriptingLanguage {
 public:
-  const std::string &getName() override {
+  const std::string &name() override {
     static const std::string name = "resource-test-lang";
     return name;
   }
-  const std::string &getExtension() override {
+  const std::string &extension() override {
     static const std::string extension = ".tscript";
     return extension;
   }
@@ -96,14 +96,14 @@ public:
 class PhScriptResourceLanguageTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    if (!PhEngine::getInstance().initialize())
+    if (!PhEngine::instance().initialize())
       FAIL() << "Failed to initialize PhEngine";
   }
 
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    server = PhEngine::instance().findSubsystem<PhScriptingServer>();
     ASSERT_NE(server, nullptr);
     language = std::make_shared<TestScriptLanguage>();
     server->registerLanguage(language);
@@ -111,7 +111,7 @@ protected:
 
   void TearDown() override {
     if (server)
-      server->unregisterLanguage(language->getName());
+      server->unregisterLanguage(language->name());
     language.reset();
   }
 
@@ -157,20 +157,20 @@ PH_REGISTRATION {
 TEST(PhRenderTextureTest, DefaultsToTransparentClearColor) {
   PhRenderTextureResource texture;
 
-  EXPECT_EQ(texture.getClearColor(), PhColor::Transparent);
+  EXPECT_EQ(texture.clearColor(), PhColor::Transparent);
 
   const PhColor opaqueColor{0.1f, 0.2f, 0.3f, 1.0f};
   texture.setClearColor(opaqueColor);
-  EXPECT_EQ(texture.getClearColor(), opaqueColor);
+  EXPECT_EQ(texture.clearColor(), opaqueColor);
 }
 
 TEST(PhRenderTextureTest, DefaultsToEightBitFormat) {
   PhRenderTextureResource texture;
 
-  EXPECT_EQ(texture.getFormat(), PhRenderTextureFormat::RGBA8);
+  EXPECT_EQ(texture.format(), PhRenderTextureFormat::RGBA8);
 
   texture.setFormat(PhRenderTextureFormat::RGBA16F);
-  EXPECT_EQ(texture.getFormat(), PhRenderTextureFormat::RGBA16F);
+  EXPECT_EQ(texture.format(), PhRenderTextureFormat::RGBA16F);
 }
 
 // Off unless asked for: a chain costs memory and a pass per frame, and most
@@ -178,10 +178,10 @@ TEST(PhRenderTextureTest, DefaultsToEightBitFormat) {
 TEST(PhRenderTextureTest, MipmapsAreOffByDefault) {
   PhRenderTextureResource texture;
 
-  EXPECT_FALSE(texture.getMipmaps());
+  EXPECT_FALSE(texture.mipmaps());
 
   texture.setMipmaps(true);
-  EXPECT_TRUE(texture.getMipmaps());
+  EXPECT_TRUE(texture.mipmaps());
 }
 
 TEST(PhTextureResourceTest, AnisotropicFilteringIsOffByDefaultAndNotifies) {
@@ -191,9 +191,9 @@ TEST(PhTextureResourceTest, AnisotropicFilteringIsOffByDefaultAndNotifies) {
     changed.push_back(event.propertyPath);
   });
 
-  EXPECT_FALSE(texture.getAnisotropicFiltering());
+  EXPECT_FALSE(texture.anisotropicFiltering());
   texture.setAnisotropicFiltering(true);
-  EXPECT_TRUE(texture.getAnisotropicFiltering());
+  EXPECT_TRUE(texture.anisotropicFiltering());
   EXPECT_NE(std::find(changed.begin(), changed.end(), "anisotropicFiltering"),
             changed.end());
 }
@@ -294,8 +294,8 @@ std::shared_ptr<T> createInBackground(PhResourceServer &server,
 TEST(PhResourceTest, InitialState) {
   TestResource r;
   EXPECT_FALSE(r.isDirty());
-  EXPECT_EQ(r.getVersion(), 0u);
-  EXPECT_FALSE(r.getId().empty());
+  EXPECT_EQ(r.version(), 0u);
+  EXPECT_FALSE(r.id().empty());
   EXPECT_FALSE(r.isLoaded());
   EXPECT_FALSE(r.isEnabled());
 }
@@ -312,15 +312,15 @@ TEST(PhResourceTest, DirtyTracking) {
 TEST(PhResourceTest, VersionIncrement) {
   TestResource r;
   r.incrementVersion();
-  EXPECT_EQ(r.getVersion(), 1u);
+  EXPECT_EQ(r.version(), 1u);
   r.incrementVersion();
-  EXPECT_EQ(r.getVersion(), 2u);
+  EXPECT_EQ(r.version(), 2u);
 }
 
 TEST(PhResourceTest, Id) {
   TestResource r;
   r.setId("test-id-1234");
-  EXPECT_EQ(r.getId(), "test-id-1234");
+  EXPECT_EQ(r.id(), "test-id-1234");
 }
 
 TEST(PhResourceTest, LoadUnloadCallbacksRunOnce) {
@@ -347,34 +347,34 @@ TEST(PhResourceTest, EnableDisableCallbacksUseReferenceCount) {
   TestResource r;
 
   EXPECT_FALSE(r.isEnabled());
-  EXPECT_EQ(r.getEnableCount(), 0);
+  EXPECT_EQ(r.enableCount(), 0);
 
   r.enable();
   EXPECT_TRUE(r.isLoaded());
   EXPECT_TRUE(r.isEnabled());
-  EXPECT_EQ(r.getEnableCount(), 1);
+  EXPECT_EQ(r.enableCount(), 1);
   EXPECT_EQ(r.loadCallCount, 1);
   EXPECT_EQ(r.enableCallCount, 1);
 
   r.enable();
   EXPECT_TRUE(r.isEnabled());
-  EXPECT_EQ(r.getEnableCount(), 2);
+  EXPECT_EQ(r.enableCount(), 2);
   EXPECT_EQ(r.enableCallCount, 1);
 
   r.disable();
   EXPECT_TRUE(r.isEnabled());
-  EXPECT_EQ(r.getEnableCount(), 1);
+  EXPECT_EQ(r.enableCount(), 1);
   EXPECT_EQ(r.disableCallCount, 0);
 
   r.disable();
   EXPECT_FALSE(r.isEnabled());
   EXPECT_TRUE(r.isLoaded());
-  EXPECT_EQ(r.getEnableCount(), 0);
+  EXPECT_EQ(r.enableCount(), 0);
   EXPECT_EQ(r.disableCallCount, 1);
 
   r.disable();
   EXPECT_FALSE(r.isEnabled());
-  EXPECT_EQ(r.getEnableCount(), 0);
+  EXPECT_EQ(r.enableCount(), 0);
   EXPECT_EQ(r.disableCallCount, 1);
 }
 
@@ -383,7 +383,7 @@ TEST(PhResourceTest, UnloadDisablesBeforeUnloadCallback) {
 
   r.enable();
   r.enable();
-  EXPECT_EQ(r.getEnableCount(), 2);
+  EXPECT_EQ(r.enableCount(), 2);
 
   r.unload();
   EXPECT_FALSE(r.isLoaded());
@@ -397,8 +397,8 @@ TEST(PhResourceTest, ReloadRefreshesWhilePreservingResidency) {
 
   r.enable();
   EXPECT_EQ(r.loadCallCount, 1);
-  EXPECT_EQ(r.getEnableCount(), 1);
-  const uint64_t version = r.getVersion();
+  EXPECT_EQ(r.enableCount(), 1);
+  const uint64_t version = r.version();
 
   r.reload();
 
@@ -407,8 +407,8 @@ TEST(PhResourceTest, ReloadRefreshesWhilePreservingResidency) {
   EXPECT_EQ(r.unloadCallCount, 1);
   EXPECT_EQ(r.loadCallCount, 2);
   EXPECT_TRUE(r.isLoaded());
-  EXPECT_EQ(r.getEnableCount(), 1);
-  EXPECT_EQ(r.getVersion(), version + 1);
+  EXPECT_EQ(r.enableCount(), 1);
+  EXPECT_EQ(r.version(), version + 1);
   EXPECT_TRUE(r.isDirty());
 }
 
@@ -420,7 +420,7 @@ TEST(PhResourceTest, ReloadIsNoOpWhenNotLoaded) {
   EXPECT_FALSE(r.isLoaded());
   EXPECT_EQ(r.loadCallCount, 0);
   EXPECT_EQ(r.unloadCallCount, 0);
-  EXPECT_EQ(r.getVersion(), 0u);
+  EXPECT_EQ(r.version(), 0u);
 }
 
 TEST(PhScriptResourceTest, InlineCodeUpdatesSizeAndDirtyState) {
@@ -443,7 +443,7 @@ TEST_F(PhScriptResourceLanguageTest, NewScriptAssetIsBackedByARealFile) {
       std::filesystem::temp_directory_path() / "PhantomScriptFileAsset";
   const auto assets = root / "assets";
   const auto assetPath = assets / "Spinner.asset";
-  const std::string extension = language->getExtension();
+  const std::string extension = language->extension();
 
   std::filesystem::remove_all(root);
   std::filesystem::create_directories(assets);
@@ -508,9 +508,8 @@ TEST_F(PhScriptResourceLanguageTest, ScriptResourceCanBeCreatedAndPersisted) {
             types.end());
 
   // Named, because the engine's own languages are loaded too.
-  ASSERT_TRUE(assetServer.createAsset("ScriptResource",
-                                      PhFilePath::toUtf8(assetPath),
-                                      language->getExtension()));
+  ASSERT_TRUE(assetServer.createAsset(
+      "ScriptResource", PhFilePath::toUtf8(assetPath), language->extension()));
   const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->typeName, "ScriptResource");
@@ -547,7 +546,7 @@ TEST_F(PhScriptResourceLanguageTest, LoadSourceReadsTextAndInfersLanguage) {
 
   PhScriptResource script;
   EXPECT_TRUE(script.loadSource(PhFilePath::toUtf8(path)));
-  EXPECT_EQ(script.language(), language->getName());
+  EXPECT_EQ(script.language(), language->name());
 
   script.load();
 
@@ -589,15 +588,15 @@ TEST_F(PhScriptResourceLanguageTest, ReloadRereadsSourceFile) {
   PhScriptResource script;
   script.loadSource(PhFilePath::toUtf8(path));
   script.load();
-  EXPECT_EQ(script.language(), language->getName());
+  EXPECT_EQ(script.language(), language->name());
   EXPECT_EQ(script.text(), "first");
 
   writeText(path, "second");
-  const uint64_t version = script.getVersion();
+  const uint64_t version = script.version();
   script.reload();
 
   EXPECT_EQ(script.text(), "second");
-  EXPECT_EQ(script.getVersion(), version + 1);
+  EXPECT_EQ(script.version(), version + 1);
   EXPECT_TRUE(script.isDirty());
 
   std::filesystem::remove(path);
@@ -612,7 +611,7 @@ TEST_F(PhScriptResourceLanguageTest, SaveSourceWritesTextAndClearsDirty) {
   ASSERT_TRUE(script.saveSource(PhFilePath::toUtf8(path)));
   // Resolved: under the project the path is stored as project://.
   EXPECT_EQ(PhFilePath::resolve(script.sourcePath()), path);
-  EXPECT_EQ(script.language(), language->getName());
+  EXPECT_EQ(script.language(), language->name());
   EXPECT_FALSE(script.isDirty());
 
   PhFile file(PhFilePath::toUtf8(path));
@@ -666,12 +665,12 @@ TEST(PhTextResourceTest, ReloadRereadsSourceFile) {
   EXPECT_EQ(text.text(), "first");
 
   writeText(path, "second\nthird");
-  const uint64_t version = text.getVersion();
+  const uint64_t version = text.version();
   text.reload();
 
   EXPECT_EQ(text.text(), "second\nthird");
   EXPECT_EQ(text.lineCount(), 2u);
-  EXPECT_EQ(text.getVersion(), version + 1);
+  EXPECT_EQ(text.version(), version + 1);
   EXPECT_TRUE(text.isDirty());
 
   std::filesystem::remove(path);
@@ -690,10 +689,10 @@ TEST(PhTextResourceTest, AnEditKeepsWhatWasWrittenAndFollowsANewSource) {
   text.loadSource(PhFilePath::toUtf8(first));
   text.load();
   text.setText("written");
-  const uint64_t version = text.getVersion();
+  const uint64_t version = text.version();
   text.edited();
   EXPECT_EQ(text.text(), "written");
-  EXPECT_EQ(text.getVersion(), version + 1);
+  EXPECT_EQ(text.version(), version + 1);
 
   text.setSourcePath(PhFilePath::toUtf8(second));
   text.edited();
@@ -728,17 +727,17 @@ TEST(PhResourceClaimTest, ActiveSwapTransfersEnableClaim) {
   PhResourceClaim<TestResource> ref(a);
 
   ref.setActive(true);
-  EXPECT_EQ(a->getEnableCount(), 1);
+  EXPECT_EQ(a->enableCount(), 1);
   EXPECT_EQ(a->enableCallCount, 1);
 
   ref.set(b);
-  EXPECT_EQ(a->getEnableCount(), 0);
+  EXPECT_EQ(a->enableCount(), 0);
   EXPECT_EQ(a->disableCallCount, 1);
-  EXPECT_EQ(b->getEnableCount(), 1);
+  EXPECT_EQ(b->enableCount(), 1);
   EXPECT_EQ(b->enableCallCount, 1);
 
   ref.setActive(false);
-  EXPECT_EQ(b->getEnableCount(), 0);
+  EXPECT_EQ(b->enableCount(), 0);
   EXPECT_EQ(b->disableCallCount, 1);
 }
 
@@ -748,12 +747,12 @@ TEST(PhResourceClaimTest, InactiveSwapDoesNotEnableUntilActivated) {
   PhResourceClaim<TestResource> ref(a);
 
   ref.set(b);
-  EXPECT_EQ(a->getEnableCount(), 0);
-  EXPECT_EQ(b->getEnableCount(), 0);
+  EXPECT_EQ(a->enableCount(), 0);
+  EXPECT_EQ(b->enableCount(), 0);
 
   ref.setActive(true);
-  EXPECT_EQ(a->getEnableCount(), 0);
-  EXPECT_EQ(b->getEnableCount(), 1);
+  EXPECT_EQ(a->enableCount(), 0);
+  EXPECT_EQ(b->enableCount(), 1);
 }
 
 TEST(PhMediaTextureTest, AuthoringAndPlayingSettersNotify) {
@@ -849,19 +848,19 @@ TEST(PhImageTextureTest, ReloadReReadsSourceBackedImage) {
   PhImageTextureResource tex;
   tex.setSourcePath(PhFilePath::toUtf8(path));
   tex.load();
-  ASSERT_NE(tex.getImage(), nullptr);
-  EXPECT_EQ(tex.getImage()->width(), 4);
+  ASSERT_NE(tex.image(), nullptr);
+  EXPECT_EQ(tex.image()->width(), 4);
 
   ASSERT_TRUE(PhImage(8, 2, PhImage::Format::RGBA8)
                   .save(PhFilePath::toUtf8(path).c_str()));
   tex.reload();
-  ASSERT_NE(tex.getImage(), nullptr);
-  EXPECT_EQ(tex.getImage()->width(), 8);
+  ASSERT_NE(tex.image(), nullptr);
+  EXPECT_EQ(tex.image()->width(), 8);
 
   std::filesystem::remove(path);
-  const auto kept = tex.getImage();
+  const auto kept = tex.image();
   tex.reload();
-  EXPECT_EQ(tex.getImage(), kept);
+  EXPECT_EQ(tex.image(), kept);
 }
 
 TEST(PhImageTextureTest, ReloadKeepsImageWhenNotSourceBacked) {
@@ -872,7 +871,7 @@ TEST(PhImageTextureTest, ReloadKeepsImageWhenNotSourceBacked) {
 
   // No source to re-read: reloading leaves the in-memory image untouched.
   tex.reload();
-  EXPECT_EQ(tex.getImage(), image);
+  EXPECT_EQ(tex.image(), image);
 }
 
 // ============================================================================
@@ -894,7 +893,7 @@ TEST(PhResourceServerTest, CreateAndCache) {
   auto r2 = server.create<TestResource>("id-foo");
   EXPECT_EQ(r1.get(), r2.get());
 
-  EXPECT_EQ(server.getCacheSize(), 1u);
+  EXPECT_EQ(server.cacheSize(), 1u);
   EXPECT_TRUE(server.isCreated("id-foo"));
 
   server.finalize();
@@ -922,10 +921,10 @@ TEST(PhResourceServerTest, DestroyAll) {
 
   server.create<TestResource>("id-a");
   server.create<TestResource>("id-b");
-  EXPECT_EQ(server.getCacheSize(), 2u);
+  EXPECT_EQ(server.cacheSize(), 2u);
 
   server.destroyAll();
-  EXPECT_EQ(server.getCacheSize(), 0u);
+  EXPECT_EQ(server.cacheSize(), 0u);
 
   server.finalize();
 }
@@ -938,14 +937,14 @@ TEST(PhResourceServerTest, PathResolution) {
   EXPECT_EQ(PhFilePath::resolveString("/abs/path.bin"), "/abs/path.bin");
 }
 
-TEST(PhResourceServerTest, GetCreatedIds) {
+TEST(PhResourceServerTest, CreatedIds) {
   PhResourceServer server;
   server.initialize();
 
   server.create<TestResource>("id-x");
   server.create<TestResource>("id-y");
 
-  auto ids = server.getCreatedIds();
+  auto ids = server.createdIds();
   EXPECT_EQ(ids.size(), 2u);
 
   server.finalize();
@@ -958,7 +957,7 @@ TEST(PhResourceServerTest, SyncCreateSetsReadyState) {
   auto r = server.create<TestResource>("sync-state-id");
   ASSERT_NE(r, nullptr);
   EXPECT_TRUE(r->isLoaded());
-  EXPECT_EQ(r->getStatus(), PhResourceStatus::Ready);
+  EXPECT_EQ(r->status(), PhResourceStatus::Ready);
 
   server.finalize();
 }
@@ -971,7 +970,7 @@ TEST(PhResourceServerTest, CreateByTypeNameConstructsReflectedResource) {
 
   auto text = std::dynamic_pointer_cast<PhTextResource>(resource);
   ASSERT_TRUE(text);
-  EXPECT_EQ(text->getId(), "typed-text");
+  EXPECT_EQ(text->id(), "typed-text");
   EXPECT_TRUE(text->isLoaded());
   EXPECT_TRUE(text->isLoaded());
   EXPECT_EQ(server.getById("typed-text"), text);
@@ -1207,7 +1206,7 @@ TEST(PhResourceServerTest, WaitForLoadsBlocksUntilEveryLoadIsOver) {
 
   ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
 
-  for (const auto &id : server.getCreatedIds())
+  for (const auto &id : server.createdIds())
     EXPECT_TRUE(server.getById(id)->isLoaded()) << id << " not ready";
 
   server.finalize();
@@ -1252,7 +1251,7 @@ TEST(PhResourceServerTest, ARequestedLoadIsToldWhenItIsReady) {
         heardSome.notify_all();
       });
   EXPECT_TRUE(resource->waitLoaded(std::chrono::seconds(5)));
-  EXPECT_EQ(resource->getStatus(), PhResourceStatus::Ready);
+  EXPECT_EQ(resource->status(), PhResourceStatus::Ready);
   {
     // Told just after the waiters wake, from the loading thread: it may still
     // be on its way.
@@ -1290,11 +1289,11 @@ TEST(PhResourceServerTest, ALoadMeetingOneUnderWayWaitsForIt) {
 TEST(PhResourceTest, AFailedLoadSaysWhyAndIsTriedAgain) {
   FlakyResource resource;
   EXPECT_THROW(resource.load(), std::runtime_error);
-  EXPECT_EQ(resource.getStatus(), PhResourceStatus::Failed);
-  EXPECT_EQ(resource.getLoadError(), "the file is not there yet");
+  EXPECT_EQ(resource.status(), PhResourceStatus::Failed);
+  EXPECT_EQ(resource.loadError(), "the file is not there yet");
   resource.load();
-  EXPECT_EQ(resource.getStatus(), PhResourceStatus::Ready);
-  EXPECT_TRUE(resource.getLoadError().empty());
+  EXPECT_EQ(resource.status(), PhResourceStatus::Ready);
+  EXPECT_TRUE(resource.loadError().empty());
 }
 
 // A load from inside the load returns instead of waiting for itself.
@@ -1464,13 +1463,13 @@ TEST(PhResourceContainerTest, ASubresourceCarriesTheNameItWasFiledUnder) {
   auto material = std::make_shared<PhPbrMaterial3dResource>();
   container.addResource("mat:materials/0", "Brushed Steel",
                         "PbrMaterial3dResource", material);
-  EXPECT_EQ(material->getName(), "Brushed Steel");
+  EXPECT_EQ(material->name(), "Brushed Steel");
 
   auto unnamed = std::make_shared<PhPbrMaterial3dResource>();
   unnamed->setName("Kept");
   container.addResource("mat:materials/1", "", "PbrMaterial3dResource",
                         unnamed);
-  EXPECT_EQ(unnamed->getName(), "Kept");
+  EXPECT_EQ(unnamed->name(), "Kept");
 }
 
 // A view keeps the geometry it was taken with, whole: a replacement made after
@@ -1478,10 +1477,10 @@ TEST(PhResourceContainerTest, ASubresourceCarriesTheNameItWasFiledUnder) {
 TEST(PhMesh3dResourceTest, AViewKeepsTheGeometryItWasTakenWith) {
   PhMesh3dResource mesh(PhPrimitiveMesh3d::makeBoxGeometry());
   const PhMesh3dResource::View taken = mesh.view();
-  const uint32_t before = taken.mesh().getVertexCount();
+  const uint32_t before = taken.mesh().vertexCount();
   mesh.setMesh(PhPrimitiveMesh3d::makeSphereGeometry());
-  EXPECT_EQ(taken.mesh().getVertexCount(), before);
-  EXPECT_NE(mesh.view().mesh().getVertexCount(), before);
+  EXPECT_EQ(taken.mesh().vertexCount(), before);
+  EXPECT_NE(mesh.view().mesh().vertexCount(), before);
 }
 
 // What a draw reads from one view agrees with itself however often another
@@ -1498,8 +1497,8 @@ TEST(PhMesh3dResourceTest, AViewNeverMixesTwoGeometries) {
   for (int i = 0; i < 20000; ++i) {
     const PhMesh3dResource::View view = mesh.view();
     const PhMesh3d &geometry = view.mesh();
-    if (geometry.getVertexData().size() !=
-        geometry.getVertexCount() * sizeof(PhMesh3d::Vertex))
+    if (geometry.vertexData().size() !=
+        geometry.vertexCount() * sizeof(PhMesh3d::Vertex))
       ++mixed;
   }
   stop = true;
@@ -1585,7 +1584,7 @@ TEST(PhResourceReleaseTest, OnlyWhatNothingHoldsIsLetGoAndItIsReadAgain) {
   EXPECT_FALSE(r.releaseIfUnused()) << "held: a scene draws it";
   r.disable();
   EXPECT_TRUE(r.releaseIfUnused());
-  EXPECT_EQ(r.getStatus(), PhResourceStatus::Unloaded);
+  EXPECT_EQ(r.status(), PhResourceStatus::Unloaded);
   EXPECT_EQ(r.unloadCallCount, 1);
   EXPECT_FALSE(r.releaseIfUnused()) << "nothing left to let go";
 
@@ -1675,16 +1674,16 @@ TEST(PhResourceReleaseTest, APictureFromItsFileIsLetGoAndReadAgain) {
   PhImageTextureResource texture;
   texture.loadSource(PhFilePath::toUtf8(file));
   texture.load();
-  ASSERT_NE(texture.getImage(), nullptr);
+  ASSERT_NE(texture.image(), nullptr);
   EXPECT_GT(texture.contentBytes(), 0u);
   EXPECT_TRUE(texture.canReleaseContent());
   EXPECT_TRUE(texture.releaseIfUnused());
-  EXPECT_EQ(texture.getImage(), nullptr);
+  EXPECT_EQ(texture.image(), nullptr);
   EXPECT_EQ(texture.contentBytes(), 0u);
 
   texture.load();
-  ASSERT_NE(texture.getImage(), nullptr);
-  EXPECT_EQ(texture.getImage()->width(), 8);
+  ASSERT_NE(texture.image(), nullptr);
+  EXPECT_EQ(texture.image()->width(), 8);
 
   texture.setImage(PhImage::createSolid(4, 4, PhColor::White));
   EXPECT_FALSE(texture.canReleaseContent()) << "made in code";

@@ -20,11 +20,11 @@ public:
   PhSharedMemoryWriteNode();
   ~PhSharedMemoryWriteNode() override;
 
-  const std::string &getMemoryName() const;
+  const std::string &memoryName() const;
   void setMemoryName(const std::string &name);
-  int getSize() const;
+  int size() const;
   void setSize(int bytes);
-  bool getHeader() const;
+  bool header() const;
   void setHeader(bool header);
 
   void onStart() override;
@@ -44,7 +44,7 @@ public:
   PhSharedMemoryReadNode();
   ~PhSharedMemoryReadNode() override;
 
-  const std::string &getMemoryName() const;
+  const std::string &memoryName() const;
   void setMemoryName(const std::string &name);
 
   void onStart() override;

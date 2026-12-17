@@ -254,11 +254,11 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
 
   node->addComponent(body);
   node->addComponent(collider);
-  scene.getRootNode()->addChild(std::move(nodeOwned));
+  scene.rootNode()->addChild(std::move(nodeOwned));
 
   PhPhysicsSceneSnapshot snapshot = scene.buildPhysicsSnapshot();
 
-  EXPECT_EQ(snapshot.world.sceneId, scene.getId());
+  EXPECT_EQ(snapshot.world.sceneId, scene.id());
   EXPECT_EQ(snapshot.world.gravity, PhVector3f(0.0f, -3.0f, 0.0f));
   EXPECT_EQ(snapshot.world.substeps, 4);
   ASSERT_EQ(snapshot.bodies.size(), 1u);
@@ -266,8 +266,8 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   ASSERT_EQ(snapshot.shapes.size(), 1u);
   ASSERT_EQ(snapshot.materials.size(), 1u);
 
-  EXPECT_EQ(snapshot.bodies[0].bodyId, body->getId());
-  EXPECT_EQ(snapshot.bodies[0].nodeId, node->getId());
+  EXPECT_EQ(snapshot.bodies[0].bodyId, body->id());
+  EXPECT_EQ(snapshot.bodies[0].nodeId, node->id());
   EXPECT_EQ(snapshot.bodies[0].motion, PhPhysicsBodyMotion::Dynamic);
   EXPECT_FLOAT_EQ(snapshot.bodies[0].mass, 5.0f);
   EXPECT_EQ(snapshot.bodies[0].lockFlags,
@@ -277,9 +277,9 @@ TEST(PhPhysicsScene3dTest, BuildsSnapshotFromPhysicsComponents) {
   EXPECT_EQ(snapshot.bodies[0].fluidModel, PhPhysicsFluidModel::Aerodynamic);
   EXPECT_FLOAT_EQ(snapshot.bodies[0].buoyancyScale, 0.25f);
   EXPECT_FLOAT_EQ(snapshot.bodies[0].kuttaLift, 2.0f);
-  EXPECT_EQ(snapshot.colliders[0].bodyId, body->getId());
-  EXPECT_EQ(snapshot.colliders[0].shapeId, shape->getId());
-  EXPECT_EQ(snapshot.colliders[0].materialId, material->getId());
+  EXPECT_EQ(snapshot.colliders[0].bodyId, body->id());
+  EXPECT_EQ(snapshot.colliders[0].shapeId, shape->id());
+  EXPECT_EQ(snapshot.colliders[0].materialId, material->id());
   EXPECT_TRUE(snapshot.colliders[0].trigger);
   EXPECT_EQ(snapshot.colliders[0].layer, 2u);
   EXPECT_EQ(snapshot.colliders[0].mask, 7u);
@@ -296,9 +296,9 @@ TEST(PhPhysicsScene3dTest, ChildColliderResolvesToBodyAndFollowsItsNode) {
   PhScene3d scene;
   auto world = std::make_shared<PhPhysicsWorldComponent3d>();
   world->setProviderName("test");
-  scene.getRootNode()->addComponent(world);
+  scene.rootNode()->addComponent(world);
 
-  auto *bodyNode = scene.getRootNode()->createChild("Static");
+  auto *bodyNode = scene.rootNode()->createChild("Static");
   auto body = std::make_shared<PhRigidBodyComponent3d>();
   body->setMotionType(PhPhysicsBodyMotion::Static);
   bodyNode->addComponent(body);
@@ -320,7 +320,7 @@ TEST(PhPhysicsScene3dTest, ChildColliderResolvesToBodyAndFollowsItsNode) {
   ASSERT_EQ(snapshot.colliders.size(), 1u);
 
   // The collider is owned by the ancestor body, not by its own node.
-  EXPECT_EQ(snapshot.colliders[0].bodyId, body->getId());
+  EXPECT_EQ(snapshot.colliders[0].bodyId, body->id());
 
   // Its body-relative transform is the geom node's edit (the body node is at
   // the origin), so collision follows the edit instead of staying put.
@@ -337,11 +337,11 @@ TEST(PhPhysicsScene3dTest, AppliesPhysicsWriteBackByNodeId) {
   auto *node = nodeOwned.get();
   auto body = std::make_shared<PhRigidBodyComponent3d>();
   node->addComponent(body);
-  scene.getRootNode()->addChild(std::move(nodeOwned));
+  scene.rootNode()->addChild(std::move(nodeOwned));
 
   PhPhysicsBodyWriteBack bodyWriteBack;
-  bodyWriteBack.bodyId = body->getId();
-  bodyWriteBack.nodeId = node->getId();
+  bodyWriteBack.bodyId = body->id();
+  bodyWriteBack.nodeId = node->id();
   bodyWriteBack.localTransform.setPosition({3.0f, 4.0f, 5.0f});
   bodyWriteBack.linearVelocity = {0.0f, 2.0f, 0.0f};
   bodyWriteBack.angularVelocity = {0.0f, 0.0f, 3.0f};
@@ -353,8 +353,8 @@ TEST(PhPhysicsScene3dTest, AppliesPhysicsWriteBackByNodeId) {
   scene.applyPhysicsWriteBack(writeBack);
 
   EXPECT_EQ(node->transform().position(), PhVector3f(3.0f, 4.0f, 5.0f));
-  EXPECT_EQ(body->getLinearVelocity(), PhVector3f(0.0f, 2.0f, 0.0f));
-  EXPECT_EQ(body->getAngularVelocity(), PhVector3f(0.0f, 0.0f, 3.0f));
+  EXPECT_EQ(body->linearVelocity(), PhVector3f(0.0f, 2.0f, 0.0f));
+  EXPECT_EQ(body->angularVelocity(), PhVector3f(0.0f, 0.0f, 3.0f));
 }
 
 TEST(PhPhysicsScene3dTest, WorldsPartitionBodiesAndNeverMix) {
@@ -380,7 +380,7 @@ TEST(PhPhysicsScene3dTest, WorldsPartitionBodiesAndNeverMix) {
   auto *loose = scene.createNode("Loose");
   loose->addComponent(std::make_shared<PhRigidBodyComponent3d>());
 
-  const auto worlds = scene.getPhysicsWorlds();
+  const auto worlds = scene.physicsWorlds();
   ASSERT_EQ(worlds.size(), 2u);
 
   const auto earthSnap = scene.buildPhysicsSnapshot(earth.get());
@@ -397,11 +397,11 @@ TEST(PhPhysicsScene3dTest, WorldsPartitionBodiesAndNeverMix) {
   const auto earthIds = nodeIds(earthSnap);
   const auto moonIds = nodeIds(moonSnap);
 
-  EXPECT_EQ(moonIds, std::vector<std::string>{moonBody->getId()});
+  EXPECT_EQ(moonIds, std::vector<std::string>{moonBody->id()});
   EXPECT_EQ(earthIds.size(), 2u); // its own body plus the unowned one
-  EXPECT_NE(std::find(earthIds.begin(), earthIds.end(), earthBody->getId()),
+  EXPECT_NE(std::find(earthIds.begin(), earthIds.end(), earthBody->id()),
             earthIds.end());
-  EXPECT_NE(std::find(earthIds.begin(), earthIds.end(), loose->getId()),
+  EXPECT_NE(std::find(earthIds.begin(), earthIds.end(), loose->id()),
             earthIds.end());
 }
 
@@ -410,7 +410,7 @@ TEST(PhPhysicsScene3dTest, SceneWithoutAWorldDoesNotSimulate) {
   auto *node = scene.createNode("Body");
   node->addComponent(std::make_shared<PhRigidBodyComponent3d>());
 
-  EXPECT_TRUE(scene.getPhysicsWorlds().empty());
+  EXPECT_TRUE(scene.physicsWorlds().empty());
   EXPECT_TRUE(scene.buildPhysicsSnapshot().bodies.empty());
 }
 
@@ -422,7 +422,7 @@ TEST(PhPhysicsScene3dTest, DirectoryCarriesProviderChoicesForThePanel) {
   // seen -- which is the whole point of the field being dynamic.
   auto providers = std::make_unique<PhProviderServer>();
   providers->add(std::make_shared<TestPhysicsProvider>("test-a"));
-  PhEngine::getInstance().registerSubsystem(std::move(providers));
+  PhEngine::instance().registerSubsystem(std::move(providers));
 
   PhScene3d scene;
   auto world = std::make_shared<PhPhysicsWorldComponent3d>();
@@ -430,7 +430,7 @@ TEST(PhPhysicsScene3dTest, DirectoryCarriesProviderChoicesForThePanel) {
   node->addComponent(world);
 
   const auto directory = buildSceneObjectDirectory(scene);
-  const auto *entry = directory.findObject(world->getId());
+  const auto *entry = directory.findObject(world->id());
   ASSERT_NE(entry, nullptr);
   const auto it = entry->propertyOptions.find("providerName");
   ASSERT_NE(it, entry->propertyOptions.end())
@@ -440,7 +440,7 @@ TEST(PhPhysicsScene3dTest, DirectoryCarriesProviderChoicesForThePanel) {
   EXPECT_EQ(it->second, "\ntest-a");
 
   // Tear the subsystem down here; leaving it to static destruction crashes.
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 namespace {
@@ -469,7 +469,7 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
   auto provider = std::make_shared<BodiesOnlyProvider>();
   auto providers = std::make_unique<PhProviderServer>();
   providers->add(provider);
-  PhEngine::getInstance().registerSubsystem(std::move(providers));
+  PhEngine::instance().registerSubsystem(std::move(providers));
 
   auto scene = std::make_shared<PhScene3d>();
   auto *root = scene->createNode("World");
@@ -493,8 +493,8 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
   bodyNode->addComponent(joint);
   auto tendon = std::make_shared<PhTendonComponent3d>();
   tendon->setAttachments(
-      {{bodyNode->getComponent<PhRigidBodyComponent3d>()->getId(), {}},
-       {otherBody->getId(), {}}});
+      {{bodyNode->getComponent<PhRigidBodyComponent3d>()->id(), {}},
+       {otherBody->id(), {}}});
   tendon->setMaxLength(1.0f);
   root->addComponent(tendon);
 
@@ -521,7 +521,7 @@ TEST(PhPhysicsRuntimeTest, UnsupportedConstraintsAreDroppedNotHandedOver) {
                   .surfaceAngularVelocity.isZero());
 
   runtime.stop();
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 namespace {
@@ -607,7 +607,7 @@ private:
 TEST(PhPhysicsRuntimeTest, AsyncRunningLoopAdvancesAndStopsCleanly) {
   auto providers = std::make_unique<PhProviderServer>();
   providers->add(std::make_shared<SinkingProvider>());
-  PhEngine::getInstance().registerSubsystem(std::move(providers));
+  PhEngine::instance().registerSubsystem(std::move(providers));
 
   auto scene = std::make_shared<PhScene3d>();
   auto *root = scene->createNode("World");
@@ -632,13 +632,13 @@ TEST(PhPhysicsRuntimeTest, AsyncRunningLoopAdvancesAndStopsCleanly) {
 
   runtime.stop(); // clears the world; the in-flight future must be awaited, not
                   // leaked or use-after-freed -- reaching here means it did.
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 TEST(PhPhysicsRuntimeTest, UnevenAsyncResultsNeverMovePresentationBackward) {
   auto providers = std::make_unique<PhProviderServer>();
   providers->add(std::make_shared<SinkingProvider>(true));
-  PhEngine::getInstance().registerSubsystem(std::move(providers));
+  PhEngine::instance().registerSubsystem(std::move(providers));
 
   auto scene = std::make_shared<PhScene3d>();
   auto *root = scene->createNode("World");
@@ -664,13 +664,13 @@ TEST(PhPhysicsRuntimeTest, UnevenAsyncResultsNeverMovePresentationBackward) {
   EXPECT_LT(previousY, 4.9f);
 
   runtime.stop();
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 TEST(PhPhysicsRuntimeTest, SceneTimeWaitsForAnInFlightPhysicsTick) {
   auto providers = std::make_unique<PhProviderServer>();
   providers->add(std::make_shared<SinkingProvider>(true));
-  PhEngine::getInstance().registerSubsystem(std::move(providers));
+  PhEngine::instance().registerSubsystem(std::move(providers));
 
   auto scene = std::make_shared<CountingScene3d>();
   auto *root = scene->createNode("World");
@@ -702,7 +702,7 @@ TEST(PhPhysicsRuntimeTest, SceneTimeWaitsForAnInFlightPhysicsTick) {
   EXPECT_EQ(scene->updateCount(), 2);
 
   runtime.stop();
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // Repeated play/stop must not leak or hang: each stop clears the world while an
@@ -711,7 +711,7 @@ TEST(PhPhysicsRuntimeTest, SceneTimeWaitsForAnInFlightPhysicsTick) {
 TEST(PhPhysicsRuntimeTest, RepeatedPlayStopStaysClean) {
   auto providers = std::make_unique<PhProviderServer>();
   providers->add(std::make_shared<SinkingProvider>());
-  PhEngine::getInstance().registerSubsystem(std::move(providers));
+  PhEngine::instance().registerSubsystem(std::move(providers));
 
   auto scene = std::make_shared<PhScene3d>();
   auto *root = scene->createNode("World");
@@ -735,7 +735,7 @@ TEST(PhPhysicsRuntimeTest, RepeatedPlayStopStaysClean) {
   }
   // Reaching here without hanging or crashing is the assertion.
   SUCCEED();
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
@@ -743,7 +743,7 @@ TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
   // object's world -- and therefore its backend -- is known.
   auto providers = std::make_unique<PhProviderServer>();
   providers->add(std::make_shared<BodiesOnlyProvider>());
-  PhEngine::getInstance().registerSubsystem(std::move(providers));
+  PhEngine::instance().registerSubsystem(std::move(providers));
 
   PhScene3d scene;
   auto *root = scene.createNode("World");
@@ -755,8 +755,8 @@ TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
   root->createChild("Body")->addComponent(body);
 
   const auto directory = buildSceneObjectDirectory(scene);
-  const auto *tendonEntry = directory.findObject(tendon->getId());
-  const auto *bodyEntry = directory.findObject(body->getId());
+  const auto *tendonEntry = directory.findObject(tendon->id());
+  const auto *bodyEntry = directory.findObject(body->id());
   ASSERT_NE(tendonEntry, nullptr);
   ASSERT_NE(bodyEntry, nullptr);
 
@@ -770,7 +770,7 @@ TEST(PhPhysicsScene3dTest, DirectoryFlagsObjectsTheBackendCannotSimulate) {
   EXPECT_EQ(bodyEntry->unsupportedProperties.at("sleepEnabled"), "sleeping");
   EXPECT_EQ(bodyEntry->unsupportedProperties.at("startAsleep"), "sleeping");
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // A soft body's shape is drawn in place of the mesh its node's mesh
@@ -789,9 +789,9 @@ TEST(PhDeformableComponent3d, DrawsItsShapeAndLeavesTheMeshItWasGiven) {
   cloth->setVertices({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}});
   cloth->setElements({0, 1, 2, 1, 3, 2});
 
-  ASSERT_NE(cloth->getDeformedMesh(), nullptr);
-  EXPECT_EQ(mesh->getMesh().get(), given.get()) << "the given mesh stays";
-  EXPECT_EQ(mesh->getDrawnMesh(), cloth->getDeformedMesh());
+  ASSERT_NE(cloth->deformedMesh(), nullptr);
+  EXPECT_EQ(mesh->mesh().get(), given.get()) << "the given mesh stays";
+  EXPECT_EQ(mesh->drawnMesh(), cloth->deformedMesh());
   cloth->setEnabled(false);
-  EXPECT_EQ(mesh->getDrawnMesh(), given.get());
+  EXPECT_EQ(mesh->drawnMesh(), given.get());
 }

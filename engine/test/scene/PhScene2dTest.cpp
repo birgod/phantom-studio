@@ -47,7 +47,7 @@ TEST(PhScene2dTest, ANodesFrameIsItsParentsTimesItsOwn) {
   const PhVector2f origin = child->worldPosition();
   EXPECT_NEAR(origin.x(), 10.0f, 1e-4f);
   EXPECT_NEAR(origin.y(), 2.0f, 1e-4f);
-  const PhVector2f corner = transformPoint(child->getWorldMatrix(), 1.0f, 0.0f);
+  const PhVector2f corner = transformPoint(child->worldMatrix(), 1.0f, 0.0f);
   EXPECT_NEAR(corner.x(), 10.0f, 1e-4f);
   EXPECT_NEAR(corner.y(), 5.0f, 1e-4f) << "the child's own scale";
 
@@ -93,15 +93,15 @@ TEST(PhScene2dTest, ACameraMapsTheWorldOntoItsPicture) {
 TEST(PhScene2dTest, KindsDoNotMix) {
   PhNode2d node("Node");
   node.addComponent(std::make_shared<PhSpriteComponent2d>());
-  EXPECT_EQ(node.getComponentCount(), 1u);
+  EXPECT_EQ(node.componentCount(), 1u);
   node.insertNodeComponent(std::make_shared<PhLayerComponent>(), SIZE_MAX);
-  EXPECT_EQ(node.getComponentCount(), 1u) << "a layer's component stays off";
+  EXPECT_EQ(node.componentCount(), 1u) << "a layer's component stays off";
   EXPECT_EQ(node.createComponent("LayerComponent"), nullptr);
   EXPECT_NE(node.createComponent("CameraComponent2d"), nullptr);
 
   EXPECT_EQ(node.insertChildNode(std::make_unique<PhNode3d>("3D")), nullptr);
   EXPECT_EQ(node.insertChildNode(std::make_unique<PhLayer>("Layer")), nullptr);
-  EXPECT_EQ(node.getChildCount(), 0u);
+  EXPECT_EQ(node.childCount(), 0u);
   EXPECT_NE(node.insertChildNode(std::make_unique<PhNode2d>("2D")), nullptr);
 }
 
@@ -123,21 +123,21 @@ TEST(PhScene2dTest, ASceneComesBackFromItsArchive) {
   PhScene2d copy;
   ASSERT_TRUE(PhScene2dArchive::loadScene(copy, archive));
 
-  ASSERT_EQ(copy.getRootNode()->getChildCount(), 1u);
-  PhNode2d *loaded = copy.getRootNode()->getChild(0);
-  EXPECT_EQ(loaded->getId(), node->getId());
-  EXPECT_EQ(loaded->getName(), "Player");
+  ASSERT_EQ(copy.rootNode()->childCount(), 1u);
+  PhNode2d *loaded = copy.rootNode()->getChild(0);
+  EXPECT_EQ(loaded->id(), node->id());
+  EXPECT_EQ(loaded->name(), "Player");
   EXPECT_NEAR(loaded->position().x(), 1.5f, 1e-6f);
   EXPECT_NEAR(loaded->rotation(), 30.0f, 1e-6f);
-  EXPECT_EQ(loaded->getTag(), "hero");
+  EXPECT_EQ(loaded->tag(), "hero");
   auto *loadedSprite = loaded->getComponent<PhSpriteComponent2d>();
   ASSERT_NE(loadedSprite, nullptr);
-  EXPECT_EQ(loadedSprite->getSortingOrder(), 4);
-  EXPECT_FLOAT_EQ(loadedSprite->getPixelsPerUnit(), 32.0f);
-  EXPECT_TRUE(loadedSprite->getFlipX());
-  EXPECT_FLOAT_EQ(loadedSprite->getColor().g, 0.5f);
-  ASSERT_EQ(loaded->getChildCount(), 1u);
-  EXPECT_EQ(loaded->getChild(0)->getName(), "Hand");
+  EXPECT_EQ(loadedSprite->sortingOrder(), 4);
+  EXPECT_FLOAT_EQ(loadedSprite->pixelsPerUnit(), 32.0f);
+  EXPECT_TRUE(loadedSprite->flipX());
+  EXPECT_FLOAT_EQ(loadedSprite->color().g, 0.5f);
+  ASSERT_EQ(loaded->childCount(), 1u);
+  EXPECT_EQ(loaded->getChild(0)->name(), "Hand");
 }
 
 // What a play session changes is put back when it stops -- in place, so the
@@ -158,17 +158,17 @@ TEST(PhScene2dTest, StoppingPutsBackWhatPlayChanged) {
   scene.createNode("Spawned");
 
   scene.restorePlayBaseline(*baseline, refs);
-  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u) << "the spawn is gone";
-  EXPECT_EQ(scene.getRootNode()->getChild(0), node) << "the same object";
+  ASSERT_EQ(scene.rootNode()->childCount(), 1u) << "the spawn is gone";
+  EXPECT_EQ(scene.rootNode()->getChild(0), node) << "the same object";
   EXPECT_NEAR(node->position().y(), 5.0f, 1e-6f);
   EXPECT_EQ(node->getComponent<PhSpriteComponent2d>(), sprite.get());
-  EXPECT_EQ(sprite->getSortingOrder(), 0);
+  EXPECT_EQ(sprite->sortingOrder(), 0);
 }
 
 TEST(PhScene2dTest, IsAKindOfScene) {
   PhScene2d scene;
-  EXPECT_EQ(scene.getSceneType(), PhScene::SceneType::Scene2D);
-  const auto names = scene.getComponentTypeNames();
+  EXPECT_EQ(scene.sceneType(), PhScene::SceneType::Scene2D);
+  const auto names = scene.componentTypeNames();
   EXPECT_NE(std::ranges::find(names, "SpriteComponent2d"), names.end());
   EXPECT_NE(std::ranges::find(names, "CameraComponent2d"), names.end());
   EXPECT_EQ(std::ranges::find(names, "SpriteLayerComponent"), names.end());
@@ -208,8 +208,8 @@ TEST(PhScene2dTest, HomeInAnEmptySceneGoesToTheOrigin) {
   scene.setViewCenter({609.0f, 1087.0f});
   scene.setViewScale(95.0f);
   scene.fitView();
-  EXPECT_EQ(scene.getViewCenter(), PhVector2f(0.0f, 0.0f));
-  EXPECT_EQ(scene.getViewScale(), PhScene2d::kDefaultViewScale);
+  EXPECT_EQ(scene.viewCenter(), PhVector2f(0.0f, 0.0f));
+  EXPECT_EQ(scene.viewScale(), PhScene2d::kDefaultViewScale);
 }
 
 namespace {
@@ -256,11 +256,11 @@ TEST(PhScene2dTest, TheGizmoMovesTheSelection) {
   PhNode2d *b = parent->createChild("B");
   b->setPosition({0.5f, 0.25f});
   auto gizmo = std::make_shared<PhTransformGizmoComponent2d>();
-  gizmo->setSelection({a->getId(), b->getId()});
+  gizmo->setSelection({a->id(), b->id()});
   a->addComponent(gizmo);
 
   // A is at (1, 0), B at (-1, 0.5): the pivot (0, 0.25) is pixel (100, 37.5).
-  expectNear(gizmo->getPivot(), 0.0f, 0.25f, "pivot");
+  expectNear(gizmo->pivot(), 0.0f, 0.25f, "pivot");
   using H = PhTransformGizmo2dHandle;
   EXPECT_EQ(gizmo->handleAt(100.0f, 37.5f), H::Center);
   EXPECT_EQ(gizmo->handleAt(100.0f + 0.6f * kSpan, 37.5f), H::X);
@@ -283,8 +283,8 @@ TEST(PhScene2dTest, TheGizmoMovesTheSelection) {
 
   // A locked transform shows no gizmo to take.
   a->setTransformLocked(true);
-  EXPECT_EQ(gizmo->handleAt(gizmo->getPivot().x() * 50.0f + 100.0f,
-                            50.0f - gizmo->getPivot().y() * 50.0f),
+  EXPECT_EQ(gizmo->handleAt(gizmo->pivot().x() * 50.0f + 100.0f,
+                            50.0f - gizmo->pivot().y() * 50.0f),
             H::None);
 }
 
@@ -301,7 +301,7 @@ TEST(PhScene2dTest, TheGizmoTurnsTheSelection) {
   c->setRotation(10.0f);
   auto gizmo = std::make_shared<PhTransformGizmoComponent2d>();
   gizmo->setMode(PhTransformGizmoMode::Rotate);
-  gizmo->setSelection({a->getId(), c->getId()});
+  gizmo->setSelection({a->id(), c->id()});
   a->addComponent(gizmo);
 
   // The pivot (2, 0) is pixel (300, 100); the ring is 0.85 of the span out.
@@ -337,7 +337,7 @@ TEST(PhScene2dTest, TheGizmoStretchesTheSelection) {
   turned->setRotation(90.0f);
   auto gizmo = std::make_shared<PhTransformGizmoComponent2d>();
   gizmo->setMode(PhTransformGizmoMode::Scale);
-  gizmo->setSelection({a->getId(), turned->getId()});
+  gizmo->setSelection({a->id(), turned->id()});
   a->addComponent(gizmo);
 
   // The pivot (0.5, 0) is pixel (225, 100).
@@ -372,7 +372,7 @@ TEST(PhScene2dTest, EditorOnlyComponentsStayOutOfTheFile) {
   PhNode2d *a = scene.createNode("A");
   auto gizmo = std::make_shared<PhTransformGizmoComponent2d>();
   a->addComponent(gizmo);
-  scene.getRootNode()->addComponent(
+  scene.rootNode()->addComponent(
       std::make_shared<PhViewControllerComponent2d>());
   EXPECT_TRUE(gizmo->hasFlag(PhComponentFlag::EditorOnly));
 
@@ -388,7 +388,7 @@ TEST(PhScene2dTest, EditorOnlyComponentsStayOutOfTheFile) {
   node["components"].push(saved);
   auto made = PhScene2dArchive::createNode(node);
   ASSERT_TRUE(made);
-  EXPECT_EQ(made->getComponentCount(), 0u);
+  EXPECT_EQ(made->componentCount(), 0u);
 }
 
 // The wheel zooms about the cursor: the world point under it stays there.
@@ -397,14 +397,14 @@ TEST(PhScene2dTest, TheViewZoomsAboutTheCursor) {
   scene.setViewportSize(200, 100);
   scene.setViewScale(100.0f);
   auto controller = std::make_shared<PhViewControllerComponent2d>();
-  scene.getRootNode()->addComponent(controller);
+  scene.rootNode()->addComponent(controller);
 
   scene.dispatchEvent(PhMouseMoveEvent{150.0f, 50.0f, 0.0f, 0.0f});
   const PhVector2f under = scene.viewportToWorld(150.0f, 50.0f);
   PhMouseScrollEvent scroll;
   scroll.dy = 1.0f;
   EXPECT_TRUE(scene.dispatchEvent(scroll));
-  EXPECT_GT(scene.getViewScale(), 100.0f);
+  EXPECT_GT(scene.viewScale(), 100.0f);
   const PhVector2f after = scene.viewportToWorld(150.0f, 50.0f);
   EXPECT_NEAR(after.x(), under.x(), 1e-4f);
   EXPECT_NEAR(after.y(), under.y(), 1e-4f);
@@ -420,19 +420,19 @@ TEST(PhScene2dTest, TheViewZoomsAboutTheCursor) {
 // kind, and a 3D node keeps where it is in the world when it moves.
 TEST(PhScene2dTest, TheNodeCommandsTakeEveryKind) {
   PhScene2d scene;
-  PhCreateNodeCommand create(scene.getRootNode(), "Made");
+  PhCreateNodeCommand create(scene.rootNode(), "Made");
   create.execute();
   ASSERT_NE(create.createdNode(), nullptr);
   EXPECT_NE(dynamic_cast<PhNode2d *>(create.createdNode()), nullptr);
-  EXPECT_EQ(scene.getRootNode()->getChildCount(), 1u);
+  EXPECT_EQ(scene.rootNode()->childCount(), 1u);
 
   PhDeleteNodeCommand remove(create.createdNode());
   remove.execute();
-  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+  EXPECT_EQ(scene.rootNode()->childCount(), 0u);
   remove.undo();
-  EXPECT_EQ(scene.getRootNode()->getChildCount(), 1u);
+  EXPECT_EQ(scene.rootNode()->childCount(), 1u);
   create.undo();
-  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
+  EXPECT_EQ(scene.rootNode()->childCount(), 0u);
 
   PhScene3d scene3d;
   PhNode3d *from = scene3d.createNode("From");
@@ -442,12 +442,12 @@ TEST(PhScene2dTest, TheNodeCommandsTakeEveryKind) {
   child->transform().setPosition({1.0f, 2.0f, 3.0f});
   PhMoveNodeCommand move(child, to, 0);
   move.execute();
-  EXPECT_EQ(child->getParent(), to);
+  EXPECT_EQ(child->parent(), to);
   EXPECT_TRUE(child->transform().position().isApprox(
       PhVector3f(-4.0f, 2.0f, 3.0f), 1e-5f))
       << "the same place in the world";
   move.undo();
-  EXPECT_EQ(child->getParent(), from);
+  EXPECT_EQ(child->parent(), from);
   EXPECT_TRUE(
       child->transform().position().isApprox(PhVector3f(1.0f, 2.0f, 3.0f)));
 }
@@ -494,24 +494,24 @@ TEST(PhScene2dTest, PhysicsComponentsComeBackFromTheArchive) {
   const PhArchive archive = PhScene2dArchive::saveScene(scene);
   PhScene2d copy;
   ASSERT_TRUE(PhScene2dArchive::loadScene(copy, archive));
-  PhNode2d *loaded = copy.getRootNode()->getChild(1);
+  PhNode2d *loaded = copy.rootNode()->getChild(1);
   auto *b = loaded->getComponent<PhRigidBodyComponent2d>();
   auto *c = loaded->getComponent<PhColliderComponent2d>();
   auto *j = loaded->getComponent<PhJointComponent2d>();
   ASSERT_TRUE(b && c && j);
-  EXPECT_EQ(b->getMotion(), PhBody2dMotion::Kinematic);
-  EXPECT_FLOAT_EQ(b->getMass(), 3.0f);
-  EXPECT_TRUE(b->getFixedRotation());
-  EXPECT_EQ(c->getShape(), PhShape2dType::Polygon);
-  ASSERT_EQ(c->getPoints().size(), 3u);
-  EXPECT_FLOAT_EQ(c->getPoints()[2].y(), 1.5f);
+  EXPECT_EQ(b->motion(), PhBody2dMotion::Kinematic);
+  EXPECT_FLOAT_EQ(b->mass(), 3.0f);
+  EXPECT_TRUE(b->fixedRotation());
+  EXPECT_EQ(c->shape(), PhShape2dType::Polygon);
+  ASSERT_EQ(c->points().size(), 3u);
+  EXPECT_FLOAT_EQ(c->points()[2].y(), 1.5f);
   EXPECT_TRUE(c->isSensor());
-  EXPECT_EQ(c->getLayer(), 4u);
-  EXPECT_EQ(j->getType(), PhJoint2dType::Wheel);
-  EXPECT_EQ(j->getConnected().get(), copy.getRootNode()->getChild(0));
-  EXPECT_FLOAT_EQ(j->getAnchor().y(), -0.25f);
-  EXPECT_TRUE(j->getEnableMotor());
-  EXPECT_FLOAT_EQ(j->getMotorSpeed(), 90.0f);
+  EXPECT_EQ(c->layer(), 4u);
+  EXPECT_EQ(j->type(), PhJoint2dType::Wheel);
+  EXPECT_EQ(j->connected().get(), copy.rootNode()->getChild(0));
+  EXPECT_FLOAT_EQ(j->anchor().y(), -0.25f);
+  EXPECT_TRUE(j->enableMotor());
+  EXPECT_FLOAT_EQ(j->motorSpeed(), 90.0f);
 }
 
 // A collider says where it is in its node's frame: its outline is what the
@@ -538,7 +538,7 @@ TEST(PhScene2dTest, AColliderIsWhereItsOutlineIs) {
   const PhPhysics2dShape shape = round.describe(toBody);
   EXPECT_NEAR(shape.radius, 1.5f, 1e-5f);
   EXPECT_NEAR(shape.center.x(), 3.0f, 1e-5f);
-  EXPECT_EQ(shape.id, round.getId());
+  EXPECT_EQ(shape.id, round.id());
 }
 
 // A value given as its fields -- a script's dict, a JSON object -- is the
@@ -561,8 +561,8 @@ TEST(PhScene2dTest, AValueIsWrittenFromItsFields) {
       "Floor");
   ASSERT_NE(floor, nullptr);
   const auto *collider = floor->getComponent<PhColliderComponent2d>();
-  EXPECT_FLOAT_EQ(collider->getSize().x(), 8.0f);
-  EXPECT_FLOAT_EQ(collider->getSize().y(), 0.5f);
+  EXPECT_FLOAT_EQ(collider->size().x(), 8.0f);
+  EXPECT_FLOAT_EQ(collider->size().y(), 0.5f);
 
   // A field the type does not have is no value: nothing is written.
   node->setProperty("position", fields({{"z", 3.0}}));

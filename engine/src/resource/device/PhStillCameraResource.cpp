@@ -152,7 +152,7 @@ struct PhStillCameraResource::Impl {
       bool ok = false;
       if (!impl->run(
               [&](PhStillCamera &camera) { ok = camera.autofocus(error); })) {
-        error = impl->owner->getStatus().message;
+        error = impl->owner->status().message;
         return false;
       }
       return ok;
@@ -229,7 +229,7 @@ struct PhStillCameraResource::Impl {
           result.ok = camera.capture(keep, photos, result.error);
         })) {
       result.ok = false;
-      result.error = owner->getStatus().message;
+      result.error = owner->status().message;
       return result;
     }
     if (!result.ok)
@@ -584,11 +584,11 @@ PhStillCameraResource::openDriver(std::string &why) {
     unclaim(which->id);
     return nullptr;
   }
-  return std::make_unique<StillDriver>(*_impl, status(), std::move(handle),
-                                       which->id, which->name);
+  return std::make_unique<StillDriver>(
+      *_impl, statusReporter(), std::move(handle), which->id, which->name);
 }
 
-std::string PhStillCameraResource::getCamera() const {
+std::string PhStillCameraResource::camera() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->camera;
 }
@@ -604,7 +604,7 @@ void PhStillCameraResource::setCamera(const std::string &id) {
   notifyPropertyChanged("camera");
 }
 
-std::string PhStillCameraResource::getCameraListStr() const {
+std::string PhStillCameraResource::cameraListStr() const {
   std::vector<PhStillCameraInfo> cameras;
   {
     std::lock_guard<std::mutex> lock(_impl->listMutex);
@@ -615,7 +615,7 @@ std::string PhStillCameraResource::getCameraListStr() const {
     }
     cameras = _impl->listed;
   }
-  const std::string chosen = getCamera();
+  const std::string chosen = camera();
   std::string list = "\tFirst one connected";
   bool found = chosen.empty();
   for (const auto &camera : cameras) {
@@ -627,7 +627,7 @@ std::string PhStillCameraResource::getCameraListStr() const {
   return list;
 }
 
-bool PhStillCameraResource::getLiveView() const {
+bool PhStillCameraResource::liveView() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->wantLiveView;
 }
@@ -643,7 +643,7 @@ void PhStillCameraResource::setLiveView(bool on) {
   notifyPropertyChanged("liveView");
 }
 
-std::string PhStillCameraResource::getSaveDirectory() const {
+std::string PhStillCameraResource::saveDirectory() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->saveDirectory;
 }
@@ -658,7 +658,7 @@ void PhStillCameraResource::setSaveDirectory(const std::string &directory) {
   notifyPropertyChanged("saveDirectory");
 }
 
-bool PhStillCameraResource::getKeepOnCamera() const {
+bool PhStillCameraResource::keepOnCamera() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->keepOnCamera;
 }
@@ -673,60 +673,58 @@ void PhStillCameraResource::setKeepOnCamera(bool keep) {
   notifyPropertyChanged("keepOnCamera");
 }
 
-std::string PhStillCameraResource::getIso() const {
+std::string PhStillCameraResource::iso() const {
   return _impl->authoredValue(PhStillControl::kIso);
 }
 void PhStillCameraResource::setIso(const std::string &value) {
   _impl->setAuthored(PhStillControl::kIso, value);
 }
-std::string PhStillCameraResource::getIsoListStr() const {
-  return _impl->controlListStr(PhStillControl::kIso, getIso());
+std::string PhStillCameraResource::isoListStr() const {
+  return _impl->controlListStr(PhStillControl::kIso, iso());
 }
 
-std::string PhStillCameraResource::getAperture() const {
+std::string PhStillCameraResource::aperture() const {
   return _impl->authoredValue(PhStillControl::kAperture);
 }
 void PhStillCameraResource::setAperture(const std::string &value) {
   _impl->setAuthored(PhStillControl::kAperture, value);
 }
-std::string PhStillCameraResource::getApertureListStr() const {
-  return _impl->controlListStr(PhStillControl::kAperture, getAperture());
+std::string PhStillCameraResource::apertureListStr() const {
+  return _impl->controlListStr(PhStillControl::kAperture, aperture());
 }
 
-std::string PhStillCameraResource::getShutterSpeed() const {
+std::string PhStillCameraResource::shutterSpeed() const {
   return _impl->authoredValue(PhStillControl::kShutterSpeed);
 }
 void PhStillCameraResource::setShutterSpeed(const std::string &value) {
   _impl->setAuthored(PhStillControl::kShutterSpeed, value);
 }
-std::string PhStillCameraResource::getShutterSpeedListStr() const {
-  return _impl->controlListStr(PhStillControl::kShutterSpeed,
-                               getShutterSpeed());
+std::string PhStillCameraResource::shutterSpeedListStr() const {
+  return _impl->controlListStr(PhStillControl::kShutterSpeed, shutterSpeed());
 }
 
-std::string PhStillCameraResource::getExposureCompensation() const {
+std::string PhStillCameraResource::exposureCompensation() const {
   return _impl->authoredValue(PhStillControl::kExposureCompensation);
 }
 void PhStillCameraResource::setExposureCompensation(const std::string &value) {
   _impl->setAuthored(PhStillControl::kExposureCompensation, value);
 }
-std::string PhStillCameraResource::getExposureCompensationListStr() const {
+std::string PhStillCameraResource::exposureCompensationListStr() const {
   return _impl->controlListStr(PhStillControl::kExposureCompensation,
-                               getExposureCompensation());
+                               exposureCompensation());
 }
 
-std::string PhStillCameraResource::getWhiteBalance() const {
+std::string PhStillCameraResource::whiteBalance() const {
   return _impl->authoredValue(PhStillControl::kWhiteBalance);
 }
 void PhStillCameraResource::setWhiteBalance(const std::string &value) {
   _impl->setAuthored(PhStillControl::kWhiteBalance, value);
 }
-std::string PhStillCameraResource::getWhiteBalanceListStr() const {
-  return _impl->controlListStr(PhStillControl::kWhiteBalance,
-                               getWhiteBalance());
+std::string PhStillCameraResource::whiteBalanceListStr() const {
+  return _impl->controlListStr(PhStillControl::kWhiteBalance, whiteBalance());
 }
 
-std::vector<PhStillCameraControl> PhStillCameraResource::getControls() const {
+std::vector<PhStillCameraControl> PhStillCameraResource::controls() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->controls;
 }
@@ -740,7 +738,7 @@ bool PhStillCameraResource::setControl(const std::string &name,
         if (ok)
           _impl->refreshControls(camera);
       })) {
-    PH_LOG_WARN("still camera: {} not set: {}", name, getStatus().message);
+    PH_LOG_WARN("still camera: {} not set: {}", name, status().message);
     return false;
   }
   if (!ok)
@@ -767,67 +765,67 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .method("getCameraListStr", &PhStillCameraResource::getCameraListStr)
+      .method("cameraListStr", &PhStillCameraResource::cameraListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("camera", &PhStillCameraResource::getCamera,
+      .property("camera", &PhStillCameraResource::camera,
                 &PhStillCameraResource::setCamera)
-      .meta("options_method", "getCameraListStr")
+      .meta("options_method", "cameraListStr")
       .meta(PhMeta::Description,
             "Which camera. Empty takes the first one that no other asset is "
             "using.")
-      .property("liveView", &PhStillCameraResource::getLiveView,
+      .property("liveView", &PhStillCameraResource::liveView,
                 &PhStillCameraResource::setLiveView)
       .meta(PhMeta::Description,
             "Publish the body's preview on the Live View sensor. While on, the "
             "mirror is up and the battery goes faster.")
-      .property("saveDirectory", &PhStillCameraResource::getSaveDirectory,
+      .property("saveDirectory", &PhStillCameraResource::saveDirectory,
                 &PhStillCameraResource::setSaveDirectory)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
       .meta(PhMeta::Description,
             "Where pictures are saved. Empty saves nothing: the picture is "
             "only on the Photo sensor, and a RAW is lost.")
-      .property("keepOnCamera", &PhStillCameraResource::getKeepOnCamera,
+      .property("keepOnCamera", &PhStillCameraResource::keepOnCamera,
                 &PhStillCameraResource::setKeepOnCamera)
       .meta(PhMeta::Description, "Write to the card as well.")
-      .method("getIsoListStr", &PhStillCameraResource::getIsoListStr)
+      .method("isoListStr", &PhStillCameraResource::isoListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("iso", &PhStillCameraResource::getIso,
+      .property("iso", &PhStillCameraResource::iso,
                 &PhStillCameraResource::setIso)
-      .meta("options_method", "getIsoListStr")
+      .meta("options_method", "isoListStr")
       .meta(PhMeta::Description, "Sensitivity. Empty leaves it to the body.")
-      .method("getApertureListStr", &PhStillCameraResource::getApertureListStr)
+      .method("apertureListStr", &PhStillCameraResource::apertureListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("aperture", &PhStillCameraResource::getAperture,
+      .property("aperture", &PhStillCameraResource::aperture,
                 &PhStillCameraResource::setAperture)
-      .meta("options_method", "getApertureListStr")
+      .meta("options_method", "apertureListStr")
       .meta(PhMeta::Description, "F-number. Only Av and M let it be set: the "
                                  "body's mode dial decides.")
-      .method("getShutterSpeedListStr",
-              &PhStillCameraResource::getShutterSpeedListStr)
+      .method("shutterSpeedListStr",
+              &PhStillCameraResource::shutterSpeedListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("shutterSpeed", &PhStillCameraResource::getShutterSpeed,
+      .property("shutterSpeed", &PhStillCameraResource::shutterSpeed,
                 &PhStillCameraResource::setShutterSpeed)
-      .meta("options_method", "getShutterSpeedListStr")
+      .meta("options_method", "shutterSpeedListStr")
       .meta(PhMeta::Description, "Exposure time. Only Tv and M let it be set: "
                                  "the body's mode dial decides.")
-      .method("getExposureCompensationListStr",
-              &PhStillCameraResource::getExposureCompensationListStr)
+      .method("exposureCompensationListStr",
+              &PhStillCameraResource::exposureCompensationListStr)
       .meta(PhMeta::ReadOnly, true)
       .property("exposureCompensation",
-                &PhStillCameraResource::getExposureCompensation,
+                &PhStillCameraResource::exposureCompensation,
                 &PhStillCameraResource::setExposureCompensation)
-      .meta("options_method", "getExposureCompensationListStr")
+      .meta("options_method", "exposureCompensationListStr")
       .meta(PhMeta::Description,
             "Exposure compensation, in stops. Has no effect in M.")
-      .method("getWhiteBalanceListStr",
-              &PhStillCameraResource::getWhiteBalanceListStr)
+      .method("whiteBalanceListStr",
+              &PhStillCameraResource::whiteBalanceListStr)
       .meta(PhMeta::ReadOnly, true)
-      .property("whiteBalance", &PhStillCameraResource::getWhiteBalance,
+      .property("whiteBalance", &PhStillCameraResource::whiteBalance,
                 &PhStillCameraResource::setWhiteBalance)
-      .meta("options_method", "getWhiteBalanceListStr")
+      .meta("options_method", "whiteBalanceListStr")
       .meta(PhMeta::Description, "White balance. Empty leaves it to the body.")
-      .method("getControls", &PhStillCameraResource::getControls)
+      .method("controls", &PhStillCameraResource::controls)
       .meta(PhMeta::ReadOnly, true)
       .meta(
           PhMeta::Description,
@@ -836,7 +834,7 @@ PH_REGISTRATION {
       .method("setControl", &PhStillCameraResource::setControl)
       .params({"name", "value"})
       .meta(PhMeta::Description,
-            "Set anything getControls lists, once, now. Not saved with the "
+            "Set anything controls lists, once, now. Not saved with the "
             "asset.")
       .method("takePhoto", &PhStillCameraResource::takePhoto)
       .meta(PhMeta::Description,

@@ -94,7 +94,7 @@ TEST(PhEngineExports, OnlyItsOwnSymbols) {
   GTEST_SKIP() << "a Windows DLL exports only what it marks";
 #else
   Dl_info info{};
-  ASSERT_NE(dladdr(reinterpret_cast<void *>(&PhEngine::getInstance), &info), 0);
+  ASSERT_NE(dladdr(reinterpret_cast<void *>(&PhEngine::instance), &info), 0);
   const std::vector<std::string> symbols = exportedSymbols(info.dli_fname);
   ASSERT_GT(symbols.size(), 1000u) << info.dli_fname;
   std::string foreign;

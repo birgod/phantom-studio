@@ -42,18 +42,18 @@ protected:
     // would put a second copy of every Syphon class in the process, and the
     // runtime would pick one of each for both.
     PhEnvironment::set("PH_SAFE_MODE", "1");
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed";
     if (!PhSyphonSurface::available())
       GTEST_SKIP() << PhSyphonSurface::unavailableReason();
-    _device = PhEngine::getInstance().getSubsystem<PhGpuServer>().getDevice();
+    _device = PhEngine::instance().getSubsystem<PhGpuServer>().device();
   }
   PhGpuDevice *_device = nullptr;
 };

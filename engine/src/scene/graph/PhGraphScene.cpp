@@ -18,8 +18,8 @@ namespace {
 // Has the scene's runtime do `work` with it, when it is open.
 void postToScene(const PhRef<PhObject> &scene,
                  std::function<void(PhGraphScene &)> work) {
-  if (auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>())
-    if (auto runtime = scenes->getRuntimeForSceneId(scene.getId()))
+  if (auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>())
+    if (auto runtime = scenes->getRuntimeForSceneId(scene.id()))
       runtime->postTask([work = std::move(work)](PhScene &it) {
         work(static_cast<PhGraphScene &>(it));
       });
@@ -36,7 +36,7 @@ struct PhGraphScene::Impl {
   PhSignal<PhGraphsChangedEvent>::ConnectionId partsChanged = 0;
 
   void stopListening() {
-    if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>())
+    if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>())
       runs->graphsChanged().disconnect(partsChanged);
     partsChanged = 0;
   }
@@ -53,7 +53,7 @@ PhGraphScene::PhGraphScene()
 }
 
 PhGraphScene::~PhGraphScene() {
-  if (getSceneState() != SceneState::Stopped)
+  if (sceneState() != SceneState::Stopped)
     stop();
   if (isLoaded())
     unload();
@@ -83,8 +83,8 @@ bool PhGraphScene::editResource(std::shared_ptr<PhResource> resource) {
   _impl->edited = std::move(graph);
   // Never played: its Graph Input's button runs the Graph, as a trial whose
   // values its canvas shows.
-  _impl->graph.setTrial([id = _impl->edited->getId()](const PhVariant &input) {
-    if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>())
+  _impl->graph.setTrial([id = _impl->edited->id()](const PhVariant &input) {
+    if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>())
       runs->start(id, input);
   });
   const PhArchive model = _impl->edited->model();
@@ -152,7 +152,7 @@ std::vector<PhObject *> PhGraphScene::collectObjects() const {
 }
 
 PhObject *PhGraphScene::standInFor(const PhTypeInfo &type) {
-  PhTypeInfo *graphType = _impl->graph.getTypeInfo();
+  PhTypeInfo *graphType = _impl->graph.typeInfo();
   auto *wanted = const_cast<PhTypeInfo *>(&type);
   return graphType == wanted || PhTypeRegistry::isDerivedFrom(graphType, wanted)
              ? &_impl->graph
@@ -160,9 +160,9 @@ PhObject *PhGraphScene::standInFor(const PhTypeInfo &type) {
 }
 
 void PhGraphScene::onSceneLoad() {
-  _impl->graph.setName(getName());
+  _impl->graph.setName(name());
   _impl->graph.loadNode();
-  if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
+  if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
       runs && !_impl->partsChanged)
     _impl->partsChanged = runs->graphsChanged().connect(
         [self = PhRef<PhObject>(this)](const PhGraphsChangedEvent &) {
@@ -180,7 +180,7 @@ void PhGraphScene::onSceneUnload() {
 }
 
 void PhGraphScene::onSceneStart() {
-  _impl->graph.setName(getName());
+  _impl->graph.setName(name());
   _impl->graph.startNode();
 }
 

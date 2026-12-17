@@ -18,12 +18,12 @@ void PhPhysicsComponent2d::authored(const char *property) {
 }
 
 PhVector2f PhPhysicsComponent2d::worldPositionOf(const PhNode2d &node) {
-  const PhMatrix4f world = node.getWorldMatrix();
+  const PhMatrix4f world = node.worldMatrix();
   return {world(0, 3), world(1, 3)};
 }
 
 float PhPhysicsComponent2d::worldAngleOf(const PhNode2d &node) {
-  const PhMatrix4f world = node.getWorldMatrix();
+  const PhMatrix4f world = node.worldMatrix();
   return std::atan2(world(1, 0), world(0, 0));
 }
 
@@ -42,7 +42,7 @@ PhPhysicsWorldComponent2d::PhPhysicsWorldComponent2d()
 }
 PhPhysicsWorldComponent2d::~PhPhysicsWorldComponent2d() = default;
 
-const std::string &PhPhysicsWorldComponent2d::getProviderName() const {
+const std::string &PhPhysicsWorldComponent2d::providerName() const {
   return _impl->providerName;
 }
 
@@ -53,20 +53,17 @@ void PhPhysicsWorldComponent2d::setProviderName(const std::string &name) {
   authored("providerName");
 }
 
-std::string PhPhysicsWorldComponent2d::getProviderOptions() const {
+std::string PhPhysicsWorldComponent2d::providerOptions() const {
   // The leading blank is the empty name: the first registered backend.
   std::string options;
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     for (const auto &name :
          providers->getNames(std::string(PhPhysics2dProvider::kKind)))
       options += "\n" + name;
   return options;
 }
 
-PhVector2f PhPhysicsWorldComponent2d::getGravity() const {
-  return _impl->gravity;
-}
+PhVector2f PhPhysicsWorldComponent2d::gravity() const { return _impl->gravity; }
 
 void PhPhysicsWorldComponent2d::setGravity(const PhVector2f &gravity) {
   if (_impl->gravity == gravity)
@@ -75,7 +72,7 @@ void PhPhysicsWorldComponent2d::setGravity(const PhVector2f &gravity) {
   authored("gravity");
 }
 
-float PhPhysicsWorldComponent2d::getTimeStep() const { return _impl->timeStep; }
+float PhPhysicsWorldComponent2d::timeStep() const { return _impl->timeStep; }
 
 void PhPhysicsWorldComponent2d::setTimeStep(float seconds) {
   seconds = std::clamp(seconds, 1.0f / 1000.0f, 1.0f / 10.0f);
@@ -85,7 +82,7 @@ void PhPhysicsWorldComponent2d::setTimeStep(float seconds) {
   authored("timeStep");
 }
 
-int PhPhysicsWorldComponent2d::getSubSteps() const { return _impl->subSteps; }
+int PhPhysicsWorldComponent2d::subSteps() const { return _impl->subSteps; }
 
 void PhPhysicsWorldComponent2d::setSubSteps(int count) {
   count = std::clamp(count, 1, 32);
@@ -95,7 +92,7 @@ void PhPhysicsWorldComponent2d::setSubSteps(int count) {
   authored("subSteps");
 }
 
-PhDiagnostic PhPhysicsWorldComponent2d::getStatus() const {
+PhDiagnostic PhPhysicsWorldComponent2d::status() const {
   return _impl->status.get();
 }
 
@@ -116,19 +113,18 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "The 2D physics world's settings: the backend, gravity and "
                  "step")
-      .method("getProviderOptions",
-              &PhPhysicsWorldComponent2d::getProviderOptions)
+      .method("providerOptions", &PhPhysicsWorldComponent2d::providerOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property("providerName", &PhPhysicsWorldComponent2d::getProviderName,
+      .property("providerName", &PhPhysicsWorldComponent2d::providerName,
                 &PhPhysicsWorldComponent2d::setProviderName)
       .meta(PhMeta::ProviderKind, "physics2d")
-      .meta("options_method", "getProviderOptions")
+      .meta("options_method", "providerOptions")
       .meta(PhMeta::Description,
             "The backend (\"box2d\"); empty is the first registered")
-      .property("gravity", &PhPhysicsWorldComponent2d::getGravity,
+      .property("gravity", &PhPhysicsWorldComponent2d::gravity,
                 &PhPhysicsWorldComponent2d::setGravity)
       .meta(PhMeta::Description, "World units per second squared, y up")
-      .property("timeStep", &PhPhysicsWorldComponent2d::getTimeStep,
+      .property("timeStep", &PhPhysicsWorldComponent2d::timeStep,
                 &PhPhysicsWorldComponent2d::setTimeStep)
       .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::Max, 0.1)
@@ -136,12 +132,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Decimals, 4)
       .meta(PhMeta::Description,
             "Seconds of one step; a frame steps as many as its time took")
-      .property("subSteps", &PhPhysicsWorldComponent2d::getSubSteps,
+      .property("subSteps", &PhPhysicsWorldComponent2d::subSteps,
                 &PhPhysicsWorldComponent2d::setSubSteps)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 32)
       .meta(PhMeta::Description,
             "Solver passes in one step: more is stiffer stacks and joints")
-      .readonly_property("status", &PhPhysicsWorldComponent2d::getStatus)
+      .readonly_property("status", &PhPhysicsWorldComponent2d::status)
       .meta(PhMeta::Transient, true);
 }

@@ -186,9 +186,9 @@ TEST(PhGaussianSplats, APlyIsWhatItHolds) {
 
   PhGaussianSplatResource resource;
   EXPECT_TRUE(resource.loadSource(splatPly.string()));
-  EXPECT_EQ(resource.getSplatCount(), 50u);
+  EXPECT_EQ(resource.splatCount(), 50u);
   EXPECT_FALSE(resource.loadSource(pointPly.string()));
-  EXPECT_FALSE(resource.getProblem().empty());
+  EXPECT_FALSE(resource.problem().empty());
   std::filesystem::remove(splatPly);
   std::filesystem::remove(pointPly);
 }

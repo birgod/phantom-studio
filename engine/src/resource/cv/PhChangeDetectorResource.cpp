@@ -58,7 +58,7 @@ std::shared_ptr<PhPointCloud> cloudOf(const std::vector<PhVector3f> &points) {
 }
 
 std::vector<PhVector3f> pointsOf(const PhPointCloud &cloud) {
-  std::vector<PhVector3f> points(cloud.getPointCount());
+  std::vector<PhVector3f> points(cloud.pointCount());
   for (uint32_t i = 0; i < points.size(); ++i)
     cloud.readPosition(i, points[i]);
   return points;
@@ -237,20 +237,21 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
     if (saveAsked.exchange(false)) {
       std::string error;
       if (saveTo.empty())
-        owner->status().report(
+        owner->statusReporter().report(
             PhDiagnostic::warning("Say which file to save the reference to."));
       else if (!detector.hasReference())
-        owner->status().report(
+        owner->statusReporter().report(
             PhDiagnostic::warning("There is no reference to save yet."));
       else if (PhWritePointCloud(saveTo, *cloudOf(detector.reference()),
                                  &error))
-        PH_LOG_INFO("{}: saved the reference, {} points, to {}.",
-                    owner->getName(), detector.reference().size(), saveTo);
+        PH_LOG_INFO("{}: saved the reference, {} points, to {}.", owner->name(),
+                    detector.reference().size(), saveTo);
       else
-        owner->status().report(PhDiagnostic::error(error));
+        owner->statusReporter().report(PhDiagnostic::error(error));
     }
     if (!depth) {
-      owner->status().report(PhDiagnostic::info("Choose a depth camera."));
+      owner->statusReporter().report(
+          PhDiagnostic::info("Choose a depth camera."));
       owner->setStreaming(false);
       owner->waitWorker(stop, std::chrono::milliseconds(100));
       continue;
@@ -258,15 +259,14 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
     // A reference source's cloud, taken as soon as there is one.
     if (!detector.hasReference() && reference)
       if (const auto latest = reference->latest();
-          latest && latest->points && latest->points->getPointCount() > 0) {
+          latest && latest->points && latest->points->pointCount() > 0) {
         detector.setReference(pointsOf(*latest->points));
         referencePoints = static_cast<int>(detector.reference().size());
       }
     // A file's, read once (again with Take Reference).
     if (!detector.hasReference() && !file.empty() && fileError.empty()) {
       PhPointCloud read;
-      if (PhReadPointCloud(file, read, &fileError) &&
-          read.getPointCount() > 0) {
+      if (PhReadPointCloud(file, read, &fileError) && read.pointCount() > 0) {
         detector.setReference(pointsOf(read));
         referencePoints = static_cast<int>(detector.reference().size());
         aligner->setReference(detector.reference());
@@ -276,7 +276,7 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
       }
     }
     if (!fileError.empty()) {
-      owner->status().report(PhDiagnostic::error(fileError));
+      owner->statusReporter().report(PhDiagnostic::error(fileError));
       owner->setStreaming(false);
       owner->waitWorker(stop, std::chrono::milliseconds(100));
       continue;
@@ -296,7 +296,7 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
           if (wasLost)
             PH_LOG_INFO("{}: found the reference in today's map (fitness "
                         "{:.2f}, {:.1f} cm apart).",
-                        owner->getName(), kept->fitness, kept->rmse * 100.0f);
+                        owner->name(), kept->fitness, kept->rmse * 100.0f);
         }
         step.reset();
       }
@@ -305,7 +305,7 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
       // Today's map: the pose source's when it has one.
       if (map)
         if (const auto latest = map->latest();
-            latest && latest->points && latest->points->getPointCount() > 0 &&
+            latest && latest->points && latest->points->pointCount() > 0 &&
             latest->points != todayCloud) {
           todayCloud = latest->points;
           ++todayVersion;
@@ -358,7 +358,7 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
           continue;
         }
         if (!latestPose) {
-          owner->status().report(
+          owner->statusReporter().report(
               PhDiagnostic::warning("No pose: the camera's place is unknown."));
           seen = count;
           continue;
@@ -373,7 +373,7 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
 
     if (!detector.hasReference()) {
       if (!learnOwn) {
-        owner->status().report(
+        owner->statusReporter().report(
             PhDiagnostic::info("Waiting for the reference's points."));
         owner->setStreaming(false);
         continue;
@@ -384,7 +384,7 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
       ++looks;
       const double learnt = (frame->stamp.hostTimeNs - learnStartNs) * 1e-9;
       if (learnt < learnSeconds) {
-        owner->status().report(PhDiagnostic::info(
+        owner->statusReporter().report(PhDiagnostic::info(
             std::format("Learning the reference: {:.1f} s", learnt)));
         continue;
       }
@@ -412,12 +412,12 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
       }
       owner->setStreaming(false);
       if (!searchError.empty())
-        owner->status().report(PhDiagnostic::error(searchError));
+        owner->statusReporter().report(PhDiagnostic::error(searchError));
       else
-        owner->status().report(PhDiagnostic::info(
+        owner->statusReporter().report(PhDiagnostic::info(
             std::format("{} the reference in today's map ({} points).",
                         kept ? "Lost: looking again for" : "Looking for",
-                        todayCloud ? todayCloud->getPointCount() : 0u)));
+                        todayCloud ? todayCloud->pointCount() : 0u)));
       continue;
     }
 
@@ -430,7 +430,7 @@ void PhChangeDetectorResource::Impl::run(std::stop_token stop) {
       publish(frame->stamp);
     }
     owner->setStreaming(true);
-    owner->status().report(PhDiagnostic::ok(
+    owner->statusReporter().report(PhDiagnostic::ok(
         std::format("Comparing with {} points: {} added, {} removed.",
                     detector.reference().size(), detector.added().size(),
                     detector.removed().size())));
@@ -459,7 +459,7 @@ void PhChangeDetectorResource::onDisable() { stopWorker(); }
 
 void PhChangeDetectorResource::takeReference() { _impl->retake = true; }
 
-int PhChangeDetectorResource::getReferencePoints() const {
+int PhChangeDetectorResource::referencePoints() const {
   return _impl->referencePoints.load();
 }
 
@@ -471,16 +471,16 @@ bool PhChangeDetectorResource::isAligned() const {
          _impl->referenceFile.empty();
 }
 
-float PhChangeDetectorResource::getAlignFitness() const {
+float PhChangeDetectorResource::alignFitness() const {
   return _impl->alignFitness.load();
 }
 
-PhMatrix4f PhChangeDetectorResource::getMapToReference() const {
+PhMatrix4f PhChangeDetectorResource::mapToReference() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->mapToReference;
 }
 
-const std::string &PhChangeDetectorResource::getReferenceFile() const {
+const std::string &PhChangeDetectorResource::referenceFile() const {
   return _impl->referenceFile;
 }
 
@@ -492,12 +492,12 @@ void PhChangeDetectorResource::setReferenceFile(const std::string &path) {
     _impl->referenceFile = path;
   }
   // Another file is another reference (one taken from a source stays).
-  if (!getReferenceSource().get())
+  if (!referenceSource().get())
     _impl->retake = true;
   notifyPropertyChanged("referenceFile");
 }
 
-const std::string &PhChangeDetectorResource::getAlignMethod() const {
+const std::string &PhChangeDetectorResource::alignMethod() const {
   return _impl->alignMethod;
 }
 
@@ -509,14 +509,14 @@ void PhChangeDetectorResource::setAlignMethod(const std::string &name) {
   notifyPropertyChanged("alignMethod");
 }
 
-std::string PhChangeDetectorResource::getAlignMethodListStr() const {
+std::string PhChangeDetectorResource::alignMethodListStr() const {
   std::string out;
   for (const std::string &name : phRegistrationMethodNames())
     out += (out.empty() ? "" : "\n") + name;
   return out;
 }
 
-float PhChangeDetectorResource::getAlignRadius() const {
+float PhChangeDetectorResource::alignRadius() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->alignRadius;
 }
@@ -529,7 +529,7 @@ void PhChangeDetectorResource::setAlignRadius(float metres) {
   notifyPropertyChanged("alignRadius");
 }
 
-bool PhChangeDetectorResource::getUpright() const {
+bool PhChangeDetectorResource::upright() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->upright;
 }
@@ -543,7 +543,7 @@ void PhChangeDetectorResource::setUpright(bool upright) {
 }
 
 #define PH_CHANGE_REF(Name, member, property)                                  \
-  PhRef<PhSensorSourceResource> PhChangeDetectorResource::get##Name() const {  \
+  PhRef<PhSensorSourceResource> PhChangeDetectorResource::member() const {     \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member.shared();                                             \
   }                                                                            \
@@ -561,7 +561,7 @@ PH_CHANGE_REF(ReferenceSource, referenceSource, "referenceSource")
 #undef PH_CHANGE_REF
 
 #define PH_CHANGE_TEXT(Name, member, property, kind, from)                     \
-  const std::string &PhChangeDetectorResource::get##Name() const {             \
+  const std::string &PhChangeDetectorResource::member() const {                \
     return _impl->member;                                                      \
   }                                                                            \
   void PhChangeDetectorResource::set##Name(const std::string &given) {         \
@@ -571,7 +571,7 @@ PH_CHANGE_REF(ReferenceSource, referenceSource, "referenceSource")
     }                                                                          \
     notifyPropertyChanged(property);                                           \
   }                                                                            \
-  std::string PhChangeDetectorResource::get##Name##ListStr() const {           \
+  std::string PhChangeDetectorResource::member##ListStr() const {              \
     std::lock_guard lock(_impl->mutex);                                        \
     auto *device = _impl->from.get();                                          \
     return device ? device->getSensorListStr(kind) : std::string();            \
@@ -586,7 +586,7 @@ PH_CHANGE_TEXT(MapSensor, mapSensor, "mapSensor", PhPointCloudFrame::kKind,
 #undef PH_CHANGE_TEXT
 
 #define PH_CHANGE_VALUE(Type, Name, member, property, value)                   \
-  Type PhChangeDetectorResource::get##Name() const {                           \
+  Type PhChangeDetectorResource::property() const {                            \
     std::lock_guard lock(_impl->mutex);                                        \
     return static_cast<Type>(_impl->member);                                   \
   }                                                                            \
@@ -595,29 +595,29 @@ PH_CHANGE_TEXT(MapSensor, mapSensor, "mapSensor", PhPointCloudFrame::kKind,
       std::lock_guard lock(_impl->mutex);                                      \
       _impl->member = value;                                                   \
     }                                                                          \
-    notifyPropertyChanged(property);                                           \
+    notifyPropertyChanged(#property);                                          \
   }
-PH_CHANGE_VALUE(float, LearnTime, learnTime, "learnTime", std::max(given, 0.1f))
-PH_CHANGE_VALUE(float, VoxelSize, options.voxelSize, "voxelSize",
+PH_CHANGE_VALUE(float, LearnTime, learnTime, learnTime, std::max(given, 0.1f))
+PH_CHANGE_VALUE(float, VoxelSize, options.voxelSize, voxelSize,
                 std::max(given, 0.01f))
-PH_CHANGE_VALUE(float, Margin, options.margin, "margin", std::max(given, 0.0f))
-PH_CHANGE_VALUE(float, MarginPerMetre, options.marginPerMetre, "marginPerMetre",
+PH_CHANGE_VALUE(float, Margin, options.margin, margin, std::max(given, 0.0f))
+PH_CHANGE_VALUE(float, MarginPerMetre, options.marginPerMetre, marginPerMetre,
                 std::max(given, 0.0f))
-PH_CHANGE_VALUE(int, Stride, options.stride, "stride", std::clamp(given, 1, 16))
-PH_CHANGE_VALUE(float, Farthest, options.farthest, "farthest",
+PH_CHANGE_VALUE(int, Stride, options.stride, stride, std::clamp(given, 1, 16))
+PH_CHANGE_VALUE(float, Farthest, options.farthest, farthest,
                 std::max(given, 0.0f))
-PH_CHANGE_VALUE(int, Confirm, options.confirm, "confirm",
+PH_CHANGE_VALUE(int, Confirm, options.confirm, confirm,
                 std::clamp(given, 1, 1000))
-PH_CHANGE_VALUE(int, MinVoxels, options.minVoxels, "minVoxels",
+PH_CHANGE_VALUE(int, MinVoxels, options.minVoxels, minVoxels,
                 static_cast<uint32_t>(std::max(given, 1)))
 #undef PH_CHANGE_VALUE
 
 #define PH_CHANGE_PROPERTY(name, Name)                                         \
-  property(name, &PhChangeDetectorResource::get##Name,                         \
+  property(#name, &PhChangeDetectorResource::name,                             \
            &PhChangeDetectorResource::set##Name)
 #define PH_CHANGE_TEXT_PROPERTY(name, Name)                                    \
   property(                                                                    \
-      name, [](const PhChangeDetectorResource &r) { return r.get##Name(); },   \
+      #name, [](const PhChangeDetectorResource &r) { return r.name(); },       \
       [](PhChangeDetectorResource &r, const std::string &v) {                  \
         r.set##Name(v);                                                        \
       })
@@ -635,43 +635,42 @@ PH_REGISTRATION {
                  "What changed in a place since it was mapped: what a depth "
                  "camera sees now held up to a reference map, as added and "
                  "removed points and things.")
-      .method("getSensorListStr", &PhChangeDetectorResource::getSensorListStr)
-      .method("getPoseSensorListStr",
-              &PhChangeDetectorResource::getPoseSensorListStr)
-      .method("getReferenceSensorListStr",
-              &PhChangeDetectorResource::getReferenceSensorListStr)
+      .method("sensorListStr", &PhChangeDetectorResource::sensorListStr)
+      .method("poseSensorListStr", &PhChangeDetectorResource::poseSensorListStr)
+      .method("referenceSensorListStr",
+              &PhChangeDetectorResource::referenceSensorListStr)
       .method("takeReference", &PhChangeDetectorResource::takeReference)
       .meta(PhMeta::AssetAction, "Take Reference")
       .meta(PhMeta::Description,
             "Take the reference now: the reference source's points as they "
             "are, or learn it again from the camera. What was found against "
             "the old one is forgotten.")
-      .PH_CHANGE_PROPERTY("source", Source)
+      .PH_CHANGE_PROPERTY(source, Source)
       .meta(PhMeta::Description, "The depth camera that looks.")
-      .PH_CHANGE_TEXT_PROPERTY("sensor", Sensor)
-      .meta("options_method", "getSensorListStr")
+      .PH_CHANGE_TEXT_PROPERTY(sensor, Sensor)
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "Which of the source's depth sensors, by name. Empty is its first.")
-      .PH_CHANGE_PROPERTY("poseSource", PoseSource)
+      .PH_CHANGE_PROPERTY(poseSource, PoseSource)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Where the camera is: a device with a Pose sensor in the map's "
             "frame, such as a SLAM. Empty: the camera stands still.")
-      .PH_CHANGE_TEXT_PROPERTY("poseSensor", PoseSensor)
-      .meta("options_method", "getPoseSensorListStr")
+      .PH_CHANGE_TEXT_PROPERTY(poseSensor, PoseSensor)
+      .meta("options_method", "poseSensorListStr")
       .meta(PhMeta::Description,
             "Which of its Pose sensors, by name. Empty is its first.")
-      .PH_CHANGE_PROPERTY("referenceSource", ReferenceSource)
+      .PH_CHANGE_PROPERTY(referenceSource, ReferenceSource)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "What the camera's view is held up to: a device with a point "
             "cloud of the map, such as a SLAM's Map. Empty: learnt from the "
             "camera for the first seconds.")
-      .PH_CHANGE_TEXT_PROPERTY("referenceSensor", ReferenceSensor)
-      .meta("options_method", "getReferenceSensorListStr")
+      .PH_CHANGE_TEXT_PROPERTY(referenceSensor, ReferenceSensor)
+      .meta("options_method", "referenceSensorListStr")
       .meta(PhMeta::Description,
             "Which of its point cloud sensors, by name. Empty is its first.")
-      .PH_CHANGE_TEXT_PROPERTY("referenceFile", ReferenceFile)
+      .PH_CHANGE_TEXT_PROPERTY(referenceFile, ReferenceFile)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
       .meta(PhMeta::PathFilter, "Point clouds (*.ply *.pcd)")
@@ -685,24 +684,23 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Write the reference as it is now to the reference file, to "
             "compare with on another day.")
-      .PH_CHANGE_TEXT_PROPERTY("mapSensor", MapSensor)
-      .meta("options_method", "getMapSensorListStr")
+      .PH_CHANGE_TEXT_PROPERTY(mapSensor, MapSensor)
+      .meta("options_method", "mapSensorListStr")
       .meta(PhMeta::Description,
             "Which of the pose source's point cloud sensors is today's map, "
             "in which a reference file is found. Empty is its first; with "
             "none, today's is learnt from the camera.")
-      .method("getMapSensorListStr",
-              &PhChangeDetectorResource::getMapSensorListStr)
-      .PH_CHANGE_TEXT_PROPERTY("alignMethod", AlignMethod)
+      .method("mapSensorListStr", &PhChangeDetectorResource::mapSensorListStr)
+      .PH_CHANGE_TEXT_PROPERTY(alignMethod, AlignMethod)
       .meta(PhMeta::ProviderKind, "registration")
-      .meta("options_method", "getAlignMethodListStr")
+      .meta("options_method", "alignMethodListStr")
       .meta(PhMeta::Description,
             "The way a reference file is found in today's map. Empty is the "
             "first there is.")
-      .method("getAlignMethodListStr",
-              &PhChangeDetectorResource::getAlignMethodListStr)
+      .method("alignMethodListStr",
+              &PhChangeDetectorResource::alignMethodListStr)
       .meta(PhMeta::ReadOnly, true)
-      .PH_CHANGE_PROPERTY("alignRadius", AlignRadius)
+      .PH_CHANGE_PROPERTY(alignRadius, AlignRadius)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.5f)
       .meta(PhMeta::Unit, "m")
@@ -712,13 +710,13 @@ PH_REGISTRATION {
             "a little (drift), so two maps of one place lie on each other "
             "near the camera but not everywhere at once. 0 aligns the whole "
             "of both.")
-      .PH_CHANGE_PROPERTY("upright", Upright)
+      .PH_CHANGE_PROPERTY(upright, Upright)
       .meta(PhMeta::Description,
             "Both maps have y up (a SLAM with an IMU makes one so): only a "
             "turn about y is looked for, and a match that tilts is not "
             "believed. Only for today's map from the pose source: one learnt "
             "from the camera is as tilted as the camera.")
-      .PH_CHANGE_PROPERTY("learnTime", LearnTime)
+      .PH_CHANGE_PROPERTY(learnTime, LearnTime)
       .meta(PhMeta::Min, 0.1f)
       .meta(PhMeta::Step, 0.5f)
       .meta(PhMeta::Unit, "s")
@@ -726,43 +724,43 @@ PH_REGISTRATION {
             "With no reference source: for how long the camera's own frames "
             "make the reference. Nothing that will change should be there "
             "then.")
-      .PH_CHANGE_PROPERTY("voxelSize", VoxelSize)
+      .PH_CHANGE_PROPERTY(voxelSize, VoxelSize)
       .meta(PhMeta::Min, 0.01f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "The reference's voxel side, metres: a SLAM map's resolution.")
-      .PH_CHANGE_PROPERTY("margin", Margin)
+      .PH_CHANGE_PROPERTY(margin, Margin)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Nearer or farther than the reference by more than this (metres) "
             "is a change.")
-      .PH_CHANGE_PROPERTY("marginPerMetre", MarginPerMetre)
+      .PH_CHANGE_PROPERTY(marginPerMetre, MarginPerMetre)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.005f)
       .meta(PhMeta::Description,
             "And by this much more for each metre away: a depth camera's "
             "error grows with distance.")
-      .PH_CHANGE_PROPERTY("stride", Stride)
+      .PH_CHANGE_PROPERTY(stride, Stride)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 16)
       .meta(PhMeta::Description, "Every stride-th depth pixel each way.")
-      .PH_CHANGE_PROPERTY("farthest", Farthest)
+      .PH_CHANGE_PROPERTY(farthest, Farthest)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.5f)
       .meta(PhMeta::Description,
             "Depth farther than this (metres) is not looked at. 0 looks at "
             "all.")
-      .PH_CHANGE_PROPERTY("confirm", Confirm)
+      .PH_CHANGE_PROPERTY(confirm, Confirm)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "Looks a change must be seen in before it counts.")
-      .PH_CHANGE_PROPERTY("minVoxels", MinVoxels)
+      .PH_CHANGE_PROPERTY(minVoxels, MinVoxels)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "An added or removed thing of fewer voxels is noise.")
       .readonly_property("referencePoints",
-                         &PhChangeDetectorResource::getReferencePoints)
+                         &PhChangeDetectorResource::referencePoints)
       .meta(PhMeta::Description,
             "Points in the reference; 0 while there is none.")
       .readonly_property("aligned", &PhChangeDetectorResource::isAligned)
@@ -770,12 +768,12 @@ PH_REGISTRATION {
             "Whether the reference file has been found in today's map "
             "(always true for a reference of today's).")
       .readonly_property("alignFitness",
-                         &PhChangeDetectorResource::getAlignFitness)
+                         &PhChangeDetectorResource::alignFitness)
       .meta(PhMeta::Description,
             "How well it was found: the share of today's map that lies on "
             "it, 0..1.")
       .readonly_property("mapToReference",
-                         &PhChangeDetectorResource::getMapToReference)
+                         &PhChangeDetectorResource::mapToReference)
       .meta(PhMeta::Description,
             "Today's map -> the reference file's: where it was found.");
 }

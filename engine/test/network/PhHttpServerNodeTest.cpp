@@ -40,7 +40,7 @@ TEST(PhHttpServerNode, ServesResponseAndCapturesRequest) {
   EXPECT_EQ(posted.body, "pong");
 
   node.process();
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   ASSERT_GE(outs.size(), 3u);
   EXPECT_EQ(outs[0]->value().toString(), "hello"); // request body
   EXPECT_EQ(outs[2]->value().toString(), "POST");  // method
@@ -56,7 +56,7 @@ TEST(PhHttpServerNode, ResponseInputOverrides) {
   node.startNode();
 
   // Push a dynamic response value through the input.
-  node.getInputs()[0]->setValue(PhVariant(std::string("dynamic")));
+  node.inputs()[0]->setValue(PhVariant(std::string("dynamic")));
   node.process();
 
   PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
@@ -110,10 +110,10 @@ TEST(PhHttpServerNode, TwoOnAPortServeTheirOwnPaths) {
   EXPECT_EQ(client.get("/b").body, "B");
 
   same.process();
-  EXPECT_NE(same.getOutputs()[3]->value().toString().find("served already"),
+  EXPECT_NE(same.outputs()[3]->value().toString().find("served already"),
             std::string::npos);
   a.process();
-  EXPECT_EQ(a.getOutputs()[3]->value().toString(), "");
+  EXPECT_EQ(a.outputs()[3]->value().toString(), "");
 
   a.stopNode();
   EXPECT_EQ(client.get("/a").status, 404);

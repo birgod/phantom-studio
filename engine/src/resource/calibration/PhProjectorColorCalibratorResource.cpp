@@ -174,7 +174,7 @@ struct PhProjectorColorCalibratorResource::Impl {
   std::atomic<uint64_t> measured{0};
 
   void say(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   std::shared_ptr<PhCameraSensor> findPicture() {
@@ -220,8 +220,8 @@ struct PhProjectorColorCalibratorResource::Impl {
       say(PhDiagnostic::error("This camera has no such picture."));
       return false;
     }
-    const PhTestPatternKind wasKind = shown->getPattern();
-    const PhColor wasColor = shown->getColor();
+    const PhTestPatternKind wasKind = shown->pattern();
+    const PhColor wasColor = shown->color();
     const auto putBack = [&] {
       shown->setColor(wasColor);
       shown->setPattern(wasKind);
@@ -402,7 +402,7 @@ PhProjectorColorCalibratorResource::PhProjectorColorCalibratorResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
   setSensors({_impl->output});
-  status().info("Not measured.");
+  statusReporter().info("Not measured.");
 }
 
 PhProjectorColorCalibratorResource::~PhProjectorColorCalibratorResource() {
@@ -416,7 +416,7 @@ PhProjectorColorCalibratorResource::~PhProjectorColorCalibratorResource() {
 }
 
 PhRef<PhSensorSourceResource>
-PhProjectorColorCalibratorResource::getCamera() const {
+PhProjectorColorCalibratorResource::camera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera.shared();
 }
@@ -430,7 +430,7 @@ void PhProjectorColorCalibratorResource::setCamera(
   notifyPropertyChanged("camera");
 }
 
-const std::string &PhProjectorColorCalibratorResource::getSensor() const {
+const std::string &PhProjectorColorCalibratorResource::sensor() const {
   return _impl->sensor;
 }
 
@@ -442,7 +442,7 @@ void PhProjectorColorCalibratorResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhProjectorColorCalibratorResource::getSensorListStr() const {
+std::string PhProjectorColorCalibratorResource::sensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->camera.get();
   return device ? device->getSensorListStr(PhCameraFrame::kKind)
@@ -450,7 +450,7 @@ std::string PhProjectorColorCalibratorResource::getSensorListStr() const {
 }
 
 PhRef<PhTestPatternResource>
-PhProjectorColorCalibratorResource::getPattern() const {
+PhProjectorColorCalibratorResource::pattern() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->pattern;
 }
@@ -480,36 +480,35 @@ void PhProjectorColorCalibratorResource::setPattern(
     notifyPropertyChanged(name);                                               \
   }
 
-PH_COLOR_FIELD(float, getSettle, setSettle, settle, "settle",
+PH_COLOR_FIELD(float, settle, setSettle, settle, "settle",
                std::max(value, 0.0f))
-PH_COLOR_FIELD(int, getFramesPerStep, setFramesPerStep, framesPerStep,
+PH_COLOR_FIELD(int, framesPerStep, setFramesPerStep, framesPerStep,
                "framesPerStep", std::clamp(value, 1, 32))
-PH_COLOR_FIELD(float, getMinContrast, setMinContrast, minContrast,
-               "minContrast", std::max(value, 1.0f))
-PH_COLOR_FIELD(int, getRampLevels, setRampLevels, rampLevels, "rampLevels",
+PH_COLOR_FIELD(float, minContrast, setMinContrast, minContrast, "minContrast",
+               std::max(value, 1.0f))
+PH_COLOR_FIELD(int, rampLevels, setRampLevels, rampLevels, "rampLevels",
                std::clamp(value, 2, 64))
-PH_COLOR_FIELD(int, getGridLevels, setGridLevels, gridLevels, "gridLevels",
+PH_COLOR_FIELD(int, gridLevels, setGridLevels, gridLevels, "gridLevels",
                std::clamp(value, 2, 9))
-PH_COLOR_FIELD(float, getCameraGamma, setCameraGamma, cameraGamma,
-               "cameraGamma", std::clamp(value, 0.2f, 5.0f))
-PH_COLOR_FIELD(float, getTargetGamma, setTargetGamma, targetGamma,
-               "targetGamma", std::clamp(value, 0.2f, 5.0f))
-PH_COLOR_FIELD(bool, getMatchBlack, setMatchBlack, matchBlack, "matchBlack",
-               value)
-PH_COLOR_FIELD(int, getLutSize, setLutSize, lutSize, "lutSize",
+PH_COLOR_FIELD(float, cameraGamma, setCameraGamma, cameraGamma, "cameraGamma",
+               std::clamp(value, 0.2f, 5.0f))
+PH_COLOR_FIELD(float, targetGamma, setTargetGamma, targetGamma, "targetGamma",
+               std::clamp(value, 0.2f, 5.0f))
+PH_COLOR_FIELD(bool, matchBlack, setMatchBlack, matchBlack, "matchBlack", value)
+PH_COLOR_FIELD(int, lutSize, setLutSize, lutSize, "lutSize",
                std::clamp(value, 2, 65))
-PH_COLOR_FIELD(int, getMeasuredPixels, setMeasuredPixels, measuredPixels,
+PH_COLOR_FIELD(int, measuredPixels, setMeasuredPixels, measuredPixels,
                "measuredPixels", std::max(value, 0))
 
 #undef PH_COLOR_FIELD
 
-float PhProjectorColorCalibratorResource::getMeasuredSettle() const {
+float PhProjectorColorCalibratorResource::measuredSettle() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->measuredSettle;
 }
 
 std::vector<std::shared_ptr<PhProjectorColorCalibratorResource>>
-PhProjectorColorCalibratorResource::getMatchWith() const {
+PhProjectorColorCalibratorResource::matchWith() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->matchWith;
 }
@@ -524,7 +523,7 @@ void PhProjectorColorCalibratorResource::setMatchWith(
   notifyPropertyChanged("matchWith");
 }
 
-const std::string &PhProjectorColorCalibratorResource::getLutPath() const {
+const std::string &PhProjectorColorCalibratorResource::lutPath() const {
   return _impl->lutPath;
 }
 
@@ -536,8 +535,7 @@ void PhProjectorColorCalibratorResource::setLutPath(const std::string &path) {
   notifyPropertyChanged("lutPath");
 }
 
-std::vector<PhColorPatch>
-PhProjectorColorCalibratorResource::getPatches() const {
+std::vector<PhColorPatch> PhProjectorColorCalibratorResource::patches() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->patches;
 }
@@ -563,9 +561,9 @@ void PhProjectorColorCalibratorResource::setPatches(
   notifyPropertyChanged("result");
 }
 
-std::vector<float> PhProjectorColorCalibratorResource::getMeasurements() const {
+std::vector<float> PhProjectorColorCalibratorResource::measurements() const {
   std::vector<float> out;
-  for (const PhColorPatch &patch : getPatches())
+  for (const PhColorPatch &patch : patches())
     out.insert(out.end(), {patch.shown.r, patch.shown.g, patch.shown.b,
                            patch.seen.r, patch.seen.g, patch.seen.b});
   return out;
@@ -604,7 +602,7 @@ std::vector<PhProjectorColorCalibratorResource *>
 groupOf(const PhProjectorColorCalibratorResource &self) {
   std::vector<PhProjectorColorCalibratorResource *> group = {
       const_cast<PhProjectorColorCalibratorResource *>(&self)};
-  for (const auto &other : self.getMatchWith())
+  for (const auto &other : self.matchWith())
     if (other && std::ranges::find(group, other.get()) == group.end())
       group.push_back(other.get());
   return group;
@@ -625,30 +623,30 @@ bool targetsOf(const std::vector<PhProjectorColorCalibratorResource *> &group,
       if (error)
         *error = member == &self ? "Measure first (" + why + ")."
                                  : std::format("{} has not been measured ({}).",
-                                               member->getName(), why);
+                                               member->name(), why);
       return false;
     }
   }
   if (group.size() == 1) {
-    targets = {phOwnColorTarget(models.front(), self.getTargetGamma())};
+    targets = {phOwnColorTarget(models.front(), self.targetGamma())};
     return true;
   }
-  const auto camera = self.getCamera().get();
+  const auto camera = self.camera().get();
   for (const auto *member : group)
-    if (member->getCamera().get() != camera) {
+    if (member->camera().get() != camera) {
       if (error)
         *error = std::format(
             "{} was measured by another camera: projectors are matched "
             "through one camera, its exposure unchanged.",
-            member->getName());
+            member->name());
       return false;
     }
   std::vector<const PhProjectorColorModel *> pointers;
   for (const auto &model : models)
     pointers.push_back(&model);
   std::string why;
-  targets = phMatchColorTargets(pointers, self.getMatchBlack(),
-                                self.getTargetGamma(), &why);
+  targets = phMatchColorTargets(pointers, self.matchBlack(), self.targetGamma(),
+                                &why);
   if (targets.empty()) {
     if (error)
       *error = "They cannot be matched: " + why + ".";
@@ -675,7 +673,7 @@ PhProjectorColorCalibratorResource::makeLut(std::string *error) const {
   std::vector<PhProjectorColorTarget> targets;
   if (!targetsOf(groupOf(*this), models, targets, error))
     return {};
-  return phProjectorColorLut(models.front(), targets.front(), getLutSize());
+  return phProjectorColorLut(models.front(), targets.front(), lutSize());
 }
 
 bool PhProjectorColorCalibratorResource::measure(
@@ -712,20 +710,20 @@ bool PhProjectorColorCalibratorResource::isMeasuring() const {
   return _impl->measuring;
 }
 
-float PhProjectorColorCalibratorResource::getProgress() const {
+float PhProjectorColorCalibratorResource::progress() const {
   return _impl->progress;
 }
 
 std::string
 PhProjectorColorCalibratorResource::writeLut(const PhColorLut &lut) {
   namespace fs = std::filesystem;
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   fs::path file;
-  const std::string chosen = getLutPath();
+  const std::string chosen = lutPath();
   if (!chosen.empty()) {
     file = PhFilePath::resolve(chosen);
   } else {
-    const std::string own = assets ? assets->pathForId(getId()) : "";
+    const std::string own = assets ? assets->pathForId(id()) : "";
     if (own.empty()) {
       _impl->say(PhDiagnostic::error(
           "This asset is not in the project: set LUT Path."));
@@ -757,8 +755,7 @@ PhProjectorColorCalibratorResource::writeLut(const PhColorLut &lut) {
     if (!PhFilePath::assetsRoot().empty() && rootEnd == root.end()) {
       const PhImportResult imported = assets->importAsset(
           path, PhFilePath::toUtf8(file.parent_path()), PhAssetMode::Copy);
-      auto *resources =
-          PhEngine::getInstance().findSubsystem<PhResourceServer>();
+      auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
       if (imported.succeeded && resources && !imported.mainAssetId.empty())
         if (const auto live = std::dynamic_pointer_cast<PhColorLutResource>(
                 resources->getById(imported.mainAssetId)))
@@ -780,13 +777,13 @@ bool PhProjectorColorCalibratorResource::bakeLut() {
   std::vector<std::string> written;
   for (size_t i = 0; i < group.size(); ++i) {
     const PhColorLut lut =
-        phProjectorColorLut(models[i], targets[i], getLutSize());
+        phProjectorColorLut(models[i], targets[i], lutSize());
     const std::string path = group[i]->writeLut(lut);
     if (path.empty()) {
       if (group[i] != this)
         _impl->say(PhDiagnostic::error(
-            std::format("Could not write {}'s table: {}", group[i]->getName(),
-                        group[i]->getStatus().message)));
+            std::format("Could not write {}'s table: {}", group[i]->name(),
+                        group[i]->status().message)));
       return false;
     }
     written.push_back(PhFilePath::toUtf8(
@@ -819,7 +816,7 @@ void PhProjectorColorCalibratorResource::clearMeasurements() {
   _impl->say(PhDiagnostic::info("Cleared."));
 }
 
-std::string PhProjectorColorCalibratorResource::getResult() const {
+std::string PhProjectorColorCalibratorResource::result() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->result;
 }
@@ -836,10 +833,9 @@ void PhProjectorColorCalibratorResource::onDisable() {
   }
 }
 
-std::vector<PhProcedureStep>
-PhProjectorColorCalibratorResource::getSteps() const {
-  const bool setUp = getCamera().get() && getPattern().get();
-  const bool measured = !getMeasurements().empty();
+std::vector<PhProcedureStep> PhProjectorColorCalibratorResource::steps() const {
+  const bool setUp = camera().get() && pattern().get();
+  const bool measured = !measurements().empty();
   return {
       {"setup",
        "Camera and Pattern",
@@ -858,7 +854,7 @@ PhProjectorColorCalibratorResource::getSteps() const {
        "Bake LUT",
        "Writes the LUT that corrects this projector (and those matched with "
        "it), for a Color Adjust in front of it.",
-       phProcedureState(measured, !getResult().empty()),
+       phProcedureState(measured, !result().empty()),
        {},
        {}},
   };
@@ -874,53 +870,53 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "palette")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Projector Color Calibrator"))
-      .method("getSensorListStr", &R::getSensorListStr)
-      .property("camera", &R::getCamera, &R::setCamera)
+      .method("sensorListStr", &R::sensorListStr)
+      .property("camera", &R::camera, &R::setCamera)
       .meta(PhMeta::Description,
             "The camera that sees where the projector lands. Fix its exposure "
             "and white balance first: what it sees is all that is measured.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property(
-          "sensor", [](const R &r) { return r.getSensor(); },
+          "sensor", [](const R &r) { return r.sensor(); },
           [](R &r, const std::string &v) { r.setSensor(v); })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("pattern", &R::getPattern, &R::setPattern)
+      .property("pattern", &R::pattern, &R::setPattern)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The Test Pattern shown through the projector's output, which "
             "this goes through the colours of by itself.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("settle", &R::getSettle, &R::setSettle)
+      .property("settle", &R::settle, &R::setSettle)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Seconds to wait after each colour, for it to have left the "
             "projector and reached the camera. 0 measures it.")
       .meta(PhMeta::ProcedureStep, "measure")
-      .readonly_property("measuredSettle", &R::getMeasuredSettle)
+      .readonly_property("measuredSettle", &R::measuredSettle)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "measure")
-      .property("framesPerStep", &R::getFramesPerStep, &R::setFramesPerStep)
+      .property("framesPerStep", &R::framesPerStep, &R::setFramesPerStep)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 32)
       .meta(PhMeta::Description,
             "Pictures averaged for each colour, against the camera's grain.")
       .meta(PhMeta::ProcedureStep, "measure")
-      .property("minContrast", &R::getMinContrast, &R::setMinContrast)
+      .property("minContrast", &R::minContrast, &R::setMinContrast)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Description,
             "How many levels white has to be above black for a camera pixel "
             "to be measured.")
       .meta(PhMeta::ProcedureStep, "measure")
-      .property("rampLevels", &R::getRampLevels, &R::setRampLevels)
+      .property("rampLevels", &R::rampLevels, &R::setRampLevels)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, 64)
       .meta(PhMeta::Description,
             "Steps of each channel shown alone: what its curve is found from.")
       .meta(PhMeta::ProcedureStep, "measure")
-      .property("gridLevels", &R::getGridLevels, &R::setGridLevels)
+      .property("gridLevels", &R::gridLevels, &R::setGridLevels)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, 9)
       .meta(PhMeta::Description,
@@ -928,7 +924,7 @@ PH_REGISTRATION {
             "how the channels mix (a white segment, light leaking between "
             "them). 2 is the corners; each more is many more colours.")
       .meta(PhMeta::ProcedureStep, "measure")
-      .property("cameraGamma", &R::getCameraGamma, &R::setCameraGamma)
+      .property("cameraGamma", &R::cameraGamma, &R::setCameraGamma)
       .meta(PhMeta::Step, 0.05f)
       .meta(PhMeta::Min, 0.2f)
       .meta(PhMeta::Max, 5.0f)
@@ -937,7 +933,7 @@ PH_REGISTRATION {
             "for one that reads light linearly (raw, a machine vision camera "
             "set so), about 2.2 for one that sends video.")
       .meta(PhMeta::ProcedureStep, "measure")
-      .property("targetGamma", &R::getTargetGamma, &R::setTargetGamma)
+      .property("targetGamma", &R::targetGamma, &R::setTargetGamma)
       .meta(PhMeta::Step, 0.05f)
       .meta(PhMeta::Min, 0.2f)
       .meta(PhMeta::Max, 5.0f)
@@ -945,42 +941,42 @@ PH_REGISTRATION {
             "The curve the pictures are made for: 2.2 for what is made for a "
             "display.")
       .meta(PhMeta::ProcedureStep, "bake")
-      .property("matchWith", &R::getMatchWith, &R::setMatchWith)
+      .property("matchWith", &R::matchWith, &R::setMatchWith)
       .meta(PhMeta::RefElement, "ProjectorColorCalibratorResource")
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Other projectors' calibrators, measured by the same camera: Bake "
             "LUT then writes all of their tables, to one white.")
       .meta(PhMeta::ProcedureStep, "bake")
-      .property("matchBlack", &R::getMatchBlack, &R::setMatchBlack)
+      .property("matchBlack", &R::matchBlack, &R::setMatchBlack)
       .meta(PhMeta::Description,
             "Also one black for all of them, the highest any has: what "
             "overlapping projectors need for their blacks not to show "
             "seams, at the cost of the darkest's black.")
       .meta(PhMeta::ProcedureStep, "bake")
-      .property("lutSize", &R::getLutSize, &R::setLutSize)
+      .property("lutSize", &R::lutSize, &R::setLutSize)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, 65)
       .meta(PhMeta::Description, "Entries a side of the table written.")
       .meta(PhMeta::ProcedureStep, "bake")
       .property(
-          "lutPath", [](const R &r) { return r.getLutPath(); },
+          "lutPath", [](const R &r) { return r.lutPath(); },
           [](R &r, const std::string &v) { r.setLutPath(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
             "Where the table is written (project:// works). Empty is beside "
             "this asset, named after it.")
-      .property("measurements", &R::getMeasurements, &R::setMeasurements)
+      .property("measurements", &R::measurements, &R::setMeasurements)
       .meta(PhMeta::EditorVisible, false)
-      .property("measuredPixels", &R::getMeasuredPixels, &R::setMeasuredPixels)
+      .property("measuredPixels", &R::measuredPixels, &R::setMeasuredPixels)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isMeasuring", &R::isMeasuring)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("progress", &R::getProgress)
+      .readonly_property("progress", &R::progress)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("result", &R::getResult)
+      .readonly_property("result", &R::result)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "bake")
       .method("startMeasure", &R::startMeasure)

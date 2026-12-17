@@ -34,7 +34,6 @@ public:
   PhSpline() = default;
 
   const std::vector<Knot> &knots() const { return _knots; }
-  std::vector<Knot> getKnots() const { return _knots; }
   void setKnots(std::vector<Knot> knots) { _knots = std::move(knots); }
   void addKnot(const Knot &k) { _knots.push_back(k); }
   void addPoint(const V &p) { _knots.emplace_back(p); }

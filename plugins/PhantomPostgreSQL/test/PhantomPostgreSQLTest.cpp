@@ -263,7 +263,7 @@ TEST(PhantomPostgreSQL, ADatabaseAssetTakesItsPasswordFromTheLaunch) {
   config.gpu = PhEngineGpu::Off;
   config.display = PhEngineDisplay::Off;
   config.addSecret("test-pg=" + info.password);
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize(config));
   {
     PhTestProviders providers;
@@ -368,7 +368,7 @@ TEST(PhantomPostgreSQL, AVectorIndexKeepsItsRecordsInATable) {
   config.gpu = PhEngineGpu::Off;
   config.display = PhEngineDisplay::Off;
   config.addSecret("test-pg=" + info.password);
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize(config));
   std::string skipped;
   {

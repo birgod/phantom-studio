@@ -62,9 +62,9 @@ public:
   void unregisterBackend(const std::string &name);
   bool hasBackend(const std::string &name) const;
   PhAudioBackend *getBackend(const std::string &name) const;
-  std::vector<std::string> getBackendNames() const;
+  std::vector<std::string> backendNames() const;
 
-  // The id of one backend's device, as getDevices() spells it. An empty
+  // The id of one backend's device, as devices() spells it. An empty
   // `local` is that backend's own default device. Here because the server is
   // the only place a device id is put together or taken apart: a backend sees
   // local ids and nothing else.
@@ -122,7 +122,7 @@ public:
   PhAudioBus *masterBus() const;
   PhAudioBus *bus(const std::string &name);
   PhAudioBus *getBus(const std::string &name) const;
-  std::vector<std::string> getBusNames() const;
+  std::vector<std::string> busNames() const;
   // The master bus cannot be removed; what named another bus is heard on the
   // master mix from then on.
   void removeBus(const std::string &name);
@@ -140,7 +140,7 @@ public:
   // The master mix goes to the main output's first channels unless a route
   // says where on it it goes; nothing else reaches a device without one.
   void setRoutes(const std::vector<PhAudioRoute> &routes);
-  std::vector<PhAudioRoute> getRoutes() const;
+  std::vector<PhAudioRoute> routes() const;
 
   // The outputs besides the main one, by name. The project declares them; a
   // route names one to send a bus to it. Each is a device of its own, on a
@@ -151,7 +151,7 @@ public:
   // default to stand in for it, the default being where the main output is.
   void setOutputDevices(const std::vector<PhAudioOutputBinding> &bindings);
   // Every output as it stands: the main one first, under the empty name.
-  std::vector<PhAudioOutputInfo> getOutputs() const;
+  std::vector<PhAudioOutputInfo> outputs() const;
 
   // Listen to an input. Each block the input's device captures is handed to
   // the listener on that device's thread: a PhAudioBlock with only its input
@@ -252,7 +252,7 @@ public:
   // The open output device, or null in silent mode. Read-only access for
   // whoever needs to ask what is actually running -- a settings panel, or a
   // null device a caller drives by hand.
-  PhAudioDevice *getOutputDevice() const;
+  PhAudioDevice *outputDevice() const;
 
   // What the mixer runs at. Sources produce samples at these values; the rate
   // is whatever the open device settled on and the channel count is how wide
@@ -264,21 +264,21 @@ public:
   // something else, so read format() back rather than assuming this took.
   void setFormat(const PhAudioFormat &format);
 
-  // Which device to open, as an id from getDevices(). Empty means the system
+  // Which device to open, as an id from devices(). Empty means the system
   // default. Reopens the output device.
   void setOutputDeviceId(const std::string &deviceId);
-  const std::string &getOutputDeviceId() const;
+  const std::string &outputDeviceId() const;
 
   // What every backend can open right now. The ids are what
   // setOutputDeviceId() and PhAudioDeviceDesc::deviceId take, and they survive
   // a restart, so they are also what a settings file keeps.
   std::vector<PhAudioDeviceInfo> getDevices(PhAudioDirection direction) const;
-  std::vector<PhAudioDeviceInfo> getOutputDevices() const;
-  std::vector<PhAudioDeviceInfo> getInputDevices() const;
+  std::vector<PhAudioDeviceInfo> outputDevices() const;
+  std::vector<PhAudioDeviceInfo> inputDevices() const;
 
   // Which device the mix is going to, or empty in silent mode. Reads the open
   // device, not the request: the two differ when the named one is unplugged.
-  std::string getOutputDeviceName() const;
+  std::string outputDeviceName() const;
 
   int sampleRate() const { return format().sampleRate; }
   int channels() const { return format().channels; }

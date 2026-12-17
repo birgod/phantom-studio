@@ -19,7 +19,7 @@ struct Crossing {
   int id = 0;
 };
 
-// "12\tenter\tcar\t31" a line (PhCountingLineComponent2d::getRecentCrossings).
+// "12\tenter\tcar\t31" a line (PhCountingLineComponent2d::recentCrossings).
 std::vector<Crossing> crossingsIn(const std::string &text) {
   std::vector<Crossing> out;
   for (const auto line : PhString::split(text, '\n')) {
@@ -67,7 +67,7 @@ PhLineCrossingsNode::PhLineCrossingsNode() : _impl(std::make_unique<Impl>()) {
 
 PhLineCrossingsNode::~PhLineCrossingsNode() = default;
 
-const std::string &PhLineCrossingsNode::getLine() const { return _impl->line; }
+const std::string &PhLineCrossingsNode::line() const { return _impl->line; }
 void PhLineCrossingsNode::setLine(const std::string &id) {
   if (_impl->line == id)
     return;
@@ -141,7 +141,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Line Crossings"))
-      .property("line", &PhLineCrossingsNode::getLine,
+      .property("line", &PhLineCrossingsNode::line,
                 &PhLineCrossingsNode::setLine)
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::Description,

@@ -281,8 +281,7 @@ void PhAgentModel::send(const QString &text) {
     std::lock_guard lock(_approvalMutex);
     _approvalsReleased = false;
   }
-  _historyBeforeTurn =
-      commandServer() ? commandServer()->getCursorPosition() : 0;
+  _historyBeforeTurn = commandServer() ? commandServer()->cursorPosition() : 0;
   _historyAfterTurn = _historyBeforeTurn;
   emit canUndoTurnChanged();
   _busy = true;
@@ -322,7 +321,7 @@ void PhAgentModel::send(const QString &text) {
             [this] {
               _busy = false;
               _historyAfterTurn =
-                  commandServer() ? commandServer()->getCursorPosition() : 0;
+                  commandServer() ? commandServer()->cursorPosition() : 0;
               emit busyChanged();
               emit canUndoTurnChanged();
               emit sessionChanged();
@@ -337,7 +336,7 @@ bool PhAgentModel::canUndoTurn() const {
   // Undoable while the turn's own step is still the one at the top: once the
   // person undoes it themselves, or does anything else, the offer is gone.
   return commands && !_busy && _historyAfterTurn > _historyBeforeTurn &&
-         commands->getCursorPosition() == _historyAfterTurn;
+         commands->cursorPosition() == _historyAfterTurn;
 }
 
 void PhAgentModel::undoTurn() {
@@ -492,7 +491,7 @@ void PhAgentModel::setBackend(const QString &backend) {
 QStringList PhAgentModel::backendNames() const {
   QStringList names;
   if (auto *server = aiServer())
-    for (const auto &name : server->getProviderNames())
+    for (const auto &name : server->providerNames())
       if (auto provider = server->getProvider(name);
           provider && provider->can(PhAiNeed::Chat))
         names.push_back(QString::fromStdString(name));
@@ -601,7 +600,7 @@ void PhAgentModel::refreshSelectionChip() {
     if (_dismissedObject.empty() &&
         selection.kind == PhSelectionModel::Kind::Scene) {
       for (const auto &info :
-           PhEditor::engine().getSubsystem<PhSceneServer>().getSceneInfos())
+           PhEditor::engine().getSubsystem<PhSceneServer>().sceneInfos())
         if (info.id == selection.sceneId)
           objects << QVariantMap{{"id", sceneId},
                                  {"name", QString::fromStdString(info.name)},
@@ -686,12 +685,12 @@ QString PhAgentModel::attachFiles(const QStringList &paths) {
 
 void PhAgentModel::attachFromDialog() {
   const QStringList paths =
-      PhEditor::getInstance().openFiles(tr("Attach to the conversation"));
+      PhEditor::instance().openFiles(tr("Attach to the conversation"));
   if (paths.isEmpty())
     return;
   const QString error = attachFiles(paths);
   if (!error.isEmpty())
-    PhEditor::getInstance().warn(tr("Attachment"), error);
+    PhEditor::instance().warn(tr("Attachment"), error);
 }
 
 QString PhAgentModel::attachDropped(const QString &descriptor) {

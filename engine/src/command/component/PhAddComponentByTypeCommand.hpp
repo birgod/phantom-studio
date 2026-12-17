@@ -25,5 +25,5 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Add " + _typeName; }
+  std::string name() const override { return "Add " + _typeName; }
 };

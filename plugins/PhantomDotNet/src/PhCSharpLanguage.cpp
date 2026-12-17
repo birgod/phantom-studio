@@ -35,18 +35,18 @@ std::string csharpTypeOf(const PhTypeInfo *type) {
   };
   if (!type)
     return "void";
-  if (auto it = primitives.find(type->getName()); it != primitives.end())
+  if (auto it = primitives.find(type->name()); it != primitives.end())
     return it->second;
-  return "Ph" + type->getName();
+  return "Ph" + type->name();
 }
 
 } // namespace
 
-const std::string &PhCSharpLanguage::getName() { return kName; }
+const std::string &PhCSharpLanguage::name() { return kName; }
 
-const std::string &PhCSharpLanguage::getExtension() { return kExtension; }
+const std::string &PhCSharpLanguage::extension() { return kExtension; }
 
-std::string PhCSharpLanguage::getDisplayName() { return "C#"; }
+std::string PhCSharpLanguage::displayName() { return "C#"; }
 
 std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
                                                 const std::string &baseType) {
@@ -62,7 +62,7 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
     return {};
   const std::string baseName = "Ph" + baseType;
   const std::string module =
-      base->getModule() ? base->getModule()->getName() : std::string();
+      base->module() ? base->module()->name() : std::string();
 
   // The root for [Export], then the module the base class comes from. Both are
   // written out: nothing is in scope that the file does not say.
@@ -106,20 +106,19 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
   for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(baseType)) {
     std::string parameters;
     size_t index = 0;
-    for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
+    for (const PhParameterInfo &parameter : hook.signature.parameters()) {
       if (!parameters.empty())
         parameters += ", ";
       // A keyword behind `@`: a hook's `event` would not compile otherwise.
-      parameters +=
-          csharpTypeOf(parameter.getType()) + " " +
-          (parameter.getName().empty()
-               ? "arg" + std::to_string(index)
-               : PhScriptNaming::csharpIdentifier(parameter.getName()));
+      parameters += csharpTypeOf(parameter.type()) + " " +
+                    (parameter.name().empty()
+                         ? "arg" + std::to_string(index)
+                         : PhScriptNaming::csharpIdentifier(parameter.name()));
       ++index;
     }
-    const std::string returns = csharpTypeOf(hook.signature.getReturnType());
+    const std::string returns = csharpTypeOf(hook.signature.returnType());
     out += "\n    protected override " + returns + " " +
-           PhScriptNaming::pascalCase(hook.signature.getName()) + "(" +
+           PhScriptNaming::pascalCase(hook.signature.name()) + "(" +
            parameters +
            ")\n"
            "    {\n" +
@@ -140,10 +139,10 @@ PhScriptLanguageCaps PhCSharpLanguage::caps() const {
 }
 
 std::shared_ptr<PhScriptDomain> PhCSharpLanguage::createDomain() {
-  const PhProject *project = PhEngine::getInstance().getProject();
+  const PhProject *project = PhEngine::instance().project();
   if (!project)
     return nullptr; // nothing to compile until a project is open
-  const std::string &projectRoot = project->getRoot();
+  const std::string &projectRoot = project->root();
   return std::make_shared<PhCSharpDomain>(projectRoot);
 }
 

@@ -24,7 +24,7 @@ struct PhCameraComponent2d::Impl {
 PhCameraComponent2d::PhCameraComponent2d() : _impl(std::make_unique<Impl>()) {}
 PhCameraComponent2d::~PhCameraComponent2d() = default;
 
-float PhCameraComponent2d::getSize() const { return _impl->size; }
+float PhCameraComponent2d::size() const { return _impl->size; }
 
 void PhCameraComponent2d::setSize(float size) {
   size = std::max(size, 1e-4f);
@@ -34,9 +34,7 @@ void PhCameraComponent2d::setSize(float size) {
   notifyPropertyChanged("size");
 }
 
-PhVector2i PhCameraComponent2d::getResolution() const {
-  return _impl->resolution;
-}
+PhVector2i PhCameraComponent2d::resolution() const { return _impl->resolution; }
 
 void PhCameraComponent2d::setResolution(const PhVector2i &resolution) {
   const PhVector2i clamped(std::max(resolution.x(), 1),
@@ -47,7 +45,7 @@ void PhCameraComponent2d::setResolution(const PhVector2i &resolution) {
   notifyPropertyChanged("resolution");
 }
 
-PhColor PhCameraComponent2d::getBackgroundColor() const {
+PhColor PhCameraComponent2d::backgroundColor() const {
   return _impl->background;
 }
 
@@ -67,13 +65,13 @@ PhVector2f PhCameraComponent2d::halfExtents() const {
   return {_impl->size * aspect(), _impl->size};
 }
 
-PhMatrix4f PhCameraComponent2d::getViewMatrix() const {
-  auto *node = getNode();
+PhMatrix4f PhCameraComponent2d::viewMatrix() const {
+  auto *node = this->node();
   if (!node)
     return PhMatrix4f::Identity();
   // Where it is and which way it turns, without the scale: a camera sees as
   // much as its size says whatever its node is scaled by.
-  const PhMatrix4f world = node->getWorldMatrix();
+  const PhMatrix4f world = node->worldMatrix();
   const float angle = std::atan2(world(1, 0), world(0, 0));
   const Eigen::Affine3f placed =
       Eigen::Translation3f(world(0, 3), world(1, 3), 0.0f) *
@@ -81,7 +79,7 @@ PhMatrix4f PhCameraComponent2d::getViewMatrix() const {
   return PhMatrix4f(placed.inverse().matrix());
 }
 
-PhMatrix4f PhCameraComponent2d::getProjectionMatrix() const {
+PhMatrix4f PhCameraComponent2d::projectionMatrix() const {
   const PhVector2f half = halfExtents();
   PhMatrix4f projection = PhMatrix4f::Identity();
   projection(0, 0) = 1.0f / half.x();
@@ -91,28 +89,28 @@ PhMatrix4f PhCameraComponent2d::getProjectionMatrix() const {
   return projection;
 }
 
-PhMatrix4f PhCameraComponent2d::getViewProjectionMatrix() const {
-  return getProjectionMatrix() * getViewMatrix();
+PhMatrix4f PhCameraComponent2d::viewProjectionMatrix() const {
+  return projectionMatrix() * viewMatrix();
 }
 
 PhMatrix4f
 PhCameraComponent2d::getViewProjectionMatrix(float pictureAspect) const {
   const float own = aspect();
   if (!(pictureAspect > 0.0f) || !(own > 0.0f))
-    return getViewProjectionMatrix();
-  PhMatrix4f projection = getProjectionMatrix();
+    return viewProjectionMatrix();
+  PhMatrix4f projection = projectionMatrix();
   // Wider than the frame: all of its width, less of its height; narrower:
   // the other way round.
   if (pictureAspect > own)
     projection(1, 1) *= pictureAspect / own;
   else
     projection(0, 0) *= own / pictureAspect;
-  return projection * getViewMatrix();
+  return projection * viewMatrix();
 }
 
 PhVector2f PhCameraComponent2d::worldToPixel(const PhVector2f &world) const {
   const PhVector4f clip = PhVector4f(
-      getViewProjectionMatrix() * PhVector4f(world.x(), world.y(), 0.0f, 1.0f));
+      viewProjectionMatrix() * PhVector4f(world.x(), world.y(), 0.0f, 1.0f));
   return {(clip.x() * 0.5f + 0.5f) * static_cast<float>(_impl->resolution.x()),
           (0.5f - clip.y() * 0.5f) * static_cast<float>(_impl->resolution.y())};
 }
@@ -124,7 +122,7 @@ PhVector2f PhCameraComponent2d::pixelToWorld(const PhVector2f &pixel) const {
       1.0f - pixel.y() / static_cast<float>(_impl->resolution.y()) * 2.0f;
   const PhVector2f half = halfExtents();
   const PhVector4f local(ndcX * half.x(), ndcY * half.y(), 0.0f, 1.0f);
-  const PhVector4f world = PhVector4f(getViewMatrix().inverse() * local);
+  const PhVector4f world = PhVector4f(viewMatrix().inverse() * local);
   return {world.x(), world.y()};
 }
 
@@ -141,7 +139,7 @@ PhVector2f PhCameraComponent2d::pictureToWorld(const PhVector2f &uv,
   }
   const PhVector4f local((uv.x() * 2.0f - 1.0f) * half.x(),
                          (1.0f - uv.y() * 2.0f) * half.y(), 0.0f, 1.0f);
-  const PhVector4f world = PhVector4f(getViewMatrix().inverse() * local);
+  const PhVector4f world = PhVector4f(viewMatrix().inverse() * local);
   return {world.x(), world.y()};
 }
 
@@ -168,16 +166,16 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Camera")
       .type_meta(PhMeta::PresetCategory, "2D")
       .type_meta(PhMeta::Unique, true)
-      .property("size", &PhCameraComponent2d::getSize,
+      .property("size", &PhCameraComponent2d::size,
                 &PhCameraComponent2d::setSize)
       .meta(PhMeta::Description,
             "How far it sees above and below its node, in world units (half "
             "the height of the picture)")
       .meta(PhMeta::Min, 0.0001)
-      .property("resolution", &PhCameraComponent2d::getResolution,
+      .property("resolution", &PhCameraComponent2d::resolution,
                 &PhCameraComponent2d::setResolution)
       .meta(PhMeta::Description, "The picture's width and height in pixels")
-      .property("backgroundColor", &PhCameraComponent2d::getBackgroundColor,
+      .property("backgroundColor", &PhCameraComponent2d::backgroundColor,
                 &PhCameraComponent2d::setBackgroundColor)
       .meta(PhMeta::Description,
             "What the picture is cleared to; transparent keeps it see-through")

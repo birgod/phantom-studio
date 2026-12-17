@@ -17,5 +17,5 @@ protected:
 public:
   PhReplaceWithGraphCommand(PhGraphNode *node, std::string graph)
       : PhSwapGraphNodeCommand(node), _graph(std::move(graph)) {}
-  std::string getName() const override { return "Replace With Graph"; }
+  std::string name() const override { return "Replace With Graph"; }
 };

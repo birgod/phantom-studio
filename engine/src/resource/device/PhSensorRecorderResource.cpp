@@ -62,7 +62,7 @@ struct PhSensorRecorderResource::Impl {
     int recording = 0;
     while (!stop.stop_requested()) {
       recording = 0;
-      for (const auto &sensor : recorded->getSensors()) {
+      for (const auto &sensor : recorded->sensors()) {
         if (writer.record(*sensor))
           ++recording;
         else
@@ -121,7 +121,7 @@ PhSensorRecorderResource::PhSensorRecorderResource()
 
 PhSensorRecorderResource::~PhSensorRecorderResource() { stopRecording(); }
 
-PhRef<PhSensorSourceResource> PhSensorRecorderResource::getDevice() const {
+PhRef<PhSensorSourceResource> PhSensorRecorderResource::device() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->device;
 }
@@ -137,7 +137,7 @@ void PhSensorRecorderResource::setDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("device");
 }
 
-const std::string &PhSensorRecorderResource::getPath() const {
+const std::string &PhSensorRecorderResource::path() const {
   return _impl->path;
 }
 void PhSensorRecorderResource::setPath(const std::string &path) {
@@ -174,15 +174,15 @@ void PhSensorRecorderResource::startRecording() {
     const PhDateTime now = PhDateTime::now();
     path = std::format(
         "project://recordings/{} {:04}-{:02}-{:02} {:02}-{:02}-{:02}.mcap",
-        fileNameOf(device->getName()), now.year(), now.month(), now.day(),
+        fileNameOf(device->name()), now.year(), now.month(), now.day(),
         now.hour(), now.minute(), now.second());
   }
   const std::filesystem::path file = PhFilePath::resolve(path);
   auto writer = std::make_unique<PhSensorRecordingWriter>();
   std::string error;
-  const PhTypeInfo *type = device->getTypeInfo();
-  if (!writer->open(file, type ? type->getName() : std::string(),
-                    device->getName(), error)) {
+  const PhTypeInfo *type = device->typeInfo();
+  if (!writer->open(file, type ? type->name() : std::string(), device->name(),
+                    error)) {
     _impl->say(PhDiagnostic::error(error));
     return;
   }
@@ -190,7 +190,7 @@ void PhSensorRecorderResource::startRecording() {
   _impl->claim.setActive(true);
   // The take starts now, not when its thread first looks: what the sensors
   // publish from here on is in it.
-  for (const auto &sensor : device->getSensors())
+  for (const auto &sensor : device->sensors())
     writer->record(*sensor);
   _impl->say(PhDiagnostic::ok("Recording: starting."));
   _impl->worker =
@@ -212,12 +212,12 @@ void PhSensorRecorderResource::stopRecording() {
   notifyPropertyChanged("recording");
 }
 
-std::string PhSensorRecorderResource::getLastTake() const {
+std::string PhSensorRecorderResource::lastTake() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lastTake;
 }
 
-PhDiagnostic PhSensorRecorderResource::getStatus() const {
+PhDiagnostic PhSensorRecorderResource::status() const {
   return _impl->status.get();
 }
 
@@ -229,13 +229,13 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "player-record")
       .type_meta("label", std::string("Sensor Recorder"))
-      .property("device", &PhSensorRecorderResource::getDevice,
+      .property("device", &PhSensorRecorderResource::device,
                 &PhSensorRecorderResource::setDevice)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The device to record. It runs while recording, whether or not "
             "anything else uses it.")
-      .property("path", &PhSensorRecorderResource::getPath,
+      .property("path", &PhSensorRecorderResource::path,
                 &PhSensorRecorderResource::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
@@ -251,10 +251,10 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Record")
       .method("stopRecording", &PhSensorRecorderResource::stopRecording)
       .meta(PhMeta::AssetAction, "Stop Recording")
-      .readonly_property("lastTake", &PhSensorRecorderResource::getLastTake)
+      .readonly_property("lastTake", &PhSensorRecorderResource::lastTake)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The take last written: what a Sensor Playback plays.")
-      .readonly_property("status", &PhSensorRecorderResource::getStatus)
+      .readonly_property("status", &PhSensorRecorderResource::status)
       .meta(PhMeta::Transient, true);
 }

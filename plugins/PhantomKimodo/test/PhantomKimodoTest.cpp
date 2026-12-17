@@ -309,12 +309,12 @@ TEST(PhKimodoMotionResourceTest, UnsavedMotionDoesNotGenerate) {
   motion.setPrompt("a person waves");
   EXPECT_FALSE(motion.generate());
   EXPECT_FALSE(motion.isGenerating());
-  EXPECT_FALSE(motion.getStatus().message.empty());
+  EXPECT_FALSE(motion.status().message.empty());
 
   motion.setSeconds(60.0);
-  EXPECT_DOUBLE_EQ(motion.getSeconds(), PhKimodoRuntime::kMaxSegmentSeconds);
+  EXPECT_DOUBLE_EQ(motion.seconds(), PhKimodoRuntime::kMaxSegmentSeconds);
   motion.setSeed(-5);
-  EXPECT_EQ(motion.getSeed(), 0);
+  EXPECT_EQ(motion.seed(), 0);
 }
 
 TEST(PhKimodoRuntimeTest, NoModelSaysSo) {

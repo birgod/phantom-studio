@@ -74,8 +74,8 @@ struct ReceiverFixture : ::testing::Test {
   void serve() {
     hook->enable();
     ASSERT_TRUE(eventually([&] {
-      return hook->getStatus().message.starts_with("Listening at");
-    })) << hook->getStatus().message;
+      return hook->status().message.starts_with("Listening at");
+    })) << hook->status().message;
   }
 
   PhHttpClient client() const {
@@ -119,7 +119,7 @@ TEST_F(ReceiverFixture, AWrongTokenIsRefusedAndSaidSo) {
   serve();
   EXPECT_EQ(post("{}", {{"Authorization", "Bearer guess"}}).status, 401);
   EXPECT_TRUE(listener->take().empty());
-  const auto status = hook->getStatus();
+  const auto status = hook->status();
   EXPECT_EQ(status.severity, PhSeverity::Warning);
   EXPECT_NE(status.message.find("1 refused: the token does not match"),
             std::string::npos)
@@ -134,9 +134,8 @@ TEST_F(ReceiverFixture, AMissingSecretIsSaidByItsName) {
   hook->setCredential("nobody-has-this");
   hook->enable();
   EXPECT_TRUE(eventually([&] {
-    return hook->getStatus().message.find("nobody-has-this") !=
-           std::string::npos;
-  })) << hook->getStatus().message;
+    return hook->status().message.find("nobody-has-this") != std::string::npos;
+  })) << hook->status().message;
 }
 
 TEST_F(ReceiverFixture, CheckingNothingIsServedOnlyToThisMachine) {
@@ -144,13 +143,12 @@ TEST_F(ReceiverFixture, CheckingNothingIsServedOnlyToThisMachine) {
   hook->setAddress("0.0.0.0");
   hook->enable();
   EXPECT_TRUE(eventually([&] {
-    return hook->getStatus().message.find("checks nothing") !=
-           std::string::npos;
-  })) << hook->getStatus().message;
+    return hook->status().message.find("checks nothing") != std::string::npos;
+  })) << hook->status().message;
   hook->setAddress("127.0.0.1");
   EXPECT_TRUE(eventually([&] {
-    return hook->getStatus().message.starts_with("Listening at");
-  })) << hook->getStatus().message;
+    return hook->status().message.starts_with("Listening at");
+  })) << hook->status().message;
   EXPECT_EQ(post("{}", {}).status, 200);
 }
 
@@ -312,7 +310,7 @@ TEST(PhWebhookReceiverSignal, ACallIsToldOnTheMainThread) {
   config.gpu = PhEngineGpu::Off;
   config.display = PhEngineDisplay::Off;
   config.secrets["hook"] = "s3cret";
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize(config));
   {
     const uint16_t port = freeTcpPort();
@@ -330,8 +328,8 @@ TEST(PhWebhookReceiverSignal, ACallIsToldOnTheMainThread) {
     });
     hook->enable();
     ASSERT_TRUE(eventually([&] {
-      return hook->getStatus().message.starts_with("Listening at");
-    })) << hook->getStatus().message;
+      return hook->status().message.starts_with("Listening at");
+    })) << hook->status().message;
     PhHttpClient client("http://127.0.0.1:" + std::to_string(port));
     client.setReadTimeout(5);
     EXPECT_EQ(client

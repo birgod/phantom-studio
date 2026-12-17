@@ -28,8 +28,8 @@ void PhAudioGainNode::setGain(float gain) {
 }
 
 void PhAudioGainNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   auto block = ins.empty() ? nullptr : ins[0]->value().getAs<PhAudioBuffer>();
 
   std::shared_ptr<PhAudioBuffer> out;

@@ -108,7 +108,7 @@ private:
   // Re-runs discovery when types have appeared since last time (plugin load).
   // Called under a shared lock, which it upgrades for the rebuild.
   void ensureDiscovered(std::shared_lock<std::shared_mutex> &lock) const {
-    const size_t typeCount = PhTypeRegistry::getTypeCount();
+    const size_t typeCount = PhTypeRegistry::typeCount();
     if (!_discovered.empty() && typeCount == _discoveredTypeCount)
       return;
 
@@ -136,9 +136,9 @@ private:
     std::vector<Entry> entries;
 
     for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
-      if (!type || type->isAbstract() || type->getConstructorCount() == 0)
+      if (!type || type->isAbstract() || type->constructorCount() == 0)
         continue;
-      std::shared_ptr<void> object = type->create().getObjectRef();
+      std::shared_ptr<void> object = type->create().objectRef();
       if (!object)
         continue;
       void *raw = PhTypeChain::upcast(type, base, object.get());
@@ -149,7 +149,7 @@ private:
           PhTypeChain::findMetadata(type, PhMeta::Priority);
       entries.push_back(
           {std::shared_ptr<Codec>(object, static_cast<Codec *>(raw)),
-           priority.isValid() ? priority.toInteger() : 0, type->getName()});
+           priority.isValid() ? priority.toInteger() : 0, type->name()});
     }
 
     // Highest priority first; type name breaks ties so the order never depends

@@ -37,49 +37,49 @@ public:
   PhFaceTrackerResource();
   ~PhFaceTrackerResource() override;
 
-  PhRef<PhSensorSourceResource> getCamera() const;
+  PhRef<PhSensorSourceResource> camera() const;
   void setCamera(PhRef<PhSensorSourceResource> camera);
   // The camera's picture; empty, its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
   // The ways (phFaceMethods names) and their models.
-  const std::string &getDetector() const;
+  const std::string &detector() const;
   void setDetector(const std::string &method);
-  PhRef<PhResource> getDetectorModel() const;
+  PhRef<PhResource> detectorModel() const;
   void setDetectorModel(PhRef<PhResource> model);
-  const std::string &getLandmarks() const;
+  const std::string &landmarks() const;
   void setLandmarks(const std::string &method);
-  PhRef<PhResource> getLandmarkModel() const;
+  PhRef<PhResource> landmarkModel() const;
   void setLandmarkModel(PhRef<PhResource> model);
-  const std::string &getRecogniser() const;
+  const std::string &recogniser() const;
   void setRecogniser(const std::string &method);
-  PhRef<PhResource> getRecogniserModel() const;
+  PhRef<PhResource> recogniserModel() const;
   void setRecogniserModel(PhRef<PhResource> model);
 
-  float getMinScore() const;
+  float minScore() const;
   void setMinScore(float score);
-  int getMaxFaces() const;
+  int maxFaces() const;
   void setMaxFaces(int faces);
-  int getSmallestFace() const;
+  int smallestFace() const;
   void setSmallestFace(int pixels);
   // How far apart two faces may be and still be one person, in the
   // recogniser's measure; 0 is its own (dlib ResNet 0.6, OpenCV SFace 0.637).
-  float getMatchDistance() const;
+  float matchDistance() const;
   void setMatchDistance(float distance);
-  float getSmoothing() const;
+  float smoothing() const;
   void setSmoothing(float smoothing);
   // Left for right, as in a mirror: the performer's right eye shuts the
   // figure's left, and the head turns the way a reflection does.
-  bool getMirror() const;
+  bool mirror() const;
   void setMirror(bool mirror);
 
   // ── People ─────────────────────────────────────────────────────────────
-  const std::vector<PhFacePerson> &getPeople() const;
+  const std::vector<PhFacePerson> &people() const;
   void setPeople(const std::vector<PhFacePerson> &people);
   // The name Enroll and Forget act on.
-  const std::string &getPersonName() const;
+  const std::string &personName() const;
   void setPersonName(const std::string &name);
   // Takes the largest face in view as `personName` (another look at them when
   // they are known already). Says in the status how it went.
@@ -88,10 +88,10 @@ public:
   bool enrollAs(const std::string &name);
   void forget();
   // Who it knows, with how many looks at each.
-  std::string getKnown() const;
+  std::string known() const;
 
   // ── The face at rest ───────────────────────────────────────────────────
-  const PhFaceMeasures &getNeutral() const;
+  const PhFaceMeasures &neutral() const;
   void setNeutral(const PhFaceMeasures &neutral);
   // The largest face as it is now is the face at rest: its expressions read
   // from there.
@@ -99,9 +99,9 @@ public:
   void resetNeutralFace();
 
   // Pictures looked at per second.
-  float getRate() const;
+  float rate() const;
   // Pictures looked at so far: for whoever waits for one.
-  uint64_t getPicturesSeen() const;
+  uint64_t picturesSeen() const;
 
   // options_method answers for the properties above.
   std::string detectorChoices() const;

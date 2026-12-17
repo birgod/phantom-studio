@@ -22,14 +22,14 @@
 namespace {
 
 int statusOf(PhGraphNode &node) {
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   return (outs.size() > 0 && outs[0]->value().isInteger())
              ? static_cast<int>(outs[0]->value().toInteger())
              : -1;
 }
 
 std::string responseOf(PhGraphNode &node) {
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   return (outs.size() > 1 && outs[1]->value().isString())
              ? outs[1]->value().toString()
              : std::string();
@@ -77,13 +77,13 @@ struct HttpFixture : ::testing::Test {
 TEST_F(HttpFixture, GetReturnsResponse) {
   PhHttpRequestNode node;
   EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
-  ASSERT_GT(node.getInputs().size(), 1u);
-  EXPECT_TRUE(node.getInputs()[0]->isExec());
-  EXPECT_TRUE(node.getInputs()[1]->isData());
+  ASSERT_GT(node.inputs().size(), 1u);
+  EXPECT_TRUE(node.inputs()[0]->isExec());
+  EXPECT_TRUE(node.inputs()[1]->isData());
   node.setUrl(base + "/hello");
   node.startNode();
 
-  node.getInputs()[0]->setValue(PhVariant(std::string("go"))); // trigger
+  node.inputs()[0]->setValue(PhVariant(std::string("go"))); // trigger
 
   int status = -1;
   std::string body;
@@ -128,8 +128,8 @@ TEST_F(HttpFixture, PostSendsBody) {
   node.setMethod(PhHttpRequestNode::Method::Post);
   node.startNode();
 
-  node.getInputs()[1]->setValue(PhVariant(std::string("ping"))); // body
-  node.getInputs()[0]->setValue(PhVariant(std::string("go")));   // trigger
+  node.inputs()[1]->setValue(PhVariant(std::string("ping"))); // body
+  node.inputs()[0]->setValue(PhVariant(std::string("go")));   // trigger
 
   int status = -1;
   std::string body;
@@ -155,7 +155,7 @@ TEST_F(HttpFixture, FailedExecPulsesOnServerError) {
   node.setUrl(base + "/fail");
   node.startNode();
 
-  node.getInputs()[0]->setValue(PhVariant(std::string("go"))); // trigger
+  node.inputs()[0]->setValue(PhVariant(std::string("go"))); // trigger
 
   int status = -1;
   std::string body;

@@ -36,11 +36,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -91,7 +91,7 @@ struct EnvSceneFixture {
       material->setSpecularRoughness(1.0f);
 
       auto *node =
-          scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Sphere"));
+          scene.rootNode()->addChild(std::make_unique<PhNode3d>("Sphere"));
       auto meshComp = std::make_shared<PhMeshComponent3d>();
       meshComp->setMesh(PhRef<PhMesh3dResource>(sphere));
       node->addComponent(std::move(meshComp));
@@ -100,8 +100,8 @@ struct EnvSceneFixture {
       node->addComponent(std::move(renderer));
     }
 
-    auto *envNode = scene.getRootNode()->addChild(
-        std::make_unique<PhNode3d>("Environment"));
+    auto *envNode =
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Environment"));
     auto env = std::make_shared<PhEnvironmentComponent3d>();
     // These read compositing arithmetic, not a look. Grading belongs to the
     // scene now, so "ungraded" is said here rather than to the renderer.
@@ -110,7 +110,7 @@ struct EnvSceneFixture {
     envNode->addComponent(std::move(env));
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 0.0f, 6.0f});
@@ -158,12 +158,12 @@ TEST(PhEnvironmentReflection, LayoutIsExposedAsAnEnum) {
   auto *property = type->getProperty("layout");
   ASSERT_NE(property, nullptr);
 
-  auto *propertyType = property->getType();
+  auto *propertyType = property->type();
   ASSERT_NE(propertyType, nullptr);
   ASSERT_TRUE(propertyType->isEnum())
       << "the panel would render layout as a number field";
 
-  auto *enumInfo = propertyType->getEnumInfo();
+  auto *enumInfo = propertyType->enumInfo();
   ASSERT_NE(enumInfo, nullptr);
   EXPECT_EQ(enumInfo->fromString("Equirectangular"),
             static_cast<int64_t>(PhEnvironmentLayout::Equirectangular));
@@ -276,7 +276,7 @@ TEST_F(PhEnvironmentRender, BackgroundShowsInTheEditorViewport) {
   renderer.setClearColor(kClearColor);
   renderer.postProcess().setFxaaEnabled(false);
 
-  auto *camera = fixture.scene.getRuntimeCamera();
+  auto *camera = fixture.scene.runtimeCamera();
   ASSERT_NE(camera, nullptr);
   const std::vector<PhNode3d *> nothingSelected;
   if (!renderer.renderEditor(fixture.scene, *camera, nothingSelected))
@@ -480,8 +480,8 @@ TEST_F(PhEnvironmentRender, SourceContentChangeReconvolves) {
 
   // Read the irradiance through a lit surface rather than the backdrop, since
   // the backdrop samples the source directly and would pass regardless.
-  auto *sphereNode = fixture.scene.getRootNode()->addChild(
-      std::make_unique<PhNode3d>("Sphere"));
+  auto *sphereNode =
+      fixture.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Sphere"));
   auto sphere = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makeSphereGeometry(1.5f, 48, 32));
   auto material = std::make_shared<PhPbrMaterial3dResource>();

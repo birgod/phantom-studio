@@ -7,15 +7,15 @@ namespace PhVariantCast {
 PhObjectCast toObject(const PhVariant &value, PhTypeInfo *target,
                       const std::type_info &exact) {
   if (value.isObjectRef() && target)
-    if (auto object = value.getObjectRef()) {
-      PhTypeInfo *actual = PhTypeRegistry::getType(&value.getTypeInfo());
+    if (auto object = value.objectRef()) {
+      PhTypeInfo *actual = PhTypeRegistry::getType(&value.typeInfo());
       if (actual && actual->isDerivedFrom(target))
         if (void *adjusted = actual->castTo(object.get(), target))
           return {adjusted, std::move(object)};
     }
   void *pointer = toRaw(value, target);
-  if (!pointer && value.getTypeInfo() == exact)
-    pointer = value.isRawRef() ? value.getRawPtr() : value.getObjectRef().get();
+  if (!pointer && value.typeInfo() == exact)
+    pointer = value.isRawRef() ? value.rawPtr() : value.objectRef().get();
   return {pointer, nullptr};
 }
 

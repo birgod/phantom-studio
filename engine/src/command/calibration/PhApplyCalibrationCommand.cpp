@@ -29,9 +29,9 @@ PhNode3d *nodeHolding(PhNode3d *node, const PhCalibrationBoardResource *board) {
   if (!node)
     return nullptr;
   for (auto *component : node->getComponents<PhCalibrationBoardComponent3d>())
-    if (component->getBoard().get() == board)
+    if (component->board().get() == board)
       return node;
-  for (PhNode3d *child : node->getChildren())
+  for (PhNode3d *child : node->children())
     if (PhNode3d *found = nodeHolding(child, board))
       return found;
   return nullptr;
@@ -54,12 +54,12 @@ void PhApplyLensCalibrationCommand::execute() {
     return;
   }
   _previous =
-      Optics{camera->getResolution(),     camera->getTypedFieldOfView(),
-             camera->getTypedLensShift(), camera->getTypedPixelAspect(),
-             camera->getDistortion(),     camera->getDistortionCoefficients()};
-  camera->setIntrinsics(calibrator->getIntrinsics());
-  _previousTarget = calibrator->getAppliedTo();
-  calibrator->setAppliedTo(camera->getId());
+      Optics{camera->resolution(),     camera->typedFieldOfView(),
+             camera->typedLensShift(), camera->typedPixelAspect(),
+             camera->distortion(),     camera->distortionCoefficients()};
+  camera->setIntrinsics(calibrator->intrinsics());
+  _previousTarget = calibrator->appliedTo();
+  calibrator->setAppliedTo(camera->id());
 }
 
 void PhApplyLensCalibrationCommand::undo() {
@@ -86,14 +86,14 @@ PhPlaceCameraFromBoardCommand::~PhPlaceCameraFromBoardCommand() = default;
 
 void PhPlaceCameraFromBoardCommand::execute() {
   PhCameraComponent3d *camera = _camera.get();
-  PhNode3d *node = camera ? camera->getNode() : nullptr;
+  PhNode3d *node = camera ? camera->node() : nullptr;
   if (!node)
     return;
   if (_position) {
     _position->execute();
     _rotation->execute();
     if (auto *calibrator = _calibrator.get())
-      calibrator->setAppliedTo(camera->getId());
+      calibrator->setAppliedTo(camera->id());
     return;
   }
   auto *calibrator = _calibrator.get();
@@ -104,25 +104,25 @@ void PhPlaceCameraFromBoardCommand::execute() {
   // What the calibrator solved knows the lens; otherwise this camera's frame is
   // the best there is.
   const PhPoseSolution pose = calibrator->solveBoardPose(
-      calibrator->hasSolution() ? calibrator->getIntrinsics()
-                                : camera->getIntrinsics());
+      calibrator->hasSolution() ? calibrator->intrinsics()
+                                : camera->intrinsics());
   if (!pose.solved) {
     PH_LOG_WARN("Place From Board: {}", pose.error);
     return;
   }
 
   PhMatrix4f boardWorld = PhMatrix4f::Identity();
-  auto *scene = dynamic_cast<PhScene3d *>(node->getScene());
+  auto *scene = dynamic_cast<PhScene3d *>(node->scene());
   if (scene)
     if (const PhNode3d *holder =
-            nodeHolding(scene->getRootNode(), calibrator->getBoard().get()))
-      boardWorld = holder->getWorldMatrix();
+            nodeHolding(scene->rootNode(), calibrator->board().get()))
+      boardWorld = holder->worldMatrix();
 
   const PhMatrix4f world =
       phCameraWorldFromPose(pose.opticalFromObject, boardWorld);
   const PhMatrix4f local =
-      node->getParent()
-          ? PhMatrix4f(node->getParent()->getWorldMatrix().inverse() * world)
+      node->parent()
+          ? PhMatrix4f(node->parent()->worldMatrix().inverse() * world)
           : world;
   const PhTransformf transform(local);
   _position = std::make_unique<PhSetPropertyCommand>(
@@ -133,8 +133,8 @@ void PhPlaceCameraFromBoardCommand::execute() {
       PhVariant(std::make_shared<PhQuaternionf>(transform.rotation())));
   _position->execute();
   _rotation->execute();
-  _previousTarget = calibrator->getAppliedTo();
-  calibrator->setAppliedTo(camera->getId());
+  _previousTarget = calibrator->appliedTo();
+  calibrator->setAppliedTo(camera->id());
 }
 
 void PhPlaceCameraFromBoardCommand::undo() {

@@ -67,7 +67,7 @@ struct PhObjectTrackerResource::Impl {
   std::atomic<bool> learning{false};
 
   void say(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   // Each source's part of the flat list.
@@ -122,7 +122,7 @@ struct PhObjectTrackerResource::Impl {
         high = areaMax;
         for (const auto &zone : zones)
           if (zone)
-            zoneList.push_back(zone->getZone());
+            zoneList.push_back(zone->zone());
         distance = groupDistance;
         fewest = fewestPoints;
         biggest = largestObject;
@@ -366,7 +366,7 @@ PhObjectTrackerResource::PhObjectTrackerResource()
 PhObjectTrackerResource::~PhObjectTrackerResource() { stopWorker(); }
 
 std::vector<std::shared_ptr<PhSensorSourceResource>>
-PhObjectTrackerResource::getSources() const {
+PhObjectTrackerResource::sources() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->sources;
 }
@@ -382,7 +382,7 @@ void PhObjectTrackerResource::setSources(
   notifyPropertyChanged("sources");
 }
 
-std::string PhObjectTrackerResource::getSensorListStr() const {
+std::string PhObjectTrackerResource::sensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   for (const auto &source : _impl->sources)
     if (source)
@@ -390,7 +390,7 @@ std::string PhObjectTrackerResource::getSensorListStr() const {
   return {};
 }
 
-const std::string &PhObjectTrackerResource::getSensor() const {
+const std::string &PhObjectTrackerResource::sensor() const {
   return _impl->sensor;
 }
 
@@ -403,7 +403,7 @@ void PhObjectTrackerResource::setSensor(const std::string &name) {
 }
 
 #define PH_TRACKER_VALUE(Type, Name, SetType, member, property, value)         \
-  Type PhObjectTrackerResource::get##Name() const {                            \
+  Type PhObjectTrackerResource::property() const {                             \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member;                                                      \
   }                                                                            \
@@ -412,47 +412,46 @@ void PhObjectTrackerResource::setSensor(const std::string &name) {
       std::lock_guard lock(_impl->mutex);                                      \
       _impl->member = value;                                                   \
     }                                                                          \
-    notifyPropertyChanged(property);                                           \
+    notifyPropertyChanged(#property);                                          \
   }
 
 PH_TRACKER_VALUE(std::vector<PhVector3f>, Placements,
-                 const std::vector<PhVector3f> &, placements, "placements",
-                 given)
+                 const std::vector<PhVector3f> &, placements, placements, given)
 PH_TRACKER_VALUE(std::vector<bool>, Flipped, const std::vector<bool> &, flipped,
-                 "flipped", given)
-PH_TRACKER_VALUE(PhVector2f, AreaMin, const PhVector2f &, areaMin, "areaMin",
+                 flipped, given)
+PH_TRACKER_VALUE(PhVector2f, AreaMin, const PhVector2f &, areaMin, areaMin,
                  given)
-PH_TRACKER_VALUE(PhVector2f, AreaMax, const PhVector2f &, areaMax, "areaMax",
+PH_TRACKER_VALUE(PhVector2f, AreaMax, const PhVector2f &, areaMax, areaMax,
                  given)
 PH_TRACKER_VALUE(std::vector<std::shared_ptr<PhTrackingZoneResource>>, Zones,
                  const std::vector<std::shared_ptr<PhTrackingZoneResource>> &,
-                 zones, "zones", given)
-PH_TRACKER_VALUE(float, GroupDistance, float, groupDistance, "groupDistance",
+                 zones, zones, given)
+PH_TRACKER_VALUE(float, GroupDistance, float, groupDistance, groupDistance,
                  std::max(given, 0.001f))
-PH_TRACKER_VALUE(int, FewestPoints, int, fewestPoints, "fewestPoints",
+PH_TRACKER_VALUE(int, FewestPoints, int, fewestPoints, fewestPoints,
                  std::max(given, 1))
-PH_TRACKER_VALUE(float, LargestObject, float, largestObject, "largestObject",
+PH_TRACKER_VALUE(float, LargestObject, float, largestObject, largestObject,
                  std::max(given, 0.0f))
 PH_TRACKER_VALUE(float, TrackDistance, float, options.trackDistance,
-                 "trackDistance", std::max(given, 0.001f))
-PH_TRACKER_VALUE(float, AppearTime, float, options.appearTime, "appearTime",
+                 trackDistance, std::max(given, 0.001f))
+PH_TRACKER_VALUE(float, AppearTime, float, options.appearTime, appearTime,
                  std::max(given, 0.0f))
-PH_TRACKER_VALUE(float, LostTime, float, options.lostTime, "lostTime",
+PH_TRACKER_VALUE(float, LostTime, float, options.lostTime, lostTime,
                  std::max(given, 0.0f))
-PH_TRACKER_VALUE(float, StopSpeed, float, options.stopSpeed, "stopSpeed",
+PH_TRACKER_VALUE(float, StopSpeed, float, options.stopSpeed, stopSpeed,
                  std::max(given, 0.0f))
-PH_TRACKER_VALUE(float, SettleTime, float, options.settleTime, "settleTime",
+PH_TRACKER_VALUE(float, SettleTime, float, options.settleTime, settleTime,
                  std::max(given, 0.0f))
-PH_TRACKER_VALUE(float, StopTime, float, options.stopTime, "stopTime",
+PH_TRACKER_VALUE(float, StopTime, float, options.stopTime, stopTime,
                  std::max(given, 0.0f))
 PH_TRACKER_VALUE(float, MeasurementNoise, float, options.measurementNoise,
-                 "measurementNoise", std::max(given, 0.0001f))
-PH_TRACKER_VALUE(float, Manoeuvre, float, options.manoeuvre, "manoeuvre",
+                 measurementNoise, std::max(given, 0.0001f))
+PH_TRACKER_VALUE(float, Manoeuvre, float, options.manoeuvre, manoeuvre,
                  std::max(given, 0.001f))
 PH_TRACKER_VALUE(float, BackgroundMargin, float, backgroundMargin,
-                 "backgroundMargin", std::max(given, 0.0f))
+                 backgroundMargin, std::max(given, 0.0f))
 PH_TRACKER_VALUE(std::vector<float>, Background, const std::vector<float> &,
-                 background, "background", given)
+                 background, background, given)
 #undef PH_TRACKER_VALUE
 
 void PhObjectTrackerResource::learnBackground() {
@@ -478,7 +477,7 @@ void PhObjectTrackerResource::onEnable() {
 void PhObjectTrackerResource::onDisable() { stopWorker(); }
 
 #define PH_TRACKER_PROPERTY(name, Name)                                        \
-  property(name, &PhObjectTrackerResource::get##Name,                          \
+  property(#name, &PhObjectTrackerResource::name,                              \
            &PhObjectTrackerResource::set##Name)
 
 PH_REGISTRATION {
@@ -490,106 +489,105 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "radar")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Object Tracker"))
-      .method("getSensorListStr", &PhObjectTrackerResource::getSensorListStr)
-      .PH_TRACKER_PROPERTY("sources", Sources)
+      .method("sensorListStr", &PhObjectTrackerResource::sensorListStr)
+      .PH_TRACKER_PROPERTY(sources, Sources)
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description, "The scanners on this plane.")
       .property(
-          "sensor",
-          [](const PhObjectTrackerResource &r) { return r.getSensor(); },
+          "sensor", [](const PhObjectTrackerResource &r) { return r.sensor(); },
           [](PhObjectTrackerResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "Which of each scanner's laser scans, by name. Empty is its first.")
-      .PH_TRACKER_PROPERTY("placements", Placements)
+      .PH_TRACKER_PROPERTY(placements, Placements)
       .meta(
           PhMeta::Description,
           "Where each scanner is, in the same order: x and z in metres, then "
           "yaw in degrees. 0 yaw looks along +z, and yaw turns it towards +x.")
-      .PH_TRACKER_PROPERTY("flipped", Flipped)
+      .PH_TRACKER_PROPERTY(flipped, Flipped)
       .meta(PhMeta::Description,
             "Whether each is mounted upside down, in the same order.")
-      .PH_TRACKER_PROPERTY("areaMin", AreaMin)
+      .PH_TRACKER_PROPERTY(areaMin, AreaMin)
       .meta(PhMeta::Description,
             "What to look at: x and z of one corner. Both corners the same is "
             "everywhere.")
-      .PH_TRACKER_PROPERTY("areaMax", AreaMax)
+      .PH_TRACKER_PROPERTY(areaMax, AreaMax)
       .meta(PhMeta::Description, "x and z of the other corner.")
-      .PH_TRACKER_PROPERTY("zones", Zones)
+      .PH_TRACKER_PROPERTY(zones, Zones)
       .meta(PhMeta::RefElement, "TrackingZoneResource")
       .meta(PhMeta::Description,
             "Boxes and rings within the area, on the plane: where to look and "
             "where not to, and the places an object is said to be in (its "
             "zone, how long it has been there).")
-      .PH_TRACKER_PROPERTY("groupDistance", GroupDistance)
+      .PH_TRACKER_PROPERTY(groupDistance, GroupDistance)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres between returns of one thing. More than the gap between a "
             "person's legs keeps them one, and less than between two people "
             "keeps those two.")
-      .PH_TRACKER_PROPERTY("fewestPoints", FewestPoints)
+      .PH_TRACKER_PROPERTY(fewestPoints, FewestPoints)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "Returns that have to be close together to count. Far from a "
             "scanner, things have few.")
-      .PH_TRACKER_PROPERTY("largestObject", LargestObject)
+      .PH_TRACKER_PROPERTY(largestObject, LargestObject)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description,
             "Metres across beyond which it is not an object but a wall. 0 is "
             "any size.")
-      .PH_TRACKER_PROPERTY("trackDistance", TrackDistance)
+      .PH_TRACKER_PROPERTY(trackDistance, TrackDistance)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres from where something was expected that a group can still "
             "be it.")
-      .PH_TRACKER_PROPERTY("appearTime", AppearTime)
+      .PH_TRACKER_PROPERTY(appearTime, AppearTime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Seconds something new has to go on being there before it counts.")
-      .PH_TRACKER_PROPERTY("lostTime", LostTime)
+      .PH_TRACKER_PROPERTY(lostTime, LostTime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Seconds it goes on being followed with nothing seen of it. Longer "
             "rides out someone passing in front, and leaves it standing "
             "longer once it has gone.")
-      .PH_TRACKER_PROPERTY("stopSpeed", StopSpeed)
+      .PH_TRACKER_PROPERTY(stopSpeed, StopSpeed)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres a second below which it is not moving.")
-      .PH_TRACKER_PROPERTY("settleTime", SettleTime)
+      .PH_TRACKER_PROPERTY(settleTime, SettleTime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description, "Seconds still before it is Settling.")
-      .PH_TRACKER_PROPERTY("stopTime", StopTime)
+      .PH_TRACKER_PROPERTY(stopTime, StopTime)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description, "Seconds still before it is Stopped.")
-      .PH_TRACKER_PROPERTY("measurementNoise", MeasurementNoise)
+      .PH_TRACKER_PROPERTY(measurementNoise, MeasurementNoise)
       .meta(PhMeta::Min, 0.0001f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres a position is out by. More is steadier and slower to "
             "follow.")
-      .PH_TRACKER_PROPERTY("manoeuvre", Manoeuvre)
+      .PH_TRACKER_PROPERTY(manoeuvre, Manoeuvre)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description,
             "How suddenly things change speed, in metres a second a second. "
             "Less is steadier and slower to follow.")
-      .PH_TRACKER_PROPERTY("backgroundMargin", BackgroundMargin)
+      .PH_TRACKER_PROPERTY(backgroundMargin, BackgroundMargin)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Metres in front of what is always there that still counts as it.")
-      .PH_TRACKER_PROPERTY("background", Background)
+      .PH_TRACKER_PROPERTY(background, Background)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isLearning", &PhObjectTrackerResource::isLearning)
       .meta(PhMeta::Transient, true)

@@ -316,7 +316,7 @@ TEST(PhantomAzureKinect, ItsSettingsSurviveAnAsset) {
   saved.setAutoExposure(false);
   saved.setExposureTime(8330);
   saved.setPowerline(PhAzureKinectPowerline::Hz50);
-  const PhArchive node = PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive node = PhReflectionArchive::save(&saved, saved.typeInfo());
   for (const char *key :
        {"serial", "infrared", "depthMode", "registerColor", "input",
         "recordingPath", "recordingRepeat", "syncMode", "subordinateDelay",
@@ -324,20 +324,20 @@ TEST(PhantomAzureKinect, ItsSettingsSurviveAnAsset) {
     EXPECT_TRUE(node.has(key)) << key;
 
   PhAzureKinectDeviceResource loaded;
-  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), node));
-  EXPECT_EQ(loaded.getSerial(), "000123");
-  EXPECT_TRUE(loaded.getInfrared());
-  EXPECT_EQ(loaded.getDepthMode(), "512x512@15");
-  EXPECT_FALSE(loaded.getRegisterColor());
-  EXPECT_EQ(loaded.getInput(), PhAzureKinectInput::Recording);
-  EXPECT_EQ(loaded.getRecordingPath(), "project://take.mkv");
-  EXPECT_FALSE(loaded.getRecordingRepeat());
-  EXPECT_EQ(loaded.getSyncMode(), PhAzureKinectSync::Subordinate);
-  EXPECT_EQ(loaded.getSubordinateDelay(), 160);
-  EXPECT_FALSE(loaded.getStreamingLight());
-  EXPECT_FALSE(loaded.getAutoExposure());
-  EXPECT_EQ(loaded.getExposureTime(), 8330);
-  EXPECT_EQ(loaded.getPowerline(), PhAzureKinectPowerline::Hz50);
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), node));
+  EXPECT_EQ(loaded.serial(), "000123");
+  EXPECT_TRUE(loaded.infrared());
+  EXPECT_EQ(loaded.depthMode(), "512x512@15");
+  EXPECT_FALSE(loaded.registerColor());
+  EXPECT_EQ(loaded.input(), PhAzureKinectInput::Recording);
+  EXPECT_EQ(loaded.recordingPath(), "project://take.mkv");
+  EXPECT_FALSE(loaded.recordingRepeat());
+  EXPECT_EQ(loaded.syncMode(), PhAzureKinectSync::Subordinate);
+  EXPECT_EQ(loaded.subordinateDelay(), 160);
+  EXPECT_FALSE(loaded.streamingLight());
+  EXPECT_FALSE(loaded.autoExposure());
+  EXPECT_EQ(loaded.exposureTime(), 8330);
+  EXPECT_EQ(loaded.powerline(), PhAzureKinectPowerline::Hz50);
 }
 
 TEST(PhantomAzureKinect, DeclaresTheSensorsItsSettingsAskFor) {
@@ -359,11 +359,11 @@ TEST(PhantomAzureKinect, WithoutACameraItWaitsQuietly) {
   fs::current_path(scratch.path);
   {
     PhAzureKinectDeviceResource device;
-    EXPECT_TRUE(device.getDeviceListStr().empty());
+    EXPECT_TRUE(device.deviceListStr().empty());
     device.enable();
     std::this_thread::sleep_for(300ms);
     EXPECT_FALSE(device.isStreaming());
-    EXPECT_EQ(device.getStatus().message, "no camera connected");
+    EXPECT_EQ(device.status().message, "no camera connected");
     device.disable();
   }
   PhAzureKinectDeviceResource::shutdown();
@@ -378,8 +378,7 @@ TEST(PhantomAzureKinect, AMissingRecordingIsNotStreaming) {
   device.enable();
   std::this_thread::sleep_for(300ms);
   EXPECT_FALSE(device.isStreaming());
-  EXPECT_NE(device.getStatus().message.find("does not exist"),
-            std::string::npos);
+  EXPECT_NE(device.status().message.find("does not exist"), std::string::npos);
   device.disable();
 }
 
@@ -392,8 +391,7 @@ TEST(PhantomAzureKinect, AFileThatIsNoRecordingIsNotStreaming) {
   device.enable();
   std::this_thread::sleep_for(300ms);
   EXPECT_FALSE(device.isStreaming());
-  EXPECT_NE(device.getStatus().message.find("failed to start"),
-            std::string::npos);
+  EXPECT_NE(device.status().message.find("failed to start"), std::string::npos);
   device.disable();
 }
 
@@ -417,11 +415,11 @@ TEST(PhantomAzureKinect, PlaysEveryStreamOfARecording) {
   device.enable();
   ASSERT_TRUE(eventually(
       [&] {
-        return device.getStatus().message.find("played to the end") !=
+        return device.status().message.find("played to the end") !=
                std::string::npos;
       },
       10s))
-      << device.getStatus().message;
+      << device.status().message;
   EXPECT_FALSE(device.isStreaming());
 
   EXPECT_EQ(depth->frameCount(), uint64_t(Take::kFrames));
@@ -537,7 +535,7 @@ TEST(PhantomAzureKinect, ARecordingMayHaveAnyNameTheSystemCanSpell) {
   ASSERT_TRUE(depth);
   device.enable();
   EXPECT_TRUE(eventually([&] { return depth->frameCount() > 0; }, 5s))
-      << device.getStatus().message;
+      << device.status().message;
   device.disable();
 }
 
@@ -556,11 +554,11 @@ TEST(PhantomAzureKinect, RegistersColourOntoDepth) {
   device.enable();
   ASSERT_TRUE(eventually(
       [&] {
-        return device.getStatus().message.find("played to the end") !=
+        return device.status().message.find("played to the end") !=
                std::string::npos;
       },
       15s))
-      << device.getStatus().message;
+      << device.status().message;
 
   const auto frame = depth->latest();
   ASSERT_TRUE(frame && frame->depth);
@@ -592,11 +590,11 @@ TEST(PhantomAzureKinect, AlignsDepthOntoColour) {
   device.enable();
   ASSERT_TRUE(eventually(
       [&] {
-        return device.getStatus().message.find("played to the end") !=
+        return device.status().message.find("played to the end") !=
                std::string::npos;
       },
       15s))
-      << device.getStatus().message;
+      << device.status().message;
 
   const auto frame = depth->latest();
   ASSERT_TRUE(frame && frame->depth);
@@ -624,7 +622,7 @@ TEST(PhantomAzureKinect, StreamsFromACamera) {
   if (!cameraAttached())
     GTEST_SKIP() << "no Azure Kinect attached";
   PhAzureKinectDeviceResource device;
-  EXPECT_NE(device.getDepthModeListStr().find("640x576@30"), std::string::npos);
+  EXPECT_NE(device.depthModeListStr().find("640x576@30"), std::string::npos);
   device.setInfrared(true);
   device.setImu(true);
   auto depth = device.find<PhDepthSensor>("Depth");
@@ -632,7 +630,7 @@ TEST(PhantomAzureKinect, StreamsFromACamera) {
   ASSERT_TRUE(depth && imu);
   device.enable();
   ASSERT_TRUE(eventually([&] { return depth->frameCount() > 2; }, 15s))
-      << device.getStatus().message;
+      << device.status().message;
   EXPECT_TRUE(eventually([&] { return imu->frameCount() > 10; }, 5s));
   const auto frame = depth->latest();
   ASSERT_TRUE(frame && frame->depth);
@@ -640,9 +638,9 @@ TEST(PhantomAzureKinect, StreamsFromACamera) {
   EXPECT_TRUE(frame->intrinsics.isValid());
   EXPECT_EQ(frame->intrinsics.width, frame->depth->width());
   EXPECT_TRUE(device.isStreaming());
-  EXPECT_FALSE(device.getDeviceName().empty());
+  EXPECT_FALSE(device.deviceName().empty());
   // Streaming, it is still listed, and listing it does not disturb it.
-  EXPECT_FALSE(device.getDeviceListStr().empty());
+  EXPECT_FALSE(device.deviceListStr().empty());
   const uint64_t before = depth->frameCount();
   EXPECT_TRUE(eventually([&] { return depth->frameCount() > before; }, 2s));
   device.disable();

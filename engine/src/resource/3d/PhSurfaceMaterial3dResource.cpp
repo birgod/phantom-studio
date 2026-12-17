@@ -134,7 +134,7 @@ PhSurfaceMaterial3dResource::PhSurfaceMaterial3dResource()
     : _impl(std::make_unique<Impl>()) {}
 PhSurfaceMaterial3dResource::~PhSurfaceMaterial3dResource() = default;
 
-bool PhSurfaceMaterial3dResource::getDoubleSided() const {
+bool PhSurfaceMaterial3dResource::doubleSided() const {
   return _impl->doubleSided;
 }
 void PhSurfaceMaterial3dResource::setDoubleSided(bool v) {
@@ -144,7 +144,7 @@ void PhSurfaceMaterial3dResource::setDoubleSided(bool v) {
   notifyPropertyChanged("doubleSided");
 }
 
-bool PhSurfaceMaterial3dResource::getTransparent() const {
+bool PhSurfaceMaterial3dResource::transparent() const {
   return _impl->transparent;
 }
 void PhSurfaceMaterial3dResource::setTransparent(bool v) {
@@ -154,7 +154,7 @@ void PhSurfaceMaterial3dResource::setTransparent(bool v) {
   notifyPropertyChanged("transparent");
 }
 
-float PhSurfaceMaterial3dResource::getAlphaCutoff() const {
+float PhSurfaceMaterial3dResource::alphaCutoff() const {
   return _impl->alphaCutoff;
 }
 void PhSurfaceMaterial3dResource::setAlphaCutoff(float cutoff) {
@@ -172,8 +172,8 @@ void PhSurfaceMaterial3dResource::bindVertexTexture(
       (texture && texture->isGpuReady()) ? texture.get() : _impl->fallbackTex;
   if (!t || !t->isGpuReady())
     return;
-  auto *gpuTexture = t->getGpuTexture();
-  auto *sampler = t->getGpuSampler();
+  auto *gpuTexture = t->gpuTexture();
+  auto *sampler = t->gpuSampler();
   if (gpuTexture && sampler)
     cb.bindVertexSampler(slot, *gpuTexture, *sampler);
 }
@@ -185,8 +185,8 @@ void PhSurfaceMaterial3dResource::bindTexture(
       (texture && texture->isGpuReady()) ? texture.get() : _impl->fallbackTex;
   if (!t || !t->isGpuReady())
     return;
-  auto *gpuTexture = t->getGpuTexture();
-  auto *sampler = t->getGpuSampler();
+  auto *gpuTexture = t->gpuTexture();
+  auto *sampler = t->gpuSampler();
   if (gpuTexture && sampler)
     cb.bindFragmentSampler(slot, *gpuTexture, *sampler);
 }
@@ -197,7 +197,7 @@ bool PhSurfaceMaterial3dResource::bindsLinearLight(
   // not ready.
   if (!texture || !texture->isGpuReady())
     return false;
-  const PhGpuTexture *gpuTexture = texture->getGpuTexture();
+  const PhGpuTexture *gpuTexture = texture->gpuTexture();
   return gpuTexture && phHoldsLinearLight(gpuTexture->format());
 }
 
@@ -222,7 +222,7 @@ const char *PhSurfaceMaterial3dResource::shaderNameFor(
 std::optional<PhMaterial3dResource::ShadowCutout>
 PhSurfaceMaterial3dResource::shadowCutout() const {
   // A blended surface casts as before: solid.
-  const float cutoff = getAlphaCutoff();
+  const float cutoff = alphaCutoff();
   if (cutoff <= 0.0f || isTransparent())
     return std::nullopt;
   auto source = alphaSource();
@@ -266,10 +266,10 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->pipelineSampleCount = ctx.sampleCount;
   _impl->pipelineMirrored = ctx.mirrored;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   auto &cache = surfacePipelineCache();
   ensureTeardownRegistered(*gs);
@@ -539,11 +539,11 @@ PH_REGISTRATION {
   PhType<PhSurfaceMaterial3dResource>("SurfaceMaterial3dResource")
       .module("Resource")
       .base_class<PhMaterial3dResource>()
-      .property("doubleSided", &PhSurfaceMaterial3dResource::getDoubleSided,
+      .property("doubleSided", &PhSurfaceMaterial3dResource::doubleSided,
                 &PhSurfaceMaterial3dResource::setDoubleSided)
-      .property("transparent", &PhSurfaceMaterial3dResource::getTransparent,
+      .property("transparent", &PhSurfaceMaterial3dResource::transparent,
                 &PhSurfaceMaterial3dResource::setTransparent)
-      .property("alphaCutoff", &PhSurfaceMaterial3dResource::getAlphaCutoff,
+      .property("alphaCutoff", &PhSurfaceMaterial3dResource::alphaCutoff,
                 &PhSurfaceMaterial3dResource::setAlphaCutoff)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)

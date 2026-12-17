@@ -331,7 +331,7 @@ std::vector<PhScriptPackage> PhPythonPackages::packages() const {
 
 bool PhPythonPackages::setPackages(
     const std::vector<PhScriptPackage> &packages) {
-  auto *server = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhSettingsServer>();
   PhTypeInfo *type = PhTypeRegistry::getType<PhPythonPackageSettings>();
   if (!server ||
       !server->setValue(
@@ -339,7 +339,7 @@ bool PhPythonPackages::setPackages(
           PhVariant(std::make_shared<std::vector<PhScriptPackage>>(packages))))
     return false;
   // Kept, as an edit in the settings panel is.
-  if (PhEngine::getInstance().getProject())
+  if (PhEngine::instance().project())
     server->saveScope(PhSettingsScope::Project);
   return true;
 }

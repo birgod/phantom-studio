@@ -22,7 +22,6 @@ public:
   PhAnimationClip() = default;
 
   const std::vector<PhAnimationTrack> &tracks() const { return _tracks; }
-  std::vector<PhAnimationTrack> getTracks() const { return _tracks; }
   void setTracks(std::vector<PhAnimationTrack> tracks) {
     _tracks = std::move(tracks);
   }

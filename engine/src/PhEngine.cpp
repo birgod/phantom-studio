@@ -138,7 +138,7 @@ void initializeSdl(PhEngineDisplay display) {
 
 } // namespace
 
-PhEngine &PhEngine::getInstance() {
+PhEngine &PhEngine::instance() {
   static PhEngine instance;
   return instance;
 }
@@ -410,9 +410,9 @@ void PhEngine::removeSubsystemsOf(const std::string &pluginId) {
   }
 }
 
-PhEngineState PhEngine::getState() const { return _state.load(); }
+PhEngineState PhEngine::state() const { return _state.load(); }
 
-const PhEngineConfig &PhEngine::getConfig() const { return _impl->config; }
+const PhEngineConfig &PhEngine::config() const { return _impl->config; }
 
 void PhEngine::post(std::function<void()> task) {
   if (!_impl || !task)
@@ -468,14 +468,14 @@ void sleepUntilWoken(const PhEngine &engine, std::chrono::milliseconds wait) {
     // ⚠️ Set before woken is read, as wake() sets woken before it reads this:
     // one of the two sees the other, so no wake falls between.
     w.inSdlWait.store(true);
-    if (!w.woken.load() && engine.getState() == PhEngineState::Running)
+    if (!w.woken.load() && engine.state() == PhEngineState::Running)
       SDL_WaitEventTimeout(nullptr, static_cast<Sint32>(wait.count()));
     w.inSdlWait.store(false);
     return;
   }
   std::unique_lock lock(w.mutex);
   w.woke.wait_for(lock, wait, [&] {
-    return w.woken.load() || engine.getState() != PhEngineState::Running;
+    return w.woken.load() || engine.state() != PhEngineState::Running;
   });
 }
 } // namespace
@@ -513,7 +513,7 @@ void PhEngine::setWakeHandler(std::function<void()> handler) {
   w.handler = std::move(handler);
 }
 
-std::chrono::milliseconds PhEngine::getUpdateInterval() const {
+std::chrono::milliseconds PhEngine::updateInterval() const {
   const bool polled = _impl && _impl->initialized &&
                       (getSubsystem<PhSceneServer>().stepsRuntimes() ||
                        getSubsystem<PhInputServer>().hasGamepads());
@@ -521,9 +521,9 @@ std::chrono::milliseconds PhEngine::getUpdateInterval() const {
 }
 
 void PhEngine::run() {
-  while (getState() == PhEngineState::Running) {
+  while (state() == PhEngineState::Running) {
     update();
-    sleepUntilWoken(*this, getUpdateInterval());
+    sleepUntilWoken(*this, updateInterval());
   }
 }
 
@@ -565,7 +565,7 @@ void PhEngine::update() {
   getSubsystem<PhAssetServer>().update();
 }
 
-std::vector<std::string> PhEngine::getSubsystemTypeNames() const {
+std::vector<std::string> PhEngine::subsystemTypeNames() const {
   std::vector<std::string> names;
   if (!_impl)
     return names;
@@ -573,7 +573,7 @@ std::vector<std::string> PhEngine::getSubsystemTypeNames() const {
   // it cannot be reached by name, and that should show.
   for (const auto &entry : _impl->subsystems) {
     PhTypeInfo *type = PhTypeRegistry::getType(entry.type);
-    names.push_back(type ? type->getName() : std::string(entry.type->name()));
+    names.push_back(type ? type->name() : std::string(entry.type->name()));
   }
   std::ranges::sort(names);
   return names;
@@ -585,13 +585,13 @@ PhVariant PhEngine::getSubsystem(const std::string &typeName) const {
     return {};
   const auto it =
       std::ranges::find_if(_impl->subsystems, [&](const Impl::Entry &entry) {
-        return std::type_index(*entry.type) == typeInfo->getTypeIndex();
+        return std::type_index(*entry.type) == typeInfo->typeIndex();
       });
   if (it == _impl->subsystems.end())
     return {};
   // The most-derived address: a reflected accessor casts down from it.
   return PhVariant::fromRawPtr(dynamic_cast<void *>(it->subsystem.get()),
-                               &typeInfo->getTypeInfo());
+                               &typeInfo->typeInfo());
 }
 
 PhProject *PhEngine::openProject(const std::string &folderOrFile,
@@ -609,15 +609,15 @@ PhProject *PhEngine::openProject(const std::string &folderOrFile,
   }
 
   // The roots move only now that there is a project to move them to.
-  PhFilePath::setProjectRoot(PhFilePath::fromUtf8(project->getRoot()));
-  PhFilePath::setAssetsRoot(PhFilePath::fromUtf8(project->getAssetsRoot()));
+  PhFilePath::setProjectRoot(PhFilePath::fromUtf8(project->root()));
+  PhFilePath::setAssetsRoot(PhFilePath::fromUtf8(project->assetsRoot()));
 
   // Project settings only become readable now; the User scope was already
   // applied when the settings server initialized.
   getSubsystem<PhSettingsServer>().loadScope(PhSettingsScope::Project);
 
   auto &assets = getSubsystem<PhAssetServer>();
-  assets.scanDirectory(project->getAssetsRoot());
+  assets.scanDirectory(project->assetsRoot());
   assets.preloadAll();
 
   _impl->project = std::move(project);
@@ -626,8 +626,7 @@ PhProject *PhEngine::openProject(const std::string &folderOrFile,
   // everywhere a native component is. Nothing is executed by describing them.
   getSubsystem<PhScriptingServer>().discoverProjectScripts();
 
-  _impl->projectOpened.notify(
-      {_impl->project->getName(), _impl->project->getRoot()});
+  _impl->projectOpened.notify({_impl->project->name(), _impl->project->root()});
   return _impl->project.get();
 }
 
@@ -649,8 +648,8 @@ void PhEngine::settleUnsavedChanges(PhUnsavedChanges unsaved) {
     return;
   auto &scenes = getSubsystem<PhSceneServer>();
   auto &assets = getSubsystem<PhAssetServer>();
-  std::vector<std::string> paths = scenes.getModifiedScenes();
-  std::ranges::copy(assets.getModifiedAssets(), std::back_inserter(paths));
+  std::vector<std::string> paths = scenes.modifiedScenes();
+  std::ranges::copy(assets.modifiedAssets(), std::back_inserter(paths));
   if (paths.empty())
     return;
   const auto named = [&] {
@@ -663,11 +662,11 @@ void PhEngine::settleUnsavedChanges(PhUnsavedChanges unsaved) {
     throw std::runtime_error("the project has unsaved changes (" + named() +
                              "): save them first, or say Save or Discard");
   std::vector<std::string> failed;
-  for (const auto &path : scenes.getModifiedScenes())
+  for (const auto &path : scenes.modifiedScenes())
     if (!scenes.saveSceneAsset(path))
       failed.push_back(path);
   assets.saveAssets();
-  std::ranges::copy(assets.getModifiedAssets(), std::back_inserter(failed));
+  std::ranges::copy(assets.modifiedAssets(), std::back_inserter(failed));
   if (!failed.empty()) {
     paths = std::move(failed);
     throw std::runtime_error("could not save " + named());
@@ -675,8 +674,7 @@ void PhEngine::settleUnsavedChanges(PhUnsavedChanges unsaved) {
 }
 
 void PhEngine::closeOpenProject() {
-  const PhProjectEvent event{_impl->project->getName(),
-                             _impl->project->getRoot()};
+  const PhProjectEvent event{_impl->project->name(), _impl->project->root()};
   _impl->projectClosing.notify(event);
   // Scenes before their assets: a scene still running holds what it draws.
   getSubsystem<PhSceneServer>().closeAllScenes();
@@ -687,7 +685,7 @@ void PhEngine::closeOpenProject() {
   _impl->project.reset();
 }
 
-PhProject *PhEngine::getProject() const {
+PhProject *PhEngine::project() const {
   return _impl ? _impl->project.get() : nullptr;
 }
 
@@ -700,22 +698,22 @@ std::string PhEngine::createProject(const std::string &folder,
   // As opening it will name it.
   PhProject made;
   made.read(folder);
-  return made.getRoot();
+  return made.root();
 }
 
-std::vector<PhProjectTemplate> PhEngine::getProjectTemplates() const {
+std::vector<PhProjectTemplate> PhEngine::projectTemplates() const {
   return PhProject::templates();
 }
 
-std::vector<PhRecentProject> PhEngine::getRecentProjects() const {
+std::vector<PhRecentProject> PhEngine::recentProjects() const {
   return PhRecentProjects::list();
 }
 
 bool PhEngine::hasUnsavedChanges() const {
-  if (!getProject())
+  if (!project())
     return false;
-  return !getSubsystem<PhSceneServer>().getModifiedScenes().empty() ||
-         !getSubsystem<PhAssetServer>().getModifiedAssets().empty();
+  return !getSubsystem<PhSceneServer>().modifiedScenes().empty() ||
+         !getSubsystem<PhAssetServer>().modifiedAssets().empty();
 }
 
 PhSignal<PhProjectEvent> &PhEngine::projectClosing() {
@@ -739,11 +737,11 @@ PH_REGISTRATION {
   // them, so a script reaches it as PhEngine.PhEngine -- the one name that
   // needs no module to say where it came from.
   PhType<PhEngine>("Engine")
-      .singleton_instance(&PhEngine::getInstance)
+      .singleton_instance(&PhEngine::instance)
       .method("initialize", &PhEngine::initialize)
       .params({"config"})
       .meta(PhMeta::Internal, true)
-      .method("getConfig", &PhEngine::getConfig)
+      .method("config", &PhEngine::config)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "What the engine was started with: this machine's settings "
@@ -753,12 +751,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .method("update", &PhEngine::update)
       .meta(PhMeta::Internal, true)
-      .method("getState", &PhEngine::getState)
+      .method("state", &PhEngine::state)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "Stopped, Starting (plugins loading), Running, or Quitting (asked "
             "to stop, or going down).")
-      .method("getProject", &PhEngine::getProject)
+      .method("project", &PhEngine::project)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The project open (its name, folder and assets folder); null "
@@ -785,15 +783,15 @@ PH_REGISTRATION {
       .meta(PhMeta::ChangesProject, true)
       .meta(PhMeta::Description,
             "Makes a new project in folder (made if it is not there) from a "
-            "template (getProjectTemplates; empty for none) and returns its "
+            "template (projectTemplates; empty for none) and returns its "
             "root. It is not opened: openProject does that. Fails when the "
             "folder already holds a project.")
-      .method("getProjectTemplates", &PhEngine::getProjectTemplates)
+      .method("projectTemplates", &PhEngine::projectTemplates)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "What createProject can start from: the empty project, the "
             "engine's templates and those of the plugins loaded.")
-      .method("getRecentProjects", &PhEngine::getRecentProjects)
+      .method("recentProjects", &PhEngine::recentProjects)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The projects opened in the editor, latest first, and whether "
@@ -803,7 +801,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Whether an open scene or an asset of the project holds what its "
             "file does not: what closing it now would lose.")
-      .method("getSubsystemTypeNames", &PhEngine::getSubsystemTypeNames)
+      .method("subsystemTypeNames", &PhEngine::subsystemTypeNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The subsystems running, by name: the engine's own and those "

@@ -477,7 +477,7 @@ TEST(PhAssetServerTest, CopyOfAnOpenInstanceAssetTakesItsCurrentValues) {
       std::dynamic_pointer_cast<PhBoxMesh3dResource>(as.openAsset(copied));
   ASSERT_NE(copyRes, nullptr);
   EXPECT_NE(copyRes.get(), boxRes.get());
-  EXPECT_EQ(copyRes->getSize(), PhVector3f(2.0f, 3.0f, 4.0f));
+  EXPECT_EQ(copyRes->size(), PhVector3f(2.0f, 3.0f, 4.0f));
 
   rs.finalize();
 }
@@ -1100,8 +1100,8 @@ TEST(PhAssetServerTest, RenameUpdatesTheOpenTexturesSourcePath) {
   ASSERT_NE(opened, nullptr);
 
   ASSERT_TRUE(as.renameAsset(assetFile.string(), "Test Chart"));
-  EXPECT_NE(opened->getSourcePath().find("Test Chart.png"), std::string::npos)
-      << "the open texture still points at " << opened->getSourcePath();
+  EXPECT_NE(opened->sourcePath().find("Test Chart.png"), std::string::npos)
+      << "the open texture still points at " << opened->sourcePath();
 
   rs.finalize();
 }
@@ -1168,8 +1168,8 @@ TEST(PhAssetServerTest, InstanceAssetsReopenWithWhatWasSaved) {
       as.openAsset(material));
   ASSERT_NE(boxRes, nullptr);
   ASSERT_NE(materialRes, nullptr);
-  EXPECT_EQ(boxRes->getSize(), PhVector3f(2.0f, 3.0f, 4.0f));
-  EXPECT_FLOAT_EQ(materialRes->getBaseMetalness(), 0.25f);
+  EXPECT_EQ(boxRes->size(), PhVector3f(2.0f, 3.0f, 4.0f));
+  EXPECT_FLOAT_EQ(materialRes->baseMetalness(), 0.25f);
 
   rs.finalize();
 }
@@ -1231,8 +1231,8 @@ TEST(PhAssetOverridesTest, AnImportedTextureReopensWithItsEdits) {
   auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
       second.as.openAsset(assetFile.string()));
   ASSERT_NE(texture, nullptr);
-  EXPECT_EQ(texture->getWrapV(), PhTextureWrap::ClampToEdge);
-  EXPECT_EQ(texture->getWrapU(), PhTextureWrap::Repeat);
+  EXPECT_EQ(texture->wrapV(), PhTextureWrap::ClampToEdge);
+  EXPECT_EQ(texture->wrapU(), PhTextureWrap::Repeat);
 
   // Putting it back is no longer an edit.
   texture->setWrapV(PhTextureWrap::Repeat);
@@ -1301,7 +1301,7 @@ TEST(PhAssetOverridesTest, AModelsTexturesReopenWithTheirEdits) {
       second.as.openAsset(assetFile.string()));
   ASSERT_NE(model, nullptr);
   ASSERT_NE(model->getTexture("textures/0"), nullptr);
-  EXPECT_EQ(model->getTexture("textures/0")->getWrapU(),
+  EXPECT_EQ(model->getTexture("textures/0")->wrapU(),
             PhTextureWrap::ClampToEdge);
 }
 
@@ -1389,10 +1389,10 @@ TEST(PhAssetSaveStateTest, AnInstanceAssetNeedsSavingUntilItIsSaved) {
   ASSERT_NE(res, nullptr);
   EXPECT_FALSE(as.isAssetModified(box)) << "just opened";
 
-  const PhVector3f original = res->getSize();
+  const PhVector3f original = res->size();
   res->setSize({2.0f, 3.0f, 4.0f});
   EXPECT_TRUE(as.isAssetModified(box));
-  EXPECT_EQ(as.getModifiedAssets(),
+  EXPECT_EQ(as.modifiedAssets(),
             std::vector<std::string>{fs::canonical(box).string()});
   res->setSize(original);
   EXPECT_FALSE(as.isAssetModified(box)) << "put back";
@@ -1436,7 +1436,7 @@ TEST(PhAssetSaveStateTest, TheLastProjectsAssetsAreNotSavedIntoTheNext) {
   as.scanDirectory(second.assets.string());
 
   EXPECT_EQ(as.getByPath(box), nullptr);
-  EXPECT_TRUE(as.getModifiedAssets().empty());
+  EXPECT_TRUE(as.modifiedAssets().empty());
   as.saveAssets();
   EXPECT_TRUE(fs::is_empty(second.assets)) << "nothing of the first here";
   EXPECT_NE(as.getById("sample-asset-id"), nullptr) << "a plugin's stay";
@@ -1477,7 +1477,7 @@ namespace {
 class SweepCountedResource : public PhResource {
 public:
   static inline std::atomic<int> reads{0};
-  double getValue() const {
+  double value() const {
     ++reads;
     return _value;
   }
@@ -1497,7 +1497,7 @@ PH_REGISTRATION {
   PhType<SweepCountedResource>("SweepCountedResource")
       .base_class<PhResource>()
       .constructor<>()
-      .property("value", &SweepCountedResource::getValue,
+      .property("value", &SweepCountedResource::value,
                 &SweepCountedResource::setValue);
 }
 

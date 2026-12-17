@@ -17,11 +17,10 @@ std::shared_ptr<PhMesh3d> denseSphere() {
   return PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 256, 128);
 }
 
-uint32_t triangles(const PhMesh3d &mesh) { return mesh.getIndexCount() / 3; }
+uint32_t triangles(const PhMesh3d &mesh) { return mesh.indexCount() / 3; }
 
 const PhMesh3d::Vertex *verticesOf(const PhMesh3d &mesh) {
-  return reinterpret_cast<const PhMesh3d::Vertex *>(
-      mesh.getVertexData().data());
+  return reinterpret_cast<const PhMesh3d::Vertex *>(mesh.vertexData().data());
 }
 
 // As an STL arrives: every triangle with corners of its own and its face's
@@ -89,10 +88,10 @@ TEST(PhMeshSimplify, KeepsTheShapeWithAFractionOfTheTriangles) {
   // Every point still on the surface, within the error (and the sphere's own
   // faceting, which the error is measured against).
   const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
-      simplified->getVertexData().data());
-  for (uint32_t i = 0; i < simplified->getVertexCount(); ++i)
+      simplified->vertexData().data());
+  for (uint32_t i = 0; i < simplified->vertexCount(); ++i)
     EXPECT_NEAR(vertices[i].position.length(), 0.5f, 0.002f);
-  const PhAABB &bounds = simplified->getLocalBounds();
+  const PhAABB &bounds = simplified->localBounds();
   EXPECT_NEAR(bounds.max.x() - bounds.min.x(), 1.0f, 0.005f);
   EXPECT_NEAR(bounds.max.y() - bounds.min.y(), 1.0f, 0.005f);
 }
@@ -112,9 +111,9 @@ TEST(PhMeshSimplify, AFlatShadedSurfaceCollapsesOnceItsCornersAreWelded) {
   ASSERT_NE(simplified, plane);
   EXPECT_LE(triangles(*simplified), 4u) << "from " << triangles(*plane);
   const auto *v = verticesOf(*simplified);
-  for (uint32_t i = 0; i < simplified->getVertexCount(); ++i)
+  for (uint32_t i = 0; i < simplified->vertexCount(); ++i)
     EXPECT_TRUE(v[i].normal.isApprox(PhVector3f(0, 1, 0), 1e-4f));
-  const PhAABB &bounds = simplified->getLocalBounds();
+  const PhAABB &bounds = simplified->localBounds();
   EXPECT_NEAR(bounds.max.x() - bounds.min.x(), 1.0f, 1e-5f);
   EXPECT_NEAR(bounds.max.z() - bounds.min.z(), 1.0f, 1e-5f);
 }
@@ -139,7 +138,7 @@ TEST(PhMeshSimplify, EdgesSharperThanTheCreaseStaySharp) {
   ASSERT_NE(simplified, cube);
   EXPECT_LE(triangles(*simplified), 24u) << "from " << triangles(*cube);
   const auto *v = verticesOf(*simplified);
-  for (uint32_t i = 0; i < simplified->getVertexCount(); ++i) {
+  for (uint32_t i = 0; i < simplified->vertexCount(); ++i) {
     const PhVector3f n = v[i].normal;
     const float largest =
         std::max({std::abs(n.x()), std::abs(n.y()), std::abs(n.z())});
@@ -150,17 +149,17 @@ TEST(PhMeshSimplify, EdgesSharperThanTheCreaseStaySharp) {
 // The sphere's points, as an untextured export (STL) has them: nothing but
 // position tells its corners apart.
 std::shared_ptr<PhMesh3d> withoutTexture(const PhMesh3d &mesh) {
-  std::vector<PhMesh3d::Vertex> vertices(
-      verticesOf(mesh), verticesOf(mesh) + mesh.getVertexCount());
+  std::vector<PhMesh3d::Vertex> vertices(verticesOf(mesh),
+                                         verticesOf(mesh) + mesh.vertexCount());
   for (auto &v : vertices)
     v.texCoord = PhVector2f::Zero();
   auto out = std::make_shared<PhMesh3d>();
   out->setVertexData(
       PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
                   vertices.size() * sizeof(PhMesh3d::Vertex)),
-      mesh.getVertexCount());
-  out->setIndexData(mesh.getIndexData(), mesh.getIndexCount());
-  for (const auto &sub : mesh.getSubMeshes())
+      mesh.vertexCount());
+  out->setIndexData(mesh.indexData(), mesh.indexCount());
+  for (const auto &sub : mesh.subMeshes())
     out->addSubMesh(sub);
   return out;
 }
@@ -175,12 +174,12 @@ Alignment alignmentOf(const PhMesh3d &mesh) {
   const auto *v = verticesOf(mesh);
   Alignment out;
   uint32_t radial = 0;
-  for (uint32_t i = 0; i < mesh.getVertexCount(); ++i) {
+  for (uint32_t i = 0; i < mesh.vertexCount(); ++i) {
     const float a = v[i].normal.dot(v[i].position.normalized());
     out.worst = std::min(out.worst, a);
     radial += a > 0.98f ? 1 : 0;
   }
-  out.radialShare = float(radial) / float(mesh.getVertexCount());
+  out.radialShare = float(radial) / float(mesh.vertexCount());
   return out;
 }
 
@@ -207,8 +206,8 @@ TEST(PhMeshSimplify, NoCornerFacesAwayFromItsTriangle) {
     const auto simplified = phSimplifyRenderMesh(sphere, 0.0005f);
     const auto *v = verticesOf(*simplified);
     const auto *index =
-        reinterpret_cast<const uint32_t *>(simplified->getIndexData().data());
-    for (uint32_t t = 0; t + 2 < simplified->getIndexCount(); t += 3) {
+        reinterpret_cast<const uint32_t *>(simplified->indexData().data());
+    for (uint32_t t = 0; t + 2 < simplified->indexCount(); t += 3) {
       const PhVector3f a = v[index[t]].position;
       const PhVector3f face = (v[index[t + 1]].position - a)
                                   .cross(v[index[t + 2]].position - a)
@@ -240,14 +239,14 @@ TEST(PhMeshSimplify, EachMaterialKeepsItsSlot) {
   const auto simplified = phSimplifyRenderMesh(plane, 0.001f);
   ASSERT_NE(simplified, plane);
   std::set<uint32_t> slots;
-  for (const auto &sub : simplified->getSubMeshes())
+  for (const auto &sub : simplified->subMeshes())
     slots.insert(sub.materialSlotIndex);
   EXPECT_EQ(slots, (std::set<uint32_t>{0u, 1u}));
   // Sealed where they meet: both still reach the middle.
   const auto *v = verticesOf(*simplified);
   const auto *index =
-      reinterpret_cast<const uint32_t *>(simplified->getIndexData().data());
-  for (const auto &sub : simplified->getSubMeshes()) {
+      reinterpret_cast<const uint32_t *>(simplified->indexData().data());
+  for (const auto &sub : simplified->subMeshes()) {
     float nearest = 1.0f;
     for (uint32_t i = sub.firstIndex; i < sub.firstIndex + sub.indexCount; ++i)
       nearest = std::min(nearest, std::abs(v[index[i]].position.x() - 0.5f));

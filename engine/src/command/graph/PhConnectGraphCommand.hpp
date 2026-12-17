@@ -26,8 +26,8 @@ public:
   PhConnectGraphCommand(PhGraph *scene, PhGraphPort *from, PhGraphPort *to,
                         std::string groupId = {})
       : PhGraphEditCommand(scene, std::move(groupId)),
-        _fromId(from ? from->getId() : std::string{}),
-        _toId(to ? to->getId() : std::string{}) {}
+        _fromId(from ? from->id() : std::string{}),
+        _toId(to ? to->id() : std::string{}) {}
 
   void execute() override {
     auto *s = _scene.get();
@@ -45,7 +45,7 @@ public:
       // existing ones are displaced. An exec input holds no value, so pulses
       // from every wire reach it.
       if (!to->allowsMultipleConnections() && !to->isExec())
-        for (auto *c : container->getConnections())
+        for (auto *c : container->connections())
           if (c->toPort() == to)
             _replaced.push_back(container->detachConnection(c));
       _conn = std::make_shared<PhGraphConnection>(from, to);
@@ -66,7 +66,7 @@ public:
       container->addConnection(c);
   }
 
-  std::string getName() const override { return "Connect"; }
+  std::string name() const override { return "Connect"; }
 
   std::string whyNot() const override {
     if (_conn)
@@ -84,8 +84,8 @@ public:
       return {};
     if (from->kind() != to->kind() || from->dataType() != to->dataType())
       return std::format(
-          "{} {} does not take {} {}", to->getName(),
-          to->isExec() ? std::string("exec") : to->dataType(), from->getName(),
+          "{} {} does not take {} {}", to->name(),
+          to->isExec() ? std::string("exec") : to->dataType(), from->name(),
           from->isExec() ? std::string("exec") : from->dataType());
     return "those two ports cannot be connected";
   }

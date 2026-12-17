@@ -59,11 +59,13 @@ PhSensorSourceResource::PhSensorSourceResource()
 
 PhSensorSourceResource::~PhSensorSourceResource() { stopWorker(); }
 
-PhDiagnostic PhSensorSourceResource::getStatus() const {
+PhDiagnostic PhSensorSourceResource::status() const {
   return _impl->status.get();
 }
 
-PhStatus &PhSensorSourceResource::status() const { return _impl->status; }
+PhStatus &PhSensorSourceResource::statusReporter() const {
+  return _impl->status;
+}
 
 void PhSensorSourceResource::startWorker(
     std::string name, std::function<void(std::stop_token)> body,
@@ -133,12 +135,11 @@ void PhSensorSourceResource::stopWorkersOf(
         live.push_back(std::move(impl));
   }
   for (auto &impl : live)
-    if (which(impl->owner->getTypeInfo()))
+    if (which(impl->owner->typeInfo()))
       impl->owner->stopWorker();
 }
 
-std::vector<std::shared_ptr<PhSensor>>
-PhSensorSourceResource::getSensors() const {
+std::vector<std::shared_ptr<PhSensor>> PhSensorSourceResource::sensors() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->sensors;
 }
@@ -156,7 +157,7 @@ PhSensorSourceResource::findSensor(const std::string &kind,
 std::string
 PhSensorSourceResource::getSensorListStr(const std::string &kind) const {
   std::string list;
-  for (const auto &sensor : getSensors()) {
+  for (const auto &sensor : sensors()) {
     if (sensor->kind() != kind)
       continue;
     if (!list.empty())
@@ -166,15 +167,15 @@ PhSensorSourceResource::getSensorListStr(const std::string &kind) const {
   return list;
 }
 
-std::vector<std::string> PhSensorSourceResource::getSensorNames() const {
+std::vector<std::string> PhSensorSourceResource::sensorNames() const {
   std::vector<std::string> names;
-  for (const auto &sensor : getSensors())
+  for (const auto &sensor : sensors())
     names.push_back(sensor->kind() + "/" + sensor->name());
   return names;
 }
 
 std::vector<std::shared_ptr<PhActuator>>
-PhSensorSourceResource::getActuators() const {
+PhSensorSourceResource::actuators() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->actuators;
 }
@@ -188,9 +189,9 @@ PhSensorSourceResource::findActuator(const std::string &name) const {
   return nullptr;
 }
 
-std::string PhSensorSourceResource::getActuatorListStr() const {
+std::string PhSensorSourceResource::actuatorListStr() const {
   std::string list;
-  for (const auto &actuator : getActuators()) {
+  for (const auto &actuator : actuators()) {
     if (!list.empty())
       list += '\n';
     list += actuator->name();
@@ -198,9 +199,9 @@ std::string PhSensorSourceResource::getActuatorListStr() const {
   return list;
 }
 
-std::vector<std::string> PhSensorSourceResource::getActuatorNames() const {
+std::vector<std::string> PhSensorSourceResource::actuatorNames() const {
   std::vector<std::string> names;
-  for (const auto &actuator : getActuators())
+  for (const auto &actuator : actuators())
     names.push_back(std::string(phActuatorTypeName(actuator->type())) + "/" +
                     actuator->name());
   return names;
@@ -231,7 +232,7 @@ bool PhSensorSourceResource::releaseActuator(const std::string &name) {
 }
 
 std::vector<std::shared_ptr<PhDeviceService>>
-PhSensorSourceResource::getServices() const {
+PhSensorSourceResource::services() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->services;
 }
@@ -246,16 +247,16 @@ PhSensorSourceResource::findService(const std::string &kind,
   return nullptr;
 }
 
-std::vector<std::string> PhSensorSourceResource::getServiceNames() const {
+std::vector<std::string> PhSensorSourceResource::serviceNames() const {
   std::vector<std::string> names;
-  for (const auto &service : getServices())
+  for (const auto &service : services())
     names.push_back(service->kind() + "/" + service->name());
   return names;
 }
 
 bool PhSensorSourceResource::isStreaming() const { return _impl->streaming; }
 
-uint64_t PhSensorSourceResource::getSensorsVersion() const {
+uint64_t PhSensorSourceResource::sensorsVersion() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->version;
 }
@@ -341,13 +342,11 @@ void PhSensorSourceResource::refuseUntilChanged(
     said = _impl->refusal == why;
     _impl->refusal = why;
   }
-  status().error(why, std::move(actions));
+  statusReporter().error(why, std::move(actions));
   if (!said)
-    PH_LOG_ERROR("{}: {}",
-                 getName().empty()
-                     ? (getTypeInfo() ? getTypeInfo()->getName() : "")
-                     : getName(),
-                 why);
+    PH_LOG_ERROR(
+        "{}: {}",
+        name().empty() ? (typeInfo() ? typeInfo()->name() : "") : name(), why);
 }
 
 std::string PhSensorSourceResource::refusedUntilChanged() const {
@@ -363,7 +362,7 @@ void PhSensorSourceResource::applyLiveSettingsSoon() {
 void PhSensorSourceResource::stopDriver() { stopWorker(); }
 
 void PhSensorSourceResource::onEnable() {
-  startWorker(getTypeInfo() ? getTypeInfo()->getName() : "Source",
+  startWorker(typeInfo() ? typeInfo()->name() : "Source",
               [this](std::stop_token stop) { runDriver(stop); });
 }
 
@@ -378,9 +377,9 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
   auto openedAt = Clock::now();
   // Of a device with a silence: not heard from yet, heard, or gone quiet.
   enum class Heard { Waiting, Yes, Quiet } heard = Heard::Waiting;
-  const std::string name = getName().empty()
-                               ? (getTypeInfo() ? getTypeInfo()->getName() : "")
-                               : getName();
+  const std::string name = this->name().empty()
+                               ? (typeInfo() ? typeInfo()->name() : "")
+                               : this->name();
 
   const auto close = [&] {
     driver.reset();
@@ -390,7 +389,7 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
     if (why != failure)
       PH_LOG_WARN("{}: {} -- trying again", name, why);
     failure = why;
-    status().error(why);
+    statusReporter().error(why);
     nextAttempt = Clock::now() + retryInterval();
   };
 
@@ -407,9 +406,9 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
       close();
       if (!repeatsWhenEnded()) {
         PH_LOG_INFO("{}: {} played to the end", name, what);
-        status().info(what.empty()
-                          ? "Played to the end."
-                          : std::format("{} played to the end.", what));
+        statusReporter().info(what.empty()
+                                  ? "Played to the end."
+                                  : std::format("{} played to the end.", what));
         // Nothing to do until the settings change.
         while (!stop.stop_requested() && _impl->revision == openedRevision)
           waitWorker(stop, kTurn);
@@ -451,10 +450,10 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
       appliedLive = 0;
       openedAt = Clock::now();
       if (silenceTimeout().count() == 0) {
-        status().ok(what.empty() ? "Running." : what);
+        statusReporter().ok(what.empty() ? "Running." : what);
         setStreaming(driver->streams());
       } else {
-        status().info(about(what, "waiting to hear from it."));
+        statusReporter().info(about(what, "waiting to hear from it."));
       }
     }
 
@@ -483,8 +482,8 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
         continue;
       }
       if (why.empty())
-        why = status().severity() == PhSeverity::Error
-                  ? status().message()
+        why = statusReporter().severity() == PhSeverity::Error
+                  ? statusReporter().message()
                   : (what.empty() ? std::string("It stopped.")
                                   : std::format("{} stopped.", what));
       fail(why);
@@ -503,7 +502,7 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
     const std::string what = driver->describe();
     if (recent) {
       if (heard != Heard::Yes)
-        status().ok(what.empty() ? "Running." : what);
+        statusReporter().ok(what.empty() ? "Running." : what);
       heard = Heard::Yes;
       continue;
     }
@@ -513,17 +512,18 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
       continue;
     if (restartsWhenSilent()) {
       PH_LOG_WARN("{}: {} went quiet -- opening it again", name, what);
-      status().warning(about(what, "went quiet; opening it again."));
+      statusReporter().warning(about(what, "went quiet; opening it again."));
       close();
       nextAttempt = {};
       continue;
     }
     if (heard == Heard::Waiting) {
       PH_LOG_WARN("{}: nothing from {} -- is it sending here?", name, what);
-      status().warning(about(what, "nothing heard yet. Is it sending here?"));
+      statusReporter().warning(
+          about(what, "nothing heard yet. Is it sending here?"));
     } else {
       PH_LOG_WARN("{}: {} went quiet", name, what);
-      status().warning(about(what, "gone quiet."));
+      statusReporter().warning(about(what, "gone quiet."));
     }
     heard = Heard::Quiet;
   }
@@ -538,7 +538,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .readonly_property("status", &PhSensorSourceResource::getStatus)
+      .readonly_property("status", &PhSensorSourceResource::status)
       .meta(PhMeta::Description,
             "How it is doing, and what to press when it is not.")
       .meta(PhMeta::Transient, true)
@@ -546,11 +546,11 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isSimulated", &PhSensorSourceResource::isSimulated)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("sensorNames", &PhSensorSourceResource::getSensorNames)
+      .readonly_property("sensorNames", &PhSensorSourceResource::sensorNames)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true)
       .readonly_property("actuatorNames",
-                         &PhSensorSourceResource::getActuatorNames)
+                         &PhSensorSourceResource::actuatorNames)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true)
       .method("commandActuator", &PhSensorSourceResource::commandActuator)
@@ -560,8 +560,7 @@ PH_REGISTRATION {
       .method("actuatorFeedback", &PhSensorSourceResource::actuatorFeedback)
       .params({"name"})
       .meta(PhMeta::ReadOnly, true)
-      .readonly_property("serviceNames",
-                         &PhSensorSourceResource::getServiceNames)
+      .readonly_property("serviceNames", &PhSensorSourceResource::serviceNames)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true);
 }

@@ -209,7 +209,7 @@ public:
   // edits differ from the overrides its .asset keeps. Asked now.
   bool isAssetModified(const std::string &assetPath);
   // The paths of the opened assets that are.
-  std::vector<std::string> getModifiedAssets();
+  std::vector<std::string> modifiedAssets();
   // On the thread that runs update(), whenever an asset comes to need saving
   // or stops to. While anyone listens, update() looks again after any edit and
   // every second (a resource can be set without a command: a remote tool, a

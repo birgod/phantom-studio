@@ -47,7 +47,7 @@ void PhPanoramicProjectorComponent3d::setLayout(PhEnvironmentLayout layout) {
   notifyPropertyChanged("layout");
 }
 
-PhEnvironmentLayout PhPanoramicProjectorComponent3d::getLayout() const {
+PhEnvironmentLayout PhPanoramicProjectorComponent3d::layout() const {
   return _impl->layout;
 }
 
@@ -59,7 +59,7 @@ void PhPanoramicProjectorComponent3d::setTexture(
   notifyPropertyChanged("texture");
 }
 
-PhRef<PhTextureResource> PhPanoramicProjectorComponent3d::getTexture() const {
+PhRef<PhTextureResource> PhPanoramicProjectorComponent3d::texture() const {
   return _impl->texture.shared();
 }
 
@@ -70,9 +70,7 @@ void PhPanoramicProjectorComponent3d::setColor(const PhColor &color) {
   notifyPropertyChanged("color");
 }
 
-PhColor PhPanoramicProjectorComponent3d::getColor() const {
-  return _impl->color;
-}
+PhColor PhPanoramicProjectorComponent3d::color() const { return _impl->color; }
 
 void PhPanoramicProjectorComponent3d::setIntensity(float intensity) {
   const float clamped = std::max(intensity, 0.0f);
@@ -82,7 +80,7 @@ void PhPanoramicProjectorComponent3d::setIntensity(float intensity) {
   notifyPropertyChanged("intensity");
 }
 
-float PhPanoramicProjectorComponent3d::getIntensity() const {
+float PhPanoramicProjectorComponent3d::intensity() const {
   return _impl->intensity;
 }
 
@@ -94,7 +92,7 @@ void PhPanoramicProjectorComponent3d::setRange(float range) {
   notifyPropertyChanged("range");
 }
 
-float PhPanoramicProjectorComponent3d::getRange() const { return _impl->range; }
+float PhPanoramicProjectorComponent3d::range() const { return _impl->range; }
 
 void PhPanoramicProjectorComponent3d::setShadingMode(ShadingMode mode) {
   if (_impl->shadingMode == mode)
@@ -104,7 +102,7 @@ void PhPanoramicProjectorComponent3d::setShadingMode(ShadingMode mode) {
 }
 
 PhPanoramicProjectorComponent3d::ShadingMode
-PhPanoramicProjectorComponent3d::getShadingMode() const {
+PhPanoramicProjectorComponent3d::shadingMode() const {
   return _impl->shadingMode;
 }
 
@@ -116,7 +114,7 @@ void PhPanoramicProjectorComponent3d::setBlendMode(BlendMode mode) {
 }
 
 PhPanoramicProjectorComponent3d::BlendMode
-PhPanoramicProjectorComponent3d::getBlendMode() const {
+PhPanoramicProjectorComponent3d::blendMode() const {
   return _impl->blendMode;
 }
 
@@ -128,7 +126,7 @@ void PhPanoramicProjectorComponent3d::setOpacity(float opacity) {
   notifyPropertyChanged("opacity");
 }
 
-float PhPanoramicProjectorComponent3d::getOpacity() const {
+float PhPanoramicProjectorComponent3d::opacity() const {
   return _impl->opacity;
 }
 
@@ -139,7 +137,7 @@ void PhPanoramicProjectorComponent3d::setOcclusionBias(float bias) {
   notifyPropertyChanged("occlusionBias");
 }
 
-float PhPanoramicProjectorComponent3d::getOcclusionBias() const {
+float PhPanoramicProjectorComponent3d::occlusionBias() const {
   return _impl->occlusionBias;
 }
 
@@ -161,14 +159,14 @@ static PhMatrix4f worldToLocal(const PhMatrix4f &world) {
 
 bool PhPanoramicProjectorComponent3d::getRenderData(
     PhProjectorRenderData &out) const {
-  if (_impl->shadingMode != ShadingMode::Decal || !getNode())
+  if (_impl->shadingMode != ShadingMode::Decal || !node())
     return false;
   auto *texture = _impl->texture.get();
-  if (!texture || !texture->isGpuReady() || !texture->getGpuTexture() ||
-      !texture->getGpuSampler())
+  if (!texture || !texture->isGpuReady() || !texture->gpuTexture() ||
+      !texture->gpuSampler())
     return false;
 
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   out.viewProjection = worldToLocal(world);
   out.position = {world(0, 3), world(1, 3), world(2, 3)};
   out.color = _impl->color;
@@ -180,8 +178,8 @@ bool PhPanoramicProjectorComponent3d::getRenderData(
   out.angleFadeEnd = -0.999f;
   out.occlusionBias = _impl->occlusionBias;
   out.blendMode = static_cast<int>(_impl->blendMode);
-  out.texture = texture->getGpuTexture();
-  out.sampler = texture->getGpuSampler();
+  out.texture = texture->gpuTexture();
+  out.sampler = texture->gpuSampler();
   out.panoramic = true;
   out.layout = static_cast<int>(_impl->layout);
   out.range = _impl->range;
@@ -192,10 +190,10 @@ bool PhPanoramicProjectorComponent3d::getRenderData(
 
 bool PhPanoramicProjectorComponent3d::getLightData(
     PhLightRenderData &out) const {
-  if (_impl->shadingMode != ShadingMode::Light || !getNode())
+  if (_impl->shadingMode != ShadingMode::Light || !node())
     return false;
 
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   out.kind = PhLightKind::PanoramicProjector;
   out.position = {world(0, 3), world(1, 3), world(2, 3)};
   out.direction =
@@ -222,9 +220,9 @@ uint32_t PhPanoramicProjectorComponent3d::depthMapCount() const {
 bool PhPanoramicProjectorComponent3d::getDepthMapMatrix(const PhAABB &,
                                                         uint32_t index,
                                                         PhMatrix4f &out) const {
-  if (!getNode())
+  if (!node())
     return false;
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   const PhVector3f position(world(0, 3), world(1, 3), world(2, 3));
   // The near plane has to be the one the shading assumes when it reconstructs
   // the depth, not one of this component's choosing.
@@ -233,19 +231,19 @@ bool PhPanoramicProjectorComponent3d::getDepthMapMatrix(const PhAABB &,
   return true;
 }
 
-PhGpuTexture *PhPanoramicProjectorComponent3d::getCookieTexture() const {
+PhGpuTexture *PhPanoramicProjectorComponent3d::cookieTexture() const {
   auto *texture = _impl->texture.get();
   if (!texture || !texture->isGpuReady())
     return nullptr;
-  return texture->getGpuTexture();
+  return texture->gpuTexture();
 }
 
 void PhPanoramicProjectorComponent3d::renderGizmo(
     const PhEditorDrawContext &context) {
-  if (!getNode())
+  if (!node())
     return;
 
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   const PhVector3f origin(world(0, 3), world(1, 3), world(2, 3));
   const PhColor &color =
       context.selected ? PROJECTOR_SELECTED_COLOR : PROJECTOR_COLOR;
@@ -278,10 +276,10 @@ void PhPanoramicProjectorComponent3d::renderGizmo(
 
 float PhPanoramicProjectorComponent3d::pick(
     const PhPickContext &context) const {
-  if (!getNode())
+  if (!node())
     return -1.0f;
 
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   const PhVector3f origin(world(0, 3), world(1, 3), world(2, 3));
 
   const auto clip = context.viewProjection *
@@ -303,9 +301,9 @@ float PhPanoramicProjectorComponent3d::pick(
 // centred.
 bool PhPanoramicProjectorComponent3d::pickRect(
     const PhRectPickContext &context) const {
-  if (!getNode())
+  if (!node())
     return false;
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   return context.containsPoint(
       PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
 }
@@ -320,19 +318,19 @@ PH_REGISTRATION {
       .property(
           "layout",
           [](const PhPanoramicProjectorComponent3d &p) {
-            return static_cast<int>(p.getLayout());
+            return static_cast<int>(p.layout());
           },
           [](PhPanoramicProjectorComponent3d &p, int v) {
             p.setLayout(static_cast<PhEnvironmentLayout>(v));
           })
       .meta(PhMeta::Enum, "EnvironmentLayout")
-      .property("texture", &PhPanoramicProjectorComponent3d::getTexture,
+      .property("texture", &PhPanoramicProjectorComponent3d::texture,
                 &PhPanoramicProjectorComponent3d::setTexture)
-      .property("color", &PhPanoramicProjectorComponent3d::getColor,
+      .property("color", &PhPanoramicProjectorComponent3d::color,
                 &PhPanoramicProjectorComponent3d::setColor)
-      .property("intensity", &PhPanoramicProjectorComponent3d::getIntensity,
+      .property("intensity", &PhPanoramicProjectorComponent3d::intensity,
                 &PhPanoramicProjectorComponent3d::setIntensity)
-      .property("range", &PhPanoramicProjectorComponent3d::getRange,
+      .property("range", &PhPanoramicProjectorComponent3d::range,
                 &PhPanoramicProjectorComponent3d::setRange)
       .begin_enum<PhPanoramicProjectorComponent3d::ShadingMode>(
           "PanoramicProjectorShadingMode")
@@ -342,7 +340,7 @@ PH_REGISTRATION {
       .property(
           "shadingMode",
           [](const PhPanoramicProjectorComponent3d &p) {
-            return static_cast<int>(p.getShadingMode());
+            return static_cast<int>(p.shadingMode());
           },
           [](PhPanoramicProjectorComponent3d &p, int v) {
             p.setShadingMode(
@@ -358,16 +356,16 @@ PH_REGISTRATION {
       .property(
           "blendMode",
           [](const PhPanoramicProjectorComponent3d &p) {
-            return static_cast<int>(p.getBlendMode());
+            return static_cast<int>(p.blendMode());
           },
           [](PhPanoramicProjectorComponent3d &p, int v) {
             p.setBlendMode(
                 static_cast<PhPanoramicProjectorComponent3d::BlendMode>(v));
           })
       .meta(PhMeta::Enum, "PanoramicProjectorBlendMode")
-      .property("opacity", &PhPanoramicProjectorComponent3d::getOpacity,
+      .property("opacity", &PhPanoramicProjectorComponent3d::opacity,
                 &PhPanoramicProjectorComponent3d::setOpacity)
       .property("occlusionBias",
-                &PhPanoramicProjectorComponent3d::getOcclusionBias,
+                &PhPanoramicProjectorComponent3d::occlusionBias,
                 &PhPanoramicProjectorComponent3d::setOcclusionBias);
 }

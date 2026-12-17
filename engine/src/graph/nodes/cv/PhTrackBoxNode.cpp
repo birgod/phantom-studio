@@ -88,7 +88,7 @@ PhTrackBoxNode::PhTrackBoxNode() : _impl(std::make_unique<Impl>()) {
 
 PhTrackBoxNode::~PhTrackBoxNode() = default;
 
-std::string PhTrackBoxNode::getMethod() const { return _impl->method; }
+std::string PhTrackBoxNode::method() const { return _impl->method; }
 void PhTrackBoxNode::setMethod(const std::string &method) {
   if (_impl->method == method)
     return;
@@ -105,21 +105,20 @@ void PhTrackBoxNode::setMethod(const std::string &method) {
     _impl->member = value;                                                     \
     notifyPropertyChanged(name);                                               \
   }
-PH_TRACK_BOX_SETTING(float, getMinScore, setMinScore, minScore, "minScore",
+PH_TRACK_BOX_SETTING(float, minScore, setMinScore, minScore, "minScore",
                      value = std::clamp(value, 0.0f, 1.0f))
-PH_TRACK_BOX_SETTING(int, getRow, setRow, row, "row",
-                     value = std::max(0, value))
-PH_TRACK_BOX_SETTING(bool, getAutoStart, setAutoStart, autoStart, "autoStart", )
+PH_TRACK_BOX_SETTING(int, row, setRow, row, "row", value = std::max(0, value))
+PH_TRACK_BOX_SETTING(bool, autoStart, setAutoStart, autoStart, "autoStart", )
 #undef PH_TRACK_BOX_SETTING
 
-PhRef<PhResource> PhTrackBoxNode::getModel() const { return _impl->model; }
+PhRef<PhResource> PhTrackBoxNode::model() const { return _impl->model; }
 void PhTrackBoxNode::setModel(PhRef<PhResource> model) {
   if (_impl->model.shared() == model.shared())
     return;
   _impl->model = std::move(model);
   notifyPropertyChanged("model");
 }
-PhRef<PhResource> PhTrackBoxNode::getSecondModel() const {
+PhRef<PhResource> PhTrackBoxNode::secondModel() const {
   return _impl->secondModel;
 }
 void PhTrackBoxNode::setSecondModel(PhRef<PhResource> model) {
@@ -129,7 +128,7 @@ void PhTrackBoxNode::setSecondModel(PhRef<PhResource> model) {
   notifyPropertyChanged("secondModel");
 }
 
-PhRef<PhResource> PhTrackBoxNode::getThirdModel() const {
+PhRef<PhResource> PhTrackBoxNode::thirdModel() const {
   return _impl->thirdModel;
 }
 void PhTrackBoxNode::setThirdModel(PhRef<PhResource> model) {
@@ -166,7 +165,7 @@ std::string PhTrackBoxNode::methodChoices() const {
 }
 
 std::string PhTrackBoxNode::modelChoices() const {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   const auto method = methodOf(_impl->method);
   std::string choices = "\tNone";
   if (!assets || !method || method->modelType.empty())
@@ -334,7 +333,7 @@ PH_REGISTRATION {
       .method("modelChoices", &PhTrackBoxNode::modelChoices)
       .meta(PhMeta::ReadOnly, true)
       .property(
-          "method", [](const PhTrackBoxNode &n) { return n.getMethod(); },
+          "method", [](const PhTrackBoxNode &n) { return n.method(); },
           [](PhTrackBoxNode &n, const std::string &v) { n.setMethod(v); })
       .meta(PhMeta::ProviderKind, "boxTracking")
       .meta("options_method", "methodChoices")
@@ -356,14 +355,14 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("methodScores", &PhTrackBoxNode::methodScores)
       .meta(PhMeta::EditorVisible, false)
-      .property("model", &PhTrackBoxNode::getModel, &PhTrackBoxNode::setModel)
+      .property("model", &PhTrackBoxNode::model, &PhTrackBoxNode::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "modelChoices")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description,
             "The network (.onnx): ViT's model, Nano's backbone, or "
             "DaSiamRPN's model.")
-      .property("secondModel", &PhTrackBoxNode::getSecondModel,
+      .property("secondModel", &PhTrackBoxNode::secondModel,
                 &PhTrackBoxNode::setSecondModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "modelChoices")
@@ -371,13 +370,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Nano's head (nanotrack_head_*.onnx), or DaSiamRPN's "
             "kernel_cls1.")
-      .property("thirdModel", &PhTrackBoxNode::getThirdModel,
+      .property("thirdModel", &PhTrackBoxNode::thirdModel,
                 &PhTrackBoxNode::setThirdModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "modelChoices")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsThirdModel")
       .meta(PhMeta::Description, "DaSiamRPN's kernel_r1.")
-      .property("minScore", &PhTrackBoxNode::getMinScore,
+      .property("minScore", &PhTrackBoxNode::minScore,
                 &PhTrackBoxNode::setMinScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -385,12 +384,12 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "methodScores")
       .meta(PhMeta::Description,
             "A network less sure than this has lost the thing.")
-      .property("row", &PhTrackBoxNode::getRow, &PhTrackBoxNode::setRow)
+      .property("row", &PhTrackBoxNode::row, &PhTrackBoxNode::setRow)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "Which row of `box` to start from: 0 is the first (the most "
             "certain person or face).")
-      .property("autoStart", &PhTrackBoxNode::getAutoStart,
+      .property("autoStart", &PhTrackBoxNode::autoStart,
                 &PhTrackBoxNode::setAutoStart)
       .meta(PhMeta::Description,
             "Start from a new box by itself while nothing is followed (after "

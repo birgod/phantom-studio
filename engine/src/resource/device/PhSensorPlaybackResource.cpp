@@ -38,7 +38,7 @@ struct PhSensorPlaybackResource::Impl {
   std::string recordedDevice;
   std::atomic<float> position{0.0f};
 
-  PhStatus &status() const { return owner->status(); }
+  PhStatus &statusReporter() const { return owner->statusReporter(); }
 
   void run(std::stop_token stop) {
     std::string file;
@@ -50,9 +50,9 @@ struct PhSensorPlaybackResource::Impl {
     std::string error;
     if (file.empty() || !reader.open(PhFilePath::resolve(file), error)) {
       if (file.empty())
-        status().info("Choose a take.");
+        statusReporter().info("Choose a take.");
       else
-        status().error(error);
+        statusReporter().error(error);
       return;
     }
 
@@ -108,15 +108,16 @@ struct PhSensorPlaybackResource::Impl {
         owner->setStreaming(true);
         if (Clock::now() - lastReport >= kBetweenReports) {
           lastReport = Clock::now();
-          status().ok(std::format("Playing: {:.1f} of {:.1f} s.",
-                                  position.load(), length));
+          statusReporter().ok(std::format("Playing: {:.1f} of {:.1f} s.",
+                                          position.load(), length));
         }
         return true;
       });
       if (stop.stop_requested())
         break;
       if (!ok) {
-        status().error("The take could not be read through: see the log.");
+        statusReporter().error(
+            "The take could not be read through: see the log.");
         break;
       }
       bool again;
@@ -126,7 +127,8 @@ struct PhSensorPlaybackResource::Impl {
       }
       if (!again) {
         owner->setStreaming(false);
-        status().info(std::format("Played to the end: {:.1f} s.", length));
+        statusReporter().info(
+            std::format("Played to the end: {:.1f} s.", length));
         while (!stop.stop_requested())
           std::this_thread::sleep_for(kLongestWait);
         break;
@@ -135,7 +137,8 @@ struct PhSensorPlaybackResource::Impl {
         std::this_thread::sleep_for(kEmptyTakePause);
     }
     if (unread)
-      status().warning(std::format("{} samples could not be read.", unread));
+      statusReporter().warning(
+          std::format("{} samples could not be read.", unread));
     owner->setStreaming(false);
     position = 0.0f;
   }
@@ -153,7 +156,7 @@ void PhSensorPlaybackResource::play() {
               [impl = _impl.get()](std::stop_token stop) { impl->run(stop); });
 }
 
-const std::string &PhSensorPlaybackResource::getPath() const {
+const std::string &PhSensorPlaybackResource::path() const {
   return _impl->path;
 }
 void PhSensorPlaybackResource::setPath(const std::string &path) {
@@ -214,12 +217,12 @@ void PhSensorPlaybackResource::reload() {
   }
   notifyPropertyChanged("duration");
   notifyPropertyChanged("recordedDevice");
-  status().report(said);
+  statusReporter().report(said);
   if (playing)
     play();
 }
 
-bool PhSensorPlaybackResource::getRepeat() const {
+bool PhSensorPlaybackResource::repeat() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->repeat;
 }
@@ -231,18 +234,18 @@ void PhSensorPlaybackResource::setRepeat(bool repeat) {
   notifyPropertyChanged("repeat");
 }
 
-float PhSensorPlaybackResource::getRate() const { return _impl->rate; }
+float PhSensorPlaybackResource::rate() const { return _impl->rate; }
 void PhSensorPlaybackResource::setRate(float rate) {
   _impl->rate = std::max(rate, 0.01f);
   notifyPropertyChanged("rate");
 }
 
-float PhSensorPlaybackResource::getDuration() const {
+float PhSensorPlaybackResource::duration() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->duration;
 }
-float PhSensorPlaybackResource::getPosition() const { return _impl->position; }
-std::string PhSensorPlaybackResource::getRecordedDevice() const {
+float PhSensorPlaybackResource::position() const { return _impl->position; }
+std::string PhSensorPlaybackResource::recordedDevice() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->recordedDevice;
 }
@@ -257,17 +260,17 @@ PH_REGISTRATION {
       .base_class<PhProcessorResource>()
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta("label", std::string("Sensor Playback"))
-      .property("path", &PhSensorPlaybackResource::getPath,
+      .property("path", &PhSensorPlaybackResource::path,
                 &PhSensorPlaybackResource::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "MCAP (*.mcap)")
       .meta(PhMeta::Description,
             "The take to play (project:// works): what a Sensor Recorder "
             "wrote, or an MCAP of ROS 2 messages.")
-      .property("repeat", &PhSensorPlaybackResource::getRepeat,
+      .property("repeat", &PhSensorPlaybackResource::repeat,
                 &PhSensorPlaybackResource::setRepeat)
       .meta(PhMeta::Description, "Play again from the start when it ends.")
-      .property("rate", &PhSensorPlaybackResource::getRate,
+      .property("rate", &PhSensorPlaybackResource::rate,
                 &PhSensorPlaybackResource::setRate)
       .meta(PhMeta::Min, 0.01f)
       .meta(PhMeta::Step, 0.1f)
@@ -276,14 +279,14 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Reload Take")
       .meta(PhMeta::Description, "Read the file again, after it was recorded "
                                  "over.")
-      .readonly_property("duration", &PhSensorPlaybackResource::getDuration)
+      .readonly_property("duration", &PhSensorPlaybackResource::duration)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Seconds the take lasts.")
-      .readonly_property("position", &PhSensorPlaybackResource::getPosition)
+      .readonly_property("position", &PhSensorPlaybackResource::position)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("recordedDevice",
-                         &PhSensorPlaybackResource::getRecordedDevice)
+                         &PhSensorPlaybackResource::recordedDevice)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "The kind of device it was recorded from.");
 }

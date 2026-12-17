@@ -35,31 +35,31 @@ public:
   PhMattingResource();
   ~PhMattingResource() override;
 
-  PhRef<PhResource> getSource() const;
+  PhRef<PhResource> source() const;
   void setSource(PhRef<PhResource> source);
   // A device's picture sensor; empty, its first.
-  std::string getSensor() const;
+  std::string sensor() const;
   void setSensor(const std::string &name);
   bool hasDeviceSource() const;
   std::string sourceChoices() const;
   std::string sensorChoices() const;
 
-  PhRef<PhModelResource> getModel() const;
+  PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);
 
-  int getResolution() const;
+  int resolution() const;
   void setResolution(int pixels);
-  PhMattingValues getValues() const;
+  PhMattingValues values() const;
   void setValues(PhMattingValues values);
-  float getClipBlack() const;
+  float clipBlack() const;
   void setClipBlack(float value);
-  float getClipWhite() const;
+  float clipWhite() const;
   void setClipWhite(float value);
-  bool getDecontaminate() const;
+  bool decontaminate() const;
   void setDecontaminate(bool on);
 
   // Frames matted per second.
-  float getRate() const;
+  float rate() const;
 
   // A session of the model's for a matting of the caller's own (the Matting
   // node's). Says why not when there is none.

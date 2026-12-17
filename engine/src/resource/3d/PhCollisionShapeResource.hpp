@@ -24,19 +24,19 @@ public:
   PhCollisionShapeResource &
   operator=(const PhCollisionShapeResource &) = delete;
 
-  PhCollisionShapeType getShapeType() const;
+  PhCollisionShapeType shapeType() const;
   void setShapeType(PhCollisionShapeType type);
 
-  PhVector3f getHalfExtents() const;
+  PhVector3f halfExtents() const;
   void setHalfExtents(const PhVector3f &halfExtents);
 
-  float getRadius() const;
+  float radius() const;
   void setRadius(float radius);
 
-  float getHeight() const;
+  float height() const;
   void setHeight(float height);
 
-  PhRef<PhMesh3dResource> getMesh() const;
+  PhRef<PhMesh3dResource> mesh() const;
   void setMesh(PhRef<PhMesh3dResource> mesh);
 
   // How far a mesh shape may stray from its mesh, in metres, to collide with
@@ -44,10 +44,10 @@ public:
   // modelled for its looks -- a CAD export, a scan -- has more than any solver
   // wants: half a millimetre is invisible on a robot and takes it from
   // hundreds of thousands to a few thousand.
-  float getSimplifyError() const;
+  float simplifyError() const;
   void setSimplifyError(float metres);
 
   // The geometry a backend collides with: the mesh, simplified as above.
   // Made once per mesh and kept. Null for a shape without a mesh.
-  std::shared_ptr<const PhMesh3d> getCollisionMesh() const;
+  std::shared_ptr<const PhMesh3d> collisionMesh() const;
 };

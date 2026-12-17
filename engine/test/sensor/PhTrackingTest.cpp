@@ -190,12 +190,12 @@ TEST(PhTrackedPoseComponent3d, ANodeFollowsAndIsNotEdited) {
 
   // Nothing yet: it stays.
   tracked->updateNodeContent();
-  EXPECT_NE(tracked->getStatus().message.find("Waiting"), std::string::npos);
+  EXPECT_NE(tracked->status().message.find("Waiting"), std::string::npos);
   EXPECT_EQ(camera->transform().position(), left);
 
   tracker->at(PhVector3f(-2.0f, 1.5f, 4.0f), panned(30.0f));
   tracked->updateNodeContent();
-  EXPECT_NE(tracked->getStatus().message.find("Following"), std::string::npos);
+  EXPECT_NE(tracked->status().message.find("Following"), std::string::npos);
   EXPECT_EQ(camera->transform().position(), PhVector3f(-2.0f, 1.5f, 4.0f));
   EXPECT_NEAR(angleBetween(camera->transform().rotation(), panned(30.0f)), 0.0f,
               1e-3f);
@@ -253,7 +253,7 @@ TEST(PhTrackedPoseComponent3d, HoldsTheLastPoseWhenTheDeviceGoesQuiet) {
               PhFrameStamp::now() - 5 * kSecond);
   tracked->updateNodeContent();
   EXPECT_FLOAT_EQ(node->transform().position().x(), 3.0f);
-  EXPECT_NE(tracked->getStatus().message.find("quiet"), std::string::npos);
+  EXPECT_NE(tracked->status().message.find("quiet"), std::string::npos);
   world.unloadNode();
 }
 
@@ -283,22 +283,22 @@ TEST(PhTrackedLensComponent3d, AnEncoderTurnsTheRingsAndTheSceneIsNotEdited) {
   world.loadNode();
 
   const float typedZoom = lens->intrinsicsAt(0.25f, 0.0f).fy;
-  EXPECT_NEAR(camera->getIntrinsics().fy, typedZoom, 1e-2f);
+  EXPECT_NEAR(camera->intrinsics().fy, typedZoom, 1e-2f);
 
   tracker->rings(1.0f, 0.0f);
   tracked->updateNodeContent();
-  EXPECT_NEAR(camera->getIntrinsics().fy, tele.fy, 1.0f);
-  EXPECT_NE(tracked->getStatus().message.find("Zoom 1.000"), std::string::npos)
-      << tracked->getStatus().message;
+  EXPECT_NEAR(camera->intrinsics().fy, tele.fy, 1.0f);
+  EXPECT_NE(tracked->status().message.find("Zoom 1.000"), std::string::npos)
+      << tracked->status().message;
   // Its own ring is what is saved.
-  EXPECT_EQ(camera->getZoom(), 0.25f);
+  EXPECT_EQ(camera->zoom(), 0.25f);
 
   tracker->rings(0.0f, 0.0f);
   tracked->updateNodeContent();
-  EXPECT_NEAR(camera->getIntrinsics().fy, wide.fy, 1.0f);
+  EXPECT_NEAR(camera->intrinsics().fy, wide.fy, 1.0f);
 
   tracked->setEnabled(false);
-  EXPECT_NEAR(camera->getIntrinsics().fy, typedZoom, 1e-2f);
+  EXPECT_NEAR(camera->intrinsics().fy, typedZoom, 1e-2f);
   world.unloadNode();
 }
 
@@ -313,12 +313,11 @@ TEST(PhTrackedLensComponent3d, SaysWhatItIsMissing) {
   node->addComponent(component);
   world.loadNode();
   tracked->updateNodeContent();
-  EXPECT_NE(tracked->getStatus().message.find("Choose"), std::string::npos);
+  EXPECT_NE(tracked->status().message.find("Choose"), std::string::npos);
   tracked->setDevice(PhRef<PhSensorSourceResource>(tracker));
   tracker->rings(0.5f, 0.5f);
   tracked->updateNodeContent();
-  EXPECT_NE(tracked->getStatus().message.find("no Lens asset"),
-            std::string::npos);
+  EXPECT_NE(tracked->status().message.find("no Lens asset"), std::string::npos);
   world.unloadNode();
 }
 
@@ -336,12 +335,12 @@ TEST(PhTrackingNodes, PutTheNewestReadingOnTheirPins) {
   pose.process();
   lens.process();
 
-  const auto position = pose.getOutputs()[0]->value().getAs<PhVector3f>();
+  const auto position = pose.outputs()[0]->value().getAs<PhVector3f>();
   ASSERT_TRUE(position);
   EXPECT_EQ(*position, PhVector3f(1.0f, 2.0f, 3.0f));
-  const auto rotation = pose.getOutputs()[1]->value().getAs<PhVector3f>();
+  const auto rotation = pose.outputs()[1]->value().getAs<PhVector3f>();
   ASSERT_TRUE(rotation);
   EXPECT_NEAR(rotation->y(), 30.0f, 1e-3f);
-  EXPECT_NEAR(lens.getOutputs()[0]->value().toDouble(), 0.25, 1e-6);
-  EXPECT_NEAR(lens.getOutputs()[1]->value().toDouble(), 0.75, 1e-6);
+  EXPECT_NEAR(lens.outputs()[0]->value().toDouble(), 0.25, 1e-6);
+  EXPECT_NEAR(lens.outputs()[1]->value().toDouble(), 0.75, 1e-6);
 }

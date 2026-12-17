@@ -22,26 +22,26 @@ public:
 
   // Auto means the first card with an input.
   void setDeviceName(const std::string &name);
-  std::string getDeviceName() const;
-  std::string getDeviceOptions() const;
+  std::string deviceName() const;
+  std::string deviceOptions() const;
   // Compatibility name used by existing scripts/stubs.
-  std::string getDeviceListStr() const;
+  std::string deviceListStr() const;
 
   void setInputConnection(const std::string &connection);
-  std::string getInputConnection() const;
-  std::string getInputConnectionOptions() const;
+  std::string inputConnection() const;
+  std::string inputConnectionOptions() const;
 
   void setInputFormat(const std::string &format);
-  std::string getInputFormat() const;
-  std::string getInputFormatOptions() const;
+  std::string inputFormat() const;
+  std::string inputFormatOptions() const;
 
   void setPixelFormat(const std::string &format);
-  std::string getPixelFormat() const;
-  std::string getPixelFormatOptions() const;
+  std::string pixelFormat() const;
+  std::string pixelFormatOptions() const;
 
   bool isCapturing() const;
   // What the card locked onto, once it has ("1080i50" and so on).
-  std::string getSignal() const;
+  std::string signal() const;
 
   // Rises once per captured frame; consumers compare it rather than the pixels.
   uint64_t frameCount() const;

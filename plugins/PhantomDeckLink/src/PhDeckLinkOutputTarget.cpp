@@ -510,7 +510,7 @@ bool PhDeckLinkOutputTarget::open() {
   // Audio is optional: a card that cannot take it still sends pictures. The
   // channel count is the mixer's, since that is what the tap will deliver.
   uint32_t channels = 2;
-  if (auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>())
+  if (auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>())
     channels = static_cast<uint32_t>(std::max(2, audio->channels()));
   if (_impl->output->EnableAudioOutput(bmdAudioSampleRate48kHz,
                                        bmdAudioSampleType32bitInteger, channels,
@@ -610,13 +610,13 @@ void PhDeckLinkOutputTarget::present(PhOutputCompositor &compositor,
                                      const std::vector<PhOutputFeed> &layers) {
   if (!_impl->output || _impl->frames.empty())
     return;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
 
   const int w = _impl->signalWidth;
   const int h = _impl->signalHeight;
-  if (!_impl->ensureSurface(*gs->getDevice(), w, h))
+  if (!_impl->ensureSurface(*gs->device(), w, h))
     return;
 
   // Give back what the card has finished reading before asking for more: the
@@ -630,7 +630,7 @@ void PhDeckLinkOutputTarget::present(PhOutputCompositor &compositor,
   if (!_impl->surface->canDownloadBorrowed())
     return;
 
-  auto cb = gs->getDevice()->acquireCommandBuffer();
+  auto cb = gs->device()->acquireCommandBuffer();
   if (!cb || !cb->isValid())
     return;
   if (!compositor.render(*cb, *_impl->surface, layers,

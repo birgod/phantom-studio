@@ -42,32 +42,32 @@ public:
   PhPointAlignResource();
   ~PhPointAlignResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
   // The Test Pattern that shows the crosshair, on the projector's output. Its
   // area is then the picture the pixels are of.
-  PhRef<PhTestPatternResource> getPattern() const;
+  PhRef<PhTestPatternResource> pattern() const;
   void setPattern(PhRef<PhTestPatternResource> pattern);
 
   // The picture the pixels are of, with no pattern.
-  int getWidth() const;
+  int width() const;
   void setWidth(int pixels);
-  int getHeight() const;
+  int height() const;
   void setHeight(int pixels);
 
-  PhVector2f getCursor() const;
+  PhVector2f cursor() const;
   void setCursor(const PhVector2f &pixel);
   // The place the next point is of: a node, or `cursorPosition` without one.
-  const std::string &getCursorAnchor() const;
+  const std::string &cursorAnchor() const;
   void setCursorAnchor(const std::string &id);
-  PhVector3f getCursorPosition() const;
+  PhVector3f cursorPosition() const;
   void setCursorPosition(const PhVector3f &position);
 
   // Solve the lens as well. Needs six points, not on one plane.
-  bool getSolveLens() const;
+  bool solveLens() const;
   void setSolveLens(bool solve);
 
-  std::vector<PhAlignPoint> getPoints() const;
+  std::vector<PhAlignPoint> points() const;
   void setPoints(const std::vector<PhAlignPoint> &points);
   // Takes the cursor as the pixel of the place above.
   void addPoint();
@@ -76,12 +76,12 @@ public:
 
   // How far the last solution was from each point, in pixels, for a list to
   // read.
-  std::string getPointList() const;
+  std::string pointList() const;
   void report(PhDiagnostic status, const std::vector<double> &errors);
 
   // The size of the picture the pixels are of: the pattern's area, or the
   // width and height above.
-  PhVector2i getPictureSize() const;
+  PhVector2i pictureSize() const;
 
 private:
   // Puts the cursor and the points on the pattern, if there is one.

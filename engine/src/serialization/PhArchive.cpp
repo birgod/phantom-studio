@@ -310,14 +310,14 @@ PhArchive archiveOf(const PhVariant &value, int depth) {
     return a;
   }
 
-  PhTypeInfo *type = PhTypeRegistry::getType(&value.getTypeInfo());
-  void *ptr = value.getRawPtr();
+  PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
+  void *ptr = value.rawPtr();
   if (!ptr)
-    ptr = value.getObjectRef().get();
+    ptr = value.objectRef().get();
   if (!type || !ptr || !type->isContainer())
     return {};
-  const PhContainerInfo *container = type->getContainerInfo();
-  if (container->getType() == PhContainerType::Associative) {
+  const PhContainerInfo *container = type->containerInfo();
+  if (container->type() == PhContainerType::Associative) {
     PhArchive a = PhArchive::object();
     for (const PhVariant &key : container->getKeys(ptr))
       a.members().emplace_back(

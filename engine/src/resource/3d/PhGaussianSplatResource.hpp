@@ -28,21 +28,21 @@ public:
 
   // Replaced whole: one already taken stays as it was. From any thread.
   void setSplats(PhGaussianSplats splats);
-  std::shared_ptr<const PhGaussianSplats> getSplats() const;
+  std::shared_ptr<const PhGaussianSplats> splats() const;
 
   void setSourcePath(const std::string &path);
-  const std::string &getSourcePath() const;
+  const std::string &sourcePath() const;
   bool loadSource(const std::string &path) override;
   // Written in the format the extension names (.ply, .splat). False when it
   // cannot be.
   bool saveSource(const std::string &path) const;
 
-  uint32_t getSplatCount() const;
-  int getShDegree() const;
+  uint32_t splatCount() const;
+  int shDegree() const;
   // Around the splats' centres.
-  PhAABB getLocalBounds() const;
+  PhAABB localBounds() const;
   // Why the file did not read, when it did not.
-  const std::string &getProblem() const;
+  const std::string &problem() const;
 
   // Whether the file at `path` is one of splats (PhMeta::ClaimsFile).
   static bool claimsFile(const std::string &path);

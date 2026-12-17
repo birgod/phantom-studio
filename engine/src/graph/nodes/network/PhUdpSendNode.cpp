@@ -83,7 +83,7 @@ void PhUdpSendNode::process() {
     publishResult();
     return;
   }
-  auto ins = getInputs();
+  auto ins = inputs();
   if (ins.size() < 2) {
     publishResult();
     return;
@@ -110,7 +110,7 @@ void PhUdpSendNode::publishResult() {
   else
     ++_impl->donePulse;
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs[0]->setValue(PhVariant(_impl->success));
   if (outs.size() > 1 && _impl->donePulse > 0)

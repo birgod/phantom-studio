@@ -31,10 +31,10 @@ namespace PhVariantCast {
 // E pointing at the (possibly base-offset-adjusted) subobject while sharing the
 // original's control block, so the object's lifetime is unaffected.
 template <typename E> std::shared_ptr<E> to(const PhVariant &value) {
-  auto object = value.getObjectRef();
+  auto object = value.objectRef();
   if (!object)
     return nullptr;
-  PhTypeInfo *actualType = PhTypeRegistry::getType(&value.getTypeInfo());
+  PhTypeInfo *actualType = PhTypeRegistry::getType(&value.typeInfo());
   PhTypeInfo *declaredType = PhTypeRegistry::getType<E>();
   if (!actualType || !declaredType || !actualType->isDerivedFrom(declaredType))
     return nullptr;
@@ -49,11 +49,10 @@ template <typename E> std::shared_ptr<E> to(const PhVariant &value) {
 inline void *toRaw(const PhVariant &value, PhTypeInfo *target) {
   if (!target)
     return nullptr;
-  void *pointer =
-      value.isRawRef() ? value.getRawPtr() : value.getObjectRef().get();
+  void *pointer = value.isRawRef() ? value.rawPtr() : value.objectRef().get();
   if (!pointer)
     return nullptr;
-  PhTypeInfo *actualType = PhTypeRegistry::getType(&value.getTypeInfo());
+  PhTypeInfo *actualType = PhTypeRegistry::getType(&value.typeInfo());
   if (!actualType)
     return nullptr;
   return PhTypeChain::upcast(actualType, target, pointer);

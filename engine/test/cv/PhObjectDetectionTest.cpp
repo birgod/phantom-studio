@@ -175,7 +175,7 @@ TEST(PhObjectDetection, TheModelFindsWhatTheDemoFound) {
   const auto referencePath = env("PHANTOM_YOLOX_REFERENCE");
   if (modelPath.empty() || imagePath.empty() || referencePath.empty())
     GTEST_SKIP() << "PHANTOM_YOLOX_* are not set";
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   PhModelDesc desc;
   desc.path = modelPath.string();
   PhObjectDetector detector(phCreateMlSession(desc));
@@ -199,7 +199,7 @@ TEST(PhObjectDetection, TheModelFindsWhatTheDemoFound) {
     EXPECT_NEAR(found[i].width, e["width"].as<float>(), 2.0f) << i;
     EXPECT_NEAR(found[i].height, e["height"].as<float>(), 2.0f) << i;
   }
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // ---- The RT-DETR family ----
@@ -588,7 +588,7 @@ TEST(PhObjectDetection, ADetrFindsWhatPythonFound) {
   const auto referencePath = env("PHANTOM_DETR_REFERENCE");
   if (modelPath.empty() || imagePath.empty() || referencePath.empty())
     GTEST_SKIP() << "PHANTOM_DETR_* are not set";
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   PhModelDesc desc;
   desc.path = modelPath.string();
   PhObjectDetector detector(phCreateMlSession(desc));
@@ -627,5 +627,5 @@ TEST(PhObjectDetection, ADetrFindsWhatPythonFound) {
       EXPECT_TRUE(matches(expected, f))
           << phCocoLabel(f.label) << " " << f.score << " at " << f.x << ", "
           << f.y;
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

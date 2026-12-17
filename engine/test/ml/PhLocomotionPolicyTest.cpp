@@ -273,12 +273,10 @@ private:
 class PhLocomotionPolicyRuntime : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
@@ -309,13 +307,13 @@ TEST_F(PhLocomotionPolicyRuntime, FeedsThePolicyAndCommandsTheJoints) {
   policy.setCommandX(2.0f); // past what it was trained on
   policy.enable();
   ASSERT_TRUE(waitFor([&] {
-    return policy.getStatus().message.find("Standing by") != std::string::npos;
-  })) << policy.getStatus().message;
+    return policy.status().message.find("Standing by") != std::string::npos;
+  })) << policy.status().message;
   EXPECT_FALSE(robot->actuators[0]->hasTarget());
 
   policy.setActive(true);
   ASSERT_TRUE(waitFor([&] { return robot->actuators[0]->hasTarget(); }))
-      << policy.getStatus().message;
+      << policy.status().message;
   EXPECT_NEAR(robot->actuators[0]->target(), 0.1f + 0.25f * 0.4f, 1e-6f);
   EXPECT_NEAR(robot->actuators[1]->target(), -1.0f - 0.25f * 0.8f, 1e-6f);
   {

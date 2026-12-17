@@ -31,8 +31,8 @@ const PhTransformf &phZeroTransformOf(const PhNode3d &node) {
 }
 
 PhKinematicPose phPoseInFrameOf(const PhNode3d &frame, const PhNode3d &node) {
-  const PhTransformf from(frame.getWorldMatrix());
-  const PhTransformf to(node.getWorldMatrix());
+  const PhTransformf from(frame.worldMatrix());
+  const PhTransformf to(node.worldMatrix());
   const PhQuaterniond back = toDouble(from.rotation()).inverse();
   return {back.rotate(toDouble(to.position()) - toDouble(from.position())),
           (back * toDouble(to.rotation())).normalized()};
@@ -40,8 +40,8 @@ PhKinematicPose phPoseInFrameOf(const PhNode3d &frame, const PhNode3d &node) {
 
 PhKinematicJoint phKinematicJointOf(const PhJointComponent3d &joint) {
   PhKinematicJoint out;
-  out.name = joint.getName();
-  switch (joint.getJointType()) {
+  out.name = joint.name();
+  switch (joint.jointType()) {
   case PhPhysicsJointType::Hinge:
     out.type = PhKinematicJointType::Revolute;
     break;
@@ -51,12 +51,12 @@ PhKinematicJoint phKinematicJointOf(const PhJointComponent3d &joint) {
   default:
     return out;
   }
-  const PhVector3f axis = joint.getAxis();
+  const PhVector3f axis = joint.axis();
   out.axis = axis.lengthSquared() > 0.0f ? toDouble(axis.normalized())
                                          : PhVector3d::UnitX();
-  out.anchor = toDouble(joint.getAnchor());
-  out.lower = joint.getLowerLimit();
-  out.upper = joint.getUpperLimit();
+  out.anchor = toDouble(joint.anchor());
+  out.lower = joint.lowerLimit();
+  out.upper = joint.upperLimit();
   return out;
 }
 
@@ -79,8 +79,8 @@ phKinematicTreeOf(PhNode3d &root, const PhNode3d *skip,
           if (bone && bone(node))
             link.type = PhKinematicJointType::Ball;
         }
-        link.link = node.getName();
-        link.id = node.getId();
+        link.link = node.name();
+        link.id = node.id();
         link.parent = parent;
         const PhTransformf &zero = phZeroTransformOf(node);
         if (parent >= 0) {
@@ -91,7 +91,7 @@ phKinematicTreeOf(PhNode3d &root, const PhNode3d *skip,
         const int self = static_cast<int>(tree.model.joints.size());
         tree.model.joints.push_back(std::move(link));
         tree.nodes.push_back(&node);
-        for (auto *child : node.getChildren())
+        for (auto *child : node.children())
           walk(*child, self, zero.scale());
       };
   walk(root, -1, PhVector3f::Ones());

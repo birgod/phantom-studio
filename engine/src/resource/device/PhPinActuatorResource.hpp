@@ -33,14 +33,14 @@ public:
   ~PhPinActuatorResource() override;
 
   // The pin header: any device that offers pins.
-  PhRef<PhSensorSourceResource> getHeader() const;
+  PhRef<PhSensorSourceResource> header() const;
   void setHeader(PhRef<PhSensorSourceResource> header);
 
-  int getPin() const;
+  int pin() const;
   void setPin(int pin);
   // The header's pins this actuator can use, "number\tlabel" per line
   // (options_method).
-  std::string getPinListStr() const;
+  std::string pinListStr() const;
 
   // The actuator.
   std::shared_ptr<PhActuator> actuator() const;
@@ -80,16 +80,16 @@ public:
   ~PhServoResource() override;
 
   // The travel, in degrees, as the servo's data sheet gives it.
-  float getMinAngle() const;
+  float minAngle() const;
   void setMinAngle(float degrees);
-  float getMaxAngle() const;
+  float maxAngle() const;
   void setMaxAngle(float degrees);
   // The pulse widths at the ends of the travel, in microseconds.
-  float getMinPulse() const;
+  float minPulse() const;
   void setMinPulse(float micros);
-  float getMaxPulse() const;
+  float maxPulse() const;
   void setMaxPulse(float micros);
-  int getFrequency() const;
+  int frequency() const;
   void setFrequency(int hz);
 
 protected:
@@ -112,7 +112,7 @@ public:
   PhPwmOutputResource();
   ~PhPwmOutputResource() override;
 
-  int getFrequency() const;
+  int frequency() const;
   void setFrequency(int hz);
 
 protected:
@@ -132,7 +132,7 @@ public:
   PhDigitalOutputResource();
   ~PhDigitalOutputResource() override;
 
-  bool getActiveLow() const;
+  bool activeLow() const;
   void setActiveLow(bool activeLow);
 
 protected:

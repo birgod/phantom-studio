@@ -240,7 +240,7 @@ TEST(PhViscaCamera, ReportsWhereTheHeadPoints) {
   auto pose = camera->find<PhPoseSensor>();
   auto lens = camera->find<PhLensEncoderSensor>();
   ASSERT_TRUE(waitFor([&] { return pose->frameCount() > 0; }))
-      << camera->getStatus().message;
+      << camera->status().message;
   EXPECT_LT(angleBetween(pose->latest()->rotation, phPtzRotation(45.0, -10.0)),
             1e-3f);
   ASSERT_TRUE(waitFor([&] { return lens->frameCount() > 0; }));
@@ -250,8 +250,8 @@ TEST(PhViscaCamera, ReportsWhereTheHeadPoints) {
   EXPECT_NEAR(lens->latest()->iris, 1.0f, 1e-4f);
   EXPECT_TRUE(waitFor([&] { return camera->isStreaming(); }));
   EXPECT_TRUE(waitFor([&] {
-    return camera->getStatus().message.find("answers at") != std::string::npos;
-  })) << camera->getStatus().message;
+    return camera->status().message.find("answers at") != std::string::npos;
+  })) << camera->status().message;
   camera->disable();
 }
 
@@ -326,13 +326,13 @@ TEST(PhViscaCamera, AHeadThatDoesNotAnswerSaysSo) {
   auto camera = cameraAt(head);
   camera->enable();
   EXPECT_TRUE(waitFor([&] {
-    return camera->getStatus().message.find("no answer") != std::string::npos;
-  })) << camera->getStatus().message;
+    return camera->status().message.find("no answer") != std::string::npos;
+  })) << camera->status().message;
   EXPECT_FALSE(camera->isStreaming());
   // And comes back when it does.
   head.quiet = false;
   EXPECT_TRUE(waitFor([&] { return camera->isStreaming(); }, 4000))
-      << camera->getStatus().message;
+      << camera->status().message;
   camera->disable();
 }
 
@@ -389,7 +389,7 @@ TEST(PhViscaCamera, SpeaksBareVISCAOnASerialLine) {
   camera->enable();
   auto pose = camera->find<PhPoseSensor>();
   ASSERT_TRUE(waitFor([&] { return pose->frameCount() > 0; }))
-      << camera->getStatus().message;
+      << camera->status().message;
   EXPECT_LT(angleBetween(pose->latest()->rotation, phPtzRotation(-50.0, 20.0)),
             1e-3f);
   camera->findActuator("Zoom")->command(1.0f);

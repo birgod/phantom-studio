@@ -29,11 +29,11 @@ class PhGaussianSplatRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -60,7 +60,7 @@ struct Shown {
   explicit Shown(PhGaussianSplats splats) {
     resource->setSplats(std::move(splats));
     auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Splats"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Splats"));
     renderer->setSplats(PhRef<PhGaussianSplatResource>(resource));
     node->addComponent(renderer);
     renderer->loadNode();
@@ -229,7 +229,7 @@ TEST_F(PhGaussianSplatRender, RealFilesAreDrawn) {
       continue;
     auto resource = std::make_shared<PhGaussianSplatResource>();
     ASSERT_TRUE(resource->loadSource(path.string())) << name;
-    PhGaussianSplats splats = *resource->getSplats();
+    PhGaussianSplats splats = *resource->splats();
     // Turned half round z, then the middle and the spread of the splats.
     std::vector<float> xs, ys, zs;
     for (PhGaussianSplat &s : splats.splats) {
@@ -250,7 +250,7 @@ TEST_F(PhGaussianSplatRender, RealFilesAreDrawn) {
 
     PhScene3d scene;
     auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Splats"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Splats"));
     node->transform().setRotation(PhQuaternionf(0.0f, 0.0f, 0.0f, 1.0f));
     auto renderer = std::make_shared<PhGaussianSplatRendererComponent3d>();
     renderer->setSplats(PhRef<PhGaussianSplatResource>(resource));
@@ -283,7 +283,7 @@ TEST_F(PhGaussianSplatRender, RealFilesAreDrawn) {
         lit += !isBackground(*result.image, x, y);
     std::printf("%s: %u splats, %.0f ms a picture (first %.0f), %.0f%% of "
                 "it splats\n",
-                name, resource->getSplatCount(), total / kFrames, slowest,
+                name, resource->splatCount(), total / kFrames, slowest,
                 100.0 * lit / (result.image->width() * result.image->height()));
     EXPECT_GT(lit, 0u) << name;
     if (const char *dir = std::getenv("PH_SPLAT_SNAPSHOT_DIR"))

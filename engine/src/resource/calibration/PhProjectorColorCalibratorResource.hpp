@@ -37,60 +37,60 @@ public:
   PhProjectorColorCalibratorResource();
   ~PhProjectorColorCalibratorResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
-  PhRef<PhSensorSourceResource> getCamera() const;
+  PhRef<PhSensorSourceResource> camera() const;
   void setCamera(PhRef<PhSensorSourceResource> camera);
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
-  PhRef<PhTestPatternResource> getPattern() const;
+  std::string sensorListStr() const;
+  PhRef<PhTestPatternResource> pattern() const;
   void setPattern(PhRef<PhTestPatternResource> pattern);
 
   // Seconds to wait after each colour; zero measures it at the start.
-  float getSettle() const;
+  float settle() const;
   void setSettle(float seconds);
-  float getMeasuredSettle() const;
-  int getFramesPerStep() const;
+  float measuredSettle() const;
+  int framesPerStep() const;
   void setFramesPerStep(int frames);
   // Levels white has to be above black for a camera pixel to be measured.
-  float getMinContrast() const;
+  float minContrast() const;
   void setMinContrast(float levels);
   // Steps of each channel's ramp, and of each side of the lattice.
-  int getRampLevels() const;
+  int rampLevels() const;
   void setRampLevels(int levels);
-  int getGridLevels() const;
+  int gridLevels() const;
   void setGridLevels(int levels);
   // The camera's own curve, undone before anything is measured: 1 for a
   // camera that reads light linearly, about 2.2 for one that sends video.
-  float getCameraGamma() const;
+  float cameraGamma() const;
   void setCameraGamma(float gamma);
 
   // The curve a picture is made for.
-  float getTargetGamma() const;
+  float targetGamma() const;
   void setTargetGamma(float gamma);
   // Projectors to agree with, each measured by this camera.
   std::vector<std::shared_ptr<PhProjectorColorCalibratorResource>>
-  getMatchWith() const;
+  matchWith() const;
   void setMatchWith(
       const std::vector<std::shared_ptr<PhProjectorColorCalibratorResource>>
           &others);
-  bool getMatchBlack() const;
+  bool matchBlack() const;
   void setMatchBlack(bool match);
-  int getLutSize() const;
+  int lutSize() const;
   void setLutSize(int size);
   // Where the table is written. Empty is beside this asset, named after it.
-  const std::string &getLutPath() const;
+  const std::string &lutPath() const;
   void setLutPath(const std::string &path);
 
   // What was measured: each colour sent and the camera's mean of it, six
   // numbers a colour.
-  std::vector<PhColorPatch> getPatches() const;
+  std::vector<PhColorPatch> patches() const;
   void setPatches(const std::vector<PhColorPatch> &patches);
-  std::vector<float> getMeasurements() const;
+  std::vector<float> measurements() const;
   void setMeasurements(const std::vector<float> &values);
   // Camera pixels the last measurement averaged over.
-  int getMeasuredPixels() const;
+  int measuredPixels() const;
   void setMeasuredPixels(int pixels);
 
   // The projector as measured; invalid, with the reason, before.
@@ -107,7 +107,7 @@ public:
   bool measureAndWait();
   void cancelMeasure();
   bool isMeasuring() const;
-  float getProgress() const;
+  float progress() const;
   // Writes the table, and those of Match With, and brings each into the
   // project as a LUT asset (the one there already, if there is one). True
   // when all were written.
@@ -117,7 +117,7 @@ public:
   void clearMeasurements();
 
   // What the last measurement found, in words.
-  std::string getResult() const;
+  std::string result() const;
 
 protected:
   void onEnable() override;

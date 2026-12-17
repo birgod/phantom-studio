@@ -52,7 +52,7 @@ public:
   // handle. Kept after the release: the editor asks once the press has come
   // back from the scene, and a quick click is over by then.
   bool pressedBody() const;
-  PhTransformGizmoLayerHandle getHighlightHandle() const;
+  PhTransformGizmoLayerHandle highlightHandle() const;
   PhCursorShape desiredCursor() const;
 
   void renderOverlay(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;

@@ -39,7 +39,7 @@ public:
 
   // Clip data (refType): the shared asset this player voices.
   void setClip(PhRef<PhAudioClipResource> clip);
-  PhRef<PhAudioClipResource> getClip() const;
+  PhRef<PhAudioClipResource> clip() const;
 
   // Lifecycle: build + register the voice; close reverses. Idempotent. The
   // owner calls these from its own enable / disable.

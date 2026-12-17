@@ -33,14 +33,14 @@ public:
   PhSensorLoggerResource();
   ~PhSensorLoggerResource() override;
 
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
-  PhRef<PhDatabaseResource> getDatabase() const;
+  PhRef<PhDatabaseResource> database() const;
   void setDatabase(PhRef<PhDatabaseResource> database);
-  std::string getTable() const;
+  std::string table() const;
   void setTable(const std::string &table);
   // The sensors logged, by name; empty is every one that has fields.
-  std::vector<std::string> getSensors() const;
+  std::vector<std::string> sensors() const;
   void setSensors(const std::vector<std::string> &sensors);
 
   bool isLogging() const;
@@ -48,5 +48,5 @@ public:
   void startLogging();
   void stopLogging();
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 };

@@ -26,17 +26,17 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    device = gs ? gs->getDevice() : nullptr;
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    device = gs ? gs->device() : nullptr;
     if (!device)
       GTEST_SKIP() << "no GPU device";
   }

@@ -22,7 +22,7 @@ void PhTimeNode::onStart() { _impl->time = 0.0; }
 void PhTimeNode::onUpdate(double deltaTime) { _impl->time += deltaTime; }
 
 void PhTimeNode::process() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs.front()->setValue(_impl->time);
 }

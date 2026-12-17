@@ -34,7 +34,7 @@ bool eventually(Predicate predicate, std::chrono::milliseconds timeout) {
 
 bool cameraAttached() {
   PhOrbbecDeviceResource probe;
-  return !probe.getDeviceListStr().empty();
+  return !probe.deviceListStr().empty();
 }
 
 // The depth a camera or a recording hands over, looked at.
@@ -73,21 +73,21 @@ TEST(PhantomOrbbec, ItsSettingsSurviveAnAsset) {
   saved.setInput(PhOrbbecInput::Recording);
   saved.setRecordingPath("project://take.bag");
   saved.setRecordingRepeat(false);
-  const PhArchive node = PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive node = PhReflectionArchive::save(&saved, saved.typeInfo());
   for (const char *key : {"serial", "infrared", "depthMode", "registerColor",
                           "input", "recordingPath", "recordingRepeat"})
     EXPECT_TRUE(node.has(key)) << key;
 
   PhOrbbecDeviceResource loaded;
-  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), node));
-  EXPECT_EQ(loaded.getSerial(), "CL123");
-  EXPECT_TRUE(loaded.getInfrared());
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), node));
+  EXPECT_EQ(loaded.serial(), "CL123");
+  EXPECT_TRUE(loaded.infrared());
   EXPECT_TRUE(loaded.find<PhCameraSensor>("Infrared 1"));
-  EXPECT_EQ(loaded.getDepthMode(), "640x576@30");
-  EXPECT_FALSE(loaded.getRegisterColor());
-  EXPECT_EQ(loaded.getInput(), PhOrbbecInput::Recording);
-  EXPECT_EQ(loaded.getRecordingPath(), "project://take.bag");
-  EXPECT_FALSE(loaded.getRecordingRepeat());
+  EXPECT_EQ(loaded.depthMode(), "640x576@30");
+  EXPECT_FALSE(loaded.registerColor());
+  EXPECT_EQ(loaded.input(), PhOrbbecInput::Recording);
+  EXPECT_EQ(loaded.recordingPath(), "project://take.bag");
+  EXPECT_FALSE(loaded.recordingRepeat());
 }
 
 TEST(PhantomOrbbec, DeclaresTheSensorsItsSettingsAskFor) {
@@ -113,14 +113,13 @@ TEST(PhantomOrbbec, DeclaresTheSensorsItsSettingsAskFor) {
 TEST(PhantomOrbbec, ModesReadBackAsWritten) {
   PhOrbbecDeviceResource device;
   device.setDepthMode("640x576@30");
-  EXPECT_EQ(device.getDepthMode(), "640x576@30");
+  EXPECT_EQ(device.depthMode(), "640x576@30");
   device.setDepthMode("not a mode");
-  EXPECT_EQ(device.getDepthMode(), "");
+  EXPECT_EQ(device.depthMode(), "");
   // Before a camera has streamed, the default and what is chosen.
   device.setColorMode("1280x720@30");
-  EXPECT_NE(device.getColorModeListStr().find("1280x720@30\t"),
-            std::string::npos);
-  EXPECT_EQ(device.getColorModeListStr().rfind("\tCamera default", 0), 0u);
+  EXPECT_NE(device.colorModeListStr().find("1280x720@30\t"), std::string::npos);
+  EXPECT_EQ(device.colorModeListStr().rfind("\tCamera default", 0), 0u);
 }
 
 TEST(PhantomOrbbec, WithoutACameraItWaitsQuietly) {
@@ -166,8 +165,8 @@ TEST(PhantomOrbbec, StreamsDepthFromACamera) {
     GTEST_SKIP() << "no Orbbec camera attached";
   PhOrbbecDeviceResource device;
   expectDepth(device);
-  EXPECT_FALSE(device.getDeviceName().empty());
-  EXPECT_NE(device.getDepthModeListStr().find('\n'), std::string::npos);
+  EXPECT_FALSE(device.deviceName().empty());
+  EXPECT_NE(device.depthModeListStr().find('\n'), std::string::npos);
 }
 
 TEST(PhantomOrbbec, PlaysARecording) {

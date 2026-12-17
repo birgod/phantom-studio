@@ -16,9 +16,9 @@ PhInsertNodeCommand::~PhInsertNodeCommand() = default;
 // rebuild the node as a new object under the same id.
 PhSceneNode *PhInsertNodeCommand::rebuiltNode() const {
   auto *parent = _parentRef.get();
-  for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
+  for (size_t i = 0; parent && i < parent->childCount(); ++i)
     if (auto *child = parent->childNode(i);
-        child && child->getId() == _nodeRef.getId())
+        child && child->id() == _nodeRef.id())
       return child;
   return nullptr;
 }

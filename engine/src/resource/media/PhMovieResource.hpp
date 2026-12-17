@@ -34,7 +34,7 @@ public:
   PhMovieResource &operator=(PhMovieResource &&) = delete;
 
   void setSourcePath(const std::string &path);
-  const std::string &getSourcePath() const;
+  const std::string &sourcePath() const;
   bool loadSource(const std::string &path) override;
   void sourceMoved(const std::string &newPath) override;
 

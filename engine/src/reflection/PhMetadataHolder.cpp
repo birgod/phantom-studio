@@ -54,7 +54,7 @@ bool PhMetadataHolder::hasMetadata(std::string_view key) const {
   return _impl->metadata.contains(key);
 }
 
-std::vector<std::string> PhMetadataHolder::getMetadataKeys() const {
+std::vector<std::string> PhMetadataHolder::metadataKeys() const {
   std::vector<std::string> keys;
   keys.reserve(_impl->metadata.size());
   for (const auto &[key, value] : _impl->metadata)
@@ -62,7 +62,7 @@ std::vector<std::string> PhMetadataHolder::getMetadataKeys() const {
   return keys;
 }
 
-const PhStringMap<PhVariant> &PhMetadataHolder::getAllMetadata() const {
+const PhStringMap<PhVariant> &PhMetadataHolder::allMetadata() const {
   return _impl->metadata;
 }
 

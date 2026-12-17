@@ -44,5 +44,5 @@ public:
   // The image it projects, or null when it emits plain light. Sampled once per
   // frame into the scene's cookie atlas, so a live source -- a video, a camera
   // feed -- shows its current frame.
-  virtual PhGpuTexture *getCookieTexture() const { return nullptr; }
+  virtual PhGpuTexture *cookieTexture() const { return nullptr; }
 };

@@ -32,7 +32,7 @@ void PhMesh3d::addSubMesh(PhSubMesh3d subMesh) {
 
 void PhMesh3d::clearSubMeshes() { _subMeshes.clear(); }
 
-const PhAABB &PhMesh3d::getLocalBounds() const {
+const PhAABB &PhMesh3d::localBounds() const {
   if (!_localBoundsValid) {
     _localBounds = PhAABB{};
     const uint8_t *bytes = _vertexData.data();

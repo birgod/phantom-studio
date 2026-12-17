@@ -12,10 +12,10 @@ namespace {
 
 void expectNonEmpty(const std::shared_ptr<PhMesh3d> &mesh) {
   ASSERT_NE(mesh, nullptr);
-  EXPECT_GT(mesh->getVertexCount(), 0u);
-  EXPECT_GT(mesh->getIndexCount(), 0u);
-  EXPECT_EQ(mesh->getIndexCount() % 3u, 0u);
-  EXPECT_TRUE(mesh->getLocalBounds().isValid());
+  EXPECT_GT(mesh->vertexCount(), 0u);
+  EXPECT_GT(mesh->indexCount(), 0u);
+  EXPECT_EQ(mesh->indexCount() % 3u, 0u);
+  EXPECT_TRUE(mesh->localBounds().isValid());
 }
 
 } // namespace
@@ -34,7 +34,7 @@ TEST(PhPrimitiveMesh3dTest, AllGeneratorsProduceValidMeshes) {
 TEST(PhPrimitiveMesh3dTest, CapsuleBoundsSpanCylinderPlusHemispheres) {
   const float radius = 0.3f, height = 1.0f;
   auto capsule = PhPrimitiveMesh3d::makeCapsuleGeometry(radius, height);
-  const PhAABB &b = capsule->getLocalBounds();
+  const PhAABB &b = capsule->localBounds();
   // Total height = straight section + two hemispherical caps.
   const float expectedHalfY = height * 0.5f + radius;
   EXPECT_NEAR(b.max.y(), expectedHalfY, 1e-3f);
@@ -45,7 +45,7 @@ TEST(PhPrimitiveMesh3dTest, CapsuleBoundsSpanCylinderPlusHemispheres) {
 
 TEST(PhPrimitiveMesh3dTest, EllipsoidBoundsMatchPerAxisRadii) {
   auto ellipsoid = PhPrimitiveMesh3d::makeEllipsoidGeometry(0.5f, 0.25f, 0.75f);
-  const PhAABB &b = ellipsoid->getLocalBounds();
+  const PhAABB &b = ellipsoid->localBounds();
   EXPECT_NEAR(b.max.x(), 0.5f, 1e-3f);
   EXPECT_NEAR(b.max.y(), 0.25f, 1e-3f);
   EXPECT_NEAR(b.max.z(), 0.75f, 1e-3f);
@@ -73,10 +73,10 @@ TEST(PhPrimitiveMesh3dTest, EveryFaceIsWoundOutAndTexturedTheRightWayRound) {
       {"ellipsoid", PhPrimitiveMesh3d::makeEllipsoidGeometry()},
   };
   for (const auto &[name, mesh] : meshes) {
-    std::vector<PhMesh3d::Vertex> vertices(mesh->getVertices().begin(),
-                                           mesh->getVertices().end());
-    std::vector<uint32_t> indices(mesh->getIndexCount());
-    std::memcpy(indices.data(), mesh->getIndexData().data(),
+    std::vector<PhMesh3d::Vertex> vertices(mesh->vertices().begin(),
+                                           mesh->vertices().end());
+    std::vector<uint32_t> indices(mesh->indexCount());
+    std::memcpy(indices.data(), mesh->indexData().data(),
                 indices.size() * sizeof(uint32_t));
 
     int checked = 0, inward = 0, mirrored = 0;
@@ -127,8 +127,8 @@ TEST(PhPrimitiveMesh3dTest, SeamsAndPolesCloseExactly) {
           {"torus", PhPrimitiveMesh3d::makeTorusGeometry()},
   };
   for (const auto &[name, mesh] : meshes) {
-    std::vector<PhMesh3d::Vertex> vertices(mesh->getVertices().begin(),
-                                           mesh->getVertices().end());
+    std::vector<PhMesh3d::Vertex> vertices(mesh->vertices().begin(),
+                                           mesh->vertices().end());
     int seams = 0;
     for (const auto &a : vertices) {
       if (a.texCoord.x() != 0.0f)

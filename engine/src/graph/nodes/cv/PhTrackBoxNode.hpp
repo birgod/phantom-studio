@@ -27,19 +27,19 @@ public:
   PhTrackBoxNode();
   ~PhTrackBoxNode() override;
 
-  std::string getMethod() const;
+  std::string method() const;
   void setMethod(const std::string &method);
-  PhRef<PhResource> getModel() const;
+  PhRef<PhResource> model() const;
   void setModel(PhRef<PhResource> model);
-  PhRef<PhResource> getSecondModel() const;
+  PhRef<PhResource> secondModel() const;
   void setSecondModel(PhRef<PhResource> model);
-  PhRef<PhResource> getThirdModel() const;
+  PhRef<PhResource> thirdModel() const;
   void setThirdModel(PhRef<PhResource> model);
-  float getMinScore() const;
+  float minScore() const;
   void setMinScore(float score);
-  int getRow() const;
+  int row() const;
   void setRow(int row);
-  bool getAutoStart() const;
+  bool autoStart() const;
   void setAutoStart(bool on);
 
   bool methodNeedsModel() const;

@@ -79,17 +79,17 @@ protected:
   PhCanvasLayerComponent *_wallCanvas = nullptr;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
     buildStudio();
     buildWall();
@@ -118,7 +118,7 @@ protected:
     _keepAlive.push_back(plane);
 
     auto *screen =
-        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Screen"));
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Screen"));
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(plane));
     screen->addComponent(std::move(mesh));
@@ -131,7 +131,7 @@ protected:
     _cameraTexture->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
 
     auto *cameraNode =
-        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({512, 512});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
@@ -150,7 +150,7 @@ protected:
     _wall = std::make_shared<PhSceneComposite>();
 
     auto *content =
-        _wall->getRootLayer()->addChild(std::make_unique<PhLayer>("Content"));
+        _wall->rootLayer()->addChild(std::make_unique<PhLayer>("Content"));
     content->setSize({kContentSize, kContentSize});
     content->addComponent(std::make_shared<PhCanvasLayerComponent>());
     // A texture asset on a canvas is a sprite, whatever drew the texture.
@@ -162,7 +162,7 @@ protected:
     feed->addComponent(std::make_shared<PhRendererLayerComponent>());
 
     auto *wall =
-        _wall->getRootLayer()->addChild(std::make_unique<PhLayer>("Wall"));
+        _wall->rootLayer()->addChild(std::make_unique<PhLayer>("Wall"));
     wall->setSize({kContentSize * 2, kContentSize});
     auto wallCanvas = std::make_shared<PhCanvasLayerComponent>();
     _wallCanvas = wallCanvas.get();
@@ -195,9 +195,9 @@ protected:
     studio->update();
     wall->update();
 
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     std::lock_guard lock(PhGpuServer::renderMutex());
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     ASSERT_TRUE(cb && cb->isValid());
     _wall->renderCanvases(*cb);
     cb->submit(/*waitForIdle=*/true);
@@ -205,14 +205,14 @@ protected:
 
   // The wall canvas as an output would send it.
   bool wallImage(PhImage &image) {
-    auto master = _wallCanvas->getSharedGpuTexture();
+    auto master = _wallCanvas->sharedGpuTexture();
     if (!master)
       return false;
     image.resize(static_cast<int>(master->width()),
                  static_cast<int>(master->height()), PhImage::Format::RGBA8);
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     std::lock_guard lock(PhGpuServer::renderMutex());
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     return cb && master->download(*cb, image.data());
   }
 };

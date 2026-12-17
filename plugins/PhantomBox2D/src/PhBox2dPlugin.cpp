@@ -17,8 +17,7 @@ bool PhBox2dPlugin::initialize() {
   if (_impl->initialized)
     return false;
   phBox2dRouteMessages();
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     providers->add(std::make_shared<PhBox2dProvider>());
   _impl->initialized = true;
   return true;

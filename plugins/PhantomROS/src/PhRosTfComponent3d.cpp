@@ -12,7 +12,7 @@
 
 namespace {
 
-std::string frameListStr(const std::string &chosen) {
+std::string listFrames(const std::string &chosen) {
   std::string list = "\t(none)";
   bool listed = chosen.empty();
   if (PhRosBackend *backend = PhRosRuntime::acquire()) {
@@ -43,7 +43,7 @@ PhRosTfComponent3d::PhRosTfComponent3d() : _impl(std::make_unique<Impl>()) {
 
 PhRosTfComponent3d::~PhRosTfComponent3d() = default;
 
-const std::string &PhRosTfComponent3d::getFrame() const { return _impl->frame; }
+const std::string &PhRosTfComponent3d::frame() const { return _impl->frame; }
 void PhRosTfComponent3d::setFrame(const std::string &frame) {
   if (_impl->frame == frame)
     return;
@@ -51,7 +51,7 @@ void PhRosTfComponent3d::setFrame(const std::string &frame) {
   notifyPropertyChanged("frame");
 }
 
-const std::string &PhRosTfComponent3d::getReferenceFrame() const {
+const std::string &PhRosTfComponent3d::referenceFrame() const {
   return _impl->referenceFrame;
 }
 void PhRosTfComponent3d::setReferenceFrame(const std::string &frame) {
@@ -61,16 +61,14 @@ void PhRosTfComponent3d::setReferenceFrame(const std::string &frame) {
   notifyPropertyChanged("referenceFrame");
 }
 
-std::string PhRosTfComponent3d::getFrameListStr() const {
-  return frameListStr(_impl->frame);
+std::string PhRosTfComponent3d::frameListStr() const {
+  return listFrames(_impl->frame);
 }
-std::string PhRosTfComponent3d::getReferenceFrameListStr() const {
-  return frameListStr(_impl->referenceFrame);
+std::string PhRosTfComponent3d::referenceFrameListStr() const {
+  return listFrames(_impl->referenceFrame);
 }
 
-PhDiagnostic PhRosTfComponent3d::getStatus() const {
-  return _impl->status.get();
-}
+PhDiagnostic PhRosTfComponent3d::status() const { return _impl->status.get(); }
 
 PhMatrix4f PhRosTfComponent3d::rosToScene(const PhMatrix4f &rosPose) {
   return PhRosAxes::pose(rosPose);
@@ -81,7 +79,7 @@ bool PhRosTfComponent3d::hasLiveContent() const {
 }
 
 void PhRosTfComponent3d::onUpdateContent() {
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   if (!node || !hasLiveContent())
     return;
   PhRosBackend *backend = PhRosRuntime::acquire();
@@ -118,23 +116,23 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::Category, "ROS")
       .type_meta(PhMeta::Unique, true)
-      .method("getFrameListStr", &C::getFrameListStr)
-      .method("getReferenceFrameListStr", &C::getReferenceFrameListStr)
+      .method("frameListStr", &C::frameListStr)
+      .method("referenceFrameListStr", &C::referenceFrameListStr)
       .property(
-          "frame", [](const C &c) { return c.getFrame(); },
+          "frame", [](const C &c) { return c.frame(); },
           [](C &c, const std::string &v) { c.setFrame(v); })
-      .meta("options_method", "getFrameListStr")
+      .meta("options_method", "frameListStr")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The TF frame the node follows: \"base_link\" for a robot.")
       .property(
-          "referenceFrame", [](const C &c) { return c.getReferenceFrame(); },
+          "referenceFrame", [](const C &c) { return c.referenceFrame(); },
           [](C &c, const std::string &v) { c.setReferenceFrame(v); })
-      .meta("options_method", "getReferenceFrameListStr")
+      .meta("options_method", "referenceFrameListStr")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "What the frame's pose is relative to (\"map\", \"odom\", "
             "\"world\"): the node's parent stands for it.")
-      .readonly_property("status", &C::getStatus)
+      .readonly_property("status", &C::status)
       .meta(PhMeta::Transient, true);
 }

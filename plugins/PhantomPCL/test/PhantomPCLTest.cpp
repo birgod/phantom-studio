@@ -64,7 +64,7 @@ TEST(PhPclPointCloudCodecTest, EngineFilesAndPclFilesReadEachOther) {
 
   pcl::PointCloud<pcl::PointXYZRGB> written;
   const PhPointCloud source = makeTestCloud();
-  for (uint32_t i = 0; i < source.getPointCount(); ++i) {
+  for (uint32_t i = 0; i < source.pointCount(); ++i) {
     PhVector3f position;
     PhColor color;
     source.readPosition(i, position);
@@ -85,7 +85,7 @@ TEST(PhPclPointCloudCodecTest, EngineFilesAndPclFilesReadEachOther) {
   ASSERT_NE(pcd, nullptr);
   ASSERT_NE(ply, nullptr);
   const auto check = [](const PhPointCloud &cloud) {
-    ASSERT_EQ(cloud.getPointCount(), 2u);
+    ASSERT_EQ(cloud.pointCount(), 2u);
     PhVector3f position;
     PhColor color;
     cloud.readPosition(1, position);
@@ -135,9 +135,9 @@ TEST(PhPclPointCloudTest, RoundTripsThroughPclWithItsHeader) {
   EXPECT_EQ(pcl->header.frame_id, "pcl_test");
 
   PhPointCloud back = PhPcl::fromPcl(*pcl);
-  ASSERT_EQ(back.getPointCount(), 2u);
-  EXPECT_EQ(back.getFrameId(), "pcl_test");
-  EXPECT_TRUE(back.getSensorToLocal().isApprox(pose, 1e-5f));
+  ASSERT_EQ(back.pointCount(), 2u);
+  EXPECT_EQ(back.frameId(), "pcl_test");
+  EXPECT_TRUE(back.sensorToLocal().isApprox(pose, 1e-5f));
 }
 
 // ── Segmentation and tracking ──────────────────────────────────────────────
@@ -234,7 +234,7 @@ TEST(PhPclSupervoxels, APatchDoesNotCrossAColourEdge) {
   settings.colourImportance = 1.0f;
   const PhPcl::Supervoxels found = PhPcl::supervoxels(*cloud, settings);
   ASSERT_GT(found.clusters.size(), 4u);
-  EXPECT_EQ(found.centroids.getPointCount(), found.clusters.size());
+  EXPECT_EQ(found.centroids.pointCount(), found.clusters.size());
   EXPECT_FALSE(found.adjacency.empty());
   size_t covered = 0;
   for (const auto &cluster : found.clusters) {
@@ -313,9 +313,9 @@ TEST(PhPclParticleTracker, FollowsAShapeAsItMoves) {
   EXPECT_NEAR(tracker.position().x(), start.x() + offset.x(), 0.02f);
   EXPECT_NEAR(tracker.position().y(), start.y() + offset.y(), 0.02f);
   EXPECT_NEAR(tracker.position().z(), start.z() + offset.z(), 0.02f);
-  EXPECT_GT(tracker.placedReference().getPointCount(), 10u);
+  EXPECT_GT(tracker.placedReference().pointCount(), 10u);
   // As sure as it is now, KLD keeps only a few.
-  EXPECT_GT(tracker.particles().getPointCount(), 0u);
+  EXPECT_GT(tracker.particles().pointCount(), 0u);
 }
 
 TEST(PhPclNodes, RunOnANewCloudOrNewSettingsAndNotOtherwise) {
@@ -332,7 +332,7 @@ TEST(PhPclNodes, RunOnANewCloudOrNewSettingsAndNotOtherwise) {
   EXPECT_DOUBLE_EQ(node.findOutput("count")->value().toReal(), 1.0);
   const auto out = node.findOutput("pointCloud")->value().getAs<PhPointCloud>();
   ASSERT_TRUE(out);
-  EXPECT_EQ(out->getPointCount(), points.size());
+  EXPECT_EQ(out->pointCount(), points.size());
   ASSERT_TRUE(node.findOutput("clusters")->value().getAs<PhTensor>());
 
   // The same cloud again: nothing to do.
@@ -502,5 +502,5 @@ TEST(PhPclAlignNode, FollowsTheShapeAsItMoves) {
   const auto placed =
       node.findOutput("pointCloud")->value().getAs<PhPointCloud>();
   ASSERT_TRUE(placed);
-  EXPECT_EQ(placed->getPointCount(), chair().size());
+  EXPECT_EQ(placed->pointCount(), chair().size());
 }

@@ -22,12 +22,12 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
 
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
@@ -45,9 +45,9 @@ void expectSceneIsVisibleWithoutWashout(const std::filesystem::path &path,
   PhScene3d scene;
   auto imported = importMujocoScene(path.string());
   ASSERT_NE(imported, nullptr);
-  scene.getRootNode()->addChild(std::move(imported));
+  scene.rootNode()->addChild(std::move(imported));
 
-  auto *cameraNode = scene.getRootNode()->createChild("Camera");
+  auto *cameraNode = scene.rootNode()->createChild("Camera");
   cameraNode->transform().setPosition(cameraPosition);
   cameraNode->transform().lookAt(target);
   auto camera = std::make_shared<PhCameraComponent3d>();

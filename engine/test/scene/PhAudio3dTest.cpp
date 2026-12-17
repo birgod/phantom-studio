@@ -41,17 +41,17 @@ PhRef<PhAudioClipResource> constantClip(int sampleRate) {
 class PhAudio3dTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+    server = PhEngine::instance().findSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
     server->registerBackend(std::make_shared<PhNullAudioBackend>());
     server->setOutputDeviceId(
         PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
-    device = static_cast<PhNullAudioDevice *>(server->getOutputDevice());
+    device = static_cast<PhNullAudioDevice *>(server->outputDevice());
     ASSERT_NE(device, nullptr);
   }
 
@@ -181,8 +181,7 @@ TEST_F(PhAudio3dTest, ASourceIsHeardOnTheBusItNames) {
   mix.masterGain = 0.5f;
   mix.buses = {{"Stream", 0, 1.0f, /*toMaster*/ false}};
   mix.applied();
-  EXPECT_EQ(server->getBusNames(),
-            (std::vector<std::string>{"Master", "Stream"}));
+  EXPECT_EQ(server->busNames(), (std::vector<std::string>{"Master", "Stream"}));
   EXPECT_FLOAT_EQ(server->masterBus()->gain(), 0.5f);
 
   auto [streamLeft, streamRight] = settle();
@@ -200,5 +199,5 @@ TEST_F(PhAudio3dTest, ASourceIsHeardOnTheBusItNames) {
 
   mix = PhAudioMixSettings{};
   mix.applied();
-  EXPECT_EQ(server->getBusNames(), (std::vector<std::string>{"Master"}));
+  EXPECT_EQ(server->busNames(), (std::vector<std::string>{"Master"}));
 }

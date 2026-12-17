@@ -31,8 +31,8 @@ void PhClampNode::setMaxValue(double v) {
 }
 
 void PhClampNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   const double x = ins.empty() ? 0.0 : ins.front()->value().toReal();
   const double lo = std::min(_impl->minValue, _impl->maxValue);
   const double hi = std::max(_impl->minValue, _impl->maxValue);

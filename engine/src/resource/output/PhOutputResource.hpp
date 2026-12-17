@@ -86,12 +86,12 @@ public:
   // bus, and when they could, whichever happened to be built first silently
   // won.
   void setAudioBus(const std::string &bus);
-  const std::string &getAudioBus() const;
+  const std::string &audioBus() const;
 
   // A timecode device (an LTC Reader, Art-Net Timecode) whose code each frame
   // carries, where the device's signal keeps one: NDI's frame timecode, RP 188
   // on SDI. Null: none.
-  PhRef<PhSensorSourceResource> getTimecode() const;
+  PhRef<PhSensorSourceResource> timecode() const;
   void setTimecode(PhRef<PhSensorSourceResource> device);
   // Its Timecode sensor, for the target. Any thread.
   std::shared_ptr<PhSensorOf<PhTimecodeFrame>> timecodeSource() const;
@@ -101,24 +101,24 @@ public:
   // property of the wire: the scenes shown on it may be SDR or HDR, and are
   // converted to it. A device that cannot carry HDR -- a stream, a shared
   // texture -- sends SDR whatever this says.
-  PhOutputColor getOutputColor() const;
+  PhOutputColor outputColor() const;
   void setOutputColor(PhOutputColor color);
   bool outputIsHdr() const;
 
   // What an HDR signal declares besides its EOTF: the mastering display (SMPTE
   // ST 2086) and the content's light levels (CTA-861.3), for receivers that
   // tone-map by them. One property each, so the panel can show them.
-  PhHdrMetadata getHdrMetadata() const;
+  PhHdrMetadata hdrMetadata() const;
   void setHdrMetadata(const PhHdrMetadata &metadata);
-  PhHdrMasteringDisplay getHdrMasteringDisplay() const;
+  PhHdrMasteringDisplay hdrMasteringDisplay() const;
   void setHdrMasteringDisplay(PhHdrMasteringDisplay display);
-  float getHdrMaxMasteringLuminance() const;
+  float hdrMaxMasteringLuminance() const;
   void setHdrMaxMasteringLuminance(float luminance);
-  float getHdrMinMasteringLuminance() const;
+  float hdrMinMasteringLuminance() const;
   void setHdrMinMasteringLuminance(float luminance);
-  float getHdrMaxContentLightLevel() const;
+  float hdrMaxContentLightLevel() const;
   void setHdrMaxContentLightLevel(float level);
-  float getHdrMaxFrameAverageLightLevel() const;
+  float hdrMaxFrameAverageLightLevel() const;
   void setHdrMaxFrameAverageLightLevel(float level);
 
 protected:

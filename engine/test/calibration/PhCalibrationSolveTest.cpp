@@ -409,7 +409,7 @@ TEST(PhPointAlign, APlacedProjectorThrowsEachPlaceOntoItsPixel) {
     const PhVector2f pixel = truth.project(
         apply(optical, PhVector3f(place.x(), -place.y(), place.z())));
     align->setCursor(pixel);
-    align->setCursorAnchor(mark->getId());
+    align->setCursorAnchor(mark->id());
     align->addPoint();
   }
 
@@ -423,29 +423,29 @@ TEST(PhPointAlign, APlacedProjectorThrowsEachPlaceOntoItsPixel) {
   world.loadNode();
 
   const PhVector3f before = node->transform().position();
-  const PhVector2f shiftBefore = projector->getLensShift();
+  const PhVector2f shiftBefore = projector->lensShift();
   PhPlaceFromPointsCommand command(align.get(), projector);
   command.execute();
-  EXPECT_NE(align->getStatus().message.find("Placed from 9 points"),
+  EXPECT_NE(align->status().message.find("Placed from 9 points"),
             std::string::npos)
-      << align->getStatus().message;
-  EXPECT_EQ(align->getAppliedTo(), projector->getId());
+      << align->status().message;
+  EXPECT_EQ(align->appliedTo(), projector->id());
 
-  const PhMatrix4f throwing = projector->getViewProjectionMatrix();
+  const PhMatrix4f throwing = projector->viewProjectionMatrix();
   for (size_t i = 0; i < places.size(); ++i) {
     const Eigen::Vector4f clip =
         throwing.toEigen() *
         Eigen::Vector4f(places[i].x(), places[i].y(), places[i].z(), 1.0f);
     const float u = (clip.x() / clip.w() * 0.5f + 0.5f) * truth.width - 0.5f;
     const float v = (0.5f - clip.y() / clip.w() * 0.5f) * truth.height - 0.5f;
-    const PhVector2f wanted = align->getPoints()[i].pixel;
+    const PhVector2f wanted = align->points()[i].pixel;
     EXPECT_NEAR(u, wanted.x(), 0.5f) << "point " << i;
     EXPECT_NEAR(v, wanted.y(), 0.5f) << "point " << i;
   }
 
   command.undo();
   EXPECT_EQ(node->transform().position(), before);
-  EXPECT_EQ(projector->getLensShift(), shiftBefore);
+  EXPECT_EQ(projector->lensShift(), shiftBefore);
   command.execute();
   EXPECT_NE(node->transform().position(), before);
   world.unloadNode();
@@ -463,7 +463,7 @@ TEST(PhPointAlign, TooFewPointsSayWhyAndMoveNothing) {
   PhPlaceFromPointsCommand command(align.get(), component.get());
   command.execute();
   EXPECT_EQ(node->transform().position(), before);
-  EXPECT_NE(align->getStatus().message.find("Not placed"), std::string::npos);
+  EXPECT_NE(align->status().message.find("Not placed"), std::string::npos);
 }
 
 // The crosshair is drawn by the Test Pattern the tool shows it on, which it
@@ -474,8 +474,8 @@ TEST(PhPointAlign, ThePatternShowsACrosshairOnTheCursor) {
   pattern->setHeight(36);
   PhPointAlignResource align;
   align.setPattern(PhRef<PhTestPatternResource>(pattern));
-  EXPECT_EQ(pattern->getPattern(), PhTestPatternKind::Crosshair);
-  EXPECT_EQ(align.getPictureSize(), PhVector2i(64, 36));
+  EXPECT_EQ(pattern->pattern(), PhTestPatternKind::Crosshair);
+  EXPECT_EQ(align.pictureSize(), PhVector2i(64, 36));
   align.setCursor(PhVector2f(20.0f, 10.0f));
   const auto image = pattern->acquireImage();
   ASSERT_NE(image, nullptr);
@@ -505,32 +505,32 @@ TEST(PhCalibrationAssets, WhatWasCapturedSurvivesTheAsset) {
   projector.setViews({{board, board}});
   PhProjectorCalibratorResource projectorBack;
   ASSERT_TRUE(PhReflectionArchive::load(
-      &projectorBack, projectorBack.getTypeInfo(),
-      PhReflectionArchive::save(&projector, projector.getTypeInfo())));
-  ASSERT_EQ(projectorBack.getViews().size(), 1u);
-  EXPECT_EQ(projectorBack.getViews()[0].projected.ids, board.ids);
-  EXPECT_EQ(projectorBack.getViews()[0].printed.pixels, board.pixels);
+      &projectorBack, projectorBack.typeInfo(),
+      PhReflectionArchive::save(&projector, projector.typeInfo())));
+  ASSERT_EQ(projectorBack.views().size(), 1u);
+  EXPECT_EQ(projectorBack.views()[0].projected.ids, board.ids);
+  EXPECT_EQ(projectorBack.views()[0].printed.pixels, board.pixels);
 
   PhHandEyeCalibratorResource handEye;
   handEye.setViews(
       {{board, PhVector3f(1.0f, 2.0f, 3.0f), PhQuaternionf::Identity()}});
   PhHandEyeCalibratorResource handEyeBack;
   ASSERT_TRUE(PhReflectionArchive::load(
-      &handEyeBack, handEyeBack.getTypeInfo(),
-      PhReflectionArchive::save(&handEye, handEye.getTypeInfo())));
-  ASSERT_EQ(handEyeBack.getViews().size(), 1u);
-  EXPECT_EQ(handEyeBack.getViews()[0].board.ids, board.ids);
-  EXPECT_EQ(handEyeBack.getViews()[0].position, PhVector3f(1.0f, 2.0f, 3.0f));
+      &handEyeBack, handEyeBack.typeInfo(),
+      PhReflectionArchive::save(&handEye, handEye.typeInfo())));
+  ASSERT_EQ(handEyeBack.views().size(), 1u);
+  EXPECT_EQ(handEyeBack.views()[0].board.ids, board.ids);
+  EXPECT_EQ(handEyeBack.views()[0].position, PhVector3f(1.0f, 2.0f, 3.0f));
 
   PhLidarCameraCalibratorResource lidar;
   lidar.setViews({{board, PhVector3f(0.0f, 1.0f, 0.0f), 1.5f}});
   PhLidarCameraCalibratorResource lidarBack;
   ASSERT_TRUE(PhReflectionArchive::load(
-      &lidarBack, lidarBack.getTypeInfo(),
-      PhReflectionArchive::save(&lidar, lidar.getTypeInfo())));
-  ASSERT_EQ(lidarBack.getViews().size(), 1u);
-  EXPECT_EQ(lidarBack.getViews()[0].board.pixels, board.pixels);
-  EXPECT_FLOAT_EQ(lidarBack.getViews()[0].distance, 1.5f);
+      &lidarBack, lidarBack.typeInfo(),
+      PhReflectionArchive::save(&lidar, lidar.typeInfo())));
+  ASSERT_EQ(lidarBack.views().size(), 1u);
+  EXPECT_EQ(lidarBack.views()[0].board.pixels, board.pixels);
+  EXPECT_FLOAT_EQ(lidarBack.views()[0].distance, 1.5f);
 
   PhPointAlignResource align;
   align.setCursor(PhVector2f(5.0f, 6.0f));
@@ -538,10 +538,10 @@ TEST(PhCalibrationAssets, WhatWasCapturedSurvivesTheAsset) {
   align.addPoint();
   PhPointAlignResource alignBack;
   ASSERT_TRUE(PhReflectionArchive::load(
-      &alignBack, alignBack.getTypeInfo(),
-      PhReflectionArchive::save(&align, align.getTypeInfo())));
-  ASSERT_EQ(alignBack.getPoints().size(), 1u);
-  EXPECT_EQ(alignBack.getPoints()[0].pixel, PhVector2f(5.0f, 6.0f));
+      &alignBack, alignBack.typeInfo(),
+      PhReflectionArchive::save(&align, align.typeInfo())));
+  ASSERT_EQ(alignBack.points().size(), 1u);
+  EXPECT_EQ(alignBack.points()[0].pixel, PhVector2f(5.0f, 6.0f));
 }
 
 // A card's commands are made by name: built by hand, a command can work while
@@ -551,7 +551,7 @@ TEST(PhCalibrationCommands, EveryCardCommandCanBeMadeByName) {
   auto camera = std::make_shared<PhCameraComponent3d>();
   node.addComponent(camera);
   size_t commands = 0;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
     if (!type->hasMetadata(PhMeta::ComponentCommands))
       continue;
     std::istringstream words(type->metaString(PhMeta::ComponentCommands));
@@ -559,9 +559,9 @@ TEST(PhCalibrationCommands, EveryCardCommandCanBeMadeByName) {
     while (words >> name) {
       std::string why;
       const PhArchive params = PhArchive::object(
-          {{"kwargs", PhArchive::object({{"component", camera->getId()}})}});
+          {{"kwargs", PhArchive::object({{"component", camera->id()}})}});
       EXPECT_NE(phCreateCommand(name, params, &why), nullptr)
-          << type->getName() << " names " << name << ": " << why;
+          << type->name() << " names " << name << ": " << why;
       ++commands;
     }
   }
@@ -602,26 +602,26 @@ TEST(PhCalibrationCommands, EveryProcedureCommandCanBeMadeByName) {
   size_t tools = 0;
   size_t commands = 0;
   for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
-    if (type->getConstructorCount() == 0)
+    if (type->constructorCount() == 0)
       continue;
     PhVariant made = type->create();
     auto *tool = static_cast<PhProcedureResource *>(
-        PhTypeChain::upcast(type, base, made.getObjectRef().get()));
-    ASSERT_NE(tool, nullptr) << type->getName();
+        PhTypeChain::upcast(type, base, made.objectRef().get()));
+    ASSERT_NE(tool, nullptr) << type->name();
     ++tools;
-    const auto steps = tool->getSteps();
-    EXPECT_FALSE(steps.empty()) << type->getName() << " has no steps";
+    const auto steps = tool->steps();
+    EXPECT_FALSE(steps.empty()) << type->name() << " has no steps";
     for (const PhProcedureStep &step : steps) {
       EXPECT_EQ(step.commands.empty(), step.targetType.empty())
-          << type->getName() << " / " << step.name;
+          << type->name() << " / " << step.name;
       for (const std::string &command : step.commands) {
         std::string why;
         const PhArchive params = PhArchive::object(
             {{"args", PhArchive::array(
-                          {PhArchive::object({{"$ref", tool->getId()}}),
-                           PhArchive::object({{"$ref", camera->getId()}})})}});
+                          {PhArchive::object({{"$ref", tool->id()}}),
+                           PhArchive::object({{"$ref", camera->id()}})})}});
         EXPECT_NE(phCreateCommand(command, params, &why), nullptr)
-            << type->getName() << " names " << command << ": " << why;
+            << type->name() << " names " << command << ": " << why;
         ++commands;
       }
     }

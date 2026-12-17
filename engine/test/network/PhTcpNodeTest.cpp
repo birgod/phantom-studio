@@ -22,7 +22,7 @@ uint16_t freeTcpPort() {
 }
 
 std::string outputOf(PhGraphNode &node) {
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   if (!outs.empty() && outs.front()->value().isString()) {
     return outs.front()->value().toString();
   }
@@ -31,8 +31,8 @@ std::string outputOf(PhGraphNode &node) {
 
 void executeSend(PhGraphNode &node, const std::string &data,
                  int &triggerPulse) {
-  node.getInputs()[1]->setValue(PhVariant(data));
-  node.getInputs()[0]->setValue(PhVariant(std::to_string(++triggerPulse)));
+  node.inputs()[1]->setValue(PhVariant(data));
+  node.inputs()[0]->setValue(PhVariant(std::to_string(++triggerPulse)));
 }
 
 } // namespace
@@ -44,18 +44,18 @@ TEST(PhTcpNodes, ClientServerRoundTrip) {
 
   PhTcpServerNode server;
   EXPECT_EQ(server.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
-  ASSERT_GT(server.getInputs().size(), 1u);
-  EXPECT_TRUE(server.getInputs()[0]->isExec());
-  EXPECT_TRUE(server.getInputs()[1]->isData());
+  ASSERT_GT(server.inputs().size(), 1u);
+  EXPECT_TRUE(server.inputs()[0]->isExec());
+  EXPECT_TRUE(server.inputs()[1]->isData());
   server.setNetworkServer(&net);
   server.setPort(port);
   server.startNode();
 
   PhTcpClientNode client;
   EXPECT_EQ(client.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
-  ASSERT_GT(client.getInputs().size(), 1u);
-  EXPECT_TRUE(client.getInputs()[0]->isExec());
-  EXPECT_TRUE(client.getInputs()[1]->isData());
+  ASSERT_GT(client.inputs().size(), 1u);
+  EXPECT_TRUE(client.inputs()[0]->isExec());
+  EXPECT_TRUE(client.inputs()[1]->isData());
   client.setNetworkServer(&net);
   client.setAddress("127.0.0.1");
   client.setPort(port);
@@ -74,9 +74,9 @@ TEST(PhTcpNodes, ClientServerRoundTrip) {
     }
   }
   EXPECT_EQ(serverGot, "hello");
-  ASSERT_GT(client.getOutputs().size(), 3u);
-  EXPECT_TRUE(client.getOutputs()[1]->value().toBool());
-  EXPECT_GE(client.getOutputs()[2]->value().toInteger(), 1);
+  ASSERT_GT(client.outputs().size(), 3u);
+  EXPECT_TRUE(client.outputs()[1]->value().toBool());
+  EXPECT_GE(client.outputs()[2]->value().toInteger(), 1);
 
   // server -> client
   int serverTriggerPulse = 0;
@@ -91,9 +91,9 @@ TEST(PhTcpNodes, ClientServerRoundTrip) {
     }
   }
   EXPECT_EQ(clientGot, "reply");
-  ASSERT_GT(server.getOutputs().size(), 3u);
-  EXPECT_TRUE(server.getOutputs()[1]->value().toBool());
-  EXPECT_GE(server.getOutputs()[2]->value().toInteger(), 1);
+  ASSERT_GT(server.outputs().size(), 3u);
+  EXPECT_TRUE(server.outputs()[1]->value().toBool());
+  EXPECT_GE(server.outputs()[2]->value().toInteger(), 1);
 
   client.stopNode();
   server.stopNode();
@@ -156,10 +156,10 @@ TEST(PhTcpClientNode, NoServerDoesNotCrash) {
   executeSend(client, "x", clientTriggerPulse);
   client.process(); // must be a safe no-op
   EXPECT_EQ(outputOf(client), "");
-  ASSERT_GT(client.getOutputs().size(), 3u);
-  EXPECT_FALSE(client.getOutputs()[1]->value().toBool());
-  EXPECT_EQ(client.getOutputs()[2]->value().toInteger(), 0);
-  EXPECT_EQ(client.getOutputs()[3]->value().toInteger(), 1);
+  ASSERT_GT(client.outputs().size(), 3u);
+  EXPECT_FALSE(client.outputs()[1]->value().toBool());
+  EXPECT_EQ(client.outputs()[2]->value().toInteger(), 0);
+  EXPECT_EQ(client.outputs()[3]->value().toInteger(), 1);
 
   client.stopNode();
   net.finalize();
@@ -179,10 +179,10 @@ TEST(PhTcpServerNode, NoClientDoesNotCrash) {
   executeSend(server, "x", serverTriggerPulse);
   server.process(); // must be a safe no-op
   EXPECT_EQ(outputOf(server), "");
-  ASSERT_GT(server.getOutputs().size(), 3u);
-  EXPECT_FALSE(server.getOutputs()[1]->value().toBool());
-  EXPECT_EQ(server.getOutputs()[2]->value().toInteger(), 0);
-  EXPECT_EQ(server.getOutputs()[3]->value().toInteger(), 1);
+  ASSERT_GT(server.outputs().size(), 3u);
+  EXPECT_FALSE(server.outputs()[1]->value().toBool());
+  EXPECT_EQ(server.outputs()[2]->value().toInteger(), 0);
+  EXPECT_EQ(server.outputs()[3]->value().toInteger(), 1);
 
   server.stopNode();
   net.finalize();

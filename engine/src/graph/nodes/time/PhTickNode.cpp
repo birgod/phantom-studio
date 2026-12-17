@@ -19,7 +19,7 @@ uint64_t PhTickNode::tickCount() const { return _impl->tickCount; }
 
 void PhTickNode::process() {
   ++_impl->tickCount;
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs.front()->setValue(_impl->tickCount);
 }

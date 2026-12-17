@@ -141,14 +141,14 @@ TEST(PhObjectPresetTest, RegisteredPresetOverridesTheDerivedOne) {
 TEST(PhObjectPresetTest, APresetMakesItsNodeWithItsCompanions) {
   auto mesh = phMakePresetNode<PhNode3d>("MeshComponent3d");
   ASSERT_NE(mesh, nullptr);
-  EXPECT_EQ(mesh->getName(), "Mesh");
+  EXPECT_EQ(mesh->name(), "Mesh");
   EXPECT_NE(mesh->getComponent<PhMeshComponent3d>(), nullptr);
   EXPECT_NE(mesh->getComponent<PhMeshRendererComponent3d>(), nullptr)
       << "companionComponents: drawable as made";
 
   auto sprite = phMakePresetNode<PhLayer>("SpriteLayerComponent");
   ASSERT_NE(sprite, nullptr);
-  EXPECT_EQ(sprite->getName(), "Sprite");
+  EXPECT_EQ(sprite->name(), "Sprite");
   EXPECT_NE(sprite->getComponent<PhSpriteLayerComponent>(), nullptr);
   EXPECT_NE(sprite->getComponent<PhRendererLayerComponent>(), nullptr)
       << "presetCompanions";

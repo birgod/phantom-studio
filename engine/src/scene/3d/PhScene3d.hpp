@@ -53,26 +53,26 @@ public:
   PhScene3d &operator=(PhScene3d &&) = delete;
 
   void setRuntimeCamera(PhCameraComponent3d *camera);
-  PhCameraComponent3d *getRuntimeCamera();
-  const PhCameraComponent3d *getRuntimeCamera() const;
+  PhCameraComponent3d *runtimeCamera();
+  const PhCameraComponent3d *runtimeCamera() const;
 
   // Enabled lights in the node tree, in document order.
-  std::vector<PhLightComponent3d *> getLights() const;
+  std::vector<PhLightComponent3d *> lights() const;
 
   void setClearColor(const PhColor &color);
-  PhColor getClearColor() const;
+  PhColor clearColor() const;
 
   void setAmbientLight(const PhColor &color);
-  PhColor getAmbientLight() const;
+  PhColor ambientLight() const;
 
   // Simulation worlds present in the scene, in document order. Empty means the
   // scene does not simulate. The first is the scene default: it owns every body
   // that has no world among its ancestors.
-  std::vector<PhPhysicsWorldComponent3d *> getPhysicsWorlds() const;
+  std::vector<PhPhysicsWorldComponent3d *> physicsWorlds() const;
 
-  PhNode3d *getRootNode();
-  const PhNode3d *getRootNode() const;
-  PhSceneNode *getRootSceneNode() const override;
+  PhNode3d *rootNode();
+  const PhNode3d *rootNode() const;
+  PhSceneNode *rootSceneNode() const override;
   void placeNewNode(PhSceneNode &parent, PhSceneNode &node) const override;
   size_t newNodeIndex() const override { return 0; }
   PhNode3d *createNode(const std::string &name = "Node");
@@ -82,8 +82,8 @@ public:
       const std::string &componentTypeName,
       const std::map<std::string, PhVariant> &properties,
       const std::string &name = "");
-  std::vector<std::string> getComponentTypeNames() const;
-  std::vector<PhVariant> getComponentTypeCatalog() const;
+  std::vector<std::string> componentTypeNames() const;
+  std::vector<PhVariant> componentTypeCatalog() const;
   std::map<std::string, PhVariant>
   describeComponentType(const std::string &typeName) const;
 
@@ -114,10 +114,10 @@ public:
   // The environment prepareEnvironment resolved, or null when the scene has
   // none. Valid until the next call. What a view needs from it before opening
   // its own pass -- the grading, which is the scene's and not the viewer's.
-  const PhEnvironmentRenderData *getFrameEnvironment() const;
+  const PhEnvironmentRenderData *frameEnvironment() const;
   // What the last scene pass's drawn things asked of the passes after it.
   // Valid until the next pass.
-  const PhRender3dRequests &getFrameRequests() const;
+  const PhRender3dRequests &frameRequests() const;
 
   // Lit geometry, opaque then transparent. Draws into whatever target the
   // caller has bound -- an HDR one, when a post-process chain follows.
@@ -188,13 +188,13 @@ public:
   // follows a tracker reads it at that frame's time, and every picture drawn
   // carries the frame it was drawn for (PhFrameStamp::plate), for a Plate layer
   // to show behind the CG. A media input, or a device with a picture.
-  PhRef<PhResource> getPlate() const;
+  PhRef<PhResource> plate() const;
   void setPlate(PhRef<PhResource> plate);
   // Which of a device's sensors. Empty: the first with a picture.
-  const std::string &getPlateSensor() const;
+  const std::string &plateSensor() const;
   void setPlateSensor(const std::string &name);
-  std::string getPlateChoices() const;
-  std::string getPlateSensorChoices() const;
+  std::string plateChoices() const;
+  std::string plateSensorChoices() const;
   bool hasPlateDevice() const;
   // The frame this step is drawn for, and when it was taken. Null and 0 with no
   // plate, or before its first frame.
@@ -208,12 +208,12 @@ public:
   // than beating against it (a FreeD head at field rate, a PTZ camera's
   // reports). The device is held open while the scene is. A plate, when there
   // is one, steps it instead.
-  PhRef<PhSensorSourceResource> getStepDevice() const;
+  PhRef<PhSensorSourceResource> stepDevice() const;
   void setStepDevice(PhRef<PhSensorSourceResource> device);
   // Which of its sensors, as "Kind/Name". Empty: its first.
-  const std::string &getStepSensor() const;
+  const std::string &stepSensor() const;
   void setStepSensor(const std::string &sensor);
-  std::string getStepSensorChoices() const;
+  std::string stepSensorChoices() const;
   bool hasStepDevice() const;
   bool hasStepSource() const override;
   uint64_t stepSourceCount() const override;
@@ -290,7 +290,7 @@ public:
   void flushPendingDeletions() override;
   std::vector<PhObject *> collectObjects() const override;
 
-  // Snapshot of the bodies belonging to `world` (see getPhysicsWorlds).
+  // Snapshot of the bodies belonging to `world` (see physicsWorlds).
   PhPhysicsSceneSnapshot
   buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const;
   // The scene default world's snapshot, for callers with a single world.

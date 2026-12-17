@@ -57,7 +57,7 @@ PhKimodoGenerateNode::PhKimodoGenerateNode() : _impl(std::make_unique<Impl>()) {
 
 PhKimodoGenerateNode::~PhKimodoGenerateNode() = default;
 
-const std::string &PhKimodoGenerateNode::getPath() const { return _impl->path; }
+const std::string &PhKimodoGenerateNode::path() const { return _impl->path; }
 
 void PhKimodoGenerateNode::setPath(const std::string &path) {
   if (_impl->path == path)
@@ -66,7 +66,7 @@ void PhKimodoGenerateNode::setPath(const std::string &path) {
   notifyPropertyChanged("path");
 }
 
-int PhKimodoGenerateNode::getDiffusionSteps() const {
+int PhKimodoGenerateNode::diffusionSteps() const {
   return _impl->diffusionSteps;
 }
 
@@ -84,7 +84,7 @@ void PhKimodoGenerateNode::onAsyncReset() {
 }
 
 bool PhKimodoGenerateNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const PhVariant trigger = ins.size() > 0 ? ins[0]->value() : PhVariant();
   if (!detectTrigger(trigger))
     return false;
@@ -150,7 +150,7 @@ void PhKimodoGenerateNode::publishResult() {
 }
 
 void PhKimodoGenerateNode::onProcessTick() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0)
     outs[0]->setValue(PhVariant(_impl->outPath));
   if (outs.size() > 1)
@@ -172,14 +172,14 @@ PH_REGISTRATION {
                  "Generates a motion from words (Kimodo) and writes it as a "
                  "BVH: each line of `prompt` is a part, `seconds` long, "
                  "continuing from the one before. Retarget it onto a humanoid.")
-      .property("path", &PhKimodoGenerateNode::getPath,
+      .property("path", &PhKimodoGenerateNode::path,
                 &PhKimodoGenerateNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
       .meta(PhMeta::PathFilter, "BVH (*.bvh)")
       .meta(PhMeta::Description,
             "The BVH to write each motion to (project:// works).")
-      .property("diffusionSteps", &PhKimodoGenerateNode::getDiffusionSteps,
+      .property("diffusionSteps", &PhKimodoGenerateNode::diffusionSteps,
                 &PhKimodoGenerateNode::setDiffusionSteps)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 200)

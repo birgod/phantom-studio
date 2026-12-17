@@ -51,15 +51,15 @@ void PhDeckLinkOutputResource::setDeviceName(const std::string &name) {
   if (_deviceName == value)
     return;
   _deviceName = value;
-  if (!optionListContains(getOutputFormatOptions(), _outputFormat))
+  if (!optionListContains(outputFormatOptions(), _outputFormat))
     _outputFormat = "Auto";
-  if (!optionListContains(getPixelFormatOptions(), _pixelFormat))
+  if (!optionListContains(pixelFormatOptions(), _pixelFormat))
     _pixelFormat = "Auto";
   invalidateTarget();
   notifyPropertyChanged();
 }
 
-std::string PhDeckLinkOutputResource::getDeviceOptions() const {
+std::string PhDeckLinkOutputResource::deviceOptions() const {
   return phDeckLinkOutputDeviceOptions();
 }
 
@@ -68,13 +68,13 @@ void PhDeckLinkOutputResource::setOutputFormat(const std::string &format) {
   if (_outputFormat == value)
     return;
   _outputFormat = value;
-  if (!optionListContains(getPixelFormatOptions(), _pixelFormat))
+  if (!optionListContains(pixelFormatOptions(), _pixelFormat))
     _pixelFormat = "Auto";
   invalidateTarget();
   notifyPropertyChanged();
 }
 
-std::string PhDeckLinkOutputResource::getOutputFormatOptions() const {
+std::string PhDeckLinkOutputResource::outputFormatOptions() const {
   return phDeckLinkOutputFormatOptions(_deviceName, _pixelFormat);
 }
 
@@ -83,13 +83,13 @@ void PhDeckLinkOutputResource::setPixelFormat(const std::string &format) {
   if (_pixelFormat == value)
     return;
   _pixelFormat = value;
-  if (!optionListContains(getOutputFormatOptions(), _outputFormat))
+  if (!optionListContains(outputFormatOptions(), _outputFormat))
     _outputFormat = "Auto";
   invalidateTarget();
   notifyPropertyChanged();
 }
 
-std::string PhDeckLinkOutputResource::getPixelFormatOptions() const {
+std::string PhDeckLinkOutputResource::pixelFormatOptions() const {
   return phDeckLinkPixelFormatOptions(_deviceName, _outputFormat);
 }
 
@@ -107,30 +107,30 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "device-tv-old")
       .type_meta(PhMeta::AssetColor, "#e0a020")
-      .method("getDeviceOptions", &PhDeckLinkOutputResource::getDeviceOptions)
-      .method("getOutputFormatOptions",
-              &PhDeckLinkOutputResource::getOutputFormatOptions)
-      .method("getPixelFormatOptions",
-              &PhDeckLinkOutputResource::getPixelFormatOptions)
-      .property("deviceName", &PhDeckLinkOutputResource::getDeviceName,
+      .method("deviceOptions", &PhDeckLinkOutputResource::deviceOptions)
+      .method("outputFormatOptions",
+              &PhDeckLinkOutputResource::outputFormatOptions)
+      .method("pixelFormatOptions",
+              &PhDeckLinkOutputResource::pixelFormatOptions)
+      .property("deviceName", &PhDeckLinkOutputResource::deviceName,
                 &PhDeckLinkOutputResource::setDeviceName)
-      .meta("options_method", "getDeviceOptions")
+      .meta("options_method", "deviceOptions")
       .meta(PhMeta::Description,
             "DeckLink playback device. Auto uses this machine's output "
             "binding or the first available device.")
-      .property("outputFormat", &PhDeckLinkOutputResource::getOutputFormat,
+      .property("outputFormat", &PhDeckLinkOutputResource::outputFormat,
                 &PhDeckLinkOutputResource::setOutputFormat)
-      .meta("options_method", "getOutputFormatOptions")
+      .meta("options_method", "outputFormatOptions")
       .meta(PhMeta::Description,
             "Signal mode supported by the selected DeckLink device. The "
             "mode defines output resolution and frame rate.")
-      .property("pixelFormat", &PhDeckLinkOutputResource::getPixelFormat,
+      .property("pixelFormat", &PhDeckLinkOutputResource::pixelFormat,
                 &PhDeckLinkOutputResource::setPixelFormat)
-      .meta("options_method", "getPixelFormatOptions")
+      .meta("options_method", "pixelFormatOptions")
       .meta(PhMeta::Description,
             "Pixel layout supported by the selected signal mode. BGRA is "
             "the fastest direct path; YUV uses half the card-buffer bandwidth.")
-      .property("resolution", &PhDeckLinkOutputResource::getResolution,
+      .property("resolution", &PhDeckLinkOutputResource::resolution,
                 &PhDeckLinkOutputResource::setResolution)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true);

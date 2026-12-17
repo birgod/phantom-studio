@@ -152,8 +152,8 @@ public:
   template <PhObjectType T> void setValue(const std::shared_ptr<T> &value);
   template <PhObjectType T> void setValue(std::shared_ptr<T> &&value);
 
-  PH_API const std::type_info &getTypeInfo() const;
-  PH_API std::type_index getTypeIndex() const;
+  PH_API const std::type_info &typeInfo() const;
+  PH_API std::type_index typeIndex() const;
   template <typename T> T getValue() const;
   template <PhObjectType T> std::shared_ptr<T> getAs() const;
 
@@ -180,13 +180,13 @@ public:
   PH_API float toFloat() const;
   PH_API double toDouble() const;
   PH_API std::string toString() const;
-  std::shared_ptr<void> getObjectRef() const;
-  void *getRawPtr() const;
+  std::shared_ptr<void> objectRef() const;
+  void *rawPtr() const;
 
   PH_API int64_t toInteger() const;
   PH_API double toReal() const;
 
-  constexpr ValueType getValueType() const noexcept;
+  constexpr ValueType valueType() const noexcept;
 
   constexpr bool isValid() const noexcept;
   constexpr bool isNull() const noexcept;
@@ -524,7 +524,7 @@ template <typename T> inline T PhVariant::getValue() const {
 
 template <PhObjectType T> inline std::shared_ptr<T> PhVariant::getAs() const {
   if (holdsType<T>()) {
-    if (auto base = getObjectRef()) {
+    if (auto base = objectRef()) {
       return std::static_pointer_cast<T>(base);
     }
   }
@@ -595,84 +595,84 @@ template <PhObjectType T> inline bool PhVariant::holdsType() const {
       _value);
 }
 
-inline std::shared_ptr<void> PhVariant::getObjectRef() const {
+inline std::shared_ptr<void> PhVariant::objectRef() const {
   if (const auto *holder = std::get_if<PhSharedPtrHolder>(&_value))
     return holder->ptr;
   return nullptr;
 }
 
-inline void *PhVariant::getRawPtr() const {
+inline void *PhVariant::rawPtr() const {
   if (const auto *holder = std::get_if<PhRawPtrHolder>(&_value))
     return holder->ptr;
   return nullptr;
 }
 
-constexpr PhVariant::ValueType PhVariant::getValueType() const noexcept {
+constexpr PhVariant::ValueType PhVariant::valueType() const noexcept {
   return static_cast<ValueType>(_value.index());
 }
 
 constexpr bool PhVariant::isValid() const noexcept {
-  return getValueType() != ValueType::INVALID;
+  return valueType() != ValueType::INVALID;
 }
 constexpr bool PhVariant::isNull() const noexcept {
-  return getValueType() == ValueType::NULLPTR;
+  return valueType() == ValueType::NULLPTR;
 }
 
 template <PhVariantType T> constexpr bool PhVariant::is() const noexcept {
   return std::holds_alternative<T>(_value);
 }
 constexpr bool PhVariant::isBool() const noexcept {
-  return getValueType() == ValueType::BOOL;
+  return valueType() == ValueType::BOOL;
 }
 constexpr bool PhVariant::isInt8() const noexcept {
-  return getValueType() == ValueType::INT8;
+  return valueType() == ValueType::INT8;
 }
 constexpr bool PhVariant::isInt16() const noexcept {
-  return getValueType() == ValueType::INT16;
+  return valueType() == ValueType::INT16;
 }
 constexpr bool PhVariant::isInt32() const noexcept {
-  return getValueType() == ValueType::INT32;
+  return valueType() == ValueType::INT32;
 }
 constexpr bool PhVariant::isInt64() const noexcept {
-  return getValueType() == ValueType::INT64;
+  return valueType() == ValueType::INT64;
 }
 constexpr bool PhVariant::isUInt8() const noexcept {
-  return getValueType() == ValueType::UINT8;
+  return valueType() == ValueType::UINT8;
 }
 constexpr bool PhVariant::isUInt16() const noexcept {
-  return getValueType() == ValueType::UINT16;
+  return valueType() == ValueType::UINT16;
 }
 constexpr bool PhVariant::isUInt32() const noexcept {
-  return getValueType() == ValueType::UINT32;
+  return valueType() == ValueType::UINT32;
 }
 constexpr bool PhVariant::isUInt64() const noexcept {
-  return getValueType() == ValueType::UINT64;
+  return valueType() == ValueType::UINT64;
 }
 constexpr bool PhVariant::isFloat() const noexcept {
-  return getValueType() == ValueType::FLOAT;
+  return valueType() == ValueType::FLOAT;
 }
 constexpr bool PhVariant::isDouble() const noexcept {
-  return getValueType() == ValueType::DOUBLE;
+  return valueType() == ValueType::DOUBLE;
 }
 constexpr bool PhVariant::isString() const noexcept {
-  return getValueType() == ValueType::STRING;
+  return valueType() == ValueType::STRING;
 }
 constexpr bool PhVariant::isObjectRef() const noexcept {
-  return getValueType() == ValueType::OBJECT_SHARED;
+  return valueType() == ValueType::OBJECT_SHARED;
 }
 constexpr bool PhVariant::isRawRef() const noexcept {
-  return getValueType() == ValueType::OBJECT_RAW;
+  return valueType() == ValueType::OBJECT_RAW;
 }
 constexpr bool PhVariant::isNumeric() const noexcept {
-  auto t = getValueType();
+  auto t = valueType();
   return t >= ValueType::INT8 && t <= ValueType::DOUBLE;
 }
 constexpr bool PhVariant::isInteger() const noexcept {
-  auto t = getValueType();
+  auto t = valueType();
   return t >= ValueType::INT8 && t <= ValueType::UINT64;
 }
 constexpr bool PhVariant::isReal() const noexcept {
-  auto t = getValueType();
+  auto t = valueType();
   return t == ValueType::FLOAT || t == ValueType::DOUBLE;
 }
 

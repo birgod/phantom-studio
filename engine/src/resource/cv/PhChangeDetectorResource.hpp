@@ -39,77 +39,77 @@ public:
   PhChangeDetectorResource();
   ~PhChangeDetectorResource() override;
 
-  PhRef<PhSensorSourceResource> getSource() const;
+  PhRef<PhSensorSourceResource> source() const;
   void setSource(PhRef<PhSensorSourceResource> source);
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
-  PhRef<PhSensorSourceResource> getPoseSource() const;
+  PhRef<PhSensorSourceResource> poseSource() const;
   void setPoseSource(PhRef<PhSensorSourceResource> source);
-  const std::string &getPoseSensor() const;
+  const std::string &poseSensor() const;
   void setPoseSensor(const std::string &name);
-  std::string getPoseSensorListStr() const;
+  std::string poseSensorListStr() const;
 
-  PhRef<PhSensorSourceResource> getReferenceSource() const;
+  PhRef<PhSensorSourceResource> referenceSource() const;
   void setReferenceSource(PhRef<PhSensorSourceResource> source);
-  const std::string &getReferenceSensor() const;
+  const std::string &referenceSensor() const;
   void setReferenceSensor(const std::string &name);
-  std::string getReferenceSensorListStr() const;
+  std::string referenceSensorListStr() const;
   // A reference saved before (.ply / .pcd), read when there is no reference
   // source; where Save Reference writes.
-  const std::string &getReferenceFile() const;
+  const std::string &referenceFile() const;
   void setReferenceFile(const std::string &path);
   // Which of the pose source's point cloud sensors is today's map, in which
   // a file's reference is looked for.
-  const std::string &getMapSensor() const;
+  const std::string &mapSensor() const;
   void setMapSensor(const std::string &name);
-  std::string getMapSensorListStr() const;
+  std::string mapSensorListStr() const;
   // The way of finding it (a registration provider's); empty is the first.
-  const std::string &getAlignMethod() const;
+  const std::string &alignMethod() const;
   void setAlignMethod(const std::string &name);
-  std::string getAlignMethodListStr() const;
+  std::string alignMethodListStr() const;
   // Metres around the camera of today's map held to a reference file's,
   // drawn along as the camera moves; 0 aligns the whole of both.
-  float getAlignRadius() const;
+  float alignRadius() const;
   void setAlignRadius(float metres);
   // Today's map (the pose source's) and the file's both have y up: only a
   // turn about y is looked for.
-  bool getUpright() const;
+  bool upright() const;
   void setUpright(bool upright);
   // Seconds of the camera's own frames a reference is learnt from, when
   // there is no reference source.
-  float getLearnTime() const;
+  float learnTime() const;
   void setLearnTime(float seconds);
 
-  float getVoxelSize() const;
+  float voxelSize() const;
   void setVoxelSize(float metres);
-  float getMargin() const;
+  float margin() const;
   void setMargin(float metres);
-  float getMarginPerMetre() const;
+  float marginPerMetre() const;
   void setMarginPerMetre(float fraction);
-  int getStride() const;
+  int stride() const;
   void setStride(int stride);
-  float getFarthest() const;
+  float farthest() const;
   void setFarthest(float metres);
-  int getConfirm() const;
+  int confirm() const;
   void setConfirm(int looks);
-  int getMinVoxels() const;
+  int minVoxels() const;
   void setMinVoxels(int voxels);
 
   // The reference now: the reference source's cloud as it is, or a new
   // learning. What was found against the old one is forgotten.
   void takeReference();
   // Points in the reference; 0 while there is none (or it is being learnt).
-  int getReferencePoints() const;
+  int referencePoints() const;
   // Writes the reference to the reference file.
   void saveReference();
   // Whether a file's reference has been found in today's map (always, for
   // one of today's), how well -- the share of today's map on it -- and where:
   // today's map -> the file's.
   bool isAligned() const;
-  float getAlignFitness() const;
-  PhMatrix4f getMapToReference() const;
+  float alignFitness() const;
+  PhMatrix4f mapToReference() const;
 
 protected:
   void onEnable() override;

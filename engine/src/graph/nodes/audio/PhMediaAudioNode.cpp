@@ -25,11 +25,11 @@ PhMediaAudioNode::PhMediaAudioNode() : _impl(std::make_unique<Impl>()) {
 PhMediaAudioNode::~PhMediaAudioNode() = default;
 
 PhRef<PhMovieResource> PhMediaAudioNode::source() const {
-  return _impl->player.getSource();
+  return _impl->player.source();
 }
 
 void PhMediaAudioNode::setSource(PhRef<PhMovieResource> source) {
-  if (_impl->player.getSource().shared() == source.shared())
+  if (_impl->player.source().shared() == source.shared())
     return;
   _impl->player.setSource(source);
   notifyPropertyChanged("source");
@@ -57,7 +57,7 @@ PhTransport *PhMediaAudioNode::transport() { return &_impl->player; }
 
 void PhMediaAudioNode::process() {
   _impl->control.apply(*this, _impl->player);
-  auto outs = getOutputs();
+  auto outs = outputs();
   auto block = _impl->player.acquireAudioBuffer();
   if (!outs.empty())
     outs[0]->setValue(block ? PhVariant(block) : PhVariant());

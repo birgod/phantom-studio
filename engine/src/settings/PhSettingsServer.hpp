@@ -85,13 +85,13 @@ public:
   static void *sectionRaw(PhTypeInfo *type);
 
   void *getSection(PhTypeInfo *type) const;
-  std::vector<PhTypeInfo *> getSections() const;
+  std::vector<PhTypeInfo *> sectionTypes() const;
 
   // Every section described, without any of their values: what there is to
   // read, and which values are secrets.
   std::vector<PhSettingsSectionInfo> sections() const;
-  std::vector<PhTypeInfo *> getSections(PhSettingsScope scope,
-                                        PhSettingsDomain domain) const;
+  std::vector<PhTypeInfo *> sectionTypes(PhSettingsScope scope,
+                                         PhSettingsDomain domain) const;
 
   static PhSettingsScope scopeOf(PhTypeInfo *type);
   static PhSettingsDomain domainOf(PhTypeInfo *type);

@@ -43,75 +43,75 @@ public:
   // Going to `goal`; off, it stops and commands nothing.
   bool isActive() const;
   void setActive(bool active);
-  PhVector3f getGoal() const;
+  PhVector3f goal() const;
   void setGoal(const PhVector3f &goal);
   // Sets the goal and goes.
   void navigateTo(const PhVector3f &goal);
   void stop();
 
   // The path (PhPathOptions).
-  float getRadius() const;
+  float radius() const;
   void setRadius(float metres);
-  float getComfort() const;
+  float comfort() const;
   void setComfort(float metres);
-  float getNearCost() const;
+  float nearCost() const;
   void setNearCost(float cost);
-  bool getUnknownBlocks() const;
+  bool unknownBlocks() const;
   void setUnknownBlocks(bool blocks);
-  float getUnknownCost() const;
+  float unknownCost() const;
   void setUnknownCost(float cost);
-  float getGoalReach() const;
+  float goalReach() const;
   void setGoalReach(float metres);
-  float getKeepPath() const;
+  float keepPath() const;
   void setKeepPath(float share);
-  float getReplanPeriod() const;
+  float replanPeriod() const;
   void setReplanPeriod(float seconds);
 
   // Following it (PhFollowOptions).
-  float getSpeed() const;
+  float speed() const;
   void setSpeed(float metresPerSecond);
-  float getYawRate() const;
+  float yawRate() const;
   void setYawRate(float radiansPerSecond);
-  float getLookahead() const;
+  float lookahead() const;
   void setLookahead(float metres);
-  float getYawGain() const;
+  float yawGain() const;
   void setYawGain(float gain);
-  float getTurnInPlace() const;
+  float turnInPlace() const;
   void setTurnInPlace(float radians);
-  float getArrive() const;
+  float arrive() const;
   void setArrive(float metres);
-  float getSlowDown() const;
+  float slowDown() const;
   void setSlowDown(float metres);
-  float getMinSpeed() const;
+  float minSpeed() const;
   void setMinSpeed(float metresPerSecond);
-  float getSideGain() const;
+  float sideGain() const;
   void setSideGain(float gain);
-  float getStopShort() const;
+  float stopShort() const;
   void setStopShort(float metres);
   // Facing `faceAt` (a point on the map's floor) as it walks: within
   // `faceOffset` of the way, stepping sideways no faster than `sideSpeed`.
   bool isFace() const;
   void setFace(bool face);
-  PhVector3f getFaceAt() const;
+  PhVector3f faceAt() const;
   void setFaceAt(const PhVector3f &point);
-  float getFaceOffset() const;
+  float faceOffset() const;
   void setFaceOffset(float radians);
-  float getSideSpeed() const;
+  float sideSpeed() const;
   void setSideSpeed(float metresPerSecond);
 
   // How to walk now.
-  float getCommandX() const;
-  float getCommandY() const;
-  float getCommandYaw() const;
-  PhNavigationState getState() const;
+  float commandX() const;
+  float commandY() const;
+  float commandYaw() const;
+  PhNavigationState state() const;
   // Along the path, from the robot to its end; the whole path when planned.
-  float getRemaining() const;
-  float getPathLength() const;
+  float remaining() const;
+  float pathLength() const;
   // The path's corners on the map's floor, from the robot to the goal.
-  std::vector<PhVector3f> getPath() const;
+  std::vector<PhVector3f> path() const;
   // Times it planned, since it was last told to go.
-  int getPlans() const;
-  PhDiagnostic getStatus() const;
+  int plans() const;
+  PhDiagnostic status() const;
 
 protected:
   void onStart() override;

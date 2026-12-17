@@ -135,7 +135,7 @@ TEST(PhantomRFIDTest, PollingComesBackWhenItSaidItWould) {
 TEST(PhantomRFIDTest, TheDeviceOffersTheChipsItCanOpen) {
   PhPort100ReaderResource device;
   // One line per chip, "id\tname": what the reader dropdown lists.
-  const std::string list = device.getReaderListStr();
+  const std::string list = device.readerListStr();
   const size_t lines =
       list.empty() ? 0 : std::count(list.begin(), list.end(), '\n') + 1;
   EXPECT_EQ(lines, attached().size());
@@ -151,7 +151,7 @@ TEST(PhantomRFIDTest, EveryReaderKindIsANewAsset) {
                            "WedgeReaderResource"}) {
     PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
     ASSERT_NE(type, nullptr) << name;
-    EXPECT_EQ(type->getConstructorCount(), 1u) << name;
+    EXPECT_EQ(type->constructorCount(), 1u) << name;
     EXPECT_TRUE(PhTypeChain::derivesFrom(name, "RfidReaderResource")) << name;
     EXPECT_EQ(PhTypeChain::metadataString(type, PhMeta::Category), "Device");
   }
@@ -228,7 +228,7 @@ TEST(PhantomRFIDTest, DISABLED_TapACardIntoAGraph) {
 
   // The asset a project would hold, on the first chip found.
   auto device = std::make_shared<PhPort100ReaderResource>();
-  std::printf("\n  readers   %s\n", device->getReaderListStr().c_str());
+  std::printf("\n  readers   %s\n", device->readerListStr().c_str());
   auto access = device->findService<PhRfidAccess>();
 
   PhGraphScene scene;
@@ -259,7 +259,7 @@ TEST(PhantomRFIDTest, DISABLED_TapACardIntoAGraph) {
                   current.cardType.c_str());
       std::fflush(stdout);
     }
-    uid = node->getOutputs()[0]->value().toString();
+    uid = node->outputs()[0]->value().toString();
     if (++tick % 60 == 0) {
       std::printf(
           "  ...%ds left, device=%d node.present=%d\n",
@@ -267,7 +267,7 @@ TEST(PhantomRFIDTest, DISABLED_TapACardIntoAGraph) {
                                deadline - std::chrono::steady_clock::now())
                                .count()),
           static_cast<int>(serverSawIt),
-          static_cast<int>(node->getOutputs()[2]->value().toBool()));
+          static_cast<int>(node->outputs()[2]->value().toBool()));
       std::fflush(stdout);
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
@@ -276,12 +276,11 @@ TEST(PhantomRFIDTest, DISABLED_TapACardIntoAGraph) {
   std::printf("  --- through the graph ---\n");
   std::printf("  uid       '%s'\n", uid.c_str());
   std::printf("  cardType  '%s'\n",
-              node->getOutputs()[1]->value().toString().c_str());
+              node->outputs()[1]->value().toString().c_str());
   std::printf("  present   %d\n",
-              static_cast<int>(node->getOutputs()[2]->value().toBool()));
-  std::printf(
-      "  detected  %lld\n",
-      static_cast<long long>(node->getOutputs()[3]->value().toInteger()));
+              static_cast<int>(node->outputs()[2]->value().toBool()));
+  std::printf("  detected  %lld\n",
+              static_cast<long long>(node->outputs()[3]->value().toInteger()));
   std::printf("  device ever saw a tag: %d\n", static_cast<int>(serverSawIt));
   std::fflush(stdout);
 
@@ -304,6 +303,5 @@ TEST(PhantomRFIDTest, DISABLED_TapACardIntoAGraph) {
     return;
   }
 
-  EXPECT_GT(node->getOutputs()[3]->value().toInteger(), 0)
-      << "no detected pulse";
+  EXPECT_GT(node->outputs()[3]->value().toInteger(), 0) << "no detected pulse";
 }

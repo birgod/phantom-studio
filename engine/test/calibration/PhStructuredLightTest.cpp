@@ -192,8 +192,8 @@ TEST(PhGrayCode, TheSequenceGivesEveryPixelItsOwnCode) {
 
 TEST(PhTestPattern, ShowsWhatItSaysPixelForPixel) {
   PhTestPatternResource pattern;
-  EXPECT_EQ(pattern.getMinFilter(), PhTextureFilter::Nearest);
-  EXPECT_EQ(pattern.getMagFilter(), PhTextureFilter::Nearest);
+  EXPECT_EQ(pattern.minFilter(), PhTextureFilter::Nearest);
+  EXPECT_EQ(pattern.magFilter(), PhTextureFilter::Nearest);
   pattern.setWidth(64);
   pattern.setHeight(32);
 
@@ -205,9 +205,9 @@ TEST(PhTestPattern, ShowsWhatItSaysPixelForPixel) {
   EXPECT_EQ(middle(), 255);
 
   pattern.setPattern(PhTestPatternKind::GrayCode);
-  EXPECT_EQ(pattern.getStepCount(), 2 + 2 * (6 + 5));
+  EXPECT_EQ(pattern.stepCount(), 2 + 2 * (6 + 5));
   pattern.setStep(1000);
-  EXPECT_EQ(pattern.getStep(), pattern.getStepCount() - 1);
+  EXPECT_EQ(pattern.step(), pattern.stepCount() - 1);
   pattern.setStep(2);
   const auto first = pattern.acquireImage();
   EXPECT_EQ(first->width(), 64);
@@ -224,30 +224,30 @@ TEST(PhTestPattern, GoesThroughTheKindsAndTheSequence) {
   PhTestPatternResource pattern;
   pattern.setWidth(4);
   pattern.setHeight(4);
-  const int steps = pattern.getStepCount();
+  const int steps = pattern.stepCount();
   ASSERT_EQ(steps, 2 + 2 * (2 + 2));
-  EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::Black);
+  EXPECT_EQ(pattern.pattern(), PhTestPatternKind::Black);
   pattern.next();
-  EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::White);
+  EXPECT_EQ(pattern.pattern(), PhTestPatternKind::White);
   pattern.next();
-  EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::GrayCode);
-  EXPECT_EQ(pattern.getStep(), 0);
+  EXPECT_EQ(pattern.pattern(), PhTestPatternKind::GrayCode);
+  EXPECT_EQ(pattern.step(), 0);
   for (int i = 0; i < steps - 1; ++i)
     pattern.next();
-  EXPECT_EQ(pattern.getStep(), steps - 1);
+  EXPECT_EQ(pattern.step(), steps - 1);
   pattern.next();
-  EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::CircleGrid);
+  EXPECT_EQ(pattern.pattern(), PhTestPatternKind::CircleGrid);
   pattern.previous();
-  EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::GrayCode);
-  EXPECT_EQ(pattern.getStep(), steps - 1);
+  EXPECT_EQ(pattern.pattern(), PhTestPatternKind::GrayCode);
+  EXPECT_EQ(pattern.step(), steps - 1);
   pattern.setStep(0);
   pattern.previous();
-  EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::White);
+  EXPECT_EQ(pattern.pattern(), PhTestPatternKind::White);
   pattern.previous();
   pattern.previous();
-  EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::Color);
+  EXPECT_EQ(pattern.pattern(), PhTestPatternKind::Color);
   pattern.previous();
-  EXPECT_EQ(pattern.getPattern(), PhTestPatternKind::CircleGrid);
+  EXPECT_EQ(pattern.pattern(), PhTestPatternKind::CircleGrid);
 }
 
 TEST(PhTestPattern, ColorFillsItsAreaWithTheColourSent) {
@@ -282,7 +282,7 @@ TEST(PhTestPattern, AnAreaIsAPartOfThePictureAndTheRestIsBlack) {
   EXPECT_EQ(at(50, 29), 0);
   EXPECT_EQ(at(50, 30), 255);
   EXPECT_EQ(at(99, 59), 255);
-  const PhGrayCodeLayout layout = pattern.getLayout();
+  const PhGrayCodeLayout layout = pattern.layout();
   EXPECT_EQ(layout.left, 50);
   EXPECT_EQ(layout.top, 30);
   EXPECT_EQ(layout.width, 50);
@@ -326,14 +326,14 @@ TEST(PhTestPattern, ItsSettingsSurviveAnAsset) {
   pattern.setDarkOnLight(true);
   PhTestPatternResource back;
   PhReflectionArchive::load(
-      &back, back.getTypeInfo(),
-      PhReflectionArchive::save(&pattern, pattern.getTypeInfo()));
-  EXPECT_EQ(back.getPattern(), PhTestPatternKind::CircleGrid);
-  EXPECT_EQ(back.getArea(), PhTestPatternArea::TopRight);
-  EXPECT_EQ(back.getWidth(), 1280);
-  EXPECT_EQ(back.getCircleColumns(), 9);
-  EXPECT_FLOAT_EQ(back.getCircleDiameter(), 31.0f);
-  EXPECT_TRUE(back.getDarkOnLight());
+      &back, back.typeInfo(),
+      PhReflectionArchive::save(&pattern, pattern.typeInfo()));
+  EXPECT_EQ(back.pattern(), PhTestPatternKind::CircleGrid);
+  EXPECT_EQ(back.area(), PhTestPatternArea::TopRight);
+  EXPECT_EQ(back.width(), 1280);
+  EXPECT_EQ(back.circleColumns(), 9);
+  EXPECT_FLOAT_EQ(back.circleDiameter(), 31.0f);
+  EXPECT_TRUE(back.darkOnLight());
 }
 
 // The plain case: as many camera pixels as projector pixels, or about.
@@ -583,28 +583,28 @@ TEST(PhStructuredLight, FindsOutHowLongItTakesAndReadsTheRoom) {
   constexpr double kDelay = 0.1;
   Rig rig(kDelay);
   rig.pattern->setPattern(PhTestPatternKind::White);
-  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus().message;
+  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.status().message;
   EXPECT_FALSE(rig.scanner.isScanning());
-  EXPECT_FLOAT_EQ(rig.scanner.getProgress(), 1.0f);
-  std::cout << "measured " << rig.scanner.getMeasuredSettle() << " s; "
-            << rig.scanner.getStatus().message << "\n";
-  EXPECT_GE(rig.scanner.getMeasuredSettle(), kDelay);
-  EXPECT_LT(rig.scanner.getMeasuredSettle(), kDelay + 1.5);
+  EXPECT_FLOAT_EQ(rig.scanner.progress(), 1.0f);
+  std::cout << "measured " << rig.scanner.measuredSettle() << " s; "
+            << rig.scanner.status().message << "\n";
+  EXPECT_GE(rig.scanner.measuredSettle(), kDelay);
+  EXPECT_LT(rig.scanner.measuredSettle(), kDelay + 1.5);
 
-  const auto map = rig.scanner.getMap();
+  const auto map = rig.scanner.map();
   ASSERT_NE(map, nullptr);
-  const Accuracy a = accuracyOf(*map, rig.pattern->getLayout(), rig.sees);
+  const Accuracy a = accuracyOf(*map, rig.pattern->layout(), rig.sees);
   std::cout << "rms " << a.rms << " worst " << a.worst << " known " << a.known
             << " of " << a.wanted << "\n";
   EXPECT_GT(a.known, a.wanted * 95 / 100);
   EXPECT_LT(a.rms, 0.05);
 
   // It leaves the pattern as it found it, and lets go of the camera.
-  EXPECT_EQ(rig.pattern->getPattern(), PhTestPatternKind::White);
-  EXPECT_EQ(rig.camera->getEnableCount(), 0);
+  EXPECT_EQ(rig.pattern->pattern(), PhTestPatternKind::White);
+  EXPECT_EQ(rig.camera->enableCount(), 0);
   // White, seen by the camera, is kept for finding things in.
-  ASSERT_NE(rig.scanner.getWhiteFrame(), nullptr);
-  EXPECT_GT(rig.scanner.getWhiteFrame()->data()[180 * 640 + 320], 150);
+  ASSERT_NE(rig.scanner.whiteFrame(), nullptr);
+  EXPECT_GT(rig.scanner.whiteFrame()->data()[180 * 640 + 320], 150);
 }
 
 // Told to wait less than it takes, each picture is read as the one before. It
@@ -616,26 +616,26 @@ TEST(PhStructuredLight, ReadingTooSoonIsNotAGoodAnswer) {
   rig.scanner.setSettle(0.001f);
   const bool worked = rig.scanner.scanAndWait();
   if (worked) {
-    const auto map = rig.scanner.getMap();
+    const auto map = rig.scanner.map();
     ASSERT_NE(map, nullptr);
-    const Accuracy a = accuracyOf(*map, rig.pattern->getLayout(), rig.sees);
+    const Accuracy a = accuracyOf(*map, rig.pattern->layout(), rig.sees);
     std::cout << "too soon: rms " << a.rms << " known " << a.known << " of "
               << a.wanted << "\n";
     EXPECT_TRUE(a.rms > 1.0 || a.known < a.wanted / 2);
   } else {
-    std::cout << "too soon: " << rig.scanner.getStatus().message << "\n";
+    std::cout << "too soon: " << rig.scanner.status().message << "\n";
   }
 }
 
 TEST(PhStructuredLight, SaysWhatIsMissing) {
   PhStructuredLightResource scanner;
   EXPECT_FALSE(scanner.scanAndWait());
-  EXPECT_NE(scanner.getStatus().message.find("camera"), std::string::npos);
+  EXPECT_NE(scanner.status().message.find("camera"), std::string::npos);
 
   Rig rig(0.0);
   rig.scanner.setPattern(PhRef<PhTestPatternResource>());
   EXPECT_FALSE(rig.scanner.scanAndWait());
-  EXPECT_NE(rig.scanner.getStatus().message.find("Test Pattern"),
+  EXPECT_NE(rig.scanner.status().message.find("Test Pattern"),
             std::string::npos);
 }
 
@@ -643,11 +643,11 @@ TEST(PhStructuredLight, SaysWhenTheCameraSeesNoChange) {
   Rig rig(0.0);
   rig.camera->lookingAway = true;
   EXPECT_FALSE(rig.scanner.scanAndWait());
-  EXPECT_NE(rig.scanner.getStatus().message.find("changed nothing"),
+  EXPECT_NE(rig.scanner.status().message.find("changed nothing"),
             std::string::npos)
-      << rig.scanner.getStatus().message;
-  EXPECT_EQ(rig.scanner.getMap(), nullptr);
-  EXPECT_EQ(rig.camera->getEnableCount(), 0);
+      << rig.scanner.status().message;
+  EXPECT_EQ(rig.scanner.map(), nullptr);
+  EXPECT_EQ(rig.camera->enableCount(), 0);
 }
 
 TEST(PhStructuredLight, CanBeStoppedAndPutsThePatternBack) {
@@ -661,33 +661,33 @@ TEST(PhStructuredLight, CanBeStoppedAndPutsThePatternBack) {
     ++finished;
   }));
   EXPECT_FALSE(rig.scanner.scan()); // one at a time
-  while (rig.scanner.getProgress() < 0.1f)
+  while (rig.scanner.progress() < 0.1f)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  EXPECT_EQ(rig.pattern->getPattern(), PhTestPatternKind::GrayCode);
+  EXPECT_EQ(rig.pattern->pattern(), PhTestPatternKind::GrayCode);
   rig.scanner.cancelScan();
   while (!finished)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   EXPECT_FALSE(result);
-  EXPECT_EQ(rig.pattern->getPattern(), PhTestPatternKind::CircleGrid);
-  EXPECT_EQ(rig.scanner.getMap(), nullptr);
-  EXPECT_EQ(rig.camera->getEnableCount(), 0);
+  EXPECT_EQ(rig.pattern->pattern(), PhTestPatternKind::CircleGrid);
+  EXPECT_EQ(rig.scanner.map(), nullptr);
+  EXPECT_EQ(rig.camera->enableCount(), 0);
 }
 
 // What is kept with the project is enough to answer from, opened again.
 TEST(PhStructuredLight, WhatItFoundSurvivesAnAsset) {
   Rig rig(0.0);
   rig.scanner.setSettle(0.04f);
-  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus().message;
-  const PhProjectionSamples samples = rig.scanner.getSamples();
+  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.status().message;
+  const PhProjectionSamples samples = rig.scanner.samples();
   ASSERT_TRUE(samples.isValid());
   EXPECT_EQ(samples.projectorWidth, 256);
 
   PhStructuredLightResource back;
   PhReflectionArchive::load(
-      &back, back.getTypeInfo(),
-      PhReflectionArchive::save(&rig.scanner, rig.scanner.getTypeInfo()));
-  EXPECT_EQ(back.getSamples(), samples);
-  EXPECT_EQ(back.getMap(), nullptr);
+      &back, back.typeInfo(),
+      PhReflectionArchive::save(&rig.scanner, rig.scanner.typeInfo()));
+  EXPECT_EQ(back.samples(), samples);
+  EXPECT_EQ(back.map(), nullptr);
 
   // Between nodes, close to the truth.
   double sum = 0.0;
@@ -695,8 +695,8 @@ TEST(PhStructuredLight, WhatItFoundSurvivesAnAsset) {
   for (int y = 40; y < 320; y += 13)
     for (int x = 90; x < 550; x += 17) {
       PhVector2f found;
-      if (!back.getSamples().at(static_cast<float>(x), static_cast<float>(y),
-                                found))
+      if (!back.samples().at(static_cast<float>(x), static_cast<float>(y),
+                             found))
         continue;
       const PhVector2f truth =
           rig.sees(static_cast<float>(x), static_cast<float>(y));
@@ -706,7 +706,7 @@ TEST(PhStructuredLight, WhatItFoundSurvivesAnAsset) {
   ASSERT_GT(counted, 300);
   EXPECT_LT(sum / counted, 0.05);
   PhVector2f unused;
-  EXPECT_FALSE(back.getSamples().at(-1.0f, 3.0f, unused));
+  EXPECT_FALSE(back.samples().at(-1.0f, 3.0f, unused));
 }
 
 // Looked at while it runs: the camera, then what it found.
@@ -722,7 +722,7 @@ TEST(PhStructuredLight, ShowsTheCameraAndThenWhatItFound) {
     return condition();
   };
   ASSERT_TRUE(waitFor([&] { return picture->frameCount() > 0; }));
-  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus().message;
+  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.status().message;
   const uint64_t after = picture->frameCount();
   ASSERT_TRUE(waitFor([&] { return picture->frameCount() > after + 1; }));
   const auto shown = picture->latest();
@@ -737,7 +737,7 @@ TEST(PhStructuredLight, ShowsTheCameraAndThenWhatItFound) {
   ASSERT_TRUE(waitFor([&] { return picture->frameCount() > now + 1; }));
   EXPECT_EQ(picture->latest()->image->format(), PhPixelFormat::RGBA8);
   rig.scanner.disable();
-  EXPECT_EQ(rig.camera->getEnableCount(), 0);
+  EXPECT_EQ(rig.camera->enableCount(), 0);
 }
 
 // A grid out of a scan, without a screen: where the corners of the picture go.
@@ -812,17 +812,17 @@ TEST(PhStructuredLight, OtherCamerasReadTheSameScanAtOnce) {
   const Sees otherSees = curvedWall(0.30f, 120.0f, 84.0f, 0.05f);
   auto other = std::make_shared<RoomCamera>(rig.pattern, otherSees, 0.25);
   rig.scanner.setOtherCameras({other});
-  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.getStatus().message;
-  std::cout << rig.scanner.getStatus().message << "\n";
-  EXPECT_GE(rig.scanner.getMeasuredSettle(), 0.25f);
-  EXPECT_NE(rig.scanner.getStatus().message.find("Other camera 1 read"),
+  ASSERT_TRUE(rig.scanner.scanAndWait()) << rig.scanner.status().message;
+  std::cout << rig.scanner.status().message << "\n";
+  EXPECT_GE(rig.scanner.measuredSettle(), 0.25f);
+  EXPECT_NE(rig.scanner.status().message.find("Other camera 1 read"),
             std::string::npos);
 
-  const auto others = rig.scanner.getOtherSamples();
+  const auto others = rig.scanner.otherSamples();
   ASSERT_EQ(others.size(), 1u);
   ASSERT_TRUE(others[0].isValid());
   EXPECT_EQ(rig.scanner.getSamplesOf(1), others[0]);
-  EXPECT_EQ(rig.scanner.getSamplesOf(0), rig.scanner.getSamples());
+  EXPECT_EQ(rig.scanner.getSamplesOf(0), rig.scanner.samples());
   EXPECT_FALSE(rig.scanner.getSamplesOf(2).isValid());
   double sum = 0.0;
   int counted = 0;
@@ -839,16 +839,16 @@ TEST(PhStructuredLight, OtherCamerasReadTheSameScanAtOnce) {
   ASSERT_GT(counted, 300);
   EXPECT_LT(sum / counted, 0.05);
   // Both are let go of.
-  EXPECT_EQ(other->getEnableCount(), 0);
-  EXPECT_EQ(rig.camera->getEnableCount(), 0);
+  EXPECT_EQ(other->enableCount(), 0);
+  EXPECT_EQ(rig.camera->enableCount(), 0);
 
   // What they read is kept with the project.
   PhStructuredLightResource back;
   PhReflectionArchive::load(
-      &back, back.getTypeInfo(),
-      PhReflectionArchive::save(&rig.scanner, rig.scanner.getTypeInfo()));
-  ASSERT_EQ(back.getOtherSamples().size(), 1u);
-  EXPECT_EQ(back.getOtherSamples()[0], others[0]);
+      &back, back.typeInfo(),
+      PhReflectionArchive::save(&rig.scanner, rig.scanner.typeInfo()));
+  ASSERT_EQ(back.otherSamples().size(), 1u);
+  EXPECT_EQ(back.otherSamples()[0], others[0]);
 }
 
 TEST(PhStructuredLight, SaysWhichOtherCameraSeesNothing) {
@@ -857,8 +857,8 @@ TEST(PhStructuredLight, SaysWhichOtherCameraSeesNothing) {
   other->lookingAway = true;
   rig.scanner.setOtherCameras({other});
   EXPECT_FALSE(rig.scanner.scanAndWait());
-  EXPECT_NE(rig.scanner.getStatus().message.find("other camera 1"),
+  EXPECT_NE(rig.scanner.status().message.find("other camera 1"),
             std::string::npos)
-      << rig.scanner.getStatus().message;
-  EXPECT_EQ(other->getEnableCount(), 0);
+      << rig.scanner.status().message;
+  EXPECT_EQ(other->enableCount(), 0);
 }

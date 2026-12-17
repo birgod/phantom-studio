@@ -237,7 +237,7 @@ TEST(PhTimelinePlayerTest, TracksDriveTheirOwnObjects) {
   EXPECT_NEAR(b->transform().position().x(), -2.0f, 1e-4);
 
   // Muted, a track leaves its object where it is.
-  auto tracks = tl.getTracks();
+  auto tracks = tl.tracks();
   tracks[1].muted = true;
   tl.setTracks(tracks);
   player.setTimeline(tl);

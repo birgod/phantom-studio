@@ -21,14 +21,14 @@ PhAudioPlayerLayerComponent::PhAudioPlayerLayerComponent()
 PhAudioPlayerLayerComponent::~PhAudioPlayerLayerComponent() = default;
 
 void PhAudioPlayerLayerComponent::setClip(PhRef<PhAudioClipResource> clip) {
-  if (_impl->player.getClip().shared() == clip.shared())
+  if (_impl->player.clip().shared() == clip.shared())
     return;
   _impl->player.setClip(clip);
   notifyPropertyChanged("clip");
 }
 
-PhRef<PhAudioClipResource> PhAudioPlayerLayerComponent::getClip() const {
-  return _impl->player.getClip();
+PhRef<PhAudioClipResource> PhAudioPlayerLayerComponent::clip() const {
+  return _impl->player.clip();
 }
 
 void PhAudioPlayerLayerComponent::setLoop(bool loop) {
@@ -37,9 +37,7 @@ void PhAudioPlayerLayerComponent::setLoop(bool loop) {
   _impl->player.setLoop(loop);
   notifyPropertyChanged("loop");
 }
-bool PhAudioPlayerLayerComponent::getLoop() const {
-  return _impl->player.loop();
-}
+bool PhAudioPlayerLayerComponent::loop() const { return _impl->player.loop(); }
 
 void PhAudioPlayerLayerComponent::setVolume(float volume) {
   if (_impl->player.volume() == volume)
@@ -47,7 +45,7 @@ void PhAudioPlayerLayerComponent::setVolume(float volume) {
   _impl->player.setVolume(volume);
   notifyPropertyChanged("volume");
 }
-float PhAudioPlayerLayerComponent::getVolume() const {
+float PhAudioPlayerLayerComponent::volume() const {
   return _impl->player.volume();
 }
 
@@ -57,7 +55,7 @@ void PhAudioPlayerLayerComponent::setBus(const std::string &bus) {
   _impl->player.setBus(bus);
   notifyPropertyChanged("bus");
 }
-const std::string &PhAudioPlayerLayerComponent::getBus() const {
+const std::string &PhAudioPlayerLayerComponent::bus() const {
   return _impl->player.bus();
 }
 
@@ -67,9 +65,7 @@ void PhAudioPlayerLayerComponent::setMute(bool mute) {
   _impl->player.setMute(mute);
   notifyPropertyChanged("mute");
 }
-bool PhAudioPlayerLayerComponent::getMute() const {
-  return _impl->player.mute();
-}
+bool PhAudioPlayerLayerComponent::mute() const { return _impl->player.mute(); }
 
 void PhAudioPlayerLayerComponent::setPlaying(bool playing) {
   _impl->player.setPlaying(playing);
@@ -85,7 +81,7 @@ void PhAudioPlayerLayerComponent::setPlayOnStart(bool playOnStart) {
   _impl->playOnStart = playOnStart;
   notifyPropertyChanged("playOnStart");
 }
-bool PhAudioPlayerLayerComponent::getPlayOnStart() const {
+bool PhAudioPlayerLayerComponent::playOnStart() const {
   return _impl->playOnStart;
 }
 
@@ -137,16 +133,16 @@ PH_REGISTRATION {
       .base_class<PhLayerComponent>()
       .type_meta(PhMeta::NodePreset, "Audio Player")
       .type_meta(PhMeta::PresetCategory, "Composite")
-      .property("clip", &PhAudioPlayerLayerComponent::getClip,
+      .property("clip", &PhAudioPlayerLayerComponent::clip,
                 &PhAudioPlayerLayerComponent::setClip)
       .meta(PhMeta::NoClaim, true)
-      .property("loop", &PhAudioPlayerLayerComponent::getLoop,
+      .property("loop", &PhAudioPlayerLayerComponent::loop,
                 &PhAudioPlayerLayerComponent::setLoop)
-      .property("volume", &PhAudioPlayerLayerComponent::getVolume,
+      .property("volume", &PhAudioPlayerLayerComponent::volume,
                 &PhAudioPlayerLayerComponent::setVolume)
-      .property("mute", &PhAudioPlayerLayerComponent::getMute,
+      .property("mute", &PhAudioPlayerLayerComponent::mute,
                 &PhAudioPlayerLayerComponent::setMute)
-      .property("bus", &PhAudioPlayerLayerComponent::getBus,
+      .property("bus", &PhAudioPlayerLayerComponent::bus,
                 &PhAudioPlayerLayerComponent::setBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,
@@ -154,7 +150,7 @@ PH_REGISTRATION {
       .property("playing", &PhAudioPlayerLayerComponent::isPlaying,
                 &PhAudioPlayerLayerComponent::setPlaying)
       .meta(PhMeta::Transient, true)
-      .property("playOnStart", &PhAudioPlayerLayerComponent::getPlayOnStart,
+      .property("playOnStart", &PhAudioPlayerLayerComponent::playOnStart,
                 &PhAudioPlayerLayerComponent::setPlayOnStart)
       .readonly_property("duration", &PhAudioPlayerLayerComponent::duration)
       .method("play", &PhAudioPlayerLayerComponent::play)

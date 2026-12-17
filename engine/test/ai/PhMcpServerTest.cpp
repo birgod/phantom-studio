@@ -224,25 +224,24 @@ TEST_F(McpFixture, ToolsCallListTypesFilters) {
 }
 
 TEST_F(McpFixture, ToolsCallObjectSetAndGet) {
-  auto setRes =
-      callTool("object_set", Json::object({{"object", widget->getId()},
-                                           {"property", "value"},
-                                           {"value", 21}}));
+  auto setRes = callTool("object_set", Json::object({{"object", widget->id()},
+                                                     {"property", "value"},
+                                                     {"value", 21}}));
   ASSERT_TRUE(setRes.ok) << setRes.errorMessage;
   EXPECT_FALSE(setRes.result["isError"].asBool());
   EXPECT_EQ(widget->value, 21);
 
   auto setEnumRes =
-      callTool("object_set", Json::object({{"object", widget->getId()},
+      callTool("object_set", Json::object({{"object", widget->id()},
                                            {"property", "mode"},
                                            {"value", "Manual"}}));
   ASSERT_TRUE(setEnumRes.ok) << setEnumRes.errorMessage;
   EXPECT_FALSE(setEnumRes.result["isError"].asBool());
   EXPECT_EQ(widget->mode, static_cast<int>(McpWidgetMode::Manual));
 
-  auto getRes = callTool(
-      "object_get",
-      Json::object({{"object", widget->getId()}, {"property", "value"}}));
+  auto getRes =
+      callTool("object_get",
+               Json::object({{"object", widget->id()}, {"property", "value"}}));
   ASSERT_TRUE(getRes.ok) << getRes.errorMessage;
   EXPECT_EQ(toolResultJson(getRes.result).as<int>(), 21);
 }
@@ -251,7 +250,7 @@ TEST_F(McpFixture, ToolsCallObjectSetManyAndGetMany) {
   auto setRes = callTool(
       "object_set_many",
       Json::object(
-          {{"object", widget->getId()},
+          {{"object", widget->id()},
            {"values", Json::object({{"value", 34}, {"label", "Bulk Mcp"}})}}));
   ASSERT_TRUE(setRes.ok) << setRes.errorMessage;
   EXPECT_FALSE(setRes.result["isError"].asBool());
@@ -260,7 +259,7 @@ TEST_F(McpFixture, ToolsCallObjectSetManyAndGetMany) {
 
   auto getRes =
       callTool("object_get_many",
-               Json::object({{"object", widget->getId()},
+               Json::object({{"object", widget->id()},
                              {"properties", Json::array({"value", "label"})}}));
   ASSERT_TRUE(getRes.ok) << getRes.errorMessage;
   const Json result = toolResultJson(getRes.result);
@@ -268,7 +267,7 @@ TEST_F(McpFixture, ToolsCallObjectSetManyAndGetMany) {
   EXPECT_EQ(result["label"], "Bulk Mcp");
 
   auto allRes =
-      callTool("object_get_many", Json::object({{"object", widget->getId()}}));
+      callTool("object_get_many", Json::object({{"object", widget->id()}}));
   ASSERT_TRUE(allRes.ok) << allRes.errorMessage;
   const Json all = toolResultJson(allRes.result);
   EXPECT_EQ(all["value"].as<int>(), 34);
@@ -298,11 +297,11 @@ TEST_F(McpFixture, ToolsCallObjectDescribe) {
   widget->value = 19;
   widget->label = "described";
   auto res =
-      callTool("object_describe", Json::object({{"object", widget->getId()}}));
+      callTool("object_describe", Json::object({{"object", widget->id()}}));
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_FALSE(res.result["isError"].asBool());
   const Json result = toolResultJson(res.result);
-  EXPECT_EQ(result["id"], widget->getId());
+  EXPECT_EQ(result["id"], widget->id());
   EXPECT_EQ(result["type"], "McpWidget");
   EXPECT_EQ(result["typeMetadata"]["category"], "Test");
   EXPECT_TRUE(result["baseTypes"].isArray());
@@ -399,7 +398,7 @@ TEST_F(McpFixture, ToolsCallModuleConstantAndFunction) {
 
 TEST_F(McpFixture, ToolsCallObjectMethod) {
   widget->value = 5;
-  auto res = callTool("object_call", Json::object({{"object", widget->getId()},
+  auto res = callTool("object_call", Json::object({{"object", widget->id()},
                                                    {"method", "doubleValue"}}));
   ASSERT_TRUE(res.ok) << res.errorMessage;
   EXPECT_EQ(toolResultJson(res.result).as<int>(), 10);
@@ -408,7 +407,7 @@ TEST_F(McpFixture, ToolsCallObjectMethod) {
 TEST_F(McpFixture, ToolsCallObjectMethodWithJsonObjectArgument) {
   auto res = callTool(
       "object_call",
-      Json::object({{"object", widget->getId()},
+      Json::object({{"object", widget->id()},
                     {"method", "configure"},
                     {"args", Json::array({Json::object(
                                  {{"value", 7}, {"label", "mcp"}})})}}));
@@ -423,7 +422,7 @@ TEST_F(McpFixture, ToolsCallObjectMethodWithKeywordArguments) {
   auto res = callTool(
       "object_call",
       Json::object(
-          {{"object", widget->getId()},
+          {{"object", widget->id()},
            {"method", "configure"},
            {"kwargs",
             Json::object({{"values", Json::object({{"value", 11},

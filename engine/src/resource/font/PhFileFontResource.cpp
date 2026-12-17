@@ -11,7 +11,7 @@ void PhFileFontResource::setSourcePath(const std::string &path) {
   reloadFace();
 }
 
-const std::string &PhFileFontResource::getSourcePath() const {
+const std::string &PhFileFontResource::sourcePath() const {
   return _sourcePath;
 }
 
@@ -27,7 +27,7 @@ PH_REGISTRATION {
       .base_class<PhFontResource>()
       .type_meta(PhMeta::Extensions, "ttf otf")
       .type_meta(PhMeta::Preload, false)
-      .property("sourcePath", &PhFileFontResource::getSourcePath,
+      .property("sourcePath", &PhFileFontResource::sourcePath,
                 &PhFileFontResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Fonts (*.ttf *.otf)");

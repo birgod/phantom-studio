@@ -37,33 +37,33 @@ public:
   PhMcpConnectionResource();
   ~PhMcpConnectionResource() override;
 
-  PhMcpTransport getTransport() const;
+  PhMcpTransport transport() const;
   void setTransport(PhMcpTransport transport);
-  std::string getCommand() const;
+  std::string command() const;
   void setCommand(const std::string &command);
-  std::vector<std::string> getArguments() const;
+  std::vector<std::string> arguments() const;
   void setArguments(const std::vector<std::string> &arguments);
-  std::map<std::string, std::string> getEnvironment() const;
+  std::map<std::string, std::string> environment() const;
   void setEnvironment(const std::map<std::string, std::string> &environment);
   // Variable -> name of the secret it is set to.
-  std::map<std::string, std::string> getSecretEnvironment() const;
+  std::map<std::string, std::string> secretEnvironment() const;
   void setSecretEnvironment(const std::map<std::string, std::string> &secrets);
-  std::string getWorkingDirectory() const;
+  std::string workingDirectory() const;
   void setWorkingDirectory(const std::string &directory);
-  std::string getUrl() const;
+  std::string url() const;
   void setUrl(const std::string &url);
-  std::map<std::string, std::string> getHeaders() const;
+  std::map<std::string, std::string> headers() const;
   void setHeaders(const std::map<std::string, std::string> &headers);
-  std::string getCredential() const;
+  std::string credential() const;
   void setCredential(const std::string &credential);
-  PhRef<PhOAuth2Resource> getOAuth() const;
+  PhRef<PhOAuth2Resource> oauth() const;
   void setOAuth(PhRef<PhOAuth2Resource> oauth);
   // The tools it may use; empty: all the server has.
-  std::vector<std::string> getAllowedTools() const;
+  std::vector<std::string> allowedTools() const;
   void setAllowedTools(const std::vector<std::string> &tools);
-  double getTimeout() const;
+  double timeout() const;
   void setTimeout(double seconds);
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   // The client as the settings are now, connected; null with `error`. Any
   // thread; blocks while it connects.
@@ -73,7 +73,7 @@ public:
   bool allows(const std::string &tool) const;
   // The names, as last listed, for a list to choose from: listed in the
   // background when not known yet.
-  std::string getToolChoicesStr();
+  std::string toolChoicesStr();
   // The same, only those allowed: what a node may choose from.
   std::string allowedToolChoices();
 

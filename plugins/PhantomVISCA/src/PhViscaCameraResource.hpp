@@ -31,37 +31,37 @@ public:
   PhViscaCameraResource();
   ~PhViscaCameraResource() override;
 
-  PhViscaTransport getTransport() const;
+  PhViscaTransport transport() const;
   void setTransport(PhViscaTransport transport);
-  const std::string &getHost() const;
+  const std::string &host() const;
   void setHost(const std::string &host);
-  int getPort() const;
+  int port() const;
   void setPort(int port);
-  const std::string &getSerialPort() const;
+  const std::string &serialPort() const;
   void setSerialPort(const std::string &path);
-  int getBaud() const;
+  int baud() const;
   void setBaud(int baud);
   // The camera's address on a serial line, 1 to 7. Over IP it is always 1.
-  int getAddress() const;
+  int address() const;
   void setAddress(int address);
 
   // Position units in a degree; a negative one turns the other way.
-  double getPanUnitsPerDegree() const;
+  double panUnitsPerDegree() const;
   void setPanUnitsPerDegree(double units);
-  double getTiltUnitsPerDegree() const;
+  double tiltUnitsPerDegree() const;
   void setTiltUnitsPerDegree(double units);
   // The head's own value at each end of a ring: ring position 0 and 1.
-  int getZoomWide() const;
+  int zoomWide() const;
   void setZoomWide(int raw);
-  int getZoomTele() const;
+  int zoomTele() const;
   void setZoomTele(int raw);
-  int getFocusNear() const;
+  int focusNear() const;
   void setFocusNear(int raw);
-  int getFocusFar() const;
+  int focusFar() const;
   void setFocusFar(int raw);
-  int getIrisClosed() const;
+  int irisClosed() const;
   void setIrisClosed(int raw);
-  int getIrisOpen() const;
+  int irisOpen() const;
   void setIrisOpen(int raw);
 
   // Testing: a serial server other than the engine's.

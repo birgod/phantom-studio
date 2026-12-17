@@ -36,15 +36,15 @@ public:
   operator=(const PhAudioInputLayerComponent &) = delete;
 
   void setInput(PhRef<PhMicrophoneResource> input);
-  PhRef<PhMicrophoneResource> getInput() const;
+  PhRef<PhMicrophoneResource> input() const;
 
   // Which mix the input is heard on (PhAudioMixSettings). Empty = master.
   void setBus(const std::string &bus);
-  const std::string &getBus() const;
+  const std::string &bus() const;
   void setVolume(float volume);
-  float getVolume() const;
+  float volume() const;
   void setMute(bool mute);
-  bool getMute() const;
+  bool mute() const;
 
   // Whether the input is in the mix right now: it has an input and the node
   // is active.

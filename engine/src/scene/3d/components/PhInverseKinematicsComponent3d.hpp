@@ -45,33 +45,33 @@ public:
   PhInverseKinematicsComponent3d &
   operator=(const PhInverseKinematicsComponent3d &) = delete;
 
-  PhRef<PhNode3d> getTip() const;
+  PhRef<PhNode3d> tip() const;
   void setTip(PhRef<PhNode3d> tip);
-  PhRef<PhNode3d> getTarget() const override;
+  PhRef<PhNode3d> target() const override;
   void setTarget(PhRef<PhNode3d> target) override;
   // On the tip, beside the robot: moving the robot does not move it.
   std::optional<PhKinematicTargetPlacement> targetPlacement() const override;
 
-  double getRotationWeight() const;
+  double rotationWeight() const;
   void setRotationWeight(double weight);
-  double getTolerance() const;
+  double tolerance() const;
   void setTolerance(double metres);
-  double getAngleTolerance() const;
+  double angleTolerance() const;
   void setAngleTolerance(double degrees);
-  const std::string &getProvider() const;
+  const std::string &provider() const;
   void setProvider(const std::string &name);
-  bool getDriveDevice() const;
+  bool driveDevice() const;
   void setDriveDevice(bool drive);
   // How many nodes above the tip turn freely, as a skeleton's bones do (ball
   // joints); 0 for a robot, whose joint components say how it moves.
-  int getBones() const;
+  int bones() const;
   void setBones(int bones);
 
   // The last answer: whether the tip got there, each joint's coordinate by
   // name (radians, metres), and what happened in words.
   bool isReached() const;
-  std::map<std::string, double> getCoordinates() const;
-  PhDiagnostic getStatus() const;
+  std::map<std::string, double> coordinates() const;
+  PhDiagnostic status() const;
 
   void onUpdateContent() override;
 

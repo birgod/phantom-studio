@@ -32,8 +32,8 @@ uint64_t PhGateNode::pulseCount() const { return _impl->pulseCount; }
 uint64_t PhGateNode::blockedCount() const { return _impl->blockedCount; }
 
 void PhGateNode::process() {
-  auto inputs = getInputs();
-  auto outputs = getOutputs();
+  auto inputs = this->inputs();
+  auto outputs = this->outputs();
   if (inputs.size() < 2 || outputs.empty())
     return;
 

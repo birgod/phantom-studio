@@ -18,11 +18,11 @@ public:
   ~PhUrdfDeviceResource() override;
 
   // The URDF file whose joints these are.
-  const std::string &getRobot() const;
+  const std::string &robot() const;
   void setRobot(const std::string &path);
 
   // Joints driven at a speed, separated by spaces, commas or lines.
-  const std::string &getVelocityJoints() const;
+  const std::string &velocityJoints() const;
   void setVelocityJoints(const std::string &joints);
 
   bool isSimulated() const override { return true; }

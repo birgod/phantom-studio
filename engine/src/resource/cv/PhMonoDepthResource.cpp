@@ -26,8 +26,8 @@ struct PhMonoDepthResource::Impl {
   PhRef<PhModelResource> model;
   PhMonoDepthValues values = PhMonoDepthValues::Relative;
   int inputSize = 0;
-  float near = 0.5f;
-  float far = 5.0f;
+  float nearDepth = 0.5f;
+  float farDepth = 5.0f;
   float fieldOfView = 60.0f;
   float trainedFieldOfView = 60.0f;
   std::atomic<float> rate{0.0f};
@@ -53,8 +53,8 @@ void PhMonoDepthResource::Impl::run(std::stop_token stop) {
       modelNow = model.shared();
       valuesNow = values;
       inputSizeNow = inputSize;
-      nearNow = near;
-      farNow = far;
+      nearNow = nearDepth;
+      farNow = farDepth;
       fovNow = fieldOfView;
       trainedNow = trainedFieldOfView;
     }
@@ -63,7 +63,7 @@ void PhMonoDepthResource::Impl::run(std::stop_token stop) {
       seen = 0;
     }
     if (!camera) {
-      owner->status().report(PhDiagnostic::info("Choose a camera."));
+      owner->statusReporter().report(PhDiagnostic::info("Choose a camera."));
       owner->setStreaming(false);
       owner->waitWorker(stop, std::chrono::milliseconds(100));
       continue;
@@ -77,7 +77,7 @@ void PhMonoDepthResource::Impl::run(std::stop_token stop) {
           estimator = std::make_unique<PhMonoDepth>(std::move(session));
     }
     if (!estimator || !estimator->isValid()) {
-      owner->status().report(
+      owner->statusReporter().report(
           path.empty()
               ? PhDiagnostic::info(
                     "Choose a depth model (.onnx: Depth Anything V2).")
@@ -101,7 +101,8 @@ void PhMonoDepthResource::Impl::run(std::stop_token stop) {
     estimator->setInputSize(inputSizeNow);
     auto raw = estimator->estimate(*frame->image);
     if (!raw) {
-      owner->status().report(PhDiagnostic::error("The model gave nothing."));
+      owner->statusReporter().report(
+          PhDiagnostic::error("The model gave nothing."));
       continue;
     }
     PhDepthFrame out;
@@ -135,7 +136,7 @@ void PhMonoDepthResource::Impl::run(std::stop_token stop) {
                                : 1.0f / seconds);
     }
     owner->setStreaming(true);
-    owner->status().report(PhDiagnostic::ok("Estimating depth."));
+    owner->statusReporter().report(PhDiagnostic::ok("Estimating depth."));
   }
   owner->setStreaming(false);
 }
@@ -155,7 +156,7 @@ void PhMonoDepthResource::onEnable() {
 
 void PhMonoDepthResource::onDisable() { stopWorker(); }
 
-PhRef<PhSensorSourceResource> PhMonoDepthResource::getSource() const {
+PhRef<PhSensorSourceResource> PhMonoDepthResource::source() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->source.shared();
 }
@@ -168,9 +169,7 @@ void PhMonoDepthResource::setSource(PhRef<PhSensorSourceResource> source) {
   notifyPropertyChanged("source");
 }
 
-const std::string &PhMonoDepthResource::getSensor() const {
-  return _impl->sensor;
-}
+const std::string &PhMonoDepthResource::sensor() const { return _impl->sensor; }
 
 void PhMonoDepthResource::setSensor(const std::string &name) {
   {
@@ -180,14 +179,14 @@ void PhMonoDepthResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhMonoDepthResource::getSensorListStr() const {
+std::string PhMonoDepthResource::sensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->source.get();
   return device ? device->getSensorListStr(PhCameraFrame::kKind)
                 : std::string();
 }
 
-PhRef<PhModelResource> PhMonoDepthResource::getModel() const {
+PhRef<PhModelResource> PhMonoDepthResource::model() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->model.shared();
 }
@@ -200,10 +199,10 @@ void PhMonoDepthResource::setModel(PhRef<PhModelResource> model) {
   notifyPropertyChanged("model");
 }
 
-float PhMonoDepthResource::getRate() const { return _impl->rate.load(); }
+float PhMonoDepthResource::rate() const { return _impl->rate.load(); }
 
 #define PH_MONO_VALUE(Type, Name, member, property, value)                     \
-  Type PhMonoDepthResource::get##Name() const {                                \
+  Type PhMonoDepthResource::member() const {                                   \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member;                                                      \
   }                                                                            \
@@ -217,8 +216,8 @@ float PhMonoDepthResource::getRate() const { return _impl->rate.load(); }
 PH_MONO_VALUE(PhMonoDepthValues, Values, values, "values", given)
 PH_MONO_VALUE(int, InputSize, inputSize, "inputSize",
               std::clamp(given, 0, 2048))
-PH_MONO_VALUE(float, Near, near, "near", std::max(given, 0.01f))
-PH_MONO_VALUE(float, Far, far, "far", std::max(given, 0.02f))
+PH_MONO_VALUE(float, NearDepth, nearDepth, "near", std::max(given, 0.01f))
+PH_MONO_VALUE(float, FarDepth, farDepth, "far", std::max(given, 0.02f))
 PH_MONO_VALUE(float, FieldOfView, fieldOfView, "fieldOfView",
               std::clamp(given, 1.0f, 179.0f))
 PH_MONO_VALUE(float, TrainedFieldOfView, trainedFieldOfView,
@@ -226,8 +225,7 @@ PH_MONO_VALUE(float, TrainedFieldOfView, trainedFieldOfView,
 #undef PH_MONO_VALUE
 
 #define PH_MONO_PROPERTY(name, Name)                                           \
-  property(name, &PhMonoDepthResource::get##Name,                              \
-           &PhMonoDepthResource::set##Name)
+  property(#name, &PhMonoDepthResource::name, &PhMonoDepthResource::set##Name)
 
 PH_REGISTRATION {
   PhEnum<PhMonoDepthValues>("MonoDepthValues")
@@ -247,49 +245,51 @@ PH_REGISTRATION {
                  "An ordinary camera as a depth camera: depth from each "
                  "picture by a model (Depth Anything V2), published as a "
                  "depth camera's.")
-      .method("getSensorListStr", &PhMonoDepthResource::getSensorListStr)
-      .PH_MONO_PROPERTY("source", Source)
+      .method("sensorListStr", &PhMonoDepthResource::sensorListStr)
+      .PH_MONO_PROPERTY(source, Source)
       .meta(PhMeta::Description, "The camera whose pictures are looked at.")
       .property(
-          "sensor", [](const PhMonoDepthResource &r) { return r.getSensor(); },
+          "sensor", [](const PhMonoDepthResource &r) { return r.sensor(); },
           [](PhMonoDepthResource &r, const std::string &v) { r.setSensor(v); })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "Which of the source's cameras, by name. Empty is its first.")
-      .PH_MONO_PROPERTY("model", Model)
+      .PH_MONO_PROPERTY(model, Model)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The depth model (.onnx): Depth Anything V2, relative or metric, "
             "as Hugging Face exports it.")
-      .PH_MONO_PROPERTY("values", Values)
+      .PH_MONO_PROPERTY(values, Values)
       .meta(PhMeta::Description,
             "What the model gives. Relative: nearer and farther only "
             "(Depth Anything V2), spread from Near to Far. Metres: depth as "
             "it is (Depth Anything V2 Metric).")
-      .PH_MONO_PROPERTY("inputSize", InputSize)
+      .PH_MONO_PROPERTY(inputSize, InputSize)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 2048)
       .meta(PhMeta::Description,
             "The side the picture is fitted to for a model of a free size "
             "(0: 518, what it was trained at). Larger is finer and slower.")
-      .PH_MONO_PROPERTY("near", Near)
+      .property("near", &PhMonoDepthResource::nearDepth,
+                &PhMonoDepthResource::setNearDepth)
       .meta(PhMeta::Min, 0.01f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description,
             "Relative: where the nearest of the picture is put, metres.")
-      .PH_MONO_PROPERTY("far", Far)
+      .property("far", &PhMonoDepthResource::farDepth,
+                &PhMonoDepthResource::setFarDepth)
       .meta(PhMeta::Min, 0.02f)
       .meta(PhMeta::Step, 0.5f)
       .meta(PhMeta::Description,
             "Relative: where the farthest of the picture is put, metres.")
-      .PH_MONO_PROPERTY("fieldOfView", FieldOfView)
+      .PH_MONO_PROPERTY(fieldOfView, FieldOfView)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Max, 179.0f)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "For a camera that does not say its lens: how many degrees it "
             "sees up and down.")
-      .PH_MONO_PROPERTY("trainedFieldOfView", TrainedFieldOfView)
+      .PH_MONO_PROPERTY(trainedFieldOfView, TrainedFieldOfView)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 179.0f)
       .meta(PhMeta::Unit, "deg")
@@ -298,6 +298,6 @@ PH_REGISTRATION {
             "saw (about 60 for the indoor models), so its depth is scaled "
             "for this camera: a wider lens otherwise reads as farther. 0 "
             "takes the depth as it is.")
-      .readonly_property("rate", &PhMonoDepthResource::getRate)
+      .readonly_property("rate", &PhMonoDepthResource::rate)
       .meta(PhMeta::Description, "Pictures made depth a second.");
 }

@@ -16,8 +16,8 @@ PhVec3Node::PhVec3Node() {
 }
 
 void PhVec3Node::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   const float x =
       ins.size() > 0 ? static_cast<float>(ins[0]->value().toReal()) : 0.0f;
   const float y =

@@ -36,7 +36,7 @@ PhRfidBlockReadNode::~PhRfidBlockReadNode() = default;
 void PhRfidBlockReadNode::onAsyncReset() { _impl->data.clear(); }
 
 bool PhRfidBlockReadNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   if (!detectTrigger(ins.empty() ? PhVariant() : ins[0]->value()))
     return false;
   // The edge is consumed either way, so a trigger the node cannot act on has
@@ -72,7 +72,7 @@ void PhRfidBlockReadNode::publishResult() {
 }
 
 void PhRfidBlockReadNode::onProcessTick() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0)
     outs[0]->setValue(PhVariant(_impl->data));
   if (outs.size() > 1 && _impl->donePulse > 0)
@@ -108,7 +108,7 @@ PhRfidBlockWriteNode::~PhRfidBlockWriteNode() = default;
 void PhRfidBlockWriteNode::onAsyncReset() { _impl->jobData.clear(); }
 
 bool PhRfidBlockWriteNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   if (!detectTrigger(ins.empty() ? PhVariant() : ins[0]->value()))
     return false;
   // The edge is consumed either way, so a trigger the node cannot act on has
@@ -139,7 +139,7 @@ void PhRfidBlockWriteNode::publishResult() {
 }
 
 void PhRfidBlockWriteNode::onProcessTick() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0 && _impl->donePulse > 0)
     outs[0]->setValue(_impl->donePulse);
   if (outs.size() > 1 && _impl->failedPulse > 0)

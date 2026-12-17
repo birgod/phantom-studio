@@ -48,17 +48,17 @@ public:
   PhTypeRegistry(const PhTypeRegistry &) = delete;
   PhTypeRegistry &operator=(const PhTypeRegistry &) = delete;
 
-  static PhTypeRegistry &getInstance();
+  static PhTypeRegistry &instance();
 
   static void registerInheritance(PhTypeInfo *derived, PhTypeInfo *base);
 
   static PhTypeInfo *getType(const std::type_info *typeInfo);
   static PhTypeInfo *getTypeByName(std::string_view name);
-  static std::vector<PhTypeInfo *> getAllTypes();
+  static std::vector<PhTypeInfo *> allTypes();
 
   static bool isRegistered(const std::type_info *typeInfo);
   static bool isRegistered(std::string_view name);
-  static size_t getTypeCount();
+  static size_t typeCount();
 
   static std::vector<PhTypeInfo *> getDerivedTypes(PhTypeInfo *baseType);
   static std::vector<PhTypeInfo *> getBaseTypes(PhTypeInfo *derivedType);
@@ -73,7 +73,7 @@ public:
                                   const std::type_info *underlyingType);
   static PhEnumInfo *getEnumInfo(const std::type_info *typeInfo);
   static PhEnumInfo *getEnumInfoByName(std::string_view name);
-  static std::vector<PhEnumInfo *> getAllEnums();
+  static std::vector<PhEnumInfo *> allEnums();
   static bool isEnumRegistered(const std::type_info *typeInfo);
   static bool isEnumRegistered(std::string_view name);
 
@@ -86,14 +86,14 @@ public:
   // further is the binding layer's decision, not the registry's.
   static PhModuleInfo *registerModule(std::string_view name);
   static PhModuleInfo *getModule(std::string_view name);
-  static PhModuleInfo *getRootModule();
-  static std::vector<PhModuleInfo *> getAllModules();
+  static PhModuleInfo *rootModule();
+  static std::vector<PhModuleInfo *> allModules();
 
   // Types whose identity is a name rather than a C++ class. A scripting
   // language registers its classes this way, so a script class is a reflected
   // type like any other: serialization writes its name, the property panel
   // lists its properties, the AI tools reach it. What makes it work at the
-  // instance level is PhObject::getTypeInfo(), which a scripted instance
+  // instance level is PhObject::typeInfo(), which a scripted instance
   // overrides to return one of these.
   //
   // `base` is the native type the script class derives from and must already be
@@ -110,7 +110,7 @@ public:
   // already a dynamic enum, null when it is taken by anything else.
   static PhEnumInfo *registerDynamicEnum(std::string_view name);
   // The caller is responsible for there being no live instances left: their
-  // getTypeInfo() would dangle.
+  // typeInfo() would dangle.
   static bool unregisterDynamicType(std::string_view name);
 
   // Forget a type registered by code that is about to go away -- a plugin being

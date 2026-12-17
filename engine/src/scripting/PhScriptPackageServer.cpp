@@ -43,9 +43,9 @@ PhScriptPackageIndexes indexesOf(const PhScriptPackageBackend &backend) {
 // On the main thread, where the editor and scripts listen. Looked up again
 // there: the server may be gone by the time the task runs.
 void announce(const std::string &language) {
-  PhEngine::getInstance().post([language] {
+  PhEngine::instance().post([language] {
     if (auto *server =
-            PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+            PhEngine::instance().findSubsystem<PhScriptPackageServer>())
       server->changed().notify({language});
   });
 }
@@ -200,8 +200,7 @@ PhScriptPackageServer::PhScriptPackageServer()
 PhScriptPackageServer::~PhScriptPackageServer() { finalize(); }
 
 bool PhScriptPackageServer::initialize() {
-  if (auto *settings =
-          PhEngine::getInstance().findSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>())
     _impl->settingsConnection = settings->changed().connect(
         [impl = _impl.get()](const PhSettingsChangedEvent &) {
           impl->refreshIndexes();
@@ -213,8 +212,7 @@ bool PhScriptPackageServer::initialize() {
 
 void PhScriptPackageServer::finalize() {
   if (_impl->settingsConnection != 0) {
-    if (auto *settings =
-            PhEngine::getInstance().findSubsystem<PhSettingsServer>())
+    if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>())
       settings->changed().disconnect(_impl->settingsConnection);
     _impl->settingsConnection = 0;
   }

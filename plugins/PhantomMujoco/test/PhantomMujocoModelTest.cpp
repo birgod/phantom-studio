@@ -131,7 +131,7 @@ void importModel(const std::string &relative, PhScene3d &scene,
     }
   }
   ASSERT_NE(root, nullptr);
-  scene.getRootNode()->addChild(std::move(root));
+  scene.rootNode()->addChild(std::move(root));
 }
 
 struct Backend {
@@ -367,16 +367,16 @@ void Imports::TestBody() {
 
   // The model is authored against MuJoCo's semantics, so the import pins its
   // world to this backend instead of leaving it to whichever is the default.
-  const auto worlds = scene.getPhysicsWorlds();
+  const auto worlds = scene.physicsWorlds();
   ASSERT_EQ(worlds.size(), 1u);
-  EXPECT_EQ(worlds[0]->getProviderName(), "mujoco");
+  EXPECT_EQ(worlds[0]->providerName(), "mujoco");
 
   PhScene3d reloaded;
   ASSERT_TRUE(PhScene3dArchive::loadScene(
       reloaded, PhScene3dArchive::saveScene(scene), nullptr, nullptr));
-  const auto reloadedWorlds = reloaded.getPhysicsWorlds();
+  const auto reloadedWorlds = reloaded.physicsWorlds();
   ASSERT_EQ(reloadedWorlds.size(), 1u);
-  EXPECT_EQ(reloadedWorlds[0]->getProviderName(), "mujoco");
+  EXPECT_EQ(reloadedWorlds[0]->providerName(), "mujoco");
   const PhPhysicsSceneSnapshot restored = reloaded.buildPhysicsSnapshot();
   EXPECT_EQ(restored.bodies.size(), snapshot.bodies.size());
   EXPECT_EQ(restored.colliders.size(), snapshot.colliders.size());
@@ -528,7 +528,7 @@ template <class Component, class Visit>
 void forEachComponent(PhNode3d *node, const Visit &visit) {
   for (auto *component : node->getComponents<Component>())
     visit(*component);
-  for (auto *child : node->getChildren())
+  for (auto *child : node->children())
     forEachComponent<Component>(child, visit);
 }
 
@@ -549,11 +549,11 @@ void VisualsSurviveReload::TestBody() {
     return;
 
   size_t meshes = 0;
-  forEachComponent<PhMeshComponent3d>(
-      scene.getRootNode(), [&](PhMeshComponent3d &mesh) {
-        ++meshes;
-        EXPECT_NE(mesh.getMesh().get(), nullptr);
-      });
+  forEachComponent<PhMeshComponent3d>(scene.rootNode(),
+                                      [&](PhMeshComponent3d &mesh) {
+                                        ++meshes;
+                                        EXPECT_NE(mesh.mesh().get(), nullptr);
+                                      });
   EXPECT_GT(meshes, 0u);
 
   PhScene3d reloaded;
@@ -561,14 +561,14 @@ void VisualsSurviveReload::TestBody() {
       reloaded, PhScene3dArchive::saveScene(scene), &resources, nullptr));
   size_t reloadedMeshes = 0;
   forEachComponent<PhMeshComponent3d>(
-      reloaded.getRootNode(), [&](PhMeshComponent3d &mesh) {
+      reloaded.rootNode(), [&](PhMeshComponent3d &mesh) {
         ++reloadedMeshes;
-        EXPECT_NE(mesh.getMesh().get(), nullptr) << "mesh lost on reload";
+        EXPECT_NE(mesh.mesh().get(), nullptr) << "mesh lost on reload";
       });
   EXPECT_EQ(reloadedMeshes, meshes);
   forEachComponent<PhMeshRendererComponent3d>(
-      reloaded.getRootNode(), [&](PhMeshRendererComponent3d &renderer) {
-        for (const auto &material : renderer.getMaterials())
+      reloaded.rootNode(), [&](PhMeshRendererComponent3d &renderer) {
+        for (const auto &material : renderer.materials())
           EXPECT_NE(material.get(), nullptr) << "material lost on reload";
       });
 }

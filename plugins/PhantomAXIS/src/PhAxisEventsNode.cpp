@@ -45,7 +45,7 @@ PhAxisEventsNode::PhAxisEventsNode() : _impl(std::make_unique<Impl>()) {
 
 PhAxisEventsNode::~PhAxisEventsNode() = default;
 
-PhRef<PhAxisCameraResource> PhAxisEventsNode::getCamera() const {
+PhRef<PhAxisCameraResource> PhAxisEventsNode::camera() const {
   return _impl->camera.shared();
 }
 void PhAxisEventsNode::setCamera(PhRef<PhAxisCameraResource> camera) {
@@ -55,7 +55,7 @@ void PhAxisEventsNode::setCamera(PhRef<PhAxisCameraResource> camera) {
   notifyPropertyChanged("camera");
 }
 
-const std::string &PhAxisEventsNode::getTopics() const { return _impl->topics; }
+const std::string &PhAxisEventsNode::topics() const { return _impl->topics; }
 void PhAxisEventsNode::setTopics(const std::string &topics) {
   if (_impl->topics == topics)
     return;
@@ -85,9 +85,9 @@ void PhAxisEventsNode::process() {
   // The subscription follows the asset and the topics: an edit to either
   // subscribes again.
   PhAxisEventStream::Target target;
-  target.host = camera->getHost();
-  target.port = camera->getPort();
-  target.user = camera->getUser();
+  target.host = camera->host();
+  target.port = camera->port();
+  target.user = camera->user();
   target.password = phAxisPassword(target.user, target.host);
   target.topics = impl.topics;
   if (!impl.stream.running() || !(impl.stream.target() == target))
@@ -122,13 +122,13 @@ PH_REGISTRATION {
                  "An AXIS camera's events as they happen (tampering, a "
                  "digital input, day and night, an application's alarm), "
                  "one a step, oldest first.")
-      .property("camera", &PhAxisEventsNode::getCamera,
+      .property("camera", &PhAxisEventsNode::camera,
                 &PhAxisEventsNode::setCamera)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The AXIS camera asset: its address, user and password. Its "
             "picture is not opened for this.")
-      .property("topics", &PhAxisEventsNode::getTopics,
+      .property("topics", &PhAxisEventsNode::topics,
                 &PhAxisEventsNode::setTopics)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,

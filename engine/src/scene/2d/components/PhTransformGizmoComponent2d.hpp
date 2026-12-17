@@ -49,9 +49,9 @@ public:
   // The editor's whole selection, which a drag carries with this node.
   void setSelection(std::vector<std::string> objectIds);
   void setMode(PhTransformGizmoMode mode);
-  PhTransformGizmoMode getMode() const;
+  PhTransformGizmoMode mode() const;
   // Where the handles stand: the median of the selected nodes' origins.
-  PhVector2f getPivot() const;
+  PhVector2f pivot() const;
   bool isDragging() const;
   // What the last press took: kept after the release, so the editor can ask
   // once the press has come back from the scene.

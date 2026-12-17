@@ -166,7 +166,7 @@ void PhMailReceiveNode::process() {
   // Why the asset cannot watch (a refused login, a folder missing) is the
   // node's error too: what is wired to it is what someone looks at.
   if (const auto resource = _impl->mailbox.shared()) {
-    const PhDiagnostic status = resource->getStatus();
+    const PhDiagnostic status = resource->status();
     _impl->error =
         status.severity == PhSeverity::Error ? status.message : std::string();
   }

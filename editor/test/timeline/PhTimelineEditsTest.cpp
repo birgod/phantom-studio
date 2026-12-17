@@ -13,7 +13,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 namespace {
@@ -281,7 +281,7 @@ TEST(PhTimelineEdits, ACurveDragMovesOneChannelsKey) {
 
 TEST(PhTimelineEdits, RemovingAPropertyTakesItOutOfEveryClip) {
   PhTimeline timeline = animatedTimeline();
-  auto tracks = timeline.getTracks();
+  auto tracks = timeline.tracks();
   tracks[0].clips.push_back(tracks[0].clips[0]);
   timeline.setTracks(tracks);
 

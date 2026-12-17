@@ -51,7 +51,7 @@ PhContainerNode *asSignalGroup(PhGraphNode *node) {
   auto *group = dynamic_cast<PhContainerNode *>(node);
   if (!group)
     return nullptr;
-  for (PhGraphPort *port : group->getAllPorts())
+  for (PhGraphPort *port : group->allPorts())
     if (isSignalPort(port))
       return group;
   return nullptr;
@@ -70,7 +70,7 @@ PhSignalRole roleOf(PhGraphNode *node) {
 // How many channels a folded group writes: one per output node inside it.
 int groupOutputChannels(PhContainerNode *group) {
   int outputs = 0;
-  for (PhGraphNode *node : group->container().getNodes())
+  for (PhGraphNode *node : group->container().nodes())
     if (roleOf(node) == PhSignalRole::DeviceOutput)
       ++outputs;
   return std::max(1, outputs);
@@ -97,7 +97,7 @@ std::unique_ptr<PhAudioProcessor> processorOf(PhGraphNode *node,
   PhSignalExpressionBuild folded = phCompileSignalExpressions(
       group->container(), setup.inputChannels, setup.outputChannels);
   if (!folded.error.empty()) {
-    error = std::format("\"{}\": {}", group->getName(), folded.error);
+    error = std::format("\"{}\": {}", group->name(), folded.error);
     return nullptr;
   }
   return std::make_unique<PhAudioExpressionProcessor>(
@@ -111,7 +111,7 @@ std::shared_ptr<const PhAudioParameters> parametersOf(PhGraphNode *node) {
 
 std::vector<PhGraphNode *> signalNodes(const PhGraphContainer &container) {
   std::vector<PhGraphNode *> nodes;
-  for (PhGraphNode *node : container.getNodes())
+  for (PhGraphNode *node : container.nodes())
     if (isSignalUnit(node))
       nodes.push_back(node);
   return nodes;
@@ -119,13 +119,13 @@ std::vector<PhGraphNode *> signalNodes(const PhGraphContainer &container) {
 
 std::vector<Link> signalLinks(const PhGraphContainer &container) {
   std::vector<Link> links;
-  for (PhGraphConnection *conn : container.getConnections()) {
+  for (PhGraphConnection *conn : container.connections()) {
     const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
     const PhGraphPort *to = conn ? conn->toPort() : nullptr;
     if (!isSignalPort(from) || !isSignalPort(to))
       continue;
-    PhGraphNode *fromNode = from->getNode();
-    PhGraphNode *toNode = to->getNode();
+    PhGraphNode *fromNode = from->node();
+    PhGraphNode *toNode = to->node();
     if (fromNode && toNode && fromNode != toNode && isSignalUnit(fromNode) &&
         isSignalUnit(toNode))
       links.push_back({fromNode, toNode});
@@ -141,7 +141,7 @@ uint64_t phSignalChainSignature(const PhGraphContainer &container) {
   // Document order is the container's own, and it is what the compile falls
   // back on, so it belongs in the signature rather than being sorted away.
   for (PhGraphNode *node : signalNodes(container)) {
-    seed = hashInto(seed, node->getId());
+    seed = hashInto(seed, node->id());
     seed = hashInto(seed, static_cast<uint64_t>(roleOf(node)));
     if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node))
       seed = hashInto(seed, signal->processorSignature());
@@ -150,13 +150,13 @@ uint64_t phSignalChainSignature(const PhGraphContainer &container) {
     if (auto *group = asSignalGroup(node))
       seed = hashInto(seed, phSignalChainSignature(group->container()));
   }
-  for (PhGraphConnection *conn : container.getConnections()) {
+  for (PhGraphConnection *conn : container.connections()) {
     const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
     const PhGraphPort *to = conn ? conn->toPort() : nullptr;
     if (!isSignalPort(from) || !isSignalPort(to))
       continue;
-    seed = hashInto(seed, from->getId());
-    seed = hashInto(seed, to->getId());
+    seed = hashInto(seed, from->id());
+    seed = hashInto(seed, to->id());
   }
   return seed;
 }

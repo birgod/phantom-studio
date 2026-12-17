@@ -141,11 +141,11 @@ public:
   void removeOutputsOfTargetType(const std::string &typeName);
   void clear();
   size_t outputCount() const;
-  std::vector<PhOutputInfo> getOutputs() const;
+  std::vector<PhOutputInfo> outputs() const;
 
   // Delivery statistics per output (see PhOutputStats), and starting them
   // over -- before a run whose numbers are wanted on their own.
-  std::vector<PhOutputStats> getOutputStats() const;
+  std::vector<PhOutputStats> outputStats() const;
   void resetOutputStats();
 
   // Reconcile the live outputs against the screens of every open output scene,

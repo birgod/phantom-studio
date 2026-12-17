@@ -35,7 +35,7 @@ enum class PhNodeFlag : uint32_t {
  *
  * Written once for every kind (PhNode3d, PhLayer, PhNode2d). A kind adds its
  * transform and what it alone does, and gets the typed half of this --
- * getParent() returning its own type, components of its own base -- from
+ * parent() returning its own type, components of its own base -- from
  * PhSceneNodeOf. What differs between kinds is asked through the protected
  * hooks.
  */
@@ -119,7 +119,7 @@ public:
   PhSceneNode *insertChildNode(std::unique_ptr<PhSceneNode> child,
                                size_t index = SIZE_MAX);
   PhSceneNode *childNode(size_t index) const;
-  size_t getChildCount() const;
+  size_t childCount() const;
   std::vector<PhSceneNode *> childNodes() const;
   // Moves this node, already in a tree, under `parent` at `index` (past the
   // end appends). Ownership stays in the tree, so a move within one scene
@@ -159,7 +159,7 @@ public:
   void removeComponent(PhComponent *component);
   std::shared_ptr<PhComponent> detachNodeComponent(PhComponent *component);
   std::shared_ptr<PhComponent> nodeComponentShared(size_t index) const;
-  size_t getComponentCount() const;
+  size_t componentCount() const;
   std::vector<PhComponent *> nodeComponents() const;
   PhComponent *findNodeComponent(const std::string &typeName) const;
   std::vector<PhComponent *>
@@ -196,13 +196,13 @@ public:
   bool isPropertyLocked(std::string_view name) const override;
 
   void setTag(const std::string &tag);
-  const std::string &getTag() const;
+  const std::string &tag() const;
   void setFlags(uint32_t flags);
-  uint32_t getFlags() const;
+  uint32_t flags() const;
   void setFlag(PhNodeFlag flag, bool enabled = true);
   bool hasFlag(PhNodeFlag flag) const;
 
-  PhScene *getScene() const;
+  PhScene *scene() const;
   void setScene(PhScene *scene);
 };
 
@@ -220,14 +220,14 @@ class PhSceneNodeOf : public PhSceneNode {
 public:
   using ComponentType = Component;
 
-  Self *getParent() const { return static_cast<Self *>(parentNode()); }
+  Self *parent() const { return static_cast<Self *>(parentNode()); }
   Self *getChild(size_t index) const {
     return static_cast<Self *>(childNode(index));
   }
-  std::vector<Self *> getChildren() const {
+  std::vector<Self *> children() const {
     std::vector<Self *> children;
-    children.reserve(getChildCount());
-    for (size_t i = 0; i < getChildCount(); ++i)
+    children.reserve(childCount());
+    for (size_t i = 0; i < childCount(); ++i)
       children.push_back(getChild(i));
     return children;
   }
@@ -292,9 +292,9 @@ public:
   std::shared_ptr<C> getComponentShared(size_t index) const {
     return std::static_pointer_cast<C>(nodeComponentShared(index));
   }
-  template <class C = Component> std::vector<C *> getAllComponents() const {
+  template <class C = Component> std::vector<C *> allComponents() const {
     std::vector<C *> components;
-    components.reserve(getComponentCount());
+    components.reserve(componentCount());
     for (auto *component : nodeComponents())
       components.push_back(static_cast<C *>(component));
     return components;
@@ -353,13 +353,13 @@ public:
   template <typename T> T *getComponentInChildren() const {
     if (auto *component = getComponent<T>())
       return component;
-    for (size_t i = 0; i < getChildCount(); ++i)
+    for (size_t i = 0; i < childCount(); ++i)
       if (auto *component = getChild(i)->template getComponentInChildren<T>())
         return component;
     return nullptr;
   }
   template <typename T> T *getComponentInParent() const {
-    for (Self *current = getParent(); current; current = current->getParent())
+    for (Self *current = parent(); current; current = current->parent())
       if (auto *component = current->template getComponent<T>())
         return component;
     return nullptr;

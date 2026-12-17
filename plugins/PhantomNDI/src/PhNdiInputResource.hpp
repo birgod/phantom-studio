@@ -31,10 +31,10 @@ public:
   // Empty means the first source found, which is what a single-sender setup
   // wants and what a fresh resource should do rather than nothing.
   void setSourceName(const std::string &name);
-  std::string getSourceName() const;
+  std::string sourceName() const;
 
   // Streams on the network, for the property panel's dropdown.
-  std::string getSourceListStr() const;
+  std::string sourceListStr() const;
 
   bool isReceiving() const;
   // Rises once per received frame; consumers compare it to know there is

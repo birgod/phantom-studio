@@ -21,19 +21,19 @@ TEST(PhWarp2dTest, ReflectionApplyLikeInspector) {
   auto *modeProp = ti->getProperty("warpMode");
   ASSERT_NE(modeProp, nullptr);
   modeProp->setValue(&comp, PhVariant(static_cast<int64_t>(PhWarpMode::Warp)));
-  EXPECT_EQ(comp.getWarpMode(), PhWarpMode::Warp);
+  EXPECT_EQ(comp.warpMode(), PhWarpMode::Warp);
 
   auto *interpProp = ti->getProperty("interpolation");
   ASSERT_NE(interpProp, nullptr);
   interpProp->setValue(
       &comp, PhVariant(static_cast<int64_t>(PhSplineInterpolation::Monotone)));
-  EXPECT_EQ(comp.getWarpInterpolation(), PhSplineInterpolation::Monotone);
+  EXPECT_EQ(comp.warpInterpolation(), PhSplineInterpolation::Monotone);
 
   auto *gridProp = ti->getProperty("grid");
   ASSERT_NE(gridProp, nullptr);
   gridProp->setValue(&comp, PhVariant(std::make_shared<PhVector2i>(5, 4)));
-  EXPECT_EQ(comp.getGrid().x(), 5);
-  EXPECT_EQ(comp.getGrid().y(), 4);
+  EXPECT_EQ(comp.grid().x(), 5);
+  EXPECT_EQ(comp.grid().y(), 4);
 }
 
 namespace {
@@ -145,11 +145,11 @@ TEST(PhWarp2dTest, ComponentFlatPropertiesAndSerialization) {
   comp.setWarpInterpolation(PhSplineInterpolation::Monotone);
   comp.setTessellation(10);
 
-  EXPECT_EQ(comp.getWarpMode(), PhWarpMode::Warp);
-  EXPECT_EQ(comp.getGrid().x(), 4);
-  EXPECT_EQ(comp.getGrid().y(), 3);
-  EXPECT_EQ(comp.getWarpInterpolation(), PhSplineInterpolation::Monotone);
-  EXPECT_EQ(comp.getTessellation(), 10);
+  EXPECT_EQ(comp.warpMode(), PhWarpMode::Warp);
+  EXPECT_EQ(comp.grid().x(), 4);
+  EXPECT_EQ(comp.grid().y(), 3);
+  EXPECT_EQ(comp.warpInterpolation(), PhSplineInterpolation::Monotone);
+  EXPECT_EQ(comp.tessellation(), 10);
 
   auto *ti = PhTypeRegistry::getType<PhWarpLayerComponent>();
   ASSERT_NE(ti, nullptr);
@@ -164,11 +164,11 @@ TEST(PhWarp2dTest, ComponentFlatPropertiesAndSerialization) {
   PhWarpLayerComponent dst;
   ASSERT_TRUE(PhSerializer::deserializeFromString(&dst, ti, toml,
                                                   PhSerializer::Format::TOML));
-  EXPECT_EQ(dst.getWarpMode(), PhWarpMode::Warp);
-  EXPECT_EQ(dst.getGrid().x(), 4);
-  EXPECT_EQ(dst.getGrid().y(), 3);
-  EXPECT_EQ(dst.getWarpInterpolation(), PhSplineInterpolation::Monotone);
-  EXPECT_EQ(dst.getTessellation(), 10);
+  EXPECT_EQ(dst.warpMode(), PhWarpMode::Warp);
+  EXPECT_EQ(dst.grid().x(), 4);
+  EXPECT_EQ(dst.grid().y(), 3);
+  EXPECT_EQ(dst.warpInterpolation(), PhSplineInterpolation::Monotone);
+  EXPECT_EQ(dst.tessellation(), 10);
 }
 
 // End-to-end reflection serialization: exercises the value-object container

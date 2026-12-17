@@ -39,9 +39,9 @@ PhEnumInfo &PhEnumInfo::operator=(PhEnumInfo &&) noexcept = default;
 PhEnumValueInfo::PhEnumValueInfo(std::string_view name, int64_t value)
     : _name(name), _value(value) {}
 
-const std::string &PhEnumValueInfo::getName() const { return _name; }
+const std::string &PhEnumValueInfo::name() const { return _name; }
 
-int64_t PhEnumValueInfo::getValue() const { return _value; }
+int64_t PhEnumValueInfo::value() const { return _value; }
 
 PhEnumValueInfo &PhEnumInfo::addValue(std::string_view name, int64_t value) {
   _impl->values.emplace_back(name, value);
@@ -63,7 +63,7 @@ std::string PhEnumInfo::toString(int64_t value) const {
 
   auto it = _impl->valueToIndex.find(value);
   if (it != _impl->valueToIndex.end()) {
-    return _impl->values[it->second].getName();
+    return _impl->values[it->second].name();
   }
   return std::to_string(value);
 }
@@ -107,7 +107,7 @@ bool PhEnumInfo::isValid(int64_t value) const {
   if (_impl->isFlags) {
     int64_t allFlags = 0;
     for (const auto &ev : _impl->values) {
-      allFlags |= ev.getValue();
+      allFlags |= ev.value();
     }
     return (value & ~allFlags) == 0;
   }
@@ -120,16 +120,14 @@ bool PhEnumInfo::isFlags() const { return _impl->isFlags; }
 void PhEnumInfo::setParentType(PhTypeInfo *parent) {
   _impl->parentType = parent;
 }
-PhTypeInfo *PhEnumInfo::getParentType() const { return _impl->parentType; }
+PhTypeInfo *PhEnumInfo::parentType() const { return _impl->parentType; }
 bool PhEnumInfo::isInnerEnum() const { return _impl->parentType != nullptr; }
 
-const std::string &PhEnumInfo::getName() const { return _impl->name; }
+const std::string &PhEnumInfo::name() const { return _impl->name; }
 
-const std::type_info &PhEnumInfo::getTypeInfo() const {
-  return *_impl->typeInfo;
-}
+const std::type_info &PhEnumInfo::typeInfo() const { return *_impl->typeInfo; }
 
-const std::type_info &PhEnumInfo::getUnderlyingTypeInfo() const {
+const std::type_info &PhEnumInfo::underlyingTypeInfo() const {
   return *_impl->underlyingTypeInfo;
 }
 
@@ -147,7 +145,7 @@ int64_t PhEnumInfo::fromVariant(const PhVariant &var) const {
   return var.toInteger();
 }
 
-const std::vector<PhEnumValueInfo> &PhEnumInfo::getValues() const {
+const std::vector<PhEnumValueInfo> &PhEnumInfo::values() const {
   return _impl->values;
 }
 
@@ -155,7 +153,7 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
   if (flags == 0) {
     auto it = valueToIndex.find(0);
     if (it != valueToIndex.end()) {
-      return values[it->second].getName();
+      return values[it->second].name();
     }
     return "0";
   }
@@ -164,8 +162,8 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
   std::vector<std::pair<std::string, int64_t>> sortedValues;
 
   for (const auto &ev : values) {
-    if (ev.getValue() != 0) {
-      sortedValues.push_back({ev.getName(), ev.getValue()});
+    if (ev.value() != 0) {
+      sortedValues.push_back({ev.name(), ev.value()});
     }
   }
   std::ranges::sort(sortedValues, [](const auto &a, const auto &b) {
@@ -187,7 +185,7 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
   if (remainingFlags == 0 && names.empty()) {
     auto it = valueToIndex.find(flags);
     if (it != valueToIndex.end()) {
-      return values[it->second].getName();
+      return values[it->second].name();
     }
   }
 

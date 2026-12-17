@@ -10,7 +10,7 @@ void PhSystemFontResource::setFamily(const std::string &family) {
   reloadFace();
 }
 
-const std::string &PhSystemFontResource::getFamily() const { return _family; }
+const std::string &PhSystemFontResource::family() const { return _family; }
 
 void PhSystemFontResource::setStyle(const std::string &style) {
   if (_style == style)
@@ -19,7 +19,7 @@ void PhSystemFontResource::setStyle(const std::string &style) {
   reloadFace();
 }
 
-const std::string &PhSystemFontResource::getStyle() const { return _style; }
+const std::string &PhSystemFontResource::style() const { return _style; }
 
 std::string PhSystemFontResource::familyOptions() const {
   std::string out;
@@ -56,10 +56,10 @@ PH_REGISTRATION {
       .base_class<PhFontResource>()
       .method("familyOptions", &PhSystemFontResource::familyOptions)
       .method("styleOptions", &PhSystemFontResource::styleOptions)
-      .property("family", &PhSystemFontResource::getFamily,
+      .property("family", &PhSystemFontResource::family,
                 &PhSystemFontResource::setFamily)
       .meta("options_method", "familyOptions")
-      .property("style", &PhSystemFontResource::getStyle,
+      .property("style", &PhSystemFontResource::style,
                 &PhSystemFontResource::setStyle)
       .meta("options_method", "styleOptions");
 }

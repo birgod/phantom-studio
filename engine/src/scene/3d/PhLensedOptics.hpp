@@ -20,16 +20,16 @@ class PhLensResource;
 // Used from the thread that owns the component.
 class PH_API PhLensedOptics {
 public:
-  PhRef<PhLensResource> getLens() const { return _lens; }
+  PhRef<PhLensResource> lens() const { return _lens; }
   void setLens(PhRef<PhLensResource> lens);
   // An orthographic component has no lens to look through.
   bool hasLens() const;
 
-  float getZoom() const { return _zoom; }
+  float zoom() const { return _zoom; }
   void setZoom(float zoom) { _zoom = zoom; }
-  float getFocus() const { return _focus; }
+  float focus() const { return _focus; }
   void setFocus(float focus) { _focus = focus; }
-  float getIris() const { return _iris; }
+  float iris() const { return _iris; }
   void setIris(float iris) { _iris = iris; }
 
   // Rings something is moving (a tracked lens), read in place of the ones above

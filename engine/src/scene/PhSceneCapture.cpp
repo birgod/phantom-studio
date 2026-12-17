@@ -57,7 +57,7 @@ std::shared_ptr<PhImage> copyOf(const PhImage *frame) {
 }
 
 void setEye(PhSceneCaptureResult &result, const PhNode3d &node) {
-  const PhMatrix4f world = node.getWorldMatrix();
+  const PhMatrix4f world = node.worldMatrix();
   result.position = PhVector3f(world(0, 3), world(1, 3), world(2, 3));
   result.forward =
       PhVector3f(world(0, 2), world(1, 2), world(2, 2)).normalized();
@@ -112,7 +112,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
       }
     }
     if (!camera)
-      camera = scene.getRuntimeCamera();
+      camera = scene.runtimeCamera();
     if (!camera) {
       result.error = "no editor view or scene camera to look through";
       return result;
@@ -129,25 +129,25 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
     auto eye = std::make_shared<PhCameraComponent3d>();
     rig->addComponent(eye);
     if (projector) {
-      if (!projector->getNode()) {
+      if (!projector->node()) {
         result.error = "the projector is not on a node";
         return result;
       }
       projector->aimEye(*rig, *eye);
-      aspect = eye->getAspectRatio();
+      aspect = eye->aspectRatio();
     } else {
       rig->transform().setPosition(request.position);
       rig->transform().lookAt(request.target);
-      aspect = eye->getAspectRatio(); // the default resolution's, 16:9
+      aspect = eye->aspectRatio(); // the default resolution's, 16:9
       eye->setPerspective(request.fieldOfView, 0.01f, 1000.0f);
     }
     camera = eye.get();
   }
 
   if (panoramic)
-    aspect = phEnvLayoutAspect(panoramic->getLayout());
+    aspect = phEnvLayoutAspect(panoramic->layout());
   else if (!(aspect > 0.0f))
-    aspect = camera->getAspectRatio();
+    aspect = camera->aspectRatio();
   const auto [width, height] = sizeFor(aspect, request.size);
 
   PhScene3dRenderer renderer;
@@ -172,21 +172,20 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
     return result;
   }
 
-  const PhNode3d *eyeNode =
-      panoramic ? panoramic->getNode() : camera->getNode();
+  const PhNode3d *eyeNode = panoramic ? panoramic->node() : camera->node();
   if (eyeNode)
     setEye(result, *eyeNode);
   result.source = source;
   if (panoramic) {
     result.projection = "panoramic";
   } else {
-    const bool ortho = camera->getProjectionType() ==
+    const bool ortho = camera->projectionType() ==
                        PhCameraComponent3d::ProjectionType::Orthographic;
     result.projection = ortho ? "orthographic" : "perspective";
-    result.fieldOfView = camera->getFieldOfView();
+    result.fieldOfView = camera->fieldOfView();
     result.aspect = aspect;
-    result.lensShift = camera->getLensShift();
-    result.pixelAspect = camera->getPixelAspect();
+    result.lensShift = camera->lensShift();
+    result.pixelAspect = camera->pixelAspect();
   }
   return result;
 }
@@ -195,11 +194,11 @@ PhSceneCaptureResult captureCanvas(PhSceneComposite &scene, PhLayer &node) {
   PhSceneCaptureResult result;
   auto *canvas = node.getComponent<PhCanvasLayerComponent>();
   if (!canvas) {
-    result.error = node.getId() + " is not a canvas";
+    result.error = node.id() + " is not a canvas";
     return result;
   }
-  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  PhGpuDevice *device = gpu ? gpu->getDevice() : nullptr;
+  auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
+  PhGpuDevice *device = gpu ? gpu->device() : nullptr;
   if (!device) {
     result.error = "no GPU device";
     return result;
@@ -243,8 +242,8 @@ PhSceneCaptureResult captureCanvas(PhSceneComposite &scene, PhLayer &node) {
     return result;
   }
   result.image = std::move(image);
-  result.source = node.getId();
-  result.canvas = node.getName();
+  result.source = node.id();
+  result.canvas = node.name();
   return result;
 }
 
@@ -280,11 +279,11 @@ PhSceneCaptureResult capture2d(PhSceneComposite &scene,
     ortho(1, 3) = -2.0f * center.y() / region.height();
     view = ortho;
   } else {
-    const float zoom = std::max(scene.getViewZoom(), 1e-6f);
-    const float w = std::max(scene.getViewportWidth(), 1) / zoom;
-    const float h = std::max(scene.getViewportHeight(), 1) / zoom;
-    const float cx = -scene.getViewOffsetX() / zoom;
-    const float cy = scene.getViewOffsetY() / zoom;
+    const float zoom = std::max(scene.viewZoom(), 1e-6f);
+    const float w = std::max(scene.viewportWidth(), 1) / zoom;
+    const float h = std::max(scene.viewportHeight(), 1) / zoom;
+    const float cx = -scene.viewOffsetX() / zoom;
+    const float cy = scene.viewOffsetY() / zoom;
     region = PhRectf(cx - w * 0.5f, cy - h * 0.5f, w, h);
   }
 
@@ -292,7 +291,7 @@ PhSceneCaptureResult capture2d(PhSceneComposite &scene,
       sizeFor(region.width() / region.height(), request.size);
   PhSceneCompositeRenderer renderer;
   renderer.setSize(width, height);
-  renderer.setClearColor(scene.getClearColor());
+  renderer.setClearColor(scene.clearColor());
   renderer.setPipelinedReadback(false);
   renderer.setView(view);
   renderer.setEditorOverlays(request.overlays);
@@ -344,7 +343,7 @@ PhSceneCaptureResult captureScene2d(PhScene2d &scene,
     }
     // What it sees, as a world rectangle: its picture's corners (around them,
     // for a camera turned on its node).
-    const PhVector2i resolution = camera->getResolution();
+    const PhVector2i resolution = camera->resolution();
     const PhVector2f a = camera->pixelToWorld({0.0f, 0.0f});
     const PhVector2f b =
         camera->pixelToWorld({static_cast<float>(resolution.x()),
@@ -365,8 +364,8 @@ PhSceneCaptureResult captureScene2d(PhScene2d &scene,
   const bool regionAsked = !request.region.isEmpty();
   PhRectf region = request.region;
   if (!regionAsked) {
-    const float width = static_cast<float>(scene.getViewportWidth());
-    const float height = static_cast<float>(scene.getViewportHeight());
+    const float width = static_cast<float>(scene.viewportWidth());
+    const float height = static_cast<float>(scene.viewportHeight());
     const PhVector2f lo = scene.viewportToWorld(0.0f, height);
     const PhVector2f hi = scene.viewportToWorld(width, 0.0f);
     region = PhRectf(lo, hi - lo);

@@ -28,7 +28,7 @@ namespace {
 using namespace phVrmTest;
 
 Eigen::Vector3f worldAt(const PhNode3d &node) {
-  return Eigen::Vector3f(node.getWorldMatrix().toEigen().col(3).head<3>());
+  return Eigen::Vector3f(node.worldMatrix().toEigen().col(3).head<3>());
 }
 
 void step(PhVrmSpringBoneComponent3d &springs, double dt) {
@@ -62,10 +62,9 @@ TEST(PhVrmSpringPhysics, SwaysTheHairOnItsBonesAndOffTheCollider) {
       worldAt(*avatar->findByPath(head)) + Eigen::Vector3f(0, -0.15f, -0.3f);
 
   step(*springs, 0.0);
-  EXPECT_NE(
-      springs->getStatus().message.find(std::string("by ") + PH_VRM_BACKEND),
-      std::string::npos)
-      << springs->getStatus().message;
+  EXPECT_NE(springs->status().message.find(std::string("by ") + PH_VRM_BACKEND),
+            std::string::npos)
+      << springs->status().message;
   EXPECT_LT((worldAt(*tip) - tipAtRest).norm(), 1e-4f) << "built at rest";
   float deepest = 0.0f;
   for (int i = 0; i < 240; ++i) {
@@ -82,7 +81,7 @@ TEST(PhVrmSpringPhysics, SwaysTheHairOnItsBonesAndOffTheCollider) {
   // A backend there is not: VRM's own, and it says so.
   springs->setSolver("no such backend");
   step(*springs, 1.0 / 60.0);
-  EXPECT_EQ(springs->getStatus().severity, PhSeverity::Warning);
+  EXPECT_EQ(springs->status().severity, PhSeverity::Warning);
   world.unloadNode();
   fs::remove(path);
 }
@@ -124,18 +123,16 @@ TEST(PhVrmSpringPhysics, SwaysRealAvatars) {
                                std::chrono::steady_clock::now() - started)
                                .count() /
                            120.0;
-    EXPECT_EQ(springs->getStatus().severity, PhSeverity::Ok)
-        << springs->getStatus().message;
+    EXPECT_EQ(springs->status().severity, PhSeverity::Ok)
+        << springs->status().message;
     std::function<void(PhNode3d &)> finite = [&](PhNode3d &node) {
-      ASSERT_TRUE(node.getWorldMatrix().toEigen().allFinite())
-          << node.getName();
-      for (auto *child : node.getChildren())
+      ASSERT_TRUE(node.worldMatrix().toEigen().allFinite()) << node.name();
+      for (auto *child : node.children())
         finite(*child);
     };
     finite(*avatar);
-    std::cout << container.getVrm()->meta.name << ": "
-              << springs->getStatus().message << " " << perStep
-              << " ms a step\n";
+    std::cout << container.vrm()->meta.name << ": " << springs->status().message
+              << " " << perStep << " ms a step\n";
     world.unloadNode();
   }
 }

@@ -41,7 +41,7 @@ struct PhCountingLineComponent2d::Impl {
   int lastId = -1;
   std::string lastLabel;
   std::string lastEvent;
-  // The last counted crossings, a line each (getRecentCrossings).
+  // The last counted crossings, a line each (recentCrossings).
   std::deque<std::string> recent;
   std::string recentText;
 
@@ -60,7 +60,7 @@ PhCountingLineComponent2d::PhCountingLineComponent2d()
 
 PhCountingLineComponent2d::~PhCountingLineComponent2d() = default;
 
-float PhCountingLineComponent2d::getLength() const { return _impl->length; }
+float PhCountingLineComponent2d::length() const { return _impl->length; }
 void PhCountingLineComponent2d::setLength(float length) {
   length = std::max(length, 0.0f);
   if (_impl->length == length)
@@ -80,17 +80,15 @@ void PhCountingLineComponent2d::setLength(float length) {
     _impl->options.member = value;                                             \
     notifyPropertyChanged(name);                                               \
   }
-PH_LINE_FIELD(float, getAnchor, setAnchor, anchor, "anchor",
+PH_LINE_FIELD(float, anchor, setAnchor, anchor, "anchor",
               std::clamp(value, 0.0f, 1.0f))
-PH_LINE_FIELD(float, getMargin, setMargin, margin, "margin",
-              std::max(value, 0.0f))
-PH_LINE_FIELD(int, getMinHits, setMinHits, minHits, "minHits",
-              std::max(value, 1))
-PH_LINE_FIELD(float, getMinShare, setMinShare, minShare, "minShare",
+PH_LINE_FIELD(float, margin, setMargin, margin, "margin", std::max(value, 0.0f))
+PH_LINE_FIELD(int, minHits, setMinHits, minHits, "minHits", std::max(value, 1))
+PH_LINE_FIELD(float, minShare, setMinShare, minShare, "minShare",
               std::clamp(value, 0.0f, 1.0f))
 #undef PH_LINE_FIELD
 
-const std::string &PhCountingLineComponent2d::getClasses() const {
+const std::string &PhCountingLineComponent2d::classes() const {
   return _impl->options.classes;
 }
 void PhCountingLineComponent2d::setClasses(const std::string &classes) {
@@ -99,7 +97,7 @@ void PhCountingLineComponent2d::setClasses(const std::string &classes) {
   _impl->options.classes = classes;
   notifyPropertyChanged("classes");
 }
-const std::string &PhCountingLineComponent2d::getForwardName() const {
+const std::string &PhCountingLineComponent2d::forwardName() const {
   return _impl->forwardName;
 }
 void PhCountingLineComponent2d::setForwardName(const std::string &name) {
@@ -108,7 +106,7 @@ void PhCountingLineComponent2d::setForwardName(const std::string &name) {
   _impl->forwardName = name;
   notifyPropertyChanged("forwardName");
 }
-const std::string &PhCountingLineComponent2d::getBackwardName() const {
+const std::string &PhCountingLineComponent2d::backwardName() const {
   return _impl->backwardName;
 }
 void PhCountingLineComponent2d::setBackwardName(const std::string &name) {
@@ -118,25 +116,25 @@ void PhCountingLineComponent2d::setBackwardName(const std::string &name) {
   notifyPropertyChanged("backwardName");
 }
 
-int PhCountingLineComponent2d::getForwardCount() const {
+int PhCountingLineComponent2d::forwardCount() const {
   return _impl->counter.forwardCount();
 }
-int PhCountingLineComponent2d::getBackwardCount() const {
+int PhCountingLineComponent2d::backwardCount() const {
   return _impl->counter.backwardCount();
 }
-int PhCountingLineComponent2d::getNet() const {
-  return getForwardCount() - getBackwardCount();
+int PhCountingLineComponent2d::net() const {
+  return forwardCount() - backwardCount();
 }
-int PhCountingLineComponent2d::getCrossings() const { return _impl->crossings; }
-int PhCountingLineComponent2d::getLastId() const { return _impl->lastId; }
-const std::string &PhCountingLineComponent2d::getLastLabel() const {
+int PhCountingLineComponent2d::crossings() const { return _impl->crossings; }
+int PhCountingLineComponent2d::lastId() const { return _impl->lastId; }
+const std::string &PhCountingLineComponent2d::lastLabel() const {
   return _impl->lastLabel;
 }
-const std::string &PhCountingLineComponent2d::getLastEvent() const {
+const std::string &PhCountingLineComponent2d::lastEvent() const {
   return _impl->lastEvent;
 }
 
-std::string PhCountingLineComponent2d::getSummary() const {
+std::string PhCountingLineComponent2d::summary() const {
   std::string summary;
   for (const auto &[label, counts] : _impl->counter.tally()) {
     if (!summary.empty())
@@ -148,7 +146,7 @@ std::string PhCountingLineComponent2d::getSummary() const {
   return summary;
 }
 
-const std::string &PhCountingLineComponent2d::getRecentCrossings() const {
+const std::string &PhCountingLineComponent2d::recentCrossings() const {
   return _impl->recentText;
 }
 
@@ -172,7 +170,7 @@ void PhCountingLineComponent2d::resetCounts() {
 }
 
 PhDetectionTrackerComponent2d *PhCountingLineComponent2d::tracker() const {
-  for (PhNode2d *node = getNode(); node; node = node->getParent())
+  for (PhNode2d *node = this->node(); node; node = node->parent())
     if (auto *found =
             node->getEnabledComponent<PhDetectionTrackerComponent2d>())
       return found;
@@ -180,12 +178,12 @@ PhDetectionTrackerComponent2d *PhCountingLineComponent2d::tracker() const {
 }
 
 std::pair<PhVector2f, PhVector2f> PhCountingLineComponent2d::pixelLine() const {
-  auto *node = getNode();
+  auto *node = this->node();
   auto *follows = tracker();
   auto *detector = follows ? follows->detector() : nullptr;
   if (!node || !detector)
     return {PhVector2f(0.0f, 0.0f), PhVector2f(0.0f, 0.0f)};
-  const PhMatrix4f world = node->getWorldMatrix();
+  const PhMatrix4f world = node->worldMatrix();
   const float half = 0.5f * _impl->length;
   const PhVector2f a =
       detector->worldToPixel(transformed(world, PhVector2f(-half, 0.0f)));
@@ -211,7 +209,7 @@ void PhCountingLineComponent2d::onUpdateContent() {
   auto *follows = tracker();
   if (!follows)
     return;
-  const int steps = follows->getSteps();
+  const int steps = follows->steps();
   if (steps == _impl->seenSteps)
     return;
   _impl->seenSteps = steps;
@@ -251,10 +249,10 @@ std::optional<PhRectf> PhCountingLineComponent2d::localBounds() const {
 }
 
 void PhCountingLineComponent2d::drawGizmo(const PhGizmo2dContext &context) {
-  auto *node = getNode();
+  auto *node = this->node();
   if (!node)
     return;
-  const PhMatrix4f world = node->getWorldMatrix();
+  const PhMatrix4f world = node->worldMatrix();
   const float half = 0.5f * _impl->length;
   const PhVector2f a = transformed(world, PhVector2f(-half, 0.0f));
   const PhVector2f b = transformed(world, PhVector2f(half, 0.0f));
@@ -305,13 +303,13 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Counts the tracks of the Detection Tracker on this node or "
                  "above it that cross its node's x axis, each way, by class")
-      .property("length", &PhCountingLineComponent2d::getLength,
+      .property("length", &PhCountingLineComponent2d::length,
                 &PhCountingLineComponent2d::setLength)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "How long the line is, about the node's origin along its x "
             "(world units, before the node's scale)")
-      .property("anchor", &PhCountingLineComponent2d::getAnchor,
+      .property("anchor", &PhCountingLineComponent2d::anchor,
                 &PhCountingLineComponent2d::setAnchor)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -319,18 +317,18 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where down its box a track is: 0 its top, 0.5 its middle, 1 its "
             "bottom (where a vehicle meets the road)")
-      .property("margin", &PhCountingLineComponent2d::getMargin,
+      .property("margin", &PhCountingLineComponent2d::margin,
                 &PhCountingLineComponent2d::setMargin)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "The picture's pixels either side of the line that are neither "
             "side: a track has to be past them to have crossed")
-      .property("minHits", &PhCountingLineComponent2d::getMinHits,
+      .property("minHits", &PhCountingLineComponent2d::minHits,
                 &PhCountingLineComponent2d::setMinHits)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "Detections a track needs before its crossing counts")
-      .property("minShare", &PhCountingLineComponent2d::getMinShare,
+      .property("minShare", &PhCountingLineComponent2d::minShare,
                 &PhCountingLineComponent2d::setMinShare)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -339,43 +337,43 @@ PH_REGISTRATION {
             "The share of what a track was found as (by score) one group "
             "has to hold for it to count: a trailer found now as a car, now "
             "as a boat does not")
-      .property("classes", &PhCountingLineComponent2d::getClasses,
+      .property("classes", &PhCountingLineComponent2d::classes,
                 &PhCountingLineComponent2d::setClasses)
       .meta(PhMeta::Description,
             "What counts, in groups: comma-separated, the classes of a group "
             "joined by '/' (\"car/truck/bus, motorcycle\"). Empty counts all; "
             "the rest are in the summary all the same")
-      .property("forwardName", &PhCountingLineComponent2d::getForwardName,
+      .property("forwardName", &PhCountingLineComponent2d::forwardName,
                 &PhCountingLineComponent2d::setForwardName)
       .meta(PhMeta::Description,
             "What Last Event says for a crossing the arrow's way")
-      .property("backwardName", &PhCountingLineComponent2d::getBackwardName,
+      .property("backwardName", &PhCountingLineComponent2d::backwardName,
                 &PhCountingLineComponent2d::setBackwardName)
       .meta(PhMeta::Description,
             "What Last Event says for a crossing against the arrow")
       .readonly_property("forwardCount",
-                         &PhCountingLineComponent2d::getForwardCount)
+                         &PhCountingLineComponent2d::forwardCount)
       .meta(PhMeta::Transient, true)
       .readonly_property("backwardCount",
-                         &PhCountingLineComponent2d::getBackwardCount)
+                         &PhCountingLineComponent2d::backwardCount)
       .meta(PhMeta::Transient, true)
-      .readonly_property("net", &PhCountingLineComponent2d::getNet)
+      .readonly_property("net", &PhCountingLineComponent2d::net)
       .meta(PhMeta::Transient, true)
-      .readonly_property("crossings", &PhCountingLineComponent2d::getCrossings)
+      .readonly_property("crossings", &PhCountingLineComponent2d::crossings)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Counted crossings either way: one more for each, with Last Id, "
             "Last Label and Last Event saying what it was")
-      .readonly_property("lastId", &PhCountingLineComponent2d::getLastId)
+      .readonly_property("lastId", &PhCountingLineComponent2d::lastId)
       .meta(PhMeta::Transient, true)
-      .readonly_property("lastLabel", &PhCountingLineComponent2d::getLastLabel)
+      .readonly_property("lastLabel", &PhCountingLineComponent2d::lastLabel)
       .meta(PhMeta::Transient, true)
-      .readonly_property("lastEvent", &PhCountingLineComponent2d::getLastEvent)
+      .readonly_property("lastEvent", &PhCountingLineComponent2d::lastEvent)
       .meta(PhMeta::Transient, true)
-      .readonly_property("summary", &PhCountingLineComponent2d::getSummary)
+      .readonly_property("summary", &PhCountingLineComponent2d::summary)
       .meta(PhMeta::Transient, true)
       .readonly_property("recentCrossings",
-                         &PhCountingLineComponent2d::getRecentCrossings)
+                         &PhCountingLineComponent2d::recentCrossings)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,

@@ -39,14 +39,14 @@ namespace fs = std::filesystem;
 class PhSceneAssetTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    if (!PhEngine::getInstance().initialize())
+    if (!PhEngine::instance().initialize())
       FAIL() << "Failed to initialize PhEngine";
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-    scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    assets = PhEngine::instance().findSubsystem<PhAssetServer>();
+    scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     ASSERT_NE(assets, nullptr);
     ASSERT_NE(scenes, nullptr);
     oldAssetsRoot = PhFilePath::assetsRoot();
@@ -67,7 +67,7 @@ protected:
   std::string sceneName(const std::string &sceneId) const {
     std::string name;
     scenes->getRuntimeForSceneId(sceneId)->runTaskSync(
-        [&](PhScene &scene) { name = scene.getName(); });
+        [&](PhScene &scene) { name = scene.name(); });
     return name;
   }
 
@@ -161,7 +161,7 @@ TEST_F(PhSceneAssetTest, AnOpenSceneFollowsItsAssetAndFreesTheOldPath) {
 TEST_F(PhSceneAssetTest, AnyPathToTheAssetFindsItsOpenScene) {
   const std::string path = PhFilePath::toUtf8(root / "assets" / "Stage.asset");
   ASSERT_TRUE(assets->createAsset("Scene3d", path));
-  const size_t before = scenes->getSceneCount();
+  const size_t before = scenes->sceneCount();
   const std::string sceneId = scenes->openSceneAsset(path);
   ASSERT_FALSE(sceneId.empty());
 
@@ -174,7 +174,7 @@ TEST_F(PhSceneAssetTest, AnyPathToTheAssetFindsItsOpenScene) {
         << other << " opened a second copy";
     EXPECT_TRUE(scenes->saveSceneAsset(other)) << other;
   }
-  EXPECT_EQ(scenes->getSceneCount(), before + 1);
+  EXPECT_EQ(scenes->sceneCount(), before + 1);
   EXPECT_FALSE(read(root / "assets" / "Stage.scene").empty());
 
   EXPECT_TRUE(scenes->getSceneId("assets://Other.asset").empty());
@@ -194,11 +194,11 @@ TEST_F(PhSceneAssetTest, AnAssetThatIsNotASceneOpensNothing) {
 // opened, a scene of every kind is made, saved, closed and opened again, and
 // the project is saved -- every file saying which format it was written in.
 TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   const std::string project = PhFilePath::toUtf8(root / "phantom.toml");
   ASSERT_TRUE(PhProject::create(PhFilePath::toUtf8(root), "Smoke"));
   ASSERT_NE(engine.openProject(project), nullptr);
-  EXPECT_EQ(engine.getProject()->getName(), "Smoke");
+  EXPECT_EQ(engine.project()->name(), "Smoke");
 
   // Whatever the format (a graph scene is TOML, the others YAML).
   const auto versioned = [](const fs::path &path) {
@@ -215,7 +215,7 @@ TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
     ASSERT_TRUE(assets->createAsset(type, path)) << type;
     // The new file is its type's own, readable before anything has saved it.
     auto fresh = std::static_pointer_cast<PhScene>(
-        PhTypeRegistry::getTypeByName(type)->create().getObjectRef());
+        PhTypeRegistry::getTypeByName(type)->create().objectRef());
     EXPECT_TRUE(fresh->loadFromFile(
         PhFilePath::toUtf8(fs::path(asset).replace_extension(".scene"))))
         << type;
@@ -241,10 +241,10 @@ TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
     EXPECT_TRUE(versioned(fs::path(asset).replace_extension(".scene"))) << type;
   }
 
-  ASSERT_TRUE(engine.getProject()->save());
+  ASSERT_TRUE(engine.project()->save());
   EXPECT_TRUE(versioned(root / "phantom.toml"));
   ASSERT_NE(engine.openProject(project), nullptr);
-  EXPECT_EQ(engine.getProject()->getName(), "Smoke");
+  EXPECT_EQ(engine.project()->name(), "Smoke");
 }
 
 // Whether a scene is unsaved is asked of the scene -- would saving it write
@@ -269,9 +269,8 @@ TEST_F(PhSceneAssetTest, ASceneIsUnsavedOnlyWhileItHoldsWhatItsFileDoesNot) {
     ASSERT_NE(original, PhFrameRate::Fps_30) << type;
     setFrameRate(PhFrameRate::Fps_30);
     EXPECT_TRUE(scenes->isSceneModified(path)) << type;
-    EXPECT_EQ(scenes->getModifiedScenes(), std::vector<std::string>{path})
-        << type;
-    EXPECT_TRUE(scenes->getSceneInfos().front().modified) << type;
+    EXPECT_EQ(scenes->modifiedScenes(), std::vector<std::string>{path}) << type;
+    EXPECT_TRUE(scenes->sceneInfos().front().modified) << type;
 
     setFrameRate(original);
     EXPECT_FALSE(scenes->isSceneModified(path)) << type << ": put back";
@@ -302,7 +301,7 @@ TEST_F(PhSceneAssetTest, ANodeAddedAndRemovedLeavesTheSceneSaved) {
   });
   EXPECT_TRUE(scenes->isSceneModified(path));
   runtime->runTaskSync([&](PhScene &scene) {
-    auto *root3d = static_cast<PhScene3d &>(scene).getRootNode();
+    auto *root3d = static_cast<PhScene3d &>(scene).rootNode();
     root3d->takeChild(node);
   });
   EXPECT_FALSE(scenes->isSceneModified(path));
@@ -359,7 +358,7 @@ TEST_F(PhSceneAssetTest, WhoeverListensIsToldWhenASceneComesToNeedSaving) {
 // own, and playing if it was saved playing. A scene that does not open is
 // left out, not fatal.
 TEST_F(PhSceneAssetTest, TheLaunchScenesRunAsTheyWereSaved) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   const std::string project = PhFilePath::toUtf8(root / "phantom.toml");
   ASSERT_TRUE(PhProject::create(PhFilePath::toUtf8(root), "Show"));
   ASSERT_NE(engine.openProject(project), nullptr);
@@ -421,7 +420,7 @@ TEST_F(PhSceneAssetTest, WhatASceneNamesIsReadAheadOfOpeningIt) {
         << "\n# " << pictureId << "\n";
   }
 
-  auto &resources = PhEngine::getInstance().getSubsystem<PhResourceServer>();
+  auto &resources = PhEngine::instance().getSubsystem<PhResourceServer>();
   resources.destroy(pictureId);
   scenes->preloadScenes({path}).wait();
   auto read = resources.getById(pictureId);
@@ -440,7 +439,7 @@ TEST_F(PhSceneAssetTest, WhatASceneNamesIsReadAheadOfOpeningIt) {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (!heard && std::chrono::steady_clock::now() < deadline) {
-    PhEngine::getInstance().update();
+    PhEngine::instance().update();
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   scenes->opened().disconnect(listening);

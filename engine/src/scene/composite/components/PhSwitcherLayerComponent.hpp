@@ -38,19 +38,19 @@ public:
   // Which child is shown, counting from the top of the outliner. Outside the
   // children, none is.
   void setIndex(int index);
-  int getIndex() const;
+  int index() const;
 
   void setTransition(PhTransition transition);
-  PhTransition getTransition() const;
+  PhTransition transition() const;
   void setDuration(double seconds);
-  double getDuration() const;
+  double duration() const;
   void setEasing(PhTweenEasing easing);
-  PhTweenEasing getEasing() const;
+  PhTweenEasing easing() const;
 
   // Whether a child starts over when it is chosen, or carries on from where it
   // was when it was last put away.
   void setRestartOnSelect(bool restart);
-  bool getRestartOnSelect() const;
+  bool restartOnSelect() const;
 
   bool isTransitioning() const;
   double progress() const; // 0..1 through the transition, before easing

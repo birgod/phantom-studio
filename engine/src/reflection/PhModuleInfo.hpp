@@ -30,22 +30,22 @@ public:
   PhModuleInfo &operator=(const PhModuleInfo &) = delete;
 
   // Fully qualified, dot separated. Empty for the root module.
-  const std::string &getName() const;
+  const std::string &name() const;
   // Last dot-separated segment; empty for the root module.
-  const std::string &getShortName() const;
+  const std::string &shortName() const;
 
-  PhModuleInfo *getParent() const;
+  PhModuleInfo *parent() const;
   void setParent(PhModuleInfo *parent);
   void addSubmodule(PhModuleInfo *module);
-  const std::vector<PhModuleInfo *> &getSubmodules() const;
+  const std::vector<PhModuleInfo *> &submodules() const;
 
   void addConstant(PhConstantInfo &&constant);
   PhConstantInfo *getConstant(std::string_view name) const;
-  const std::vector<PhConstantInfo> &getConstants() const;
+  const std::vector<PhConstantInfo> &constants() const;
 
   void addFunction(PhMethodInfo &&function);
   PhMethodInfo *getFunction(std::string_view name) const;
-  const std::vector<PhMethodInfo> &getFunctions() const;
+  const std::vector<PhMethodInfo> &functions() const;
 
   // Types declared to belong here. The module does not own them (the type
   // registry does), but it does set their owning-module back-pointer, so this
@@ -53,7 +53,7 @@ public:
   void addType(PhTypeInfo *type);
   // The reverse, for a module whose code is going away (a plugin unloading).
   void removeType(PhTypeInfo *type);
-  const std::vector<PhTypeInfo *> &getTypes() const;
+  const std::vector<PhTypeInfo *> &types() const;
 
 private:
   struct Impl;

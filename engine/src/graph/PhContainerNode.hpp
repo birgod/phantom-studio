@@ -37,7 +37,7 @@ public:
   explicit PhContainerNode(const std::string &name);
   ~PhContainerNode() override;
 
-  // Propagate the owning graph to descendants (getGraph() is the root scene
+  // Propagate the owning graph to descendants (graph() is the root scene
   // for nodes at any depth).
   void setGraph(PhGraph *graph) override;
 

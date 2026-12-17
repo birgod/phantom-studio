@@ -25,12 +25,12 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
 
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
@@ -495,14 +495,14 @@ TEST_F(PhantomAJANTV2Test, HdmiInputReachesMediaPlayerLayer) {
   for (int attempt = 0; attempt < 120 && !image; ++attempt) {
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
     player.onUpdateContent();
-    image = player.texture()->acquireImage();
+    image = player.providedTexture()->acquireImage();
   }
   ASSERT_NE(image, nullptr) << "MediaPlayerLayer did not accept the HDMI frame";
   EXPECT_TRUE(image->isValid());
   EXPECT_EQ(image->format(), PhPixelFormat::BGRA8);
   EXPECT_GT(image->width(), 0);
   EXPECT_GT(image->height(), 0);
-  EXPECT_TRUE(player.texture()->isGpuReady());
+  EXPECT_TRUE(player.providedTexture()->isGpuReady());
 
   player.unloadNode();
   capture->close();

@@ -15,7 +15,7 @@
 struct PH_API PhAudioOutputBinding {
   // The output's name, as the project declares it.
   std::string output;
-  // A device id from PhAudioServer::getDevices(). Empty leaves the output
+  // A device id from PhAudioServer::devices(). Empty leaves the output
   // unpatched on this machine: it is not opened, and nothing is sent to it.
   std::string device;
 
@@ -46,7 +46,7 @@ struct PH_API PhAudioOutputInfo {
 struct PH_API PhAudioInputBinding {
   // The input: its microphone asset's id.
   std::string input;
-  // A device id from PhAudioServer::getDevices(). Empty is the default
+  // A device id from PhAudioServer::devices(). Empty is the default
   // recording device.
   std::string device;
 

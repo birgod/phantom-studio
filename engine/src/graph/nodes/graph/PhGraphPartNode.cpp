@@ -27,7 +27,7 @@ namespace {
 constexpr const char *kDefaultName = "Graph";
 
 PhGraphLibrary *library() {
-  auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
+  auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
   return runs ? &runs->library() : nullptr;
 }
 
@@ -69,7 +69,7 @@ PhGraphPartNode::PhGraphPartNode()
 }
 
 PhGraphPartNode::~PhGraphPartNode() {
-  if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>())
+  if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>())
     runs->setInstance(*this, {}, {}, {});
 }
 
@@ -90,10 +90,10 @@ void PhGraphPartNode::setAsset(const std::string &graph) {
   const std::string former = std::exchange(_impl->asset, id);
   _impl->built = false;
   // Out of a graph it is being read from a file, which says its name.
-  if (auto *known = getGraph() ? library() : nullptr)
-    setName(known->nameFor(getName(), kDefaultName, former, id));
-  if (getGraph())
-    getGraph()->refreshParts();
+  if (auto *known = this->graph() ? library() : nullptr)
+    setName(known->nameFor(name(), kDefaultName, former, id));
+  if (this->graph())
+    this->graph()->refreshParts();
   notifyPropertyChanged("graph");
 }
 
@@ -104,8 +104,8 @@ void PhGraphPartNode::setMode(PhGraphMode mode) {
     return;
   _impl->mode = mode;
   _impl->built = false;
-  if (getGraph())
-    getGraph()->refreshParts();
+  if (graph())
+    graph()->refreshParts();
   notifyPropertyChanged("mode");
 }
 
@@ -152,7 +152,7 @@ void PhGraphPartNode::readPins() {
 bool PhGraphPartNode::refresh() {
   auto *graphs = library();
   // One going on goes by what it started with.
-  if (!getGraph() || !graphs || isGoing())
+  if (!graph() || !graphs || isGoing())
     return false;
   if (_impl->built &&
       (_impl->asset.empty() || graphs->stampOf(_impl->asset) == _impl->stamp))
@@ -163,8 +163,7 @@ bool PhGraphPartNode::refresh() {
 }
 
 bool PhGraphPartNode::isInsideItself(const std::string &assetId) const {
-  for (const PhContainerNode *group = getParent(); group;
-       group = group->getParent())
+  for (const PhContainerNode *group = parent(); group; group = group->parent())
     if (const auto *part = dynamic_cast<const PhGraphPartNode *>(group);
         part && part->_impl->definition &&
         part->_impl->definition->assetId == assetId)
@@ -189,7 +188,7 @@ void PhGraphPartNode::build() {
   clearSlots();
   clearContents();
   _impl->modelIds.clear();
-  if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>())
+  if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>())
     runs->setInstance(*this, {}, {}, {});
   // A start of one that cannot be made still fails, so it is not missed.
   _impl->apart = _impl->mode == PhGraphMode::Started;
@@ -223,24 +222,24 @@ void PhGraphPartNode::build() {
 void PhGraphPartNode::makeContents() {
   const PhGraphDefinition &definition = *_impl->definition;
   _impl->modelIds.clear();
-  if (auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>()) {
+  if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>()) {
     const PhArchive *graphId = definition.archive.find("id");
-    const PhGraph *outer = getGraph();
+    const PhGraph *outer = graph();
     runs->setInstance(
         *this, definition.assetId,
         graphId && graphId->isString() ? graphId->asString() : std::string(),
-        (outer && !outer->getName().empty() ? outer->getName() + " › " : "") +
-            getName());
+        (outer && !outer->name().empty() ? outer->name() + " › " : "") +
+            name());
   }
   PhArchive archive = definition.archive;
   for (auto &[model, own] : PhIdRemap::freshen(archive))
     _impl->modelIds.emplace(std::move(own), model);
   PhGraphArchive::fillGroup(*this, archive);
   // What is wrong in a part of it is wrong with it.
-  for (const auto *node : std::as_const(*this).container().getNodes())
+  for (const auto *node : std::as_const(*this).container().nodes())
     if (const auto *part = dynamic_cast<const PhGraphPartNode *>(node);
         part && _impl->error.empty() && !part->_impl->error.empty())
-      _impl->error = part->getName() + ": " + part->_impl->error;
+      _impl->error = part->name() + ": " + part->_impl->error;
   bindFaces();
 }
 
@@ -261,7 +260,7 @@ uint64_t PhGraphPartNode::pulses(const std::string &output) const {
   if (runsApart())
     port = findOutput(output);
   else
-    for (const auto *node : container().getNodes())
+    for (const auto *node : container().nodes())
       if (!port)
         port = dynamic_cast<const PhGraphOutputNode *>(node)
                    ? node->findInput(output)
@@ -290,9 +289,9 @@ void PhGraphPartNode::renew() {
 // What was saved or chosen meanwhile.
 void PhGraphPartNode::ended() {
   if (auto *graphs = library();
-      graphs && getGraph() &&
+      graphs && graph() &&
       (!_impl->built || graphs->stampOf(_impl->asset) != _impl->stamp))
-    getGraph()->refreshParts();
+    graph()->refreshParts();
 }
 
 const PhGraphParameter *PhGraphPartNode::input(const std::string &name) const {

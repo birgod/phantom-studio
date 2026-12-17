@@ -39,11 +39,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -73,7 +73,7 @@ struct TwoCameraFixture {
     keepAlive.push_back(material);
 
     auto *floor =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
     floor->addComponent(std::move(meshComp));
@@ -91,8 +91,7 @@ struct TwoCameraFixture {
   std::shared_ptr<PhCameraComponent3d> addCamera(const char *name,
                                                  const PhVector3f &position,
                                                  const PhVector3f &target) {
-    auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>(name));
+    auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>(name));
     node->transform().setPosition(position);
     node->transform().lookAt(target);
     auto camera = std::make_shared<PhCameraComponent3d>();
@@ -152,8 +151,7 @@ TEST_F(PhNamedCameraRender, IntrinsicsDrawThingsOnThePixelsTheyProjectTo) {
   material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   material->setDoubleSided(true);
 
-  auto *card =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
+  auto *card = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Card"));
   card->transform().setPosition(
       PhVector3f(0.5f * (a.x() + b.x()), -0.5f * (a.y() + b.y()), 2.0f));
   // The plane lies flat; stood up, it is square on to the camera.
@@ -166,12 +164,12 @@ TEST_F(PhNamedCameraRender, IntrinsicsDrawThingsOnThePixelsTheyProjectTo) {
   cardRenderer->setMaterialAt(0, material);
   card->addComponent(std::move(cardRenderer));
 
-  auto *eye = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+  auto *eye = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
   auto camera = std::make_shared<PhCameraComponent3d>();
   camera->setPerspective(60.0f, 0.1f, 100.0f);
   camera->setIntrinsics(k);
   eye->addComponent(camera);
-  ASSERT_EQ(camera->getResolution(), PhVector2i(256, 144));
+  ASSERT_EQ(camera->resolution(), PhVector2i(256, 144));
 
   PhScene3dRenderer renderer;
   renderer.setSize(256, 144);
@@ -223,15 +221,14 @@ TEST_F(PhNamedCameraRender, AnEyeDrawsFromWhereTheRequestSays) {
 
   // The rig is moved and turned about; the eye on it ends up at the origin of
   // the world, looking as a fresh camera does.
-  auto *rig = scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Rig"));
+  auto *rig = scene->rootNode()->addChild(std::make_unique<PhNode3d>("Rig"));
   const PhQuaternionf turn(PhVector3f(0.0f, 1.0f, 0.0f), 0.7f);
   rig->transform().setPosition(PhVector3f(3.0f, 1.0f, -2.0f));
   rig->transform().setRotation(turn);
   rig->transform().setScale(PhVector3f(2.0f, 2.0f, 2.0f));
-  const PhMatrix4f eyeOnRig(rig->getWorldMatrix().inverse());
+  const PhMatrix4f eyeOnRig(rig->worldMatrix().inverse());
 
-  auto *card =
-      scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
+  auto *card = scene->rootNode()->addChild(std::make_unique<PhNode3d>("Card"));
   card->transform().setPosition(
       PhVector3f(0.5f * (a.x() + b.x()), -0.5f * (a.y() + b.y()), 2.0f));
   card->transform().setRotation(PhQuaternionf(
@@ -250,7 +247,7 @@ TEST_F(PhNamedCameraRender, AnEyeDrawsFromWhereTheRequestSays) {
   request.height = k.height;
   request.clearColor = kClearColor;
   request.editorView = false;
-  request.cameraId = rig->getId();
+  request.cameraId = rig->id();
   request.eye.enabled = true;
   request.eye.anchorFromEye = eyeOnRig;
   request.eye.lens = k;
@@ -327,11 +324,11 @@ TEST_F(PhNamedCameraRender, TheNamedCameraIsTheOneUsed) {
 TEST_F(PhNamedCameraRender, ARuntimeRenderLeavesTheEditorGridOut) {
   TwoCameraFixture fixture;
   // Nothing but the grid in view, so any lit pixel is the grid.
-  auto *floor = fixture.scene.getRootNode()->getChild(0);
+  auto *floor = fixture.scene.rootNode()->getChild(0);
   ASSERT_NE(floor, nullptr);
   floor->setActive(false);
 
-  auto *gridNode = fixture.scene.getRootNode()->addChild(
+  auto *gridNode = fixture.scene.rootNode()->addChild(
       std::make_unique<PhNode3d>("EditorGrid"));
   gridNode->setFlag(PhNodeFlag::EditorOnly);
   auto grid = std::make_shared<PhGridRendererComponent3d>();

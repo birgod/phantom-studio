@@ -24,7 +24,7 @@ PhColliderComponent3d::PhColliderComponent3d()
 
 PhColliderComponent3d::~PhColliderComponent3d() = default;
 
-PhRef<PhCollisionShapeResource> PhColliderComponent3d::getShape() const {
+PhRef<PhCollisionShapeResource> PhColliderComponent3d::shape() const {
   return _impl->shape.shared();
 }
 
@@ -35,7 +35,7 @@ void PhColliderComponent3d::setShape(PhRef<PhCollisionShapeResource> shape) {
   notifyPropertyChanged("shape");
 }
 
-PhRef<PhPhysicsMaterialResource> PhColliderComponent3d::getMaterial() const {
+PhRef<PhPhysicsMaterialResource> PhColliderComponent3d::material() const {
   return _impl->material.shared();
 }
 
@@ -47,7 +47,7 @@ void PhColliderComponent3d::setMaterial(
   notifyPropertyChanged("material");
 }
 
-PhTransformf PhColliderComponent3d::getLocalTransform() const {
+PhTransformf PhColliderComponent3d::localTransform() const {
   return _impl->localTransform;
 }
 
@@ -65,7 +65,7 @@ void PhColliderComponent3d::setTrigger(bool trigger) {
   notifyPropertyChanged("trigger");
 }
 
-uint32_t PhColliderComponent3d::getLayer() const { return _impl->layer; }
+uint32_t PhColliderComponent3d::layer() const { return _impl->layer; }
 
 void PhColliderComponent3d::setLayer(uint32_t layer) {
   if (_impl->layer == layer)
@@ -74,7 +74,7 @@ void PhColliderComponent3d::setLayer(uint32_t layer) {
   notifyPropertyChanged("layer");
 }
 
-uint32_t PhColliderComponent3d::getMask() const { return _impl->mask; }
+uint32_t PhColliderComponent3d::mask() const { return _impl->mask; }
 
 void PhColliderComponent3d::setMask(uint32_t mask) {
   if (_impl->mask == mask)
@@ -83,7 +83,7 @@ void PhColliderComponent3d::setMask(uint32_t mask) {
   notifyPropertyChanged("mask");
 }
 
-float PhColliderComponent3d::getContactMargin() const {
+float PhColliderComponent3d::contactMargin() const {
   return _impl->contactMargin;
 }
 
@@ -95,7 +95,7 @@ void PhColliderComponent3d::setContactMargin(float margin) {
   notifyPropertyChanged("contactMargin");
 }
 
-PhRef<PhPhysicsSettingsResource> PhColliderComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhColliderComponent3d::settings() const {
   return _impl->settings;
 }
 
@@ -107,7 +107,7 @@ void PhColliderComponent3d::setSettings(
   notifyPropertyChanged("settings");
 }
 
-PhVector3f PhColliderComponent3d::getSurfaceLinearVelocity() const {
+PhVector3f PhColliderComponent3d::surfaceLinearVelocity() const {
   return _impl->surfaceLinearVelocity;
 }
 
@@ -119,7 +119,7 @@ void PhColliderComponent3d::setSurfaceLinearVelocity(
   notifyPropertyChanged("surfaceLinearVelocity");
 }
 
-PhVector3f PhColliderComponent3d::getSurfaceAngularVelocity() const {
+PhVector3f PhColliderComponent3d::surfaceAngularVelocity() const {
   return _impl->surfaceAngularVelocity;
 }
 
@@ -138,29 +138,29 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Collider")
       .type_meta(PhMeta::PresetCategory, "Physics")
-      .property("shape", &PhColliderComponent3d::getShape,
+      .property("shape", &PhColliderComponent3d::shape,
                 &PhColliderComponent3d::setShape)
       .meta(PhMeta::Owned, PhVariant(true))
-      .property("material", &PhColliderComponent3d::getMaterial,
+      .property("material", &PhColliderComponent3d::material,
                 &PhColliderComponent3d::setMaterial)
       .meta(PhMeta::Owned, PhVariant(true))
-      .property("contactMargin", &PhColliderComponent3d::getContactMargin,
+      .property("contactMargin", &PhColliderComponent3d::contactMargin,
                 &PhColliderComponent3d::setContactMargin)
-      .property("settings", &PhColliderComponent3d::getSettings,
+      .property("settings", &PhColliderComponent3d::settings,
                 &PhColliderComponent3d::setSettings)
       .meta(PhMeta::NoClaim, true)
       .property("surfaceLinearVelocity",
-                &PhColliderComponent3d::getSurfaceLinearVelocity,
+                &PhColliderComponent3d::surfaceLinearVelocity,
                 &PhColliderComponent3d::setSurfaceLinearVelocity)
       .property("surfaceAngularVelocity",
-                &PhColliderComponent3d::getSurfaceAngularVelocity,
+                &PhColliderComponent3d::surfaceAngularVelocity,
                 &PhColliderComponent3d::setSurfaceAngularVelocity)
-      .property("localTransform", &PhColliderComponent3d::getLocalTransform,
+      .property("localTransform", &PhColliderComponent3d::localTransform,
                 &PhColliderComponent3d::setLocalTransform)
       .property("trigger", &PhColliderComponent3d::isTrigger,
                 &PhColliderComponent3d::setTrigger)
-      .property("layer", &PhColliderComponent3d::getLayer,
+      .property("layer", &PhColliderComponent3d::layer,
                 &PhColliderComponent3d::setLayer)
-      .property("mask", &PhColliderComponent3d::getMask,
+      .property("mask", &PhColliderComponent3d::mask,
                 &PhColliderComponent3d::setMask);
 }

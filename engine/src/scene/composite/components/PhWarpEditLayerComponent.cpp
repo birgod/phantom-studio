@@ -88,7 +88,7 @@ void PhWarpEditLayerComponent::onStop() {
 }
 
 PhWarpLayerComponent *PhWarpEditLayerComponent::warpComponent() const {
-  auto *node = getLayer();
+  auto *node = layer();
   return node ? node->getComponent<PhWarpLayerComponent>() : nullptr;
 }
 
@@ -97,12 +97,12 @@ void PhWarpEditLayerComponent::commitWarp(const PhWarp2d &before,
   auto *warp = warpComponent();
   if (!warp)
     return;
-  auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+  auto *cs = PhEngine::instance().findSubsystem<PhCommandServer>();
   auto wrap = [](const PhWarp2d &w) {
     return PhVariant(std::make_shared<PhWarp2d>(w));
   };
   const PhVariant oldV = wrap(before);
-  const PhVariant newV = wrap(warp->getWarp());
+  const PhVariant newV = wrap(warp->warp());
   if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
     cs->execute(std::make_unique<PhSetPropertyCommand>(warp, "warp", oldV, newV,
                                                        mergeKey));
@@ -154,7 +154,7 @@ bool PhWarpEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
     _impl->dragging = true;
     _impl->dragMoved = false;
     _impl->pressViewport = {e.x, e.y};
-    _impl->dragStartWarp = warp->getWarp();
+    _impl->dragStartWarp = warp->warp();
     _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
     _impl->dragStartPoints.clear();
     for (int idx : _impl->selection)
@@ -237,7 +237,7 @@ void PhWarpEditLayerComponent::nudgeSelection(float worldDx, float worldDy) {
   if (cols <= 0)
     return;
 
-  const PhWarp2d before = warp->getWarp();
+  const PhWarp2d before = warp->warp();
   const PhVector2f localDelta = worldVectorToLocal({worldDx, worldDy});
   for (int idx : _impl->selection) {
     const int col = idx % cols;
@@ -254,15 +254,15 @@ void PhWarpEditLayerComponent::nudgeSelection(float worldDx, float worldDy) {
 // ---------------------------------------------------------------------------
 void PhWarpEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
                                              const PhMatrix4f &ortho) {
-  auto *node = getLayer();
+  auto *node = layer();
   auto *warp = warpComponent();
   if (!node || !warp)
     return;
-  auto *s = static_cast<PhSceneComposite *>(node->getScene());
+  auto *s = static_cast<PhSceneComposite *>(node->scene());
   if (!s)
     return;
-  const float vpW = static_cast<float>(s->getViewportWidth());
-  const float vpH = static_cast<float>(s->getViewportHeight());
+  const float vpW = static_cast<float>(s->viewportWidth());
+  const float vpH = static_cast<float>(s->viewportHeight());
   if (vpW <= 0 || vpH <= 0)
     return;
 
@@ -275,7 +275,7 @@ void PhWarpEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
   // Control points and lattice are expressed in [0,1] local space; folding the
   // render matrix into the projection lets us pass them directly. Point/line
   // sizes are viewport pixels, so handles stay screen-constant.
-  const PhMatrix4f viewProjection = ortho * node->getRenderMatrix();
+  const PhMatrix4f viewProjection = ortho * node->renderMatrix();
 
   _impl->lineBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
   _impl->handleBatch.setDepthFormat(PhGpuTextureFormat::Unknown);

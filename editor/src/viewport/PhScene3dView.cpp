@@ -29,8 +29,7 @@
 
 namespace {
 PhNode3d *findNode3dById(PhScene *scene, const std::string &id) {
-  if (!scene || scene->getSceneType() != PhScene::SceneType::Scene3D ||
-      id.empty())
+  if (!scene || scene->sceneType() != PhScene::SceneType::Scene3D || id.empty())
     return nullptr;
   return dynamic_cast<PhNode3d *>(scene->findObjectById(id));
 }
@@ -69,7 +68,7 @@ std::vector<PhVector3f> dropPoints(PhScene3d &scene, const DropAim &aim,
   // pivot: where the view is looking.
   const PhVector3f eye = cameraNode->transform().position();
   const float reach =
-      aim.controller ? (aim.controller->getTarget() - eye).norm() : 0.0f;
+      aim.controller ? (aim.controller->target() - eye).norm() : 0.0f;
   std::vector<PhVector3f> points;
   for (size_t i = 0; i < count; ++i) {
     const float step = kDropStepPx * static_cast<float>(i);
@@ -84,12 +83,12 @@ std::vector<PhVector3f> dropPoints(PhScene3d &scene, const DropAim &aim,
 // Put `node` at world point `w`, under `parent` (which it need not be in yet).
 void placeUnder(PhNode3d &node, const PhNode3d &parent, const PhVector3f &w) {
   const auto local =
-      parent.getWorldMatrix().inverse() * PhVector4f(w.x(), w.y(), w.z(), 1.0f);
+      parent.worldMatrix().inverse() * PhVector4f(w.x(), w.y(), w.z(), 1.0f);
   node.transform().setPosition(PhVector3f(local(0), local(1), local(2)));
 }
 
 void deleteNode(PhNode3d *node) {
-  if (auto *parent = node ? node->getParent() : nullptr)
+  if (auto *parent = node ? node->parent() : nullptr)
     parent->takeChild(node);
 }
 
@@ -154,7 +153,7 @@ Materials withMaterial(Materials materials,
 // material on a slot left alone keeps its GPU residency through a preview.
 void assignMaterials(PhMeshRendererComponent3d &renderer,
                      const Materials &materials) {
-  const Materials current = renderer.getMaterials();
+  const Materials current = renderer.materials();
   if (current.size() != materials.size()) {
     renderer.setMaterials(materials);
     return;
@@ -209,13 +208,13 @@ struct PhScene3dView::MaterialDrag {
               bool allSlots) {
     if (finished)
       return;
-    if (!hit.node || hit.node->getId() != nodeId) {
+    if (!hit.node || hit.node->id() != nodeId) {
       takeOff(scene);
       if (!hit.node)
         return;
-      nodeId = hit.node->getId();
+      nodeId = hit.node->id();
       if (auto *renderer = rendererOn(scene, nodeId))
-        original = renderer->getMaterials();
+        original = renderer->materials();
     }
     if (auto *renderer = rendererOn(scene, nodeId))
       assignMaterials(*renderer,
@@ -300,7 +299,7 @@ void PhScene3dView::setCameraNodeId(std::string objectId) {
                                                 .height = viewportHeight});
       std::string cameraComponentId;
       if (auto *camera = cameraNode->getComponent<PhCameraComponent3d>())
-        cameraComponentId = camera->getId();
+        cameraComponentId = camera->id();
       if (view)
         QMetaObject::invokeMethod(
             view,
@@ -382,11 +381,11 @@ void PhScene3dView::captureCameraState() {
     if (!cameraNode || !controller)
       return;
     const PhVector3f pos = cameraNode->transform().position();
-    const PhVector3f target = controller->getTarget();
+    const PhVector3f target = controller->target();
     const PhQuaternionf rot = cameraNode->transform().rotation();
     // The controller can flip projection on its own (auto perspective), so read
     // it back to keep the toolbar mirror honest.
-    const bool ortho = controller->getProjectionType() ==
+    const bool ortho = controller->projectionType() ==
                        PhCameraComponent3d::ProjectionType::Orthographic;
     if (!view)
       return;
@@ -417,7 +416,7 @@ void PhScene3dView::setSelectedNodeId(std::string objectId) {
     auto gizmo = _gizmoComponent;
     const std::string selectedId = _selectedObjectId;
     runSceneTask([gizmo, selectedId](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+      if (scene.sceneType() != PhScene::SceneType::Scene3D)
         return;
       auto &scene3d = static_cast<PhScene3d &>(scene);
       scene3d.removePriorityEventHandler(gizmo.get());
@@ -439,7 +438,7 @@ void PhScene3dView::setSelectedNodeId(std::string objectId) {
     const auto mode = static_cast<PhTransformGizmoMode>(_gizmoMode);
     runSceneTask([gizmo, selectedId, cameraNodeId, viewportWidth,
                   viewportHeight, mode](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+      if (scene.sceneType() != PhScene::SceneType::Scene3D)
         return;
       auto &scene3d = static_cast<PhScene3d &>(scene);
       if (auto *selected = findNode3dById(&scene3d, selectedId))
@@ -547,7 +546,7 @@ void PhScene3dView::pickForContextMenu(const QPointF &at) {
   postSceneTask([view, cameraNodeId, sceneId, at, viewportWidth,
                  viewportHeight](PhScene &scene) {
     ContextTarget target;
-    if (scene.getSceneType() == PhScene::SceneType::Scene3D) {
+    if (scene.sceneType() == PhScene::SceneType::Scene3D) {
       auto *cameraNode = findNode3dById(&scene, cameraNodeId);
       auto *camera = cameraNode
                          ? cameraNode->getComponent<PhCameraComponent3d>()
@@ -557,7 +556,7 @@ void PhScene3dView::pickForContextMenu(const QPointF &at) {
                 static_cast<float>(at.x()), static_cast<float>(at.y()), *camera,
                 viewportWidth, viewportHeight,
                 static_cast<uint32_t>(PhNodeFlag::NotSelectable)))
-          target = {hit->getId(), hit->getName()};
+          target = {hit->id(), hit->name()};
     }
     if (view)
       QMetaObject::invokeMethod(
@@ -583,12 +582,12 @@ void PhScene3dView::insertAt(
   auto insertedIds = std::make_shared<std::vector<std::string>>();
   runSceneTask(
       [cs, made, previewId, aim, at, parentId, insertedIds](PhScene &scene) {
-        if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+        if (scene.sceneType() != PhScene::SceneType::Scene3D)
           return;
         auto &scene3d = static_cast<PhScene3d &>(scene);
         PhNode3d *parent = findNode3dById(&scene3d, parentId);
         if (!parent)
-          parent = scene3d.getRootNode();
+          parent = scene3d.rootNode();
         if (!parent)
           return;
         std::vector<std::unique_ptr<PhNode3d>> nodes;
@@ -596,7 +595,7 @@ void PhScene3dView::insertAt(
           auto *preview = findNode3dById(&scene3d, previewId);
           if (!preview)
             return;
-          while (preview->getChildCount() > 0)
+          while (preview->childCount() > 0)
             nodes.push_back(preview->takeChild(preview->getChild(0)));
           deleteNode(preview);
         } else {
@@ -611,11 +610,11 @@ void PhScene3dView::insertAt(
         // Each goes in at the top of its parent, as a drop on an outliner row
         // does; the last first, so they read in dragged order.
         const std::string parentIdNow =
-            parent == scene3d.getRootNode() ? std::string{} : parent->getId();
+            parent == scene3d.rootNode() ? std::string{} : parent->id();
         for (size_t i = nodes.size(); i-- > 0;) {
           placeUnder(*nodes[i], *parent, points[i]);
           // Named apart from what is there, as the outliner names what it adds.
-          nodes[i]->setName(phUniqueChildName(parent, nodes[i]->getName()));
+          nodes[i]->setName(phUniqueChildName(parent, nodes[i]->name()));
           const std::string id = phInsertDroppedNode3d(
               scene, cs, std::move(nodes[i]), parentIdNow, 0);
           if (!id.empty())
@@ -646,7 +645,7 @@ void PhScene3dView::dropMaterial(std::shared_ptr<MaterialDrag> drag,
         // before the drag came over it.
         drag->takeOff(scene);
         drag->finished = true;
-        if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+        if (scene.sceneType() != PhScene::SceneType::Scene3D)
           return;
         const auto hit = aimMaterial(static_cast<PhScene3d &>(scene), aim, at);
         auto *renderer =
@@ -654,7 +653,7 @@ void PhScene3dView::dropMaterial(std::shared_ptr<MaterialDrag> drag,
                      : nullptr;
         if (!renderer)
           return;
-        const Materials before = renderer->getMaterials();
+        const Materials before = renderer->materials();
         Materials after =
             withMaterial(before, drag->material, hit.slot, allSlots);
         if (after == before)
@@ -697,10 +696,10 @@ void PhScene3dView::beginDropPreview(const QString &descriptor, qreal vpX,
     if (auto outcome = drops.resolve(PhDropTarget::Scene3d, item.toPayload());
         outcome.node3d)
       preview->addChild(std::move(outcome.node3d));
-  if (preview->getChildCount() == 0)
+  if (preview->childCount() == 0)
     return;
 
-  _dropPreviewId = preview->getId();
+  _dropPreviewId = preview->id();
   _dropPreviewDescriptor = descriptor;
   _dropPreviewPos = QPointF(vpX, vpY);
   _dropPreviewMovePending = false;
@@ -714,22 +713,21 @@ void PhScene3dView::beginDropPreview(const QString &descriptor, qreal vpX,
   // was sent: a threaded runtime runs it later and answers false.
   runSceneTask(
       [box, aim, at = _dropPreviewPos](PhScene &scene) {
-        if (scene.getSceneType() != PhScene::SceneType::Scene3D || !*box)
+        if (scene.sceneType() != PhScene::SceneType::Scene3D || !*box)
           return;
         auto &scene3d = static_cast<PhScene3d &>(scene);
-        auto *root = scene3d.getRootNode();
+        auto *root = scene3d.rootNode();
         if (!root)
           return;
         // One preview at a time: any left behind (a drag that ended where
         // nothing heard of it) goes first.
-        for (size_t i = root->getChildCount(); i-- > 0;)
+        for (size_t i = root->childCount(); i-- > 0;)
           if (PhNode3d *stale = root->getChild(i);
-              stale->getName() == kDropPreviewName &&
-              stale->getFlags() == kDropPreviewFlags)
+              stale->name() == kDropPreviewName &&
+              stale->flags() == kDropPreviewFlags)
             deleteNode(stale);
         PhNode3d *holder = root->addChild(std::move(*box));
-        const auto points =
-            dropPoints(scene3d, aim, at, holder->getChildCount());
+        const auto points = dropPoints(scene3d, aim, at, holder->childCount());
         for (size_t i = 0; i < points.size(); ++i)
           placeUnder(*holder->getChild(i), *holder, points[i]);
       },
@@ -748,7 +746,7 @@ void PhScene3dView::sendDropPreviewMove() {
     runSceneTask(
         [drag = _materialDrag, aim, at = _dropPreviewPos,
          allSlots = everySlot()](PhScene &scene) {
-          if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+          if (scene.sceneType() != PhScene::SceneType::Scene3D)
             return;
           drag->showOn(scene,
                        aimMaterial(static_cast<PhScene3d &>(scene), aim, at),
@@ -762,14 +760,13 @@ void PhScene3dView::sendDropPreviewMove() {
   }
   runSceneTask(
       [id = _dropPreviewId, aim, at = _dropPreviewPos](PhScene &scene) {
-        if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+        if (scene.sceneType() != PhScene::SceneType::Scene3D)
           return;
         auto &scene3d = static_cast<PhScene3d &>(scene);
         auto *holder = findNode3dById(&scene3d, id);
         if (!holder)
           return;
-        const auto points =
-            dropPoints(scene3d, aim, at, holder->getChildCount());
+        const auto points = dropPoints(scene3d, aim, at, holder->childCount());
         for (size_t i = 0; i < points.size(); ++i)
           placeUnder(*holder->getChild(i), *holder, points[i]);
       },
@@ -1033,7 +1030,7 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
   postSceneTask([view, selection, cameraNodeId, sceneId, x = event.x,
                  y = event.y, viewportWidth, viewportHeight,
                  toggle](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+    if (scene.sceneType() != PhScene::SceneType::Scene3D)
       return;
     auto *cameraNode = findNode3dById(&scene, cameraNodeId);
     auto *cameraPtr =
@@ -1046,7 +1043,7 @@ void PhScene3dView::onAfterMouseRelease(const PhMouseButtonEvent &event) {
                          static_cast<uint32_t>(PhNodeFlag::NotSelectable));
     std::vector<std::string> hitIds;
     if (hit)
-      hitIds.push_back(hit->getId());
+      hitIds.push_back(hit->id());
     if (view && selection)
       QMetaObject::invokeMethod(
           view,
@@ -1074,7 +1071,7 @@ void PhScene3dView::onMarqueeFinished(const QRectF &rect, uint32_t modifiers) {
   QPointer<PhSelectionModel> selection(_selection);
   postSceneTask([view, selection, cameraNodeId, sceneId, rect, viewportWidth,
                  viewportHeight, add](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+    if (scene.sceneType() != PhScene::SceneType::Scene3D)
       return;
     auto *cameraNode = findNode3dById(&scene, cameraNodeId);
     auto *camera =
@@ -1088,7 +1085,7 @@ void PhScene3dView::onMarqueeFinished(const QRectF &rect, uint32_t modifiers) {
               static_cast<float>(rect.bottom())},
              *camera, viewportWidth, viewportHeight,
              static_cast<uint32_t>(PhNodeFlag::NotSelectable)))
-      hitIds.push_back(node->getId());
+      hitIds.push_back(node->id());
     if (view && selection)
       QMetaObject::invokeMethod(
           view,

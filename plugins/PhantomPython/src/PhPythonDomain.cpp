@@ -200,7 +200,7 @@ PhVariant valueOfDeclaredType(const std::string &declared,
                               const py::object &literal, PhTypeInfo *&type) {
   PhTypeInfo *engineType =
       PhTypeRegistry::getTypeByName(engineNameOf(declared));
-  if (!engineType || engineType->getConstructorCount() == 0)
+  if (!engineType || engineType->constructorCount() == 0)
     return {};
 
   std::vector<PhVariant> arguments;

@@ -110,7 +110,7 @@ private:
 };
 
 PhProviderServer *providers() {
-  return PhEngine::getInstance().findSubsystem<PhProviderServer>();
+  return PhEngine::instance().findSubsystem<PhProviderServer>();
 }
 
 } // namespace

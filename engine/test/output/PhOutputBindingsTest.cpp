@@ -20,11 +20,11 @@ protected:
   PhOutputBindings *_bindings = nullptr;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
@@ -60,7 +60,7 @@ TEST_F(PhOutputBindingsTest, BindingSurvivesSaveAndLoad) {
 
   const auto path =
       std::filesystem::temp_directory_path() / "ph_output_bindings.toml";
-  auto *server = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhSettingsServer>();
   ASSERT_NE(server, nullptr);
   ASSERT_TRUE(server->saveFile(PhSettingsScope::User, PhSettingsDomain::Runtime,
                                path.string()));

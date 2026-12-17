@@ -41,7 +41,7 @@ std::string pointBytes(const PhPointCloud &cloud, const Layout &layout,
                        bool packed,
                        const PhMatrix4f &transform = PhMatrix4f::Identity()) {
   std::string out;
-  const uint32_t count = cloud.getPointCount();
+  const uint32_t count = cloud.pointCount();
   out.reserve(static_cast<size_t>(count) * layout.stride);
   const bool moved = !transform.isIdentity();
   for (uint32_t i = 0; i < count; ++i) {
@@ -88,7 +88,7 @@ std::vector<std::byte> phEncodePointCloud2(const PhPointCloud &cloud,
   layout.colors = colors;
   layout.intensities = intensities;
   layout.stride = 12 + (colors ? 4 : 0) + (intensities ? 4 : 0);
-  const uint32_t count = cloud.getPointCount();
+  const uint32_t count = cloud.pointCount();
   PhCdrWriter cdr;
   phWriteRosHeader(cdr, header);
   cdr.write(static_cast<uint32_t>(1));     // height
@@ -131,13 +131,13 @@ std::string phEncodePointCloud(const PhPointCloud &cloud,
   layout.colors = colors;
   layout.intensities = intensities;
   layout.stride = 12 + (colors ? 4 : 0) + (intensities ? 4 : 0);
-  const uint32_t count = cloud.getPointCount();
+  const uint32_t count = cloud.pointCount();
 
   switch (encoding) {
   case PhPointCloudEncoding::PointCloud2: {
     PhRosHeader header;
-    header.timeNs = static_cast<int64_t>(cloud.getTimestampNs());
-    header.frameId = !frameId.empty() ? frameId : cloud.getFrameId();
+    header.timeNs = static_cast<int64_t>(cloud.timestampNs());
+    header.frameId = !frameId.empty() ? frameId : cloud.frameId();
     const std::vector<std::byte> bytes =
         phEncodePointCloud2(cloud, header, colors, intensities);
     return std::string(reinterpret_cast<const char *>(bytes.data()),
@@ -198,7 +198,7 @@ PhEncodePointCloudNode::PhEncodePointCloudNode()
 PhEncodePointCloudNode::~PhEncodePointCloudNode() = default;
 
 #define PH_ENCODE_FIELD(Type, Name, SetType, member, property)                 \
-  Type PhEncodePointCloudNode::get##Name() const { return _impl->member; }     \
+  Type PhEncodePointCloudNode::member() const { return _impl->member; }        \
   void PhEncodePointCloudNode::set##Name(SetType given) {                      \
     _impl->member = given;                                                     \
     notifyPropertyChanged(property);                                           \
@@ -218,7 +218,7 @@ void PhEncodePointCloudNode::process() {
   std::string bytes = phEncodePointCloud(*cloud, _impl->encoding, _impl->colors,
                                          _impl->intensities, _impl->frameId);
   findOutput("size")->setValue(static_cast<double>(bytes.size()));
-  findOutput("count")->setValue(static_cast<double>(cloud->getPointCount()));
+  findOutput("count")->setValue(static_cast<double>(cloud->pointCount()));
   findOutput("data")->setValue(std::move(bytes));
   trigger("encoded");
 }
@@ -237,15 +237,15 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("Encode Point Cloud"))
-      .property("encoding", &N::getEncoding, &N::setEncoding)
+      .property("encoding", &N::encoding, &N::setEncoding)
       .meta(PhMeta::Description,
             "Raw: uint32 count, uint32 bytes a point, then the points. "
             "PointCloud2: the ROS 2 message (CDR). Pcd: a binary PCD file.")
-      .property("colors", &N::getColors, &N::setColors)
+      .property("colors", &N::colors, &N::setColors)
       .meta(PhMeta::Description, "A colour with each point.")
-      .property("intensities", &N::getIntensities, &N::setIntensities)
+      .property("intensities", &N::intensities, &N::setIntensities)
       .meta(PhMeta::Description, "An intensity with each point.")
-      .property("frameId", &N::getFrameId, &N::setFrameId)
+      .property("frameId", &N::frameId, &N::setFrameId)
       .meta(PhMeta::Description,
             "PointCloud2's frame_id; empty for the cloud's own.");
 }

@@ -612,7 +612,7 @@ void PhSharedFrameSurface::useEngineAdapter() {
   if (qEnvironmentVariableIsSet("QT_VK_PHYSICAL_DEVICE_INDEX"))
     return;
   auto &gpu = PhEditor::engine().getSubsystem<PhGpuServer>();
-  PhGpuDevice *engineDevice = gpu.getDevice();
+  PhGpuDevice *engineDevice = gpu.device();
   const PhGpuAdapterId engineAdapter =
       engineDevice ? engineDevice->adapterId() : PhGpuAdapterId{};
   if (!engineAdapter.isValid())
@@ -637,7 +637,7 @@ void PhSharedFrameSurface::useEngineAdapter() {
     if (index != 0) {
       qputenv("QT_VK_PHYSICAL_DEVICE_INDEX", QByteArray::number(index));
       PH_LOG_INFO("Editor draws on GPU {} ({}), the one the engine is on",
-                  index, engineDevice->getDeviceName());
+                  index, engineDevice->deviceName());
     }
     return;
   }

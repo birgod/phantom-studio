@@ -36,7 +36,7 @@ PhTrackedPoseComponent3d::PhTrackedPoseComponent3d()
 
 PhTrackedPoseComponent3d::~PhTrackedPoseComponent3d() = default;
 
-PhRef<PhSensorSourceResource> PhTrackedPoseComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhTrackedPoseComponent3d::device() const {
   return _impl->device.shared();
 }
 void PhTrackedPoseComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
@@ -46,7 +46,7 @@ void PhTrackedPoseComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("device");
 }
 
-const std::string &PhTrackedPoseComponent3d::getSensor() const {
+const std::string &PhTrackedPoseComponent3d::sensor() const {
   return _impl->sensor;
 }
 void PhTrackedPoseComponent3d::setSensor(const std::string &name) {
@@ -56,12 +56,12 @@ void PhTrackedPoseComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhTrackedPoseComponent3d::getSensorListStr() const {
+std::string PhTrackedPoseComponent3d::sensorListStr() const {
   auto *device = _impl->device.get();
   return device ? device->getSensorListStr(PhPoseFrame::kKind) : std::string();
 }
 
-double PhTrackedPoseComponent3d::getDelay() const { return _impl->delay; }
+double PhTrackedPoseComponent3d::delay() const { return _impl->delay; }
 void PhTrackedPoseComponent3d::setDelay(double seconds) {
   seconds = std::clamp(seconds, 0.0, kMostDelay);
   if (_impl->delay == seconds)
@@ -70,7 +70,7 @@ void PhTrackedPoseComponent3d::setDelay(double seconds) {
   notifyPropertyChanged("delay");
 }
 
-PhDiagnostic PhTrackedPoseComponent3d::getStatus() const {
+PhDiagnostic PhTrackedPoseComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -81,7 +81,7 @@ bool PhTrackedPoseComponent3d::hasLiveContent() const {
 void PhTrackedPoseComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   if (!node)
     return;
   auto *device = impl.device.get();
@@ -101,7 +101,7 @@ void PhTrackedPoseComponent3d::onUpdateContent() {
 
   // With a plate, its frame's time; without, the newest there is unless told to
   // hang back.
-  const auto *scene = dynamic_cast<const PhScene3d *>(node->getScene());
+  const auto *scene = dynamic_cast<const PhScene3d *>(node->scene());
   const int64_t plateNs = scene ? scene->plateTimeNs() : 0;
   const int64_t delayNs = static_cast<int64_t>(impl.delay * 1e9);
   const int64_t readNs = plateNs ? plateNs - delayNs : now - delayNs;
@@ -144,21 +144,21 @@ PH_REGISTRATION {
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .property("device", &PhTrackedPoseComponent3d::getDevice,
+      .property("device", &PhTrackedPoseComponent3d::device,
                 &PhTrackedPoseComponent3d::setDevice)
       .meta(PhMeta::Description,
             "The tracker whose pose this node follows. The pose is the node's "
             "local one: its parent stands for the tracker's origin.")
-      .method("getSensorListStr", &PhTrackedPoseComponent3d::getSensorListStr)
+      .method("sensorListStr", &PhTrackedPoseComponent3d::sensorListStr)
       .property(
           "sensor",
-          [](const PhTrackedPoseComponent3d &c) { return c.getSensor(); },
+          [](const PhTrackedPoseComponent3d &c) { return c.sensor(); },
           [](PhTrackedPoseComponent3d &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description, "The device's Pose sensor. Empty: its first.")
-      .property("delay", &PhTrackedPoseComponent3d::getDelay,
+      .property("delay", &PhTrackedPoseComponent3d::delay,
                 &PhTrackedPoseComponent3d::setDelay)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, kMostDelay)
@@ -168,6 +168,6 @@ PH_REGISTRATION {
             "scene with a plate, behind that frame's time: how much sooner the "
             "tracker hears of a moment than the picture of it arrives. Without "
             "a plate, 0 is the newest sample.")
-      .readonly_property("status", &PhTrackedPoseComponent3d::getStatus)
+      .readonly_property("status", &PhTrackedPoseComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

@@ -58,12 +58,12 @@ void PhSpoutTextureResource::setSenderName(const std::string &name) {
   notifyPropertyChanged("senderName");
 }
 
-std::string PhSpoutTextureResource::getSenderName() const {
+std::string PhSpoutTextureResource::senderName() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->senderName;
 }
 
-std::string PhSpoutTextureResource::getSenderListStr() const {
+std::string PhSpoutTextureResource::senderListStr() const {
   // Newline separated: that is what the property panel splits on.
   std::string list;
   for (const auto &name : PhSpoutSenders::available()) {
@@ -104,7 +104,7 @@ void PhSpoutTextureResource::onEnable() {
   // A project made with Spout textures still opens where they cannot work;
   // they just show nothing (the plugin says why once, when it loads).
   if (PhSpoutD3D11::available())
-    _impl->replace(std::make_shared<PhSpoutReceiver>(getSenderName()));
+    _impl->replace(std::make_shared<PhSpoutReceiver>(senderName()));
   PhTextureResource::onEnable();
 }
 
@@ -121,8 +121,8 @@ PH_REGISTRATION {
       .base_class<PhTextureResource>()
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#c586c0")
-      .method("getSenderListStr", &PhSpoutTextureResource::getSenderListStr)
-      .property("senderName", &PhSpoutTextureResource::getSenderName,
+      .method("senderListStr", &PhSpoutTextureResource::senderListStr)
+      .property("senderName", &PhSpoutTextureResource::senderName,
                 &PhSpoutTextureResource::setSenderName)
-      .meta("options_method", "getSenderListStr");
+      .meta("options_method", "senderListStr");
 }

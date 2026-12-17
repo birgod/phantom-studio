@@ -5,11 +5,11 @@
 #include <fstream>
 #include <sstream>
 
-std::vector<std::string> PhScriptingLanguage::getExtensions() {
-  return {getExtension()};
+std::vector<std::string> PhScriptingLanguage::extensions() {
+  return {extension()};
 }
 
-std::string PhScriptingLanguage::getDisplayName() { return getName(); }
+std::string PhScriptingLanguage::displayName() { return name(); }
 
 std::string PhScriptingLanguage::getSourceTemplate(const std::string &,
                                                    const std::string &) {
@@ -93,8 +93,8 @@ PhScriptCompletionResult PhScriptingLanguage::completeWithContext(
 PH_REGISTRATION {
   PhType<PhScriptingLanguage>("ScriptingLanguage")
       .module("Scripting")
-      .method("getName", &PhScriptingLanguage::getName)
-      .method("getExtension", &PhScriptingLanguage::getExtension)
+      .method("name", &PhScriptingLanguage::name)
+      .method("extension", &PhScriptingLanguage::extension)
       .method("runString", &PhScriptingLanguage::runString)
       .params({"code"})
       .method("runStringWithContext",

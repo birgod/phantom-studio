@@ -42,8 +42,8 @@ public:
                    std::shared_ptr<PhResource> resource);
   std::shared_ptr<PhResource> getResource(const std::string &id) const;
   const Entry *getResourceEntry(const std::string &id) const;
-  const std::vector<Entry> &getResourceEntries() const;
-  size_t getResourceCount() const;
+  const std::vector<Entry> &resourceEntries() const;
+  size_t resourceCount() const;
   void clearResources();
 
   // Register every subresource into the ResourceServer under a stable global

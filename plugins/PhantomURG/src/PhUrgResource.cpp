@@ -210,13 +210,14 @@ PhUrgResource::openDriver(std::string &why) {
   if (serial && port.empty())
     port = firstScannerPort();
   if (serial && port.empty()) {
-    status().info("No serial port says it is a Hokuyo. Choose its port.");
+    statusReporter().info(
+        "No serial port says it is a Hokuyo. Choose its port.");
     return nullptr;
   }
   const std::string where = serial ? port : std::format("{}:{}", host, tcpPort);
-  status().info(std::format("Opening {}.", where));
-  auto driver =
-      std::make_unique<UrgDriver>(*_impl, status(), where, withIntensity);
+  statusReporter().info(std::format("Opening {}.", where));
+  auto driver = std::make_unique<UrgDriver>(*_impl, statusReporter(), where,
+                                            withIntensity);
   if (!driver->open(serial, serial ? port : host, serial ? baud : tcpPort,
                     first, last, why))
     return nullptr;
@@ -226,7 +227,7 @@ PhUrgResource::openDriver(std::string &why) {
 }
 
 #define PH_URG_GET(Type, Name, member)                                         \
-  Type PhUrgResource::get##Name() const {                                      \
+  Type PhUrgResource::member() const {                                         \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member;                                                      \
   }
@@ -276,9 +277,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "radar-2")
       .type_meta("label", std::string("Hokuyo URG"))
-      .property("connection", &PhUrgResource::getConnection,
+      .property("connection", &PhUrgResource::connection,
                 &PhUrgResource::setConnection)
-      .property("serialPort", &PhUrgResource::getSerialPort,
+      .property("serialPort", &PhUrgResource::serialPort,
                 &PhUrgResource::setSerialPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "connection")
@@ -286,37 +287,36 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Empty is the first port that says it is a Hokuyo. Nothing else is "
             "opened to find out.")
-      .property("baudRate", &PhUrgResource::getBaudRate,
+      .property("baudRate", &PhUrgResource::baudRate,
                 &PhUrgResource::setBaudRate)
       .meta(PhMeta::EditorVisibleWhen, "connection")
       .meta(PhMeta::EditorVisibleEquals, kSerial)
       .meta(PhMeta::Description,
             "Over USB this makes no difference. Over RS-232 it is what the "
             "scanner is set to.")
-      .property("address", &PhUrgResource::getAddress,
-                &PhUrgResource::setAddress)
+      .property("address", &PhUrgResource::address, &PhUrgResource::setAddress)
       .meta(PhMeta::EditorVisibleWhen, "connection")
       .meta(PhMeta::EditorVisibleEquals, kEthernet)
-      .property("networkPort", &PhUrgResource::getNetworkPort,
+      .property("networkPort", &PhUrgResource::networkPort,
                 &PhUrgResource::setNetworkPort)
       .meta(PhMeta::EditorVisibleWhen, "connection")
       .meta(PhMeta::EditorVisibleEquals, kEthernet)
-      .property("intensity", &PhUrgResource::getIntensity,
+      .property("intensity", &PhUrgResource::intensity,
                 &PhUrgResource::setIntensity)
       .meta(PhMeta::Description,
             "Ask for how strong each return is as well, which not every model "
             "can give.")
-      .property("minAngle", &PhUrgResource::getMinAngle,
+      .property("minAngle", &PhUrgResource::minAngle,
                 &PhUrgResource::setMinAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Degrees of the scan to keep, positive to the scanner's left. Both "
             "0 for all it has.")
-      .property("maxAngle", &PhUrgResource::getMaxAngle,
+      .property("maxAngle", &PhUrgResource::maxAngle,
                 &PhUrgResource::setMaxAngle)
       .meta(PhMeta::Unit, "deg")
-      .readonly_property("product", &PhUrgResource::getProduct)
+      .readonly_property("product", &PhUrgResource::product)
       .meta(PhMeta::Transient, true)
-      .readonly_property("serialNumber", &PhUrgResource::getSerialNumber)
+      .readonly_property("serialNumber", &PhUrgResource::serialNumber)
       .meta(PhMeta::Transient, true);
 }

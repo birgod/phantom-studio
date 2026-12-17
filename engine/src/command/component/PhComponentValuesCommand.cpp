@@ -26,10 +26,10 @@ bool isIdentity(std::string_view key) {
 PhArchiveRefResolver idsOnly() {
   PhArchiveRefResolver r;
   r.idOf = [](const PhVariant &v) -> std::string {
-    if (auto sp = v.getObjectRef())
-      return static_cast<PhObject *>(sp.get())->getId();
-    if (v.isRawRef() && v.getRawPtr())
-      return static_cast<PhObject *>(v.getRawPtr())->getId();
+    if (auto sp = v.objectRef())
+      return static_cast<PhObject *>(sp.get())->id();
+    if (v.isRawRef() && v.rawPtr())
+      return static_cast<PhObject *>(v.rawPtr())->id();
     return {};
   };
   r.resolve = [](const std::string &, PhTypeInfo *) { return PhVariant(); };
@@ -52,8 +52,8 @@ void PhComponentValuesCommand::takeValuesFrom(PhObject &source) {
     return;
   // Compared as the source's type: a scripted component whose class a fresh
   // instance could not take still has its native values to go back to.
-  PhTypeInfo *type = target->getTypeInfo();
-  PhTypeInfo *sourceType = source.getTypeInfo();
+  PhTypeInfo *type = target->typeInfo();
+  PhTypeInfo *sourceType = source.typeInfo();
   if (!type || !sourceType)
     return;
   if (type != sourceType) {
@@ -104,7 +104,7 @@ PhResetComponentCommand::PhResetComponentCommand(PhObject *component)
     : PhComponentValuesCommand(component, "Reset Component") {
   if (!component)
     return;
-  if (auto fresh = phNewObjectOf(component->getTypeInfo()))
+  if (auto fresh = phNewObjectOf(component->typeInfo()))
     takeValuesFrom(*fresh);
 }
 
@@ -114,8 +114,8 @@ PhPasteComponentValuesCommand::PhPasteComponentValuesCommand(
   if (!component)
     return;
   auto copied = phReadCopiedComponent(copy);
-  PhTypeInfo *type = component->getTypeInfo();
-  if (!copied || !type || copied->typeName != type->getName())
+  PhTypeInfo *type = component->typeInfo();
+  if (!copied || !type || copied->typeName != type->name())
     return;
   if (auto source = phPasteComponent(copy))
     takeValuesFrom(*source);

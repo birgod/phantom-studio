@@ -16,7 +16,7 @@ PhFormatTextNode::PhFormatTextNode() : _impl(std::make_unique<Impl>()) {
 
 PhFormatTextNode::~PhFormatTextNode() = default;
 
-const std::string &PhFormatTextNode::getFormat() const { return _impl->format; }
+const std::string &PhFormatTextNode::format() const { return _impl->format; }
 void PhFormatTextNode::setFormat(const std::string &format) {
   if (_impl->format == format)
     return;
@@ -24,7 +24,7 @@ void PhFormatTextNode::setFormat(const std::string &format) {
   syncHoles({_impl->format});
   notifyPropertyChanged("format");
 }
-PhTextEncoding PhFormatTextNode::getEncode() const { return _impl->encode; }
+PhTextEncoding PhFormatTextNode::encode() const { return _impl->encode; }
 void PhFormatTextNode::setEncode(PhTextEncoding encode) {
   if (_impl->encode == encode)
     return;
@@ -43,7 +43,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Text")
       .type_meta("label", std::string("Format Text"))
-      .property("format", &PhFormatTextNode::getFormat,
+      .property("format", &PhFormatTextNode::format,
                 &PhFormatTextNode::setFormat)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::TextTemplate, true)
@@ -51,7 +51,7 @@ PH_REGISTRATION {
             "The text. {{name}} is the value of an input of that name, which "
             "appears as it is written; {{order.customer.name}} is a part of "
             "one.")
-      .property("encode", &PhFormatTextNode::getEncode,
+      .property("encode", &PhFormatTextNode::encode,
                 &PhFormatTextNode::setEncode)
       .meta(PhMeta::Description,
             "How each value is written: Url percent-encodes it, for a URL; "

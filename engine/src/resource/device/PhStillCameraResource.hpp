@@ -43,44 +43,44 @@ public:
 
   // Which camera, by the id listCameras() gave it. Empty takes the first that
   // no other asset is using.
-  std::string getCamera() const;
+  std::string camera() const;
   void setCamera(const std::string &id);
   // Connected cameras, "id\tname" per line, for the dropdown (options_method).
-  std::string getCameraListStr() const;
+  std::string cameraListStr() const;
 
-  bool getLiveView() const;
+  bool liveView() const;
   void setLiveView(bool on);
 
   // Where pictures are saved. Empty saves nothing: the picture is only on the
   // Photo sensor, and a RAW is lost.
-  std::string getSaveDirectory() const;
+  std::string saveDirectory() const;
   void setSaveDirectory(const std::string &directory);
   // Write to the card as well as bringing the picture here.
-  bool getKeepOnCamera() const;
+  bool keepOnCamera() const;
   void setKeepOnCamera(bool keep);
 
   // The exposure settings, by the names in PhStillControl.
-  std::string getIso() const;
+  std::string iso() const;
   void setIso(const std::string &value);
-  std::string getAperture() const;
+  std::string aperture() const;
   void setAperture(const std::string &value);
-  std::string getShutterSpeed() const;
+  std::string shutterSpeed() const;
   void setShutterSpeed(const std::string &value);
-  std::string getExposureCompensation() const;
+  std::string exposureCompensation() const;
   void setExposureCompensation(const std::string &value);
-  std::string getWhiteBalance() const;
+  std::string whiteBalance() const;
   void setWhiteBalance(const std::string &value);
   // "value\tlabel" per line for each of them, as the body offers now
   // (options_method). Known once the camera has opened.
-  std::string getIsoListStr() const;
-  std::string getApertureListStr() const;
-  std::string getShutterSpeedListStr() const;
-  std::string getExposureCompensationListStr() const;
-  std::string getWhiteBalanceListStr() const;
+  std::string isoListStr() const;
+  std::string apertureListStr() const;
+  std::string shutterSpeedListStr() const;
+  std::string exposureCompensationListStr() const;
+  std::string whiteBalanceListStr() const;
 
   // Everything the body has, for scripts and the MCP tools, which reach
   // settings no property names. Empty until the camera has opened.
-  std::vector<PhStillCameraControl> getControls() const;
+  std::vector<PhStillCameraControl> controls() const;
   // Set any of them once, now. Not remembered: an asset's own settings are the
   // properties above. False, with the reason in the log, when it is not open or
   // the body refuses.

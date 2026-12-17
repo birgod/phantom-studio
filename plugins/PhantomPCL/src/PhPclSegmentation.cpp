@@ -30,16 +30,16 @@ constexpr float kDegree = std::numbers::pi_v<float> / 180.0f;
 
 std::vector<PhVector3f> positionsOf(const PhPointCloud &cloud) {
   std::vector<PhVector3f> out;
-  out.reserve(cloud.getPointCount());
+  out.reserve(cloud.pointCount());
   PhVector3f p;
-  for (uint32_t i = 0; i < cloud.getPointCount(); ++i)
+  for (uint32_t i = 0; i < cloud.pointCount(); ++i)
     out.push_back(cloud.readPosition(i, p) ? p : PhVector3f(0.0f, 0.0f, 0.0f));
   return out;
 }
 
 pcl::PointCloud<pcl::PointXYZ>::Ptr toPclXyz(const PhPointCloud &cloud) {
   auto out = std::make_shared<pcl::PointCloud<pcl::PointXYZ>>();
-  out->reserve(cloud.getPointCount());
+  out->reserve(cloud.pointCount());
   for (const PhVector3f &p : positionsOf(cloud))
     out->emplace_back(p.x(), p.y(), p.z());
   out->width = static_cast<uint32_t>(out->size());
@@ -103,9 +103,9 @@ PhPointCloud colouredByCluster(const PhPointCloud &cloud,
   }
   PhPointCloud out;
   out.setPoints(points);
-  out.setFrameId(cloud.getFrameId());
-  out.setTimestampNs(cloud.getTimestampNs());
-  out.setSensorToLocal(cloud.getSensorToLocal());
+  out.setFrameId(cloud.frameId());
+  out.setTimestampNs(cloud.timestampNs());
+  out.setSensorToLocal(cloud.sensorToLocal());
   return out;
 }
 

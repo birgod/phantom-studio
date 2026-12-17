@@ -20,7 +20,7 @@ PhSettingsServer *server() {
 
 // "GpuSettings" -> "Gpu": the window already says these are settings.
 QString sectionTitle(PhTypeInfo *type) {
-  QString name = QString::fromStdString(type->getName());
+  QString name = QString::fromStdString(type->name());
   if (name.endsWith(QStringLiteral("Settings")))
     name.chop(8);
   return phDisplayTypeName(name);
@@ -42,14 +42,14 @@ QVariantList PhSettingsModel::sections() const {
   if (!settings)
     return out;
 
-  for (PhTypeInfo *type : settings->getSections()) {
+  for (PhTypeInfo *type : settings->sectionTypes()) {
     // A section can persist through this layer without being something anyone
     // browses for (panel zoom, window geometry).
     if (!type->metaBool(PhMeta::EditorVisible, true))
       continue;
 
     QVariantMap section;
-    section["name"] = QString::fromStdString(type->getName());
+    section["name"] = QString::fromStdString(type->name());
     section["title"] = sectionTitle(type);
     section["category"] =
         QString::fromStdString(type->metaString(PhMeta::Category, "General"));
@@ -64,9 +64,9 @@ QVariantList PhSettingsModel::sections() const {
     // A plugin's page is in its bundle; the engine's are the editor's own.
     const QString page =
         QString::fromStdString(type->metaString(PhMeta::SettingsPage));
-    const auto *extensions = PhEditor::getInstance().extensions();
+    const auto *extensions = PhEditor::instance().extensions();
     section["page"] =
-        extensions ? extensions->settingsPageUrl(type->getName(), page) : page;
+        extensions ? extensions->settingsPageUrl(type->name(), page) : page;
     out.append(section);
   }
   return out;

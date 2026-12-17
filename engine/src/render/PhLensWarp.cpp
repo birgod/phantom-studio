@@ -41,8 +41,8 @@ PhGpuPipeline *ensurePipeline() {
   PipelineCache &cache = pipelineCache();
   if (cache.pipeline && cache.pipeline->isValid())
     return cache.pipeline.get();
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return nullptr;
   if (cache.teardownServer != gs) {
     cache.teardownServer = gs;
@@ -53,7 +53,7 @@ PhGpuPipeline *ensurePipeline() {
       cache.teardownServer = nullptr;
     });
   }
-  PhGpuDevice *device = gs->getDevice();
+  PhGpuDevice *device = gs->device();
   auto shader = device->newShader();
   if (!shader->loadVertexBytecodeFromFile("exe://shader/fullscreen.vert.spv") ||
       !shader->loadFragmentBytecodeFromFile(
@@ -234,14 +234,14 @@ PhLensWarp::~PhLensWarp() = default;
 bool PhLensWarp::prepare(PhGpuCommandBuffer &commandBuffer,
                          const PhCameraIntrinsics &lens,
                          PhGpuSampleCount sampleCount) {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice() || !lens.isValid() || !ensurePipeline())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device() || !lens.isValid() || !ensurePipeline())
     return false;
   const bool changed = !_impl->hasLens || !(_impl->lens == lens);
   if (changed)
     _impl->lay(lens);
   _impl->sampleCount = sampleCount;
-  if (!_impl->build(*gs->getDevice())) {
+  if (!_impl->build(*gs->device())) {
     _impl->hasLens = false;
     return false;
   }

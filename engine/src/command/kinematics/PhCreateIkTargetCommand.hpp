@@ -46,7 +46,7 @@ private:
 class PH_API PhCreateIkTargetCommand : public PhCreateTargetNodeCommand {
 public:
   using PhCreateTargetNodeCommand::PhCreateTargetNodeCommand;
-  std::string getName() const override { return "Create IK Target"; }
+  std::string name() const override { return "Create IK Target"; }
 
 protected:
   std::optional<PhKinematicTargetPlacement> placement() const override;
@@ -59,7 +59,7 @@ class PH_API PhCreateEffectorTargetCommand : public PhCreateTargetNodeCommand {
 public:
   PhCreateEffectorTargetCommand(PhObject *component,
                                 PhFullBodyEffector effector);
-  std::string getName() const override { return "Create Effector Target"; }
+  std::string name() const override { return "Create Effector Target"; }
 
 protected:
   std::optional<PhKinematicTargetPlacement> placement() const override;
@@ -82,7 +82,7 @@ public:
       delete;
   PhCreateFullBodyTargetsCommand &
   operator=(const PhCreateFullBodyTargetsCommand &) = delete;
-  std::string getName() const override { return "Create Targets"; }
+  std::string name() const override { return "Create Targets"; }
 
   void execute() override;
   void undo() override;
@@ -98,7 +98,7 @@ private:
 class PH_API PhCreatePoleTargetCommand : public PhCreateTargetNodeCommand {
 public:
   using PhCreateTargetNodeCommand::PhCreateTargetNodeCommand;
-  std::string getName() const override { return "Create Pole Target"; }
+  std::string name() const override { return "Create Pole Target"; }
 
 protected:
   std::optional<PhKinematicTargetPlacement> placement() const override;

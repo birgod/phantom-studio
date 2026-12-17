@@ -22,8 +22,8 @@ PhScriptPackageServer *server() {
 }
 
 std::string projectRoot() {
-  const PhProject *project = PhEditor::engine().getProject();
-  return project ? project->getRoot() : std::string();
+  const PhProject *project = PhEditor::engine().project();
+  return project ? project->root() : std::string();
 }
 
 // Runs on the GUI thread, and only while `self` is alive.
@@ -130,7 +130,7 @@ QStringList PhPackagesModel::languages() const {
 
 QStringList PhPackagesModel::languageLabels() const {
   auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>();
-  const auto infos = scripting ? scripting->getRegisteredLanguageInfos()
+  const auto infos = scripting ? scripting->registeredLanguageInfos()
                                : std::vector<PhScriptLanguageInfo>{};
   QStringList out;
   for (const QString &language : languages()) {

@@ -54,9 +54,7 @@ PhLitMaterial3dResource::PhLitMaterial3dResource()
     : _impl(std::make_unique<Impl>()) {}
 PhLitMaterial3dResource::~PhLitMaterial3dResource() = default;
 
-PhColor PhLitMaterial3dResource::getBaseColor() const {
-  return _impl->baseColor;
-}
+PhColor PhLitMaterial3dResource::baseColor() const { return _impl->baseColor; }
 void PhLitMaterial3dResource::setBaseColor(const PhColor &color) {
   if (_impl->baseColor == color)
     return;
@@ -65,7 +63,7 @@ void PhLitMaterial3dResource::setBaseColor(const PhColor &color) {
   notifyPropertyChanged("baseColor");
 }
 
-float PhLitMaterial3dResource::getSpecular() const { return _impl->specular; }
+float PhLitMaterial3dResource::specular() const { return _impl->specular; }
 void PhLitMaterial3dResource::setSpecular(float v) {
   v = std::clamp(v, 0.0f, 1.0f);
   if (_impl->specular == v)
@@ -75,7 +73,7 @@ void PhLitMaterial3dResource::setSpecular(float v) {
   notifyPropertyChanged("specular");
 }
 
-float PhLitMaterial3dResource::getShininess() const { return _impl->shininess; }
+float PhLitMaterial3dResource::shininess() const { return _impl->shininess; }
 void PhLitMaterial3dResource::setShininess(float v) {
   // Below 1 the exponent widens the highlight over the whole hemisphere, which
   // reads as a flat wash rather than a highlight.
@@ -87,9 +85,7 @@ void PhLitMaterial3dResource::setShininess(float v) {
   notifyPropertyChanged("shininess");
 }
 
-PhVector2f PhLitMaterial3dResource::getUvScale() const {
-  return _impl->uvScale;
-}
+PhVector2f PhLitMaterial3dResource::uvScale() const { return _impl->uvScale; }
 void PhLitMaterial3dResource::setUvScale(const PhVector2f &s) {
   if (_impl->uvScale == s)
     return;
@@ -98,7 +94,7 @@ void PhLitMaterial3dResource::setUvScale(const PhVector2f &s) {
   notifyPropertyChanged("uvScale");
 }
 
-PhColor PhLitMaterial3dResource::getEmissionColor() const {
+PhColor PhLitMaterial3dResource::emissionColor() const {
   return _impl->emissionColor;
 }
 void PhLitMaterial3dResource::setEmissionColor(const PhColor &color) {
@@ -109,7 +105,7 @@ void PhLitMaterial3dResource::setEmissionColor(const PhColor &color) {
   notifyPropertyChanged("emissionColor");
 }
 
-float PhLitMaterial3dResource::getEmissionLuminance() const {
+float PhLitMaterial3dResource::emissionLuminance() const {
   return _impl->emissionLuminance;
 }
 void PhLitMaterial3dResource::setEmissionLuminance(float v) {
@@ -142,13 +138,13 @@ void PhLitMaterial3dResource::setEmissionColorMap(PhRef<PhTextureResource> t) {
   notifyPropertyChanged("emissionColorMap");
 }
 
-PhRef<PhTextureResource> PhLitMaterial3dResource::getBaseColorMap() const {
+PhRef<PhTextureResource> PhLitMaterial3dResource::baseColorMap() const {
   return _impl->baseColorMap.shared();
 }
-PhRef<PhTextureResource> PhLitMaterial3dResource::getNormalMap() const {
+PhRef<PhTextureResource> PhLitMaterial3dResource::normalMap() const {
   return _impl->normalMap.shared();
 }
-PhRef<PhTextureResource> PhLitMaterial3dResource::getEmissionColorMap() const {
+PhRef<PhTextureResource> PhLitMaterial3dResource::emissionColorMap() const {
   return _impl->emissionColorMap.shared();
 }
 
@@ -168,7 +164,7 @@ void PhLitMaterial3dResource::bindParameters(
   mb.litParams[0] = p->specular;
   mb.litParams[1] = p->shininess;
   mb.litParams[2] = p->emissionLuminance;
-  mb.litParams[3] = getAlphaCutoff();
+  mb.litParams[3] = alphaCutoff();
 
   mb.cameraPos[0] = ctx.cameraPosition.x();
   mb.cameraPos[1] = ctx.cameraPosition.y();
@@ -216,8 +212,8 @@ void PhLitMaterial3dResource::updateTextures() {
 std::optional<PhMaterial3dResource::ShadowCutout>
 PhLitMaterial3dResource::alphaSource() const {
   ShadowCutout out;
-  out.texture = getBaseColorMap().shared();
-  out.alpha = getBaseColor().a;
+  out.texture = baseColorMap().shared();
+  out.alpha = baseColor().a;
   return out;
 }
 
@@ -226,24 +222,23 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhSurfaceMaterial3dResource>()
-      .property("baseColor", &PhLitMaterial3dResource::getBaseColor,
+      .property("baseColor", &PhLitMaterial3dResource::baseColor,
                 &PhLitMaterial3dResource::setBaseColor)
-      .property("specular", &PhLitMaterial3dResource::getSpecular,
+      .property("specular", &PhLitMaterial3dResource::specular,
                 &PhLitMaterial3dResource::setSpecular)
-      .property("shininess", &PhLitMaterial3dResource::getShininess,
+      .property("shininess", &PhLitMaterial3dResource::shininess,
                 &PhLitMaterial3dResource::setShininess)
-      .property("uvScale", &PhLitMaterial3dResource::getUvScale,
+      .property("uvScale", &PhLitMaterial3dResource::uvScale,
                 &PhLitMaterial3dResource::setUvScale)
-      .property("emissionColor", &PhLitMaterial3dResource::getEmissionColor,
+      .property("emissionColor", &PhLitMaterial3dResource::emissionColor,
                 &PhLitMaterial3dResource::setEmissionColor)
       .property("emissionLuminance",
-                &PhLitMaterial3dResource::getEmissionLuminance,
+                &PhLitMaterial3dResource::emissionLuminance,
                 &PhLitMaterial3dResource::setEmissionLuminance)
-      .property("baseColorMap", &PhLitMaterial3dResource::getBaseColorMap,
+      .property("baseColorMap", &PhLitMaterial3dResource::baseColorMap,
                 &PhLitMaterial3dResource::setBaseColorMap)
-      .property("normalMap", &PhLitMaterial3dResource::getNormalMap,
+      .property("normalMap", &PhLitMaterial3dResource::normalMap,
                 &PhLitMaterial3dResource::setNormalMap)
-      .property("emissionColorMap",
-                &PhLitMaterial3dResource::getEmissionColorMap,
+      .property("emissionColorMap", &PhLitMaterial3dResource::emissionColorMap,
                 &PhLitMaterial3dResource::setEmissionColorMap);
 }

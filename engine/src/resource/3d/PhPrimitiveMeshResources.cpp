@@ -22,7 +22,7 @@ int clampRings(int v) { return std::max(1, v); }
 
 // --- Box ---
 
-PhVector3f PhBoxMesh3dResource::getSize() const { return _size; }
+PhVector3f PhBoxMesh3dResource::size() const { return _size; }
 void PhBoxMesh3dResource::setSize(const PhVector3f &size) {
   PhVector3f v = clampSize(size);
   if (_size == v)
@@ -37,7 +37,7 @@ std::shared_ptr<PhMesh3d> PhBoxMesh3dResource::buildGeometry() const {
 
 // --- Plane ---
 
-PhVector2f PhPlaneMesh3dResource::getSize() const { return _size; }
+PhVector2f PhPlaneMesh3dResource::size() const { return _size; }
 void PhPlaneMesh3dResource::setSize(const PhVector2f &size) {
   PhVector2f v = clampSize(size);
   if (_size == v)
@@ -52,7 +52,7 @@ std::shared_ptr<PhMesh3d> PhPlaneMesh3dResource::buildGeometry() const {
 
 // --- Sphere ---
 
-float PhSphereMesh3dResource::getRadius() const { return _radius; }
+float PhSphereMesh3dResource::radius() const { return _radius; }
 void PhSphereMesh3dResource::setRadius(float radius) {
   float v = clampSize(radius);
   if (_radius == v)
@@ -61,7 +61,7 @@ void PhSphereMesh3dResource::setRadius(float radius) {
   regenerate();
   notifyPropertyChanged("radius");
 }
-int PhSphereMesh3dResource::getSegments() const { return _segments; }
+int PhSphereMesh3dResource::segments() const { return _segments; }
 void PhSphereMesh3dResource::setSegments(int segments) {
   int v = clampSegments(segments);
   if (_segments == v)
@@ -70,7 +70,7 @@ void PhSphereMesh3dResource::setSegments(int segments) {
   regenerate();
   notifyPropertyChanged("segments");
 }
-int PhSphereMesh3dResource::getRings() const { return _rings; }
+int PhSphereMesh3dResource::rings() const { return _rings; }
 void PhSphereMesh3dResource::setRings(int rings) {
   int v = clampRings(rings);
   if (_rings == v)
@@ -85,7 +85,7 @@ std::shared_ptr<PhMesh3d> PhSphereMesh3dResource::buildGeometry() const {
 
 // --- Cylinder ---
 
-float PhCylinderMesh3dResource::getRadius() const { return _radius; }
+float PhCylinderMesh3dResource::radius() const { return _radius; }
 void PhCylinderMesh3dResource::setRadius(float radius) {
   float v = clampSize(radius);
   if (_radius == v)
@@ -94,7 +94,7 @@ void PhCylinderMesh3dResource::setRadius(float radius) {
   regenerate();
   notifyPropertyChanged("radius");
 }
-float PhCylinderMesh3dResource::getHeight() const { return _height; }
+float PhCylinderMesh3dResource::height() const { return _height; }
 void PhCylinderMesh3dResource::setHeight(float height) {
   float v = clampSize(height);
   if (_height == v)
@@ -103,7 +103,7 @@ void PhCylinderMesh3dResource::setHeight(float height) {
   regenerate();
   notifyPropertyChanged("height");
 }
-int PhCylinderMesh3dResource::getSegments() const { return _segments; }
+int PhCylinderMesh3dResource::segments() const { return _segments; }
 void PhCylinderMesh3dResource::setSegments(int segments) {
   int v = clampSegments(segments);
   if (_segments == v)
@@ -118,7 +118,7 @@ std::shared_ptr<PhMesh3d> PhCylinderMesh3dResource::buildGeometry() const {
 
 // --- Cone ---
 
-float PhConeMesh3dResource::getRadius() const { return _radius; }
+float PhConeMesh3dResource::radius() const { return _radius; }
 void PhConeMesh3dResource::setRadius(float radius) {
   float v = clampSize(radius);
   if (_radius == v)
@@ -127,7 +127,7 @@ void PhConeMesh3dResource::setRadius(float radius) {
   regenerate();
   notifyPropertyChanged("radius");
 }
-float PhConeMesh3dResource::getHeight() const { return _height; }
+float PhConeMesh3dResource::height() const { return _height; }
 void PhConeMesh3dResource::setHeight(float height) {
   float v = clampSize(height);
   if (_height == v)
@@ -136,7 +136,7 @@ void PhConeMesh3dResource::setHeight(float height) {
   regenerate();
   notifyPropertyChanged("height");
 }
-int PhConeMesh3dResource::getSegments() const { return _segments; }
+int PhConeMesh3dResource::segments() const { return _segments; }
 void PhConeMesh3dResource::setSegments(int segments) {
   int v = clampSegments(segments);
   if (_segments == v)
@@ -151,7 +151,7 @@ std::shared_ptr<PhMesh3d> PhConeMesh3dResource::buildGeometry() const {
 
 // --- Torus ---
 
-float PhTorusMesh3dResource::getRadius() const { return _radius; }
+float PhTorusMesh3dResource::radius() const { return _radius; }
 void PhTorusMesh3dResource::setRadius(float radius) {
   float v = clampSize(radius);
   if (_radius == v)
@@ -160,7 +160,7 @@ void PhTorusMesh3dResource::setRadius(float radius) {
   regenerate();
   notifyPropertyChanged("radius");
 }
-float PhTorusMesh3dResource::getTubeRadius() const { return _tubeRadius; }
+float PhTorusMesh3dResource::tubeRadius() const { return _tubeRadius; }
 void PhTorusMesh3dResource::setTubeRadius(float tubeRadius) {
   float v = clampSize(tubeRadius);
   if (_tubeRadius == v)
@@ -169,7 +169,7 @@ void PhTorusMesh3dResource::setTubeRadius(float tubeRadius) {
   regenerate();
   notifyPropertyChanged("tubeRadius");
 }
-int PhTorusMesh3dResource::getSegments() const { return _segments; }
+int PhTorusMesh3dResource::segments() const { return _segments; }
 void PhTorusMesh3dResource::setSegments(int segments) {
   int v = clampSegments(segments);
   if (_segments == v)
@@ -178,7 +178,7 @@ void PhTorusMesh3dResource::setSegments(int segments) {
   regenerate();
   notifyPropertyChanged("segments");
 }
-int PhTorusMesh3dResource::getRings() const { return _rings; }
+int PhTorusMesh3dResource::rings() const { return _rings; }
 void PhTorusMesh3dResource::setRings(int rings) {
   int v = clampSegments(rings); // torus rings sweep the tube; keep >= 3
   if (_rings == v)
@@ -194,7 +194,7 @@ std::shared_ptr<PhMesh3d> PhTorusMesh3dResource::buildGeometry() const {
 
 // --- Capsule ---
 
-float PhCapsuleMesh3dResource::getRadius() const { return _radius; }
+float PhCapsuleMesh3dResource::radius() const { return _radius; }
 void PhCapsuleMesh3dResource::setRadius(float radius) {
   float v = clampSize(radius);
   if (_radius == v)
@@ -203,7 +203,7 @@ void PhCapsuleMesh3dResource::setRadius(float radius) {
   regenerate();
   notifyPropertyChanged("radius");
 }
-float PhCapsuleMesh3dResource::getHeight() const { return _height; }
+float PhCapsuleMesh3dResource::height() const { return _height; }
 void PhCapsuleMesh3dResource::setHeight(float height) {
   float v = clampSize(height);
   if (_height == v)
@@ -212,7 +212,7 @@ void PhCapsuleMesh3dResource::setHeight(float height) {
   regenerate();
   notifyPropertyChanged("height");
 }
-int PhCapsuleMesh3dResource::getSegments() const { return _segments; }
+int PhCapsuleMesh3dResource::segments() const { return _segments; }
 void PhCapsuleMesh3dResource::setSegments(int segments) {
   int v = clampSegments(segments);
   if (_segments == v)
@@ -221,7 +221,7 @@ void PhCapsuleMesh3dResource::setSegments(int segments) {
   regenerate();
   notifyPropertyChanged("segments");
 }
-int PhCapsuleMesh3dResource::getRings() const { return _rings; }
+int PhCapsuleMesh3dResource::rings() const { return _rings; }
 void PhCapsuleMesh3dResource::setRings(int rings) {
   int v = clampRings(rings);
   if (_rings == v)
@@ -237,7 +237,7 @@ std::shared_ptr<PhMesh3d> PhCapsuleMesh3dResource::buildGeometry() const {
 
 // --- Ellipsoid ---
 
-PhVector3f PhEllipsoidMesh3dResource::getSize() const { return _size; }
+PhVector3f PhEllipsoidMesh3dResource::size() const { return _size; }
 void PhEllipsoidMesh3dResource::setSize(const PhVector3f &size) {
   PhVector3f v = clampSize(size);
   if (_size == v)
@@ -246,7 +246,7 @@ void PhEllipsoidMesh3dResource::setSize(const PhVector3f &size) {
   regenerate();
   notifyPropertyChanged("size");
 }
-int PhEllipsoidMesh3dResource::getSegments() const { return _segments; }
+int PhEllipsoidMesh3dResource::segments() const { return _segments; }
 void PhEllipsoidMesh3dResource::setSegments(int segments) {
   int v = clampSegments(segments);
   if (_segments == v)
@@ -255,7 +255,7 @@ void PhEllipsoidMesh3dResource::setSegments(int segments) {
   regenerate();
   notifyPropertyChanged("segments");
 }
-int PhEllipsoidMesh3dResource::getRings() const { return _rings; }
+int PhEllipsoidMesh3dResource::rings() const { return _rings; }
 void PhEllipsoidMesh3dResource::setRings(int rings) {
   int v = clampRings(rings);
   if (_rings == v)
@@ -274,7 +274,7 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
-      .property("size", &PhBoxMesh3dResource::getSize,
+      .property("size", &PhBoxMesh3dResource::size,
                 &PhBoxMesh3dResource::setSize)
       .type_meta(PhMeta::MeshPreset, "Box")
       .type_meta(PhMeta::PresetCategory, "Geometry");
@@ -283,7 +283,7 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
-      .property("size", &PhPlaneMesh3dResource::getSize,
+      .property("size", &PhPlaneMesh3dResource::size,
                 &PhPlaneMesh3dResource::setSize)
       .type_meta(PhMeta::MeshPreset, "Plane")
       .type_meta(PhMeta::PresetCategory, "Geometry");
@@ -292,11 +292,11 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
-      .property("radius", &PhSphereMesh3dResource::getRadius,
+      .property("radius", &PhSphereMesh3dResource::radius,
                 &PhSphereMesh3dResource::setRadius)
-      .property("segments", &PhSphereMesh3dResource::getSegments,
+      .property("segments", &PhSphereMesh3dResource::segments,
                 &PhSphereMesh3dResource::setSegments)
-      .property("rings", &PhSphereMesh3dResource::getRings,
+      .property("rings", &PhSphereMesh3dResource::rings,
                 &PhSphereMesh3dResource::setRings)
       .type_meta(PhMeta::MeshPreset, "Sphere")
       .type_meta(PhMeta::PresetCategory, "Geometry");
@@ -305,11 +305,11 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
-      .property("radius", &PhCylinderMesh3dResource::getRadius,
+      .property("radius", &PhCylinderMesh3dResource::radius,
                 &PhCylinderMesh3dResource::setRadius)
-      .property("height", &PhCylinderMesh3dResource::getHeight,
+      .property("height", &PhCylinderMesh3dResource::height,
                 &PhCylinderMesh3dResource::setHeight)
-      .property("segments", &PhCylinderMesh3dResource::getSegments,
+      .property("segments", &PhCylinderMesh3dResource::segments,
                 &PhCylinderMesh3dResource::setSegments)
       .type_meta(PhMeta::MeshPreset, "Cylinder")
       .type_meta(PhMeta::PresetCategory, "Geometry");
@@ -318,11 +318,11 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
-      .property("radius", &PhConeMesh3dResource::getRadius,
+      .property("radius", &PhConeMesh3dResource::radius,
                 &PhConeMesh3dResource::setRadius)
-      .property("height", &PhConeMesh3dResource::getHeight,
+      .property("height", &PhConeMesh3dResource::height,
                 &PhConeMesh3dResource::setHeight)
-      .property("segments", &PhConeMesh3dResource::getSegments,
+      .property("segments", &PhConeMesh3dResource::segments,
                 &PhConeMesh3dResource::setSegments)
       .type_meta(PhMeta::MeshPreset, "Cone")
       .type_meta(PhMeta::PresetCategory, "Geometry");
@@ -331,13 +331,13 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
-      .property("radius", &PhTorusMesh3dResource::getRadius,
+      .property("radius", &PhTorusMesh3dResource::radius,
                 &PhTorusMesh3dResource::setRadius)
-      .property("tubeRadius", &PhTorusMesh3dResource::getTubeRadius,
+      .property("tubeRadius", &PhTorusMesh3dResource::tubeRadius,
                 &PhTorusMesh3dResource::setTubeRadius)
-      .property("segments", &PhTorusMesh3dResource::getSegments,
+      .property("segments", &PhTorusMesh3dResource::segments,
                 &PhTorusMesh3dResource::setSegments)
-      .property("rings", &PhTorusMesh3dResource::getRings,
+      .property("rings", &PhTorusMesh3dResource::rings,
                 &PhTorusMesh3dResource::setRings)
       .type_meta(PhMeta::MeshPreset, "Torus")
       .type_meta(PhMeta::PresetCategory, "Geometry");
@@ -346,13 +346,13 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
-      .property("radius", &PhCapsuleMesh3dResource::getRadius,
+      .property("radius", &PhCapsuleMesh3dResource::radius,
                 &PhCapsuleMesh3dResource::setRadius)
-      .property("height", &PhCapsuleMesh3dResource::getHeight,
+      .property("height", &PhCapsuleMesh3dResource::height,
                 &PhCapsuleMesh3dResource::setHeight)
-      .property("segments", &PhCapsuleMesh3dResource::getSegments,
+      .property("segments", &PhCapsuleMesh3dResource::segments,
                 &PhCapsuleMesh3dResource::setSegments)
-      .property("rings", &PhCapsuleMesh3dResource::getRings,
+      .property("rings", &PhCapsuleMesh3dResource::rings,
                 &PhCapsuleMesh3dResource::setRings)
       .type_meta(PhMeta::MeshPreset, "Capsule")
       .type_meta(PhMeta::PresetCategory, "Geometry");
@@ -361,11 +361,11 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
-      .property("size", &PhEllipsoidMesh3dResource::getSize,
+      .property("size", &PhEllipsoidMesh3dResource::size,
                 &PhEllipsoidMesh3dResource::setSize)
-      .property("segments", &PhEllipsoidMesh3dResource::getSegments,
+      .property("segments", &PhEllipsoidMesh3dResource::segments,
                 &PhEllipsoidMesh3dResource::setSegments)
-      .property("rings", &PhEllipsoidMesh3dResource::getRings,
+      .property("rings", &PhEllipsoidMesh3dResource::rings,
                 &PhEllipsoidMesh3dResource::setRings)
       .type_meta(PhMeta::MeshPreset, "Ellipsoid")
       .type_meta(PhMeta::PresetCategory, "Geometry");

@@ -37,27 +37,27 @@ public:
   PhTextLayerComponent &operator=(const PhTextLayerComponent &) = delete;
 
   void setText(const std::string &text);
-  const std::string &getText() const;
+  const std::string &text() const;
 
   // Text pixel size (scales the content, preserving aspect; drives node.size).
   void setFontSize(int pixelSize);
-  int getFontSize() const;
+  int fontSize() const;
 
   void setColor(const PhColor &color);
-  PhColor getColor() const;
+  PhColor color() const;
 
   void setAlign(PhTextAlign align);
-  PhTextAlign getAlign() const;
+  PhTextAlign align() const;
 
   void setLineSpacing(float spacing);
-  float getLineSpacing() const;
+  float lineSpacing() const;
 
-  PhVector2f getContentSize() const;
+  PhVector2f contentSize() const;
 
   // PhRef (not a bare shared_ptr) so reflection tags the property as a
   // resource reference (refType) for serialization and the inspector.
   void setFont(PhRef<PhFontResource> font);
-  PhRef<PhFontResource> getFont() const;
+  PhRef<PhFontResource> font() const;
 
   // PhShapeProvider2d / PhMaterialProvider2d.
   const PhShape2d *shape() const override;

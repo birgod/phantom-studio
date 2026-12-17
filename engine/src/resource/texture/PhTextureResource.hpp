@@ -36,23 +36,23 @@ public:
 
   // GPU resources
   virtual void prepareGpuResources() = 0;
-  PhGpuTexture *getGpuTexture() const;
-  PhGpuSampler *getGpuSampler() const;
+  PhGpuTexture *gpuTexture() const;
+  PhGpuSampler *gpuSampler() const;
   bool isGpuReady() const;
 
   // Sampler settings. Safe from any thread: they take effect at the next
-  // getGpuSampler(), and the texture itself is never rebuilt for them.
-  PhTextureFilter getMinFilter() const;
+  // gpuSampler(), and the texture itself is never rebuilt for them.
+  PhTextureFilter minFilter() const;
   void setMinFilter(PhTextureFilter mode);
-  PhTextureFilter getMagFilter() const;
+  PhTextureFilter magFilter() const;
   void setMagFilter(PhTextureFilter mode);
-  PhTextureWrap getWrapU() const;
+  PhTextureWrap wrapU() const;
   void setWrapU(PhTextureWrap mode);
-  PhTextureWrap getWrapV() const;
+  PhTextureWrap wrapV() const;
   void setWrapV(PhTextureWrap mode);
   // 16x anisotropic filtering, for a picture seen at a slant on a 3D surface.
   // Needs both filters Linear; with either Nearest it is ignored.
-  bool getAnisotropicFiltering() const;
+  bool anisotropicFiltering() const;
   void setAnisotropicFiltering(bool enabled);
 
   // Called once per frame by owners (e.g. a texture source component).

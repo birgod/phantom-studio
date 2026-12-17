@@ -133,7 +133,7 @@ void PhSegmentationResource::Impl::run(std::stop_token stop) {
       lastTime = 0;
     }
     if (!input) {
-      owner->status().report(
+      owner->statusReporter().report(
           PhDiagnostic::info("Choose a camera or a depth camera."));
       owner->setStreaming(false);
       owner->waitWorker(stop, std::chrono::milliseconds(100));
@@ -188,7 +188,7 @@ void PhSegmentationResource::Impl::run(std::stop_token stop) {
           segmenter = std::make_unique<PhSegmenter>(std::move(session));
     }
     if (!path.empty() && (!segmenter || !segmenter->isValid())) {
-      owner->status().report(PhDiagnostic::error(
+      owner->statusReporter().report(PhDiagnostic::error(
           segmenter ? segmenter->problem()
                     : "The model does not load (an ML backend such as ONNX "
                       "Runtime may be off)."));
@@ -348,7 +348,7 @@ void PhSegmentationResource::Impl::run(std::stop_token stop) {
       rate.store(before > 0.0f ? 0.9f * before + 0.1f * now : now);
     }
     owner->setStreaming(true);
-    owner->status().report(PhDiagnostic::ok(
+    owner->statusReporter().report(PhDiagnostic::ok(
         segmenter ? "Segmenting." : "Finding things (no model: no classes)."));
   }
   owner->setStreaming(false);
@@ -372,7 +372,7 @@ void PhSegmentationResource::onEnable() {
 
 void PhSegmentationResource::onDisable() { stopWorker(); }
 
-PhRef<PhSensorSourceResource> PhSegmentationResource::getSource() const {
+PhRef<PhSensorSourceResource> PhSegmentationResource::source() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->source.shared();
 }
@@ -385,7 +385,7 @@ void PhSegmentationResource::setSource(PhRef<PhSensorSourceResource> source) {
   notifyPropertyChanged("source");
 }
 
-const std::string &PhSegmentationResource::getSensor() const {
+const std::string &PhSegmentationResource::sensor() const {
   return _impl->sensor;
 }
 
@@ -397,7 +397,7 @@ void PhSegmentationResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhSegmentationResource::getSensorListStr() const {
+std::string PhSegmentationResource::sensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->source.get();
   if (!device)
@@ -409,7 +409,7 @@ std::string PhSegmentationResource::getSensorListStr() const {
   return list + cameras;
 }
 
-PhRef<PhModelResource> PhSegmentationResource::getModel() const {
+PhRef<PhModelResource> PhSegmentationResource::model() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->model.shared();
 }
@@ -422,7 +422,7 @@ void PhSegmentationResource::setModel(PhRef<PhModelResource> model) {
   notifyPropertyChanged("model");
 }
 
-const std::string &PhSegmentationResource::getClasses() const {
+const std::string &PhSegmentationResource::classes() const {
   return _impl->classes;
 }
 
@@ -434,10 +434,10 @@ void PhSegmentationResource::setClasses(const std::string &classes) {
   notifyPropertyChanged("classes");
 }
 
-float PhSegmentationResource::getRate() const { return _impl->rate.load(); }
+float PhSegmentationResource::rate() const { return _impl->rate.load(); }
 
 #define PH_SEGMENTATION_VALUE(Type, Name, member, property, value)             \
-  Type PhSegmentationResource::get##Name() const {                             \
+  Type PhSegmentationResource::property() const {                              \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member;                                                      \
   }                                                                            \
@@ -446,33 +446,30 @@ float PhSegmentationResource::getRate() const { return _impl->rate.load(); }
       std::lock_guard lock(_impl->mutex);                                      \
       _impl->member = value;                                                   \
     }                                                                          \
-    notifyPropertyChanged(property);                                           \
+    notifyPropertyChanged(#property);                                          \
   }
 
-PH_SEGMENTATION_VALUE(float, MinScore, minScore, "minScore",
+PH_SEGMENTATION_VALUE(float, MinScore, minScore, minScore,
                       std::clamp(given, 0.0f, 1.0f))
-PH_SEGMENTATION_VALUE(int, MinPixels, minPixels, "minPixels",
-                      std::max(given, 1))
-PH_SEGMENTATION_VALUE(int, InputSize, inputSize, "inputSize",
-                      std::max(given, 0))
-PH_SEGMENTATION_VALUE(bool, Unnamed, options.unnamed, "unnamed", given)
-PH_SEGMENTATION_VALUE(float, JumpAngle, options.jumpAngle, "jumpAngle",
+PH_SEGMENTATION_VALUE(int, MinPixels, minPixels, minPixels, std::max(given, 1))
+PH_SEGMENTATION_VALUE(int, InputSize, inputSize, inputSize, std::max(given, 0))
+PH_SEGMENTATION_VALUE(bool, Unnamed, options.unnamed, unnamed, given)
+PH_SEGMENTATION_VALUE(float, JumpAngle, options.jumpAngle, jumpAngle,
                       std::clamp(given, 0.5f, 45.0f))
-PH_SEGMENTATION_VALUE(float, JoinDistance, options.joinDistance, "joinDistance",
+PH_SEGMENTATION_VALUE(float, JoinDistance, options.joinDistance, joinDistance,
                       std::max(given, 0.0f))
-PH_SEGMENTATION_VALUE(float, Smallest, options.smallest, "smallest",
+PH_SEGMENTATION_VALUE(float, Smallest, options.smallest, smallest,
                       std::max(given, 0.0f))
-PH_SEGMENTATION_VALUE(float, Largest, options.largest, "largest",
+PH_SEGMENTATION_VALUE(float, Largest, options.largest, largest,
                       std::max(given, 0.0f))
-PH_SEGMENTATION_VALUE(float, Farthest, farthest, "farthest",
+PH_SEGMENTATION_VALUE(float, Farthest, farthest, farthest,
                       std::max(given, 0.0f))
-PH_SEGMENTATION_VALUE(int, Stride, stride, "stride", std::clamp(given, 1, 16))
-PH_SEGMENTATION_VALUE(bool, UseImu, useImu, "useImu", given)
-PH_SEGMENTATION_VALUE(float, Tilt, tilt, "tilt",
-                      std::clamp(given, -90.0f, 90.0f))
+PH_SEGMENTATION_VALUE(int, Stride, stride, stride, std::clamp(given, 1, 16))
+PH_SEGMENTATION_VALUE(bool, UseImu, useImu, useImu, given)
+PH_SEGMENTATION_VALUE(float, Tilt, tilt, tilt, std::clamp(given, -90.0f, 90.0f))
 #undef PH_SEGMENTATION_VALUE
 
-int PhSegmentationResource::getMinPoints() const {
+int PhSegmentationResource::minPoints() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->options.minPoints);
 }
@@ -486,7 +483,7 @@ void PhSegmentationResource::setMinPoints(int points) {
 }
 
 #define PH_SEGMENTATION_PROPERTY(name, Name)                                   \
-  property(name, &PhSegmentationResource::get##Name,                           \
+  property(#name, &PhSegmentationResource::name,                               \
            &PhSegmentationResource::set##Name)
 
 PH_REGISTRATION {
@@ -502,58 +499,57 @@ PH_REGISTRATION {
                  "What a camera sees, pixel by pixel (a segmentation model), "
                  "and from a depth camera the things standing there: each "
                  "with its class, its upright box and an id.")
-      .method("getSensorListStr", &PhSegmentationResource::getSensorListStr)
-      .PH_SEGMENTATION_PROPERTY("source", Source)
+      .method("sensorListStr", &PhSegmentationResource::sensorListStr)
+      .PH_SEGMENTATION_PROPERTY(source, Source)
       .meta(PhMeta::Description,
             "The camera, or the depth camera (its depth with the colour "
             "registered to it), that is looked at.")
       .property(
-          "sensor",
-          [](const PhSegmentationResource &r) { return r.getSensor(); },
+          "sensor", [](const PhSegmentationResource &r) { return r.sensor(); },
           [](PhSegmentationResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "Which of the source's depth or camera sensors, by name. Empty is "
             "its first depth sensor, else its first camera.")
-      .PH_SEGMENTATION_PROPERTY("model", Model)
+      .PH_SEGMENTATION_PROPERTY(model, Model)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The segmentation model (.onnx): an instance one as torchvision "
             "exports Mask R-CNN, or a semantic one (LRASPP, DeepLabV3, "
             "SegFormer). Empty finds things without classes.")
-      .PH_SEGMENTATION_PROPERTY("minScore", MinScore)
+      .PH_SEGMENTATION_PROPERTY(minScore, MinScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "Less sure than this is left out: an instance's score, a "
             "semantic piece's mean probability.")
-      .PH_SEGMENTATION_PROPERTY("minPixels", MinPixels)
+      .PH_SEGMENTATION_PROPERTY(minPixels, MinPixels)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "A semantic model's piece smaller than this many pixels is left "
             "out.")
       .property(
           "classes",
-          [](const PhSegmentationResource &r) { return r.getClasses(); },
+          [](const PhSegmentationResource &r) { return r.classes(); },
           [](PhSegmentationResource &r, const std::string &v) {
             r.setClasses(v);
           })
       .meta(PhMeta::Description,
             "Class names to keep, comma-separated (\"person, chair\"); "
             "empty keeps all.")
-      .PH_SEGMENTATION_PROPERTY("inputSize", InputSize)
+      .PH_SEGMENTATION_PROPERTY(inputSize, InputSize)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "For a semantic model with its picture's size left free: the "
             "picture's longer side as it is given (0: 640).")
-      .PH_SEGMENTATION_PROPERTY("unnamed", Unnamed)
+      .PH_SEGMENTATION_PROPERTY(unnamed, Unnamed)
       .meta(PhMeta::Description,
             "Also the things no segment names, as things of no class: what "
             "stands in the way, whatever it is.")
-      .PH_SEGMENTATION_PROPERTY("jumpAngle", JumpAngle)
+      .PH_SEGMENTATION_PROPERTY(jumpAngle, JumpAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.5f)
       .meta(PhMeta::Max, 45.0f)
@@ -563,46 +559,46 @@ PH_REGISTRATION {
             "them is within this many degrees of the camera's ray: a jump to "
             "what is behind. Lower keeps surfaces seen at a slant whole; "
             "higher parts things that stand close.")
-      .PH_SEGMENTATION_PROPERTY("joinDistance", JoinDistance)
+      .PH_SEGMENTATION_PROPERTY(joinDistance, JoinDistance)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,
             "Neighbouring readings nearer each other than this (metres) are "
             "one thing whatever the angle: the depth's own noise.")
-      .PH_SEGMENTATION_PROPERTY("smallest", Smallest)
+      .PH_SEGMENTATION_PROPERTY(smallest, Smallest)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.05f)
       .meta(PhMeta::Description,
             "A thing smaller than this every way (metres) is none.")
-      .PH_SEGMENTATION_PROPERTY("minPoints", MinPoints)
+      .PH_SEGMENTATION_PROPERTY(minPoints, MinPoints)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description, "A thing of fewer points is none.")
-      .PH_SEGMENTATION_PROPERTY("largest", Largest)
+      .PH_SEGMENTATION_PROPERTY(largest, Largest)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description,
             "A thing of no class wider or taller than this (metres) is a "
             "wall or the room's furniture and left out. 0 keeps all.")
-      .PH_SEGMENTATION_PROPERTY("farthest", Farthest)
+      .PH_SEGMENTATION_PROPERTY(farthest, Farthest)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.5f)
       .meta(PhMeta::Description,
             "Depth further than this (metres) is not looked at: far readings "
             "are noise. 0 looks at all.")
-      .PH_SEGMENTATION_PROPERTY("stride", Stride)
+      .PH_SEGMENTATION_PROPERTY(stride, Stride)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 16)
       .meta(PhMeta::Description, "Every stride-th pixel of the depth each way.")
-      .PH_SEGMENTATION_PROPERTY("useImu", UseImu)
+      .PH_SEGMENTATION_PROPERTY(useImu, UseImu)
       .meta(PhMeta::Description,
             "Level by the camera's IMU (its accelerometer, slowly), when it "
             "has one.")
-      .PH_SEGMENTATION_PROPERTY("tilt", Tilt)
+      .PH_SEGMENTATION_PROPERTY(tilt, Tilt)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, -90.0f)
       .meta(PhMeta::Max, 90.0f)
       .meta(PhMeta::Description,
             "Without an IMU: how many degrees the camera looks down.")
-      .readonly_property("rate", &PhSegmentationResource::getRate)
+      .readonly_property("rate", &PhSegmentationResource::rate)
       .meta(PhMeta::Description, "Pictures looked at a second.");
 }

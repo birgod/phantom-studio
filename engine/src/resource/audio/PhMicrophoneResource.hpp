@@ -44,15 +44,15 @@ public:
   // at `channel`, counted from 0. A microphone is one channel; a stereo line
   // input is two. Channels the device does not have are silent.
   void setChannel(int channel);
-  int getChannel() const;
+  int channel() const;
   void setChannels(int channels);
-  int getChannels() const;
+  int channels() const;
 
   // Which device this input is on this machine (an id from
-  // AudioServer.getInputDevices; empty = the default recording device). Kept
+  // AudioServer.inputDevices; empty = the default recording device). Kept
   // with the machine's settings, not in the asset: the show says which
   // channels, the computer says which interface.
-  std::string getDevice() const;
+  std::string device() const;
   void setDevice(const std::string &device);
 
   // Whether the device this input is on is open and being listened to, and

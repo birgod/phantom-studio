@@ -138,6 +138,6 @@ PH_REGISTRATION {
   PhType<PhAnimationChannel>("AnimationChannel")
       .module("Animation")
       .constructor<>()
-      .property("keys", &PhAnimationChannel::getKeys,
+      .property("keys", &PhAnimationChannel::keys,
                 &PhAnimationChannel::setKeys);
 }

@@ -81,20 +81,20 @@ public:
   PhTypeInfo(PhTypeInfo &&) = delete;
   PhTypeInfo &operator=(PhTypeInfo &&) = delete;
 
-  const std::string &getName() const;
-  const std::type_info &getTypeInfo() const;
-  std::type_index getTypeIndex() const;
-  PhTypeKind getKind() const;
+  const std::string &name() const;
+  const std::type_info &typeInfo() const;
+  std::type_index typeIndex() const;
+  PhTypeKind kind() const;
   // The module this type belongs to, or the root module. Bindings need the
   // type -> module direction to place a class, so the link is kept on both
   // sides and PhModuleInfo::addType is the only writer.
-  PhModuleInfo *getModule() const;
-  // "Math.PhVector3f". getName() stays the bare, stable name that
+  PhModuleInfo *module() const;
+  // "Math.PhVector3f". name() stays the bare, stable name that
   // serialization writes, so this is derived rather than stored.
-  std::string getQualifiedName() const;
+  std::string qualifiedName() const;
   void setKind(PhTypeKind kind);
-  size_t getSize() const;
-  size_t getAlignment() const;
+  size_t size() const;
+  size_t alignment() const;
   void setSize(size_t size);
   void setAlignment(size_t alignment);
 
@@ -106,28 +106,28 @@ public:
   void setAbstract(bool value);
 
   void setContainerInfo(PhContainerInfo &&info);
-  PhContainerInfo *getContainerInfo() const;
+  PhContainerInfo *containerInfo() const;
   bool isContainer() const;
 
   void addConstructor(PhConstructorInfo &&ctor);
 
-  size_t getConstructorCount() const;
+  size_t constructorCount() const;
   const PhConstructorInfo *getConstructorAt(size_t index) const;
   PhConstructorInfo *getConstructorAt(size_t index);
   PhConstructorInfo *getConstructor(std::span<const PhVariant> args);
-  const std::vector<PhConstructorInfo> &getConstructors() const;
+  const std::vector<PhConstructorInfo> &constructors() const;
 
   void setSingletonInstanceGetter(std::function<PhVariant()> func);
-  PhVariant getInstance() const;
+  PhVariant instance() const;
   bool isSingleton() const;
 
   // Enum detail owned by this type, exactly as containers own PhContainerInfo.
   void setEnumInfo(PhEnumInfo &&enumInfo);
-  PhEnumInfo *getEnumInfo() const;
+  PhEnumInfo *enumInfo() const;
   bool isEnum() const;
   void addInnerEnum(std::string_view name, PhEnumInfo *enumInfo);
   PhEnumInfo *getInnerEnum(std::string_view name) const;
-  std::vector<PhEnumInfo *> getInnerEnums() const;
+  std::vector<PhEnumInfo *> innerEnums() const;
 
   template <PhVariantContainer Container>
   PhVariant create(const Container &args) {
@@ -159,7 +159,7 @@ public:
   // module constants so bindings surface them identically.
   void addConstant(PhConstantInfo &&constant);
   PhConstantInfo *getConstant(std::string_view name) const;
-  const std::vector<PhConstantInfo> &getConstants() const;
+  const std::vector<PhConstantInfo> &constants() const;
 
   void addProperty(PhPropertyInfo &&prop);
   // A property in one call: what PhType<T>::property() is made of, kept out of
@@ -186,10 +186,10 @@ public:
   PhPropertyInfo *findProperty(std::string_view name, void *obj,
                                void **adjustedObj);
 
-  size_t getPropertyCount() const;
+  size_t propertyCount() const;
   const PhPropertyInfo *getPropertyAt(size_t index) const;
   PhPropertyInfo *getPropertyAt(size_t index);
-  const std::vector<PhPropertyInfo> &getProperties() const;
+  const std::vector<PhPropertyInfo> &properties() const;
 
   PhVariant getPropertyValue(void *obj, std::string_view name);
   PhPropertyResult tryGetPropertyValue(void *obj, std::string_view name);
@@ -208,7 +208,7 @@ public:
       return prop->trySetValue(obj, PhVariant(std::forward<T>(value)));
     }
     return PhPropertyResult::fail(
-        std::format("Type '{}' has no property '{}'", getName(), name));
+        std::format("Type '{}' has no property '{}'", this->name(), name));
   }
 
   void addMethod(PhMethodInfo &&method);
@@ -224,10 +224,10 @@ public:
   std::vector<PhMethodInfo *> getMethodOverloads(std::string_view name);
   bool hasMethod(std::string_view name) const;
 
-  size_t getMethodCount() const;
+  size_t methodCount() const;
   const PhMethodInfo *getMethodAt(size_t index) const;
   PhMethodInfo *getMethodAt(size_t index);
-  const std::vector<PhMethodInfo> &getMethods() const;
+  const std::vector<PhMethodInfo> &methods() const;
 
   PhInvokeResult tryInvoke(std::string_view methodName, void *obj,
                            std::span<const PhVariant> args);
@@ -251,7 +251,7 @@ public:
   void addScriptHook(std::string name, bool required);
   // By value: each hook is paired with the method of that name as it stands
   // now, so what a caller reads is what was registered, params and all.
-  std::vector<PhScriptHookInfo> getScriptHooks() const;
+  std::vector<PhScriptHookInfo> scriptHooks() const;
 
   void addSignal(PhSignalInfo &&signal);
   PhSignalInfo *getSignal(std::string_view name);
@@ -261,10 +261,10 @@ public:
   const PhSignalInfo *findSignal(std::string_view name, void *obj,
                                  void **adjustedObj) const;
 
-  size_t getSignalCount() const;
+  size_t signalCount() const;
   const PhSignalInfo *getSignalAt(size_t index) const;
   PhSignalInfo *getSignalAt(size_t index);
-  const std::vector<PhSignalInfo> &getSignals() const;
+  const std::vector<PhSignalInfo> &signalInfos() const;
 
   template <PhVariantContainer Container>
   PhVariant invoke(std::string_view methodName, void *obj,
@@ -303,16 +303,16 @@ public:
 
   void addBaseClass(PhBaseClassInfo &&base);
 
-  size_t getBaseClassCount() const;
+  size_t baseClassCount() const;
   const PhBaseClassInfo *getBaseClassAt(size_t index) const;
   PhBaseClassInfo *getBaseClassAt(size_t index);
-  const std::vector<PhBaseClassInfo> &getBaseClasses() const;
+  const std::vector<PhBaseClassInfo> &baseClasses() const;
 
   bool isDerivedFrom(const PhTypeInfo *base) const;
   void *castTo(void *obj, const PhTypeInfo *targetType) const;
 
   // Names reachable on an instance: this type's and every base's, bases first,
   // each once.
-  std::vector<std::string> getAllPropertyNames() const;
-  std::vector<std::string> getAllMethodNames() const;
+  std::vector<std::string> allPropertyNames() const;
+  std::vector<std::string> allMethodNames() const;
 };

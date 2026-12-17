@@ -15,8 +15,8 @@ namespace {
 constexpr UINT64 kMutexKey = 0;
 
 PhGpuDevice *engineDevice() {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  return gs ? gs->getDevice() : nullptr;
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  return gs ? gs->device() : nullptr;
 }
 
 } // namespace
@@ -29,7 +29,7 @@ std::string PhSpoutD3D11::unavailableReason() {
   auto *device = engineDevice();
   if (!device)
     return "the GPU is not initialized";
-  const std::string driver = device->getDriverName();
+  const std::string driver = device->driverName();
   // The keyed mutex a Direct3D 11 texture is opened with exists only in the
   // engine's direct3d12 driver: Vulkan would need the KMT handle imported
   // another way, which nothing here does.

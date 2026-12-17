@@ -40,22 +40,22 @@ protected:
   std::shared_ptr<PhRenderTextureResource> _target;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
     _scene = std::make_shared<PhSceneComposite>();
 
     _canvasNode =
-        _scene->getRootLayer()->addChild(std::make_unique<PhLayer>("Main"));
+        _scene->rootLayer()->addChild(std::make_unique<PhLayer>("Main"));
     _canvasNode->setSize(
         {static_cast<float>(kSize), static_cast<float>(kSize)});
     auto canvas = std::make_shared<PhCanvasLayerComponent>();
@@ -108,13 +108,13 @@ protected:
 
   PhImage masterImage() {
     PhImage image(kSize, kSize, PhImage::Format::RGBA8);
-    auto master = _canvas->getSharedGpuTexture();
+    auto master = _canvas->sharedGpuTexture();
     EXPECT_NE(master, nullptr) << "the canvas never rendered";
     if (!master)
       return image;
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     std::lock_guard lock(PhGpuServer::renderMutex());
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     EXPECT_TRUE(master->download(*cb, image.data()));
     return image;
   }
@@ -177,7 +177,7 @@ TEST_F(PhCanvasTargetRender, TheCopyFillsATextureOfAnotherSizeAndFormat) {
     GTEST_SKIP() << "offscreen render unavailable";
   ASSERT_EQ(image->width(), kSize * 4);
   ASSERT_EQ(image->height(), kSize);
-  EXPECT_EQ(_target->getColorTarget()->format(), PhGpuTextureFormat::RGBA16F);
+  EXPECT_EQ(_target->colorTarget()->format(), PhGpuTextureFormat::RGBA16F);
 
   const PhImage master = masterImage();
   for (int y : {kSize / 8, kSize / 2, kSize - 1 - kSize / 8})
@@ -218,7 +218,7 @@ TEST_F(PhCanvasTargetRender, MipmapsGiveTheTargetAWholeChain) {
   if (!image)
     GTEST_SKIP() << "offscreen render unavailable";
   // 128 wide: 128, 64, 32, 16, 8, 4, 2, 1.
-  EXPECT_EQ(_target->getColorTarget()->mipLevels(), 8u);
+  EXPECT_EQ(_target->colorTarget()->mipLevels(), 8u);
 
   const PhImage master = masterImage();
   for (int y : {kSize / 8, kSize / 2, kSize - 1 - kSize / 8})
@@ -234,14 +234,14 @@ TEST_F(PhCanvasTargetRender, TurningMipmapsOffRebuildsASingleLevel) {
   edit([&] { _canvas->setTargetTexture(_target); });
   if (!_target->acquireImage())
     GTEST_SKIP() << "offscreen render unavailable";
-  ASSERT_GT(_target->getColorTarget()->mipLevels(), 1u);
+  ASSERT_GT(_target->colorTarget()->mipLevels(), 1u);
 
   _target->setMipmaps(false);
   idleStep();
 
   auto image = _target->acquireImage();
   ASSERT_TRUE(image && image->isValid());
-  EXPECT_EQ(_target->getColorTarget()->mipLevels(), 1u);
+  EXPECT_EQ(_target->colorTarget()->mipLevels(), 1u);
   int red = 0;
   for (int y = 0; y < kSize; ++y)
     for (int x = 0; x < kSize; ++x)
@@ -255,7 +255,7 @@ TEST_F(PhCanvasTargetRender, ClearingTheTargetLeavesTheCanvasAlone) {
   edit([&] { _canvas->setTargetTexture(_target); });
   edit([&] { _canvas->setTargetTexture({}); });
   EXPECT_FALSE(_scene->hasCanvasTargets());
-  EXPECT_FALSE(_canvas->getTargetTexture());
+  EXPECT_FALSE(_canvas->targetTexture());
 }
 
 // A 3D surface showing the texture has to keep redrawing: the canvas changes

@@ -19,7 +19,7 @@ constexpr double kDegree = std::numbers::pi / 180.0;
 Quat worldRotation(const PhNode3d *node) {
   if (!node)
     return Quat::Identity();
-  return PhTransformf(node->getWorldMatrix())
+  return PhTransformf(node->worldMatrix())
       .rotation()
       .toEigen()
       .cast<double>()
@@ -46,56 +46,54 @@ PhLookAtComponent3d::PhLookAtComponent3d() : _impl(std::make_unique<Impl>()) {
 
 PhLookAtComponent3d::~PhLookAtComponent3d() = default;
 
-PhRef<PhNode3d> PhLookAtComponent3d::getBone() const { return _impl->bone; }
+PhRef<PhNode3d> PhLookAtComponent3d::bone() const { return _impl->bone; }
 void PhLookAtComponent3d::setBone(PhRef<PhNode3d> bone) {
   _impl->pose.release();
   _impl->bone = std::move(bone);
   notifyPropertyChanged("bone");
 }
-PhRef<PhNode3d> PhLookAtComponent3d::getTarget() const { return _impl->target; }
+PhRef<PhNode3d> PhLookAtComponent3d::target() const { return _impl->target; }
 void PhLookAtComponent3d::setTarget(PhRef<PhNode3d> target) {
   _impl->target = std::move(target);
   notifyPropertyChanged("target");
 }
-PhVector3f PhLookAtComponent3d::getAxis() const { return _impl->axis; }
+PhVector3f PhLookAtComponent3d::axis() const { return _impl->axis; }
 void PhLookAtComponent3d::setAxis(const PhVector3f &axis) {
   _impl->axis =
       axis.squaredNorm() > 0.0f ? axis.normalized() : PhVector3f::UnitZ();
   notifyPropertyChanged("axis");
 }
-double PhLookAtComponent3d::getWeight() const { return _impl->weight; }
+double PhLookAtComponent3d::weight() const { return _impl->weight; }
 void PhLookAtComponent3d::setWeight(double weight) {
   _impl->weight = std::clamp(weight, 0.0, 1.0);
   notifyPropertyChanged("weight");
 }
-double PhLookAtComponent3d::getMaxAngle() const { return _impl->maxAngle; }
+double PhLookAtComponent3d::maxAngle() const { return _impl->maxAngle; }
 void PhLookAtComponent3d::setMaxAngle(double degrees) {
   _impl->maxAngle = std::clamp(degrees, 0.0, 180.0);
   notifyPropertyChanged("maxAngle");
 }
 
-PhDiagnostic PhLookAtComponent3d::getStatus() const {
-  return _impl->status.get();
-}
+PhDiagnostic PhLookAtComponent3d::status() const { return _impl->status.get(); }
 
 std::optional<PhKinematicTargetPlacement>
 PhLookAtComponent3d::targetPlacement() const {
-  PhNode3d *bone = _impl->bone.get() ? _impl->bone.get() : getNode();
+  PhNode3d *bone = _impl->bone.get() ? _impl->bone.get() : node();
   if (!bone)
     return std::nullopt;
   const Quat r = worldRotation(bone);
-  PhMatrix4f world = bone->getWorldMatrix();
+  PhMatrix4f world = bone->worldMatrix();
   const Vec3 out = r * _impl->axis.toEigen().cast<double>();
   world.toEigen().topRightCorner<3, 1>() += out.cast<float>();
-  return PhKinematicTargetPlacement{
-      world, bone->getParent() ? bone->getParent() : bone,
-      bone->getName() + " Look Target"};
+  return PhKinematicTargetPlacement{world,
+                                    bone->parent() ? bone->parent() : bone,
+                                    bone->name() + " Look Target"};
 }
 
 void PhLookAtComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
-  PhNode3d *bone = impl.bone.get() ? impl.bone.get() : getNode();
+  PhNode3d *bone = impl.bone.get() ? impl.bone.get() : node();
   const PhNode3d *target = impl.target.get();
   if (!bone || !target) {
     impl.pose.release();
@@ -107,8 +105,8 @@ void PhLookAtComponent3d::onUpdateContent() {
 
   const Quat boneR = worldRotation(bone);
   const Vec3 from = boneR * impl.axis.toEigen().cast<double>();
-  const Vec3 to = (target->getWorldMatrix().toEigen().topRightCorner<3, 1>() -
-                   bone->getWorldMatrix().toEigen().topRightCorner<3, 1>())
+  const Vec3 to = (target->worldMatrix().toEigen().topRightCorner<3, 1>() -
+                   bone->worldMatrix().toEigen().topRightCorner<3, 1>())
                       .cast<double>();
   if (to.squaredNorm() < 1e-12)
     return impl.report(
@@ -119,7 +117,7 @@ void PhLookAtComponent3d::onUpdateContent() {
   const bool limited = angle > most;
   if (limited)
     turn = Quat::Identity().slerp(most / angle, turn);
-  const Quat parentR = worldRotation(bone->getParent());
+  const Quat parentR = worldRotation(bone->parent());
   const Quat solved = parentR.inverse() * turn * boneR;
   impl.pose.write(
       *bone, PhQuaternionf(Eigen::Quaternionf(
@@ -147,27 +145,27 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
       .type_meta(PhMeta::ComponentCommands, "CreateIkTargetCommand")
-      .property("bone", &PhLookAtComponent3d::getBone,
+      .property("bone", &PhLookAtComponent3d::bone,
                 &PhLookAtComponent3d::setBone)
       .meta(PhMeta::Description,
             "The node that turns: a head, an eye, a camera's mount. Empty: "
             "this node.")
-      .property("target", &PhLookAtComponent3d::getTarget,
+      .property("target", &PhLookAtComponent3d::target,
                 &PhLookAtComponent3d::setTarget)
       .meta(PhMeta::Description, "The node to look at.")
-      .property("axis", &PhLookAtComponent3d::getAxis,
+      .property("axis", &PhLookAtComponent3d::axis,
                 &PhLookAtComponent3d::setAxis)
       .meta(PhMeta::Description,
             "The bone's own direction that is to point at the target: +Z, "
             "forward, unless its model faces another way.")
-      .property("weight", &PhLookAtComponent3d::getWeight,
+      .property("weight", &PhLookAtComponent3d::weight,
                 &PhLookAtComponent3d::setWeight)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How much of the turn shows over the pose under it: 0 none, 1 "
             "all of it.")
-      .property("maxAngle", &PhLookAtComponent3d::getMaxAngle,
+      .property("maxAngle", &PhLookAtComponent3d::maxAngle,
                 &PhLookAtComponent3d::setMaxAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0)
@@ -175,6 +173,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The furthest it turns from the pose under it, in degrees: a head "
             "does not look straight behind.")
-      .readonly_property("status", &PhLookAtComponent3d::getStatus)
+      .readonly_property("status", &PhLookAtComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

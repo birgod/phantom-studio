@@ -233,12 +233,12 @@ TEST(PhSensorSourceResource, FindsSensorsByTypeAndName) {
   EXPECT_EQ(device->find<PhCameraSensor>("Depth"), nullptr); // wrong type
   EXPECT_EQ(device->getSensorListStr(PhCameraSensor::kKind),
             "Color\nInfrared 1");
-  EXPECT_EQ(device->getSensorNames()[5], "LaserScan/Scanner");
-  EXPECT_EQ(device->getSensorNames().size(), 6u);
+  EXPECT_EQ(device->sensorNames()[5], "LaserScan/Scanner");
+  EXPECT_EQ(device->sensorNames().size(), 6u);
 
-  const uint64_t version = device->getSensorsVersion();
+  const uint64_t version = device->sensorsVersion();
   device->dropLidar();
-  EXPECT_GT(device->getSensorsVersion(), version);
+  EXPECT_GT(device->sensorsVersion(), version);
   EXPECT_EQ(device->find<PhLaserScanSensor>(), nullptr);
 }
 
@@ -258,7 +258,7 @@ TEST(PhSensorSourceResource, StreamsWhileAnythingUsesIt) {
 TEST(PhSensorSourceResource, BaseTypeIsNotCreatable) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("SensorSourceResource");
   ASSERT_NE(type, nullptr);
-  EXPECT_EQ(type->getConstructorCount(), 0u);
+  EXPECT_EQ(type->constructorCount(), 0u);
 }
 
 // ── Conversions ──────────────────────────────────────────────────────────
@@ -284,7 +284,7 @@ TEST(PhDepthOps, AnUnrectifiedDepthImageDeprojectsThroughItsLens) {
   params.axes = PhSensorAxes::Optical;
   const PhPointCloud optical =
       PhDepthOps::depthToPointCloud(depth, k, nullptr, params);
-  ASSERT_EQ(optical.getPointCount(), 16u * 12u);
+  ASSERT_EQ(optical.pointCount(), 16u * 12u);
   const int index = 3 * 16 + 2; // pixel (2, 3)
   PhVector3f point;
   ASSERT_TRUE(optical.readPosition(index, point));
@@ -319,7 +319,7 @@ TEST(PhDepthOps, DepthDeprojectsIntoTheChosenAxes) {
   params.axes = PhSensorAxes::Optical;
   PhPointCloud optical =
       PhDepthOps::depthToPointCloud(depth, k, nullptr, params);
-  ASSERT_EQ(optical.getPointCount(), 14u);
+  ASSERT_EQ(optical.pointCount(), 14u);
   // Pixel (1, 0) is the first kept: its centre is (1, 0), as OpenCV and
   // librealsense count, at 1 m -- up and left of the axis, y down in optical.
   PhVector3f p;
@@ -335,11 +335,11 @@ TEST(PhDepthOps, DepthDeprojectsIntoTheChosenAxes) {
   EXPECT_FLOAT_EQ(p.x(), -0.5f);
   EXPECT_FLOAT_EQ(p.y(), 1.0f);
   EXPECT_FLOAT_EQ(p.z(), 1.0f);
-  EXPECT_TRUE(scene.getSensorToLocal() == phSensorOpticalToScene());
+  EXPECT_TRUE(scene.sensorToLocal() == phSensorOpticalToScene());
 
   params.stride = 2;
   EXPECT_EQ(
-      PhDepthOps::depthToPointCloud(depth, k, nullptr, params).getPointCount(),
+      PhDepthOps::depthToPointCloud(depth, k, nullptr, params).pointCount(),
       3u); // (0,0) has no reading
 }
 
@@ -347,12 +347,12 @@ TEST(PhDepthOps, RegisteredColourColoursTheCloud) {
   TestDevice device;
   device.publishDepth(1.0f, /*withColor=*/true);
   PhPointCloud cloud = PhDepthOps::depthToPointCloud(*device.depth->latest());
-  ASSERT_EQ(cloud.getPointCount(), 7u);
+  ASSERT_EQ(cloud.pointCount(), 7u);
   PhColor c;
   ASSERT_TRUE(cloud.readColor(0, c));
   EXPECT_FLOAT_EQ(c.r, 1.0f);
   EXPECT_FLOAT_EQ(c.g, 0.0f);
-  EXPECT_NE(cloud.getTimestampNs(), 0u);
+  EXPECT_NE(cloud.timestampNs(), 0u);
 }
 
 TEST(PhRangeOps, ScanLiesOnTheFloorInSceneAxes) {
@@ -363,7 +363,7 @@ TEST(PhRangeOps, ScanLiesOnTheFloorInSceneAxes) {
   scan.maxRange = 10.0f;
 
   PhPointCloud cloud = PhRangeOps::scanToPointCloud(scan);
-  ASSERT_EQ(cloud.getPointCount(), 2u);
+  ASSERT_EQ(cloud.pointCount(), 2u);
   PhVector3f p;
   ASSERT_TRUE(cloud.readPosition(0, p));
   EXPECT_NEAR(p.x(), 0.0f, 1e-5f);
@@ -422,7 +422,7 @@ TEST(PhSensorNode, OffersTheDevicesSensorsOfItsType) {
   auto device = std::make_shared<TestDevice>();
   PhCameraSensorNode node;
   node.setDevice(asDevice(device));
-  EXPECT_EQ(node.getSensorListStr(), "Color\nInfrared 1");
+  EXPECT_EQ(node.sensorListStr(), "Color\nInfrared 1");
 
   // Declared once on the base and inherited by every sensor node.
   PhPropertyInfo *prop = nullptr;
@@ -431,7 +431,7 @@ TEST(PhSensorNode, OffersTheDevicesSensorsOfItsType) {
     return prop != nullptr;
   });
   ASSERT_NE(prop, nullptr);
-  EXPECT_EQ(prop->getMetadata("options_method").toString(), "getSensorListStr");
+  EXPECT_EQ(prop->getMetadata("options_method").toString(), "sensorListStr");
 }
 
 TEST(PhSensorNode, JoiningARunningDeviceStartsFromItsNewestSample) {
@@ -446,7 +446,7 @@ TEST(PhSensorNode, JoiningARunningDeviceStartsFromItsNewestSample) {
   PhImuSensorNode node;
   node.setDevice(asDevice(device));
   node.process();
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   EXPECT_DOUBLE_EQ(outs[2]->value().toReal(), 1.0);
   EXPECT_FLOAT_EQ(outs[0]->value().getAs<PhVector3f>()->x(), 4.0f);
 }
@@ -455,7 +455,7 @@ TEST(PhCameraSensorNode, ShowsTheNamedCameraAndFiresOncePerFrame) {
   auto device = std::make_shared<TestDevice>();
   PhCameraSensorNode node;
   node.setDevice(asDevice(device));
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   ASSERT_EQ(outs.size(), 4u);
 
   node.process();
@@ -492,7 +492,7 @@ TEST(PhDepthSensorNode, FeedsDepthToPointCloud) {
   device->publishDepth(2.0f, /*withColor=*/true);
   source.process();
 
-  auto outs = source.getOutputs();
+  auto outs = source.outputs();
   ASSERT_EQ(outs.size(), 5u);
   auto frame = outs[0]->value().getAs<PhDepthFrame>();
   ASSERT_TRUE(frame);
@@ -503,12 +503,12 @@ TEST(PhDepthSensorNode, FeedsDepthToPointCloud) {
 
   PhDepthToPointCloudNode toCloud;
   toCloud.setStride(1);
-  toCloud.getInputs()[0]->setValue(outs[0]->value());
+  toCloud.inputs()[0]->setValue(outs[0]->value());
   toCloud.process();
-  auto cloud = toCloud.getOutputs()[0]->value().getAs<PhPointCloud>();
+  auto cloud = toCloud.outputs()[0]->value().getAs<PhPointCloud>();
   ASSERT_TRUE(cloud);
-  EXPECT_EQ(cloud->getPointCount(), 7u);
-  EXPECT_DOUBLE_EQ(toCloud.getOutputs()[1]->value().toReal(), 7.0);
+  EXPECT_EQ(cloud->pointCount(), 7u);
+  EXPECT_DOUBLE_EQ(toCloud.outputs()[1]->value().toReal(), 7.0);
 }
 
 TEST(PhImuSensorNode, SeesEverySampleSinceTheLastStep) {
@@ -530,7 +530,7 @@ TEST(PhImuSensorNode, SeesEverySampleSinceTheLastStep) {
   device->imu->publish(gyro);
 
   node.process();
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   ASSERT_EQ(outs.size(), 5u);
   auto a = outs[0]->value().getAs<PhVector3f>();
   auto g = outs[1]->value().getAs<PhVector3f>();
@@ -548,7 +548,7 @@ TEST(PhRangeSensorNode, SaysWhenTheBeamFoundNothing) {
   auto device = std::make_shared<TestDevice>();
   PhRangeSensorNode node;
   node.setDevice(asDevice(device));
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
 
   PhRangeFrame hit;
   hit.range = 0.8f;
@@ -577,13 +577,13 @@ TEST(PhLaserScanSensorNode, PutsTheScanOutAsTensorAndPoints) {
   device->lidar->publish(scan);
   node.process();
 
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   auto ranges = outs[1]->value().getAs<PhTensor>();
   ASSERT_TRUE(ranges);
   EXPECT_EQ(ranges->elementCount(), 3);
   auto cloud = outs[2]->value().getAs<PhPointCloud>();
   ASSERT_TRUE(cloud);
-  EXPECT_EQ(cloud->getPointCount(), 3u);
+  EXPECT_EQ(cloud->pointCount(), 3u);
 }
 
 TEST(PhDepthColorizeNode, ProducesAViewableImage) {
@@ -593,9 +593,9 @@ TEST(PhDepthColorizeNode, ProducesAViewableImage) {
     values[i] = 1.0f + i;
 
   PhDepthColorizeNode node;
-  node.getInputs()[0]->setValue(PhVariant(depth));
+  node.inputs()[0]->setValue(PhVariant(depth));
   node.process();
-  auto image = node.getOutputs()[0]->value().getAs<PhImage>();
+  auto image = node.outputs()[0]->value().getAs<PhImage>();
   ASSERT_TRUE(image);
   EXPECT_EQ(image->format(), PhPixelFormat::RGBA8);
 }
@@ -683,7 +683,7 @@ TEST(PhVideoFrameNode, PutsADevicesPictureIntoTheGraph) {
   auto *video = static_cast<PhVideoFrameNode *>(
       scene.graph().addNode(std::make_shared<PhVideoFrameNode>()));
   const auto shown = [&] {
-    auto image = video->getOutputs()[0]->value().getAs<PhImage>();
+    auto image = video->outputs()[0]->value().getAs<PhImage>();
     return image ? image->width() : 0;
   };
 
@@ -749,7 +749,7 @@ TEST(PhMediaPlayback, ASourceIsMediaOrADeviceWithAPicture) {
   PhMediaPlayback playback;
   EXPECT_FALSE(playback.setSource(std::static_pointer_cast<PhResource>(
       std::make_shared<PhSensorTestResource>())));
-  EXPECT_FALSE(playback.getSource());
+  EXPECT_FALSE(playback.source());
 }
 
 // ── Webcam ───────────────────────────────────────────────────────────────
@@ -757,7 +757,7 @@ TEST(PhMediaPlayback, ASourceIsMediaOrADeviceWithAPicture) {
 TEST(PhWebCameraResource, IsACameraDevice) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("WebCameraResource");
   ASSERT_NE(type, nullptr);
-  EXPECT_GT(type->getConstructorCount(), 0u); // New Asset offers it
+  EXPECT_GT(type->constructorCount(), 0u); // New Asset offers it
   EXPECT_TRUE(
       PhTypeChain::derivesFrom("WebCameraResource", "SensorSourceResource"));
 
@@ -797,12 +797,11 @@ TEST(PhWebCameraResource, ACameraThatIsNotThereIsWaitedFor) {
   webcam.enable();
   const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
   while (std::chrono::steady_clock::now() < end &&
-         webcam.getStatus().message.find("not plugged in") == std::string::npos)
+         webcam.status().message.find("not plugged in") == std::string::npos)
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  EXPECT_EQ(webcam.getStatus().severity, PhSeverity::Warning);
-  EXPECT_NE(webcam.getStatus().message.find("not plugged in"),
-            std::string::npos)
-      << webcam.getStatus().message;
+  EXPECT_EQ(webcam.status().severity, PhSeverity::Warning);
+  EXPECT_NE(webcam.status().message.find("not plugged in"), std::string::npos)
+      << webcam.status().message;
   EXPECT_FALSE(webcam.isStreaming());
   EXPECT_FALSE(webcam.find<PhCameraSensor>("Color")->latest())
       << "no other camera's frames";
@@ -830,20 +829,20 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
   device->lidar->publish(scan);
 
   component.updateNodeContent();
-  EXPECT_EQ(component.getPointCount(), 7u + 1u + 2u);
+  EXPECT_EQ(component.pointCount(), 7u + 1u + 2u);
 
   // Only the one sensor when one is named.
   component.setSensor("Beam");
   component.updateNodeContent();
-  EXPECT_EQ(component.getPointCount(), 1u);
-  EXPECT_EQ(component.getSensorListStr(),
+  EXPECT_EQ(component.pointCount(), 1u);
+  EXPECT_EQ(component.sensorListStr(),
             "Color\nInfrared 1\nDepth\nIMU\nBeam\nScanner");
 
   // A device that changes its sensors is followed.
   component.setSensor("");
   device->dropLidar();
   component.updateNodeContent();
-  EXPECT_EQ(component.getPointCount(), 7u + 1u);
+  EXPECT_EQ(component.pointCount(), 7u + 1u);
 
   component.unloadNode();
   EXPECT_FALSE(device->isStreaming());
@@ -879,7 +878,7 @@ TEST(PhPointCloudSensorNode, PutsTheCloudOutInSceneAxes) {
   device->declare({points});
   PhPointCloudSensorNode node;
   node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(device));
-  EXPECT_EQ(node.getSensorListStr(), "Points");
+  EXPECT_EQ(node.sensorListStr(), "Points");
 
   auto cloud = std::make_shared<PhPointCloud>();
   PhPointCloud::Point ahead, beyond;
@@ -892,9 +891,9 @@ TEST(PhPointCloudSensorNode, PutsTheCloudOutInSceneAxes) {
   points->publish(frame);
   node.process();
 
-  auto out = node.getOutputs()[1]->value().getAs<PhPointCloud>();
+  auto out = node.outputs()[1]->value().getAs<PhPointCloud>();
   ASSERT_TRUE(out);
-  ASSERT_EQ(out->getPointCount(), 1u);
+  ASSERT_EQ(out->pointCount(), 1u);
   PhVector3f p;
   ASSERT_TRUE(out->readPosition(0, p));
   EXPECT_NEAR(p.z(), 2.0f, 1e-5f); // the scanner's forward is the scene's +z
@@ -908,7 +907,7 @@ TEST(PhSensorKinds, APluginKindIsShownWithoutTheEngineKnowingIt) {
   auto thermal = std::make_shared<PhSensorOf<TestThermalFrame>>("Thermal");
   auto sonar = std::make_shared<PhSensorOf<TestSonarFrame>>("Sonar");
   device->declare({thermal, sonar});
-  EXPECT_EQ(device->getSensorNames()[0], "Thermal/Thermal");
+  EXPECT_EQ(device->sensorNames()[0], "Thermal/Thermal");
   EXPECT_EQ(device->find<PhSensorOf<TestSonarFrame>>(), sonar);
   EXPECT_EQ(device->find<PhCameraSensor>(), nullptr);
 
@@ -931,6 +930,6 @@ TEST(PhSensorKinds, APluginKindIsShownWithoutTheEngineKnowingIt) {
   ping.echoes = {1.0f, 2.5f};
   sonar->publish(ping);
   component.updateNodeContent();
-  EXPECT_EQ(component.getPointCount(), 2u);
+  EXPECT_EQ(component.pointCount(), 2u);
   component.unloadNode();
 }

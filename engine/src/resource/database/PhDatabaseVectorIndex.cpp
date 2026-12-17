@@ -52,7 +52,7 @@ struct Sql {
 
 std::optional<Sql> sqlFor(const PhDatabaseResource &database,
                           const std::string &table) {
-  const auto driver = phFindSqlDriver(database.getDriver());
+  const auto driver = phFindSqlDriver(database.driver());
   if (!driver || driver->dialect.vectors.type.empty())
     return std::nullopt;
   return Sql{driver->dialect, phSqlQuoteTable(table, driver->dialect)};
@@ -65,7 +65,7 @@ void PhDatabaseVectorIndex::add(std::string id, std::string text,
   const auto sql = sqlFor(*_database, _table);
   if (!sql) {
     PH_LOG_WARN("Knowledge base table: {} keeps no vectors",
-                _database->getDriver());
+                _database->driver());
     return;
   }
   if (_made != vector.size()) {

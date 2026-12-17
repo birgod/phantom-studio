@@ -9,7 +9,7 @@
 PhComponent2d::PhComponent2d() = default;
 PhComponent2d::~PhComponent2d() = default;
 
-PhNode2d *PhComponent2d::getNode() const {
+PhNode2d *PhComponent2d::node() const {
   return static_cast<PhNode2d *>(ownerNode());
 }
 
@@ -78,8 +78,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "2D")
       .scriptable()
       .base_class<PhComponent>()
-      .readonly_property("node", &PhComponent2d::getNode)
-      .method("getNode", &PhComponent2d::getNode)
+      .readonly_property("node", &PhComponent2d::node)
       .virtual_method("onContactBegin", &PhComponent2d::onContactBegin)
       .params({"other"})
       .virtual_method("onContactEnd", &PhComponent2d::onContactEnd)

@@ -35,40 +35,40 @@ public:
   PhZoomSweepCalibratorResource();
   ~PhZoomSweepCalibratorResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
-  PhRef<PhCalibrationBoardResource> getBoard() const;
+  PhRef<PhCalibrationBoardResource> board() const;
   void setBoard(PhRef<PhCalibrationBoardResource> board);
   // What says where the rings are.
-  PhRef<PhSensorSourceResource> getEncoder() const;
+  PhRef<PhSensorSourceResource> encoder() const;
   void setEncoder(PhRef<PhSensorSourceResource> device);
-  const std::string &getEncoderSensor() const;
+  const std::string &encoderSensor() const;
   void setEncoderSensor(const std::string &name);
-  std::string getEncoderSensorListStr() const;
+  std::string encoderSensorListStr() const;
   // The Lens asset the answers go into.
-  PhRef<PhLensResource> getLens() const;
+  PhRef<PhLensResource> lens() const;
   void setLens(PhRef<PhLensResource> lens);
 
-  bool getAutoCapture() const;
+  bool autoCapture() const;
   void setAutoCapture(bool on);
   // How far along a ring from the last stop before the next (0 to 1).
-  float getStopSpacing() const;
+  float stopSpacing() const;
   void setStopSpacing(float spacing);
   // How long a ring has to rest (seconds): the encoder and the picture are not
   // taken at quite one moment, and a moving ring's stop is no stop.
-  float getRestSeconds() const;
+  float restSeconds() const;
   void setRestSeconds(float seconds);
-  int getMinCorners() const;
+  int minCorners() const;
   void setMinCorners(int corners);
   // How far forward of the camera's node the picture is seen from at the known
   // stop. The rest are measured from there.
-  float getBaseNodalOffset() const;
+  float baseNodalOffset() const;
   void setBaseNodalOffset(float metres);
 
-  std::vector<PhZoomStopView> getViews() const;
+  std::vector<PhZoomStopView> views() const;
   void setViews(const std::vector<PhZoomStopView> &views);
-  int getViewCount() const;
-  std::string getSolution() const;
+  int viewCount() const;
+  std::string solution() const;
 
   // This position, now, whether it has come to rest or not.
   bool capture();
@@ -79,8 +79,8 @@ public:
   // Solves every stop and adds them to the Lens asset.
   bool solve();
   // Stops solved by the last solve, and left out of it.
-  int getStopsSolved() const;
-  int getStopsLeftOut() const;
+  int stopsSolved() const;
+  int stopsLeftOut() const;
 
 protected:
   void onEnable() override;

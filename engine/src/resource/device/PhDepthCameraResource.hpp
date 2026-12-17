@@ -40,42 +40,42 @@ public:
   PhDepthCameraResource();
   ~PhDepthCameraResource() override;
 
-  std::string getSerial() const;
+  std::string serial() const;
   void setSerial(const std::string &serial);
   // Connected cameras, "serial\tname (serial)" per line (options_method).
-  std::string getDeviceListStr() const;
+  std::string deviceListStr() const;
   // What the camera says it is, once it has been seen.
-  std::string getDeviceName() const;
+  std::string deviceName() const;
 
-  bool getColor() const;
+  bool color() const;
   void setColor(bool enabled);
-  bool getDepth() const;
+  bool depth() const;
   void setDepth(bool enabled);
-  bool getInfrared() const;
+  bool infrared() const;
   void setInfrared(bool enabled);
-  bool getImu() const;
+  bool imu() const;
   void setImu(bool enabled);
 
   // Resolution and frame rate, as "848x480@30"; empty is the camera's default.
   // Depth and infrared share one. A mode the camera cannot run falls back to
   // its default, with a warning.
-  std::string getDepthMode() const;
+  std::string depthMode() const;
   void setDepthMode(const std::string &mode);
-  std::string getColorMode() const;
+  std::string colorMode() const;
   void setColorMode(const std::string &mode);
   // The modes the camera offers, "mode\tlabel" per line, default first
   // (options_method). With infrared on, depth lists only modes both can run.
-  std::string getDepthModeListStr() const;
-  std::string getColorModeListStr() const;
+  std::string depthModeListStr() const;
+  std::string colorModeListStr() const;
 
   // Resample colour onto the depth grid and hand it over with each depth frame:
   // what colours a point cloud. The Color sensor keeps the original.
-  bool getRegisterColor() const;
+  bool registerColor() const;
   void setRegisterColor(bool enabled);
   // Resample depth onto the colour grid instead: depth(x, y) and the colour
   // picture's (x, y) are one ray, for overlays in 2D. Costs more than the other
   // way round, and wins over it when both are on.
-  bool getAlignDepthToColor() const;
+  bool alignDepthToColor() const;
   void setAlignDepthToColor(bool enabled);
 
 protected:

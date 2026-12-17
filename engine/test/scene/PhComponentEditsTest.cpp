@@ -46,8 +46,8 @@ struct Lights {
   }
   std::vector<float> order() const {
     std::vector<float> out;
-    for (auto *c : node->getAllComponents())
-      out.push_back(static_cast<PhLightComponent3d *>(c)->getIntensity());
+    for (auto *c : node->allComponents())
+      out.push_back(static_cast<PhLightComponent3d *>(c)->intensity());
     return out;
   }
 };
@@ -67,7 +67,7 @@ TEST(PhComponentEditsTest, MovingReordersInOneStepAndUndoes) {
   t.commands.execute(std::make_unique<PhMoveComponentCommand>(t.node, 0, 2));
   EXPECT_EQ(t.order(), (std::vector<float>{2, 3, 1}));
   EXPECT_EQ(t.node->getComponentIndex(t.lights[0]), 2u);
-  EXPECT_EQ(t.lights[0]->getNode(), t.node) << "never detached";
+  EXPECT_EQ(t.lights[0]->node(), t.node) << "never detached";
   // The by-type lookup follows the node's order.
   EXPECT_EQ(t.node->getComponent<PhLightComponent3d>(), t.lights[1]);
 
@@ -87,7 +87,7 @@ TEST(PhComponentEditsTest, UndoingARemovalPutsItBackWhereItWas) {
 TEST(PhComponentEditsTest, ResetGoesBackToANewOnesValuesButKeepsItsSwitches) {
   Lights t(1);
   auto *light = t.lights[0];
-  const float fresh = PhLightComponent3d().getIntensity();
+  const float fresh = PhLightComponent3d().intensity();
   light->setIntensity(fresh + 4.0f);
   light->setRange(123.0f);
   light->setEnabled(false);
@@ -95,13 +95,13 @@ TEST(PhComponentEditsTest, ResetGoesBackToANewOnesValuesButKeepsItsSwitches) {
   auto reset = std::make_unique<PhResetComponentCommand>(light);
   ASSERT_TRUE(reset->changesAnything());
   t.commands.execute(std::move(reset));
-  EXPECT_FLOAT_EQ(light->getIntensity(), fresh);
-  EXPECT_NE(light->getRange(), 123.0f);
+  EXPECT_FLOAT_EQ(light->intensity(), fresh);
+  EXPECT_NE(light->range(), 123.0f);
   EXPECT_FALSE(light->isEnabled()) << "enabled is the card's own switch";
 
   t.commands.undo();
-  EXPECT_FLOAT_EQ(light->getIntensity(), fresh + 4.0f);
-  EXPECT_FLOAT_EQ(light->getRange(), 123.0f);
+  EXPECT_FLOAT_EQ(light->intensity(), fresh + 4.0f);
+  EXPECT_FLOAT_EQ(light->range(), 123.0f);
 
   // Nothing to say for one that is already new.
   PhLightComponent3d pristine;
@@ -131,11 +131,11 @@ TEST(PhComponentEditsTest, ValuesPasteOntoTheSameTypeOnly) {
       std::make_unique<PhPasteComponentValuesCommand>(to.lights[0], copy);
   ASSERT_TRUE(paste->changesAnything());
   to.commands.execute(std::move(paste));
-  EXPECT_FLOAT_EQ(to.lights[0]->getIntensity(), 7.5f);
-  EXPECT_NE(to.lights[0]->getId(), from.lights[0]->getId());
-  EXPECT_NE(to.lights[0]->getName(), "Key") << "its name is its own";
+  EXPECT_FLOAT_EQ(to.lights[0]->intensity(), 7.5f);
+  EXPECT_NE(to.lights[0]->id(), from.lights[0]->id());
+  EXPECT_NE(to.lights[0]->name(), "Key") << "its name is its own";
   to.commands.undo();
-  EXPECT_FLOAT_EQ(to.lights[0]->getIntensity(), 1.0f);
+  EXPECT_FLOAT_EQ(to.lights[0]->intensity(), 1.0f);
 
   auto probe = std::make_shared<Probe2d>();
   EXPECT_FALSE(
@@ -150,8 +150,8 @@ TEST(PhComponentEditsTest, PastingAsNewMakesAnotherOne) {
   auto pasted = phPasteComponent(copy);
   auto *light = dynamic_cast<PhLightComponent3d *>(pasted.get());
   ASSERT_NE(light, nullptr);
-  EXPECT_FLOAT_EQ(light->getIntensity(), 9.0f);
-  EXPECT_NE(light->getId(), from.lights[0]->getId());
+  EXPECT_FLOAT_EQ(light->intensity(), 9.0f);
+  EXPECT_NE(light->id(), from.lights[0]->id());
   EXPECT_EQ(phReadCopiedComponent(copy)->kind, "Component3d");
   PhLayer layer("Layer");
   EXPECT_FALSE(layer.acceptsComponent(*pasted))
@@ -162,13 +162,13 @@ TEST(PhComponentEditsTest, AComponentCopyIsNotANodeCopy) {
   Lights t(1);
   const std::string component = phCopyComponent(*t.lights[0]);
   EXPECT_FALSE(phCanPasteSceneObjects(PhScene::SceneType::Scene3D, component));
-  const std::vector<std::string> ids{t.node->getId()};
+  const std::vector<std::string> ids{t.node->id()};
   EXPECT_FALSE(phReadCopiedComponent(phCopySceneObjects(t.scene, ids)));
 }
 
 TEST(PhComponentEditsTest, ADisabled2dComponentStopsTakingPart) {
   PhSceneComposite scene;
-  PhLayer *node = scene.getRootLayer()->createChild("Node");
+  PhLayer *node = scene.rootLayer()->createChild("Node");
   auto first = std::make_shared<Probe2d>();
   auto second = std::make_shared<Probe2d>();
   node->addComponent(first);
@@ -190,7 +190,7 @@ TEST(PhComponentEditsTest, ADisabled2dComponentStopsTakingPart) {
 
 TEST(PhComponentEditsTest, ADisabledSwitcherShowsEveryChild) {
   PhSceneComposite scene;
-  PhLayer *node = scene.getRootLayer()->createChild("Switcher");
+  PhLayer *node = scene.rootLayer()->createChild("Switcher");
   auto switcher = std::make_shared<PhSwitcherLayerComponent>();
   node->addComponent(switcher);
   PhLayer *a = node->createChild("A");
@@ -209,7 +209,7 @@ TEST(PhComponentEditsTest, ARowsDefaultIsWhatANewOneHas) {
   Lights t(1);
   t.lights[0]->setIntensity(9.0f);
   EXPECT_FLOAT_EQ(phDefaultPropertyValue(*t.lights[0], "intensity").toReal(),
-                  PhLightComponent3d().getIntensity());
+                  PhLightComponent3d().intensity());
   EXPECT_EQ(*phDefaultPropertyValue(*t.node, "scale").getAs<PhVector3f>(),
             PhVector3f(1.0f, 1.0f, 1.0f));
 }
@@ -223,11 +223,11 @@ TEST(PhComponentEditsTest, APlainValueCopiesAsTextAndPastesFromText) {
   PhPropertyEditSession session;
   session.apply(&t.commands, t.lights[1], "intensity",
                 phPastedPropertyValue(*t.lights[1], "intensity", text));
-  EXPECT_FLOAT_EQ(t.lights[1]->getIntensity(), 7.5f);
+  EXPECT_FLOAT_EQ(t.lights[1]->intensity(), 7.5f);
   // Text the property cannot read leaves it alone.
   session.apply(&t.commands, t.lights[1], "intensity",
                 phPastedPropertyValue(*t.lights[1], "intensity", "bright"));
-  EXPECT_FLOAT_EQ(t.lights[1]->getIntensity(), 7.5f);
+  EXPECT_FLOAT_EQ(t.lights[1]->intensity(), 7.5f);
 }
 
 TEST(PhComponentEditsTest, AStructuredValueCopiesAsATable) {
@@ -266,27 +266,26 @@ TEST(PhComponentEditsTest, ATransformCopiesFromNodeToNode) {
 TEST(PhComponentEditsTest, AComponentMovesToAnotherNodeInOneStep) {
   Lights t(2);
   PhNode3d *other = t.scene.createNode("Other");
-  const std::string id = t.lights[1]->getId();
-  ASSERT_EQ(phComponentDropRefusal(t.scene, id, other->getId(), false), "");
+  const std::string id = t.lights[1]->id();
+  ASSERT_EQ(phComponentDropRefusal(t.scene, id, other->id(), false), "");
 
-  EXPECT_EQ(
-      phDropComponentOnNode(t.scene, &t.commands, id, other->getId(), false),
-      id)
+  EXPECT_EQ(phDropComponentOnNode(t.scene, &t.commands, id, other->id(), false),
+            id)
       << "the same component, moved";
-  EXPECT_EQ(t.lights[1]->getNode(), other);
-  EXPECT_EQ(t.node->getComponentCount(), 1u);
+  EXPECT_EQ(t.lights[1]->node(), other);
+  EXPECT_EQ(t.node->componentCount(), 1u);
 
   t.commands.undo();
-  EXPECT_EQ(t.lights[1]->getNode(), t.node);
+  EXPECT_EQ(t.lights[1]->node(), t.node);
   EXPECT_EQ(t.node->getComponentIndex(t.lights[1]), 1u) << "back in its place";
-  EXPECT_EQ(other->getComponentCount(), 0u);
+  EXPECT_EQ(other->componentCount(), 0u);
 
   const std::string copy =
-      phDropComponentOnNode(t.scene, &t.commands, id, other->getId(), true);
+      phDropComponentOnNode(t.scene, &t.commands, id, other->id(), true);
   EXPECT_FALSE(copy.empty());
   EXPECT_NE(copy, id);
-  EXPECT_EQ(t.node->getComponentCount(), 2u) << "a copy leaves the original";
-  EXPECT_EQ(other->getComponentCount(), 1u);
+  EXPECT_EQ(t.node->componentCount(), 2u) << "a copy leaves the original";
+  EXPECT_EQ(other->componentCount(), 1u);
 }
 
 TEST(PhComponentEditsTest, AComponentDoesNotGoWhereItCannot) {
@@ -298,28 +297,23 @@ TEST(PhComponentEditsTest, AComponentDoesNotGoWhereItCannot) {
   a->addComponent(camera);
   b->addComponent(std::make_shared<PhCameraComponent3d>());
 
-  EXPECT_NE(phComponentDropRefusal(scene, camera->getId(), b->getId(), false),
-            "")
+  EXPECT_NE(phComponentDropRefusal(scene, camera->id(), b->id(), false), "")
       << "B already has the one camera it may have";
-  EXPECT_NE(phComponentDropRefusal(scene, camera->getId(), a->getId(), false),
-            "")
+  EXPECT_NE(phComponentDropRefusal(scene, camera->id(), a->id(), false), "")
       << "already there";
   PhNode3d *c = scene.createNode("C");
   c->setLocked(true);
-  EXPECT_NE(phComponentDropRefusal(scene, camera->getId(), c->getId(), false),
-            "");
+  EXPECT_NE(phComponentDropRefusal(scene, camera->id(), c->id(), false), "");
   c->setLocked(false);
   camera->setLocked(true);
-  EXPECT_NE(phComponentDropRefusal(scene, camera->getId(), c->getId(), false),
-            "")
+  EXPECT_NE(phComponentDropRefusal(scene, camera->id(), c->id(), false), "")
       << "a locked component stays";
-  EXPECT_EQ(phComponentDropRefusal(scene, camera->getId(), c->getId(), true),
-            "")
+  EXPECT_EQ(phComponentDropRefusal(scene, camera->id(), c->id(), true), "")
       << "but can be copied";
-  EXPECT_TRUE(phDropComponentOnNode(scene, &commands, camera->getId(),
-                                    b->getId(), false)
-                  .empty());
-  EXPECT_EQ(a->getComponentCount(), 1u);
+  EXPECT_TRUE(
+      phDropComponentOnNode(scene, &commands, camera->id(), b->id(), false)
+          .empty());
+  EXPECT_EQ(a->componentCount(), 1u);
 }
 
 TEST(PhComponentEditsTest, ATransformLockCoversTheTransformOnly) {
@@ -345,7 +339,7 @@ TEST(PhComponentEditsTest, ATransformLockCoversTheTransformOnly) {
   EXPECT_FALSE(t.node->isPropertyLocked("locked"));
 
   PhSceneComposite sceneComposite;
-  PhLayer *layer = sceneComposite.getRootLayer()->createChild("Layer");
+  PhLayer *layer = sceneComposite.rootLayer()->createChild("Layer");
   layer->setTransformLocked(true);
   EXPECT_TRUE(layer->isPropertyLocked("size"));
   EXPECT_FALSE(layer->isPropertyLocked("tag"));
@@ -370,16 +364,16 @@ TEST(PhComponentEditsTest, EveryEditorOnlyComponentTypeFlagsItsInstances) {
   ASSERT_TRUE(base);
   int checked = 0;
   for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
-    if (!type->metaBool(PhMeta::EditorOnly) || type->getConstructorCount() == 0)
+    if (!type->metaBool(PhMeta::EditorOnly) || type->constructorCount() == 0)
       continue;
     const PhVariant made = type->create();
-    auto object = made.getObjectRef();
-    ASSERT_TRUE(object) << type->getName();
+    auto object = made.objectRef();
+    ASSERT_TRUE(object) << type->name();
     auto *component = static_cast<PhComponent *>(
         PhTypeChain::upcast(type, base, object.get()));
-    ASSERT_TRUE(component) << type->getName();
+    ASSERT_TRUE(component) << type->name();
     EXPECT_TRUE(component->hasFlag(PhComponentFlag::EditorOnly))
-        << type->getName();
+        << type->name();
     ++checked;
   }
   EXPECT_GE(checked, 5);

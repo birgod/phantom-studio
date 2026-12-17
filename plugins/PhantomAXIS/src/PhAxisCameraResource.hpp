@@ -59,57 +59,57 @@ public:
   PhAxisCameraResource(const PhAxisCameraResource &) = delete;
   PhAxisCameraResource &operator=(const PhAxisCameraResource &) = delete;
 
-  std::string getHost() const;
+  std::string host() const;
   void setHost(const std::string &host);
-  int getPort() const;
+  int port() const;
   void setPort(int port);
-  std::string getUser() const;
+  std::string user() const;
   void setUser(const std::string &user);
-  PhAxisStream getStream() const;
+  PhAxisStream stream() const;
   void setStream(PhAxisStream stream);
   // The camera's RTSP port, for H.264 (554 unless changed on the camera).
-  int getRtspPort() const;
+  int rtspPort() const;
   void setRtspPort(int port);
 
   // "1920x1080"; empty is the camera's own default.
-  std::string getResolution() const;
+  std::string resolution() const;
   void setResolution(const std::string &resolution);
   // Pictures a second asked for; 0 is as many as the camera sends.
-  int getFrameRate() const;
+  int frameRate() const;
   void setFrameRate(int fps);
   // AXIS's compression, 0 (best) to 100 (smallest); -1 is the camera's.
-  int getCompression() const;
+  int compression() const;
   void setCompression(int compression);
   // Which of the camera's video sources (1 for a single-sensor camera).
-  int getChannel() const;
+  int channel() const;
   void setChannel(int channel);
 
-  float getHorizontalFov() const;
+  float horizontalFov() const;
   void setHorizontalFov(float degrees);
 
   // The magnification to put a motorised lens at, 1 to its longest; 0 leaves
   // the lens where it is. Applied when it is set and on every connection.
-  float getZoom() const;
+  float zoom() const;
   void setZoom(float magnification);
   // Whether the focus is searched for once Phantom has moved the zoom.
-  bool getFocusAfterZoom() const;
+  bool focusAfterZoom() const;
   void setFocusAfterZoom(bool focus);
   // Search for the focus now (the camera's own autofocus).
   void autofocus();
   // What the lens says, once read: its longest magnification, where it is,
   // and its focus (0 to 1). 0 (and -1 for the focus) until it is known.
-  float getMaxZoom() const;
-  float getCurrentZoom() const;
-  float getCurrentFocus() const;
+  float maxZoom() const;
+  float currentZoom() const;
+  float currentFocus() const;
   // The last lens request's failure, empty when it went through.
-  std::string getLensProblem() const;
+  std::string lensProblem() const;
 
   // What the camera said it is, once connected.
-  std::string getModel() const;
-  std::string getFirmware() const;
-  std::string getSerial() const;
+  std::string model() const;
+  std::string firmware() const;
+  std::string serial() const;
   // Pictures received since it was opened.
-  uint64_t getFrameCount() const;
+  uint64_t frameCount() const;
 
   // The request the picture comes from, path and query: video.cgi's or
   // media.amp's, as the stream is.

@@ -16,8 +16,7 @@ PhLightGbmPlugin::~PhLightGbmPlugin() = default;
 bool PhLightGbmPlugin::initialize() {
   if (_impl->initialized)
     return false;
-  if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>())
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
     providers->add(std::make_shared<PhLightGbmBackend>());
   _impl->initialized = true;
   return true;

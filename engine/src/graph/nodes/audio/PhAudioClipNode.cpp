@@ -38,7 +38,7 @@ void PhAudioClipNode::setClip(PhRef<PhAudioClipResource> clip) {
 
 void PhAudioClipNode::process() {
   if (auto *res = _impl->clip.get()) {
-    const auto &clip = res->getClip();
+    const auto &clip = res->clip();
     if (clip->isValid() && clip->samples().get() != _impl->builtFrom) {
       _impl->buffer =
           std::make_shared<PhAudioBuffer>(std::vector<float>(*clip->samples()),
@@ -50,7 +50,7 @@ void PhAudioClipNode::process() {
     _impl->builtFrom = nullptr;
   }
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs[0]->setValue(_impl->buffer ? PhVariant(_impl->buffer) : PhVariant());
   if (outs.size() > 1)

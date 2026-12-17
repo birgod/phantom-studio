@@ -34,7 +34,7 @@ void PhPointCloudToResourceNode::process() {
   if (!target)
     return;
 
-  auto ins = getInputs();
+  auto ins = inputs();
   std::shared_ptr<PhPointCloud> cloud =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhPointCloud>();
   if (!cloud || cloud.get() == _impl->lastPushed)

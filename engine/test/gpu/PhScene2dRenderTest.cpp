@@ -27,17 +27,17 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
       GTEST_SKIP() << "no GPU";
   }
 };
@@ -131,19 +131,19 @@ TEST_F(PhScene2dRender, SortingOrderDecidesWhatIsOnTop) {
   auto *red = f.addSprite("Red", {0.0f, 0.0f}, f.red, 1);
   f.addSprite("Blue", {0.0f, 0.0f}, f.blue, 0);
   EXPECT_GT(f.render().getPixel(100, 50).r, 0.9f) << "the higher order on top";
-  EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f}), red->getNode());
+  EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f}), red->node());
 
   red->setSortingOrder(0);
   EXPECT_GT(f.render().getPixel(100, 50).b, 0.9f)
       << "equal orders: the later in the tree on top";
-  EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f})->getName(), "Blue");
+  EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f})->name(), "Blue");
   EXPECT_EQ(f.scene.pickNode({1.5f, 0.0f}), nullptr);
 }
 
 TEST_F(PhScene2dRender, AnInactiveNodeIsNeitherDrawnNorPicked) {
   Fixture f;
   auto *red = f.addSprite("Red", {0.0f, 0.0f}, f.red);
-  red->getNode()->setActive(false);
+  red->node()->setActive(false);
   const PhImage &picture = f.render();
   EXPECT_LT(picture.getPixel(100, 50).r, 0.1f);
   EXPECT_EQ(f.scene.pickNode({0.0f, 0.0f}), nullptr);
@@ -155,7 +155,7 @@ TEST_F(PhScene2dRender, ARectanglePicksWhatItTouches) {
   f.addSprite("Right", {1.5f, 0.0f}, f.blue);
   const auto picked = f.scene.pickNodesInRect({-1.2f, -0.2f}, {0.5f, 0.2f});
   ASSERT_EQ(picked.size(), 1u);
-  EXPECT_EQ(picked[0]->getName(), "Left");
+  EXPECT_EQ(picked[0]->name(), "Left");
 }
 
 // The picture's top row is the sprite's top (y up in the world, row 0 at the

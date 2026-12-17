@@ -58,7 +58,7 @@ struct PhLidarResource::Impl {
       serialNumber = serial;
     }
     PH_LOG_INFO("lidar: {} is serial number {}", lidar.source(), serial);
-    owner->status().ok(std::format("{} ({})", lidar.source(), serial));
+    owner->statusReporter().ok(std::format("{} ({})", lidar.source(), serial));
     owner->notifyPropertyChanged("serialNumber");
   }
 
@@ -157,7 +157,7 @@ void PhLidarResource::declareImu(bool enabled) {
   restartDriver();
 }
 
-PhLidarInput PhLidarResource::getInput() const {
+PhLidarInput PhLidarResource::input() const {
   return _impl->get(&PhLidarConfig::input);
 }
 void PhLidarResource::setInput(PhLidarInput input) {
@@ -165,7 +165,7 @@ void PhLidarResource::setInput(PhLidarInput input) {
     notifyPropertyChanged("input");
 }
 
-std::string PhLidarResource::getCapturePath() const {
+std::string PhLidarResource::capturePath() const {
   return _impl->get(&PhLidarConfig::capturePath);
 }
 void PhLidarResource::setCapturePath(const std::string &path) {
@@ -173,7 +173,7 @@ void PhLidarResource::setCapturePath(const std::string &path) {
     notifyPropertyChanged("capturePath");
 }
 
-bool PhLidarResource::getCaptureRepeat() const {
+bool PhLidarResource::captureRepeat() const {
   return _impl->get(&PhLidarConfig::captureRepeat);
 }
 void PhLidarResource::setCaptureRepeat(bool repeat) {
@@ -181,7 +181,7 @@ void PhLidarResource::setCaptureRepeat(bool repeat) {
     notifyPropertyChanged("captureRepeat");
 }
 
-float PhLidarResource::getCaptureRate() const {
+float PhLidarResource::captureRate() const {
   return _impl->get(&PhLidarConfig::captureRate);
 }
 void PhLidarResource::setCaptureRate(float rate) {
@@ -190,9 +190,7 @@ void PhLidarResource::setCaptureRate(float rate) {
     notifyPropertyChanged("captureRate");
 }
 
-float PhLidarResource::getMinDistance() const {
-  return _impl->minDistance.load();
-}
+float PhLidarResource::minDistance() const { return _impl->minDistance.load(); }
 void PhLidarResource::setMinDistance(float metres) {
   metres = std::max(0.0f, metres);
   if (_impl->minDistance.exchange(metres) == metres)
@@ -202,9 +200,7 @@ void PhLidarResource::setMinDistance(float metres) {
   notifyPropertyChanged("minDistance");
 }
 
-float PhLidarResource::getMaxDistance() const {
-  return _impl->maxDistance.load();
-}
+float PhLidarResource::maxDistance() const { return _impl->maxDistance.load(); }
 void PhLidarResource::setMaxDistance(float metres) {
   metres = std::max(0.0f, metres);
   if (_impl->maxDistance.exchange(metres) == metres)
@@ -214,7 +210,7 @@ void PhLidarResource::setMaxDistance(float metres) {
   notifyPropertyChanged("maxDistance");
 }
 
-std::string PhLidarResource::getSerialNumber() const {
+std::string PhLidarResource::serialNumber() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->serialNumber;
 }
@@ -227,11 +223,11 @@ PH_REGISTRATION {
       .module("Resource")
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
-      .property("input", &PhLidarResource::getInput, &PhLidarResource::setInput)
+      .property("input", &PhLidarResource::input, &PhLidarResource::setInput)
       .meta(PhMeta::Description,
             "The scanner over the network, or a packet capture recorded from "
             "one.")
-      .property("capturePath", &PhLidarResource::getCapturePath,
+      .property("capturePath", &PhLidarResource::capturePath,
                 &PhLidarResource::setCapturePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Packet capture (*.pcap *.pcapng)")
@@ -240,12 +236,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A capture of the scanner's packets, as Wireshark, tcpdump or the "
             "maker's tools record it.")
-      .property("captureRepeat", &PhLidarResource::getCaptureRepeat,
+      .property("captureRepeat", &PhLidarResource::captureRepeat,
                 &PhLidarResource::setCaptureRepeat)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kCapture)
       .meta(PhMeta::Description, "Play the capture again when it ends.")
-      .property("captureRate", &PhLidarResource::getCaptureRate,
+      .property("captureRate", &PhLidarResource::captureRate,
                 &PhLidarResource::setCaptureRate)
       .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::Max, 100.0)
@@ -253,14 +249,14 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kCapture)
       .meta(PhMeta::Description, "How fast to play it: 1 is as recorded.")
-      .property("minDistance", &PhLidarResource::getMinDistance,
+      .property("minDistance", &PhLidarResource::minDistance,
                 &PhLidarResource::setMinDistance)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Returns closer than this are dropped, in metres. 0: the scanner's "
             "own minimum.")
-      .property("maxDistance", &PhLidarResource::getMaxDistance,
+      .property("maxDistance", &PhLidarResource::maxDistance,
                 &PhLidarResource::setMaxDistance)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 1.0)
@@ -268,6 +264,6 @@ PH_REGISTRATION {
           PhMeta::Description,
           "Returns further than this are dropped, in metres. 0: the scanner's "
           "own maximum.")
-      .readonly_property("serialNumber", &PhLidarResource::getSerialNumber)
+      .readonly_property("serialNumber", &PhLidarResource::serialNumber)
       .meta(PhMeta::Transient, true);
 }

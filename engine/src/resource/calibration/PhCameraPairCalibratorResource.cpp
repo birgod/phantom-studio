@@ -27,13 +27,13 @@ struct PhCameraPairCalibratorResource::Impl {
 
 PhCameraPairCalibratorResource::PhCameraPairCalibratorResource()
     : _impl(std::make_shared<Impl>()) {
-  status().info("Not solved.");
+  statusReporter().info("Not solved.");
 }
 
 PhCameraPairCalibratorResource::~PhCameraPairCalibratorResource() = default;
 
 PhRef<PhStructuredLightResource>
-PhCameraPairCalibratorResource::getStructuredLight() const {
+PhCameraPairCalibratorResource::structuredLight() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->scanner;
 }
@@ -46,7 +46,7 @@ void PhCameraPairCalibratorResource::setStructuredLight(
   notifyPropertyChanged("structuredLight");
 }
 
-int PhCameraPairCalibratorResource::getSecondCamera() const {
+int PhCameraPairCalibratorResource::secondCamera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->second;
 }
@@ -59,7 +59,7 @@ void PhCameraPairCalibratorResource::setSecondCamera(int camera) {
 }
 
 PhRef<PhLensCalibratorResource>
-PhCameraPairCalibratorResource::getFirstLens() const {
+PhCameraPairCalibratorResource::firstLens() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->firstLens;
 }
@@ -73,7 +73,7 @@ void PhCameraPairCalibratorResource::setFirstLens(
 }
 
 PhRef<PhLensCalibratorResource>
-PhCameraPairCalibratorResource::getSecondLens() const {
+PhCameraPairCalibratorResource::secondLens() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->secondLens;
 }
@@ -86,7 +86,7 @@ void PhCameraPairCalibratorResource::setSecondLens(
   notifyPropertyChanged("secondLens");
 }
 
-float PhCameraPairCalibratorResource::getBaseline() const {
+float PhCameraPairCalibratorResource::baseline() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->baseline;
 }
@@ -113,7 +113,7 @@ bool PhCameraPairCalibratorResource::solve() {
     baseline = _impl->baseline;
   }
   const auto say = [this](PhDiagnostic diagnostic) {
-    status().report(std::move(diagnostic));
+    statusReporter().report(std::move(diagnostic));
   };
   const auto fail = [&](PhDiagnostic why) {
     say(std::move(why));
@@ -163,9 +163,8 @@ bool PhCameraPairCalibratorResource::solve() {
     }
 
   PhTwoViewOptions options;
-  options.first = firstRef->getIntrinsics().resized(first.width, first.height);
-  options.second =
-      secondRef->getIntrinsics().resized(other.width, other.height);
+  options.first = firstRef->intrinsics().resized(first.width, first.height);
+  options.second = secondRef->intrinsics().resized(other.width, other.height);
   options.baseline = baseline;
   const PhTwoViewSolution solution = phSolveTwoViews(seen, seenToo, options);
   if (!solution.solved)
@@ -191,27 +190,27 @@ bool PhCameraPairCalibratorResource::hasSolution() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->solved;
 }
-PhMatrix4f PhCameraPairCalibratorResource::getSecondFromFirst() const {
+PhMatrix4f PhCameraPairCalibratorResource::secondFromFirst() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->secondFromFirst;
 }
-PhCameraIntrinsics PhCameraPairCalibratorResource::getFirstIntrinsics() const {
+PhCameraIntrinsics PhCameraPairCalibratorResource::firstIntrinsics() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->first;
 }
-PhCameraIntrinsics PhCameraPairCalibratorResource::getSecondIntrinsics() const {
+PhCameraIntrinsics PhCameraPairCalibratorResource::secondIntrinsics() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->secondIntrinsics;
 }
-PhProjectionSamples PhCameraPairCalibratorResource::getCrossedSamples() const {
+PhProjectionSamples PhCameraPairCalibratorResource::crossedSamples() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->crossed;
 }
-double PhCameraPairCalibratorResource::getRms() const {
+double PhCameraPairCalibratorResource::rms() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->rms;
 }
-std::string PhCameraPairCalibratorResource::getSolution() const {
+std::string PhCameraPairCalibratorResource::solution() const {
   std::lock_guard lock(_impl->mutex);
   if (!_impl->solved)
     return {};
@@ -220,9 +219,9 @@ std::string PhCameraPairCalibratorResource::getSolution() const {
                      inFirst(0, 3), inFirst(1, 3), inFirst(2, 3));
 }
 
-std::vector<PhProcedureStep> PhCameraPairCalibratorResource::getSteps() const {
-  const bool setUp = getStructuredLight().get() && getFirstLens().get() &&
-                     getSecondLens().get();
+std::vector<PhProcedureStep> PhCameraPairCalibratorResource::steps() const {
+  const bool setUp =
+      structuredLight().get() && firstLens().get() && secondLens().get();
   return {
       {"setup",
        "Scan and Lenses",
@@ -256,30 +255,29 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("Camera Pair Calibrator"))
       .property("structuredLight",
-                &PhCameraPairCalibratorResource::getStructuredLight,
+                &PhCameraPairCalibratorResource::structuredLight,
                 &PhCameraPairCalibratorResource::setStructuredLight)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The scan both cameras watched: its camera is the first.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("secondCamera",
-                &PhCameraPairCalibratorResource::getSecondCamera,
+      .property("secondCamera", &PhCameraPairCalibratorResource::secondCamera,
                 &PhCameraPairCalibratorResource::setSecondCamera)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "Which of the scan's Other Cameras is the second, from 1.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("firstLens", &PhCameraPairCalibratorResource::getFirstLens,
+      .property("firstLens", &PhCameraPairCalibratorResource::firstLens,
                 &PhCameraPairCalibratorResource::setFirstLens)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The first camera's solved lens.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("secondLens", &PhCameraPairCalibratorResource::getSecondLens,
+      .property("secondLens", &PhCameraPairCalibratorResource::secondLens,
                 &PhCameraPairCalibratorResource::setSecondLens)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The second camera's solved lens.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("baseline", &PhCameraPairCalibratorResource::getBaseline,
+      .property("baseline", &PhCameraPairCalibratorResource::baseline,
                 &PhCameraPairCalibratorResource::setBaseline)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
@@ -287,8 +285,7 @@ PH_REGISTRATION {
             "Metres between the two cameras' lenses, measured. Nothing seen "
             "says how big things are.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .readonly_property("solution",
-                         &PhCameraPairCalibratorResource::getSolution)
+      .readonly_property("solution", &PhCameraPairCalibratorResource::solution)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("solve", &PhCameraPairCalibratorResource::solve)

@@ -81,7 +81,7 @@ void PhI2cNode::process() {
   std::string rx;
   if (_impl->access) {
     std::string tx;
-    auto ins = getInputs();
+    auto ins = inputs();
     if (ins.size() >= 2) {
       const PhVariant &value = ins[1]->value();
       if (value.isValid())
@@ -97,7 +97,7 @@ void PhI2cNode::process() {
   else
     ++_impl->donePulse;
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0)
     outs[0]->setValue(PhVariant(rx));
   if (outs.size() > 1)

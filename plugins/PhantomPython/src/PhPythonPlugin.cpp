@@ -36,7 +36,7 @@ namespace {
 // that gives "python" its meaning, and it lives with the interpreter.
 std::vector<std::string> collectSitePackages() {
   std::vector<std::string> paths;
-  auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>();
+  auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
   if (!plugins)
     return paths;
 
@@ -75,7 +75,7 @@ bool PhPythonPlugin::initialize() {
 
   try {
     // Where Python is and which packages it sees, before it starts.
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     const auto *settings = PhSettingsServer::section<PhPythonSettings>();
     PhPythonRuntime runtime;
     std::string why;
@@ -118,11 +118,11 @@ void PhPythonPlugin::finalize() {
     return;
 
   if (_impl->language) {
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     auto scriptingServer = engine.findSubsystem<PhScriptingServer>();
 
     if (scriptingServer)
-      scriptingServer->unregisterLanguage(_impl->language->getName());
+      scriptingServer->unregisterLanguage(_impl->language->name());
 
     _impl->language.reset();
   }
@@ -130,7 +130,7 @@ void PhPythonPlugin::finalize() {
   // Before the interpreter goes: an install puts its folder on sys.path.
   if (_impl->packages) {
     if (auto *server =
-            PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+            PhEngine::instance().findSubsystem<PhScriptPackageServer>())
       server->removeBackend(_impl->packages->language());
     _impl->packages.reset();
   }

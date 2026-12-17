@@ -46,7 +46,7 @@ PhObjectOscSendNode::PhObjectOscSendNode() : _impl(std::make_unique<Impl>()) {
 PhObjectOscSendNode::~PhObjectOscSendNode() = default;
 
 #define PH_OBJECT_OSC(Type, Name, SetType, member, property)                   \
-  Type PhObjectOscSendNode::get##Name() const { return _impl->member; }        \
+  Type PhObjectOscSendNode::member() const { return _impl->member; }           \
   void PhObjectOscSendNode::set##Name(SetType given) {                         \
     _impl->member = given;                                                     \
     notifyPropertyChanged(property);                                           \
@@ -194,19 +194,18 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("Object OSC Send"))
       .property(
-          "host", [](const PhObjectOscSendNode &n) { return n.getHost(); },
+          "host", [](const PhObjectOscSendNode &n) { return n.host(); },
           [](PhObjectOscSendNode &n, const std::string &v) { n.setHost(v); })
       .meta(PhMeta::Description, "Where to send: an address or a host name.")
-      .property("port", &PhObjectOscSendNode::getPort,
+      .property("port", &PhObjectOscSendNode::port,
                 &PhObjectOscSendNode::setPort)
       .property(
-          "address",
-          [](const PhObjectOscSendNode &n) { return n.getAddress(); },
+          "address", [](const PhObjectOscSendNode &n) { return n.address(); },
           [](PhObjectOscSendNode &n, const std::string &v) { n.setAddress(v); })
       .meta(PhMeta::Description, "The OSC address of each message: /object.")
       .property(
           "arguments",
-          [](const PhObjectOscSendNode &n) { return n.getArguments(); },
+          [](const PhObjectOscSendNode &n) { return n.arguments(); },
           [](PhObjectOscSendNode &n, const std::string &v) {
             n.setArguments(v);
           })
@@ -215,14 +214,14 @@ PH_REGISTRATION {
             "{depth} {height} {motion} {seen} {age}, and of its zone {zone} "
             "{u} {v} {dwell} {dwelling}, and of what it is {label} {score} "
             "{yaw}. Anything else goes as it is.")
-      .property("normalized", &PhObjectOscSendNode::getNormalized,
+      .property("normalized", &PhObjectOscSendNode::normalized,
                 &PhObjectOscSendNode::setNormalized)
       .meta(PhMeta::Description,
             "Positions, speeds and sizes as parts of the area, 0 to 1.")
-      .property("areaMin", &PhObjectOscSendNode::getAreaMin,
+      .property("areaMin", &PhObjectOscSendNode::areaMin,
                 &PhObjectOscSendNode::setAreaMin)
       .meta(PhMeta::Description, "x and z of the corner that is 0, 0.")
-      .property("areaMax", &PhObjectOscSendNode::getAreaMax,
+      .property("areaMax", &PhObjectOscSendNode::areaMax,
                 &PhObjectOscSendNode::setAreaMax)
       .meta(PhMeta::Description, "x and z of the corner that is 1, 1.");
 }

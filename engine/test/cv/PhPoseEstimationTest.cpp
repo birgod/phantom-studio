@@ -476,7 +476,7 @@ TEST(PhPoseEstimation, TheModelsFindTheKeypointsTheReferenceFound) {
   if (detectorPath.empty() || posePath.empty() || imagePath.empty() ||
       referencePath.empty())
     GTEST_SKIP() << "PHANTOM_POSE_* are not set";
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   PhModelDesc desc;
   desc.path = detectorPath.string();
   auto detector = phCreateMlSession(desc);
@@ -521,7 +521,7 @@ TEST(PhPoseEstimation, TheModelsFindTheKeypointsTheReferenceFound) {
     EXPECT_LT(std::hypot(dx, dy), 4.0f * pixel) << "keypoint " << k;
   }
   EXPECT_GE(close, static_cast<int>(keypoints.size()) - 2);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // BlazePose on a picture against the Python reference (scratch
@@ -535,7 +535,7 @@ TEST(PhPoseEstimation, BlazePoseFindsTheLandmarksTheReferenceFound) {
   if (detectorPath.empty() || posePath.empty() || imagePath.empty() ||
       referencePath.empty())
     GTEST_SKIP() << "PHANTOM_BLAZEPOSE_* are not set";
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   PhModelDesc desc;
   desc.path = posePath.string();
   auto pose = phCreateMlSession(desc);
@@ -576,7 +576,7 @@ TEST(PhPoseEstimation, BlazePoseFindsTheLandmarksTheReferenceFound) {
       EXPECT_NEAR(next->rotation, expectedNext[3].as<float>(), 0.02f);
     }
   }
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // A body seen by a webcam alone: set PHANTOM_BODY_TRACKER_WEBCAM=1,
@@ -587,7 +587,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithAWebcam) {
   const auto posePath = env("PHANTOM_BLAZEPOSE_MODEL");
   if (!webcam || !*webcam || detectorPath.empty() || posePath.empty())
     GTEST_SKIP() << "PHANTOM_BODY_TRACKER_WEBCAM / PHANTOM_BLAZEPOSE_* not set";
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   auto camera = std::make_shared<PhWebCameraResource>();
   if (const char *name = std::getenv("PHANTOM_WEBCAM_NAME"))
     camera->setDeviceName(name);
@@ -605,7 +605,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithAWebcam) {
     std::shared_ptr<PhBodyTrackerResource> tracker;
     ~Stop() {
       tracker->disable();
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
     }
   } stop{tracker};
   auto body = tracker->find<PhSkeletonSensor>();
@@ -618,14 +618,14 @@ TEST(PhBodyTrackerResource, TracksABodyWithAWebcam) {
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
-  std::cout << "status: " << tracker->getStatus().message
-            << "  rate: " << tracker->getRate() << " /s" << std::endl;
+  std::cout << "status: " << tracker->status().message
+            << "  rate: " << tracker->rate() << " /s" << std::endl;
   if (const auto snapshot = env("PHANTOM_BODY_TRACKER_SNAPSHOT");
       !snapshot.empty())
     if (auto colour = camera->find<PhCameraSensor>())
       if (auto last = colour->latest(); last && last->image)
         last->image->save(snapshot.string().c_str());
-  ASSERT_NE(frame, nullptr) << tracker->getStatus().message;
+  ASSERT_NE(frame, nullptr) << tracker->status().message;
   ASSERT_FALSE(frame->confidence.empty());
   ASSERT_GT(frame->confidence[0], 0.0f) << "no one was seen";
   for (size_t j = 0; j < frame->joints->size(); ++j)
@@ -643,11 +643,11 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
   const auto posePath = env("PHANTOM_POSE_MODEL");
   if (!camera || !*camera || detectorPath.empty() || posePath.empty())
     GTEST_SKIP() << "PHANTOM_BODY_TRACKER_CAMERA / PHANTOM_POSE_* not set";
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("RealsenseDeviceResource");
   ASSERT_NE(type, nullptr) << "the RealSense plugin is not loaded";
   const PhVariant made = type->create();
-  auto object = made.getObjectRef();
+  auto object = made.objectRef();
   auto *base = static_cast<PhSensorSourceResource *>(PhTypeChain::upcast(
       type, PhTypeRegistry::getType<PhSensorSourceResource>(), object.get()));
   ASSERT_NE(base, nullptr);
@@ -668,7 +668,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
     std::shared_ptr<PhBodyTrackerResource> tracker;
     ~Stop() {
       tracker->disable();
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
     }
   } stop{tracker};
 
@@ -683,15 +683,15 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
       break;
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
-  std::cout << "status: " << tracker->getStatus().message
-            << "  rate: " << tracker->getRate() << " /s" << std::endl;
+  std::cout << "status: " << tracker->status().message
+            << "  rate: " << tracker->rate() << " /s" << std::endl;
   // What the camera saw, for a person to look at.
   if (const auto snapshot = env("PHANTOM_BODY_TRACKER_SNAPSHOT");
       !snapshot.empty())
     if (auto depth = realsense->find<PhDepthSensor>())
       if (auto last = depth->latest(); last && last->color)
         last->color->save(snapshot.string().c_str());
-  ASSERT_NE(frame, nullptr) << tracker->getStatus().message;
+  ASSERT_NE(frame, nullptr) << tracker->status().message;
   ASSERT_FALSE(frame->confidence.empty());
   ASSERT_GT(frame->confidence[0], 0.0f) << "no one was seen";
   for (size_t j = 0; j < frame->joints->size(); ++j)

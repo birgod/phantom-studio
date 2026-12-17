@@ -29,7 +29,7 @@ enum class PhSkinMethod : uint8_t {
 // the gizmo, an animation or IK, and the mesh follows.
 //
 // The mesh component keeps the mesh it was given; what is drawn, shadowed,
-// picked and outlined is the deformed copy (PhMeshComponent3d::getDrawnMesh).
+// picked and outlined is the deformed copy (PhMeshComponent3d::drawnMesh).
 // Saved is the skin and the skeleton, never a deformed vertex.
 //
 // Bent once per step after everything that moves joints and before anything
@@ -48,33 +48,33 @@ public:
   PhSkinComponent3d(const PhSkinComponent3d &) = delete;
   PhSkinComponent3d &operator=(const PhSkinComponent3d &) = delete;
 
-  PhRef<PhSkin3dResource> getSkin() const;
+  PhRef<PhSkin3dResource> skin() const;
   void setSkin(PhRef<PhSkin3dResource> skin);
   // The node the skin's joint paths are under: the model's root.
-  PhRef<PhNode3d> getSkeleton() const;
+  PhRef<PhNode3d> skeleton() const;
   void setSkeleton(PhRef<PhNode3d> skeleton);
-  PhSkinMethod getMethod() const;
+  PhSkinMethod method() const;
   void setMethod(PhSkinMethod method);
   // Bend on the GPU (a compute shader) where there is one.
-  bool getGpu() const;
+  bool gpu() const;
   void setGpu(bool gpu);
 
   // The mesh as the joints bend it, on the CPU; null until it has been, or
   // when it cannot be (no skin or skeleton, a joint missing, a mesh without
   // influences). Bent on the GPU, it is made here when first asked for after
   // each bend -- for what reads the mesh on the CPU (picking).
-  PhMesh3dResource *getSkinnedMesh() const;
+  PhMesh3dResource *skinnedMesh() const;
   // The mesh bent on the GPU, its vertices written by a compute shader and
-  // never read back: what is drawn (PhMeshComponent3d::getRenderMesh). Null
+  // never read back: what is drawn (PhMeshComponent3d::renderMesh). Null
   // when bent on the CPU.
-  PhMesh3dResource *getGpuSkinnedMesh() const;
+  PhMesh3dResource *gpuSkinnedMesh() const;
   // Brings the deformed mesh up to where the joints are. Done by the scene,
   // in the late content pass.
   void deform();
   void lateUpdateContent() override { deform(); }
 
   // Why the mesh is not bent, or that it is.
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
 protected:
   void onLoad() override;

@@ -266,10 +266,9 @@ PhGraphRunHandoff::~PhGraphRunHandoff() = default;
 
 std::string phWhyNotRun(const PhGraphContainer &contents, bool apart) {
   for (const auto *node : phNodesSteppedWith(contents)) {
-    if (PhTypeChain::metadataBool(node->getTypeInfo(), PhMeta::LiveOnly,
-                                  false) &&
+    if (PhTypeChain::metadataBool(node->typeInfo(), PhMeta::LiveOnly, false) &&
         (apart || !node->startsRun()))
-      return neverEnds(node->getName());
+      return neverEnds(node->name());
     if (const auto *each = dynamic_cast<const PhForEachNode *>(node))
       if (std::string why = phWhyNotRun(each->container(), true); !why.empty())
         return why;

@@ -64,17 +64,17 @@ void PhAjaOutputResource::setDeviceReference(const std::string &reference) {
     return;
   _deviceReference = value;
 
-  if (!optionListContains(getOutputDestinationOptions(), _outputDestination))
+  if (!optionListContains(outputDestinationOptions(), _outputDestination))
     _outputDestination = "Auto";
-  if (!optionListContains(getVideoFormatOptions(), _videoFormat))
+  if (!optionListContains(videoFormatOptions(), _videoFormat))
     _videoFormat = "Auto";
-  if (!optionListContains(getPixelFormatOptions(), _pixelFormat))
+  if (!optionListContains(pixelFormatOptions(), _pixelFormat))
     _pixelFormat = "Auto";
   invalidateTarget();
   notifyPropertyChanged();
 }
 
-std::string PhAjaOutputResource::getDeviceOptions() const {
+std::string PhAjaOutputResource::deviceOptions() const {
   return phAjaOutputDeviceOptions();
 }
 
@@ -83,13 +83,13 @@ void PhAjaOutputResource::setOutputDestination(const std::string &destination) {
   if (_outputDestination == value)
     return;
   _outputDestination = value;
-  if (!optionListContains(getPixelFormatOptions(), _pixelFormat))
+  if (!optionListContains(pixelFormatOptions(), _pixelFormat))
     _pixelFormat = "Auto";
   invalidateTarget();
   notifyPropertyChanged();
 }
 
-std::string PhAjaOutputResource::getOutputDestinationOptions() const {
+std::string PhAjaOutputResource::outputDestinationOptions() const {
   return phAjaOutputDestinationOptions(_deviceReference);
 }
 
@@ -102,7 +102,7 @@ void PhAjaOutputResource::setVideoFormat(const std::string &format) {
   notifyPropertyChanged();
 }
 
-std::string PhAjaOutputResource::getVideoFormatOptions() const {
+std::string PhAjaOutputResource::videoFormatOptions() const {
   return phAjaVideoFormatOptions(_deviceReference);
 }
 
@@ -115,7 +115,7 @@ void PhAjaOutputResource::setPixelFormat(const std::string &format) {
   notifyPropertyChanged("pixelFormat");
 }
 
-std::string PhAjaOutputResource::getPixelFormatOptions() const {
+std::string PhAjaOutputResource::pixelFormatOptions() const {
   NTV2Channel channel = phAjaChannel(_channel);
   const NTV2OutputDestination destination =
       phAjaOutputDestinationFromString(_outputDestination);
@@ -131,41 +131,39 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "device-tv-old")
       .type_meta(PhMeta::AssetColor, "#d52b1e")
-      .method("getDeviceOptions", &PhAjaOutputResource::getDeviceOptions)
-      .method("getOutputDestinationOptions",
-              &PhAjaOutputResource::getOutputDestinationOptions)
-      .method("getVideoFormatOptions",
-              &PhAjaOutputResource::getVideoFormatOptions)
-      .method("getPixelFormatOptions",
-              &PhAjaOutputResource::getPixelFormatOptions)
-      .property("deviceReference", &PhAjaOutputResource::getDeviceReference,
+      .method("deviceOptions", &PhAjaOutputResource::deviceOptions)
+      .method("outputDestinationOptions",
+              &PhAjaOutputResource::outputDestinationOptions)
+      .method("videoFormatOptions", &PhAjaOutputResource::videoFormatOptions)
+      .method("pixelFormatOptions", &PhAjaOutputResource::pixelFormatOptions)
+      .property("deviceReference", &PhAjaOutputResource::deviceReference,
                 &PhAjaOutputResource::setDeviceReference)
-      .meta("options_method", "getDeviceOptions")
+      .meta("options_method", "deviceOptions")
       .meta(PhMeta::Description,
             "AJA playback device. Auto uses this machine's output binding or "
             "the first available device.")
-      .property("outputDestination", &PhAjaOutputResource::getOutputDestination,
+      .property("outputDestination", &PhAjaOutputResource::outputDestination,
                 &PhAjaOutputResource::setOutputDestination)
-      .meta("options_method", "getOutputDestinationOptions")
+      .meta("options_method", "outputDestinationOptions")
       .meta(PhMeta::Description,
             "Physical SDI or HDMI connector on the selected device.")
-      .property("videoFormat", &PhAjaOutputResource::getVideoFormat,
+      .property("videoFormat", &PhAjaOutputResource::videoFormat,
                 &PhAjaOutputResource::setVideoFormat)
-      .meta("options_method", "getVideoFormatOptions")
+      .meta("options_method", "videoFormatOptions")
       .meta(PhMeta::Description,
             "Signal mode supported by the selected AJA device. Its raster "
             "size defines the output resolution.")
-      .property("pixelFormat", &PhAjaOutputResource::getPixelFormat,
+      .property("pixelFormat", &PhAjaOutputResource::pixelFormat,
                 &PhAjaOutputResource::setPixelFormat)
-      .meta("options_method", "getPixelFormatOptions")
+      .meta("options_method", "pixelFormatOptions")
       .meta(PhMeta::Description,
             "Frame-buffer pixel format supported by the selected device and "
             "output channel.")
-      .property("outputFormat", &PhAjaOutputResource::getOutputFormat,
+      .property("outputFormat", &PhAjaOutputResource::outputFormat,
                 &PhAjaOutputResource::setOutputFormat)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true)
-      .property("channel", &PhAjaOutputResource::getChannel,
+      .property("channel", &PhAjaOutputResource::channel,
                 &PhAjaOutputResource::setChannel)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true)

@@ -7,7 +7,7 @@ public:
   virtual ~PhCommand() = default;
   virtual void execute() = 0;
   virtual void undo() = 0;
-  virtual std::string getName() const = 0;
+  virtual std::string name() const = 0;
 
   // Why it cannot do its work now, asked before it runs; empty when it can.
   // One that cannot is not run and leaves no step to undo, and whoever asked

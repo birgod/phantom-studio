@@ -29,7 +29,7 @@ const PhGraphContainer &PhContainerNode::container() const {
 
 void PhContainerNode::setGraph(PhGraph *graph) {
   PhGraphNode::setGraph(graph);
-  for (auto *child : _impl->container.getNodes())
+  for (auto *child : _impl->container.nodes())
     child->setGraph(graph);
 }
 
@@ -40,7 +40,7 @@ PhGraphNode *PhContainerNode::addNode(std::shared_ptr<PhGraphNode> node) {
   // Its parents first: a node that is another graph looks up through them for
   // itself (PhGraphPartNode).
   raw->setParent(this);
-  raw->setGraph(getGraph());
+  raw->setGraph(graph());
   syncDriven(*raw);
   _impl->container.addNode(std::move(node));
   return raw;
@@ -68,7 +68,7 @@ std::shared_ptr<PhGraphNode> PhContainerNode::detachNode(PhGraphNode *node) {
 
 std::vector<std::shared_ptr<PhGraphNode>> PhContainerNode::takeContents() {
   std::vector<std::shared_ptr<PhGraphNode>> taken;
-  for (auto *node : _impl->container.getNodes()) {
+  for (auto *node : _impl->container.nodes()) {
     _impl->container.removeConnectionsForNode(node);
     taken.push_back(_impl->container.detachNode(node));
   }
@@ -132,8 +132,8 @@ std::string PhContainerNode::addSlot(PhGraphPortDirection direction,
   slot.dataType = std::move(dataType);
   slot.kind = kind;
   slot.direction = direction;
-  slot.externalPortId = externalPort ? externalPort->getId() : std::string{};
-  slot.proxyPortId = proxyPort ? proxyPort->getId() : std::string{};
+  slot.externalPortId = externalPort ? externalPort->id() : std::string{};
+  slot.proxyPortId = proxyPort ? proxyPort->id() : std::string{};
   _impl->slots.push_back(slot);
   notifyPropertyChanged("interface");
   return slot.id;
@@ -148,15 +148,15 @@ void PhContainerNode::removeSlot(const std::string &slotId) {
   auto dropConnections = [](PhGraphContainer *c, const std::string &portId) {
     if (!c)
       return;
-    for (auto *conn : c->getConnections())
+    for (auto *conn : c->connections())
       if (conn->fromPortId() == portId || conn->toPortId() == portId)
         c->removeConnection(conn);
   };
 
   // External face lives in the container that owns this group node.
   PhGraphContainer *enclosing =
-      getParent() ? &getParent()->container()
-                  : (getGraph() ? &getGraph()->rootContainer() : nullptr);
+      parent() ? &parent()->container()
+               : (graph() ? &graph()->rootContainer() : nullptr);
   dropConnections(enclosing, it->externalPortId);
   if (auto *ext = findPort(it->externalPortId))
     removePort(ext);
@@ -258,7 +258,7 @@ void PhContainerNode::eraseSlotRecord(const std::string &slotId) {
 }
 
 void PhContainerNode::clearContents() {
-  for (auto *child : _impl->container.getNodes())
+  for (auto *child : _impl->container.nodes())
     removeNode(child);
   _impl->inputAnchor = nullptr;
   _impl->outputAnchor = nullptr;
@@ -271,7 +271,7 @@ void PhContainerNode::rebindInterface() {
   // them again after a load so slot faces resolve to live ports.
   _impl->inputAnchor = nullptr;
   _impl->outputAnchor = nullptr;
-  for (auto *node : _impl->container.getNodes()) {
+  for (auto *node : _impl->container.nodes()) {
     if (auto *anchor = dynamic_cast<PhGraphInterfaceNode *>(node)) {
       if (anchor->isOutputSide())
         _impl->outputAnchor = anchor;
@@ -298,15 +298,14 @@ void PhContainerNode::ensureAnchors() {
 }
 
 size_t PhContainerNode::drivenCount() const {
-  return _impl->container.getNodeCount();
+  return _impl->container.nodeCount();
 }
 PhNode *PhContainerNode::drivenAt(size_t index) const {
   return _impl->container.nodeAt(index);
 }
 
 PhContainerNode *PhContainerNode::apartAround(const PhGraphNode &node) {
-  for (PhContainerNode *group = node.getParent(); group;
-       group = group->getParent())
+  for (PhContainerNode *group = node.parent(); group; group = group->parent())
     if (group->runsApart())
       return group;
   return nullptr;

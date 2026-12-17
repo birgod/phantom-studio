@@ -13,7 +13,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 // Which languages the console offers.
@@ -27,11 +27,11 @@ namespace {
 // The other half of the fake: same shape, but it runs a line.
 class EvaluatingLanguage : public PhScriptingLanguage {
 public:
-  const std::string &getName() override {
+  const std::string &name() override {
     static const std::string name = "evaluating";
     return name;
   }
-  const std::string &getExtension() override {
+  const std::string &extension() override {
     static const std::string extension = ".eval";
     return extension;
   }
@@ -48,12 +48,12 @@ public:
 class PhConsoleLanguagesTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    server = PhEngine::instance().findSubsystem<PhScriptingServer>();
     ASSERT_NE(server, nullptr);
     compiled = std::make_shared<FakeLanguage>();
     interpreted = std::make_shared<EvaluatingLanguage>();
@@ -63,8 +63,8 @@ protected:
 
   void TearDown() override {
     if (server) {
-      server->unregisterLanguage(compiled->getName());
-      server->unregisterLanguage(interpreted->getName());
+      server->unregisterLanguage(compiled->name());
+      server->unregisterLanguage(interpreted->name());
     }
     compiled.reset();
     interpreted.reset();

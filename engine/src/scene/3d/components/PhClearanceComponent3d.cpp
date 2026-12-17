@@ -100,7 +100,7 @@ PhClearanceComponent3d::PhClearanceComponent3d()
 
 PhClearanceComponent3d::~PhClearanceComponent3d() = default;
 
-PhRef<PhSensorSourceResource> PhClearanceComponent3d::getSource() const {
+PhRef<PhSensorSourceResource> PhClearanceComponent3d::source() const {
   return _impl->source.shared();
 }
 
@@ -111,7 +111,7 @@ void PhClearanceComponent3d::setSource(PhRef<PhSensorSourceResource> source) {
   notifyPropertyChanged("source");
 }
 
-PhRef<PhSensorSourceResource> PhClearanceComponent3d::getDepthSource() const {
+PhRef<PhSensorSourceResource> PhClearanceComponent3d::depthSource() const {
   return _impl->depthSource.shared();
 }
 
@@ -134,24 +134,24 @@ void PhClearanceComponent3d::setDepthSource(
     notifyPropertyChanged(name);                                               \
   }
 
-PH_CLEARANCE_TEXT(getGridSensor, setGridSensor, gridSensor, "gridSensor")
-PH_CLEARANCE_TEXT(getPoseSensor, setPoseSensor, poseSensor, "poseSensor")
-PH_CLEARANCE_TEXT(getDepthSensor, setDepthSensor, depthSensor, "depthSensor")
+PH_CLEARANCE_TEXT(gridSensor, setGridSensor, gridSensor, "gridSensor")
+PH_CLEARANCE_TEXT(poseSensor, setPoseSensor, poseSensor, "poseSensor")
+PH_CLEARANCE_TEXT(depthSensor, setDepthSensor, depthSensor, "depthSensor")
 
 #undef PH_CLEARANCE_TEXT
 
-std::string PhClearanceComponent3d::getGridSensorListStr() const {
+std::string PhClearanceComponent3d::gridSensorListStr() const {
   auto *source = _impl->source.get();
   return source ? source->getSensorListStr(PhOccupancyGridFrame::kKind)
                 : std::string();
 }
 
-std::string PhClearanceComponent3d::getPoseSensorListStr() const {
+std::string PhClearanceComponent3d::poseSensorListStr() const {
   auto *source = _impl->source.get();
   return source ? source->getSensorListStr(PhPoseFrame::kKind) : std::string();
 }
 
-std::string PhClearanceComponent3d::getDepthSensorListStr() const {
+std::string PhClearanceComponent3d::depthSensorListStr() const {
   auto *source = _impl->depthSource.get();
   return source ? source->getSensorListStr(PhDepthFrame::kKind) : std::string();
 }
@@ -166,28 +166,28 @@ std::string PhClearanceComponent3d::getDepthSensorListStr() const {
     notifyPropertyChanged(name);                                               \
   }
 
-PH_CLEARANCE_VALUE(float, getLength, setLength, length, "length",
+PH_CLEARANCE_VALUE(float, length, setLength, length, "length",
                    std::max(0.0f, value))
-PH_CLEARANCE_VALUE(float, getWidth, setWidth, width, "width",
+PH_CLEARANCE_VALUE(float, width, setWidth, width, "width",
                    std::max(0.0f, value))
-PH_CLEARANCE_VALUE(float, getRange, setRange, range, "range",
+PH_CLEARANCE_VALUE(float, range, setRange, range, "range",
                    std::max(0.0f, value))
-PH_CLEARANCE_VALUE(bool, getUnknownBlocks, setUnknownBlocks, unknownBlocks,
+PH_CLEARANCE_VALUE(bool, unknownBlocks, setUnknownBlocks, unknownBlocks,
                    "unknownBlocks", value)
-PH_CLEARANCE_VALUE(float, getPoseTimeout, setPoseTimeout, poseTimeout,
+PH_CLEARANCE_VALUE(float, poseTimeout, setPoseTimeout, poseTimeout,
                    "poseTimeout", std::max(0.0f, value))
-PH_CLEARANCE_VALUE(float, getObstacleLow, setObstacleLow, obstacleLow,
+PH_CLEARANCE_VALUE(float, obstacleLow, setObstacleLow, obstacleLow,
                    "obstacleLow", value)
-PH_CLEARANCE_VALUE(float, getObstacleHigh, setObstacleHigh, obstacleHigh,
+PH_CLEARANCE_VALUE(float, obstacleHigh, setObstacleHigh, obstacleHigh,
                    "obstacleHigh", value)
-PH_CLEARANCE_VALUE(float, getLiveRange, setLiveRange, liveRange, "liveRange",
+PH_CLEARANCE_VALUE(float, liveRange, setLiveRange, liveRange, "liveRange",
                    std::max(0.0f, value))
-PH_CLEARANCE_VALUE(float, getLiveMemory, setLiveMemory, liveMemory,
-                   "liveMemory", std::max(0.0f, value))
+PH_CLEARANCE_VALUE(float, liveMemory, setLiveMemory, liveMemory, "liveMemory",
+                   std::max(0.0f, value))
 
 #undef PH_CLEARANCE_VALUE
 
-PhVector3f PhClearanceComponent3d::getPoseOnRobot() const {
+PhVector3f PhClearanceComponent3d::poseOnRobot() const {
   return _impl->poseOnRobot;
 }
 
@@ -198,7 +198,7 @@ void PhClearanceComponent3d::setPoseOnRobot(const PhVector3f &position) {
   notifyPropertyChanged("poseOnRobot");
 }
 
-PhVector3f PhClearanceComponent3d::getPoseOnRobotRotation() const {
+PhVector3f PhClearanceComponent3d::poseOnRobotRotation() const {
   return _impl->poseOnRobotRotation;
 }
 
@@ -209,36 +209,34 @@ void PhClearanceComponent3d::setPoseOnRobotRotation(const PhVector3f &degrees) {
   notifyPropertyChanged("poseOnRobotRotation");
 }
 
-float PhClearanceComponent3d::getAhead() const { return _impl->room.ahead; }
-float PhClearanceComponent3d::getBehind() const { return _impl->room.behind; }
-float PhClearanceComponent3d::getLeft() const { return _impl->room.left; }
-float PhClearanceComponent3d::getRight() const { return _impl->room.right; }
-float PhClearanceComponent3d::getNearest() const { return _impl->room.nearest; }
-float PhClearanceComponent3d::getTurn() const { return _impl->room.turn; }
-int PhClearanceComponent3d::getInside() const { return _impl->room.inside; }
+float PhClearanceComponent3d::ahead() const { return _impl->room.ahead; }
+float PhClearanceComponent3d::behind() const { return _impl->room.behind; }
+float PhClearanceComponent3d::left() const { return _impl->room.left; }
+float PhClearanceComponent3d::right() const { return _impl->room.right; }
+float PhClearanceComponent3d::nearest() const { return _impl->room.nearest; }
+float PhClearanceComponent3d::turn() const { return _impl->room.turn; }
+int PhClearanceComponent3d::inside() const { return _impl->room.inside; }
 bool PhClearanceComponent3d::isLive() const { return _impl->live; }
-int PhClearanceComponent3d::getLiveOccupied() const {
+int PhClearanceComponent3d::liveOccupied() const {
   return _impl->liveCells.occupied;
 }
-int PhClearanceComponent3d::getLiveFreed() const {
-  return _impl->liveCells.freed;
-}
+int PhClearanceComponent3d::liveFreed() const { return _impl->liveCells.freed; }
 bool PhClearanceComponent3d::isValid() const { return _impl->valid; }
 
-PhDiagnostic PhClearanceComponent3d::getStatus() const {
+PhDiagnostic PhClearanceComponent3d::status() const {
   return _impl->status.get();
 }
 
 std::shared_ptr<const PhOccupancyGridFrame>
-PhClearanceComponent3d::getGrid() const {
+PhClearanceComponent3d::grid() const {
   return _impl->measured;
 }
 
-PhVector2f PhClearanceComponent3d::getBasePosition() const {
+PhVector2f PhClearanceComponent3d::basePosition() const {
   return _impl->basePosition;
 }
 
-PhVector2f PhClearanceComponent3d::getBaseHeading() const {
+PhVector2f PhClearanceComponent3d::baseHeading() const {
   return _impl->baseHeading;
 }
 
@@ -371,26 +369,24 @@ PH_REGISTRATION {
                  "How much room a robot has on the floor each way, from a "
                  "map's occupancy grid and where the map has it: what an "
                  "obstacle stop slows and stops by.")
-      .method("getGridSensorListStr",
-              &PhClearanceComponent3d::getGridSensorListStr)
-      .method("getPoseSensorListStr",
-              &PhClearanceComponent3d::getPoseSensorListStr)
-      .property("source", &PhClearanceComponent3d::getSource,
+      .method("gridSensorListStr", &PhClearanceComponent3d::gridSensorListStr)
+      .method("poseSensorListStr", &PhClearanceComponent3d::poseSensorListStr)
+      .property("source", &PhClearanceComponent3d::source,
                 &PhClearanceComponent3d::setSource)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The map and the pose: a SLAM asset, or anything with an "
             "OccupancyGrid and a Pose sensor.")
-      .property("gridSensor", &PhClearanceComponent3d::getGridSensor,
+      .property("gridSensor", &PhClearanceComponent3d::gridSensor,
                 &PhClearanceComponent3d::setGridSensor)
-      .meta("options_method", "getGridSensorListStr")
+      .meta("options_method", "gridSensorListStr")
       .meta(PhMeta::Description,
             "Which occupancy grid, by name; empty is the first.")
-      .property("poseSensor", &PhClearanceComponent3d::getPoseSensor,
+      .property("poseSensor", &PhClearanceComponent3d::poseSensor,
                 &PhClearanceComponent3d::setPoseSensor)
-      .meta("options_method", "getPoseSensorListStr")
+      .meta("options_method", "poseSensorListStr")
       .meta(PhMeta::Description, "Which pose, by name; empty is the first.")
-      .property("depthSource", &PhClearanceComponent3d::getDepthSource,
+      .property("depthSource", &PhClearanceComponent3d::depthSource,
                 &PhClearanceComponent3d::setDepthSource)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
@@ -398,30 +394,30 @@ PH_REGISTRATION {
             "camera), laid over the map near the robot: someone who just "
             "stepped in front, the floor where they no longer are. Empty: "
             "the map alone.")
-      .property("depthSensor", &PhClearanceComponent3d::getDepthSensor,
+      .property("depthSensor", &PhClearanceComponent3d::depthSensor,
                 &PhClearanceComponent3d::setDepthSensor)
-      .meta("options_method", "getDepthSensorListStr")
+      .meta("options_method", "depthSensorListStr")
       .meta(PhMeta::Description, "Which depth, by name; empty is the first.")
-      .property("obstacleLow", &PhClearanceComponent3d::getObstacleLow,
+      .property("obstacleLow", &PhClearanceComponent3d::obstacleLow,
                 &PhClearanceComponent3d::setObstacleLow)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Over the floor, what the depth sees from this high up is in the "
             "way: the SLAM asset's Obstacle Low.")
-      .property("obstacleHigh", &PhClearanceComponent3d::getObstacleHigh,
+      .property("obstacleHigh", &PhClearanceComponent3d::obstacleHigh,
                 &PhClearanceComponent3d::setObstacleHigh)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "And up to this high (above, the robot passes under): the SLAM "
             "asset's Obstacle High.")
-      .property("liveRange", &PhClearanceComponent3d::getLiveRange,
+      .property("liveRange", &PhClearanceComponent3d::liveRange,
                 &PhClearanceComponent3d::setLiveRange)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "How far along the view the depth is taken. Near the robot a "
             "map's small tilt does not yet lift the floor into the way.")
-      .property("liveMemory", &PhClearanceComponent3d::getLiveMemory,
+      .property("liveMemory", &PhClearanceComponent3d::liveMemory,
                 &PhClearanceComponent3d::setLiveMemory)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Min, 0.0f)
@@ -429,100 +425,98 @@ PH_REGISTRATION {
             "How long what the depth saw of a cell counts over the map. The "
             "camera does not see the floor just in front of the robot: "
             "walking on, what it saw there a moment ago is what counts.")
-      .property("poseOnRobot", &PhClearanceComponent3d::getPoseOnRobot,
+      .property("poseOnRobot", &PhClearanceComponent3d::poseOnRobot,
                 &PhClearanceComponent3d::setPoseOnRobot)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Where what the pose tracks sits on the base: x right, y up, z "
             "forward. For a SLAM asset, its Camera On Robot.")
       .property("poseOnRobotRotation",
-                &PhClearanceComponent3d::getPoseOnRobotRotation,
+                &PhClearanceComponent3d::poseOnRobotRotation,
                 &PhClearanceComponent3d::setPoseOnRobotRotation)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "How it is turned on the base, as a node's rotation is (x tilts "
             "it down). For a SLAM asset, its Camera On Robot Rotation.")
-      .property("length", &PhClearanceComponent3d::getLength,
+      .property("length", &PhClearanceComponent3d::length,
                 &PhClearanceComponent3d::setLength)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "The footprint's length along the base's heading, centred on "
             "the base.")
-      .property("width", &PhClearanceComponent3d::getWidth,
+      .property("width", &PhClearanceComponent3d::width,
                 &PhClearanceComponent3d::setWidth)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description, "The footprint's width, centred on the base.")
-      .property("range", &PhClearanceComponent3d::getRange,
+      .property("range", &PhClearanceComponent3d::range,
                 &PhClearanceComponent3d::setRange)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "How far it looks: the most any direction reads.")
-      .property("unknownBlocks", &PhClearanceComponent3d::getUnknownBlocks,
+      .property("unknownBlocks", &PhClearanceComponent3d::unknownBlocks,
                 &PhClearanceComponent3d::setUnknownBlocks)
       .meta(PhMeta::Description,
             "Floor the map has not seen counts as in the way.")
-      .property("poseTimeout", &PhClearanceComponent3d::getPoseTimeout,
+      .property("poseTimeout", &PhClearanceComponent3d::poseTimeout,
                 &PhClearanceComponent3d::setPoseTimeout)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "How old the pose may be and still count; older, not valid.")
-      .readonly_property("ahead", &PhClearanceComponent3d::getAhead)
+      .readonly_property("ahead", &PhClearanceComponent3d::ahead)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Room ahead of the footprint, in the lane it sweeps.")
-      .readonly_property("behind", &PhClearanceComponent3d::getBehind)
+      .readonly_property("behind", &PhClearanceComponent3d::behind)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "Room behind it.")
-      .readonly_property("left", &PhClearanceComponent3d::getLeft)
+      .readonly_property("left", &PhClearanceComponent3d::left)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "Room on its left.")
-      .readonly_property("right", &PhClearanceComponent3d::getRight)
+      .readonly_property("right", &PhClearanceComponent3d::right)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "Room on its right.")
-      .readonly_property("nearest", &PhClearanceComponent3d::getNearest)
+      .readonly_property("nearest", &PhClearanceComponent3d::nearest)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "The nearest thing in the way, any direction, from the "
             "footprint's edge.")
-      .readonly_property("turn", &PhClearanceComponent3d::getTurn)
+      .readonly_property("turn", &PhClearanceComponent3d::turn)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Room to turn on the spot: from the circle the footprint's "
             "corners sweep to the nearest thing in the way.")
-      .readonly_property("inside", &PhClearanceComponent3d::getInside)
+      .readonly_property("inside", &PhClearanceComponent3d::inside)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Occupied cells under the footprint.")
       .readonly_property("live", &PhClearanceComponent3d::isLive)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The depth is coming: what it saw lately is laid over the map.")
-      .readonly_property("liveOccupied",
-                         &PhClearanceComponent3d::getLiveOccupied)
+      .readonly_property("liveOccupied", &PhClearanceComponent3d::liveOccupied)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Cells the depth saw in the way lately that the map has not.")
-      .readonly_property("liveFreed", &PhClearanceComponent3d::getLiveFreed)
+      .readonly_property("liveFreed", &PhClearanceComponent3d::liveFreed)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Cells the map has in the way that the depth saw free lately.")
-      .readonly_property("basePosition",
-                         &PhClearanceComponent3d::getBasePosition)
+      .readonly_property("basePosition", &PhClearanceComponent3d::basePosition)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Where the base was on the map when last measured: the scene's x "
             "and z (the map's floor).")
-      .readonly_property("baseHeading", &PhClearanceComponent3d::getBaseHeading)
+      .readonly_property("baseHeading", &PhClearanceComponent3d::baseHeading)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The way the base faced on the map's floor then, x and z, of "
@@ -531,7 +525,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "There is a map and a fresh pose: the room can be trusted.")
-      .readonly_property("status", &PhClearanceComponent3d::getStatus)
+      .readonly_property("status", &PhClearanceComponent3d::status)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "The room each way, or why not known.");
 }

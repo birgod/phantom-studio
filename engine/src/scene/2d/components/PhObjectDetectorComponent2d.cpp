@@ -64,7 +64,7 @@ double steadySeconds() {
 PhSpriteComponent2d *pictureSprite(PhNode2d *node) {
   auto *sprite =
       node ? node->getEnabledComponent<PhSpriteComponent2d>() : nullptr;
-  return sprite && sprite->getTexture() ? sprite : nullptr;
+  return sprite && sprite->texture() ? sprite : nullptr;
 }
 
 // One model and the detector open on it.
@@ -79,7 +79,7 @@ struct Slot {
   // Empty when it is ready, or when there is no model and none is needed.
   std::string load(const PhModelResource *model) {
     const std::string path = model ? model->path() : std::string();
-    const uint64_t version = model ? model->getVersion() : 0;
+    const uint64_t version = model ? model->version() : 0;
     if (path != loadedPath || version != loadedVersion) {
       loadedPath = path;
       loadedVersion = version;
@@ -342,9 +342,9 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
 
     if (const PhModelResource *m = modelRef.get();
         !namesRead || m->path() != namesPath ||
-        m->getClassNames() != namesWritten) {
+        m->classNames() != namesWritten) {
       namesPath = m->path();
-      namesWritten = m->getClassNames();
+      namesWritten = m->classNames();
       namesRead = true;
       if (auto now = m->classNameList(); now != names) {
         names = std::move(now);
@@ -400,15 +400,15 @@ PhObjectDetectorComponent2d::~PhObjectDetectorComponent2d() { _impl->stop(); }
   void PhObjectDetectorComponent2d::Setter(PhRef<PhModelResource> model) {     \
     {                                                                          \
       std::lock_guard lock(_impl->mutex);                                      \
-      if (_impl->member.getId() == model.getId())                              \
+      if (_impl->member.id() == model.id())                                    \
         return;                                                                \
       _impl->member = std::move(model);                                        \
       ++_impl->settingsRevision;                                               \
     }                                                                          \
     notifyPropertyChanged(name);                                               \
   }
-PH_DETECTOR_MODEL(getModel, setModel, model, "model")
-PH_DETECTOR_MODEL(getExtraModel, setExtraModel, extraModel, "extraModel")
+PH_DETECTOR_MODEL(model, setModel, model, "model")
+PH_DETECTOR_MODEL(extraModel, setExtraModel, extraModel, "extraModel")
 #undef PH_DETECTOR_MODEL
 
 #define PH_DETECTOR_SETTING(Type, Getter, Setter, member, name, limit)         \
@@ -428,30 +428,30 @@ PH_DETECTOR_MODEL(getExtraModel, setExtraModel, extraModel, "extraModel")
     notifyPropertyChanged(name);                                               \
   }
 
-PH_DETECTOR_SETTING(float, getMinScore, setMinScore, plan.minScore, "minScore",
+PH_DETECTOR_SETTING(float, minScore, setMinScore, plan.minScore, "minScore",
                     std::clamp(value, 0.0f, 1.0f))
-PH_DETECTOR_SETTING(float, getOverlap, setOverlap, plan.overlap, "overlap",
+PH_DETECTOR_SETTING(float, overlap, setOverlap, plan.overlap, "overlap",
                     std::clamp(value, 0.0f, 1.0f))
-PH_DETECTOR_SETTING(int, getInputSize, setInputSize, inputSize, "inputSize",
+PH_DETECTOR_SETTING(int, inputSize, setInputSize, inputSize, "inputSize",
                     std::max(value, 0))
-PH_DETECTOR_SETTING(bool, getImageNetValues, setImageNetValues, imageNet,
+PH_DETECTOR_SETTING(bool, imageNetValues, setImageNetValues, imageNet,
                     "imageNetValues", value)
-PH_DETECTOR_SETTING(PhDetectorResize, getResize, setResize, resize, "resize",
+PH_DETECTOR_SETTING(PhDetectorResize, resize, setResize, resize, "resize",
                     value)
-PH_DETECTOR_SETTING(PhDetectionMerge, getMerge, setMerge, plan.merge, "merge",
+PH_DETECTOR_SETTING(PhDetectionMerge, merge, setMerge, plan.merge, "merge",
                     value)
-PH_DETECTOR_SETTING(float, getSoftSigma, setSoftSigma, plan.softSigma,
-                    "softSigma", std::max(value, 0.01f))
-PH_DETECTOR_SETTING(bool, getFlip, setFlip, plan.flip, "flip", value)
-PH_DETECTOR_SETTING(PhVector2f, getFocusMin, setFocusMin, plan.focusMin,
+PH_DETECTOR_SETTING(float, softSigma, setSoftSigma, plan.softSigma, "softSigma",
+                    std::max(value, 0.01f))
+PH_DETECTOR_SETTING(bool, flip, setFlip, plan.flip, "flip", value)
+PH_DETECTOR_SETTING(PhVector2f, focusMin, setFocusMin, plan.focusMin,
                     "focusMin", value)
-PH_DETECTOR_SETTING(PhVector2f, getFocusMax, setFocusMax, plan.focusMax,
+PH_DETECTOR_SETTING(PhVector2f, focusMax, setFocusMax, plan.focusMax,
                     "focusMax", value)
-PH_DETECTOR_SETTING(bool, getFocusOnly, setFocusOnly, plan.focusOnly,
-                    "focusOnly", value)
+PH_DETECTOR_SETTING(bool, focusOnly, setFocusOnly, plan.focusOnly, "focusOnly",
+                    value)
 #undef PH_DETECTOR_SETTING
 
-const std::string &PhObjectDetectorComponent2d::getClasses() const {
+const std::string &PhObjectDetectorComponent2d::classes() const {
   return _impl->classes;
 }
 
@@ -466,9 +466,7 @@ void PhObjectDetectorComponent2d::setClasses(const std::string &classes) {
   notifyPropertyChanged("classes");
 }
 
-bool PhObjectDetectorComponent2d::getShowBoxes() const {
-  return _impl->showBoxes;
-}
+bool PhObjectDetectorComponent2d::showBoxes() const { return _impl->showBoxes; }
 
 void PhObjectDetectorComponent2d::setShowBoxes(bool show) {
   if (_impl->showBoxes == show)
@@ -477,7 +475,7 @@ void PhObjectDetectorComponent2d::setShowBoxes(bool show) {
   notifyPropertyChanged("showBoxes");
 }
 
-bool PhObjectDetectorComponent2d::getShowLabels() const {
+bool PhObjectDetectorComponent2d::showLabels() const {
   return _impl->showLabels;
 }
 
@@ -502,11 +500,11 @@ PhVector2i PhObjectDetectorComponent2d::pictureSize() const {
 
 double PhObjectDetectorComponent2d::pictureTime() const { return _impl->time; }
 
-int PhObjectDetectorComponent2d::getCount() const {
+int PhObjectDetectorComponent2d::count() const {
   return static_cast<int>(_impl->detections.size());
 }
 
-std::string PhObjectDetectorComponent2d::getSummary() const {
+std::string PhObjectDetectorComponent2d::summary() const {
   std::string summary;
   for (const auto &d : _impl->detections) {
     if (!summary.empty())
@@ -522,21 +520,21 @@ PhObjectDetectorComponent2d::classNames() const {
   return _impl->names;
 }
 
-std::string PhObjectDetectorComponent2d::getClassesInfo() const {
+std::string PhObjectDetectorComponent2d::classesInfo() const {
   return _impl->names.empty() ? "COCO's 80" : phJoinClassNames(_impl->names);
 }
 
-PhDiagnostic PhObjectDetectorComponent2d::getStatus() const {
+PhDiagnostic PhObjectDetectorComponent2d::status() const {
   return _impl->status.get();
 }
 
-int PhObjectDetectorComponent2d::getFramesDetected() const {
+int PhObjectDetectorComponent2d::framesDetected() const {
   return _impl->framesDetected;
 }
 
 PhVector2f
 PhObjectDetectorComponent2d::pixelToWorld(const PhVector2f &pixel) const {
-  auto *node = getNode();
+  auto *node = this->node();
   if (auto *sprite = pictureSprite(node)) {
     // The picture's pixels may be another size than the texture's for a
     // step, while a stream changes resolution.
@@ -557,7 +555,7 @@ PhObjectDetectorComponent2d::pixelToWorld(const PhVector2f &pixel) const {
 
 PhVector2f
 PhObjectDetectorComponent2d::worldToPixel(const PhVector2f &world) const {
-  auto *node = getNode();
+  auto *node = this->node();
   if (auto *sprite = pictureSprite(node)) {
     const PhVector2f p = sprite->worldToPixel(world);
     const PhVector2i texture = sprite->pictureSize();
@@ -599,12 +597,12 @@ void PhObjectDetectorComponent2d::onUpdateContent() {
   }
   retired.clear();
 
-  auto *node = getNode();
+  auto *node = this->node();
   auto *sprite = pictureSprite(node);
   auto *camera =
       node ? node->getEnabledComponent<PhCameraComponent2d>() : nullptr;
-  PhScene *scene = node ? node->getScene() : nullptr;
-  if ((!sprite && (!camera || !scene)) || !getModel()) {
+  PhScene *scene = node ? node->scene() : nullptr;
+  if ((!sprite && (!camera || !scene)) || !model()) {
     _impl->stop();
     if (!_impl->detections.empty()) {
       _impl->detections.clear();
@@ -630,7 +628,7 @@ void PhObjectDetectorComponent2d::onUpdateContent() {
       wanted = _impl->wanting && !_impl->handed;
     }
     if (wanted) {
-      PhTextureResource *texture = sprite->getTexture().get();
+      PhTextureResource *texture = sprite->texture().get();
       auto image = texture ? texture->acquireImage() : nullptr;
       if (image && image != _impl->lastHanded) {
         _impl->lastHanded = image;
@@ -645,16 +643,16 @@ void PhObjectDetectorComponent2d::onUpdateContent() {
   } else {
     // The camera's own picture, at its resolution: what its pixels -- and so
     // the boxes -- are counted in.
-    const PhVector2i size = camera->getResolution();
+    const PhVector2i size = camera->resolution();
     std::lock_guard lock(_impl->mutex);
     _impl->source = Source::Camera;
     _impl->handed.reset();
     const auto &feed = _impl->feed;
-    if (!feed || feed->cameraId() != camera->getId() ||
-        feed->sceneId() != scene->getId() || feed->width() != size.x() ||
+    if (!feed || feed->cameraId() != camera->id() ||
+        feed->sceneId() != scene->id() || feed->width() != size.x() ||
         feed->height() != size.y())
-      _impl->feed = PhCameraFeed::acquire(scene->getId(), camera->getId(),
-                                          size.x(), size.y());
+      _impl->feed =
+          PhCameraFeed::acquire(scene->id(), camera->id(), size.x(), size.y());
   }
   _impl->start();
 
@@ -706,8 +704,8 @@ void PhObjectDetectorComponent2d::drawGizmo(const PhGizmo2dContext &context) {
     plan = _impl->plan;
   }
   const PhVector2i size = _impl->size.x() > 0 ? _impl->size
-                          : pictureSprite(getNode())
-                              ? pictureSprite(getNode())->pictureSize()
+                          : pictureSprite(node())
+                              ? pictureSprite(node())->pictureSize()
                               : PhVector2i(0, 0);
   if (plan.focusMin != plan.focusMax && size.x() > 0 && size.y() > 0) {
     const float x0 = std::clamp(std::min(plan.focusMin.x(), plan.focusMax.x()),
@@ -741,7 +739,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Finds things in the picture of the sprite on this node (or "
                  "in what its camera sees), with a YOLOX or DETR model")
-      .property("model", &PhObjectDetectorComponent2d::getModel,
+      .property("model", &PhObjectDetectorComponent2d::model,
                 &PhObjectDetectorComponent2d::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
@@ -749,14 +747,14 @@ PH_REGISTRATION {
             "(the raw [1, N, 85] head), the RT-DETR family (RT-DETRv2 / v4, "
             "D-FINE, DEIM) as their export_onnx.py exports it (labels, boxes, "
             "scores), or a bare DETR head (logits, pred_boxes)")
-      .property("extraModel", &PhObjectDetectorComponent2d::getExtraModel,
+      .property("extraModel", &PhObjectDetectorComponent2d::extraModel,
                 &PhObjectDetectorComponent2d::setExtraModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "A second detector on the same pictures, its boxes merged with "
             "the first's: an ensemble (WBF is the merge for it). Empty for "
             "none")
-      .property("minScore", &PhObjectDetectorComponent2d::getMinScore,
+      .property("minScore", &PhObjectDetectorComponent2d::minScore,
                 &PhObjectDetectorComponent2d::setMinScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -764,7 +762,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How sure it must be. Low (0.1) when a Detection Tracker "
             "follows: it uses the unsure ones to carry tracks on")
-      .property("overlap", &PhObjectDetectorComponent2d::getOverlap,
+      .property("overlap", &PhObjectDetectorComponent2d::overlap,
                 &PhObjectDetectorComponent2d::setOverlap)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -772,81 +770,80 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Boxes overlapping more than this (intersection over union) are "
             "one thing, whatever class each says")
-      .property("classes", &PhObjectDetectorComponent2d::getClasses,
+      .property("classes", &PhObjectDetectorComponent2d::classes,
                 &PhObjectDetectorComponent2d::setClasses)
       .meta(PhMeta::Description,
             "Class names to keep, comma-separated (\"person, car\"); empty "
             "keeps all")
-      .property("inputSize", &PhObjectDetectorComponent2d::getInputSize,
+      .property("inputSize", &PhObjectDetectorComponent2d::inputSize,
                 &PhObjectDetectorComponent2d::setInputSize)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "For a DETR exported with its picture's size left free: the "
             "square it is given (RF-DETR-S 512, -M 576). 0 is 640")
-      .property("imageNetValues",
-                &PhObjectDetectorComponent2d::getImageNetValues,
+      .property("imageNetValues", &PhObjectDetectorComponent2d::imageNetValues,
                 &PhObjectDetectorComponent2d::setImageNetValues)
       .meta(PhMeta::Description,
             "For a bare DETR head whose graph does not normalise the "
             "picture: less ImageNet's mean over its deviation, not 0..1")
-      .property("resize", &PhObjectDetectorComponent2d::getResize,
+      .property("resize", &PhObjectDetectorComponent2d::resize,
                 &PhObjectDetectorComponent2d::setResize)
       .meta(PhMeta::Description,
             "How the picture is fitted to the model. Native: as it was "
             "trained. Letterbox: its aspect kept, the rest grey. Stretch: "
             "the aspect not kept")
-      .property("merge", &PhObjectDetectorComponent2d::getMerge,
+      .property("merge", &PhObjectDetectorComponent2d::merge,
                 &PhObjectDetectorComponent2d::setMerge)
       .meta(PhMeta::Description,
             "How overlapping boxes become one. NMS: the surest. Soft-NMS: "
             "the others kept, less sure the more they overlap it. WBF: "
             "averaged, surer the more looks agree")
-      .property("softSigma", &PhObjectDetectorComponent2d::getSoftSigma,
+      .property("softSigma", &PhObjectDetectorComponent2d::softSigma,
                 &PhObjectDetectorComponent2d::setSoftSigma)
       .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "Soft-NMS: how gently overlap lowers a score (larger is gentler)")
-      .property("flip", &PhObjectDetectorComponent2d::getFlip,
+      .property("flip", &PhObjectDetectorComponent2d::flip,
                 &PhObjectDetectorComponent2d::setFlip)
       .meta(PhMeta::Description,
             "Also look at the picture mirrored left to right, and merge: "
             "twice the time")
-      .property("focusMin", &PhObjectDetectorComponent2d::getFocusMin,
+      .property("focusMin", &PhObjectDetectorComponent2d::focusMin,
                 &PhObjectDetectorComponent2d::setFocusMin)
       .meta(PhMeta::Description,
             "A part of the picture looked at again on its own, filling the "
             "model's input -- far things are larger there: its top-left "
             "corner, as fractions of the picture. The same as Focus Max for "
             "none")
-      .property("focusMax", &PhObjectDetectorComponent2d::getFocusMax,
+      .property("focusMax", &PhObjectDetectorComponent2d::focusMax,
                 &PhObjectDetectorComponent2d::setFocusMax)
       .meta(PhMeta::Description,
             "The part's bottom-right corner, as fractions of the picture")
-      .property("focusOnly", &PhObjectDetectorComponent2d::getFocusOnly,
+      .property("focusOnly", &PhObjectDetectorComponent2d::focusOnly,
                 &PhObjectDetectorComponent2d::setFocusOnly)
       .meta(PhMeta::Description, "Look at the part only, not the whole")
-      .property("showBoxes", &PhObjectDetectorComponent2d::getShowBoxes,
+      .property("showBoxes", &PhObjectDetectorComponent2d::showBoxes,
                 &PhObjectDetectorComponent2d::setShowBoxes)
       .meta(PhMeta::Description, "Draw what is found over the editor's view")
-      .property("showLabels", &PhObjectDetectorComponent2d::getShowLabels,
+      .property("showLabels", &PhObjectDetectorComponent2d::showLabels,
                 &PhObjectDetectorComponent2d::setShowLabels)
       .meta(PhMeta::Description,
             "Write each box's class and score over it (\"car 0.82\")")
-      .readonly_property("count", &PhObjectDetectorComponent2d::getCount)
+      .readonly_property("count", &PhObjectDetectorComponent2d::count)
       .meta(PhMeta::Transient, true)
-      .readonly_property("summary", &PhObjectDetectorComponent2d::getSummary)
+      .readonly_property("summary", &PhObjectDetectorComponent2d::summary)
       .meta(PhMeta::Transient, true)
       .readonly_property("classNames",
-                         &PhObjectDetectorComponent2d::getClassesInfo)
+                         &PhObjectDetectorComponent2d::classesInfo)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The model's classes, by index: its Class Names, a file beside "
             "it, its metadata, or COCO's 80")
-      .readonly_property("status", &PhObjectDetectorComponent2d::getStatus)
+      .readonly_property("status", &PhObjectDetectorComponent2d::status)
       .meta(PhMeta::Transient, true)
       .readonly_property("framesDetected",
-                         &PhObjectDetectorComponent2d::getFramesDetected)
+                         &PhObjectDetectorComponent2d::framesDetected)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .method("detections", &PhObjectDetectorComponent2d::detections)

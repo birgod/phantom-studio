@@ -2,7 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 
-std::string PhProcedureResource::getAppliedTo() const { return _appliedTo; }
+std::string PhProcedureResource::appliedTo() const { return _appliedTo; }
 
 void PhProcedureResource::setAppliedTo(const std::string &objectId) {
   if (_appliedTo == objectId)
@@ -36,13 +36,13 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "target")
       // A property that reads sensors wants a device or a processor.
       .type_meta(PhMeta::OfferedByName, true)
-      .readonly_property("steps", &PhProcedureResource::getSteps)
+      .readonly_property("steps", &PhProcedureResource::steps)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "The steps in order, each with its state, the commands that apply "
             "its result and the type of object they apply to.")
-      .property("appliedTo", &PhProcedureResource::getAppliedTo,
+      .property("appliedTo", &PhProcedureResource::appliedTo,
                 &PhProcedureResource::setAppliedTo)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,

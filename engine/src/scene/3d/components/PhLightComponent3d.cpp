@@ -225,7 +225,7 @@ void PhLightComponent3d::setLightType(LightType type) {
   notifyPropertyChanged("lightType");
 }
 
-PhLightComponent3d::LightType PhLightComponent3d::getLightType() const {
+PhLightComponent3d::LightType PhLightComponent3d::lightType() const {
   return _impl->lightType;
 }
 
@@ -237,7 +237,7 @@ void PhLightComponent3d::setColor(const PhColor &color) {
   notifyPropertyChanged("color");
 }
 
-PhColor PhLightComponent3d::getColor() const { return _impl->color; }
+PhColor PhLightComponent3d::color() const { return _impl->color; }
 
 void PhLightComponent3d::setIntensity(float intensity) {
   if (_impl->intensity == intensity) {
@@ -247,7 +247,7 @@ void PhLightComponent3d::setIntensity(float intensity) {
   notifyPropertyChanged("intensity");
 }
 
-float PhLightComponent3d::getIntensity() const { return _impl->intensity; }
+float PhLightComponent3d::intensity() const { return _impl->intensity; }
 
 void PhLightComponent3d::setRange(float range) {
   if (_impl->range == range) {
@@ -257,7 +257,7 @@ void PhLightComponent3d::setRange(float range) {
   notifyPropertyChanged("range");
 }
 
-float PhLightComponent3d::getRange() const { return _impl->range; }
+float PhLightComponent3d::range() const { return _impl->range; }
 
 void PhLightComponent3d::setSpotAngle(float angle) {
   if (_impl->spotAngle == angle) {
@@ -267,7 +267,7 @@ void PhLightComponent3d::setSpotAngle(float angle) {
   notifyPropertyChanged("spotAngle");
 }
 
-float PhLightComponent3d::getSpotAngle() const { return _impl->spotAngle; }
+float PhLightComponent3d::spotAngle() const { return _impl->spotAngle; }
 
 void PhLightComponent3d::setInnerSpotAngle(float angle) {
   if (_impl->innerSpotAngle == angle) {
@@ -277,7 +277,7 @@ void PhLightComponent3d::setInnerSpotAngle(float angle) {
   notifyPropertyChanged("innerSpotAngle");
 }
 
-float PhLightComponent3d::getInnerSpotAngle() const {
+float PhLightComponent3d::innerSpotAngle() const {
   return _impl->innerSpotAngle;
 }
 
@@ -289,13 +289,13 @@ void PhLightComponent3d::setCastShadows(bool castShadows) {
   notifyPropertyChanged("castShadows");
 }
 
-bool PhLightComponent3d::getCastShadows() const { return _impl->castShadows; }
+bool PhLightComponent3d::castShadows() const { return _impl->castShadows; }
 
 bool PhLightComponent3d::getLightData(PhLightRenderData &out) const {
-  if (!getNode() || _impl->intensity <= 0.0f)
+  if (!node() || _impl->intensity <= 0.0f)
     return false;
 
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   out.position = worldPos(world);
   // The node's forward (+Z) axis is the way the light travels, matching the
   // arrows the gizmo draws.
@@ -331,10 +331,10 @@ bool PhLightComponent3d::getLightData(PhLightRenderData &out) const {
 }
 
 void PhLightComponent3d::renderGizmo(const PhEditorDrawContext &context) {
-  if (!getNode())
+  if (!node())
     return;
 
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   const PhVector3f origin = worldPos(world);
   const PhColor color = context.selected ? LIGHT_SELECTED_COLOR : LIGHT_COLOR;
 
@@ -381,10 +381,10 @@ void PhLightComponent3d::renderGizmo(const PhEditorDrawContext &context) {
 }
 
 float PhLightComponent3d::pick(const PhPickContext &context) const {
-  if (!getNode())
+  if (!node())
     return -1.0f;
 
-  const PhVector3f origin = worldPos(getNode()->getWorldMatrix());
+  const PhVector3f origin = worldPos(node()->worldMatrix());
 
   // The marker is drawn at a fixed pixel size, so it is picked at one too:
   // project its centre and measure the cursor against it in screen space. A
@@ -411,9 +411,9 @@ float PhLightComponent3d::pick(const PhPickContext &context) const {
 // A marquee takes it by where it stands: the node's origin, where its gizmo is
 // centred.
 bool PhLightComponent3d::pickRect(const PhRectPickContext &context) const {
-  if (!getNode())
+  if (!node())
     return false;
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   return context.containsPoint(
       PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
 }
@@ -454,7 +454,7 @@ PH_REGISTRATION {
       .property(
           "lightType",
           [](const PhLightComponent3d &l) {
-            return static_cast<int>(l.getLightType());
+            return static_cast<int>(l.lightType());
           },
           [](PhLightComponent3d &l, int v) {
             l.setLightType(static_cast<PhLightComponent3d::LightType>(v));
@@ -464,27 +464,27 @@ PH_REGISTRATION {
       // number names.
       .meta(PhMeta::Enum, "LightType")
       .property(
-          "color", [](const PhLightComponent3d &l) { return l.getColor(); },
+          "color", [](const PhLightComponent3d &l) { return l.color(); },
           [](PhLightComponent3d &l, const PhColor &v) { l.setColor(v); })
       .property(
           "intensity",
-          [](const PhLightComponent3d &l) { return l.getIntensity(); },
+          [](const PhLightComponent3d &l) { return l.intensity(); },
           [](PhLightComponent3d &l, float v) { l.setIntensity(v); })
       .property(
-          "range", [](const PhLightComponent3d &l) { return l.getRange(); },
+          "range", [](const PhLightComponent3d &l) { return l.range(); },
           [](PhLightComponent3d &l, float v) { l.setRange(v); })
       .property(
           "spotAngle",
-          [](const PhLightComponent3d &l) { return l.getSpotAngle(); },
+          [](const PhLightComponent3d &l) { return l.spotAngle(); },
           [](PhLightComponent3d &l, float v) { l.setSpotAngle(v); })
       .meta(PhMeta::Unit, "deg")
       .property(
           "innerSpotAngle",
-          [](const PhLightComponent3d &l) { return l.getInnerSpotAngle(); },
+          [](const PhLightComponent3d &l) { return l.innerSpotAngle(); },
           [](PhLightComponent3d &l, float v) { l.setInnerSpotAngle(v); })
       .meta(PhMeta::Unit, "deg")
       .property(
           "castShadows",
-          [](const PhLightComponent3d &l) { return l.getCastShadows(); },
+          [](const PhLightComponent3d &l) { return l.castShadows(); },
           [](PhLightComponent3d &l, bool v) { l.setCastShadows(v); });
 }

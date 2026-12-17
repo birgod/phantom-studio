@@ -56,7 +56,7 @@ TEST(PhProviderServer, KeepsEachKindInTheOrderItCame) {
   EXPECT_EQ(providers.all<PhTestProvider>().size(), 2u);
   EXPECT_EQ(providers.find<PhTestProvider>("nope"), nullptr);
   EXPECT_EQ(providers.getDefaultName("test"), "a");
-  EXPECT_EQ(providers.getKinds(), (std::vector<std::string>{"other", "test"}));
+  EXPECT_EQ(providers.kinds(), (std::vector<std::string>{"other", "test"}));
   providers.finalize();
 }
 

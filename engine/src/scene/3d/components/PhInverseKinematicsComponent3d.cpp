@@ -104,7 +104,7 @@ PhInverseKinematicsComponent3d::PhInverseKinematicsComponent3d()
 
 PhInverseKinematicsComponent3d::~PhInverseKinematicsComponent3d() = default;
 
-PhRef<PhNode3d> PhInverseKinematicsComponent3d::getTip() const {
+PhRef<PhNode3d> PhInverseKinematicsComponent3d::tip() const {
   return _impl->tip;
 }
 void PhInverseKinematicsComponent3d::setTip(PhRef<PhNode3d> tip) {
@@ -112,7 +112,7 @@ void PhInverseKinematicsComponent3d::setTip(PhRef<PhNode3d> tip) {
   ++_impl->settings;
   notifyPropertyChanged("tip");
 }
-PhRef<PhNode3d> PhInverseKinematicsComponent3d::getTarget() const {
+PhRef<PhNode3d> PhInverseKinematicsComponent3d::target() const {
   return _impl->target;
 }
 void PhInverseKinematicsComponent3d::setTarget(PhRef<PhNode3d> target) {
@@ -123,17 +123,17 @@ void PhInverseKinematicsComponent3d::setTarget(PhRef<PhNode3d> target) {
 
 std::optional<PhKinematicTargetPlacement>
 PhInverseKinematicsComponent3d::targetPlacement() const {
-  PhNode3d *robot = getNode();
+  PhNode3d *robot = node();
   if (!robot)
     return std::nullopt;
   PhNode3d *tip = _impl->tip.get();
   const PhNode3d &at = tip ? *tip : *robot;
-  return PhKinematicTargetPlacement{
-      at.getWorldMatrix(), robot->getParent() ? robot->getParent() : robot,
-      at.getName() + " Target"};
+  return PhKinematicTargetPlacement{at.worldMatrix(),
+                                    robot->parent() ? robot->parent() : robot,
+                                    at.name() + " Target"};
 }
 
-double PhInverseKinematicsComponent3d::getRotationWeight() const {
+double PhInverseKinematicsComponent3d::rotationWeight() const {
   return _impl->rotationWeight;
 }
 void PhInverseKinematicsComponent3d::setRotationWeight(double weight) {
@@ -141,7 +141,7 @@ void PhInverseKinematicsComponent3d::setRotationWeight(double weight) {
   ++_impl->settings;
   notifyPropertyChanged("rotationWeight");
 }
-double PhInverseKinematicsComponent3d::getTolerance() const {
+double PhInverseKinematicsComponent3d::tolerance() const {
   return _impl->tolerance;
 }
 void PhInverseKinematicsComponent3d::setTolerance(double metres) {
@@ -149,7 +149,7 @@ void PhInverseKinematicsComponent3d::setTolerance(double metres) {
   ++_impl->settings;
   notifyPropertyChanged("tolerance");
 }
-double PhInverseKinematicsComponent3d::getAngleTolerance() const {
+double PhInverseKinematicsComponent3d::angleTolerance() const {
   return _impl->angleTolerance;
 }
 void PhInverseKinematicsComponent3d::setAngleTolerance(double degrees) {
@@ -157,7 +157,7 @@ void PhInverseKinematicsComponent3d::setAngleTolerance(double degrees) {
   ++_impl->settings;
   notifyPropertyChanged("angleTolerance");
 }
-const std::string &PhInverseKinematicsComponent3d::getProvider() const {
+const std::string &PhInverseKinematicsComponent3d::provider() const {
   return _impl->provider;
 }
 void PhInverseKinematicsComponent3d::setProvider(const std::string &name) {
@@ -165,7 +165,7 @@ void PhInverseKinematicsComponent3d::setProvider(const std::string &name) {
   ++_impl->settings;
   notifyPropertyChanged("provider");
 }
-bool PhInverseKinematicsComponent3d::getDriveDevice() const {
+bool PhInverseKinematicsComponent3d::driveDevice() const {
   return _impl->driveDevice;
 }
 void PhInverseKinematicsComponent3d::setDriveDevice(bool drive) {
@@ -174,7 +174,7 @@ void PhInverseKinematicsComponent3d::setDriveDevice(bool drive) {
   notifyPropertyChanged("driveDevice");
 }
 
-int PhInverseKinematicsComponent3d::getBones() const { return _impl->bones; }
+int PhInverseKinematicsComponent3d::bones() const { return _impl->bones; }
 void PhInverseKinematicsComponent3d::setBones(int bones) {
   _impl->bones = std::max(bones, 0);
   ++_impl->settings;
@@ -186,18 +186,18 @@ bool PhInverseKinematicsComponent3d::isReached() const {
   return _impl->reached;
 }
 std::map<std::string, double>
-PhInverseKinematicsComponent3d::getCoordinates() const {
+PhInverseKinematicsComponent3d::coordinates() const {
   std::lock_guard lock(_impl->resultMutex);
   return _impl->coordinates;
 }
-PhDiagnostic PhInverseKinematicsComponent3d::getStatus() const {
+PhDiagnostic PhInverseKinematicsComponent3d::status() const {
   return _impl->status.get();
 }
 
 void PhInverseKinematicsComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
-  PhNode3d *root = getNode();
+  PhNode3d *root = node();
   PhNode3d *tip = impl.tip.get();
   PhNode3d *target = impl.target.get();
   if (!root)
@@ -219,15 +219,15 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
   // A skeleton's bones turn freely: the `bones` nodes above the tip, below
   // this one.
   std::vector<const PhNode3d *> bones;
-  for (const PhNode3d *at = tip->getParent();
+  for (const PhNode3d *at = tip->parent();
        at && at != root && static_cast<int>(bones.size()) < impl.bones;
-       at = at->getParent())
+       at = at->parent())
     bones.push_back(at);
   const PhKinematicTree3d tree =
       phKinematicTreeOf(*root, target, [&](const PhNode3d &node) {
         return std::ranges::find(bones, &node) != bones.end();
       });
-  const int tipLink = tree.model.findLink(tip->getId());
+  const int tipLink = tree.model.findLink(tip->id());
   if (tipLink < 0) {
     impl.release();
     impl.report(PhDiagnostic::error("The tip must be a node under this one."));
@@ -308,7 +308,7 @@ void PhInverseKinematicsComponent3d::onUpdateContent() {
     }
 
     if (robotRuns && impl.driveDevice)
-      if (PhSensorSourceResource *device = robot->getDevice().get())
+      if (PhSensorSourceResource *device = robot->device().get())
         for (const auto &[name, value] : named)
           if (const auto actuator = device->findActuator(name))
             actuator->command(static_cast<float>(value));
@@ -339,30 +339,30 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
       .type_meta(PhMeta::ComponentCommands, "CreateIkTargetCommand")
-      .property("tip", &PhInverseKinematicsComponent3d::getTip,
+      .property("tip", &PhInverseKinematicsComponent3d::tip,
                 &PhInverseKinematicsComponent3d::setTip)
       .meta(PhMeta::Description,
             "The node under this one that is put on the target: the gripper, "
             "or a child marking the tool's tip.")
-      .property("target", &PhInverseKinematicsComponent3d::getTarget,
+      .property("target", &PhInverseKinematicsComponent3d::target,
                 &PhInverseKinematicsComponent3d::setTarget)
       .meta(PhMeta::Description,
             "The node the tip is to reach. Move it with the gizmo and the arm "
             "follows. Best outside the robot, so it does not move with it.")
       .property("rotationWeight",
-                &PhInverseKinematicsComponent3d::getRotationWeight,
+                &PhInverseKinematicsComponent3d::rotationWeight,
                 &PhInverseKinematicsComponent3d::setRotationWeight)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "How much the tip's rotation matters: 0 only where it is, 1 a "
             "radian off as much as the robot's reach off. An arm of fewer than "
             "six joints cannot match every rotation.")
-      .property("tolerance", &PhInverseKinematicsComponent3d::getTolerance,
+      .property("tolerance", &PhInverseKinematicsComponent3d::tolerance,
                 &PhInverseKinematicsComponent3d::setTolerance)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "Close enough, in metres.")
       .property("angleTolerance",
-                &PhInverseKinematicsComponent3d::getAngleTolerance,
+                &PhInverseKinematicsComponent3d::angleTolerance,
                 &PhInverseKinematicsComponent3d::setAngleTolerance)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0)
@@ -370,9 +370,7 @@ PH_REGISTRATION {
             "Close enough for the rotation, in degrees, when it is asked for.")
       .property(
           "provider",
-          [](const PhInverseKinematicsComponent3d &c) {
-            return c.getProvider();
-          },
+          [](const PhInverseKinematicsComponent3d &c) { return c.provider(); },
           [](PhInverseKinematicsComponent3d &c, const std::string &v) {
             c.setProvider(v);
           })
@@ -381,14 +379,14 @@ PH_REGISTRATION {
             "The solver, by name (ProviderServer.getNames(\"kinematics\")); "
             "empty is "
             "the engine's own.")
-      .property("bones", &PhInverseKinematicsComponent3d::getBones,
+      .property("bones", &PhInverseKinematicsComponent3d::bones,
                 &PhInverseKinematicsComponent3d::setBones)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "How many nodes above the tip turn freely, as a skeleton's bones "
             "do (2 for an arm from the hand: forearm and upper arm). 0 for a "
             "robot, whose joints say how they move.")
-      .property("driveDevice", &PhInverseKinematicsComponent3d::getDriveDevice,
+      .property("driveDevice", &PhInverseKinematicsComponent3d::driveDevice,
                 &PhInverseKinematicsComponent3d::setDriveDevice)
       .meta(PhMeta::Description,
             "While this node's robot runs, send the answer to its device's "
@@ -397,11 +395,11 @@ PH_REGISTRATION {
       .readonly_property("reached", &PhInverseKinematicsComponent3d::isReached)
       .meta(PhMeta::Transient, true)
       .readonly_property("coordinates",
-                         &PhInverseKinematicsComponent3d::getCoordinates)
+                         &PhInverseKinematicsComponent3d::coordinates)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Each joint's coordinate in the last answer, by name: radians or "
             "metres from where the joint is saved.")
-      .readonly_property("status", &PhInverseKinematicsComponent3d::getStatus)
+      .readonly_property("status", &PhInverseKinematicsComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

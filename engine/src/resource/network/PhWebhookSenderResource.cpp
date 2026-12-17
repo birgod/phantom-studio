@@ -312,7 +312,7 @@ private:
     if ((response.status == 401 || response.status == 403) && _settings.oauth) {
       outcome.error = std::format("{} {}: check what '{}' signs in as and "
                                   "its scopes.",
-                                  _host, answer, _settings.oauth->getName());
+                                  _host, answer, _settings.oauth->name());
       _status.error(outcome.error, {"test"});
     } else if (response.status == 401 || response.status == 403) {
       outcome.error = std::format("{} {}: check the secret '{}'.", _host,
@@ -381,7 +381,7 @@ PhWebhookSenderResource::openDriver(std::string &why) {
   Settings s = _impl->snapshot();
   // Not able to send for a step of the person's: what is sent fails with it.
   const auto waitFor = [&](std::string step) {
-    status().info(step);
+    statusReporter().info(step);
     _impl->answerWaiting(std::move(step), true);
     return nullptr;
   };
@@ -429,7 +429,8 @@ PhWebhookSenderResource::openDriver(std::string &why) {
     }
   }
   _impl->clearRefusal();
-  return std::make_unique<SenderDriver>(*_impl, status(), std::move(s), url);
+  return std::make_unique<SenderDriver>(*_impl, statusReporter(), std::move(s),
+                                        url);
 }
 
 std::chrono::milliseconds PhWebhookSenderResource::retryInterval() const {
@@ -466,8 +467,7 @@ PhWebhookSenderResource::submit(std::string body) {
 }
 
 std::string PhWebhookSenderResource::bodyOf(const std::string &text) const {
-  const char *key =
-      getFormat() == PhWebhookFormat::Discord ? "content" : "text";
+  const char *key = format() == PhWebhookFormat::Discord ? "content" : "text";
   return nlohmann::json{{key, text}}.dump(
       -1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
@@ -497,7 +497,7 @@ std::string PhWebhookSenderResource::sendText(const std::string &text) {
 }
 
 std::string PhWebhookSenderResource::test() {
-  if (getFormat() != PhWebhookFormat::Json)
+  if (format() != PhWebhookFormat::Json)
     return sendText("A test from Phantom Studio.");
   return send(
       R"({"type":"phantom.test","text":"A test from Phantom Studio."})");
@@ -525,13 +525,13 @@ using Headers = std::map<std::string, std::string>; // no comma in a macro
 #define PH_WEBHOOK_TEXT(Get, Set, field, name)                                 \
   PH_WEBHOOK_SETTING(std::string, const std::string &, Get, Set, field, name)
 
-PH_WEBHOOK_TEXT(getUrl, setUrl, url, "url")
-PH_WEBHOOK_TEXT(getUrlSecret, setUrlSecret, urlSecret, "urlSecret")
-PH_WEBHOOK_SETTING(PhWebhookScheme, PhWebhookScheme, getScheme, setScheme,
+PH_WEBHOOK_TEXT(url, setUrl, url, "url")
+PH_WEBHOOK_TEXT(urlSecret, setUrlSecret, urlSecret, "urlSecret")
+PH_WEBHOOK_SETTING(PhWebhookScheme, PhWebhookScheme, scheme, setScheme,
                    auth.scheme, "scheme")
-PH_WEBHOOK_TEXT(getCredential, setCredential, credential, "credential")
+PH_WEBHOOK_TEXT(credential, setCredential, credential, "credential")
 
-PhRef<PhOAuth2Resource> PhWebhookSenderResource::getOAuth() const {
+PhRef<PhOAuth2Resource> PhWebhookSenderResource::oauth() const {
   std::lock_guard lock(_impl->settingsMutex);
   return _impl->settings.oauth;
 }
@@ -546,24 +546,24 @@ void PhWebhookSenderResource::setOAuth(PhRef<PhOAuth2Resource> oauth) {
   restartDriver();
   notifyPropertyChanged("oauth");
 }
-PH_WEBHOOK_TEXT(getTokenHeader, setTokenHeader, auth.tokenHeader, "tokenHeader")
-PH_WEBHOOK_TEXT(getSignatureHeader, setSignatureHeader, auth.signatureHeader,
+PH_WEBHOOK_TEXT(tokenHeader, setTokenHeader, auth.tokenHeader, "tokenHeader")
+PH_WEBHOOK_TEXT(signatureHeader, setSignatureHeader, auth.signatureHeader,
                 "signatureHeader")
-PH_WEBHOOK_SETTING(PhHmacAlgorithm, PhHmacAlgorithm, getAlgorithm, setAlgorithm,
+PH_WEBHOOK_SETTING(PhHmacAlgorithm, PhHmacAlgorithm, algorithm, setAlgorithm,
                    auth.algorithm, "algorithm")
-PH_WEBHOOK_SETTING(PhDigestEncoding, PhDigestEncoding, getEncoding, setEncoding,
+PH_WEBHOOK_SETTING(PhDigestEncoding, PhDigestEncoding, encoding, setEncoding,
                    auth.encoding, "encoding")
-PH_WEBHOOK_TEXT(getPrefix, setPrefix, auth.prefix, "prefix")
-PH_WEBHOOK_SETTING(PhWebhookFormat, PhWebhookFormat, getFormat, setFormat,
-                   format, "format")
-PH_WEBHOOK_TEXT(getContentType, setContentType, contentType, "contentType")
-PH_WEBHOOK_SETTING(Headers, const Headers &, getHeaders, setHeaders, headers,
+PH_WEBHOOK_TEXT(prefix, setPrefix, auth.prefix, "prefix")
+PH_WEBHOOK_SETTING(PhWebhookFormat, PhWebhookFormat, format, setFormat, format,
+                   "format")
+PH_WEBHOOK_TEXT(contentType, setContentType, contentType, "contentType")
+PH_WEBHOOK_SETTING(Headers, const Headers &, headers, setHeaders, headers,
                    "headers")
-PH_WEBHOOK_SETTING(double, double, getTimeout, setTimeout, timeout, "timeout")
-PH_WEBHOOK_SETTING(int, int, getRetries, setRetries, retries, "retries")
-PH_WEBHOOK_SETTING(double, double, getRetryDelay, setRetryDelay, retryDelay,
+PH_WEBHOOK_SETTING(double, double, timeout, setTimeout, timeout, "timeout")
+PH_WEBHOOK_SETTING(int, int, retries, setRetries, retries, "retries")
+PH_WEBHOOK_SETTING(double, double, retryDelay, setRetryDelay, retryDelay,
                    "retryDelay")
-PH_WEBHOOK_SETTING(int, int, getQueueLimit, setQueueLimit, queueLimit,
+PH_WEBHOOK_SETTING(int, int, queueLimit, setQueueLimit, queueLimit,
                    "queueLimit")
 
 PH_REGISTRATION {
@@ -589,84 +589,84 @@ PH_REGISTRATION {
                  "anything that takes a POST. What is sent goes in order, "
                  "signed as its scheme says, and is sent again while the "
                  "other end is away.")
-      .property("url", &PhWebhookSenderResource::getUrl,
+      .property("url", &PhWebhookSenderResource::url,
                 &PhWebhookSenderResource::setUrl)
       .meta(PhMeta::Description,
             "Where it sends to: https://n8n.example.com/webhook/visitor. "
             "Leave it empty when urlSecret names it.")
-      .property("urlSecret", &PhWebhookSenderResource::getUrlSecret,
+      .property("urlSecret", &PhWebhookSenderResource::urlSecret,
                 &PhWebhookSenderResource::setUrlSecret)
       .meta(PhMeta::Description,
             "The name of a secret that is the URL itself, for a service whose "
             "URL is the password (Slack, Discord, Teams): it is never saved "
             "with the project, and the status names only its host.")
-      .property("scheme", &PhWebhookSenderResource::getScheme,
+      .property("scheme", &PhWebhookSenderResource::scheme,
                 &PhWebhookSenderResource::setScheme)
       .meta(PhMeta::Description,
             "How it proves itself to the other end: StandardWebhooks (what a "
             "Webhook Receiver checks by default), a Token in a header, an "
             "Hmac of the body, or None (Slack and Discord, whose URL is the "
             "secret).")
-      .property("credential", &PhWebhookSenderResource::getCredential,
+      .property("credential", &PhWebhookSenderResource::credential,
                 &PhWebhookSenderResource::setCredential)
       .meta(PhMeta::Description,
             "The name of the secret it signs with, which this machine's "
             "settings (Credentials) or the launch (--secret name=...) give.")
-      .property("oauth", &PhWebhookSenderResource::getOAuth,
+      .property("oauth", &PhWebhookSenderResource::oauth,
                 &PhWebhookSenderResource::setOAuth)
       .meta(PhMeta::Description,
             "An OAuth2 asset whose token goes with every call (Authorization: "
             "Bearer), for an API that takes those. A 401 asks it for a new "
             "one once.")
-      .property("tokenHeader", &PhWebhookSenderResource::getTokenHeader,
+      .property("tokenHeader", &PhWebhookSenderResource::tokenHeader,
                 &PhWebhookSenderResource::setTokenHeader)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
       .meta(PhMeta::EditorVisibleEquals, kToken)
       .meta(PhMeta::Description,
             "Token: the header to put it in. Authorization carries \"Bearer "
             "<token>\", any other the token alone.")
-      .property("signatureHeader", &PhWebhookSenderResource::getSignatureHeader,
+      .property("signatureHeader", &PhWebhookSenderResource::signatureHeader,
                 &PhWebhookSenderResource::setSignatureHeader)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
       .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: the header to put the signature in.")
-      .property("algorithm", &PhWebhookSenderResource::getAlgorithm,
+      .property("algorithm", &PhWebhookSenderResource::algorithm,
                 &PhWebhookSenderResource::setAlgorithm)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
       .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: the hash it signs with.")
-      .property("encoding", &PhWebhookSenderResource::getEncoding,
+      .property("encoding", &PhWebhookSenderResource::encoding,
                 &PhWebhookSenderResource::setEncoding)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
       .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description, "Hmac: how the signature is written.")
-      .property("prefix", &PhWebhookSenderResource::getPrefix,
+      .property("prefix", &PhWebhookSenderResource::prefix,
                 &PhWebhookSenderResource::setPrefix)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
       .meta(PhMeta::EditorVisibleEquals, kHmac)
       .meta(PhMeta::Description,
             "Hmac: what comes before the signature (sha256=).")
-      .property("format", &PhWebhookSenderResource::getFormat,
+      .property("format", &PhWebhookSenderResource::format,
                 &PhWebhookSenderResource::setFormat)
       .meta(PhMeta::Description,
             "What a text becomes: {\"text\": ...} for Json and Slack, "
             "{\"content\": ...} for Discord. A body is sent as it is.")
-      .property("contentType", &PhWebhookSenderResource::getContentType,
+      .property("contentType", &PhWebhookSenderResource::contentType,
                 &PhWebhookSenderResource::setContentType)
       .meta(PhMeta::Description, "The Content-Type of what it sends.")
-      .property("headers", &PhWebhookSenderResource::getHeaders,
+      .property("headers", &PhWebhookSenderResource::headers,
                 &PhWebhookSenderResource::setHeaders)
       .meta(PhMeta::Description,
             "More headers on every call. Saved with the project: a secret "
             "goes in the credential, not here.")
-      .property("timeout", &PhWebhookSenderResource::getTimeout,
+      .property("timeout", &PhWebhookSenderResource::timeout,
                 &PhWebhookSenderResource::setTimeout)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 300.0)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "How long one try waits for an answer before it counts as none.")
-      .property("retries", &PhWebhookSenderResource::getRetries,
+      .property("retries", &PhWebhookSenderResource::retries,
                 &PhWebhookSenderResource::setRetries)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 100)
@@ -674,7 +674,7 @@ PH_REGISTRATION {
             "How many times one is sent again when the other end did not "
             "take it for now (5xx, 408, 429, no answer). Any other answer is "
             "not sent again.")
-      .property("retryDelay", &PhWebhookSenderResource::getRetryDelay,
+      .property("retryDelay", &PhWebhookSenderResource::retryDelay,
                 &PhWebhookSenderResource::setRetryDelay)
       .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::Max, 60.0)
@@ -682,7 +682,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The wait before the first resend, doubled each time up to a "
             "minute. A Retry-After from the other end stands instead.")
-      .property("queueLimit", &PhWebhookSenderResource::getQueueLimit,
+      .property("queueLimit", &PhWebhookSenderResource::queueLimit,
                 &PhWebhookSenderResource::setQueueLimit)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,

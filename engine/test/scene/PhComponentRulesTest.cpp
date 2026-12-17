@@ -29,12 +29,12 @@
 TEST(PhComponentRulesTest, ShapeProvidersExcludeEachOther) {
   PhLayer node("Node");
   node.addComponent(std::make_shared<PhWarpLayerComponent>());
-  ASSERT_EQ(node.getComponentCount(), 1u);
+  ASSERT_EQ(node.componentCount(), 1u);
 
   EXPECT_EQ(node.componentConflict("VectorShapeLayerComponent"),
             "WarpLayerComponent");
   node.addComponent(std::make_shared<PhVectorShapeLayerComponent>());
-  EXPECT_EQ(node.getComponentCount(), 1u);
+  EXPECT_EQ(node.componentCount(), 1u);
   EXPECT_NE(node.getComponent<PhWarpLayerComponent>(), nullptr);
   EXPECT_EQ(node.getComponent<PhVectorShapeLayerComponent>(), nullptr);
 
@@ -49,7 +49,7 @@ TEST(PhComponentRulesTest, TextureProvidersExcludeEachOther) {
   EXPECT_EQ(node.componentConflict("MediaPlayerLayerComponent"),
             "SpriteLayerComponent");
   node.addComponent(std::make_shared<PhMediaPlayerLayerComponent>());
-  EXPECT_EQ(node.getComponentCount(), 1u);
+  EXPECT_EQ(node.componentCount(), 1u);
 }
 
 // A sprite (texture) under a warp (shape) is the intended composition: they
@@ -60,7 +60,7 @@ TEST(PhComponentRulesTest, DifferentRolesCoexist) {
   node.addComponent(std::make_shared<PhWarpLayerComponent>());
   node.addComponent(std::make_shared<PhRendererLayerComponent>());
 
-  EXPECT_EQ(node.getComponentCount(), 3u);
+  EXPECT_EQ(node.componentCount(), 3u);
   EXPECT_NE(node.getComponent<PhTextureProvider2d>(), nullptr);
   EXPECT_NE(node.getComponent<PhShapeProvider2d>(), nullptr);
 }
@@ -71,7 +71,7 @@ TEST(PhComponentRulesTest, UniqueRejectsASecondOfTheSameType) {
 
   EXPECT_EQ(node.componentConflict("CameraComponent3d"), "CameraComponent3d");
   node.addComponent(std::make_shared<PhCameraComponent3d>());
-  EXPECT_EQ(node.getComponentCount(), 1u);
+  EXPECT_EQ(node.componentCount(), 1u);
 }
 
 TEST(PhComponentRulesTest, UnconstrainedComponentsStack) {
@@ -80,7 +80,7 @@ TEST(PhComponentRulesTest, UnconstrainedComponentsStack) {
   node.addComponent(std::make_shared<PhProjectorComponent3d>());
 
   EXPECT_TRUE(node.componentConflict("ProjectorComponent3d").empty());
-  EXPECT_EQ(node.getComponentCount(), 2u);
+  EXPECT_EQ(node.componentCount(), 2u);
 }
 
 // The viewport's Edit mode resolves its overlay from the node instead of from
@@ -117,7 +117,7 @@ TEST(PhComponentRulesTest, EditorOverlaysAreNotUserAddable) {
        {"WarpEditLayerComponent", "VectorShapeEditLayerComponent"}) {
     auto *type = PhTypeRegistry::getTypeByName(name);
     ASSERT_NE(type, nullptr) << name;
-    EXPECT_GT(type->getConstructorCount(), 0u) << name;
+    EXPECT_GT(type->constructorCount(), 0u) << name;
     EXPECT_TRUE(type->metaBool(PhMeta::EditorOnly)) << name;
   }
   EXPECT_FALSE(PhTypeRegistry::getTypeByName("WarpLayerComponent")
@@ -136,7 +136,7 @@ TEST(PhComponentRulesTest, AnEditorOverlayAttachesToItsTarget) {
   ASSERT_NE(editor, nullptr);
   node.addComponent(editor);
 
-  EXPECT_EQ(node.getComponentCount(), 2u);
+  EXPECT_EQ(node.componentCount(), 2u);
   EXPECT_TRUE(editor->hasTarget());
 }
 

@@ -16,7 +16,7 @@ public:
   PhLayerComponent();
   ~PhLayerComponent() override;
 
-  PhLayer *getLayer() const;
+  PhLayer *layer() const;
 
   // Drawable components (sprite, text, ...) override these. The scene drives
   // every component through this interface, so it needs no per-type knowledge.

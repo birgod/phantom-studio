@@ -28,9 +28,9 @@ namespace {
 // Run a single-input/single-output image node and return its output image.
 std::shared_ptr<PhImage> runNode(PhGraphNode &node,
                                  std::shared_ptr<PhImage> input) {
-  node.getInputs()[0]->setValue(PhVariant(std::move(input)));
+  node.inputs()[0]->setValue(PhVariant(std::move(input)));
   node.process();
-  return node.getOutputs()[0]->value().getAs<PhImage>();
+  return node.outputs()[0]->value().getAs<PhImage>();
 }
 
 } // namespace
@@ -135,7 +135,7 @@ TEST(PhCvNodeTest, ThresholdBinarizes) {
 TEST(PhCvNodeTest, NullInputYieldsNoOutput) {
   PhCvGaussianBlurNode node;
   node.process();
-  EXPECT_EQ(node.getOutputs()[0]->value().getAs<PhImage>(), nullptr);
+  EXPECT_EQ(node.outputs()[0]->value().getAs<PhImage>(), nullptr);
 }
 
 TEST(PhCvSensorTest, DepthRoundTripsInMetres) {

@@ -90,25 +90,25 @@ TEST(PhScriptNamingTest, NoTwoReflectedNamesCollide) {
   std::map<std::string, std::vector<std::string>> byPythonName;
   size_t checked = 0;
 
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
     if (!type)
       continue;
     // Per type, because shadowing is only possible within one namespace.
     std::map<std::string, std::vector<std::string>> here;
-    for (const PhPropertyInfo &property : type->getProperties()) {
-      if (knownShadowed.contains(property.getName()))
+    for (const PhPropertyInfo &property : type->properties()) {
+      if (knownShadowed.contains(property.name()))
         continue;
-      here[snakeCase(property.getName())].push_back(property.getName());
+      here[snakeCase(property.name())].push_back(property.name());
     }
-    for (const PhMethodInfo &method : type->getMethods()) {
-      if (knownShadowed.contains(method.getName()))
+    for (const PhMethodInfo &method : type->methods()) {
+      if (knownShadowed.contains(method.name()))
         continue;
-      here[snakeCase(method.getName())].push_back(method.getName());
+      here[snakeCase(method.name())].push_back(method.name());
     }
 
     for (const auto &[python, engine] : here)
       if (bindingHelpers.contains(python))
-        byPythonName[type->getName() + "." + python] = {
+        byPythonName[type->name() + "." + python] = {
             engine.front(), "(shadows a binding helper)"};
 
     for (auto &[python, engine] : here) {
@@ -119,7 +119,7 @@ TEST(PhScriptNamingTest, NoTwoReflectedNamesCollide) {
       distinct.erase(std::unique(distinct.begin(), distinct.end()),
                      distinct.end());
       if (distinct.size() > 1)
-        byPythonName[type->getName() + "." + python] = distinct;
+        byPythonName[type->name() + "." + python] = distinct;
     }
   }
 

@@ -404,14 +404,14 @@ TEST(PhSensorRecording, ATakeAnotherToolWrotePlays) {
     GTEST_SKIP() << "PHANTOM_SENSOR_RECORDING_FOREIGN is not set";
   PhSensorPlaybackResource playback;
   playback.setPath(path);
-  ASSERT_EQ(playback.getSensors().size(), 1u) << playback.getStatus().message;
+  ASSERT_EQ(playback.sensors().size(), 1u) << playback.status().message;
   const auto scan = playback.find<PhLaserScanSensor>("front_lidar");
-  ASSERT_TRUE(scan) << playback.getStatus().message;
+  ASSERT_TRUE(scan) << playback.status().message;
   EXPECT_TRUE(scan->toDevice().isApprox(phSensorScannerToOptical()));
   playback.setRate(10.0f);
   playback.enable();
   ASSERT_TRUE(waitFor([&] { return scan->frameCount() >= 1; }))
-      << playback.getStatus().message;
+      << playback.status().message;
   const auto frame = scan->latest();
   ASSERT_EQ(frame->ranges.size(), 3u);
   EXPECT_FLOAT_EQ(frame->ranges[0], 2.0f);
@@ -451,27 +451,27 @@ TEST(PhSensorRecordingAssets, ADeviceIsRecordedAndPlayedBackInItsPlace) {
   recorder.stopRecording();
   EXPECT_FALSE(recorder.isRecording());
   EXPECT_FALSE(device->isEnabled());
-  EXPECT_NE(recorder.getStatus().message.find("Wrote"), std::string::npos)
-      << recorder.getStatus().message;
-  EXPECT_NE(recorder.getStatus().message.find("Camera"), std::string::npos)
-      << recorder.getStatus().message;
-  EXPECT_EQ(recorder.getLastTake(),
+  EXPECT_NE(recorder.status().message.find("Wrote"), std::string::npos)
+      << recorder.status().message;
+  EXPECT_NE(recorder.status().message.find("Camera"), std::string::npos)
+      << recorder.status().message;
+  EXPECT_EQ(recorder.lastTake(),
             PhFilePath::shorten(PhFilePath::toUtf8(PhFilePath::resolve(path))));
 
   PhSensorPlaybackResource playback;
   playback.setPath(path);
   // Its sensors are there before it plays, named and placed as recorded.
   const auto scan = playback.find<PhLaserScanSensor>("Scan");
-  ASSERT_TRUE(scan) << playback.getStatus().message;
+  ASSERT_TRUE(scan) << playback.status().message;
   EXPECT_TRUE(scan->toDevice().isApprox(phSensorScannerToOptical()));
-  EXPECT_EQ(playback.getSensors().size(), 1u);
-  EXPECT_NEAR(playback.getDuration(), 19 * 0.025f, 0.1f);
+  EXPECT_EQ(playback.sensors().size(), 1u);
+  EXPECT_NEAR(playback.duration(), 19 * 0.025f, 0.1f);
 
   playback.setRepeat(false);
   const auto start = std::chrono::steady_clock::now();
   playback.enable();
   ASSERT_TRUE(waitFor([&] { return scan->frameCount() >= 20; }))
-      << playback.getStatus().message;
+      << playback.status().message;
   // At the pace it was recorded: 20 scans 25 ms apart.
   const double took =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
@@ -480,8 +480,8 @@ TEST(PhSensorRecordingAssets, ADeviceIsRecordedAndPlayedBackInItsPlace) {
   EXPECT_LT(took, 2.0);
   EXPECT_EQ(scan->latest()->ranges, scanNumbered(19).ranges);
   ASSERT_TRUE(waitFor([&] {
-    return playback.getStatus().message.find("end") != std::string::npos;
-  })) << playback.getStatus().message;
+    return playback.status().message.find("end") != std::string::npos;
+  })) << playback.status().message;
   EXPECT_EQ(scan->frameCount(), 20u);
   EXPECT_FALSE(playback.isStreaming());
   playback.disable();
@@ -512,7 +512,7 @@ TEST(PhSensorRecordingAssets, ATakeRepeatsAndPlaysFaster) {
   playback.enable();
   // Twice through at four times: half a second.
   ASSERT_TRUE(waitFor([&] { return scan->frameCount() >= 22; }))
-      << playback.getStatus().message;
+      << playback.status().message;
   const double took =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
@@ -533,7 +533,7 @@ TEST(PhSensorRecordingAssets, WithNoPathATakeIsNamedForTheDeviceAndTheTime) {
   device->scan->publish(scanNumbered(0));
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   recorder.stopRecording();
-  const std::string take = recorder.getLastTake();
+  const std::string take = recorder.lastTake();
   EXPECT_TRUE(take.starts_with("project://recordings/Lobby Scanner ")) << take;
   EXPECT_TRUE(take.ends_with(".mcap")) << take;
   EXPECT_TRUE(std::filesystem::exists(PhFilePath::resolve(take)));
@@ -543,7 +543,7 @@ TEST(PhSensorRecordingAssets, RecordingNothingSaysWhatToChoose) {
   PhSensorRecorderResource recorder;
   recorder.startRecording();
   EXPECT_FALSE(recorder.isRecording());
-  EXPECT_NE(recorder.getStatus().message.find("device"), std::string::npos);
+  EXPECT_NE(recorder.status().message.find("device"), std::string::npos);
 }
 
 // What the take is for: trying a tracker again on what was seen on site.
@@ -572,7 +572,7 @@ TEST(PhSensorRecordingAssets, AnObjectTrackerFollowsATake) {
   ASSERT_TRUE(waitFor([&] {
     const auto frame = tracker.find<PhObjectSensor>("Objects")->latest();
     return frame && frame->objects.size() == 1;
-  })) << tracker.getStatus().message;
+  })) << tracker.status().message;
   const auto frame = tracker.find<PhObjectSensor>("Objects")->latest();
   // 2 m ahead of a scanner at the origin looking along +z.
   EXPECT_NEAR(frame->objects[0].position.x(), 0.0f, 0.1f);

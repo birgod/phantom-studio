@@ -38,9 +38,9 @@ public:
   // Where the handles stand: the median of the selected nodes' origins (the
   // gizmo's own node alone when nothing else is selected). A turn or stretch
   // is about this point.
-  PhVector3f getPivot() const;
+  PhVector3f pivot() const;
   void setMode(PhTransformGizmoMode mode);
-  PhTransformGizmoMode getMode() const;
+  PhTransformGizmoMode mode() const;
   bool isDragging() const;
   PhCursorShape desiredCursor() const;
 

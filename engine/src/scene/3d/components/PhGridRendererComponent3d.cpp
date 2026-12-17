@@ -53,7 +53,7 @@ void PhGridRendererComponent3d::setNearFade(float d) {
   _impl->nearFade = d;
   notifyPropertyChanged("nearFade");
 }
-float PhGridRendererComponent3d::getNearFade() const { return _impl->nearFade; }
+float PhGridRendererComponent3d::nearFade() const { return _impl->nearFade; }
 void PhGridRendererComponent3d::setFarFade(float d) {
   if (_impl->farFade == d) {
     return;
@@ -61,21 +61,21 @@ void PhGridRendererComponent3d::setFarFade(float d) {
   _impl->farFade = d;
   notifyPropertyChanged("farFade");
 }
-float PhGridRendererComponent3d::getFarFade() const { return _impl->farFade; }
+float PhGridRendererComponent3d::farFade() const { return _impl->farFade; }
 void PhGridRendererComponent3d::setPlane(int mode) {
   if (_impl->plane == mode)
     return;
   _impl->plane = mode;
   notifyPropertyChanged("plane");
 }
-int PhGridRendererComponent3d::getPlane() const { return _impl->plane; }
+int PhGridRendererComponent3d::plane() const { return _impl->plane; }
 void PhGridRendererComponent3d::setAxisAligned(bool aligned) {
   if (_impl->axisAligned == aligned)
     return;
   _impl->axisAligned = aligned;
   notifyPropertyChanged("axisAligned");
 }
-bool PhGridRendererComponent3d::getAxisAligned() const {
+bool PhGridRendererComponent3d::axisAligned() const {
   return _impl->axisAligned;
 }
 
@@ -84,10 +84,10 @@ PhGridRendererComponent3d::ensurePipeline(PhGpuTextureFormat format) {
   if (auto it = _impl->pipelines.find(format); it != _impl->pipelines.end())
     return it->second.get();
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return nullptr;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   if (!_impl->gpuShader) {
     const std::string vertPath = "exe://shader/grid.vert.spv";
@@ -268,18 +268,17 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .property(
           "nearFade",
-          [](const PhGridRendererComponent3d &g) { return g.getNearFade(); },
+          [](const PhGridRendererComponent3d &g) { return g.nearFade(); },
           [](PhGridRendererComponent3d &g, float v) { g.setNearFade(v); })
       .property(
           "farFade",
-          [](const PhGridRendererComponent3d &g) { return g.getFarFade(); },
+          [](const PhGridRendererComponent3d &g) { return g.farFade(); },
           [](PhGridRendererComponent3d &g, float v) { g.setFarFade(v); })
       .property(
-          "plane",
-          [](const PhGridRendererComponent3d &g) { return g.getPlane(); },
+          "plane", [](const PhGridRendererComponent3d &g) { return g.plane(); },
           [](PhGridRendererComponent3d &g, int v) { g.setPlane(v); })
       .property(
           "axisAligned",
-          [](const PhGridRendererComponent3d &g) { return g.getAxisAligned(); },
+          [](const PhGridRendererComponent3d &g) { return g.axisAligned(); },
           [](PhGridRendererComponent3d &g, bool v) { g.setAxisAligned(v); });
 }

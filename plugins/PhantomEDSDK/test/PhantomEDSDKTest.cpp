@@ -368,9 +368,9 @@ TEST_F(Fixture, ThroughTheAssetALiveViewAShotAndBackAfterAnUnplug) {
   auto sensor = camera.find<PhCameraSensor>("Live View");
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }))
-      << camera.getStatus().message;
+      << camera.status().message;
   EXPECT_TRUE(waitFor([] { return property(kEdsPropID_ISOSpeed) == 0x58; }));
-  EXPECT_EQ(camera.getIso(), "400");
+  EXPECT_EQ(camera.iso(), "400");
 
   // Not a decodable picture, so nothing is published, but it did not fail.
   EXPECT_TRUE(waitFor([] {

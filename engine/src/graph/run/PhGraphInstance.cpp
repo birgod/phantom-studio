@@ -43,9 +43,9 @@ std::string PhGraphInstance::ownId(const std::string &id) const {
 
 std::string PhGraphInstance::fileId(const std::string &ownId) const {
   for (const PhGraphNode *node = _graph.findNodeRecursive(ownId); node;
-       node = node->getParent())
+       node = node->parent())
     if (const auto id = std::ranges::find(
-            _ids, node->getId(),
+            _ids, node->id(),
             [](const auto &entry) -> const auto & { return entry.second; });
         id != _ids.end())
       return id->first;

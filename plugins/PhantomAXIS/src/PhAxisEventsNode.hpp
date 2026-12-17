@@ -25,10 +25,10 @@ public:
   PhAxisEventsNode();
   ~PhAxisEventsNode() override;
 
-  PhRef<PhAxisCameraResource> getCamera() const;
+  PhRef<PhAxisCameraResource> camera() const;
   void setCamera(PhRef<PhAxisCameraResource> camera);
   // Topic filters, one a line (ONVIF ConcreteSet: "//." takes the subtree).
-  const std::string &getTopics() const;
+  const std::string &topics() const;
   void setTopics(const std::string &topics);
 
   void onStart() override;

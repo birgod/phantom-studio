@@ -30,7 +30,7 @@ struct In3d {
   static PhNode3d *addNode(Scene &scene, const char *name) {
     return scene.createNode(name);
   }
-  static PhNode3d *root(Scene &scene) { return scene.getRootNode(); }
+  static PhNode3d *root(Scene &scene) { return scene.rootNode(); }
 };
 struct In2d {
   using Scene = PhScene2d;
@@ -38,15 +38,15 @@ struct In2d {
   static PhNode2d *addNode(Scene &scene, const char *name) {
     return scene.createNode(name);
   }
-  static PhNode2d *root(Scene &scene) { return scene.getRootNode(); }
+  static PhNode2d *root(Scene &scene) { return scene.rootNode(); }
 };
 struct InComposite {
   using Scene = PhSceneComposite;
   using Component = PhGraphLayerComponent;
   static PhLayer *addNode(Scene &scene, const char *name) {
-    return scene.getRootLayer()->createChild(name);
+    return scene.rootLayer()->createChild(name);
   }
-  static PhLayer *root(Scene &scene) { return scene.getRootLayer(); }
+  static PhLayer *root(Scene &scene) { return scene.rootLayer(); }
 };
 
 template <typename Kind> class PhGraphComponentTest : public PhGraphAssetsTest {
@@ -123,7 +123,7 @@ TYPED_TEST(PhGraphComponentTest, AGraphRunsToItsEndEachTimeItIsStarted) {
   EXPECT_TRUE(host->running());
   EXPECT_EQ(this->text(host->output("motor")), "20");
   // The node it is on, when no other is given.
-  EXPECT_EQ(this->text(host->output("at")), host->ownerNode()->getId());
+  EXPECT_EQ(this->text(host->output("at")), host->ownerNode()->id());
   // What it is given reaches it as it goes.
   host->setInput("speed", PhVariant(3.0));
   this->step(0.02);
@@ -258,7 +258,7 @@ TYPED_TEST(PhGraphComponentTest, WhatItIsGivenIsSavedWithTheScene) {
   typename TypeParam::Scene read;
   ASSERT_TRUE(read.loadFromFile(file));
   typename TypeParam::Component *same = nullptr;
-  for (auto *node : TypeParam::root(read)->getChildren())
+  for (auto *node : TypeParam::root(read)->children())
     for (auto *component :
          node->template getComponents<typename TypeParam::Component>())
       same = component;
@@ -280,7 +280,7 @@ TYPED_TEST(PhGraphComponentTest, AChangedFileIsTakenUp) {
 
   PhGraphScene other;
   makeWork(other, 0.05);
-  for (auto *node : other.graph().getNodes())
+  for (auto *node : other.graph().nodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
       input->setInputs({"speed (number) = 7", "robot (node)", "more"});
   // The time stamp of a file is what tells.
@@ -315,7 +315,7 @@ TYPED_TEST(PhGraphComponentTest, AChangedFileIsTakenUp) {
 TYPED_TEST(PhGraphComponentTest, AFailureSaysWhyUntilTheNextStart) {
   PhGraphScene graph;
   makeWork(graph, 10.0);
-  for (auto *node : graph.graph().getNodes())
+  for (auto *node : graph.graph().nodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
       input->setTimeout(0.1);
   auto *host = this->put(this->save("Late", graph));

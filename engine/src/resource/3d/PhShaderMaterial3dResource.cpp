@@ -62,8 +62,8 @@ void bindTextureFrom(const ShaderMaterialParams &params, PhGpuCommandBuffer &cb,
     return;
   auto &tex = it->second;
   if (tex && tex->isGpuReady()) {
-    auto *gpuTex = tex->getGpuTexture();
-    auto *gpuSmp = tex->getGpuSampler();
+    auto *gpuTex = tex->gpuTexture();
+    auto *gpuSmp = tex->gpuSampler();
     if (gpuTex && gpuSmp)
       cb.bindFragmentSampler(slot, *gpuTex, *gpuSmp);
   }
@@ -78,10 +78,10 @@ bool PhShaderMaterial3dResource::loadShader(const std::string &vertSpvPath,
                                             const std::string &fragSpvPath,
                                             uint32_t fragSamplerCount,
                                             uint32_t fragUniformCount) {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexBytecodeFromFile(vertSpvPath) ||
@@ -118,11 +118,11 @@ PhShaderMaterial3dResource::ensurePipeline(PhGpuSampleCount sampleCount,
   auto &slot = _impl->pipelines[static_cast<size_t>(sampleCount)][mirrored];
   if (slot)
     return slot.get();
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!_impl->gpuShader || !gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!_impl->gpuShader || !gs || !gs->device())
     return nullptr;
 
-  auto pipeline = gs->getDevice()->newPipeline();
+  auto pipeline = gs->device()->newPipeline();
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = _impl->gpuShader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
@@ -206,7 +206,7 @@ PhShaderMaterial3dResource::getTexture(const std::string &name) const {
 }
 
 const std::unordered_map<std::string, std::shared_ptr<PhTextureResource>> &
-PhShaderMaterial3dResource::getTextures() const {
+PhShaderMaterial3dResource::textures() const {
   return _impl->textures;
 }
 void PhShaderMaterial3dResource::setTextures(
@@ -222,7 +222,7 @@ void PhShaderMaterial3dResource::setTextures(
 }
 
 const std::vector<std::string> &
-PhShaderMaterial3dResource::getTextureOrder() const {
+PhShaderMaterial3dResource::textureOrder() const {
   return _impl->textureOrder;
 }
 void PhShaderMaterial3dResource::setTextureOrder(
@@ -261,7 +261,7 @@ PhColor PhShaderMaterial3dResource::getColor(const std::string &name) const {
 }
 
 PhShaderMaterial3dResource::BlendMode
-PhShaderMaterial3dResource::getBlendMode() const {
+PhShaderMaterial3dResource::blendMode() const {
   return _impl->blendMode;
 }
 
@@ -277,7 +277,7 @@ void PhShaderMaterial3dResource::setBlendMode(BlendMode mode) {
 }
 
 PhShaderMaterial3dResource::CullMode
-PhShaderMaterial3dResource::getCullMode() const {
+PhShaderMaterial3dResource::cullMode() const {
   return _impl->cullMode;
 }
 
@@ -292,7 +292,7 @@ void PhShaderMaterial3dResource::setCullMode(CullMode mode) {
   notifyPropertyChanged("cullMode");
 }
 
-bool PhShaderMaterial3dResource::getDepthWrite() const {
+bool PhShaderMaterial3dResource::depthWrite() const {
   return _impl->depthWrite;
 }
 
@@ -307,9 +307,7 @@ void PhShaderMaterial3dResource::setDepthWrite(bool write) {
   notifyPropertyChanged("depthWrite");
 }
 
-bool PhShaderMaterial3dResource::getDepthTest() const {
-  return _impl->depthTest;
-}
+bool PhShaderMaterial3dResource::depthTest() const { return _impl->depthTest; }
 
 void PhShaderMaterial3dResource::setDepthTest(bool test) {
   if (_impl->depthTest == test)
@@ -399,30 +397,30 @@ PH_REGISTRATION {
       .value("Front", PhShaderMaterial3dResource::CullMode::Front)
       .value("None", PhShaderMaterial3dResource::CullMode::None)
       .end_enum()
-      .property("blendMode", &PhShaderMaterial3dResource::getBlendMode,
+      .property("blendMode", &PhShaderMaterial3dResource::blendMode,
                 &PhShaderMaterial3dResource::setBlendMode)
       .meta(PhMeta::Description,
             "How it meets what is behind: opaque, over it by its alpha, or "
             "added to it (a glow). The last two draw after everything opaque.")
-      .property("cullMode", &PhShaderMaterial3dResource::getCullMode,
+      .property("cullMode", &PhShaderMaterial3dResource::cullMode,
                 &PhShaderMaterial3dResource::setCullMode)
       .meta(PhMeta::Description,
             "Which faces are not drawn: the back, the front, or none (both "
             "sides drawn).")
-      .property("depthWrite", &PhShaderMaterial3dResource::getDepthWrite,
+      .property("depthWrite", &PhShaderMaterial3dResource::depthWrite,
                 &PhShaderMaterial3dResource::setDepthWrite)
       .meta(PhMeta::Description,
             "Hides what is drawn after it behind it (only while depthTest is "
             "on: the GPU writes no depth untested). Off for a glow that "
             "should not cut into what comes later.")
-      .property("depthTest", &PhShaderMaterial3dResource::getDepthTest,
+      .property("depthTest", &PhShaderMaterial3dResource::depthTest,
                 &PhShaderMaterial3dResource::setDepthTest)
       .meta(PhMeta::Description,
             "Hidden behind what is in front of it. Off draws it over "
             "everything.")
-      .property("textures", &PhShaderMaterial3dResource::getTextures,
+      .property("textures", &PhShaderMaterial3dResource::textures,
                 &PhShaderMaterial3dResource::setTextures)
       .meta(PhMeta::RefElement, "TextureResource")
-      .property("textureOrder", &PhShaderMaterial3dResource::getTextureOrder,
+      .property("textureOrder", &PhShaderMaterial3dResource::textureOrder,
                 &PhShaderMaterial3dResource::setTextureOrder);
 }

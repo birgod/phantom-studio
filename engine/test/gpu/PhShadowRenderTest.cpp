@@ -35,11 +35,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -73,7 +73,7 @@ struct ShadowSceneFixture {
                    PhVector3f(0.0f, 2.0f, 0.0f));
 
     auto *lightNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     lightNode->transform().setPosition({0.0f, 8.0f, 0.0f});
     lightNode->transform().lookAt(PhVector3f::Zero());
     auto lightComponent = std::make_shared<PhLightComponent3d>();
@@ -91,7 +91,7 @@ struct ShadowSceneFixture {
     // Off to one side and looking down, so the blocker does not sit between the
     // camera and the patch of floor being measured.
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 7.0f, 7.0f});
@@ -110,8 +110,7 @@ struct ShadowSceneFixture {
     material->setSpecularWeight(0.0f);
     keepAlive.push_back(material);
 
-    auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>(name));
+    auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>(name));
     node->transform().setPosition(position);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
@@ -161,7 +160,7 @@ public:
 
 DepthPassCounter *addDepthCounter(PhScene3d &scene) {
   auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Counter"));
+      scene.rootNode()->addChild(std::make_unique<PhNode3d>("Counter"));
   auto counter = std::make_shared<DepthPassCounter>();
   auto *raw = counter.get();
   node->addComponent(std::move(counter));
@@ -282,7 +281,7 @@ TEST_F(PhShadowRender, ShadowFollowsMovedGeometry) {
 TEST_F(PhShadowRender, ShadowsNeverAddLight) {
   ShadowSceneFixture fixture;
   // Point the light away from the scene entirely.
-  auto *lightNode = fixture.light->getNode();
+  auto *lightNode = fixture.light->node();
   ASSERT_NE(lightNode, nullptr);
   lightNode->transform().lookAt(PhVector3f(0.0f, 40.0f, 0.0f));
 
@@ -307,7 +306,7 @@ TEST_F(PhShadowRender, AProjectorAndAShadowShareTheAtlas) {
   // Aimed at a different part of the floor from a different direction: its map
   // must be a genuinely different view for a tile collision to show, and its
   // image is opaque, so it must not land on the floor being measured.
-  auto *node = fixture.scene.getRootNode()->addChild(
+  auto *node = fixture.scene.rootNode()->addChild(
       std::make_unique<PhNode3d>("Projector"));
   node->transform().setPosition({1.0f, 4.0f, -7.0f});
   node->transform().lookAt(PhVector3f(0.0f, 0.0f, -7.0f));
@@ -388,7 +387,7 @@ TEST_F(PhShadowRender, ReplacedGeometryRebuildsTheMaps) {
   auto replacement = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makePlaneGeometry(6.0f, 6.0f));
   fixture.keepAlive.push_back(replacement);
-  meshComp->getMesh().get()->setMesh(replacement->getMesh());
+  meshComp->mesh().get()->setMesh(replacement->mesh());
 
   ASSERT_TRUE(renderOnce(fixture.scene));
   EXPECT_GT(counter->draws, settled)
@@ -450,8 +449,8 @@ TEST_F(PhShadowRender, PointLightShadowsOnEveryFace) {
 
     ShadowSceneFixture fixture(PhLightComponent3d::LightType::Point);
     fixture.blockerNode->transform().setPosition({1.2f, 2.0f, 0.7f});
-    for (size_t i = 0; i < fixture.scene.getRootNode()->getChildCount(); ++i) {
-      auto *node = fixture.scene.getRootNode()->getChild(i);
+    for (size_t i = 0; i < fixture.scene.rootNode()->childCount(); ++i) {
+      auto *node = fixture.scene.rootNode()->getChild(i);
       node->transform().setPosition(rotation * node->transform().position());
       node->transform().setRotation(rotation * node->transform().rotation());
     }

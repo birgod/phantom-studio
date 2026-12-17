@@ -32,28 +32,26 @@ PhParameterInfo::PhParameterInfo(PhParameterInfo &&) noexcept = default;
 PhParameterInfo &
 PhParameterInfo::operator=(PhParameterInfo &&) noexcept = default;
 
-const std::string &PhParameterInfo::getName() const { return _impl->name; }
+const std::string &PhParameterInfo::name() const { return _impl->name; }
 
 void PhParameterInfo::setName(std::string name) {
   _impl->name = std::move(name);
 }
 
-const std::type_info *PhParameterInfo::getTypeId() const {
-  return _impl->typeId;
-}
+const std::type_info *PhParameterInfo::typeId() const { return _impl->typeId; }
 
 void PhParameterInfo::setTypeId(const std::type_info *typeId) {
   _impl->typeId = typeId;
   _impl->type = nullptr;
 }
 
-PhTypeInfo *PhParameterInfo::getType() const {
+PhTypeInfo *PhParameterInfo::type() const {
   if (!_impl->type && _impl->typeId)
     _impl->type = PhTypeRegistry::getType(_impl->typeId);
   return _impl->type;
 }
 
-PhParameterDirection PhParameterInfo::getDirection() const {
+PhParameterDirection PhParameterInfo::direction() const {
   return _impl->direction;
 }
 
@@ -63,7 +61,7 @@ void PhParameterInfo::setDirection(PhParameterDirection direction) {
 
 bool PhParameterInfo::hasDefaultValue() const { return _impl->hasDefault; }
 
-const PhVariant &PhParameterInfo::getDefaultValue() const {
+const PhVariant &PhParameterInfo::defaultValue() const {
   return _impl->defaultValue;
 }
 

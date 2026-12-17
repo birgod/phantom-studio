@@ -182,11 +182,11 @@ TEST(PhSourceLayoutTest, DeclaredHooksAreTheHooksSomethingCalls) {
   }
 
   std::map<std::string, std::string> declared; // hook -> declaring type
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
     if (!type)
       continue;
-    for (const PhScriptHookInfo &hook : type->getScriptHooks())
-      declared.emplace(hook.signature.getName(), type->getName());
+    for (const PhScriptHookInfo &hook : type->scriptHooks())
+      declared.emplace(hook.signature.name(), type->name());
   }
 
   std::vector<std::string> problems;
@@ -614,14 +614,14 @@ TEST(PhSourceLayoutTest, TheEditorReachesTheEngineThroughWhatItWasGiven) {
     std::string line;
     while (std::getline(in, line)) {
       const auto code = line.substr(0, line.find("//"));
-      if (code.find("PhEngine::getInstance()") != std::string::npos) {
+      if (code.find("PhEngine::instance()") != std::string::npos) {
         found.push_back(fs::relative(entry.path(), root).generic_string());
         break;
       }
     }
   }
   EXPECT_TRUE(found.empty())
-      << "editor sources calling PhEngine::getInstance() instead of "
+      << "editor sources calling PhEngine::instance() instead of "
          "PhEditor::engine():\n  "
       << joined(found);
 }
@@ -647,4 +647,48 @@ TEST(PhSourceLayoutTest, ReflectionStandsOnItsOwn) {
   }
   EXPECT_TRUE(found.empty())
       << "reflection including the rest of the engine:\n  " << joined(found);
+}
+
+// A getter is named as what it answers -- `position()`, not `getPosition()` --
+// so it reads as the reflected property it backs. `get` is left to lookups
+// that take something to look up by: an argument (`getNodeById(id)`) or a type
+// (`getSubsystem<T>()`).
+TEST(PhSourceLayoutTest, AGetterIsNamedAsWhatItAnswers) {
+  const fs::path engine(PH_ENGINE_SOURCE_DIR);
+  std::vector<fs::path> roots = {engine, fs::path(PH_EDITOR_SOURCE_DIR)};
+  for (const auto &plugin :
+       fs::directory_iterator(engine.parent_path().parent_path() / "plugins"))
+    if (fs::is_directory(plugin.path() / "src"))
+      roots.push_back(plugin.path() / "src");
+
+  const std::regex getter(
+      R"RX(\bget[A-Z]\w*\s*\(\s*\)\s*(const\s*)?(override|final|noexcept)?\s*[;{=])RX");
+  std::vector<std::string> found;
+  for (const fs::path &root : roots) {
+    ASSERT_TRUE(fs::is_directory(root)) << root;
+    for (const auto &entry : fs::recursive_directory_iterator(root)) {
+      const auto extension = entry.path().extension();
+      if (!entry.is_regular_file() ||
+          (extension != ".hpp" && extension != ".h"))
+        continue;
+      std::ifstream in(entry.path());
+      std::string line;
+      // A template's own line, or the `requires` between it and the name.
+      std::string previous, beforePrevious;
+      while (std::getline(in, line)) {
+        const std::string code = line.substr(0, line.find("//"));
+        const bool templated =
+            code.find("template") != std::string::npos ||
+            previous.find("template") != std::string::npos ||
+            beforePrevious.find("template") != std::string::npos;
+        if (!templated && std::regex_search(code, getter))
+          found.push_back(entry.path().filename().string() + ": " + code);
+        beforePrevious = previous;
+        previous = code;
+      }
+    }
+  }
+  EXPECT_TRUE(found.empty())
+      << "getters named get*() (name them as what they answer):\n  "
+      << joined(found);
 }

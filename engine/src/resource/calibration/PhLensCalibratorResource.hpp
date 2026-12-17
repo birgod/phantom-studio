@@ -34,51 +34,51 @@ public:
   PhLensCalibratorResource();
   ~PhLensCalibratorResource() override;
 
-  PhRef<PhSensorSourceResource> getCamera() const;
+  PhRef<PhSensorSourceResource> camera() const;
   void setCamera(PhRef<PhSensorSourceResource> camera);
   // The camera's Camera sensor; empty, its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
-  PhRef<PhCalibrationBoardResource> getBoard() const;
+  std::string sensorListStr() const;
+  PhRef<PhCalibrationBoardResource> board() const;
   void setBoard(PhRef<PhCalibrationBoardResource> board);
 
   // Where Add To Lens puts the solution: which lens, and where its rings were
   // for these views.
-  PhRef<PhLensResource> getLens() const;
+  PhRef<PhLensResource> lens() const;
   void setLens(PhRef<PhLensResource> lens);
-  float getLensZoom() const;
+  float lensZoom() const;
   void setLensZoom(float zoom);
-  float getLensFocus() const;
+  float lensFocus() const;
   void setLensFocus(float focus);
   bool addToLens();
 
-  PhLensModel getModel() const;
+  PhLensModel model() const;
   void setModel(PhLensModel model);
-  bool getFixPrincipalPoint() const;
+  bool fixPrincipalPoint() const;
   void setFixPrincipalPoint(bool fix);
-  bool getFixAspectRatio() const;
+  bool fixAspectRatio() const;
   void setFixAspectRatio(bool fix);
-  bool getZeroTangent() const;
+  bool zeroTangent() const;
   void setZeroTangent(bool zero);
   // Takes a view by itself when the board holds still somewhere new.
-  bool getAutoCapture() const;
+  bool autoCapture() const;
   void setAutoCapture(bool capture);
   // Shows the picture with the solved lens taken out instead of the annotated
   // one: lines in the world that come out straight, out to the corners, are how
   // to see that a solution is good.
-  bool getShowUndistorted() const;
+  bool showUndistorted() const;
   void setShowUndistorted(bool show);
   // The fewest corners a view has to show to count.
-  int getMinCorners() const;
+  int minCorners() const;
   void setMinCorners(int corners);
 
-  std::vector<PhBoardView> getViews() const;
+  std::vector<PhBoardView> views() const;
   void setViews(const std::vector<PhBoardView> &views);
-  PhCameraIntrinsics getIntrinsics() const;
+  PhCameraIntrinsics intrinsics() const;
   void setIntrinsics(const PhCameraIntrinsics &intrinsics);
   bool hasSolution() const;
-  double getRms() const;
+  double rms() const;
   void setRms(double rms);
 
   // Counts what is in view now. False, with the status saying why, when there
@@ -92,7 +92,7 @@ public:
   // Drops the view the last solution fitted worst, and solves again.
   void removeWorstView();
   // Each view's error as last solved, in pixels.
-  std::vector<double> getViewErrors() const;
+  std::vector<double> viewErrors() const;
   void clearViews();
 
   // Where the camera is relative to the board in view now, through `intrinsics`
@@ -100,19 +100,19 @@ public:
   PhPoseSolution solveBoardPose(const PhCameraIntrinsics &intrinsics) const;
 
   // The answer, as numbers to read.
-  std::string getSolution() const;
-  int getViewCount() const;
+  std::string solution() const;
+  int viewCount() const;
   // How much of the picture the captured corners have covered, 0 to 1: the
   // corners of the frame are where a lens bends most, and a lens never shown
   // them is only a guess there.
-  float getCoverage() const;
+  float coverage() const;
   // Corners of the board in view now.
-  int getCornersInView() const;
+  int cornersInView() const;
   // What the frame of the Annotated picture says: "None", no board; "Part", too
   // little of it; "Known", this view is already taken; "New", hold it there.
-  std::string getBoardSeen() const;
+  std::string boardSeen() const;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
 protected:
   void onEnable() override;

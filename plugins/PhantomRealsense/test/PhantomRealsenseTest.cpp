@@ -29,7 +29,7 @@ class RealsenseTest : public ::testing::Test {
 protected:
   void SetUp() override {
     device = std::make_shared<PhRealsenseDeviceResource>();
-    if (device->getDeviceListStr().empty())
+    if (device->deviceListStr().empty())
       GTEST_SKIP() << "no RealSense camera attached";
   }
 
@@ -150,7 +150,7 @@ TEST_F(RealsenseTest, DeclaresItsSensorsFromItsSettings) {
   device->setColor(false);
   EXPECT_EQ(device->getSensorListStr(PhCameraSensor::kKind),
             "Infrared 1\nInfrared 2");
-  std::cout << "cameras: " << device->getDeviceListStr() << "\n";
+  std::cout << "cameras: " << device->deviceListStr() << "\n";
 }
 
 TEST_F(RealsenseTest, StreamsDepthInMetresWithRegisteredColour) {
@@ -159,7 +159,7 @@ TEST_F(RealsenseTest, StreamsDepthInMetresWithRegisteredColour) {
   auto colorSensor = device->find<PhCameraSensor>("Color");
   ASSERT_TRUE(frameAfter(depthSensor, 0));
   EXPECT_TRUE(device->isStreaming());
-  EXPECT_NE(device->getDeviceName().find("RealSense"), std::string::npos);
+  EXPECT_NE(device->deviceName().find("RealSense"), std::string::npos);
   auto frame = frameAfter(depthSensor, depthSensor->frameCount() + 30);
   ASSERT_TRUE(frame);
 
@@ -227,8 +227,8 @@ TEST_F(RealsenseTest, AlignsDepthOntoTheColourGrid) {
 }
 
 TEST_F(RealsenseTest, OffersTheModesTheCameraHas) {
-  const std::string depthModes = device->getDepthModeListStr();
-  const std::string colorModes = device->getColorModeListStr();
+  const std::string depthModes = device->depthModeListStr();
+  const std::string colorModes = device->colorModeListStr();
   std::cout << "depth modes:\n"
             << depthModes << "\ncolour modes:\n"
             << colorModes << "\n";
@@ -243,14 +243,14 @@ TEST_F(RealsenseTest, OffersTheModesTheCameraHas) {
 
   // What is set is what reads back; anything else is the default.
   device->setDepthMode("640x480@15");
-  EXPECT_EQ(device->getDepthMode(), "640x480@15");
+  EXPECT_EQ(device->depthMode(), "640x480@15");
   device->setDepthMode("not a mode");
-  EXPECT_EQ(device->getDepthMode(), "");
+  EXPECT_EQ(device->depthMode(), "");
 
   // A mode this camera cannot run stays listed, marked, so it is not lost.
   device->setColorMode("7x7@1");
-  EXPECT_NE(device->getColorModeListStr().find("\n7x7@1\t7 x 7  1 fps "
-                                               "(not available)"),
+  EXPECT_NE(device->colorModeListStr().find("\n7x7@1\t7 x 7  1 fps "
+                                            "(not available)"),
             std::string::npos);
 }
 
@@ -285,7 +285,7 @@ TEST_F(RealsenseTest, ReportsGravityFromTheImu) {
   auto imu = device->find<PhImuSensor>();
   ASSERT_TRUE(imu);
   if (!frameAfter(imu, 50))
-    GTEST_SKIP() << device->getDeviceName() << " sends no IMU samples";
+    GTEST_SKIP() << device->deviceName() << " sends no IMU samples";
 
   // Every sample is kept, and both halves arrive.
   const auto samples = imu->since(0);
@@ -311,8 +311,8 @@ TEST_F(RealsenseTest, OneCameraIsDrivenByOneAsset) {
   ASSERT_TRUE(frameAfter(device->find<PhDepthSensor>(), 0));
 
   auto second = std::make_shared<PhRealsenseDeviceResource>();
-  second->setSerial(device->getDeviceListStr().substr(
-      0, device->getDeviceListStr().find('\t')));
+  second->setSerial(
+      device->deviceListStr().substr(0, device->deviceListStr().find('\t')));
   second->enable();
   std::this_thread::sleep_for(std::chrono::seconds(2));
   EXPECT_FALSE(second->isStreaming());
@@ -357,8 +357,8 @@ TEST_F(RealsenseTest, FeedsAMediaPlayerAndTheSensorComponent) {
   component.setStride(2);
   component.loadNode();
   component.updateNodeContent();
-  EXPECT_GT(component.getPointCount(), 10000u);
-  std::cout << "3D view: " << component.getPointCount() << " points\n";
+  EXPECT_GT(component.pointCount(), 10000u);
+  std::cout << "3D view: " << component.pointCount() << " points\n";
   component.unloadNode();
 
   playback.setActive(false);

@@ -42,21 +42,21 @@ public:
   PhSimulatedImuComponent3d &
   operator=(const PhSimulatedImuComponent3d &) = delete;
 
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
 
   // The IMU sensor of the device to fill, by name; empty is its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
   // The last sample, as published (x forward, y left, z up).
-  PhVector3f getGyro() const;
-  PhVector3f getAccel() const;
+  PhVector3f gyro() const;
+  PhVector3f accel() const;
 
   // Samples published since the scene started.
-  int getSampleCount() const;
-  PhDiagnostic getStatus() const;
+  int sampleCount() const;
+  PhDiagnostic status() const;
 
 protected:
   void onStart() override;

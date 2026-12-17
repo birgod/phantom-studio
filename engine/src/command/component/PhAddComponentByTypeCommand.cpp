@@ -17,7 +17,7 @@ void PhAddComponentByTypeCommand::execute() {
     if (!type)
       return;
     PhVariant created = type->create();
-    auto instance = created.getObjectRef();
+    auto instance = created.objectRef();
     if (!instance)
       return;
     // The type is what the caller named; a type that is not a component of

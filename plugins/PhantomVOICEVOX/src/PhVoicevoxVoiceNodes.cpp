@@ -70,7 +70,7 @@ void PhVoicevoxCoreVoiceNode::setModel(PhRef<PhVoicevoxModelResource> model) {
   if (_model.shared() == model.shared())
     return;
   _model = model;
-  _speech.model = _model ? _model->getId() : std::string();
+  _speech.model = _model ? _model->id() : std::string();
   notifyPropertyChanged("model");
 }
 

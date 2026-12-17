@@ -28,7 +28,7 @@ bool PhPclAsyncNode::prepareJob() {
   const bool asked = wantsRun();
   if (!cloud)
     return false;
-  const uint64_t revision = getPropertyRevision();
+  const uint64_t revision = propertyRevision();
   if (!asked && cloud.get() == _impl->lastCloud &&
       revision == _impl->lastRevision)
     return false;

@@ -37,38 +37,38 @@ public:
   PhFreeDSenderComponent3d &
   operator=(const PhFreeDSenderComponent3d &) = delete;
 
-  PhFreeDTransport getTransport() const;
+  PhFreeDTransport transport() const;
   void setTransport(PhFreeDTransport transport);
   // Where to: a name, an address, or a broadcast address.
-  const std::string &getHost() const;
+  const std::string &host() const;
   void setHost(const std::string &host);
-  int getPort() const;
+  int port() const;
   void setPort(int port);
-  const std::string &getSerialPort() const;
+  const std::string &serialPort() const;
   void setSerialPort(const std::string &path);
-  int getCameraId() const;
+  int cameraId() const;
   void setCameraId(int id);
 
-  PhRef<PhNode3d> getOrigin() const;
+  PhRef<PhNode3d> origin() const;
   void setOrigin(PhRef<PhNode3d> origin);
 
   // The raw value sent at each end of a ring.
-  int getZoomWide() const;
+  int zoomWide() const;
   void setZoomWide(int raw);
-  int getZoomTele() const;
+  int zoomTele() const;
   void setZoomTele(int raw);
-  int getFocusNear() const;
+  int focusNear() const;
   void setFocusNear(int raw);
-  int getFocusFar() const;
+  int focusFar() const;
   void setFocusFar(int raw);
-  bool getIrisInSpare() const;
+  bool irisInSpare() const;
   void setIrisInSpare(bool inSpare);
-  int getIrisOpen() const;
+  int irisOpen() const;
   void setIrisOpen(int raw);
-  int getIrisClosed() const;
+  int irisClosed() const;
   void setIrisClosed(int raw);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   void lateUpdateContent() override;
 

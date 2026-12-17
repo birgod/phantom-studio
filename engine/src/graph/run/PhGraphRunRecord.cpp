@@ -85,7 +85,7 @@ PhVariant valuesOf(const std::vector<PhGraphPort *> &ports) {
   auto values = std::make_shared<Values>();
   for (const auto *port : ports)
     if (port->isData() && port->value().isValid())
-      (*values)[port->getName()] = recorded(port->value());
+      (*values)[port->name()] = recorded(port->value());
   return PhVariant(std::move(values));
 }
 
@@ -114,17 +114,17 @@ struct PhGraphRunRecord::Impl {
   Clock::time_point start = Clock::now();
 
   Entry *entryFor(const PhGraphNode &node, Clock::time_point began) {
-    const auto [known, isNew] = byNode.emplace(node.getId(), entries.size());
+    const auto [known, isNew] = byNode.emplace(node.id(), entries.size());
     if (!isNew)
       return &entries[known->second];
-    const auto file = files.find(node.getId());
+    const auto file = files.find(node.id());
     if (file == files.end()) {
       byNode.erase(known);
       return nullptr;
     }
     Entry &entry = entries.emplace_back();
     entry.step.nodeId = file->second;
-    entry.step.nodeName = node.getName();
+    entry.step.nodeName = node.name();
     entry.began = began;
     return &entry;
   }
@@ -157,7 +157,7 @@ void PhGraphRunRecord::ran(const PhGraphNode &node, Clock::time_point began,
     return;
   PhGraphRunStep &step = entry->step;
   uint64_t revisions = 1;
-  for (const auto *port : node.getAllPorts())
+  for (const auto *port : node.allPorts())
     revisions += port->revision();
   // A node run every frame (a trigger listening) that did nothing new is not
   // a run of it.
@@ -182,31 +182,31 @@ void PhGraphRunRecord::ran(const PhGraphNode &node, Clock::time_point began,
 
   if (std::exchange(entry->revisions, revisions) == revisions)
     return;
-  for (const auto *output : node.getOutputs()) {
+  for (const auto *output : node.outputs()) {
     if (!output->isExec())
       continue;
-    uint64_t &seen = entry->pulses[output->getName()];
+    uint64_t &seen = entry->pulses[output->name()];
     if (std::exchange(seen, output->revision()) == output->revision())
       continue;
-    if (std::ranges::find(step.fired, output->getName()) == step.fired.end())
-      step.fired.push_back(output->getName());
-    if (output->getName() == "failed") {
+    if (std::ranges::find(step.fired, output->name()) == step.fired.end())
+      step.fired.push_back(output->name());
+    if (output->name() == "failed") {
       step.state = PhGraphRunState::Failed;
       step.error = node.failureMessage();
     }
   }
   if (const auto *request = dynamic_cast<const PhRequestGraphNode *>(&node))
     step.attempts = request->attempts();
-  step.inputs = valuesOf(node.getInputs());
-  step.outputs = valuesOf(node.getOutputs());
+  step.inputs = valuesOf(node.inputs());
+  step.outputs = valuesOf(node.outputs());
 }
 
 void PhGraphRunRecord::kept(const PhGraphNode &node) {
   std::lock_guard lock(_impl->mutex);
   if (Impl::Entry *entry = _impl->entryFor(node, _impl->start)) {
     entry->step.state = PhGraphRunState::Succeeded;
-    entry->step.inputs = valuesOf(node.getInputs());
-    entry->step.outputs = valuesOf(node.getOutputs());
+    entry->step.inputs = valuesOf(node.inputs());
+    entry->step.outputs = valuesOf(node.outputs());
   }
 }
 

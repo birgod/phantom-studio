@@ -119,7 +119,7 @@ struct PhRosPublisherResource::Impl {
         say(PhDiagnostic::info("Choose the asset to publish."));
         pause = kRetryInterval;
       } else {
-        for (const auto &sensor : running.source->getSensors()) {
+        for (const auto &sensor : running.source->sensors()) {
           Channel &channel = channels[sensor->name()];
           if (channel.kind != sensor->kind())
             channel = open(*ros, running, *sensor);
@@ -277,7 +277,7 @@ PhRosPublisherResource::PhRosPublisherResource()
 
 PhRosPublisherResource::~PhRosPublisherResource() { stopPublishing(); }
 
-PhRef<PhSensorSourceResource> PhRosPublisherResource::getSource() const {
+PhRef<PhSensorSourceResource> PhRosPublisherResource::source() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->config.source;
 }
@@ -311,7 +311,7 @@ void PhRosPublisherResource::startPublishing() {
       return;
     _impl->publishing = true;
   }
-  _impl->claim = PhResourceClaim<PhSensorSourceResource>(getSource().shared());
+  _impl->claim = PhResourceClaim<PhSensorSourceResource>(source().shared());
   _impl->claim.setActive(true);
   _impl->worker = std::jthread(
       [impl = _impl](std::stop_token stop) { impl->run(std::move(stop)); });
@@ -349,15 +349,15 @@ void PhRosPublisherResource::stopPublishing() {
     notifyPropertyChanged(name);                                               \
   }
 
-PH_ROS_PUBLISHER_TEXT(getTopicNamespace, setTopicNamespace, topicNamespace,
+PH_ROS_PUBLISHER_TEXT(topicNamespace, setTopicNamespace, topicNamespace,
                       "topicNamespace")
-PH_ROS_PUBLISHER_TEXT(getTopics, setTopics, topics, "topics")
-PH_ROS_PUBLISHER_TEXT(getFrameId, setFrameId, frameId, "frameId")
-PH_ROS_PUBLISHER_TEXT(getTfChildFrame, setTfChildFrame, tfChildFrame,
+PH_ROS_PUBLISHER_TEXT(topics, setTopics, topics, "topics")
+PH_ROS_PUBLISHER_TEXT(frameId, setFrameId, frameId, "frameId")
+PH_ROS_PUBLISHER_TEXT(tfChildFrame, setTfChildFrame, tfChildFrame,
                       "tfChildFrame")
 #undef PH_ROS_PUBLISHER_TEXT
 
-PhRosPublishAxes PhRosPublisherResource::getAxes() const {
+PhRosPublishAxes PhRosPublisherResource::axes() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->config.axes;
 }
@@ -374,7 +374,7 @@ void PhRosPublisherResource::setAxes(PhRosPublishAxes axes) {
   notifyPropertyChanged("axes");
 }
 
-PhDiagnostic PhRosPublisherResource::getStatus() const {
+PhDiagnostic PhRosPublisherResource::status() const {
   return _impl->status.get();
 }
 
@@ -429,7 +429,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "broadcast")
       .type_meta("label", std::string("ROS Publisher"))
-      .property("source", &R::getSource, &R::setSource)
+      .property("source", &R::source, &R::setSource)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The asset whose sensors go to ROS: a SLAM, a depth camera, a "
@@ -445,29 +445,29 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Publish")
       .method("stopPublishing", &R::stopPublishing)
       .meta(PhMeta::AssetAction, "Stop Publishing")
-      .property("topicNamespace", &R::getTopicNamespace, &R::setTopicNamespace)
+      .property("topicNamespace", &R::topicNamespace, &R::setTopicNamespace)
       .meta(PhMeta::Description,
             "Where the topics go: the sensor \"Occupancy\" on "
             "<namespace>/occupancy.")
-      .property("topics", &R::getTopics, &R::setTopics)
+      .property("topics", &R::topics, &R::setTopics)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "A sensor's own topic, one per line: \"Occupancy /map\" for a "
             "planner that reads /map. Lines starting with # are skipped.")
-      .property("frameId", &R::getFrameId, &R::setFrameId)
+      .property("frameId", &R::frameId, &R::setFrameId)
       .meta(PhMeta::Description,
             "The TF frame the messages are in: \"map\" for a SLAM's, the "
             "sensor's frame for a device's.")
-      .property("axes", &R::getAxes, &R::setAxes)
+      .property("axes", &R::axes, &R::setAxes)
       .meta(PhMeta::Description,
             "Scene: positions are in a scene's axes (a SLAM map and pose) and "
             "are turned to ROS's (x forward, y left, z up). Sensor: they are "
             "in the sensor's own frame and go as they are. An occupancy grid "
             "is always turned.")
-      .property("tfChildFrame", &R::getTfChildFrame, &R::setTfChildFrame)
+      .property("tfChildFrame", &R::tfChildFrame, &R::setTfChildFrame)
       .meta(PhMeta::Description,
             "With a pose: also sent on /tf as this frame in frameId "
             "(\"camera_link\" in \"map\"). Empty sends no TF.")
-      .readonly_property("status", &R::getStatus)
+      .readonly_property("status", &R::status)
       .meta(PhMeta::Transient, true);
 }

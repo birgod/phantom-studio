@@ -47,7 +47,7 @@ std::string portDataTypeOf(const PhTypeInfo *type) {
       {"Image", "image"},        {"Tensor", "tensor"},
       {"list", "json"},          {"dict", "json"},
   };
-  const std::string &name = type->getName();
+  const std::string &name = type->name();
   if (const auto it = words.find(name); it != words.end())
     return it->second;
   // std::string is registered under its demangled spelling, which is neither
@@ -56,7 +56,7 @@ std::string portDataTypeOf(const PhTypeInfo *type) {
 }
 
 const PhScriptClass *scriptClassOf(const PhObject &object) {
-  return PhScriptType::classOf(object.getTypeInfo());
+  return PhScriptType::classOf(object.typeInfo());
 }
 
 } // namespace
@@ -247,7 +247,7 @@ std::shared_ptr<PhGraphPort> PhGraphNode::getPortShared(size_t index) const {
   return _impl->ports[index];
 }
 
-std::vector<PhGraphPort *> PhGraphNode::getInputs() const {
+std::vector<PhGraphPort *> PhGraphNode::inputs() const {
   std::vector<PhGraphPort *> result;
   for (const auto &p : _impl->ports)
     if (p->isInput())
@@ -255,7 +255,7 @@ std::vector<PhGraphPort *> PhGraphNode::getInputs() const {
   return result;
 }
 
-std::vector<PhGraphPort *> PhGraphNode::getOutputs() const {
+std::vector<PhGraphPort *> PhGraphNode::outputs() const {
   std::vector<PhGraphPort *> result;
   for (const auto &p : _impl->ports)
     if (p->isOutput())
@@ -263,7 +263,7 @@ std::vector<PhGraphPort *> PhGraphNode::getOutputs() const {
   return result;
 }
 
-std::vector<PhGraphPort *> PhGraphNode::getAllPorts() const {
+std::vector<PhGraphPort *> PhGraphNode::allPorts() const {
   std::vector<PhGraphPort *> result;
   result.reserve(_impl->ports.size());
   for (const auto &p : _impl->ports)
@@ -271,41 +271,41 @@ std::vector<PhGraphPort *> PhGraphNode::getAllPorts() const {
   return result;
 }
 
-size_t PhGraphNode::getInputCount() const { return getInputs().size(); }
+size_t PhGraphNode::inputCount() const { return inputs().size(); }
 
-size_t PhGraphNode::getOutputCount() const { return getOutputs().size(); }
+size_t PhGraphNode::outputCount() const { return outputs().size(); }
 
-size_t PhGraphNode::getPortCount() const { return _impl->ports.size(); }
+size_t PhGraphNode::portCount() const { return _impl->ports.size(); }
 
 PhGraphPort *PhGraphNode::findPort(const std::string &id) const {
   for (const auto &p : _impl->ports)
-    if (p->getId() == id)
+    if (p->id() == id)
       return p.get();
   return nullptr;
 }
 
 PhGraphPort *PhGraphNode::findPortByName(const std::string &name) const {
   for (const auto &p : _impl->ports)
-    if (p->getName() == name)
+    if (p->name() == name)
       return p.get();
   return nullptr;
 }
 
 PhGraphPort *PhGraphNode::findInput(const std::string &name) const {
   for (const auto &p : _impl->ports)
-    if (p->isInput() && p->getName() == name)
+    if (p->isInput() && p->name() == name)
       return p.get();
   return nullptr;
 }
 
 PhGraphPort *PhGraphNode::findOutput(const std::string &name) const {
   for (const auto &p : _impl->ports)
-    if (p->isOutput() && p->getName() == name)
+    if (p->isOutput() && p->name() == name)
       return p.get();
   return nullptr;
 }
 
-PhGraph *PhGraphNode::getGraph() const { return _impl->graph; }
+PhGraph *PhGraphNode::graph() const { return _impl->graph; }
 
 std::shared_ptr<PhGraphRun> PhGraphNode::run() const {
   if (const auto *around = PhStartableNode::startableAround(*this))
@@ -320,20 +320,19 @@ void PhGraphNode::setGraph(PhGraph *graph) {
   _impl->graph = graph;
   // Kept when it leaves (see PhNode3d::setScene).
   if (graph) {
-    setAffinity(graph->getAffinity());
+    setAffinity(graph->affinity());
     for (const auto &port : _impl->ports)
-      port->setAffinity(graph->getAffinity());
+      port->setAffinity(graph->affinity());
   }
 }
 
-PhContainerNode *PhGraphNode::getParent() const { return _impl->parent; }
+PhContainerNode *PhGraphNode::parent() const { return _impl->parent; }
 void PhGraphNode::setParent(PhContainerNode *parent) { _impl->parent = parent; }
 
 bool PhGraphNode::isLockedInHierarchy() const {
   if (isLocked())
     return true;
-  for (const PhContainerNode *group = getParent(); group;
-       group = group->getParent())
+  for (const PhContainerNode *group = parent(); group; group = group->parent())
     if (!group->ownsContents())
       return true;
   return false;
@@ -344,7 +343,7 @@ bool PhGraphNode::trigger(const std::string &name) {
   if (!port || !port->isExec())
     return false;
   port->setValue(++_impl->pulse);
-  if (auto *graph = getGraph())
+  if (auto *graph = this->graph())
     graph->routePulses(*this);
   return true;
 }
@@ -481,7 +480,7 @@ void PhGraphNode::onScriptClassChanged() {
     port->setDirection(direction);
     port->setKind(kind);
     port->setDataType(dataType);
-    syncedIds.push_back(port->getId());
+    syncedIds.push_back(port->id());
   }
 
   // What the class no longer declares. For a scripted node that is every other
@@ -489,10 +488,10 @@ void PhGraphNode::onScriptClassChanged() {
   // script it is the ones the script had asked for, and a native kind's own
   // ports stay where its constructor put them.
   std::vector<PhGraphPort *> stale;
-  for (PhGraphPort *port : getAllPorts()) {
-    if (std::ranges::find(syncedIds, port->getId()) != syncedIds.end())
+  for (PhGraphPort *port : allPorts()) {
+    if (std::ranges::find(syncedIds, port->id()) != syncedIds.end())
       continue;
-    if (cls || std::ranges::find(_impl->scriptPortIds, port->getId()) !=
+    if (cls || std::ranges::find(_impl->scriptPortIds, port->id()) !=
                    _impl->scriptPortIds.end())
       stale.push_back(port);
   }
@@ -532,7 +531,7 @@ PhGraphNode *PhGraphNode::wiredInto(const std::string &input) const {
     return nullptr;
   for (const auto *connection : container->connectionsForNode(this))
     if (connection->toPort() == port && connection->fromPort())
-      return connection->fromPort()->getNode();
+      return connection->fromPort()->node();
   return nullptr;
 }
 
@@ -540,7 +539,7 @@ namespace {
 // A property of `node` that can be written, and its type.
 PhPropertyInfo *writableProperty(const PhGraphNode &node,
                                  const std::string &name) {
-  PhTypeInfo *type = node.getTypeInfo();
+  PhTypeInfo *type = node.typeInfo();
   void *object = const_cast<PhGraphNode *>(&node);
   PhPropertyInfo *property =
       type ? type->findProperty(name, object, &object) : nullptr;
@@ -561,7 +560,7 @@ PhGraphPort *PhGraphNode::exposeProperty(const std::string &property) {
   const bool byText =
       info->hasMetadata(PhMeta::RefType) || info->hasMetadata(PhMeta::Enum);
   PhGraphPort *pin =
-      addInput(property, byText ? "any" : portDataTypeOf(info->getType()));
+      addInput(property, byText ? "any" : portDataTypeOf(info->type()));
   pin->setDrivesProperty(property);
   return pin;
 }
@@ -598,11 +597,11 @@ void PhGraphNode::applyPropertyPins() {
 bool PhGraphNode::needsGraphTick() const { return false; }
 
 bool PhGraphNode::startsRun() const {
-  return PhTypeChain::metadataBool(getTypeInfo(), PhMeta::StartsRuns, false);
+  return PhTypeChain::metadataBool(typeInfo(), PhMeta::StartsRuns, false);
 }
 
 PhGraphNode::TriggerRole PhGraphNode::triggerRole() const {
-  const PhGraph *graph = getGraph();
+  const PhGraph *graph = this->graph();
   if (!graph || graph->execution() != PhGraphExecution::OneShot)
     return TriggerRole::Plays;
   // A keeper (PhGraphRunServer) has a run too: it must not take events
@@ -613,8 +612,8 @@ PhGraphNode::TriggerRole PhGraphNode::triggerRole() const {
 std::string
 PhGraphNode::startRunFor(const PhVariant &event,
                          std::shared_ptr<PhGraphRunHandoff> handoff) {
-  auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
-  const PhGraph *graph = getGraph();
+  auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
+  const PhGraph *graph = this->graph();
   if (!runs || !graph)
     return {};
   return runs->startGraph(*graph, *this, event, std::move(handoff));
@@ -661,20 +660,20 @@ PH_REGISTRATION {
                          [](const PhGraphNode &n) {
                            return static_cast<int>(n.executionPolicy());
                          })
-      .readonly_property("inputs", &PhGraphNode::getInputs)
+      .readonly_property("inputs", &PhGraphNode::inputs)
       .readonly_property("inputCount",
                          [](const PhGraphNode &n) {
-                           return static_cast<int64_t>(n.getInputCount());
+                           return static_cast<int64_t>(n.inputCount());
                          })
-      .readonly_property("outputs", &PhGraphNode::getOutputs)
+      .readonly_property("outputs", &PhGraphNode::outputs)
       .readonly_property("outputCount",
                          [](const PhGraphNode &n) {
-                           return static_cast<int64_t>(n.getOutputCount());
+                           return static_cast<int64_t>(n.outputCount());
                          })
-      .readonly_property("ports", &PhGraphNode::getAllPorts)
+      .readonly_property("ports", &PhGraphNode::allPorts)
       .readonly_property("portCount",
                          [](const PhGraphNode &n) {
-                           return static_cast<int64_t>(n.getPortCount());
+                           return static_cast<int64_t>(n.portCount());
                          })
       .method("addDataInput", &PhGraphNode::addDataInput)
       .params({"name", "dataType"})
@@ -692,9 +691,7 @@ PH_REGISTRATION {
       .params({"port"})
       .method("removePortByName", &PhGraphNode::removePortByName)
       .params({"name"})
-      .method("getInputs", &PhGraphNode::getInputs)
-      .method("getOutputs", &PhGraphNode::getOutputs)
-      .method("getAllPorts", &PhGraphNode::getAllPorts)
+      .method("allPorts", &PhGraphNode::allPorts)
       .method("findPort", &PhGraphNode::findPort)
       .method("findPortByName", &PhGraphNode::findPortByName)
       .method("findInput", &PhGraphNode::findInput)

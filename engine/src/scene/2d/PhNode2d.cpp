@@ -67,7 +67,7 @@ void PhNode2d::setScale(const PhVector2f &scale) {
   notifyPropertyChanged("scale");
 }
 
-PhMatrix4f PhNode2d::getLocalMatrix() const {
+PhMatrix4f PhNode2d::localMatrix() const {
   const Eigen::Affine3f local =
       Eigen::Translation3f(_impl->position.x(), _impl->position.y(), 0.0f) *
       Eigen::AngleAxisf(deg2rad(_impl->rotation), Eigen::Vector3f::UnitZ()) *
@@ -75,19 +75,19 @@ PhMatrix4f PhNode2d::getLocalMatrix() const {
   return PhMatrix4f(local.matrix());
 }
 
-PhMatrix4f PhNode2d::getWorldMatrix() const {
-  if (auto *parent = getParent())
-    return parent->getWorldMatrix() * getLocalMatrix();
-  return getLocalMatrix();
+PhMatrix4f PhNode2d::worldMatrix() const {
+  if (auto *parent = this->parent())
+    return parent->worldMatrix() * localMatrix();
+  return localMatrix();
 }
 
 PhVector2f PhNode2d::worldPosition() const {
-  const PhMatrix4f world = getWorldMatrix();
+  const PhMatrix4f world = worldMatrix();
   return {world(0, 3), world(1, 3)};
 }
 
 PhVector2f PhNode2d::worldToLocal(const PhVector2f &world) const {
-  const PhMatrix4f inverse = getWorldMatrix().inverse();
+  const PhMatrix4f inverse = worldMatrix().inverse();
   return {inverse(0, 0) * world.x() + inverse(0, 1) * world.y() + inverse(0, 3),
           inverse(1, 0) * world.x() + inverse(1, 1) * world.y() +
               inverse(1, 3)};
@@ -125,14 +125,12 @@ PH_REGISTRATION {
       .property(
           "scale", [](const PhNode2d &n) { return n.scale(); },
           [](PhNode2d &n, const PhVector2f &v) { n.setScale(v); })
-      .readonly_property("parent", &PhNode2d::getParent)
-      .readonly_property("children", &PhNode2d::getChildren)
-      .readonly_property("components", &PhNode2d::getAllComponents<>)
+      .readonly_property("parent", &PhNode2d::parent)
+      .readonly_property("children", &PhNode2d::children)
+      .readonly_property("components", &PhNode2d::allComponents<>)
       .method("createChild", &PhNode2d::createChild)
       .params({"name"})
       .defaults({"Node"})
-      .method("getParent", &PhNode2d::getParent)
-      .method("getChildren", &PhNode2d::getChildren)
       .method("getChild", &PhNode2d::getChild)
       .params({"index"})
       .method("findChild", &PhNode2d::findChild)
@@ -161,7 +159,7 @@ PH_REGISTRATION {
       .method("findComponentInParent", &PhNode2d::findComponentInParent<>)
       .params({"typeName"})
       .meta(PhMeta::ReturnsTypeNamedBy, "Component2d")
-      .method("getAllComponents", &PhNode2d::getAllComponents<>)
+      .method("allComponents", &PhNode2d::allComponents<>)
       .method("worldPosition", &PhNode2d::worldPosition)
       .meta(PhMeta::ReadOnly, true);
 }

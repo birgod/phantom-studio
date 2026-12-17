@@ -58,12 +58,12 @@ void PhSyphonTextureResource::setServerName(const std::string &name) {
   notifyPropertyChanged("serverName");
 }
 
-std::string PhSyphonTextureResource::getServerName() const {
+std::string PhSyphonTextureResource::serverName() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->serverName;
 }
 
-std::string PhSyphonTextureResource::getServerListStr() const {
+std::string PhSyphonTextureResource::serverListStr() const {
   // Newline separated: that is what the property panel splits on.
   std::string list;
   for (const auto &server : PhSyphonServers::available()) {
@@ -108,7 +108,7 @@ void PhSyphonTextureResource::onEnable() {
   // A project made with Syphon textures still opens where they cannot work;
   // they just show nothing (the plugin says why once, when it loads).
   if (PhSyphonSurface::available())
-    _impl->replace(std::make_shared<PhSyphonReceiver>(getServerName()));
+    _impl->replace(std::make_shared<PhSyphonReceiver>(serverName()));
   PhTextureResource::onEnable();
 }
 
@@ -125,8 +125,8 @@ PH_REGISTRATION {
       .base_class<PhTextureResource>()
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#c586c0")
-      .method("getServerListStr", &PhSyphonTextureResource::getServerListStr)
-      .property("serverName", &PhSyphonTextureResource::getServerName,
+      .method("serverListStr", &PhSyphonTextureResource::serverListStr)
+      .property("serverName", &PhSyphonTextureResource::serverName,
                 &PhSyphonTextureResource::setServerName)
-      .meta("options_method", "getServerListStr");
+      .meta("options_method", "serverListStr");
 }

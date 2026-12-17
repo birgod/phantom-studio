@@ -23,7 +23,7 @@ bool PhWebRtcPlugin::initialize() {
 
 void PhWebRtcPlugin::finalize() {
   // Live targets are objects of this module's classes: they go before it does.
-  if (auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>())
+  if (auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>())
     outputs->removeOutputsOfTargetType("WebRtcOutputResource");
 }
 

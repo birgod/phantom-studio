@@ -69,12 +69,10 @@ protected:
 class PhSerialImu : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
@@ -95,8 +93,8 @@ TEST_F(PhSerialImu, WaitsForAPort) {
   FakeImu imu;
   imu.enable();
   EXPECT_TRUE(waitFor([&] {
-    return imu.getStatus().message.find("Choose the port") != std::string::npos;
-  })) << imu.getStatus().message;
+    return imu.status().message.find("Choose the port") != std::string::npos;
+  })) << imu.status().message;
   imu.disable();
 }
 
@@ -113,7 +111,7 @@ TEST_F(PhSerialImu, ALineIsASample) {
   imu.wire->print("0.2, 9.8\r\n");             // ... and the rest
   imu.enable();
   ASSERT_TRUE(waitFor([&] { return latest(imu) != nullptr; }))
-      << imu.getStatus().message;
+      << imu.status().message;
   auto frame = latest(imu);
   EXPECT_TRUE(frame->hasGyro && frame->hasAccel);
   EXPECT_FLOAT_EQ(frame->gyro.x(), 0.01f);
@@ -122,7 +120,7 @@ TEST_F(PhSerialImu, ALineIsASample) {
   EXPECT_EQ(frame->stamp.deviceTimeNs, 0) << "no board time on the line";
   EXPECT_EQ(frame->stamp.sequence, 1u);
   EXPECT_GT(frame->stamp.hostTimeNs, 0);
-  EXPECT_EQ(imu.getStatus().severity, PhSeverity::Ok);
+  EXPECT_EQ(imu.status().severity, PhSeverity::Ok);
 
   imu.wire->print("4294967000 0 0 0 0 0 9.8\n");
   imu.wire->print("704 0 0 0 0 0 9.8\n"); // the board's counter wrapped
@@ -136,11 +134,11 @@ TEST_F(PhSerialImu, ALineIsASample) {
 TEST_F(PhSerialImu, AxesTurnTheSamplesIntoTheBody) {
   FakeImu imu;
   imu.setAxes("-y x z"); // the body's x is the IMU's -y, its y the IMU's x
-  EXPECT_EQ(imu.getAxes(), "-y x z");
+  EXPECT_EQ(imu.axes(), "-y x z");
   imu.setAxes("y x z"); // a mirror: kept as it was
-  EXPECT_EQ(imu.getAxes(), "-y x z");
+  EXPECT_EQ(imu.axes(), "-y x z");
   imu.setAxes("x x z");
-  EXPECT_EQ(imu.getAxes(), "-y x z");
+  EXPECT_EQ(imu.axes(), "-y x z");
   imu.setPort("/dev/fake");
   imu.wire->print("\n1 2 3 4 5 6\n");
   imu.enable();

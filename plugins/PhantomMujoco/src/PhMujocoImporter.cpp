@@ -2259,7 +2259,7 @@ importMujocoScene(const std::string &path,
     lightNode->setId("mjlight_" + std::to_string(i));
 
     const PhTransformf parentWorld(
-        bodyNodes[static_cast<size_t>(bodyId)]->getWorldMatrix());
+        bodyNodes[static_cast<size_t>(bodyId)]->worldMatrix());
     lightNode->transform().setPosition(
         parentWorld.worldToLocal(toPhantom(data->light_xpos + 3 * i)));
     const PhVector3f direction =
@@ -2402,8 +2402,8 @@ importMujocoScene(const std::string &path,
         physicalOwner[static_cast<size_t>(signature & 0xFFFF)])];
     if (!first || !second || first == second)
       continue;
-    auto exclusions = first->getCollisionExclusions();
-    exclusions.push_back(second->getId());
+    auto exclusions = first->collisionExclusions();
+    exclusions.push_back(second->id());
     first->setCollisionExclusions(std::move(exclusions));
   }
 
@@ -2520,7 +2520,7 @@ importMujocoScene(const std::string &path,
         auto *jointComp = jointComponents[static_cast<size_t>(jointId)];
         if (!jointComp)
           continue; // e.g. a free joint, which has no component
-        terms.push_back({jointComp->getId(),
+        terms.push_back({jointComp->id(),
                          static_cast<float>(model->wrap_prm[wrapBase + w])});
       }
       if (terms.empty())
@@ -2577,7 +2577,7 @@ importMujocoScene(const std::string &path,
         attachment.type = wrapType == mjWRAP_SPOOL
                               ? PhPhysicsTendonAttachmentType::Spool
                               : PhPhysicsTendonAttachmentType::GeometryWrap;
-        attachment.bodyId = body->getId();
+        attachment.bodyId = body->id();
         attachment.colliderId = "mjcol_" + std::to_string(geom);
         attachment.pulleyDivisor = pendingDivisor;
         pendingDivisor = 0.0f;
@@ -2608,7 +2608,7 @@ importMujocoScene(const std::string &path,
           const int sideBody = model->site_bodyid[sideSite];
           const int sideOwner = physicalOwner[static_cast<size_t>(sideBody)];
           if (auto *sideRigid = bodyRigid[static_cast<size_t>(sideOwner)]) {
-            attachment.sideBodyId = sideRigid->getId();
+            attachment.sideBodyId = sideRigid->id();
             attachment.sideLocalAnchor =
                 localPoint(sideBody, data->site_xpos + 3 * sideSite);
           }
@@ -2630,7 +2630,7 @@ importMujocoScene(const std::string &path,
         break;
       }
       PhPhysicsTendonAttachment attachment;
-      attachment.bodyId = body->getId();
+      attachment.bodyId = body->id();
       attachment.localAnchor = localPoint(siteBody, data->site_xpos + 3 * site);
       attachment.capstanFriction =
           static_cast<float>(model->wrap_capstan[wrapBase + w]);
@@ -2685,9 +2685,9 @@ importMujocoScene(const std::string &path,
         continue;
       PhPhysicsSliderCrankDesc transmission;
       transmission.crankBodyId =
-          bodyRigid[static_cast<size_t>(crankOwner)]->getId();
+          bodyRigid[static_cast<size_t>(crankOwner)]->id();
       transmission.sliderBodyId =
-          bodyRigid[static_cast<size_t>(sliderOwner)]->getId();
+          bodyRigid[static_cast<size_t>(sliderOwner)]->id();
       transmission.crankLocalAnchor =
           bodyLocalPoint(data, crankOwner, data->site_xpos + 3 * crankSite);
       transmission.sliderLocalAnchor =
@@ -3031,7 +3031,7 @@ importMujocoScene(const std::string &path,
         return;
       }
       pins.push_back(
-          {vertex, targetBody->getId(),
+          {vertex, targetBody->id(),
            bodyLocalPoint(data,
                           physicalOwner[static_cast<size_t>(targetBodyId)],
                           data->flexvert_xpos + 3 * (vertexAddress + vertex))});
@@ -3076,7 +3076,7 @@ importMujocoScene(const std::string &path,
         if (bodyId > 0) {
           auto *targetBody = bodyRigid[static_cast<size_t>(bodyId)];
           if (targetBody)
-            targetId = targetBody->getId();
+            targetId = targetBody->id();
         }
         controlPins.push_back(
             {static_cast<uint32_t>(grid.controlPoint(i)), std::move(targetId)});
@@ -3175,7 +3175,7 @@ importMujocoScene(const std::string &path,
         if (auto *target = otherBody > 0
                                ? bodyRigid[static_cast<size_t>(otherBody)]
                                : nullptr)
-          targetId = target->getId();
+          targetId = target->id();
         const FlexNodeGrid grid(model, f);
         const auto controlPoint =
             static_cast<uint32_t>(grid.controlPoint(index));

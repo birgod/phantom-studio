@@ -64,7 +64,7 @@ bool PhTweenNode::needsGraphTick() const {
 }
 
 void PhTweenNode::process() {
-  auto inputs = getInputs();
+  auto inputs = this->inputs();
   if (!inputs.empty()) {
     const uint64_t inputRevision = inputs.front()->revision();
     if (inputRevision != 0 && inputRevision != _impl->lastInputRevision) {
@@ -85,7 +85,7 @@ void PhTweenNode::process() {
   _impl->lastValue =
       PhTween::evaluate(from, to, _impl->progress, _impl->easing);
 
-  auto outputs = getOutputs();
+  auto outputs = this->outputs();
   if (outputs.size() > 0)
     outputs[0]->setValue(_impl->lastValue);
   if (outputs.size() > 1)

@@ -26,16 +26,16 @@ PhSceneNodeArchive::resolver(PhResourceServer *rs, PhAssetServer *as,
   PhArchiveRefResolver r;
   r.idOf = [capture, next = std::make_shared<uint64_t>(0)](
                const PhVariant &v) -> std::string {
-    // A PhRef getter yields a raw-pointer variant (getObjectRef() reads only
+    // A PhRef getter yields a raw-pointer variant (objectRef() reads only
     // shared/weak holders), so fall back to the raw pointer -- otherwise an
     // object reference serializes as an empty id and is silently lost on load.
-    auto sp = v.getObjectRef();
+    auto sp = v.objectRef();
     PhObject *obj =
         sp ? static_cast<PhObject *>(sp.get())
-           : (v.isRawRef() ? static_cast<PhObject *>(v.getRawPtr()) : nullptr);
+           : (v.isRawRef() ? static_cast<PhObject *>(v.rawPtr()) : nullptr);
     if (!obj)
       return {};
-    std::string id = obj->getId();
+    std::string id = obj->id();
     if (!capture) {
       // Persisting a reference to an object with no id writes a key nothing can
       // resolve, so the reference is silently gone on load. Importers that
@@ -59,7 +59,7 @@ PhSceneNodeArchive::resolver(PhResourceServer *rs, PhAssetServer *as,
     if (id.empty())
       return {};
 
-    const std::type_info *want = type ? &type->getTypeInfo() : &typeid(void);
+    const std::type_info *want = type ? &type->typeInfo() : &typeid(void);
 
     // A remembered instance wins: it is the object the archive was made from,
     // and it may never have been published to the servers at all. Re-tag it to
@@ -67,15 +67,15 @@ PhSceneNodeArchive::resolver(PhResourceServer *rs, PhAssetServer *as,
     // property may be declared in terms of a base.
     if (lookup)
       if (auto it = lookup->find(id); it != lookup->end()) {
-        if (auto sp = it->second.getObjectRef())
+        if (auto sp = it->second.objectRef())
           return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(sp),
                                           want);
         return it->second;
       }
     PhResourceServer *res =
-        rs ? rs : PhEngine::getInstance().findSubsystem<PhResourceServer>();
+        rs ? rs : PhEngine::instance().findSubsystem<PhResourceServer>();
     PhAssetServer *assets =
-        as ? as : PhEngine::getInstance().findSubsystem<PhAssetServer>();
+        as ? as : PhEngine::instance().findSubsystem<PhAssetServer>();
     // A resource already loaded comes from its server, owned: whoever holds
     // the reference keeps it alive, and a weak pointer made from it lives as
     // long as it does. Resources are in the object registry too, so asking it
@@ -135,8 +135,8 @@ std::string archivedId(const PhArchive &node) {
 // share; null when it is not a component, or one only the editor puts on (it
 // was never meant to be saved, and the editor adds its own).
 std::shared_ptr<PhComponent> asComponent(const PhVariant &created) {
-  auto object = created.getObjectRef();
-  PhTypeInfo *type = PhTypeRegistry::getType(&created.getTypeInfo());
+  auto object = created.objectRef();
+  PhTypeInfo *type = PhTypeRegistry::getType(&created.typeInfo());
   void *base =
       object && type
           ? PhTypeChain::upcast(type, PhTypeRegistry::getType<PhComponent>(),
@@ -151,7 +151,7 @@ std::shared_ptr<PhComponent> asComponent(const PhVariant &created) {
 void restoreNode(PhSceneNode &node, const PhArchive &archive,
                  const PhArchiveRefResolver &refs,
                  const PhSceneNodeArchive::NodeFactory &make) {
-  if (PhTypeInfo *type = node.getTypeInfo())
+  if (PhTypeInfo *type = node.typeInfo())
     PhReflectionArchive::load(&node, type, archive, &refs);
 
   // Only components the archive could have represented are candidates for
@@ -159,19 +159,19 @@ void restoreNode(PhSceneNode &node, const PhArchive &archive,
   // save, so treating them as "missing from the archive" would delete them.
   std::map<std::string, PhComponent *> existing;
   for (auto *c : node.nodeComponents())
-    if (c && !c->hasFlag(PhComponentFlag::EditorOnly) && c->getTypeInfo())
-      existing[c->getId()] = c;
+    if (c && !c->hasFlag(PhComponentFlag::EditorOnly) && c->typeInfo())
+      existing[c->id()] = c;
 
   if (const PhArchive *comps = archive.find("components");
       comps && comps->isArray())
     for (const auto &elem : comps->elements()) {
       PhComponent *reused = nullptr;
       if (auto it = existing.find(archivedId(elem)); it != existing.end()) {
-        PhTypeInfo *ct = it->second->getTypeInfo();
+        PhTypeInfo *ct = it->second->typeInfo();
         const PhArchive *type = elem.find("__type");
         // An id can outlive its type when a component is swapped out; reuse the
         // live instance only while the type still agrees.
-        if (ct && type && ct->getName() == type->asString()) {
+        if (ct && type && ct->name() == type->asString()) {
           reused = it->second;
           PhReflectionArchive::load(reused, ct, elem, &refs);
           existing.erase(it);
@@ -194,7 +194,7 @@ void restoreNode(PhSceneNode &node, const PhArchive &archive,
 
 PhArchive PhSceneNodeArchive::saveNode(const PhSceneNode &node,
                                        const PhArchiveRefResolver &refs) {
-  PhTypeInfo *type = node.getTypeInfo();
+  PhTypeInfo *type = node.typeInfo();
   PhArchive n = type ? PhReflectionArchive::save(
                            const_cast<PhSceneNode *>(&node), type, &refs)
                      : PhArchive::object();
@@ -204,7 +204,7 @@ PhArchive PhSceneNodeArchive::saveNode(const PhSceneNode &node,
   for (auto *c : node.nodeComponents()) {
     if (c->hasFlag(PhComponentFlag::EditorOnly))
       continue;
-    if (PhTypeInfo *ct = c->getTypeInfo())
+    if (PhTypeInfo *ct = c->typeInfo())
       comps.push(PhReflectionArchive::save(c, ct, &refs));
   }
   n["components"] = std::move(comps);
@@ -224,7 +224,7 @@ PhSceneNodeArchive::createNode(const PhArchive &node,
   std::unique_ptr<PhSceneNode> n = make();
   if (!n)
     return nullptr;
-  if (PhTypeInfo *type = n->getTypeInfo())
+  if (PhTypeInfo *type = n->typeInfo())
     PhReflectionArchive::load(n.get(), type, node, &refs);
 
   if (const PhArchive *comps = node.find("components");
@@ -248,7 +248,7 @@ void PhSceneNodeArchive::restoreChildren(PhSceneNode &parent,
   std::map<std::string, PhSceneNode *> existing;
   for (auto *child : parent.childNodes())
     if (child && !child->hasFlag(PhNodeFlag::NotSerializable))
-      existing[child->getId()] = child;
+      existing[child->id()] = child;
 
   if (children && children->isArray())
     for (const auto &elem : children->elements()) {
@@ -290,7 +290,7 @@ bool PhSceneNodeArchive::savePrefab(const PhSceneNode &node,
 }
 
 PhArchive PhSceneNodeArchive::saveComponent(const PhComponent &component) {
-  PhTypeInfo *type = component.getTypeInfo();
+  PhTypeInfo *type = component.typeInfo();
   if (!type)
     return {};
   PhArchiveRefResolver refs = resolver();
@@ -336,7 +336,7 @@ bool PhSceneNodeArchive::loadScene(PhScene &scene, PhTypeInfo *sceneType,
   PhArchiveRefResolver refs = resolver(rs, as);
   PhReflectionArchive::load(&scene, sceneType, node, &refs);
 
-  while (root.getChildCount() > 0)
+  while (root.childCount() > 0)
     root.takeChildNode(root.childNode(0));
 
   if (const PhArchive *nodes = node.find("nodes"); nodes && nodes->isArray())

@@ -532,7 +532,7 @@ public:
   explicit Scribble(int *value) : _value(value) {}
   void execute() override { ++*_value; }
   void undo() override { --*_value; }
-  std::string getName() const override { return "Scribble"; }
+  std::string name() const override { return "Scribble"; }
 
 private:
   int *_value;
@@ -565,7 +565,7 @@ public:
 
 // Whatever the agent did to get there, one turn is one step to take back.
 TEST(PhAgentSession, OneTurnIsOneUndoStep) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhCommandServer>())
     engine.registerSubsystem(std::make_unique<PhCommandServer>());
   auto *commands = engine.findSubsystem<PhCommandServer>();
@@ -586,19 +586,19 @@ TEST(PhAgentSession, OneTurnIsOneUndoStep) {
 
   PhAgentSession session;
   session.setServers(&ai, &mcp);
-  const size_t before = commands->getCursorPosition();
+  const size_t before = commands->cursorPosition();
   session.send("make two edits", nullptr, nullptr);
 
   EXPECT_EQ(edits, 2);
-  EXPECT_EQ(commands->getCursorPosition(), before + 1); // one step, not two
-  EXPECT_EQ(commands->getHistoryNames().back(), "Agent: make two edits");
+  EXPECT_EQ(commands->cursorPosition(), before + 1); // one step, not two
+  EXPECT_EQ(commands->historyNames().back(), "Agent: make two edits");
 
   commands->undo();
   EXPECT_EQ(edits, 0); // the whole turn came back
-  EXPECT_EQ(commands->getCursorPosition(), before);
+  EXPECT_EQ(commands->cursorPosition(), before);
 
   // A turn that changes nothing leaves no step behind.
   session.send("just look", nullptr, nullptr);
-  EXPECT_EQ(commands->getCursorPosition(), before);
+  EXPECT_EQ(commands->cursorPosition(), before);
   commands->clear();
 }

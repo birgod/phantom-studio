@@ -74,7 +74,7 @@ constexpr float GIZMO_SIZE = 0.15f;
 bool buildProjectionVisualization(const PhProjectorComponent3d &projector,
                                   float size,
                                   ProjectionVisualization &visualization) {
-  if (!projector.getNode())
+  if (!projector.node())
     return false;
 
   const float DISPLAY_DEPTH = size;
@@ -82,13 +82,13 @@ bool buildProjectionVisualization(const PhProjectorComponent3d &projector,
   const float MARKER_BASE_OFFSET = 0.025f * size;
   const float MARKER_HEIGHT = 0.12f * size;
 
-  const PhMatrix4f world = projector.getNode()->getWorldMatrix();
+  const PhMatrix4f world = projector.node()->worldMatrix();
   const float fovRadians =
-      projector.getFieldOfView() * (std::numbers::pi_v<float> / 180.0f);
+      projector.fieldOfView() * (std::numbers::pi_v<float> / 180.0f);
   const float halfHeight = std::tan(fovRadians * 0.5f) * DISPLAY_DEPTH;
   const float halfWidth =
-      halfHeight * projector.getAspectRatio() / projector.getPixelAspect();
-  const PhVector2f lensShift = projector.getLensShift();
+      halfHeight * projector.aspectRatio() / projector.pixelAspect();
+  const PhVector2f lensShift = projector.lensShift();
   const float shiftX = lensShift.x() * halfWidth;
   const float shiftY = lensShift.y() * halfHeight;
 
@@ -221,10 +221,10 @@ PhProjectorComponent3d::~PhProjectorComponent3d() = default;
 
 void PhProjectorComponent3d::setPerspective(float fieldOfView, float nearPlane,
                                             float farPlane) {
-  if (_impl->projection.getType() == PhProjection3d::Type::Perspective &&
-      _impl->projection.getFieldOfView() == fieldOfView &&
-      _impl->projection.getNearPlane() == nearPlane &&
-      _impl->projection.getFarPlane() == farPlane)
+  if (_impl->projection.type() == PhProjection3d::Type::Perspective &&
+      _impl->projection.fieldOfView() == fieldOfView &&
+      _impl->projection.nearPlane() == nearPlane &&
+      _impl->projection.farPlane() == farPlane)
     return;
   _impl->projection.setPerspective(
       fieldOfView, aspectRatioOf(_impl->resolution), nearPlane, farPlane);
@@ -234,13 +234,13 @@ void PhProjectorComponent3d::setPerspective(float fieldOfView, float nearPlane,
 void PhProjectorComponent3d::setOrthographic(float left, float right,
                                              float bottom, float top,
                                              float nearPlane, float farPlane) {
-  if (_impl->projection.getType() == PhProjection3d::Type::Orthographic &&
-      _impl->projection.getOrthographicLeft() == left &&
-      _impl->projection.getOrthographicRight() == right &&
-      _impl->projection.getOrthographicBottom() == bottom &&
-      _impl->projection.getOrthographicTop() == top &&
-      _impl->projection.getNearPlane() == nearPlane &&
-      _impl->projection.getFarPlane() == farPlane)
+  if (_impl->projection.type() == PhProjection3d::Type::Orthographic &&
+      _impl->projection.orthographicLeft() == left &&
+      _impl->projection.orthographicRight() == right &&
+      _impl->projection.orthographicBottom() == bottom &&
+      _impl->projection.orthographicTop() == top &&
+      _impl->projection.nearPlane() == nearPlane &&
+      _impl->projection.farPlane() == farPlane)
     return;
   _impl->projection.setOrthographic(left, right, bottom, top, nearPlane,
                                     farPlane);
@@ -248,31 +248,31 @@ void PhProjectorComponent3d::setOrthographic(float left, float right,
 }
 
 void PhProjectorComponent3d::setProjectionType(ProjectionType type) {
-  if (_impl->projection.getType() == toProjectionType(type))
+  if (_impl->projection.type() == toProjectionType(type))
     return;
   _impl->projection.setType(toProjectionType(type));
   notifyPropertyChanged("projectionType");
 }
 
 PhProjectorComponent3d::ProjectionType
-PhProjectorComponent3d::getProjectionType() const {
-  return toProjectorProjectionType(_impl->projection.getType());
+PhProjectorComponent3d::projectionType() const {
+  return toProjectorProjectionType(_impl->projection.type());
 }
 
-PhMatrix4f PhProjectorComponent3d::getProjectionMatrix() const {
-  return _impl->effective().getMatrix();
+PhMatrix4f PhProjectorComponent3d::projectionMatrix() const {
+  return _impl->effective().matrix();
 }
 
-PhMatrix4f PhProjectorComponent3d::getViewMatrix() const {
-  if (!getNode())
+PhMatrix4f PhProjectorComponent3d::viewMatrix() const {
+  if (!node())
     return PhMatrix4f::Identity();
-  return PhProjection3d::getGpuViewMatrix(getEyeMatrix());
+  return PhProjection3d::getGpuViewMatrix(eyeMatrix());
 }
 
-PhMatrix4f PhProjectorComponent3d::getEyeMatrix() const {
-  if (!getNode())
+PhMatrix4f PhProjectorComponent3d::eyeMatrix() const {
+  if (!node())
     return PhMatrix4f::Identity();
-  PhMatrix4f eye = getNode()->getWorldMatrix();
+  PhMatrix4f eye = node()->worldMatrix();
   const float offset = _impl->optics.state().nodalOffset;
   if (offset != 0.0f && _impl->optics.hasLens())
     for (int row = 0; row < 3; ++row)
@@ -280,8 +280,8 @@ PhMatrix4f PhProjectorComponent3d::getEyeMatrix() const {
   return eye;
 }
 
-PhRef<PhLensResource> PhProjectorComponent3d::getLens() const {
-  return _impl->optics.getLens();
+PhRef<PhLensResource> PhProjectorComponent3d::lens() const {
+  return _impl->optics.lens();
 }
 
 void PhProjectorComponent3d::setLens(PhRef<PhLensResource> lens) {
@@ -289,57 +289,53 @@ void PhProjectorComponent3d::setLens(PhRef<PhLensResource> lens) {
   notifyPropertyChanged("lens");
 }
 
-float PhProjectorComponent3d::getZoom() const {
-  return _impl->optics.getZoom();
-}
+float PhProjectorComponent3d::zoom() const { return _impl->optics.zoom(); }
 
 void PhProjectorComponent3d::setZoom(float zoom) {
-  if (_impl->optics.getZoom() == zoom)
+  if (_impl->optics.zoom() == zoom)
     return;
   _impl->optics.setZoom(zoom);
   notifyPropertyChanged("zoom");
 }
 
-float PhProjectorComponent3d::getFocus() const {
-  return _impl->optics.getFocus();
-}
+float PhProjectorComponent3d::focus() const { return _impl->optics.focus(); }
 
 void PhProjectorComponent3d::setFocus(float focus) {
-  if (_impl->optics.getFocus() == focus)
+  if (_impl->optics.focus() == focus)
     return;
   _impl->optics.setFocus(focus);
   notifyPropertyChanged("focus");
 }
 
-float PhProjectorComponent3d::getTypedFieldOfView() const {
-  return _impl->projection.getFieldOfView();
+float PhProjectorComponent3d::typedFieldOfView() const {
+  return _impl->projection.fieldOfView();
 }
 
-PhVector2f PhProjectorComponent3d::getTypedLensShift() const {
-  return _impl->projection.getLensShift();
+PhVector2f PhProjectorComponent3d::typedLensShift() const {
+  return _impl->projection.lensShift();
 }
 
-float PhProjectorComponent3d::getTypedPixelAspect() const {
-  return _impl->projection.getPixelAspect();
+float PhProjectorComponent3d::typedPixelAspect() const {
+  return _impl->projection.pixelAspect();
 }
 
 bool PhProjectorComponent3d::isWithoutLens() const {
-  return !_impl->optics.getLens().get();
+  return !_impl->optics.lens().get();
 }
 
-PhMatrix4f PhProjectorComponent3d::getViewProjectionMatrix() const {
-  return getProjectionMatrix() * getViewMatrix();
+PhMatrix4f PhProjectorComponent3d::viewProjectionMatrix() const {
+  return projectionMatrix() * viewMatrix();
 }
 
 void PhProjectorComponent3d::setFieldOfView(float fieldOfView) {
-  if (_impl->projection.getFieldOfView() == fieldOfView)
+  if (_impl->projection.fieldOfView() == fieldOfView)
     return;
   _impl->projection.setFieldOfView(fieldOfView);
   notifyPropertyChanged("fieldOfView");
 }
 
-float PhProjectorComponent3d::getFieldOfView() const {
-  return _impl->effective().getFieldOfView();
+float PhProjectorComponent3d::fieldOfView() const {
+  return _impl->effective().fieldOfView();
 }
 
 void PhProjectorComponent3d::setResolution(const PhVector2i &resolution) {
@@ -353,57 +349,56 @@ void PhProjectorComponent3d::setResolution(const PhVector2i &resolution) {
   notifyPropertyChanged("aspectRatio");
 }
 
-PhVector2i PhProjectorComponent3d::getResolution() const {
+PhVector2i PhProjectorComponent3d::resolution() const {
   return _impl->resolution;
 }
 
-float PhProjectorComponent3d::getAspectRatio() const {
-  return _impl->effective().getAspectRatio();
+float PhProjectorComponent3d::aspectRatio() const {
+  return _impl->effective().aspectRatio();
 }
 
 void PhProjectorComponent3d::setNearPlane(float nearPlane) {
-  if (_impl->projection.getNearPlane() == nearPlane)
+  if (_impl->projection.nearPlane() == nearPlane)
     return;
   _impl->projection.setNearPlane(nearPlane);
   notifyPropertyChanged("nearPlane");
 }
 
-float PhProjectorComponent3d::getNearPlane() const {
-  return _impl->projection.getNearPlane();
+float PhProjectorComponent3d::nearPlane() const {
+  return _impl->projection.nearPlane();
 }
 
 void PhProjectorComponent3d::setFarPlane(float farPlane) {
-  if (_impl->projection.getFarPlane() == farPlane)
+  if (_impl->projection.farPlane() == farPlane)
     return;
   _impl->projection.setFarPlane(farPlane);
   notifyPropertyChanged("farPlane");
 }
 
-float PhProjectorComponent3d::getFarPlane() const {
-  return _impl->projection.getFarPlane();
+float PhProjectorComponent3d::farPlane() const {
+  return _impl->projection.farPlane();
 }
 
 void PhProjectorComponent3d::setLensShift(const PhVector2f &shift) {
-  if (_impl->projection.getLensShift() == shift)
+  if (_impl->projection.lensShift() == shift)
     return;
   _impl->projection.setLensShift(shift);
   notifyPropertyChanged("lensShift");
 }
 
-PhVector2f PhProjectorComponent3d::getLensShift() const {
-  return _impl->effective().getLensShift();
+PhVector2f PhProjectorComponent3d::lensShift() const {
+  return _impl->effective().lensShift();
 }
 
 void PhProjectorComponent3d::setPixelAspect(float pixelAspect) {
-  if (!(pixelAspect > 0.0f) ||
-      _impl->projection.getPixelAspect() == pixelAspect)
+  if (!(pixelAspect > 0.0f) || _impl->projection.pixelAspect() == pixelAspect)
     return;
   _impl->projection.setPixelAspect(pixelAspect);
   notifyPropertyChanged("pixelAspect");
 }
 
-float PhProjectorComponent3d::getPixelAspect() const {
-  return _impl->effective().getPixelAspect();
+float PhProjectorComponent3d::pixelAspect() const {
+  return _impl->effective().pixelAspect();
 }
 
 void PhProjectorComponent3d::setIntrinsics(
@@ -411,8 +406,8 @@ void PhProjectorComponent3d::setIntrinsics(
   if (!intrinsics.isValid())
     return;
   _impl->resolution = PhVector2i(intrinsics.width, intrinsics.height);
-  _impl->projection.setIntrinsics(intrinsics, _impl->projection.getNearPlane(),
-                                  _impl->projection.getFarPlane());
+  _impl->projection.setIntrinsics(intrinsics, _impl->projection.nearPlane(),
+                                  _impl->projection.farPlane());
   _impl->distortion = intrinsics.distortion;
   _impl->coefficients = intrinsics.coeffs;
   for (const char *property :
@@ -421,8 +416,8 @@ void PhProjectorComponent3d::setIntrinsics(
     notifyPropertyChanged(property);
 }
 
-PhCameraIntrinsics PhProjectorComponent3d::getIntrinsics() const {
-  if (_impl->projection.getType() == PhProjection3d::Type::Perspective &&
+PhCameraIntrinsics PhProjectorComponent3d::intrinsics() const {
+  if (_impl->projection.type() == PhProjection3d::Type::Perspective &&
       _impl->optics.hasLens())
     return _impl->optics.state().intrinsics.filling(_impl->resolution.x(),
                                                     _impl->resolution.y());
@@ -433,7 +428,7 @@ PhCameraIntrinsics PhProjectorComponent3d::getIntrinsics() const {
   return k;
 }
 
-PhLensDistortion PhProjectorComponent3d::getDistortion() const {
+PhLensDistortion PhProjectorComponent3d::distortion() const {
   return _impl->distortion;
 }
 
@@ -444,7 +439,7 @@ void PhProjectorComponent3d::setDistortion(PhLensDistortion model) {
   notifyPropertyChanged("distortion");
 }
 
-std::vector<float> PhProjectorComponent3d::getDistortionCoefficients() const {
+std::vector<float> PhProjectorComponent3d::distortionCoefficients() const {
   return {_impl->coefficients.begin(), _impl->coefficients.end()};
 }
 
@@ -457,7 +452,7 @@ void PhProjectorComponent3d::setDistortionCoefficients(
   notifyPropertyChanged("distortionCoefficients");
 }
 
-bool PhProjectorComponent3d::getDrawDistortion() const {
+bool PhProjectorComponent3d::drawDistortion() const {
   return _impl->drawDistortion;
 }
 
@@ -473,12 +468,12 @@ PhProjectorComponent3d::getLightMatrix(PhProjectorLensBend *bend) const {
   PhProjectorLensBend none;
   PhProjectorLensBend &out = bend ? *bend : none;
   out = {};
-  const PhMatrix4f straight = getViewProjectionMatrix();
+  const PhMatrix4f straight = viewProjectionMatrix();
   if (!_impl->drawDistortion ||
-      _impl->projection.getType() != PhProjection3d::Type::Perspective)
+      _impl->projection.type() != PhProjection3d::Type::Perspective)
     return straight;
   PhMatrix4f overscan;
-  out = phProjectorLensBend(getIntrinsics(), overscan);
+  out = phProjectorLensBend(intrinsics(), overscan);
   return overscan * straight;
 }
 
@@ -489,7 +484,7 @@ void PhProjectorComponent3d::setTexture(PhRef<PhTextureResource> texture) {
   notifyPropertyChanged("texture");
 }
 
-PhRef<PhTextureResource> PhProjectorComponent3d::getTexture() const {
+PhRef<PhTextureResource> PhProjectorComponent3d::texture() const {
   return _impl->texture.shared();
 }
 
@@ -500,7 +495,7 @@ void PhProjectorComponent3d::setColor(const PhColor &color) {
   notifyPropertyChanged("color");
 }
 
-PhColor PhProjectorComponent3d::getColor() const { return _impl->color; }
+PhColor PhProjectorComponent3d::color() const { return _impl->color; }
 
 void PhProjectorComponent3d::setIntensity(float intensity) {
   if (_impl->intensity == intensity)
@@ -509,7 +504,7 @@ void PhProjectorComponent3d::setIntensity(float intensity) {
   notifyPropertyChanged("intensity");
 }
 
-float PhProjectorComponent3d::getIntensity() const { return _impl->intensity; }
+float PhProjectorComponent3d::intensity() const { return _impl->intensity; }
 
 void PhProjectorComponent3d::setOpacity(float opacity) {
   if (_impl->opacity == opacity)
@@ -518,7 +513,7 @@ void PhProjectorComponent3d::setOpacity(float opacity) {
   notifyPropertyChanged("opacity");
 }
 
-float PhProjectorComponent3d::getOpacity() const { return _impl->opacity; }
+float PhProjectorComponent3d::opacity() const { return _impl->opacity; }
 
 void PhProjectorComponent3d::setFadeStartAngle(float degrees) {
   if (_impl->fadeStartAngle == degrees)
@@ -527,7 +522,7 @@ void PhProjectorComponent3d::setFadeStartAngle(float degrees) {
   notifyPropertyChanged("fadeStartAngle");
 }
 
-float PhProjectorComponent3d::getFadeStartAngle() const {
+float PhProjectorComponent3d::fadeStartAngle() const {
   return _impl->fadeStartAngle;
 }
 
@@ -538,7 +533,7 @@ void PhProjectorComponent3d::setFadeEndAngle(float degrees) {
   notifyPropertyChanged("fadeEndAngle");
 }
 
-float PhProjectorComponent3d::getFadeEndAngle() const {
+float PhProjectorComponent3d::fadeEndAngle() const {
   return _impl->fadeEndAngle;
 }
 
@@ -549,7 +544,7 @@ void PhProjectorComponent3d::setOcclusionBias(float bias) {
   notifyPropertyChanged("occlusionBias");
 }
 
-float PhProjectorComponent3d::getOcclusionBias() const {
+float PhProjectorComponent3d::occlusionBias() const {
   return _impl->occlusionBias;
 }
 
@@ -561,7 +556,7 @@ void PhProjectorComponent3d::setShadingMode(ShadingMode mode) {
 }
 
 PhProjectorComponent3d::ShadingMode
-PhProjectorComponent3d::getShadingMode() const {
+PhProjectorComponent3d::shadingMode() const {
   return _impl->shadingMode;
 }
 
@@ -572,13 +567,13 @@ void PhProjectorComponent3d::setBlendMode(BlendMode mode) {
   notifyPropertyChanged("blendMode");
 }
 
-PhProjectorComponent3d::BlendMode PhProjectorComponent3d::getBlendMode() const {
+PhProjectorComponent3d::BlendMode PhProjectorComponent3d::blendMode() const {
   return _impl->blendMode;
 }
 
 bool PhProjectorComponent3d::getDepthMapMatrix(const PhAABB &, uint32_t,
                                                PhMatrix4f &out) const {
-  if (!getNode())
+  if (!node())
     return false;
   // What it lights is what it sees: the same frustum, the wider one if its
   // lens bends.
@@ -586,18 +581,18 @@ bool PhProjectorComponent3d::getDepthMapMatrix(const PhAABB &, uint32_t,
   return true;
 }
 
-PhGpuTexture *PhProjectorComponent3d::getCookieTexture() const {
+PhGpuTexture *PhProjectorComponent3d::cookieTexture() const {
   auto *texture = _impl->texture.get();
   if (!texture || !texture->isGpuReady())
     return nullptr;
-  return texture->getGpuTexture();
+  return texture->gpuTexture();
 }
 
 bool PhProjectorComponent3d::getLightData(PhLightRenderData &out) const {
-  if (_impl->shadingMode != ShadingMode::Light || !getNode())
+  if (_impl->shadingMode != ShadingMode::Light || !node())
     return false;
 
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   out.kind = PhLightKind::Projector;
   out.position = {world(0, 3), world(1, 3), world(2, 3)};
   out.direction =
@@ -606,7 +601,7 @@ bool PhProjectorComponent3d::getLightData(PhLightRenderData &out) const {
   out.intensity = _impl->intensity;
   // A projector has no range of its own; its far plane is where it stops being
   // aimed at anything, which is the same statement.
-  out.range = getFarPlane();
+  out.range = farPlane();
   // The frustum is rectangular, so the cone cosines say nothing. The shader
   // reads the matrix instead, and that is also the shadow map's, because for a
   // projector "what I light" and "what I can see" are one frustum.
@@ -619,14 +614,14 @@ bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
     return false;
 
   auto *texture = _impl->texture.get();
-  if (!getNode() || !texture)
+  if (!node() || !texture)
     return false;
 
-  if (!texture->isGpuReady() || !texture->getGpuTexture() ||
-      !texture->getGpuSampler())
+  if (!texture->isGpuReady() || !texture->gpuTexture() ||
+      !texture->gpuSampler())
     return false;
 
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   out.viewProjection = getLightMatrix(&out.lensBend);
   out.position = {world(0, 3), world(1, 3), world(2, 3)};
   out.color = _impl->color;
@@ -638,8 +633,8 @@ bool PhProjectorComponent3d::getRenderData(PhProjectorRenderData &out) {
   out.angleFadeEnd = std::cos(deg2rad(_impl->fadeStartAngle));
   out.occlusionBias = _impl->occlusionBias;
   out.blendMode = static_cast<int>(_impl->blendMode);
-  out.texture = texture->getGpuTexture();
-  out.sampler = texture->getGpuSampler();
+  out.texture = texture->gpuTexture();
+  out.sampler = texture->gpuSampler();
   // occlusionTile is filled by the scene, which knows where in the shared
   // atlas this projector's map went.
   return true;
@@ -673,9 +668,9 @@ float PhProjectorComponent3d::pick(const PhPickContext &context) const {
 // A marquee takes it by where it stands: the node's origin, where its gizmo is
 // centred.
 bool PhProjectorComponent3d::pickRect(const PhRectPickContext &context) const {
-  if (!getNode())
+  if (!node())
     return false;
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   return context.containsPoint(
       PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
 }
@@ -688,14 +683,14 @@ void PhProjectorComponent3d::onUpdate(double deltaTime) {
 
 void PhProjectorComponent3d::aimEye(PhNode3d &rig,
                                     PhCameraComponent3d &eye) const {
-  rig.transform() = PhTransformf(getEyeMatrix());
-  eye.setResolution(getResolution());
-  eye.setPerspective(getFieldOfView(), getNearPlane(), getFarPlane());
-  eye.setLensShift(getLensShift());
-  eye.setPixelAspect(getPixelAspect());
+  rig.transform() = PhTransformf(eyeMatrix());
+  eye.setResolution(resolution());
+  eye.setPerspective(fieldOfView(), nearPlane(), farPlane());
+  eye.setLensShift(lensShift());
+  eye.setPixelAspect(pixelAspect());
   // A projector is a camera run backwards: to land straight through a lens,
   // it is sent what a camera with that lens would see.
-  const PhCameraIntrinsics lens = getIntrinsics();
+  const PhCameraIntrinsics lens = intrinsics();
   eye.setDistortion(lens.distortion);
   eye.setDistortionCoefficients({lens.coeffs.begin(), lens.coeffs.end()});
   eye.setDrawDistortion(_impl->drawDistortion);
@@ -716,7 +711,7 @@ PH_REGISTRATION {
       .property(
           "blendMode",
           [](const PhProjectorComponent3d &p) {
-            return static_cast<int>(p.getBlendMode());
+            return static_cast<int>(p.blendMode());
           },
           [](PhProjectorComponent3d &p, int v) {
             p.setBlendMode(static_cast<PhProjectorComponent3d::BlendMode>(v));
@@ -729,7 +724,7 @@ PH_REGISTRATION {
       .property(
           "shadingMode",
           [](const PhProjectorComponent3d &p) {
-            return static_cast<int>(p.getShadingMode());
+            return static_cast<int>(p.shadingMode());
           },
           [](PhProjectorComponent3d &p, int v) {
             p.setShadingMode(
@@ -742,21 +737,21 @@ PH_REGISTRATION {
       .value("Orthographic",
              PhProjectorComponent3d::ProjectionType::Orthographic)
       .end_enum()
-      .property("projectionType", &PhProjectorComponent3d::getProjectionType,
+      .property("projectionType", &PhProjectorComponent3d::projectionType,
                 &PhProjectorComponent3d::setProjectionType)
-      .property("lens", &PhProjectorComponent3d::getLens,
+      .property("lens", &PhProjectorComponent3d::lens,
                 &PhProjectorComponent3d::setLens)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "A measured lens to throw through at the zoom and focus below.")
-      .property("zoom", &PhProjectorComponent3d::getZoom,
+      .property("zoom", &PhProjectorComponent3d::zoom,
                 &PhProjectorComponent3d::setZoom)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 1.0f)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
-      .property("focus", &PhProjectorComponent3d::getFocus,
+      .property("focus", &PhProjectorComponent3d::focus,
                 &PhProjectorComponent3d::setFocus)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.0f)
@@ -771,7 +766,7 @@ PH_REGISTRATION {
       .readonly_property("withoutLens", &PhProjectorComponent3d::isWithoutLens)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property("fieldOfView", &PhProjectorComponent3d::getTypedFieldOfView,
+      .property("fieldOfView", &PhProjectorComponent3d::typedFieldOfView,
                 &PhProjectorComponent3d::setFieldOfView)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Step, 1.0f)
@@ -779,25 +774,25 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 179.0f)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
-      .property("resolution", &PhProjectorComponent3d::getResolution,
+      .property("resolution", &PhProjectorComponent3d::resolution,
                 &PhProjectorComponent3d::setResolution)
       .meta(PhMeta::Min, 1)
       .readonly_property(
           "aspectRatio",
-          [](const PhProjectorComponent3d &p) { return p.getAspectRatio(); })
-      .property("nearPlane", &PhProjectorComponent3d::getNearPlane,
+          [](const PhProjectorComponent3d &p) { return p.aspectRatio(); })
+      .property("nearPlane", &PhProjectorComponent3d::nearPlane,
                 &PhProjectorComponent3d::setNearPlane)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Min, 0.001f)
-      .property("farPlane", &PhProjectorComponent3d::getFarPlane,
+      .property("farPlane", &PhProjectorComponent3d::farPlane,
                 &PhProjectorComponent3d::setFarPlane)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Min, 0.1f)
-      .property("lensShift", &PhProjectorComponent3d::getTypedLensShift,
+      .property("lensShift", &PhProjectorComponent3d::typedLensShift,
                 &PhProjectorComponent3d::setLensShift)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
-      .property("pixelAspect", &PhProjectorComponent3d::getTypedPixelAspect,
+      .property("pixelAspect", &PhProjectorComponent3d::typedPixelAspect,
                 &PhProjectorComponent3d::setPixelAspect)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.01f)
@@ -805,37 +800,37 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "fx / fy: how much wider a pixel is than it "
                                  "is tall. One but for anamorphic lenses and "
                                  "what a calibration measures.")
-      .property("distortion", &PhProjectorComponent3d::getDistortion,
+      .property("distortion", &PhProjectorComponent3d::distortion,
                 &PhProjectorComponent3d::setDistortion)
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .property("distortionCoefficients",
-                &PhProjectorComponent3d::getDistortionCoefficients,
+                &PhProjectorComponent3d::distortionCoefficients,
                 &PhProjectorComponent3d::setDistortionCoefficients)
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
-      .property("drawDistortion", &PhProjectorComponent3d::getDrawDistortion,
+      .property("drawDistortion", &PhProjectorComponent3d::drawDistortion,
                 &PhProjectorComponent3d::setDrawDistortion)
       .meta(PhMeta::Description,
             "Whether the lens's bending is drawn: where its light lands, and "
             "the picture rendered for it, which is bent so that what lands is "
             "straight. Costs a pass for the picture.")
-      .property("intrinsics", &PhProjectorComponent3d::getIntrinsics,
+      .property("intrinsics", &PhProjectorComponent3d::intrinsics,
                 &PhProjectorComponent3d::setIntrinsics)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property("texture", &PhProjectorComponent3d::getTexture,
+      .property("texture", &PhProjectorComponent3d::texture,
                 &PhProjectorComponent3d::setTexture)
-      .property("color", &PhProjectorComponent3d::getColor,
+      .property("color", &PhProjectorComponent3d::color,
                 &PhProjectorComponent3d::setColor)
-      .property("intensity", &PhProjectorComponent3d::getIntensity,
+      .property("intensity", &PhProjectorComponent3d::intensity,
                 &PhProjectorComponent3d::setIntensity)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Min, 0.0f)
-      .property("opacity", &PhProjectorComponent3d::getOpacity,
+      .property("opacity", &PhProjectorComponent3d::opacity,
                 &PhProjectorComponent3d::setOpacity)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 1.0f)
-      .property("fadeStartAngle", &PhProjectorComponent3d::getFadeStartAngle,
+      .property("fadeStartAngle", &PhProjectorComponent3d::fadeStartAngle,
                 &PhProjectorComponent3d::setFadeStartAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0f)
@@ -843,7 +838,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How far a surface can turn from the beam before it starts to "
             "lose the light, in degrees (0 facing it, 90 grazing).")
-      .property("fadeEndAngle", &PhProjectorComponent3d::getFadeEndAngle,
+      .property("fadeEndAngle", &PhProjectorComponent3d::fadeEndAngle,
                 &PhProjectorComponent3d::setFadeEndAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0f)
@@ -851,7 +846,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where a surface turned away from the beam has no light left, in "
             "degrees.")
-      .property("occlusionBias", &PhProjectorComponent3d::getOcclusionBias,
+      .property("occlusionBias", &PhProjectorComponent3d::occlusionBias,
                 &PhProjectorComponent3d::setOcclusionBias)
       .meta(PhMeta::Step, 0.0001f)
       .meta(PhMeta::Min, 0.0f)

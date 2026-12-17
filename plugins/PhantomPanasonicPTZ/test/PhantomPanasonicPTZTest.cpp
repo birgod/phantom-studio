@@ -138,7 +138,7 @@ TEST(PhPanasonicPtzCamera, ReportsWhereTheHeadPoints) {
   auto pose = camera->find<PhPoseSensor>();
   auto lens = camera->find<PhLensEncoderSensor>();
   ASSERT_TRUE(waitFor([&] { return pose->frameCount() > 0; }))
-      << camera->getStatus().message;
+      << camera->status().message;
   EXPECT_LT(angleBetween(pose->latest()->rotation, phPtzRotation(175.0, 90.0)),
             0.02f);
   ASSERT_TRUE(waitFor([&] { return lens->frameCount() > 0; }));
@@ -214,11 +214,10 @@ TEST(PhPanasonicPtzCamera, NoCameraSaysSo) {
   // Windows retries the connection a refused port answers for about 2 s.
   EXPECT_TRUE(waitFor(
       [&] {
-        return camera->getStatus().message.find("no answer") !=
-               std::string::npos;
+        return camera->status().message.find("no answer") != std::string::npos;
       },
       10000))
-      << camera->getStatus().message;
+      << camera->status().message;
   EXPECT_FALSE(camera->isStreaming());
   camera->disable();
 }

@@ -54,7 +54,7 @@ void PhRfidNdefReadNode::onAsyncReset() {
 }
 
 bool PhRfidNdefReadNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   if (!detectTrigger(ins.empty() ? PhVariant() : ins[0]->value()))
     return false;
   // The edge is consumed either way, so a trigger the node cannot act on has
@@ -96,7 +96,7 @@ void PhRfidNdefReadNode::publishResult() {
 }
 
 void PhRfidNdefReadNode::onProcessTick() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0)
     outs[0]->setValue(PhVariant(_impl->text));
   if (outs.size() > 1)
@@ -148,7 +148,7 @@ void PhRfidNdefWriteNode::setLanguage(const std::string &language) {
 void PhRfidNdefWriteNode::onAsyncReset() { _impl->jobPayload.clear(); }
 
 bool PhRfidNdefWriteNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   if (!detectTrigger(ins.empty() ? PhVariant() : ins[0]->value()))
     return false;
   // The edge is consumed either way, so a trigger the node cannot act on has
@@ -198,7 +198,7 @@ void PhRfidNdefWriteNode::publishResult() {
 }
 
 void PhRfidNdefWriteNode::onProcessTick() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0 && _impl->donePulse > 0)
     outs[0]->setValue(_impl->donePulse);
   if (outs.size() > 1 && _impl->failedPulse > 0)

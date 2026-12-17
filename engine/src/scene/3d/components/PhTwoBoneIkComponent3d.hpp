@@ -40,20 +40,20 @@ public:
   PhTwoBoneIkComponent3d(const PhTwoBoneIkComponent3d &) = delete;
   PhTwoBoneIkComponent3d &operator=(const PhTwoBoneIkComponent3d &) = delete;
 
-  PhRef<PhNode3d> getTip() const;
+  PhRef<PhNode3d> tip() const;
   void setTip(PhRef<PhNode3d> tip);
-  PhRef<PhNode3d> getTarget() const override;
+  PhRef<PhNode3d> target() const override;
   void setTarget(PhRef<PhNode3d> target) override;
-  PhRef<PhNode3d> getPole() const;
+  PhRef<PhNode3d> pole() const;
   void setPole(PhRef<PhNode3d> pole);
-  double getWeight() const;
+  double weight() const;
   void setWeight(double weight);
-  bool getMatchRotation() const;
+  bool matchRotation() const;
   void setMatchRotation(bool match);
   // How long the two bones may grow to reach a target out of reach, as a
   // factor of their length -- and how short, to its inverse, to reach one
   // nearer than the limb folds: 1, not at all.
-  double getMaxStretch() const;
+  double maxStretch() const;
   void setMaxStretch(double factor);
 
   // A target on the tip, beside the limb (under the shoulder's parent).
@@ -62,7 +62,7 @@ public:
   // the upper bone is long.
   std::optional<PhKinematicTargetPlacement> polePlacement() const;
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   void onUpdateContent() override;
   void peelPose() override;

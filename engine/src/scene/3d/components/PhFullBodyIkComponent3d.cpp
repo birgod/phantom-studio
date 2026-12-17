@@ -140,64 +140,62 @@ void PhFullBodyIkComponent3d::setEffectorTarget(PhFullBodyEffector effector,
 std::optional<PhKinematicTargetPlacement>
 PhFullBodyIkComponent3d::effectorPlacement(PhFullBodyEffector effector) const {
   const auto e = static_cast<size_t>(effector);
-  PhNode3d *root = getNode();
+  PhNode3d *root = node();
   if (e >= kEffectors || !root)
     return std::nullopt;
   const PhHumanoidFigure3d &figure = phHumanoidFigureOf(*root, _impl->map);
   PhNode3d *bone = figure.nodes[index(kEffectorBones[e])];
   if (!bone)
     return std::nullopt;
-  return PhKinematicTargetPlacement{
-      bone->getWorldMatrix(), root->getParent() ? root->getParent() : root,
-      std::string(kEffectorNames[e]) + " Target"};
+  return PhKinematicTargetPlacement{bone->worldMatrix(),
+                                    root->parent() ? root->parent() : root,
+                                    std::string(kEffectorNames[e]) + " Target"};
 }
 
-#define PH_EFFECTOR_ACCESSORS(Name, Effector)                                  \
-  PhRef<PhNode3d> PhFullBodyIkComponent3d::get##Name##Target() const {         \
-    return getEffectorTarget(PhFullBodyEffector::Effector);                    \
+#define PH_EFFECTOR_ACCESSORS(name, Name)                                      \
+  PhRef<PhNode3d> PhFullBodyIkComponent3d::name##Target() const {              \
+    return getEffectorTarget(PhFullBodyEffector::Name);                        \
   }                                                                            \
   void PhFullBodyIkComponent3d::set##Name##Target(PhRef<PhNode3d> target) {    \
-    setEffectorTarget(PhFullBodyEffector::Effector, std::move(target));        \
+    setEffectorTarget(PhFullBodyEffector::Name, std::move(target));            \
   }
-PH_EFFECTOR_ACCESSORS(Hips, Hips)
-PH_EFFECTOR_ACCESSORS(Head, Head)
-PH_EFFECTOR_ACCESSORS(LeftHand, LeftHand)
-PH_EFFECTOR_ACCESSORS(RightHand, RightHand)
-PH_EFFECTOR_ACCESSORS(LeftFoot, LeftFoot)
-PH_EFFECTOR_ACCESSORS(RightFoot, RightFoot)
+PH_EFFECTOR_ACCESSORS(hips, Hips)
+PH_EFFECTOR_ACCESSORS(head, Head)
+PH_EFFECTOR_ACCESSORS(leftHand, LeftHand)
+PH_EFFECTOR_ACCESSORS(rightHand, RightHand)
+PH_EFFECTOR_ACCESSORS(leftFoot, LeftFoot)
+PH_EFFECTOR_ACCESSORS(rightFoot, RightFoot)
 #undef PH_EFFECTOR_ACCESSORS
 
-double PhFullBodyIkComponent3d::getWeight() const { return _impl->weight; }
+double PhFullBodyIkComponent3d::weight() const { return _impl->weight; }
 void PhFullBodyIkComponent3d::setWeight(double weight) {
   _impl->weight = std::clamp(weight, 0.0, 1.0);
   notifyPropertyChanged("weight");
 }
-bool PhFullBodyIkComponent3d::getMatchRotation() const {
+bool PhFullBodyIkComponent3d::matchRotation() const {
   return _impl->matchRotation;
 }
 void PhFullBodyIkComponent3d::setMatchRotation(bool match) {
   _impl->matchRotation = match;
   notifyPropertyChanged("matchRotation");
 }
-bool PhFullBodyIkComponent3d::getPinFeet() const { return _impl->pinFeet; }
+bool PhFullBodyIkComponent3d::pinFeet() const { return _impl->pinFeet; }
 void PhFullBodyIkComponent3d::setPinFeet(bool pin) {
   _impl->pose.release(); // the feet it held may no longer be
   _impl->pinFeet = pin;
   notifyPropertyChanged("pinFeet");
 }
-bool PhFullBodyIkComponent3d::getMoveHips() const { return _impl->moveHips; }
+bool PhFullBodyIkComponent3d::moveHips() const { return _impl->moveHips; }
 void PhFullBodyIkComponent3d::setMoveHips(bool move) {
   _impl->moveHips = move;
   notifyPropertyChanged("moveHips");
 }
-double PhFullBodyIkComponent3d::getMaxStretch() const {
-  return _impl->maxStretch;
-}
+double PhFullBodyIkComponent3d::maxStretch() const { return _impl->maxStretch; }
 void PhFullBodyIkComponent3d::setMaxStretch(double factor) {
   _impl->maxStretch = std::clamp(factor, 1.0, 3.0);
   notifyPropertyChanged("maxStretch");
 }
-const std::string &PhFullBodyIkComponent3d::getProvider() const {
+const std::string &PhFullBodyIkComponent3d::provider() const {
   return _impl->provider;
 }
 void PhFullBodyIkComponent3d::setProvider(const std::string &name) {
@@ -205,13 +203,13 @@ void PhFullBodyIkComponent3d::setProvider(const std::string &name) {
   notifyPropertyChanged("provider");
 }
 
-PhDiagnostic PhFullBodyIkComponent3d::getStatus() const {
+PhDiagnostic PhFullBodyIkComponent3d::status() const {
   return _impl->status.get();
 }
 
 void PhFullBodyIkComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
-  if (PhNode3d *root = getNode())
+  if (PhNode3d *root = node())
     _impl->solve(*root);
 }
 
@@ -248,47 +246,47 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
       .type_meta(PhMeta::ComponentCommands, "CreateFullBodyTargetsCommand")
-      .property("hipsTarget", &PhFullBodyIkComponent3d::getHipsTarget,
+      .property("hipsTarget", &PhFullBodyIkComponent3d::hipsTarget,
                 &PhFullBodyIkComponent3d::setHipsTarget)
       .meta(PhMeta::Description, "Where the hips go. Empty: they help.")
-      .property("headTarget", &PhFullBodyIkComponent3d::getHeadTarget,
+      .property("headTarget", &PhFullBodyIkComponent3d::headTarget,
                 &PhFullBodyIkComponent3d::setHeadTarget)
       .meta(PhMeta::Description, "Where the head goes.")
-      .property("leftHandTarget", &PhFullBodyIkComponent3d::getLeftHandTarget,
+      .property("leftHandTarget", &PhFullBodyIkComponent3d::leftHandTarget,
                 &PhFullBodyIkComponent3d::setLeftHandTarget)
       .meta(PhMeta::Description, "Where the left hand goes.")
-      .property("rightHandTarget", &PhFullBodyIkComponent3d::getRightHandTarget,
+      .property("rightHandTarget", &PhFullBodyIkComponent3d::rightHandTarget,
                 &PhFullBodyIkComponent3d::setRightHandTarget)
       .meta(PhMeta::Description, "Where the right hand goes.")
-      .property("leftFootTarget", &PhFullBodyIkComponent3d::getLeftFootTarget,
+      .property("leftFootTarget", &PhFullBodyIkComponent3d::leftFootTarget,
                 &PhFullBodyIkComponent3d::setLeftFootTarget)
       .meta(PhMeta::Description,
             "Where the left foot goes. Empty: where it stands, when pinned.")
-      .property("rightFootTarget", &PhFullBodyIkComponent3d::getRightFootTarget,
+      .property("rightFootTarget", &PhFullBodyIkComponent3d::rightFootTarget,
                 &PhFullBodyIkComponent3d::setRightFootTarget)
       .meta(PhMeta::Description,
             "Where the right foot goes. Empty: where it stands, when pinned.")
-      .property("weight", &PhFullBodyIkComponent3d::getWeight,
+      .property("weight", &PhFullBodyIkComponent3d::weight,
                 &PhFullBodyIkComponent3d::setWeight)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How much of the solve shows over the pose under it.")
-      .property("matchRotation", &PhFullBodyIkComponent3d::getMatchRotation,
+      .property("matchRotation", &PhFullBodyIkComponent3d::matchRotation,
                 &PhFullBodyIkComponent3d::setMatchRotation)
       .meta(PhMeta::Description,
             "Turn each hand, foot, the head and the hips as its target is "
             "turned, as well as putting it there.")
-      .property("pinFeet", &PhFullBodyIkComponent3d::getPinFeet,
+      .property("pinFeet", &PhFullBodyIkComponent3d::pinFeet,
                 &PhFullBodyIkComponent3d::setPinFeet)
       .meta(PhMeta::Description,
             "Keep a foot with no target where the pose under it puts it, so "
             "the body reaches by bending rather than sliding.")
-      .property("moveHips", &PhFullBodyIkComponent3d::getMoveHips,
+      .property("moveHips", &PhFullBodyIkComponent3d::moveHips,
                 &PhFullBodyIkComponent3d::setMoveHips)
       .meta(PhMeta::Description,
             "Let the hips move, not only turn, to get the targets.")
-      .property("maxStretch", &PhFullBodyIkComponent3d::getMaxStretch,
+      .property("maxStretch", &PhFullBodyIkComponent3d::maxStretch,
                 &PhFullBodyIkComponent3d::setMaxStretch)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 2.0)
@@ -297,7 +295,7 @@ PH_REGISTRATION {
             "to get a target turning cannot. Dearer than any turn. 1: never.")
       .property(
           "provider",
-          [](const PhFullBodyIkComponent3d &c) { return c.getProvider(); },
+          [](const PhFullBodyIkComponent3d &c) { return c.provider(); },
           [](PhFullBodyIkComponent3d &c, const std::string &v) {
             c.setProvider(v);
           })
@@ -306,6 +304,6 @@ PH_REGISTRATION {
             "The solver, by name (ProviderServer.getNames(\"kinematics\")); "
             "empty is "
             "the engine's own.")
-      .readonly_property("status", &PhFullBodyIkComponent3d::getStatus)
+      .readonly_property("status", &PhFullBodyIkComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

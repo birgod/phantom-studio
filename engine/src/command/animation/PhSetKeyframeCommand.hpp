@@ -26,7 +26,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return _name; }
+  std::string name() const override { return _name; }
   bool valid() const { return _valid; }
 
   // Auto-key: record a property's current value as a keyframe at `time`.

@@ -29,7 +29,7 @@
 
 namespace {
 PhLayer *findLayerById(PhScene *scene, const std::string &id) {
-  if (!scene || scene->getSceneType() != PhScene::SceneType::SceneComposite ||
+  if (!scene || scene->sceneType() != PhScene::SceneType::SceneComposite ||
       id.empty())
     return nullptr;
   return dynamic_cast<PhLayer *>(scene->findObjectById(id));
@@ -54,10 +54,10 @@ constexpr uint32_t kDropPreviewFlags =
 // drawn), else the first canvas, so it is rendered.
 PhLayer *dropParent(PhSceneComposite &scene, const PhLayer &node,
                     const PhVector2f &w) {
-  PhLayer *root = scene.getRootLayer();
+  PhLayer *root = scene.rootLayer();
   if (node.getComponent<PhCanvasLayerComponent>())
     return root;
-  const auto canvases = scene.getCanvases();
+  const auto canvases = scene.canvases();
   for (auto c = canvases.rbegin(); c != canvases.rend(); ++c)
     if ((*c)->containsPoint(w))
       return *c;
@@ -67,13 +67,13 @@ PhLayer *dropParent(PhSceneComposite &scene, const PhLayer &node,
 // Put `node` at world point `w` in the frame of `parent` (which it need not be
 // in yet).
 void placeUnder(PhLayer &node, const PhLayer &parent, const PhVector2f &w) {
-  const PhMatrix4f inv = parent.getWorldMatrix().inverse();
+  const PhMatrix4f inv = parent.worldMatrix().inverse();
   node.setPosition({inv(0, 0) * w.x() + inv(0, 1) * w.y() + inv(0, 3),
                     inv(1, 0) * w.x() + inv(1, 1) * w.y() + inv(1, 3)});
 }
 
 void deleteNode(PhLayer *node) {
-  if (auto *parent = node ? node->getParent() : nullptr)
+  if (auto *parent = node ? node->parent() : nullptr)
     parent->takeChild(node);
 }
 } // namespace
@@ -93,10 +93,10 @@ void PhSceneCompositeView::setSceneId(std::string sceneId) {
   if (_hasSceneComposite && _canvasController) {
     auto controller = _canvasController;
     runSceneTask([controller](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+      if (scene.sceneType() != PhScene::SceneType::SceneComposite)
         return;
       auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
-      sceneComposite.getRootLayer()->removeComponent(controller.get());
+      sceneComposite.rootLayer()->removeComponent(controller.get());
     });
   }
 
@@ -117,10 +117,10 @@ void PhSceneCompositeView::setSceneId(std::string sceneId) {
       _canvasController = std::make_shared<PhCanvasControllerLayerComponent>();
     auto controller = _canvasController;
     runSceneTask([controller](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+      if (scene.sceneType() != PhScene::SceneType::SceneComposite)
         return;
       auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
-      sceneComposite.getRootLayer()->addComponent(controller);
+      sceneComposite.rootLayer()->addComponent(controller);
     });
     _pendingViewFit = true;
     refreshViewState(false);
@@ -156,11 +156,11 @@ void PhSceneCompositeView::setSelectedNodeId(std::string objectId) {
   if (_hasSceneComposite) {
     const std::string selectedId = _selectedObjectId;
     runSceneTask([selectedId](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+      if (scene.sceneType() != PhScene::SceneType::SceneComposite)
         return;
       auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
-      auto *hoverLayer = sceneComposite.getHoverLayer();
-      if (hoverLayer && hoverLayer->getId() == selectedId)
+      auto *hoverLayer = sceneComposite.hoverLayer();
+      if (hoverLayer && hoverLayer->id() == selectedId)
         sceneComposite.setHoverLayer(nullptr);
     });
   }
@@ -175,7 +175,7 @@ void PhSceneCompositeView::detachOverlays(const std::string &nodeId) {
   auto editor = _editComponent;
   auto crop = _cropComponent;
   runSceneTask([gizmo, editor, crop, nodeId](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
     auto *node = findLayerById(&sceneComposite, nodeId);
@@ -200,10 +200,10 @@ PhSceneCompositeView::editComponentTypeFor(PhSceneComposite &scene,
     return {};
   // The node holds at most one shape provider, so the editor it names is
   // unambiguous -- that is what makes a single Edit mode possible.
-  for (auto *component : node->getAllComponents()) {
+  for (auto *component : node->allComponents()) {
     if (!dynamic_cast<PhShapeProvider2d *>(component))
       continue;
-    auto editType = phEditComponentFor(component->getTypeInfo());
+    auto editType = phEditComponentFor(component->typeInfo());
     if (!editType.empty())
       return editType;
   }
@@ -223,7 +223,7 @@ void PhSceneCompositeView::attachOverlay(const std::string &nodeId) {
     QPointer<PhSceneCompositeView> view(this);
     const std::string sceneId = baseSceneId();
     runSceneTask([view, sceneId, nodeId](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+      if (scene.sceneType() != PhScene::SceneType::SceneComposite)
         return;
       auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
       const std::string editType = editComponentTypeFor(sceneComposite, nodeId);
@@ -264,7 +264,7 @@ void PhSceneCompositeView::attachOverlay(const std::string &nodeId) {
     const std::string sceneId = baseSceneId();
     runSceneTask([view, sceneId, nodeId,
                   crop = _cropComponent](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+      if (scene.sceneType() != PhScene::SceneType::SceneComposite)
         return;
       auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
       auto *node = findLayerById(&sceneComposite, nodeId);
@@ -293,7 +293,7 @@ void PhSceneCompositeView::attachOverlay(const std::string &nodeId) {
     _gizmoComponent = std::make_shared<PhTransformGizmoLayerComponent>();
   auto gizmo = _gizmoComponent;
   runSceneTask([gizmo, nodeId](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
     if (auto *node = findLayerById(&sceneComposite, nodeId))
@@ -329,7 +329,7 @@ void PhSceneCompositeView::pushSnapEnabled() {
     return;
   const bool enabled = _snapEnabled;
   runSceneTask([enabled](PhScene &scene) {
-    if (scene.getSceneType() == PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() == PhScene::SceneType::SceneComposite)
       static_cast<PhSceneComposite &>(scene).setSnapEnabled(enabled);
   });
 }
@@ -355,7 +355,7 @@ void PhSceneCompositeView::nudgeEditSelection(int dirX, int dirY, bool fine) {
   const float wx = static_cast<float>(dirX) * step;
   const float wy = static_cast<float>(dirY) * step;
   runSceneTask([editor, wx, wy](PhScene &scene) {
-    if (scene.getSceneType() == PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() == PhScene::SceneType::SceneComposite)
       editor->nudgeSelection(wx, wy);
   });
   update();
@@ -376,7 +376,7 @@ void PhSceneCompositeView::deleteEditSelection() {
   if (_toolMode != Edit || !editor)
     return;
   runSceneTask([editor](PhScene &scene) {
-    if (scene.getSceneType() == PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() == PhScene::SceneType::SceneComposite)
       editor->removeSelection();
   });
   update();
@@ -405,13 +405,13 @@ void PhSceneCompositeView::resetView() {
   const std::string sceneId = baseSceneId();
   QPointer<PhSceneCompositeView> view(this);
   postSceneTask([view, sceneId](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
     sceneComposite.fitView();
-    const float zoom = sceneComposite.getViewZoom();
-    const QPointF offset(sceneComposite.getViewOffsetX(),
-                         sceneComposite.getViewOffsetY());
+    const float zoom = sceneComposite.viewZoom();
+    const QPointF offset(sceneComposite.viewOffsetX(),
+                         sceneComposite.viewOffsetY());
     if (view)
       QMetaObject::invokeMethod(
           view,
@@ -453,15 +453,15 @@ void PhSceneCompositeView::onViewportResized(uint32_t w, uint32_t h) {
   const std::string sceneId = baseSceneId();
   QPointer<PhSceneCompositeView> view(this);
   postSceneTask([view, sceneId, w, h, fitView](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
     sceneComposite.dispatchEvent(
         PhViewportResizeEvent{.width = w, .height = h});
     bool fitted = false;
-    if (fitView && sceneComposite.getViewZoom() == 1.0f &&
-        sceneComposite.getViewOffsetX() == 0.0f &&
-        sceneComposite.getViewOffsetY() == 0.0f) {
+    if (fitView && sceneComposite.viewZoom() == 1.0f &&
+        sceneComposite.viewOffsetX() == 0.0f &&
+        sceneComposite.viewOffsetY() == 0.0f) {
       sceneComposite.fitView();
       fitted = true;
     }
@@ -483,7 +483,7 @@ void PhSceneCompositeView::onHoverLeft() {
   postSceneTask([controller](PhScene &scene) {
     if (controller)
       controller->resetDrag(); // its release may have gone elsewhere
-    if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     static_cast<PhSceneComposite &>(scene).setHoverLayer(nullptr);
   });
@@ -506,40 +506,41 @@ void PhSceneCompositeView::onHoverMoved(float x, float y) {
   const std::string selectedId = _selectedObjectId;
   const std::string sceneId = baseSceneId();
   QPointer<PhSceneCompositeView> view(this);
-  postSceneTask([view, gizmo, editor, selectedId, sceneId, x,
-                 y](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
-      return;
-    auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
-    PhLayer *hit = nullptr;
-    const bool overlayBusy =
-        (gizmo &&
-         (gizmo->isDragging() ||
-          gizmo->getHighlightHandle() != PhTransformGizmoLayerHandle::None)) ||
-        (editor && editor->isDragging());
-    if (!overlayBusy)
-      hit = sceneComposite.pickLayer(
-          sceneComposite.viewportToWorld(x, y),
-          static_cast<uint32_t>(PhNodeFlag::NotSelectable));
-    if (hit && hit->getId() == selectedId)
-      hit = nullptr;
-    if (hit != sceneComposite.getHoverLayer())
-      sceneComposite.setHoverLayer(hit);
+  postSceneTask(
+      [view, gizmo, editor, selectedId, sceneId, x, y](PhScene &scene) {
+        if (scene.sceneType() != PhScene::SceneType::SceneComposite)
+          return;
+        auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
+        PhLayer *hit = nullptr;
+        const bool overlayBusy =
+            (gizmo &&
+             (gizmo->isDragging() ||
+              gizmo->highlightHandle() != PhTransformGizmoLayerHandle::None)) ||
+            (editor && editor->isDragging());
+        if (!overlayBusy)
+          hit = sceneComposite.pickLayer(
+              sceneComposite.viewportToWorld(x, y),
+              static_cast<uint32_t>(PhNodeFlag::NotSelectable));
+        if (hit && hit->id() == selectedId)
+          hit = nullptr;
+        if (hit != sceneComposite.hoverLayer())
+          sceneComposite.setHoverLayer(hit);
 
-    const PhCursorShape cursor = gizmo    ? gizmo->desiredCursor()
-                                 : editor ? editor->desiredCursor()
-                                          : PhCursorShape::Default;
-    if (view)
-      QMetaObject::invokeMethod(
-          view,
-          [view, sceneId, cursor] {
-            if (!view || view->baseSceneId() != sceneId)
-              return;
-            // The cursor only: the hover highlight comes with the next frame.
-            view->setCursor(toQtCursor(cursor));
-          },
-          Qt::QueuedConnection);
-  });
+        const PhCursorShape cursor = gizmo    ? gizmo->desiredCursor()
+                                     : editor ? editor->desiredCursor()
+                                              : PhCursorShape::Default;
+        if (view)
+          QMetaObject::invokeMethod(
+              view,
+              [view, sceneId, cursor] {
+                if (!view || view->baseSceneId() != sceneId)
+                  return;
+                // The cursor only: the hover highlight comes with the next
+                // frame.
+                view->setCursor(toQtCursor(cursor));
+              },
+              Qt::QueuedConnection);
+      });
 }
 
 void PhSceneCompositeView::onAfterMousePress(const PhMouseButtonEvent &event,
@@ -560,7 +561,7 @@ void PhSceneCompositeView::onAfterMousePress(const PhMouseButtonEvent &event,
     QPointer<PhSceneCompositeView> view(this);
     postSceneTask(
         [view, gizmo = _gizmoComponent, sceneId, pressPos](PhScene &scene) {
-          if (scene.getSceneType() != PhScene::SceneType::SceneComposite ||
+          if (scene.sceneType() != PhScene::SceneType::SceneComposite ||
               !gizmo->pressedBody())
             return;
           auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
@@ -572,7 +573,7 @@ void PhSceneCompositeView::onAfterMousePress(const PhMouseButtonEvent &event,
             return;
           QMetaObject::invokeMethod(
               view,
-              [view, sceneId, pressPos, hitId = hit->getId()] {
+              [view, sceneId, pressPos, hitId = hit->id()] {
                 if (view && view->baseSceneId() == sceneId)
                   view->deferClick(pressPos, hitId, false);
               },
@@ -588,14 +589,14 @@ void PhSceneCompositeView::onAfterMousePress(const PhMouseButtonEvent &event,
     QPointer<PhSceneCompositeView> view(this);
     QPointer<PhSelectionModel> selection(_selection);
     postSceneTask([view, selection, sceneId, pressPos, toggle](PhScene &scene) {
-      if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+      if (scene.sceneType() != PhScene::SceneType::SceneComposite)
         return;
       auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
       PhLayer *hit = sceneComposite.pickLayer(
           sceneComposite.viewportToWorld(static_cast<float>(pressPos.x()),
                                          static_cast<float>(pressPos.y())),
           static_cast<uint32_t>(PhNodeFlag::NotSelectable));
-      const std::string hitId = hit ? hit->getId() : std::string{};
+      const std::string hitId = hit ? hit->id() : std::string{};
       const bool canvas = hit && hit->getComponent<PhCanvasLayerComponent>();
       if (view && selection)
         QMetaObject::invokeMethod(
@@ -698,7 +699,7 @@ void PhSceneCompositeView::onMarqueeFinished(const QRectF &rect,
   QPointer<PhSceneCompositeView> view(this);
   QPointer<PhSelectionModel> selection(_selection);
   postSceneTask([view, selection, sceneId, rect, add](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
     std::vector<std::string> hitIds;
@@ -708,7 +709,7 @@ void PhSceneCompositeView::onMarqueeFinished(const QRectF &rect,
              sceneComposite.viewportToWorld(static_cast<float>(rect.right()),
                                             static_cast<float>(rect.bottom())),
              static_cast<uint32_t>(PhNodeFlag::NotSelectable)))
-      hitIds.push_back(node->getId());
+      hitIds.push_back(node->id());
     if (view && selection)
       QMetaObject::invokeMethod(
           view,
@@ -787,7 +788,7 @@ void PhSceneCompositeView::mouseDoubleClickEvent(QMouseEvent *e) {
   const QPointF at = e->position();
   QPointer<PhSceneCompositeView> view(this);
   postSceneTask([view, sceneId, selectedId, at](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
     PhLayer *node = findLayerById(&sceneComposite, selectedId);
@@ -833,12 +834,12 @@ void PhSceneCompositeView::refreshViewState(bool notify) {
   const std::string sceneId = baseSceneId();
   QPointer<PhSceneCompositeView> view(this);
   postSceneTask([view, sceneId, notify](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+    if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
-    const float zoom = sceneComposite.getViewZoom();
-    const QPointF offset(sceneComposite.getViewOffsetX(),
-                         sceneComposite.getViewOffsetY());
+    const float zoom = sceneComposite.viewZoom();
+    const QPointF offset(sceneComposite.viewOffsetX(),
+                         sceneComposite.viewOffsetY());
     if (!view)
       return;
     QMetaObject::invokeMethod(
@@ -934,13 +935,13 @@ void PhSceneCompositeView::pickForContextMenu(const QPointF &at) {
   // What a left click there would select.
   postSceneTask([view, sceneId, at](PhScene &scene) {
     ContextTarget target;
-    if (scene.getSceneType() == PhScene::SceneType::SceneComposite) {
+    if (scene.sceneType() == PhScene::SceneType::SceneComposite) {
       auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
       if (PhLayer *hit = sceneComposite.pickLayer(
               sceneComposite.viewportToWorld(static_cast<float>(at.x()),
                                              static_cast<float>(at.y())),
               static_cast<uint32_t>(PhNodeFlag::NotSelectable)))
-        target = {hit->getId(), hit->getName()};
+        target = {hit->id(), hit->name()};
     }
     if (view)
       QMetaObject::invokeMethod(
@@ -971,17 +972,17 @@ void PhSceneCompositeView::insertAt(
   auto insertedIds = std::make_shared<std::vector<std::string>>();
   runSceneTask(
       [cs, made, holderIds, points, parentId, insertedIds](PhScene &scene) {
-        if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+        if (scene.sceneType() != PhScene::SceneType::SceneComposite)
           return;
         auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
-        if (!sceneComposite.getRootLayer())
+        if (!sceneComposite.rootLayer())
           return;
         std::vector<std::unique_ptr<PhLayer>> nodes;
         if (!holderIds.empty()) {
           // Out of the preview: one item to a holder, in dragged order.
           for (const std::string &id : holderIds) {
             PhLayer *holder = findLayerById(&scene, id);
-            PhLayer *item = holder && holder->getChildCount() > 0
+            PhLayer *item = holder && holder->childCount() > 0
                                 ? holder->getChild(0)
                                 : nullptr;
             nodes.push_back(item ? holder->takeChild(item) : nullptr);
@@ -1001,15 +1002,15 @@ void PhSceneCompositeView::insertAt(
             parent = dropParent(sceneComposite, *inserted, points[i]);
           placeUnder(*inserted, *parent, points[i]);
           // Named apart from what is there, as the outliner names what it adds.
-          inserted->setName(phUniqueChildName(parent, inserted->getName()));
-          insertedIds->push_back(inserted->getId());
-          const std::string name = inserted->getName();
+          inserted->setName(phUniqueChildName(parent, inserted->name()));
+          insertedIds->push_back(inserted->id());
+          const std::string name = inserted->name();
           if (cs)
             cs->execute(std::make_unique<PhInsertNodeCommand>(
                 parent, std::move(nodes[i]), "Add " + name));
           else
             parent->addChild(std::move(nodes[i]));
-          if (scene.getSceneState() == PhScene::SceneState::Running)
+          if (scene.sceneState() == PhScene::SceneState::Running)
             inserted->startNode();
         }
       },
@@ -1045,7 +1046,7 @@ void PhSceneCompositeView::beginDropPreview(const QString &descriptor,
       auto holder = std::make_unique<PhLayer>(kDropPreviewName);
       holder->setFlags(kDropPreviewFlags);
       holder->addChild(std::move(outcome.node2d));
-      ids.push_back(holder->getId());
+      ids.push_back(holder->id());
       holders->push_back(std::move(holder));
     }
   if (holders->empty())
@@ -1061,21 +1062,21 @@ void PhSceneCompositeView::beginDropPreview(const QString &descriptor,
   runSceneTask(
       [holders,
        points = dropPoints(_dropPreviewPos, holders->size())](PhScene &scene) {
-        if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+        if (scene.sceneType() != PhScene::SceneType::SceneComposite)
           return;
         auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
-        if (!sceneComposite.getRootLayer())
+        if (!sceneComposite.rootLayer())
           return;
         // One preview at a time: any left behind (a drag that ended where
         // nothing heard of it) goes first.
-        std::vector<PhLayer *> parents{sceneComposite.getRootLayer()};
-        for (auto *canvas : sceneComposite.getCanvases())
+        std::vector<PhLayer *> parents{sceneComposite.rootLayer()};
+        for (auto *canvas : sceneComposite.canvases())
           parents.push_back(canvas);
         for (auto *parent : parents)
-          for (size_t i = parent->getChildCount(); i-- > 0;)
+          for (size_t i = parent->childCount(); i-- > 0;)
             if (PhLayer *stale = parent->getChild(i);
-                stale->getName() == kDropPreviewName &&
-                stale->getFlags() == kDropPreviewFlags)
+                stale->name() == kDropPreviewName &&
+                stale->flags() == kDropPreviewFlags)
               deleteNode(stale);
 
         for (size_t i = 0; i < holders->size() && i < points.size(); ++i) {
@@ -1097,17 +1098,17 @@ void PhSceneCompositeView::sendDropPreviewMove() {
       [ids = _dropPreviewHolderIds,
        points = dropPoints(_dropPreviewPos, _dropPreviewHolderIds.size())](
           PhScene &scene) {
-        if (scene.getSceneType() != PhScene::SceneType::SceneComposite)
+        if (scene.sceneType() != PhScene::SceneType::SceneComposite)
           return;
         auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
         for (size_t i = 0; i < ids.size() && i < points.size(); ++i) {
           PhLayer *holder = findLayerById(&scene, ids[i]);
-          if (!holder || holder->getChildCount() == 0)
+          if (!holder || holder->childCount() == 0)
             continue;
           PhLayer *item = holder->getChild(0);
           // Over another canvas now: into that one, as the drop would be.
           PhLayer *parent = dropParent(sceneComposite, *item, points[i]);
-          if (holder->getParent() != parent)
+          if (holder->parent() != parent)
             holder->moveTo(*parent);
           placeUnder(*item, *holder, points[i]);
         }

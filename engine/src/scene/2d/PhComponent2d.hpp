@@ -60,7 +60,7 @@ public:
   PhComponent2d();
   ~PhComponent2d() override;
 
-  PhNode2d *getNode() const;
+  PhNode2d *node() const;
 
   // Drawables override this; it runs inside an open render pass.
   virtual void draw2d(const PhDraw2dContext & /*context*/) {}

@@ -130,10 +130,10 @@ bool ensureProjectorPipeline(PhGpuSampleCount sampleCount) {
   if (complete)
     return true;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
   ensureTeardownRegistered(*gs);
 
   if (!cache.shader || !cache.shader->isValid()) {
@@ -225,10 +225,10 @@ bool ensureProjectorDepthPipeline(bool cutout) {
   if (cache.depthPipeline[cutout] && cache.depthPipeline[cutout]->isValid())
     return true;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
   ensureTeardownRegistered(*gs);
 
   auto shader = device->newShader();
@@ -388,11 +388,11 @@ struct PhMeshRendererComponent3d::Impl {
   // The geometry lives on the sibling PhMeshComponent3d. Resolve it per draw so
   // adding/removing/swapping the mesh component is picked up with no wiring.
   PhMesh3dResource *resolveMesh(const PhComponent3d &self) const {
-    auto *node = self.getNode();
+    auto *node = self.node();
     if (!node)
       return nullptr;
     auto *meshComp = node->getComponent<PhMeshComponent3d>();
-    return meshComp ? meshComp->getRenderMesh() : nullptr;
+    return meshComp ? meshComp->renderMesh() : nullptr;
   }
 };
 
@@ -441,14 +441,13 @@ bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
   if (!mesh || !material || material->isTransparent())
     return false;
   const PhMesh3dResource::View view = mesh->view();
-  const auto &subMeshes = view.mesh().getSubMeshes();
+  const auto &subMeshes = view.mesh().subMeshes();
   if (subMeshes.size() > 1 ||
       (subMeshes.size() == 1 && subMeshes.front().materialSlotIndex != 0))
     return false;
 
-  auto *node = renderer.getNode();
-  const PhMatrix4f world =
-      node ? node->getWorldMatrix() : PhMatrix4f::Identity();
+  auto *node = renderer.node();
+  const PhMatrix4f world = node ? node->worldMatrix() : PhMatrix4f::Identity();
   const Impl::Key key{mesh, material, world.determinant() < 0.0f};
   auto [group, inserted] = _impl->groupByKey.emplace(key, _impl->groups.size());
   if (inserted)
@@ -483,11 +482,11 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
 
     context.commandBuffer.bindVertexBuffer(0, *vertexBuffer, 0);
     context.commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
-    materialContext.topology = geometry.getTopology();
+    materialContext.topology = geometry.topology();
     materialContext.mirrored = group.key.mirrored;
-    const auto &subMeshes = geometry.getSubMeshes();
+    const auto &subMeshes = geometry.subMeshes();
     const uint32_t indexCount = subMeshes.empty()
-                                    ? geometry.getIndexCount()
+                                    ? geometry.indexCount()
                                     : subMeshes.front().indexCount;
     const uint32_t firstIndex =
         subMeshes.empty() ? 0 : subMeshes.front().firstIndex;
@@ -534,7 +533,7 @@ void PhMeshRendererComponent3d::setMaterials(
 }
 
 std::vector<std::shared_ptr<PhMaterial3dResource>>
-PhMeshRendererComponent3d::getMaterials() const {
+PhMeshRendererComponent3d::materials() const {
   return _impl->materials;
 }
 
@@ -587,7 +586,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   PhGpuCommandBuffer &commandBuffer = context.commandBuffer;
 
   PhMatrix4f modelMatrix =
-      getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
+      node() ? node()->worldMatrix() : PhMatrix4f::Identity();
 
   PhMaterialRenderContext ctx;
   ctx.mvp = context.viewProjection * modelMatrix;
@@ -596,7 +595,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.cameraPosition = context.cameraPosition;
   ctx.lighting = context.lighting;
   ctx.shadingMode = context.shadingMode;
-  ctx.topology = geometry.getTopology();
+  ctx.topology = geometry.topology();
   ctx.sampleCount = context.sampleCount;
   ctx.mirrored = modelMatrix.determinant() < 0.0f;
 
@@ -627,11 +626,11 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     int32_t vertexOffset = 0;
   };
   std::vector<Draw> draws;
-  const auto &subMeshes = geometry.getSubMeshes();
+  const auto &subMeshes = geometry.subMeshes();
   if (subMeshes.empty()) {
     for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
       if (auto *mat = _impl->drawnAt(slot); matchesPass(mat))
-        draws.push_back({mat, geometry.getIndexCount(), 0, 0});
+        draws.push_back({mat, geometry.indexCount(), 0, 0});
   } else {
     for (const auto &sub : subMeshes)
       if (auto *mat = _impl->drawnAt(sub.materialSlotIndex); matchesPass(mat))
@@ -640,7 +639,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   }
   if (wantTransparent)
     std::ranges::stable_sort(draws, {}, [](const Draw &draw) {
-      return draw.material->getRenderOrder();
+      return draw.material->renderOrder();
     });
   for (const Draw &draw : draws) {
     // Skip the draw when the pipeline is not ready, else SDL_GPU asserts on
@@ -687,7 +686,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
                        std::span(active).subspan(first, count));
     first += count;
     if (subMeshes.empty()) {
-      commandBuffer.drawIndexed(geometry.getIndexCount(), 1, 0, 0, 0);
+      commandBuffer.drawIndexed(geometry.indexCount(), 1, 0, 0, 0);
     } else {
       for (const auto &sub : subMeshes)
         commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
@@ -735,8 +734,8 @@ int PhMeshRendererComponent3d::transparentOrder() const {
   std::optional<int> lowest;
   for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
     if (auto *mat = _impl->drawnAt(slot); mat && mat->isTransparent())
-      lowest = std::min(lowest.value_or(mat->getRenderOrder()),
-                        mat->getRenderOrder());
+      lowest =
+          std::min(lowest.value_or(mat->renderOrder()), mat->renderOrder());
   return lowest.value_or(0);
 }
 
@@ -745,16 +744,16 @@ uint64_t PhMeshRendererComponent3d::depthSignature() const {
   if (!_impl->castShadows)
     return 0;
   PhMesh3dResource *mesh = _impl->resolveMesh(*this);
-  if (!mesh || mesh->getTopology() != PhMesh3d::Topology::Triangles)
+  if (!mesh || mesh->topology() != PhMesh3d::Topology::Triangles)
     return 0;
 
   // Which mesh, which revision of its data, and where it sits: exactly the
   // inputs renderDepth3d rasterizes.
   uint64_t signature = 0;
   PhHash::combine(signature, reinterpret_cast<uintptr_t>(mesh));
-  PhHash::combine(signature, mesh->getVersion());
+  PhHash::combine(signature, mesh->version());
   const PhMatrix4f model =
-      getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
+      node() ? node()->worldMatrix() : PhMatrix4f::Identity();
   PhHash::combineFloats(signature, model.data(), 16);
   // And what cuts it out: a texture that comes up, a cutoff that moves.
   for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
@@ -779,7 +778,7 @@ void PhMeshRendererComponent3d::renderDepth3d(
   PhMesh3dResource *mesh = _impl->resolveMesh(*this);
   // Lines occlude nothing: a depth map is surfaces seen from the light.
   if (!mesh ||
-      mesh->view().mesh().getTopology() != PhMesh3d::Topology::Triangles ||
+      mesh->view().mesh().topology() != PhMesh3d::Topology::Triangles ||
       !ensureProjectorDepthPipeline(false)) {
     return;
   }
@@ -793,7 +792,7 @@ void PhMeshRendererComponent3d::renderDepth3d(
   }
 
   const PhMatrix4f modelMatrix =
-      getNode() ? getNode()->getWorldMatrix() : PhMatrix4f::Identity();
+      node() ? node()->worldMatrix() : PhMatrix4f::Identity();
   ProjectorDepthTransformBlock tb{};
   const PhMatrix4f mvp = context.viewProjection * modelMatrix;
   std::memcpy(tb.mvp, mvp.data(), sizeof(tb.mvp));
@@ -819,8 +818,8 @@ void PhMeshRendererComponent3d::renderDepth3d(
       bound = cut;
     }
     if (cut) {
-      auto *texture = cutout->texture->getGpuTexture();
-      auto *sampler = cutout->texture->getGpuSampler();
+      auto *texture = cutout->texture->gpuTexture();
+      auto *sampler = cutout->texture->gpuSampler();
       if (!texture || !sampler)
         return;
       commandBuffer.bindFragmentSampler(0, *texture, *sampler);
@@ -839,11 +838,11 @@ void PhMeshRendererComponent3d::renderDepth3d(
     commandBuffer.drawIndexed(indexCount, 1, firstIndex, vertexOffset, 0);
   };
 
-  const auto &subMeshes = geometry.getSubMeshes();
+  const auto &subMeshes = geometry.subMeshes();
   if (subMeshes.empty()) {
     // Every slot draws the whole mesh: a hole only where all of them have one
     // would need them together, so the first slot's material says.
-    draw(0, geometry.getIndexCount(), 0, 0);
+    draw(0, geometry.indexCount(), 0, 0);
   } else {
     for (const auto &sub : subMeshes)
       draw(sub.materialSlotIndex, sub.indexCount, sub.firstIndex,
@@ -859,7 +858,7 @@ void PhMeshRendererComponent3d::setCastShadows(bool castShadows) {
   notifyPropertyChanged("castShadows");
 }
 
-bool PhMeshRendererComponent3d::getCastShadows() const {
+bool PhMeshRendererComponent3d::castShadows() const {
   return _impl->castShadows;
 }
 
@@ -871,7 +870,7 @@ void PhMeshRendererComponent3d::setReceiveShadows(bool receiveShadows) {
   notifyPropertyChanged("receiveShadows");
 }
 
-bool PhMeshRendererComponent3d::getReceiveShadows() const {
+bool PhMeshRendererComponent3d::receiveShadows() const {
   return _impl->receiveShadows;
 }
 
@@ -883,7 +882,7 @@ void PhMeshRendererComponent3d::setReceiveProjectors(bool receiveProjectors) {
   notifyPropertyChanged("receiveProjectors");
 }
 
-bool PhMeshRendererComponent3d::getReceiveProjectors() const {
+bool PhMeshRendererComponent3d::receiveProjectors() const {
   return _impl->receiveProjectors;
 }
 
@@ -897,18 +896,16 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Unique, true)
       .property(
           "castShadows",
-          [](const PhMeshRendererComponent3d &m) { return m.getCastShadows(); },
+          [](const PhMeshRendererComponent3d &m) { return m.castShadows(); },
           [](PhMeshRendererComponent3d &m, bool v) { m.setCastShadows(v); })
       .property(
           "receiveShadows",
-          [](const PhMeshRendererComponent3d &m) {
-            return m.getReceiveShadows();
-          },
+          [](const PhMeshRendererComponent3d &m) { return m.receiveShadows(); },
           [](PhMeshRendererComponent3d &m, bool v) { m.setReceiveShadows(v); })
       .property(
           "receiveProjectors",
           [](const PhMeshRendererComponent3d &m) {
-            return m.getReceiveProjectors();
+            return m.receiveProjectors();
           },
           [](PhMeshRendererComponent3d &m, bool v) {
             m.setReceiveProjectors(v);
@@ -917,7 +914,7 @@ PH_REGISTRATION {
       // Imported model parts are published into the ResourceServer with stable
       // ids, so these edit as an ordinary object reference list in the
       // inspector. The mesh lives on the sibling PhMeshComponent3d.
-      .property("materials", &PhMeshRendererComponent3d::getMaterials,
+      .property("materials", &PhMeshRendererComponent3d::materials,
                 &PhMeshRendererComponent3d::setMaterials)
       .meta(PhMeta::RefElement, "Material3dResource");
 }

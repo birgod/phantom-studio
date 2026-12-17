@@ -72,7 +72,7 @@ std::string lowerExtension(const std::string &path) {
 }
 
 PhProviderServer *providers() {
-  return PhEngine::getInstance().findSubsystem<PhProviderServer>();
+  return PhEngine::instance().findSubsystem<PhProviderServer>();
 }
 
 } // namespace

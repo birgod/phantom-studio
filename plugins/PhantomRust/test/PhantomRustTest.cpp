@@ -98,20 +98,19 @@ bool sameFile(const std::string &a, const fs::path &b) {
 class PhantomRustTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
     projectRoot = makeProject();
-    ASSERT_NE(PhEngine::getInstance().openProject(projectRoot.string()),
-              nullptr);
+    ASSERT_NE(PhEngine::instance().openProject(projectRoot.string()), nullptr);
   }
 
   static void TearDownTestSuite() {
-    PhEngine::getInstance().finalize();
+    PhEngine::instance().finalize();
     std::error_code ec;
     fs::remove_all(projectRoot, ec);
   }
 
   void SetUp() override {
-    scripting = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
     // A skip only when the plugin was never built; one that loaded without
     // registering its language is a broken build.
     const bool pluginLoaded =
@@ -230,7 +229,7 @@ impl Default for Keeper {
 impl Component3d for Keeper {
     fn on_start(&mut self) {
         let parent = phantom::object::host_object()
-            .map(|host| host.call("getParent", &[]))
+            .map(|host| host.get("parent"))
             .and_then(|value| phantom::PhObject::from_value(&value));
         self.kept = parent
             .map(|parent| parent.call(
@@ -265,8 +264,8 @@ impl Component3d for Keeper {
   ASSERT_TRUE(loaded.success) << loaded.diagnostic;
 
   PhScene3d scene;
-  PhNode3d *target = scene.getRootNode()->createChild("Target");
-  PhNode3d *holder = scene.getRootNode()->createChild("Holder");
+  PhNode3d *target = scene.rootNode()->createChild("Target");
+  PhNode3d *holder = scene.rootNode()->createChild("Holder");
   auto instance = domain->instantiate("Keeper", holder);
   const std::vector<PhVariant> frame{PhVariant(0.016)};
   ASSERT_NE(instance, nullptr);
@@ -274,7 +273,7 @@ impl Component3d for Keeper {
   instance->call("onUpdate", frame);
   EXPECT_DOUBLE_EQ(instance->get("state").toDouble(), 1.0);
 
-  scene.getRootNode()->takeChild(target);
+  scene.rootNode()->takeChild(target);
   instance->call("onUpdate", frame);
   EXPECT_DOUBLE_EQ(instance->get("state").toDouble(), 0.0);
 
@@ -354,7 +353,7 @@ impl Component3d for Listener {
   ASSERT_TRUE(loaded.success) << loaded.diagnostic;
 
   PhScene3d scene;
-  PhNode3d *holder = scene.getRootNode()->createChild("Holder");
+  PhNode3d *holder = scene.rootNode()->createChild("Holder");
   auto instance = domain->instantiate("Listener", holder);
   ASSERT_NE(instance, nullptr);
   instance->call("onStart", {});
@@ -375,7 +374,7 @@ void waitForPackages(PhScriptPackageServer &packages) {
 }
 
 void setRustPackages(std::vector<PhScriptPackage> packages) {
-  PhEngine::getInstance().getSubsystem<PhSettingsServer>().setValue(
+  PhEngine::instance().getSubsystem<PhSettingsServer>().setValue(
       PhTypeRegistry::getTypeByName("RustPackageSettings"), "packages",
       PhVariant(
           std::make_shared<std::vector<PhScriptPackage>>(std::move(packages))));
@@ -387,8 +386,7 @@ void setRustPackages(std::vector<PhScriptPackage> packages) {
 // and the next build -- offline -- compiles it into the scripts' library. A
 // crate in the project, so nothing asks crates.io.
 TEST_F(PhantomRustTest, AProjectsCrateReachesItsScripts) {
-  auto &packages =
-      PhEngine::getInstance().getSubsystem<PhScriptPackageServer>();
+  auto &packages = PhEngine::instance().getSubsystem<PhScriptPackageServer>();
   const auto languages = packages.languages();
   ASSERT_NE(std::ranges::find(languages, "rust"), languages.end());
 
@@ -401,7 +399,7 @@ TEST_F(PhantomRustTest, AProjectsCrateReachesItsScripts) {
       fs::remove(script, error);
       setRustPackages({});
       waitForPackages(
-          PhEngine::getInstance().getSubsystem<PhScriptPackageServer>());
+          PhEngine::instance().getSubsystem<PhScriptPackageServer>());
     }
   } restore{script};
 
@@ -486,9 +484,8 @@ std::string readAll(const fs::path &path) {
 // written -- the registries cargo is given, Cargo.lock -- has none, and the
 // build after is offline.
 TEST_F(PhantomRustTest, ACrateComesFromARegistryThatTakesAToken) {
-  auto &packages =
-      PhEngine::getInstance().getSubsystem<PhScriptPackageServer>();
-  auto &settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto &packages = PhEngine::instance().getSubsystem<PhScriptPackageServer>();
+  auto &settings = PhEngine::instance().getSubsystem<PhSettingsServer>();
   PhTypeInfo *section = PhTypeRegistry::getTypeByName("RustPackageSettings");
   const fs::path script =
       projectRoot / "assets" / "scripts" / "uses_company.rs";
@@ -503,8 +500,7 @@ TEST_F(PhantomRustTest, ACrateComesFromARegistryThatTakesAToken) {
     ~Restore() {
       std::error_code error;
       fs::remove(script, error);
-      auto *settings =
-          PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+      auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>();
       settings->setValue(
           section, "packages",
           PhVariant(std::make_shared<std::vector<PhScriptPackage>>()));
@@ -512,7 +508,7 @@ TEST_F(PhantomRustTest, ACrateComesFromARegistryThatTakesAToken) {
           section, "indexes",
           PhVariant(std::make_shared<std::vector<PhScriptPackageIndex>>()));
       waitForPackages(
-          PhEngine::getInstance().getSubsystem<PhScriptPackageServer>());
+          PhEngine::instance().getSubsystem<PhScriptPackageServer>());
       PhSettingsServer::section<PhCredentialSettings>()->secrets.erase(
           "company-cargo");
       setVariable("CARGO_HOME", home);

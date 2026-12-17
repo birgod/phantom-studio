@@ -143,10 +143,10 @@ struct PhScene2dRenderer::Impl {
     const bool editor = overlays != nullptr;
     if (!renderTarget || !renderTarget->isValid() || !cpuImage.isValid())
       return false;
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
       return false;
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     if (!cb || !cb->isValid())
       return false;
 
@@ -208,17 +208,17 @@ void PhScene2dRenderer::setSize(int width, int height) {
   _impl->height = 0;
   if (width <= 0 || height <= 0)
     return;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
   auto target =
-      newTarget(*gs->getDevice(), width, height, PhGpuSampleCount::Count1);
+      newTarget(*gs->device(), width, height, PhGpuSampleCount::Count1);
   if (!target)
     return;
-  const PhGpuSampleCount samples = gs->getMsaaSampleCount();
+  const PhGpuSampleCount samples = gs->msaaSampleCount();
   std::unique_ptr<PhGpuTexture> msaa;
   if (samples != PhGpuSampleCount::Count1) {
-    msaa = newTarget(*gs->getDevice(), width, height, samples);
+    msaa = newTarget(*gs->device(), width, height, samples);
     if (!msaa)
       return;
   }
@@ -267,8 +267,8 @@ void PhScene2dRenderer::setSharedTarget(PhGpuTexture *target) {
 }
 
 bool PhScene2dRenderer::render(PhScene2d &scene, PhCameraComponent2d &camera) {
-  return _impl->render(scene, camera.getViewProjectionMatrix(),
-                       camera.getBackgroundColor(), nullptr, {});
+  return _impl->render(scene, camera.viewProjectionMatrix(),
+                       camera.backgroundColor(), nullptr, {});
 }
 
 bool PhScene2dRenderer::renderEditor(PhScene2d &scene,
@@ -278,7 +278,7 @@ bool PhScene2dRenderer::renderEditor(PhScene2d &scene,
       scene.viewportToWorld(0.0f, static_cast<float>(_impl->height));
   const PhVector2f max =
       scene.viewportToWorld(static_cast<float>(_impl->width), 0.0f);
-  const Impl::Overlays overlays{PhRectf(min, max - min), scene.getViewScale()};
+  const Impl::Overlays overlays{PhRectf(min, max - min), scene.viewScale()};
   return _impl->render(scene, scene.editorViewProjection(), _impl->clearColor,
                        &overlays, selected);
 }

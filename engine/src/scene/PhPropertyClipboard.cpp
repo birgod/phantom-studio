@@ -26,14 +26,14 @@ PhArchiveRefResolver idsOnly() {
 
 PhPropertyInfo *propertyOf(PhObject &object, const std::string &name,
                            void **owner) {
-  PhTypeInfo *type = object.getTypeInfo();
+  PhTypeInfo *type = object.typeInfo();
   *owner = &object;
   return type ? type->findProperty(name, *owner, owner) : nullptr;
 }
 
 const PhEnumInfo *enumOf(const PhPropertyInfo &property) {
-  if (auto *type = property.getType())
-    if (auto *info = type->getEnumInfo())
+  if (auto *type = property.type())
+    if (auto *info = type->enumInfo())
       return info;
   const PhVariant named = property.getMetadata(PhMeta::Enum);
   return named.isString() ? PhTypeRegistry::getEnumInfoByName(named.toString())
@@ -119,7 +119,7 @@ bool sameTree(const PhArchive &a, const PhArchive &b) {
 std::vector<std::pair<std::string, PhVariant>>
 readOnto(PhObject &object, const std::vector<PhArchive::Member> &values) {
   std::vector<std::pair<std::string, PhVariant>> out;
-  PhTypeInfo *type = object.getTypeInfo();
+  PhTypeInfo *type = object.typeInfo();
   auto fresh = phNewObjectOf(type);
   if (!fresh)
     return out;
@@ -144,11 +144,11 @@ readOnto(PhObject &object, const std::vector<PhArchive::Member> &values) {
 } // namespace
 
 std::shared_ptr<PhObject> phNewObjectOf(PhTypeInfo *type) {
-  if (!type || type->getConstructorCount() == 0)
+  if (!type || type->constructorCount() == 0)
     return nullptr;
   PhVariant created = type->create();
-  auto object = created.getObjectRef();
-  PhTypeInfo *made = PhTypeRegistry::getType(&created.getTypeInfo());
+  auto object = created.objectRef();
+  PhTypeInfo *made = PhTypeRegistry::getType(&created.typeInfo());
   void *base =
       object && made
           ? PhTypeChain::upcast(made, PhTypeRegistry::getType<PhObject>(),
@@ -161,7 +161,7 @@ std::shared_ptr<PhObject> phNewObjectOf(PhTypeInfo *type) {
 
 PhVariant phDefaultPropertyValue(const PhObject &object,
                                  const std::string &name) {
-  auto fresh = phNewObjectOf(object.getTypeInfo());
+  auto fresh = phNewObjectOf(object.typeInfo());
   return fresh ? PhPropertyEditSession::read(fresh.get(), name) : PhVariant();
 }
 
@@ -174,7 +174,7 @@ std::string phCopyPropertyValue(PhObject &object, const std::string &name) {
   // Saved the way a scene file holds it, which gives references their ids.
   if (name.find('.') == std::string::npos) {
     const PhArchive saved =
-        PhReflectionArchive::save(&object, object.getTypeInfo(), &ids);
+        PhReflectionArchive::save(&object, object.typeInfo(), &ids);
     if (const PhArchive *value = saved.find(name)) {
       if (auto text = scalarText(*value, enumOf(*property)))
         return *text;
@@ -225,7 +225,7 @@ std::string phCopyProperties(PhObject &object,
                              std::string_view kind) {
   const PhArchiveRefResolver ids = idsOnly();
   const PhArchive saved =
-      PhReflectionArchive::save(&object, object.getTypeInfo(), &ids);
+      PhReflectionArchive::save(&object, object.typeInfo(), &ids);
   PhArchive values = PhArchive::object();
   for (const auto &name : names)
     if (const PhArchive *value = saved.find(name))

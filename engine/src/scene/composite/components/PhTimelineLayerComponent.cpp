@@ -16,8 +16,8 @@ PhTimelineLayerComponent::PhTimelineLayerComponent() { setName("Timeline"); }
 PhTimelineLayerComponent::~PhTimelineLayerComponent() = default;
 
 PhScene *PhTimelineLayerComponent::scene() const {
-  PhLayer *node = getLayer();
-  return node ? node->getScene() : nullptr;
+  PhLayer *node = layer();
+  return node ? node->scene() : nullptr;
 }
 
 PhRef<PhTimelineResource> PhTimelineLayerComponent::timelineResource() const {
@@ -97,7 +97,7 @@ void PhTimelineLayerComponent::evaluateNow() {
 void PhTimelineLayerComponent::onStart() {
   syncTimelineOverride();
   // The mix clock, so the players it starts are started on their own clock.
-  if (auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>())
+  if (auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>())
     _player.setClock([audio] { return audio->mixTime(); });
   applyChase();
   if (_autoPlay && !_player.chasing())
@@ -123,7 +123,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Composite")
       .property("timelineResource", &PhTimelineLayerComponent::timelineResource,
                 &PhTimelineLayerComponent::setTimelineResource)
-      .property("timeline", &PhTimelineLayerComponent::getTimeline,
+      .property("timeline", &PhTimelineLayerComponent::timeline,
                 &PhTimelineLayerComponent::setTimeline)
       .property("autoPlay", &PhTimelineLayerComponent::autoPlay,
                 &PhTimelineLayerComponent::setAutoPlay)

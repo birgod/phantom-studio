@@ -296,11 +296,11 @@ TEST(PhantomRPLidar, ATurnArrivesWithItsAnglesAndDistances) {
   useNetwork(lidar, device);
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() >= 3; }))
-      << lidar.getStatus().message;
+      << lidar.status().message;
   EXPECT_TRUE(lidar.isStreaming());
-  EXPECT_EQ(lidar.getProduct(), "A1M8");
-  EXPECT_EQ(lidar.getSerialNumber(), "A0A1A2A3A4A5A6A7A8A9AAABACADAEAF");
-  EXPECT_EQ(lidar.getFirmware(), "1.29 (hardware 7)");
+  EXPECT_EQ(lidar.product(), "A1M8");
+  EXPECT_EQ(lidar.serialNumber(), "A0A1A2A3A4A5A6A7A8A9AAABACADAEAF");
+  EXPECT_EQ(lidar.firmware(), "1.29 (hardware 7)");
 
   const auto frame = scanOf(lidar)->latest();
   // A ray a degree, as a turn brings 360 returns.
@@ -326,23 +326,22 @@ TEST(PhantomRPLidar, ItGoesOnAtTheScannersRate) {
   useNetwork(lidar, device);
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() >= 2; }))
-      << lidar.getStatus().message;
+      << lidar.status().message;
   const uint64_t from = scanOf(lidar)->frameCount();
   bool stayed = true;
   for (int i = 0; i < 100; ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     stayed = stayed && lidar.isStreaming();
   }
-  EXPECT_TRUE(stayed) << lidar.getStatus().message;
+  EXPECT_TRUE(stayed) << lidar.status().message;
   // 40 ms a turn, over a second, allowing for the fake's own timing.
-  EXPECT_GT(scanOf(lidar)->frameCount() - from, 15u)
-      << lidar.getStatus().message;
-  EXPECT_GT(lidar.getFrequency(), 15.0f);
-  EXPECT_LT(lidar.getFrequency(), 30.0f);
-  EXPECT_TRUE(contains(lidar.getStatus().message, "A1M8"))
-      << lidar.getStatus().message;
-  EXPECT_TRUE(contains(lidar.getStatus().message, "Standard"))
-      << lidar.getStatus().message;
+  EXPECT_GT(scanOf(lidar)->frameCount() - from, 15u) << lidar.status().message;
+  EXPECT_GT(lidar.frequency(), 15.0f);
+  EXPECT_LT(lidar.frequency(), 30.0f);
+  EXPECT_TRUE(contains(lidar.status().message, "A1M8"))
+      << lidar.status().message;
+  EXPECT_TRUE(contains(lidar.status().message, "Standard"))
+      << lidar.status().message;
   lidar.disable();
 }
 
@@ -355,7 +354,7 @@ TEST(PhantomRPLidar, NoReturnIsZero) {
   useNetwork(lidar, device);
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() >= 1; }))
-      << lidar.getStatus().message;
+      << lidar.status().message;
   const auto frame = scanOf(lidar)->latest();
   EXPECT_EQ(frame->ranges[350], 0.0f);
   EXPECT_NEAR(frame->ranges[349], 2.0f, 1e-4f);
@@ -373,7 +372,7 @@ TEST(PhantomRPLidar, MoreReturnsATurnAreMoreRays) {
   useNetwork(lidar, device);
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() >= 1; }))
-      << lidar.getStatus().message;
+      << lidar.status().message;
   const auto frame = scanOf(lidar)->latest();
   ASSERT_EQ(frame->ranges.size(), 720u);
   EXPECT_NEAR(frame->angleIncrement, 2.0f * kPi / 720.0f, 1e-6f);
@@ -389,25 +388,23 @@ TEST(PhantomRPLidar, ItsScanModesAreOfferedAndOneCanBeChosen) {
   useNetwork(lidar, device);
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() >= 1; }))
-      << lidar.getStatus().message;
-  EXPECT_EQ(lidar.getScanModeList(),
-            "\tIts own choice (Boost)\nStandard\nBoost");
+      << lidar.status().message;
+  EXPECT_EQ(lidar.scanModeList(), "\tIts own choice (Boost)\nStandard\nBoost");
   EXPECT_TRUE(waitFor([&] {
-    return contains(lidar.getStatus().message, "Boost");
-  })) << lidar.getStatus().message;
+    return contains(lidar.status().message, "Boost");
+  })) << lidar.status().message;
 
   // Changed while it runs, which starts it again in that mode.
   lidar.setScanMode("Standard");
   EXPECT_TRUE(waitFor([&] {
-    return contains(lidar.getStatus().message, "Standard") &&
-           lidar.isStreaming();
-  })) << lidar.getStatus().message;
+    return contains(lidar.status().message, "Standard") && lidar.isStreaming();
+  })) << lidar.status().message;
 
   lidar.setScanMode("Ultra");
   EXPECT_TRUE(waitFor([&] {
-    return contains(lidar.getStatus().message, "no mode called Ultra") &&
+    return contains(lidar.status().message, "no mode called Ultra") &&
            lidar.isStreaming();
-  })) << lidar.getStatus().message;
+  })) << lidar.status().message;
   lidar.disable();
 }
 
@@ -417,10 +414,10 @@ TEST(PhantomRPLidar, StoppingTellsTheScannerSo) {
   useNetwork(lidar, device);
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() >= 1; }))
-      << lidar.getStatus().message;
+      << lidar.status().message;
   lidar.disable();
   EXPECT_FALSE(lidar.isStreaming());
-  EXPECT_EQ(lidar.getStatus(), PhDiagnostic::notInUse());
+  EXPECT_EQ(lidar.status(), PhDiagnostic::notInUse());
   // Its laser is off, which a scanner left running would not be.
   EXPECT_TRUE(waitFor([&] { return device.protocol.stops.load() >= 1; }));
   EXPECT_FALSE(device.protocol.scanning.load());
@@ -433,9 +430,9 @@ TEST(PhantomRPLidar, AnErrorIsResetAndTriedAgain) {
   useNetwork(lidar, device);
   lidar.enable();
   EXPECT_TRUE(waitFor([&] { return device.protocol.resets.load() >= 1; }))
-      << lidar.getStatus().message;
+      << lidar.status().message;
   EXPECT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() >= 1; }))
-      << lidar.getStatus().message;
+      << lidar.status().message;
   lidar.disable();
 }
 
@@ -451,8 +448,8 @@ TEST(PhantomRPLidar, NobodyThereIsSaidAndTriedAgain) {
   lidar.setNetworkPort(port);
   lidar.enable();
   ASSERT_TRUE(waitFor([&] {
-    return contains(lidar.getStatus().message, "Could not open");
-  })) << lidar.getStatus().message;
+    return contains(lidar.status().message, "Could not open");
+  })) << lidar.status().message;
   EXPECT_FALSE(lidar.isStreaming());
 
   // It is plugged in.
@@ -460,7 +457,7 @@ TEST(PhantomRPLidar, NobodyThereIsSaidAndTriedAgain) {
   device.stop();
   device.start(port);
   EXPECT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() >= 1; }))
-      << lidar.getStatus().message;
+      << lidar.status().message;
   lidar.disable();
 }
 
@@ -471,21 +468,21 @@ TEST(PhantomRPLidar, AScannerThatGoesAwayIsPickedUpAgain) {
   useNetwork(lidar, *device);
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() >= 1; }))
-      << lidar.getStatus().message;
+      << lidar.status().message;
 
   device.reset();
   EXPECT_TRUE(waitFor([&] { return !lidar.isStreaming(); }))
-      << lidar.getStatus().message;
-  EXPECT_TRUE(contains(lidar.getStatus().message, "Lost") ||
-              contains(lidar.getStatus().message, "Could not open"))
-      << lidar.getStatus().message;
+      << lidar.status().message;
+  EXPECT_TRUE(contains(lidar.status().message, "Lost") ||
+              contains(lidar.status().message, "Could not open"))
+      << lidar.status().message;
 
   device = std::make_unique<FakeLidar>();
   device->stop();
   device->start(port);
   const uint64_t before = scanOf(lidar)->frameCount();
   EXPECT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() > before + 2; }))
-      << lidar.getStatus().message;
+      << lidar.status().message;
   EXPECT_TRUE(lidar.isStreaming());
   lidar.disable();
 }
@@ -494,8 +491,8 @@ TEST(PhantomRPLidar, WithNoPortChosenItSaysSo) {
   PhRPLidarResource lidar;
   lidar.enable();
   EXPECT_TRUE(waitFor([&] {
-    return contains(lidar.getStatus().message, "Choose the serial port");
-  })) << lidar.getStatus().message;
+    return contains(lidar.status().message, "Choose the serial port");
+  })) << lidar.status().message;
   lidar.disable();
 }
 
@@ -509,8 +506,8 @@ TEST(PhantomRPLidar, APortThatIsNotThereIsSaid) {
   lidar.setBaudRate(115200);
   lidar.enable();
   EXPECT_TRUE(waitFor([&] {
-    return contains(lidar.getStatus().message, "Could not open");
-  })) << lidar.getStatus().message;
+    return contains(lidar.status().message, "Could not open");
+  })) << lidar.status().message;
   EXPECT_FALSE(lidar.isStreaming());
   lidar.disable();
 }
@@ -527,12 +524,12 @@ TEST(PhantomRPLidar, ItsSettingsSurviveAnAsset) {
 
   PhRPLidarResource loaded;
   ASSERT_TRUE(PhReflectionArchive::load(
-      &loaded, loaded.getTypeInfo(),
-      PhReflectionArchive::save(&lidar, lidar.getTypeInfo())));
-  EXPECT_EQ(loaded.getConnection(), PhRPLidarConnection::Udp);
-  EXPECT_EQ(loaded.getSerialPort(), "/dev/ttyUSB3");
-  EXPECT_EQ(loaded.getBaudRate(), 460800);
-  EXPECT_EQ(loaded.getAddress(), "10.0.0.7");
-  EXPECT_EQ(loaded.getNetworkPort(), 8090);
-  EXPECT_EQ(loaded.getScanMode(), "DenseBoost");
+      &loaded, loaded.typeInfo(),
+      PhReflectionArchive::save(&lidar, lidar.typeInfo())));
+  EXPECT_EQ(loaded.connection(), PhRPLidarConnection::Udp);
+  EXPECT_EQ(loaded.serialPort(), "/dev/ttyUSB3");
+  EXPECT_EQ(loaded.baudRate(), 460800);
+  EXPECT_EQ(loaded.address(), "10.0.0.7");
+  EXPECT_EQ(loaded.networkPort(), 8090);
+  EXPECT_EQ(loaded.scanMode(), "DenseBoost");
 }

@@ -20,19 +20,19 @@ public:
   PhTactileSensorComponent3d &
   operator=(const PhTactileSensorComponent3d &) = delete;
 
-  const std::vector<PhVector3f> &getTaxelPositions() const;
+  const std::vector<PhVector3f> &taxelPositions() const;
   void setTaxelPositions(std::vector<PhVector3f> positions);
-  const std::vector<PhVector3f> &getTaxelNormals() const;
+  const std::vector<PhVector3f> &taxelNormals() const;
   void setTaxelNormals(std::vector<PhVector3f> normals);
-  const std::vector<PhVector3f> &getTaxelTangent1() const;
+  const std::vector<PhVector3f> &taxelTangent1() const;
   void setTaxelTangent1(std::vector<PhVector3f> tangent);
-  const std::vector<PhVector3f> &getTaxelTangent2() const;
+  const std::vector<PhVector3f> &taxelTangent2() const;
   void setTaxelTangent2(std::vector<PhVector3f> tangent);
-  const std::vector<uint32_t> &getTriangles() const;
+  const std::vector<uint32_t> &triangles() const;
   void setTriangles(std::vector<uint32_t> triangles);
 
   // Channel-major normal, tangent 1 and tangent 2 readings. Runtime write-back
   // owns this transient array; authored taxel geometry remains unchanged.
-  const std::vector<float> &getValues() const;
+  const std::vector<float> &values() const;
   void applyValues(std::vector<float> values);
 };

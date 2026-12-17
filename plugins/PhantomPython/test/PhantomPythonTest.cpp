@@ -73,7 +73,7 @@ std::atomic<std::thread::id> gThreadProbeTouchedOn;
 
 class PhThreadProbeComponent : public PhComponent3d {
 public:
-  int getProbe() const {
+  int probe() const {
     gThreadProbeTouchedOn = std::this_thread::get_id();
     return _probe;
   }
@@ -92,7 +92,7 @@ void registerPythonBindingProbe() {
     PhType<PhThreadProbeComponent>("ThreadProbeComponent")
         .constructor<>()
         .base_class<PhComponent3d>()
-        .property("probe", &PhThreadProbeComponent::getProbe,
+        .property("probe", &PhThreadProbeComponent::probe,
                   &PhThreadProbeComponent::setProbe);
 
     PhEnum<PhPythonBindingProbeMode>("PythonBindingProbeMode")
@@ -136,17 +136,16 @@ private:
 class PhantomPythonTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    if (!PhEngine::getInstance().initialize()) {
+    if (!PhEngine::instance().initialize()) {
       FAIL() << "Failed to initialize PhantomEngine";
     }
     registerPythonBindingProbe();
   }
 
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    scriptingServer =
-        PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    scriptingServer = PhEngine::instance().findSubsystem<PhScriptingServer>();
     if (!scriptingServer || !scriptingServer->hasLanguage("python")) {
       FAIL() << "Python not available";
     }
@@ -427,7 +426,7 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
     // a class, and the method simply never runs.
     for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(base)) {
       const std::string method =
-          PhScriptNaming::snakeCase(hook.signature.getName());
+          PhScriptNaming::snakeCase(hook.signature.name());
       EXPECT_NE(code.find("def " + method + "("), std::string::npos)
           << base << " is missing " << method << ":\n"
           << code;
@@ -442,12 +441,12 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
       // And annotated, down to the return type: an unannotated parameter is
       // reported too (reportMissingParameterType), and the annotations have to
       // be the ones the stubs use or the checker reports the mismatch instead.
-      for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
-        if (parameter.getName().empty())
+      for (const PhParameterInfo &parameter : hook.signature.parameters()) {
+        if (parameter.name().empty())
           continue;
         const std::string annotated =
-            PhScriptNaming::snakeCase(parameter.getName()) + ": " +
-            PhScriptStubGenerator::pythonAnnotation(parameter.getType());
+            PhScriptNaming::snakeCase(parameter.name()) + ": " +
+            PhScriptStubGenerator::pythonAnnotation(parameter.type());
         EXPECT_NE(code.find(annotated), std::string::npos)
             << base << " does not annotate " << annotated << ":\n"
             << code;
@@ -536,7 +535,7 @@ TEST_F(PhantomPythonTest, AnAnnotationTurnsLiteralsIntoAnEngineValue) {
     EXPECT_NE(property, nullptr) << name << " was not described";
     if (!property || !property->type)
       return 0.0;
-    void *value = property->defaultValue.getObjectRef().get();
+    void *value = property->defaultValue.objectRef().get();
     return value ? property->type->getPropertyValue(value, member).toDouble()
                  : 0.0;
   };
@@ -566,7 +565,7 @@ TEST_F(PhantomPythonTest, AnAnnotationTurnsLiteralsIntoAnEngineValue) {
   ASSERT_NE(instance, nullptr);
   const PhVariant live = instance->get("vec2");
   ASSERT_TRUE(live.isValid());
-  EXPECT_EQ(PhTypeRegistry::getType(&live.getTypeInfo()),
+  EXPECT_EQ(PhTypeRegistry::getType(&live.typeInfo()),
             PhTypeRegistry::getTypeByName("Vector2f"))
       << "the script was left holding the literal";
 
@@ -731,7 +730,7 @@ TEST_F(PhantomPythonTest, ANoneAnnotatedWithAnEngineTypeIsAReference) {
   const PhPropertyInfo *object = type->getProperty("obj");
   ASSERT_NE(object, nullptr) << "the reference was not described";
   EXPECT_EQ(object->getMetadata("ref").toString(), "object");
-  EXPECT_EQ(object->getType(), PhTypeRegistry::getType<std::string>());
+  EXPECT_EQ(object->type(), PhTypeRegistry::getType<std::string>());
 
   // A resource is a reference the engine already has a form for: the resource
   // itself, picked from the assets.
@@ -777,7 +776,7 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
 
   const PhPropertyInfo *marks = type->getProperty("marks");
   ASSERT_NE(marks, nullptr) << "the list was not described";
-  EXPECT_TRUE(marks->getType()->isContainer());
+  EXPECT_TRUE(marks->type()->isContainer());
   EXPECT_EQ(marks->getMetadata("elementType").toString(), "double");
 
   // The declared values are there, and a list of engine values holds the
@@ -790,7 +789,7 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
   ASSERT_EQ(points->size(), 1u);
   PhTypeInfo *vector = PhTypeRegistry::getTypeByName("Vector2f");
   ASSERT_NE(vector, nullptr);
-  void *first = points->front().getObjectRef().get();
+  void *first = points->front().objectRef().get();
   ASSERT_NE(first, nullptr);
   EXPECT_DOUBLE_EQ(vector->getPropertyValue(first, "y").toDouble(), 2.0);
 
@@ -802,7 +801,7 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
   ASSERT_NE(constructed, nullptr);
   ASSERT_EQ(constructed->size(), 2u) << "a constructed element was dropped";
   EXPECT_DOUBLE_EQ(
-      vector->getPropertyValue(constructed->front().getObjectRef().get(), "x")
+      vector->getPropertyValue(constructed->front().objectRef().get(), "x")
           .toDouble(),
       3.0);
 
@@ -845,8 +844,7 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
 // And it starts with a copy: the default belongs to the class, and the panel
 // edits a container in place.
 TEST_F(PhantomPythonTest, DeclaredContainersReachEveryComponentSeparately) {
-  auto *resourceServer =
-      PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *resourceServer = PhEngine::instance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resourceServer, nullptr);
 
   // Asset-backed, because that is the only kind another object can be given:
@@ -869,8 +867,8 @@ TEST_F(PhantomPythonTest, DeclaredContainersReachEveryComponentSeparately) {
 
   PhVariant first = type->create();
   PhVariant second = type->create();
-  auto *one = static_cast<PhObject *>(first.getObjectRef().get());
-  auto *other = static_cast<PhObject *>(second.getObjectRef().get());
+  auto *one = static_cast<PhObject *>(first.objectRef().get());
+  auto *other = static_cast<PhObject *>(second.objectRef().get());
   ASSERT_NE(one, nullptr);
   ASSERT_NE(other, nullptr);
 
@@ -954,7 +952,7 @@ TEST_F(PhantomPythonTest, ExportedMembersCarryEditorHints) {
 // Both languages are configured the same way, and neither leaves a field behind
 // in a build that cannot run it.
 TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
-  auto *settings = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+  auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>();
   ASSERT_NE(settings, nullptr);
 
   PhTypeInfo *type = PhTypeRegistry::getTypeByName("PythonEditorSettings");
@@ -973,12 +971,12 @@ TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
   // language: a server named there could never be contributed by a plugin.
   PhTypeInfo *shared = PhTypeRegistry::getTypeByName("ScriptEditorSettings");
   if (shared)
-    for (size_t i = 0; i < shared->getPropertyCount(); ++i)
+    for (size_t i = 0; i < shared->propertyCount(); ++i)
       EXPECT_TRUE(shared->getPropertyAt(i)
                       ->metaString(PhMeta::ScriptLanguageServer)
                       .empty())
           << "a language server is still declared outside its plugin: "
-          << shared->getPropertyAt(i)->getName();
+          << shared->getPropertyAt(i)->name();
 }
 
 // Which Python runs is this machine's to say, and the runtime obeys it too.
@@ -993,7 +991,7 @@ TEST_F(PhantomPythonTest, WhichPythonRunsIsAUserSettingTheRuntimeObeys) {
 // Left unset, scripts run in the Python the plugin carries -- not one that
 // happens to be installed -- standard library and compiled modules included.
 TEST_F(PhantomPythonTest, ScriptsRunInThePythonThePluginCarries) {
-  auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>();
+  auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
   ASSERT_NE(plugins, nullptr);
   const std::filesystem::path carried =
       PhFilePath::resolve(plugins->bundleDir("Python")) / "runtime" /
@@ -1020,13 +1018,12 @@ TEST_F(PhantomPythonTest, ScriptsRunInThePythonThePluginCarries) {
 // export picks them up.
 TEST_F(PhantomPythonTest, AProjectsPackagesAreInstalledIntoTheProject) {
   namespace fs = std::filesystem;
-  auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>();
+  auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
   ASSERT_NE(plugins, nullptr);
   if (!fs::is_directory(PhFilePath::resolve(plugins->bundleDir("Python")) /
                         "runtime" / PhPluginManifest::platformTag()))
     GTEST_SKIP() << "this build carries no Python, so no pip to run";
-  auto &packages =
-      PhEngine::getInstance().getSubsystem<PhScriptPackageServer>();
+  auto &packages = PhEngine::instance().getSubsystem<PhScriptPackageServer>();
   const auto languages = packages.languages();
   ASSERT_NE(std::ranges::find(languages, "python"), languages.end());
 
@@ -1067,7 +1064,7 @@ with zipfile.ZipFile(wheel, "w") as z:
   ASSERT_TRUE(made.success) << made.error << made.diagnostic;
 
   // Listed with the file as its source: nothing asks an index.
-  auto &settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto &settings = PhEngine::instance().getSubsystem<PhSettingsServer>();
   ASSERT_TRUE(settings.setValue(
       PhTypeRegistry::getTypeByName("PythonPackageSettings"), "packages",
       PhVariant(std::make_shared<std::vector<PhScriptPackage>>(
@@ -1121,14 +1118,13 @@ with zipfile.ZipFile(wheel, "w") as z:
 // only, and the lock, which is committed, never holds it.
 TEST_F(PhantomPythonTest, PackagesComeFromAnIndexThatTakesASecret) {
   namespace fs = std::filesystem;
-  auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>();
+  auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
   ASSERT_NE(plugins, nullptr);
   if (!fs::is_directory(PhFilePath::resolve(plugins->bundleDir("Python")) /
                         "runtime" / PhPluginManifest::platformTag()))
     GTEST_SKIP() << "this build carries no Python, so no pip to run";
-  auto &packages =
-      PhEngine::getInstance().getSubsystem<PhScriptPackageServer>();
-  auto &settings = PhEngine::getInstance().getSubsystem<PhSettingsServer>();
+  auto &packages = PhEngine::instance().getSubsystem<PhScriptPackageServer>();
+  auto &settings = PhEngine::instance().getSubsystem<PhSettingsServer>();
 
   const fs::path project =
       fs::temp_directory_path() / "PhantomPythonCompanyIndexTest";
@@ -1342,7 +1338,7 @@ TEST_F(PhantomPythonTest, AnUnfinishedLineIsShownWhenTheCallReturns) {
 // gone -- falsy, and ReferenceError on use -- instead of reaching freed memory.
 TEST_F(PhantomPythonTest, AKeptObjectThatWasDestroyedSaysSo) {
   PhScene3d scene;
-  PhNode3d *node = scene.getRootNode()->createChild("Target");
+  PhNode3d *node = scene.rootNode()->createChild("Target");
 
   PhScriptContext context;
   context.setValue("node", PhVariant(static_cast<PhObject *>(node)));
@@ -1356,7 +1352,7 @@ assert builtins._phantom_kept.name == "Target"
                                             "python", context);
   ASSERT_TRUE(kept.success) << kept.diagnostic;
 
-  scene.getRootNode()->takeChild(node);
+  scene.rootNode()->takeChild(node);
 
   PhScriptResult gone = scriptingServer->runString(R"PY(
 import builtins
@@ -1369,7 +1365,7 @@ try:
 except ReferenceError as error:
     assert "destroyed" in str(error), str(error)
 try:
-    kept.get_child_count()
+    kept.find_child("Child")
     raise AssertionError("calling on a destroyed object did not raise")
 except ReferenceError:
     pass
@@ -1834,14 +1830,14 @@ assert scripting.get_language_for_extension(".py") == "python"
 assert scripting.get_language_for_extension("PYW") == "python"
 assert scripting.get_language_for_path("/tmp/example.py") == "python"
 assert scripting.get_language_for_extension(".missing") == ""
-infos = scripting.get_registered_language_infos()
+infos = scripting.registered_language_infos()
 python_info = next(info for info in infos if info.name == "python")
 assert python_info.extension == ".py"
 
 methods = {m["name"]: m for m in PhantomEngine.describe_object(scripting)["methods"]}
 assert "get_language_for_extension" in methods
 assert "get_language_for_path" in methods
-assert "get_registered_language_infos" in methods
+assert "registered_language_infos" in methods
 info_desc = PhantomEngine.describe_type("ScriptLanguageInfo")
 info_properties = {p["name"] for p in info_desc["properties"]}
 assert {"name", "extension"}.issubset(info_properties)
@@ -1893,8 +1889,7 @@ assert type(also).__name__ == "PhMeshComponent3d", type(also).__name__
 }
 
 TEST_F(PhantomPythonTest, EngineGetsSubsystemByTypeName) {
-  auto *resourceServer =
-      PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *resourceServer = PhEngine::instance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resourceServer, nullptr);
 
   const std::string resourceId = "python-subsystem-script-resource";
@@ -1908,14 +1903,14 @@ TEST_F(PhantomPythonTest, EngineGetsSubsystemByTypeName) {
 import PhantomEngine
 
 engine = PhantomEngine.PhEngine()
-subsystems = engine.get_subsystem_type_names()
+subsystems = engine.subsystem_type_names()
 assert "ResourceServer" in subsystems
 assert "AssetServer" in subsystems
 for subsystem_name in subsystems:
     assert engine.get_subsystem(subsystem_name) is not None
 assert engine.get_subsystem("__MissingSubsystem") is None
 
-config = engine.get_config()
+config = engine.config()
 assert config.gpu in (PhantomEngine.Core.PhEngineGpu.Required,
                       PhantomEngine.Core.PhEngineGpu.Optional,
                       PhantomEngine.Core.PhEngineGpu.Off)
@@ -1956,7 +1951,7 @@ _phantom_cleanup(
 }
 
 TEST_F(PhantomPythonTest, AssetServerSnapshotsArePythonAccessible) {
-  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assetServer = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assetServer, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -2025,9 +2020,8 @@ _phantom_cleanup(
 
 TEST_F(PhantomPythonTest,
        AssetServerCanOpenAndPersistScriptResourceFromPython) {
-  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-  auto *resourceServer =
-      PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *assetServer = PhEngine::instance().findSubsystem<PhAssetServer>();
+  auto *resourceServer = PhEngine::instance().findSubsystem<PhResourceServer>();
   ASSERT_NE(assetServer, nullptr);
   ASSERT_NE(resourceServer, nullptr);
 
@@ -2157,8 +2151,7 @@ raise RuntimeError('boom')
 }
 
 TEST_F(PhantomPythonTest, ConsoleSessionRunsPython) {
-  auto *consoleServer =
-      PhEngine::getInstance().findSubsystem<PhConsoleServer>();
+  auto *consoleServer = PhEngine::instance().findSubsystem<PhConsoleServer>();
   ASSERT_NE(consoleServer, nullptr);
 
   const std::string sessionId = "phantom-python-console-test";
@@ -2250,8 +2243,7 @@ except NameError:
 }
 
 TEST_F(PhantomPythonTest, ConsoleSessionAutoImportsPhEnginePrelude) {
-  auto *consoleServer =
-      PhEngine::getInstance().findSubsystem<PhConsoleServer>();
+  auto *consoleServer = PhEngine::instance().findSubsystem<PhConsoleServer>();
   ASSERT_NE(consoleServer, nullptr);
 
   const std::string sessionId = "phantom-python-console-prelude-test";
@@ -2284,8 +2276,7 @@ TEST_F(PhantomPythonTest, ConsoleSessionAutoImportsPhEnginePrelude) {
 }
 
 TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
-  auto *consoleServer =
-      PhEngine::getInstance().findSubsystem<PhConsoleServer>();
+  auto *consoleServer = PhEngine::instance().findSubsystem<PhConsoleServer>();
   ASSERT_NE(consoleServer, nullptr);
 
   const std::string sessionId = "phantom-python-completion-test";
@@ -2779,8 +2770,8 @@ assert any(obj.id == script.id for obj in scene.collect_objects())
 scene.set_render_target_size(640, 480)
 assert scene.render_target_width == 640
 assert scene.render_target_height == 480
-assert scene.get_render_target_width() == 640
-assert scene.get_render_target_height() == 480
+assert scene.render_target_width == 640
+assert scene.render_target_height == 480
 assert scene.resolved_fps > 0
 
 scene.load()
@@ -2911,7 +2902,7 @@ assert any(item["typeName"] == "SpriteLayerComponent" for item in catalog2d), ca
 assert sceneComposite.describe_component_type("__missing_component__") == {}
 
 scene3d = PhantomEngine.Scene3d.PhScene3d()
-names3d = scene3d.get_component_type_names()
+names3d = scene3d.component_type_names
 assert "Component3d" in names3d, names3d
 assert names3d == sorted(names3d), names3d
 script3d = scene3d.describe_component_type("Component3d")
@@ -2923,7 +2914,7 @@ assert script3d["constructible"] is True, script3d
 # value that every object has rather than five fields on a class made to hold
 # them. What is left here is the component\'s own.
 assert any(prop["name"] == "node" for prop in script3d["properties"]), script3d
-catalog3d = scene3d.get_component_type_catalog()
+catalog3d = scene3d.component_type_catalog
 assert any(item["typeName"] == "Component3d" for item in catalog3d), catalog3d
 assert scene3d.describe_component_type("__missing_component__") == {}
 )PY",
@@ -3051,7 +3042,7 @@ assert scene.graph.get_output_value(source, "missing") is None
 // a string of code could do and the class-based one could not: a script that
 // takes a moment has to keep the graph ticking while it does.
 TEST_F(PhantomPythonTest, AScriptCanDoItsWorkOffTheGraphThread) {
-  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assetServer = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assetServer, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -3095,7 +3086,7 @@ class Slow(PhAsyncGraphNode):
 )PY");
 
   PhScriptModuleSource source;
-  source.id = "asset:" + script->getId();
+  source.id = "asset:" + script->id();
   source.code = script->text();
   const PhScriptModuleResult loaded =
       scriptingServer->loadModule("python", source);
@@ -3141,7 +3132,7 @@ scene.unload()
 // else when it is done. Without trigger() the outgoing pin was decoration --
 // declared, drawn, and impossible to fire from the language that declared it.
 TEST_F(PhantomPythonTest, AScriptNodeWaitsForAPulseAndSendsOneOn) {
-  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assetServer = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assetServer, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -3177,7 +3168,7 @@ class Relay(PhGraphNode):
 )PY");
 
   PhScriptModuleSource source;
-  source.id = "asset:" + script->getId();
+  source.id = "asset:" + script->id();
   source.code = script->text();
   const PhScriptModuleResult loaded =
       scriptingServer->loadModule("python", source);
@@ -3224,7 +3215,7 @@ scene.unload()
 }
 
 TEST_F(PhantomPythonTest, AScriptClassIsANodeKindTheGraphRuns) {
-  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assetServer = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assetServer, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -3259,7 +3250,7 @@ class Suffix(PhGraphNode):
   PhScriptModuleSource source;
   // The asset is the module, which is what lets a node built from nothing but
   // the type name find the code again.
-  source.id = "asset:" + script->getId();
+  source.id = "asset:" + script->id();
   source.code = script->text();
   // Through the server, not the domain: this is where a described class becomes
   // a type in the registry, and so a kind the graph can build by name.
@@ -3438,7 +3429,7 @@ class Probe(PhLayerComponent):
 
   // The user's class *is* the component type, all the way through the generic
   // object API.
-  EXPECT_EQ(component.getTypeName(), "Probe");
+  EXPECT_EQ(component.typeName(), "Probe");
   EXPECT_TRUE(component.isA("Probe"));
   EXPECT_TRUE(component.isA("LayerComponent"));
 
@@ -3452,7 +3443,7 @@ class Probe(PhLayerComponent):
   // component rather than a copy of it.
   const PhVariant renamed = component.invoke("rename");
   EXPECT_EQ(renamed.toString(), "Updated By Python");
-  EXPECT_EQ(component.getName(), "Updated By Python");
+  EXPECT_EQ(component.name(), "Updated By Python");
 }
 
 // An enum the script declares becomes a reflected one, so the member gets a
@@ -3486,14 +3477,13 @@ class Calendar(PhLayerComponent):
   PhEnumInfo *declared = PhTypeRegistry::getEnumInfoByName("Season");
   ASSERT_NE(declared, nullptr)
       << "the script's enum did not reach the registry";
-  EXPECT_EQ(declared->getValues().size(), 4u);
+  EXPECT_EQ(declared->values().size(), 4u);
   EXPECT_EQ(declared->toString(3), "AUTUMN");
   EXPECT_EQ(declared->fromString("WINTER"), 4);
 
   // Which enum the member holds, said the way a native property says it. This
   // is the whole point: it is what the panel reads to build the dropdown.
-  const PhPropertyInfo *property =
-      component.getTypeInfo()->getProperty("season");
+  const PhPropertyInfo *property = component.typeInfo()->getProperty("season");
   ASSERT_NE(property, nullptr);
   EXPECT_EQ(property->getMetadata("enum").toString(), "Season");
   EXPECT_EQ(component.getProperty("season").toInt64(), 3);
@@ -3526,7 +3516,7 @@ class NodeToucher(PhLayerComponent):
                                                                "python"));
 
   node.addComponent(component);
-  ASSERT_EQ(component->getLayer(), &node);
+  ASSERT_EQ(component->layer(), &node);
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
   // Calling into a script means the script has to be running, which is what
@@ -3535,7 +3525,7 @@ class NodeToucher(PhLayerComponent):
       << component->ensureScriptHost().scriptDiagnostic();
 
   EXPECT_EQ(component->invoke("touch").toString(), "Node Updated By Python");
-  EXPECT_EQ(node.getName(), "Node Updated By Python");
+  EXPECT_EQ(node.name(), "Node Updated By Python");
 }
 
 TEST_F(PhantomPythonTest, ScriptClassLifecycleHooksRun) {
@@ -3595,7 +3585,7 @@ TEST_F(PhantomPythonTest, ABrokenScriptLeavesTheComponentUsable) {
   EXPECT_FALSE(component.reloadScript());
   EXPECT_FALSE(component.ensureScriptHost().scriptDiagnostic().empty());
   // Still a component, still in the scene, just unscripted.
-  EXPECT_EQ(component.getTypeName(), "LayerComponent");
+  EXPECT_EQ(component.typeName(), "LayerComponent");
   component.startNode();
   component.updateNode(0.1);
   component.stopNode();
@@ -3620,7 +3610,7 @@ class Walker(PhLayerComponent):
             assert value, label
 
         node = self.layer
-        check(self.get_layer().name == node.name, "self.get_layer")
+        check(self.layer.name == node.name, "self.layer")
         parent = node.parent
         children = parent.children
         components = node.components
@@ -3691,9 +3681,9 @@ class Walker(PhLayerComponent):
         check(node.tag == "snake-tag", "node set_property tag")
         PhantomEngine.set_property(node, "tag", "module-tag")
         check(node.tag == "module-tag", "module set_property tag")
-        check(parent.invoke("getChildCount") == 1, "invoke get_child_count")
+        check(parent.invoke("getChild", [0]).name == "Child", "invoke get_child")
         check(parent.invoke("findChild", ["Grandchild", True]).name == "Grandchild", "invoke find_child")
-        check(parent.call("get_child_count") == 1, "call get_child_count")
+        check(parent.call("get_child", 0).name == "Child", "call get_child")
         check(parent.call("find_child", "Grandchild", recursive=True).name == "Grandchild", "call find_child")
         check(PhantomEngine.call_method(parent, "find_child", "Grandchild", recursive=True).name == "Grandchild", "module call_method find_child")
         check(node.invoke("setProperty", ["tag", "invoke-tag"]) == True, "invoke set_property")
@@ -3716,9 +3706,8 @@ class Walker(PhLayerComponent):
             assert "missingMethod" in str(e)
         assert parent.name == "Root"
         assert parent.type_name == "Layer"
-        assert parent.get_child_count() == 1
         assert parent.child_count == 1
-        assert parent.get_children()[0].name == "Child"
+        assert parent.children[0].name == "Child"
         assert parent.get_child(0).name == "Child"
         assert parent.find_child("Child").name == "Child"
         assert parent.find_child("Grandchild") is None
@@ -3727,9 +3716,8 @@ class Walker(PhLayerComponent):
         assert len(children) == 1
         assert children[0].name == "Child"
         assert len(components) == 1
-        assert node.get_component_count() == 1
         assert node.component_count == 1
-        assert node.get_all_components()[0].name == "Hierarchy Script"
+        assert node.all_components()[0].name == "Hierarchy Script"
         assert components[0].name == "Hierarchy Script"
         assert node.get_component_shared(0).name == "Hierarchy Script"
         assert node.get_component_shared(1) is None
@@ -3796,9 +3784,8 @@ class Walker(PhLayerComponent):
 // A script asset importing another script asset. Neither is on sys.path: the
 // import goes through the domain's resolver, which reaches the asset server.
 TEST_F(PhantomPythonTest, ScriptAssetsCanImportEachOther) {
-  auto *assetServer = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-  auto *resourceServer =
-      PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *assetServer = PhEngine::instance().findSubsystem<PhAssetServer>();
+  auto *resourceServer = PhEngine::instance().findSubsystem<PhResourceServer>();
   ASSERT_NE(assetServer, nullptr);
   ASSERT_NE(resourceServer, nullptr);
 
@@ -3852,7 +3839,7 @@ class Importer(PhLayerComponent):
   // starting the object does; loading one no longer executes anything.
   ASSERT_TRUE(component.ensureScriptHost().attachScript())
       << component.ensureScriptHost().scriptDiagnostic();
-  EXPECT_EQ(component.getTypeName(), "Importer");
+  EXPECT_EQ(component.typeName(), "Importer");
 
   EXPECT_DOUBLE_EQ(component.invoke("add", {PhVariant(int64_t(10))}).toDouble(),
                    15.0);
@@ -3865,8 +3852,7 @@ class Importer(PhLayerComponent):
 // Hot reload with the real interpreter: the file changes, the class is
 // recompiled, and the object keeps the value the user had set on it.
 TEST_F(PhantomPythonTest, EditingAScriptFileReloadsItsObjects) {
-  auto *resourceServer =
-      PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *resourceServer = PhEngine::instance().findSubsystem<PhResourceServer>();
   ASSERT_NE(resourceServer, nullptr);
 
   const auto path =
@@ -3895,7 +3881,7 @@ class Reloadable(PhLayerComponent):
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
-  EXPECT_EQ(component.getTypeName(), "Reloadable");
+  EXPECT_EQ(component.typeName(), "Reloadable");
   ASSERT_TRUE(component.setProperty("speed", 12.0));
 
   write(R"PY(
@@ -4026,7 +4012,7 @@ assert source.empty is True
 // makes has to be carried there -- and must neither deadlock on the GIL nor
 // wait out a frame each.
 TEST_F(PhantomPythonTest, AScriptReachesASceneRunningOnItsOwnThread) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   auto scene = std::make_shared<PhScene3d>();
   const std::string path = "scenes/agent-script.scene";
@@ -4063,9 +4049,9 @@ TEST_F(PhantomPythonTest, AScriptReachesASceneRunningOnItsOwnThread) {
 
   std::string childId;
   runtime->runTaskSync([&](PhScene &) {
-    for (auto *each : scene->getRootNode()->getChildren())
-      if (each->getName() == "FromScript 49")
-        childId = each->getId();
+    for (auto *each : scene->rootNode()->children())
+      if (each->name() == "FromScript 49")
+        childId = each->id();
   });
   ASSERT_FALSE(childId.empty());
   EXPECT_EQ(made["value"].asString(), childId);
@@ -4108,7 +4094,7 @@ assert len(heard) == 1, heard
 // spells it: `obj.prop` and `obj['prop']` alike. The attribute once went to
 // the object from the script's own thread, racing the scene it belongs to.
 TEST_F(PhantomPythonTest, AnAttributeIsReadAndWrittenOnItsScenesThread) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   auto scene = std::make_shared<PhScene3d>();
   const std::string path = "scenes/attribute-thread.scene";
@@ -4123,9 +4109,9 @@ TEST_F(PhantomPythonTest, AnAttributeIsReadAndWrittenOnItsScenesThread) {
   ASSERT_TRUE(runtime->runTaskSync([&](PhScene &) {
     sceneThread = std::this_thread::get_id();
     auto *node =
-        scene->getRootNode()->addChild(std::make_unique<PhNode3d>("Probe"));
+        scene->rootNode()->addChild(std::make_unique<PhNode3d>("Probe"));
     auto component = std::make_shared<PhThreadProbeComponent>();
-    componentId = component->getId();
+    componentId = component->id();
     node->addComponent(component);
   }));
 
@@ -4155,7 +4141,7 @@ TEST_F(PhantomPythonTest, AnAttributeIsReadAndWrittenOnItsScenesThread) {
 // A script's write to a resource reaches its users as the property panel's
 // does: the version moves at the next update. It is not an undo step.
 TEST_F(PhantomPythonTest, AScriptsWriteToAResourceReachesItsUsers) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *resources = engine.findSubsystem<PhResourceServer>();
   ASSERT_NE(resources, nullptr);
   resources->destroy("script-written-text");
@@ -4163,7 +4149,7 @@ TEST_F(PhantomPythonTest, AScriptsWriteToAResourceReachesItsUsers) {
   ASSERT_NE(text, nullptr);
   text->load();
   engine.update();
-  const uint64_t version = text->getVersion();
+  const uint64_t version = text->version();
 
   const PhScriptResult result = scriptingServer->runString(
       "import PhantomEngine\n"
@@ -4174,6 +4160,6 @@ TEST_F(PhantomPythonTest, AScriptsWriteToAResourceReachesItsUsers) {
   ASSERT_TRUE(result.success) << result.error << result.diagnostic;
   engine.update();
   EXPECT_EQ(text->text(), "from a script");
-  EXPECT_EQ(text->getVersion(), version + 1);
+  EXPECT_EQ(text->version(), version + 1);
   resources->destroy("script-written-text");
 }

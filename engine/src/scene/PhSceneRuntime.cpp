@@ -237,7 +237,7 @@ PhCameraComponent3d *eyeCamera(RuntimeViewportRenderState &state,
     auto *anchor = findSceneObjectById<PhNode3d>(scene, request.cameraId);
     if (!anchor)
       return nullptr;
-    world = PhMatrix4f(anchor->getWorldMatrix() * request.eye.anchorFromEye);
+    world = PhMatrix4f(anchor->worldMatrix() * request.eye.anchorFromEye);
   }
   if (!state.eyeRig) {
     state.eyeRig = std::make_unique<PhNode3d>("RuntimeEye");
@@ -486,7 +486,7 @@ PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
     : _impl(std::make_unique<Impl>()) {
   _impl->scene = std::move(scene);
   if (_impl->scene)
-    if (auto *es = PhEngine::getInstance().findSubsystem<PhEventServer>())
+    if (auto *es = PhEngine::instance().findSubsystem<PhEventServer>())
       es->registerQueue(_impl->scene.get(), &_impl->eventQueue);
   _impl->commandHost->runtime = this;
   _impl->commandDispatch = std::make_shared<const PhCommandDispatch>(
@@ -512,20 +512,20 @@ PhSceneRuntime::~PhSceneRuntime() {
   setThreaded(false); // join the loop thread if running
   // Nothing runs its commands any more: they go now, with the scene, while
   // what they hold onto (the GPU, a script's interpreter) is still there.
-  if (auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>())
+  if (auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>())
     commands->forget(*_impl->commandDispatch);
   if (_impl->scene &&
-      _impl->scene->getSceneState() != PhScene::SceneState::Stopped)
+      _impl->scene->sceneState() != PhScene::SceneState::Stopped)
     _impl->scene->stop();
   if (_impl->scene)
-    if (auto *es = PhEngine::getInstance().findSubsystem<PhEventServer>())
+    if (auto *es = PhEngine::instance().findSubsystem<PhEventServer>())
       es->unregisterQueue(_impl->scene.get(), &_impl->eventQueue);
   // Its cameras can no longer be drawn, so they are no longer offered, and
   // nothing waits for it any more.
   if (_impl->scene) {
-    PhCameraFeed::forgetScene(_impl->scene->getId());
-    PhPointerRoutes::forgetScene(_impl->scene->getId());
-    PhSceneBoard::forgetScene(_impl->scene->getId());
+    PhCameraFeed::forgetScene(_impl->scene->id());
+    PhPointerRoutes::forgetScene(_impl->scene->id());
+    PhSceneBoard::forgetScene(_impl->scene->id());
   }
 }
 
@@ -660,7 +660,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     return;
   }
 
-  const auto worlds = scene3d->getPhysicsWorlds();
+  const auto worlds = scene3d->physicsWorlds();
   if (worlds.empty()) {
     _impl->scene->step(fixedDt);
     _impl->physicsWorlds.clear();
@@ -669,7 +669,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
   }
 
   // No providers at all (no engine): the scene steps without physics.
-  if (!PhEngine::getInstance().findSubsystem<PhProviderServer>()) {
+  if (!PhEngine::instance().findSubsystem<PhProviderServer>()) {
     _impl->scene->step(fixedDt);
     return;
   }
@@ -679,7 +679,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
   // solve finishes before the world it uses is torn down -- here and on stop.)
   std::unordered_set<std::string> live;
   for (const auto *world : worlds)
-    live.insert(world->getId());
+    live.insert(world->id());
   std::erase_if(_impl->physicsWorlds, [&live](const auto &entry) {
     return !live.contains(entry.first);
   });
@@ -705,7 +705,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
         for (const auto &body : writeBack.bodies) {
           auto *node =
               dynamic_cast<PhNode3d *>(scene3d->findObjectById(body.nodeId));
-          const std::string name = node ? node->getName() : body.nodeId;
+          const std::string name = node ? node->name() : body.nodeId;
           if (*want == "*" || name.find(*want) != std::string::npos) {
             const auto &p = body.worldTransform.position();
             const auto &v = body.linearVelocity;
@@ -782,15 +782,15 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
   _impl->scene->step(fixedDt);
 
   for (const auto *world : worlds) {
-    const std::string requested = world->getProviderName();
+    const std::string requested = world->providerName();
     const auto provider = phPhysicsProvider(requested);
     if (!provider) {
       // Named backends come from plugins, so a scene can outlive the plugin
       // that ran it. Say so once instead of silently not simulating.
-      if (_impl->warnedPhysics.insert(world->getId()).second)
+      if (_impl->warnedPhysics.insert(world->id()).second)
         PH_LOG_WARN("PhSceneRuntime: physics world '{}' asks for backend '{}', "
                     "which is not registered -- it will not simulate",
-                    world->getName(), requested);
+                    world->name(), requested);
       continue;
     }
 
@@ -800,8 +800,8 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     const bool profile = PhEnvironment::get("PH_DEBUG_PHYSPERF").has_value();
     const uint64_t snapshotStart = profile ? SDL_GetPerformanceCounter() : 0;
     PhPhysicsSceneSnapshot snapshot = scene3d->buildPhysicsSnapshot(world);
-    dropUnsupported(snapshot, provider->capabilities(), world->getId(),
-                    world->getName(), backendName);
+    dropUnsupported(snapshot, provider->capabilities(), world->id(),
+                    world->name(), backendName);
     const double snapshotMs =
         profile ? 1000.0 *
                       static_cast<double>(SDL_GetPerformanceCounter() -
@@ -809,7 +809,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
                       static_cast<double>(SDL_GetPerformanceFrequency())
                 : 0.0;
 
-    auto &state = _impl->physicsWorlds[world->getId()];
+    auto &state = _impl->physicsWorlds[world->id()];
 
     // Every pending solve was collected above, so replacing a backend cannot
     // race its old world.
@@ -828,7 +828,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     const int substeps = std::max(1, snapshot.world.substeps);
     const double subDt = fixedDt / static_cast<double>(substeps);
     auto *w = state.world.get();
-    const std::string worldName = world->getName();
+    const std::string worldName = world->name();
     auto payload = [w, snap = std::move(snapshot), substeps, subDt, fixedDt,
                     profile, snapshotMs, worldName]() {
       PhThread::setCurrentThreadPriority(PhThread::Priority::Low);
@@ -895,12 +895,12 @@ void PhSceneRuntime::applyControl(Control control) {
   switch (control) {
   case Control::Start:
     // Only a cold start defines the baseline; resuming from pause keeps it.
-    if (_impl->scene->getSceneState() == PhScene::SceneState::Stopped)
+    if (_impl->scene->sceneState() == PhScene::SceneState::Stopped)
       capturePlayBaseline();
     _impl->scene->start();
     break;
   case Control::Stop:
-    if (_impl->scene->getSceneState() != PhScene::SceneState::Stopped)
+    if (_impl->scene->sceneState() != PhScene::SceneState::Stopped)
       _impl->scene->stop();
     restorePlayBaseline();
     // Solver state was built from the played scene; the next start rebuilds it
@@ -973,11 +973,11 @@ bool PhSceneRuntime::isThreaded() const {
   return _impl->threaded.load(std::memory_order_acquire);
 }
 
-float PhSceneRuntime::getCurrentFPS() const {
+float PhSceneRuntime::currentFPS() const {
   return _impl->currentFPS.load(std::memory_order_acquire);
 }
 
-PhFrameRatio PhSceneRuntime::getTargetFrameRatio() const {
+PhFrameRatio PhSceneRuntime::targetFrameRatio() const {
   // Published by the runtime thread rather than read from the scene here: the
   // rate belongs to the scene, and scene objects are only touched on the thread
   // that owns them.
@@ -988,8 +988,8 @@ PhFrameRatio PhSceneRuntime::getTargetFrameRatio() const {
   return ratio;
 }
 
-float PhSceneRuntime::getTargetFPS() const {
-  return static_cast<float>(getTargetFrameRatio().toFps());
+float PhSceneRuntime::targetFPS() const {
+  return static_cast<float>(targetFrameRatio().toFps());
 }
 
 void PhSceneRuntime::loopThread(std::stop_token stopToken) {
@@ -1071,7 +1071,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
     stepRuntime(frameTime);
     // What the step left for the main thread -- pictures for the outputs it
     // presents, the board's dependencies -- is taken now, not at its next look.
-    PhEngine::getInstance().wake();
+    PhEngine::instance().wake();
 
     // Pace the update thread to the target rate. Work in performance-counter
     // ticks and wait precisely: SDL_Delay(ms) truncates to whole milliseconds
@@ -1230,7 +1230,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     _impl->scene->onSceneEvent(event);
 
   const bool running =
-      _impl->scene->getSceneState() == PhScene::SceneState::Running;
+      _impl->scene->sceneState() == PhScene::SceneState::Running;
 
   // A static, idle scene need not re-render: only redraw when it is animating
   // (running), holds live streaming content (video/webcam), or something may
@@ -1314,7 +1314,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
                     return request.enabled &&
                            (!request.canvasId.empty() || request.eye.enabled);
                   }) ||
-      PhSceneBoard::feedsOutput(_impl->scene->getId());
+      PhSceneBoard::feedsOutput(_impl->scene->id());
 
   // Before anything is taken from another scene's pictures: let those scenes
   // finish their step of this moment first (see PhSceneBoard).
@@ -1382,8 +1382,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
             dynamic_cast<PhSceneComposite *>(_impl->scene.get());
         sceneComposite && sceneComposite->hasCanvasTargets()) {
       std::lock_guard gpuLock(gpuRenderMutex());
-      if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>())
-        if (auto *device = gs->getDevice())
+      if (auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>())
+        if (auto *device = gs->device())
           if (auto cb = device->acquireCommandBuffer()) {
             sceneComposite->renderCanvasTargets(
                 *cb, sceneMaybeDirty || !_impl->canvasTargetsDrawn);
@@ -1401,8 +1401,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       const bool owed = sceneMaybeDirty || !_impl->offscreenCamerasDrawn ||
                         _impl->scene->offscreenTargetsStale();
       if (owed && _impl->scene->claimOffscreenFrame())
-        if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>())
-          if (auto *device = gs->getDevice())
+        if (auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>())
+          if (auto *device = gs->device())
             if (auto cb = device->acquireCommandBuffer()) {
               _impl->scene->renderOffscreenCameras(*cb);
               cb->submit(/*waitForIdle=*/false);
@@ -1412,7 +1412,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
     // Everything another scene can take from this step is submitted: a scene
     // waiting to draw with it can go now.
-    PhSceneBoard::stepped(_impl->scene->getId());
+    PhSceneBoard::stepped(_impl->scene->id());
   };
 
   // ⚠️ And the editor's views of a scene whose pictures go out wait for the
@@ -1656,8 +1656,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       // and nothing is read back.
       if (!canvasOutput) {
         SharedTarget shared = SharedTarget::None;
-        if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>())
-          if (auto *device = gs->getDevice())
+        if (auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>())
+          if (auto *device = gs->device())
             shared = acquireSharedTarget(state, request, *device, sharedTarget);
         if (shared == SharedTarget::Busy) {
           // The view has not taken what it was given yet. Not an attempt.
@@ -1681,14 +1681,14 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           // else may be asking for them -- a projector does not need a
           // viewport open. Free when one is: the epoch guard makes the repeat
           // a no-op.
-          if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>())
-            if (auto *device = gs->getDevice())
+          if (auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>())
+            if (auto *device = gs->device())
               if (auto cb = device->acquireCommandBuffer()) {
                 sceneComposite->renderCanvases(*cb);
                 cb->submit(/*waitForIdle=*/false);
               }
-          for (auto *node : sceneComposite->getCanvases()) {
-            if (node->getId() != request.canvasId)
+          for (auto *node : sceneComposite->canvases()) {
+            if (node->id() != request.canvasId)
               continue;
             if (auto *canvas = node->getComponent<PhCanvasLayerComponent>())
               canvasGpuTexture =
@@ -1703,8 +1703,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
               selectedNodes.push_back(node);
 
           state.rendererComposite.setSize(request.width, request.height);
-          state.rendererComposite.setClearColor(
-              sceneComposite->getClearColor());
+          state.rendererComposite.setClearColor(sceneComposite->clearColor());
           state.rendererComposite.setPipelinedReadback(pipelineReadback);
           if (state.rendererComposite.render(*sceneComposite, selectedNodes)) {
             rendered = true;
@@ -1850,8 +1849,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
   // Where this step's GPU work ends: an empty submission, queued behind all of
   // it, for the next steps to wait on (above).
-  if (auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>())
-    if (auto *device = gs->getDevice())
+  if (auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>())
+    if (auto *device = gs->device())
       if (auto cb = device->acquireCommandBuffer())
         if (auto fence = cb->submitAndAcquireFence())
           _impl->stepFences.push_back(std::move(fence));
@@ -1896,7 +1895,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
 std::shared_ptr<PhDisplayClock>
 PhSceneRuntime::displayPacing(float fps, int &refreshes) const {
-  auto clock = PhSceneBoard::displayClockOf(_impl->scene->getId());
+  auto clock = PhSceneBoard::displayClockOf(_impl->scene->id());
   if (!clock || !clock->locked())
     return nullptr;
   // A step of one refresh, or of a few: 30fps on a 60Hz display steps on every
@@ -1914,7 +1913,7 @@ PhSceneRuntime::displayPacing(float fps, int &refreshes) const {
 }
 
 std::string PhSceneRuntime::pacingSource(float fps) const {
-  for (const auto &upstream : PhSceneBoard::upstreamsOf(_impl->scene->getId()))
+  for (const auto &upstream : PhSceneBoard::upstreamsOf(_impl->scene->id()))
     if (upstream.policy == PhSceneSyncPolicy::Wait &&
         std::abs(PhSceneBoard::targetFps(upstream.upstreamSceneId) - fps) <
             0.01f)
@@ -1976,7 +1975,7 @@ void PhSceneRuntime::followSource(const std::string &source, float fps) {
 }
 
 void PhSceneRuntime::waitForSources() {
-  const std::string sceneId = _impl->scene->getId();
+  const std::string sceneId = _impl->scene->id();
   const auto upstreams = PhSceneBoard::upstreamsOf(sceneId);
   const float fps = _impl->scene->resolvedFps();
   const int64_t periodNs =
@@ -2318,9 +2317,9 @@ PhSceneLifecycleSnapshot PhSceneRuntime::lifecycleSnapshot() const {
 void PhSceneRuntime::refreshLifecycleSnapshot() {
   PhSceneLifecycleSnapshot snapshot;
   if (_impl->scene) {
-    snapshot.sceneId = _impl->scene->getId();
-    snapshot.sceneType = _impl->scene->getSceneType();
-    snapshot.sceneState = _impl->scene->getSceneState();
+    snapshot.sceneId = _impl->scene->id();
+    snapshot.sceneType = _impl->scene->sceneType();
+    snapshot.sceneState = _impl->scene->sceneState();
     snapshot.loaded = _impl->scene->isLoaded();
     snapshot.autoStart = _impl->scene->autoStart();
     snapshot.plays = _impl->scene->plays();
@@ -2405,15 +2404,14 @@ void PhSceneRuntime::publishObjectDirectory() {
 
   // The scene's cameras, for layers in other scenes to choose from (see
   // PhCameraFeed::publishCameras for why they are not read from here).
-  PhCameraFeed::publishCameras(_impl->scene->getId(),
+  PhCameraFeed::publishCameras(_impl->scene->id(),
                                _impl->scene->feedCameras(*directory));
 
   // What every scene's dependencies are worked out from (PhSceneBoard).
-  PhSceneBoard::publishScene({_impl->scene->getId(), _impl->scene->getName(),
-                              _impl->scene->getSceneType(),
-                              _impl->scene->resolvedFps(),
-                              _impl->scene->waitForSources(),
-                              _impl->scene->followDisplay(), directory});
+  PhSceneBoard::publishScene(
+      {_impl->scene->id(), _impl->scene->name(), _impl->scene->sceneType(),
+       _impl->scene->resolvedFps(), _impl->scene->waitForSources(),
+       _impl->scene->followDisplay(), directory});
 
   std::lock_guard lock(_impl->objectDirectoryMutex);
   _impl->latestObjectDirectory = std::move(directory);

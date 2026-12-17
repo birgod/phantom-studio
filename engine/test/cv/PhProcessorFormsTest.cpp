@@ -34,21 +34,21 @@ std::vector<std::string> disagreements(const Pair &pair, size_t &compared) {
   }
   PhVariant node = nodeType->create();
   PhVariant asset = assetType->create();
-  void *nodeObject = node.getObjectRef().get();
-  void *assetObject = asset.getObjectRef().get();
-  for (const PhPropertyInfo &setting : assetType->getProperties()) {
+  void *nodeObject = node.objectRef().get();
+  void *assetObject = asset.objectRef().get();
+  for (const PhPropertyInfo &setting : assetType->properties()) {
     if (setting.isReadOnly() || setting.hasMetadata(PhMeta::RefType) ||
         setting.hasMetadata(PhMeta::RefElement) ||
         setting.metaBool(PhMeta::Transient))
       continue;
-    PhPropertyInfo *other = nodeType->getProperty(setting.getName());
-    if (!other || other->isReadOnly() || other->getType() != setting.getType())
+    PhPropertyInfo *other = nodeType->getProperty(setting.name());
+    if (!other || other->isReadOnly() || other->type() != setting.type())
       continue;
     ++compared;
     const std::string mine = setting.getValue(assetObject).toString();
     const std::string theirs = other->getValue(nodeObject).toString();
     if (mine != theirs)
-      found.push_back(setting.getName() + ": " + pair.asset + " starts at " +
+      found.push_back(setting.name() + ": " + pair.asset + " starts at " +
                       mine + ", " + pair.node + " at " + theirs);
   }
   return found;
@@ -57,7 +57,7 @@ std::vector<std::string> disagreements(const Pair &pair, size_t &compared) {
 } // namespace
 
 TEST(PhProcessorForms, ANodeAndItsAssetStartTheSame) {
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
+  ASSERT_TRUE(PhEngine::instance().initialize());
   const Pair pairs[] = {
       {"MattingNode", "MattingResource"},
       {"OpticalFlowNode", "OpticalFlowResource"},
@@ -70,5 +70,5 @@ TEST(PhProcessorForms, ANodeAndItsAssetStartTheSame) {
       ADD_FAILURE() << line;
   // Each pair has settings in common; comparing none would pass vacuously.
   EXPECT_GE(compared, 10u);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

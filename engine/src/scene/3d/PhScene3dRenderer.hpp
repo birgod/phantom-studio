@@ -37,7 +37,7 @@ public:
   // one viewport can be a wireframe while another shows the same scene fully
   // shaded.
   void setShadingMode(PhShadingMode mode);
-  PhShadingMode getShadingMode() const;
+  PhShadingMode shadingMode() const;
 
   // Exposure / tone mapping / FXAA applied between the HDR scene pass and the
   // overlays. Held here rather than on the scene: two viewports onto one scene

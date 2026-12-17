@@ -21,7 +21,7 @@ namespace {
 
 // The window system's events, through the engine (its input server reads them).
 void pumpEvents() {
-  if (auto *input = PhEngine::getInstance().findSubsystem<PhInputServer>())
+  if (auto *input = PhEngine::instance().findSubsystem<PhInputServer>())
     input->update();
 }
 
@@ -32,12 +32,12 @@ void pumpEvents() {
 // couple of seconds. Disabled by default (needs a display); run with:
 //   ./PhWindowOutputTest --gtest_also_run_disabled_tests
 TEST(PhWindowOutputTest, DISABLED_PresentsClearColor) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
-  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gpu, nullptr);
-  auto *device = gpu->getDevice();
+  auto *device = gpu->device();
   ASSERT_NE(device, nullptr);
 
   PhWindow window(640, 360, "Phantom Output (P1)", false);
@@ -72,7 +72,7 @@ TEST(PhWindowOutputTest, DISABLED_PresentsClearColor) {
 
   device->releaseWindow(window.nativeWindow());
   window.destroy();
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // Manual check that a window's display clock is that display's: opens a real
@@ -81,7 +81,7 @@ TEST(PhWindowOutputTest, DISABLED_PresentsClearColor) {
 // with more than one. Disabled by default (needs a display); run with:
 //   ./PhWindowOutputTest --gtest_also_run_disabled_tests
 TEST(PhWindowOutputTest, DISABLED_AWindowsClockIsItsDisplays) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
   {
@@ -115,5 +115,5 @@ TEST(PhWindowOutputTest, DISABLED_AWindowsClockIsItsDisplays) {
               display->refreshRate * 0.01);
     window.destroy();
   }
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

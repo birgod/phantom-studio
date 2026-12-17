@@ -141,12 +141,10 @@ public:
 class PhPlateMatchRender : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   PhSceneServer *_scenes = nullptr;
@@ -163,17 +161,17 @@ protected:
 
   void SetUp() override {
     auto *gs =
-        _ready ? PhEngine::getInstance().findSubsystem<PhGpuServer>() : nullptr;
-    if (!gs || !gs->getDevice())
+        _ready ? PhEngine::instance().findSubsystem<PhGpuServer>() : nullptr;
+    if (!gs || !gs->device())
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     ASSERT_NE(_scenes, nullptr);
 
     _studio = std::make_shared<PhScene3d>();
     _studio->setName("Studio");
     _studio->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
     auto *cameraNode =
-        _studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        _studio->rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     camera->setResolution({kWidth, kHeight});
     camera->setPerspective(60.0f, 0.1f, 100.0f);
@@ -195,7 +193,7 @@ protected:
     auto barNodeOwned = std::make_unique<PhNode3d>("Bar");
     auto *barNode = barNodeOwned.get();
     barNode->transform().setPosition(PhVector3f(0.0f, 0.0f, kBarDistance));
-    _studio->getRootNode()->addChild(std::move(barNodeOwned));
+    _studio->rootNode()->addChild(std::move(barNodeOwned));
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(bar));
     barNode->addComponent(std::move(mesh));
@@ -208,7 +206,7 @@ protected:
     _show = std::make_shared<PhSceneComposite>();
     _show->setName("Show");
     auto *canvasNode =
-        _show->getRootLayer()->addChild(std::make_unique<PhLayer>("Program"));
+        _show->rootLayer()->addChild(std::make_unique<PhLayer>("Program"));
     canvasNode->setSize({static_cast<float>(kWidth), kHeight});
     auto canvas = std::make_shared<PhCanvasLayerComponent>();
     _canvas = canvas.get();
@@ -232,7 +230,7 @@ protected:
     ASSERT_TRUE(studio()->runTaskSync(
         [&](PhScene &) { _studio->setPlate(PhRef<PhResource>(_plate)); }));
     ASSERT_TRUE(show()->runTaskSync(
-        [&](PhScene &) { _layer->setSourceCamera(_camera->getId()); }));
+        [&](PhScene &) { _layer->setSourceCamera(_camera->id()); }));
     // Nothing draws a canvas nobody asks for: this is what an output's request
     // looks like.
     PhSceneRenderRequest request;
@@ -240,7 +238,7 @@ protected:
     request.enabled = true;
     request.width = kWidth;
     request.height = kHeight;
-    request.canvasId = canvasNode->getId();
+    request.canvasId = canvasNode->id();
     show()->setRenderRequest(request);
     PhSceneBoard::refreshDependencies();
   }
@@ -270,15 +268,15 @@ protected:
   };
   Reading read() {
     Reading reading;
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    PhGpuTexture *texture = _canvas->getGpuTexture();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    PhGpuTexture *texture = _canvas->gpuTexture();
     if (!gs || !texture)
       return reading;
     PhImage image(static_cast<int>(texture->width()),
                   static_cast<int>(texture->height()), PhPixelFormat::RGBA8);
     {
       std::lock_guard lock(PhGpuServer::renderMutex());
-      auto cb = gs->getDevice()->acquireCommandBuffer();
+      auto cb = gs->device()->acquireCommandBuffer();
       if (!cb || !texture->download(*cb, image.data()))
         return reading;
     }
@@ -339,8 +337,8 @@ TEST_F(PhPlateMatchRender, TheCgOverAFrameIsTheCgForThatFrame) {
   }
   ASSERT_GT(compared, 0) << "the composite was never readable";
   EXPECT_GT(compared, 30);
-  EXPECT_EQ(_plateLayer->getShownSequence(), 40u);
-  EXPECT_EQ(_plateLayer->getSkippedFrames(), 0u);
+  EXPECT_EQ(_plateLayer->shownSequence(), 40u);
+  EXPECT_EQ(_plateLayer->skippedFrames(), 0u);
 }
 
 // Without the delay, frames are read at the wrong moment: what the comparison
@@ -415,14 +413,14 @@ TEST_F(PhPlateMatchRender, ALateSceneBringsItsFrameLateWithIt) {
   ASSERT_TRUE(after.valid);
   EXPECT_EQ(after.plate, static_cast<int>((n - 1) % kCycle));
   EXPECT_EQ(after.cg, after.plate);
-  EXPECT_EQ(_plateLayer->getSkippedFrames(), 2u);
+  EXPECT_EQ(_plateLayer->skippedFrames(), 2u);
 }
 
 // What the Plate layer is for: the same late scene, with the camera's video on
 // a plain Media Player, slides a newer frame under old CG.
 TEST_F(PhPlateMatchRender, APlainPlayerLetsThePairSlip) {
   ASSERT_TRUE(show()->runTaskSync([&](PhScene &) {
-    PhLayer *node = _plateLayer->getLayer();
+    PhLayer *node = _plateLayer->layer();
     node->removeComponent(_plateLayer);
     _plateLayer = nullptr;
     auto player = std::make_shared<PhMediaPlayerLayerComponent>();
@@ -475,7 +473,7 @@ TEST_F(PhPlateMatchRender, TheyStayTogetherUnderRealTiming) {
   const bool control = std::getenv("PHANTOM_PLATE_CONTROL") != nullptr;
   if (control)
     ASSERT_TRUE(show()->runTaskSync([&](PhScene &) {
-      PhLayer *node = _plateLayer->getLayer();
+      PhLayer *node = _plateLayer->layer();
       node->removeComponent(_plateLayer);
       _plateLayer = nullptr;
       auto player = std::make_shared<PhMediaPlayerLayerComponent>();
@@ -535,9 +533,9 @@ TEST_F(PhPlateMatchRender, TheyStayTogetherUnderRealTiming) {
     studio()->setThreaded(false);
     return;
   }
-  const std::string status = _plateLayer->getStatus().message;
-  const uint64_t shown = _plateLayer->getShownSequence();
-  const uint64_t skipped = _plateLayer->getSkippedFrames();
+  const std::string status = _plateLayer->status().message;
+  const uint64_t shown = _plateLayer->shownSequence();
+  const uint64_t skipped = _plateLayer->skippedFrames();
   show()->setThreaded(false);
   studio()->setThreaded(false);
 
@@ -568,7 +566,7 @@ TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
     auto wallOwned = std::make_unique<PhNode3d>("Wall");
     auto *wall = wallOwned.get();
     wall->transform().setPosition(PhVector3f(0.0f, 0.0f, kBarDistance + 2.0f));
-    _studio->getRootNode()->addChild(std::move(wallOwned));
+    _studio->rootNode()->addChild(std::move(wallOwned));
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(wallMesh));
     wall->addComponent(std::move(mesh));
@@ -580,7 +578,7 @@ TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
     auto *sunNode = sunNodeOwned.get();
     sunNode->transform().setRotation(PhQuaternionf(Eigen::Quaternionf(
         Eigen::AngleAxisf(kAngle, Eigen::Vector3f::UnitY()))));
-    _studio->getRootNode()->addChild(std::move(sunNodeOwned));
+    _studio->rootNode()->addChild(std::move(sunNodeOwned));
     auto sun = std::make_shared<PhLightComponent3d>();
     sun->setLightType(PhLightComponent3d::LightType::Directional);
     sun->setIntensity(kDirect);
@@ -596,13 +594,13 @@ TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
     studio()->stepOnce();
     show()->stepOnce();
   }
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  PhGpuTexture *texture = _canvas->getGpuTexture();
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  PhGpuTexture *texture = _canvas->gpuTexture();
   ASSERT_NE(texture, nullptr);
   PhImage image(kWidth, kHeight, PhPixelFormat::RGBA8);
   {
     std::lock_guard lock(PhGpuServer::renderMutex());
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     ASSERT_TRUE(texture->download(*cb, image.data()));
   }
   // The red a row shows: the frame's, and darkened in the shadow two metres

@@ -41,10 +41,10 @@ public:
   PhWebCamera &operator=(const PhWebCamera &) = delete;
 
   void setDeviceName(const std::string &name);
-  std::string getDeviceName() const;
+  std::string deviceName() const;
 
   void setFormatKey(const std::string &key);
-  std::string getFormatKey() const;
+  std::string formatKey() const;
 
   // Queries about what exists, not about this capture: neither needs a camera
   // open, and asking through an instance is what forced one to exist just to

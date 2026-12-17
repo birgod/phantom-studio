@@ -28,8 +28,8 @@ void PhTensorArgmaxNode::setSoftmax(bool enabled) {
 }
 
 void PhTensorArgmaxNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   std::shared_ptr<PhTensor> src =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhTensor>();
 

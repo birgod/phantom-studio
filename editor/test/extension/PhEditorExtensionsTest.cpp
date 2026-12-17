@@ -25,7 +25,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 // What a plugin adds to the editor: a C++ editor module of its own, QML from
@@ -51,12 +51,12 @@ protected:
     PhFilePath::setUserRoot(_root / "user");
     PhFilePath::setProjectRoot(_root);
     PhFilePath::setAssetsRoot(PhFilePath::toUtf8(_root / "assets"));
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
 
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
     fs::remove_all(_root);
   }
 
@@ -80,7 +80,7 @@ bool PhEditorExtensionsTest::_engineReady = false;
 fs::path PhEditorExtensionsTest::_root;
 
 TEST_F(PhEditorExtensionsTest, AModuleRunsWithTheEditorAndEndsBeforeItGoes) {
-  auto &editor = PhEditor::getInstance();
+  auto &editor = PhEditor::instance();
   editor.setProperty("phTestEditorModule", QVariant());
   {
     PhEditorExtensions extensions;
@@ -100,7 +100,7 @@ TEST_F(PhEditorExtensionsTest, AnotherEditorApiIsRefusedWithTheReason) {
   write(bundle() / "qml" / "Picker.qml", "import QtQuick\nItem {}\n");
   PhEditorExtensions extensions;
   extensions.loadPlugin(
-      PhEditor::getInstance(), "Test", "Test", bundle().string(),
+      PhEditor::instance(), "Test", "Test", bundle().string(),
       "api = \"0\"\nwidgets = { picker = \"qml/Picker.qml\" }\n");
   EXPECT_TRUE(extensions.widgetUrl("picker").isEmpty());
   EXPECT_NE(contribution(extensions, "extensions")["error"].toString(), "");
@@ -109,8 +109,7 @@ TEST_F(PhEditorExtensionsTest, AnotherEditorApiIsRefusedWithTheReason) {
 TEST_F(PhEditorExtensionsTest, AWidgetIsTheBundlesFileAndAMissingOneSaysSo) {
   write(bundle() / "qml" / "Picker.qml", "import QtQuick\nItem {}\n");
   PhEditorExtensions extensions;
-  extensions.loadPlugin(PhEditor::getInstance(), "Test", "Test",
-                        bundle().string(),
+  extensions.loadPlugin(PhEditor::instance(), "Test", "Test", bundle().string(),
                         "api = \"" + std::to_string(PH_EDITOR_API_EPOCH) +
                             "\"\nwidgets = { picker = \"qml/Picker.qml\", gone "
                             "= \"qml/Gone.qml\" "
@@ -141,7 +140,7 @@ public:
 
 TEST_F(PhEditorExtensionsTest, AWorkbenchIsTheBundlesQmlUnderThePluginsName) {
   write(bundle() / "qml" / "Survey.qml", "import QtQuick\nItem {}\n");
-  auto &editor = PhEditor::getInstance();
+  auto &editor = PhEditor::instance();
   RecordingHost host;
   editor.setHost(&host);
   {
@@ -189,7 +188,7 @@ PhButton {
 }
 )");
   QQmlEngine qml;
-  qml.rootContext()->setContextProperty("editor", &PhEditor::getInstance());
+  qml.rootContext()->setContextProperty("editor", &PhEditor::instance());
   qml.rootContext()->setContextProperty("theme", nullptr);
   QQmlComponent component(&qml,
                           QUrl::fromLocalFile(QString::fromStdString(
@@ -213,7 +212,7 @@ TEST_F(PhEditorExtensionsTest, AFailedCallIsUndefinedAndSaysWhy) {
   EXPECT_FALSE(bridge.error().isEmpty());
   // An answer clears it.
   EXPECT_TRUE(
-      bridge.call(QVariantMap{{"subsystem", "SceneServer"}}, "getSceneInfos")
+      bridge.call(QVariantMap{{"subsystem", "SceneServer"}}, "sceneInfos")
           .isValid());
   EXPECT_TRUE(bridge.error().isEmpty());
   // Remote callers cannot reach what the engine calls itself.
@@ -227,7 +226,7 @@ TEST_F(PhEditorExtensionsTest, TheRevisionMovesWhenTheProjectChanges) {
     GTEST_SKIP() << "engine init failed";
   PhEngineBridge bridge;
   const int before = bridge.revision();
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
   ASSERT_TRUE(assets->createFolder(PhFilePath::toUtf8(_root / "assets"),
                                    "Made By A Panel"));

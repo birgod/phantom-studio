@@ -30,7 +30,7 @@ void PhGuideLayerComponent::setRows(int rows) {
   _impl->rows = rows;
   notifyPropertyChanged("rows");
 }
-int PhGuideLayerComponent::getRows() const { return _impl->rows; }
+int PhGuideLayerComponent::rows() const { return _impl->rows; }
 
 void PhGuideLayerComponent::setColumns(int columns) {
   columns = std::max(1, columns);
@@ -39,7 +39,7 @@ void PhGuideLayerComponent::setColumns(int columns) {
   _impl->columns = columns;
   notifyPropertyChanged("columns");
 }
-int PhGuideLayerComponent::getColumns() const { return _impl->columns; }
+int PhGuideLayerComponent::columns() const { return _impl->columns; }
 
 void PhGuideLayerComponent::setColor(const PhColor &color) {
   if (_impl->color == color)
@@ -47,17 +47,17 @@ void PhGuideLayerComponent::setColor(const PhColor &color) {
   _impl->color = color;
   notifyPropertyChanged("color");
 }
-PhColor PhGuideLayerComponent::getColor() const { return _impl->color; }
+PhColor PhGuideLayerComponent::color() const { return _impl->color; }
 
 PhVector2f PhGuideLayerComponent::preferredLayerSize() const {
-  auto *node = getLayer();
-  auto *parent = node ? node->getParent() : nullptr;
+  auto *node = layer();
+  auto *parent = node ? node->parent() : nullptr;
   return parent ? parent->size() : PhVector2f{0.0f, 0.0f};
 }
 
 void PhGuideLayerComponent::collectSnapLines(std::vector<float> &outX,
                                              std::vector<float> &outY) const {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node || !isEnabled() || !node->isActiveInHierarchy())
     return;
 
@@ -65,7 +65,7 @@ void PhGuideLayerComponent::collectSnapLines(std::vector<float> &outX,
   // as much a line to land on as any seam inside it.
   const PhVector2f size = node->size();
   const PhVector2f pivot = node->pivot();
-  const PhMatrix4f world = node->getWorldMatrix();
+  const PhMatrix4f world = node->worldMatrix();
   const float left = -pivot.x() * size.x();
   const float bottom = -pivot.y() * size.y();
 
@@ -83,7 +83,7 @@ void PhGuideLayerComponent::collectSnapLines(std::vector<float> &outX,
 
 void PhGuideLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
                                           const PhMatrix4f &ortho) {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node || !node->isActiveInHierarchy())
     return;
 
@@ -94,7 +94,7 @@ void PhGuideLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
   const float right = left + size.x();
   const float top = bottom + size.y();
 
-  const PhMatrix4f viewProjection = ortho * node->getWorldMatrix();
+  const PhMatrix4f viewProjection = ortho * node->worldMatrix();
   auto &batch = _impl->batch;
   batch.setDepthFormat(PhGpuTextureFormat::Unknown);
   batch.clear();
@@ -112,11 +112,11 @@ void PhGuideLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
                   _impl->color);
   }
 
-  auto *scene = dynamic_cast<PhSceneComposite *>(node->getScene());
+  auto *scene = dynamic_cast<PhSceneComposite *>(node->scene());
   if (!scene)
     return;
-  batch.flush(cb, viewProjection, static_cast<float>(scene->getViewportWidth()),
-              static_cast<float>(scene->getViewportHeight()));
+  batch.flush(cb, viewProjection, static_cast<float>(scene->viewportWidth()),
+              static_cast<float>(scene->viewportHeight()));
 }
 
 void phCollectGuideLines(const PhSceneComposite &scene,
@@ -134,12 +134,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Guide")
       .type_meta(PhMeta::PresetCategory, "Output")
       .type_meta(PhMeta::Unique, true)
-      .property("rows", &PhGuideLayerComponent::getRows,
+      .property("rows", &PhGuideLayerComponent::rows,
                 &PhGuideLayerComponent::setRows)
       .meta(PhMeta::Min, 1)
-      .property("columns", &PhGuideLayerComponent::getColumns,
+      .property("columns", &PhGuideLayerComponent::columns,
                 &PhGuideLayerComponent::setColumns)
       .meta(PhMeta::Min, 1)
-      .property("color", &PhGuideLayerComponent::getColor,
+      .property("color", &PhGuideLayerComponent::color,
                 &PhGuideLayerComponent::setColor);
 }

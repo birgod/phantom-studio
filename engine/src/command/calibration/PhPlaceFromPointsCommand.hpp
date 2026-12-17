@@ -22,7 +22,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Place From Points"; }
+  std::string name() const override { return "Place From Points"; }
 
 private:
   PhRef<PhObject> _procedure;

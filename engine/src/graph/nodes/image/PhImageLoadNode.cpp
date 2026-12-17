@@ -56,7 +56,7 @@ void PhImageLoadNode::process() {
   const int width = _impl->image ? _impl->image->width() : 0;
   const int height = _impl->image ? _impl->image->height() : 0;
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0)
     outs[0]->setValue(_impl->image ? PhVariant(_impl->image) : PhVariant());
   if (outs.size() > 1)

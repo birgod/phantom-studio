@@ -16,7 +16,7 @@ std::vector<PhToolCatalog::Tool> phMcpAgentTools(const PhMcpToolSource &source,
     return {};
   const auto listed = source.server->tools(error);
   if (!error.empty()) {
-    error = source.server->getName() + ": " + error;
+    error = source.server->name() + ": " + error;
     return {};
   }
   std::vector<PhToolCatalog::Tool> tools;
@@ -96,7 +96,7 @@ PhDiagnostic PhMcpToolsNode::status() const {
   const auto server = _impl->server.shared();
   if (!server)
     return PhDiagnostic::info("Choose an MCP Server asset.");
-  return server->getStatus();
+  return server->status();
 }
 
 PhMcpToolSource PhMcpToolsNode::source() const {

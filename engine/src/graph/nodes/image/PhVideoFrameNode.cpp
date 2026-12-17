@@ -32,7 +32,7 @@ PhVideoFrameNode::PhVideoFrameNode() : _impl(std::make_unique<Impl>()) {
 PhVideoFrameNode::~PhVideoFrameNode() = default;
 
 PhRef<PhResource> PhVideoFrameNode::source() const {
-  return _impl->playback.getSource();
+  return _impl->playback.source();
 }
 
 void PhVideoFrameNode::setSource(PhRef<PhResource> source) {
@@ -53,11 +53,11 @@ void PhVideoFrameNode::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhVideoFrameNode::getSourceChoices() const {
+std::string PhVideoFrameNode::sourceChoices() const {
   return PhMediaPlayback::sourceChoices();
 }
 
-std::string PhVideoFrameNode::getSensorChoices() const {
+std::string PhVideoFrameNode::sensorChoices() const {
   return _impl->playback.sensorChoices();
 }
 
@@ -94,7 +94,7 @@ PhTransport *PhVideoFrameNode::transport() {
 void PhVideoFrameNode::process() {
   if (PhTransport *playhead = _impl->playback.transport())
     _impl->control.apply(*this, *playhead);
-  auto outs = getOutputs();
+  auto outs = outputs();
   // Taking the frame is what advances a movie's playhead: acquire, then
   // compare (PhMediaPlayback::acquire).
   const PhVideoFrame frame = _impl->playback.acquire();
@@ -129,14 +129,14 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")
-      .method("getSourceChoices", &PhVideoFrameNode::getSourceChoices)
+      .method("sourceChoices", &PhVideoFrameNode::sourceChoices)
       .meta(PhMeta::ReadOnly, true)
-      .method("getSensorChoices", &PhVideoFrameNode::getSensorChoices)
+      .method("sensorChoices", &PhVideoFrameNode::sensorChoices)
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhVideoFrameNode::source,
                 &PhVideoFrameNode::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "getSourceChoices")
+      .meta("options_method", "sourceChoices")
       .meta(PhMeta::Description,
             "A movie, a stream, a capture card, or a device with a picture (a "
             "webcam, a depth camera, a processor).")
@@ -145,7 +145,7 @@ PH_REGISTRATION {
       .property(
           "sensor", [](const PhVideoFrameNode &n) { return n.sensor(); },
           [](PhVideoFrameNode &n, const std::string &v) { n.setSensor(v); })
-      .meta("options_method", "getSensorChoices")
+      .meta("options_method", "sensorChoices")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "

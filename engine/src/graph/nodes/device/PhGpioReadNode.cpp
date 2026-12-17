@@ -99,7 +99,7 @@ void PhGpioReadNode::process() {
   _impl->lastLevel = level;
   _impl->hasLast = true;
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs[0]->setValue(PhVariant(level));
   if (outs.size() > 1)
@@ -114,13 +114,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Device")
-      .method("getPinListStr",
+      .method("pinListStr",
               static_cast<std::string (PhGpioReadNode::*)() const>(
-                  &PhGpioReadNode::getPinListStr))
+                  &PhGpioReadNode::pinListStr))
       .property(
           "pin", [](const PhGpioReadNode &n) { return n.pin(); },
           [](PhGpioReadNode &n, int v) { n.setPin(v); })
-      .meta("options_method", "getPinListStr")
+      .meta("options_method", "pinListStr")
       .property(
           "pull",
           [](const PhGpioReadNode &n) { return static_cast<int>(n.pull()); },

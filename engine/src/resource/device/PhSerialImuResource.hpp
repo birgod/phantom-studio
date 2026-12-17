@@ -44,21 +44,21 @@ public:
   ~PhSerialImuResource() override;
 
   // COM3, /dev/ttyACM0.
-  std::string getPort() const;
+  std::string port() const;
   void setPort(const std::string &port);
 
-  int getBaud() const;
+  int baud() const;
   void setBaud(int baud);
 
   // The body's x, y and z, each as a signed axis of the IMU: "x y z" when its
   // axes are the body's, "-y x z" when the body's x is the IMU's -y (and its
   // y the IMU's x). Anything else that is not a turn keeps the last good one.
-  std::string getAxes() const;
+  std::string axes() const;
   void setAxes(const std::string &axes);
 
   // The gyro's reading at rest in the body's axes, "bx, by, bz" rad/s, taken
   // off every sample.
-  std::string getGyroBias() const;
+  std::string gyroBias() const;
   void setGyroBias(const std::string &bias);
 
   // The mean gyro of the last second becomes the bias (the body still). False

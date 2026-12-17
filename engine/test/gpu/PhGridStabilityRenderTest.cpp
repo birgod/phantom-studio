@@ -47,11 +47,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -70,11 +70,11 @@ struct GridScene {
 
   GridScene() {
     auto *gridNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Grid"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Grid"));
     gridNode->addComponent(std::make_shared<PhGridRendererComponent3d>());
 
     cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
   }
@@ -217,7 +217,7 @@ TEST_F(PhGridStabilityRender, TheAxesHoldTheirPlaceAtEveryZoom) {
       ASSERT_TRUE(renderer.render(fixture.scene, *fixture.camera));
       const PhImage *image = renderer.image();
       ASSERT_NE(image, nullptr);
-      const PhMatrix4f vp = fixture.camera->getViewProjectionMatrix();
+      const PhMatrix4f vp = fixture.camera->viewProjectionMatrix();
 
       for (int axis = 0; axis < 2; ++axis) {
         for (int step = -40; step <= 40; ++step) {
@@ -317,7 +317,7 @@ TEST_F(PhGridStabilityRender, TheAxisColoursStayOnTheirAxes) {
     const PhImage *image = renderer.image();
     ASSERT_NE(image, nullptr);
 
-    const PhMatrix4f vp = fixture.camera->getViewProjectionMatrix();
+    const PhMatrix4f vp = fixture.camera->viewProjectionMatrix();
     const Eigen::Vector3d lineX = projectedAxis(vp, Eigen::Vector3d(1, 0, 0));
     const Eigen::Vector3d lineZ = projectedAxis(vp, Eigen::Vector3d(0, 0, 1));
 

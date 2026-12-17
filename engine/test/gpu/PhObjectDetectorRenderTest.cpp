@@ -114,20 +114,20 @@ protected:
   std::shared_ptr<PhModelResource> _model;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
 
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed (no display/GPU)";
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
       GTEST_SKIP() << "no GPU";
-    _scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+    _scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     ASSERT_TRUE(_scenes);
     _backend = std::make_shared<RedBackend>();
     _providers = std::make_unique<PhTestProviders>();
@@ -239,8 +239,8 @@ std::shared_ptr<PhImage> squareAt(int x, int y, int side = 12) {
 // What the camera sees is found, in its pixels, and its pixelToWorld puts it
 // where the card is; the card moved is found where it went.
 TEST_F(PhObjectDetectorRender, FindsWhatTheCameraSeesWhereItIs) {
-  ASSERT_TRUE(stepUntil([&] { return _detector->getCount() > 0; }))
-      << _detector->getStatus().message;
+  ASSERT_TRUE(stepUntil([&] { return _detector->count() > 0; }))
+      << _detector->status().message;
   auto found = _detector->detections();
   ASSERT_EQ(found.size(), 1u);
   EXPECT_EQ(found[0].label, 0);
@@ -251,7 +251,7 @@ TEST_F(PhObjectDetectorRender, FindsWhatTheCameraSeesWhereItIs) {
   EXPECT_NEAR(found[0].height, 16.0f, 2.0f);
   EXPECT_NEAR(centreInWorld(found[0]).x(), 0.5f, 0.05f);
   EXPECT_NEAR(centreInWorld(found[0]).y(), 0.5f, 0.05f);
-  EXPECT_EQ(_detector->getSummary(), "person 0.81");
+  EXPECT_EQ(_detector->summary(), "person 0.81");
 
   edit([&] { _card->setPosition({-0.5f, -0.25f}); });
   ASSERT_TRUE(stepUntil([&] {
@@ -265,7 +265,7 @@ TEST_F(PhObjectDetectorRender, FindsWhatTheCameraSeesWhereItIs) {
 
 // A scene holding still is not looked at again: only a new picture is.
 TEST_F(PhObjectDetectorRender, AStillSceneIsNotLookedAtAgain) {
-  ASSERT_TRUE(stepUntil([&] { return _detector->getFramesDetected() > 0; }));
+  ASSERT_TRUE(stepUntil([&] { return _detector->framesDetected() > 0; }));
   // Whatever was on its way settles.
   steps(40);
   const int runs = _backend->runs.load();
@@ -280,19 +280,19 @@ TEST_F(PhObjectDetectorRender, AStillSceneIsNotLookedAtAgain) {
 // it says what it needs.
 TEST_F(PhObjectDetectorRender, KeepsOnlyTheClassesAskedFor) {
   edit([&] { _detector->setClasses("car, dog"); });
-  ASSERT_TRUE(stepUntil([&] { return _detector->getFramesDetected() > 0; }));
-  EXPECT_EQ(_detector->getCount(), 0);
+  ASSERT_TRUE(stepUntil([&] { return _detector->framesDetected() > 0; }));
+  EXPECT_EQ(_detector->count(), 0);
 
   edit([&] {
     _detector->setClasses(" Person ");
     _card->setPosition({0.25f, 0.0f});
   });
-  EXPECT_TRUE(stepUntil([&] { return _detector->getCount() == 1; }));
+  EXPECT_TRUE(stepUntil([&] { return _detector->count() == 1; }));
 
   edit([&] { _detector->setModel({}); });
   steps(2);
-  EXPECT_EQ(_detector->getCount(), 0);
-  EXPECT_NE(_detector->getStatus().message.find("model"), std::string::npos);
+  EXPECT_EQ(_detector->count(), 0);
+  EXPECT_NE(_detector->status().message.find("model"), std::string::npos);
 }
 
 // Megvii's yolox_s.onnx through the whole path -- the scene's runtime drawing
@@ -331,9 +331,9 @@ TEST_F(PhObjectDetectorRender, TheModelFindsInTheCameraWhatTheDemoFound) {
     _detector->setModel(PhRef<PhModelResource>(real));
   });
   ASSERT_TRUE(stepUntil([&] {
-    return _detector->getCount() > 0 &&
+    return _detector->count() > 0 &&
            _detector->detections().front().width > 20.0f;
-  })) << _detector->getStatus().message;
+  })) << _detector->status().message;
   // The red stand-in may have answered first; the real one's answer settles.
   steps(40);
 
@@ -342,7 +342,7 @@ TEST_F(PhObjectDetectorRender, TheModelFindsInTheCameraWhatTheDemoFound) {
       std::istreambuf_iterator<char>(std::ifstream(referencePath).rdbuf()),
       {}));
   const auto &expected = reference["detections"];
-  ASSERT_EQ(found.size(), expected.size()) << _detector->getSummary();
+  ASSERT_EQ(found.size(), expected.size()) << _detector->summary();
   for (size_t i = 0; i < found.size(); ++i) {
     const auto &e = expected[i];
     EXPECT_EQ(found[i].label, e["label"].as<int>()) << i;
@@ -387,8 +387,8 @@ TEST_F(PhObjectDetectorRender, ADetectorOnASpriteLooksAtItsPicture) {
     detector = made.get();
     _card->addComponent(std::move(made));
   });
-  ASSERT_TRUE(stepUntil([&] { return detector->getCount() > 0; }))
-      << detector->getStatus().message;
+  ASSERT_TRUE(stepUntil([&] { return detector->count() > 0; }))
+      << detector->status().message;
   const auto found = detector->detections();
   ASSERT_EQ(found.size(), 1u);
   EXPECT_EQ(detector->pictureSize().x(), 8);
@@ -460,17 +460,16 @@ TEST_F(PhObjectDetectorRender, ALineOverASpriteCountsWhatCrossesIt) {
     }
   };
   const auto show = [&](int y) {
-    const int before = tracker->getSteps();
+    const int before = tracker->steps();
     edit([&] { moving->pushImage(squareAt(26, y)); });
-    const bool stepped =
-        stepUntil([&] { return tracker->getSteps() > before; });
+    const bool stepped = stepUntil([&] { return tracker->steps() > before; });
     listen();
     return stepped;
   };
-  ASSERT_TRUE(stepUntil([&] { return tracker->getSteps() > 0; }))
-      << detector->getStatus().message;
+  ASSERT_TRUE(stepUntil([&] { return tracker->steps() > 0; }))
+      << detector->status().message;
   // Named by the line's node: the Counting Line on it.
-  crossings.setLine(line->getNode()->getId());
+  crossings.setLine(line->node()->id());
   listen();
   EXPECT_EQ(crossings.findOutput("error")->value().toString(), "");
   const auto [start, end] = line->pixelLine();
@@ -479,30 +478,30 @@ TEST_F(PhObjectDetectorRender, ALineOverASpriteCountsWhatCrossesIt) {
   EXPECT_NEAR(std::abs(end.x() - start.x()), 64.0f, 0.01f);
 
   for (int y = 44; y >= 4; y -= 4)
-    ASSERT_TRUE(show(y)) << y << ": " << detector->getStatus().message;
-  EXPECT_EQ(tracker->getCount(), 1) << tracker->getSummary();
-  EXPECT_EQ(line->getForwardCount(), 1) << line->getSummary();
-  EXPECT_EQ(line->getBackwardCount(), 0);
-  EXPECT_EQ(line->getCrossings(), 1);
-  EXPECT_EQ(line->getLastLabel(), "person");
-  EXPECT_EQ(line->getLastEvent(), "enter");
+    ASSERT_TRUE(show(y)) << y << ": " << detector->status().message;
+  EXPECT_EQ(tracker->count(), 1) << tracker->summary();
+  EXPECT_EQ(line->forwardCount(), 1) << line->summary();
+  EXPECT_EQ(line->backwardCount(), 0);
+  EXPECT_EQ(line->crossings(), 1);
+  EXPECT_EQ(line->lastLabel(), "person");
+  EXPECT_EQ(line->lastEvent(), "enter");
 
   for (int y = 8; y <= 48; y += 4)
-    ASSERT_TRUE(show(y)) << y << ": " << detector->getStatus().message;
-  EXPECT_EQ(line->getForwardCount(), 1);
-  EXPECT_EQ(line->getBackwardCount(), 1) << line->getSummary();
-  EXPECT_EQ(line->getCrossings(), 2);
-  EXPECT_EQ(line->getLastEvent(), "exit");
-  EXPECT_EQ(line->getNet(), 0);
+    ASSERT_TRUE(show(y)) << y << ": " << detector->status().message;
+  EXPECT_EQ(line->forwardCount(), 1);
+  EXPECT_EQ(line->backwardCount(), 1) << line->summary();
+  EXPECT_EQ(line->crossings(), 2);
+  EXPECT_EQ(line->lastEvent(), "exit");
+  EXPECT_EQ(line->net(), 0);
   EXPECT_EQ(heard, (std::vector<std::string>{"enter person", "exit person"}));
   EXPECT_DOUBLE_EQ(crossings.findOutput("forwardCount")->value().toReal(), 1.0);
 
   // The picture for a stream: the detector's, with the line painted across
   // its middle (yellow) and the track's box.
-  EXPECT_FALSE(tracker->getPicture());
+  EXPECT_FALSE(tracker->picture());
   edit([&] { tracker->setDrawPicture(true); });
   std::shared_ptr<PhImage> painted;
-  edit([&] { painted = tracker->getPicture(); });
+  edit([&] { painted = tracker->picture(); });
   ASSERT_TRUE(painted);
   ASSERT_EQ(painted->width(), kSide);
   const PhColor onLine = painted->getPixel(2, 32);
@@ -511,7 +510,7 @@ TEST_F(PhObjectDetectorRender, ALineOverASpriteCountsWhatCrossesIt) {
   EXPECT_LT(onLine.b, 0.2f);
   // Asked again with nothing new: the same picture, not painted again.
   std::shared_ptr<PhImage> again;
-  edit([&] { again = tracker->getPicture(); });
+  edit([&] { again = tracker->picture(); });
   EXPECT_EQ(again, painted);
 }
 
@@ -523,10 +522,10 @@ TEST_F(PhObjectDetectorRender, SaysTheClassesTheModelAssetNames) {
     _model->setClassNames("kei\ntrailer");
     _detector->setClasses("kei");
   });
-  ASSERT_TRUE(stepUntil([&] { return _detector->getCount() > 0; }))
-      << _detector->getStatus().message;
-  EXPECT_EQ(_detector->getSummary(), "kei 0.81");
-  EXPECT_EQ(_detector->getClassesInfo(), "kei, trailer");
+  ASSERT_TRUE(stepUntil([&] { return _detector->count() > 0; }))
+      << _detector->status().message;
+  EXPECT_EQ(_detector->summary(), "kei 0.81");
+  EXPECT_EQ(_detector->classesInfo(), "kei, trailer");
 
   // Kept by the model's names: COCO's "person" is not one of them.
   edit([&] {
@@ -534,6 +533,6 @@ TEST_F(PhObjectDetectorRender, SaysTheClassesTheModelAssetNames) {
     _card->setPosition({0.25f, 0.0f});
   });
   ASSERT_TRUE(stepUntil([&] {
-    return _detector->getFramesDetected() > 1 && _detector->getCount() == 0;
+    return _detector->framesDetected() > 1 && _detector->count() == 0;
   }));
 }

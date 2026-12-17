@@ -52,7 +52,7 @@ std::vector<std::string_view> PhStateMachineNode::runOutputs() const {
 }
 
 PhStartableNode *PhStateMachineNode::goingState() const {
-  for (auto *node : container().getNodes())
+  for (auto *node : container().nodes())
     if (auto *state = dynamic_cast<PhStartableNode *>(node);
         state && state->isGoing())
       return state;
@@ -61,7 +61,7 @@ PhStartableNode *PhStateMachineNode::goingState() const {
 
 std::string PhStateMachineNode::currentState() const {
   const auto *state = goingState();
-  return state ? state->getName() : std::string();
+  return state ? state->name() : std::string();
 }
 
 const PhGraphPort *
@@ -70,14 +70,14 @@ PhStateMachineNode::wayIn(const PhStartableNode &part) const {
   if (!start)
     return nullptr;
   const PhGraphPort *way = nullptr;
-  for (const auto *connection : container().getConnections())
+  for (const auto *connection : container().connections())
     if (const auto *from = connection->fromPort();
         connection->toPort() == start && from) {
-      const auto seen = _impl->seen.find(from->getId());
+      const auto seen = _impl->seen.find(from->id());
       if (seen != _impl->seen.end() && seen->second == from->revision())
         continue;
       // From outside goes first, as it does between states.
-      if (from->getNode() == inputNode())
+      if (from->node() == inputNode())
         return from;
       if (!way)
         way = from;
@@ -95,11 +95,10 @@ bool PhStateMachineNode::admits(PhStartableNode &part) {
   if (isStopping())
     return false;
   const PhGraphPort *way = wayIn(part);
-  const bool outside = way && way->getNode() == inputNode();
+  const bool outside = way && way->node() == inputNode();
   if (_impl->askedAt != steps() || (outside && !_impl->fromOutside)) {
-    _impl->pending = part.getId();
-    _impl->via =
-        way ? way->getNode()->getName() + "." + way->getName() : std::string();
+    _impl->pending = part.id();
+    _impl->via = way ? way->node()->name() + "." + way->name() : std::string();
     _impl->fromOutside = outside;
     _impl->askedAt = steps();
   }
@@ -117,18 +116,18 @@ void PhStateMachineNode::stepped() {
       next->beginSession();
       const auto run = this->run();
       if (run && run->record)
-        run->record->moved(*this, std::exchange(_impl->last, next->getName()),
-                           next->getName(), std::exchange(_impl->via, {}));
+        run->record->moved(*this, std::exchange(_impl->last, next->name()),
+                           next->name(), std::exchange(_impl->via, {}));
       else
-        _impl->last = next->getName();
+        _impl->last = next->name();
     } else {
       _impl->pending.clear();
     }
   }
-  for (const auto *node : container().getNodes())
-    for (const auto *port : node->getOutputs())
+  for (const auto *node : container().nodes())
+    for (const auto *port : node->outputs())
       if (port->isExec())
-        _impl->seen[port->getId()] = port->revision();
+        _impl->seen[port->id()] = port->revision();
   findOutput("state")->setValue(PhVariant(currentState()));
 }
 

@@ -114,7 +114,7 @@ TEST_F(PhLogicalAccessTest, TheDeviceIsAnRfidReaderAsset) {
 
   // The dropdown lists what the finder lists, as "id\tname".
   std::string list;
-  ASSERT_NO_THROW(list = device.getReaderListStr());
+  ASSERT_NO_THROW(list = device.readerListStr());
   std::istringstream lines(list);
   for (std::string line; std::getline(lines, line);)
     EXPECT_NE(line.find('\t'), std::string::npos) << line;
@@ -122,7 +122,7 @@ TEST_F(PhLogicalAccessTest, TheDeviceIsAnRfidReaderAsset) {
   PhTypeInfo *type =
       PhTypeRegistry::getTypeByName("LogicalAccessReaderResource");
   ASSERT_NE(type, nullptr);
-  EXPECT_EQ(type->getConstructorCount(), 1u);
+  EXPECT_EQ(type->constructorCount(), 1u);
   EXPECT_TRUE(PhTypeChain::derivesFrom("LogicalAccessReaderResource",
                                        "RfidReaderResource"));
 }

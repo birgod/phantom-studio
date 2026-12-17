@@ -31,30 +31,30 @@ public:
   ~PhLocomotionPolicyResource() override;
 
   // The exported policy (ONNX), carrying its contract in its metadata.
-  PhRef<PhModelResource> getModel() const;
+  PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);
 
   // Whose actuators it commands, by the policy's joint names.
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
 
   // The source of the body IMU (its first Imu sensor), mounted with the body's
   // axes: x forward, y left, z up.
-  PhRef<PhSensorSourceResource> getImu() const;
+  PhRef<PhSensorSourceResource> imu() const;
   void setImu(PhRef<PhSensorSourceResource> imu);
 
   // Whether it commands the joints. Made active, it starts from a fresh
   // history.
-  bool getActive() const;
+  bool active() const;
   void setActive(bool active);
 
   // The velocity it is asked to walk at, body frame: forward and left m/s,
   // yaw rate rad/s. Clamped to the ranges the policy was trained on.
-  float getCommandX() const;
+  float commandX() const;
   void setCommandX(float vx);
-  float getCommandY() const;
+  float commandY() const;
   void setCommandY(float vy);
-  float getCommandYaw() const;
+  float commandYaw() const;
   void setCommandYaw(float wz);
 
 protected:

@@ -18,12 +18,12 @@ constexpr float kJointPx = 3.5f;
 constexpr float kPickPx = 6.0f;
 
 PhVector3f originOf(const PhNode3d &node) {
-  const PhMatrix4f m = node.getWorldMatrix();
+  const PhMatrix4f m = node.worldMatrix();
   return PhVector3f(m(0, 3), m(1, 3), m(2, 3));
 }
 
 PhVector3f sideOf(const PhNode3d &node) {
-  const PhMatrix4f m = node.getWorldMatrix();
+  const PhMatrix4f m = node.worldMatrix();
   return PhVector3f(m(0, 0), m(1, 0), m(2, 0));
 }
 
@@ -38,7 +38,7 @@ void bonesOf(const PhNode3d &root, std::vector<PhVector3f> &segments,
         const size_t mark = segments.size();
         const size_t jointMark = joints.size();
         bool kept = false;
-        for (const auto *child : node.getChildren())
+        for (const auto *child : node.children())
           kept = walk(*child, &node) || kept;
         if (!kept && node.getComponent<PhMeshComponent3d>()) {
           segments.resize(mark);
@@ -56,7 +56,7 @@ void bonesOf(const PhNode3d &root, std::vector<PhVector3f> &segments,
         }
         return true;
       };
-  for (const auto *child : root.getChildren())
+  for (const auto *child : root.children())
     walk(*child, &root);
 }
 
@@ -103,7 +103,7 @@ bool toScreen(const PhPickContext &context, const PhVector3f &p,
 } // namespace
 
 void PhBonesComponent3d::renderGizmo(const PhEditorDrawContext &context) {
-  const PhNode3d *root = getNode();
+  const PhNode3d *root = node();
   if (!root)
     return;
   std::vector<PhVector3f> segments, joints, sides;
@@ -118,7 +118,7 @@ void PhBonesComponent3d::renderGizmo(const PhEditorDrawContext &context) {
 }
 
 float PhBonesComponent3d::pick(const PhPickContext &context) const {
-  const PhNode3d *root = getNode();
+  const PhNode3d *root = node();
   if (!root)
     return -1.0f;
   std::vector<PhVector3f> segments, joints;
@@ -152,7 +152,7 @@ float PhBonesComponent3d::pick(const PhPickContext &context) const {
 }
 
 bool PhBonesComponent3d::pickRect(const PhRectPickContext &context) const {
-  const PhNode3d *root = getNode();
+  const PhNode3d *root = node();
   if (!root)
     return false;
   std::vector<PhVector3f> segments, joints;

@@ -307,7 +307,7 @@ struct Interface {
   ~Interface() { bridge.close(); }
 
   PhNullAudioDevice *device() const {
-    return static_cast<PhNullAudioDevice *>(server.getOutputDevice());
+    return static_cast<PhNullAudioDevice *>(server.outputDevice());
   }
 
   // One block of the interface: it records `value * (c + 1)` on input c, and
@@ -330,7 +330,7 @@ TEST(PhAudioDuplexTest, AnInputOnTheOutputsDeviceOpensItOnceBothWays) {
   EXPECT_EQ(i.rack->openCount(), 1) << "one stream, not one each way";
   EXPECT_EQ(i.rack->asked.back(), PhAudioDirection::Duplex);
 
-  const PhAudioOutputInfo main = i.server.getOutputs().front();
+  const PhAudioOutputInfo main = i.server.outputs().front();
   EXPECT_EQ(main.channels, Interface::kOutputs);
   EXPECT_EQ(main.inputChannels, Interface::kInputs);
 
@@ -386,7 +386,7 @@ TEST(PhAudioDuplexTest, PatchingAnInputToTheOutputsDeviceTurnsItRound) {
   i.server.setInputDevices({});
   EXPECT_EQ(i.rack->asked.back(), PhAudioDirection::Playback)
       << "nothing patched to it: it only plays";
-  EXPECT_EQ(i.server.getOutputs().front().inputChannels, 0);
+  EXPECT_EQ(i.server.outputs().front().inputChannels, 0);
 
   i.bridge.open(i.server, "mic"); // the default input meanwhile
   i.server.setInputDevices({{"mic", "rack:iface"}});
@@ -481,7 +481,7 @@ TEST(PhAudioDuplexTest, AnInputRidesASecondOutputsDeviceAcrossARing) {
   EXPECT_TRUE(mic.open);
   EXPECT_TRUE(mic.duplex);
   EXPECT_EQ(mic.channels, 4);
-  EXPECT_EQ(server.getOutputs().back().inputChannels, 4);
+  EXPECT_EQ(server.outputs().back().inputChannels, 4);
 
   for (int block = 0; block < 8; ++block) {
     auto &input = stage->input();

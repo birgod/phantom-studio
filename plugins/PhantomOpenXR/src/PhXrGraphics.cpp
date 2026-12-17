@@ -33,7 +33,7 @@ std::shared_ptr<PhXrGraphics> PhXrGraphics::open(XrInstance instance,
                                                  XrSystemId system,
                                                  PhGpuDevice &engine,
                                                  std::string &why) {
-  const std::string driver = engine.getDriverName();
+  const std::string driver = engine.driverName();
 #ifdef _WIN32
   if (isD3D12(driver))
     return phXrOpenD3D12(instance, system, why);

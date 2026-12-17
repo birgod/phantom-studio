@@ -141,7 +141,7 @@ protected:
 
 std::vector<std::string> sensorNames(PhSensorSourceResource &device) {
   std::vector<std::string> names;
-  for (const auto &sensor : device.getSensors())
+  for (const auto &sensor : device.sensors())
     names.push_back(sensor->name());
   return names;
 }
@@ -178,7 +178,7 @@ TEST(PhDepthCameraImagePool, ReusesABufferNobodyHolds) {
 TEST(PhDepthCameraResource, IsNoDeviceOfItsOwn) {
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("DepthCameraResource");
   ASSERT_NE(base, nullptr);
-  EXPECT_EQ(base->getConstructorCount(), 0u);
+  EXPECT_EQ(base->constructorCount(), 0u);
 }
 
 TEST(PhDepthCameraResource, DeclaresWhatItsSettingsAskForAndKeepsTheRest) {
@@ -205,12 +205,12 @@ TEST(PhDepthCameraResource, StreamsWhileInUseAndClosesAfter) {
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return depth->frameCount() > 2; }));
   EXPECT_TRUE(camera.isStreaming());
-  EXPECT_EQ(camera.getDeviceName(), "Fake D435");
-  EXPECT_EQ(camera.getStatus().message, "Fake D435 (A1)");
+  EXPECT_EQ(camera.deviceName(), "Fake D435");
+  EXPECT_EQ(camera.status().message, "Fake D435 (A1)");
   camera.disable();
   EXPECT_FALSE(camera.isStreaming());
   EXPECT_EQ(rig->closed, 1);
-  EXPECT_EQ(camera.getStatus(), PhDiagnostic::notInUse());
+  EXPECT_EQ(camera.status(), PhDiagnostic::notInUse());
 }
 
 TEST(PhDepthCameraResource, AnEditRestartsWithTheNewSettings) {
@@ -225,7 +225,7 @@ TEST(PhDepthCameraResource, AnEditRestartsWithTheNewSettings) {
     std::lock_guard<std::mutex> lock(rig->mutex);
     EXPECT_EQ(rig->lastConfig.depthMode, (Mode{640, 480, 15}));
   }
-  EXPECT_EQ(camera.getDepthMode(), "640x480@15");
+  EXPECT_EQ(camera.depthMode(), "640x480@15");
 
   // The same value is no edit.
   camera.setDepthMode("640x480@15");
@@ -265,7 +265,7 @@ TEST(PhDepthCameraResource, KeepsTryingAndSaysWhy) {
   FakeCameraResource camera(rig);
   camera.enable();
   ASSERT_TRUE(waitFor(
-      [&] { return camera.getStatus().message == "held by another program"; }));
+      [&] { return camera.status().message == "held by another program"; }));
   EXPECT_FALSE(camera.isStreaming());
   {
     std::lock_guard<std::mutex> lock(rig->mutex);
@@ -281,7 +281,7 @@ TEST(PhDepthCameraResource, AnEditIsTriedAtOnceEvenWhileWaitingOutAFailure) {
   FakeCameraResource camera(rig);
   camera.enable();
   ASSERT_TRUE(
-      waitFor([&] { return camera.getStatus().message == "no such camera"; }));
+      waitFor([&] { return camera.status().message == "no such camera"; }));
   {
     std::lock_guard<std::mutex> lock(rig->mutex);
     rig->refuse.clear();
@@ -301,7 +301,7 @@ TEST(PhDepthCameraResource, AnSdkThatThrowsDoesNotTakeTheThreadDown) {
   auto depth = camera.find<PhDepthSensor>("Depth");
   camera.enable();
   ASSERT_TRUE(
-      waitFor([&] { return camera.getStatus().message == "the SDK threw"; }));
+      waitFor([&] { return camera.status().message == "the SDK threw"; }));
   {
     std::lock_guard<std::mutex> lock(rig->mutex);
     rig->throwOnOpen = false;
@@ -344,7 +344,7 @@ TEST(PhDepthCameraResource, ARecordingThatEndsPlaysAgainOrWaitsForAnEdit) {
   ASSERT_TRUE(waitFor([&] { return rig->opened >= 2; }));
   camera.repeat = false;
   ASSERT_TRUE(waitFor([&] {
-    return camera.getStatus().message.find("played to the end") !=
+    return camera.status().message.find("played to the end") !=
            std::string::npos;
   }));
   const int opened = rig->opened;
@@ -370,7 +370,7 @@ TEST(PhDepthCameraResource, TwoAssetsCannotDriveOneCamera) {
   ASSERT_TRUE(waitFor([&] { return a.isStreaming(); }));
   b.enable();
   ASSERT_TRUE(waitFor([&] {
-    return b.getStatus().message.find("another asset") != std::string::npos;
+    return b.status().message.find("another asset") != std::string::npos;
   }));
   EXPECT_FALSE(b.isStreaming());
   a.disable();
@@ -382,9 +382,9 @@ TEST(PhDepthCameraResource, TwoAssetsCannotDriveOneCamera) {
 TEST(PhDepthCameraResource, ListsCamerasAndKeepsTheAnswerForAMoment) {
   auto rig = std::make_shared<Rig>();
   FakeCameraResource camera(rig);
-  EXPECT_EQ(camera.getDeviceListStr(), "A1\tFake D435 (A1)");
-  camera.getDeviceListStr();
-  camera.getDepthModeListStr();
+  EXPECT_EQ(camera.deviceListStr(), "A1\tFake D435 (A1)");
+  camera.deviceListStr();
+  camera.depthModeListStr();
   EXPECT_EQ(rig->listed, 1);
 }
 
@@ -397,16 +397,16 @@ TEST(PhDepthCameraResource, DepthModesAreThoseInfraredCanRunToo) {
   FakeCameraResource camera(rig);
   const std::string both = "\tCamera default\n848x480@90\t848 x 480  90 fps\n"
                            "848x480@30\t848 x 480  30 fps";
-  EXPECT_EQ(camera.getDepthModeListStr(), both);
+  EXPECT_EQ(camera.depthModeListStr(), both);
   camera.setInfrared(true);
-  EXPECT_EQ(camera.getDepthModeListStr(),
+  EXPECT_EQ(camera.depthModeListStr(),
             "\tCamera default\n848x480@30\t848 x 480  30 fps");
-  EXPECT_NE(camera.getColorModeListStr().find("640x480@30"), std::string::npos);
+  EXPECT_NE(camera.colorModeListStr().find("640x480@30"), std::string::npos);
 
   // What this camera cannot run stays listed, so the panel shows what is set.
   camera.setColorMode("7x7@1");
   EXPECT_NE(
-      camera.getColorModeListStr().find("7x7@1\t7 x 7  1 fps (not available)"),
+      camera.colorModeListStr().find("7x7@1\t7 x 7  1 fps (not available)"),
       std::string::npos);
 }
 
@@ -414,10 +414,10 @@ TEST(PhDepthCameraResource, AnSdkThatOnlySaysOnceOpenListsThemAfter) {
   auto rig = std::make_shared<Rig>();
   rig->modesOnceOpen.depthModes = {{640, 576, 30}};
   FakeCameraResource camera(rig);
-  EXPECT_EQ(camera.getDepthModeListStr(), "\tCamera default");
+  EXPECT_EQ(camera.depthModeListStr(), "\tCamera default");
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }));
-  EXPECT_NE(camera.getDepthModeListStr().find("640x576@30"), std::string::npos);
+  EXPECT_NE(camera.depthModeListStr().find("640x576@30"), std::string::npos);
   camera.disable();
 }
 

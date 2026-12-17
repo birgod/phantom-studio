@@ -210,7 +210,7 @@ void PhAudioPlayer::setClip(PhRef<PhAudioClipResource> clip) {
     open();
 }
 
-PhRef<PhAudioClipResource> PhAudioPlayer::getClip() const {
+PhRef<PhAudioClipResource> PhAudioPlayer::clip() const {
   return _impl->clip.shared();
 }
 
@@ -226,7 +226,7 @@ void PhAudioPlayer::open() {
   if (!res)
     return;
 
-  _impl->server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+  _impl->server = PhEngine::instance().findSubsystem<PhAudioServer>();
   _impl->voice = std::make_shared<PhClipVoice>(_impl->server);
   _impl->voice->setGain(_impl->effectiveGain());
   _impl->voice->setRate(_impl->rate);
@@ -235,9 +235,9 @@ void PhAudioPlayer::open() {
   // way, so the call holds what it touches, never the player.
   _impl->following = res->changed().connect(
       [voice = _impl->voice, res](const PhResourceChangedEvent &) {
-        voice->setClip(res->getClip());
+        voice->setClip(res->clip());
       });
-  _impl->voice->setClip(res->getClip());
+  _impl->voice->setClip(res->clip());
 
   if (_impl->server && _impl->autoRegister)
     _impl->server->addSource(_impl->voice.get(), _impl->bus);

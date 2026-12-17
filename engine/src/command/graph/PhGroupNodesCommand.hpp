@@ -82,7 +82,7 @@ public:
     scene->rebindConnections();
   }
 
-  std::string getName() const override { return "Group Nodes"; }
+  std::string name() const override { return "Group Nodes"; }
 
 private:
   void reapply(PhGraph &scene, PhGraphContainer &container) {
@@ -122,13 +122,13 @@ private:
 
     // Classify the current edges before anything moves.
     std::vector<PhGraphConnection *> internal, inbound, outbound;
-    for (auto *c : container.getConnections()) {
-      auto *from = c->fromPort() ? c->fromPort()->getNode() : nullptr;
-      auto *to = c->toPort() ? c->toPort()->getNode() : nullptr;
+    for (auto *c : container.connections()) {
+      auto *from = c->fromPort() ? c->fromPort()->node() : nullptr;
+      auto *to = c->toPort() ? c->toPort()->node() : nullptr;
       if (!from || !to)
         continue;
-      const bool fromSel = selected.count(from->getId()) > 0;
-      const bool toSel = selected.count(to->getId()) > 0;
+      const bool fromSel = selected.count(from->id()) > 0;
+      const bool toSel = selected.count(to->id()) > 0;
       if (fromSel && toSel)
         internal.push_back(c);
       else if (!fromSel && toSel)
@@ -157,7 +157,7 @@ private:
     _group->setPosition(centroid);
     PhGraphInputNode *input = nullptr;
     PhGraphOutputNode *output = nullptr;
-    for (auto *node : _group->container().getNodes()) {
+    for (auto *node : _group->container().nodes()) {
       if (auto *in = dynamic_cast<PhGraphInputNode *>(node))
         input = in;
       if (auto *out = dynamic_cast<PhGraphOutputNode *>(node))
@@ -192,20 +192,19 @@ private:
     std::unordered_map<std::string, std::string> nameOfProducer, nameOfSource;
     for (auto *c : inbound)
       if (auto *producer = c->fromPort();
-          producer && c->toPort() &&
-          !nameOfProducer.contains(producer->getId())) {
-        const auto name = phDeclaredName(producer->getName(), inputNames);
+          producer && c->toPort() && !nameOfProducer.contains(producer->id())) {
+        const auto name = phDeclaredName(producer->name(), inputNames);
         inputNames.push_back(name);
         inputLines.push_back(line(name, *producer));
-        nameOfProducer[producer->getId()] = name;
+        nameOfProducer[producer->id()] = name;
       }
     for (auto *c : outbound)
       if (auto *source = c->fromPort();
-          source && c->toPort() && !nameOfSource.contains(source->getId())) {
-        const auto name = phDeclaredName(source->getName(), outputNames);
+          source && c->toPort() && !nameOfSource.contains(source->id())) {
+        const auto name = phDeclaredName(source->name(), outputNames);
         outputNames.push_back(name);
         outputLines.push_back(line(name, *source));
-        nameOfSource[source->getId()] = name;
+        nameOfSource[source->id()] = name;
       }
     input->setInputs(inputLines);
     output->setOutputs(outputLines);
@@ -216,7 +215,7 @@ private:
       auto *sink = c->toPort();
       if (!producer || !sink)
         continue;
-      const std::string &name = nameOfProducer[producer->getId()];
+      const std::string &name = nameOfProducer[producer->id()];
       if (fed.insert(name).second) {
         auto pc = std::make_shared<PhGraphConnection>(producer,
                                                       _group->findInput(name));
@@ -237,7 +236,7 @@ private:
       auto *consumer = c->toPort();
       if (!source || !consumer)
         continue;
-      const std::string &name = nameOfSource[source->getId()];
+      const std::string &name = nameOfSource[source->id()];
       if (given.insert(name).second) {
         auto gc = std::make_shared<PhGraphConnection>(source,
                                                       output->findInput(name));

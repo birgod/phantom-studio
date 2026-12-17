@@ -18,7 +18,7 @@
 PhLogPanelModel::PhLogPanelModel(QObject *parent) : QAbstractListModel(parent) {
   // Severity tints come from the theme, and the view caches them per row, so
   // re-emit them when the theme changes.
-  if (auto *theme = PhEditor::getInstance().theme())
+  if (auto *theme = PhEditor::instance().theme())
     connect(theme, &PhTheme::changed, this, [this] {
       if (!_rows.isEmpty())
         emit dataChanged(index(0), index(_rows.size() - 1), {ColorRole});
@@ -535,7 +535,7 @@ QColor PhLogPanelModel::colorForLevel(int level) {
   default:
     break;
   }
-  auto *theme = PhEditor::getInstance().theme();
+  auto *theme = PhEditor::instance().theme();
   return theme ? theme->color(QString::fromLatin1(token), QColor("#cccccc"))
                : QColor("#cccccc");
 }

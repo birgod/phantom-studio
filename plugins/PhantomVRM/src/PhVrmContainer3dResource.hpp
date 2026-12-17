@@ -17,7 +17,7 @@ class PhVrmContainer3dResource : public PhSceneContainer3dResource {
 public:
   // What VRM adds, read from the file the contents came from (once per file);
   // null when that is no VRM.
-  std::shared_ptr<const PhVrmModel> getVrm() const;
+  std::shared_ptr<const PhVrmModel> vrm() const;
   // Where the glTF node of that index stands in a model built from here
   // (getNodePath); empty for none.
   std::string getNodePathOf(int source) const;

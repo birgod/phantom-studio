@@ -43,12 +43,12 @@ struct PH_API PhProcedureStep {
 class PH_API PhProcedureResource : public PhSensorSourceResource {
 public:
   // The steps in order, with their state now. Any thread.
-  virtual std::vector<PhProcedureStep> getSteps() const { return {}; }
+  virtual std::vector<PhProcedureStep> steps() const { return {}; }
 
   // The scene object the result was last applied to, by id (saved). Which
   // camera a lens is: the tools that relate a camera to something else find it
   // by this, and the editor offers it first the next time. A command sets it.
-  std::string getAppliedTo() const;
+  std::string appliedTo() const;
   void setAppliedTo(const std::string &objectId);
 
 private:

@@ -36,7 +36,7 @@ public:
       if (!type)
         return;
       PhVariant created = type->create();
-      auto instance = created.getObjectRef();
+      auto instance = created.objectRef();
       if (!instance)
         return;
       _node = std::dynamic_pointer_cast<PhGraphNode>(
@@ -45,7 +45,7 @@ public:
         return;
       // A base node arrives without ports; give it a pair to connect. A
       // group's are its interface.
-      if (_node->getAllPorts().empty() &&
+      if (_node->allPorts().empty() &&
           !dynamic_cast<PhContainerNode *>(_node.get())) {
         _node->addInput("in");
         _node->addOutput("out");
@@ -68,7 +68,7 @@ public:
       scene->removeNodeFromGroup(_groupId, _node.get());
   }
 
-  std::string getName() const override { return "Create " + _typeName; }
+  std::string name() const override { return "Create " + _typeName; }
 
   // The node this created, for a caller that wants to go on and use it.
   const std::shared_ptr<PhGraphNode> &node() const { return _node; }

@@ -45,7 +45,7 @@ public:
           const bool dropLast = shortFrames > 0;
           if (dropLast)
             --shortFrames;
-          const auto actuators = getActuators();
+          const auto actuators = this->actuators();
           for (const auto &actuator : actuators) {
             if (dropLast && actuator == actuators.back())
               break;
@@ -102,10 +102,8 @@ struct Rig {
 
   bool ready() {
     return eventually([&] {
-      return supervisor.getStatus().message.find("waiting") ==
-                 std::string::npos &&
-             supervisor.getStatus().message.find("3 joints") !=
-                 std::string::npos;
+      return supervisor.status().message.find("waiting") == std::string::npos &&
+             supervisor.status().message.find("3 joints") != std::string::npos;
     });
   }
   std::shared_ptr<PhActuator> inner(const std::string &name) {
@@ -122,9 +120,9 @@ struct Rig {
 TEST(PhRobotSupervisor, PassesCommandsOnlyWhenActiveAndClamped) {
   Rig rig;
   auto &s = rig.supervisor;
-  ASSERT_EQ(s.getActuators().size(), 3u);
-  ASSERT_TRUE(rig.ready()) << s.getStatus().message;
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Damp);
+  ASSERT_EQ(s.actuators().size(), 3u);
+  ASSERT_TRUE(rig.ready()) << s.status().message;
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Damp);
 
   s.findActuator("RL_hip_joint")->command(0.4f);
   EXPECT_FALSE(rig.inner("RL_hip_joint")->hasTarget()) << "damped";
@@ -161,22 +159,22 @@ TEST(PhRobotSupervisor, NoCommandsHoldsAndATripMustBeCleared) {
   s.setMode(PhRobotSupervisorMode::Active);
   s.findActuator("FL_hip_joint")->command(0.2f);
 
-  ASSERT_TRUE(eventually([&] { return !s.getTrip().empty(); }));
-  EXPECT_NE(s.getTrip().find("no command"), std::string::npos);
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Hold);
+  ASSERT_TRUE(eventually([&] { return !s.trip().empty(); }));
+  EXPECT_NE(s.trip().find("no command"), std::string::npos);
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Hold);
   EXPECT_TRUE(eventually([&] {
     return std::abs(rig.inner("FL_thigh_joint")->target() - 0.8f) < 1e-4f;
   }));
   EXPECT_NEAR(rig.inner("FL_hip_joint")->target(), 0.2f, 1e-5f)
       << "not in the pose: held where it was";
-  EXPECT_EQ(s.getStatus().actions, std::vector<std::string>{"clearTrip"});
+  EXPECT_EQ(s.status().actions, std::vector<std::string>{"clearTrip"});
 
   s.setMode(PhRobotSupervisorMode::Active);
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Hold) << "refused";
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Hold) << "refused";
   EXPECT_TRUE(s.clearTrip());
-  EXPECT_TRUE(s.getTrip().empty());
+  EXPECT_TRUE(s.trip().empty());
   s.setMode(PhRobotSupervisorMode::Active);
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Active);
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Active);
 }
 
 // A faulted or overheated servo: Hold, then limp once there.
@@ -192,9 +190,9 @@ TEST(PhRobotSupervisor, AFaultHoldsThenDamps) {
   rig.front->temperature = 70.0f;
 
   ASSERT_TRUE(eventually([&] {
-    return s.getMode() == PhRobotSupervisorMode::Damp;
-  })) << s.getStatus().message;
-  EXPECT_NE(s.getTrip().find("70 C"), std::string::npos);
+    return s.mode() == PhRobotSupervisorMode::Damp;
+  })) << s.status().message;
+  EXPECT_NE(s.trip().find("70 C"), std::string::npos);
   EXPECT_TRUE(rig.inner("FL_thigh_joint")->released());
   EXPECT_TRUE(rig.inner("RL_hip_joint")->released());
   EXPECT_FALSE(s.clearTrip()) << "still hot";
@@ -208,13 +206,13 @@ TEST(PhRobotSupervisor, WarningsSayWhatIsWarnedOfNow) {
   Rig rig;
   auto &s = rig.supervisor;
   ASSERT_TRUE(rig.ready());
-  EXPECT_EQ(s.getWarnings(), "");
+  EXPECT_EQ(s.warnings(), "");
   rig.front->temperature = 60.0f;
-  ASSERT_TRUE(eventually([&] { return !s.getWarnings().empty(); }));
-  EXPECT_NE(s.getWarnings().find("60 C"), std::string::npos) << s.getWarnings();
-  EXPECT_EQ(s.getTrip(), "");
+  ASSERT_TRUE(eventually([&] { return !s.warnings().empty(); }));
+  EXPECT_NE(s.warnings().find("60 C"), std::string::npos) << s.warnings();
+  EXPECT_EQ(s.trip(), "");
   rig.front->temperature = 40.0f;
-  EXPECT_TRUE(eventually([&] { return s.getWarnings().empty(); }));
+  EXPECT_TRUE(eventually([&] { return s.warnings().empty(); }));
 }
 
 // A bus that goes quiet, or an e-stop: limp at once.
@@ -227,9 +225,9 @@ TEST(PhRobotSupervisor, ASilentBusAndAnEstopDamp) {
   s.findActuator("RL_hip_joint")->command(0.1f);
 
   rig.rear->alive = false;
-  ASSERT_TRUE(eventually([&] { return !s.getTrip().empty(); }));
-  EXPECT_NE(s.getTrip().find("not hearing"), std::string::npos);
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Damp);
+  ASSERT_TRUE(eventually([&] { return !s.trip().empty(); }));
+  EXPECT_NE(s.trip().find("not hearing"), std::string::npos);
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Damp);
   EXPECT_TRUE(
       eventually([&] { return rig.inner("RL_hip_joint")->released(); }));
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -241,11 +239,11 @@ TEST(PhRobotSupervisor, ASilentBusAndAnEstopDamp) {
   s.findActuator("RL_hip_joint")->command(0.1f);
   EXPECT_FALSE(rig.inner("RL_hip_joint")->released());
   s.estop();
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Damp);
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Damp);
   EXPECT_TRUE(
       eventually([&] { return rig.inner("RL_hip_joint")->released(); }));
   EXPECT_TRUE(s.clearTrip());
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Hold);
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Hold);
 }
 
 // A servo that misses a reply or a few is not a bus that is gone: up to
@@ -256,28 +254,27 @@ TEST(PhRobotSupervisor, AFewMissedRepliesAreNotALostBus) {
   ASSERT_TRUE(rig.ready());
   s.setCommandTimeout(0.0f);
   s.setMode(PhRobotSupervisorMode::Active);
-  EXPECT_EQ(s.getMissedFrames(), 3);
+  EXPECT_EQ(s.missedFrames(), 3);
 
   for (int round = 0; round < 5; ++round) {
     rig.front->shortFrames = 3;
     ASSERT_TRUE(eventually([&] { return rig.front->shortFrames == 0; }));
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
   }
-  EXPECT_EQ(s.getTrip(), "");
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Active);
+  EXPECT_EQ(s.trip(), "");
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Active);
 
   rig.front->shortFrames = 4;
-  ASSERT_TRUE(eventually([&] { return !s.getTrip().empty(); }));
-  EXPECT_NE(s.getTrip().find("frames in a row"), std::string::npos)
-      << s.getTrip();
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Damp);
+  ASSERT_TRUE(eventually([&] { return !s.trip().empty(); }));
+  EXPECT_NE(s.trip().find("frames in a row"), std::string::npos) << s.trip();
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Damp);
   // Whole frames again: the cause is gone, the trip can be cleared.
   EXPECT_TRUE(eventually([&] { return s.clearTrip(); }));
 
   s.setMissedFrames(0);
   s.setMode(PhRobotSupervisorMode::Active);
   rig.front->shortFrames = 1;
-  ASSERT_TRUE(eventually([&] { return !s.getTrip().empty(); }));
+  ASSERT_TRUE(eventually([&] { return !s.trip().empty(); }));
 }
 
 namespace {
@@ -315,7 +312,7 @@ TEST(PhRobotSupervisor, ADropOrAnImpactIsNotAFall) {
   feel(*imu, {18.0f, 0.0f, 25.0f}, still, 0.05); // landing on a slant
   feel(*imu, {-6.0f, 4.0f, 3.0f}, still, 0.05);  // and bouncing
   feel(*imu, {0.0f, 0.0f, 9.81f}, still, 0.2);
-  EXPECT_TRUE(s.getTrip().empty()) << s.getTrip();
+  EXPECT_TRUE(s.trip().empty()) << s.trip();
 }
 
 // Lying on its side: the accelerometer reads one g along y for good, which
@@ -330,9 +327,9 @@ TEST(PhRobotSupervisor, LyingOnItsSideIsAFall) {
   feel(*imu, {0.0f, 0.0f, 9.81f}, PhVector3f::Zero(), 0.2);
   std::jthread side(
       [&] { feel(*imu, {0.0f, 9.81f, 0.0f}, PhVector3f::Zero(), 3.0); });
-  EXPECT_TRUE(eventually([&] { return !s.getTrip().empty(); }, 3.0));
-  EXPECT_NE(s.getTrip().find("tilted"), std::string::npos) << s.getTrip();
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Damp);
+  EXPECT_TRUE(eventually([&] { return !s.trip().empty(); }, 3.0));
+  EXPECT_NE(s.trip().find("tilted"), std::string::npos) << s.trip();
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Damp);
 }
 
 // Standing up from a fall is asked for on purpose: while standingUp is set the
@@ -349,17 +346,17 @@ TEST(PhRobotSupervisor, StandingUpWorksFromAFall) {
   feel(*imu, {0.0f, 0.0f, 9.81f}, PhVector3f::Zero(), 0.2);
   std::jthread side(
       [&] { feel(*imu, {0.0f, 9.81f, 0.0f}, PhVector3f::Zero(), 6.0); });
-  ASSERT_TRUE(eventually([&] { return !s.getTrip().empty(); }, 3.0));
+  ASSERT_TRUE(eventually([&] { return !s.trip().empty(); }, 3.0));
   EXPECT_FALSE(s.clearTrip()); // still lying there
 
   s.setStandingUp(true);
   EXPECT_TRUE(eventually([&] { return s.clearTrip(); }, 1.0));
   s.setMode(PhRobotSupervisorMode::Active);
-  EXPECT_EQ(s.getMode(), PhRobotSupervisorMode::Active);
+  EXPECT_EQ(s.mode(), PhRobotSupervisorMode::Active);
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  EXPECT_TRUE(s.getTrip().empty()) << s.getTrip();
+  EXPECT_TRUE(s.trip().empty()) << s.trip();
 
   s.setStandingUp(false);
-  EXPECT_TRUE(eventually([&] { return !s.getTrip().empty(); }, 1.0));
-  EXPECT_NE(s.getTrip().find("tilted"), std::string::npos) << s.getTrip();
+  EXPECT_TRUE(eventually([&] { return !s.trip().empty(); }, 1.0));
+  EXPECT_NE(s.trip().find("tilted"), std::string::npos) << s.trip();
 }

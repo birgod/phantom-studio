@@ -36,38 +36,38 @@ public:
   PhCountingLineComponent2d();
   ~PhCountingLineComponent2d() override;
 
-  float getLength() const;
+  float length() const;
   void setLength(float length);
-  float getAnchor() const;
+  float anchor() const;
   void setAnchor(float anchor);
-  float getMargin() const;
+  float margin() const;
   void setMargin(float pixels);
-  int getMinHits() const;
+  int minHits() const;
   void setMinHits(int hits);
-  float getMinShare() const;
+  float minShare() const;
   void setMinShare(float share);
-  const std::string &getClasses() const;
+  const std::string &classes() const;
   void setClasses(const std::string &classes);
-  const std::string &getForwardName() const;
+  const std::string &forwardName() const;
   void setForwardName(const std::string &name);
-  const std::string &getBackwardName() const;
+  const std::string &backwardName() const;
   void setBackwardName(const std::string &name);
 
-  int getForwardCount() const;
-  int getBackwardCount() const;
-  int getNet() const;
+  int forwardCount() const;
+  int backwardCount() const;
+  int net() const;
   // Counted crossings either way: one more for each.
-  int getCrossings() const;
-  int getLastId() const;
-  const std::string &getLastLabel() const;
-  const std::string &getLastEvent() const;
+  int crossings() const;
+  int lastId() const;
+  const std::string &lastLabel() const;
+  const std::string &lastEvent() const;
   // "car enter 3 exit 1, boat enter 1 exit 0": every class, counted or not.
-  std::string getSummary() const;
+  std::string summary() const;
   // The last counted crossings, oldest first, one a line: its number (as
   // `crossings` counted it), the event, the class and the track's id, split by
   // tabs ("12\tenter\tcar\t31"). What a graph (Line Crossings) passes on one by
   // one, none missed between two of its frames.
-  const std::string &getRecentCrossings() const;
+  const std::string &recentCrossings() const;
   const std::map<int, std::pair<int, int>> &tally() const;
   void resetCounts();
 

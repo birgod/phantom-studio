@@ -25,7 +25,7 @@ using Quat = Eigen::Quaterniond;
 // root, the root's own left out (as phHumanoidPoseOf reads a figure).
 Eigen::Matrix4f inFrame(const PhNode3d *node, const PhNode3d &root) {
   Eigen::Matrix4f m = Eigen::Matrix4f::Identity();
-  for (const PhNode3d *at = node; at && at != &root; at = at->getParent())
+  for (const PhNode3d *at = node; at && at != &root; at = at->parent())
     m = at->transform().toMatrix().toEigen() * m;
   return m;
 }
@@ -152,11 +152,11 @@ struct BoneHold {
 using Vec3d = Eigen::Vector3d;
 
 Vec3d worldPosition(const PhNode3d &node) {
-  return node.getWorldMatrix().toEigen().topRightCorner<3, 1>().cast<double>();
+  return node.worldMatrix().toEigen().topRightCorner<3, 1>().cast<double>();
 }
 
 Quat worldRotation(const PhNode3d *node) {
-  return node ? rotationOf(node->getWorldMatrix().toEigen()) : Quat::Identity();
+  return node ? rotationOf(node->worldMatrix().toEigen()) : Quat::Identity();
 }
 
 // A device's skeleton as a figure: which joint is which bone (by VRM's names,
@@ -296,8 +296,7 @@ bool PhRetargetComponent3d::Impl::reachHand(const PhNode3d &root,
       !rightArm)
     return false;
 
-  const Eigen::Matrix4d rootWorld =
-      root.getWorldMatrix().toEigen().cast<double>();
+  const Eigen::Matrix4d rootWorld = root.worldMatrix().toEigen().cast<double>();
   const Vec3d middle =
       0.5 * (worldPosition(*leftArm) + worldPosition(*rightArm));
   const Vec3d goal = middle + rootWorld.topLeftCorner<3, 3>() *
@@ -337,9 +336,9 @@ bool PhRetargetComponent3d::Impl::reachHand(const PhNode3d &root,
   const Quat upperR = worldRotation(upper);
   const Quat lowerR = worldRotation(lower);
   const Quat handR = worldRotation(hand);
-  const Quat upperParentR = worldRotation(upper->getParent());
-  const Quat lowerParentR = worldRotation(lower->getParent());
-  const Quat handParentR = worldRotation(hand->getParent());
+  const Quat upperParentR = worldRotation(upper->parent());
+  const Quat lowerParentR = worldRotation(lower->parent());
+  const Quat handParentR = worldRotation(hand->parent());
   const PhTwoBoneIkSolution solved = phSolveTwoBoneIk(
       PhVector3d(a), PhVector3d(b), PhVector3d(c), PhQuaterniond(upperR),
       PhQuaterniond(lowerR), PhVector3d(target), pole);
@@ -362,9 +361,7 @@ PhRetargetComponent3d::PhRetargetComponent3d()
 
 PhRetargetComponent3d::~PhRetargetComponent3d() = default;
 
-PhRef<PhNode3d> PhRetargetComponent3d::getSource() const {
-  return _impl->source;
-}
+PhRef<PhNode3d> PhRetargetComponent3d::source() const { return _impl->source; }
 void PhRetargetComponent3d::setSource(PhRef<PhNode3d> source) {
   _impl->source = std::move(source);
   _impl->sourceMap.reset();
@@ -372,7 +369,7 @@ void PhRetargetComponent3d::setSource(PhRef<PhNode3d> source) {
   notifyPropertyChanged("source");
 }
 
-PhRef<PhSensorSourceResource> PhRetargetComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhRetargetComponent3d::device() const {
   return _impl->device.shared();
 }
 void PhRetargetComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
@@ -384,7 +381,7 @@ void PhRetargetComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("device");
 }
 
-const std::string &PhRetargetComponent3d::getSensor() const {
+const std::string &PhRetargetComponent3d::sensor() const {
   return _impl->sensor;
 }
 void PhRetargetComponent3d::setSensor(const std::string &name) {
@@ -395,18 +392,18 @@ void PhRetargetComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhRetargetComponent3d::getSensorListStr() const {
+std::string PhRetargetComponent3d::sensorListStr() const {
   auto *device = _impl->device.get();
   return device ? device->getSensorListStr(PhSkeletonFrame::kKind)
                 : std::string();
 }
 
-double PhRetargetComponent3d::getWeight() const { return _impl->weight; }
+double PhRetargetComponent3d::weight() const { return _impl->weight; }
 void PhRetargetComponent3d::setWeight(double weight) {
   _impl->weight = std::clamp(weight, 0.0, 1.0);
   notifyPropertyChanged("weight");
 }
-bool PhRetargetComponent3d::getTranslateHips() const {
+bool PhRetargetComponent3d::translateHips() const {
   return _impl->translateHips;
 }
 void PhRetargetComponent3d::setTranslateHips(bool translate) {
@@ -414,23 +411,19 @@ void PhRetargetComponent3d::setTranslateHips(bool translate) {
   notifyPropertyChanged("translateHips");
 }
 
-bool PhRetargetComponent3d::getScaleTravel() const {
-  return _impl->scaleTravel;
-}
+bool PhRetargetComponent3d::scaleTravel() const { return _impl->scaleTravel; }
 void PhRetargetComponent3d::setScaleTravel(bool scale) {
   _impl->scaleTravel = scale;
   notifyPropertyChanged("scaleTravel");
 }
 
-double PhRetargetComponent3d::getReachHands() const {
-  return _impl->reachHands;
-}
+double PhRetargetComponent3d::reachHands() const { return _impl->reachHands; }
 void PhRetargetComponent3d::setReachHands(double weight) {
   _impl->reachHands = std::clamp(weight, 0.0, 1.0);
   notifyPropertyChanged("reachHands");
 }
 
-double PhRetargetComponent3d::getForearmTwist() const {
+double PhRetargetComponent3d::forearmTwist() const {
   return _impl->forearmTwist;
 }
 void PhRetargetComponent3d::setForearmTwist(double share) {
@@ -438,50 +431,48 @@ void PhRetargetComponent3d::setForearmTwist(double share) {
   notifyPropertyChanged("forearmTwist");
 }
 
-PhRetargetLowerBody PhRetargetComponent3d::getLowerBody() const {
+PhRetargetLowerBody PhRetargetComponent3d::lowerBody() const {
   return _impl->lowerBody;
 }
 void PhRetargetComponent3d::setLowerBody(PhRetargetLowerBody lowerBody) {
   _impl->lowerBody = lowerBody;
   notifyPropertyChanged("lowerBody");
 }
-PhRetargetFit PhRetargetComponent3d::getFit() const { return _impl->fit; }
+PhRetargetFit PhRetargetComponent3d::fit() const { return _impl->fit; }
 void PhRetargetComponent3d::setFit(PhRetargetFit fit) {
   _impl->fit = fit;
   notifyPropertyChanged("fit");
 }
-bool PhRetargetComponent3d::getMatchSize() const { return _impl->matchSize; }
+bool PhRetargetComponent3d::matchSize() const { return _impl->matchSize; }
 void PhRetargetComponent3d::setMatchSize(bool match) {
   _impl->matchSize = match;
   notifyPropertyChanged("matchSize");
 }
-double PhRetargetComponent3d::getMaxStretch() const {
-  return _impl->maxStretch;
-}
+double PhRetargetComponent3d::maxStretch() const { return _impl->maxStretch; }
 void PhRetargetComponent3d::setMaxStretch(double factor) {
   _impl->maxStretch = std::clamp(factor, 1.0, 3.0);
   notifyPropertyChanged("maxStretch");
 }
-PhRetargetHipsHeight PhRetargetComponent3d::getUnseenHipsHeight() const {
+PhRetargetHipsHeight PhRetargetComponent3d::unseenHipsHeight() const {
   return _impl->unseenHipsHeight;
 }
 void PhRetargetComponent3d::setUnseenHipsHeight(PhRetargetHipsHeight height) {
   _impl->unseenHipsHeight = height;
   notifyPropertyChanged("unseenHipsHeight");
 }
-PhRetargetWhenLost PhRetargetComponent3d::getWhenLost() const {
+PhRetargetWhenLost PhRetargetComponent3d::whenLost() const {
   return _impl->whenLost;
 }
 void PhRetargetComponent3d::setWhenLost(PhRetargetWhenLost whenLost) {
   _impl->whenLost = whenLost;
   notifyPropertyChanged("whenLost");
 }
-double PhRetargetComponent3d::getLostHold() const { return _impl->lostHold; }
+double PhRetargetComponent3d::lostHold() const { return _impl->lostHold; }
 void PhRetargetComponent3d::setLostHold(double seconds) {
   _impl->lostHold = std::max(seconds, 0.0);
   notifyPropertyChanged("lostHold");
 }
-double PhRetargetComponent3d::getLostFade() const { return _impl->lostFade; }
+double PhRetargetComponent3d::lostFade() const { return _impl->lostFade; }
 void PhRetargetComponent3d::setLostFade(double seconds) {
   _impl->lostFade = std::max(seconds, 0.0);
   notifyPropertyChanged("lostFade");
@@ -489,7 +480,7 @@ void PhRetargetComponent3d::setLostFade(double seconds) {
 
 bool PhRetargetComponent3d::isTracking() const { return _impl->tracking; }
 
-PhDiagnostic PhRetargetComponent3d::getStatus() const {
+PhDiagnostic PhRetargetComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -500,7 +491,7 @@ bool PhRetargetComponent3d::hasLiveContent() const {
 void PhRetargetComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
-  PhNode3d *root = getNode();
+  PhNode3d *root = node();
   if (!root)
     return;
 
@@ -664,7 +655,7 @@ void PhRetargetComponent3d::onUpdateContent() {
     PhQuaternionf rotation = under;
     std::optional<PhVector3f> position;
     if (follows) {
-      const Eigen::Matrix4f parent = inFrame(node->getParent(), *root);
+      const Eigen::Matrix4f parent = inFrame(node->parent(), *root);
       const Quat local =
           rotationOf(parent).inverse() * result.rotations[b]->toEigen();
       rotation =
@@ -702,7 +693,7 @@ void PhRetargetComponent3d::onUpdateContent() {
       if (hold.displayed)
         rotation = PhQuaternionf(
             hold.from.toEigen().slerp(t, under.toEigen()).normalized());
-      const Eigen::Matrix4f parent = inFrame(node->getParent(), *root);
+      const Eigen::Matrix4f parent = inFrame(node->parent(), *root);
       const Eigen::Vector3f underAt =
           (parent * underPosition.toEigen().homogeneous()).head<3>();
       const double underHeight = up.dot(underAt.cast<double>());
@@ -1118,43 +1109,42 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .property("source", &PhRetargetComponent3d::getSource,
+      .property("source", &PhRetargetComponent3d::source,
                 &PhRetargetComponent3d::setSource)
       .meta(PhMeta::Description,
             "The figure to follow: the node above its skeleton -- a BVH "
             "dropped in the scene, an animated character.")
-      .property("device", &PhRetargetComponent3d::getDevice,
+      .property("device", &PhRetargetComponent3d::device,
                 &PhRetargetComponent3d::setDevice)
       .meta(PhMeta::Description,
             "A motion capture device to follow instead of a figure.")
-      .method("getSensorListStr", &PhRetargetComponent3d::getSensorListStr)
+      .method("sensorListStr", &PhRetargetComponent3d::sensorListStr)
       .property(
-          "sensor",
-          [](const PhRetargetComponent3d &c) { return c.getSensor(); },
+          "sensor", [](const PhRetargetComponent3d &c) { return c.sensor(); },
           [](PhRetargetComponent3d &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "The device's Skeleton sensor. Empty: its first.")
-      .property("weight", &PhRetargetComponent3d::getWeight,
+      .property("weight", &PhRetargetComponent3d::weight,
                 &PhRetargetComponent3d::setWeight)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How much of the source's pose shows over the pose under it.")
-      .property("translateHips", &PhRetargetComponent3d::getTranslateHips,
+      .property("translateHips", &PhRetargetComponent3d::translateHips,
                 &PhRetargetComponent3d::setTranslateHips)
       .meta(PhMeta::Description,
             "Move the hips as the source's move, scaled by leg length; off "
             "keeps the figure where it stands (turning only).")
-      .property("scaleTravel", &PhRetargetComponent3d::getScaleTravel,
+      .property("scaleTravel", &PhRetargetComponent3d::scaleTravel,
                 &PhRetargetComponent3d::setScaleTravel)
       .meta(PhMeta::Description,
             "Scale how far the hips travel across the floor by leg length, as "
             "a stride is. Off: the figure goes where the source goes -- an "
             "avatar standing where its performer stands.")
-      .property("reachHands", &PhRetargetComponent3d::getReachHands,
+      .property("reachHands", &PhRetargetComponent3d::reachHands,
                 &PhRetargetComponent3d::setReachHands)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -1162,7 +1152,7 @@ PH_REGISTRATION {
             "Bend the arms to put the hands where the source's are for this "
             "figure's size, so that hands that meet meet whatever the arms' "
             "length: 0 off, 1 all the way.")
-      .property("forearmTwist", &PhRetargetComponent3d::getForearmTwist,
+      .property("forearmTwist", &PhRetargetComponent3d::forearmTwist,
                 &PhRetargetComponent3d::setForearmTwist)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -1170,14 +1160,14 @@ PH_REGISTRATION {
             "How much of the hand's roll about the forearm the forearm takes, "
             "the hand turned as it is: 0 all at the wrist (a skin pinched "
             "there), 1 all in the forearm.")
-      .property("lowerBody", &PhRetargetComponent3d::getLowerBody,
+      .property("lowerBody", &PhRetargetComponent3d::lowerBody,
                 &PhRetargetComponent3d::setLowerBody)
       .meta(PhMeta::Description,
             "Whether the hips and legs follow. Auto: while either knee is "
             "seen -- otherwise the hips stay where they are and the legs go to "
             "the pose under, as for someone sitting at a webcam. Follow: "
             "always. Ignore: the upper body only.")
-      .property("fit", &PhRetargetComponent3d::getFit,
+      .property("fit", &PhRetargetComponent3d::fit,
                 &PhRetargetComponent3d::setFit)
       .meta(PhMeta::Description,
             "Turns: each bone turned as the source's turned, the figure in its "
@@ -1186,14 +1176,14 @@ PH_REGISTRATION {
             "wrists, neck, hip joints, knees, ankles), the feet planted on the "
             "floor where the legs are not seen. The points are taken in this "
             "node's frame: put it where the device's skeleton is.")
-      .property("matchSize", &PhRetargetComponent3d::getMatchSize,
+      .property("matchSize", &PhRetargetComponent3d::matchSize,
                 &PhRetargetComponent3d::setMatchSize)
       .meta(PhMeta::Description,
             "With Points: make the figure the size of who it follows (scaled "
             "about its hips), found by trying it a little smaller and bigger "
             "now and then and keeping what fits the points best. Off: it keeps "
             "its size and gets as near as it can.")
-      .property("maxStretch", &PhRetargetComponent3d::getMaxStretch,
+      .property("maxStretch", &PhRetargetComponent3d::maxStretch,
                 &PhRetargetComponent3d::setMaxStretch)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 2.0)
@@ -1201,7 +1191,7 @@ PH_REGISTRATION {
             "With Points: how much longer -- or shorter, to its inverse -- a "
             "bone may grow to get onto points it cannot reach by turning (a "
             "figure of other proportions). Dearer than any turn. 1: never.")
-      .property("unseenHipsHeight", &PhRetargetComponent3d::getUnseenHipsHeight,
+      .property("unseenHipsHeight", &PhRetargetComponent3d::unseenHipsHeight,
                 &PhRetargetComponent3d::setUnseenHipsHeight)
       .meta(PhMeta::Description,
             "How high the hips are while not followed (their points or the "
@@ -1209,7 +1199,7 @@ PH_REGISTRATION {
             "high as last followed -- the figure stands as it stood. "
             "PoseUnder: as the pose under has them -- a sitting animation "
             "under it sits where the person is.")
-      .property("whenLost", &PhRetargetComponent3d::getWhenLost,
+      .property("whenLost", &PhRetargetComponent3d::whenLost,
                 &PhRetargetComponent3d::setWhenLost)
       .meta(PhMeta::Description,
             "When the source shows no one: their trunk (the hips, or both "
@@ -1218,7 +1208,7 @@ PH_REGISTRATION {
             "animation, if one plays there. Hold: the last pose, until "
             "someone is seen again. To hide the figure instead, read "
             "`tracking`.")
-      .property("lostHold", &PhRetargetComponent3d::getLostHold,
+      .property("lostHold", &PhRetargetComponent3d::lostHold,
                 &PhRetargetComponent3d::setLostHold)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 5.0)
@@ -1226,7 +1216,7 @@ PH_REGISTRATION {
             "Seconds a bone the source has lost stays where it was before "
             "going back, and `tracking` stays on after the last bone is lost: "
             "a performer lost for a moment does not set the figure moving.")
-      .property("lostFade", &PhRetargetComponent3d::getLostFade,
+      .property("lostFade", &PhRetargetComponent3d::lostFade,
                 &PhRetargetComponent3d::setLostFade)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 5.0)
@@ -1240,6 +1230,6 @@ PH_REGISTRATION {
             "spine by both shoulders) is followed, or was less than lostHold "
             "ago. For a graph (Get Property) to hide the "
             "figure or show something else.")
-      .readonly_property("status", &PhRetargetComponent3d::getStatus)
+      .readonly_property("status", &PhRetargetComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

@@ -59,7 +59,7 @@ PhVideoFrame PhSensorPictureSource::acquireFrame() {
 std::shared_ptr<PhSensor>
 PhSensorPictureSource::pictureSensor(const PhSensorSourceResource &device,
                                      const std::string &name) {
-  for (const auto &sensor : device.getSensors())
+  for (const auto &sensor : device.sensors())
     if (sensor->hasPicture() && (name.empty() || sensor->name() == name))
       return sensor;
   return nullptr;
@@ -68,7 +68,7 @@ PhSensorPictureSource::pictureSensor(const PhSensorSourceResource &device,
 std::string
 PhSensorPictureSource::pictureSensorList(const PhSensorSourceResource &device) {
   std::string list;
-  for (const auto &sensor : device.getSensors()) {
+  for (const auto &sensor : device.sensors()) {
     if (!sensor->hasPicture())
       continue;
     if (!list.empty())

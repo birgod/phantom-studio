@@ -23,23 +23,23 @@ public:
   PhDetectFacesNode();
   ~PhDetectFacesNode() override;
 
-  const std::string &getDetector() const;
+  const std::string &detector() const;
   void setDetector(const std::string &method);
-  PhRef<PhResource> getDetectorModel() const;
+  PhRef<PhResource> detectorModel() const;
   void setDetectorModel(PhRef<PhResource> model);
-  const std::string &getLandmarks() const;
+  const std::string &landmarks() const;
   void setLandmarks(const std::string &method);
-  PhRef<PhResource> getLandmarkModel() const;
+  PhRef<PhResource> landmarkModel() const;
   void setLandmarkModel(PhRef<PhResource> model);
-  const std::string &getRecogniser() const;
+  const std::string &recogniser() const;
   void setRecogniser(const std::string &method);
-  PhRef<PhResource> getRecogniserModel() const;
+  PhRef<PhResource> recogniserModel() const;
   void setRecogniserModel(PhRef<PhResource> model);
-  float getMinScore() const;
+  float minScore() const;
   void setMinScore(float score);
-  int getMaxFaces() const;
+  int maxFaces() const;
   void setMaxFaces(int faces);
-  int getSmallestFace() const;
+  int smallestFace() const;
   void setSmallestFace(int pixels);
 
   std::string detectorChoices() const;

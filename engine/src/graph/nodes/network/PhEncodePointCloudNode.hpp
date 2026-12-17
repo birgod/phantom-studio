@@ -34,13 +34,13 @@ public:
   PhEncodePointCloudNode();
   ~PhEncodePointCloudNode() override;
 
-  PhPointCloudEncoding getEncoding() const;
+  PhPointCloudEncoding encoding() const;
   void setEncoding(PhPointCloudEncoding encoding);
-  bool getColors() const;
+  bool colors() const;
   void setColors(bool colors);
-  bool getIntensities() const;
+  bool intensities() const;
   void setIntensities(bool intensities);
-  const std::string &getFrameId() const;
+  const std::string &frameId() const;
   void setFrameId(const std::string &frameId);
 
   void process() override;

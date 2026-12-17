@@ -27,7 +27,7 @@ public:
   // Bind by C++ type, using its registered reflection name.
   template <typename T> void bindType(Value value) {
     if (PhTypeInfo *type = PhTypeRegistry::getType<T>())
-      bind(type->getName(), std::move(value));
+      bind(type->name(), std::move(value));
   }
 
   void unbind(const std::string &typeName) { _bindings.erase(typeName); }
@@ -53,7 +53,7 @@ public:
   const Value *find(PhTypeInfo *type) const {
     const Value *found = nullptr;
     PhTypeChain::walk(type, [&](PhTypeInfo *t) {
-      auto it = _bindings.find(t->getName());
+      auto it = _bindings.find(t->name());
       if (it == _bindings.end())
         return false;
       found = &it->second;

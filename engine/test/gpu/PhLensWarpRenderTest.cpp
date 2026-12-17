@@ -32,12 +32,10 @@ namespace {
 class PhLensWarpRender : public ::testing::Test {
 protected:
   static bool _ready;
-  static void SetUpTestSuite() {
-    _ready = PhEngine::getInstance().initialize();
-  }
+  static void SetUpTestSuite() { _ready = PhEngine::instance().initialize(); }
   static void TearDownTestSuite() {
     if (_ready)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_ready)
@@ -87,7 +85,7 @@ struct CardScene {
         const PhVector3f at = k.deproject(u * kWidth, v * kHeight, z);
         places.push_back(at);
         auto *card =
-            scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Card"));
+            scene.rootNode()->addChild(std::make_unique<PhNode3d>("Card"));
         card->transform().setPosition(PhVector3f(at.x(), -at.y(), at.z()));
         card->transform().setRotation(PhQuaternionf(
             PhVector3f(1.0f, 0.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
@@ -98,8 +96,7 @@ struct CardScene {
         renderer->setMaterialAt(0, material);
         card->addComponent(std::move(renderer));
       }
-    auto *eye =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
+    auto *eye = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Eye"));
     camera = std::make_shared<PhCameraComponent3d>();
     camera->setPerspective(50.0f, 0.1f, 50.0f);
     camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::None);
@@ -207,8 +204,8 @@ TEST_F(PhLensWarpRender, ATextureTargetBendsTheSame) {
   fixture.camera->setTargetTexture(PhRef<PhRenderTextureResource>(target));
 
   // What draws target textures: a view of anything else.
-  auto *other = fixture.scene.getRootNode()->addChild(
-      std::make_unique<PhNode3d>("Other"));
+  auto *other =
+      fixture.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Other"));
   auto viewer = std::make_shared<PhCameraComponent3d>();
   viewer->setPerspective(50.0f, 0.1f, 50.0f);
   other->addComponent(viewer);
@@ -219,9 +216,9 @@ TEST_F(PhLensWarpRender, ATextureTargetBendsTheSame) {
     GTEST_SKIP() << "offscreen render unavailable";
   ASSERT_TRUE(renderer.render(fixture.scene, *viewer));
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
-  PhGpuTexture *color = target->getColorTarget();
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  auto commandBuffer = gs->device()->acquireCommandBuffer();
+  PhGpuTexture *color = target->colorTarget();
   ASSERT_NE(color, nullptr);
   PhImage image(kWidth, kHeight, PhPixelFormat::RGBA8);
   ASSERT_TRUE(color->download(*commandBuffer, image.data()));
@@ -239,10 +236,10 @@ TEST_F(PhLensWarpRender, ATextureTargetBendsTheSame) {
 // A camera's zoom through a lens asset: it reaches the picture.
 // A tracked zoom moves the lens every frame: the targets have to survive that.
 TEST_F(PhLensWarpRender, AZoomBeingTurnedKeepsItsTargets) {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
   PhLensWarp warp;
-  auto cb = gs->getDevice()->acquireCommandBuffer();
+  auto cb = gs->device()->acquireCommandBuffer();
   PhCameraIntrinsics k = bentLens();
   ASSERT_TRUE(warp.prepare(*cb, k, PhGpuSampleCount::Count1));
   const PhGpuTexture *target = warp.sceneTarget();

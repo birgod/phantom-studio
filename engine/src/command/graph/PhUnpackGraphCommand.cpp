@@ -8,7 +8,7 @@
 std::string PhUnpackGraphCommand::whyNotSwap(const PhGraphNode &node) const {
   const auto *part = dynamic_cast<const PhGraphPartNode *>(&node);
   if (!part)
-    return "\"" + node.getName() + "\" is not another graph";
+    return "\"" + node.name() + "\" is not another graph";
   return phWhyNotUnpack(*part);
 }
 

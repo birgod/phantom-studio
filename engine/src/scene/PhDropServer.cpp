@@ -96,11 +96,11 @@ void PhDropServer::finalize() {
 }
 
 PhAssetServer *PhDropServer::assetServer() const {
-  return PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  return PhEngine::instance().findSubsystem<PhAssetServer>();
 }
 
 PhResourceServer *PhDropServer::resourceServer() const {
-  return PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  return PhEngine::instance().findSubsystem<PhResourceServer>();
 }
 
 void PhDropServer::register3d(const std::string &typeName,
@@ -203,7 +203,7 @@ scriptClassToAttach(const std::shared_ptr<PhScriptResource> &script,
                     const PhDropSlot &slot) {
   if (!slot.scriptClassName.empty())
     return slot.scriptClassName;
-  auto *scripting = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+  auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
   if (!scripting)
     return std::string();
   const auto classes = scripting->classesOfScript(script);
@@ -245,7 +245,7 @@ std::optional<PhVector2f> textureSize(const PhTextureResource &texture,
                                       const PhAsset *asset) {
   if (const auto *image =
           dynamic_cast<const PhImageTextureResource *>(&texture)) {
-    if (const auto pixels = image->getImage(); pixels && pixels->isValid())
+    if (const auto pixels = image->image(); pixels && pixels->isValid())
       return sizeOf(pixels->width(), pixels->height());
     // Not decoded yet: the file the asset points at has the answer.
     PhImage file;
@@ -256,10 +256,10 @@ std::optional<PhVector2f> textureSize(const PhTextureResource &texture,
   }
   if (const auto *render =
           dynamic_cast<const PhRenderTextureResource *>(&texture))
-    return sizeOf(render->getWidth(), render->getHeight());
+    return sizeOf(render->width(), render->height());
   if (const auto *media =
           dynamic_cast<const PhMediaTextureResource *>(&texture))
-    return mediaSize(media->getSource().get());
+    return mediaSize(media->source().get());
   return std::nullopt;
 }
 
@@ -286,7 +286,7 @@ std::unique_ptr<PhLayer> layerFor(PhDropServer &server,
                              : nullptr;
   // An object dragged from elsewhere has no file to be named after.
   const std::string name =
-      payload.path.empty() ? resource->getName() : stemOf(payload.path);
+      payload.path.empty() ? resource->name() : stemOf(payload.path);
 
   if (auto texture = std::dynamic_pointer_cast<PhTextureResource>(resource)) {
     const auto size = textureSize(*texture, asset);
@@ -295,8 +295,8 @@ std::unique_ptr<PhLayer> layerFor(PhDropServer &server,
     return newLayer(name, std::move(sprite), size);
   }
   // A media input or a device with a picture: both are a player's source.
-  if (auto *type = resource->getTypeInfo();
-      type && PhMediaPlayback::isSourceType(type->getName())) {
+  if (auto *type = resource->typeInfo();
+      type && PhMediaPlayback::isSourceType(type->name())) {
     const auto size = mediaSize(resource.get());
     auto player = std::make_shared<PhMediaPlayerLayerComponent>();
     player->setSource(PhRef<PhResource>(std::move(resource)));
@@ -319,9 +319,9 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     // The slot's declared type is enforced here so a drop and a picker choice
     // can never disagree about what fits.
     if (!slot.acceptedTypeName.empty()) {
-      PhTypeInfo *type = resource->getTypeInfo();
+      PhTypeInfo *type = resource->typeInfo();
       if (!type ||
-          !PhTypeChain::derivesFrom(type->getName(), slot.acceptedTypeName))
+          !PhTypeChain::derivesFrom(type->name(), slot.acceptedTypeName))
         return outcome;
     }
     outcome.resource = std::move(resource);
@@ -355,8 +355,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
       return outcome;
     // A component with no class still needs a name, and the file's is the only
     // one anybody knows it by.
-    const std::string name =
-        className->empty() ? script->getName() : *className;
+    const std::string name = className->empty() ? script->name() : *className;
 
     // An ordinary component with a script in its slot. There is no scripted
     // component class to make: any object can hold one.
@@ -400,7 +399,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     if (!texture)
       return outcome;
     auto node = std::make_unique<PhNode2d>(
-        payload.path.empty() ? texture->getName() : stemOf(payload.path));
+        payload.path.empty() ? texture->name() : stemOf(payload.path));
     auto sprite = std::make_shared<PhSpriteComponent2d>();
     sprite->setTexture(PhRef<PhTextureResource>(std::move(texture)));
     node->addComponent(std::move(sprite));
@@ -456,7 +455,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     if (!resource)
       return outcome;
     auto node = std::make_unique<PhNode3d>(
-        payload.path.empty() ? resource->getName() : stemOf(payload.path));
+        payload.path.empty() ? resource->name() : stemOf(payload.path));
     if (node->createComponentWithProperties(
             std::string(words[0]),
             {{std::string(words[1]), PhVariant(resource)}}))
@@ -473,7 +472,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
   const std::string baseName = stemOf(payload.path);
   if (payload.fragment.rfind("mesh:", 0) == 0) {
     const std::string meshId = payload.fragment.substr(5);
-    for (const auto &prim : container->getPrimitives()) {
+    for (const auto &prim : container->primitives()) {
       if (prim.meshId != meshId)
         continue;
       auto node = std::make_unique<PhNode3d>(baseName);

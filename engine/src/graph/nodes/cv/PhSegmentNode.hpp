@@ -25,18 +25,18 @@ public:
   PhSegmentNode();
   ~PhSegmentNode() override;
 
-  PhRef<PhModelResource> getModel() const;
+  PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);
-  float getMinScore() const;
+  float minScore() const;
   void setMinScore(float score);
-  int getMinPixels() const;
+  int minPixels() const;
   void setMinPixels(int pixels);
   // Class names to keep, comma-separated; empty keeps all.
-  const std::string &getClasses() const;
+  const std::string &classes() const;
   void setClasses(const std::string &classes);
   // A semantic model with its size left free: the picture's longer side (0:
   // 640).
-  int getInputSize() const;
+  int inputSize() const;
   void setInputSize(int size);
 
   bool prepareJob() override;

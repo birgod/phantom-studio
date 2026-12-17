@@ -46,7 +46,7 @@ std::string resourceType(const fs::path &path) {
   PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource");
   return type && base && PhTypeRegistry::isDerivedFrom(type, base) &&
-                 !type->isAbstract() && type->getConstructorCount() > 0
+                 !type->isAbstract() && type->constructorCount() > 0
              ? typeName
              : std::string{};
 }

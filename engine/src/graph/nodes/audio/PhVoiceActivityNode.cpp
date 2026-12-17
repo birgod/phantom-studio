@@ -134,7 +134,7 @@ void PhVoiceActivityNode::process() {
   // Voice hears through the wired detector, made again when it changes.
   if (impl.mode == PhVoiceActivityMode::Voice) {
     const PhVoiceDetectorNode *wired = phWiredVoiceDetector(*this);
-    const std::string from = wired ? wired->getId() : std::string();
+    const std::string from = wired ? wired->id() : std::string();
     const uint64_t version = wired ? wired->version() : 0;
     if (!impl.built || from != impl.builtFrom || version != impl.builtVersion) {
       impl.built = true;
@@ -149,7 +149,7 @@ void PhVoiceActivityNode::process() {
         impl.segmenter =
             std::make_unique<PhSpeechSegmenter>(std::move(detector));
       } else if (impl.error.empty()) {
-        impl.error = wired->getName() + " has no detector to give";
+        impl.error = wired->name() + " has no detector to give";
       }
       impl.wasSpeaking = false;
     }

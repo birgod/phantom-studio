@@ -33,46 +33,46 @@ public:
   ~PhWebCameraResource() override;
 
   void setDeviceName(const std::string &name);
-  std::string getDeviceName() const;
+  std::string deviceName() const;
 
   // Resolution, pixel format and rate, as the camera lists them
   // ("1280x720 MJPG 30fps"); empty takes the first the engine decodes well.
   void setFormatKey(const std::string &key);
-  std::string getFormatKey() const;
+  std::string formatKey() const;
 
-  std::string getDeviceListStr() const;
-  std::string getFormatListStr() const;
+  std::string deviceListStr() const;
+  std::string formatListStr() const;
 
   // Whether the OS let the camera be read. False until the first frame.
   bool hasPermission() const;
 
   // The lens, as a horizontal field of view in degrees: what a webcam's data
   // sheet gives, and enough for a frustum and a rough deprojection.
-  float getHorizontalFov() const;
+  float horizontalFov() const;
   void setHorizontalFov(float degrees);
 
   // A calibration, when there is one (OpenCV calibrateCamera, ROS
   // camera_info), at the resolution the camera runs at. A focal length of 0
   // means none: the field of view above is used. A principal point of 0 is
   // the middle of the image.
-  float getFx() const;
+  float fx() const;
   void setFx(float pixels);
-  float getFy() const;
+  float fy() const;
   void setFy(float pixels);
-  float getCx() const;
+  float cx() const;
   void setCx(float pixels);
-  float getCy() const;
+  float cy() const;
   void setCy(float pixels);
   // Brown-Conrady distortion, OpenCV's k1 k2 p1 p2 k3. All 0 is none.
-  float getK1() const;
+  float k1() const;
   void setK1(float k);
-  float getK2() const;
+  float k2() const;
   void setK2(float k);
-  float getP1() const;
+  float p1() const;
   void setP1(float p);
-  float getP2() const;
+  float p2() const;
   void setP2(float p);
-  float getK3() const;
+  float k3() const;
   void setK3(float k);
 
   // What a frame of this size is published with, from the settings above.

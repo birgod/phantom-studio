@@ -2798,10 +2798,10 @@ struct PhJoltWorld::Impl {
     JPH::Array<JPH::Vec3> points;
     if (!mesh || !mesh->isValid())
       return points;
-    const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
-        mesh->getVertexData().data());
-    points.reserve(mesh->getVertexCount());
-    for (uint32_t i = 0; i < mesh->getVertexCount(); ++i)
+    const auto *vertices =
+        reinterpret_cast<const PhMesh3d::Vertex *>(mesh->vertexData().data());
+    points.reserve(mesh->vertexCount());
+    for (uint32_t i = 0; i < mesh->vertexCount(); ++i)
       points.push_back(JPH::Vec3(vertices[i].position.x(),
                                  vertices[i].position.y(),
                                  vertices[i].position.z()));
@@ -2811,18 +2811,18 @@ struct PhJoltWorld::Impl {
   static bool meshTriangles(const std::shared_ptr<const PhMesh3d> &mesh,
                             JPH::VertexList &outVertices,
                             JPH::IndexedTriangleList &outTriangles) {
-    if (!mesh || !mesh->isValid() || mesh->getIndexCount() < 3 ||
-        mesh->getTopology() != PhMesh3d::Topology::Triangles)
+    if (!mesh || !mesh->isValid() || mesh->indexCount() < 3 ||
+        mesh->topology() != PhMesh3d::Topology::Triangles)
       return false;
-    const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
-        mesh->getVertexData().data());
-    for (uint32_t i = 0; i < mesh->getVertexCount(); ++i)
+    const auto *vertices =
+        reinterpret_cast<const PhMesh3d::Vertex *>(mesh->vertexData().data());
+    for (uint32_t i = 0; i < mesh->vertexCount(); ++i)
       outVertices.push_back(JPH::Float3(vertices[i].position.x(),
                                         vertices[i].position.y(),
                                         vertices[i].position.z()));
     const auto *indices =
-        reinterpret_cast<const uint32_t *>(mesh->getIndexData().data());
-    for (uint32_t i = 0; i + 2 < mesh->getIndexCount(); i += 3)
+        reinterpret_cast<const uint32_t *>(mesh->indexData().data());
+    for (uint32_t i = 0; i + 2 < mesh->indexCount(); i += 3)
       outTriangles.push_back(
           JPH::IndexedTriangle(indices[i], indices[i + 1], indices[i + 2]));
     return !outTriangles.empty();

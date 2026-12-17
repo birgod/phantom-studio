@@ -126,7 +126,7 @@ void PhWebSocketServerNode::onStop() {
 }
 
 void PhWebSocketServerNode::process() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const bool fire = !ins.empty() && _impl->trigger.detect(ins[0]->value());
 
   if (fire) {
@@ -150,7 +150,7 @@ void PhWebSocketServerNode::process() {
     std::lock_guard<std::mutex> lock(_impl->mutex);
     received = _impl->received;
   }
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty()) {
     outs.front()->setValue(PhVariant(received));
   }
@@ -161,7 +161,7 @@ bool PhWebSocketServerNode::needsGraphTick() const { return true; }
 void PhWebSocketServerNode::publishSendResult() {
   ++(_impl->success ? _impl->donePulse : _impl->failedPulse);
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 1) {
     outs[1]->setValue(PhVariant(_impl->success));
   }

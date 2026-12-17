@@ -24,16 +24,16 @@ namespace {
 PhArchiveRefResolver makeResolver(PhAssetServer *as) {
   PhArchiveRefResolver r;
   r.idOf = [](const PhVariant &v) -> std::string {
-    if (auto sp = v.getObjectRef())
-      return std::static_pointer_cast<PhObject>(sp)->getId();
+    if (auto sp = v.objectRef())
+      return std::static_pointer_cast<PhObject>(sp)->id();
     return {};
   };
   r.resolve = [as](const std::string &id, PhTypeInfo *type) -> PhVariant {
     if (id.empty())
       return {};
-    auto *res = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+    auto *res = PhEngine::instance().findSubsystem<PhResourceServer>();
     PhAssetServer *assets =
-        as ? as : PhEngine::getInstance().findSubsystem<PhAssetServer>();
+        as ? as : PhEngine::instance().findSubsystem<PhAssetServer>();
     if (!res)
       return {};
     auto obj = res->getById(id);
@@ -44,15 +44,14 @@ PhArchiveRefResolver makeResolver(PhAssetServer *as) {
     if (!obj)
       return {};
     return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
-                                    type ? &type->getTypeInfo()
-                                         : &typeid(void));
+                                    type ? &type->typeInfo() : &typeid(void));
   };
   return r;
 }
 
 PhArchive saveNodeImpl(const PhGraphNode &node,
                        const PhArchiveRefResolver &refs) {
-  PhTypeInfo *nodeType = node.getTypeInfo();
+  PhTypeInfo *nodeType = node.typeInfo();
   if (!nodeType)
     nodeType = PhTypeRegistry::getType<PhGraphNode>();
 
@@ -60,8 +59,8 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
                                           nodeType, &refs);
 
   PhArchive ports = PhArchive::array();
-  for (auto *p : node.getAllPorts()) {
-    if (PhTypeInfo *pt = p->getTypeInfo()) {
+  for (auto *p : node.allPorts()) {
+    if (PhTypeInfo *pt = p->typeInfo()) {
       PhArchive port = PhReflectionArchive::save(p, pt, &refs);
       // See isPulseCount(). A data output holds what the node last worked
       // out, which it works out again when it runs: written down, a running
@@ -79,13 +78,13 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
   if (const auto *group = dynamic_cast<const PhContainerNode *>(&node);
       group && group->ownsContents()) {
     PhArchive nodes = PhArchive::array();
-    for (auto *child : group->container().getNodes())
+    for (auto *child : group->container().nodes())
       nodes.push(saveNodeImpl(*child, refs));
     n["nodes"] = std::move(nodes);
 
     PhArchive conns = PhArchive::array();
-    for (auto *c : group->container().getConnections())
-      if (PhTypeInfo *ct = c->getTypeInfo())
+    for (auto *c : group->container().connections())
+      if (PhTypeInfo *ct = c->typeInfo())
         conns.push(PhReflectionArchive::save(c, ct, &refs));
     n["connections"] = std::move(conns);
 
@@ -130,7 +129,7 @@ void fillContents(PhContainerNode &group, const PhArchive &archive,
       conns && conns->isArray())
     for (const auto &elem : conns->elements()) {
       PhVariant cv = PhReflectionArchive::create(elem, &refs);
-      if (auto sp = cv.getObjectRef())
+      if (auto sp = cv.objectRef())
         group.container().addConnection(
             std::static_pointer_cast<PhGraphConnection>(sp));
     }
@@ -138,11 +137,11 @@ void fillContents(PhContainerNode &group, const PhArchive &archive,
 
 // A wire's ends are in the container it is in.
 void bindWires(PhGraphContainer &container) {
-  for (auto *conn : container.getConnections()) {
+  for (auto *conn : container.connections()) {
     conn->setFromPort(container.findPortLocal(conn->fromPortId()));
     conn->setToPort(container.findPortLocal(conn->toPortId()));
   }
-  for (auto *node : container.getNodes())
+  for (auto *node : container.nodes())
     if (auto *group = dynamic_cast<PhContainerNode *>(node);
         group && group->ownsContents())
       bindWires(group->container());
@@ -151,7 +150,7 @@ void bindWires(PhGraphContainer &container) {
 std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
                                             const PhArchiveRefResolver &refs) {
   PhVariant nv = PhReflectionArchive::create(node, &refs);
-  auto sp = nv.getObjectRef();
+  auto sp = nv.objectRef();
   if (!sp)
     return nullptr;
   auto graphNode = std::static_pointer_cast<PhGraphNode>(sp);
@@ -169,9 +168,8 @@ std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
     bool restored = false;
   };
   std::vector<Declared> declared;
-  for (auto *p : graphNode->getAllPorts()) {
-    declared.push_back(
-        {p->getName(), p->direction(), p->dataType(), p->kind()});
+  for (auto *p : graphNode->allPorts()) {
+    declared.push_back({p->name(), p->direction(), p->dataType(), p->kind()});
     graphNode->removePort(p);
   }
 
@@ -180,12 +178,12 @@ std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
       if (isPulseCount(elem))
         elem.remove("value");
       PhVariant pv = PhReflectionArchive::create(elem, &refs);
-      auto psp = pv.getObjectRef();
+      auto psp = pv.objectRef();
       if (!psp)
         continue;
       auto port = std::static_pointer_cast<PhGraphPort>(psp);
       for (auto &d : declared)
-        if (!d.restored && d.name == port->getName() &&
+        if (!d.restored && d.name == port->name() &&
             d.direction == port->direction()) {
           port->setDataType(d.dataType);
           port->setKind(d.kind);
@@ -264,7 +262,7 @@ PhGraphArchive::instantiateNode(const PhArchive &node) {
 void PhGraphArchive::fillGroup(PhContainerNode &group, const PhArchive &graph) {
   fillContents(group, graph, makeResolver(nullptr));
   bindWires(group.container());
-  for (auto *node : group.container().getNodes())
+  for (auto *node : group.container().nodes())
     if (auto *part = dynamic_cast<PhGraphPartNode *>(node))
       part->dropAbsentPins();
 }
@@ -278,13 +276,13 @@ PhArchive PhGraphArchive::saveGraph(const PhGraph &graph) {
   root.remove("name");
 
   PhArchive nodes = PhArchive::array();
-  for (auto *node : graph.getNodes())
+  for (auto *node : graph.nodes())
     nodes.push(saveNodeImpl(*node, refs));
   root["nodes"] = std::move(nodes);
 
   PhArchive conns = PhArchive::array();
-  for (auto *c : graph.getConnections()) {
-    if (PhTypeInfo *ct = c->getTypeInfo())
+  for (auto *c : graph.connections()) {
+    if (PhTypeInfo *ct = c->typeInfo())
       conns.push(PhReflectionArchive::save(c, ct, &refs));
   }
   root["connections"] = std::move(conns);
@@ -299,8 +297,8 @@ bool PhGraphArchive::loadGraph(PhGraph &graph, const PhArchive &archive,
   PhReflectionArchive::load(&graph, PhTypeRegistry::getType<PhGraph>(), archive,
                             &refs);
 
-  while (graph.getNodeCount() > 0)
-    graph.removeNode(graph.getNodes().front());
+  while (graph.nodeCount() > 0)
+    graph.removeNode(graph.nodes().front());
 
   if (const PhArchive *nodes = archive.find("nodes"); nodes && nodes->isArray())
     for (const auto &elem : nodes->elements())
@@ -311,7 +309,7 @@ bool PhGraphArchive::loadGraph(PhGraph &graph, const PhArchive &archive,
       conns && conns->isArray())
     for (const auto &elem : conns->elements()) {
       PhVariant cv = PhReflectionArchive::create(elem, &refs);
-      if (auto sp = cv.getObjectRef())
+      if (auto sp = cv.objectRef())
         graph.addConnection(std::static_pointer_cast<PhGraphConnection>(sp));
     }
 

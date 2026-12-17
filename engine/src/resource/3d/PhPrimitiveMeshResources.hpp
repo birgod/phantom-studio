@@ -14,7 +14,7 @@ class PH_API PhBoxMesh3dResource : public PhPrimitiveMesh3dResource {
   PhVector3f _size{1.0f, 1.0f, 1.0f};
 
 public:
-  PhVector3f getSize() const;
+  PhVector3f size() const;
   void setSize(const PhVector3f &size);
 
 protected:
@@ -25,7 +25,7 @@ class PH_API PhPlaneMesh3dResource : public PhPrimitiveMesh3dResource {
   PhVector2f _size{1.0f, 1.0f};
 
 public:
-  PhVector2f getSize() const;
+  PhVector2f size() const;
   void setSize(const PhVector2f &size);
 
 protected:
@@ -38,11 +38,11 @@ class PH_API PhSphereMesh3dResource : public PhPrimitiveMesh3dResource {
   int _rings = 16;
 
 public:
-  float getRadius() const;
+  float radius() const;
   void setRadius(float radius);
-  int getSegments() const;
+  int segments() const;
   void setSegments(int segments);
-  int getRings() const;
+  int rings() const;
   void setRings(int rings);
 
 protected:
@@ -55,11 +55,11 @@ class PH_API PhCylinderMesh3dResource : public PhPrimitiveMesh3dResource {
   int _segments = 32;
 
 public:
-  float getRadius() const;
+  float radius() const;
   void setRadius(float radius);
-  float getHeight() const;
+  float height() const;
   void setHeight(float height);
-  int getSegments() const;
+  int segments() const;
   void setSegments(int segments);
 
 protected:
@@ -72,11 +72,11 @@ class PH_API PhConeMesh3dResource : public PhPrimitiveMesh3dResource {
   int _segments = 32;
 
 public:
-  float getRadius() const;
+  float radius() const;
   void setRadius(float radius);
-  float getHeight() const;
+  float height() const;
   void setHeight(float height);
-  int getSegments() const;
+  int segments() const;
   void setSegments(int segments);
 
 protected:
@@ -90,13 +90,13 @@ class PH_API PhTorusMesh3dResource : public PhPrimitiveMesh3dResource {
   int _rings = 16;
 
 public:
-  float getRadius() const;
+  float radius() const;
   void setRadius(float radius);
-  float getTubeRadius() const;
+  float tubeRadius() const;
   void setTubeRadius(float tubeRadius);
-  int getSegments() const;
+  int segments() const;
   void setSegments(int segments);
-  int getRings() const;
+  int rings() const;
   void setRings(int rings);
 
 protected:
@@ -110,13 +110,13 @@ class PH_API PhCapsuleMesh3dResource : public PhPrimitiveMesh3dResource {
   int _rings = 8;
 
 public:
-  float getRadius() const;
+  float radius() const;
   void setRadius(float radius);
-  float getHeight() const;
+  float height() const;
   void setHeight(float height);
-  int getSegments() const;
+  int segments() const;
   void setSegments(int segments);
-  int getRings() const;
+  int rings() const;
   void setRings(int rings);
 
 protected:
@@ -130,11 +130,11 @@ class PH_API PhEllipsoidMesh3dResource : public PhPrimitiveMesh3dResource {
   int _rings = 16;
 
 public:
-  PhVector3f getSize() const;
+  PhVector3f size() const;
   void setSize(const PhVector3f &size);
-  int getSegments() const;
+  int segments() const;
   void setSegments(int segments);
-  int getRings() const;
+  int rings() const;
   void setRings(int rings);
 
 protected:

@@ -67,7 +67,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 // The panel's own edits, with no panel.
@@ -168,12 +168,12 @@ bool pumpUntil(const std::function<bool()> &done, int timeoutMs = 4000) {
 class PhPropertyEditsTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    server = PhEngine::instance().findSubsystem<PhScriptingServer>();
     ASSERT_NE(server, nullptr);
     language = std::make_shared<FakeLanguage>();
     server->registerLanguage(language);
@@ -182,7 +182,7 @@ protected:
   void TearDown() override {
     PhScriptType::undefine("Holder");
     if (server)
-      server->unregisterLanguage(language->getName());
+      server->unregisterLanguage(language->name());
     language.reset();
   }
 
@@ -248,19 +248,18 @@ TEST_F(PhPropertyEditsTest,
   PhSceneComposite scene;
   // Two canvases of one name -- what a new scene starts with -- and a layer on
   // the first showing the second.
-  auto *wall =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+  auto *wall = scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   wall->setSize({3840.0f, 2160.0f});
   wall->addComponent(std::make_shared<PhCanvasLayerComponent>());
   auto *content =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   content->setSize({1920.0f, 1080.0f});
   content->addComponent(std::make_shared<PhCanvasLayerComponent>());
   auto *layer = wall->addChild(std::make_unique<PhLayer>("Layer"));
   auto source = std::make_shared<PhCanvasSourceLayerComponent>();
   auto *raw = source.get();
   layer->addComponent(std::move(source));
-  raw->setSourceCanvas(content->getId());
+  raw->setSourceCanvas(content->id());
 
   PhTypeInfo *type = PhTypeRegistry::getType<PhCanvasSourceLayerComponent>();
   ASSERT_NE(type, nullptr);
@@ -271,12 +270,12 @@ TEST_F(PhPropertyEditsTest,
     const QVariantMap row = rowNamed(rows, "sourceCanvas");
     EXPECT_EQ(row.value("typeName").toString(), "ref");
     EXPECT_EQ(row.value("value").toString(),
-              QString::fromStdString(content->getId()));
+              QString::fromStdString(content->id()));
     EXPECT_EQ(row.value("valueName").toString(), "Canvas (1920x1080)")
         << "the chosen canvas is not shown by its label";
     const QVariantList ids = row.value("candidateIds").toList();
-    EXPECT_TRUE(ids.contains(QString::fromStdString(content->getId())));
-    EXPECT_FALSE(ids.contains(QString::fromStdString(wall->getId())))
+    EXPECT_TRUE(ids.contains(QString::fromStdString(content->id())));
+    EXPECT_FALSE(ids.contains(QString::fromStdString(wall->id())))
         << "the layer's own canvas is offered";
     EXPECT_EQ(row.value("candidates").toList().size(), ids.size());
   }
@@ -286,22 +285,22 @@ TEST_F(PhPropertyEditsTest,
 // the node it is on. The drop resolves to the component -- and a node with no
 // such choice on it is turned away.
 TEST_F(PhPropertyEditsTest, ANodeDroppedOnAnObjectChoiceStandsForItsComponent) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   auto studio = std::make_shared<PhScene3d>();
   auto *cameraNode =
-      studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Stage Cam"));
+      studio->rootNode()->addChild(std::make_unique<PhNode3d>("Stage Cam"));
   auto camera = std::make_shared<PhCameraComponent3d>();
-  const std::string cameraId = camera->getId();
+  const std::string cameraId = camera->id();
   cameraNode->addComponent(std::move(camera));
   auto *other =
-      studio->getRootNode()->addChild(std::make_unique<PhNode3d>("Prop"));
+      studio->rootNode()->addChild(std::make_unique<PhNode3d>("Prop"));
   ASSERT_TRUE(scenes->registerScene("scenes/drop.scene", studio));
   ASSERT_TRUE(scenes->loadScene(scenes->getSceneId("scenes/drop.scene")));
 
   const QStringList choices{QString::fromStdString(cameraId)};
-  auto &editor = PhEditor::getInstance();
-  const QString node = QString::fromStdString(cameraNode->getId());
+  auto &editor = PhEditor::instance();
+  const QString node = QString::fromStdString(cameraNode->id());
   EXPECT_EQ(
       editor.objectChoiceForDrop("scenes/drop.scene:node3d:" + node, choices),
       QString::fromStdString(cameraId))
@@ -311,12 +310,11 @@ TEST_F(PhPropertyEditsTest, ANodeDroppedOnAnObjectChoiceStandsForItsComponent) {
                                       "CameraComponent3d", "", "Stage Cam"),
                 choices),
             QString::fromStdString(cameraId));
-  EXPECT_TRUE(
-      editor
-          .objectChoiceForDrop("scenes/drop.scene:node3d:" +
-                                   QString::fromStdString(other->getId()),
-                               choices)
-          .isEmpty())
+  EXPECT_TRUE(editor
+                  .objectChoiceForDrop("scenes/drop.scene:node3d:" +
+                                           QString::fromStdString(other->id()),
+                                       choices)
+                  .isEmpty())
       << "a node with no camera on it was taken";
 
   scenes->unregisterScene("scenes/drop.scene");
@@ -465,7 +463,7 @@ TEST_F(PhPropertyEditsTest, ResourceEditKeepsItsRowsUntilTheGestureEnds) {
   model.beginEdit();
   model.setResourceProperty("size", QVariantMap{{"x", 2.0}});
 
-  EXPECT_FLOAT_EQ(box->getSize().x(), 2.0f);
+  EXPECT_FLOAT_EQ(box->size().x(), 2.0f);
   EXPECT_EQ(resourceChanges, 0);
   EXPECT_EQ(revisionChanges, 0);
 
@@ -598,7 +596,7 @@ TEST_F(PhPropertyEditsTest, WarpOnlyShowsTheSplineRowsInWarpMode) {
   };
 
   // A keystone is a homography through four corners: it reads neither.
-  ASSERT_EQ(warp.getWarpMode(), PhWarpMode::Keystone);
+  ASSERT_EQ(warp.warpMode(), PhWarpMode::Keystone);
   expectSplineRows(rowsNow(), false);
 
   warp.setWarpMode(PhWarpMode::Warp);
@@ -618,7 +616,7 @@ TEST_F(PhPropertyEditsTest, WarpOnlyShowsTheSplineRowsInWarpMode) {
 // test.
 TEST_F(PhPropertyEditsTest,
        AThreadedEditReachesTheRowsWithoutASecondInteraction) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "property-visibility-publish-test";
@@ -627,12 +625,12 @@ TEST_F(PhPropertyEditsTest,
   ASSERT_NE(node, nullptr);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
 
-  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes->getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
   PhPropertyModel model;
-  model.setNodeId(scene->getId(), node->getId());
+  model.setNodeId(scene->id(), node->id());
 
   const auto warpRows = [&model] {
     const QVariantList components = model.components();
@@ -671,7 +669,7 @@ TEST_F(PhPropertyEditsTest,
 // viewport showed it) while the panel kept drawing the pre-edit rows until the
 // user clicked something else.
 TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
 
   constexpr auto sceneName = "property-open-gesture-test";
@@ -680,12 +678,12 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
   ASSERT_NE(node, nullptr);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
 
-  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes->getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
   PhPropertyModel model;
-  model.setNodeId(scene->getId(), node->getId());
+  model.setNodeId(scene->id(), node->id());
 
   const auto warpRows = [&model] {
     const QVariantList components = model.components();
@@ -706,7 +704,7 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
   ASSERT_TRUE(pumpUntil([&] {
     runtime->runTaskSync([&](PhScene &) {
       if (auto *warp = node->getComponent<PhWarpLayerComponent>())
-        liveMode = warp->getWarpMode();
+        liveMode = warp->warpMode();
     });
     return liveMode == PhWarpMode::Warp;
   }));
@@ -727,13 +725,13 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
 // node was chosen before the scene started or after, without its rows being
 // made again: one of them may be being typed in.
 TEST_F(PhPropertyEditsTest, WhatAComponentTellsIsFollowedWhileTheScenePlays) {
-  auto &scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
   constexpr auto sceneName = "property-live-rows-test";
   auto scene = std::make_shared<PhScene3d>();
   auto *node = scene->createNode("Counter");
   node->addComponent(std::make_shared<PhTickingComponent3d>());
   ASSERT_TRUE(scenes.registerScene(sceneName, scene));
-  auto runtime = scenes.getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes.getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
   const auto onScene = [&](auto &&act) {
@@ -753,7 +751,7 @@ TEST_F(PhPropertyEditsTest, WhatAComponentTellsIsFollowedWhileTheScenePlays) {
   };
   {
     PhPropertyModel before;
-    before.setNodeId(scene->getId(), node->getId());
+    before.setNodeId(scene->id(), node->id());
     EXPECT_FALSE(before.scenePlaying());
     onScene([&] { scene->start(); });
     EXPECT_TRUE(pumpUntil([&] { return before.scenePlaying(); }));
@@ -764,7 +762,7 @@ TEST_F(PhPropertyEditsTest, WhatAComponentTellsIsFollowedWhileTheScenePlays) {
     EXPECT_EQ(rebuilt, 0);
 
     PhPropertyModel after;
-    after.setNodeId(scene->getId(), node->getId());
+    after.setNodeId(scene->id(), node->id());
     EXPECT_TRUE(after.scenePlaying());
     EXPECT_TRUE(goesUp(after));
 
@@ -878,7 +876,7 @@ TEST_F(PhPropertyEditsTest, EveryRowNamesTheTypeItEdits) {
 // values typed there: without a row they would act with nothing showing them.
 TEST_F(PhPropertyEditsTest, AGroupsInputsAreSetWhereItIsPlaced) {
   PhGroupNode group;
-  for (auto *node : group.container().getNodes())
+  for (auto *node : group.container().nodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
       input->setInputs({"speed (number)", "note (json)", "camera (texture)"});
   const QVariantList before = phGraphNodeProperties(&group);
@@ -978,7 +976,7 @@ TEST_F(PhPropertyEditsTest, ATypeNameLosesOnlyThePhPrefix) {
 // others differ, keeps only the components all of them have, and an edit
 // reaches every one -- each from its own value.
 TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-multi-edit-test";
   auto scene = std::make_shared<PhSceneComposite>();
@@ -990,14 +988,14 @@ TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
   b->setPosition({20.0f, 5.0f});
   b->getComponent<PhWarpLayerComponent>()->setWarpMode(PhWarpMode::Warp);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes->getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
 
   PhSelectionModel selection;
-  selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
-                 std::vector<std::string>{b->getId(), a->getId()},
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{b->id(), a->id()},
                  PhSelectOp::Replace);
-  ASSERT_EQ(selection.current().activeId(), a->getId());
+  ASSERT_EQ(selection.current().activeId(), a->id());
   PhPropertyModel model;
   model.setSelection(selection.current());
 
@@ -1018,12 +1016,12 @@ TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
   runtime->flush();
   EXPECT_EQ(a->position(), PhVector2f(10.0f, 7.0f));
   EXPECT_EQ(b->position(), PhVector2f(20.0f, 7.0f));
-  EXPECT_EQ(a->getComponent<PhWarpLayerComponent>()->getWarpMode(),
+  EXPECT_EQ(a->getComponent<PhWarpLayerComponent>()->warpMode(),
             PhWarpMode::Warp);
 
   // Alone again, nothing is mixed.
-  selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
-                 std::vector<std::string>{a->getId()}, PhSelectOp::Replace);
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{a->id()}, PhSelectOp::Replace);
   model.setSelection(selection.current());
   EXPECT_FALSE(
       rowNamed(model.transformRows(), "position").value("mixed").toBool());
@@ -1033,7 +1031,7 @@ TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
 }
 
 TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-multi-edit-3d-test";
   auto scene = std::make_shared<PhScene3d>();
@@ -1043,12 +1041,12 @@ TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
   b->transform().setPosition({1.0f, 5.0f, 3.0f});
   b->transform().setRotation(PhQuaternionf::fromEuler(0.0f, 0.5f, 0.0f));
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes->getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
 
   PhSelectionModel selection;
-  selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
-                 std::vector<std::string>{b->getId(), a->getId()},
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{b->id(), a->id()},
                  PhSelectOp::Replace);
   PhPropertyModel model;
   model.setSelection(selection.current());
@@ -1070,7 +1068,7 @@ TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
 // back as it was typed: Y 180 is not shown as X 180, Z 180, and Y 90 is no
 // lock (the lock is at X 90, looking straight up or down).
 TEST_F(PhPropertyEditsTest, RotationAnglesStayAsTyped) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-rotation-test";
   auto scene = std::make_shared<PhScene3d>();
@@ -1080,15 +1078,14 @@ TEST_F(PhPropertyEditsTest, RotationAnglesStayAsTyped) {
   c->transform().setRotation(
       PhQuaternionf(PhVector3f::UnitY(), std::numbers::pi_v<float> / 2));
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes->getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
 
   PhSelectionModel selection;
   PhPropertyModel model;
   auto select = [&](PhNode3d *node) {
-    selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
-                   std::vector<std::string>{node->getId()},
-                   PhSelectOp::Replace);
+    selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                   std::vector<std::string>{node->id()}, PhSelectOp::Replace);
     model.setSelection(selection.current());
   };
   auto expectShown = [&](float x, float y, float z) {
@@ -1133,20 +1130,20 @@ TEST_F(PhPropertyEditsTest, RotationAnglesStayAsTyped) {
 
 // The rotation and the angles it was typed as go back together, in one step.
 TEST_F(PhPropertyEditsTest, UndoingARotationTakesItsAnglesBack) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-rotation-undo-test";
   auto scene = std::make_shared<PhScene3d>();
   auto *a = scene->createNode("A");
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes->getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
-  auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+  auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
   ASSERT_NE(commands, nullptr);
 
   PhSelectionModel selection;
-  selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
-                 std::vector<std::string>{a->getId()}, PhSelectOp::Replace);
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{a->id()}, PhSelectOp::Replace);
   PhPropertyModel model;
   model.setCommandServer(commands);
   model.setSelection(selection.current());
@@ -1169,7 +1166,7 @@ TEST_F(PhPropertyEditsTest, UndoingARotationTakesItsAnglesBack) {
 // Adding or removing a component with several selected does it to each, as one
 // step to undo; a node that cannot take it is left out.
 TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   constexpr auto sceneName = "property-multi-component-test";
   auto scene = std::make_shared<PhSceneComposite>();
@@ -1181,23 +1178,23 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
   a->addComponent(std::make_shared<PhGuideLayerComponent>());
   c->setLocked(true);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->getId());
+  auto runtime = scenes->getRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
-  auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+  auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
   ASSERT_NE(commands, nullptr);
 
   PhSelectionModel selection;
-  selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
-                 std::vector<std::string>{a->getId(), c->getId(), b->getId()},
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{a->id(), c->id(), b->id()},
                  PhSelectOp::Replace);
-  ASSERT_EQ(selection.current().activeId(), b->getId());
+  ASSERT_EQ(selection.current().activeId(), b->id());
   PhPropertyModel model;
   model.setCommandServer(commands);
   model.setSelection(selection.current());
 
   const auto guides = [](PhLayer *node) {
     size_t n = 0;
-    for (auto *component : node->getAllComponents())
+    for (auto *component : node->allComponents())
       n += dynamic_cast<PhGuideLayerComponent *>(component) != nullptr;
     return n;
   };

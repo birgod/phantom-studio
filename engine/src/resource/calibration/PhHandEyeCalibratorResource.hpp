@@ -31,21 +31,21 @@ public:
   PhHandEyeCalibratorResource();
   ~PhHandEyeCalibratorResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
-  PhRef<PhCalibrationBoardResource> getBoard() const;
+  PhRef<PhCalibrationBoardResource> board() const;
   void setBoard(PhRef<PhCalibrationBoardResource> board);
-  PhRef<PhSensorSourceResource> getTracker() const;
+  PhRef<PhSensorSourceResource> tracker() const;
   void setTracker(PhRef<PhSensorSourceResource> tracker);
-  const std::string &getPoseSensor() const;
+  const std::string &poseSensor() const;
   void setPoseSensor(const std::string &name);
-  std::string getPoseSensorListStr() const;
-  int getMinCorners() const;
+  std::string poseSensorListStr() const;
+  int minCorners() const;
   void setMinCorners(int corners);
 
-  std::vector<PhHandEyeView> getViews() const;
+  std::vector<PhHandEyeView> views() const;
   void setViews(const std::vector<PhHandEyeView> &views);
-  int getViewCount() const;
+  int viewCount() const;
 
   // Counts what is in view now, with the carrier where its sensor says.
   bool capture();
@@ -55,13 +55,13 @@ public:
   bool solve();
   bool hasSolution() const;
   // The camera's node under the carrier's, in the scene's axes.
-  PhMatrix4f getCameraInCarrier() const;
+  PhMatrix4f cameraInCarrier() const;
   // Where the board stood, in the carrier's space and the scene's axes: what
   // lines that space up with the scene.
-  PhMatrix4f getBoardInBase() const;
+  PhMatrix4f boardInBase() const;
   // Pixels: how far from where they were seen the board's corners land.
-  double getRms() const;
-  std::string getSolution() const;
+  double rms() const;
+  std::string solution() const;
 
 protected:
   std::vector<PhCalibrationBoard> boardsToFind() const override;

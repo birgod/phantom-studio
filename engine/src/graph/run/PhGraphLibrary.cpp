@@ -39,7 +39,7 @@ fs::file_time_type timeOf(const std::string &file) {
 
 // The Graph's model where one is open: what someone is editing, saved or not.
 std::shared_ptr<PhGraphResource> openModel(const std::string &assetId) {
-  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
   auto model = resources ? std::dynamic_pointer_cast<PhGraphResource>(
                                resources->getById(assetId))
                          : nullptr;
@@ -48,13 +48,13 @@ std::shared_ptr<PhGraphResource> openModel(const std::string &assetId) {
 
 uint64_t versionOf(const std::string &assetId) {
   const auto model = assetId.empty() ? nullptr : openModel(assetId);
-  return model ? model->getVersion() : kFromFile;
+  return model ? model->version() : kFromFile;
 }
 
 Entry readGraph(const std::string &graph) {
   Entry entry;
   PhGraphDefinition definition;
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   const PhAsset *asset = assets ? assets->getById(graph) : nullptr;
   if (assets && !asset)
     asset = assets->getByPath(graph);
@@ -68,7 +68,7 @@ Entry readGraph(const std::string &graph) {
     entry.written = timeOf(entry.file);
     PhArchive archive;
     if (const auto model = openModel(asset->id)) {
-      entry.version = model->getVersion();
+      entry.version = model->version();
       archive = model->model();
     } else {
       archive =
@@ -225,7 +225,7 @@ std::string PhGraphLibrary::nameFor(const std::string &name,
 
 std::string PhGraphLibrary::choices() {
   std::string choices = "\tNone";
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     return choices;
   for (const auto &path : assets->assetPathsOfType("GraphResource"))

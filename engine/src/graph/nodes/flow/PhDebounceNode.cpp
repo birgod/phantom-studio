@@ -39,7 +39,7 @@ bool PhDebounceNode::waiting() const { return _impl->waiting; }
 bool PhDebounceNode::needsGraphTick() const { return _impl->waiting; }
 
 void PhDebounceNode::process() {
-  auto inputs = getInputs();
+  auto inputs = this->inputs();
   if (!inputs.empty()) {
     const uint64_t inputRevision = inputs.front()->revision();
     if (inputRevision != 0 && inputRevision != _impl->lastInputRevision) {
@@ -55,7 +55,7 @@ void PhDebounceNode::process() {
     return;
 
   _impl->waiting = false;
-  auto outputs = getOutputs();
+  auto outputs = this->outputs();
   if (!outputs.empty())
     outputs.front()->setValue(++_impl->pulseCount);
 }

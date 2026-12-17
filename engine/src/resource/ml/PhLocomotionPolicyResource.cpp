@@ -27,7 +27,7 @@ struct PhLocomotionPolicyResource::Impl {
   float commandY = 0.0f;
   float commandYaw = 0.0f;
 
-  PhStatus &status() const { return owner->status(); }
+  PhStatus &statusReporter() const { return owner->statusReporter(); }
 };
 
 namespace {
@@ -205,9 +205,9 @@ private:
         active ? "Walking" : "Standing by", _shown.rate, _shown.maxLate,
         _shown.maxInfer);
     if (!problem.empty())
-      _impl.status().warning(text + "; " + problem);
+      _impl.statusReporter().warning(text + "; " + problem);
     else
-      _impl.status().ok(std::move(text));
+      _impl.statusReporter().ok(std::move(text));
   }
 
   struct Shown {
@@ -237,7 +237,7 @@ private:
 PhLocomotionPolicyResource::PhLocomotionPolicyResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
-  status().info("Choose the policy model and the device it commands.");
+  statusReporter().info("Choose the policy model and the device it commands.");
 }
 
 PhLocomotionPolicyResource::~PhLocomotionPolicyResource() { stopDriver(); }
@@ -253,7 +253,7 @@ PhLocomotionPolicyResource::openDriver(std::string &why) {
   }
   auto *model = modelRef.get();
   if (!model || model->path().empty()) {
-    status().info("Choose the policy model.");
+    statusReporter().info("Choose the policy model.");
     return nullptr;
   }
   auto session = model->openWorkerSession();
@@ -267,8 +267,8 @@ PhLocomotionPolicyResource::openDriver(std::string &why) {
   if (auto *device = deviceRef.get())
     for (const std::string &joint : spec.joints)
       if (!device->findActuator(joint)) {
-        why = std::format("{} has no actuator called {}", device->getName(),
-                          joint);
+        why =
+            std::format("{} has no actuator called {}", device->name(), joint);
         return nullptr;
       }
   return std::make_unique<PolicyDriver>(*_impl, std::move(session),
@@ -279,7 +279,7 @@ std::chrono::milliseconds PhLocomotionPolicyResource::silenceTimeout() const {
   return std::chrono::milliseconds(0);
 }
 
-PhRef<PhModelResource> PhLocomotionPolicyResource::getModel() const {
+PhRef<PhModelResource> PhLocomotionPolicyResource::model() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->model.shared();
 }
@@ -295,7 +295,7 @@ void PhLocomotionPolicyResource::setModel(PhRef<PhModelResource> model) {
   notifyPropertyChanged("model");
 }
 
-PhRef<PhSensorSourceResource> PhLocomotionPolicyResource::getDevice() const {
+PhRef<PhSensorSourceResource> PhLocomotionPolicyResource::device() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->device.shared();
 }
@@ -312,7 +312,7 @@ void PhLocomotionPolicyResource::setDevice(
   notifyPropertyChanged("device");
 }
 
-PhRef<PhSensorSourceResource> PhLocomotionPolicyResource::getImu() const {
+PhRef<PhSensorSourceResource> PhLocomotionPolicyResource::imu() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->imu.shared();
 }
@@ -327,7 +327,7 @@ void PhLocomotionPolicyResource::setImu(PhRef<PhSensorSourceResource> imu) {
   notifyPropertyChanged("imu");
 }
 
-bool PhLocomotionPolicyResource::getActive() const {
+bool PhLocomotionPolicyResource::active() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->active;
 }
@@ -344,7 +344,7 @@ void PhLocomotionPolicyResource::setActive(bool active) {
 }
 
 #define PH_POLICY_COMMAND(Name, field)                                         \
-  float PhLocomotionPolicyResource::get##Name() const {                        \
+  float PhLocomotionPolicyResource::field() const {                            \
     std::lock_guard<std::mutex> lock(_impl->mutex);                            \
     return _impl->field;                                                       \
   }                                                                            \
@@ -372,42 +372,42 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "robot")
       .type_meta("label", std::string("Locomotion Policy"))
-      .property("model", &PhLocomotionPolicyResource::getModel,
+      .property("model", &PhLocomotionPolicyResource::model,
                 &PhLocomotionPolicyResource::setModel)
       .meta(PhMeta::Description,
             "The exported walking policy (ONNX). It carries its contract -- "
             "observation terms, joints, default pose, period -- in its "
             "metadata.")
-      .property("device", &PhLocomotionPolicyResource::getDevice,
+      .property("device", &PhLocomotionPolicyResource::device,
                 &PhLocomotionPolicyResource::setDevice)
       .meta(PhMeta::Description,
             "Whose actuators it commands, by the policy's joint names: a Robot "
             "Supervisor, or a simulated robot's device.")
-      .property("imu", &PhLocomotionPolicyResource::getImu,
+      .property("imu", &PhLocomotionPolicyResource::imu,
                 &PhLocomotionPolicyResource::setImu)
       .meta(PhMeta::Description,
             "The source of the body IMU, mounted with the body's axes (x "
             "forward, y left, z up).")
-      .property("active", &PhLocomotionPolicyResource::getActive,
+      .property("active", &PhLocomotionPolicyResource::active,
                 &PhLocomotionPolicyResource::setActive)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Whether it commands the joints. Made active, it starts from a "
             "fresh history.")
-      .property("commandX", &PhLocomotionPolicyResource::getCommandX,
+      .property("commandX", &PhLocomotionPolicyResource::commandX,
                 &PhLocomotionPolicyResource::setCommandX)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Forward speed asked for, m/s; clamped to what it was trained on.")
-      .property("commandY", &PhLocomotionPolicyResource::getCommandY,
+      .property("commandY", &PhLocomotionPolicyResource::commandY,
                 &PhLocomotionPolicyResource::setCommandY)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Sideways speed asked for (left), m/s; clamped to what it was "
             "trained on.")
-      .property("commandYaw", &PhLocomotionPolicyResource::getCommandYaw,
+      .property("commandYaw", &PhLocomotionPolicyResource::commandYaw,
                 &PhLocomotionPolicyResource::setCommandYaw)
       .meta(PhMeta::Unit, "rad/s")
       .meta(PhMeta::Transient, true)

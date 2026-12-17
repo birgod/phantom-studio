@@ -44,9 +44,9 @@ public:
     auto *node = _scene.get()->findNodeRecursive(_targetId);
     const auto *group = dynamic_cast<PhGroupNode *>(node);
     if (node && !group)
-      return "\"" + node->getName() + "\" is not a Group";
+      return "\"" + node->name() + "\" is not a Group";
     if (group && group->runsApart())
-      return "\"" + group->getName() +
+      return "\"" + group->name() +
              "\" runs what is in it on its own: copy its nodes out instead";
     return phWhyNotEditGroup(group);
   }
@@ -85,7 +85,7 @@ public:
     scene->rebindConnections();
   }
 
-  std::string getName() const override { return "Ungroup Nodes"; }
+  std::string name() const override { return "Ungroup Nodes"; }
 
 private:
   // Re-run the dissolve using the objects captured on the first execute.
@@ -121,23 +121,23 @@ private:
 
       if (slot.direction == PhGraphPortDirection::Input) {
         PhGraphPort *producer = nullptr;
-        for (auto *c : container.getConnections())
+        for (auto *c : container.connections())
           if (c->toPort() == ext)
             producer = c->fromPort();
         if (!producer)
           continue;
-        for (auto *c : group->container().getConnections())
+        for (auto *c : group->container().connections())
           if (c->fromPort() == proxy && c->toPort())
             _newConns.push_back(
                 std::make_shared<PhGraphConnection>(producer, c->toPort()));
       } else {
         // Every Graph Output that has it gives it.
-        for (auto *c : group->container().getConnections()) {
+        for (auto *c : group->container().connections()) {
           auto *to = c->toPort();
-          if (!to || !c->fromPort() || to->getName() != proxy->getName() ||
-              !dynamic_cast<PhGraphOutputNode *>(to->getNode()))
+          if (!to || !c->fromPort() || to->name() != proxy->name() ||
+              !dynamic_cast<PhGraphOutputNode *>(to->node()))
             continue;
-          for (auto *out : container.getConnections())
+          for (auto *out : container.connections())
             if (out->fromPort() == ext && out->toPort())
               _newConns.push_back(std::make_shared<PhGraphConnection>(
                   c->fromPort(), out->toPort()));
@@ -152,13 +152,13 @@ private:
              dynamic_cast<PhGraphOutputNode *>(n);
     };
     std::vector<PhGraphNode *> children;
-    for (auto *n : group->container().getNodes())
+    for (auto *n : group->container().nodes())
       if (!isAnchor(n))
         children.push_back(n);
     std::vector<PhGraphConnection *> childInternal;
-    for (auto *c : group->container().getConnections()) {
-      auto *from = c->fromPort() ? c->fromPort()->getNode() : nullptr;
-      auto *to = c->toPort() ? c->toPort()->getNode() : nullptr;
+    for (auto *c : group->container().connections()) {
+      auto *from = c->fromPort() ? c->fromPort()->node() : nullptr;
+      auto *to = c->toPort() ? c->toPort()->node() : nullptr;
       if (from && to && !isAnchor(from) && !isAnchor(to))
         childInternal.push_back(c);
     }

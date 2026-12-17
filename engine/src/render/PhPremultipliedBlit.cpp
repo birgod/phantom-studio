@@ -31,10 +31,10 @@ PhGpuPipeline *ensurePipeline() {
   if (cache.pipeline && cache.pipeline->isValid())
     return cache.pipeline.get();
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return nullptr;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   if (cache.teardownServer != gs) {
     cache.teardownServer = gs;

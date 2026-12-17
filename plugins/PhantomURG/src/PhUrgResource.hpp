@@ -29,29 +29,29 @@ public:
   PhUrgResource();
   ~PhUrgResource() override;
 
-  PhUrgConnection getConnection() const;
+  PhUrgConnection connection() const;
   void setConnection(PhUrgConnection connection);
   // Empty is the first port that says it is a Hokuyo.
-  std::string getSerialPort() const;
+  std::string serialPort() const;
   void setSerialPort(const std::string &port);
-  int getBaudRate() const;
+  int baudRate() const;
   void setBaudRate(int baud);
-  std::string getAddress() const;
+  std::string address() const;
   void setAddress(const std::string &address);
-  int getNetworkPort() const;
+  int networkPort() const;
   void setNetworkPort(int port);
   // Ask for how strong each return is as well, which not every model can give.
-  bool getIntensity() const;
+  bool intensity() const;
   void setIntensity(bool intensity);
   // Degrees of the scan to keep, both 0 for all it has.
-  float getMinAngle() const;
+  float minAngle() const;
   void setMinAngle(float degrees);
-  float getMaxAngle() const;
+  float maxAngle() const;
   void setMaxAngle(float degrees);
 
   // What the scanner says it is, once it has been opened.
-  std::string getProduct() const;
-  std::string getSerialNumber() const;
+  std::string product() const;
+  std::string serialNumber() const;
 
 protected:
   std::unique_ptr<Driver> openDriver(std::string &why) override;

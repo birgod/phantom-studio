@@ -23,7 +23,7 @@ void PhSpriteLayerComponent::setTexture(PhRef<PhTextureResource> texture) {
   notifyPropertyChanged("texture");
 }
 
-PhRef<PhTextureResource> PhSpriteLayerComponent::getTexture() const {
+PhRef<PhTextureResource> PhSpriteLayerComponent::texture() const {
   return _impl->texture.shared();
 }
 
@@ -40,7 +40,7 @@ void PhSpriteLayerComponent::setFlipVertical(bool flip) {
   notifyPropertyChanged("flipVertical");
 }
 
-PhTextureCrop2d PhSpriteLayerComponent::getCrop() const { return _impl->crop; }
+PhTextureCrop2d PhSpriteLayerComponent::crop() const { return _impl->crop; }
 
 void PhSpriteLayerComponent::setCrop(const PhTextureCrop2d &crop) {
   const PhTextureCrop2d was = _impl->crop;
@@ -60,7 +60,7 @@ void PhSpriteLayerComponent::setCrop(const PhTextureCrop2d &crop) {
 }
 
 #define PH_SPRITE_CROP_ACCESSORS(Name, member, opposite, property)             \
-  float PhSpriteLayerComponent::getCrop##Name() const {                        \
+  float PhSpriteLayerComponent::crop##Name() const {                           \
     return _impl->crop.member;                                                 \
   }                                                                            \
   void PhSpriteLayerComponent::setCrop##Name(float crop) {                     \
@@ -78,7 +78,7 @@ PH_SPRITE_CROP_ACCESSORS(Bottom, bottom, top, "cropBottom")
 
 #undef PH_SPRITE_CROP_ACCESSORS
 
-PhTextureResource *PhSpriteLayerComponent::texture() const {
+PhTextureResource *PhSpriteLayerComponent::providedTexture() const {
   return _impl->texture.get();
 }
 bool PhSpriteLayerComponent::flipHorizontal() const { return _impl->flipH; }
@@ -102,7 +102,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
-      .property("texture", &PhSpriteLayerComponent::getTexture,
+      .property("texture", &PhSpriteLayerComponent::texture,
                 &PhSpriteLayerComponent::setTexture)
       .property(
           "flipHorizontal",
@@ -114,28 +114,28 @@ PH_REGISTRATION {
           [](PhSpriteLayerComponent &s, bool v) { s.setFlipVertical(v); })
       // Edited through the flat rows below (and the viewport's crop tool); a
       // value object has no editor of its own, so it shows as no row.
-      .property("crop", &PhSpriteLayerComponent::getCrop,
+      .property("crop", &PhSpriteLayerComponent::crop,
                 &PhSpriteLayerComponent::setCrop)
       .meta(PhMeta::EditorVisible, false)
-      .property("cropLeft", &PhSpriteLayerComponent::getCropLeft,
+      .property("cropLeft", &PhSpriteLayerComponent::cropLeft,
                 &PhSpriteLayerComponent::setCropLeft)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("cropTop", &PhSpriteLayerComponent::getCropTop,
+      .property("cropTop", &PhSpriteLayerComponent::cropTop,
                 &PhSpriteLayerComponent::setCropTop)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("cropRight", &PhSpriteLayerComponent::getCropRight,
+      .property("cropRight", &PhSpriteLayerComponent::cropRight,
                 &PhSpriteLayerComponent::setCropRight)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("cropBottom", &PhSpriteLayerComponent::getCropBottom,
+      .property("cropBottom", &PhSpriteLayerComponent::cropBottom,
                 &PhSpriteLayerComponent::setCropBottom)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)

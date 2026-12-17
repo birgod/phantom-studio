@@ -260,9 +260,8 @@ void addUrdfPhysics(const PhUrdfRobot &robot, PhNode3d &root,
     // would push each other apart from the first step.
     if (options.selfCollision) {
       auto *child = bodyOf.at(urdfJoint.child);
-      auto exclusions = child->getCollisionExclusions();
-      exclusions.push_back(
-          bodyOf.at(ownerOf.at(urdfJoint.parent).link)->getId());
+      auto exclusions = child->collisionExclusions();
+      exclusions.push_back(bodyOf.at(ownerOf.at(urdfJoint.parent).link)->id());
       child->setCollisionExclusions(std::move(exclusions));
     }
   }
@@ -276,9 +275,9 @@ void addUrdfPhysics(const PhUrdfRobot &robot, PhNode3d &root,
           it != bodyOf.end() && ownerOf.at(link.name).link == link.name)
         bodies.push_back(it->second);
     for (size_t a = 0; a < bodies.size(); ++a) {
-      std::vector<std::string> exclusions = bodies[a]->getCollisionExclusions();
+      std::vector<std::string> exclusions = bodies[a]->collisionExclusions();
       for (size_t b = a + 1; b < bodies.size(); ++b)
-        exclusions.push_back(bodies[b]->getId());
+        exclusions.push_back(bodies[b]->id());
       bodies[a]->setCollisionExclusions(std::move(exclusions));
     }
   }
@@ -314,7 +313,7 @@ void addUrdfPhysics(const PhUrdfRobot &robot, PhNode3d &root,
       shapeByKey;
   for (const PhUrdfLink &link : robot.links) {
     const PhRigidBodyComponent3d *owner = bodyOf.at(ownerOf.at(link.name).link);
-    const bool moving = owner->getMotionType() != PhPhysicsBodyMotion::Static;
+    const bool moving = owner->motionType() != PhPhysicsBodyMotion::Static;
     for (int c = 0; c < static_cast<int>(link.collisions.size()); ++c) {
       const PhUrdfCollision &collision =
           link.collisions[static_cast<size_t>(c)];

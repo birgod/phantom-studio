@@ -339,8 +339,8 @@ private:
     const auto intensityKind =
         static_cast<PhOusterIntensity>(_live.intensity.load());
     const std::vector<float> intensity = imageOf(frame, fieldOf(intensityKind));
-    const float minRange = _owner.getMinDistance();
-    const float maxRange = _owner.getMaxDistance();
+    const float minRange = _owner.minDistance();
+    const float maxRange = _owner.maxDistance();
     const uint32_t minRaw = static_cast<uint32_t>(minRange / kRangeUnit);
     const uint32_t maxRaw = maxRange > 0.0f
                                 ? static_cast<uint32_t>(maxRange / kRangeUnit)
@@ -490,7 +490,7 @@ PhOusterLidarResource::openLidar(const PhLidarConfig &common,
 }
 
 std::chrono::milliseconds PhOusterLidarResource::retryInterval() const {
-  return getInput() == PhLidarInput::Capture ? kRetryCapture : kRetryNetwork;
+  return input() == PhLidarInput::Capture ? kRetryCapture : kRetryNetwork;
 }
 
 void PhOusterLidarResource::configured(const char *property) {
@@ -498,7 +498,7 @@ void PhOusterLidarResource::configured(const char *property) {
   notifyPropertyChanged(property);
 }
 
-const std::string &PhOusterLidarResource::getHostname() const {
+const std::string &PhOusterLidarResource::hostname() const {
   return _impl->config.hostname;
 }
 
@@ -507,7 +507,7 @@ void PhOusterLidarResource::setHostname(const std::string &hostname) {
     configured("hostname");
 }
 
-bool PhOusterLidarResource::getConfigureSensor() const {
+bool PhOusterLidarResource::configureSensor() const {
   return _impl->get(&Config::configureSensor);
 }
 
@@ -516,7 +516,7 @@ void PhOusterLidarResource::setConfigureSensor(bool configure) {
     configured("configureSensor");
 }
 
-const std::string &PhOusterLidarResource::getLidarMode() const {
+const std::string &PhOusterLidarResource::lidarMode() const {
   return _impl->config.lidarMode;
 }
 
@@ -542,7 +542,7 @@ std::string PhOusterLidarResource::lidarModeChoices() const {
   return list;
 }
 
-int PhOusterLidarResource::getLidarPort() const {
+int PhOusterLidarResource::lidarPort() const {
   return _impl->get(&Config::lidarPort);
 }
 
@@ -551,7 +551,7 @@ void PhOusterLidarResource::setLidarPort(int port) {
     configured("lidarPort");
 }
 
-int PhOusterLidarResource::getImuPort() const {
+int PhOusterLidarResource::imuPort() const {
   return _impl->get(&Config::imuPort);
 }
 
@@ -560,7 +560,7 @@ void PhOusterLidarResource::setImuPort(int port) {
     configured("imuPort");
 }
 
-const std::string &PhOusterLidarResource::getMetadataPath() const {
+const std::string &PhOusterLidarResource::metadataPath() const {
   return _impl->config.metadataPath;
 }
 
@@ -569,7 +569,7 @@ void PhOusterLidarResource::setMetadataPath(const std::string &path) {
     configured("metadataPath");
 }
 
-bool PhOusterLidarResource::getImu() const {
+bool PhOusterLidarResource::imu() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->imu;
 }
@@ -585,7 +585,7 @@ void PhOusterLidarResource::setImu(bool enabled) {
   notifyPropertyChanged("imu");
 }
 
-PhOusterIntensity PhOusterLidarResource::getIntensity() const {
+PhOusterIntensity PhOusterLidarResource::intensity() const {
   return static_cast<PhOusterIntensity>(_impl->live.intensity.load());
 }
 
@@ -595,12 +595,12 @@ void PhOusterLidarResource::setIntensity(PhOusterIntensity intensity) {
     notifyPropertyChanged("intensity");
 }
 
-std::string PhOusterLidarResource::getProductLine() const {
+std::string PhOusterLidarResource::productLine() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->productLine;
 }
 
-std::string PhOusterLidarResource::getFirmware() const {
+std::string PhOusterLidarResource::firmware() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->firmware;
 }
@@ -622,7 +622,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .property(
           "hostname",
-          [](const PhOusterLidarResource &r) { return r.getHostname(); },
+          [](const PhOusterLidarResource &r) { return r.hostname(); },
           [](PhOusterLidarResource &r, const std::string &v) {
             r.setHostname(v);
           })
@@ -630,7 +630,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, kNetwork)
       .meta(PhMeta::Description,
             "The sensor's hostname or address, e.g. os-122201000123.local.")
-      .property("configureSensor", &PhOusterLidarResource::getConfigureSensor,
+      .property("configureSensor", &PhOusterLidarResource::configureSensor,
                 &PhOusterLidarResource::setConfigureSensor)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kNetwork)
@@ -641,7 +641,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property(
           "lidarMode",
-          [](const PhOusterLidarResource &r) { return r.getLidarMode(); },
+          [](const PhOusterLidarResource &r) { return r.lidarMode(); },
           [](PhOusterLidarResource &r, const std::string &v) {
             r.setLidarMode(v);
           })
@@ -651,14 +651,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Columns per revolution and revolutions per second. Applied when "
             "the sensor is configured.")
-      .property("lidarPort", &PhOusterLidarResource::getLidarPort,
+      .property("lidarPort", &PhOusterLidarResource::lidarPort,
                 &PhOusterLidarResource::setLidarPort)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 65535.0)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kNetwork)
       .meta(PhMeta::Description, "The port the points arrive on.")
-      .property("imuPort", &PhOusterLidarResource::getImuPort,
+      .property("imuPort", &PhOusterLidarResource::imuPort,
                 &PhOusterLidarResource::setImuPort)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 65535.0)
@@ -667,7 +667,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The port the IMU arrives on.")
       .property(
           "metadataPath",
-          [](const PhOusterLidarResource &r) { return r.getMetadataPath(); },
+          [](const PhOusterLidarResource &r) { return r.metadataPath(); },
           [](PhOusterLidarResource &r, const std::string &v) {
             r.setMetadataPath(v);
           })
@@ -676,16 +676,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The sensor's calibration. For a capture, empty finds the one "
             "beside it; for the network, given, the sensor is not contacted.")
-      .property("imu", &PhOusterLidarResource::getImu,
+      .property("imu", &PhOusterLidarResource::imu,
                 &PhOusterLidarResource::setImu)
       .meta(PhMeta::Description, "Offer the sensor's IMU as a sensor.")
-      .property("intensity", &PhOusterLidarResource::getIntensity,
+      .property("intensity", &PhOusterLidarResource::intensity,
                 &PhOusterLidarResource::setIntensity)
       .meta(PhMeta::Description,
             "What a point's intensity carries: calibrated reflectivity, the "
             "return's signal, or the ambient near-infrared.")
-      .readonly_property("productLine", &PhOusterLidarResource::getProductLine)
+      .readonly_property("productLine", &PhOusterLidarResource::productLine)
       .meta(PhMeta::Transient, true)
-      .readonly_property("firmware", &PhOusterLidarResource::getFirmware)
+      .readonly_property("firmware", &PhOusterLidarResource::firmware)
       .meta(PhMeta::Transient, true);
 }

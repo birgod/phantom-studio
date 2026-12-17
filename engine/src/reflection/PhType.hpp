@@ -35,7 +35,7 @@ public:
   T &operator*() const { return *_ptr; }
   explicit operator bool() const { return _ptr != nullptr; }
   T *get() const { return _ptr.get(); }
-  const PhVariant &getVariant() const { return _variant; }
+  const PhVariant &variant() const { return _variant; }
 };
 
 // A smart pointer or reference a lambda property would hold as a plain value
@@ -204,7 +204,7 @@ private:
     } else if constexpr (std::is_class_v<D> &&
                          !std::is_same_v<D, std::string>) {
       return [rawSet](void *obj, const PhVariant &v) {
-        if (const auto *rawPtr = static_cast<const D *>(v.getRawPtr())) {
+        if (const auto *rawPtr = static_cast<const D *>(v.rawPtr())) {
           rawSet(obj, *rawPtr);
         } else if (auto sharedPtr = v.getAs<D>()) {
           rawSet(obj, *sharedPtr);
@@ -273,7 +273,7 @@ private:
       // module-less it would be reachable only by its bare name, which is the
       // one thing the module rule exists to prevent -- and a binding that
       // namespaces by module would have nowhere to put it.
-      if (PhModuleInfo *module = parent._typeInfo->getModule())
+      if (PhModuleInfo *module = parent._typeInfo->module())
         module->addType(PhTypeRegistry::getType<E>());
     }
 
@@ -312,7 +312,7 @@ public:
     explicit Scope(PhType &type) : _type(type) {}
 
     operator PhType &() { return _type; }
-    PhTypeInfo *getTypeInfo() const { return _type.getTypeInfo(); }
+    PhTypeInfo *typeInfo() const { return _type.typeInfo(); }
 
 #define PH_SCOPE_FORWARD(name)                                                 \
   template <typename... Args> decltype(auto) name(Args &&...args) {            \
@@ -379,7 +379,7 @@ public:
 
     CallableScope &param_meta(size_t index, std::string_view key,
                               PhVariant value) {
-      auto parameters = _callable->getParameters();
+      auto parameters = _callable->parameters();
       if (index < parameters.size()) {
         parameters[index].addMetadata(key, std::move(value));
         _callable->setParameters(std::move(parameters));
@@ -389,9 +389,9 @@ public:
 
     CallableScope &param_meta(std::string_view name, std::string_view key,
                               PhVariant value) {
-      auto parameters = _callable->getParameters();
+      auto parameters = _callable->parameters();
       for (auto &parameter : parameters) {
-        if (parameter.getName() == name) {
+        if (parameter.name() == name) {
           parameter.addMetadata(key, std::move(value));
           _callable->setParameters(std::move(parameters));
           break;
@@ -429,8 +429,8 @@ public:
 
 private:
   CallableScope lastCallableScope() {
-    return CallableScope(
-        *this, _typeInfo->getMethodAt(_typeInfo->getMethodCount() - 1));
+    return CallableScope(*this,
+                         _typeInfo->getMethodAt(_typeInfo->methodCount() - 1));
   }
 
   // Hands a property to the type: everything that does not depend on D is
@@ -504,8 +504,8 @@ public:
     });
 
     _typeInfo->addConstructor(std::move(ctorInfo));
-    return CallableScope(*this, _typeInfo->getConstructorAt(
-                                    _typeInfo->getConstructorCount() - 1));
+    return CallableScope(
+        *this, _typeInfo->getConstructorAt(_typeInfo->constructorCount() - 1));
   }
 
   template <typename E>
@@ -614,7 +614,7 @@ public:
             if (auto ptr = value.getAs<PropType>()) {
               sfn(*instance, *ptr);
             } else if (const auto *rawPtr =
-                           static_cast<const PropType *>(value.getRawPtr())) {
+                           static_cast<const PropType *>(value.rawPtr())) {
               sfn(*instance, *rawPtr);
             } else if constexpr (SequentialContainer<PropType> ||
                                  AssociativeContainer<PropType>) {
@@ -954,7 +954,7 @@ public:
       if (args.size() > 0) {
         return PhInstance<T>(PhVariant());
       }
-      return PhInstance<T>(typeInfo->getInstance());
+      return PhInstance<T>(typeInfo->instance());
     }
 
     return PhInstance<T>(typeInfo->create(args));
@@ -977,11 +977,11 @@ public:
           return PhInstance<T>(PhVariant());
         }
       }
-      return PhInstance<T>(typeInfo->getInstance());
+      return PhInstance<T>(typeInfo->instance());
     }
 
     return PhInstance<T>(typeInfo->create(args));
   }
 
-  PhTypeInfo *getTypeInfo() const { return _typeInfo; }
+  PhTypeInfo *typeInfo() const { return _typeInfo; }
 };

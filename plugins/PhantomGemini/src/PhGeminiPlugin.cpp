@@ -18,7 +18,7 @@ bool PhGeminiPlugin::initialize() {
   if (_impl->initialized)
     return false;
   if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>()) {
+          PhEngine::instance().findSubsystem<PhProviderServer>()) {
     providers->add(std::make_shared<PhGeminiProvider>());
     providers->add(std::make_shared<PhAntigravityProvider>());
   }

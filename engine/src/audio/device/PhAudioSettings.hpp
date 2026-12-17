@@ -18,7 +18,7 @@
 // is running is PhAudioServer::format() -- never these values.
 class PH_API PhAudioSettings : public PhSettings {
 public:
-  // A device id from PhAudioServer::getDevices() ("backend:local"), which says
+  // A device id from PhAudioServer::devices() ("backend:local"), which says
   // which backend as well as which device. Empty = system default. An id
   // rather than a name or an index: it has to name the same device after a
   // restart.

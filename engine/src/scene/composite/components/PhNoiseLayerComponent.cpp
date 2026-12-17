@@ -88,7 +88,7 @@ PhNoiseLayerComponent::PhNoiseLayerComponent()
 PhNoiseLayerComponent::~PhNoiseLayerComponent() = default;
 
 #define PH_NOISE_ACCESSORS(Type, Name, member, prop, clamp)                    \
-  Type PhNoiseLayerComponent::get##Name() const {                              \
+  Type PhNoiseLayerComponent::member() const {                                 \
     return _impl->material.member;                                             \
   }                                                                            \
   void PhNoiseLayerComponent::set##Name(Type value) {                          \
@@ -116,7 +116,7 @@ PH_NOISE_ACCESSORS(int, Seed, seed, "seed", keepInt)
 
 #undef PH_NOISE_ACCESSORS
 
-PhColor PhNoiseLayerComponent::getLowColor() const {
+PhColor PhNoiseLayerComponent::lowColor() const {
   return _impl->material.lowColor;
 }
 void PhNoiseLayerComponent::setLowColor(const PhColor &color) {
@@ -126,7 +126,7 @@ void PhNoiseLayerComponent::setLowColor(const PhColor &color) {
   notifyPropertyChanged("lowColor");
 }
 
-PhColor PhNoiseLayerComponent::getHighColor() const {
+PhColor PhNoiseLayerComponent::highColor() const {
   return _impl->material.highColor;
 }
 void PhNoiseLayerComponent::setHighColor(const PhColor &color) {
@@ -136,7 +136,7 @@ void PhNoiseLayerComponent::setHighColor(const PhColor &color) {
   notifyPropertyChanged("highColor");
 }
 
-float PhNoiseLayerComponent::getSpeed() const { return _impl->speed; }
+float PhNoiseLayerComponent::speed() const { return _impl->speed; }
 void PhNoiseLayerComponent::setSpeed(float speed) {
   if (_impl->speed == speed)
     return;
@@ -166,7 +166,7 @@ void PhNoiseLayerComponent::onUpdateContent() {
 
 PhMaterial2d *PhNoiseLayerComponent::material() const {
   auto &material = _impl->material;
-  const auto *node = getLayer();
+  const auto *node = layer();
   const PhVector2f size = node ? node->size() : PhVector2f{1.0f, 1.0f};
   material.cells = size / material.scale;
   return &material;
@@ -191,31 +191,31 @@ PH_REGISTRATION {
       .property(
           "type",
           [](const PhNoiseLayerComponent &n) {
-            return static_cast<int>(n.getType());
+            return static_cast<int>(n.type());
           },
           [](PhNoiseLayerComponent &n, int v) {
             n.setType(static_cast<PhNoiseType>(v));
           })
       .meta(PhMeta::Enum, "NoiseType")
-      .property("scale", &PhNoiseLayerComponent::getScale,
+      .property("scale", &PhNoiseLayerComponent::scale,
                 &PhNoiseLayerComponent::setScale)
       .meta(PhMeta::Min, 0.01f)
-      .property("octaves", &PhNoiseLayerComponent::getOctaves,
+      .property("octaves", &PhNoiseLayerComponent::octaves,
                 &PhNoiseLayerComponent::setOctaves)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, kMaxOctaves)
       .meta(PhMeta::Widget, "slider")
-      .property("roughness", &PhNoiseLayerComponent::getRoughness,
+      .property("roughness", &PhNoiseLayerComponent::roughness,
                 &PhNoiseLayerComponent::setRoughness)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("speed", &PhNoiseLayerComponent::getSpeed,
+      .property("speed", &PhNoiseLayerComponent::speed,
                 &PhNoiseLayerComponent::setSpeed)
-      .property("seed", &PhNoiseLayerComponent::getSeed,
+      .property("seed", &PhNoiseLayerComponent::seed,
                 &PhNoiseLayerComponent::setSeed)
-      .property("lowColor", &PhNoiseLayerComponent::getLowColor,
+      .property("lowColor", &PhNoiseLayerComponent::lowColor,
                 &PhNoiseLayerComponent::setLowColor)
-      .property("highColor", &PhNoiseLayerComponent::getHighColor,
+      .property("highColor", &PhNoiseLayerComponent::highColor,
                 &PhNoiseLayerComponent::setHighColor);
 }

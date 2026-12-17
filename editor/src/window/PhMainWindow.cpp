@@ -326,8 +326,8 @@ void prepareQmlEngine(QQmlEngine *engine) {
 // context. Centralized so a new panel can't silently miss `theme` and fall
 // back to unstyled defaults.
 void publishSharedContext(QQmlContext *ctx, PhEditorState *editorState) {
-  ctx->setContextProperty("editor", &PhEditor::getInstance());
-  ctx->setContextProperty("theme", PhEditor::getInstance().theme());
+  ctx->setContextProperty("editor", &PhEditor::instance());
+  ctx->setContextProperty("theme", PhEditor::instance().theme());
   ctx->setContextProperty("editorState", editorState);
 }
 
@@ -339,7 +339,7 @@ void applyPanelIcon(DockPanel *panel, const QString &name) {
   if (!panel || name.isEmpty())
     return;
   panel->setProperty(kPanelIconProperty, name);
-  auto *theme = PhEditor::getInstance().theme();
+  auto *theme = PhEditor::instance().theme();
   const QColor tint =
       theme ? theme->color(QStringLiteral("icon")) : QColor(0xb4, 0xb8, 0xc2);
   panel->setIcon(PhIconProvider::icon(name, tint));
@@ -369,15 +369,15 @@ void collectNodesNamed(PhNode3d *node, const std::string &name,
   if (!node)
     return;
 
-  if (node->getName() == name && node->hasFlag(PhNodeFlag::EditorOnly))
+  if (node->name() == name && node->hasFlag(PhNodeFlag::EditorOnly))
     out.push_back(node);
 
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     collectNodesNamed(node->getChild(i), name, out);
 }
 
 void deleteDetachedNode(PhNode3d *node) {
-  if (auto *parent = node ? node->getParent() : nullptr)
+  if (auto *parent = node ? node->parent() : nullptr)
     parent->takeChild(node);
 }
 
@@ -410,7 +410,7 @@ std::unique_ptr<PhNode3d> createEditorCameraNode(const PhVector3f &position,
 PhNode3d *ensureSingleEditorCamera(PhScene3d &scene, const PhVector3f &position,
                                    const PhVector3f &target) {
   std::vector<PhNode3d *> editorCameras;
-  collectNodesNamed(scene.getRootNode(), kEditorCameraName, editorCameras);
+  collectNodesNamed(scene.rootNode(), kEditorCameraName, editorCameras);
 
   PhNode3d *keep = nullptr;
   for (auto *node : editorCameras)
@@ -420,7 +420,7 @@ PhNode3d *ensureSingleEditorCamera(PhScene3d &scene, const PhVector3f &position,
     }
 
   if (!keep)
-    keep = editorCameras.empty() ? scene.getRootNode()->addChild(
+    keep = editorCameras.empty() ? scene.rootNode()->addChild(
                                        createEditorCameraNode(position, target))
                                  : editorCameras.front();
 
@@ -449,12 +449,12 @@ PhNode3d *ensureSingleEditorCamera(PhScene3d &scene, const PhVector3f &position,
 
 void ensureSingleEditorGrid(PhScene3d &scene) {
   std::vector<PhNode3d *> editorGrids;
-  collectNodesNamed(scene.getRootNode(), kEditorGridName, editorGrids);
+  collectNodesNamed(scene.rootNode(), kEditorGridName, editorGrids);
 
   for (auto it = editorGrids.rbegin(); it != editorGrids.rend(); ++it)
     deleteDetachedNode(*it);
 
-  auto *gridNode = scene.getRootNode()->createChild(kEditorGridName);
+  auto *gridNode = scene.rootNode()->createChild(kEditorGridName);
   gridNode->setFlags(kEditorGridFlags);
   auto grid = std::make_shared<PhGridRendererComponent3d>();
   grid->setFlag(PhComponentFlag::EditorOnly);
@@ -483,8 +483,8 @@ namespace {
 
 // The folder of the project open; empty while none is.
 QString openProjectRoot() {
-  const PhProject *project = PhEditor::engine().getProject();
-  return project ? QString::fromStdString(project->getRoot()) : QString();
+  const PhProject *project = PhEditor::engine().project();
+  return project ? QString::fromStdString(project->root()) : QString();
 }
 
 } // namespace
@@ -923,7 +923,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
     restoreGeometry(
         QByteArray::fromBase64(QByteArray::fromStdString(ui->windowGeometry)));
 
-  const auto recent = PhEditor::engine().getRecentProjects();
+  const auto recent = PhEditor::engine().recentProjects();
   const QString lastProject =
       recent.empty() ? QString() : QString::fromStdString(recent.front().root);
   // How the editor comes up: as the command line says, or else as the project
@@ -1078,8 +1078,8 @@ void PhMainWindow::saveSession() {
 void PhMainWindow::quitWithoutAsking() {
   auto &engine = PhEditor::engine();
   const auto modified =
-      engine.getSubsystem<PhAssetServer>().getModifiedAssets().size() +
-      engine.getSubsystem<PhSceneServer>().getModifiedScenes().size();
+      engine.getSubsystem<PhAssetServer>().modifiedAssets().size() +
+      engine.getSubsystem<PhSceneServer>().modifiedScenes().size();
   if (modified > 0)
     PH_LOG_WARN("Quitting on a signal; {} unsaved file(s) left as they were "
                 "last saved",
@@ -1089,7 +1089,7 @@ void PhMainWindow::quitWithoutAsking() {
                             Qt::QueuedConnection);
 }
 
-PhTheme *PhMainWindow::theme() const { return PhEditor::getInstance().theme(); }
+PhTheme *PhMainWindow::theme() const { return PhEditor::instance().theme(); }
 
 void PhMainWindow::applyDockTheme() {
   if (!_dockManager || !theme())
@@ -1340,11 +1340,11 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
       // A fresh scene (no file, or a file with no canvas) needs at least one
       // canvas to host content. It is how the scene opens, not an edit: a new
       // scene is not unsaved before anything is done to it.
-      if (scene.getCanvases().empty()) {
+      if (scene.canvases().empty()) {
         auto canvasNode = std::make_unique<PhLayer>("Canvas");
         canvasNode->setSize({1920.0f, 1080.0f});
         canvasNode->addComponent(std::make_shared<PhCanvasLayerComponent>());
-        scene.getRootLayer()->addChild(std::move(canvasNode));
+        scene.rootLayer()->addChild(std::move(canvasNode));
         sceneRuntime->markSaved();
       }
       // Restore the saved canvas pan/zoom before the view first lays out: the
@@ -1551,12 +1551,12 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   std::string cameraNodeId;
   sceneRuntime->runTaskSync([&cameraNodeId, camPos,
                              camTarget](PhScene &taskScene) {
-    if (taskScene.getSceneType() != PhScene::SceneType::Scene3D)
+    if (taskScene.sceneType() != PhScene::SceneType::Scene3D)
       return;
     auto *editorCameraNode = ensureSingleEditorCamera(
         static_cast<PhScene3d &>(taskScene), camPos, camTarget);
     ensureSingleEditorGrid(static_cast<PhScene3d &>(taskScene));
-    cameraNodeId = editorCameraNode ? editorCameraNode->getId() : std::string{};
+    cameraNodeId = editorCameraNode ? editorCameraNode->id() : std::string{};
   });
   applySceneThreadingPolicy(sceneRuntime);
   // Restore the saved running state (persisted via autoStart on save).
@@ -2136,7 +2136,7 @@ void PhMainWindow::createProject(const QString &location, const QString &name,
 }
 
 void PhMainWindow::closeProject() {
-  if (!PhEditor::engine().getProject() ||
+  if (!PhEditor::engine().project() ||
       !confirmUnsavedChanges(tr("Save the changes before closing this "
                                 "project?")))
     return;
@@ -2171,7 +2171,7 @@ bool PhMainWindow::saveProject() {
   }
 
   auto &engine = PhEditor::engine();
-  const PhProject *project = engine.getProject();
+  const PhProject *project = engine.project();
   const bool ok = project && project->save();
 
   auto &as = engine.getSubsystem<PhAssetServer>();
@@ -2259,8 +2259,8 @@ void PhMainWindow::exportProject() {
   auto &engine = PhEditor::engine();
   auto &scenes = engine.getSubsystem<PhSceneServer>();
   auto &assets = engine.getSubsystem<PhAssetServer>();
-  if ((!scenes.getModifiedScenes().empty()) ||
-      (!assets.getModifiedAssets().empty())) {
+  if ((!scenes.modifiedScenes().empty()) ||
+      (!assets.modifiedAssets().empty())) {
     const auto answer = QMessageBox::question(
         this, tr("Export Project"),
         tr("The project has unsaved changes, which an export does not "
@@ -2311,7 +2311,7 @@ void PhMainWindow::exportProject() {
 }
 
 void PhMainWindow::saveProjectAs() {
-  const PhProject *project = PhEditor::engine().getProject();
+  const PhProject *project = PhEditor::engine().project();
   if (!project) {
     newProject();
     return;
@@ -2319,7 +2319,7 @@ void PhMainWindow::saveProjectAs() {
   const QString startPath =
       QDir(lastBrowseDir())
           .filePath(QString::fromStdString(PhFilePath::toUtf8(
-              PhFilePath::fromUtf8(project->getRoot()).filename())));
+              PhFilePath::fromUtf8(project->root()).filename())));
   const QString projectDir =
       QFileDialog::getSaveFileName(this, tr("Save Project As"), startPath);
   // Saved where it is first: the copy is made from its files.
@@ -2328,7 +2328,7 @@ void PhMainWindow::saveProjectAs() {
   std::string error;
   if (!PhProject::createFrom(projectDir.toStdString(),
                              QFileInfo(projectDir).fileName().toStdString(),
-                             project->getRoot(), &error)) {
+                             project->root(), &error)) {
     QMessageBox::critical(this, tr("Save Project As"),
                           QString::fromStdString(error));
     return;
@@ -2387,7 +2387,7 @@ void PhMainWindow::projectClosing() {
   // Closed and nothing opened in its place (a switch opens on this same
   // stack): Home.
   QTimer::singleShot(0, this, [this] {
-    if (PhEditor::engine().getProject())
+    if (PhEditor::engine().project())
       return;
     putPanelsAway();
     refreshEditorState();
@@ -2646,7 +2646,7 @@ bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
   auto &as = engine.getSubsystem<PhAssetServer>();
   const auto unsavedFiles = [&] {
     QStringList names;
-    for (const auto &path : as.getModifiedAssets())
+    for (const auto &path : as.modifiedAssets())
       names << QFileInfo(QString::fromStdString(path)).completeBaseName();
     for (const auto &[_, entry] : _textEntries)
       if (entry.model->dirty())
@@ -2654,7 +2654,7 @@ bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
     return names;
   };
   QStringList names = unsavedFiles();
-  for (const auto &path : ss.getModifiedScenes())
+  for (const auto &path : ss.modifiedScenes())
     names << QFileInfo(QString::fromStdString(path)).completeBaseName();
   if (names.isEmpty())
     return true;
@@ -2823,7 +2823,7 @@ void PhMainWindow::pollScriptReloads() {
         // Only the objects this scene owns: everyone else's belong to another
         // runtime thread.
         PhObject *owner = host ? host->scriptOwnerObject() : nullptr;
-        return owner && scene.findObjectByIdString(owner->getId()) == owner;
+        return owner && scene.findObjectByIdString(owner->id()) == owner;
       });
     });
   }
@@ -2985,11 +2985,11 @@ void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
   auto &settings = PhEditor::engine().getSubsystem<PhSettingsServer>();
 
   std::map<QString, QString> commands;
-  for (PhTypeInfo *type : settings.getSections()) {
+  for (PhTypeInfo *type : settings.sectionTypes()) {
     void *section = settings.getSection(type);
     if (!section)
       continue;
-    for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+    for (size_t i = 0; i < type->propertyCount(); ++i) {
       const PhPropertyInfo *property = type->getPropertyAt(i);
       const std::string language =
           property->metaString(PhMeta::ScriptLanguageServer);
@@ -3223,14 +3223,14 @@ void PhMainWindow::applyLayoutState(const QByteArray &state) {
 void PhMainWindow::refreshEditorState() {
   auto &engine = PhEditor::engine();
   QVariantList recent;
-  for (const PhRecentProject &project : engine.getRecentProjects())
+  for (const PhRecentProject &project : engine.recentProjects())
     recent.push_back(QVariantMap{{"name", QString::fromStdString(project.name)},
                                  {"path", QString::fromStdString(project.root)},
                                  {"exists", project.exists}});
   _editorState->setRecentProjects(recent);
 
   QVariantList templates;
-  for (const PhProjectTemplate &entry : engine.getProjectTemplates())
+  for (const PhProjectTemplate &entry : engine.projectTemplates())
     templates.push_back(
         QVariantMap{{"id", QString::fromStdString(entry.id)},
                     {"name", QString::fromStdString(entry.name)},
@@ -3245,11 +3245,11 @@ void PhMainWindow::refreshEditorState() {
                     : QStandardPaths::writableLocation(
                           QStandardPaths::DocumentsLocation));
 
-  const PhProject *project = engine.getProject();
+  const PhProject *project = engine.project();
   _editorState->setProject(
       project != nullptr,
-      project ? QString::fromStdString(project->getName()) : QString(),
-      project ? QString::fromStdString(project->getRoot()) : QString());
+      project ? QString::fromStdString(project->name()) : QString(),
+      project ? QString::fromStdString(project->root()) : QString());
   _workbenches->setProjectOpen(project != nullptr);
   refreshProjectScenes();
   refreshSceneStates();
@@ -3259,7 +3259,7 @@ void PhMainWindow::refreshEditorState() {
 void PhMainWindow::refreshSceneStates() {
   QVariantMap states;
   for (const auto &info :
-       PhEditor::engine().getSubsystem<PhSceneServer>().getSceneInfos()) {
+       PhEditor::engine().getSubsystem<PhSceneServer>().sceneInfos()) {
     // A model is never played: no controls to play it with.
     const char *state = info.plays ? "Stopped" : "Model";
     if (info.state == PhScene::SceneState::Running)
@@ -3329,7 +3329,7 @@ void PhMainWindow::refreshProjectScenes() {
   // The project's own, not a plugin's: those open read-only.
   QVariantList scenes;
   const QString root = _assetModel->rootPath();
-  if (PhEditor::engine().getProject() && !root.isEmpty()) {
+  if (PhEditor::engine().project() && !root.isEmpty()) {
     const QDir rootDir(root);
     for (const std::string &path : as.assetPaths()) {
       const QString assetPath = QString::fromStdString(path);
@@ -3353,7 +3353,7 @@ void PhMainWindow::refreshProjectScenes() {
 
 void PhMainWindow::createSceneAsset(const QString &typeName) {
   const QString root = _assetModel->rootPath();
-  if (!PhEditor::engine().getProject() || root.isEmpty())
+  if (!PhEditor::engine().project() || root.isEmpty())
     return;
   auto &as = PhEditor::engine().getSubsystem<PhAssetServer>();
   const std::string base = as.uniqueAssetBaseName(
@@ -3389,7 +3389,7 @@ void PhMainWindow::syncStartPanel() {
         const DockPanel *panel = _dockManager->panel(id);
         return panel && panel->isOpen();
       });
-  const bool wanted = PhEditor::engine().getProject() && !documentOpen;
+  const bool wanted = PhEditor::engine().project() && !documentOpen;
   if (wanted == start->isOpen())
     return;
   if (wanted) {

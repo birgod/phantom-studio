@@ -72,9 +72,9 @@ PhPointCloud cloudToPointCloud(const PhPointCloudFrame &frame,
   std::vector<PhPointCloud::Point> points;
   if (frame.points) {
     const PhPointCloud &cloud = *frame.points;
-    points.reserve(cloud.getPointCount());
+    points.reserve(cloud.pointCount());
     PhVector3f p;
-    for (uint32_t i = 0; i < cloud.getPointCount(); ++i) {
+    for (uint32_t i = 0; i < cloud.pointCount(); ++i) {
       if (!cloud.readPosition(i, p))
         continue;
       const float distance = p.norm();

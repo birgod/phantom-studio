@@ -30,7 +30,7 @@ std::function<void(PhScene &)>
 sceneIdGuardedTask(std::string sceneId, std::function<void(PhScene &)> task) {
   return [sceneId = std::move(sceneId),
           task = std::move(task)](PhScene &scene) mutable {
-    if (sceneId.empty() || scene.getId() != sceneId)
+    if (sceneId.empty() || scene.id() != sceneId)
       return;
     task(scene);
   };
@@ -39,7 +39,7 @@ sceneIdGuardedTask(std::string sceneId, std::function<void(PhScene &)> task) {
 
 bool PhSceneView::hasGpuDevice() {
   auto &gs = PhEditor::engine().getSubsystem<PhGpuServer>();
-  return gs.getDevice();
+  return gs.device();
 }
 
 Qt::CursorShape PhSceneView::toQtCursor(PhCursorShape shape) {
@@ -84,7 +84,7 @@ PhSceneView::PhSceneView(QQuickItem *parent) : QQuickItem(parent) {
   // every one of those presents is also copied across adapters. It looks when
   // the engine has stepped: a scene's step wakes it once its pictures and its
   // object directory are out.
-  connect(&PhEditor::getInstance(), &PhEditor::engineUpdated, this,
+  connect(&PhEditor::instance(), &PhEditor::engineUpdated, this,
           &PhSceneView::pollRuntimeFrame);
 }
 
@@ -259,7 +259,7 @@ void PhSceneView::postViewportEvent(PhEvent event,
       [view, sceneId = std::move(sceneId), envelope = std::move(envelope),
        completion = std::move(completion)](PhScene &scene) mutable {
         bool consumed = false;
-        if (scene.getId() == sceneId)
+        if (scene.id() == sceneId)
           consumed = scene.dispatchEvent(envelope);
         if (!completion || !view)
           return;
@@ -319,7 +319,7 @@ void PhSceneView::sampleVisibility() {
 }
 
 float PhSceneView::sceneFps() const {
-  return _runtime ? _runtime->getCurrentFPS() : 0.0f;
+  return _runtime ? _runtime->currentFPS() : 0.0f;
 }
 
 QSGNode *PhSceneView::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) {

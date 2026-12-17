@@ -47,7 +47,7 @@ public:
   bool build(const PhPointCloud &points, const PhSurfaceSettings &settings,
              std::stop_token stop, PhMesh3d &out, std::string &) override {
     asked = settings;
-    pointsAsked = points.getPointCount();
+    pointsAsked = points.pointCount();
     while (holdUntilStopped && !stop.stop_requested())
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (stop.stop_requested())
@@ -158,7 +158,7 @@ TEST(PhPointCloudSurface, AsksTheWayNamedAndSaysWhenThereIsNone) {
   ASSERT_TRUE(phBuildSurface(*cloudOf({{0, 0, 0}, {1, 0, 0}, {0, 0, 1}}),
                              settings, {}, mesh, error))
       << error;
-  EXPECT_EQ(mesh.getIndexCount(), 3u);
+  EXPECT_EQ(mesh.indexCount(), 3u);
   EXPECT_EQ(triangle->asked.method, "Triangle");
   EXPECT_EQ(triangle->asked.depth, 7);
   EXPECT_EQ(phSurfaceMethodNames(), std::vector<std::string>{"Triangle"});
@@ -304,20 +304,20 @@ TEST(PhPhotoReconstruction, BuildsASurfaceBesideTheModel) {
   tool.setPhotos((folder / "photos").string());
   tool.setModel((folder / "scan" / "sparse" / "0").string());
   tool.enable();
-  ASSERT_TRUE(tool.reconstructAndWait()) << tool.getStatus().message;
+  ASSERT_TRUE(tool.reconstructAndWait()) << tool.status().message;
   tool.setSurfaceDepth(8);
-  ASSERT_TRUE(tool.buildSurfaceAndWait()) << tool.getStatus().message;
+  ASSERT_TRUE(tool.buildSurfaceAndWait()) << tool.status().message;
 
   EXPECT_EQ(triangle->pointsAsked, 4u);
   EXPECT_EQ(triangle->asked.depth, 8);
   ASSERT_EQ(triangle->asked.viewpoints.size(), 2u);
   EXPECT_TRUE(triangle->asked.viewpoints[1].isApprox(PhVector3f(0.5f, 0, 0)));
   EXPECT_TRUE(fs::exists(folder / "scan" / "surface.glb"));
-  EXPECT_EQ(fs::path(tool.getSurfaceFile()), folder / "scan" / "surface.glb");
+  EXPECT_EQ(fs::path(tool.surfaceFile()), folder / "scan" / "surface.glb");
   auto surface = tool.find<PhMeshSensor>("Surface");
   ASSERT_TRUE(surface && surface->latest() && surface->latest()->mesh);
-  EXPECT_EQ(surface->latest()->mesh->getIndexCount(), 3u);
-  EXPECT_EQ(tool.getStatus().severity, PhSeverity::Ok);
+  EXPECT_EQ(surface->latest()->mesh->indexCount(), 3u);
+  EXPECT_EQ(tool.status().severity, PhSeverity::Ok);
   tool.disable();
   fs::remove_all(folder);
 }
@@ -339,9 +339,9 @@ TEST(PhPhotoReconstruction, ASurfaceBesideAProjectModelStaysInTheProject) {
   PhPhotoReconstructionResource tool;
   tool.setPhotos("project://photos");
   tool.setModel("project://scans/Room/sparse/0");
-  ASSERT_TRUE(tool.reconstructAndWait()) << tool.getStatus().message;
-  ASSERT_TRUE(tool.buildSurfaceAndWait()) << tool.getStatus().message;
-  EXPECT_EQ(tool.getSurfaceFile(), "project://scans/Room/surface.glb");
+  ASSERT_TRUE(tool.reconstructAndWait()) << tool.status().message;
+  ASSERT_TRUE(tool.buildSurfaceAndWait()) << tool.status().message;
+  EXPECT_EQ(tool.surfaceFile(), "project://scans/Room/surface.glb");
   EXPECT_TRUE(fs::exists(folder / "scans" / "Room" / "surface.glb"));
   PhFilePath::setProjectRoot(before);
   fs::remove_all(folder);

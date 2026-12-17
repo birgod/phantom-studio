@@ -42,7 +42,7 @@ public:
 
   // The header's pins, one "number\tlabel" per line, for a pin property's
   // choices (options_method) -- the nodes ask through here.
-  std::string getPinListStr() const;
+  std::string pinListStr() const;
 
   // Drop the handles of every live header `which` picks. A plugin calls this
   // from finalize() for its own types: the handles are the plugin's objects,

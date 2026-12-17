@@ -27,7 +27,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override;
+  std::string name() const override;
 
   // What was made; null before execute, or when the asset made nothing.
   PhNode3d *instantiatedNode() const;

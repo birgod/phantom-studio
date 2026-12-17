@@ -41,19 +41,19 @@ public:
   // Render both faces. Default true keeps open meshes with no fixed winding
   // visible from either side; a closed mesh can opt into back-face culling so
   // its far side stops showing through.
-  bool getDoubleSided() const;
+  bool doubleSided() const;
   void setDoubleSided(bool v);
 
   // Blend with what is behind, drawn in the transparent pass with depth writes
   // off. Importers set it for a base colour whose alpha is below one.
-  bool getTransparent() const;
+  bool transparent() const;
   void setTransparent(bool v);
-  bool isTransparent() const override { return getTransparent(); }
+  bool isTransparent() const override { return transparent(); }
 
   // Below this opacity a fragment is not drawn at all: a cutout (glTF's
   // MASK), drawn in the opaque pass and writing depth, so the hair behind a
   // face stays behind it. 0 cuts nothing.
-  float getAlphaCutoff() const;
+  float alphaCutoff() const;
   void setAlphaCutoff(float cutoff);
   // The cutoff, over what alphaSource says.
   std::optional<ShadowCutout> shadowCutout() const override;

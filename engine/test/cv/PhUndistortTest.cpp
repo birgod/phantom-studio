@@ -286,9 +286,9 @@ namespace {
 std::shared_ptr<PhImage> runNode(PhUndistortNode &node,
                                  const std::shared_ptr<PhImage> &picture,
                                  std::string &error) {
-  node.getInputs()[0]->setValue(PhVariant(picture));
+  node.inputs()[0]->setValue(PhVariant(picture));
   node.process();
-  const auto outs = node.getOutputs();
+  const auto outs = node.outputs();
   error = outs[1]->value().toString();
   return outs[0]->value().getAs<PhImage>();
 }
@@ -314,7 +314,7 @@ TEST(PhUndistortNode, SaysWhatItNeedsAndNeverPassesThePictureThrough) {
   ASSERT_NE(out, nullptr);
   EXPECT_TRUE(error.empty()) << error;
   const PhVector3f ray(0.17f, 0.13f, 1.0f);
-  const PhVector2f expected = phStraightLens(k, node.getFit()).project(ray);
+  const PhVector2f expected = phStraightLens(k, node.fit()).project(ray);
   const PhVector2f found = spotAround(*out, expected, 1);
   EXPECT_NEAR(found.x(), expected.x(), 0.15f);
   EXPECT_NEAR(found.y(), expected.y(), 0.15f);

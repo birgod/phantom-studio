@@ -50,8 +50,7 @@ template <typename T> T *add(PhGraphScene &scene) {
 inline void wire(PhGraphScene &scene, PhGraphNode *from, const char *output,
                  PhGraphNode *to, const char *input) {
   ASSERT_NE(scene.graph().connectByPortNames(from, output, to, input), nullptr)
-      << from->getName() << "." << output << " -> " << to->getName() << "."
-      << input;
+      << from->name() << "." << output << " -> " << to->name() << "." << input;
 }
 
 inline PhGraphPartNode *addPart(PhGraphScene &scene, const std::string &path) {
@@ -74,10 +73,10 @@ inline PhGraphPartNode *addAlwaysPart(PhGraphScene &scene,
 class PhGraphAssetsTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    if (!PhEngine::getInstance().initialize())
+    if (!PhEngine::instance().initialize())
       FAIL() << "Failed to initialize PhEngine";
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
     oldAssetsRoot = PhFilePath::assetsRoot();
@@ -95,12 +94,12 @@ protected:
   }
 
   static PhGraphRunServer &runServer() {
-    return PhEngine::getInstance().getSubsystem<PhGraphRunServer>();
+    return PhEngine::instance().getSubsystem<PhGraphRunServer>();
   }
 
   // Saves the graph as a Graph asset and returns its path.
   std::string save(const std::string &name, const PhGraphScene &scene) {
-    auto &assets = PhEngine::getInstance().getSubsystem<PhAssetServer>();
+    auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
     const std::string path = "assets://" + name + ".asset";
     if (!assets.getByPath(path)) {
       EXPECT_TRUE(assets.createAsset("GraphResource", path));
@@ -117,7 +116,7 @@ protected:
     while (!done()) {
       if (std::chrono::steady_clock::now() > end)
         return false;
-      PhEngine::getInstance().update();
+      PhEngine::instance().update();
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     return true;

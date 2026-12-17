@@ -39,24 +39,24 @@ public:
   ~PhLtcReaderResource() override;
 
   // The input carrying the code (its first channel). Listened to, not claimed.
-  PhRef<PhMicrophoneResource> getInput() const;
+  PhRef<PhMicrophoneResource> input() const;
   void setInput(PhRef<PhMicrophoneResource> input);
 
-  bool getDetectRate() const;
+  bool detectRate() const;
   void setDetectRate(bool detect);
-  PhTimecodeRate getRate() const;
+  PhTimecodeRate rate() const;
   void setRate(PhTimecodeRate rate);
 
-  double getFreewheel() const;
+  double freewheel() const;
   void setFreewheel(double seconds);
   // How much later than the device reports the sound reached it: moves every
   // frame's time earlier by this much. Seconds.
-  double getLatency() const;
+  double latency() const;
   void setLatency(double seconds);
 
   // As heard now.
-  std::string getTimecode() const;
-  double getSpeed() const;
+  std::string timecode() const;
+  double speed() const;
 
 protected:
   std::unique_ptr<Driver> openDriver(std::string &why) override;

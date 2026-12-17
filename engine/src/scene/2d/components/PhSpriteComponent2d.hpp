@@ -28,18 +28,18 @@ public:
   ~PhSpriteComponent2d() override;
 
   void setTexture(PhRef<PhTextureResource> texture);
-  PhRef<PhTextureResource> getTexture() const;
-  PhColor getColor() const;
+  PhRef<PhTextureResource> texture() const;
+  PhColor color() const;
   void setColor(const PhColor &color);
-  bool getFlipX() const;
+  bool flipX() const;
   void setFlipX(bool flip);
-  bool getFlipY() const;
+  bool flipY() const;
   void setFlipY(bool flip);
-  float getPixelsPerUnit() const;
+  float pixelsPerUnit() const;
   void setPixelsPerUnit(float pixelsPerUnit);
-  PhVector2f getPivot() const;
+  PhVector2f pivot() const;
   void setPivot(const PhVector2f &pivot);
-  int getSortingOrder() const;
+  int sortingOrder() const override;
   void setSortingOrder(int order);
 
   // How large it is in world units (zero while there is no picture).
@@ -57,7 +57,6 @@ public:
   PhVector2f worldToPixel(const PhVector2f &world) const;
 
   void draw2d(const PhDraw2dContext &context) override;
-  int sortingOrder() const override { return getSortingOrder(); }
   std::optional<PhRectf> localBounds() const override;
   bool hasLiveContent() const override;
   void onUpdateContent() override;

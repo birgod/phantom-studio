@@ -15,11 +15,11 @@ PhAssetActions::forType(const std::string &typeName) {
   // Nearest-first walk, so an override on a derived type shadows the base's
   // declaration of the same method instead of listing it twice.
   PhTypeChain::walk(typeName, [&actions](PhTypeInfo *type) {
-    for (size_t i = 0; i < type->getMethodCount(); ++i) {
+    for (size_t i = 0; i < type->methodCount(); ++i) {
       const PhMethodInfo *method = type->getMethodAt(i);
       if (!method || !method->hasMetadata("assetAction"))
         continue;
-      const std::string name = method->getName();
+      const std::string name = method->name();
       if (std::ranges::any_of(actions, [&name](const PhAssetAction &existing) {
             return existing.methodName == name;
           }))
@@ -28,8 +28,8 @@ PhAssetActions::forType(const std::string &typeName) {
       PhAssetAction action;
       action.methodName = name;
       action.label = method->getMetadata("assetAction").toString();
-      action.typeName = type->getName();
-      action.parameterCount = method->getParameterCount();
+      action.typeName = type->name();
+      action.parameterCount = method->parameterCount();
       if (method->hasMetadata("assetActionWhen"))
         action.condition = method->getMetadata("assetActionWhen").toString();
       if (method->hasMetadata("procedureStep"))
@@ -64,21 +64,21 @@ std::vector<PhAssetAction> PhAssetActions::forAsset(const PhAsset &asset) {
 }
 
 bool PhAssetActions::invoke(const PhAssetAction &action, PhResource &target) {
-  PhTypeInfo *type = target.getTypeInfo();
+  PhTypeInfo *type = target.typeInfo();
   if (!type)
     return false;
 
   const PhMethodInfo *method = nullptr;
   PhTypeChain::walk(type, [&](PhTypeInfo *candidate) {
-    for (size_t i = 0; i < candidate->getMethodCount(); ++i)
+    for (size_t i = 0; i < candidate->methodCount(); ++i)
       if (const PhMethodInfo *m = candidate->getMethodAt(i);
-          m && m->getName() == action.methodName) {
+          m && m->name() == action.methodName) {
         method = m;
         return true;
       }
     return false;
   });
-  if (!method || method->getParameterCount() != 0)
+  if (!method || method->parameterCount() != 0)
     return false;
 
   void *self = PhTypeChain::upcast(

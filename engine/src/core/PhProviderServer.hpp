@@ -136,7 +136,7 @@ public:
   // it.
   PhSignal<PhProviderRemovedEvent> &removed();
 
-  std::vector<std::string> getKinds() const;
+  std::vector<std::string> kinds() const;
   std::vector<std::string> getNames(const std::string &kind) const;
   // The plugin a provider came with; empty for the engine's own.
   std::string getOwner(const std::string &kind, const std::string &name) const;

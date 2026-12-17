@@ -24,7 +24,7 @@ bool PhOpenCVPlugin::initialize() {
     return false;
   _impl->initialized = true;
   if (auto *providers =
-          PhEngine::getInstance().findSubsystem<PhProviderServer>()) {
+          PhEngine::instance().findSubsystem<PhProviderServer>()) {
     providers->add(phCreateCvCalibrationProvider());
     // The Haar cascade ships in the bundle's resources/.
     const std::string bundle =

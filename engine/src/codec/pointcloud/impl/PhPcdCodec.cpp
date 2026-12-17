@@ -291,7 +291,7 @@ bool PhPcdCodec::encode(const std::string &filepath, const PhPointCloud &cloud,
                         const PhPointCloudCodecParams &) const {
   static_assert(std::endian::native == std::endian::little,
                 "the body is written in this machine's byte order");
-  const uint32_t count = cloud.getPointCount();
+  const uint32_t count = cloud.pointCount();
   std::string file = "# .PCD v0.7 - Point Cloud Data file format\n"
                      "VERSION 0.7\nFIELDS x y z rgba intensity\n"
                      "SIZE 4 4 4 4 4\nTYPE F F F U F\nCOUNT 1 1 1 1 1\n"

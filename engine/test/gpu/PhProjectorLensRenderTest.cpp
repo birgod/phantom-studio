@@ -39,11 +39,11 @@ class PhProjectorLensRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -92,7 +92,7 @@ struct Rig {
     }
     keepAlive.push_back(material);
     auto *floor =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Floor"));
     auto meshComponent = std::make_shared<PhMeshComponent3d>();
     meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
     floor->addComponent(std::move(meshComponent));
@@ -101,7 +101,7 @@ struct Rig {
     floor->addComponent(std::move(renderer));
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto cameraComponent = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(cameraComponent);
     cameraNode->transform().setPosition({0.0f, 12.0f, 0.01f});
@@ -126,7 +126,7 @@ struct Rig {
     keepAlive.push_back(texture);
 
     auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     node->transform().setPosition({0.4f, 5.0f, -0.3f});
     node->transform().lookAt(PhVector3f(0.4f, 0.0f, -0.29f));
     auto projectorComponent = std::make_shared<PhProjectorComponent3d>();
@@ -169,14 +169,14 @@ struct Rig {
     const PhVector4f ndc(2.0f * (px + 0.5f) / k.width - 1.0f,
                          1.0f - 2.0f * (py + 0.5f) / k.height, 0.5f, 1.0f);
     const Eigen::Matrix4f inverse =
-        projector->getViewProjectionMatrix().toEigen().inverse();
+        projector->viewProjectionMatrix().toEigen().inverse();
     Eigen::Vector4f a = inverse * Eigen::Vector4f(ndc.x(), ndc.y(), 0.1f, 1.0f);
     Eigen::Vector4f b = inverse * Eigen::Vector4f(ndc.x(), ndc.y(), 0.9f, 1.0f);
     const Eigen::Vector3f from = a.head<3>() / a.w();
     const Eigen::Vector3f to = b.head<3>() / b.w();
     const float t = from.y() / (from.y() - to.y());
     const Eigen::Vector3f hit = from + t * (to - from);
-    const Eigen::Vector4f clip = camera->getViewProjectionMatrix().toEigen() *
+    const Eigen::Vector4f clip = camera->viewProjectionMatrix().toEigen() *
                                  Eigen::Vector4f(hit.x(), hit.y(), hit.z(), 1);
     const float x = clip.x() / clip.w();
     const float y = clip.y() / clip.w();
@@ -264,8 +264,8 @@ TEST_F(PhProjectorLensRender, ItsPictureIsBentByItsLens) {
   PhNode3d rigNode("Eye");
   PhCameraComponent3d eye;
   rig.projector->aimEye(rigNode, eye);
-  EXPECT_EQ(eye.getIntrinsics().distortion, PhLensDistortion::BrownConrady);
-  EXPECT_FLOAT_EQ(eye.getIntrinsics().coeffs[0], bentLens().coeffs[0]);
+  EXPECT_EQ(eye.intrinsics().distortion, PhLensDistortion::BrownConrady);
+  EXPECT_FLOAT_EQ(eye.intrinsics().coeffs[0], bentLens().coeffs[0]);
   EXPECT_TRUE(eye.bendsPicture());
   rig.projector->setDrawDistortion(false);
   rig.projector->aimEye(rigNode, eye);

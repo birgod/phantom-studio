@@ -66,7 +66,7 @@ PhAudioMixModel::PhAudioMixModel(QObject *parent) : QObject(parent) {}
 PhAudioMixModel::~PhAudioMixModel() = default;
 
 bool PhAudioMixModel::projectOpen() const {
-  return PhEditor::engine().getProject() != nullptr;
+  return PhEditor::engine().project() != nullptr;
 }
 
 QVariantList PhAudioMixModel::buses() const {
@@ -240,8 +240,8 @@ QVariantList PhAudioMixModel::inputs() const {
         !asset->originalName.empty()
             ? QString::fromStdString(asset->originalName)
             : QFileInfo(QString::fromStdString(path)).completeBaseName();
-    row["channel"] = input->getChannel() + 1;
-    row["channels"] = input->getChannels();
+    row["channel"] = input->channel() + 1;
+    row["channels"] = input->channels();
     row["wanted"] = QString::fromStdString(info.wanted);
     out.append(row);
   }
@@ -283,8 +283,7 @@ double PhAudioMixModel::inputLevel(const QString &inputId) const {
     return 0.0;
   const std::vector<float> levels = audio->getInputLevels(id);
   float peak = 0.0f;
-  for (int c = input->getChannel();
-       c < input->getChannel() + input->getChannels(); ++c)
+  for (int c = input->channel(); c < input->channel() + input->channels(); ++c)
     if (c >= 0 && c < static_cast<int>(levels.size()))
       peak = std::max(peak, levels[static_cast<size_t>(c)]);
   return static_cast<double>(peak);
@@ -335,7 +334,7 @@ QVariantMap PhAudioMixModel::routeState(int index) const {
   int deviceChannels = 0;
   bool declared = false;
   bool open = false;
-  for (const PhAudioOutputInfo &output : audio->getOutputs())
+  for (const PhAudioOutputInfo &output : audio->outputs())
     if (output.name == route->output) {
       declared = true;
       open = output.open;
@@ -363,7 +362,7 @@ QVariantList PhAudioMixModel::outputs() const {
   if (!section || !audio)
     return out;
 
-  for (const PhAudioOutputInfo &info : audio->getOutputs()) {
+  for (const PhAudioOutputInfo &info : audio->outputs()) {
     std::vector<QStringList> carries(
         static_cast<size_t>(std::max(0, info.channels)));
 

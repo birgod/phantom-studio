@@ -24,8 +24,7 @@ PhCalibrationBoardComponent3d::PhCalibrationBoardComponent3d()
 
 PhCalibrationBoardComponent3d::~PhCalibrationBoardComponent3d() = default;
 
-PhRef<PhCalibrationBoardResource>
-PhCalibrationBoardComponent3d::getBoard() const {
+PhRef<PhCalibrationBoardResource> PhCalibrationBoardComponent3d::board() const {
   return _impl->board;
 }
 
@@ -39,12 +38,12 @@ void PhCalibrationBoardComponent3d::setBoard(
 
 void PhCalibrationBoardComponent3d::renderGizmo(
     const PhEditorDrawContext &context) {
-  if (!getNode() || !_impl->board.get())
+  if (!node() || !_impl->board.get())
     return;
-  const PhCalibrationBoard board = _impl->board->getBoard();
+  const PhCalibrationBoard board = _impl->board->board();
   if (!board.isValid())
     return;
-  const PhMatrix4f world = getNode()->getWorldMatrix();
+  const PhMatrix4f world = node()->worldMatrix();
   const auto place = [&world](float x, float y) {
     const PhVector4f p(world * PhVector4f(x, y, 0.0f, 1.0f));
     return PhVector3f(p.x(), p.y(), p.z());
@@ -93,7 +92,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Calibration Board")
       .type_meta(PhMeta::PresetCategory, "Calibration")
       .type_meta(PhMeta::Unique, true)
-      .property("board", &PhCalibrationBoardComponent3d::getBoard,
+      .property("board", &PhCalibrationBoardComponent3d::board,
                 &PhCalibrationBoardComponent3d::setBoard)
       .meta(PhMeta::NoClaim, true);
 }

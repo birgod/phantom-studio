@@ -24,9 +24,9 @@ public:
   PhFundamentalMatrixNode();
   ~PhFundamentalMatrixNode() override;
 
-  float getTolerance() const;
+  float tolerance() const;
   void setTolerance(float pixels);
-  int getAttempts() const;
+  int attempts() const;
   void setAttempts(int attempts);
 
   void process() override;

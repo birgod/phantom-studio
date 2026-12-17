@@ -32,10 +32,10 @@ protected:
   // A project opens in a started engine: opening one loads its settings,
   // scans its assets and describes its scripts.
   static void SetUpTestSuite() {
-    if (!PhEngine::getInstance().initialize())
+    if (!PhEngine::instance().initialize())
       FAIL() << "Failed to initialize PhEngine";
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
     _dir = fs::temp_directory_path() /
@@ -44,7 +44,7 @@ protected:
   }
 
   void TearDown() override {
-    PhEngine::getInstance().closeProject();
+    PhEngine::instance().closeProject();
     std::error_code ec;
     fs::remove_all(_dir, ec);
   }
@@ -68,14 +68,14 @@ TEST_F(PhProjectFileTest, CreatesAReadableProject) {
   EXPECT_NE(text.find("Rehearsal"), std::string::npos);
   EXPECT_NE(text.find("assets"), std::string::npos);
 
-  const PhProject *project = PhEngine::getInstance().openProject(tomlPath());
+  const PhProject *project = PhEngine::instance().openProject(tomlPath());
   ASSERT_NE(project, nullptr);
-  EXPECT_EQ(project->getName(), "Rehearsal");
-  EXPECT_EQ(project->getRoot(), PhFilePath::toUtf8(fs::absolute(_dir)));
-  EXPECT_EQ(project->getAssetsRoot(),
+  EXPECT_EQ(project->name(), "Rehearsal");
+  EXPECT_EQ(project->root(), PhFilePath::toUtf8(fs::absolute(_dir)));
+  EXPECT_EQ(project->assetsRoot(),
             PhFilePath::toUtf8(fs::absolute(_dir) / "assets"));
   // The folder names the project as well as its file does.
-  ASSERT_NE(PhEngine::getInstance().openProject(_dir.string()), nullptr);
+  ASSERT_NE(PhEngine::instance().openProject(_dir.string()), nullptr);
 }
 
 // What is this machine's stays out of version control from the start: the
@@ -106,9 +106,8 @@ TEST_F(PhProjectFileTest, AnExistingGitIgnoreIsKept) {
 }
 
 TEST_F(PhProjectFileTest, LoadingFailsWithoutAProjectFile) {
-  EXPECT_EQ(
-      PhEngine::getInstance().openProject((_dir / "absent.toml").string()),
-      nullptr);
+  EXPECT_EQ(PhEngine::instance().openProject((_dir / "absent.toml").string()),
+            nullptr);
 }
 
 TEST_F(PhProjectFileTest, KeepsTheDefaultsWhenTheFileOmitsThem) {
@@ -117,16 +116,16 @@ TEST_F(PhProjectFileTest, KeepsTheDefaultsWhenTheFileOmitsThem) {
     out << "[phantom]\n"; // no name, no [paths]
   }
 
-  const PhProject *project = PhEngine::getInstance().openProject(tomlPath());
+  const PhProject *project = PhEngine::instance().openProject(tomlPath());
   ASSERT_NE(project, nullptr);
-  EXPECT_EQ(project->getName(), "MyProject")
+  EXPECT_EQ(project->name(), "MyProject")
       << "an incomplete project file must still open, on defaults";
 }
 
 // Who opens or closes a project is told before it goes, while it is still
 // there to be written down, and after the next one is open.
 TEST_F(PhProjectFileTest, SwitchingProjectsIsToldOnBothSides) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   const fs::path first = _dir / "First";
   const fs::path second = _dir / "Second";
   ASSERT_TRUE(PhProject::create(first.string(), "First"));
@@ -137,18 +136,18 @@ TEST_F(PhProjectFileTest, SwitchingProjectsIsToldOnBothSides) {
   const auto closing =
       engine.projectClosing().connect([&](const PhProjectEvent &event) {
         // Still open: what is open in it can be written into it.
-        ASSERT_NE(engine.getProject(), nullptr);
-        EXPECT_EQ(engine.getProject()->getName(), event.name);
+        ASSERT_NE(engine.project(), nullptr);
+        EXPECT_EQ(engine.project()->name(), event.name);
         told.push_back("closing " + event.name);
       });
   const auto opened =
       engine.projectOpened().connect([&](const PhProjectEvent &event) {
-        EXPECT_EQ(engine.getProject()->getRoot(), event.root);
+        EXPECT_EQ(engine.project()->root(), event.root);
         told.push_back("opened " + event.name);
       });
   ASSERT_NE(engine.openProject(second.string()), nullptr);
   EXPECT_TRUE(engine.closeProject());
-  EXPECT_EQ(engine.getProject(), nullptr);
+  EXPECT_EQ(engine.project(), nullptr);
   EXPECT_FALSE(engine.closeProject()) << "none is open";
   engine.projectClosing().disconnect(closing);
   engine.projectOpened().disconnect(opened);
@@ -159,7 +158,7 @@ TEST_F(PhProjectFileTest, SwitchingProjectsIsToldOnBothSides) {
 
 // A project's scenes are its own: they close with it, whoever closes it.
 TEST_F(PhProjectFileTest, ScenesCloseWithTheirProject) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   ASSERT_TRUE(PhProject::create(_dir.string(), "Rehearsal"));
   ASSERT_NE(engine.openProject(_dir.string()), nullptr);
   auto &assets = engine.getSubsystem<PhAssetServer>();
@@ -169,13 +168,13 @@ TEST_F(PhProjectFileTest, ScenesCloseWithTheirProject) {
   ASSERT_FALSE(scenes.openSceneAsset(path).empty());
 
   ASSERT_TRUE(engine.closeProject());
-  EXPECT_EQ(scenes.getSceneCount(), 0u);
+  EXPECT_EQ(scenes.sceneCount(), 0u);
 }
 
 // What closing would lose is refused, saved or dropped, as the caller says --
 // a remote tool cannot be asked in a dialog.
 TEST_F(PhProjectFileTest, UnsavedChangesAreRefusedSavedOrDropped) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   ASSERT_TRUE(PhProject::create(_dir.string(), "Rehearsal"));
   ASSERT_NE(engine.openProject(_dir.string()), nullptr);
   auto &assets = engine.getSubsystem<PhAssetServer>();
@@ -192,7 +191,7 @@ TEST_F(PhProjectFileTest, UnsavedChangesAreRefusedSavedOrDropped) {
   EXPECT_TRUE(engine.hasUnsavedChanges());
   EXPECT_THROW(engine.closeProject(PhUnsavedChanges::Refuse),
                std::runtime_error);
-  EXPECT_NE(engine.getProject(), nullptr) << "refused: nothing closed";
+  EXPECT_NE(engine.project(), nullptr) << "refused: nothing closed";
   EXPECT_TRUE(scenes.isSceneModified(path)) << "and the edit is still there";
 
   ASSERT_TRUE(engine.closeProject(PhUnsavedChanges::Save));
@@ -213,9 +212,8 @@ TEST_F(PhProjectFileTest, AProjectIsNotMadeOverAnother) {
   EXPECT_FALSE(PhProject::create(_dir.string(), "Again", {}, &error));
   EXPECT_NE(error.find("already holds a project"), std::string::npos);
   EXPECT_NE(readAll().find("Rehearsal"), std::string::npos);
-  EXPECT_THROW(
-      PhEngine::getInstance().createProject(_dir.string(), "Again", ""),
-      std::runtime_error);
+  EXPECT_THROW(PhEngine::instance().createProject(_dir.string(), "Again", ""),
+               std::runtime_error);
 }
 
 TEST_F(PhProjectFileTest, AnUnknownTemplateIsNamed) {
@@ -239,9 +237,9 @@ TEST_F(PhProjectFileTest, ACopyLeavesThisMachinesFilesBehind) {
   ASSERT_TRUE(PhProject::createFrom(copy.string(), "Copy", source.string()));
   EXPECT_TRUE(fs::exists(copy / "assets" / "notes.txt"));
   EXPECT_FALSE(fs::exists(copy / ".phantom"));
-  const PhProject *project = PhEngine::getInstance().openProject(copy.string());
+  const PhProject *project = PhEngine::instance().openProject(copy.string());
   ASSERT_NE(project, nullptr);
-  EXPECT_EQ(project->getName(), "Copy");
+  EXPECT_EQ(project->name(), "Copy");
 
   std::string error;
   EXPECT_FALSE(PhProject::createFrom((source / "Inner").string(), "Inner",
@@ -252,8 +250,8 @@ TEST_F(PhProjectFileTest, ACopyLeavesThisMachinesFilesBehind) {
 // Every template the build ships makes a project that opens, and the empty
 // project is always first.
 TEST_F(PhProjectFileTest, EveryTemplateMakesAProjectThatOpens) {
-  auto &engine = PhEngine::getInstance();
-  const auto templates = engine.getProjectTemplates();
+  auto &engine = PhEngine::instance();
+  const auto templates = engine.projectTemplates();
   ASSERT_FALSE(templates.empty());
   EXPECT_TRUE(templates.front().id.empty());
   for (const PhProjectTemplate &item : templates) {
@@ -264,7 +262,7 @@ TEST_F(PhProjectFileTest, EveryTemplateMakesAProjectThatOpens) {
     EXPECT_FALSE(fs::exists(folder / "template.toml")) << item.id;
     const PhProject *project = engine.openProject(root);
     ASSERT_NE(project, nullptr) << item.id;
-    EXPECT_EQ(project->getName(), item.name);
+    EXPECT_EQ(project->name(), item.name);
     // Its scenes open: a template is checked for what a person sees first.
     auto &assets = engine.getSubsystem<PhAssetServer>();
     for (const auto &entry : fs::recursive_directory_iterator(folder)) {
@@ -292,14 +290,14 @@ TEST_F(PhProjectFileTest, RecentProjectsAreLatestFirst) {
   ASSERT_TRUE(PhRecentProjects::remember((second / "").string()));
   ASSERT_TRUE(PhRecentProjects::remember(first.string()));
 
-  auto recent = PhEngine::getInstance().getRecentProjects();
+  auto recent = PhEngine::instance().recentProjects();
   ASSERT_GE(recent.size(), 2u);
   EXPECT_EQ(recent[0].name, "First");
   EXPECT_EQ(recent[1].name, "Second") << "the same folder however written";
   EXPECT_TRUE(recent[0].exists);
 
   fs::remove_all(second);
-  recent = PhEngine::getInstance().getRecentProjects();
+  recent = PhEngine::instance().recentProjects();
   EXPECT_FALSE(recent[1].exists);
   EXPECT_EQ(recent[1].name, "Second") << "named by its folder once gone";
 
@@ -313,7 +311,7 @@ TEST_F(PhProjectFileTest, RecentProjectsAreLatestFirst) {
 // never counted as unsaved, and a project copied from it (same ids) showed
 // the first one's.
 TEST_F(PhProjectFileTest, AClosedProjectsResourcesDoNotComeBack) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto &assets = engine.getSubsystem<PhAssetServer>();
   const fs::path first = _dir / "First";
   ASSERT_TRUE(PhProject::create(first.string(), "First"));
@@ -328,7 +326,7 @@ TEST_F(PhProjectFileTest, AClosedProjectsResourcesDoNotComeBack) {
     auto mesh = std::dynamic_pointer_cast<PhBoxMesh3dResource>(
         std::static_pointer_cast<PhResource>(PhAssetServer::referenceResolver()
                                                  .resolve(id, nullptr)
-                                                 .getObjectRef()));
+                                                 .objectRef()));
     if (mesh)
       mesh->waitLoaded(std::chrono::seconds(30));
     return mesh;
@@ -340,14 +338,14 @@ TEST_F(PhProjectFileTest, AClosedProjectsResourcesDoNotComeBack) {
   ASSERT_TRUE(engine.closeProject(PhUnsavedChanges::Discard));
   ASSERT_NE(engine.openProject(first.string()), nullptr);
   ASSERT_NE(resolved(), nullptr);
-  EXPECT_EQ(resolved()->getSize().x(), 1.0f) << "Discard dropped it";
+  EXPECT_EQ(resolved()->size().x(), 1.0f) << "Discard dropped it";
   resolved()->setSize({2.0f, 2.0f, 2.0f});
   EXPECT_TRUE(assets.isAssetModified(box)) << "an edit after reopening counts";
 
   const fs::path copy = _dir / "Copy";
   ASSERT_TRUE(PhProject::createFrom(copy.string(), "Copy", first.string()));
   ASSERT_NE(engine.openProject(copy.string()), nullptr);
-  EXPECT_EQ(resolved()->getSize().x(), 1.0f)
+  EXPECT_EQ(resolved()->size().x(), 1.0f)
       << "the copy's file, not the first project's edit";
 }
 

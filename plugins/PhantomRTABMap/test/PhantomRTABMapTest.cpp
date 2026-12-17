@@ -206,9 +206,9 @@ TEST(PhantomRTABMap, FollowsTheCameraRoundTheRoomInSceneAxes) {
 
   // The map, carried back into the room's frame, is on the room.
   const PhPointCloud points = map.points();
-  ASSERT_GT(points.getPointCount(), 200u);
+  ASSERT_GT(points.pointCount(), 200u);
   int off = 0;
-  for (uint32_t i = 0; i < points.getPointCount(); ++i) {
+  for (uint32_t i = 0; i < points.pointCount(); ++i) {
     PhVector3f p;
     points.readPosition(i, p);
     const PhMatrix4f &s = start;
@@ -218,7 +218,7 @@ TEST(PhantomRTABMap, FollowsTheCameraRoundTheRoomInSceneAxes) {
         s(2, 0) * p.x() + s(2, 1) * p.y() + s(2, 2) * p.z() + s(2, 3));
     off += offTheRoom(room) > 0.08f;
   }
-  EXPECT_LT(off, static_cast<int>(points.getPointCount() / 50));
+  EXPECT_LT(off, static_cast<int>(points.pointCount() / 50));
 }
 
 TEST(PhantomRTABMap, SavesAMapThatOpensAgainWithItsKeyframes) {
@@ -296,7 +296,7 @@ namespace {
 // `size` wide, with the path in red.
 void drawMap(const PhPointCloud &points, const std::vector<PhVector3f> &path,
              bool above, const std::filesystem::path &file) {
-  PhAABB box = points.getBounds();
+  PhAABB box = points.bounds();
   for (const PhVector3f &p : path)
     box.expand(p);
   if (!box.isValid())
@@ -330,7 +330,7 @@ void drawMap(const PhPointCloud &points, const std::vector<PhVector3f> &path,
     held = d;
     std::memcpy(image.data() + (static_cast<size_t>(y) * w + x) * 3, rgb, 3);
   };
-  for (uint32_t i = 0; i < points.getPointCount(); ++i) {
+  for (uint32_t i = 0; i < points.pointCount(); ++i) {
     PhVector3f p;
     PhColor c;
     points.readPosition(i, p);
@@ -401,7 +401,7 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
   int segmented = 0;
   if (const char *classes = std::getenv("PHANTOM_SLAM_CLASSES")) {
     // The ML backends are the engine's.
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
     PhModelDesc desc;
     desc.path = classes;
     auto made = phCreateMlSession(desc);
@@ -580,7 +580,7 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
     map.setOptions(surfaced);
     const PhMesh3d surface = map.surface();
     std::printf("surface: %u vertices, %u triangles in %.0f ms\n",
-                surface.getVertexCount(), surface.getIndexCount() / 3,
+                surface.vertexCount(), surface.indexCount() / 3,
                 std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - started)
                     .count());
@@ -664,7 +664,7 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
       PhPointCloud saved;
       std::string error;
       ASSERT_TRUE(PhReadPointCloud(against, saved, &error)) << error;
-      for (uint32_t i = 0; i < saved.getPointCount(); ++i) {
+      for (uint32_t i = 0; i < saved.pointCount(); ++i) {
         PhVector3f p;
         saved.readPosition(i, p);
         reference.push_back(p);
@@ -706,7 +706,7 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
   EXPECT_GT(frames, 0);
   if (segmenter) {
     segmenter.reset();
-    PhEngine::getInstance().finalize();
+    PhEngine::instance().finalize();
   }
 }
 

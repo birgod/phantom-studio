@@ -34,11 +34,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -86,7 +86,7 @@ struct LayerFixture {
     const PhVector2f size{static_cast<float>(kCanvasSize),
                           static_cast<float>(kCanvasSize)};
     auto *canvasLayer =
-        scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+        scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
     canvasLayer->setSize(size);
     auto canvasComp = std::make_shared<PhCanvasLayerComponent>();
     canvasComp->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
@@ -117,10 +117,10 @@ struct LayerFixture {
     auto target = canvas->renderToTexture(w, h);
     if (!target || w <= 0 || h <= 0)
       return false;
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
       return false;
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     if (!cb || !cb->isValid())
       return false;
     out.resize(w, h, PhImage::Format::RGBA8);
@@ -205,7 +205,7 @@ TEST_F(PhLayerCropRender, TheCropToolShowsTheRestOfThePictureFaintly) {
   scene.setViewOffset(0.0f, 0.0f);
 
   auto *canvasLayer =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   canvasLayer->setSize({64.0f, 64.0f});
   auto canvas = std::make_shared<PhCanvasLayerComponent>();
   canvas->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));

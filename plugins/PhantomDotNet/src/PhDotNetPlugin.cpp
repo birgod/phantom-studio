@@ -60,14 +60,14 @@ public:
     // The language is registered whether or not a project is open: the domain
     // is what needs one, and the server builds that on first use.
     if (auto *scripting =
-            PhEngine::getInstance().findSubsystem<PhScriptingServer>()) {
+            PhEngine::instance().findSubsystem<PhScriptingServer>()) {
       _language = std::make_shared<PhCSharpLanguage>();
       scripting->registerLanguage(_language);
     }
 
     // A project may already be open: this plugin was enabled after it.
     if (auto *server =
-            PhEngine::getInstance().findSubsystem<PhScriptPackageServer>()) {
+            PhEngine::instance().findSubsystem<PhScriptPackageServer>()) {
       _packages = std::make_shared<PhCSharpPackages>(PH_DOTNET_CLI);
       server->addBackend(_packages);
       server->sync(_packages->language());
@@ -78,15 +78,15 @@ public:
   void finalize() override {
     if (_packages) {
       if (auto *server =
-              PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+              PhEngine::instance().findSubsystem<PhScriptPackageServer>())
         server->removeBackend(_packages->language());
       _packages.reset();
     }
 
     if (_language) {
       if (auto *scripting =
-              PhEngine::getInstance().findSubsystem<PhScriptingServer>())
-        scripting->unregisterLanguage(_language->getName());
+              PhEngine::instance().findSubsystem<PhScriptingServer>())
+        scripting->unregisterLanguage(_language->name());
       _language.reset();
     }
 

@@ -61,10 +61,10 @@ struct CanvasCompositor {
     if (pipeline)
       return true;
 
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
       return false;
-    auto *device = gs->getDevice();
+    auto *device = gs->device();
 
     auto sh = device->newShader();
     if (!sh->loadVertexBytecodeFromFile("exe://shader/sprite.vert.spv") ||
@@ -102,7 +102,7 @@ struct CanvasCompositor {
     desc.vertexBindings.push_back(vbind);
 
     desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-    desc.sampleCount = gs->getMsaaSampleCount();
+    desc.sampleCount = gs->msaaSampleCount();
     desc.depthTestEnable = false;
     desc.depthWriteEnable = false;
     desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
@@ -283,7 +283,7 @@ static void addLayerOutline(PhPrimitiveBatch &batch, const PhLayer &node,
   float l = -piv.x() * sz.x(), r = (1 - piv.x()) * sz.x();
   float t = -piv.y() * sz.y(), b = (1 - piv.y()) * sz.y();
 
-  PhMatrix4f world = node.getWorldMatrix();
+  PhMatrix4f world = node.worldMatrix();
   auto xf = [&](float x, float y) -> PhVector3f {
     return {world(0, 0) * x + world(0, 1) * y + world(0, 3),
             world(1, 0) * x + world(1, 1) * y + world(1, 3), 0.0f};
@@ -328,20 +328,20 @@ void PhSceneCompositeRenderer::setSize(int width, int height) {
   if (width <= 0 || height <= 0)
     return;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
 
-  auto rt = newViewportTarget(*gs->getDevice(), width, height,
+  auto rt = newViewportTarget(*gs->device(), width, height,
                               PhGpuSampleCount::Count1, _impl->clearColor);
   if (!rt)
     return;
 
   // MSAA target rendered into, then resolved to renderTarget.
-  const PhGpuSampleCount sampleCount = gs->getMsaaSampleCount();
+  const PhGpuSampleCount sampleCount = gs->msaaSampleCount();
   std::unique_ptr<PhGpuTexture> msaa;
   if (sampleCount != PhGpuSampleCount::Count1) {
-    msaa = newViewportTarget(*gs->getDevice(), width, height, sampleCount,
+    msaa = newViewportTarget(*gs->device(), width, height, sampleCount,
                              _impl->clearColor);
     if (!msaa)
       return;
@@ -371,11 +371,11 @@ void PhSceneCompositeRenderer::setClearColor(const PhColor &c) {
   auto &cleared = _impl->msaaTarget ? _impl->msaaTarget : _impl->renderTarget;
   if (!cleared || cleared->clearColor() == c)
     return;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
   if (auto texture =
-          newViewportTarget(*gs->getDevice(), _impl->width, _impl->height,
+          newViewportTarget(*gs->device(), _impl->width, _impl->height,
                             cleared->sampleCount(), c))
     cleared = std::move(texture);
 }
@@ -405,25 +405,25 @@ bool PhSceneCompositeRenderer::render(PhSceneComposite &scene,
   if (!isReady())
     return false;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
 
-  auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
+  auto commandBuffer = gs->device()->acquireCommandBuffer();
   if (!commandBuffer || !commandBuffer->isValid())
     return false;
 
   // Pass 1: render each canvas's content subtree into its own master texture.
   scene.renderCanvases(*commandBuffer);
-  const std::vector<PhLayer *> canvases = scene.getCanvases();
+  const std::vector<PhLayer *> canvases = scene.canvases();
 
   // What only the editor draws (a drop preview): no canvas carries it, so it
   // is drawn here, over them. Its offscreen work goes first, outside a pass.
   std::vector<PhLayer *> editorOnly;
   if (_impl->editorOverlays)
-    phCollectEditorOnlyDrawLayers(scene.getRootLayer(), editorOnly);
+    phCollectEditorOnlyDrawLayers(scene.rootLayer(), editorOnly);
   for (auto *node : editorOnly)
-    for (auto *comp : node->getAllComponents())
+    for (auto *comp : node->allComponents())
       if (comp->isEnabled())
         comp->renderOffscreen2d(*commandBuffer);
 
@@ -456,9 +456,9 @@ bool PhSceneCompositeRenderer::render(PhSceneComposite &scene,
     // Unit quad → the canvas rect (size/pivot) placed by the node's transform.
     // The master texture already includes the canvas background (cleared to
     // it), so a single textured draw suffices.
-    const PhMatrix4f mvp = ortho * canvasLayer->getRenderMatrix();
-    auto *tex = canvas->getGpuTexture();
-    auto *sampler = canvas->getGpuSampler();
+    const PhMatrix4f mvp = ortho * canvasLayer->renderMatrix();
+    auto *tex = canvas->gpuTexture();
+    auto *sampler = canvas->gpuSampler();
     if (tex && tex->isValid() && sampler && sampler->isValid())
       _impl->compositor.drawTextured(*commandBuffer, mvp, *tex, *sampler,
                                      canvasLayer->opacity());
@@ -467,7 +467,7 @@ bool PhSceneCompositeRenderer::render(PhSceneComposite &scene,
   // In the viewport's frame rather than a canvas's: the same placement, as
   // a canvas's content is its world matrix under the canvas's.
   for (auto *node : editorOnly)
-    for (auto *comp : node->getAllComponents())
+    for (auto *comp : node->allComponents())
       if (comp->isEnabled())
         comp->render2d(*commandBuffer, ortho, PhGpuTextureFormat::RGBA8);
 
@@ -476,7 +476,7 @@ bool PhSceneCompositeRenderer::render(PhSceneComposite &scene,
     auto &batch = _impl->outlineBatch;
     batch.setDepthFormat(PhGpuTextureFormat::Unknown);
     batch.clear();
-    if (PhLayer *hover = scene.getHoverLayer();
+    if (PhLayer *hover = scene.hoverLayer();
         hover && hover->isActiveInHierarchy())
       addLayerOutline(batch, *hover, kHoverColor);
     for (const PhLayer *node : selected)

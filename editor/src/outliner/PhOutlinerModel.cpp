@@ -81,7 +81,7 @@ void applyObjectPropertyFallback(PhCommandServer *cs, PhObject *target,
                                                        std::move(value)));
     return;
   }
-  if (auto *t = target->getTypeInfo()) {
+  if (auto *t = target->typeInfo()) {
     void *o = target;
     if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
       p->setValue(o, value);
@@ -122,8 +122,8 @@ QString sceneStateName(const PhSceneInfo &info) {
 QString objectTypeName(PhObject *object) {
   if (!object)
     return {};
-  if (auto *type = object->getTypeInfo())
-    return QString::fromStdString(type->getName());
+  if (auto *type = object->typeInfo())
+    return QString::fromStdString(type->name());
   return "Object";
 }
 
@@ -137,10 +137,10 @@ NodeT *findSceneNodeById(PhScene &scene, const std::string &id) {
 }
 
 template <typename NodeT> size_t childIndexOf(NodeT *parent, NodeT *child) {
-  for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
+  for (size_t i = 0; parent && i < parent->childCount(); ++i)
     if (parent->childNode(i) == child)
       return i;
-  return parent ? parent->getChildCount() : 0;
+  return parent ? parent->childCount() : 0;
 }
 
 // What the "Add Object" catalog offers in a scene of this type.
@@ -186,14 +186,14 @@ bool runtimeIsDescendantOf(PhSceneNode *node, PhSceneNode *ancestor) {
 
 size_t runtimeRawInsertIndexForVisibleRow(PhSceneNode *parent, int row) {
   int visibleRow = 0;
-  for (size_t i = 0; parent && i < parent->getChildCount(); ++i) {
+  for (size_t i = 0; parent && i < parent->childCount(); ++i) {
     if (!runtimeVisibleNode(parent->childNode(i)))
       continue;
     if (visibleRow == row)
       return i;
     ++visibleRow;
   }
-  return parent ? parent->getChildCount() : 0;
+  return parent ? parent->childCount() : 0;
 }
 
 QString objectKindName(std::string_view kind) {
@@ -572,16 +572,16 @@ QModelIndex PhOutlinerModel::addGraphNode(const QModelIndex &parentIndex,
   std::shared_ptr<PhGraphNode> node;
   if (auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString())) {
     PhVariant v = ti->create(std::vector<PhVariant>{});
-    if (auto sp = v.getObjectRef())
+    if (auto sp = v.objectRef())
       node = std::static_pointer_cast<PhGraphNode>(sp);
   }
   if (!node)
     node = std::make_shared<PhGraphNode>(typeName.toStdString());
-  if (node->getAllPorts().empty()) {
+  if (node->allPorts().empty()) {
     node->addInput("in");
     node->addOutput("out");
   }
-  const QString insertedId = QString::fromStdString(node->getId());
+  const QString insertedId = QString::fromStdString(node->id());
   const bool synchronized = runSceneTaskSync(
       sceneId, [cs = _cs, node = std::move(node)](PhScene &taskScene) mutable {
         auto *graphScene = dynamic_cast<PhGraphScene *>(&taskScene);
@@ -809,16 +809,16 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
     PhLayer *node = outcome.node2d.release();
     if (!node)
       return {};
-    const QString insertedId = QString::fromStdString(node->getId());
-    const std::string name = node->getName();
+    const QString insertedId = QString::fromStdString(node->id());
+    const std::string name = node->name();
     auto nodeBox = std::make_shared<std::unique_ptr<PhLayer>>(
         std::unique_ptr<PhLayer>(node));
     const bool synchronized = runSceneTaskSync(
         sceneId, [cs = _cs, nodeBox, name, parentId](PhScene &taskScene) {
-          if (taskScene.getSceneType() != PhScene::SceneType::SceneComposite)
+          if (taskScene.sceneType() != PhScene::SceneType::SceneComposite)
             return;
           auto &sceneComposite = static_cast<PhSceneComposite &>(taskScene);
-          auto *root = sceneComposite.getRootLayer();
+          auto *root = sceneComposite.rootLayer();
           if (!root || !*nodeBox)
             return;
           auto *inserted = nodeBox->get();
@@ -830,7 +830,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
             // content goes into the first canvas so it is rendered.
             parent = root;
             if (!inserted->getComponent<PhCanvasLayerComponent>()) {
-              const auto canvases = sceneComposite.getCanvases();
+              const auto canvases = sceneComposite.canvases();
               if (!canvases.empty())
                 parent = canvases.front();
             }
@@ -841,7 +841,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
           } else {
             parent->addChild(std::move(*nodeBox));
           }
-          if (taskScene.getSceneState() == PhScene::SceneState::Running)
+          if (taskScene.sceneState() == PhScene::SceneState::Running)
             inserted->startNode();
         });
     if (!synchronized)
@@ -854,20 +854,20 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
     auto outcome = drops.resolve(PhDropTarget::Scene2d, payload);
     if (!outcome.node)
       return {};
-    const QString insertedId = QString::fromStdString(outcome.node->getId());
+    const QString insertedId = QString::fromStdString(outcome.node->id());
     auto nodeBox =
         std::make_shared<std::unique_ptr<PhSceneNode>>(std::move(outcome.node));
     const bool synchronized = runSceneTaskSync(
         sceneId, [cs = _cs, nodeBox, parentId](PhScene &taskScene) {
           auto *parent =
               parentId.empty()
-                  ? taskScene.getRootSceneNode()
+                  ? taskScene.rootSceneNode()
                   : findSceneNodeById<PhSceneNode>(taskScene, parentId);
           if (!parent || !*nodeBox)
             return;
           auto *inserted = nodeBox->get();
-          inserted->setName(phUniqueChildName(parent, inserted->getName()));
-          const std::string label = "Add " + inserted->getName();
+          inserted->setName(phUniqueChildName(parent, inserted->name()));
+          const std::string label = "Add " + inserted->name();
           if (cs)
             cs->execute(std::make_unique<PhInsertNodeCommand>(
                 parent, std::move(*nodeBox), label, taskScene.newNodeIndex()));
@@ -886,7 +886,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
   auto outcome = drops.resolve(PhDropTarget::Scene3d, payload);
   if (!outcome.node3d)
     return {};
-  const QString insertedId = QString::fromStdString(outcome.node3d->getId());
+  const QString insertedId = QString::fromStdString(outcome.node3d->id());
   auto nodeBox =
       std::make_shared<std::unique_ptr<PhNode3d>>(std::move(outcome.node3d));
   // dropItem returns the inserted model index immediately. Wait for the
@@ -1156,7 +1156,7 @@ QModelIndex PhOutlinerModel::moveNode(const QModelIndex &index,
                &moved](PhScene &taskScene) {
     auto *newParent =
         newParentId.empty()
-            ? taskScene.getRootSceneNode()
+            ? taskScene.rootSceneNode()
             : findSceneNodeById<PhSceneNode>(taskScene, newParentId);
     if (!newParent)
       return;
@@ -1503,7 +1503,7 @@ void PhOutlinerModel::refreshAfterPublish() {
   if (!_ss)
     return;
   QPointer<PhOutlinerModel> guard(this);
-  for (const PhSceneInfo &info : _ss->getSceneInfos()) {
+  for (const PhSceneInfo &info : _ss->sceneInfos()) {
     auto runtime = info.hasRuntime ? runtimeForSceneId(info.id) : nullptr;
     if (!runtime)
       continue;
@@ -2065,7 +2065,7 @@ QString PhOutlinerModel::stableKeyForItem(const Item *item) const {
 
 std::vector<PhSceneInfo> PhOutlinerModel::orderedSceneInfos() const {
   std::vector<PhSceneInfo> infos =
-      _ss ? _ss->getSceneInfos() : std::vector<PhSceneInfo>{};
+      _ss ? _ss->sceneInfos() : std::vector<PhSceneInfo>{};
   std::sort(infos.begin(), infos.end(),
             [](const PhSceneInfo &a, const PhSceneInfo &b) {
               return a.name < b.name;
@@ -2235,7 +2235,7 @@ void PhOutlinerModel::refreshItemDirectory() {
       directories;
   std::unordered_map<std::string, PhSceneInfo> sceneInfos;
   if (_ss) {
-    for (auto info : _ss->getSceneInfos())
+    for (auto info : _ss->sceneInfos())
       sceneInfos.emplace(info.id, std::move(info));
   }
 
@@ -2433,30 +2433,28 @@ QModelIndex PhOutlinerModel::insertNode(const std::string &sceneId,
                                         const std::string &name,
                                         const std::string &label) {
   std::string insertedId;
-  const bool synchronized =
-      runSceneTaskSync(sceneId, [&, cs = _cs](PhScene &taskScene) {
-        auto *parent =
-            parentId.empty()
-                ? taskScene.getRootSceneNode()
-                : findSceneNodeById<PhSceneNode>(taskScene, parentId);
-        auto node =
-            parent ? parent->makeNode(name.empty() ? "Node" : name) : nullptr;
-        if (!node || (!preset.empty() && !phFillPresetNode(*node, preset)))
-          return;
-        auto *inserted = node.get();
-        inserted->setName(phUniqueChildName(parent, inserted->getName()));
-        insertedId = inserted->getId();
-        const std::string step =
-            label.empty() ? "Add " + inserted->getName() : label;
-        const size_t index = taskScene.newNodeIndex();
-        if (cs)
-          cs->execute(std::make_unique<PhInsertNodeCommand>(
-              parent, std::move(node), step, index));
-        else
-          parent->insertChildNode(std::move(node), index);
-        // After insertion: a layer takes its parent's size on attaching.
-        taskScene.placeNewNode(*parent, *inserted);
-      });
+  const bool synchronized = runSceneTaskSync(sceneId, [&, cs = _cs](
+                                                          PhScene &taskScene) {
+    auto *parent = parentId.empty()
+                       ? taskScene.rootSceneNode()
+                       : findSceneNodeById<PhSceneNode>(taskScene, parentId);
+    auto node =
+        parent ? parent->makeNode(name.empty() ? "Node" : name) : nullptr;
+    if (!node || (!preset.empty() && !phFillPresetNode(*node, preset)))
+      return;
+    auto *inserted = node.get();
+    inserted->setName(phUniqueChildName(parent, inserted->name()));
+    insertedId = inserted->id();
+    const std::string step = label.empty() ? "Add " + inserted->name() : label;
+    const size_t index = taskScene.newNodeIndex();
+    if (cs)
+      cs->execute(std::make_unique<PhInsertNodeCommand>(parent, std::move(node),
+                                                        step, index));
+    else
+      parent->insertChildNode(std::move(node), index);
+    // After insertion: a layer takes its parent's size on attaching.
+    taskScene.placeNewNode(*parent, *inserted);
+  });
   if (!synchronized || insertedId.empty())
     return {};
   const QString id = QString::fromStdString(insertedId);

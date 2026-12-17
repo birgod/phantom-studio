@@ -17,8 +17,8 @@
 #include <map>
 #include <unordered_map>
 
-std::shared_ptr<const PhVrmModel> PhVrmContainer3dResource::getVrm() const {
-  const std::string path = getSourcePath();
+std::shared_ptr<const PhVrmModel> PhVrmContainer3dResource::vrm() const {
+  const std::string path = sourcePath();
   const std::lock_guard lock(_mutex);
   if (path != _modelPath) {
     _modelPath = path;
@@ -36,7 +36,7 @@ std::shared_ptr<const PhVrmModel> PhVrmContainer3dResource::getVrm() const {
 std::string PhVrmContainer3dResource::getNodePathOf(int source) const {
   if (source < 0)
     return {};
-  for (const auto &node : getNodes())
+  for (const auto &node : nodes())
     if (node.source == source)
       return getNodePath(node.id);
   return {};
@@ -56,7 +56,7 @@ template <typename T> T &componentOn(PhNode3d &node) {
 } // namespace
 
 void PhVrmContainer3dResource::finishInstance(PhNode3d &root) const {
-  const auto vrm = getVrm();
+  const auto vrm = this->vrm();
   if (!vrm)
     return;
   // Every bone, the ones the avatar lacks as "": a guess from the names would
@@ -78,13 +78,13 @@ void PhVrmContainer3dResource::finishInstance(PhNode3d &root) const {
   std::unordered_map<const PhMaterial3dResource *,
                      std::shared_ptr<PhMaterial3dResource>>
       outlineOf;
-  for (const auto &entry : getMaterials())
+  for (const auto &entry : materials())
     if (auto *outline = dynamic_cast<PhVrmMToonOutlineMaterial3dResource *>(
             entry.material.get()))
-      outlineOf.emplace(outline->getSurface().get(), entry.material);
+      outlineOf.emplace(outline->surface().get(), entry.material);
   const std::function<void(PhNode3d &)> outline = [&](PhNode3d &node) {
     for (auto *renderer : node.getComponents<PhMeshRendererComponent3d>()) {
-      auto materials = renderer->getMaterials();
+      auto materials = renderer->materials();
       if (materials.size() != 1)
         continue;
       if (const auto it = outlineOf.find(materials.front().get());
@@ -93,7 +93,7 @@ void PhVrmContainer3dResource::finishInstance(PhNode3d &root) const {
         renderer->setMaterials(std::move(materials));
       }
     }
-    for (auto *child : node.getChildren())
+    for (auto *child : node.children())
       outline(*child);
   };
   outline(root);
@@ -103,7 +103,7 @@ std::shared_ptr<PhMaterial3dResource>
 PhVrmContainer3dResource::createMaterial(size_t index,
                                          const Ph3dDecodeMaterial &decoded,
                                          const TextureOf &textureOf) {
-  const auto vrm = getVrm();
+  const auto vrm = this->vrm();
   if (!vrm || index >= vrm->materials.size() || !vrm->materials[index])
     return nullptr;
   auto material =

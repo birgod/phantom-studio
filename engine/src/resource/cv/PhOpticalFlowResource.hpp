@@ -30,9 +30,9 @@ public:
   PhOpticalFlowResource();
   ~PhOpticalFlowResource() override;
 
-  PhRef<PhResource> getSource() const;
+  PhRef<PhResource> source() const;
   void setSource(PhRef<PhResource> source);
-  std::string getSensor() const;
+  std::string sensor() const;
   void setSensor(const std::string &name);
   bool hasDeviceSource() const;
   std::string sourceChoices() const;
@@ -40,28 +40,28 @@ public:
 
   // A dense way's name (phFlowMethods); empty, the first needing no
   // model.
-  std::string getMethod() const;
+  std::string method() const;
   void setMethod(const std::string &method);
-  PhRef<PhResource> getModel() const;
+  PhRef<PhResource> model() const;
   void setModel(PhRef<PhResource> model);
   bool methodNeedsModel() const;
   std::string methodChoices() const;
   std::string modelChoices() const;
 
-  PhFlowQuality getQuality() const;
+  PhFlowQuality quality() const;
   void setQuality(PhFlowQuality quality);
-  PhFlowModelValues getModelValues() const;
+  PhFlowModelValues modelValues() const;
   void setModelValues(PhFlowModelValues values);
-  int getResolution() const;
+  int resolution() const;
   void setResolution(int pixels);
   // The motion "Picture" draws in full colour, in the picture's widths.
-  float getMaxMotion() const;
+  float maxMotion() const;
   void setMaxMotion(float widths);
-  PhFlowColours getColours() const;
+  PhFlowColours colours() const;
   void setColours(PhFlowColours colours);
 
   // Flows found per second.
-  float getRate() const;
+  float rate() const;
 
   // The choices of ways for a property: dense ones, or (`points`) every way
   // (a dense way follows points through its flow). The first is Default,

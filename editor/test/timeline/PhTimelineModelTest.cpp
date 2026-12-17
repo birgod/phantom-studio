@@ -27,7 +27,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 namespace {
@@ -71,13 +71,13 @@ bool listsId(const QVariantList &candidates, const std::string &id) {
 class PhTimelineModelTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
-    commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+    scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+    commands = PhEngine::instance().findSubsystem<PhCommandServer>();
     ASSERT_NE(scenes, nullptr);
     ASSERT_NE(commands, nullptr);
     scene = std::make_shared<PhScene3d>();
@@ -95,16 +95,15 @@ protected:
   void open() {
     ASSERT_TRUE(scenes->registerScene(sceneName, scene));
     registered = true;
-    runtime = scenes->getRuntimeForSceneId(scene->getId());
+    runtime = scenes->getRuntimeForSceneId(scene->id());
     ASSERT_NE(runtime, nullptr);
     model.setCommandServer(commands);
   }
 
   void select(PhNode3d *node) {
     PhSelectionModel selection;
-    selection.pick(PhSelectionModel::Kind::Node, scene->getId(),
-                   std::vector<std::string>{node->getId()},
-                   PhSelectOp::Replace);
+    selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                   std::vector<std::string>{node->id()}, PhSelectOp::Replace);
     model.setSelection(selection.current());
     settle();
   }
@@ -139,7 +138,7 @@ TEST_F(PhTimelineModelTest, ATimelineTrackShowsItsTargetPropertiesAndKeys) {
   timeline->setAutoPlay(false);
   PhTimeline tl;
   auto &track = tl.addTrack(PhTimelineTrackKind::Animation, "Cube");
-  track.target = cube->getId();
+  track.target = cube->id();
   PhTimelineClip clip;
   clip.animation = positionClip();
   track.clips.push_back(clip);
@@ -163,7 +162,7 @@ TEST_F(PhTimelineModelTest, ATimelineTrackShowsItsTargetPropertiesAndKeys) {
   for (const QVariant &p : t["animatable"].toList())
     animatable |= p.toMap()["path"].toString() == QStringLiteral("scale");
   EXPECT_TRUE(animatable);
-  EXPECT_TRUE(listsId(model.candidates()["objects"].toList(), other->getId()));
+  EXPECT_TRUE(listsId(model.candidates()["objects"].toList(), other->id()));
 }
 
 // ◆ keys the target's value as it is, at the playhead; an undo -- made
@@ -175,7 +174,7 @@ TEST_F(PhTimelineModelTest, AKeyRecordsTheTargetsValueAndAnUndoIsShown) {
   timeline->setAutoPlay(false);
   PhTimeline tl;
   auto &track = tl.addTrack(PhTimelineTrackKind::Animation, "Cube");
-  track.target = cube->getId();
+  track.target = cube->id();
   PhTimelineClip clip;
   clip.animation = positionClip();
   track.clips.push_back(clip);
@@ -189,7 +188,7 @@ TEST_F(PhTimelineModelTest, AKeyRecordsTheTargetsValueAndAnUndoIsShown) {
   model.addKey(0, "position");
   settle();
 
-  const PhTimeline keyed = timeline->getTimeline();
+  const PhTimeline keyed = timeline->timeline();
   auto &animation =
       const_cast<PhAnimationClip &>(keyed.tracks()[0].clips[0].animation);
   const auto &x = animation.findTrack("position")->channels()[0].keys();
@@ -212,7 +211,7 @@ TEST_F(PhTimelineModelTest, AnAnimationComponentIsOneTrackOfItsClip) {
   ASSERT_NE(animation, nullptr);
   animation->setAutoPlay(false);
   animation->setClip(positionClip());
-  animation->setTargetId(cube->getId());
+  animation->setTargetId(cube->id());
   open();
 
   select(host);
@@ -220,26 +219,25 @@ TEST_F(PhTimelineModelTest, AnAnimationComponentIsOneTrackOfItsClip) {
   EXPECT_TRUE(model.single());
   EXPECT_TRUE(model.targetable());
   ASSERT_EQ(model.tracks().size(), 1);
-  EXPECT_EQ(trackAt(model, 0)["target"].toString().toStdString(),
-            cube->getId());
+  EXPECT_EQ(trackAt(model, 0)["target"].toString().toStdString(), cube->id());
   EXPECT_EQ(keysOf(model, 0, "position").size(), 2);
 
   model.moveKeys(0, 0, "position", 2.0, 1.5);
   settle();
   {
-    PhAnimationClip clip = animation->getClip();
+    PhAnimationClip clip = animation->clip();
     const auto &x = clip.findTrack("position")->channels()[0].keys();
     ASSERT_EQ(x.size(), 2u);
     EXPECT_DOUBLE_EQ(x[1].time, 1.5);
   }
 
-  model.setTrackTarget(0, QString::fromStdString(other->getId()));
+  model.setTrackTarget(0, QString::fromStdString(other->id()));
   settle();
-  EXPECT_EQ(animation->targetId(), other->getId());
+  EXPECT_EQ(animation->targetId(), other->id());
 
   model.setLoop(true);
   settle();
-  EXPECT_TRUE(animation->getClip().loop());
+  EXPECT_TRUE(animation->clip().loop());
   EXPECT_TRUE(model.loop());
 
   // A second track, or a clip of its own, is not something it holds.
@@ -247,7 +245,7 @@ TEST_F(PhTimelineModelTest, AnAnimationComponentIsOneTrackOfItsClip) {
                  QStringLiteral("More"));
   settle();
   EXPECT_EQ(model.tracks().size(), 1);
-  EXPECT_EQ(animation->getClip().tracks().size(), 1u);
+  EXPECT_EQ(animation->clip().tracks().size(), 1u);
 }
 
 int main(int argc, char **argv) {

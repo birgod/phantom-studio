@@ -57,7 +57,7 @@ PH_REGISTRATION {
       .property(
           "closed", [](const PhSpline2f &s) { return s.closed(); },
           [](PhSpline2f &s, bool v) { s.setClosed(v); })
-      .property("knots", &PhSpline2f::getKnots, &PhSpline2f::setKnots);
+      .property("knots", &PhSpline2f::knots, &PhSpline2f::setKnots);
 }
 
 PH_REGISTRATION {
@@ -76,5 +76,5 @@ PH_REGISTRATION {
       .property(
           "closed", [](const PhSpline3f &s) { return s.closed(); },
           [](PhSpline3f &s, bool v) { s.setClosed(v); })
-      .property("knots", &PhSpline3f::getKnots, &PhSpline3f::setKnots);
+      .property("knots", &PhSpline3f::knots, &PhSpline3f::setKnots);
 }

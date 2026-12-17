@@ -198,7 +198,7 @@ TEST(PhVectorShape2dTest, FadeGammaClampsAndReachesMaterial) {
 
   PhVectorShapeLayerComponent component;
   component.setFadeGamma(2.2f);
-  EXPECT_FLOAT_EQ(component.getFadeGamma(), 2.2f);
+  EXPECT_FLOAT_EQ(component.fadeGamma(), 2.2f);
   EXPECT_FLOAT_EQ(component.vectorShape().fadeGamma(), 2.2f);
 
   auto *material =

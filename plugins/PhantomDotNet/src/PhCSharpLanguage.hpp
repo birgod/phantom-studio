@@ -14,9 +14,9 @@
 // have.
 class PhCSharpLanguage : public PhScriptingLanguage {
 public:
-  const std::string &getName() override;
-  const std::string &getExtension() override;
-  std::string getDisplayName() override;
+  const std::string &name() override;
+  const std::string &extension() override;
+  std::string displayName() override;
   std::string getSourceTemplate(const std::string &className,
                                 const std::string &baseType) override;
   PhScriptLanguageCaps caps() const override;

@@ -70,8 +70,8 @@ public:
   void forget(const PhCommandDispatch &dispatch);
 
   // History query
-  size_t getCursorPosition() const;
-  std::vector<std::string> getHistoryNames() const;
+  size_t cursorPosition() const;
+  std::vector<std::string> historyNames() const;
 
   // After any change to the history -- a command, an undo, a redo, a clear --
   // on the thread that made it.

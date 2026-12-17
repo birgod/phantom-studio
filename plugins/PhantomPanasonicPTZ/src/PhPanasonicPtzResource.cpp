@@ -284,18 +284,18 @@ PhPanasonicPtzResource::openCamera(std::string &why) {
     restartDriver();                                                           \
     notifyPropertyChanged(property);                                           \
   }
-PH_PANASONIC_SETTING(int, getPort, setPort, port, "port")
-PH_PANASONIC_SETTING(double, getUnitsPerDegree, setUnitsPerDegree,
-                     unitsPerDegree, "unitsPerDegree")
-PH_PANASONIC_SETTING(double, getFastestPan, setFastestPan, fastestPan,
+PH_PANASONIC_SETTING(int, port, setPort, port, "port")
+PH_PANASONIC_SETTING(double, unitsPerDegree, setUnitsPerDegree, unitsPerDegree,
+                     "unitsPerDegree")
+PH_PANASONIC_SETTING(double, fastestPan, setFastestPan, fastestPan,
                      "fastestPan")
-PH_PANASONIC_SETTING(double, getFastestTilt, setFastestTilt, fastestTilt,
+PH_PANASONIC_SETTING(double, fastestTilt, setFastestTilt, fastestTilt,
                      "fastestTilt")
 #undef PH_PANASONIC_SETTING
 
 // Returned by reference, so read without the lock: only the asset's own thread
 // writes it.
-const std::string &PhPanasonicPtzResource::getHost() const {
+const std::string &PhPanasonicPtzResource::host() const {
   return _impl->settings.host;
 }
 void PhPanasonicPtzResource::setHost(const std::string &host) {
@@ -327,24 +327,24 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "camera")
       .type_meta("label", std::string("Panasonic PTZ Camera"))
       .property(
-          "host", [](const R &r) { return r.getHost(); },
+          "host", [](const R &r) { return r.host(); },
           [](R &r, const std::string &v) { r.setHost(v); })
       .meta(PhMeta::Description, "The camera's address or name.")
-      .property("port", &R::getPort, &R::setPort)
+      .property("port", &R::port, &R::setPort)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description, "The camera's HTTP port: 80.")
-      .property("unitsPerDegree", &R::getUnitsPerDegree, &R::setUnitsPerDegree)
+      .property("unitsPerDegree", &R::unitsPerDegree, &R::setUnitsPerDegree)
       .meta(PhMeta::Description,
             "Pan and tilt position units in a degree: 121.36 (65536 / 540) for "
             "the AW-HE and AW-UE heads. Negative if the head counts the other "
             "way (hung upside down).")
-      .property("fastestPan", &R::getFastestPan, &R::setFastestPan)
+      .property("fastestPan", &R::fastestPan, &R::setFastestPan)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description,
             "The head's fastest pan, degrees a second: what its top speed "
             "means.")
-      .property("fastestTilt", &R::getFastestTilt, &R::setFastestTilt)
+      .property("fastestTilt", &R::fastestTilt, &R::setFastestTilt)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description, "The head's fastest tilt, degrees a second.");
 }

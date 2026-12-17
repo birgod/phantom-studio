@@ -45,7 +45,7 @@ PhSharedMemoryWriteNode::PhSharedMemoryWriteNode()
 
 PhSharedMemoryWriteNode::~PhSharedMemoryWriteNode() = default;
 
-const std::string &PhSharedMemoryWriteNode::getMemoryName() const {
+const std::string &PhSharedMemoryWriteNode::memoryName() const {
   return _impl->name;
 }
 void PhSharedMemoryWriteNode::setMemoryName(const std::string &name) {
@@ -55,7 +55,7 @@ void PhSharedMemoryWriteNode::setMemoryName(const std::string &name) {
   _impl->stale = true;
   notifyPropertyChanged("memoryName");
 }
-int PhSharedMemoryWriteNode::getSize() const { return _impl->size; }
+int PhSharedMemoryWriteNode::size() const { return _impl->size; }
 void PhSharedMemoryWriteNode::setSize(int bytes) {
   bytes = std::clamp(bytes, 64, kLargest);
   if (_impl->size == bytes)
@@ -64,7 +64,7 @@ void PhSharedMemoryWriteNode::setSize(int bytes) {
   _impl->stale = true;
   notifyPropertyChanged("size");
 }
-bool PhSharedMemoryWriteNode::getHeader() const { return _impl->header; }
+bool PhSharedMemoryWriteNode::header() const { return _impl->header; }
 void PhSharedMemoryWriteNode::setHeader(bool header) {
   _impl->header = header;
   notifyPropertyChanged("header");
@@ -141,7 +141,7 @@ PhSharedMemoryReadNode::PhSharedMemoryReadNode()
 
 PhSharedMemoryReadNode::~PhSharedMemoryReadNode() = default;
 
-const std::string &PhSharedMemoryReadNode::getMemoryName() const {
+const std::string &PhSharedMemoryReadNode::memoryName() const {
   return _impl->name;
 }
 void PhSharedMemoryReadNode::setMemoryName(const std::string &name) {
@@ -199,17 +199,17 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "OS")
       .type_meta("label", std::string("Shared Memory Write"))
       .property(
-          "memoryName", [](const W &n) { return n.getMemoryName(); },
+          "memoryName", [](const W &n) { return n.memoryName(); },
           [](W &n, const std::string &v) { n.setMemoryName(v); })
       .meta(PhMeta::Description,
             "The block's name, as another program opens it: /name with "
             "shm_open, Local\\name on Windows, name in Python's "
             "shared_memory. Letters, digits, - _ and .")
-      .property("size", &W::getSize, &W::setSize)
+      .property("size", &W::size, &W::setSize)
       .meta(PhMeta::Min, 64)
       .meta(PhMeta::Description,
             "Bytes in the block. The largest message is this less 32.")
-      .property("header", &W::getHeader, &W::setHeader)
+      .property("header", &W::header, &W::setHeader)
       .meta(PhMeta::Description,
             "Write a 32-byte header first (\"PHSM\", version, sequence, "
             "length, time) so a reader knows a message is new and whole.");
@@ -222,7 +222,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "OS")
       .type_meta("label", std::string("Shared Memory Read"))
       .property(
-          "memoryName", [](const R &n) { return n.getMemoryName(); },
+          "memoryName", [](const R &n) { return n.memoryName(); },
           [](R &n, const std::string &v) { n.setMemoryName(v); })
       .meta(PhMeta::Description,
             "The block's name. It reads messages written with a header.");

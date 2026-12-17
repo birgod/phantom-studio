@@ -45,8 +45,8 @@ char *duplicate(const std::string &text) {
 // never registered, in which case the managed side gets a bare handle -- which
 // is all it could have done with it anyway.
 std::string reflectedNameOf(const PhVariant &value) {
-  PhTypeInfo *type = PhTypeRegistry::getType(&value.getTypeInfo());
-  return type ? type->getName() : std::string();
+  PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
+  return type ? type->name() : std::string();
 }
 
 // Whether the pointee is one of the engine's own objects rather than a value.
@@ -56,7 +56,7 @@ std::string reflectedNameOf(const PhVariant &value) {
 // -- exists solely because a getter returned it by value, and dies with the
 // variant unless it is handed over.
 bool isEngineObject(const PhVariant &value) {
-  PhTypeInfo *type = PhTypeRegistry::getType(&value.getTypeInfo());
+  PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
   PhTypeInfo *root = PhTypeRegistry::getTypeByName("Object");
   return type && root &&
          (type == root || PhTypeRegistry::isDerivedFrom(type, root));
@@ -68,24 +68,21 @@ PhDotNetValue toInterop(const PhVariant &value);
 // value that crosses, so it has to be safe for a number: one holding a number
 // has no pointer to read and says so by refusing.
 PhContainerInfo *containerOf(const PhVariant &value, void *&ptr) {
-  ptr = value.isRawRef()      ? value.getRawPtr()
-        : value.isObjectRef() ? value.getObjectRef().get()
+  ptr = value.isRawRef()      ? value.rawPtr()
+        : value.isObjectRef() ? value.objectRef().get()
                               : nullptr;
-  PhTypeInfo *type =
-      ptr ? PhTypeRegistry::getType(&value.getTypeInfo()) : nullptr;
-  return type && type->isContainer() ? type->getContainerInfo() : nullptr;
+  PhTypeInfo *type = ptr ? PhTypeRegistry::getType(&value.typeInfo()) : nullptr;
+  return type && type->isContainer() ? type->containerInfo() : nullptr;
 }
 
 PhContainerInfo *sequentialOf(const PhVariant &value, void *&ptr) {
   PhContainerInfo *info = containerOf(value, ptr);
-  return info && info->getType() == PhContainerType::Sequential ? info
-                                                                : nullptr;
+  return info && info->type() == PhContainerType::Sequential ? info : nullptr;
 }
 
 PhContainerInfo *associativeOf(const PhVariant &value, void *&ptr) {
   PhContainerInfo *info = containerOf(value, ptr);
-  return info && info->getType() == PhContainerType::Associative ? info
-                                                                 : nullptr;
+  return info && info->type() == PhContainerType::Associative ? info : nullptr;
 }
 
 PhDotNetValue toInterop(const PhVariant &value) {
@@ -121,7 +118,7 @@ PhDotNetValue toInterop(const PhVariant &value) {
     return out;
   }
 
-  switch (value.getValueType()) {
+  switch (value.valueType()) {
   case PhVariant::ValueType::BOOL:
     out.type = PhDotNetValue_Bool;
     out.integer = value.toBool() ? 1 : 0;
@@ -199,7 +196,7 @@ PhVariant fromInterop(const PhDotNetValue &value) {
                            ? PhTypeRegistry::getTypeByName(value.typeName)
                            : nullptr;
     if (type)
-      return PhVariant::fromRawPtr(instance, &type->getTypeInfo(), false);
+      return PhVariant::fromRawPtr(instance, &type->typeInfo(), false);
     return PhVariant(handle->object());
   }
   default:
@@ -301,9 +298,8 @@ PhDotNetValue apiCallMethod(void *object, const char *objectType,
 const char *apiTypeName(void *object) {
   PhScriptHandle *handle = unbox(object);
   if (PhObject *target = handle ? handle->object() : nullptr)
-    return duplicate(target->getTypeName());
-  return handle && handle->type() ? duplicate(handle->type()->getName())
-                                  : nullptr;
+    return duplicate(target->typeName());
+  return handle && handle->type() ? duplicate(handle->type()->name()) : nullptr;
 }
 
 int32_t apiIsAlive(void *object) {
@@ -329,7 +325,7 @@ PhDotNetValue apiCreateObject(const char *typeName, const PhDotNetValue *args,
   // comes back is the one instance. `new PhantomEngine.PhEngine()` on the
   // script side is a script says "the engine", and refusing it left the
   // generated class with no way to be reached at all.
-  if (!type || (type->getConstructorCount() == 0 && !type->isSingleton())) {
+  if (!type || (type->constructorCount() == 0 && !type->isSingleton())) {
     PH_LOG_ERROR("DotNet: cannot construct '{}'", typeName ? typeName : "");
     return out;
   }
@@ -340,7 +336,7 @@ PhDotNetValue apiCreateObject(const char *typeName, const PhDotNetValue *args,
     converted.push_back(fromInterop(args[i]));
 
   const PhVariant created = type->create(converted);
-  auto shared = created.getObjectRef();
+  auto shared = created.objectRef();
   if (!shared)
     return out;
 
@@ -351,7 +347,7 @@ PhDotNetValue apiCreateObject(const char *typeName, const PhDotNetValue *args,
   out.type = PhDotNetValue_Object;
   out.object = box(PhScriptHandle::owning(std::move(shared), type));
   out.owner = out.object;
-  out.typeName = duplicate(type->getName());
+  out.typeName = duplicate(type->name());
   return out;
 }
 
@@ -465,22 +461,22 @@ PhVariant phCopyEngineValue(const PhVariant &value) {
     return PhVariant(std::move(copy));
   }
 
-  PhTypeInfo *type = PhTypeRegistry::getType(&value.getTypeInfo());
+  PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
   const void *source =
-      value.isRawRef() ? value.getRawPtr() : value.getObjectRef().get();
-  if (!type || !source || type->getConstructorCount() == 0)
+      value.isRawRef() ? value.rawPtr() : value.objectRef().get();
+  if (!type || !source || type->constructorCount() == 0)
     return value;
 
   PhVariant copy = type->create();
-  void *target = copy.getObjectRef().get();
+  void *target = copy.objectRef().get();
   if (!target)
     return value;
-  for (const PhPropertyInfo &property : type->getProperties()) {
+  for (const PhPropertyInfo &property : type->properties()) {
     if (property.isReadOnly())
       continue;
     type->trySetPropertyValue(
-        target, property.getName(),
-        type->getPropertyValue(const_cast<void *>(source), property.getName()));
+        target, property.name(),
+        type->getPropertyValue(const_cast<void *>(source), property.name()));
   }
   return copy;
 }
@@ -495,7 +491,7 @@ using SignalHandler = void (*)(void *context, PhDotNetValue event);
 const PhSignalInfo *signalOf(void *object, const char *name, void *&owner) {
   PhScriptHandle *handle = unbox(object);
   PhObject *target = handle ? handle->object() : nullptr;
-  PhTypeInfo *type = target ? target->getTypeInfo() : nullptr;
+  PhTypeInfo *type = target ? target->typeInfo() : nullptr;
   if (!type || !name)
     return nullptr;
   return type->findSignal(name, dynamic_cast<void *>(target), &owner);

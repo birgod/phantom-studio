@@ -404,7 +404,7 @@ TEST(PhAiServer, PreservesProviderOrder) {
   providers.add(std::make_shared<First>());
   providers.add(std::make_shared<Second>());
 
-  EXPECT_EQ(server.getProviderNames(),
+  EXPECT_EQ(server.providerNames(),
             (std::vector<std::string>{"first", "second"}));
 }
 

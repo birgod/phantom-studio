@@ -62,7 +62,7 @@ PhObject *parentOf(PhObject *object) {
   if (auto *node = dynamic_cast<PhSceneNode *>(object))
     return node->parentNode();
   if (auto *node = dynamic_cast<PhGraphNode *>(object))
-    return node->getParent();
+    return node->parent();
   return nullptr;
 }
 
@@ -77,8 +77,8 @@ bool isNode(PhObject *object) {
 template <typename NodeT>
 std::string uniqueChildName(NodeT *parent, const std::string &name) {
   auto taken = [&](const std::string &candidate) {
-    for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
-      if (parent->childNode(i)->getName() == candidate)
+    for (size_t i = 0; parent && i < parent->childCount(); ++i)
+      if (parent->childNode(i)->name() == candidate)
         return true;
     return false;
   };
@@ -101,14 +101,14 @@ std::string uniqueChildName(NodeT *parent, const std::string &name) {
 }
 
 size_t childIndexOf(PhSceneNode *parent, PhSceneNode *child) {
-  for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
+  for (size_t i = 0; parent && i < parent->childCount(); ++i)
     if (parent->childNode(i) == child)
       return i;
-  return parent ? parent->getChildCount() : 0;
+  return parent ? parent->childCount() : 0;
 }
 
 std::string groupIdOf(const PhGraphNode &node) {
-  return node.getParent() ? node.getParent()->getId() : std::string{};
+  return node.parent() ? node.parent()->id() : std::string{};
 }
 
 // A graph copy lands beside its original rather than exactly on top of it.
@@ -168,15 +168,15 @@ PhArchive linksAmong(PhGraph &graph, const std::vector<PhGraphNode *> &nodes) {
       containers.insert(container);
   PhArchive links = PhArchive::array();
   for (auto *container : containers)
-    for (auto *connection : container->getConnections()) {
+    for (auto *connection : container->connections()) {
       auto *from = connection->fromPort();
       auto *to = connection->toPort();
-      if (!from || !to || !copied.contains(from->getNode()) ||
-          !copied.contains(to->getNode()))
+      if (!from || !to || !copied.contains(from->node()) ||
+          !copied.contains(to->node()))
         continue;
       PhArchive link = PhArchive::object();
-      link["from"] = PhArchive(from->getId());
-      link["to"] = PhArchive(to->getId());
+      link["from"] = PhArchive(from->id());
+      link["to"] = PhArchive(to->id());
       links.push(std::move(link));
     }
   return links;
@@ -198,17 +198,17 @@ addGraphCopies(PhGraph &graph, PhCommandServer *commands, const PhArchive &doc,
     const PhVector2f &at = node->position();
     node->setPosition({at.x() + offset.x(), at.y() + offset.y()});
     const std::string group = groupOf(i);
-    ids.push_back(node->getId());
-    groupOfNode[node->getId()] = group;
+    ids.push_back(node->id());
+    groupOfNode[node->id()] = group;
     addGraphNode(commands, graph, std::move(node), group);
   }
   if (const PhArchive *links = doc.find(kLinksKey); links && links->isArray())
     for (const auto &link : links->elements()) {
       auto *from = graph.findPort(link.find("from")->asString());
       auto *to = graph.findPort(link.find("to")->asString());
-      if (!from || !to || !from->getNode())
+      if (!from || !to || !from->node())
         continue;
-      const std::string &group = groupOfNode[from->getNode()->getId()];
+      const std::string &group = groupOfNode[from->node()->id()];
       if (commands)
         commands->execute(
             std::make_unique<PhConnectGraphCommand>(&graph, from, to, group));
@@ -235,7 +235,7 @@ PhSceneNode *pasteNode(PhCommandServer *commands, PhSceneNode *parent,
       archive, [parent] { return parent->makeNode("Node"); });
   if (!node)
     return nullptr;
-  node->setName(uniqueChildName(parent, node->getName()));
+  node->setName(uniqueChildName(parent, node->name()));
   PhSceneNode *copy = node.get();
   insertNode(commands, parent, std::move(node), label, index);
   return copy;
@@ -250,7 +250,7 @@ std::vector<PhObject *> topmostObjects(PhScene &scene,
   const auto objects = scene.collectObjects();
   std::unordered_set<PhObject *> wanted;
   for (auto *object : objects)
-    if (object && isNode(object) && wantedIds.contains(object->getId()))
+    if (object && isNode(object) && wantedIds.contains(object->id()))
       wanted.insert(object);
 
   std::vector<PhObject *> topmost;
@@ -271,10 +271,10 @@ std::vector<PhObject *> topmostObjects(PhScene &scene,
 std::string phInsertDroppedNode3d(PhScene &scene, PhCommandServer *commands,
                                   std::unique_ptr<PhNode3d> node,
                                   const std::string &parentId, size_t index) {
-  if (!node || scene.getSceneType() != PhScene::SceneType::Scene3D)
+  if (!node || scene.sceneType() != PhScene::SceneType::Scene3D)
     return {};
   auto &scene3d = static_cast<PhScene3d &>(scene);
-  PhNode3d *root = scene3d.getRootNode();
+  PhNode3d *root = scene3d.rootNode();
   if (!root)
     return {};
   PhNode3d *parent =
@@ -289,15 +289,15 @@ std::string phInsertDroppedNode3d(PhScene &scene, PhCommandServer *commands,
       node->getComponentInChildren<PhRigidBodyComponent3d>() != nullptr;
   const bool bringsWorld =
       node->getComponentInChildren<PhPhysicsWorldComponent3d>() != nullptr;
-  std::string id = node->getId();
-  const std::string name = node->getName();
+  std::string id = node->id();
+  const std::string name = node->name();
   const std::string label = "Add " + name;
   if (commands)
     commands->execute(std::make_unique<PhInsertNodeCommand>(
         parent, std::move(node), label, index));
   else
     parent->insertChild(std::move(node), index);
-  if (hasPhysics && !bringsWorld && scene3d.getPhysicsWorlds().empty())
+  if (hasPhysics && !bringsWorld && scene3d.physicsWorlds().empty())
     if (auto *worldNode = scene3d.createNode("Physics World")) {
       worldNode->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());
       // Said, not done quietly: a node the user did not ask for has appeared,
@@ -318,7 +318,7 @@ std::vector<std::string>
 phTopmostSceneObjects(PhScene &scene, std::span<const std::string> ids) {
   std::vector<std::string> topmost;
   for (auto *object : topmostObjects(scene, ids))
-    topmost.push_back(object->getId());
+    topmost.push_back(object->id());
   return topmost;
 }
 
@@ -337,7 +337,7 @@ size_t phDeleteSceneObjects(PhScene &scene, PhCommandServer *commands,
       if (!graph || graphNode->isLockedInHierarchy() ||
           dynamic_cast<PhGraphInterfaceNode *>(graphNode))
         continue;
-      const std::string id = graphNode->getId();
+      const std::string id = graphNode->id();
       const std::string groupId = groupIdOf(*graphNode);
       if (commands)
         commands->execute(std::make_unique<PhRemoveGraphNodeCommand>(
@@ -365,7 +365,7 @@ phDuplicateSceneObjects(PhScene &scene, PhCommandServer *commands,
     if (auto *copy =
             pasteNode(commands, parent, saveSubtree(*source), "Duplicate Node",
                       childIndexOf(parent, source) + 1))
-      copies.push_back(copy->getId());
+      copies.push_back(copy->id());
   };
   for (auto *object : targets) {
     if (auto *node = dynamic_cast<PhSceneNode *>(object)) {
@@ -408,7 +408,7 @@ std::string phCopySceneObjects(PhScene &scene,
   if (nodes.size() == 0)
     return {};
   PhArchive doc = PhArchive::object();
-  doc[kKindKey] = PhArchive(std::string(kindOf(scene.getSceneType())));
+  doc[kKindKey] = PhArchive(std::string(kindOf(scene.sceneType())));
   doc[kNodesKey] = std::move(nodes);
   if (auto *graph = graphOf(scene))
     doc[kLinksKey] = linksAmong(*graph, graphNodes);
@@ -447,7 +447,7 @@ std::vector<std::string> phPasteSceneObjects(PhScene &scene,
                                              std::string_view text,
                                              const std::string &parentId,
                                              const std::string &afterId) {
-  auto doc = copyFor(scene.getSceneType(), text);
+  auto doc = copyFor(scene.sceneType(), text);
   if (!doc)
     return {};
   // A graph copy is placed as a whole, links and all.
@@ -470,7 +470,7 @@ std::vector<std::string> phPasteSceneObjects(PhScene &scene,
   PhObject *previous =
       afterId.empty() ? nullptr : scene.findObjectById(afterId);
   for (const auto &archive : archives) {
-    auto *parent = parentId.empty() ? scene.getRootSceneNode()
+    auto *parent = parentId.empty() ? scene.rootSceneNode()
                                     : dynamic_cast<PhSceneNode *>(parentObject);
     auto *after = dynamic_cast<PhSceneNode *>(previous);
     const size_t index = after && parent && after->parentNode() == parent
@@ -479,7 +479,7 @@ std::vector<std::string> phPasteSceneObjects(PhScene &scene,
     PhObject *copy = pasteNode(commands, parent, archive, "Paste Node", index);
     if (copy) {
       previous = copy;
-      pasted.push_back(copy->getId());
+      pasted.push_back(copy->id());
     }
   }
   return pasted;
@@ -492,7 +492,7 @@ std::string phSceneObjectParentId(PhScene &scene, const std::string &id) {
   // The root of a 2D/3D scene stands for the top level, as no parent does.
   if (!dynamic_cast<PhGraphNode *>(parent) && !parentOf(parent))
     return {};
-  return parent->getId();
+  return parent->id();
 }
 
 std::vector<std::string> phSelectableSceneObjects(PhScene &scene) {
@@ -502,10 +502,10 @@ std::vector<std::string> phSelectableSceneObjects(PhScene &scene) {
       if (!node->hasFlag(PhNodeFlag::NotSelectable) &&
           !node->hasFlag(PhNodeFlag::HiddenInHierarchy) &&
           !node->isLockedInHierarchy() && node->parentNode())
-        ids.push_back(node->getId());
+        ids.push_back(node->id());
     } else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object)) {
       if (!graphNode->isLockedInHierarchy())
-        ids.push_back(graphNode->getId());
+        ids.push_back(graphNode->id());
     }
   }
   return ids;

@@ -46,7 +46,7 @@ fs::path scratchFile(const std::string &name) {
 }
 
 PhResourceServer &resources() {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhResourceServer>()) {
     engine.registerSubsystem(std::make_unique<PhResourceServer>());
     engine.getSubsystem<PhResourceServer>().initialize();
@@ -79,7 +79,7 @@ TEST(PhAiModelResource, AnIdIsItsFile) {
 // A local provider's models are asked for each time -- an import shows at
 // once -- and read by their file names.
 TEST(PhAiModelResource, LocalModelsAreListedFreshAndByName) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhAiServer>())
     engine.registerSubsystem(std::make_unique<PhAiServer>());
   auto *server = engine.findSubsystem<PhAiServer>();

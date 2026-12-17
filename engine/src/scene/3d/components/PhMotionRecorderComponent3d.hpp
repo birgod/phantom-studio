@@ -37,17 +37,17 @@ public:
   PhMotionRecorderComponent3d &
   operator=(const PhMotionRecorderComponent3d &) = delete;
 
-  const std::string &getPath() const;
+  const std::string &path() const;
   void setPath(const std::string &path);
   // On starts a take; off writes it to `path`.
-  bool getRecording() const;
+  bool recording() const;
   void setRecording(bool recording);
   // Frames per second in the file; the steps taken down are resampled to it.
-  double getFrameRate() const;
+  double frameRate() const;
   void setFrameRate(double rate);
 
-  int getFrameCount() const;
-  PhDiagnostic getStatus() const;
+  int frameCount() const;
+  PhDiagnostic status() const;
 
   void onUpdateContent() override;
   void lateUpdateContent() override;

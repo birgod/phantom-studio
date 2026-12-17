@@ -37,12 +37,12 @@ TEST(PhAudioGraphTest, LevelNodeMeasuresRmsAndPeak) {
   auto *level = static_cast<PhAudioLevelNode *>(
       scene.graph().addNode(std::make_shared<PhAudioLevelNode>()));
 
-  level->getInputs()[0]->setValue(PhVariant(constantBlock(0.5f, 256, 2)));
+  level->inputs()[0]->setValue(PhVariant(constantBlock(0.5f, 256, 2)));
   level->process();
 
   // Constant 0.5 amplitude => rms == peak == 0.5.
-  EXPECT_NEAR(level->getOutputs()[0]->value().toDouble(), 0.5, 1e-4);
-  EXPECT_NEAR(level->getOutputs()[1]->value().toDouble(), 0.5, 1e-4);
+  EXPECT_NEAR(level->outputs()[0]->value().toDouble(), 0.5, 1e-4);
+  EXPECT_NEAR(level->outputs()[1]->value().toDouble(), 0.5, 1e-4);
 }
 
 TEST(PhAudioGraphTest, PeakHoldDecaysOnSilence) {
@@ -51,16 +51,16 @@ TEST(PhAudioGraphTest, PeakHoldDecaysOnSilence) {
       scene.graph().addNode(std::make_shared<PhAudioLevelNode>()));
   level->setDecay(0.5f);
 
-  level->getInputs()[0]->setValue(PhVariant(constantBlock(0.8f, 128, 2)));
+  level->inputs()[0]->setValue(PhVariant(constantBlock(0.8f, 128, 2)));
   level->process();
-  const double loudPeak = level->getOutputs()[1]->value().toDouble();
+  const double loudPeak = level->outputs()[1]->value().toDouble();
   EXPECT_NEAR(loudPeak, 0.8, 1e-4);
 
   // Silence: rms drops immediately, peak-hold decays by the decay factor.
-  level->getInputs()[0]->setValue(PhVariant(constantBlock(0.0f, 128, 2)));
+  level->inputs()[0]->setValue(PhVariant(constantBlock(0.0f, 128, 2)));
   level->process();
-  EXPECT_NEAR(level->getOutputs()[0]->value().toDouble(), 0.0, 1e-6);
-  EXPECT_NEAR(level->getOutputs()[1]->value().toDouble(), 0.4, 1e-4); // 0.8*0.5
+  EXPECT_NEAR(level->outputs()[0]->value().toDouble(), 0.0, 1e-6);
+  EXPECT_NEAR(level->outputs()[1]->value().toDouble(), 0.4, 1e-4); // 0.8*0.5
 }
 
 TEST(PhAudioGraphTest, LevelNodeHandlesMissingInput) {
@@ -69,8 +69,8 @@ TEST(PhAudioGraphTest, LevelNodeHandlesMissingInput) {
       scene.graph().addNode(std::make_shared<PhAudioLevelNode>()));
 
   level->process(); // no input connected / no value
-  EXPECT_NEAR(level->getOutputs()[0]->value().toDouble(), 0.0, 1e-6);
-  EXPECT_NEAR(level->getOutputs()[1]->value().toDouble(), 0.0, 1e-6);
+  EXPECT_NEAR(level->outputs()[0]->value().toDouble(), 0.0, 1e-6);
+  EXPECT_NEAR(level->outputs()[1]->value().toDouble(), 0.0, 1e-6);
 }
 
 TEST(PhAudioGraphTest, GainScalesSamples) {
@@ -79,10 +79,10 @@ TEST(PhAudioGraphTest, GainScalesSamples) {
       scene.graph().addNode(std::make_shared<PhAudioGainNode>()));
   gain->setGain(2.0f);
 
-  gain->getInputs()[0]->setValue(PhVariant(constantBlock(0.3f, 64, 2)));
+  gain->inputs()[0]->setValue(PhVariant(constantBlock(0.3f, 64, 2)));
   gain->process();
 
-  auto out = gain->getOutputs()[0]->value().getAs<PhAudioBuffer>();
+  auto out = gain->outputs()[0]->value().getAs<PhAudioBuffer>();
   ASSERT_TRUE(out && out->isValid());
   EXPECT_EQ(out->frameCount(), 64);
   EXPECT_NEAR(out->samples()[0], 0.6f, 1e-4);
@@ -101,8 +101,8 @@ TEST(PhAudioGraphTest, MicrophoneNodeWithoutDeviceEmitsEmpty) {
       scene.graph().addNode(std::make_shared<PhMicrophoneNode>()));
 
   mic->process(); // no microphone referenced
-  EXPECT_FALSE(mic->getOutputs()[0]->value().getAs<PhAudioBuffer>());
-  EXPECT_FALSE(mic->getOutputs()[1]->value().toBool());
+  EXPECT_FALSE(mic->outputs()[0]->value().getAs<PhAudioBuffer>());
+  EXPECT_FALSE(mic->outputs()[1]->value().toBool());
 }
 
 TEST(PhAudioGraphTest, ToTensorInterleavedAndPlanar) {
@@ -114,17 +114,17 @@ TEST(PhAudioGraphTest, ToTensorInterleavedAndPlanar) {
   std::vector<float> s{1.0f, 2.0f, 3.0f, 4.0f};
   auto block = std::make_shared<PhAudioBuffer>(s, 2, 48000);
 
-  toTensor->getInputs()[0]->setValue(PhVariant(block));
+  toTensor->inputs()[0]->setValue(PhVariant(block));
   toTensor->process();
-  auto interleaved = toTensor->getOutputs()[0]->value().getAs<PhTensor>();
+  auto interleaved = toTensor->outputs()[0]->value().getAs<PhTensor>();
   ASSERT_TRUE(interleaved);
   EXPECT_EQ(interleaved->shape(), (std::vector<int64_t>{2, 2})); // [frames, ch]
   EXPECT_FLOAT_EQ(interleaved->floatData()[1], 2.0f);
 
   toTensor->setPlanar(true);
-  toTensor->getInputs()[0]->setValue(PhVariant(block));
+  toTensor->inputs()[0]->setValue(PhVariant(block));
   toTensor->process();
-  auto planar = toTensor->getOutputs()[0]->value().getAs<PhTensor>();
+  auto planar = toTensor->outputs()[0]->value().getAs<PhTensor>();
   ASSERT_TRUE(planar);
   EXPECT_EQ(planar->shape(), (std::vector<int64_t>{2, 2})); // [ch, frames]
   // channel 0 = frames 0,1 = {1,3}; channel 1 = {2,4}

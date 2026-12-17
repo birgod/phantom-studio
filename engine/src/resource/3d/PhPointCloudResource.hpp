@@ -28,18 +28,18 @@ public:
   PhPointCloudResource(PhPointCloudResource &&) = delete;
   PhPointCloudResource &operator=(PhPointCloudResource &&) = delete;
 
-  // Replaced whole: one already taken (getPointCloud, takeDraw) stays as it
+  // Replaced whole: one already taken (pointCloud, takeDraw) stays as it
   // was. From any thread.
   void setPointCloud(PhPointCloud pointCloud);
-  std::shared_ptr<const PhPointCloud> getPointCloud() const;
+  std::shared_ptr<const PhPointCloud> pointCloud() const;
 
   void setSourcePath(const std::string &path);
-  const std::string &getSourcePath() const;
+  const std::string &sourcePath() const;
   bool loadSource(const std::string &path) override;
   bool saveSource(const std::string &path) const;
 
-  uint32_t getPointCount() const;
-  PhAABB getLocalBounds() const;
+  uint32_t pointCount() const;
+  PhAABB localBounds() const;
 
   void setDynamic(bool dynamic);
   bool isDynamic() const;
@@ -57,7 +57,7 @@ public:
   void prepareGpuResources();
   // ⚠️ A draw takes a Draw instead: this can belong to a cloud replaced
   // before the draw is over.
-  PhGpuBuffer *getPointBuffer() const;
+  PhGpuBuffer *pointBuffer() const;
   bool isGpuReady() const;
   // A file is read and packed on a loading thread.
   bool loadsInBackground() const override;

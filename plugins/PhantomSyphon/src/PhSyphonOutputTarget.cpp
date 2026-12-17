@@ -100,10 +100,10 @@ void PhSyphonOutputTarget::present(PhOutputCompositor &compositor,
   std::lock_guard presentLock(_impl->presentMutex);
   if (!_impl->server)
     return;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   @autoreleasepool {
     // The surface clients are told to read: the one there is, or a new one at

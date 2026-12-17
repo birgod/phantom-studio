@@ -13,7 +13,7 @@
 namespace {
 
 PhProviderServer *providerServer() {
-  return PhEngine::getInstance().findSubsystem<PhProviderServer>();
+  return PhEngine::instance().findSubsystem<PhProviderServer>();
 }
 
 } // namespace
@@ -142,7 +142,7 @@ PhAiServer::getProvider(const std::string &name) const {
   return providers ? providers->find<PhAiProvider>(name) : nullptr;
 }
 
-std::vector<std::string> PhAiServer::getProviderNames() const {
+std::vector<std::string> PhAiServer::providerNames() const {
   auto *providers = providerServer();
   return providers ? providers->getNames(std::string(PhAiProvider::kKind))
                    : std::vector<std::string>{};
@@ -197,7 +197,7 @@ PH_REGISTRATION {
   PhType<PhAiServer>("AiServer")
       .module("AI")
       .base_class<PhSubsystem>()
-      .method("getProviderNames", &PhAiServer::getProviderNames)
+      .method("providerNames", &PhAiServer::providerNames)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The AI providers there are (ProviderServer kind \"ai\"); "

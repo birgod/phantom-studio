@@ -21,7 +21,6 @@ public:
   ~PhAnimationNode() override;
 
   const PhAnimationClip &clip() const;
-  PhAnimationClip getClip() const;
   void setClip(PhAnimationClip clip);
 
   bool autoPlay() const;

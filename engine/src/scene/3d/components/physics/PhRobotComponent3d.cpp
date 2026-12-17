@@ -90,18 +90,18 @@ struct PhRobotComponent3d::Impl {
       }
       for (auto *actuator : node.getComponents<PhActuatorComponent3d>())
         actuators.push_back(actuator);
-      for (auto *child : node.getChildren())
+      for (auto *child : node.children())
         walk(*child);
     };
     walk(root);
     for (auto *actuator : actuators)
       for (auto &entry : joints)
-        if (actuator->getTargetJoint().get() == entry.joint.get()) {
+        if (actuator->targetJoint().get() == entry.joint.get()) {
           entry.actuator = actuator;
-          entry.kind = actuator->getActuatorType();
-          entry.gain = actuator->getGain();
-          entry.damping = actuator->getDamping();
-          entry.control = actuator->getControl();
+          entry.kind = actuator->actuatorType();
+          entry.gain = actuator->gain();
+          entry.damping = actuator->damping();
+          entry.control = actuator->control();
         }
   }
 
@@ -110,7 +110,7 @@ struct PhRobotComponent3d::Impl {
   // speed keeps its own feel.
   static void becomeKind(Joint &entry, PhActuatorComponent3d &drive,
                          PhPhysicsActuatorType kind) {
-    if (drive.getActuatorType() == kind)
+    if (drive.actuatorType() == kind)
       return;
     drive.setActuatorType(kind);
     feel(entry, drive, kind);
@@ -172,7 +172,7 @@ PhRobotComponent3d::PhRobotComponent3d() : _impl(std::make_unique<Impl>()) {
 
 PhRobotComponent3d::~PhRobotComponent3d() = default;
 
-PhRef<PhSensorSourceResource> PhRobotComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhRobotComponent3d::device() const {
   return _impl->device.shared();
 }
 
@@ -183,7 +183,7 @@ void PhRobotComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("device");
 }
 
-PhRobotMode PhRobotComponent3d::getMode() const { return _impl->mode; }
+PhRobotMode PhRobotComponent3d::mode() const { return _impl->mode; }
 
 void PhRobotComponent3d::setMode(PhRobotMode mode) {
   if (_impl->mode == mode)
@@ -201,12 +201,10 @@ void PhRobotComponent3d::setMode(PhRobotMode mode) {
   notifyPropertyChanged("mode");
 }
 
-PhDiagnostic PhRobotComponent3d::getStatus() const {
-  return _impl->status.get();
-}
+PhDiagnostic PhRobotComponent3d::status() const { return _impl->status.get(); }
 
 void PhRobotComponent3d::onStart() {
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   if (!node)
     return;
   _impl->collect(*node);
@@ -227,11 +225,11 @@ void PhRobotComponent3d::onStart() {
   if (_impl->mode == PhRobotMode::Follow) {
     const std::function<void(PhNode3d &)> walk = [&](PhNode3d &n) {
       for (auto *body : n.getComponents<PhRigidBodyComponent3d>())
-        if (body->getMotionType() == PhPhysicsBodyMotion::Dynamic) {
+        if (body->motionType() == PhPhysicsBodyMotion::Dynamic) {
           _impl->followers.emplace_back(body);
           body->setPosedFromOutside(true);
         }
-      for (auto *child : n.getChildren())
+      for (auto *child : n.children())
         walk(*child);
     };
     walk(*node);
@@ -241,7 +239,7 @@ void PhRobotComponent3d::onStart() {
   bool unconnected = false;
   auto *device = _impl->device.get();
   for (const auto &entry : _impl->joints) {
-    const std::string &name = entry.joint->getName();
+    const std::string &name = entry.joint->name();
     status += name + "\t";
     const bool connected =
         device && device->findActuator(name) &&
@@ -289,7 +287,7 @@ void PhRobotComponent3d::onUpdate(double deltaTime) {
       continue;
     // Looked up each time, since a device's actuators change with its
     // settings.
-    const auto actuator = device->findActuator(entry.joint->getName());
+    const auto actuator = device->findActuator(entry.joint->name());
     if (!actuator)
       continue;
 
@@ -330,12 +328,12 @@ void PhRobotComponent3d::onUpdate(double deltaTime) {
           drive->setGain(0.0f);
           drive->setDamping(0.0f);
         } else {
-          Impl::feel(entry, *drive, drive->getActuatorType());
+          Impl::feel(entry, *drive, drive->actuatorType());
         }
       }
       if (!limp) {
         Impl::becomeKind(entry, *drive, physicsTypeFor(actuator->type()));
-        if (actuator->hasTarget() && drive->getControl() != actuator->target())
+        if (actuator->hasTarget() && drive->control() != actuator->target())
           drive->setControl(actuator->target());
       }
     }
@@ -350,7 +348,7 @@ void PhRobotComponent3d::onUpdate(double deltaTime) {
       if (std::abs(entry.position) > kUnposed)
         entry.posed = true;
       else
-        entry.position = entry.joint->getInitialPosition();
+        entry.position = entry.joint->initialPosition();
     }
     if (simulated)
       actuator->setFeedback(actuator->type() == PhActuatorType::Velocity
@@ -373,17 +371,16 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Physics")
       .type_meta(PhMeta::Unique, true)
-      .property("device", &PhRobotComponent3d::getDevice,
+      .property("device", &PhRobotComponent3d::device,
                 &PhRobotComponent3d::setDevice)
       .meta(PhMeta::Description,
             "The device whose actuators the robot's joints answer to, matched "
             "by name: its simulation, or the robot's own servos.")
-      .property("mode", &PhRobotComponent3d::getMode,
-                &PhRobotComponent3d::setMode)
+      .property("mode", &PhRobotComponent3d::mode, &PhRobotComponent3d::setMode)
       .meta(PhMeta::Description,
             "Drive: the device's commands move the simulated joints. Follow: "
             "the joints are posed where the device measured them.")
-      .readonly_property("status", &PhRobotComponent3d::getStatus)
+      .readonly_property("status", &PhRobotComponent3d::status)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Each joint found when the scene started, and whether the device "

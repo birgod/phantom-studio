@@ -122,7 +122,7 @@ void PhSceneFlowModel::refresh() {
 
   QVariantList outputRows;
   auto &outputs = PhEditor::engine().getSubsystem<PhOutputServer>();
-  for (const auto &stats : outputs.getOutputStats()) {
+  for (const auto &stats : outputs.outputStats()) {
     // "Show / Program": the scene and the canvas that goes out.
     QString canvas = QString::fromStdString(stats.canvasId);
     for (const auto &scene : scenes)

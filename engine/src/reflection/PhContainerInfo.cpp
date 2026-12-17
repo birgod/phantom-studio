@@ -53,21 +53,21 @@ PhContainerInfo::PhContainerInfo(PhContainerInfo &&) noexcept = default;
 PhContainerInfo &
 PhContainerInfo::operator=(PhContainerInfo &&) noexcept = default;
 
-PhContainerType PhContainerInfo::getType() const { return _impl->type; }
+PhContainerType PhContainerInfo::type() const { return _impl->type; }
 
-const std::type_info &PhContainerInfo::getContainerType() const {
+const std::type_info &PhContainerInfo::containerType() const {
   return *_impl->containerType;
 }
 
-const std::type_info *PhContainerInfo::getElementTypeId() const {
+const std::type_info *PhContainerInfo::elementTypeId() const {
   return _impl->elementTypeId;
 }
 
-const std::type_info *PhContainerInfo::getKeyTypeId() const {
+const std::type_info *PhContainerInfo::keyTypeId() const {
   return _impl->keyTypeId;
 }
 
-const std::type_info *PhContainerInfo::getValueTypeId() const {
+const std::type_info *PhContainerInfo::valueTypeId() const {
   return _impl->valueTypeId;
 }
 
@@ -220,19 +220,19 @@ PhVariant PhContainerInfo::create() const {
   return _impl->create ? _impl->create() : PhVariant();
 }
 
-PhTypeInfo *PhContainerInfo::getElementType() const {
+PhTypeInfo *PhContainerInfo::elementType() const {
   if (!_impl->elementType && _impl->elementTypeId)
     _impl->elementType = PhTypeRegistry::getType(_impl->elementTypeId);
   return _impl->elementType;
 }
 
-PhTypeInfo *PhContainerInfo::getKeyType() const {
+PhTypeInfo *PhContainerInfo::keyType() const {
   if (!_impl->keyType && _impl->keyTypeId)
     _impl->keyType = PhTypeRegistry::getType(_impl->keyTypeId);
   return _impl->keyType;
 }
 
-PhTypeInfo *PhContainerInfo::getValueType() const {
+PhTypeInfo *PhContainerInfo::valueType() const {
   if (!_impl->valueType && _impl->valueTypeId)
     _impl->valueType = PhTypeRegistry::getType(_impl->valueTypeId);
   return _impl->valueType;
@@ -246,13 +246,13 @@ void PhContainerInfo::setValueObjectTypeId(const std::type_info *typeId) {
   _impl->valueObjectTypeId = typeId;
 }
 
-PhTypeInfo *PhContainerInfo::getElementObjectType() const {
+PhTypeInfo *PhContainerInfo::elementObjectType() const {
   return _impl->elementObjectTypeId
              ? PhTypeRegistry::getType(_impl->elementObjectTypeId)
              : nullptr;
 }
 
-PhTypeInfo *PhContainerInfo::getValueObjectType() const {
+PhTypeInfo *PhContainerInfo::valueObjectType() const {
   return _impl->valueObjectTypeId
              ? PhTypeRegistry::getType(_impl->valueObjectTypeId)
              : nullptr;

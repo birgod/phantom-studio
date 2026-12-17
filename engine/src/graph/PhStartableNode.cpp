@@ -42,7 +42,7 @@ struct PhStartableNode::Impl {
   }
 
   static bool isNew(const PhGraphPort &port, Pulses &pulses) {
-    uint64_t &seen = pulses[port.getId()];
+    uint64_t &seen = pulses[port.id()];
     return std::exchange(seen, port.revision()) != port.revision();
   }
 };
@@ -91,7 +91,7 @@ void PhStartableNode::declareOwnContents(PhAbsentPin absent) {
     signature.inputs = phGraphParameters(input->inputs());
     signature.timeout = input->timeout();
   }
-  for (const auto *node : container().getNodes())
+  for (const auto *node : container().nodes())
     if (const auto *output = dynamic_cast<const PhGraphOutputNode *>(node))
       for (auto &parameter : phGraphParameters(output->outputs()))
         if (std::ranges::none_of(signature.outputs, [&](const auto &known) {
@@ -136,7 +136,7 @@ PhStartableNode::slotFallback(const PhGraphInterfaceSlot &slot) const {
 }
 
 PhGraphInputNode *PhStartableNode::inputNode() const {
-  for (auto *node : container().getNodes())
+  for (auto *node : container().nodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
       return input;
   return nullptr;
@@ -172,20 +172,20 @@ void PhStartableNode::bindFaces() {
     if (!outside || !inside)
       return;
     PhGraphInterfaceSlot slot;
-    slot.id = outside->getId();
-    slot.name = outside->getName();
+    slot.id = outside->id();
+    slot.name = outside->name();
     slot.dataType = outside->dataType();
     slot.kind = outside->kind();
     slot.direction = outside->direction();
-    slot.externalPortId = outside->getId();
-    slot.proxyPortId = inside->getId();
+    slot.externalPortId = outside->id();
+    slot.proxyPortId = inside->id();
     restoreSlot(slot);
   };
   if (const auto *input = inputNode())
     for (const auto &parameter : signature().inputs)
       addFace(findInput(parameter.name), input->findOutput(parameter.name));
   for (const auto &parameter : signature().outputs)
-    for (const auto *node : container().getNodes())
+    for (const auto *node : container().nodes())
       if (dynamic_cast<const PhGraphOutputNode *>(node))
         if (auto *inside = node->findInput(parameter.name)) {
           addFace(findOutput(parameter.name), inside);
@@ -201,7 +201,7 @@ bool PhStartableNode::takePulse(const std::string &input) {
 void PhStartableNode::onStart() {
   PhContainerNode::onStart();
   // What came in before is over.
-  for (const auto *port : getInputs())
+  for (const auto *port : inputs())
     Impl::isNew(*port, _impl->taken);
 }
 
@@ -215,7 +215,7 @@ void PhStartableNode::processSession() {
   bool starts = takePulse("start");
   const bool cancels = takePulse("cancel");
   // What it is in may have it wait, or not start at all.
-  if (auto *around = dynamic_cast<PhStartableNode *>(getParent());
+  if (auto *around = dynamic_cast<PhStartableNode *>(parent());
       starts && around && !around->admits(*this))
     starts = false;
   if (starts && !isGoing()) {
@@ -276,13 +276,12 @@ void PhStartableNode::beginSession() {
         port && port->isData() && port->value().isValid())
       (*values)[parameter.name] = port->value();
   auto *input = inputNode();
-  if (_impl->session.begin(input, PhVariant(values), getName(), run())
-          .empty()) {
+  if (_impl->session.begin(input, PhVariant(values), name(), run()).empty()) {
     _impl->executor.startOver();
     _impl->given.clear();
     _impl->time = 0.0;
     _impl->frame = 0;
-    for (auto *node : container().getNodes())
+    for (auto *node : container().nodes())
       node->startNode();
     // Once before it starts, so nodes that work out a value have one.
     _impl->executor.update({});
@@ -297,7 +296,7 @@ void PhStartableNode::beginSession() {
 }
 
 void PhStartableNode::stepSession(double deltaTime) {
-  for (auto *node : container().getNodes())
+  for (auto *node : container().nodes())
     node->updateNode(deltaTime);
   _impl->time += deltaTime;
   _impl->executor.update({deltaTime, _impl->time, _impl->frame++});
@@ -305,16 +304,16 @@ void PhStartableNode::stepSession(double deltaTime) {
   stepped();
   const bool over = _impl->session.settle(deltaTime);
   showOutputs();
-  for (auto *node : container().getNodes())
+  for (auto *node : container().nodes())
     if (dynamic_cast<PhGraphOutputNode *>(node))
-      for (const auto *port : node->getInputs())
-        if (port->isExec() && port->getName() != "finish" &&
+      for (const auto *port : node->inputs())
+        if (port->isExec() && port->name() != "finish" &&
             Impl::isNew(*port, _impl->given))
-          trigger(port->getName());
+          trigger(port->name());
   if (!over)
     return;
 
-  for (auto *node : container().getNodes())
+  for (auto *node : container().nodes())
     node->stopNode();
   if (_impl->again) {
     beginSession();
@@ -358,7 +357,7 @@ void PhStartableNode::onStop() {
       last = now;
     }
   }
-  for (auto *node : container().getNodes())
+  for (auto *node : container().nodes())
     node->stopNode();
   if (auto *running = findOutput("running"))
     running->setValue(PhVariant(false));

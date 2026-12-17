@@ -17,7 +17,7 @@ PhTactileSensorComponent3d::PhTactileSensorComponent3d()
 PhTactileSensorComponent3d::~PhTactileSensorComponent3d() = default;
 
 const std::vector<PhVector3f> &
-PhTactileSensorComponent3d::getTaxelPositions() const {
+PhTactileSensorComponent3d::taxelPositions() const {
   return _impl->positions;
 }
 
@@ -30,7 +30,7 @@ void PhTactileSensorComponent3d::setTaxelPositions(
 }
 
 const std::vector<PhVector3f> &
-PhTactileSensorComponent3d::getTaxelNormals() const {
+PhTactileSensorComponent3d::taxelNormals() const {
   return _impl->normals;
 }
 
@@ -41,7 +41,7 @@ void PhTactileSensorComponent3d::setTaxelNormals(
 }
 
 const std::vector<PhVector3f> &
-PhTactileSensorComponent3d::getTaxelTangent1() const {
+PhTactileSensorComponent3d::taxelTangent1() const {
   return _impl->tangent1;
 }
 
@@ -52,7 +52,7 @@ void PhTactileSensorComponent3d::setTaxelTangent1(
 }
 
 const std::vector<PhVector3f> &
-PhTactileSensorComponent3d::getTaxelTangent2() const {
+PhTactileSensorComponent3d::taxelTangent2() const {
   return _impl->tangent2;
 }
 
@@ -62,7 +62,7 @@ void PhTactileSensorComponent3d::setTaxelTangent2(
   notifyPropertyChanged("taxelTangent2");
 }
 
-const std::vector<uint32_t> &PhTactileSensorComponent3d::getTriangles() const {
+const std::vector<uint32_t> &PhTactileSensorComponent3d::triangles() const {
   return _impl->triangles;
 }
 
@@ -71,7 +71,7 @@ void PhTactileSensorComponent3d::setTriangles(std::vector<uint32_t> triangles) {
   notifyPropertyChanged("triangles");
 }
 
-const std::vector<float> &PhTactileSensorComponent3d::getValues() const {
+const std::vector<float> &PhTactileSensorComponent3d::values() const {
   return _impl->values;
 }
 
@@ -90,17 +90,16 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Tactile Sensor")
       .type_meta(PhMeta::PresetCategory, "Physics")
       .type_meta(PhMeta::RequiresFeature, "TactileSensors")
-      .property("taxelPositions",
-                &PhTactileSensorComponent3d::getTaxelPositions,
+      .property("taxelPositions", &PhTactileSensorComponent3d::taxelPositions,
                 &PhTactileSensorComponent3d::setTaxelPositions)
-      .property("taxelNormals", &PhTactileSensorComponent3d::getTaxelNormals,
+      .property("taxelNormals", &PhTactileSensorComponent3d::taxelNormals,
                 &PhTactileSensorComponent3d::setTaxelNormals)
-      .property("taxelTangent1", &PhTactileSensorComponent3d::getTaxelTangent1,
+      .property("taxelTangent1", &PhTactileSensorComponent3d::taxelTangent1,
                 &PhTactileSensorComponent3d::setTaxelTangent1)
-      .property("taxelTangent2", &PhTactileSensorComponent3d::getTaxelTangent2,
+      .property("taxelTangent2", &PhTactileSensorComponent3d::taxelTangent2,
                 &PhTactileSensorComponent3d::setTaxelTangent2)
-      .property("triangles", &PhTactileSensorComponent3d::getTriangles,
+      .property("triangles", &PhTactileSensorComponent3d::triangles,
                 &PhTactileSensorComponent3d::setTriangles)
-      .readonly_property("values", &PhTactileSensorComponent3d::getValues)
+      .readonly_property("values", &PhTactileSensorComponent3d::values)
       .meta(PhMeta::Transient, true);
 }

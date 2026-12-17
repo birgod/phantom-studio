@@ -15,7 +15,7 @@ PhMujocoPluginSettingsResource::PhMujocoPluginSettingsResource()
 
 PhMujocoPluginSettingsResource::~PhMujocoPluginSettingsResource() = default;
 
-std::string PhMujocoPluginSettingsResource::getPlugin() const {
+std::string PhMujocoPluginSettingsResource::plugin() const {
   return _impl->plugin;
 }
 
@@ -27,7 +27,7 @@ void PhMujocoPluginSettingsResource::setPlugin(const std::string &plugin) {
 }
 
 std::map<std::string, std::string>
-PhMujocoPluginSettingsResource::getConfig() const {
+PhMujocoPluginSettingsResource::config() const {
   return _impl->config;
 }
 
@@ -39,7 +39,7 @@ void PhMujocoPluginSettingsResource::setConfig(
   notifyPropertyChanged("config");
 }
 
-int PhMujocoPluginSettingsResource::getActivations() const {
+int PhMujocoPluginSettingsResource::activations() const {
   return _impl->activations;
 }
 
@@ -57,10 +57,10 @@ PH_REGISTRATION {
       .type_meta("category", "Physics")
       .constructor<>()
       .base_class<PhPhysicsSettingsResource>()
-      .property("plugin", &PhMujocoPluginSettingsResource::getPlugin,
+      .property("plugin", &PhMujocoPluginSettingsResource::plugin,
                 &PhMujocoPluginSettingsResource::setPlugin)
-      .property("config", &PhMujocoPluginSettingsResource::getConfig,
+      .property("config", &PhMujocoPluginSettingsResource::config,
                 &PhMujocoPluginSettingsResource::setConfig)
-      .property("activations", &PhMujocoPluginSettingsResource::getActivations,
+      .property("activations", &PhMujocoPluginSettingsResource::activations,
                 &PhMujocoPluginSettingsResource::setActivations);
 }

@@ -38,7 +38,7 @@ struct SwitcherFixture {
   std::vector<ProbeLayerComponent *> probes;
 
   explicit SwitcherFixture(int count = 3) {
-    switcherNode = scene.getRootLayer()->createChild("Switcher");
+    switcherNode = scene.rootLayer()->createChild("Switcher");
     auto component = std::make_shared<PhSwitcherLayerComponent>();
     switcher = component.get();
     switcherNode->addComponent(std::move(component));
@@ -142,7 +142,7 @@ TEST(PhSwitcherLayer, ACutAndAnUnloadedSwitcherChangeAtOnce) {
 
   // A value restored from a file has nothing to change from.
   PhSceneComposite scene;
-  auto *node = scene.getRootLayer()->createChild("Switcher");
+  auto *node = scene.rootLayer()->createChild("Switcher");
   node->createChild("A");
   node->createChild("B");
   auto component = std::make_shared<PhSwitcherLayerComponent>();
@@ -176,7 +176,7 @@ TEST(PhSwitcherLayer, ReorderingTheChildrenChangesWhatIsShown) {
 // which is what pauses a movie whose layer is switched off.
 TEST(PhSwitcherLayer, InactiveIsToldToComponentsWithoutASwitcher) {
   PhSceneComposite scene;
-  auto *parent = scene.getRootLayer()->createChild("Parent");
+  auto *parent = scene.rootLayer()->createChild("Parent");
   auto *child = parent->createChild("Child");
   auto probe = std::make_shared<ProbeLayerComponent>();
   auto *raw = probe.get();
@@ -200,6 +200,6 @@ TEST(PhSwitcherLayer, AnIndexArrivesAsANumber) {
   SwitcherFixture f;
   f.switcher->setTransition(PhTransition::Cut);
   PhPropertyEditSession::applyDirect(f.switcher, "index", PhVariant(2.0));
-  EXPECT_EQ(f.switcher->getIndex(), 2);
+  EXPECT_EQ(f.switcher->index(), 2);
   EXPECT_TRUE(f.choices[2]->isActiveInHierarchy());
 }

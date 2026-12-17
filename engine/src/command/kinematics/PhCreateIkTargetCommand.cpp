@@ -21,7 +21,7 @@ void PhCreateTargetNodeCommand::execute() {
         phUniqueChildName(where->parent, where->name));
     _nodeRef = PhRef<PhNode3d>(_node.get());
     // Where it was asked for, in the parent's space.
-    const PhTransformf pose(where->parent->getWorldMatrix().inverse() *
+    const PhTransformf pose(where->parent->worldMatrix().inverse() *
                             where->world);
     _node->transform().setPosition(pose.position());
     _node->transform().setRotation(pose.rotation());
@@ -37,9 +37,9 @@ void PhCreateTargetNodeCommand::execute() {
 void PhCreateTargetNodeCommand::undo() {
   PhNode3d *node = _nodeRef.get();
   assign(_previous);
-  if (!node || !node->getParent())
+  if (!node || !node->parent())
     return;
-  _node = node->getParent()->takeChild(node);
+  _node = node->parent()->takeChild(node);
 }
 
 namespace {
@@ -58,7 +58,7 @@ PhCreateIkTargetCommand::placement() const {
 
 PhRef<PhNode3d> PhCreateIkTargetCommand::current() const {
   auto *holder = holderOf(component());
-  return holder ? holder->getTarget() : PhRef<PhNode3d>();
+  return holder ? holder->target() : PhRef<PhNode3d>();
 }
 
 void PhCreateIkTargetCommand::assign(PhRef<PhNode3d> node) const {
@@ -74,7 +74,7 @@ PhCreatePoleTargetCommand::placement() const {
 
 PhRef<PhNode3d> PhCreatePoleTargetCommand::current() const {
   auto *ik = dynamic_cast<PhTwoBoneIkComponent3d *>(component());
-  return ik ? ik->getPole() : PhRef<PhNode3d>();
+  return ik ? ik->pole() : PhRef<PhNode3d>();
 }
 
 void PhCreatePoleTargetCommand::assign(PhRef<PhNode3d> node) const {

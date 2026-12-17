@@ -42,7 +42,7 @@ public:
 };
 
 PhAiServer *freshAiServerWithEmbedder(bool withProvider) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhAiServer>())
     engine.registerSubsystem(std::make_unique<PhAiServer>());
   auto *server = engine.findSubsystem<PhAiServer>();
@@ -80,7 +80,7 @@ TEST(PhKnowledgeBaseResource, BuildSaveLoadRetrieve) {
   }
 
   std::remove(path.c_str());
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 TEST(PhKnowledgeBaseResource, InertWithoutEmbeddingProvider) {
@@ -91,7 +91,7 @@ TEST(PhKnowledgeBaseResource, InertWithoutEmbeddingProvider) {
   EXPECT_EQ(kb.documentCount(), 0u);
   EXPECT_TRUE(kb.retrieve("cat", 3).empty());
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 namespace {
@@ -137,8 +137,8 @@ TEST(PhKnowledgeBaseResource, KeepsUpWithItsSources) {
   kb.setSources({PhFilePath::toUtf8(docs)});
   kb.load();
   ASSERT_TRUE(updated(kb));
-  EXPECT_EQ(kb.documentCount(), 3u) << kb.getStatus().message;
-  EXPECT_EQ(kb.getStatus().message, "3 pieces from 3 files");
+  EXPECT_EQ(kb.documentCount(), 3u) << kb.status().message;
+  EXPECT_EQ(kb.status().message, "3 pieces from 3 files");
   EXPECT_TRUE(hasPieceOf(kb, "car", "cars.html"));
   const auto car = kb.retrieve("car", 1);
   ASSERT_FALSE(car.empty());
@@ -167,7 +167,7 @@ TEST(PhKnowledgeBaseResource, KeepsUpWithItsSources) {
 
   kb.unload();
   std::filesystem::remove_all(docs);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // A runtime shipped without the documents still answers from them.
@@ -187,10 +187,10 @@ TEST(PhKnowledgeBaseResource, AMissingSourceKeepsWhatItGave) {
   kb.update();
   ASSERT_TRUE(updated(kb));
   EXPECT_EQ(kb.documentCount(), 1u);
-  EXPECT_NE(kb.getStatus().message.find("not there"), std::string::npos)
-      << kb.getStatus().message;
+  EXPECT_NE(kb.status().message.find("not there"), std::string::npos)
+      << kb.status().message;
   kb.unload();
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // What a workflow adds is cut as the sources are, and replaces what the
@@ -216,7 +216,7 @@ TEST(PhKnowledgeBaseResource, AddTextCutsAndReplaces) {
   kb.removeSource("mail:1");
   EXPECT_EQ(kb.documentCount(), 0u);
   kb.unload();
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }
 
 // A knowledge base made with New keeps what it read: its pieces in a .phkb of
@@ -267,7 +267,7 @@ TEST(PhKnowledgeBaseResource, ANewOneKeepsWhatItReadAcrossOpens) {
   kb->load();
   ASSERT_TRUE(updated(*kb));
   EXPECT_EQ(MockEmbedProvider::calls, embedded)
-      << "read again: " << kb->getStatus().message;
+      << "read again: " << kb->status().message;
   EXPECT_EQ(kb->provider(), "mockembed");
   EXPECT_EQ(kb->sources(), std::vector<std::string>{docs});
   EXPECT_TRUE(hasPieceOf(*kb, "cat", "pets.md"));
@@ -275,5 +275,5 @@ TEST(PhKnowledgeBaseResource, ANewOneKeepsWhatItReadAcrossOpens) {
 
   resources.finalize();
   std::filesystem::remove_all(root);
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

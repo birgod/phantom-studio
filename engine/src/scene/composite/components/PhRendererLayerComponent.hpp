@@ -47,10 +47,10 @@ public:
   // Tint applies to the default sprite material (a material provider supplies
   // its own shader). Flip comes from the texture source (PhTextureProvider2d).
   void setTint(const PhColor &tint);
-  PhColor getTint() const;
+  PhColor tint() const;
 
   void setBlendMode(BlendMode mode);
-  BlendMode getBlendMode() const;
+  BlendMode blendMode() const;
 
   // A new layer fills its parent. A layer exists to put something on the
   // surface it is on, so covering that surface is the state most edits start

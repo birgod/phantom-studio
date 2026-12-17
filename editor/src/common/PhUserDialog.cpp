@@ -34,8 +34,8 @@ QVariantMap open(QWidget *parent, const QString &qmlUrl, const QString &title,
 
   auto *ctx = qw->rootContext();
   ctx->setContextProperty("dialog", &dialog);
-  ctx->setContextProperty("editor", &PhEditor::getInstance());
-  ctx->setContextProperty("theme", PhEditor::getInstance().theme());
+  ctx->setContextProperty("editor", &PhEditor::instance());
+  ctx->setContextProperty("theme", PhEditor::instance().theme());
   for (auto it = props.begin(); it != props.end(); ++it)
     ctx->setContextProperty(it.key(), it.value());
   for (const auto &[key, obj] : objectProps)

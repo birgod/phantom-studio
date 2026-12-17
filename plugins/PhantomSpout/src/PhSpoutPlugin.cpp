@@ -20,7 +20,7 @@ bool PhSpoutPlugin::initialize() {
 void PhSpoutPlugin::finalize() {
   // Every live target is an object of this module's classes, so it must be
   // destroyed before the module is unmapped.
-  if (auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>())
+  if (auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>())
     outputs->removeOutputsOfTargetType("SpoutOutputResource");
 }
 

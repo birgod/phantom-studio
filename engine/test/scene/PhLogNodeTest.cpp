@@ -12,7 +12,7 @@
 namespace {
 
 void feed(PhLogNode &node, const PhVariant &value) {
-  node.getInputs().front()->setValue(value);
+  node.inputs().front()->setValue(value);
   node.process();
 }
 
@@ -50,7 +50,7 @@ TEST(PhLogNode, GraphUpdateLogsOnlyWhenInputChanges) {
 
   auto *vp = scene.graph().addNode(value);
   auto *lp = static_cast<PhLogNode *>(scene.graph().addNode(log));
-  scene.graph().connect(vp->getOutputs()[0], lp->getInputs()[0]);
+  scene.graph().connect(vp->outputs()[0], lp->inputs()[0]);
 
   scene.start();
   scene.update(0.016);
@@ -91,7 +91,7 @@ TEST(PhLogNode, GraphUpdateLogsEveryFrameWhenChangeDisabled) {
 
   auto *vp = scene.graph().addNode(value);
   auto *lp = static_cast<PhLogNode *>(scene.graph().addNode(log));
-  scene.graph().connect(vp->getOutputs()[0], lp->getInputs()[0]);
+  scene.graph().connect(vp->outputs()[0], lp->inputs()[0]);
 
   scene.start();
   scene.update(0.016);

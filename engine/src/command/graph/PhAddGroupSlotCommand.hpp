@@ -64,7 +64,7 @@ public:
     group->eraseSlotRecord(_slot.id);
   }
 
-  std::string getName() const override { return "Add Group Slot"; }
+  std::string name() const override { return "Add Group Slot"; }
 
 private:
   PhContainerNode *resolveGroup() {

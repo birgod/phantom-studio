@@ -16,8 +16,8 @@ PhTimelineComponent3d::PhTimelineComponent3d() { setName("Timeline"); }
 PhTimelineComponent3d::~PhTimelineComponent3d() = default;
 
 PhScene *PhTimelineComponent3d::scene() const {
-  PhNode3d *node = getNode();
-  return node ? node->getScene() : nullptr;
+  PhNode3d *node = this->node();
+  return node ? node->scene() : nullptr;
 }
 
 PhRef<PhTimelineResource> PhTimelineComponent3d::timelineResource() const {
@@ -97,7 +97,7 @@ void PhTimelineComponent3d::evaluateNow() {
 void PhTimelineComponent3d::onStart() {
   syncTimelineOverride();
   // The mix clock, so the players it starts are started on their own clock.
-  if (auto *audio = PhEngine::getInstance().findSubsystem<PhAudioServer>())
+  if (auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>())
     _player.setClock([audio] { return audio->mixTime(); });
   applyChase();
   if (_autoPlay && !_player.chasing())
@@ -123,7 +123,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "3D")
       .property("timelineResource", &PhTimelineComponent3d::timelineResource,
                 &PhTimelineComponent3d::setTimelineResource)
-      .property("timeline", &PhTimelineComponent3d::getTimeline,
+      .property("timeline", &PhTimelineComponent3d::timeline,
                 &PhTimelineComponent3d::setTimeline)
       .property("autoPlay", &PhTimelineComponent3d::autoPlay,
                 &PhTimelineComponent3d::setAutoPlay)

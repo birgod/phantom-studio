@@ -26,9 +26,9 @@ public:
   // Nodes (owned). addNode/detachNode do not drive lifecycle.
   PhGraphNode *addNode(std::shared_ptr<PhGraphNode> node);
   std::shared_ptr<PhGraphNode> detachNode(PhGraphNode *node);
-  std::vector<PhGraphNode *> getNodes() const;
+  std::vector<PhGraphNode *> nodes() const;
   std::shared_ptr<PhGraphNode> nodeShared(const PhGraphNode *node) const;
-  size_t getNodeCount() const;
+  size_t nodeCount() const;
   // Null past the end.
   PhGraphNode *nodeAt(size_t index) const;
   PhGraphNode *findNode(const std::string &id) const;
@@ -41,7 +41,7 @@ public:
   std::shared_ptr<PhGraphConnection> detachConnection(PhGraphConnection *conn);
   void removeConnection(PhGraphConnection *conn);
   void removeConnectionsForNode(const PhGraphNode *node);
-  std::vector<PhGraphConnection *> getConnections() const;
+  std::vector<PhGraphConnection *> connections() const;
   std::shared_ptr<PhGraphConnection>
   connectionShared(const PhGraphConnection *conn) const;
   std::vector<PhGraphConnection *>

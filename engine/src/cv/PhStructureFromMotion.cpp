@@ -12,7 +12,7 @@
 namespace {
 
 std::vector<PhProviderServer::Lease<PhSfmProvider>> sfmProviders() {
-  auto *server = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhProviderServer>();
   return server ? server->leaseAll<PhSfmProvider>()
                 : std::vector<PhProviderServer::Lease<PhSfmProvider>>{};
 }
@@ -62,7 +62,7 @@ bool phReconstruct(const std::vector<PhSfmPhoto> &photos,
       PhSfmSettings chosen = settings;
       chosen.method = offered.name;
       PhProviderCallStop halt(
-          PhEngine::getInstance().getSubsystem<PhProviderServer>(),
+          PhEngine::instance().getSubsystem<PhProviderServer>(),
           PhSfmProvider::kKind, provider->name(), stop);
       out = {};
       const bool made = provider->reconstruct(photos, chosen, progress,

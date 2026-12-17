@@ -34,7 +34,7 @@ public:
   PhSolidColorLayerComponent &
   operator=(const PhSolidColorLayerComponent &) = delete;
 
-  PhColor getColor() const;
+  PhColor color() const;
   void setColor(const PhColor &color);
 
   // PhMaterialProvider2d.

@@ -47,10 +47,10 @@ bool PhCookieAtlas::beginFrame(uint32_t cookieCount) {
   if (isValid() && side <= _impl->tilesPerSide)
     return true;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   const uint32_t atlasSize = side * static_cast<uint32_t>(TileSize);
 

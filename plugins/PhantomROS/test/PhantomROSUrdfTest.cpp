@@ -81,9 +81,9 @@ constexpr const char *kAxesObj = "v 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\n";
 PhNode3d *findDescendant(PhNode3d *node, const std::string &name) {
   if (!node)
     return nullptr;
-  if (node->getName() == name)
+  if (node->name() == name)
     return node;
-  for (auto *child : node->getChildren())
+  for (auto *child : node->children())
     if (auto *found = findDescendant(child, name))
       return found;
   return nullptr;
@@ -94,8 +94,8 @@ bool excluded(const PhRigidBodyComponent3d &a,
               const PhRigidBodyComponent3d &b) {
   const auto names = [](const PhRigidBodyComponent3d &from,
                         const PhRigidBodyComponent3d &to) {
-    const auto &list = from.getCollisionExclusions();
-    return std::find(list.begin(), list.end(), to.getId()) != list.end();
+    const auto &list = from.collisionExclusions();
+    return std::find(list.begin(), list.end(), to.id()) != list.end();
   };
   return names(a, b) || names(b, a);
 }
@@ -103,8 +103,8 @@ bool excluded(const PhRigidBodyComponent3d &a,
 std::vector<PhVector3f> positionsOf(const PhMesh3d &mesh) {
   std::vector<PhVector3f> positions;
   const auto *vertices =
-      reinterpret_cast<const PhMesh3d::Vertex *>(mesh.getVertexData().data());
-  for (uint32_t i = 0; i < mesh.getVertexCount(); ++i)
+      reinterpret_cast<const PhMesh3d::Vertex *>(mesh.vertexData().data());
+  for (uint32_t i = 0; i < mesh.vertexCount(); ++i)
     positions.push_back(vertices[i].position);
   return positions;
 }
@@ -272,11 +272,11 @@ TEST(Urdf, LinksSitWhereTfWouldPutThem) {
 </robot>)");
   std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string()));
   ASSERT_TRUE(root);
-  EXPECT_EQ(root->getName(), "arm");
+  EXPECT_EQ(root->name(), "arm");
   PhNode3d *base = findDescendant(root.get(), "base");
   PhNode3d *upper = findDescendant(root.get(), "upper");
   ASSERT_TRUE(base && upper);
-  EXPECT_EQ(upper->getParent(), base);
+  EXPECT_EQ(upper->parent(), base);
 
   PhMatrix4f pose = PhMatrix4f::Identity();
   pose.toEigen().block<3, 3>(0, 0) =
@@ -318,8 +318,8 @@ TEST(Urdf, MeshesTurnIntoTheScenesAxesAndScale) {
   ASSERT_TRUE(visuals->loadSource(urdf.string()));
   const auto mesh =
       visuals->getMesh(PhUrdfContainer3dResource::visualMeshId("base", 0));
-  ASSERT_TRUE(mesh && mesh->getMesh());
-  const auto positions = positionsOf(*mesh->getMesh());
+  ASSERT_TRUE(mesh && mesh->mesh());
+  const auto positions = positionsOf(*mesh->mesh());
   // Forward 2 m, left 3 m, up 4 m.
   EXPECT_TRUE(containsPoint(positions, {0, 0, 2}));
   EXPECT_TRUE(containsPoint(positions, {-3, 0, 0}));
@@ -333,30 +333,30 @@ TEST(Urdf, MeshesTurnIntoTheScenesAxesAndScale) {
       std::dynamic_pointer_cast<PhPbrMaterial3dResource>(visuals->getMaterial(
           PhUrdfContainer3dResource::visualMaterialId("base", 0, 0)));
   ASSERT_TRUE(material);
-  EXPECT_FLOAT_EQ(material->getBaseColor().g, 1.0f)
+  EXPECT_FLOAT_EQ(material->baseColor().g, 1.0f)
       << "an OBJ with no materials of its own is painted the URDF's";
 
   std::unique_ptr<PhNode3d> root(importUrdfScene(urdf.string(), visuals.get()));
   ASSERT_TRUE(root);
   PhNode3d *base = findDescendant(root.get(), "base");
   ASSERT_TRUE(base);
-  const auto children = base->getChildren();
+  const auto children = base->children();
   ASSERT_EQ(children.size(), 3u);
   EXPECT_TRUE(children[1]->transform().position().isApprox(PhVector3f(0, 1, 0)))
       << "a visual's origin is in the link's frame: up is +y";
   auto *meshComponent = children[0]->getComponent<PhMeshComponent3d>();
   ASSERT_TRUE(meshComponent);
-  EXPECT_EQ(meshComponent->getMesh().get(), mesh.get())
+  EXPECT_EQ(meshComponent->mesh().get(), mesh.get())
       << "the subtree references the published mesh";
   auto *renderer = children[0]->getComponent<PhMeshRendererComponent3d>();
   ASSERT_TRUE(renderer);
-  ASSERT_EQ(renderer->getMaterials().size(), 1u);
-  EXPECT_EQ(renderer->getMaterials()[0], material);
+  ASSERT_EQ(renderer->materials().size(), 1u);
+  EXPECT_EQ(renderer->materials()[0], material);
 
-  EXPECT_EQ(children[2]->getName(), "block");
+  EXPECT_EQ(children[2]->name(), "block");
   auto *box = children[2]->getComponent<PhMeshComponent3d>();
-  ASSERT_TRUE(box && box->getMesh());
-  const auto &bounds = box->getMesh()->getMesh()->getLocalBounds();
+  ASSERT_TRUE(box && box->mesh());
+  const auto &bounds = box->mesh()->mesh()->localBounds();
   // 1 m deep (forward, z), 2 m wide (x), 3 m tall (y).
   EXPECT_NEAR(bounds.max.x() - bounds.min.x(), 2.0f, 1e-4f);
   EXPECT_NEAR(bounds.max.y() - bounds.min.y(), 3.0f, 1e-4f);
@@ -431,42 +431,42 @@ TEST(UrdfPhysics, LinksThatMoveGetBodiesAndJoints) {
   auto *baseBody = base->getComponent<PhRigidBodyComponent3d>();
   auto *upperBody = upper->getComponent<PhRigidBodyComponent3d>();
   ASSERT_TRUE(baseBody && upperBody);
-  EXPECT_EQ(baseBody->getMotionType(), PhPhysicsBodyMotion::Static)
+  EXPECT_EQ(baseBody->motionType(), PhPhysicsBodyMotion::Static)
       << "the base is pinned where it is dropped";
-  EXPECT_EQ(upperBody->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_EQ(upperBody->motionType(), PhPhysicsBodyMotion::Dynamic);
   EXPECT_EQ(tool->getComponent<PhRigidBodyComponent3d>(), nullptr)
       << "a welded link rides on its parent's body";
   EXPECT_EQ(tool->getComponent<PhJointComponent3d>(), nullptr);
 
   auto *shoulder = upper->getComponent<PhJointComponent3d>();
   ASSERT_TRUE(shoulder);
-  EXPECT_EQ(shoulder->getName(), "shoulder");
-  EXPECT_EQ(shoulder->getJointType(), PhPhysicsJointType::Hinge);
-  EXPECT_EQ(shoulder->getConnectedBody().get(), baseBody);
-  EXPECT_TRUE(shoulder->getAnchor().isApprox(PhVector3f::Zero()));
+  EXPECT_EQ(shoulder->name(), "shoulder");
+  EXPECT_EQ(shoulder->jointType(), PhPhysicsJointType::Hinge);
+  EXPECT_EQ(shoulder->connectedBody().get(), baseBody);
+  EXPECT_TRUE(shoulder->anchor().isApprox(PhVector3f::Zero()));
   // ROS's +y (left) is the scene's -x; the hinge's sense turns with the
   // mirror, so its axis comes out +x.
-  EXPECT_TRUE(shoulder->getAxis().isApprox(PhVector3f(1, 0, 0)));
-  EXPECT_FLOAT_EQ(shoulder->getLowerLimit(), -1.5f);
-  EXPECT_FLOAT_EQ(shoulder->getUpperLimit(), 1.5f);
-  EXPECT_FLOAT_EQ(shoulder->getDamping(), 0.7f);
-  EXPECT_FLOAT_EQ(shoulder->getFrictionLoss(), 0.2f);
+  EXPECT_TRUE(shoulder->axis().isApprox(PhVector3f(1, 0, 0)));
+  EXPECT_FLOAT_EQ(shoulder->lowerLimit(), -1.5f);
+  EXPECT_FLOAT_EQ(shoulder->upperLimit(), 1.5f);
+  EXPECT_FLOAT_EQ(shoulder->damping(), 0.7f);
+  EXPECT_FLOAT_EQ(shoulder->frictionLoss(), 0.2f);
 
   auto *left = fingerL->getComponent<PhJointComponent3d>();
   auto *right = fingerR->getComponent<PhJointComponent3d>();
   ASSERT_TRUE(left && right);
-  EXPECT_EQ(left->getJointType(), PhPhysicsJointType::Slider);
-  EXPECT_TRUE(left->getAxis().isApprox(PhVector3f(0, 0, 1)))
+  EXPECT_EQ(left->jointType(), PhPhysicsJointType::Slider);
+  EXPECT_TRUE(left->axis().isApprox(PhVector3f(0, 0, 1)))
       << "a slide along ROS's forward is along the scene's +z";
-  EXPECT_EQ(left->getConnectedBody().get(), upperBody)
+  EXPECT_EQ(left->connectedBody().get(), upperBody)
       << "a joint on a welded link holds to the body it rides on";
 
   auto *coupling = root->getComponent<PhJointCouplingComponent3d>();
   ASSERT_TRUE(coupling);
-  EXPECT_EQ(coupling->getJointA().get(), right) << "the follower";
-  EXPECT_EQ(coupling->getJointB().get(), left) << "the one it follows";
-  EXPECT_FLOAT_EQ(coupling->getPolycoef()[0], 0.0f);
-  EXPECT_FLOAT_EQ(coupling->getPolycoef()[1], -1.0f);
+  EXPECT_EQ(coupling->jointA().get(), right) << "the follower";
+  EXPECT_EQ(coupling->jointB().get(), left) << "the one it follows";
+  EXPECT_FLOAT_EQ(coupling->polycoef()[0], 0.0f);
+  EXPECT_FLOAT_EQ(coupling->polycoef()[1], -1.0f);
 
   EXPECT_TRUE(excluded(*baseBody, *upperBody))
       << "neighbours do not collide where they meet";
@@ -512,14 +512,14 @@ TEST(UrdfPhysics, AWeldedLinksMassJoinsItsBody) {
   ASSERT_TRUE(body);
 
   // 2 kg 0.5 m up and the tool's 2 kg 2 m up: 4 kg at 1.25 m, up being +y.
-  EXPECT_FLOAT_EQ(body->getMass(), 4.0f);
-  EXPECT_TRUE(body->getCenterOfMass().isApprox(PhVector3f(0, 1.25f, 0), 1e-5f));
+  EXPECT_FLOAT_EQ(body->mass(), 4.0f);
+  EXPECT_TRUE(body->centerOfMass().isApprox(PhVector3f(0, 1.25f, 0), 1e-5f));
 
   // The tensor the body holds, back in the scene's axes, is the parts' moved
   // to the shared centre: each 0.75 m from it along y adds 2*0.75^2 about x
   // and z.
-  const PhMatrix3f rotation = body->getInertiaRotation().toRotationMatrix();
-  const PhVector3f diagonal = body->getInertiaDiagonal();
+  const PhMatrix3f rotation = body->inertiaRotation().toRotationMatrix();
+  const PhVector3f diagonal = body->inertiaDiagonal();
   Eigen::Matrix3f held = rotation.toEigen() * diagonal.toEigen().asDiagonal() *
                          rotation.toEigen().transpose();
   const float shift = 2.0f * 2.0f * 0.75f * 0.75f;
@@ -543,10 +543,10 @@ TEST(UrdfPhysics, CollidersSitOnTheirLinks) {
       findDescendant(root.get(), "base")->findChild("collision_0");
   ASSERT_TRUE(baseCollision);
   auto *box = baseCollision->getComponent<PhColliderComponent3d>();
-  ASSERT_TRUE(box && box->getShape());
-  EXPECT_EQ(box->getShape()->getShapeType(), PhCollisionShapeType::Box);
+  ASSERT_TRUE(box && box->shape());
+  EXPECT_EQ(box->shape()->shapeType(), PhCollisionShapeType::Box);
   EXPECT_TRUE(
-      box->getShape()->getHalfExtents().isApprox(PhVector3f(1.0f, 1.5f, 0.5f)));
+      box->shape()->halfExtents().isApprox(PhVector3f(1.0f, 1.5f, 0.5f)));
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
   auto *cylinderNode = upper->findChild("collision_0");
@@ -554,18 +554,17 @@ TEST(UrdfPhysics, CollidersSitOnTheirLinks) {
   EXPECT_TRUE(
       cylinderNode->transform().position().isApprox(PhVector3f(0, 0.5f, 0)));
   auto *cylinder = cylinderNode->getComponent<PhColliderComponent3d>();
-  ASSERT_TRUE(cylinder && cylinder->getShape());
-  EXPECT_EQ(cylinder->getShape()->getShapeType(),
-            PhCollisionShapeType::Cylinder);
-  EXPECT_FLOAT_EQ(cylinder->getShape()->getHeight(), 1.0f);
+  ASSERT_TRUE(cylinder && cylinder->shape());
+  EXPECT_EQ(cylinder->shape()->shapeType(), PhCollisionShapeType::Cylinder);
+  EXPECT_FLOAT_EQ(cylinder->shape()->height(), 1.0f);
 
   auto *meshNode = upper->findChild("collision_1");
   ASSERT_TRUE(meshNode);
   auto *hull = meshNode->getComponent<PhColliderComponent3d>();
-  ASSERT_TRUE(hull && hull->getShape());
-  EXPECT_EQ(hull->getShape()->getShapeType(), PhCollisionShapeType::ConvexHull)
+  ASSERT_TRUE(hull && hull->shape());
+  EXPECT_EQ(hull->shape()->shapeType(), PhCollisionShapeType::ConvexHull)
       << "a moving body's mesh collides as its hull";
-  EXPECT_TRUE(hull->getShape()->getMesh());
+  EXPECT_TRUE(hull->shape()->mesh());
 }
 
 TEST(UrdfPhysics, AFreeBaseFalls) {
@@ -580,7 +579,7 @@ TEST(UrdfPhysics, AFreeBaseFalls) {
   auto *body = findDescendant(root.get(), "base")
                    ->getComponent<PhRigidBodyComponent3d>();
   ASSERT_TRUE(body);
-  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_EQ(body->motionType(), PhPhysicsBodyMotion::Dynamic);
 }
 
 TEST(UrdfPhysics, EveryJointThatMovesGetsAServo) {
@@ -594,14 +593,14 @@ TEST(UrdfPhysics, EveryJointThatMovesGetsAServo) {
   PhNode3d *upper = findDescendant(root.get(), "upper");
   auto *servo = upper->getComponent<PhActuatorComponent3d>();
   ASSERT_TRUE(servo);
-  EXPECT_EQ(servo->getName(), "shoulder");
-  EXPECT_EQ(servo->getTargetJoint().get(),
+  EXPECT_EQ(servo->name(), "shoulder");
+  EXPECT_EQ(servo->targetJoint().get(),
             upper->getComponent<PhJointComponent3d>());
-  EXPECT_EQ(servo->getActuatorType(), PhPhysicsActuatorType::Position);
-  EXPECT_FLOAT_EQ(servo->getControlMin(), -1.5f);
-  EXPECT_FLOAT_EQ(servo->getControlMax(), 1.5f);
-  EXPECT_FLOAT_EQ(servo->getForceMax(), 50.0f) << "the URDF's effort";
-  EXPECT_GT(upper->getComponent<PhJointComponent3d>()->getArmature(), 0.0f);
+  EXPECT_EQ(servo->actuatorType(), PhPhysicsActuatorType::Position);
+  EXPECT_FLOAT_EQ(servo->controlMin(), -1.5f);
+  EXPECT_FLOAT_EQ(servo->controlMax(), 1.5f);
+  EXPECT_FLOAT_EQ(servo->forceMax(), 50.0f) << "the URDF's effort";
+  EXPECT_GT(upper->getComponent<PhJointComponent3d>()->armature(), 0.0f);
 
   EXPECT_TRUE(findDescendant(root.get(), "finger_l")
                   ->getComponent<PhActuatorComponent3d>());
@@ -647,13 +646,13 @@ TEST(RobotComponent, DrivesTheServosAndReportsWhereTheJointsAre) {
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
   auto *servo = upper->getComponent<PhActuatorComponent3d>();
-  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->getAxis();
+  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->axis();
   const PhQuaternionf zero = upper->transform().rotation();
 
   robot->startNode();
   device->findActuator("shoulder")->command(0.5f);
   robot->updateNode(0.1);
-  EXPECT_FLOAT_EQ(servo->getControl(), 0.5f);
+  EXPECT_FLOAT_EQ(servo->control(), 0.5f);
 
   // The simulation turned the joint 0.3 rad.
   upper->transform().setRotation(zero * PhQuaternionf(axis, 0.3f));
@@ -676,16 +675,16 @@ TEST(RobotComponent, DrivesTheServosAndReportsWhereTheJointsAre) {
   robot->startNode();
   device->findActuator("shoulder")->command(1.0f);
   robot->updateNode(0.1);
-  EXPECT_EQ(servo->getActuatorType(), PhPhysicsActuatorType::Velocity);
-  EXPECT_FLOAT_EQ(servo->getGain(), 2.0f);
-  EXPECT_FLOAT_EQ(servo->getControl(), 1.0f);
+  EXPECT_EQ(servo->actuatorType(), PhPhysicsActuatorType::Velocity);
+  EXPECT_FLOAT_EQ(servo->gain(), 2.0f);
+  EXPECT_FLOAT_EQ(servo->control(), 1.0f);
   upper->transform().setRotation(zero * PhQuaternionf(axis, 0.2f));
   robot->updateNode(0.1);
   EXPECT_NEAR(device->findActuator("shoulder")->feedback(), 2.0f, 1e-3f)
       << "a wheel reports its speed";
   robot->stopNode();
-  EXPECT_EQ(servo->getActuatorType(), PhPhysicsActuatorType::Position);
-  EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
+  EXPECT_EQ(servo->actuatorType(), PhPhysicsActuatorType::Position);
+  EXPECT_FLOAT_EQ(servo->gain(), 50.0f);
 }
 
 // The scene updates before the first physics step, when every joint still
@@ -704,7 +703,7 @@ TEST(RobotComponent, AJointIsWhereItStartsUntilTheSimulationMovesIt) {
   PhNode3d *upper = findDescendant(root.get(), "upper");
   auto *joint = upper->getComponent<PhJointComponent3d>();
   joint->setInitialPosition(0.4f);
-  const PhVector3f axis = joint->getAxis();
+  const PhVector3f axis = joint->axis();
   const PhQuaternionf zero = upper->transform().rotation();
 
   robot->startNode();
@@ -740,14 +739,14 @@ TEST(RobotComponent, AReleasedServoGoesLimpInTheSimulationToo) {
   robot->startNode();
   device->findActuator("shoulder")->command(0.5f);
   robot->updateNode(0.1);
-  EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
+  EXPECT_FLOAT_EQ(servo->gain(), 50.0f);
   device->releaseActuator("shoulder");
   robot->updateNode(0.1);
-  EXPECT_FLOAT_EQ(servo->getGain(), 0.0f);
+  EXPECT_FLOAT_EQ(servo->gain(), 0.0f);
   device->findActuator("shoulder")->command(0.25f);
   robot->updateNode(0.1);
-  EXPECT_FLOAT_EQ(servo->getGain(), 50.0f);
-  EXPECT_FLOAT_EQ(servo->getControl(), 0.25f);
+  EXPECT_FLOAT_EQ(servo->gain(), 50.0f);
+  EXPECT_FLOAT_EQ(servo->control(), 0.25f);
   robot->stopNode();
 }
 
@@ -768,12 +767,12 @@ TEST(RobotComponent, FollowsWhereTheDeviceMeasuredTheJoints) {
   PhNode3d *upper = findDescendant(root.get(), "upper");
   PhNode3d *finger = findDescendant(root.get(), "finger_l");
   auto *body = upper->getComponent<PhRigidBodyComponent3d>();
-  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->getAxis();
+  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->axis();
   const PhQuaternionf zero = upper->transform().rotation();
   const PhVector3f fingerZero = finger->transform().position();
 
   robot->startNode();
-  EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Kinematic);
+  EXPECT_EQ(body->effectiveMotionType(), PhPhysicsBodyMotion::Kinematic);
   device->findActuator("shoulder")->setFeedback(0.7f);
   device->findActuator("finger_l_joint")->setFeedback(0.02f);
   robot->updateNode(0.1);
@@ -783,7 +782,7 @@ TEST(RobotComponent, FollowsWhereTheDeviceMeasuredTheJoints) {
       fingerZero + PhVector3f(0, 0, 0.02f), 1e-5f))
       << "the finger slides along ROS's x, the scene's +z";
   robot->stopNode();
-  EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_EQ(body->effectiveMotionType(), PhPhysicsBodyMotion::Dynamic);
 }
 
 // What the servos say while it runs is not the scene: saved then, a robot is
@@ -811,7 +810,7 @@ TEST(RobotComponent, FollowingLeavesNothingToSave) {
   EXPECT_TRUE(upper->transform().rotation().toRotationMatrix().isApprox(
       posed.toRotationMatrix()))
       << "saving does not move it";
-  EXPECT_EQ(upper->getComponent<PhRigidBodyComponent3d>()->getMotionType(),
+  EXPECT_EQ(upper->getComponent<PhRigidBodyComponent3d>()->motionType(),
             PhPhysicsBodyMotion::Dynamic);
   robot->stopNode();
   EXPECT_EQ(upper->savedPose(), nullptr);
@@ -831,19 +830,19 @@ TEST(RobotComponent, ChangesModeWhileRunning) {
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
   auto *body = upper->getComponent<PhRigidBodyComponent3d>();
-  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->getAxis();
+  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->axis();
   const PhQuaternionf zero = upper->transform().rotation();
 
   robot->startNode();
-  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_EQ(body->motionType(), PhPhysicsBodyMotion::Dynamic);
   robot->setMode(PhRobotMode::Follow);
-  EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Kinematic);
+  EXPECT_EQ(body->effectiveMotionType(), PhPhysicsBodyMotion::Kinematic);
   device->findActuator("shoulder")->setFeedback(0.7f);
   robot->updateNode(0.1);
 
   // Back to driving: falling again, and measuring from the same zero.
   robot->setMode(PhRobotMode::Drive);
-  EXPECT_EQ(body->getEffectiveMotionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_EQ(body->effectiveMotionType(), PhPhysicsBodyMotion::Dynamic);
   EXPECT_TRUE(upper->transform().rotation().toRotationMatrix().isApprox(
       zero.toRotationMatrix(), 1e-5f));
   upper->transform().setRotation(zero * PhQuaternionf(axis, 0.3f));
@@ -868,7 +867,7 @@ TEST(RobotComponent, FollowsAWheelByWhereItIsNotHowFast) {
   robot->setMode(PhRobotMode::Follow);
 
   PhNode3d *upper = findDescendant(root.get(), "upper");
-  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->getAxis();
+  const PhVector3f axis = upper->getComponent<PhJointComponent3d>()->axis();
   const PhQuaternionf zero = upper->transform().rotation();
   const auto wheel = device->findActuator("shoulder");
   const auto turnedBy = [&](float angle) {
@@ -902,29 +901,29 @@ TEST(UrdfImportCommand, BringsAWorldTheSceneLacksAndTakesItBack) {
   tree.write("axes.obj", kAxesObj);
   const fs::path urdf = tree.write("arm.urdf", kArmUrdf);
   PhScene3d scene;
-  PhNode3d *root = scene.getRootNode();
+  PhNode3d *root = scene.rootNode();
   ASSERT_TRUE(root);
-  const size_t before = root->getChildCount();
+  const size_t before = root->childCount();
 
   PhUrdfImportCommand command(root, urdf.string());
   command.execute();
   ASSERT_TRUE(command.importedNode());
-  EXPECT_EQ(command.importedNode()->getName(), "arm");
-  EXPECT_EQ(scene.getPhysicsWorlds().size(), 1u)
+  EXPECT_EQ(command.importedNode()->name(), "arm");
+  EXPECT_EQ(scene.physicsWorlds().size(), 1u)
       << "a robot dropped into a scene without a world would not simulate";
 
   command.undo();
-  EXPECT_EQ(root->getChildCount(), before);
-  EXPECT_TRUE(scene.getPhysicsWorlds().empty());
+  EXPECT_EQ(root->childCount(), before);
+  EXPECT_TRUE(scene.physicsWorlds().empty());
 
   command.execute(); // redo
-  EXPECT_EQ(scene.getPhysicsWorlds().size(), 1u);
-  EXPECT_EQ(root->getChildCount(), before + 2);
+  EXPECT_EQ(scene.physicsWorlds().size(), 1u);
+  EXPECT_EQ(root->childCount(), before + 2);
 
   // A scene that has a world keeps just that one.
   PhUrdfImportCommand second(root, urdf.string());
   second.execute();
-  EXPECT_EQ(scene.getPhysicsWorlds().size(), 1u);
+  EXPECT_EQ(scene.physicsWorlds().size(), 1u);
 }
 
 TEST(Urdf, AMissingMeshLeavesTheRestOfTheRobot) {
@@ -939,6 +938,6 @@ TEST(Urdf, AMissingMeshLeavesTheRestOfTheRobot) {
   ASSERT_TRUE(root);
   PhNode3d *base = findDescendant(root.get(), "base");
   ASSERT_TRUE(base);
-  ASSERT_EQ(base->getChildren().size(), 1u);
-  EXPECT_EQ(base->getChildren()[0]->getName(), "visual_1");
+  ASSERT_EQ(base->children().size(), 1u);
+  EXPECT_EQ(base->children()[0]->name(), "visual_1");
 }

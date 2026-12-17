@@ -24,7 +24,7 @@ void PhUrdfImportCommand::execute() {
     physics.fixedBase = _fixedBase;
     // Without the drop server (no engine running) there are no assets to
     // resolve either: the path is a file.
-    auto *drops = PhEngine::getInstance().findSubsystem<PhDropServer>();
+    auto *drops = PhEngine::instance().findSubsystem<PhDropServer>();
     _node = drops ? importUrdf(_path, *drops, physics)
                   : importUrdfScene(_path, nullptr, physics);
     if (!_node) {
@@ -37,17 +37,17 @@ void PhUrdfImportCommand::execute() {
     return;
   parent->addChild(std::move(_node));
 
-  auto *scene = dynamic_cast<PhScene3d *>(parent->getScene());
-  PhNode3d *root = scene ? scene->getRootNode() : nullptr;
+  auto *scene = dynamic_cast<PhScene3d *>(parent->scene());
+  PhNode3d *root = scene ? scene->rootNode() : nullptr;
   if (!root)
     return;
-  if (!_world && !_worldRef.get() && scene->getPhysicsWorlds().empty()) {
+  if (!_world && !_worldRef.get() && scene->physicsWorlds().empty()) {
     _world = std::make_unique<PhNode3d>("Physics World");
     _world->addComponent(std::make_shared<PhPhysicsWorldComponent3d>());
     _worldRef = _world.get();
     PH_LOG_WARN("URDF: the scene had no physics world, so 'Physics World' was "
                 "added for '{}' to simulate in",
-                _nodeRef->getName());
+                _nodeRef->name());
   }
   if (_world)
     root->addChild(std::move(_world));
@@ -55,17 +55,17 @@ void PhUrdfImportCommand::execute() {
 
 void PhUrdfImportCommand::undo() {
   if (auto *world = _worldRef.get())
-    if (auto *root = world->getParent()) {
+    if (auto *root = world->parent()) {
       _world = root->takeChild(world);
     }
   auto *node = _nodeRef.get();
-  auto *parent = node ? node->getParent() : nullptr;
+  auto *parent = node ? node->parent() : nullptr;
   if (!node || !parent)
     return;
   _node = parent->takeChild(node); // the command takes the robot back
 }
 
-std::string PhUrdfImportCommand::getName() const { return "Import URDF"; }
+std::string PhUrdfImportCommand::name() const { return "Import URDF"; }
 
 PhNode3d *PhUrdfImportCommand::importedNode() const { return _nodeRef.get(); }
 

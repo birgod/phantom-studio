@@ -91,11 +91,11 @@ PhPaintMaskResource::PhPaintMaskResource()
 
 PhPaintMaskResource::~PhPaintMaskResource() = default;
 
-int PhPaintMaskResource::getWidth() const {
+int PhPaintMaskResource::width() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->width;
 }
-int PhPaintMaskResource::getHeight() const {
+int PhPaintMaskResource::height() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->height;
 }
@@ -126,7 +126,7 @@ void PhPaintMaskResource::setHeight(int pixels) {
   notifyPropertyChanged("height");
 }
 
-float PhPaintMaskResource::getBrushSize() const {
+float PhPaintMaskResource::brushSize() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->brushSize;
 }
@@ -137,7 +137,7 @@ void PhPaintMaskResource::setBrushSize(float pixels) {
   }
   notifyPropertyChanged("brushSize");
 }
-float PhPaintMaskResource::getBrushSoftness() const {
+float PhPaintMaskResource::brushSoftness() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->brushSoftness;
 }
@@ -149,7 +149,7 @@ void PhPaintMaskResource::setBrushSoftness(float softness) {
   notifyPropertyChanged("brushSoftness");
 }
 
-const std::string &PhPaintMaskResource::getPicture() const {
+const std::string &PhPaintMaskResource::picture() const {
   return _impl->picture;
 }
 
@@ -278,25 +278,25 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Texture")
       .type_meta(PhMeta::AssetIcon, "brush")
       .type_meta("label", std::string("Paint Mask"))
-      .property("width", &R::getWidth, &R::setWidth)
+      .property("width", &R::width, &R::setWidth)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, kLargest)
       .meta(PhMeta::Description,
             "Pixels across. A new size keeps the painting, stretched to it.")
-      .property("height", &R::getHeight, &R::setHeight)
+      .property("height", &R::height, &R::setHeight)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, kLargest)
-      .property("brushSize", &R::getBrushSize, &R::setBrushSize)
+      .property("brushSize", &R::brushSize, &R::setBrushSize)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Description, "Pixels across the brush.")
-      .property("brushSoftness", &R::getBrushSoftness, &R::setBrushSoftness)
+      .property("brushSoftness", &R::brushSoftness, &R::setBrushSoftness)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, 1.0f)
       .meta(PhMeta::Step, 0.05f)
       .meta(PhMeta::Description,
             "How soft the brush's edge is: 0 hard, 1 fading all the way in.")
       .property(
-          "picture", [](const R &r) { return r.getPicture(); },
+          "picture", [](const R &r) { return r.picture(); },
           [](R &r, const std::string &v) { r.setPicture(v); })
       .meta(PhMeta::EditorVisible, false)
       .method("paintedWith", &R::paintedWith)

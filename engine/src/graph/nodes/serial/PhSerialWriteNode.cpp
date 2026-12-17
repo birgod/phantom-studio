@@ -63,7 +63,7 @@ void PhSerialWriteNode::setSerialServer(PhSerialServer *server) {
 void PhSerialWriteNode::onStart() {
   PhSerialServer *server =
       _impl->injected ? _impl->injected
-                      : PhEngine::getInstance().findSubsystem<PhSerialServer>();
+                      : PhEngine::instance().findSubsystem<PhSerialServer>();
   if (!server || _impl->path.empty())
     return;
   _impl->server = server;
@@ -84,7 +84,7 @@ void PhSerialWriteNode::onStop() {
 
 void PhSerialWriteNode::process() {
   _impl->success = false;
-  auto ins = getInputs();
+  auto ins = inputs();
   if (_impl->server && ins.size() >= 2) {
     const auto value = ins[1]->value();
     if (value.isValid()) {
@@ -105,7 +105,7 @@ void PhSerialWriteNode::publishResult() {
   else
     ++_impl->donePulse;
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs[0]->setValue(PhVariant(_impl->success));
   if (outs.size() > 1 && _impl->donePulse > 0)

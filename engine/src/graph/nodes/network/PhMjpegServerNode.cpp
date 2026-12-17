@@ -85,7 +85,7 @@ PhMjpegServerNode::PhMjpegServerNode() : _impl(std::make_unique<Impl>()) {
 
 PhMjpegServerNode::~PhMjpegServerNode() { onStop(); }
 
-int PhMjpegServerNode::getPort() const { return _impl->port; }
+int PhMjpegServerNode::port() const { return _impl->port; }
 void PhMjpegServerNode::setPort(int port) {
   port = std::clamp(port, 1, 65535);
   if (_impl->port == port)
@@ -93,7 +93,7 @@ void PhMjpegServerNode::setPort(int port) {
   _impl->port = port;
   notifyPropertyChanged("port");
 }
-const std::string &PhMjpegServerNode::getPath() const { return _impl->path; }
+const std::string &PhMjpegServerNode::path() const { return _impl->path; }
 void PhMjpegServerNode::setPath(const std::string &path) {
   const std::string p = path.empty() || path[0] != '/' ? "/" + path : path;
   if (_impl->path == p)
@@ -101,7 +101,7 @@ void PhMjpegServerNode::setPath(const std::string &path) {
   _impl->path = p;
   notifyPropertyChanged("path");
 }
-int PhMjpegServerNode::getQuality() const { return _impl->quality; }
+int PhMjpegServerNode::quality() const { return _impl->quality; }
 void PhMjpegServerNode::setQuality(int quality) {
   quality = std::clamp(quality, 1, 100);
   if (_impl->quality == quality)
@@ -109,7 +109,7 @@ void PhMjpegServerNode::setQuality(int quality) {
   _impl->quality = quality;
   notifyPropertyChanged("quality");
 }
-int PhMjpegServerNode::getMaxWidth() const { return _impl->maxWidth; }
+int PhMjpegServerNode::maxWidth() const { return _impl->maxWidth; }
 void PhMjpegServerNode::setMaxWidth(int pixels) {
   pixels = std::max(pixels, 0);
   if (_impl->maxWidth == pixels)
@@ -117,7 +117,7 @@ void PhMjpegServerNode::setMaxWidth(int pixels) {
   _impl->maxWidth = pixels;
   notifyPropertyChanged("maxWidth");
 }
-float PhMjpegServerNode::getMaxRate() const { return _impl->maxRate; }
+float PhMjpegServerNode::maxRate() const { return _impl->maxRate; }
 void PhMjpegServerNode::setMaxRate(float rate) {
   rate = std::max(rate, 0.0f);
   if (_impl->maxRate == rate)
@@ -204,30 +204,28 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("MJPEG Server"))
-      .property("port", &PhMjpegServerNode::getPort,
-                &PhMjpegServerNode::setPort)
+      .property("port", &PhMjpegServerNode::port, &PhMjpegServerNode::setPort)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description,
             "The port served on every address of this computer. Taken when "
             "the graph starts.")
-      .property("path", &PhMjpegServerNode::getPath,
-                &PhMjpegServerNode::setPath)
+      .property("path", &PhMjpegServerNode::path, &PhMjpegServerNode::setPath)
       .meta(PhMeta::Description,
             "Where the video is: http://<this computer>:<port><path>. Taken "
             "when the graph starts.")
-      .property("quality", &PhMjpegServerNode::getQuality,
+      .property("quality", &PhMjpegServerNode::quality,
                 &PhMjpegServerNode::setQuality)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 100)
       .meta(PhMeta::Description, "JPEG quality, 1 (smallest) to 100 (best).")
-      .property("maxWidth", &PhMjpegServerNode::getMaxWidth,
+      .property("maxWidth", &PhMjpegServerNode::maxWidth,
                 &PhMjpegServerNode::setMaxWidth)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "Pictures wider are shrunk to this, their aspect kept; 0 sends "
             "them as they are.")
-      .property("maxRate", &PhMjpegServerNode::getMaxRate,
+      .property("maxRate", &PhMjpegServerNode::maxRate,
                 &PhMjpegServerNode::setMaxRate)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,

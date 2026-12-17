@@ -24,7 +24,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 namespace {
@@ -33,7 +33,7 @@ template <typename Predicate> bool waitUntil(Predicate predicate) {
   timer.start();
   while (!predicate() && timer.elapsed() < 2000) {
     // What the editor's loop does when a scene steps: the views look.
-    PhEditor::getInstance().updateEngine();
+    PhEditor::instance().updateEngine();
     QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
@@ -45,17 +45,16 @@ class PhSceneCompositeViewTest
 
 TEST_P(PhSceneCompositeViewTest, SelectedLayerTracksEditableComponentChanges) {
   auto scene = std::make_shared<PhSceneComposite>();
-  auto *node = scene->getRootLayer()->createChild("Layer");
-  const std::string nodeId = node->getId();
+  auto *node = scene->rootLayer()->createChild("Layer");
+  const std::string nodeId = node->id();
   auto runtime = std::make_shared<PhSceneRuntime>(scene);
   runtime->setThreaded(std::get<0>(GetParam()));
   PhSelectionModel selection;
   PhSceneCompositeView view;
-  view.setSceneId(scene->getId());
+  view.setSceneId(scene->id());
   view.setRuntime(runtime);
   view.setSelectionModel(&selection);
-  selection.selectObjectId(PhSelectionModel::Kind::Node, nodeId,
-                           scene->getId());
+  selection.selectObjectId(PhSelectionModel::Kind::Node, nodeId, scene->id());
   runtime->runTaskSync([](PhScene &) {});
   QCoreApplication::processEvents();
   EXPECT_FALSE(view.selectionEditable());
@@ -106,17 +105,16 @@ class PhSceneCompositeViewCropTest : public ::testing::TestWithParam<bool> {};
 // and gives way to Select once the picture is gone -- not an empty overlay.
 TEST_P(PhSceneCompositeViewCropTest, CropModeFollowsTheSelectedPicture) {
   auto scene = std::make_shared<PhSceneComposite>();
-  auto *node = scene->getRootLayer()->createChild("Picture");
-  const std::string nodeId = node->getId();
+  auto *node = scene->rootLayer()->createChild("Picture");
+  const std::string nodeId = node->id();
   auto runtime = std::make_shared<PhSceneRuntime>(scene);
   runtime->setThreaded(GetParam());
   PhSelectionModel selection;
   PhSceneCompositeView view;
-  view.setSceneId(scene->getId());
+  view.setSceneId(scene->id());
   view.setRuntime(runtime);
   view.setSelectionModel(&selection);
-  selection.selectObjectId(PhSelectionModel::Kind::Node, nodeId,
-                           scene->getId());
+  selection.selectObjectId(PhSelectionModel::Kind::Node, nodeId, scene->id());
   runtime->runTaskSync([](PhScene &) {});
   QCoreApplication::processEvents();
   EXPECT_FALSE(view.selectionCroppable());

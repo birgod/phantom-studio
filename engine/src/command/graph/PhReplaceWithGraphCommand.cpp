@@ -8,7 +8,7 @@
 
 std::string
 PhReplaceWithGraphCommand::whyNotSwap(const PhGraphNode & /*node*/) const {
-  return PhEngine::getInstance()
+  return PhEngine::instance()
       .getSubsystem<PhGraphRunServer>()
       .library()
       .latest(_graph)
@@ -18,7 +18,7 @@ PhReplaceWithGraphCommand::whyNotSwap(const PhGraphNode & /*node*/) const {
 std::shared_ptr<PhGraphNode>
 PhReplaceWithGraphCommand::replacementFor(PhGraphNode &node) {
   auto part = std::make_shared<PhGraphPartNode>();
-  part->setName(node.getName());
+  part->setName(node.name());
   // It plays as what it takes the place of: a group is spliced in, what runs
   // apart is started.
   if (const auto *former = dynamic_cast<const PhGraphPartNode *>(&node))

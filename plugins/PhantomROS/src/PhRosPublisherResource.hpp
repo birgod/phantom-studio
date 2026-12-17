@@ -46,7 +46,7 @@ public:
   PhRosPublisherResource();
   ~PhRosPublisherResource() override;
 
-  PhRef<PhSensorSourceResource> getSource() const;
+  PhRef<PhSensorSourceResource> source() const;
   void setSource(PhRef<PhSensorSourceResource> source);
 
   bool isPublishing() const;
@@ -55,19 +55,19 @@ public:
   void stopPublishing();
 
   // Where topics go, "/phantom": a sensor "Occupancy" on "/phantom/occupancy".
-  std::string getTopicNamespace() const;
+  std::string topicNamespace() const;
   void setTopicNamespace(const std::string &topicNamespace);
   // A sensor's own topic, one per line: "Occupancy /map".
-  std::string getTopics() const;
+  std::string topics() const;
   void setTopics(const std::string &lines);
-  std::string getFrameId() const;
+  std::string frameId() const;
   void setFrameId(const std::string &frameId);
-  PhRosPublishAxes getAxes() const;
+  PhRosPublishAxes axes() const;
   void setAxes(PhRosPublishAxes axes);
-  std::string getTfChildFrame() const;
+  std::string tfChildFrame() const;
   void setTfChildFrame(const std::string &frame);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   // The topic a sensor goes to: its line in `topics`, else the namespace and
   // the sensor's name made a ROS name ("Depth Map" -> "depth_map").

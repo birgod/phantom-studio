@@ -50,7 +50,7 @@ void PhGraphInputNode::setInputs(const std::vector<std::string> &inputs) {
                        phGraphParameters(inputs),
                        {"started", "stopping", "input"});
   giveDefaults();
-  if (auto *group = getParent())
+  if (auto *group = parent())
     group->contentsDeclared();
   notifyPropertyChanged("inputs");
 }
@@ -107,8 +107,8 @@ void PhGraphInputNode::onStart() { giveDefaults(); }
 // Opened to be tried, the graph has the sample; as another graph's part, what
 // that one gives it (PhGraphExecutor), or this.
 void PhGraphInputNode::giveDefaults() {
-  give(getParent() ? PhVariant()
-                   : phValueFromJson(_impl->sample).value_or(PhVariant()));
+  give(parent() ? PhVariant()
+                : phValueFromJson(_impl->sample).value_or(PhVariant()));
 }
 
 void PhGraphInputNode::give(const PhVariant &input) {

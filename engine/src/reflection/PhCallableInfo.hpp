@@ -26,22 +26,22 @@ public:
   PhCallableInfo(PhCallableInfo &&) noexcept;
   PhCallableInfo &operator=(PhCallableInfo &&) noexcept;
 
-  const std::string &getName() const;
+  const std::string &name() const;
   void setName(std::string name);
 
-  size_t getParameterCount() const;
+  size_t parameterCount() const;
   // Parameters that must be supplied: total minus the defaulted tail.
-  size_t getRequiredParameterCount() const;
+  size_t requiredParameterCount() const;
 
-  const std::vector<PhParameterInfo> &getParameters() const;
+  const std::vector<PhParameterInfo> &parameters() const;
   void setParameters(std::vector<PhParameterInfo> parameters);
   // Names the parameters in order; extra names are ignored.
   void setParameterNames(std::initializer_list<std::string_view> names);
 
-  const std::vector<const std::type_info *> &getParameterTypes() const;
+  const std::vector<const std::type_info *> &parameterTypes() const;
   void setParameterTypes(const std::vector<const std::type_info *> &types);
 
-  const std::vector<PhVariant> &getDefaultArguments() const;
+  const std::vector<PhVariant> &defaultArguments() const;
   void setDefaultArguments(const std::vector<PhVariant> &args);
 
   // Whether an argument can stand for a parameter of this type. Methods and

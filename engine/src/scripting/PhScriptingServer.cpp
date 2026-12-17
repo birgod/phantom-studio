@@ -58,7 +58,7 @@ void refreshScriptAssetExtensions(
     auto locked = backend.lock();
     if (!locked)
       continue;
-    for (std::string claimed : locked->getExtensions()) {
+    for (std::string claimed : locked->extensions()) {
       claimed = normalizeExtension(claimed).substr(1); // stored without the dot
       if (!claimed.empty() &&
           std::ranges::find(extensions, claimed) == extensions.end())
@@ -140,7 +140,7 @@ struct PhScriptingServer::Impl {
   bool initialized = false;
 
   std::string getLanguageForExtension(const std::string &extension) const;
-  std::vector<PhScriptLanguageInfo> getRegisteredLanguageInfos() const;
+  std::vector<PhScriptLanguageInfo> registeredLanguageInfos() const;
 };
 
 PhScriptingServer::PhScriptingServer() : _impl(std::make_unique<Impl>()) {}
@@ -166,7 +166,7 @@ void PhScriptingServer::registerLanguage(
   if (!backend)
     return;
 
-  const std::string &name = backend->getName();
+  const std::string &name = backend->name();
   if (_impl->languageBackends.contains(name))
     return;
 
@@ -312,7 +312,7 @@ PhScriptingServer::resolveScriptModule(const std::string &languageName,
                                        const std::string &importName) {
   if (importName.empty())
     return std::nullopt;
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *assets = &engine.getSubsystem<PhAssetServer>();
   auto *resources = &engine.getSubsystem<PhResourceServer>();
 
@@ -344,7 +344,7 @@ PhScriptingServer::resolveScriptModule(const std::string &languageName,
       resource->load();
 
     PhScriptModuleSource source;
-    source.id = "asset:" + resource->getId();
+    source.id = "asset:" + resource->id();
     source.code = resource->text();
     source.path = resource->sourcePath();
     return source;
@@ -583,7 +583,7 @@ std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
     return {};
 
   PhScriptModuleSource source;
-  source.id = "asset:" + script->getId();
+  source.id = "asset:" + script->id();
   source.code = script->text();
   source.path = script->sourcePath();
 
@@ -603,7 +603,7 @@ std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
 }
 
 size_t PhScriptingServer::discoverProjectScripts() {
-  auto *assets = &PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = &PhEngine::instance().getSubsystem<PhAssetServer>();
   PhTypeInfo *scriptType = PhTypeRegistry::getTypeByName("ScriptResource");
   if (!scriptType)
     return 0;
@@ -640,7 +640,7 @@ std::string PhScriptingServer::scriptDiagnostic(
     const std::shared_ptr<PhScriptResource> &script) {
   if (!script)
     return {};
-  auto it = _impl->lastDiagnostics.find("asset:" + script->getId());
+  auto it = _impl->lastDiagnostics.find("asset:" + script->id());
   return it == _impl->lastDiagnostics.end() ? std::string{} : it->second;
 }
 
@@ -738,7 +738,7 @@ PhScriptingServer::renameClassInProjectFiles(const std::string &oldClassName,
   if (oldClassName.empty() || newClassName.empty() ||
       oldClassName == newClassName)
     return 0;
-  auto *assets = &PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = &PhEngine::instance().getSubsystem<PhAssetServer>();
 
   size_t changed = 0;
   for (const PhAsset *asset : assets->allAssets()) {
@@ -785,7 +785,7 @@ size_t PhScriptingServer::renameScriptReferences(
     const std::string &exceptAssetId, const std::string &oldClassName,
     const std::string &newClassName, const std::string &oldImportName,
     const std::string &newImportName) {
-  auto *assets = &PhEngine::getInstance().getSubsystem<PhAssetServer>();
+  auto *assets = &PhEngine::instance().getSubsystem<PhAssetServer>();
   size_t changed = 0;
   for (const auto &assetPath : assets->assetPathsOfType("ScriptResource")) {
     const PhAsset *asset = assets->getByPath(assetPath);
@@ -823,7 +823,7 @@ size_t PhScriptingServer::renameScriptReferences(
       continue;
     }
     // Its classes are built from text that just changed.
-    queueReload("asset:" + other->getId());
+    queueReload("asset:" + other->id());
     ++changed;
   }
   return changed;
@@ -838,7 +838,7 @@ std::string PhScriptingServer::renameScriptClass(
   if (oldClassName == newClassName)
     return {};
 
-  const std::string moduleId = "asset:" + script->getId();
+  const std::string moduleId = "asset:" + script->id();
   if (const std::string conflict =
           PhScriptType::nameConflict(newClassName, moduleId);
       !conflict.empty())
@@ -920,7 +920,7 @@ std::string PhScriptingServer::renameScriptClass(
   // load -- a Python import that resolves to nothing, a C# type that no longer
   // exists -- with nothing to say the rename was what did it.
   if (const size_t scripts =
-          renameScriptReferences(script->getId(), oldClassName, newClassName,
+          renameScriptReferences(script->id(), oldClassName, newClassName,
                                  oldImportName, newImportName);
       scripts > 0)
     PH_LOG_INFO("Renamed script class {} to {} in {} other script(s)",
@@ -976,7 +976,7 @@ std::vector<std::string> PhScriptingServer::reloadQueuedModules(bool wait) {
     std::shared_ptr<PhScriptResource> script;
     if (moduleId.starts_with("asset:")) {
       script = std::dynamic_pointer_cast<PhScriptResource>(
-          PhEngine::getInstance().getSubsystem<PhResourceServer>().getById(
+          PhEngine::instance().getSubsystem<PhResourceServer>().getById(
               moduleId.substr(6)));
       if (script)
         script->reload();
@@ -1188,16 +1188,16 @@ PhScriptingServer::getLanguageForPath(const std::string &path) const {
   return getLanguageForExtension(PhFilePath::toUtf8(scriptPath.extension()));
 }
 
-std::vector<std::string> PhScriptingServer::getRegisteredLanguages() const {
+std::vector<std::string> PhScriptingServer::registeredLanguages() const {
   std::vector<std::string> languages;
-  for (const PhScriptLanguageInfo &info : getRegisteredLanguageInfos())
+  for (const PhScriptLanguageInfo &info : registeredLanguageInfos())
     languages.push_back(info.name);
   return languages;
 }
 
 std::vector<PhScriptLanguageInfo>
-PhScriptingServer::getRegisteredLanguageInfos() const {
-  return _impl->getRegisteredLanguageInfos();
+PhScriptingServer::registeredLanguageInfos() const {
+  return _impl->registeredLanguageInfos();
 }
 
 std::string PhScriptingServer::Impl::getLanguageForExtension(
@@ -1209,7 +1209,7 @@ std::string PhScriptingServer::Impl::getLanguageForExtension(
     auto locked = backend.lock();
     if (!locked)
       continue;
-    for (const std::string &claimed : locked->getExtensions())
+    for (const std::string &claimed : locked->extensions())
       if (normalizeExtension(claimed) == normalizedExtension)
         return name;
   }
@@ -1217,13 +1217,12 @@ std::string PhScriptingServer::Impl::getLanguageForExtension(
 }
 
 std::vector<PhScriptLanguageInfo>
-PhScriptingServer::Impl::getRegisteredLanguageInfos() const {
+PhScriptingServer::Impl::registeredLanguageInfos() const {
   std::vector<PhScriptLanguageInfo> languages;
   languages.reserve(languageBackends.size());
   for (const auto &[name, backend] : languageBackends) {
     if (auto locked = backend.lock())
-      languages.push_back(
-          {name, locked->getExtension(), locked->getDisplayName()});
+      languages.push_back({name, locked->extension(), locked->displayName()});
   }
   std::sort(languages.begin(), languages.end(),
             [](const PhScriptLanguageInfo &a, const PhScriptLanguageInfo &b) {
@@ -1271,8 +1270,7 @@ PH_REGISTRATION {
       .params({"extension"})
       .method("getLanguageForPath", &PhScriptingServer::getLanguageForPath)
       .params({"path"})
-      .method("getRegisteredLanguages",
-              &PhScriptingServer::getRegisteredLanguages)
-      .method("getRegisteredLanguageInfos",
-              &PhScriptingServer::getRegisteredLanguageInfos);
+      .method("registeredLanguages", &PhScriptingServer::registeredLanguages)
+      .method("registeredLanguageInfos",
+              &PhScriptingServer::registeredLanguageInfos);
 }

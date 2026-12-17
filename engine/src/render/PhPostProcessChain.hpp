@@ -42,17 +42,17 @@ public:
   bool isReady() const;
 
   void setToneMapping(PhToneMapping mode);
-  PhToneMapping getToneMapping() const;
+  PhToneMapping toneMapping() const;
   // Linear multiplier applied before tone mapping.
   void setExposure(float exposure);
-  float getExposure() const;
+  float exposure() const;
   void setFxaaEnabled(bool enabled);
-  bool getFxaaEnabled() const;
+  bool fxaaEnabled() const;
   // Eye-dome lighting: shading from the depth alone, which is what shows a
   // point cloud's shape (it has no normals to light). 0 is off. Needs the
   // depth handed to render().
   void setEyeDome(float strength, float radiusPixels);
-  float getEyeDomeStrength() const;
+  float eyeDomeStrength() const;
 
   // The scene's depth, for the passes that read it: the texture (Sampler
   // usage) and the projection it was drawn with.

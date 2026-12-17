@@ -13,8 +13,8 @@ namespace {
 
 class ConsoleTestLanguage : public PhScriptingLanguage {
 public:
-  const std::string &getName() override { return _name; }
-  const std::string &getExtension() override { return _extension; }
+  const std::string &name() override { return _name; }
+  const std::string &extension() override { return _extension; }
 
   PhScriptResult runString(const std::string &code) override {
     lastCode = code;
@@ -244,7 +244,7 @@ TEST(PhConsoleServerTest, CreatesAndClosesSessions) {
   ASSERT_TRUE(first);
   EXPECT_EQ(first, duplicate);
   ASSERT_TRUE(generated);
-  EXPECT_NE(generated->getId(), "main");
+  EXPECT_NE(generated->id(), "main");
 
   EXPECT_EQ(server.getSession("main"), first);
 

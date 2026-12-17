@@ -29,8 +29,8 @@ uint64_t PhDoNNode::blockedCount() const { return _impl->blockedCount; }
 uint64_t PhDoNNode::resetCount() const { return _impl->resetCount; }
 
 void PhDoNNode::process() {
-  auto inputs = getInputs();
-  auto outputs = getOutputs();
+  auto inputs = this->inputs();
+  auto outputs = this->outputs();
   if (inputs.size() < 3 || outputs.empty())
     return;
 

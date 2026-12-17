@@ -33,34 +33,34 @@ public:
   PhRPLidarResource();
   ~PhRPLidarResource() override;
 
-  PhRPLidarConnection getConnection() const;
+  PhRPLidarConnection connection() const;
   void setConnection(PhRPLidarConnection connection);
   // Not a setting: whether the connection is over a network, which is when the
   // address and port are shown.
   bool isNetworked() const;
-  std::string getSerialPort() const;
+  std::string serialPort() const;
   void setSerialPort(const std::string &port);
   // 0 tries the rates RPLIDARs use, from 115200 up, and keeps the one it
   // answers at.
-  int getBaudRate() const;
+  int baudRate() const;
   void setBaudRate(int baud);
-  std::string getAddress() const;
+  std::string address() const;
   void setAddress(const std::string &address);
-  int getNetworkPort() const;
+  int networkPort() const;
   void setNetworkPort(int port);
   // The name of a scan mode the scanner offers ("Standard", "Sensitivity",
   // ...). Empty is its own choice, its typical mode.
-  std::string getScanMode() const;
+  std::string scanMode() const;
   void setScanMode(const std::string &mode);
 
   // What the scanner says it is, once it has been opened.
-  std::string getProduct() const;
-  std::string getSerialNumber() const;
-  std::string getFirmware() const;
+  std::string product() const;
+  std::string serialNumber() const;
+  std::string firmware() const;
   // The scan modes it offers, as a dropdown's choices (options_method).
-  std::string getScanModeList() const;
+  std::string scanModeList() const;
   // Turns a second, measured from the scans.
-  float getFrequency() const;
+  float frequency() const;
 
 protected:
   std::unique_ptr<Driver> openDriver(std::string &why) override;

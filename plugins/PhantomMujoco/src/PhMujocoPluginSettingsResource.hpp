@@ -27,14 +27,14 @@ public:
   operator=(const PhMujocoPluginSettingsResource &) = delete;
 
   // The plugin's registered name, such as "mujoco.sdf.torus".
-  std::string getPlugin() const;
+  std::string plugin() const;
   void setPlugin(const std::string &plugin);
 
   // The plugin's own attributes, as MuJoCo reads them: strings.
-  std::map<std::string, std::string> getConfig() const;
+  std::map<std::string, std::string> config() const;
   void setConfig(const std::map<std::string, std::string> &config);
 
   // State variables an actuator plugin integrates for each actuator it drives.
-  int getActivations() const;
+  int activations() const;
   void setActivations(int count);
 };

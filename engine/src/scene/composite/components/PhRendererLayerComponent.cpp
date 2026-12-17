@@ -32,7 +32,7 @@ void PhRendererLayerComponent::setTint(const PhColor &tint) {
   _impl->tint = tint;
   notifyPropertyChanged("tint");
 }
-PhColor PhRendererLayerComponent::getTint() const { return _impl->tint; }
+PhColor PhRendererLayerComponent::tint() const { return _impl->tint; }
 
 void PhRendererLayerComponent::setBlendMode(BlendMode mode) {
   if (_impl->blendMode == mode)
@@ -41,31 +41,31 @@ void PhRendererLayerComponent::setBlendMode(BlendMode mode) {
   notifyPropertyChanged("blendMode");
 }
 PhRendererLayerComponent::BlendMode
-PhRendererLayerComponent::getBlendMode() const {
+PhRendererLayerComponent::blendMode() const {
   return _impl->blendMode;
 }
 
 PhVector2f PhRendererLayerComponent::preferredLayerSize() const {
-  auto *node = getLayer();
-  auto *parent = node ? node->getParent() : nullptr;
+  auto *node = layer();
+  auto *parent = node ? node->parent() : nullptr;
   return parent ? parent->size() : PhVector2f{0.0f, 0.0f};
 }
 
 bool PhRendererLayerComponent::hasLiveContent() const {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return false;
   auto *tp = node->getEnabledComponent<PhTextureProvider2d>();
-  auto *tex = tp ? tp->texture() : nullptr;
+  auto *tex = tp ? tp->providedTexture() : nullptr;
   return tex && tex->isLive();
 }
 
 void PhRendererLayerComponent::onUpdateContent() {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return;
   auto *tp = node->getEnabledComponent<PhTextureProvider2d>();
-  auto *tex = tp ? tp->texture() : nullptr;
+  auto *tex = tp ? tp->providedTexture() : nullptr;
   if (!tex)
     return;
   tex->update();
@@ -79,7 +79,7 @@ void PhRendererLayerComponent::onUpdateContent() {
   //
   // The cropped size, so a crop keeps the picture's scale: the whole frame at
   // that size would stretch what is left of it.
-  auto *gpu = tex->getGpuTexture();
+  auto *gpu = tex->gpuTexture();
   if (!gpu || !gpu->isValid())
     return;
   const PhRectf source = tp->sourceRect();
@@ -92,7 +92,7 @@ void PhRendererLayerComponent::onUpdateContent() {
 void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
                                         const PhMatrix4f &ortho,
                                         PhGpuTextureFormat colorFormat) {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return;
 
@@ -113,7 +113,7 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
   PhTextureResource *tex = material->textureResource();
   const bool materialTexture = tex != nullptr;
   if (!tex)
-    tex = tp ? tp->texture() : nullptr;
+    tex = tp ? tp->providedTexture() : nullptr;
 
   // Flip belongs to an authored texture source. Generated material data has
   // its own UV convention and must not inherit a neighbouring source's flip.
@@ -128,15 +128,15 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
   // A source with no picture yet draws nothing. Only a renderer with no source
   // at all falls back to its tint alone.
   if (tex && material->usesTexture()) {
-    draw.texture = tex->getGpuTexture();
-    draw.sampler = tex->getGpuSampler();
+    draw.texture = tex->gpuTexture();
+    draw.sampler = tex->gpuSampler();
   }
   const bool hasTexture = draw.texture && draw.texture->isValid() &&
                           draw.sampler && draw.sampler->isValid();
   if (!hasTexture && tp && material->showsSourceTexture())
     return;
 
-  draw.mvp = ortho * node->getRenderMatrix();
+  draw.mvp = ortho * node->renderMatrix();
   // A letterboxed source fills only part of the default rect. A shape
   // provider's geometry is its own, as its UVs are (see the flips above).
   if (!sp && !materialTexture && tp) {
@@ -166,7 +166,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Composite")
       .type_meta(PhMeta::Unique, true)
       .property(
-          "tint", [](const PhRendererLayerComponent &r) { return r.getTint(); },
+          "tint", [](const PhRendererLayerComponent &r) { return r.tint(); },
           [](PhRendererLayerComponent &r, const PhColor &v) { r.setTint(v); })
       .begin_enum<PhRendererLayerComponent::BlendMode>("Renderer2dBlendMode")
       .value("Normal", PhRendererLayerComponent::BlendMode::Normal)
@@ -176,7 +176,7 @@ PH_REGISTRATION {
       .property(
           "blendMode",
           [](const PhRendererLayerComponent &r) {
-            return static_cast<int>(r.getBlendMode());
+            return static_cast<int>(r.blendMode());
           },
           [](PhRendererLayerComponent &r, int v) {
             r.setBlendMode(static_cast<PhRendererLayerComponent::BlendMode>(v));

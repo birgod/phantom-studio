@@ -12,7 +12,7 @@ void phPropertyEdited(PhObject *target) {
   auto *resource = dynamic_cast<PhResource *>(target);
   if (!resource)
     return;
-  if (auto *server = PhEngine::getInstance().findSubsystem<PhResourceServer>())
+  if (auto *server = PhEngine::instance().findSubsystem<PhResourceServer>())
     server->queueEdited(*resource);
 }
 
@@ -26,7 +26,7 @@ PhSetPropertyCommand::PhSetPropertyCommand(PhObject *target,
       _mergeKey(mergeKey) {
   if (!target)
     return;
-  if (auto *type = target->getTypeInfo()) {
+  if (auto *type = target->typeInfo()) {
     void *obj = target;
     if (auto *prop = type->findProperty(_propertyName, obj, &obj))
       _oldValue = prop->getValue(obj);
@@ -44,7 +44,7 @@ void PhSetPropertyCommand::applyValue(const PhVariant &value) {
   auto *target = _targetRef.get();
   if (!target)
     return;
-  auto *type = target->getTypeInfo();
+  auto *type = target->typeInfo();
   if (!type)
     return;
   void *obj = target;
@@ -67,7 +67,7 @@ bool PhSetPropertyCommand::canMerge(const PhCommand *other) const {
     return false;
   auto *o = dynamic_cast<const PhSetPropertyCommand *>(other);
   return o && o->_mergeKey == _mergeKey && o->_propertyName == _propertyName &&
-         o->_targetRef.getId() == _targetRef.getId();
+         o->_targetRef.id() == _targetRef.id();
 }
 
 void PhSetPropertyCommand::mergeWith(PhCommand *other) {

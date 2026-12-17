@@ -14,7 +14,7 @@ enum class PhResourceStatus {
   Unloaded, // never loaded, or unloaded since
   Loading,  // onLoad is running (here or on a loading thread)
   Ready,    // loaded
-  Failed,   // onLoad threw; getLoadError says why. load() tries again
+  Failed,   // onLoad threw; loadError says why. load() tries again
 };
 
 // The status moved, or the resource was rebuilt from its definition (a reload,
@@ -76,10 +76,10 @@ public:
   // Until loaded or failed, at most `timeout`. True when loaded.
   bool waitLoaded(std::chrono::milliseconds timeout) const;
   void unload();
-  PhResourceStatus getStatus() const;
+  PhResourceStatus status() const;
   bool isLoaded() const; // Ready
   // Why the last load failed; empty unless Failed.
-  std::string getLoadError() const;
+  std::string loadError() const;
   PhSignal<PhResourceChangedEvent> &changed();
 
   // Refresh CPU residency in place (re-read the source), preserving
@@ -98,7 +98,7 @@ public:
   void enable();
   void disable();
   bool isEnabled() const;
-  int getEnableCount() const;
+  int enableCount() const;
 
   // Whether loading this one is heavy enough to keep off the thread that asks
   // (a decode): then whoever uses it does not wait -- enable(), an asset
@@ -126,7 +126,7 @@ public:
   std::chrono::steady_clock::time_point lastUsed() const;
 
   // Versioning & dirty tracking
-  uint64_t getVersion() const;
+  uint64_t version() const;
   void incrementVersion();
 
   void markDirty();

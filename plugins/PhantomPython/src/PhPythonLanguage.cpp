@@ -35,9 +35,9 @@ PhPythonLanguage::PhPythonLanguage()
 
 PhPythonLanguage::~PhPythonLanguage() = default;
 
-const std::string &PhPythonLanguage::getName() { return _impl->languageName; }
+const std::string &PhPythonLanguage::name() { return _impl->languageName; }
 
-const std::string &PhPythonLanguage::getExtension() { return _impl->extension; }
+const std::string &PhPythonLanguage::extension() { return _impl->extension; }
 
 PhScriptResult PhPythonLanguage::runString(const std::string &code) {
   return PhPythonBindings::runString(code);
@@ -69,11 +69,11 @@ PhPythonLanguage::completeWithContext(const std::string &code, int64_t cursor,
   return PhPythonBindings::completeWithContext(code, cursor, context);
 }
 
-std::vector<std::string> PhPythonLanguage::getExtensions() {
+std::vector<std::string> PhPythonLanguage::extensions() {
   return {".py", ".pyw"};
 }
 
-std::string PhPythonLanguage::getDisplayName() { return "Python"; }
+std::string PhPythonLanguage::displayName() { return "Python"; }
 
 namespace {
 
@@ -105,7 +105,7 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
     return {};
   const std::string baseName = "Ph" + baseType;
   const std::string module =
-      base->getModule() ? base->getModule()->getName() : std::string();
+      base->module() ? base->module()->name() : std::string();
 
   // The hooks this base declares -- not a list kept here, so a base the engine
   // grows later starts its scripts off with the right skeleton without this
@@ -125,15 +125,14 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
   // two agree by construction rather than by a second table kept in step.
   std::string hooks;
   for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(baseType)) {
-    hooks += "\n    @override\n    def " + snakeCase(hook.signature.getName()) +
+    hooks += "\n    @override\n    def " + snakeCase(hook.signature.name()) +
              "(self";
     size_t index = 0;
-    for (const PhParameterInfo &parameter : hook.signature.getParameters()) {
+    for (const PhParameterInfo &parameter : hook.signature.parameters()) {
       hooks += ", " +
-               (parameter.getName().empty() ? "arg" + std::to_string(index)
-                                            : snakeCase(parameter.getName())) +
-               ": " +
-               PhScriptStubGenerator::pythonAnnotation(parameter.getType());
+               (parameter.name().empty() ? "arg" + std::to_string(index)
+                                         : snakeCase(parameter.name())) +
+               ": " + PhScriptStubGenerator::pythonAnnotation(parameter.type());
       ++index;
     }
     const std::string returns =
@@ -203,8 +202,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhScriptingLanguage>()
       .base_class<PhObject>()
-      .method("getName", &PhPythonLanguage::getName)
-      .method("getExtension", &PhPythonLanguage::getExtension)
+      .method("name", &PhPythonLanguage::name)
+      .method("extension", &PhPythonLanguage::extension)
       .method("runString", &PhPythonLanguage::runString)
       .params({"code"})
       .method("runStringWithContext", &PhPythonLanguage::runStringWithContext)

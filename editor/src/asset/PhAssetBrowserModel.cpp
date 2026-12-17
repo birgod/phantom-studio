@@ -49,7 +49,7 @@ namespace {
 
 // Asset icon tints resolved from the theme (see [color.asset]).
 QString assetColor(const char *token) {
-  auto *theme = PhEditor::getInstance().theme();
+  auto *theme = PhEditor::instance().theme();
   const QColor c =
       theme ? theme->color(QStringLiteral("asset.") + QLatin1String(token))
             : QColor();
@@ -856,19 +856,19 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
     assetNode->children.push_back(std::move(item));
   };
 
-  for (const auto &mesh : sceneContainer->getMeshes())
+  for (const auto &mesh : sceneContainer->meshes())
     addItem(QString::fromStdString(mesh.name.empty() ? mesh.id : mesh.name),
             "mesh:" + QString::fromStdString(mesh.id), "Mesh3dResource");
-  for (const auto &material : sceneContainer->getMaterials())
+  for (const auto &material : sceneContainer->materials())
     addItem(QString::fromStdString(material.name.empty() ? material.id
                                                          : material.name),
             "mat:" + QString::fromStdString(material.id),
-            material.material->getTypeInfo()->getName().c_str());
-  for (const auto &texture : sceneContainer->getTextures())
+            material.material->typeInfo()->name().c_str());
+  for (const auto &texture : sceneContainer->textures())
     addItem(QString::fromStdString(texture.name.empty() ? texture.id
                                                         : texture.name),
             "tex:" + QString::fromStdString(texture.id), "TextureResource");
-  for (const auto &animation : sceneContainer->getAnimations())
+  for (const auto &animation : sceneContainer->animations())
     addItem(QString::fromStdString(animation.name.empty() ? animation.id
                                                           : animation.name),
             "anim:" + QString::fromStdString(animation.id),
@@ -1074,7 +1074,7 @@ PhAssetBrowserModel::askImportMode(const QStringList &fileUrls,
   msgBox.addButton(tr("Cancel"), QMessageBox::RejectRole);
   msgBox.setDefaultButton(refBtn);
 
-  PhEditor::getInstance().execDialog(msgBox);
+  PhEditor::instance().execDialog(msgBox);
 
   if (msgBox.clickedButton() == refBtn)
     return PhAssetMode::Reference;
@@ -1358,11 +1358,11 @@ bool PhAssetBrowserModel::renameByPath(const QString &assetPath,
                        : PhScriptNaming::classIdentifier(base.toStdString());
   if (!oldClass.empty() && newClass != oldClass) {
     if (const std::string conflict =
-            PhScriptType::nameConflict(newClass, "asset:" + script->getId());
+            PhScriptType::nameConflict(newClass, "asset:" + script->id());
         !conflict.empty()) {
-      PhEditor::getInstance().warn(tr("Rename Script"),
-                                   tr("%1.\n\nPick another name.")
-                                       .arg(QString::fromStdString(conflict)));
+      PhEditor::instance().warn(tr("Rename Script"),
+                                tr("%1.\n\nPick another name.")
+                                    .arg(QString::fromStdString(conflict)));
       refresh();
       return false;
     }
@@ -1388,7 +1388,7 @@ bool PhAssetBrowserModel::renameByPath(const QString &assetPath,
             script, oldClass, newClass, n.name.toStdString(),
             base.toStdString());
         !failed.empty())
-      PhEditor::getInstance().warn(
+      PhEditor::instance().warn(
           tr("Rename Script"),
           tr("The asset was renamed, but its class was not.\n\n%1")
               .arg(QString::fromStdString(failed)));
@@ -1499,7 +1499,7 @@ void PhAssetBrowserModel::deleteInteractive(const QString &path) {
       targets.size() == 1
           ? tr("Delete \"%1\"?").arg(findNode(targets.front())->name)
           : tr("Delete %1 items?").arg(targets.size());
-  if (!PhEditor::getInstance().confirm(tr("Delete"), question))
+  if (!PhEditor::instance().confirm(tr("Delete"), question))
     return;
   for (const QString &target : targets)
     if (const AssetNode *node = findNode(target))
@@ -1742,7 +1742,7 @@ void PhAssetBrowserModel::showPasted(const QString &dir,
 }
 
 void PhAssetBrowserModel::importFileInteractive() {
-  const QStringList files = PhEditor::getInstance().openFiles(
+  const QStringList files = PhEditor::instance().openFiles(
       tr("Import Asset"),
       tr("All supported (*.png *.jpg *.jpeg *.bmp *.tga *.glb *.gltf *.fbx "
          "*.obj);;Images (*.png *.jpg *.jpeg *.bmp *.tga);;3D Models (*.glb "
@@ -1826,8 +1826,7 @@ PhAssetBrowserModel::languagesFor(const QString &typeName) const {
   auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
 
   std::vector<std::pair<QString, QString>> languages;
-  for (const PhScriptLanguageInfo &info :
-       scripting.getRegisteredLanguageInfos()) {
+  for (const PhScriptLanguageInfo &info : scripting.registeredLanguageInfos()) {
     const QString label = QString::fromStdString(
         info.displayName.empty() ? info.name : info.displayName);
     languages.emplace_back(tr("%1 Script").arg(label),

@@ -56,7 +56,7 @@ public:
   // Where it draws among the transparent surfaces, which no depth sorts (a
   // face's iris, highlight and lashes lie on one another): lower first, ties
   // in the tree's order and a mesh's slots'.
-  virtual int getRenderOrder() const;
+  virtual int renderOrder() const;
   void setRenderOrder(int order);
 
   // Called once per draw: bind pipeline, push transforms, bind textures/params.

@@ -54,8 +54,8 @@ public:
 
   PhVariant getMetadata(std::string_view key) const;
   bool hasMetadata(std::string_view key) const;
-  std::vector<std::string> getMetadataKeys() const;
-  const PhStringMap<PhVariant> &getAllMetadata() const;
+  std::vector<std::string> metadataKeys() const;
+  const PhStringMap<PhVariant> &allMetadata() const;
 
   // Typed readers, so callers stop repeating
   // `getMetadata(k).isValid() ? getMetadata(k).toX() : fallback`.

@@ -21,8 +21,8 @@ namespace {
 const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo *property) {
   if (!property)
     return nullptr;
-  if (auto *type = property->getType()) {
-    if (auto *enumInfo = type->getEnumInfo())
+  if (auto *type = property->type()) {
+    if (auto *enumInfo = type->enumInfo())
       return enumInfo;
   }
   const PhVariant metadataEnum = property->getMetadata("enum");
@@ -43,10 +43,10 @@ bool isNumberType(const std::type_info &t) {
 // it does but the text does not say one.
 std::optional<PhVariant> scalarFromText(const PhPropertyInfo &property,
                                         const std::string &text) {
-  PhTypeInfo *type = property.getType();
+  PhTypeInfo *type = property.type();
   if (!type)
     return std::nullopt;
-  const std::type_info &t = type->getTypeInfo();
+  const std::type_info &t = type->typeInfo();
   if (t == typeid(bool)) {
     if (text == "true" || text == "1")
       return PhVariant(true);
@@ -78,7 +78,7 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
                               const PhVariant &value) {
   if (!target)
     return value;
-  auto *type = target->getTypeInfo();
+  auto *type = target->typeInfo();
   void *object = target;
   PhPropertyInfo *property =
       type ? type->findProperty(name, object, &object) : nullptr;
@@ -94,13 +94,13 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
     const PhVariant targetName = property->getMetadata(PhMeta::RefType);
     std::string error;
     PhVariant resolved = PhAssetServer::resolveReference(
-        value.toString(), property->getType(),
+        value.toString(), property->type(),
         targetName.isString()
             ? PhTypeRegistry::getTypeByName(targetName.toString())
             : nullptr,
         &error);
     if (!resolved.isValid())
-      PH_LOG_WARN("cannot set {}.{}: {}", target->getName(), name, error);
+      PH_LOG_WARN("cannot set {}.{}: {}", target->name(), name, error);
     return resolved;
   }
 
@@ -113,11 +113,10 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
     return enumInfo->toVariant(enumInfo->fromString(value.toString()));
   if (auto scalar = scalarFromText(*property, value.toString())) {
     if (!scalar->isValid())
-      PH_LOG_WARN("cannot set {}.{}: '{}' is not a {}", target->getName(), name,
+      PH_LOG_WARN("cannot set {}.{}: '{}' is not a {}", target->name(), name,
                   value.toString(),
-                  property->getType()->getTypeInfo() == typeid(bool)
-                      ? "truth value"
-                  : property->getType()->getTypeInfo() == typeid(PhColor)
+                  property->type()->typeInfo() == typeid(bool) ? "truth value"
+                  : property->type()->typeInfo() == typeid(PhColor)
                       ? "colour (#rrggbb)"
                       : "number");
     return *scalar;
@@ -131,7 +130,7 @@ void PhPropertyEditSession::applyDirect(PhObject *target,
                                         const PhVariant &value) {
   if (!target)
     return;
-  if (auto *t = target->getTypeInfo()) {
+  if (auto *t = target->typeInfo()) {
     void *o = target;
     if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
       if (PhVariant coerced = coercePropertyValue(target, name, value);
@@ -144,7 +143,7 @@ PhVariant PhPropertyEditSession::read(PhObject *target,
                                       const std::string &name) {
   if (!target)
     return {};
-  if (auto *t = target->getTypeInfo()) {
+  if (auto *t = target->typeInfo()) {
     void *o = target;
     if (auto *p = t->findProperty(name, o, &o))
       return p->getValue(o);

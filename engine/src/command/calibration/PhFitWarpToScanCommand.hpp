@@ -22,7 +22,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Fit Warp To Scan"; }
+  std::string name() const override { return "Fit Warp To Scan"; }
 
 private:
   PhRef<PhObject> _procedure;

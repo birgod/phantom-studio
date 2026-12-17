@@ -22,10 +22,10 @@ template <typename T> std::shared_ptr<T> makeLoaded() {
 
 void expectValidGeometry(const std::shared_ptr<PhMesh3dResource> &mesh) {
   ASSERT_NE(mesh, nullptr);
-  EXPECT_GT(mesh->getVertexCount(), 0u);
-  EXPECT_GT(mesh->getIndexCount(), 0u);
-  EXPECT_EQ(mesh->getIndexCount() % 3u, 0u);
-  EXPECT_TRUE(mesh->getLocalBounds().isValid());
+  EXPECT_GT(mesh->vertexCount(), 0u);
+  EXPECT_GT(mesh->indexCount(), 0u);
+  EXPECT_EQ(mesh->indexCount() % 3u, 0u);
+  EXPECT_TRUE(mesh->localBounds().isValid());
 }
 
 } // namespace
@@ -45,7 +45,7 @@ TEST(PhPrimitiveMeshResourceTest, BoxSizeControlsBounds) {
   auto box = std::make_shared<PhBoxMesh3dResource>();
   box->setSize(PhVector3f(2.0f, 4.0f, 6.0f));
   box->load();
-  const PhAABB &b = box->getLocalBounds();
+  const PhAABB &b = box->localBounds();
   EXPECT_NEAR(b.max.x(), 1.0f, 1e-4f);
   EXPECT_NEAR(b.max.y(), 2.0f, 1e-4f);
   EXPECT_NEAR(b.max.z(), 3.0f, 1e-4f);
@@ -53,10 +53,10 @@ TEST(PhPrimitiveMeshResourceTest, BoxSizeControlsBounds) {
 
 TEST(PhPrimitiveMeshResourceTest, ParameterEditRegeneratesGeometry) {
   auto sphere = makeLoaded<PhSphereMesh3dResource>();
-  EXPECT_NEAR(sphere->getLocalBounds().max.x(), 0.5f, 1e-4f);
+  EXPECT_NEAR(sphere->localBounds().max.x(), 0.5f, 1e-4f);
   // Editing a parameter after load must rebuild the mesh in place.
   sphere->setRadius(2.0f);
-  EXPECT_NEAR(sphere->getLocalBounds().max.x(), 2.0f, 1e-4f);
+  EXPECT_NEAR(sphere->localBounds().max.x(), 2.0f, 1e-4f);
 }
 
 TEST(PhPrimitiveMeshResourceTest, NegativeAndDegenerateParamsAreClamped) {
@@ -64,9 +64,9 @@ TEST(PhPrimitiveMeshResourceTest, NegativeAndDegenerateParamsAreClamped) {
   sphere->setRadius(-3.0f);
   sphere->setSegments(0);
   sphere->setRings(-5);
-  EXPECT_GE(sphere->getRadius(), 0.0f);
-  EXPECT_GE(sphere->getSegments(), 3);
-  EXPECT_GE(sphere->getRings(), 1);
+  EXPECT_GE(sphere->radius(), 0.0f);
+  EXPECT_GE(sphere->segments(), 3);
+  EXPECT_GE(sphere->rings(), 1);
   sphere->load();
   expectValidGeometry(sphere);
 }
@@ -89,15 +89,15 @@ TEST(PhPrimitiveMeshResourceTest,
 
   PhVariant restored = PhReflectionArchive::create(node);
   auto obj =
-      std::static_pointer_cast<PhBoxMesh3dResource>(restored.getObjectRef());
+      std::static_pointer_cast<PhBoxMesh3dResource>(restored.objectRef());
   ASSERT_NE(obj, nullptr);
-  EXPECT_NEAR(obj->getSize().x(), 3.0f, 1e-4f);
-  EXPECT_NEAR(obj->getSize().y(), 5.0f, 1e-4f);
-  EXPECT_NEAR(obj->getSize().z(), 7.0f, 1e-4f);
+  EXPECT_NEAR(obj->size().x(), 3.0f, 1e-4f);
+  EXPECT_NEAR(obj->size().y(), 5.0f, 1e-4f);
+  EXPECT_NEAR(obj->size().z(), 7.0f, 1e-4f);
 
   obj->load();
   expectValidGeometry(obj);
-  EXPECT_NEAR(obj->getLocalBounds().max.z(), 3.5f, 1e-4f);
+  EXPECT_NEAR(obj->localBounds().max.z(), 3.5f, 1e-4f);
 }
 
 // The asset browser's "New" menu enumerates constructible, non-abstract
@@ -111,14 +111,14 @@ TEST(PhPrimitiveMeshResourceTest, ConcreteTypesAreCreatableAssets) {
         "CapsuleMesh3dResource", "EllipsoidMesh3dResource"}) {
     PhTypeInfo *ti = PhTypeRegistry::getTypeByName(name);
     ASSERT_NE(ti, nullptr) << name;
-    EXPECT_GT(ti->getConstructorCount(), 0u) << name;
+    EXPECT_GT(ti->constructorCount(), 0u) << name;
     EXPECT_FALSE(ti->isAbstract()) << name;
     EXPECT_FALSE(ti->getMetadata("extensions").isValid()) << name;
   }
 
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("PrimitiveMesh3dResource");
   ASSERT_NE(base, nullptr);
-  EXPECT_EQ(base->getConstructorCount(),
+  EXPECT_EQ(base->constructorCount(),
             0u); // abstract: excluded from creation
 }
 
@@ -131,8 +131,8 @@ std::string resolveCategory(PhTypeInfo *ti) {
   const PhVariant c = ti->getMetadata("category");
   if (c.isValid() && !c.toString().empty())
     return c.toString();
-  for (size_t i = 0; i < ti->getBaseClassCount(); ++i)
-    if (std::string r = resolveCategory(ti->getBaseClassAt(i)->getType());
+  for (size_t i = 0; i < ti->baseClassCount(); ++i)
+    if (std::string r = resolveCategory(ti->getBaseClassAt(i)->type());
         !r.empty())
       return r;
   return {};

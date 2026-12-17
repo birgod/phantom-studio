@@ -31,17 +31,17 @@ public:
   ~PhRosTfComponent3d() override;
 
   // The frame the node follows ("base_link").
-  const std::string &getFrame() const;
+  const std::string &frame() const;
   void setFrame(const std::string &frame);
   // What its pose is relative to ("map", "odom", "world").
-  const std::string &getReferenceFrame() const;
+  const std::string &referenceFrame() const;
   void setReferenceFrame(const std::string &frame);
   // The frames TF has named, "frame\tframe" per line (options_method).
-  std::string getFrameListStr() const;
-  std::string getReferenceFrameListStr() const;
+  std::string frameListStr() const;
+  std::string referenceFrameListStr() const;
 
   // Whether it is following, or why not.
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   // A pose in ROS's frames as a scene's local transform: the same motion,
   // seen through the change of axes (and of handedness) between the two.

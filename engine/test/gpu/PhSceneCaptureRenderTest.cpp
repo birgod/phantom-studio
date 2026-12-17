@@ -35,11 +35,11 @@ class PhSceneCaptureRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -71,7 +71,7 @@ struct Scene3dFixture {
   PhNode3d *boxNode = nullptr;
 
   Scene3dFixture() {
-    boxNode = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Box"));
+    boxNode = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Box"));
     boxNode->transform().setPosition({1.2f, 0.0f, 0.0f});
     auto mesh = std::make_shared<PhMeshComponent3d>();
     mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
@@ -84,7 +84,7 @@ struct Scene3dFixture {
     boxNode->addComponent(renderer);
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     cameraNode->transform().setPosition({0.0f, 0.0f, 5.0f});
     cameraNode->transform().lookAt(PhVector3f::Zero());
     auto cam = std::make_shared<PhCameraComponent3d>();
@@ -94,7 +94,7 @@ struct Scene3dFixture {
     cameraNode->addComponent(cam);
 
     auto *projectorNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     projectorNode->transform().setPosition({0.0f, 0.0f, 5.0f});
     projectorNode->transform().lookAt(PhVector3f::Zero());
     auto proj = std::make_shared<PhProjectorComponent3d>();
@@ -111,11 +111,11 @@ struct Scene3dFixture {
 // that every way of looking agrees with a real camera at the same pose.
 TEST_F(PhSceneCaptureRender, ThreeDLooksThroughWhatItIsTold) {
   Scene3dFixture f;
-  const size_t children = f.scene.getRootNode()->getChildren().size();
+  const size_t children = f.scene.rootNode()->children().size();
 
   // The editor's view: the camera its viewport names, at the viewport's shape.
   PhSceneRenderRequest editor;
-  editor.cameraId = f.camera->getId();
+  editor.cameraId = f.camera->id();
   editor.width = 400;
   editor.height = 200;
   PhSceneCaptureRequest request;
@@ -132,7 +132,7 @@ TEST_F(PhSceneCaptureRender, ThreeDLooksThroughWhatItIsTold) {
 
   // A projector at that pose sees the box on the same side, framed by its
   // resolution.
-  request.viewId = f.projector->getId();
+  request.viewId = f.projector->id();
   result = PhSceneCapture::capture(f.scene, request, {});
   ASSERT_TRUE(result.image) << result.error;
   EXPECT_EQ(result.image->height(), 200);
@@ -158,10 +158,10 @@ TEST_F(PhSceneCaptureRender, ThreeDLooksThroughWhatItIsTold) {
   EXPECT_EQ(onLeft ? left : right, 0);
 
   // Looking never adds anything to the scene.
-  EXPECT_EQ(f.scene.getRootNode()->getChildren().size(), children);
+  EXPECT_EQ(f.scene.rootNode()->children().size(), children);
 
   request = {};
-  request.viewId = f.boxNode->getId();
+  request.viewId = f.boxNode->id();
   result = PhSceneCapture::capture(f.scene, request, {});
   EXPECT_FALSE(result.image);
   EXPECT_FALSE(result.error.empty());
@@ -171,7 +171,7 @@ TEST_F(PhSceneCaptureRender, ThreeDLooksThroughWhatItIsTold) {
 // comes back as an image beside the JSON that says how it was taken.
 TEST_F(PhSceneCaptureRender, TheSceneServerShowsASceneToATool) {
   Scene3dFixture f;
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_TRUE(scenes);
   const std::string path = "scenes/capture-tool.scene";
   ASSERT_TRUE(scenes->registerScene(
@@ -208,7 +208,7 @@ TEST_F(PhSceneCaptureRender, TwoDShowsARegionOrOneCanvas) {
   PhSceneComposite scene;
   // A 100x50 canvas filled red, sitting above the world origin.
   auto *canvasNode =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Main"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Main"));
   canvasNode->setSize({100.0f, 50.0f});
   canvasNode->setPosition({0.0f, 100.0f});
   canvasNode->addComponent(std::make_shared<PhCanvasLayerComponent>());
@@ -220,7 +220,7 @@ TEST_F(PhSceneCaptureRender, TwoDShowsARegionOrOneCanvas) {
 
   // One canvas, at its own resolution.
   PhSceneCaptureRequest request;
-  request.viewId = canvasNode->getId();
+  request.viewId = canvasNode->id();
   auto result = PhSceneCapture::capture(scene, request, {});
   ASSERT_TRUE(result.image) << result.error;
   EXPECT_EQ(result.image->width(), 100);
@@ -307,12 +307,12 @@ TEST_F(PhSceneCaptureRender,
 
   // The camera, by its node: its shape, and what it sees as a world rectangle.
   request = {};
-  request.viewId = cameraNode->getId();
+  request.viewId = cameraNode->id();
   request.size = 400;
   result = PhSceneCapture::capture(scene, request, {});
   expectRightOnly(result);
   EXPECT_EQ(result.image->height(), 200);
-  EXPECT_EQ(result.source, cameraNode->getId());
+  EXPECT_EQ(result.source, cameraNode->id());
   EXPECT_NEAR(result.region.x(), -2.0f, 1e-3f);
   EXPECT_NEAR(result.region.width(), 4.0f, 1e-3f);
   EXPECT_NEAR(result.region.height(), 2.0f, 1e-3f);
@@ -328,13 +328,13 @@ TEST_F(PhSceneCaptureRender,
   expectRightOnly(result);
   EXPECT_EQ(result.source, "editor");
   EXPECT_NEAR(result.region.width(), 4.0f, 1e-3f);
-  EXPECT_EQ(scene.getViewportWidth(), 400);
-  EXPECT_EQ(scene.getViewportHeight(), 200);
-  EXPECT_EQ(scene.getViewScale(), 100.0f);
+  EXPECT_EQ(scene.viewportWidth(), 400);
+  EXPECT_EQ(scene.viewportHeight(), 200);
+  EXPECT_EQ(scene.viewScale(), 100.0f);
 
   // Something that is not a camera is said to be not one.
   request = {};
-  request.viewId = spriteNode->getId();
+  request.viewId = spriteNode->id();
   result = PhSceneCapture::capture(scene, request, {});
   EXPECT_FALSE(result.image);
   EXPECT_FALSE(result.error.empty());

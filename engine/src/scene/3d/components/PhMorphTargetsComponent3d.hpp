@@ -35,7 +35,7 @@ public:
 
   // Every target of the mesh and its weight; names the mesh does not have
   // (yet) as they were set.
-  std::map<std::string, double> getWeights() const;
+  std::map<std::string, double> weights() const;
   void setWeights(const std::map<std::string, double> &weights);
   double getWeight(const std::string &target) const;
   void setWeight(const std::string &target, double weight);
@@ -45,13 +45,13 @@ public:
 
   // The mesh as the weights move it; null when they move nothing (or there
   // is nothing to move), and the mesh is drawn as it is.
-  PhMesh3dResource *getMorphedMesh() const;
+  PhMesh3dResource *morphedMesh() const;
   // Brings the moved mesh up to the weights. Done in the late content pass,
   // and by a skin before it bends.
   void morph();
   void lateUpdateContent() override { morph(); }
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
 protected:
   void onUnload() override;

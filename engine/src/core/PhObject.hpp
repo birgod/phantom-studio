@@ -42,7 +42,7 @@ public:
   PhObject(const PhObject &) = delete;
   PhObject &operator=(const PhObject &) = delete;
 
-  const std::string &getId() const;
+  const std::string &id() const;
   void setId(std::string id);
 
   // --- Script ---------------------------------------------------------------
@@ -52,7 +52,7 @@ public:
   // the instance, the authored values -- so an object that is never scripted
   // carries one pointer and nothing else.
   //
-  // This is what makes `getTypeInfo()` below able to answer with a type that
+  // This is what makes `typeInfo()` below able to answer with a type that
   // has no C++ class: the script's.
   PhScriptHost *scriptHost() const;
   PhScriptHost &ensureScriptHost();
@@ -74,19 +74,19 @@ public:
   // it. Called by PhScriptHost, which is the one place a binding changes.
   virtual void onScriptClassChanged();
 
-  int64_t getRuntimeId() const;
+  int64_t runtimeId() const;
 
   // The reflected type of this instance. Every reflection-driven path --
   // serialization, the property panel, the AI tools, the bindings -- resolves a
   // type through here, which is what lets an object report a type that has no
   // C++ class behind it: a script class registered at runtime overrides this
   // and the whole stack follows without knowing that scripts exist.
-  virtual PhTypeInfo *getTypeInfo() const;
+  virtual PhTypeInfo *typeInfo() const;
 
-  std::string getTypeName() const;
+  std::string typeName() const;
   bool isA(const std::string &typeName) const;
-  std::vector<std::string> getPropertyNames() const;
-  std::vector<std::string> getMethodNames() const;
+  std::vector<std::string> propertyNames() const;
+  std::vector<std::string> methodNames() const;
   bool hasProperty(const std::string &name) const;
   bool hasMethod(const std::string &name) const;
   std::string getPropertyTypeName(const std::string &name) const;
@@ -99,10 +99,10 @@ public:
   bool setProperty(const std::string &name, const PhVariant &value);
   PhVariant invoke(const std::string &name,
                    const std::vector<PhVariant> &args = {});
-  const std::string &getName() const;
+  const std::string &name() const;
   void setName(const std::string &name);
 
-  uint64_t getPropertyRevision() const;
+  uint64_t propertyRevision() const;
   PropertyChangeConnectionId onPropertyChanged(PropertyChangeCallback callback);
   void disconnectPropertyChanged(PropertyChangeConnectionId id);
 
@@ -139,7 +139,7 @@ public:
   // Null is "no one's", run where it is called. Kept in the cell
   // (PhObjectCell), so a reference reads it without touching the object.
   void setAffinity(const void *owner);
-  const void *getAffinity() const;
+  const void *affinity() const;
 
 protected:
   void notifyPropertyChanged(std::string_view property = {});

@@ -121,15 +121,18 @@ PH_REGISTRATION {
       .property(
           "target", [](const PhTimelineTrack &t) { return t.target; },
           [](PhTimelineTrack &t, const std::string &s) { t.target = s; })
-      .property("clips", &PhTimelineTrack::getClips,
-                &PhTimelineTrack::setClips);
+      .property(
+          "clips", [](const PhTimelineTrack &t) { return t.clips; },
+          [](PhTimelineTrack &t, std::vector<PhTimelineClip> clips) {
+            t.clips = std::move(clips);
+          });
 }
 
 PH_REGISTRATION {
   PhType<PhTimeline>("Timeline")
       .module("Animation")
       .constructor<>()
-      .property("tracks", &PhTimeline::getTracks, &PhTimeline::setTracks)
+      .property("tracks", &PhTimeline::tracks, &PhTimeline::setTracks)
       .property("duration", &PhTimeline::duration, &PhTimeline::setDuration)
       .property(
           "frameRate",

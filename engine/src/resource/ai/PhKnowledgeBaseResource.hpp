@@ -61,7 +61,7 @@ public:
   // Every piece from the sources taken out, and all read again.
   void rebuild();
   bool isUpdating() const;
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   // `text` as the pieces of `source` (a mail's subject, a URL), cut as the
   // sources are, in place of what the source had. How many; 0 with the reason

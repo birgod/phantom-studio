@@ -52,9 +52,9 @@ PhDetectFacesNode::~PhDetectFacesNode() = default;
     _impl->member = value;                                                     \
     notifyPropertyChanged(name);                                               \
   }
-PH_FACE_NODE_SETTING(float, getMinScore, setMinScore, minScore, "minScore")
-PH_FACE_NODE_SETTING(int, getMaxFaces, setMaxFaces, maxFaces, "maxFaces")
-PH_FACE_NODE_SETTING(int, getSmallestFace, setSmallestFace, smallestFace,
+PH_FACE_NODE_SETTING(float, minScore, setMinScore, minScore, "minScore")
+PH_FACE_NODE_SETTING(int, maxFaces, setMaxFaces, maxFaces, "maxFaces")
+PH_FACE_NODE_SETTING(int, smallestFace, setSmallestFace, smallestFace,
                      "smallestFace")
 #undef PH_FACE_NODE_SETTING
 
@@ -68,9 +68,9 @@ PH_FACE_NODE_SETTING(int, getSmallestFace, setSmallestFace, smallestFace,
     _impl->member = value;                                                     \
     notifyPropertyChanged(name);                                               \
   }
-PH_FACE_NODE_WAY(getDetector, setDetector, detector, "detector")
-PH_FACE_NODE_WAY(getLandmarks, setLandmarks, landmarks, "landmarks")
-PH_FACE_NODE_WAY(getRecogniser, setRecogniser, recogniser, "recogniser")
+PH_FACE_NODE_WAY(detector, setDetector, detector, "detector")
+PH_FACE_NODE_WAY(landmarks, setLandmarks, landmarks, "landmarks")
+PH_FACE_NODE_WAY(recogniser, setRecogniser, recogniser, "recogniser")
 #undef PH_FACE_NODE_WAY
 
 #define PH_FACE_NODE_MODEL(Getter, Setter, member, name)                       \
@@ -83,11 +83,11 @@ PH_FACE_NODE_WAY(getRecogniser, setRecogniser, recogniser, "recogniser")
     _impl->member = std::move(model);                                          \
     notifyPropertyChanged(name);                                               \
   }
-PH_FACE_NODE_MODEL(getDetectorModel, setDetectorModel, detectorModel,
+PH_FACE_NODE_MODEL(detectorModel, setDetectorModel, detectorModel,
                    "detectorModel")
-PH_FACE_NODE_MODEL(getLandmarkModel, setLandmarkModel, landmarkModel,
+PH_FACE_NODE_MODEL(landmarkModel, setLandmarkModel, landmarkModel,
                    "landmarkModel")
-PH_FACE_NODE_MODEL(getRecogniserModel, setRecogniserModel, recogniserModel,
+PH_FACE_NODE_MODEL(recogniserModel, setRecogniserModel, recogniserModel,
                    "recogniserModel")
 #undef PH_FACE_NODE_MODEL
 
@@ -116,7 +116,7 @@ bool PhDetectFacesNode::prepareJob() {
   if (!picture)
     return false;
   // A new picture, or the same one with the ways changed.
-  const uint64_t revision = getPropertyRevision();
+  const uint64_t revision = propertyRevision();
   if (picture.get() == _impl->lastPicture && revision == _impl->lastRevision)
     return false;
   _impl->lastPicture = picture.get();
@@ -229,29 +229,27 @@ PH_REGISTRATION {
               &PhDetectFacesNode::recogniserModelChoices)
       .meta(PhMeta::ReadOnly, true)
       .property(
-          "detector",
-          [](const PhDetectFacesNode &n) { return n.getDetector(); },
+          "detector", [](const PhDetectFacesNode &n) { return n.detector(); },
           [](PhDetectFacesNode &n, const std::string &v) { n.setDetector(v); })
       .meta(PhMeta::ProviderKind, "face")
       .meta("options_method", "detectorChoices")
       .meta(PhMeta::Description, "How faces are found (as a Face Tracker's).")
-      .property("detectorModel", &PhDetectFacesNode::getDetectorModel,
+      .property("detectorModel", &PhDetectFacesNode::detectorModel,
                 &PhDetectFacesNode::setDetectorModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "detectorModelChoices")
       .property(
-          "landmarks",
-          [](const PhDetectFacesNode &n) { return n.getLandmarks(); },
+          "landmarks", [](const PhDetectFacesNode &n) { return n.landmarks(); },
           [](PhDetectFacesNode &n, const std::string &v) { n.setLandmarks(v); })
       .meta(PhMeta::ProviderKind, "face")
       .meta("options_method", "landmarkChoices")
-      .property("landmarkModel", &PhDetectFacesNode::getLandmarkModel,
+      .property("landmarkModel", &PhDetectFacesNode::landmarkModel,
                 &PhDetectFacesNode::setLandmarkModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "landmarkModelChoices")
       .property(
           "recogniser",
-          [](const PhDetectFacesNode &n) { return n.getRecogniser(); },
+          [](const PhDetectFacesNode &n) { return n.recogniser(); },
           [](PhDetectFacesNode &n, const std::string &v) {
             n.setRecogniser(v);
           })
@@ -260,16 +258,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "With one, the largest face's descriptor comes out on "
             "`descriptor`.")
-      .property("recogniserModel", &PhDetectFacesNode::getRecogniserModel,
+      .property("recogniserModel", &PhDetectFacesNode::recogniserModel,
                 &PhDetectFacesNode::setRecogniserModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "recogniserModelChoices")
-      .property("minScore", &PhDetectFacesNode::getMinScore,
+      .property("minScore", &PhDetectFacesNode::minScore,
                 &PhDetectFacesNode::setMinScore)
-      .property("maxFaces", &PhDetectFacesNode::getMaxFaces,
+      .property("maxFaces", &PhDetectFacesNode::maxFaces,
                 &PhDetectFacesNode::setMaxFaces)
       .meta(PhMeta::Min, 0)
-      .property("smallestFace", &PhDetectFacesNode::getSmallestFace,
+      .property("smallestFace", &PhDetectFacesNode::smallestFace,
                 &PhDetectFacesNode::setSmallestFace)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,

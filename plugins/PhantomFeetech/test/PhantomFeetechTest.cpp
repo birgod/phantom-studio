@@ -331,7 +331,7 @@ TEST(PhFeetechBusResource,
   // Not renewed, it stops, says so, and the target still says what was asked.
   EXPECT_TRUE(eventually([&] { return goal() == 0; }));
   EXPECT_FLOAT_EQ(wheel->target(), 1.0f);
-  EXPECT_NE(device.getStatus().message.find("stopped, no command: 7"),
+  EXPECT_NE(device.status().message.find("stopped, no command: 7"),
             std::string::npos);
 
   // A new command takes up again.
@@ -379,14 +379,14 @@ TEST(PhFeetechGuard, RefusesWhatItCannotRead) {
 TEST(PhFeetechBusResource, OffersAnActuatorPerServoNamedAsListed) {
   VirtualBusResource device;
   device.setServos(kArmAndWheel);
-  const auto actuators = device.getActuators();
+  const auto actuators = device.actuators();
   ASSERT_EQ(actuators.size(), 3u);
   EXPECT_EQ(actuators[0]->name(), "shoulder");
   EXPECT_EQ(actuators[0]->type(), PhActuatorType::Position);
   EXPECT_EQ(actuators[2]->type(), PhActuatorType::Velocity);
   // A new calibration keeps the actuator, for whoever holds it.
   device.setServos("1 shoulder zero=2000\n2 elbow reverse\n7 wheel velocity\n");
-  EXPECT_EQ(device.getActuators()[0], actuators[0]);
+  EXPECT_EQ(device.actuators()[0], actuators[0]);
 }
 
 TEST(PhFeetechBusResource, ReadsWhereServosAreAndHoldsOnlyWhenTold) {
@@ -480,14 +480,14 @@ TEST(PhFeetechBusResource, SaysWhatIsMissingAndComesBackAfterAnUnplug) {
   device.setServos("1 shoulder\n2 elbow\n");
   device.enable();
   ASSERT_TRUE(eventually([&] {
-    return device.getStatus().message.find("not found: 2") != std::string::npos;
-  })) << device.getStatus().message;
+    return device.status().message.find("not found: 2") != std::string::npos;
+  })) << device.status().message;
 
   device.servos->setUnplugged(true);
   ASSERT_TRUE(eventually([&] { return !device.isStreaming(); }));
   device.servos->setUnplugged(false);
   ASSERT_TRUE(eventually([&] { return device.isStreaming(); }))
-      << device.getStatus().message;
+      << device.status().message;
   device.disable();
 }
 
@@ -549,11 +549,10 @@ TEST(PhFeetechBusResource, AFaultedServoIsNotCommandedUntilReset) {
   ASSERT_TRUE(eventually([&] { return goal(1) == 2048; }));
   device.servos->setFault(1, PhStsError::Load);
   ASSERT_TRUE(eventually([&] {
-    return device.getStatus().severity == PhSeverity::Error;
-  })) << device.getStatus().message;
-  EXPECT_EQ(device.getStatus().actions,
-            std::vector<std::string>{"resetFaults"});
-  EXPECT_NE(device.getFaults().find("1 knee: overload"), std::string::npos);
+    return device.status().severity == PhSeverity::Error;
+  })) << device.status().message;
+  EXPECT_EQ(device.status().actions, std::vector<std::string>{"resetFaults"});
+  EXPECT_NE(device.faults().find("1 knee: overload"), std::string::npos);
 
   // Commanded on, it is not sent the goal, and its fault stays.
   knee->command(kPi / 2);
@@ -577,7 +576,7 @@ TEST(PhFeetechBusResource, AFaultedServoIsNotCommandedUntilReset) {
   EXPECT_TRUE(device.resetFaults());
   knee->command(kPi / 2);
   ASSERT_TRUE(eventually([&] { return goal(1) == 3072; }));
-  EXPECT_TRUE(eventually([&] { return device.getFaults().empty(); }));
+  EXPECT_TRUE(eventually([&] { return device.faults().empty(); }));
   EXPECT_EQ(device.servos->fault(1), 0) << "the goal cleared it";
   device.disable();
 }
@@ -669,8 +668,8 @@ TEST(PhFeetechHardware, WheelsTurnAtTheCommandedSpeedAndStop) {
                    "9 base_right_wheel velocity\n");
   device.enable();
   ASSERT_TRUE(eventually([&] { return device.isStreaming(); }))
-      << device.getStatus().message;
-  const auto wheels = device.getActuators();
+      << device.status().message;
+  const auto wheels = device.actuators();
   ASSERT_EQ(wheels.size(), 3u);
 
   const auto turnAt = [&](float speed) {
@@ -685,7 +684,7 @@ TEST(PhFeetechHardware, WheelsTurnAtTheCommandedSpeedAndStop) {
       EXPECT_NEAR(wheel->feedback(), speed, 0.2f + std::abs(speed) * 0.2f)
           << wheel->name();
     }
-    std::printf("\n  %s\n", device.getStatus().message.c_str());
+    std::printf("\n  %s\n", device.status().message.c_str());
   };
   turnAt(1.0f);
   turnAt(-1.0f);
@@ -715,8 +714,9 @@ TEST(PhFeetechBusResource, CaptureZeroCentresTheServosWhereTheyAre) {
       device.servos->reg16(1, PhStsRegister::PresentPosition);
   device.servos->setLateOffsetAnswers(true);
   ASSERT_TRUE(device.captureZero());
-  EXPECT_EQ(device.getServos(), "1 shoulder zero=2048  # arm\n2 elbow "
-                                "zero=2048\n7 wheel velocity\n");
+  EXPECT_EQ(device.PhFeetechBusResource::servos(),
+            "1 shoulder zero=2048  # arm\n2 elbow "
+            "zero=2048\n7 wheel velocity\n");
   // The servos read the middle there, written locked, and went limp.
   for (const uint8_t id : {1, 2}) {
     EXPECT_EQ(device.servos->reg16(id, PhStsRegister::PresentPosition), 2048)

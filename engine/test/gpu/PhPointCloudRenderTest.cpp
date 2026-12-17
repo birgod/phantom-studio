@@ -25,11 +25,11 @@ class PhPointCloudRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -47,8 +47,7 @@ addCloud(PhScene3d &scene, const std::vector<PhPointCloud::Point> &points) {
   PhPointCloud cloud;
   cloud.setPoints(points);
   resource->setPointCloud(std::move(cloud));
-  auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Cloud"));
+  auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Cloud"));
   auto renderer = std::make_shared<PhPointCloudRendererComponent3d>();
   renderer->setPointCloud(resource);
   renderer->setColorMode(PhPointCloudColorMode::Constant);

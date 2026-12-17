@@ -72,21 +72,21 @@ void PhAjaInputResource::setDeviceReference(const std::string &reference) {
   if (_impl->deviceReference == reference)
     return;
   _impl->deviceReference = reference;
-  if (!optionListContains(getInputSourceOptions(), _impl->inputSource))
+  if (!optionListContains(inputSourceOptions(), _impl->inputSource))
     _impl->inputSource = "Auto";
-  if (!optionListContains(getVideoFormatOptions(), _impl->videoFormat))
+  if (!optionListContains(videoFormatOptions(), _impl->videoFormat))
     _impl->videoFormat = "Auto";
-  if (!optionListContains(getPixelFormatOptions(), _impl->pixelFormat))
+  if (!optionListContains(pixelFormatOptions(), _impl->pixelFormat))
     _impl->pixelFormat = "Auto";
   _impl->reconnect();
   notifyPropertyChanged();
 }
 
-std::string PhAjaInputResource::getDeviceReference() const {
+std::string PhAjaInputResource::deviceReference() const {
   return _impl->deviceReference;
 }
 
-std::string PhAjaInputResource::getDeviceListStr() const {
+std::string PhAjaInputResource::deviceListStr() const {
   std::string list;
   for (const auto &device : phAjaInputDevices()) {
     if (!list.empty())
@@ -105,24 +105,24 @@ void PhAjaInputResource::setChannel(int channel) {
   notifyPropertyChanged();
 }
 
-int PhAjaInputResource::getChannel() const { return _impl->channel; }
+int PhAjaInputResource::channel() const { return _impl->channel; }
 
 void PhAjaInputResource::setInputSource(const std::string &source) {
   const std::string value = source.empty() ? "Auto" : source;
   if (_impl->inputSource == value)
     return;
   _impl->inputSource = value;
-  if (!optionListContains(getPixelFormatOptions(), _impl->pixelFormat))
+  if (!optionListContains(pixelFormatOptions(), _impl->pixelFormat))
     _impl->pixelFormat = "Auto";
   _impl->reconnect();
   notifyPropertyChanged();
 }
 
-std::string PhAjaInputResource::getInputSource() const {
+std::string PhAjaInputResource::inputSource() const {
   return _impl->inputSource;
 }
 
-std::string PhAjaInputResource::getInputSourceOptions() const {
+std::string PhAjaInputResource::inputSourceOptions() const {
   return phAjaInputSourceOptions(_impl->deviceReference);
 }
 
@@ -135,11 +135,11 @@ void PhAjaInputResource::setVideoFormat(const std::string &format) {
   notifyPropertyChanged("videoFormat");
 }
 
-std::string PhAjaInputResource::getVideoFormat() const {
+std::string PhAjaInputResource::videoFormat() const {
   return _impl->videoFormat;
 }
 
-std::string PhAjaInputResource::getVideoFormatOptions() const {
+std::string PhAjaInputResource::videoFormatOptions() const {
   return phAjaInputVideoFormatOptions(_impl->deviceReference);
 }
 
@@ -152,11 +152,11 @@ void PhAjaInputResource::setPixelFormat(const std::string &format) {
   notifyPropertyChanged("pixelFormat");
 }
 
-std::string PhAjaInputResource::getPixelFormat() const {
+std::string PhAjaInputResource::pixelFormat() const {
   return _impl->pixelFormat;
 }
 
-std::string PhAjaInputResource::getPixelFormatOptions() const {
+std::string PhAjaInputResource::pixelFormatOptions() const {
   return phAjaInputPixelFormatOptions(_impl->deviceReference,
                                       _impl->inputSource, _impl->channel);
 }
@@ -165,7 +165,7 @@ bool PhAjaInputResource::isCapturing() const {
   return _impl->capture && _impl->capture->isOpen();
 }
 
-std::string PhAjaInputResource::getSignal() const {
+std::string PhAjaInputResource::signal() const {
   return _impl->capture ? _impl->capture->describeSignal() : std::string();
 }
 
@@ -207,33 +207,30 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#d52b1e")
-      .method("getDeviceListStr", &PhAjaInputResource::getDeviceListStr)
-      .method("getInputSourceOptions",
-              &PhAjaInputResource::getInputSourceOptions)
-      .method("getVideoFormatOptions",
-              &PhAjaInputResource::getVideoFormatOptions)
-      .method("getPixelFormatOptions",
-              &PhAjaInputResource::getPixelFormatOptions)
-      .property("deviceReference", &PhAjaInputResource::getDeviceReference,
+      .method("deviceListStr", &PhAjaInputResource::deviceListStr)
+      .method("inputSourceOptions", &PhAjaInputResource::inputSourceOptions)
+      .method("videoFormatOptions", &PhAjaInputResource::videoFormatOptions)
+      .method("pixelFormatOptions", &PhAjaInputResource::pixelFormatOptions)
+      .property("deviceReference", &PhAjaInputResource::deviceReference,
                 &PhAjaInputResource::setDeviceReference)
-      .meta("options_method", "getDeviceListStr")
-      .property("inputSource", &PhAjaInputResource::getInputSource,
+      .meta("options_method", "deviceListStr")
+      .property("inputSource", &PhAjaInputResource::inputSource,
                 &PhAjaInputResource::setInputSource)
-      .meta("options_method", "getInputSourceOptions")
+      .meta("options_method", "inputSourceOptions")
       .meta(PhMeta::Description,
             "Physical SDI or HDMI connector on the selected device.")
-      .property("videoFormat", &PhAjaInputResource::getVideoFormat,
+      .property("videoFormat", &PhAjaInputResource::videoFormat,
                 &PhAjaInputResource::setVideoFormat)
-      .meta("options_method", "getVideoFormatOptions")
+      .meta("options_method", "videoFormatOptions")
       .meta(PhMeta::Description,
             "Expected input signal mode. Auto follows the format detected on "
             "the selected connector.")
-      .property("pixelFormat", &PhAjaInputResource::getPixelFormat,
+      .property("pixelFormat", &PhAjaInputResource::pixelFormat,
                 &PhAjaInputResource::setPixelFormat)
-      .meta("options_method", "getPixelFormatOptions")
+      .meta("options_method", "pixelFormatOptions")
       .meta(PhMeta::Description,
             "Frame-buffer pixel format used for capture and host transfer.")
-      .property("channel", &PhAjaInputResource::getChannel,
+      .property("channel", &PhAjaInputResource::channel,
                 &PhAjaInputResource::setChannel)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true)

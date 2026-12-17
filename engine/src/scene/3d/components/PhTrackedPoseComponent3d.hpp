@@ -31,22 +31,22 @@ public:
   PhTrackedPoseComponent3d &
   operator=(const PhTrackedPoseComponent3d &) = delete;
 
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
   // The device's Pose sensor. Empty: its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
   // How far behind now to read the tracker, in seconds. 0 is the newest sample
   // as it stands; more than a sample's time reads between samples, smoothly. In
-  // a scene with a plate (PhScene3d::getPlate) it is behind that frame's time
+  // a scene with a plate (PhScene3d::plate) it is behind that frame's time
   // instead: how much sooner the tracker hears of a moment than the picture of
   // it arrives.
-  double getDelay() const;
+  double delay() const;
   void setDelay(double seconds);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   bool hasLiveContent() const override;
   void onUpdateContent() override;

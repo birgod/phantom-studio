@@ -219,11 +219,10 @@ size_t knownOf(const PhProjectionSamples &samples) {
 }
 
 const PhMesh3d::Vertex *verticesOf(const PhMesh3d &mesh) {
-  return reinterpret_cast<const PhMesh3d::Vertex *>(
-      mesh.getVertexData().data());
+  return reinterpret_cast<const PhMesh3d::Vertex *>(mesh.vertexData().data());
 }
 const uint32_t *indicesOf(const PhMesh3d &mesh) {
-  return reinterpret_cast<const uint32_t *>(mesh.getIndexData().data());
+  return reinterpret_cast<const uint32_t *>(mesh.indexData().data());
 }
 
 // A mesh vertex back in the camera's optical frame.
@@ -242,14 +241,14 @@ MeshCheck check(const PhMesh3d &mesh, const Room &room) {
   MeshCheck result;
   const auto *vertices = verticesOf(mesh);
   const auto *indices = indicesOf(mesh);
-  for (uint32_t i = 0; i < mesh.getVertexCount(); ++i) {
+  for (uint32_t i = 0; i < mesh.vertexCount(); ++i) {
     const Vec3 p = opticalOf(vertices[i]);
     result.worstVertex = std::max(result.worstVertex, room.offFaces(p));
     const Vec3 toCamera = -toVec(vertices[i].position);
     if (toVec(vertices[i].normal).dot(toCamera) <= 0.0)
       ++result.facingAway;
   }
-  for (uint32_t i = 0; i + 2 < mesh.getIndexCount(); i += 3) {
+  for (uint32_t i = 0; i + 2 < mesh.indexCount(); i += 3) {
     const auto &a = vertices[indices[i]];
     const auto &b = vertices[indices[i + 1]];
     const auto &c = vertices[indices[i + 2]];
@@ -412,11 +411,11 @@ TEST(PhScanReconstruction, TheRoomComesBackAsItWas) {
   EXPECT_EQ(result.facingAway, 0u);
   EXPECT_EQ(result.windingAgainst, 0u);
   // Nearly every node is joined to something.
-  EXPECT_GT(mesh->getVertexCount(), surface.triangulated * 95 / 100);
+  EXPECT_GT(mesh->vertexCount(), surface.triangulated * 95 / 100);
 
   // The texture is the camera's picture.
   const auto *vertices = verticesOf(*mesh);
-  for (uint32_t i = 0; i < mesh->getVertexCount(); i += 97) {
+  for (uint32_t i = 0; i < mesh->vertexCount(); i += 97) {
     const PhVector2f seen = camera.project(
         PhVector3f(vertices[i].position.x(), -vertices[i].position.y(),
                    vertices[i].position.z()));
@@ -460,7 +459,7 @@ TEST(PhScanReconstruction, WhatIsReadWrongIsLeftOutAndGrainIsSmall) {
   ASSERT_TRUE(mesh);
   const auto *vertices = verticesOf(*mesh);
   std::vector<double> off;
-  for (uint32_t i = 0; i < mesh->getVertexCount(); ++i)
+  for (uint32_t i = 0; i < mesh->vertexCount(); ++i)
     off.push_back(room.offFaces(opticalOf(vertices[i])));
   std::sort(off.begin(), off.end());
   // A tenth of a pixel of grain is a fraction of a millimetre, three metres
@@ -498,7 +497,7 @@ TEST(PhScanSurfaceResource, KeepsWhatItWasBuiltFromAndBuildsAgainWhenOpened) {
 
   PhScanSurfaceResource built;
   EXPECT_FALSE(built.build()); // nothing to build from
-  EXPECT_FALSE(built.getStatus().message.empty());
+  EXPECT_FALSE(built.status().message.empty());
   built.setSamples(scanOf(room, camera, projector, pose));
   built.setCameraLens(camera);
   built.setProjectorLens(projector);
@@ -508,24 +507,24 @@ TEST(PhScanSurfaceResource, KeepsWhatItWasBuiltFromAndBuildsAgainWhenOpened) {
       values[static_cast<size_t>(r * 4 + c)] = pose(r, c);
   built.setProjectorFromCamera(values);
   built.load();
-  const uint32_t triangles = built.getMesh()->getIndexCount() / 3;
-  ASSERT_GT(triangles, 10000u) << built.getStatus().message;
+  const uint32_t triangles = built.mesh()->indexCount() / 3;
+  ASSERT_GT(triangles, 10000u) << built.status().message;
 
   PhScanSurfaceResource opened;
   PhReflectionArchive::load(
-      &opened, opened.getTypeInfo(),
-      PhReflectionArchive::save(&built, built.getTypeInfo()));
+      &opened, opened.typeInfo(),
+      PhReflectionArchive::save(&built, built.typeInfo()));
   opened.load();
-  EXPECT_EQ(opened.getMesh()->getIndexCount() / 3, triangles);
-  EXPECT_EQ(opened.getProjectorFromCamera(), values);
-  EXPECT_EQ(opened.getCameraLens(), camera);
+  EXPECT_EQ(opened.mesh()->indexCount() / 3, triangles);
+  EXPECT_EQ(opened.projectorFromCamera(), values);
+  EXPECT_EQ(opened.cameraLens(), camera);
 
   // Joining only what is no further apart than on a face square to the camera
   // loses the floor, which the camera sees at a slant; it builds again at once.
   opened.setEdgeLimit(1.0f);
-  EXPECT_LT(opened.getMesh()->getIndexCount() / 3, triangles * 9 / 10);
+  EXPECT_LT(opened.mesh()->indexCount() / 3, triangles * 9 / 10);
   opened.setEdgeLimit(8.0f);
-  EXPECT_EQ(opened.getMesh()->getIndexCount() / 3, triangles);
+  EXPECT_EQ(opened.mesh()->indexCount() / 3, triangles);
 }
 
 TEST(PhTwoView, AKnownLensIsPlacedByTheScanAlone) {
@@ -679,27 +678,26 @@ TEST(PhScanSurfaceResource, ARoomComesBackFromOneScanAndATapeMeasure) {
 
   // Without the distance it says what is missing.
   EXPECT_FALSE(calibrator->solveFromScan());
-  EXPECT_NE(calibrator->getStatus().message.find("Baseline"), std::string::npos)
-      << calibrator->getStatus().message;
+  EXPECT_NE(calibrator->status().message.find("Baseline"), std::string::npos)
+      << calibrator->status().message;
   calibrator->setBaseline(static_cast<float>(baselineOf(truth)));
   calibrator->setLensShift(PhVector2f(0.0f, 0.0f)); // across: none
-  ASSERT_TRUE(calibrator->solveFromScan()) << calibrator->getStatus().message;
+  ASSERT_TRUE(calibrator->solveFromScan()) << calibrator->status().message;
   ASSERT_TRUE(calibrator->hasSolution());
-  EXPECT_NEAR(calibrator->getIntrinsics().fx, projector.fx,
-              0.005f * projector.fx);
-  EXPECT_NEAR(calibrator->getIntrinsics().cy, projector.cy, 8.0f);
-  EXPECT_LT(distanceBetween(calibrator->getOpticalFromCamera(), truth), 0.005);
+  EXPECT_NEAR(calibrator->intrinsics().fx, projector.fx, 0.005f * projector.fx);
+  EXPECT_NEAR(calibrator->intrinsics().cy, projector.cy, 8.0f);
+  EXPECT_LT(distanceBetween(calibrator->opticalFromCamera(), truth), 0.005);
 
   PhScanSurfaceResource surface;
   surface.setStructuredLight(PhRef<PhStructuredLightResource>(scanner));
   surface.setProjectorCalibrator(
       PhRef<PhProjectorCalibratorResource>(calibrator));
-  ASSERT_TRUE(surface.build()) << surface.getStatus().message;
-  const MeshCheck result = check(*surface.getMesh(), room);
+  ASSERT_TRUE(surface.build()) << surface.status().message;
+  const MeshCheck result = check(*surface.mesh(), room);
   EXPECT_LT(result.worstVertex, 0.004);
   EXPECT_LT(result.worstCentroid, 0.02);
   EXPECT_EQ(result.facingAway, 0u);
-  EXPECT_GT(surface.getMesh()->getIndexCount() / 3, 10000u);
+  EXPECT_GT(surface.mesh()->indexCount() / 3, 10000u);
 }
 
 TEST(PhCrossScans, FindsWhereTheOtherCameraSawEachPlace) {
@@ -771,43 +769,43 @@ TEST(PhCameraPairCalibrator, RelatesTwoCamerasThatWatchedOneScan) {
 
   // The scan has nothing from a second camera yet.
   EXPECT_FALSE(pair->solve());
-  EXPECT_NE(pair->getStatus().message.find("Other Cameras"), std::string::npos)
-      << pair->getStatus().message;
+  EXPECT_NE(pair->status().message.find("Other Cameras"), std::string::npos)
+      << pair->status().message;
   scanner->setOtherSamples({otherScanOf(room)});
-  ASSERT_TRUE(pair->solve()) << pair->getStatus().message;
-  EXPECT_LT(turnBetween(pair->getSecondFromFirst(), truth),
+  ASSERT_TRUE(pair->solve()) << pair->status().message;
+  EXPECT_LT(turnBetween(pair->secondFromFirst(), truth),
             0.02 * std::numbers::pi / 180.0);
-  EXPECT_LT(distanceBetween(pair->getSecondFromFirst(), truth), 0.002);
+  EXPECT_LT(distanceBetween(pair->secondFromFirst(), truth), 0.002);
 
   PhScanSurfaceResource surface;
   surface.setCameraPair(PhRef<PhCameraPairCalibratorResource>(pair));
-  ASSERT_TRUE(surface.build()) << surface.getStatus().message;
-  const MeshCheck result = check(*surface.getMesh(), room);
+  ASSERT_TRUE(surface.build()) << surface.status().message;
+  const MeshCheck result = check(*surface.mesh(), room);
   EXPECT_LT(result.worstVertex, 0.002);
   EXPECT_LT(result.worstCentroid, 0.02);
   EXPECT_EQ(result.facingAway, 0u);
-  EXPECT_GT(surface.getMesh()->getIndexCount() / 3, 5000u);
+  EXPECT_GT(surface.mesh()->indexCount() / 3, 5000u);
 
   // In a scene: the first camera somewhere, turned; the second goes where it
   // stands from it.
   PhScene3d scene;
-  PhNode3d *firstNode = scene.getRootNode()->createChild("First");
+  PhNode3d *firstNode = scene.rootNode()->createChild("First");
   firstNode->transform().setPosition(PhVector3f(1.0f, 1.5f, -2.0f));
   firstNode->transform().setRotation(PhQuaternionf(
       Eigen::Quaternionf(Eigen::AngleAxisf(0.4f, Eigen::Vector3f::UnitY()))));
   auto firstCamera = std::make_shared<PhCameraComponent3d>();
   firstNode->addComponent(firstCamera);
-  firstLens->setAppliedTo(firstCamera->getId());
-  PhNode3d *secondNode = scene.getRootNode()->createChild("Second");
+  firstLens->setAppliedTo(firstCamera->id());
+  PhNode3d *secondNode = scene.rootNode()->createChild("Second");
   auto secondCamera = std::make_shared<PhCameraComponent3d>();
   secondNode->addComponent(secondCamera);
-  secondLens->setAppliedTo(secondCamera->getId());
+  secondLens->setAppliedTo(secondCamera->id());
 
   PhPlaceCameraFromPairCommand placing(pair.get(), secondCamera.get());
   placing.execute();
   const PhMatrix4f wanted =
-      phCameraWorldFromPose(truth, firstCamera->getEyeMatrix());
-  const Eigen::Matrix4f placed = secondCamera->getEyeMatrix().toEigen();
+      phCameraWorldFromPose(truth, firstCamera->eyeMatrix());
+  const Eigen::Matrix4f placed = secondCamera->eyeMatrix().toEigen();
   EXPECT_LT(
       (placed.topRightCorner<3, 1>() - wanted.toEigen().topRightCorner<3, 1>())
           .norm(),

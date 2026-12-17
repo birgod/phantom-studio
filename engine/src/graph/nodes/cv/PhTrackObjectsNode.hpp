@@ -27,13 +27,13 @@ public:
   PhTrackObjectsNode();
   ~PhTrackObjectsNode() override;
 
-  float getTrackDistance() const;
+  float trackDistance() const;
   void setTrackDistance(float distance);
-  float getAppearTime() const;
+  float appearTime() const;
   void setAppearTime(float seconds);
-  float getLostTime() const;
+  float lostTime() const;
   void setLostTime(float seconds);
-  float getStopSpeed() const;
+  float stopSpeed() const;
   void setStopSpeed(float speed);
 
   void process() override;

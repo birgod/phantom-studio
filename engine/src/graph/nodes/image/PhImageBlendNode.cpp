@@ -37,8 +37,8 @@ void PhImageBlendNode::setOpacity(float opacity) {
 }
 
 void PhImageBlendNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   std::shared_ptr<PhImage> base =
       ins.size() > 0 ? ins[0]->value().getAs<PhImage>() : nullptr;
   std::shared_ptr<PhImage> over =

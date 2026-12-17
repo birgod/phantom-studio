@@ -38,24 +38,24 @@ public:
   ~PhSerialValuesResource() override;
 
   // COM3, /dev/ttyACM0.
-  std::string getPort() const;
+  std::string port() const;
   void setPort(const std::string &port);
 
-  int getBaud() const;
+  int baud() const;
   void setBaud(int baud);
 
   // Comma separated, one per value in the line's order; a value with no name
   // is "value<i>".
-  std::string getNames() const;
+  std::string names() const;
   void setNames(const std::string &names);
 
   // Comma separated, one per value; a missing one is 1.
-  std::string getScales() const;
+  std::string scales() const;
   void setScales(const std::string &scales);
 
   // Comma separated, one per value, in the line's own units; a missing one
   // is 0.
-  std::string getZeros() const;
+  std::string zeros() const;
   void setZeros(const std::string &zeros);
 
   // The latest numbers become the zeros. False before the first line.

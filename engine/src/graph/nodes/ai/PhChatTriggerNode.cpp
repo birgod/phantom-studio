@@ -258,7 +258,7 @@ void PhChatTriggerNode::process() {
            std::move(taken.reply)});
     }
   if (const auto resource = _impl->page.shared()) {
-    const PhDiagnostic status = resource->getStatus();
+    const PhDiagnostic status = resource->status();
     _impl->error =
         status.severity == PhSeverity::Error ? status.message : std::string();
   }

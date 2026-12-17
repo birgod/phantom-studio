@@ -24,13 +24,13 @@ public:
   PhConstantInfo(PhConstantInfo &&) noexcept;
   PhConstantInfo &operator=(PhConstantInfo &&) noexcept;
 
-  const std::string &getName() const;
+  const std::string &name() const;
   void setName(std::string name);
 
-  const PhVariant &getValue() const;
+  const PhVariant &value() const;
   void setValue(PhVariant value);
 
-  PhTypeInfo *getType() const;
+  PhTypeInfo *type() const;
   void setType(PhTypeInfo *type);
 
 private:

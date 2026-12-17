@@ -239,7 +239,7 @@ void PhWebCamera::setDeviceName(const std::string &name) {
     open();
 }
 
-std::string PhWebCamera::getDeviceName() const { return _impl->deviceName; }
+std::string PhWebCamera::deviceName() const { return _impl->deviceName; }
 
 void PhWebCamera::setFormatKey(const std::string &key) {
   const bool restart = isCapturing();
@@ -253,7 +253,7 @@ void PhWebCamera::setFormatKey(const std::string &key) {
     open();
 }
 
-std::string PhWebCamera::getFormatKey() const { return _impl->formatKey; }
+std::string PhWebCamera::formatKey() const { return _impl->formatKey; }
 
 std::string PhWebCamera::listDevices() {
   int count = 0;
@@ -449,7 +449,7 @@ void PhWebCamera::captureLoop(std::stop_token stopToken) {
     if (now - checked >= kCheckListed) {
       checked = now;
       if (!isListed(_impl->cameraId)) {
-        PH_LOG_WARN("PhWebCamera: '{}' was unplugged", getDeviceName());
+        PH_LOG_WARN("PhWebCamera: '{}' was unplugged", deviceName());
         closeDevice("unplugged");
         continue;
       }
@@ -466,8 +466,7 @@ void PhWebCamera::captureLoop(std::stop_token stopToken) {
     if (permission == SDL_CAMERA_PERMISSION_STATE_PENDING)
       heard = now;
     if (now - heard > kSilence) {
-      PH_LOG_WARN("PhWebCamera: '{}' stopped sending pictures",
-                  getDeviceName());
+      PH_LOG_WARN("PhWebCamera: '{}' stopped sending pictures", deviceName());
       closeDevice("no pictures");
       continue;
     }

@@ -31,17 +31,17 @@ void PhFitWarpToScanCommand::execute() {
   if (!warpComponent || !scanner)
     return;
   if (!_set) {
-    const PhProjectionSamples samples = scanner->getSamples();
-    PhWarp2d warp = warpComponent->getWarp();
+    const PhProjectionSamples samples = scanner->samples();
+    PhWarp2d warp = warpComponent->warp();
     const bool plain = warp.gridCols() <= 2 && warp.gridRows() <= 2;
     const int columns = plain ? kColumns : warp.gridCols();
     const int rows = plain ? kRows : warp.gridRows();
-    const bool onModel = scanner->getWarpFit() == PhWarpScanFit::ModelUv;
+    const bool onModel = scanner->warpFit() == PhWarpScanFit::ModelUv;
     std::vector<PhVector2f> grid =
-        onModel ? phFitGridToSurface(scanner->getSurfacePoints(), samples,
-                                     columns, rows)
-                : phFitGridToProjection(samples, scanner->getWarpRegion(),
-                                        columns, rows);
+        onModel ? phFitGridToSurface(scanner->surfacePoints(), samples, columns,
+                                     rows)
+                : phFitGridToProjection(samples, scanner->warpRegion(), columns,
+                                        rows);
     if (grid.empty()) {
       PH_LOG_WARN(
           "Fit Warp To Scan: {}.",
@@ -49,7 +49,7 @@ void PhFitWarpToScanCommand::execute() {
                   : "the scan has nothing to fit to");
       return;
     }
-    if (const PhLayer *node = warpComponent->getLayer()) {
+    if (const PhLayer *node = warpComponent->layer()) {
       const PhVector2f &size = node->size();
       if (std::abs(size.x() - samples.pictureWidth) > 1.0f ||
           std::abs(size.y() - samples.pictureHeight) > 1.0f)
@@ -66,8 +66,8 @@ void PhFitWarpToScanCommand::execute() {
         warpComponent, "warp", PhVariant(std::make_shared<PhWarp2d>(warp)));
   }
   _set->execute();
-  _previousTarget = scanner->getAppliedTo();
-  scanner->setAppliedTo(warpComponent->getId());
+  _previousTarget = scanner->appliedTo();
+  scanner->setAppliedTo(warpComponent->id());
 }
 
 void PhFitWarpToScanCommand::undo() {

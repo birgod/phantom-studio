@@ -166,7 +166,7 @@ protected:
   int edits = 0;
 
   void SetUp() override {
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     if (!engine.findSubsystem<PhAiServer>())
       engine.registerSubsystem(std::make_unique<PhAiServer>());
     if (!engine.findSubsystem<PhMcpServer>()) {
@@ -187,7 +187,7 @@ protected:
 
   void TearDown() override {
     scene.stop();
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     engine.getSubsystem<PhMcpServer>().catalog().remove("mock_edit");
     PhTestProviders::server().remove(PhAiProvider::kKind,
                                      provider->providerName);
@@ -208,7 +208,7 @@ protected:
   void startGraph() {
     scene.start();
     for (auto *node : nodes)
-      for (const auto *port : node->getOutputs())
+      for (const auto *port : node->outputs())
         baseline[port] = port->revision();
   }
 

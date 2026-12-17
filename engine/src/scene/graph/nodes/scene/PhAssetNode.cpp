@@ -28,10 +28,10 @@ void PhAssetNode::setAsset(PhRef<PhResource> asset) {
 }
 
 void PhAssetNode::process() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty())
     outs.front()->setValue(
-        PhVariant(_impl->asset ? _impl->asset->getId() : std::string()));
+        PhVariant(_impl->asset ? _impl->asset->id() : std::string()));
 }
 
 PH_REGISTRATION {

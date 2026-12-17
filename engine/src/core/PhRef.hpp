@@ -49,7 +49,7 @@ template <typename> struct PhRefObject {
 struct PhObjectCell {
   // Where the object is now: moved along with it, null once it is gone.
   std::atomic<PhObject *> where{nullptr};
-  // Whose thread it is touched on (PhObject::getAffinity): the scene it belongs
+  // Whose thread it is touched on (PhObject::affinity): the scene it belongs
   // to, or null.
   std::atomic<const void *> affinity{nullptr};
 };
@@ -98,7 +98,7 @@ public:
       const typename PhRefObject<T>::type *base = object;
       // A moved-from object has neither a place nor an id.
       if ((_cell = base->_selfCell()))
-        _id = base->getId();
+        _id = base->id();
     }
     return *this;
   }
@@ -131,10 +131,10 @@ public:
   // only watches.
   std::shared_ptr<T> shared() const { return _held; }
   // The id it was given, also once a watched object is gone.
-  const std::string &getId() const { return _id; }
+  const std::string &id() const { return _id; }
   // Whose thread the object is touched on, read without touching it: what
   // lets a call be sent there while the object may be going on that thread.
-  const void *getAffinity() const {
+  const void *affinity() const {
     return _cell ? _cell->affinity.load(std::memory_order_acquire) : nullptr;
   }
 

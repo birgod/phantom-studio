@@ -108,7 +108,7 @@ std::shared_ptr<PhResource> model(const char *file) {
 } // namespace
 
 TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhProviderServer>())
     engine.registerSubsystem(std::make_unique<PhProviderServer>());
   const fs::path bundle = bundleAlone();
@@ -147,13 +147,13 @@ TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
         });
       };
       camera->show(tom);
-      ASSERT_TRUE(seen("")) << tracker.getStatus().message;
+      ASSERT_TRUE(seen("")) << tracker.status().message;
       const PhFace face = faces->latest()->faces[0];
       EXPECT_EQ(face.layout, PhFaceLandmarks::Ibug68);
       EXPECT_TRUE(face.hasHead);
       EXPECT_FALSE(face.expressions.empty());
-      ASSERT_TRUE(tracker.enrollAs("Tom")) << tracker.getStatus().message;
-      EXPECT_TRUE(seen("Tom")) << tracker.getStatus().message;
+      ASSERT_TRUE(tracker.enrollAs("Tom")) << tracker.status().message;
+      EXPECT_TRUE(seen("Tom")) << tracker.status().message;
 
       // Tom in a mirror, as somebody new (another place in the picture):
       // still Tom.
@@ -163,7 +163,7 @@ TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
         const auto frame = faces->latest();
         return frame && frame->faces.size() == 1 &&
                frame->faces[0].id != face.id && frame->faces[0].person == "Tom";
-      })) << tracker.getStatus().message;
+      })) << tracker.status().message;
 
       // Somebody else is nobody it knows.
       camera->show(picture("bald_guys.jpg"));
@@ -171,7 +171,7 @@ TEST(PhDlibBundle, ATrackerKnowsSomeoneByDlibsWays) {
         const auto frame = faces->latest();
         return frame && frame->faces.size() == 1 &&
                frame->faces[0].id != face.id && frame->faces[0].person.empty();
-      })) << tracker.getStatus().message;
+      })) << tracker.status().message;
       tracker.disable();
     }
     // The models are the module's types: they go before it does.

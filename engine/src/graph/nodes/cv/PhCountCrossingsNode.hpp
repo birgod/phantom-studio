@@ -44,25 +44,25 @@ public:
   PhCountCrossingsNode();
   ~PhCountCrossingsNode() override;
 
-  PhVector2f getLineStart() const;
+  PhVector2f lineStart() const;
   void setLineStart(const PhVector2f &point);
-  PhVector2f getLineEnd() const;
+  PhVector2f lineEnd() const;
   void setLineEnd(const PhVector2f &point);
-  float getAnchor() const;
+  float anchor() const;
   void setAnchor(float anchor);
-  float getMargin() const;
+  float margin() const;
   void setMargin(float pixels);
-  int getMinHits() const;
+  int minHits() const;
   void setMinHits(int hits);
-  float getMinShare() const;
+  float minShare() const;
   void setMinShare(float share);
   // Groups of class names that count, comma-separated, the classes of a group
   // joined by '/'; empty counts all.
-  const std::string &getClasses() const;
+  const std::string &classes() const;
   void setClasses(const std::string &classes);
-  const std::string &getForwardName() const;
+  const std::string &forwardName() const;
   void setForwardName(const std::string &name);
-  const std::string &getBackwardName() const;
+  const std::string &backwardName() const;
   void setBackwardName(const std::string &name);
 
   int forwardCount() const;

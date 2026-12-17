@@ -33,7 +33,7 @@ public:
   // The providers are the provider server's (PhProviderServer, kind "ai"):
   // plugins add them there, and these read them.
   std::shared_ptr<PhAiProvider> getProvider(const std::string &name) const;
-  std::vector<std::string> getProviderNames() const;
+  std::vector<std::string> providerNames() const;
 
   // A provider's models as far as they are known. Answering can mean asking a
   // CLI and waiting seconds, so a provider is asked once, on a thread of its

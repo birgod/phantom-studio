@@ -70,7 +70,7 @@ std::string extensionOf(const fs::path &path) {
 
 std::string typeNameOf(const std::type_info &type) {
   const PhTypeInfo *info = PhTypeRegistry::getType(&type);
-  return info ? info->getName() : std::string{};
+  return info ? info->name() : std::string{};
 }
 
 PhPropertyInfo *propertyInChain(PhTypeInfo *type, std::string_view name) {
@@ -223,8 +223,7 @@ struct Planner {
   }
 
   void script(const fs::path &path) {
-    auto *scripting =
-        PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
     if (!scripting)
       return;
     const std::string language =
@@ -362,7 +361,7 @@ struct Planner {
     if (hasMovies) {
       PhTypeInfo *base = PhTypeRegistry::getTypeByName("VideoCodecInterface");
       for (PhTypeInfo *codec : PhTypeRegistry::getAllDerivedTypes(base))
-        if (const std::string owner = plugins.pluginForType(codec->getName());
+        if (const std::string owner = plugins.pluginForType(codec->name());
             !owner.empty() &&
             std::ranges::find(report.leftOut, owner) != report.leftOut.end())
           report.warnings.push_back(std::format(
@@ -378,9 +377,9 @@ struct Planner {
 };
 
 PhExportReport plan() {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   // A project is open only in a started engine, so its servers are all there.
-  const PhProject *project = engine.getProject();
+  const PhProject *project = engine.project();
   if (!project) {
     PhExportReport empty;
     empty.errors.push_back("No project is open");
@@ -388,15 +387,15 @@ PhExportReport plan() {
   }
 
   Planner planner{.plugins = engine.getSubsystem<PhPluginServer>(),
-                  .root = PhFilePath::fromUtf8(project->getRoot()),
+                  .root = PhFilePath::fromUtf8(project->root()),
                   .assets = PhFilePath::assetsRoot()};
   planner.scan();
   planner.settle();
 
-  if (!engine.getSubsystem<PhSceneServer>().getModifiedScenes().empty())
+  if (!engine.getSubsystem<PhSceneServer>().modifiedScenes().empty())
     planner.report.warnings.push_back(
         "Some scenes have unsaved changes, which are not exported");
-  if (!engine.getSubsystem<PhAssetServer>().getModifiedAssets().empty())
+  if (!engine.getSubsystem<PhAssetServer>().modifiedAssets().empty())
     planner.report.warnings.push_back(
         "Some assets have unsaved changes, which are not exported");
 

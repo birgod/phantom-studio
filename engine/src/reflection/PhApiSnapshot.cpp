@@ -31,15 +31,15 @@ bool wanted(const PhModuleInfo *module,
   if (!module)
     return false;
   return modules.empty() ||
-         std::ranges::find(modules, module->getName()) != modules.end();
+         std::ranges::find(modules, module->name()) != modules.end();
 }
 
 std::vector<PhTypeInfo *> typesOf(const std::vector<std::string> &modules) {
   std::vector<PhTypeInfo *> types;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes())
-    if (!type->isEnum() && wanted(type->getModule(), modules))
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes())
+    if (!type->isEnum() && wanted(type->module(), modules))
       types.push_back(type);
-  std::ranges::sort(types, {}, &PhTypeInfo::getQualifiedName);
+  std::ranges::sort(types, {}, &PhTypeInfo::qualifiedName);
   return types;
 }
 
@@ -53,7 +53,7 @@ std::string typeOf(const std::type_info *id) {
   if (std::string integer = PhTypeTraits::integerName(*id); !integer.empty())
     return integer;
   if (auto *enumInfo = PhTypeRegistry::getEnumInfo(id))
-    return enumInfo->getName();
+    return enumInfo->name();
   return phApiTypeName(PhTypeRegistry::getType(id));
 }
 
@@ -69,18 +69,18 @@ std::string propertyType(const PhPropertyInfo &property) {
   if (const std::string enumName = property.metaString(PhMeta::Enum);
       !enumName.empty())
     return enumName;
-  return phApiTypeName(property.getType());
+  return phApiTypeName(property.type());
 }
 
 std::string parameters(const PhCallableInfo &callable) {
   std::string out;
-  const auto &params = callable.getParameters();
+  const auto &params = callable.parameters();
   for (size_t i = 0; i < params.size(); ++i) {
     if (i)
       out += ", ";
-    out += (params[i].getName().empty() ? "arg" + std::to_string(i)
-                                        : params[i].getName()) +
-           ": " + typeOf(params[i].getTypeId());
+    out += (params[i].name().empty() ? "arg" + std::to_string(i)
+                                     : params[i].name()) +
+           ": " + typeOf(params[i].typeId());
     if (params[i].hasDefaultValue())
       out += " = default";
   }
@@ -131,23 +131,23 @@ bool isAngle(const PhPropertyInfo &property) {
   const bool number = type == "float" || type == "double" ||
                       type.starts_with("Vector2") ||
                       type.starts_with("Vector3");
-  return number && std::regex_search(property.getName(), angle);
+  return number && std::regex_search(property.name(), angle);
 }
 
 // The enums of the modules, the inner ones of their types too, by name.
 std::vector<PhEnumInfo *> enumsOf(const std::vector<std::string> &modules) {
   std::set<PhEnumInfo *> found;
-  for (PhTypeInfo *type : PhTypeRegistry::getAllTypes()) {
-    if (!wanted(type->getModule(), modules))
+  for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
+    if (!wanted(type->module(), modules))
       continue;
-    if (type->isEnum() && type->getEnumInfo())
-      found.insert(type->getEnumInfo());
+    if (type->isEnum() && type->enumInfo())
+      found.insert(type->enumInfo());
     if (!type->isEnum())
-      for (PhEnumInfo *inner : type->getInnerEnums())
+      for (PhEnumInfo *inner : type->innerEnums())
         found.insert(inner);
   }
   std::vector<PhEnumInfo *> enums(found.begin(), found.end());
-  std::ranges::sort(enums, {}, &PhEnumInfo::getName);
+  std::ranges::sort(enums, {}, &PhEnumInfo::name);
   return enums;
 }
 
@@ -156,25 +156,23 @@ std::vector<PhEnumInfo *> enumsOf(const std::vector<std::string> &modules) {
 std::string phApiTypeName(const PhTypeInfo *type) {
   if (!type)
     return "?";
-  if (std::string integer = PhTypeTraits::integerName(type->getTypeInfo());
+  if (std::string integer = PhTypeTraits::integerName(type->typeInfo());
       !integer.empty())
     return integer;
-  const std::string &name = type->getName();
+  const std::string &name = type->name();
   if (type->isContainer()) {
-    const PhContainerInfo *container = type->getContainerInfo();
+    const PhContainerInfo *container = type->containerInfo();
     // An element that is a pointer is named by what it points at.
     const auto named = [](const std::type_info *id, const PhTypeInfo *object) {
       return object ? phApiTypeName(object) : typeOf(id);
     };
-    if (container && container->getType() == PhContainerType::Associative)
-      return "Map<" + typeOf(container->getKeyTypeId()) + ", " +
-             named(container->getValueTypeId(),
-                   container->getValueObjectType()) +
+    if (container && container->type() == PhContainerType::Associative)
+      return "Map<" + typeOf(container->keyTypeId()) + ", " +
+             named(container->valueTypeId(), container->valueObjectType()) +
              ">";
     if (container)
       return "List<" +
-             named(container->getElementTypeId(),
-                   container->getElementObjectType()) +
+             named(container->elementTypeId(), container->elementObjectType()) +
              ">";
   }
   if (name == "std::string" || name.find("basic_string") != std::string::npos)
@@ -186,9 +184,9 @@ std::string phApiSnapshot(const std::vector<std::string> &modules) {
   std::ostringstream out;
   for (PhTypeInfo *type : typesOf(modules)) {
     std::vector<std::string> bases;
-    for (const PhBaseClassInfo &base : type->getBaseClasses())
-      bases.push_back(phApiTypeName(base.getType()));
-    out << "type " << type->getQualifiedName();
+    for (const PhBaseClassInfo &base : type->baseClasses())
+      bases.push_back(phApiTypeName(base.type()));
+    out << "type " << type->qualifiedName();
     for (size_t i = 0; i < bases.size(); ++i)
       out << (i ? ", " : " : ") << bases[i];
     out << flags({{type->isAbstract(), "abstract"},
@@ -196,55 +194,54 @@ std::string phApiSnapshot(const std::vector<std::string> &modules) {
         << '\n';
 
     std::vector<std::string> lines;
-    for (const PhConstructorInfo &ctor : type->getConstructors())
+    for (const PhConstructorInfo &ctor : type->constructors())
       lines.push_back("  constructor(" + parameters(ctor) + ")");
-    for (const PhPropertyInfo &property : type->getProperties())
+    for (const PhPropertyInfo &property : type->properties())
       lines.push_back(
-          "  property " + property.getName() + ": " + propertyType(property) +
+          "  property " + property.name() + ": " + propertyType(property) +
           (property.hasMetadata(PhMeta::Unit)
                ? " [" + property.metaString(PhMeta::Unit) + "]"
                : std::string()) +
           flags({{property.isReadOnly(), "readonly"},
                  {property.hasMetadata(PhMeta::Transient), "transient"}}));
-    for (const PhMethodInfo &method : type->getMethods())
-      lines.push_back("  method " + method.getName() + "(" +
-                      parameters(method) + ") -> " +
-                      typeOf(method.getReturnTypeId()) +
+    for (const PhMethodInfo &method : type->methods())
+      lines.push_back("  method " + method.name() + "(" + parameters(method) +
+                      ") -> " + typeOf(method.returnTypeId()) +
                       flags({{method.isStatic(), "static"},
                              {method.hasMetadata(PhMeta::Internal), "internal"},
                              {method.hasMetadata(PhMeta::ReadOnly), "reads"}}));
-    for (const PhSignalInfo &signal : type->getSignals())
-      lines.push_back("  signal " + signal.getName() + "(" +
-                      typeOf(signal.getEventTypeId()) + ")");
+    for (const PhSignalInfo &signal : type->signalInfos())
+      lines.push_back("  signal " + signal.name() + "(" +
+                      typeOf(signal.eventTypeId()) + ")");
     std::ranges::sort(lines);
     for (const std::string &line : lines)
       out << line << '\n';
   }
 
   for (PhEnumInfo *enumInfo : enumsOf(modules)) {
-    out << "enum " << enumInfo->getName()
+    out << "enum " << enumInfo->name()
         << flags({{enumInfo->isFlags(), "flags"}}) << ':';
-    for (const auto &value : enumInfo->getValues())
-      out << ' ' << value.getName() << '=' << value.getValue();
+    for (const auto &value : enumInfo->values())
+      out << ' ' << value.name() << '=' << value.value();
     out << '\n';
   }
 
   std::vector<PhModuleInfo *> all;
-  for (PhModuleInfo *module : PhTypeRegistry::getAllModules())
+  for (PhModuleInfo *module : PhTypeRegistry::allModules())
     if (wanted(module, modules) &&
-        (!module->getConstants().empty() || !module->getFunctions().empty()))
+        (!module->constants().empty() || !module->functions().empty()))
       all.push_back(module);
-  std::ranges::sort(all, {}, &PhModuleInfo::getName);
+  std::ranges::sort(all, {}, &PhModuleInfo::name);
   for (PhModuleInfo *module : all) {
-    out << "module " << module->getName() << '\n';
+    out << "module " << module->name() << '\n';
     std::vector<std::string> lines;
-    for (const PhConstantInfo &constant : module->getConstants())
-      lines.push_back("  constant " + constant.getName() + ": " +
-                      phApiTypeName(constant.getType()));
-    for (const PhMethodInfo &function : module->getFunctions())
-      lines.push_back("  function " + function.getName() + "(" +
+    for (const PhConstantInfo &constant : module->constants())
+      lines.push_back("  constant " + constant.name() + ": " +
+                      phApiTypeName(constant.type()));
+    for (const PhMethodInfo &function : module->functions())
+      lines.push_back("  function " + function.name() + "(" +
                       parameters(function) + ") -> " +
-                      typeOf(function.getReturnTypeId()));
+                      typeOf(function.returnTypeId()));
     std::ranges::sort(lines);
     for (const std::string &line : lines)
       out << line << '\n';
@@ -259,43 +256,51 @@ std::vector<PhApiFinding> phApiLint(const std::vector<std::string> &modules) {
   };
 
   for (PhTypeInfo *type : typesOf(modules)) {
-    const std::string at = type->getQualifiedName();
-    if (!upperCamel(type->getName()))
+    const std::string at = type->qualifiedName();
+    if (!upperCamel(type->name()))
       find(at, "a type is named in UpperCamelCase");
-    if (startsWithWord(type->getName(), "Ph"))
+    if (startsWithWord(type->name(), "Ph"))
       find(at, "a type's name has no Ph prefix (typeNameOf strips it)");
 
-    for (const PhPropertyInfo &property : type->getProperties()) {
-      const std::string where = at + "." + property.getName();
-      if (!lowerCamel(property.getName()))
+    for (const PhPropertyInfo &property : type->properties()) {
+      const std::string where = at + "." + property.name();
+      if (!lowerCamel(property.name()))
         find(where, "a member is named in lowerCamelCase");
-      if (startsWithWord(property.getName(), "get") ||
-          startsWithWord(property.getName(), "set"))
+      if (startsWithWord(property.name(), "get") ||
+          startsWithWord(property.name(), "set"))
         find(where, "a property is named as what it is, not as its accessor");
       if (propertyType(property).find('?') != std::string::npos)
         find(where, "a property's type is reflected");
       if (isAngle(property) && !property.hasMetadata(PhMeta::Unit))
         find(where, "an angle says its unit (PhMeta::Unit, degrees)");
     }
-    for (const PhMethodInfo &method : type->getMethods()) {
-      const std::string where = at + "." + method.getName() + "()";
-      if (!lowerCamel(method.getName()))
+    std::set<std::string> hooks;
+    for (const PhScriptHookInfo &hook : type->scriptHooks())
+      hooks.insert(hook.signature.name());
+    for (const PhMethodInfo &method : type->methods()) {
+      const std::string where = at + "." + method.name() + "()";
+      if (!lowerCamel(method.name()))
         find(where, "a member is named in lowerCamelCase");
-      if ((parameters(method) + typeOf(method.getReturnTypeId())).find('?') !=
+      // `get` is for lookups by an argument; a read with none is a noun.
+      if (startsWithWord(method.name(), "get") && method.parameters().empty())
+        find(where, "a read with no argument is named as what it answers");
+      if (startsWithWord(method.name(), "on") && !hooks.contains(method.name()))
+        find(where, "on* is a hook a script overrides (virtual_method)");
+      if ((parameters(method) + typeOf(method.returnTypeId())).find('?') !=
           std::string::npos)
         find(where, "a method's parameter and return types are reflected");
-      for (const PhParameterInfo &param : method.getParameters())
-        if (!param.getName().empty() && !lowerCamel(param.getName()))
-          find(where + " " + param.getName(),
+      for (const PhParameterInfo &param : method.parameters())
+        if (!param.name().empty() && !lowerCamel(param.name()))
+          find(where + " " + param.name(),
                "a parameter is named in lowerCamelCase");
     }
   }
   // A script spells an enum's values as identifiers: the bindings leave out
   // one that is not, and an enum left with none breaks the Rust crate.
   for (PhEnumInfo *enumInfo : enumsOf(modules))
-    for (const auto &value : enumInfo->getValues())
-      if (!identifier(value.getName()))
-        find(enumInfo->getName() + "." + value.getName(),
+    for (const auto &value : enumInfo->values())
+      if (!identifier(value.name()))
+        find(enumInfo->name() + "." + value.name(),
              "an enum value is named as an identifier");
   return findings;
 }
@@ -308,11 +313,11 @@ PhApiCoverage phApiCoverage(const std::vector<std::string> &modules) {
   for (PhTypeInfo *type : typesOf(modules)) {
     ++coverage.types;
     coverage.typesDescribed += described(*type) ? 1 : 0;
-    for (const PhPropertyInfo &property : type->getProperties()) {
+    for (const PhPropertyInfo &property : type->properties()) {
       ++coverage.properties;
       coverage.propertiesDescribed += described(property) ? 1 : 0;
     }
-    for (const PhMethodInfo &method : type->getMethods()) {
+    for (const PhMethodInfo &method : type->methods()) {
       if (method.hasMetadata(PhMeta::Internal))
         continue;
       ++coverage.methods;

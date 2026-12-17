@@ -23,5 +23,5 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Remove Component"; }
+  std::string name() const override { return "Remove Component"; }
 };

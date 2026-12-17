@@ -77,7 +77,7 @@ struct PhStructuredLightResource::Impl {
   std::atomic<float> progress{0.0f};
 
   void say(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   std::shared_ptr<PhCameraSensor> findPicture() {
@@ -150,15 +150,15 @@ struct PhStructuredLightResource::Impl {
         return false;
       }
 
-    const PhTestPatternKind wasKind = shown->getPattern();
-    const int wasStep = shown->getStep();
+    const PhTestPatternKind wasKind = shown->pattern();
+    const int wasStep = shown->step();
     const auto putBack = [&] {
       shown->setStep(wasStep);
       shown->setPattern(wasKind);
       letGo();
     };
     shown->setPattern(PhTestPatternKind::GrayCode);
-    const PhGrayCodeLayout layout = shown->getLayout();
+    const PhGrayCodeLayout layout = shown->layout();
     const int steps = layout.stepCount();
 
     if (wait <= 0.0f) {
@@ -330,7 +330,7 @@ PhStructuredLightResource::~PhStructuredLightResource() {
   }
 }
 
-PhRef<PhSensorSourceResource> PhStructuredLightResource::getCamera() const {
+PhRef<PhSensorSourceResource> PhStructuredLightResource::camera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->camera.shared();
 }
@@ -344,7 +344,7 @@ void PhStructuredLightResource::setCamera(
   notifyPropertyChanged("camera");
 }
 
-const std::string &PhStructuredLightResource::getSensor() const {
+const std::string &PhStructuredLightResource::sensor() const {
   return _impl->sensor;
 }
 
@@ -356,14 +356,14 @@ void PhStructuredLightResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhStructuredLightResource::getSensorListStr() const {
+std::string PhStructuredLightResource::sensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->camera.get();
   return device ? device->getSensorListStr(PhCameraFrame::kKind)
                 : std::string();
 }
 
-PhRef<PhTestPatternResource> PhStructuredLightResource::getPattern() const {
+PhRef<PhTestPatternResource> PhStructuredLightResource::pattern() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->pattern;
 }
@@ -393,21 +393,20 @@ void PhStructuredLightResource::setPattern(
     notifyPropertyChanged(name);                                               \
   }
 
-PH_SCAN_FIELD(float, getSettle, setSettle, settle, "settle",
-              std::max(value, 0.0f))
-PH_SCAN_FIELD(int, getFramesPerStep, setFramesPerStep, framesPerStep,
+PH_SCAN_FIELD(float, settle, setSettle, settle, "settle", std::max(value, 0.0f))
+PH_SCAN_FIELD(int, framesPerStep, setFramesPerStep, framesPerStep,
               "framesPerStep", std::clamp(value, 1, 32))
-PH_SCAN_FIELD(float, getMinContrast, setMinContrast, minContrast, "minContrast",
+PH_SCAN_FIELD(float, minContrast, setMinContrast, minContrast, "minContrast",
               std::max(value, 1.0f))
-PH_SCAN_FIELD(int, getWindow, setWindow, window, "window",
+PH_SCAN_FIELD(int, window, setWindow, window, "window",
               std::clamp(value, 1, 32))
-PH_SCAN_FIELD(int, getSampleSpacing, setSampleSpacing, sampleSpacing,
+PH_SCAN_FIELD(int, sampleSpacing, setSampleSpacing, sampleSpacing,
               "sampleSpacing", std::clamp(value, 1, 256))
-PH_SCAN_FIELD(bool, getShowMap, setShowMap, showMap, "showMap", value)
+PH_SCAN_FIELD(bool, showMap, setShowMap, showMap, "showMap", value)
 
 #undef PH_SCAN_FIELD
 
-float PhStructuredLightResource::getMeasuredSettle() const {
+float PhStructuredLightResource::measuredSettle() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->measuredSettle;
 }
@@ -441,20 +440,19 @@ void PhStructuredLightResource::cancelScan() { _impl->scanner.request_stop(); }
 
 bool PhStructuredLightResource::isScanning() const { return _impl->scanning; }
 
-float PhStructuredLightResource::getProgress() const { return _impl->progress; }
+float PhStructuredLightResource::progress() const { return _impl->progress; }
 
-std::shared_ptr<const PhGrayCodeMap> PhStructuredLightResource::getMap() const {
+std::shared_ptr<const PhGrayCodeMap> PhStructuredLightResource::map() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->map;
 }
 
-std::shared_ptr<const PhImage>
-PhStructuredLightResource::getWhiteFrame() const {
+std::shared_ptr<const PhImage> PhStructuredLightResource::whiteFrame() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->white;
 }
 
-PhProjectionSamples PhStructuredLightResource::getSamples() const {
+PhProjectionSamples PhStructuredLightResource::samples() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->samples;
 }
@@ -468,7 +466,7 @@ void PhStructuredLightResource::setSamples(const PhProjectionSamples &samples) {
 }
 
 std::vector<std::shared_ptr<PhSensorSourceResource>>
-PhStructuredLightResource::getOtherCameras() const {
+PhStructuredLightResource::otherCameras() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->others;
 }
@@ -483,7 +481,7 @@ void PhStructuredLightResource::setOtherCameras(
 }
 
 std::vector<PhProjectionSamples>
-PhStructuredLightResource::getOtherSamples() const {
+PhStructuredLightResource::otherSamples() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->otherSamples;
 }
@@ -506,7 +504,7 @@ PhProjectionSamples PhStructuredLightResource::getSamplesOf(int camera) const {
   return _impl->otherSamples[static_cast<size_t>(camera) - 1];
 }
 
-std::vector<float> PhStructuredLightResource::getSurfacePoints() const {
+std::vector<float> PhStructuredLightResource::surfacePoints() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->surfacePoints;
 }
@@ -534,9 +532,7 @@ void PhStructuredLightResource::clearScan() {
   notifyPropertyChanged("samples");
 }
 
-uint64_t PhStructuredLightResource::getScanCount() const {
-  return _impl->scans;
-}
+uint64_t PhStructuredLightResource::scanCount() const { return _impl->scans; }
 
 void PhStructuredLightResource::onEnable() {
   {
@@ -554,7 +550,7 @@ void PhStructuredLightResource::onDisable() {
   std::lock_guard lock(_impl->mutex);
 }
 
-std::string PhStructuredLightResource::getScanCamera() const {
+std::string PhStructuredLightResource::scanCamera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->scanCamera;
 }
@@ -569,7 +565,7 @@ void PhStructuredLightResource::setScanCamera(const std::string &nodeId) {
   notifyPropertyChanged("scanCamera");
 }
 
-bool PhStructuredLightResource::getScanSolvesLens() const {
+bool PhStructuredLightResource::scanSolvesLens() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->scanSolvesLens;
 }
@@ -584,7 +580,7 @@ void PhStructuredLightResource::setScanSolvesLens(bool solves) {
   notifyPropertyChanged("scanSolvesLens");
 }
 
-PhWarpScanFit PhStructuredLightResource::getWarpFit() const {
+PhWarpScanFit PhStructuredLightResource::warpFit() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->warpFit;
 }
@@ -599,7 +595,7 @@ void PhStructuredLightResource::setWarpFit(PhWarpScanFit fit) {
   notifyPropertyChanged("warpFit");
 }
 
-PhVector4f PhStructuredLightResource::getWarpRegion() const {
+PhVector4f PhStructuredLightResource::warpRegion() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->warpRegion;
 }
@@ -612,10 +608,10 @@ void PhStructuredLightResource::setWarpRegion(const PhVector4f &region) {
   notifyPropertyChanged("warpRegion");
 }
 
-std::vector<PhProcedureStep> PhStructuredLightResource::getSteps() const {
-  const bool setUp = getCamera().get() && getPattern().get();
-  const bool scanned = getSamples().isValid();
-  const bool located = !getScanCamera().empty();
+std::vector<PhProcedureStep> PhStructuredLightResource::steps() const {
+  const bool setUp = camera().get() && pattern().get();
+  const bool scanned = samples().isValid();
+  const bool located = !scanCamera().empty();
   return {
       {"setup",
        "Camera and Pattern",
@@ -670,8 +666,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "scan")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Structured Light"))
-      .method("getSensorListStr", &PhStructuredLightResource::getSensorListStr)
-      .property("camera", &PhStructuredLightResource::getCamera,
+      .method("sensorListStr", &PhStructuredLightResource::sensorListStr)
+      .property("camera", &PhStructuredLightResource::camera,
                 &PhStructuredLightResource::setCamera)
       .meta(PhMeta::Description,
             "The camera that sees what the projector lights. Fix its exposure "
@@ -679,14 +675,14 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property(
           "sensor",
-          [](const PhStructuredLightResource &r) { return r.getSensor(); },
+          [](const PhStructuredLightResource &r) { return r.sensor(); },
           [](PhStructuredLightResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("otherCameras", &PhStructuredLightResource::getOtherCameras,
+      .property("otherCameras", &PhStructuredLightResource::otherCameras,
                 &PhStructuredLightResource::setOtherCameras)
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
@@ -695,14 +691,14 @@ PH_REGISTRATION {
             "pixels see the same places: a Camera Pair Calibrator relates them "
             "from that, with no board.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("pattern", &PhStructuredLightResource::getPattern,
+      .property("pattern", &PhStructuredLightResource::pattern,
                 &PhStructuredLightResource::setPattern)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The Test Pattern shown through the projector's output, which this "
             "goes through by itself.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("settle", &PhStructuredLightResource::getSettle,
+      .property("settle", &PhStructuredLightResource::settle,
                 &PhStructuredLightResource::setSettle)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Min, 0.0f)
@@ -711,24 +707,24 @@ PH_REGISTRATION {
             "the projector and reached the camera. 0 measures it.")
       .meta(PhMeta::ProcedureStep, "scan")
       .readonly_property("measuredSettle",
-                         &PhStructuredLightResource::getMeasuredSettle)
+                         &PhStructuredLightResource::measuredSettle)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "scan")
-      .property("framesPerStep", &PhStructuredLightResource::getFramesPerStep,
+      .property("framesPerStep", &PhStructuredLightResource::framesPerStep,
                 &PhStructuredLightResource::setFramesPerStep)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 32)
       .meta(PhMeta::Description,
             "Pictures averaged for each step, against the camera's grain.")
       .meta(PhMeta::ProcedureStep, "scan")
-      .property("minContrast", &PhStructuredLightResource::getMinContrast,
+      .property("minContrast", &PhStructuredLightResource::minContrast,
                 &PhStructuredLightResource::setMinContrast)
       .meta(PhMeta::Min, 1.0f)
       .meta(PhMeta::Description,
             "How many levels white has to be above black for a pixel to "
             "count.")
       .meta(PhMeta::ProcedureStep, "scan")
-      .property("window", &PhStructuredLightResource::getWindow,
+      .property("window", &PhStructuredLightResource::window,
                 &PhStructuredLightResource::setWindow)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 32)
@@ -736,32 +732,32 @@ PH_REGISTRATION {
             "Camera pixels each side to fit each answer from. More smooths "
             "more, and loses more around the edges of things.")
       .meta(PhMeta::ProcedureStep, "scan")
-      .property("sampleSpacing", &PhStructuredLightResource::getSampleSpacing,
+      .property("sampleSpacing", &PhStructuredLightResource::sampleSpacing,
                 &PhStructuredLightResource::setSampleSpacing)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 256)
       .meta(PhMeta::Description,
             "How many camera pixels apart what is kept with the project is.")
       .meta(PhMeta::ProcedureStep, "scan")
-      .property("showMap", &PhStructuredLightResource::getShowMap,
+      .property("showMap", &PhStructuredLightResource::showMap,
                 &PhStructuredLightResource::setShowMap)
       .meta(PhMeta::Description,
             "Shows what was found, red across and green down, rather than the "
             "camera's picture.")
       .meta(PhMeta::ProcedureStep, "scan")
-      .property("samples", &PhStructuredLightResource::getSamples,
+      .property("samples", &PhStructuredLightResource::samples,
                 &PhStructuredLightResource::setSamples)
       .meta(PhMeta::EditorVisible, false)
-      .property("otherSamples", &PhStructuredLightResource::getOtherSamples,
+      .property("otherSamples", &PhStructuredLightResource::otherSamples,
                 &PhStructuredLightResource::setOtherSamples)
       .meta(PhMeta::EditorVisible, false)
-      .property("surfacePoints", &PhStructuredLightResource::getSurfacePoints,
+      .property("surfacePoints", &PhStructuredLightResource::surfacePoints,
                 &PhStructuredLightResource::setSurfacePoints)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isScanning", &PhStructuredLightResource::isScanning)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("progress", &PhStructuredLightResource::getProgress)
+      .readonly_property("progress", &PhStructuredLightResource::progress)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .method("startScan", &PhStructuredLightResource::startScan)
@@ -777,27 +773,27 @@ PH_REGISTRATION {
       .method("clearScan", &PhStructuredLightResource::clearScan)
       .meta(PhMeta::AssetAction, "Clear")
       .meta(PhMeta::ProcedureStep, "scan")
-      .property("scanSolvesLens", &PhStructuredLightResource::getScanSolvesLens,
+      .property("scanSolvesLens", &PhStructuredLightResource::scanSolvesLens,
                 &PhStructuredLightResource::setScanSolvesLens)
       .meta(PhMeta::Description,
             "Place From Scan works out the lens too. Needs a model with depth: "
             "on one flat wall a lens cannot be told from a distance.")
       .meta(PhMeta::ProcedureStep, "projector")
-      .property("warpFit", &PhStructuredLightResource::getWarpFit,
+      .property("warpFit", &PhStructuredLightResource::warpFit,
                 &PhStructuredLightResource::setWarpFit)
       .meta(PhMeta::Description,
             "CameraView: right from where the camera was. ModelUv: the picture "
             "lies on the model by its texture coordinates, right from "
             "anywhere: Bake Scan To UV first.")
       .meta(PhMeta::ProcedureStep, "warp")
-      .property("warpRegion", &PhStructuredLightResource::getWarpRegion,
+      .property("warpRegion", &PhStructuredLightResource::warpRegion,
                 &PhStructuredLightResource::setWarpRegion)
       .meta(PhMeta::Description,
             "Which part of the camera's picture the warped picture should "
             "fill: x, y, width, height in its pixels. Empty is all that the "
             "scan found.")
       .meta(PhMeta::ProcedureStep, "warp")
-      .property("scanCamera", &PhStructuredLightResource::getScanCamera,
+      .property("scanCamera", &PhStructuredLightResource::scanCamera,
                 &PhStructuredLightResource::setScanCamera)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,

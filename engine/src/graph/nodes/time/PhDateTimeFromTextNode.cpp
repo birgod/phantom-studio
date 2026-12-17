@@ -30,8 +30,8 @@ void PhDateTimeFromTextNode::setText(const std::string &text) {
 }
 
 void PhDateTimeFromTextNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
 
   // A connected input string overrides the stored text; otherwise parse the
   // serialized property.

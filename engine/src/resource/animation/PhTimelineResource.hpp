@@ -16,7 +16,6 @@ public:
 
   const PhTimeline &timeline() const { return _timeline; }
   PhTimeline &timeline() { return _timeline; }
-  PhTimeline getTimeline() const { return _timeline; }
   void setTimeline(PhTimeline timeline);
 
   double duration() const { return _timeline.effectiveDuration(); }

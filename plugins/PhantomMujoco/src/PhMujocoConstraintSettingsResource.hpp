@@ -25,21 +25,21 @@ public:
   // solref: time constant (seconds) and damping ratio. A negative pair states
   // stiffness and damping directly, which is MuJoCo's own convention and how a
   // model asks for a perfectly elastic constraint.
-  float getTimeConstant() const;
+  float timeConstant() const;
   void setTimeConstant(float seconds);
-  float getDampingRatio() const;
+  float dampingRatio() const;
   void setDampingRatio(float ratio);
 
   // solimp: impedance at zero violation, at full violation, the width over
   // which it varies, and the shape of that variation.
-  float getMinImpedance() const;
+  float minImpedance() const;
   void setMinImpedance(float impedance);
-  float getMaxImpedance() const;
+  float maxImpedance() const;
   void setMaxImpedance(float impedance);
-  float getImpedanceWidth() const;
+  float impedanceWidth() const;
   void setImpedanceWidth(float width);
-  float getImpedanceMidpoint() const;
+  float impedanceMidpoint() const;
   void setImpedanceMidpoint(float midpoint);
-  float getImpedancePower() const;
+  float impedancePower() const;
   void setImpedancePower(float power);
 };

@@ -21,13 +21,13 @@ using Quat = Eigen::Quaterniond;
 using Clock = std::chrono::steady_clock;
 
 Vec3 worldPosition(const PhNode3d &node) {
-  return node.getWorldMatrix().toEigen().topRightCorner<3, 1>().cast<double>();
+  return node.worldMatrix().toEigen().topRightCorner<3, 1>().cast<double>();
 }
 
 Quat worldRotation(const PhNode3d *node) {
   if (!node)
     return Quat::Identity();
-  return PhTransformf(node->getWorldMatrix())
+  return PhTransformf(node->worldMatrix())
       .rotation()
       .toEigen()
       .cast<double>()
@@ -89,52 +89,48 @@ PhFootPlacementComponent3d::PhFootPlacementComponent3d()
 
 PhFootPlacementComponent3d::~PhFootPlacementComponent3d() = default;
 
-double PhFootPlacementComponent3d::getWeight() const { return _impl->weight; }
+double PhFootPlacementComponent3d::weight() const { return _impl->weight; }
 void PhFootPlacementComponent3d::setWeight(double weight) {
   _impl->weight = std::clamp(weight, 0.0, 1.0);
   notifyPropertyChanged("weight");
 }
-double PhFootPlacementComponent3d::getStepHeight() const {
+double PhFootPlacementComponent3d::stepHeight() const {
   return _impl->stepHeight;
 }
 void PhFootPlacementComponent3d::setStepHeight(double metres) {
   _impl->stepHeight = std::max(metres, 0.0);
   notifyPropertyChanged("stepHeight");
 }
-double PhFootPlacementComponent3d::getStepDepth() const {
+double PhFootPlacementComponent3d::stepDepth() const {
   return _impl->stepDepth;
 }
 void PhFootPlacementComponent3d::setStepDepth(double metres) {
   _impl->stepDepth = std::max(metres, 0.0);
   notifyPropertyChanged("stepDepth");
 }
-bool PhFootPlacementComponent3d::getMoveHips() const { return _impl->moveHips; }
+bool PhFootPlacementComponent3d::moveHips() const { return _impl->moveHips; }
 void PhFootPlacementComponent3d::setMoveHips(bool move) {
   _impl->moveHips = move;
   notifyPropertyChanged("moveHips");
 }
-bool PhFootPlacementComponent3d::getPlantFeet() const {
-  return _impl->plantFeet;
-}
+bool PhFootPlacementComponent3d::plantFeet() const { return _impl->plantFeet; }
 void PhFootPlacementComponent3d::setPlantFeet(bool plant) {
   _impl->plantFeet = plant;
   notifyPropertyChanged("plantFeet");
 }
-bool PhFootPlacementComponent3d::getAlignFeet() const {
-  return _impl->alignFeet;
-}
+bool PhFootPlacementComponent3d::alignFeet() const { return _impl->alignFeet; }
 void PhFootPlacementComponent3d::setAlignFeet(bool align) {
   _impl->alignFeet = align;
   notifyPropertyChanged("alignFeet");
 }
-double PhFootPlacementComponent3d::getMaxFootAngle() const {
+double PhFootPlacementComponent3d::maxFootAngle() const {
   return _impl->maxFootAngle;
 }
 void PhFootPlacementComponent3d::setMaxFootAngle(double degrees) {
   _impl->maxFootAngle = std::clamp(degrees, 0.0, 89.0);
   notifyPropertyChanged("maxFootAngle");
 }
-double PhFootPlacementComponent3d::getSmoothing() const {
+double PhFootPlacementComponent3d::smoothing() const {
   return _impl->smoothing;
 }
 void PhFootPlacementComponent3d::setSmoothing(double seconds) {
@@ -142,15 +138,15 @@ void PhFootPlacementComponent3d::setSmoothing(double seconds) {
   notifyPropertyChanged("smoothing");
 }
 
-PhDiagnostic PhFootPlacementComponent3d::getStatus() const {
+PhDiagnostic PhFootPlacementComponent3d::status() const {
   return _impl->status.get();
 }
 
 void PhFootPlacementComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
-  PhNode3d *root = getNode();
-  auto *scene = root ? dynamic_cast<PhScene3d *>(root->getScene()) : nullptr;
+  PhNode3d *root = node();
+  auto *scene = root ? dynamic_cast<PhScene3d *>(root->scene()) : nullptr;
   if (!scene)
     return impl.stop(PhDiagnostic::error("Not in a 3D scene."));
 
@@ -249,9 +245,9 @@ void PhFootPlacementComponent3d::onUpdateContent() {
                           : 0.0;
   {
     const Vec3 to = worldPosition(*hips) + up * drop;
-    const PhNode3d *parent = hips->getParent();
+    const PhNode3d *parent = hips->parent();
     const Eigen::Vector3d local =
-        parent ? (parent->getWorldMatrix().toEigen().cast<double>().inverse() *
+        parent ? (parent->worldMatrix().toEigen().cast<double>().inverse() *
                   to.homogeneous())
                      .head<3>()
                : to;
@@ -273,8 +269,8 @@ void PhFootPlacementComponent3d::onUpdateContent() {
         PhQuaterniond(worldRotation(lower)), PhVector3d(target));
     const Quat upperR = solved.upper.toEigen();
     const Quat lowerR = solved.lower.toEigen();
-    impl.pose.write(
-        *upper, toFloat(worldRotation(upper->getParent()).inverse() * upperR));
+    impl.pose.write(*upper,
+                    toFloat(worldRotation(upper->parent()).inverse() * upperR));
     impl.pose.write(*lower, toFloat(upperR.inverse() * lowerR));
     // The foot keeps the way it faced in the pose under it, tipped to the
     // ground, whatever the shin did.
@@ -324,54 +320,54 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .property("weight", &PhFootPlacementComponent3d::getWeight,
+      .property("weight", &PhFootPlacementComponent3d::weight,
                 &PhFootPlacementComponent3d::setWeight)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How much of it shows over the pose under it: 0 none, 1 all.")
-      .property("stepHeight", &PhFootPlacementComponent3d::getStepHeight,
+      .property("stepHeight", &PhFootPlacementComponent3d::stepHeight,
                 &PhFootPlacementComponent3d::setStepHeight)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "How high above the floor a foot looks for ground: the highest "
             "step it climbs (m).")
-      .property("stepDepth", &PhFootPlacementComponent3d::getStepDepth,
+      .property("stepDepth", &PhFootPlacementComponent3d::stepDepth,
                 &PhFootPlacementComponent3d::setStepDepth)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "How far below the floor a foot looks for ground: the deepest "
             "step down it takes (m).")
-      .property("moveHips", &PhFootPlacementComponent3d::getMoveHips,
+      .property("moveHips", &PhFootPlacementComponent3d::moveHips,
                 &PhFootPlacementComponent3d::setMoveHips)
       .meta(PhMeta::Description,
             "Lower the hips as far as the lower foot goes, so that both legs "
             "reach the ground.")
-      .property("plantFeet", &PhFootPlacementComponent3d::getPlantFeet,
+      .property("plantFeet", &PhFootPlacementComponent3d::plantFeet,
                 &PhFootPlacementComponent3d::setPlantFeet)
       .meta(PhMeta::Description,
             "Stand each foot on the ground at its rest height whatever the "
             "pose under says: a foot in the air comes down (the hips with it), "
             "one through the floor bends the knee. For a retarget whose legs "
             "are not seen; a foot lifted on purpose comes down too.")
-      .property("alignFeet", &PhFootPlacementComponent3d::getAlignFeet,
+      .property("alignFeet", &PhFootPlacementComponent3d::alignFeet,
                 &PhFootPlacementComponent3d::setAlignFeet)
       .meta(PhMeta::Description, "Tip a planted foot to lie on a slope.")
-      .property("maxFootAngle", &PhFootPlacementComponent3d::getMaxFootAngle,
+      .property("maxFootAngle", &PhFootPlacementComponent3d::maxFootAngle,
                 &PhFootPlacementComponent3d::setMaxFootAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 89.0)
       .meta(PhMeta::Description, "The steepest slope a foot tips to (deg).")
-      .property("smoothing", &PhFootPlacementComponent3d::getSmoothing,
+      .property("smoothing", &PhFootPlacementComponent3d::smoothing,
                 &PhFootPlacementComponent3d::setSmoothing)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Seconds the feet and hips take to follow the ground most of the "
             "way: more is steadier on rough ground. 0: at once.")
-      .readonly_property("status", &PhFootPlacementComponent3d::getStatus)
+      .readonly_property("status", &PhFootPlacementComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

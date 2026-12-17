@@ -53,7 +53,7 @@ public:
   // it still resolves (see sourceCanvasLayer) and is replaced by the id of the
   // canvas it resolved to, so the next save stores that.
   void setSourceCanvas(const std::string &canvasId);
-  const std::string &getSourceCanvas() const;
+  const std::string &sourceCanvas() const;
 
   // The canvas this layer shows, or null. Not checked for loops: what
   // renders it, and what is offered, decide that.
@@ -62,9 +62,9 @@ public:
   // The canvases this layer can show, for the property dropdown: every canvas
   // except the one it is drawn into and those that already show that one. Each
   // is "id\tname", the name followed by its size where two share it.
-  std::string getSourceCanvasOptions() const;
+  std::string sourceCanvasOptions() const;
 
-  PhTextureResource *texture() const override;
+  PhTextureResource *providedTexture() const override;
 
   bool hasLiveContent() const override { return true; }
   void onUpdateContent() override;

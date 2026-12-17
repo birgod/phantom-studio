@@ -131,8 +131,7 @@ void PhFollowTargetComponent3d::setActive(bool active) {
   notifyPropertyChanged("active");
 }
 
-PhRef<PhSensorSourceResource>
-PhFollowTargetComponent3d::getDepthSource() const {
+PhRef<PhSensorSourceResource> PhFollowTargetComponent3d::depthSource() const {
   return _impl->depthSource.shared();
 }
 
@@ -144,7 +143,7 @@ void PhFollowTargetComponent3d::setDepthSource(
   notifyPropertyChanged("depthSource");
 }
 
-const std::string &PhFollowTargetComponent3d::getDepthSensor() const {
+const std::string &PhFollowTargetComponent3d::depthSensor() const {
   return _impl->depthSensor;
 }
 
@@ -155,7 +154,7 @@ void PhFollowTargetComponent3d::setDepthSensor(const std::string &name) {
   notifyPropertyChanged("depthSensor");
 }
 
-std::string PhFollowTargetComponent3d::getDepthSensorListStr() const {
+std::string PhFollowTargetComponent3d::depthSensorListStr() const {
   auto *source = _impl->depthSource.get();
   return source ? source->getSensorListStr(PhDepthFrame::kKind) : std::string();
 }
@@ -170,35 +169,33 @@ std::string PhFollowTargetComponent3d::getDepthSensorListStr() const {
     notifyPropertyChanged(name);                                               \
   }
 
-PH_FOLLOW_VALUE(getRange, setRange, range, "range", std::max(0.0f, value))
-PH_FOLLOW_VALUE(getLow, setLow, low, "low", value)
-PH_FOLLOW_VALUE(getHigh, setHigh, high, "high", value)
-PH_FOLLOW_VALUE(getCellSize, setCellSize, cellSize, "cellSize",
+PH_FOLLOW_VALUE(range, setRange, range, "range", std::max(0.0f, value))
+PH_FOLLOW_VALUE(low, setLow, low, "low", value)
+PH_FOLLOW_VALUE(high, setHigh, high, "high", value)
+PH_FOLLOW_VALUE(cellSize, setCellSize, cellSize, "cellSize",
                 std::max(0.005f, value))
-PH_FOLLOW_VALUE(getGroupDistance, setGroupDistance, groupDistance,
-                "groupDistance", std::max(0.0f, value))
-PH_FOLLOW_VALUE(getLargest, setLargest, largest, "largest",
+PH_FOLLOW_VALUE(groupDistance, setGroupDistance, groupDistance, "groupDistance",
                 std::max(0.0f, value))
-PH_FOLLOW_VALUE(getTrackDistance, setTrackDistance,
-                tracker.options.trackDistance, "trackDistance",
+PH_FOLLOW_VALUE(largest, setLargest, largest, "largest", std::max(0.0f, value))
+PH_FOLLOW_VALUE(trackDistance, setTrackDistance, tracker.options.trackDistance,
+                "trackDistance", std::max(0.0f, value))
+PH_FOLLOW_VALUE(lostTime, setLostTime, tracker.options.lostTime, "lostTime",
                 std::max(0.0f, value))
-PH_FOLLOW_VALUE(getLostTime, setLostTime, tracker.options.lostTime, "lostTime",
+PH_FOLLOW_VALUE(stopSpeed, setStopSpeed, tracker.options.stopSpeed, "stopSpeed",
                 std::max(0.0f, value))
-PH_FOLLOW_VALUE(getStopSpeed, setStopSpeed, tracker.options.stopSpeed,
-                "stopSpeed", std::max(0.0f, value))
-PH_FOLLOW_VALUE(getAcquireRange, setAcquireRange, acquireRange, "acquireRange",
+PH_FOLLOW_VALUE(acquireRange, setAcquireRange, acquireRange, "acquireRange",
                 std::max(0.0f, value))
-PH_FOLLOW_VALUE(getAcquireAngle, setAcquireAngle, acquireAngle, "acquireAngle",
+PH_FOLLOW_VALUE(acquireAngle, setAcquireAngle, acquireAngle, "acquireAngle",
                 std::clamp(value, 0.0f, 180.0f))
-PH_FOLLOW_VALUE(getReacquireDistance, setReacquireDistance, reacquireDistance,
+PH_FOLLOW_VALUE(reacquireDistance, setReacquireDistance, reacquireDistance,
                 "reacquireDistance", std::max(0.0f, value))
-PH_FOLLOW_VALUE(getPredictTime, setPredictTime, predictTime, "predictTime",
+PH_FOLLOW_VALUE(predictTime, setPredictTime, predictTime, "predictTime",
                 std::max(0.0f, value))
-PH_FOLLOW_VALUE(getKeepDistance, setKeepDistance, keepDistance, "keepDistance",
+PH_FOLLOW_VALUE(keepDistance, setKeepDistance, keepDistance, "keepDistance",
                 std::max(0.0f, value))
-PH_FOLLOW_VALUE(getTrailRadius, setTrailRadius, trailRadius, "trailRadius",
+PH_FOLLOW_VALUE(trailRadius, setTrailRadius, trailRadius, "trailRadius",
                 std::max(0.0f, value))
-PH_FOLLOW_VALUE(getLegWidth, setLegWidth, legWidth, "legWidth",
+PH_FOLLOW_VALUE(legWidth, setLegWidth, legWidth, "legWidth",
                 std::max(0.0f, value))
 
 #undef PH_FOLLOW_VALUE
@@ -218,24 +215,18 @@ bool PhFollowTargetComponent3d::isTracking() const { return _impl->tracking; }
 bool PhFollowTargetComponent3d::isTargetPerson() const {
   return _impl->targetId != 0 && _impl->isPerson(_impl->targetId);
 }
-int PhFollowTargetComponent3d::getPeopleSeen() const {
-  return _impl->peopleSeen;
-}
-float PhFollowTargetComponent3d::getViewAngle() const {
-  return _impl->viewAngle;
-}
-int PhFollowTargetComponent3d::getTargetId() const { return _impl->targetId; }
-PhVector3f PhFollowTargetComponent3d::getTarget() const {
-  return _impl->target;
-}
-float PhFollowTargetComponent3d::getTargetSpeed() const {
+int PhFollowTargetComponent3d::peopleSeen() const { return _impl->peopleSeen; }
+float PhFollowTargetComponent3d::viewAngle() const { return _impl->viewAngle; }
+int PhFollowTargetComponent3d::targetId() const { return _impl->targetId; }
+PhVector3f PhFollowTargetComponent3d::target() const { return _impl->target; }
+float PhFollowTargetComponent3d::targetSpeed() const {
   return _impl->targetSpeed;
 }
-float PhFollowTargetComponent3d::getDistance() const { return _impl->distance; }
-float PhFollowTargetComponent3d::getBearing() const { return _impl->bearing; }
-float PhFollowTargetComponent3d::getLostFor() const { return _impl->lostFor; }
-int PhFollowTargetComponent3d::getObjects() const { return _impl->objects; }
-PhDiagnostic PhFollowTargetComponent3d::getStatus() const {
+float PhFollowTargetComponent3d::distance() const { return _impl->distance; }
+float PhFollowTargetComponent3d::bearing() const { return _impl->bearing; }
+float PhFollowTargetComponent3d::lostFor() const { return _impl->lostFor; }
+int PhFollowTargetComponent3d::objects() const { return _impl->objects; }
+PhDiagnostic PhFollowTargetComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -249,7 +240,7 @@ void PhFollowTargetComponent3d::onUpdate(double) {
   const auto say = [&](PhDiagnostic why) {
     impl.status.report(std::move(why));
   };
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   auto *clearance =
       node ? node->getComponent<PhClearanceComponent3d>() : nullptr;
   if (!impl.active) {
@@ -266,10 +257,10 @@ void PhFollowTargetComponent3d::onUpdate(double) {
         "Needs a Clearance component on the same node: where the camera "
         "is on the map."));
   }
-  const auto grid = clearance->getGrid();
-  auto *slam = clearance->getSource().get();
+  const auto grid = clearance->grid();
+  auto *slam = clearance->source().get();
   const auto poseSensor =
-      slam ? slam->find<PhPoseSensor>(clearance->getPoseSensor()) : nullptr;
+      slam ? slam->find<PhPoseSensor>(clearance->poseSensor()) : nullptr;
   const auto pose = poseSensor ? poseSensor->latest() : nullptr;
   if (!clearance->isValid() || !grid || !pose) {
     impl.tracking = false;
@@ -277,7 +268,7 @@ void PhFollowTargetComponent3d::onUpdate(double) {
   }
   const PhRef<PhSensorSourceResource> ownDepth = impl.depthSource.shared();
   const PhRef<PhSensorSourceResource> depthRef =
-      ownDepth.get() ? ownDepth : clearance->getDepthSource();
+      ownDepth.get() ? ownDepth : clearance->depthSource();
   auto *depthSource = depthRef.get();
   const auto depthSensor =
       depthSource ? depthSource->find<PhDepthSensor>(impl.depthSensor)
@@ -288,8 +279,8 @@ void PhFollowTargetComponent3d::onUpdate(double) {
     return say(PhDiagnostic::info("Waiting for the depth."));
   }
 
-  const PhVector2f base = clearance->getBasePosition();
-  const PhVector2f heading = clearance->getBaseHeading();
+  const PhVector2f base = clearance->basePosition();
+  const PhVector2f heading = clearance->baseHeading();
   const PhVector2f leftward(-heading.y(), heading.x());
   const auto bearingTo = [&](const PhVector2f &at) {
     const PhVector2f d = at - base;
@@ -498,77 +489,77 @@ PH_REGISTRATION {
                  "Something for a robot to follow, found by its depth camera "
                  "alone: the nearest thing ahead (or person, by their legs), "
                  "kept by its id, and a goal short of it for a navigator.")
-      .method("getDepthSensorListStr",
-              &PhFollowTargetComponent3d::getDepthSensorListStr)
+      .method("depthSensorListStr",
+              &PhFollowTargetComponent3d::depthSensorListStr)
       .property("active", &PhFollowTargetComponent3d::isActive,
                 &PhFollowTargetComponent3d::setActive)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Looking for a target and keeping it; off, it lets it go. On "
             "again, it takes a new one.")
-      .property("depthSource", &PhFollowTargetComponent3d::getDepthSource,
+      .property("depthSource", &PhFollowTargetComponent3d::depthSource,
                 &PhFollowTargetComponent3d::setDepthSource)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The depth camera; empty, the Clearance component's.")
-      .property("depthSensor", &PhFollowTargetComponent3d::getDepthSensor,
+      .property("depthSensor", &PhFollowTargetComponent3d::depthSensor,
                 &PhFollowTargetComponent3d::setDepthSensor)
-      .meta("options_method", "getDepthSensorListStr")
+      .meta("options_method", "depthSensorListStr")
       .meta(PhMeta::Description, "Which depth, by name; empty is the first.")
-      .property("range", &PhFollowTargetComponent3d::getRange,
+      .property("range", &PhFollowTargetComponent3d::range,
                 &PhFollowTargetComponent3d::setRange)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description, "How far along the view the depth is taken.")
-      .property("low", &PhFollowTargetComponent3d::getLow,
+      .property("low", &PhFollowTargetComponent3d::low,
                 &PhFollowTargetComponent3d::setLow)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "What stands from this high over the floor counts.")
-      .property("high", &PhFollowTargetComponent3d::getHigh,
+      .property("high", &PhFollowTargetComponent3d::high,
                 &PhFollowTargetComponent3d::setHigh)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "Up to this high.")
-      .property("cellSize", &PhFollowTargetComponent3d::getCellSize,
+      .property("cellSize", &PhFollowTargetComponent3d::cellSize,
                 &PhFollowTargetComponent3d::setCellSize)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.005f)
       .meta(PhMeta::Description, "Seen from above, in cells this size.")
-      .property("groupDistance", &PhFollowTargetComponent3d::getGroupDistance,
+      .property("groupDistance", &PhFollowTargetComponent3d::groupDistance,
                 &PhFollowTargetComponent3d::setGroupDistance)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Cells this near each other are one thing: a person's two legs.")
-      .property("largest", &PhFollowTargetComponent3d::getLargest,
+      .property("largest", &PhFollowTargetComponent3d::largest,
                 &PhFollowTargetComponent3d::setLargest)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Larger across is a wall or furniture, left out.")
-      .property("trackDistance", &PhFollowTargetComponent3d::getTrackDistance,
+      .property("trackDistance", &PhFollowTargetComponent3d::trackDistance,
                 &PhFollowTargetComponent3d::setTrackDistance)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "A thing this near to where one was expected is the same.")
-      .property("lostTime", &PhFollowTargetComponent3d::getLostTime,
+      .property("lostTime", &PhFollowTargetComponent3d::lostTime,
                 &PhFollowTargetComponent3d::setLostTime)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "A thing not seen is kept where it was going this long.")
-      .property("stopSpeed", &PhFollowTargetComponent3d::getStopSpeed,
+      .property("stopSpeed", &PhFollowTargetComponent3d::stopSpeed,
                 &PhFollowTargetComponent3d::setStopSpeed)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description, "Slower is not moving.")
-      .property("acquireRange", &PhFollowTargetComponent3d::getAcquireRange,
+      .property("acquireRange", &PhFollowTargetComponent3d::acquireRange,
                 &PhFollowTargetComponent3d::setAcquireRange)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description, "A target is taken this near.")
-      .property("acquireAngle", &PhFollowTargetComponent3d::getAcquireAngle,
+      .property("acquireAngle", &PhFollowTargetComponent3d::acquireAngle,
                 &PhFollowTargetComponent3d::setAcquireAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0f)
@@ -576,28 +567,28 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "And this far either side of the robot's heading.")
       .property("reacquireDistance",
-                &PhFollowTargetComponent3d::getReacquireDistance,
+                &PhFollowTargetComponent3d::reacquireDistance,
                 &PhFollowTargetComponent3d::setReacquireDistance)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Lost, the nearest thing this near to where it would be now is "
             "taken; the circle grows with how far it would have walked.")
-      .property("predictTime", &PhFollowTargetComponent3d::getPredictTime,
+      .property("predictTime", &PhFollowTargetComponent3d::predictTime,
                 &PhFollowTargetComponent3d::setPredictTime)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "Lost, it is taken to go on as it went for this long, then to "
             "stop there.")
-      .property("keepDistance", &PhFollowTargetComponent3d::getKeepDistance,
+      .property("keepDistance", &PhFollowTargetComponent3d::keepDistance,
                 &PhFollowTargetComponent3d::setKeepDistance)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Description,
             "How far behind it to stay: a navigator's Stop Short, going to "
             "the target.")
-      .property("trailRadius", &PhFollowTargetComponent3d::getTrailRadius,
+      .property("trailRadius", &PhFollowTargetComponent3d::trailRadius,
                 &PhFollowTargetComponent3d::setTrailRadius)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
@@ -611,7 +602,7 @@ PH_REGISTRATION {
             "Takes only what looks like a person's legs: narrow, and going "
             "on up out of the view (a camera low over the floor). A pole or a "
             "chair's leg looks the same. Off, anything can be taken.")
-      .property("legWidth", &PhFollowTargetComponent3d::getLegWidth,
+      .property("legWidth", &PhFollowTargetComponent3d::legWidth,
                 &PhFollowTargetComponent3d::setLegWidth)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0f)
@@ -619,28 +610,27 @@ PH_REGISTRATION {
       .readonly_property("tracking", &PhFollowTargetComponent3d::isTracking)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "A target is kept now.")
-      .readonly_property("targetId", &PhFollowTargetComponent3d::getTargetId)
+      .readonly_property("targetId", &PhFollowTargetComponent3d::targetId)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "The target's id; 0 before one is taken.")
-      .readonly_property("target", &PhFollowTargetComponent3d::getTarget)
+      .readonly_property("target", &PhFollowTargetComponent3d::target)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Where it is on the map's floor; lost, where it would be now.")
-      .readonly_property("targetSpeed",
-                         &PhFollowTargetComponent3d::getTargetSpeed)
+      .readonly_property("targetSpeed", &PhFollowTargetComponent3d::targetSpeed)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Description, "How fast it goes.")
-      .readonly_property("distance", &PhFollowTargetComponent3d::getDistance)
+      .readonly_property("distance", &PhFollowTargetComponent3d::distance)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "From the base to it.")
-      .readonly_property("bearing", &PhFollowTargetComponent3d::getBearing)
+      .readonly_property("bearing", &PhFollowTargetComponent3d::bearing)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "rad")
       .meta(PhMeta::Description, "How far to the left of the robot's heading.")
-      .readonly_property("lostFor", &PhFollowTargetComponent3d::getLostFor)
+      .readonly_property("lostFor", &PhFollowTargetComponent3d::lostFor)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
@@ -649,20 +639,19 @@ PH_REGISTRATION {
                          &PhFollowTargetComponent3d::isTargetPerson)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "The target has looked like a person.")
-      .readonly_property("peopleSeen",
-                         &PhFollowTargetComponent3d::getPeopleSeen)
+      .readonly_property("peopleSeen", &PhFollowTargetComponent3d::peopleSeen)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Things seen in the last frame that have looked like people.")
-      .readonly_property("viewAngle", &PhFollowTargetComponent3d::getViewAngle)
+      .readonly_property("viewAngle", &PhFollowTargetComponent3d::viewAngle)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Unit, "rad")
       .meta(PhMeta::Description,
             "Half the depth camera's view across, at its narrower side.")
-      .readonly_property("objects", &PhFollowTargetComponent3d::getObjects)
+      .readonly_property("objects", &PhFollowTargetComponent3d::objects)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Things found in the last frame.")
-      .readonly_property("status", &PhFollowTargetComponent3d::getStatus)
+      .readonly_property("status", &PhFollowTargetComponent3d::status)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "What it follows, or why nothing.");
 }

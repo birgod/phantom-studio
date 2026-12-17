@@ -55,11 +55,11 @@ public:
   // serialization (textures as resource references) and inspection. The map
   // carries name -> texture; the order list preserves sampler slot assignment.
   const std::unordered_map<std::string, std::shared_ptr<PhTextureResource>> &
-  getTextures() const;
+  textures() const;
   void setTextures(
       const std::unordered_map<std::string, std::shared_ptr<PhTextureResource>>
           &textures);
-  const std::vector<std::string> &getTextureOrder() const;
+  const std::vector<std::string> &textureOrder() const;
   void setTextureOrder(const std::vector<std::string> &order);
 
   // Named scalar/vector/color parameters (user pushes them manually via bind
@@ -71,14 +71,14 @@ public:
   void setColor(const std::string &name, const PhColor &value);
   PhColor getColor(const std::string &name) const;
 
-  BlendMode getBlendMode() const;
+  BlendMode blendMode() const;
   void setBlendMode(BlendMode mode);
   // Which faces are not drawn. None draws both.
-  CullMode getCullMode() const;
+  CullMode cullMode() const;
   void setCullMode(CullMode mode);
-  bool getDepthWrite() const;
+  bool depthWrite() const;
   void setDepthWrite(bool write);
-  bool getDepthTest() const;
+  bool depthTest() const;
   void setDepthTest(bool test);
 
   // PhMaterial3dResource interface

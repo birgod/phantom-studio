@@ -15,7 +15,7 @@ using Vec3 = Eigen::Vector3f;
 using Quat = Eigen::Quaternionf;
 
 Vec3 worldOf(const PhNode3d &node) {
-  return node.getWorldMatrix().toEigen().topRightCorner<3, 1>();
+  return node.worldMatrix().toEigen().topRightCorner<3, 1>();
 }
 
 // A figure standing on its floor facing -z, its left at +x, by Mixamo's
@@ -60,7 +60,7 @@ struct Figure {
 
 struct Stage {
   PhScene3d scene;
-  PhNode3d *world = scene.getRootNode();
+  PhNode3d *world = scene.rootNode();
   Figure figure{*world};
   PhFullBodyIkComponent3d *ik = nullptr;
 
@@ -96,8 +96,8 @@ TEST(PhFullBodyIkComponent3d, AHandReachesAndTheFeetStay) {
   const float forearm = s.figure.length("LeftForeArm", "LeftHand");
   s.ik->setLeftHandTarget(PhRef<PhNode3d>(s.target(goal)));
   s.step();
-  EXPECT_NE(s.ik->getStatus().message.find("Reached"), std::string::npos)
-      << s.ik->getStatus().message;
+  EXPECT_NE(s.ik->status().message.find("Reached"), std::string::npos)
+      << s.ik->status().message;
   EXPECT_LT((s.figure.at("LeftHand") - goal).norm(), 1e-3f);
   EXPECT_LT((s.figure.at("LeftFoot") - left).norm(), 1e-3f);
   EXPECT_LT((s.figure.at("RightFoot") - right).norm(), 1e-3f);
@@ -117,7 +117,7 @@ TEST(PhFullBodyIkComponent3d, ReachingForTheFloorBendsTheKnees) {
   s.ik->setLeftHandTarget(PhRef<PhNode3d>(s.target(goal)));
   s.step();
   EXPECT_LT((s.figure.at("LeftHand") - goal).norm(), 0.01f)
-      << s.ik->getStatus().message;
+      << s.ik->status().message;
   EXPECT_LT((s.figure.at("LeftFoot") - left).norm(), 2e-3f);
   EXPECT_LT((s.figure.at("RightFoot") - right).norm(), 2e-3f);
   EXPECT_LT(s.figure.at("Hips").y(), hips - 0.05f);
@@ -172,9 +172,9 @@ TEST(PhFullBodyIkComponent3d, SaysHowFarShortItIs) {
   Stage s;
   s.ik->setRightHandTarget(PhRef<PhNode3d>(s.target(Vec3(-3, 1.2f, 0))));
   s.step();
-  EXPECT_NE(s.ik->getStatus().message.find("mm from the farthest"),
+  EXPECT_NE(s.ik->status().message.find("mm from the farthest"),
             std::string::npos)
-      << s.ik->getStatus().message;
+      << s.ik->status().message;
   EXPECT_LT(s.figure.at("RightHand").x(), -0.5f);
   for (const char *foot : {"LeftFoot", "RightFoot"})
     EXPECT_TRUE(s.figure.at(foot).allFinite());
@@ -192,10 +192,10 @@ TEST(PhFullBodyIkComponent3d, CreateTargetsPutsOneOnEachEnd) {
         PhFullBodyEffector::RightHand, PhFullBodyEffector::LeftFoot,
         PhFullBodyEffector::RightFoot})
     ASSERT_NE(s.ik->getEffectorTarget(e).get(), nullptr);
-  EXPECT_EQ(s.ik->getHipsTarget().get(), nullptr);
-  PhNode3d *target = s.ik->getRightHandTarget().get();
-  EXPECT_EQ(target->getName(), "Right Hand Target");
-  EXPECT_EQ(target->getParent(), s.world);
+  EXPECT_EQ(s.ik->hipsTarget().get(), nullptr);
+  PhNode3d *target = s.ik->rightHandTarget().get();
+  EXPECT_EQ(target->name(), "Right Hand Target");
+  EXPECT_EQ(target->parent(), s.world);
   s.step();
   EXPECT_LT((s.figure.at("RightHand") - hand).norm(), 1e-3f);
   // Dragged, the hand follows.
@@ -206,6 +206,6 @@ TEST(PhFullBodyIkComponent3d, CreateTargetsPutsOneOnEachEnd) {
             1e-3f);
 
   command.undo();
-  EXPECT_EQ(s.ik->getRightHandTarget().get(), nullptr);
+  EXPECT_EQ(s.ik->rightHandTarget().get(), nullptr);
   EXPECT_EQ(s.world->findByPath("Right Hand Target"), nullptr);
 }

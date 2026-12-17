@@ -21,13 +21,13 @@ public:
   PhUndistortNode();
   ~PhUndistortNode() override;
 
-  PhRef<PhResource> getLens() const;
+  PhRef<PhResource> lens() const;
   void setLens(PhRef<PhResource> lens);
-  float getZoom() const;
+  float zoom() const;
   void setZoom(float zoom);
-  float getFocus() const;
+  float focus() const;
   void setFocus(float focus);
-  PhUndistortFit getFit() const;
+  PhUndistortFit fit() const;
   void setFit(PhUndistortFit fit);
 
   // The assets that can be chosen, one "id<TAB>name" a line.

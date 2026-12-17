@@ -81,12 +81,12 @@ TEST(PhLlmNode, CompletesWithTheWiredModel) {
     Wired graph;
     PhLlmNode &node = *graph.node;
     EXPECT_EQ(node.executionPolicy(), PhGraphExecutionPolicy::OnExecute);
-    ASSERT_GT(node.getInputs().size(), 2u);
-    EXPECT_TRUE(node.getInputs()[0]->isExec());
-    EXPECT_TRUE(node.getInputs()[1]->isData());
-    EXPECT_TRUE(node.getInputs()[2]->isData());
-    node.getInputs()[1]->setValue(PhVariant(std::string("hello")));
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+    ASSERT_GT(node.inputs().size(), 2u);
+    EXPECT_TRUE(node.inputs()[0]->isExec());
+    EXPECT_TRUE(node.inputs()[1]->isData());
+    EXPECT_TRUE(node.inputs()[2]->isData());
+    node.inputs()[1]->setValue(PhVariant(std::string("hello")));
+    node.inputs()[0]->setValue(PhVariant(std::string("go")));
 
     EXPECT_EQ(driveUntilResponse(node), "echo:hello");
     EXPECT_EQ(node.findOutput("done")->value().toInteger(), 1);
@@ -98,8 +98,8 @@ TEST(PhLlmNode, ReportsErrorWithoutAModel) {
   {
     Wired graph(false);
     PhLlmNode &node = *graph.node;
-    node.getInputs()[1]->setValue(PhVariant(std::string("hi")));
-    node.getInputs()[0]->setValue(PhVariant(std::string("go")));
+    node.inputs()[1]->setValue(PhVariant(std::string("hi")));
+    node.inputs()[0]->setValue(PhVariant(std::string("go")));
 
     std::string error;
     for (int i = 0; i < 200000 && error.empty(); ++i) {

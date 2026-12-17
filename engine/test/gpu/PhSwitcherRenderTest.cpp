@@ -28,11 +28,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -49,7 +49,7 @@ struct SwitcherFixture {
 
   SwitcherFixture(const PhColor &background, const PhColor &a,
                   const PhColor &b) {
-    auto *canvasLayer = scene.getRootLayer()->createChild("Canvas");
+    auto *canvasLayer = scene.rootLayer()->createChild("Canvas");
     canvasLayer->setSize({float(kSize), float(kSize)});
     auto canvasComp = std::make_shared<PhCanvasLayerComponent>();
     canvasComp->setBackgroundColor(background);
@@ -87,8 +87,8 @@ struct SwitcherFixture {
     EXPECT_TRUE(texture);
     if (!texture)
       return {};
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    auto cb = gs->device()->acquireCommandBuffer();
     PhImage image;
     image.resize(w, h, PhImage::Format::RGBA8);
     EXPECT_TRUE(texture->download(*cb, image.data()));

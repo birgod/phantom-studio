@@ -25,7 +25,7 @@ std::optional<PhVariant> readObjectProperty(PhObject *target,
                                             const std::string &propertyName) {
   if (!target)
     return std::nullopt;
-  auto *type = target->getTypeInfo();
+  auto *type = target->typeInfo();
   if (!type)
     return std::nullopt;
   auto *prop = type->getProperty(propertyName);
@@ -72,8 +72,8 @@ std::optional<PhVariant> readRuntimeProperty(PhSceneRuntime &runtime,
         node && !componentType.empty()) {
       object = nullptr;
       for (auto *component : node->nodeComponents())
-        if (auto *type = component->getTypeInfo();
-            type && type->getName() == componentType) {
+        if (auto *type = component->typeInfo();
+            type && type->name() == componentType) {
           object = component;
           break;
         }
@@ -90,10 +90,10 @@ std::optional<PhVariant> phReadSceneProperty(PhGraphNode &node,
                                              const std::string &componentType) {
   if (targetId.empty())
     return std::nullopt;
-  if (auto *graph = node.getGraph())
+  if (auto *graph = node.graph())
     if (auto *object = graph->findObjectById(targetId))
       return readObjectProperty(object, propertyName);
-  auto *sceneServer = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *sceneServer = PhEngine::instance().findSubsystem<PhSceneServer>();
   if (!sceneServer)
     return std::nullopt;
   auto runtime = sceneServer->findRuntimeForObject(targetId);
@@ -129,7 +129,7 @@ void PhGetPropertyNode::setProperty(const std::string &name) {
 }
 
 void PhGetPropertyNode::process() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.empty() || _impl->targetId.empty() || _impl->property.empty())
     return;
   auto value = phReadSceneProperty(*this, _impl->targetId, _impl->property);

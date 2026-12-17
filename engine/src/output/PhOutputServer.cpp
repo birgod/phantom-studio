@@ -221,7 +221,7 @@ struct TargetEntry {
 };
 
 std::shared_ptr<PhSceneRuntime> runtimeFor(const std::string &sceneId) {
-  return PhEngine::getInstance()
+  return PhEngine::instance()
       .getSubsystem<PhSceneServer>()
       .getRuntimeForSceneId(sceneId);
 }
@@ -240,7 +240,7 @@ PhOutputBinding bindingFor(const std::string &resourceId) {
 // undoing the delete restores the output.
 std::shared_ptr<PhOutputResource> resourceFor(const std::string &resourceId) {
   return std::dynamic_pointer_cast<PhOutputResource>(
-      PhEngine::getInstance().getSubsystem<PhResourceServer>().getById(
+      PhEngine::instance().getSubsystem<PhResourceServer>().getById(
           resourceId));
 }
 
@@ -300,8 +300,8 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
 // are open.
 std::vector<LayoutOutput> collectOpenScreens() {
   std::vector<LayoutOutput> out;
-  auto &scenes = PhEngine::getInstance().getSubsystem<PhSceneServer>();
-  for (const auto &info : scenes.getSceneInfos()) {
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  for (const auto &info : scenes.sceneInfos()) {
     if (info.type != PhScene::SceneType::SceneComposite)
       continue;
     auto runtime = scenes.getRuntimeForSceneId(info.id);
@@ -371,8 +371,7 @@ struct PhOutputServer::Impl {
   }
 
   void copyCanvas(CanvasCopy &copy, const PhSceneRenderGpuFrame &frame) {
-    auto *device =
-        PhEngine::getInstance().getSubsystem<PhGpuServer>().getDevice();
+    auto *device = PhEngine::instance().getSubsystem<PhGpuServer>().device();
     if (!device)
       return;
     std::lock_guard gpuLock(PhGpuServer::renderMutex());
@@ -484,7 +483,7 @@ size_t PhOutputServer::outputCount() const {
   return _impl->outputs.size();
 }
 
-std::vector<PhOutputInfo> PhOutputServer::getOutputs() const {
+std::vector<PhOutputInfo> PhOutputServer::outputs() const {
   std::lock_guard lock(_impl->mutex);
   std::vector<PhOutputInfo> infos;
   infos.reserve(_impl->outputs.size());
@@ -511,7 +510,7 @@ namespace {
 void attachAudio(TargetEntry &entry, const std::string &audioBus) {
   if (!entry.target || !entry.target->caps().acceptsAudio)
     return;
-  auto &audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto &audio = PhEngine::instance().getSubsystem<PhAudioServer>();
   entry.tap = std::make_unique<PhAudioTap>(audio.sampleRate(),
                                            audio.busChannels(audioBus));
   entry.tapBus = audioBus;
@@ -523,8 +522,7 @@ void attachAudio(TargetEntry &entry, const std::string &audioBus) {
 void detachAudio(TargetEntry &entry) {
   if (!entry.tap)
     return;
-  PhEngine::getInstance().getSubsystem<PhAudioServer>().removeTap(
-      entry.tap.get());
+  PhEngine::instance().getSubsystem<PhAudioServer>().removeTap(entry.tap.get());
   if (entry.target)
     entry.target->setAudioTap(nullptr);
   entry.tap.reset();
@@ -558,7 +556,7 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
 
   // The asset is the identity: two outputs pointing at one device share its
   // target, which is what a video wall and a two-layer stream both are.
-  const std::string key = target->getId();
+  const std::string key = target->id();
   const PhOutputBinding binding = bindingFor(key);
   bool haveTarget =
       std::any_of(_impl->targets.begin(), _impl->targets.end(),
@@ -577,15 +575,15 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
                     })) {
       PH_LOG_WARN("PhOutputServer: '{}' wants display {}, which another output "
                   "already occupies -- one screen shows one output",
-                  target->getName(), display);
+                  target->name(), display);
       return 0;
     }
 
     auto created = target->createTarget(binding);
     if (!created)
       return 0;
-    created->setOutputColor(target->getOutputColor());
-    created->setHdrMetadata(target->getHdrMetadata());
+    created->setOutputColor(target->outputColor());
+    created->setHdrMetadata(target->hdrMetadata());
     if (!created->open())
       return 0;
     TargetEntry entry;
@@ -593,7 +591,7 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
     entry.target = std::move(created);
     entry.display = display;
     entry.occupiesDisplay = target->occupiesDisplay();
-    attachAudio(entry, target->getAudioBus());
+    attachAudio(entry, target->audioBus());
     _impl->targets.push_back(std::move(entry));
   }
 
@@ -603,7 +601,7 @@ uint64_t PhOutputServer::addOutput(const std::string &sceneId,
   output.canvasId = canvasId;
   output.viewportId = kOutputViewportTag | output.id;
   output.targetId = key;
-  output.builtVersion = target->getVersion();
+  output.builtVersion = target->version();
   output.builtBinding = binding;
   output.layout = layout;
   addCanvasRenderRequest(*runtime, output.viewportId, canvasId);
@@ -673,8 +671,8 @@ void PhOutputServer::removeOutputsOfTargetType(const std::string &typeName) {
     auto resource = resourceFor(o.targetId);
     if (!resource)
       continue;
-    auto *type = resource->getTypeInfo();
-    if (type && type->getName() == typeName)
+    auto *type = resource->typeInfo();
+    if (type && type->name() == typeName)
       doomed.push_back(o.id);
   }
   for (uint64_t id : doomed)
@@ -745,7 +743,7 @@ void PhOutputServer::syncOutputs() {
     if (auto *output = _impl->findOutput(o.id))
       output->layout.signal = declared->signal;
     auto resource = resourceFor(o.targetId);
-    if (!resource || resource->getVersion() != o.builtVersion ||
+    if (!resource || resource->version() != o.builtVersion ||
         bindingFor(o.targetId) != o.builtBinding)
       stale.push_back(o.id);
   }
@@ -777,7 +775,7 @@ void PhOutputServer::syncOutputs() {
 // width -- or the name starts meaning a different bus -- the tap is made again
 // rather than left carrying the first two channels of something wider.
 void PhOutputServer::resizeAudioTaps() {
-  auto &audio = PhEngine::getInstance().getSubsystem<PhAudioServer>();
+  auto &audio = PhEngine::instance().getSubsystem<PhAudioServer>();
   if (audio.mixLayoutVersion() == _impl->mixLayoutVersion)
     return;
   _impl->mixLayoutVersion = audio.mixLayoutVersion();
@@ -804,7 +802,7 @@ void PhOutputServer::present() {
       // The device's version too: editing an asset's properties has to rebuild
       // the target, and nothing else here would notice that it had changed.
       if (auto resource = resourceFor(screen.targetId))
-        signature += '@' + std::to_string(resource->getVersion());
+        signature += '@' + std::to_string(resource->version());
       signature += ';';
     }
     if (signature != _impl->sceneSignature) {
@@ -965,7 +963,7 @@ bool PhOutputServer::presentTargets(bool workerThread) {
         continue;
       // Compared by cross-multiplication: two ratios are ordered without
       // turning either into the floating-point number it is not.
-      const PhFrameRatio candidate = runtime->getTargetFrameRatio();
+      const PhFrameRatio candidate = runtime->targetFrameRatio();
       if (candidate.denominator > 0 &&
           static_cast<int64_t>(candidate.numerator) * frameRate.denominator >
               static_cast<int64_t>(frameRate.numerator) * candidate.denominator)
@@ -1048,7 +1046,7 @@ bool PhOutputServer::presentTargets(bool workerThread) {
   return owed;
 }
 
-std::vector<PhOutputStats> PhOutputServer::getOutputStats() const {
+std::vector<PhOutputStats> PhOutputServer::outputStats() const {
   std::lock_guard lock(_impl->mutex);
   std::vector<PhOutputStats> out;
   out.reserve(_impl->outputs.size());
@@ -1120,7 +1118,7 @@ PH_REGISTRATION {
   PhType<PhOutputServer>("OutputServer")
       .module("Output")
       .base_class<PhSubsystem>()
-      .method("getOutputStats", &PhOutputServer::getOutputStats)
+      .method("outputStats", &PhOutputServer::outputStats)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "Per output, since the last reset: delay from the frame it began "

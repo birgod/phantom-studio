@@ -22,10 +22,10 @@ public:
 
   void setStreamName(
       const std::string &name); // the stream key; empty = the asset's name
-  std::string getStreamName() const;
+  std::string streamName() const;
   void setPort(int port);
-  int getPort() const;
-  std::string getUrl() const;
+  int port() const;
+  std::string url() const;
 
   bool isReceiving() const;
   uint64_t frameCount() const;

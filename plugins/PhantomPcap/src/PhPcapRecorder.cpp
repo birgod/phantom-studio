@@ -188,7 +188,7 @@ struct PhPcapRecorder::Impl {
       }
       server = injectedServer
                    ? injectedServer
-                   : PhEngine::getInstance().findSubsystem<PhNetworkServer>();
+                   : PhEngine::instance().findSubsystem<PhNetworkServer>();
       if (!server) {
         why = "No network server to record from.";
         return false;

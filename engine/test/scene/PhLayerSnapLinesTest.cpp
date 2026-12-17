@@ -25,7 +25,7 @@ bool hasLine(const std::vector<float> &lines, float value) {
 
 // A 1920x1080 canvas centred on the origin.
 PhLayer *makeCanvas(PhSceneComposite &scene, const char *name = "Canvas") {
-  auto *node = scene.getRootLayer()->addChild(std::make_unique<PhLayer>(name));
+  auto *node = scene.rootLayer()->addChild(std::make_unique<PhLayer>(name));
   node->setSize({1920.0f, 1080.0f});
   node->addComponent(std::make_shared<PhCanvasLayerComponent>());
   return node;
@@ -136,8 +136,7 @@ TEST(PhLayerSnapLinesTest, WhatMovesWithTheDraggedNodeOffersNothingEither) {
 // Guides are the third source, and they contribute their whole lattice.
 TEST(PhLayerSnapLinesTest, GuidesContributeTheirLattice) {
   PhSceneComposite scene;
-  auto *node =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Guide"));
+  auto *node = scene.rootLayer()->addChild(std::make_unique<PhLayer>("Guide"));
   node->setSize({1200.0f, 600.0f});
   auto guide = std::make_shared<PhGuideLayerComponent>();
   guide->setColumns(2);
@@ -193,8 +192,8 @@ namespace {
 // Viewport pixels for a world point, with the view untransformed (zoom 1, no
 // pan): the inverse of PhSceneComposite::viewportToWorld.
 PhVector2f worldToViewport(const PhSceneComposite &scene, PhVector2f world) {
-  return {world.x() + static_cast<float>(scene.getViewportWidth()) * 0.5f,
-          static_cast<float>(scene.getViewportHeight()) * 0.5f - world.y()};
+  return {world.x() + static_cast<float>(scene.viewportWidth()) * 0.5f,
+          static_cast<float>(scene.viewportHeight()) * 0.5f - world.y()};
 }
 
 } // namespace
@@ -206,7 +205,7 @@ TEST(PhLayerSnapLinesTest, AShapeKeyPointLandsOnTheCanvasEdge) {
   scene.setViewOffset(0.0f, 0.0f);
 
   // World edges at +-250.
-  auto *canvas = scene.getRootLayer()->createChild("Canvas");
+  auto *canvas = scene.rootLayer()->createChild("Canvas");
   canvas->setSize({500.0f, 500.0f});
   canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
@@ -217,7 +216,7 @@ TEST(PhLayerSnapLinesTest, AShapeKeyPointLandsOnTheCanvasEdge) {
   auto *shapeRaw = shape.get();
   node->addComponent(std::move(shape));
   {
-    PhVectorShape2d outline = shapeRaw->getVectorShape();
+    PhVectorShape2d outline = shapeRaw->vectorShape();
     outline.setPoint(0, {0.0f, 0.0f}); // the node's bottom-left corner
     shapeRaw->setVectorShape(outline);
   }
@@ -253,7 +252,7 @@ TEST(PhLayerSnapLinesTest, AltLeavesTheShapeKeyPointWhereItWasDropped) {
   scene.setViewOffset(0.0f, 0.0f);
 
   auto *canvas =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   canvas->setSize({500.0f, 500.0f});
   canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
 
@@ -263,7 +262,7 @@ TEST(PhLayerSnapLinesTest, AltLeavesTheShapeKeyPointWhereItWasDropped) {
   auto *shapeRaw = shape.get();
   node->addComponent(std::move(shape));
   {
-    PhVectorShape2d outline = shapeRaw->getVectorShape();
+    PhVectorShape2d outline = shapeRaw->vectorShape();
     outline.setPoint(0, {0.0f, 0.0f});
     shapeRaw->setVectorShape(outline);
   }

@@ -33,7 +33,7 @@ void PhImageToTextureNode::process() {
   if (!target)
     return;
 
-  auto ins = getInputs();
+  auto ins = inputs();
   std::shared_ptr<PhImage> image =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
   if (!image || image.get() == _impl->lastPushed)

@@ -31,7 +31,7 @@ PhNode3d::PhNode3d(const std::string &name) : _impl(std::make_unique<Impl>()) {
 PhNode3d::~PhNode3d() {
   _impl->transform.setOnChangedCallback(nullptr);
   // The children's transforms hang from this one, which goes first.
-  for (auto *child : getChildren())
+  for (auto *child : children())
     child->_impl->transform.setParent(nullptr);
 }
 
@@ -64,7 +64,7 @@ PhNode3d::makeComponent(const std::string &typeName) const {
 }
 
 void PhNode3d::onParentChanged() {
-  auto *parent = getParent();
+  auto *parent = this->parent();
   _impl->transform.setParent(parent ? &parent->_impl->transform : nullptr);
 }
 
@@ -196,18 +196,18 @@ void PhNode3d::setLayer(uint32_t layer) {
   notifyPropertyChanged("layer");
 }
 
-uint32_t PhNode3d::getLayer() const { return _impl->layer; }
+uint32_t PhNode3d::layer() const { return _impl->layer; }
 
-PhMatrix4f PhNode3d::getWorldMatrix() const {
+PhMatrix4f PhNode3d::worldMatrix() const {
   return _impl->transform.worldMatrix();
 }
 
 PhVector3f
 PhNode3d::worldDirectionToParent(const PhVector3f &worldDirection) const {
-  if (!getParent())
+  if (!parent())
     return worldDirection;
 
-  const PhTransformf parent(getParent()->getWorldMatrix());
+  const PhTransformf parent(this->parent()->worldMatrix());
   const PhVector3f rotated = parent.rotation().inverse() * worldDirection;
   const PhVector3f &scale = parent.scale();
   return {rotated.x() / (scale.x() != 0.0f ? scale.x() : 1.0f),
@@ -268,16 +268,14 @@ PH_REGISTRATION {
             "which of its equivalent triples the editor shows")
       .property(
           "layer",
-          [](const PhNode3d &n) { return static_cast<int32_t>(n.getLayer()); },
+          [](const PhNode3d &n) { return static_cast<int32_t>(n.layer()); },
           [](PhNode3d &n, int32_t v) { n.setLayer(static_cast<uint32_t>(v)); })
-      .readonly_property("parent", &PhNode3d::getParent)
-      .readonly_property("children", &PhNode3d::getChildren)
-      .readonly_property("components", &PhNode3d::getAllComponents<>)
+      .readonly_property("parent", &PhNode3d::parent)
+      .readonly_property("children", &PhNode3d::children)
+      .readonly_property("components", &PhNode3d::allComponents<>)
       .method("createChild", &PhNode3d::createChild)
       .params({"name"})
       .defaults({"Node"})
-      .method("getParent", &PhNode3d::getParent)
-      .method("getChildren", &PhNode3d::getChildren)
       .method("findByPath", &PhNode3d::findByPath)
       .params({"path"})
       .meta(PhMeta::ReadOnly, true)
@@ -309,5 +307,5 @@ PH_REGISTRATION {
       .method("findComponentInParent", &PhNode3d::findComponentInParent<>)
       .params({"typeName"})
       .meta(PhMeta::ReturnsTypeNamedBy, "Component3d")
-      .method("getAllComponents", &PhNode3d::getAllComponents<>);
+      .method("allComponents", &PhNode3d::allComponents<>);
 }

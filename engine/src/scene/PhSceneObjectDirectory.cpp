@@ -33,11 +33,11 @@ namespace {
 // (PhComponent) has, which its type inherits rather than declares. `fn`
 // gets each with the object pointer its getter takes.
 template <class Fn> void forEachRowProperty(const PhObject &object, Fn &&fn) {
-  auto *type = object.getTypeInfo();
+  auto *type = object.typeInfo();
   if (!type)
     return;
   void *self = const_cast<PhObject *>(&object);
-  for (size_t i = 0; i < type->getPropertyCount(); ++i)
+  for (size_t i = 0; i < type->propertyCount(); ++i)
     fn(*type->getPropertyAt(i), self);
 
   static PhTypeInfo *const shared[] = {PhTypeRegistry::getType<PhSceneNode>(),
@@ -49,8 +49,8 @@ template <class Fn> void forEachRowProperty(const PhObject &object, Fn &&fn) {
   while (!pending.empty()) {
     PhTypeInfo *at = pending.back();
     pending.pop_back();
-    for (const auto &base : at->getBaseClasses()) {
-      PhTypeInfo *baseType = base.getType();
+    for (const auto &base : at->baseClasses()) {
+      PhTypeInfo *baseType = base.type();
       if (!baseType || std::ranges::find(bases, baseType) != bases.end())
         continue;
       const bool sharedKind = std::ranges::any_of(shared, [&](PhTypeInfo *s) {
@@ -66,7 +66,7 @@ template <class Fn> void forEachRowProperty(const PhObject &object, Fn &&fn) {
     void *basePtr = type->castTo(self, base);
     if (!basePtr)
       continue;
-    for (size_t i = 0; i < base->getPropertyCount(); ++i)
+    for (size_t i = 0; i < base->propertyCount(); ++i)
       fn(*base->getPropertyAt(i), basePtr);
   }
 }
@@ -74,7 +74,7 @@ template <class Fn> void forEachRowProperty(const PhObject &object, Fn &&fn) {
 std::vector<std::string> editablePropertyNames(const PhObject &object) {
   std::vector<std::string> out;
   forEachRowProperty(object, [&](const PhPropertyInfo &property, void *) {
-    const std::string name = property.getName();
+    const std::string name = property.name();
     if (property.isReadOnly() || name == "id" || name == "runtimeId" ||
         std::ranges::find(out, name) != out.end())
       return;
@@ -87,7 +87,7 @@ std::unordered_map<std::string, PhVariant>
 mirroredPropertyValues(const PhObject &object) {
   std::unordered_map<std::string, PhVariant> out;
   forEachRowProperty(object, [&](const PhPropertyInfo &property, void *at) {
-    const std::string name = property.getName();
+    const std::string name = property.name();
     if (name.empty() || name == "id" || name == "runtimeId" ||
         out.contains(name))
       return;
@@ -104,11 +104,11 @@ mirroredPropertyValues(const PhObject &object) {
 std::unordered_map<std::string, std::string>
 mirroredPropertyOptions(const PhObject &object) {
   std::unordered_map<std::string, std::string> out;
-  auto *type = object.getTypeInfo();
+  auto *type = object.typeInfo();
   if (!type)
     return out;
 
-  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+  for (size_t i = 0; i < type->propertyCount(); ++i) {
     auto *property = type->getPropertyAt(i);
     if (!property->hasMetadata("options_method"))
       continue;
@@ -118,7 +118,7 @@ mirroredPropertyOptions(const PhObject &object) {
     PhVariant options =
         type->invoke(method.toString(), const_cast<PhObject *>(&object));
     if (options.isString())
-      out.emplace(property->getName(), options.toString());
+      out.emplace(property->name(), options.toString());
   }
   return out;
 }
@@ -128,35 +128,35 @@ mirroredPropertyOptions(const PhObject &object) {
 std::optional<PhPhysicsCapabilities>
 physicsCapabilitiesFor(const PhObject &object) {
   const auto *component = dynamic_cast<const PhComponent3d *>(&object);
-  const PhNode3d *node = component ? component->getNode() : nullptr;
+  const PhNode3d *node = component ? component->node() : nullptr;
   if (!node)
     return std::nullopt;
-  auto *scene = dynamic_cast<PhScene3d *>(node->getScene());
+  auto *scene = dynamic_cast<PhScene3d *>(node->scene());
   if (!scene)
     return std::nullopt;
 
   const PhPhysicsWorldComponent3d *world = nullptr;
-  for (const PhNode3d *n = node; n && !world; n = n->getParent())
+  for (const PhNode3d *n = node; n && !world; n = n->parent())
     for (auto *candidate : n->getComponents<PhPhysicsWorldComponent3d>())
       if (candidate && candidate->isEnabled()) {
         world = candidate;
         break;
       }
   if (!world) {
-    const auto worlds = scene->getPhysicsWorlds();
+    const auto worlds = scene->physicsWorlds();
     if (worlds.empty())
       return std::nullopt;
     world = worlds.front();
   }
 
-  const auto provider = phPhysicsProvider(world->getProviderName());
+  const auto provider = phPhysicsProvider(world->providerName());
   if (!provider)
     return std::nullopt;
   return provider->capabilities();
 }
 
 std::string unsupportedPhysicsFeature(const PhObject &object) {
-  auto *type = object.getTypeInfo();
+  auto *type = object.typeInfo();
   if (!type)
     return {};
   const PhVariant required = type->getMetadata("requiresFeature");
@@ -174,11 +174,11 @@ std::string unsupportedPhysicsFeature(const PhObject &object) {
 std::unordered_map<std::string, std::string>
 unsupportedPhysicsProperties(const PhObject &object) {
   std::unordered_map<std::string, std::string> out;
-  auto *type = object.getTypeInfo();
+  auto *type = object.typeInfo();
   const auto capabilities = physicsCapabilitiesFor(object);
   if (!type || !capabilities)
     return out;
-  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+  for (size_t i = 0; i < type->propertyCount(); ++i) {
     auto *property = type->getPropertyAt(i);
     const PhVariant required = property->getMetadata("requiresFeature");
     if (!required.isValid())
@@ -187,7 +187,7 @@ unsupportedPhysicsProperties(const PhObject &object) {
     if (!phPhysicsFeatureFromName(required.toString(), feature) ||
         capabilities->supports(feature))
       continue;
-    out[property->getName()] = phPhysicsFeatureName(feature);
+    out[property->name()] = phPhysicsFeatureName(feature);
   }
   return out;
 }
@@ -205,9 +205,9 @@ void appendResourceReference(std::vector<PhSceneResourceReference> &out,
   PhSceneResourceReference ref;
   ref.propertyName = propertyName;
   ref.refTypeName = refTypeName;
-  ref.resourceId = resource->getId();
+  ref.resourceId = resource->id();
   ref.resourceName =
-      resource->getName().empty() ? resource->getId() : resource->getName();
+      resource->name().empty() ? resource->id() : resource->name();
   ref.elementIndex = elementIndex;
   out.push_back(std::move(ref));
 }
@@ -215,19 +215,19 @@ void appendResourceReference(std::vector<PhSceneResourceReference> &out,
 std::vector<PhSceneResourceReference>
 resourceReferences(const PhObject &object) {
   std::vector<PhSceneResourceReference> out;
-  auto *type = object.getTypeInfo();
+  auto *type = object.typeInfo();
   if (!type)
     return out;
 
-  for (size_t i = 0; i < type->getPropertyCount(); ++i) {
+  for (size_t i = 0; i < type->propertyCount(); ++i) {
     auto *property = type->getPropertyAt(i);
-    const std::string name = property->getName();
+    const std::string name = property->name();
     PhVariant value = property->getValue(const_cast<PhObject *>(&object));
 
     if (property->hasMetadata("refType")) {
       appendResourceReference(out, name,
                               property->getMetadata("refType").toString(),
-                              value.getObjectRef());
+                              value.objectRef());
       continue;
     }
 
@@ -235,12 +235,12 @@ resourceReferences(const PhObject &object) {
       continue;
 
     void *containerPtr =
-        value.isRawRef() ? value.getRawPtr() : value.getObjectRef().get();
+        value.isRawRef() ? value.rawPtr() : value.objectRef().get();
     if (!containerPtr)
       continue;
-    auto *containerType = PhTypeRegistry::getType(&value.getTypeInfo());
+    auto *containerType = PhTypeRegistry::getType(&value.typeInfo());
     auto *containerInfo = containerType && containerType->isContainer()
-                              ? containerType->getContainerInfo()
+                              ? containerType->containerInfo()
                               : nullptr;
     if (!containerInfo)
       continue;
@@ -251,7 +251,7 @@ resourceReferences(const PhObject &object) {
     for (size_t index = 0; index < count; ++index) {
       appendResourceReference(
           out, name, refTypeName,
-          containerInfo->getAt(containerPtr, index).getObjectRef(),
+          containerInfo->getAt(containerPtr, index).objectRef(),
           static_cast<int>(index));
     }
   }
@@ -307,11 +307,11 @@ PhSceneObjectDirectory::childObjects(std::string_view parentId,
 
 PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   PhSceneObjectDirectoryEntry entry;
-  entry.id = object.getId();
+  entry.id = object.id();
 
-  auto *type = object.getTypeInfo();
-  entry.typeName = type ? type->getName() : "Object";
-  entry.name = object.getName().empty() ? entry.typeName : object.getName();
+  auto *type = object.typeInfo();
+  entry.typeName = type ? type->name() : "Object";
+  entry.name = object.name().empty() ? entry.typeName : object.name();
   entry.objectKind = PhSceneObjectKind::Object;
   entry.editableProperties = editablePropertyNames(object);
   entry.propertyValues = mirroredPropertyValues(object);
@@ -327,7 +327,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
                               ? host->scriptClass()
                               : host->scriptClassName();
       if (const auto *asset = host->scriptSource().asset.get())
-        entry.scriptAsset = asset->getId();
+        entry.scriptAsset = asset->id();
       entry.scriptMissing = host->scriptMissing();
     }
   }
@@ -342,15 +342,15 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.objectKind = PhSceneObjectKind::Node;
     entry.transformLocked = node->isTransformLocked();
     if (auto *parent = node->parentNode())
-      entry.parentId = parent->getId();
+      entry.parentId = parent->id();
     entry.active = node->isActive();
-    entry.tag = node->getTag();
+    entry.tag = node->tag();
     entry.siblingIndex = siblingIndexOf(node);
     entry.hiddenInHierarchy = node->hasFlag(PhNodeFlag::HiddenInHierarchy);
   } else if (auto *component = dynamic_cast<const PhComponent *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Component;
     if (auto *node = component->ownerNode())
-      entry.parentId = node->getId();
+      entry.parentId = node->id();
     entry.active = component->isEnabled();
     entry.siblingIndex = componentIndexOf(component);
     entry.hiddenInHierarchy = component->hasFlag(PhComponentFlag::EditorOnly);
@@ -358,13 +358,13 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.objectKind = PhSceneObjectKind::GraphNode;
     // Groups nest their sub-graph: report the owning group so the outliner
     // shows parent/child. Interface anchors are structural, hidden here.
-    if (auto *parent = node->getParent())
-      entry.parentId = parent->getId();
+    if (auto *parent = node->parent())
+      entry.parentId = parent->id();
     entry.hiddenInHierarchy =
         dynamic_cast<const PhGraphInterfaceNode *>(&object) != nullptr;
-    for (const PhGraphPort *port : node->getAllPorts())
-      entry.ports.push_back({.id = port->getId(),
-                             .name = port->getName(),
+    for (const PhGraphPort *port : node->allPorts())
+      entry.ports.push_back({.id = port->id(),
+                             .name = port->name(),
                              .direction = port->direction(),
                              .kind = port->kind(),
                              .dataType = port->dataType(),
@@ -375,8 +375,8 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
 
 PhSceneObjectDirectory buildSceneObjectDirectory(const PhScene &scene) {
   PhSceneObjectDirectory directory;
-  if (const PhSceneNode *root = scene.getRootSceneNode()) {
-    directory.rootObjectId = root->getId();
+  if (const PhSceneNode *root = scene.rootSceneNode()) {
+    directory.rootObjectId = root->id();
     directory.rootObjectKind = PhSceneObjectKind::Node;
   } else if (dynamic_cast<const PhGraphScene *>(&scene)) {
     directory.rootObjectKind = PhSceneObjectKind::GraphNode;

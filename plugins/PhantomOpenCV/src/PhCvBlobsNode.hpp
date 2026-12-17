@@ -25,25 +25,25 @@ public:
   PhCvBlobsNode();
   ~PhCvBlobsNode() override;
 
-  float getThreshold() const;
+  float threshold() const;
   void setThreshold(float threshold);
-  bool getAutomatic() const;
+  bool automatic() const;
   void setAutomatic(bool automatic);
   // Dark patches on a light ground.
-  bool getInvert() const;
+  bool invert() const;
   void setInvert(bool invert);
-  float getBlur() const;
+  float blur() const;
   void setBlur(float pixels);
-  float getMinArea() const;
+  float minArea() const;
   void setMinArea(float pixels);
   // 0: no bound.
-  float getMaxArea() const;
+  float maxArea() const;
   void setMaxArea(float pixels);
   // How much of the circle round it a blob fills, at least, 0..1: a ball
   // about 0.8, a glint along a rim far less. 0 keeps every shape.
-  float getMinRoundness() const;
+  float minRoundness() const;
   void setMinRoundness(float roundness);
-  int getMaxBlobs() const;
+  int maxBlobs() const;
   void setMaxBlobs(int blobs);
 
   void process() override;

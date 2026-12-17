@@ -25,8 +25,7 @@ bool isInside(const std::shared_ptr<PhGraphRun> &run,
 void PhGraphClaims::readAssets() {
   std::map<std::string, std::pair<std::string, std::string>> known;
   std::set<std::string> ambiguous;
-  if (const auto *assets =
-          PhEngine::getInstance().findSubsystem<PhAssetServer>())
+  if (const auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
     for (const auto &path : assets->assetPaths())
       if (const PhAsset *asset = assets->getByPath(path)) {
         const std::string name = std::filesystem::path(path).stem().string();

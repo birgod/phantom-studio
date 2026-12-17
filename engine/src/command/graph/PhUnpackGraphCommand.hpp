@@ -12,5 +12,5 @@ protected:
 public:
   explicit PhUnpackGraphCommand(PhGraphNode *node)
       : PhSwapGraphNodeCommand(node) {}
-  std::string getName() const override { return "Unpack to Group"; }
+  std::string name() const override { return "Unpack to Group"; }
 };

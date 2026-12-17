@@ -33,7 +33,7 @@ void PhOutputLayerComponent::setTarget(PhRef<PhOutputResource> target) {
   notifyPropertyChanged("target");
 }
 
-PhRef<PhOutputResource> PhOutputLayerComponent::getTarget() const {
+PhRef<PhOutputResource> PhOutputLayerComponent::target() const {
   return _impl->target.shared();
 }
 
@@ -51,9 +51,7 @@ void PhOutputLayerComponent::setSignal(PhOutputSignal signal) {
   notifyPropertyChanged("signal");
 }
 
-PhOutputSignal PhOutputLayerComponent::getSignal() const {
-  return _impl->signal;
-}
+PhOutputSignal PhOutputLayerComponent::signal() const { return _impl->signal; }
 
 PH_REGISTRATION {
   PhType<PhOutputLayerComponent>("OutputLayerComponent")
@@ -65,9 +63,9 @@ PH_REGISTRATION {
           "outputEnabled",
           [](const PhOutputLayerComponent &o) { return o.isOutputEnabled(); },
           [](PhOutputLayerComponent &o, bool v) { o.setOutputEnabled(v); })
-      .property("target", &PhOutputLayerComponent::getTarget,
+      .property("target", &PhOutputLayerComponent::target,
                 &PhOutputLayerComponent::setTarget)
-      .property("signal", &PhOutputLayerComponent::getSignal,
+      .property("signal", &PhOutputLayerComponent::signal,
                 &PhOutputLayerComponent::setSignal)
       .meta(PhMeta::Description,
             "What of the canvas this device gets. For an external keyer, give "

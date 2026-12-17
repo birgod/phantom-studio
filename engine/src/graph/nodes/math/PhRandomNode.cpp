@@ -28,8 +28,8 @@ uint64_t PhRandomNode::pulseCount() const { return _impl->pulseCount; }
 double PhRandomNode::lastValue() const { return _impl->lastValue; }
 
 void PhRandomNode::process() {
-  auto inputs = getInputs();
-  auto outputs = getOutputs();
+  auto inputs = this->inputs();
+  auto outputs = this->outputs();
   if (inputs.size() < 3 || outputs.size() < 2)
     return;
 

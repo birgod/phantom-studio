@@ -61,7 +61,7 @@ struct PhScene3d::Impl {
   PhColor clearColor = PhColor(0.2f, 0.2f, 0.2f, 1.0f);
   PhColor ambientLight = PhColor(0.1f, 0.1f, 0.1f, 1.0f);
 
-  // What this scene draws for (PhScene3d::getPlate), and its frame this step.
+  // What this scene draws for (PhScene3d::plate), and its frame this step.
   PhMediaPlayback plate;
   std::shared_ptr<const PhVideoFrame> plateFrame;
   uint64_t plateCount = 0;

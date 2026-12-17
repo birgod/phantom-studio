@@ -386,8 +386,8 @@ TEST_F(MailboxFixture, TakesWhatIsUnreadAndWhatArrivesThenMarksIt) {
   ASSERT_EQ(subjectsOf(taken), (std::vector<std::string>{"Waiting"}));
   EXPECT_TRUE(eventually([&] { return server.seen(waiting); }));
   // A certificate it does not check is said.
-  EXPECT_EQ(mailbox->getStatus().severity, PhSeverity::Warning);
-  EXPECT_EQ(mailbox->getStatus().message,
+  EXPECT_EQ(mailbox->status().severity, PhSeverity::Warning);
+  EXPECT_EQ(mailbox->status().message,
             "Watching INBOX of lobby@example.com (IDLE): its certificate is "
             "not checked");
 
@@ -501,8 +501,8 @@ TEST_F(MailboxFixture, ARefusedLoginNamesTheSecretAndWaitsForTest) {
   server.start();
   mailbox->enable();
   ASSERT_TRUE(eventually(
-      [&] { return mailbox->getStatus().severity == PhSeverity::Error; }));
-  EXPECT_NE(mailbox->getStatus().message.find("'mail'"), std::string::npos);
+      [&] { return mailbox->status().severity == PhSeverity::Error; }));
+  EXPECT_NE(mailbox->status().message.find("'mail'"), std::string::npos);
   const int tries = server.logins();
   std::this_thread::sleep_for(500ms);
   EXPECT_EQ(server.logins(), tries);
@@ -513,9 +513,8 @@ TEST_F(MailboxFixture, ARefusedLoginNamesTheSecretAndWaitsForTest) {
   EXPECT_TRUE(tested["ok"].asBool()) << tested.toJson();
   EXPECT_EQ(tested["unseen"], 1);
   EXPECT_TRUE(tested["idle"].asBool());
-  EXPECT_TRUE(eventually([&] {
-    return mailbox->getStatus().message.starts_with("Watching INBOX");
-  }));
+  EXPECT_TRUE(eventually(
+      [&] { return mailbox->status().message.starts_with("Watching INBOX"); }));
 }
 
 TEST_F(MailboxFixture, ALostConnectionTakesUpWhereItWas) {
@@ -551,7 +550,7 @@ TEST_F(MailboxFixture, WithoutIdleItLooksEveryInterval) {
   auto listener = mailbox->listen({});
   mailbox->enable();
   ASSERT_TRUE(eventually([&] {
-    return mailbox->getStatus().message.find("every 1 s (no IDLE)") !=
+    return mailbox->status().message.find("every 1 s (no IDLE)") !=
            std::string::npos;
   }));
   server.deliver(mail("a@example.com", "Polled"));
@@ -564,8 +563,8 @@ TEST_F(MailboxFixture, AMissingFolderIsSaid) {
   mailbox->setFolder("Orders");
   mailbox->enable();
   ASSERT_TRUE(eventually(
-      [&] { return mailbox->getStatus().severity == PhSeverity::Error; }));
-  EXPECT_NE(mailbox->getStatus().message.find("Orders"), std::string::npos);
+      [&] { return mailbox->status().severity == PhSeverity::Error; }));
+  EXPECT_NE(mailbox->status().message.find("Orders"), std::string::npos);
 }
 
 TEST_F(MailboxFixture, InTheClearOnlyOnThisMachine) {
@@ -573,9 +572,8 @@ TEST_F(MailboxFixture, InTheClearOnlyOnThisMachine) {
   mailbox->setSecurity(PhMailSecurity::None);
   mailbox->enable();
   ASSERT_TRUE(eventually(
-      [&] { return mailbox->getStatus().severity == PhSeverity::Error; }));
-  EXPECT_NE(mailbox->getStatus().message.find("in the clear"),
-            std::string::npos);
+      [&] { return mailbox->status().severity == PhSeverity::Error; }));
+  EXPECT_NE(mailbox->status().message.find("in the clear"), std::string::npos);
 }
 
 // ------------------------------------------------------------------ Nodes
@@ -700,9 +698,8 @@ TEST(PhWebhookForm, AMultipartPostIsReadAsFieldsAndAMail) {
   receiver->setScheme(PhWebhookScheme::None);
   auto listener = receiver->listen({});
   receiver->enable();
-  ASSERT_TRUE(eventually([&] {
-    return receiver->getStatus().message.starts_with("Listening at");
-  }));
+  ASSERT_TRUE(eventually(
+      [&] { return receiver->status().message.starts_with("Listening at"); }));
 
   const std::string raw = mail("Ann <ann@example.com>", "Inbound");
   const std::string body =
@@ -796,9 +793,9 @@ TEST(PhMailboxReal, TakesWhatWasSent) {
   auto listener = mailbox->listen({{}, "受付"});
   mailbox->enable();
   ASSERT_TRUE(eventually([&] {
-    return mailbox->getStatus().message.starts_with("Watching");
-  })) << mailbox->getStatus().message;
-  std::cout << mailbox->getStatus().message << std::endl;
+    return mailbox->status().message.starts_with("Watching");
+  })) << mailbox->status().message;
+  std::cout << mailbox->status().message << std::endl;
 
   auto mailer = std::make_shared<PhMailSenderResource>();
   mailer->setHost(smtp["host"]);

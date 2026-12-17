@@ -44,28 +44,28 @@ public:
   PhNoiseLayerComponent(const PhNoiseLayerComponent &) = delete;
   PhNoiseLayerComponent &operator=(const PhNoiseLayerComponent &) = delete;
 
-  PhNoiseType getType() const;
+  PhNoiseType type() const;
   void setType(PhNoiseType type);
 
-  float getScale() const;
+  float scale() const;
   void setScale(float scale);
 
   // Layers of finer noise added on top, each twice the frequency of the last
   // and `roughness` times its amplitude. White noise has no finer layer.
-  int getOctaves() const;
+  int octaves() const;
   void setOctaves(int octaves);
-  float getRoughness() const;
+  float roughness() const;
   void setRoughness(float roughness);
 
-  float getSpeed() const;
+  float speed() const;
   void setSpeed(float speed);
 
-  int getSeed() const;
+  int seed() const;
   void setSeed(int seed);
 
-  PhColor getLowColor() const;
+  PhColor lowColor() const;
   void setLowColor(const PhColor &color);
-  PhColor getHighColor() const;
+  PhColor highColor() const;
   void setHighColor(const PhColor &color);
 
   bool hasLiveContent() const override;

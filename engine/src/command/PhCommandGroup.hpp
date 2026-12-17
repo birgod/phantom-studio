@@ -41,5 +41,5 @@ public:
       (*it)->undo();
   }
 
-  std::string getName() const override { return _name; }
+  std::string name() const override { return _name; }
 };

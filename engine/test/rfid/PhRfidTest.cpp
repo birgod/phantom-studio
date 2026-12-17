@@ -197,13 +197,13 @@ TEST(PhRfidReaderResource, OffersATagSensorAndAccess) {
   MockReaderDevice device;
   EXPECT_TRUE(device.find<PhTagSensor>("Tag"));
   EXPECT_TRUE(device.findService<PhRfidAccess>("Access"));
-  EXPECT_EQ(device.getServiceNames(),
+  EXPECT_EQ(device.serviceNames(),
             std::vector<std::string>{"rfidAccess/Access"});
 
   // The base is no device of its own: a plugin's reader type is.
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("RfidReaderResource");
   ASSERT_NE(base, nullptr);
-  EXPECT_EQ(base->getConstructorCount(), 0u);
+  EXPECT_EQ(base->constructorCount(), 0u);
 }
 
 TEST(PhRfidReaderResource, PublishesEveryArrivalAndRemoval) {
@@ -393,7 +393,7 @@ TEST(PhRfidReadNode, ReportsTheTagAndFiresBothEdges) {
   node.loadNode(); // the device runs while the graph is loaded
   ASSERT_TRUE(waitFor([&] { return device->isStreaming(); }));
 
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   ASSERT_EQ(outs.size(), 5u);
   // Fires are counted by revision, not value: trigger() numbers the pulses
   // with one counter for all of the node's outputs.
@@ -439,7 +439,7 @@ TEST(PhRfidReadNode, AQuickTapBetweenStepsFiresBothEdges) {
   node.loadNode();
   ASSERT_TRUE(waitFor([&] { return device->isStreaming(); }));
   node.process();
-  auto outs = node.getOutputs();
+  auto outs = node.outputs();
   const uint64_t detected0 = outs[3]->revision();
   const uint64_t removed0 = outs[4]->revision();
 
@@ -462,7 +462,7 @@ TEST(PhRfidReadNode, IsATagSensorNode) {
   PhRfidReadNode node;
   node.setDevice(asDevice(device));
   EXPECT_EQ(node.sensorKind(), PhTagSensor::kKind);
-  EXPECT_EQ(node.getSensorListStr(), "Tag");
+  EXPECT_EQ(node.sensorListStr(), "Tag");
   EXPECT_TRUE(PhTypeChain::derivesFrom("RfidReadNode", "SensorNode"));
 }
 
@@ -643,7 +643,7 @@ TEST(PhRfidBlockNode, ReadsAndWritesThroughTheReaderThread) {
   PhRfidTag present;
   ASSERT_TRUE(waitFor([&] { return currentTag(*device, present); }));
 
-  auto ins = read.getInputs();
+  auto ins = read.inputs();
   ASSERT_EQ(ins.size(), 3u);
   read.process(); // baseline: the initial trigger value is not an edge
   ins[1]->setValue(PhVariant(1)); // block
@@ -651,7 +651,7 @@ TEST(PhRfidBlockNode, ReadsAndWritesThroughTheReaderThread) {
   ins[0]->setValue(PhVariant(1)); // pulse "read"
   runAsync(read);
 
-  auto outs = read.getOutputs();
+  auto outs = read.outputs();
   ASSERT_EQ(outs.size(), 3u);
   EXPECT_EQ(outs[0]->value().toString().substr(0, 5), "HELLO");
   EXPECT_GT(outs[1]->value().toInteger(), 0); // done
@@ -663,7 +663,7 @@ TEST(PhRfidBlockNode, ReadsAndWritesThroughTheReaderThread) {
   write.loadNode();
   write.startNode();
 
-  auto wins = write.getInputs();
+  auto wins = write.inputs();
   ASSERT_EQ(wins.size(), 3u);
   write.process();
   wins[1]->setValue(PhVariant(2));
@@ -671,7 +671,7 @@ TEST(PhRfidBlockNode, ReadsAndWritesThroughTheReaderThread) {
   wins[0]->setValue(PhVariant(1));
   runAsync(write);
 
-  auto wouts = write.getOutputs();
+  auto wouts = write.outputs();
   EXPECT_GT(wouts[0]->value().toInteger(), 0); // done
   EXPECT_EQ(device->memory().substr(32, 16), std::string(16, 'W'));
   EXPECT_EQ(device->opens.load(), 1);
@@ -690,12 +690,12 @@ TEST(PhRfidBlockNode, FailsWithNoTagRatherThanHanging) {
   read.startNode();
   ASSERT_TRUE(waitFor([&] { return device->isStreaming(); }));
 
-  auto ins = read.getInputs();
+  auto ins = read.inputs();
   read.process();
   ins[0]->setValue(PhVariant(1));
   runAsync(read);
 
-  auto outs = read.getOutputs();
+  auto outs = read.outputs();
   EXPECT_EQ(outs[1]->value().toInteger(), 0); // done never fired
   EXPECT_GT(outs[2]->value().toInteger(), 0); // failed did
 
@@ -707,12 +707,12 @@ TEST(PhRfidBlockNode, FailsWithNoDeviceRatherThanHanging) {
   PhRfidBlockReadNode read;
   read.loadNode();
   read.startNode();
-  auto ins = read.getInputs();
+  auto ins = read.inputs();
   read.process();
   ins[0]->setValue(PhVariant(1));
   read.process();
-  EXPECT_FALSE(read.running());                            // never launched
-  EXPECT_GT(read.getOutputs()[2]->value().toInteger(), 0); // failed
+  EXPECT_FALSE(read.running());                         // never launched
+  EXPECT_GT(read.outputs()[2]->value().toInteger(), 0); // failed
   read.stopNode();
   read.unloadNode();
 }
@@ -734,14 +734,14 @@ TEST(PhRfidNdefNode, WritesAMessageAnotherNodeThenReads) {
   PhRfidTag present;
   ASSERT_TRUE(waitFor([&] { return currentTag(*device, present); }));
 
-  auto wins = write.getInputs();
+  auto wins = write.inputs();
   ASSERT_EQ(wins.size(), 3u);
   write.process();
   wins[1]->setValue(PhVariant(std::string("scan me")));
   wins[2]->setValue(PhVariant(std::string("https://example.com/a")));
   wins[0]->setValue(PhVariant(1));
   runAsync(write);
-  EXPECT_GT(write.getOutputs()[0]->value().toInteger(), 0); // done
+  EXPECT_GT(write.outputs()[0]->value().toInteger(), 0); // done
   write.stopNode();
   write.unloadNode();
 
@@ -753,12 +753,12 @@ TEST(PhRfidNdefNode, WritesAMessageAnotherNodeThenReads) {
   // its view of the field starts empty again.
   ASSERT_TRUE(waitFor([&] { return currentTag(*device, present); }));
 
-  auto rins = read.getInputs();
+  auto rins = read.inputs();
   read.process();
   rins[0]->setValue(PhVariant(1));
   runAsync(read);
 
-  auto outs = read.getOutputs();
+  auto outs = read.outputs();
   ASSERT_EQ(outs.size(), 5u);
   EXPECT_EQ(outs[0]->value().toString(), "scan me");
   EXPECT_EQ(outs[1]->value().toString(), "https://example.com/a");
@@ -780,14 +780,14 @@ TEST(PhRfidNdefNode, RefusesACardItCannotAddressAsPages) {
   PhRfidTag present;
   ASSERT_TRUE(waitFor([&] { return currentTag(*device, present); }));
 
-  auto ins = read.getInputs();
+  auto ins = read.inputs();
   read.process();
   ins[0]->setValue(PhVariant(1));
   read.process();
-  EXPECT_FALSE(read.running());                            // never launched
-  EXPECT_EQ(read.getOutputs()[3]->value().toInteger(), 0); // done
+  EXPECT_FALSE(read.running());                         // never launched
+  EXPECT_EQ(read.outputs()[3]->value().toInteger(), 0); // done
   // The trigger was consumed, so it is answered rather than swallowed.
-  EXPECT_GT(read.getOutputs()[4]->value().toInteger(), 0); // failed
+  EXPECT_GT(read.outputs()[4]->value().toInteger(), 0); // failed
 
   read.stopNode();
   read.unloadNode();
@@ -813,5 +813,5 @@ TEST(PhRfidAccessNode, MemoryNodesInheritTheDeviceAndKeyProperties) {
   // The base is not a node kind: it must not show up in the creation menu.
   PhTypeInfo *base = PhTypeRegistry::getTypeByName("RfidAccessNode");
   ASSERT_NE(base, nullptr);
-  EXPECT_EQ(base->getConstructorCount(), 0u);
+  EXPECT_EQ(base->constructorCount(), 0u);
 }

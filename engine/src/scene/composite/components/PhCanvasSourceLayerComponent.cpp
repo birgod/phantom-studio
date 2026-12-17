@@ -33,15 +33,15 @@ void PhCanvasSourceLayerComponent::setSourceCanvas(
   notifyPropertyChanged("sourceCanvas");
 }
 
-const std::string &PhCanvasSourceLayerComponent::getSourceCanvas() const {
+const std::string &PhCanvasSourceLayerComponent::sourceCanvas() const {
   return _impl->sourceCanvas;
 }
 
 PhLayer *PhCanvasSourceLayerComponent::sourceCanvasLayer() const {
   const std::string &ref = _impl->sourceCanvas;
-  auto *node = getLayer();
+  auto *node = layer();
   auto *scene =
-      node ? dynamic_cast<PhSceneComposite *>(node->getScene()) : nullptr;
+      node ? dynamic_cast<PhSceneComposite *>(node->scene()) : nullptr;
   if (ref.empty() || !scene)
     return nullptr;
   if (auto *canvas = scene->findCanvasById(ref))
@@ -52,32 +52,32 @@ PhLayer *PhCanvasSourceLayerComponent::sourceCanvasLayer() const {
   // two canvases sharing the name it is never the one that was meant, even when
   // it comes first in the hierarchy.
   const PhLayer *own = PhSceneComposite::enclosingCanvas(node);
-  for (auto *canvas : scene->getCanvases())
-    if (canvas != own && canvas->getName() == ref)
+  for (auto *canvas : scene->canvases())
+    if (canvas != own && canvas->name() == ref)
       return canvas;
   return nullptr;
 }
 
 void PhCanvasSourceLayerComponent::adoptCanvasId() {
   auto *canvas = sourceCanvasLayer();
-  if (!canvas || canvas->getId() == _impl->sourceCanvas)
+  if (!canvas || canvas->id() == _impl->sourceCanvas)
     return;
-  _impl->sourceCanvas = canvas->getId();
+  _impl->sourceCanvas = canvas->id();
   notifyPropertyChanged("sourceCanvas");
 }
 
-std::string PhCanvasSourceLayerComponent::getSourceCanvasOptions() const {
+std::string PhCanvasSourceLayerComponent::sourceCanvasOptions() const {
   // The leading blank is the empty id, meaning "nothing selected".
   std::string options;
-  auto *node = getLayer();
+  auto *node = layer();
   auto *scene =
-      node ? dynamic_cast<PhSceneComposite *>(node->getScene()) : nullptr;
+      node ? dynamic_cast<PhSceneComposite *>(node->scene()) : nullptr;
   if (!scene)
     return options;
-  const std::vector<PhLayer *> canvases = scene->getCanvases();
+  const std::vector<PhLayer *> canvases = scene->canvases();
   std::unordered_map<std::string, int> nameCount;
   for (auto *canvas : canvases)
-    ++nameCount[canvas->getName()];
+    ++nameCount[canvas->name()];
 
   const PhLayer *own = PhSceneComposite::enclosingCanvas(node);
   for (auto *candidate : canvases) {
@@ -85,18 +85,18 @@ std::string PhCanvasSourceLayerComponent::getSourceCanvasOptions() const {
       continue;
     // Counted over every canvas, the one this layer is in included: a name
     // shared with it is the case that has to be told apart.
-    std::string label = candidate->getName();
+    std::string label = candidate->name();
     if (nameCount[label] > 1) {
       const PhVector2f size = candidate->size();
       label += " (" + std::to_string(static_cast<int>(size.x())) + "x" +
                std::to_string(static_cast<int>(size.y())) + ")";
     }
-    options += "\n" + candidate->getId() + "\t" + label;
+    options += "\n" + candidate->id() + "\t" + label;
   }
   return options;
 }
 
-PhTextureResource *PhCanvasSourceLayerComponent::texture() const {
+PhTextureResource *PhCanvasSourceLayerComponent::providedTexture() const {
   return _impl->sourceCanvas.empty() ? nullptr : _impl->canvasTexture.get();
 }
 
@@ -116,9 +116,9 @@ void PhCanvasSourceLayerComponent::onUpdateContent() {
   // request to place: find the node and take what it drew. SceneComposite
   // renders a canvas after the canvases it shows, so what is taken here is this
   // step's.
-  auto *node = getLayer();
+  auto *node = layer();
   auto *scene =
-      node ? dynamic_cast<PhSceneComposite *>(node->getScene()) : nullptr;
+      node ? dynamic_cast<PhSceneComposite *>(node->scene()) : nullptr;
   PhLayer *source = sourceCanvasLayer();
   auto *canvas =
       source ? source->getComponent<PhCanvasLayerComponent>() : nullptr;
@@ -132,7 +132,7 @@ void PhCanvasSourceLayerComponent::onUpdateContent() {
     _impl->canvasTexture = std::make_shared<PhCanvasTextureResource>();
     _impl->canvasTexture->enable();
   }
-  _impl->canvasTexture->publish(canvas->getSharedGpuTexture());
+  _impl->canvasTexture->publish(canvas->sharedGpuTexture());
 }
 
 // The scene's nodes all exist by now, so a name saved by an older scene can be
@@ -154,12 +154,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
-      .method("getSourceCanvasOptions",
-              &PhCanvasSourceLayerComponent::getSourceCanvasOptions)
-      .property("sourceCanvas", &PhCanvasSourceLayerComponent::getSourceCanvas,
+      .method("sourceCanvasOptions",
+              &PhCanvasSourceLayerComponent::sourceCanvasOptions)
+      .property("sourceCanvas", &PhCanvasSourceLayerComponent::sourceCanvas,
                 &PhCanvasSourceLayerComponent::setSourceCanvas)
       // An object reference, picked from (and dropped from) the canvases that
       // fit -- the options method says which.
       .meta(PhMeta::Ref, "object")
-      .meta("options_method", "getSourceCanvasOptions");
+      .meta("options_method", "sourceCanvasOptions");
 }

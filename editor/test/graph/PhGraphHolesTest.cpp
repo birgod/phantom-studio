@@ -16,7 +16,7 @@
 namespace {
 
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 
 constexpr const char *kOrder =
     R"({"order":{"name":"Ada","lines":[{"item":"Cup"}],"a}b":1,"note":null}})";
@@ -85,14 +85,14 @@ TEST_F(PhGraphHolesTest, OffersWhatWasThereInTheLastRun) {
 
 TEST_F(PhGraphHolesTest, ChoosingWritesAndWiresInOneStep) {
   run();
-  auto &commands = PhEngine::getInstance().getSubsystem<PhCommandServer>();
+  auto &commands = PhEngine::instance().getSubsystem<PhCommandServer>();
   const auto name = candidate("Graph Input › order.name");
   const auto now = PhGraphHoles::insert(*text, commands, "format", "To {{na!",
                                         3, 7, name.value("port").toString(),
                                         name.value("path").toString());
   EXPECT_EQ(now.value("text").toString(), "To {{order.name}}!");
   EXPECT_EQ(now.value("cursor").toInt(), 17);
-  EXPECT_EQ(text->getFormat(), "To {{order.name}}!");
+  EXPECT_EQ(text->format(), "To {{order.name}}!");
   ASSERT_NE(text->findInput("order"), nullptr);
   EXPECT_EQ(scene.graph().connectionsForNode(text).size(), 2u);
 
@@ -101,15 +101,15 @@ TEST_F(PhGraphHolesTest, ChoosingWritesAndWiresInOneStep) {
   PhGraphHoles::insert(*text, commands, "format", now.value("text").toString(),
                        18, 18, item.value("port").toString(),
                        item.value("path").toString());
-  EXPECT_EQ(text->getFormat(), "To {{order.name}}!{{order.lines[0].item}}");
+  EXPECT_EQ(text->format(), "To {{order.name}}!{{order.lines[0].item}}");
   EXPECT_EQ(scene.graph().connectionsForNode(text).size(), 2u);
 
   commands.undo();
   commands.undo();
-  EXPECT_EQ(text->getFormat(), "");
+  EXPECT_EQ(text->format(), "");
   EXPECT_EQ(text->findInput("order"), nullptr);
   commands.redo();
-  EXPECT_EQ(text->getFormat(), "To {{order.name}}!");
+  EXPECT_EQ(text->format(), "To {{order.name}}!");
   EXPECT_EQ(scene.graph().connectionsForNode(text).size(), 2u);
 }
 
@@ -136,7 +136,7 @@ TEST_F(PhGraphHolesTest, ReadsTheRunTheCanvasShows) {
   const std::string first = run();
   run(R"({"order":{"name":"Bob"}})");
   PhGraphRunView view;
-  view.setView(scene.graph().getId(), true, false, {});
+  view.setView(scene.graph().id(), true, false, {});
   EXPECT_EQ(hole("{{order.name}}").value("value").toString(), "Bob");
   view.show(QString::fromStdString(first));
   EXPECT_EQ(hole("{{order.name}}").value("value").toString(), "Ada");

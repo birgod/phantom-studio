@@ -28,14 +28,14 @@ public:
   PhVrmLookAtComponent3d(const PhVrmLookAtComponent3d &) = delete;
   PhVrmLookAtComponent3d &operator=(const PhVrmLookAtComponent3d &) = delete;
 
-  PhRef<PhNode3d> getTarget() const;
+  PhRef<PhNode3d> target() const;
   void setTarget(PhRef<PhNode3d> target);
 
   // Where the target was from between the eyes, last step, in degrees: yaw
   // towards the avatar's left, pitch down.
-  double getYaw() const;
-  double getPitch() const;
-  PhDiagnostic getStatus() const;
+  double yaw() const;
+  double pitch() const;
+  PhDiagnostic status() const;
 
   // Works the gaze out and lays it on, once a step.
   void look();

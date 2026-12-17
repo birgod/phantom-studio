@@ -68,7 +68,7 @@ struct PhCameraRigResource::Impl {
   std::atomic<bool> busy{false};
 
   void say(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   std::vector<std::shared_ptr<PhCameraSensor>> findPictures() {
@@ -113,7 +113,7 @@ struct PhCameraRigResource::Impl {
       std::lock_guard lock(mutex);
       count = cameras.size();
       if (auto *chosen = board.get()) {
-        asked = chosen->getBoard();
+        asked = chosen->board();
         byBoard = true;
       }
     }
@@ -223,7 +223,7 @@ struct PhCameraRigResource::Impl {
     std::vector<std::shared_ptr<const PhCameraFrame>> frames;
     for (size_t i = 0; i < count; ++i) {
       if (i < chosen.size() && chosen[i])
-        found[i] = chosen[i]->getIntrinsics();
+        found[i] = chosen[i]->intrinsics();
       if (!found[i].isValid()) {
         if (frames.empty())
           frames = nextFrames(stop);
@@ -447,7 +447,7 @@ struct PhCameraRigResource::Impl {
             PhQuaternionf(solved[i * 4], solved[i * 4 + 1], solved[i * 4 + 2],
                           solved[i * 4 + 3]);
         if (i < chosen.size() && chosen[i])
-          cameraList[i].lens = chosen[i]->getIntrinsics();
+          cameraList[i].lens = chosen[i]->intrinsics();
         if (!cameraList[i].lens.isValid() && frames[i])
           cameraList[i].lens = frames[i]->intrinsics;
         if (cameraList[i].lens.isValid())
@@ -529,7 +529,7 @@ PhCameraRigResource::~PhCameraRigResource() {
 }
 
 std::vector<std::shared_ptr<PhSensorSourceResource>>
-PhCameraRigResource::getCameras() const {
+PhCameraRigResource::cameras() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->cameras;
 }
@@ -546,7 +546,7 @@ void PhCameraRigResource::setCameras(
 }
 
 std::vector<std::shared_ptr<PhLensCalibratorResource>>
-PhCameraRigResource::getLenses() const {
+PhCameraRigResource::lenses() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lenses;
 }
@@ -560,9 +560,7 @@ void PhCameraRigResource::setLenses(
   notifyPropertyChanged("lenses");
 }
 
-const std::string &PhCameraRigResource::getSensor() const {
-  return _impl->sensor;
-}
+const std::string &PhCameraRigResource::sensor() const { return _impl->sensor; }
 
 void PhCameraRigResource::setSensor(const std::string &name) {
   {
@@ -572,7 +570,7 @@ void PhCameraRigResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhCameraRigResource::getSensorListStr() const {
+std::string PhCameraRigResource::sensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   for (const auto &camera : _impl->cameras)
     if (camera)
@@ -580,7 +578,7 @@ std::string PhCameraRigResource::getSensorListStr() const {
   return {};
 }
 
-PhRef<PhCalibrationBoardResource> PhCameraRigResource::getBoard() const {
+PhRef<PhCalibrationBoardResource> PhCameraRigResource::board() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->board;
 }
@@ -594,7 +592,7 @@ void PhCameraRigResource::setBoard(PhRef<PhCalibrationBoardResource> board) {
 }
 
 #define PH_RIG_VALUE(Type, Name, member)                                       \
-  Type PhCameraRigResource::get##Name() const {                                \
+  Type PhCameraRigResource::member() const {                                   \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member;                                                      \
   }
@@ -710,14 +708,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "view-360")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Camera Rig"))
-      .method("getSensorListStr", &PhCameraRigResource::getSensorListStr)
-      .property("cameras", &PhCameraRigResource::getCameras,
+      .method("sensorListStr", &PhCameraRigResource::sensorListStr)
+      .property("cameras", &PhCameraRigResource::cameras,
                 &PhCameraRigResource::setCameras)
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The cameras of the rig. The first is the one the others are "
             "placed from.")
-      .property("lenses", &PhCameraRigResource::getLenses,
+      .property("lenses", &PhCameraRigResource::lenses,
                 &PhCameraRigResource::setLenses)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::RefElement, "LensCalibratorResource")
@@ -725,18 +723,18 @@ PH_REGISTRATION {
             "Each camera's lens, in the same order. Where there is none, what "
             "the camera says of itself.")
       .property(
-          "sensor", [](const PhCameraRigResource &r) { return r.getSensor(); },
+          "sensor", [](const PhCameraRigResource &r) { return r.sensor(); },
           [](PhCameraRigResource &r, const std::string &v) { r.setSensor(v); })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "Which of each camera's pictures. Empty is its first.")
-      .property("board", &PhCameraRigResource::getBoard,
+      .property("board", &PhCameraRigResource::board,
                 &PhCameraRigResource::setBoard)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "Compare a board's corners rather than what the pictures show, for "
             "overlaps with little in them. Move it through each one.")
-      .property("tolerance", &PhCameraRigResource::getTolerance,
+      .property("tolerance", &PhCameraRigResource::tolerance,
                 &PhCameraRigResource::setTolerance)
       .meta(PhMeta::Min, 0.01f)
       .meta(PhMeta::Max, 20.0f)
@@ -744,20 +742,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Degrees by which two cameras may disagree on a place and still "
             "count it. Raise it for a wide rig with things close by.")
-      .property("layout", &PhCameraRigResource::getLayout,
+      .property("layout", &PhCameraRigResource::layout,
                 &PhCameraRigResource::setLayout)
-      .property("outputHeight", &PhCameraRigResource::getOutputHeight,
+      .property("outputHeight", &PhCameraRigResource::outputHeight,
                 &PhCameraRigResource::setOutputHeight)
       .meta(PhMeta::Min, 16)
       .meta(PhMeta::Max, 8192)
       .meta(PhMeta::Description,
             "Pixels down the picture. Across follows from the layout.")
-      .property("orientation", &PhCameraRigResource::getOrientation,
+      .property("orientation", &PhCameraRigResource::orientation,
                 &PhCameraRigResource::setOrientation)
       .meta(PhMeta::Description,
             "Turns the rig within the picture, to level its horizon or bring "
             "something to the middle.")
-      .property("maxAngle", &PhCameraRigResource::getMaxAngle,
+      .property("maxAngle", &PhCameraRigResource::maxAngle,
                 &PhCameraRigResource::setMaxAngle)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Min, 0.0f)
@@ -765,7 +763,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Degrees off a camera's axis to use, for a fisheye's circle within "
             "its frame. 0 is all of the frame.")
-      .property("seamSharpness", &PhCameraRigResource::getSeamSharpness,
+      .property("seamSharpness", &PhCameraRigResource::seamSharpness,
                 &PhCameraRigResource::setSeamSharpness)
       .meta(PhMeta::Min, 0.25f)
       .meta(PhMeta::Max, 64.0f)
@@ -773,22 +771,22 @@ PH_REGISTRATION {
             "How quickly one camera gives way to the next. 1 fades across all "
             "of an overlap, which doubles what parallax leaves; large values "
             "cut half way across it.")
-      .property("matchExposure", &PhCameraRigResource::getMatchExposure,
+      .property("matchExposure", &PhCameraRigResource::matchExposure,
                 &PhCameraRigResource::setMatchExposure)
       .meta(PhMeta::Description,
             "Keep bringing the cameras' colours together where they overlap.")
-      .property("matches", &PhCameraRigResource::getMatches,
+      .property("matches", &PhCameraRigResource::matches,
                 &PhCameraRigResource::setMatches)
       .meta(PhMeta::EditorVisible, false)
-      .property("pictureSizes", &PhCameraRigResource::getPictureSizes,
+      .property("pictureSizes", &PhCameraRigResource::pictureSizes,
                 &PhCameraRigResource::setPictureSizes)
       .meta(PhMeta::EditorVisible, false)
-      .property("rotations", &PhCameraRigResource::getRotations,
+      .property("rotations", &PhCameraRigResource::rotations,
                 &PhCameraRigResource::setRotations)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("report", &PhCameraRigResource::getReport)
+      .readonly_property("report", &PhCameraRigResource::report)
       .meta(PhMeta::Transient, true)
-      .readonly_property("rmsDegrees", &PhCameraRigResource::getRmsDegrees)
+      .readonly_property("rmsDegrees", &PhCameraRigResource::rmsDegrees)
       .meta(PhMeta::Transient, true)
       .readonly_property("isBusy", &PhCameraRigResource::isBusy)
       .meta(PhMeta::Transient, true)

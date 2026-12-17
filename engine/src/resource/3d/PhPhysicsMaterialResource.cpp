@@ -19,7 +19,7 @@ PhPhysicsMaterialResource::PhPhysicsMaterialResource()
 
 PhPhysicsMaterialResource::~PhPhysicsMaterialResource() = default;
 
-float PhPhysicsMaterialResource::getFriction() const { return _impl->friction; }
+float PhPhysicsMaterialResource::friction() const { return _impl->friction; }
 
 void PhPhysicsMaterialResource::setFriction(float friction) {
   friction = std::max(0.0f, friction);
@@ -29,7 +29,7 @@ void PhPhysicsMaterialResource::setFriction(float friction) {
   notifyPropertyChanged("friction");
 }
 
-int PhPhysicsMaterialResource::getContactDimensions() const {
+int PhPhysicsMaterialResource::contactDimensions() const {
   return _impl->contactDimensions;
 }
 
@@ -44,7 +44,7 @@ void PhPhysicsMaterialResource::setContactDimensions(int dimensions) {
   notifyPropertyChanged("contactDimensions");
 }
 
-float PhPhysicsMaterialResource::getRestitution() const {
+float PhPhysicsMaterialResource::restitution() const {
   return _impl->restitution;
 }
 
@@ -56,7 +56,7 @@ void PhPhysicsMaterialResource::setRestitution(float restitution) {
   notifyPropertyChanged("restitution");
 }
 
-float PhPhysicsMaterialResource::getDensity() const { return _impl->density; }
+float PhPhysicsMaterialResource::density() const { return _impl->density; }
 
 void PhPhysicsMaterialResource::setDensity(float density) {
   density = std::max(0.0f, density);
@@ -66,7 +66,7 @@ void PhPhysicsMaterialResource::setDensity(float density) {
   notifyPropertyChanged("density");
 }
 
-float PhPhysicsMaterialResource::getTorsionalFriction() const {
+float PhPhysicsMaterialResource::torsionalFriction() const {
   return _impl->torsionalFriction;
 }
 
@@ -78,7 +78,7 @@ void PhPhysicsMaterialResource::setTorsionalFriction(float friction) {
   notifyPropertyChanged("torsionalFriction");
 }
 
-float PhPhysicsMaterialResource::getRollingFriction() const {
+float PhPhysicsMaterialResource::rollingFriction() const {
   return _impl->rollingFriction;
 }
 
@@ -90,8 +90,7 @@ void PhPhysicsMaterialResource::setRollingFriction(float friction) {
   notifyPropertyChanged("rollingFriction");
 }
 
-PhRef<PhPhysicsSettingsResource>
-PhPhysicsMaterialResource::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhPhysicsMaterialResource::settings() const {
   return _impl->settings;
 }
 
@@ -109,22 +108,21 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Physics")
       .constructor<>()
       .base_class<PhResource>()
-      .property("friction", &PhPhysicsMaterialResource::getFriction,
+      .property("friction", &PhPhysicsMaterialResource::friction,
                 &PhPhysicsMaterialResource::setFriction)
       .property("contactDimensions",
-                &PhPhysicsMaterialResource::getContactDimensions,
+                &PhPhysicsMaterialResource::contactDimensions,
                 &PhPhysicsMaterialResource::setContactDimensions)
       .property("torsionalFriction",
-                &PhPhysicsMaterialResource::getTorsionalFriction,
+                &PhPhysicsMaterialResource::torsionalFriction,
                 &PhPhysicsMaterialResource::setTorsionalFriction)
-      .property("rollingFriction",
-                &PhPhysicsMaterialResource::getRollingFriction,
+      .property("rollingFriction", &PhPhysicsMaterialResource::rollingFriction,
                 &PhPhysicsMaterialResource::setRollingFriction)
-      .property("restitution", &PhPhysicsMaterialResource::getRestitution,
+      .property("restitution", &PhPhysicsMaterialResource::restitution,
                 &PhPhysicsMaterialResource::setRestitution)
-      .property("density", &PhPhysicsMaterialResource::getDensity,
+      .property("density", &PhPhysicsMaterialResource::density,
                 &PhPhysicsMaterialResource::setDensity)
-      .property("settings", &PhPhysicsMaterialResource::getSettings,
+      .property("settings", &PhPhysicsMaterialResource::settings,
                 &PhPhysicsMaterialResource::setSettings)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Owned, PhVariant(true));

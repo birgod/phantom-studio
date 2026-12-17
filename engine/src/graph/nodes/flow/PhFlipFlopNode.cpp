@@ -29,8 +29,8 @@ uint64_t PhFlipFlopNode::bCount() const { return _impl->bCount; }
 uint64_t PhFlipFlopNode::resetCount() const { return _impl->resetCount; }
 
 void PhFlipFlopNode::process() {
-  auto inputs = getInputs();
-  auto outputs = getOutputs();
+  auto inputs = this->inputs();
+  auto outputs = this->outputs();
   if (inputs.size() < 2 || outputs.size() < 2)
     return;
 

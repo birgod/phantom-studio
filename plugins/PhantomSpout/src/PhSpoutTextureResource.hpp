@@ -26,10 +26,10 @@ public:
 
   // Empty means Spout's active sender.
   void setSenderName(const std::string &name);
-  std::string getSenderName() const;
+  std::string senderName() const;
 
   // Senders on this computer, for the property panel's dropdown.
-  std::string getSenderListStr() const;
+  std::string senderListStr() const;
 
   bool isReceiving() const;
 

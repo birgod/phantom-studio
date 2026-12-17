@@ -28,7 +28,7 @@ float clampImpedance(float value) {
 }
 } // namespace
 
-float PhMujocoConstraintSettingsResource::getTimeConstant() const {
+float PhMujocoConstraintSettingsResource::timeConstant() const {
   return _impl->timeConstant;
 }
 
@@ -39,7 +39,7 @@ void PhMujocoConstraintSettingsResource::setTimeConstant(float seconds) {
   notifyPropertyChanged("timeConstant");
 }
 
-float PhMujocoConstraintSettingsResource::getDampingRatio() const {
+float PhMujocoConstraintSettingsResource::dampingRatio() const {
   return _impl->dampingRatio;
 }
 
@@ -50,7 +50,7 @@ void PhMujocoConstraintSettingsResource::setDampingRatio(float ratio) {
   notifyPropertyChanged("dampingRatio");
 }
 
-float PhMujocoConstraintSettingsResource::getMinImpedance() const {
+float PhMujocoConstraintSettingsResource::minImpedance() const {
   return _impl->minImpedance;
 }
 
@@ -62,7 +62,7 @@ void PhMujocoConstraintSettingsResource::setMinImpedance(float impedance) {
   notifyPropertyChanged("minImpedance");
 }
 
-float PhMujocoConstraintSettingsResource::getMaxImpedance() const {
+float PhMujocoConstraintSettingsResource::maxImpedance() const {
   return _impl->maxImpedance;
 }
 
@@ -74,7 +74,7 @@ void PhMujocoConstraintSettingsResource::setMaxImpedance(float impedance) {
   notifyPropertyChanged("maxImpedance");
 }
 
-float PhMujocoConstraintSettingsResource::getImpedanceWidth() const {
+float PhMujocoConstraintSettingsResource::impedanceWidth() const {
   return _impl->impedanceWidth;
 }
 
@@ -86,7 +86,7 @@ void PhMujocoConstraintSettingsResource::setImpedanceWidth(float width) {
   notifyPropertyChanged("impedanceWidth");
 }
 
-float PhMujocoConstraintSettingsResource::getImpedanceMidpoint() const {
+float PhMujocoConstraintSettingsResource::impedanceMidpoint() const {
   return _impl->impedanceMidpoint;
 }
 
@@ -98,7 +98,7 @@ void PhMujocoConstraintSettingsResource::setImpedanceMidpoint(float midpoint) {
   notifyPropertyChanged("impedanceMidpoint");
 }
 
-float PhMujocoConstraintSettingsResource::getImpedancePower() const {
+float PhMujocoConstraintSettingsResource::impedancePower() const {
   return _impl->impedancePower;
 }
 
@@ -117,24 +117,24 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPhysicsSettingsResource>()
       .property("timeConstant",
-                &PhMujocoConstraintSettingsResource::getTimeConstant,
+                &PhMujocoConstraintSettingsResource::timeConstant,
                 &PhMujocoConstraintSettingsResource::setTimeConstant)
       .property("dampingRatio",
-                &PhMujocoConstraintSettingsResource::getDampingRatio,
+                &PhMujocoConstraintSettingsResource::dampingRatio,
                 &PhMujocoConstraintSettingsResource::setDampingRatio)
       .property("minImpedance",
-                &PhMujocoConstraintSettingsResource::getMinImpedance,
+                &PhMujocoConstraintSettingsResource::minImpedance,
                 &PhMujocoConstraintSettingsResource::setMinImpedance)
       .property("maxImpedance",
-                &PhMujocoConstraintSettingsResource::getMaxImpedance,
+                &PhMujocoConstraintSettingsResource::maxImpedance,
                 &PhMujocoConstraintSettingsResource::setMaxImpedance)
       .property("impedanceWidth",
-                &PhMujocoConstraintSettingsResource::getImpedanceWidth,
+                &PhMujocoConstraintSettingsResource::impedanceWidth,
                 &PhMujocoConstraintSettingsResource::setImpedanceWidth)
       .property("impedanceMidpoint",
-                &PhMujocoConstraintSettingsResource::getImpedanceMidpoint,
+                &PhMujocoConstraintSettingsResource::impedanceMidpoint,
                 &PhMujocoConstraintSettingsResource::setImpedanceMidpoint)
       .property("impedancePower",
-                &PhMujocoConstraintSettingsResource::getImpedancePower,
+                &PhMujocoConstraintSettingsResource::impedancePower,
                 &PhMujocoConstraintSettingsResource::setImpedancePower);
 }

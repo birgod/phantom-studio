@@ -13,7 +13,7 @@
 
 std::shared_ptr<PhImage> PhMediaTexturePreviewProvider::generate(
     const PhAsset &asset, const std::string &sourcePath, int size) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *rs = engine.findSubsystem<PhResourceServer>();
   auto *as = engine.findSubsystem<PhAssetServer>();
   if (!rs || !as)
@@ -30,10 +30,10 @@ std::shared_ptr<PhImage> PhMediaTexturePreviewProvider::generate(
   // place the four inputs are not interchangeable, because a poster frame is a
   // position in a recording.
   auto source =
-      std::dynamic_pointer_cast<PhMovieResource>(texture->getSource().shared());
+      std::dynamic_pointer_cast<PhMovieResource>(texture->source().shared());
   if (!source)
     return nullptr;
-  const std::string mediaPath = source->getSourcePath();
+  const std::string mediaPath = source->sourcePath();
   if (mediaPath.empty())
     return nullptr;
   return PhMediaPreviewProvider::decodePosterFrame(

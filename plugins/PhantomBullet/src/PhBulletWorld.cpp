@@ -660,8 +660,8 @@ struct PhBulletWorld::Impl {
       return nullptr;
     btConvexHullShape exact;
     const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
-        desc.mesh->getVertexData().data());
-    for (uint32_t i = 0; i < desc.mesh->getVertexCount(); ++i)
+        desc.mesh->vertexData().data());
+    for (uint32_t i = 0; i < desc.mesh->vertexCount(); ++i)
       exact.addPoint(toBullet(vertices[i].position), false);
     exact.recalcLocalAabb();
     exact.optimizeConvexHull();
@@ -712,25 +712,25 @@ struct PhBulletWorld::Impl {
   }
 
   btCollisionShape *createTriangleMesh(const PhCollisionShapeDesc &desc) {
-    if (!desc.mesh || !desc.mesh->isValid() || desc.mesh->getIndexCount() < 3 ||
-        desc.mesh->getTopology() != PhMesh3d::Topology::Triangles)
+    if (!desc.mesh || !desc.mesh->isValid() || desc.mesh->indexCount() < 3 ||
+        desc.mesh->topology() != PhMesh3d::Topology::Triangles)
       return nullptr;
     auto mesh = std::make_unique<btTriangleMesh>(true, false);
     const auto *vertices = reinterpret_cast<const PhMesh3d::Vertex *>(
-        desc.mesh->getVertexData().data());
+        desc.mesh->vertexData().data());
     const auto *indices =
-        reinterpret_cast<const uint32_t *>(desc.mesh->getIndexData().data());
+        reinterpret_cast<const uint32_t *>(desc.mesh->indexData().data());
     // The mesh is indexed already. Having Bullet weld the vertices searches
     // every one it holds for each one added, which is seconds for a dense mesh.
-    mesh->preallocateVertices(static_cast<int>(desc.mesh->getVertexCount()));
-    mesh->preallocateIndices(static_cast<int>(desc.mesh->getIndexCount()));
-    for (uint32_t i = 0; i < desc.mesh->getVertexCount(); ++i)
+    mesh->preallocateVertices(static_cast<int>(desc.mesh->vertexCount()));
+    mesh->preallocateIndices(static_cast<int>(desc.mesh->indexCount()));
+    for (uint32_t i = 0; i < desc.mesh->vertexCount(); ++i)
       mesh->findOrAddVertex(toBullet(vertices[i].position), false);
     int triangleCount = 0;
-    for (uint32_t i = 0; i + 2 < desc.mesh->getIndexCount(); i += 3) {
-      if (indices[i] >= desc.mesh->getVertexCount() ||
-          indices[i + 1] >= desc.mesh->getVertexCount() ||
-          indices[i + 2] >= desc.mesh->getVertexCount())
+    for (uint32_t i = 0; i + 2 < desc.mesh->indexCount(); i += 3) {
+      if (indices[i] >= desc.mesh->vertexCount() ||
+          indices[i + 1] >= desc.mesh->vertexCount() ||
+          indices[i + 2] >= desc.mesh->vertexCount())
         continue;
       mesh->addTriangleIndices(static_cast<int>(indices[i]),
                                static_cast<int>(indices[i + 1]),

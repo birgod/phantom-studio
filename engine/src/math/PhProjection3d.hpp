@@ -29,27 +29,27 @@ public:
                        float nearPlane, float farPlane);
 
   void setType(Type type);
-  Type getType() const;
+  Type type() const;
 
   void setFieldOfView(float fieldOfView);
-  float getFieldOfView() const;
+  float fieldOfView() const;
 
   void setAspectRatio(float aspectRatio);
-  float getAspectRatio() const;
+  float aspectRatio() const;
 
   void setNearPlane(float nearPlane);
-  float getNearPlane() const;
+  float nearPlane() const;
 
   void setFarPlane(float farPlane);
-  float getFarPlane() const;
+  float farPlane() const;
 
   void setLensShift(const PhVector2f &shift);
-  PhVector2f getLensShift() const;
+  PhVector2f lensShift() const;
 
   // fx / fy: how much wider a pixel is than it is tall. One but for anamorphic
   // lenses and what a calibration measures.
   void setPixelAspect(float pixelAspect);
-  float getPixelAspect() const;
+  float pixelAspect() const;
 
   // A perspective projection framing exactly what these optics frame: a point
   // lands where project() says, the lens's bending apart. The distortion is not
@@ -59,12 +59,12 @@ public:
   // The same read back for an image of this size. Invalid when orthographic.
   PhCameraIntrinsics getIntrinsics(int width, int height) const;
 
-  float getOrthographicLeft() const;
-  float getOrthographicRight() const;
-  float getOrthographicBottom() const;
-  float getOrthographicTop() const;
+  float orthographicLeft() const;
+  float orthographicRight() const;
+  float orthographicBottom() const;
+  float orthographicTop() const;
 
-  PhMatrix4f getMatrix() const;
+  PhMatrix4f matrix() const;
 
   static PhMatrix4f getGpuViewMatrix(const PhMatrix4f &worldMatrix);
 };

@@ -24,19 +24,19 @@ public:
   PhCvCornersNode();
   ~PhCvCornersNode() override;
 
-  PhCvCornerMethod getMethod() const;
+  PhCvCornerMethod method() const;
   void setMethod(PhCvCornerMethod method);
-  int getMaxCorners() const;
+  int maxCorners() const;
   void setMaxCorners(int corners);
-  float getQuality() const;
+  float quality() const;
   void setQuality(float quality);
-  float getMinDistance() const;
+  float minDistance() const;
   void setMinDistance(float pixels);
-  int getBlockSize() const;
+  int blockSize() const;
   void setBlockSize(int pixels);
-  float getHarrisK() const;
+  float harrisK() const;
   void setHarrisK(float k);
-  bool getSubPixel() const;
+  bool subPixel() const;
   void setSubPixel(bool refine);
 
   void process() override;

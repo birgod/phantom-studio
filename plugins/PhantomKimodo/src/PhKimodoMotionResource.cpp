@@ -63,7 +63,7 @@ PhKimodoMotionResource::~PhKimodoMotionResource() {
     _impl->worker.join();
 }
 
-const std::string &PhKimodoMotionResource::getPrompt() const {
+const std::string &PhKimodoMotionResource::prompt() const {
   return _impl->prompt;
 }
 void PhKimodoMotionResource::setPrompt(const std::string &prompt) {
@@ -74,7 +74,7 @@ void PhKimodoMotionResource::setPrompt(const std::string &prompt) {
   notifyPropertyChanged("prompt");
 }
 
-double PhKimodoMotionResource::getSeconds() const { return _impl->seconds; }
+double PhKimodoMotionResource::seconds() const { return _impl->seconds; }
 void PhKimodoMotionResource::setSeconds(double seconds) {
   if (!std::isfinite(seconds))
     return;
@@ -86,7 +86,7 @@ void PhKimodoMotionResource::setSeconds(double seconds) {
   notifyPropertyChanged("seconds");
 }
 
-int PhKimodoMotionResource::getSeed() const { return _impl->seed; }
+int PhKimodoMotionResource::seed() const { return _impl->seed; }
 void PhKimodoMotionResource::setSeed(int seed) {
   seed = std::max(0, seed);
   if (_impl->seed == seed)
@@ -96,7 +96,7 @@ void PhKimodoMotionResource::setSeed(int seed) {
   notifyPropertyChanged("seed");
 }
 
-std::vector<PhVector2f> PhKimodoMotionResource::getWaypoints() const {
+std::vector<PhVector2f> PhKimodoMotionResource::waypoints() const {
   return _impl->waypoints;
 }
 void PhKimodoMotionResource::setWaypoints(std::vector<PhVector2f> waypoints) {
@@ -107,7 +107,7 @@ void PhKimodoMotionResource::setWaypoints(std::vector<PhVector2f> waypoints) {
   notifyPropertyChanged("waypoints");
 }
 
-int PhKimodoMotionResource::getDiffusionSteps() const {
+int PhKimodoMotionResource::diffusionSteps() const {
   return _impl->diffusionSteps;
 }
 void PhKimodoMotionResource::setDiffusionSteps(int steps) {
@@ -119,7 +119,7 @@ void PhKimodoMotionResource::setDiffusionSteps(int steps) {
   notifyPropertyChanged("diffusionSteps");
 }
 
-const std::string &PhKimodoMotionResource::getMotion() const {
+const std::string &PhKimodoMotionResource::motion() const {
   return _impl->motion;
 }
 void PhKimodoMotionResource::setMotion(const std::string &assetPath) {
@@ -130,7 +130,7 @@ void PhKimodoMotionResource::setMotion(const std::string &assetPath) {
   notifyPropertyChanged("motion");
 }
 
-PhDiagnostic PhKimodoMotionResource::getStatus() const {
+PhDiagnostic PhKimodoMotionResource::status() const {
   const std::lock_guard lock(_impl->job->mutex);
   return _impl->job->status;
 }
@@ -212,12 +212,12 @@ bool PhKimodoMotionResource::downloadModels() {
     const std::string text = settingsPath(set.text);
 
     // The settings are edited where the engine updates.
-    PhEngine::getInstance().post([job, error, motion, text] {
+    PhEngine::instance().post([job, error, motion, text] {
       gDownloading = false;
       std::string status = error;
       if (status.empty()) {
         if (auto *settings =
-                PhEngine::getInstance().findSubsystem<PhSettingsServer>()) {
+                PhEngine::instance().findSubsystem<PhSettingsServer>()) {
           PhTypeInfo *type = PhTypeRegistry::getType<PhKimodoSettings>();
           settings->setValue(type, "motionModel", PhVariant(motion));
           settings->setValue(type, "textEncoder", PhVariant(text));
@@ -264,8 +264,8 @@ bool PhKimodoMotionResource::generate() {
     return false;
 
   // Where this asset is: the motion goes beside it, by its name.
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
-  const std::string assetPath = assets ? assets->pathForId(getId()) : "";
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
+  const std::string assetPath = assets ? assets->pathForId(id()) : "";
   if (assetPath.empty()) {
     say(PhDiagnostic::info(
         "Save this motion in the project first: the BVH goes beside it."));
@@ -302,7 +302,7 @@ bool PhKimodoMotionResource::generate() {
   }
   const PhKimodoConfig config = phKimodoConfig();
   // Written whole elsewhere, then put in place on the engine's thread.
-  const fs::path staging = PhFilePath::cacheRoot() / "kimodo" / "out" / getId();
+  const fs::path staging = PhFilePath::cacheRoot() / "kimodo" / "out" / id();
   const fs::path staged = staging / "motion.bvh";
 
   if (_impl->worker.joinable())
@@ -333,12 +333,12 @@ bool PhKimodoMotionResource::generate() {
     const size_t frames = result.take.frameCount();
 
     // The rest where assets are edited.
-    PhEngine::getInstance().post([job, error, staging, staged, name, folder,
-                                  current, seconds, frames] {
+    PhEngine::instance().post([job, error, staging, staged, name, folder,
+                               current, seconds, frames] {
       std::string status = error;
       std::string motion = current;
       if (status.empty()) {
-        auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+        auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
         const PhAsset *existing =
             assets && !current.empty()
                 ? assets->getByPath(PhFilePath::resolveString(current))
@@ -350,7 +350,7 @@ bool PhKimodoMotionResource::generate() {
                         fs::copy_options::overwrite_existing, failed);
           if (failed) {
             status = "Could not rewrite the motion: " + failed.message();
-          } else if (auto *resources = PhEngine::getInstance()
+          } else if (auto *resources = PhEngine::instance()
                                            .findSubsystem<PhResourceServer>()) {
             if (auto resource = resources->getById(existing->id))
               resources->queueReload(*resource);
@@ -411,42 +411,42 @@ PH_REGISTRATION {
                  "A motion described in words. Generate writes it beside "
                  "this asset as a BVH of the same name, to drop into a scene "
                  "and retarget onto a humanoid.")
-      .property("prompt", &PhKimodoMotionResource::getPrompt,
+      .property("prompt", &PhKimodoMotionResource::prompt,
                 &PhKimodoMotionResource::setPrompt)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "What happens, in English: one line per part, each continuing "
             "from the one before (\"a person walks forward\", then \"the "
             "person stops and waves\").")
-      .property("seconds", &PhKimodoMotionResource::getSeconds,
+      .property("seconds", &PhKimodoMotionResource::seconds,
                 &PhKimodoMotionResource::setSeconds)
       .meta(PhMeta::Min, 0.5)
       .meta(PhMeta::Max, 10.0)
       .meta(PhMeta::Description, "How long each part lasts (at most 10 s).")
-      .property("seed", &PhKimodoMotionResource::getSeed,
+      .property("seed", &PhKimodoMotionResource::seed,
                 &PhKimodoMotionResource::setSeed)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "The same seed and words make the same motion; Generate "
             "Variation picks another.")
-      .property("diffusionSteps", &PhKimodoMotionResource::getDiffusionSteps,
+      .property("diffusionSteps", &PhKimodoMotionResource::diffusionSteps,
                 &PhKimodoMotionResource::setDiffusionSteps)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 200)
       .meta(PhMeta::Description,
             "Denoising steps: more is finer and slower, in proportion. 0: the "
             "Kimodo settings'.")
-      .property("waypoints", &PhKimodoMotionResource::getWaypoints,
+      .property("waypoints", &PhKimodoMotionResource::waypoints,
                 &PhKimodoMotionResource::setWaypoints)
       .meta(PhMeta::Description,
             "Where the figure passes on the ground (x, z each, metres): it "
             "starts at the origin facing -Z and reaches them evenly in time, "
             "the last at the end. A motion of one line only.")
-      .property("motion", &PhKimodoMotionResource::getMotion,
+      .property("motion", &PhKimodoMotionResource::motion,
                 &PhKimodoMotionResource::setMotion)
       .meta(PhMeta::Description,
             "The BVH asset Generate writes (and rewrites).")
-      .readonly_property("status", &PhKimodoMotionResource::getStatus)
+      .readonly_property("status", &PhKimodoMotionResource::status)
       .meta(PhMeta::Transient, true)
       .readonly_property("generating", &PhKimodoMotionResource::isGenerating)
       .meta(PhMeta::Transient, true)

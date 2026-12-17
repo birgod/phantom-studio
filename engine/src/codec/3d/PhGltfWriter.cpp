@@ -32,15 +32,15 @@ void pad(std::vector<uint8_t> &out, uint8_t with) {
 
 bool phWriteGlb(const PhMesh3d &mesh, const std::string &path,
                 std::string &error) {
-  if (mesh.getTopology() != PhMesh3d::Topology::Triangles ||
-      mesh.getVertexCount() == 0 || mesh.getIndexCount() < 3) {
+  if (mesh.topology() != PhMesh3d::Topology::Triangles ||
+      mesh.vertexCount() == 0 || mesh.indexCount() < 3) {
     error = "There is no surface to write.";
     return false;
   }
-  const uint32_t count = mesh.getVertexCount();
-  const std::span<const PhMesh3d::Vertex> vertices = mesh.getVertices();
-  std::vector<uint32_t> indices(mesh.getIndexCount());
-  std::memcpy(indices.data(), mesh.getIndexData().data(),
+  const uint32_t count = mesh.vertexCount();
+  const std::span<const PhMesh3d::Vertex> vertices = mesh.vertices();
+  std::vector<uint32_t> indices(mesh.indexCount());
+  std::memcpy(indices.data(), mesh.indexData().data(),
               indices.size() * sizeof(uint32_t));
 
   // The binary chunk: positions, normals, colours, indices, each a view.

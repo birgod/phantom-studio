@@ -118,10 +118,9 @@ struct PhFreeDSenderComponent3d::Impl {
         report(PhDiagnostic::info("Choose the serial port to send on."));
         return;
       }
-      open.serial =
-          injectedSerial
-              ? injectedSerial
-              : PhEngine::getInstance().findSubsystem<PhSerialServer>();
+      open.serial = injectedSerial
+                        ? injectedSerial
+                        : PhEngine::instance().findSubsystem<PhSerialServer>();
       if (!open.serial) {
         report(PhDiagnostic::error("No serial ports."));
         return;
@@ -261,7 +260,7 @@ PhFreeDSenderComponent3d::~PhFreeDSenderComponent3d() {
   _impl->stop();
 }
 
-PhFreeDTransport PhFreeDSenderComponent3d::getTransport() const {
+PhFreeDTransport PhFreeDSenderComponent3d::transport() const {
   return _impl->link.transport;
 }
 void PhFreeDSenderComponent3d::setTransport(PhFreeDTransport transport) {
@@ -271,7 +270,7 @@ void PhFreeDSenderComponent3d::setTransport(PhFreeDTransport transport) {
   notifyPropertyChanged("transport");
 }
 
-const std::string &PhFreeDSenderComponent3d::getHost() const {
+const std::string &PhFreeDSenderComponent3d::host() const {
   return _impl->link.host;
 }
 void PhFreeDSenderComponent3d::setHost(const std::string &host) {
@@ -281,7 +280,7 @@ void PhFreeDSenderComponent3d::setHost(const std::string &host) {
   notifyPropertyChanged("host");
 }
 
-int PhFreeDSenderComponent3d::getPort() const { return _impl->link.port; }
+int PhFreeDSenderComponent3d::port() const { return _impl->link.port; }
 void PhFreeDSenderComponent3d::setPort(int port) {
   port = std::clamp(port, 1, 65535);
   if (_impl->link.port == port)
@@ -290,7 +289,7 @@ void PhFreeDSenderComponent3d::setPort(int port) {
   notifyPropertyChanged("port");
 }
 
-const std::string &PhFreeDSenderComponent3d::getSerialPort() const {
+const std::string &PhFreeDSenderComponent3d::serialPort() const {
   return _impl->link.serialPort;
 }
 void PhFreeDSenderComponent3d::setSerialPort(const std::string &path) {
@@ -300,7 +299,7 @@ void PhFreeDSenderComponent3d::setSerialPort(const std::string &path) {
   notifyPropertyChanged("serialPort");
 }
 
-int PhFreeDSenderComponent3d::getCameraId() const { return _impl->cameraId; }
+int PhFreeDSenderComponent3d::cameraId() const { return _impl->cameraId; }
 void PhFreeDSenderComponent3d::setCameraId(int id) {
   // 255 is a receiver's "any", not a camera.
   id = std::clamp(id, 0, kAnyCamera - 1);
@@ -310,7 +309,7 @@ void PhFreeDSenderComponent3d::setCameraId(int id) {
   notifyPropertyChanged("cameraId");
 }
 
-PhRef<PhNode3d> PhFreeDSenderComponent3d::getOrigin() const {
+PhRef<PhNode3d> PhFreeDSenderComponent3d::origin() const {
   return _impl->origin;
 }
 void PhFreeDSenderComponent3d::setOrigin(PhRef<PhNode3d> origin) {
@@ -327,15 +326,15 @@ void PhFreeDSenderComponent3d::setOrigin(PhRef<PhNode3d> origin) {
     _impl->member = raw;                                                       \
     notifyPropertyChanged(property);                                           \
   }
-PH_FREED_RAW(getZoomWide, setZoomWide, zoomWide, "zoomWide", kMost24)
-PH_FREED_RAW(getZoomTele, setZoomTele, zoomTele, "zoomTele", kMost24)
-PH_FREED_RAW(getFocusNear, setFocusNear, focusNear, "focusNear", kMost24)
-PH_FREED_RAW(getFocusFar, setFocusFar, focusFar, "focusFar", kMost24)
-PH_FREED_RAW(getIrisOpen, setIrisOpen, irisOpen, "irisOpen", kMost16)
-PH_FREED_RAW(getIrisClosed, setIrisClosed, irisClosed, "irisClosed", kMost16)
+PH_FREED_RAW(zoomWide, setZoomWide, zoomWide, "zoomWide", kMost24)
+PH_FREED_RAW(zoomTele, setZoomTele, zoomTele, "zoomTele", kMost24)
+PH_FREED_RAW(focusNear, setFocusNear, focusNear, "focusNear", kMost24)
+PH_FREED_RAW(focusFar, setFocusFar, focusFar, "focusFar", kMost24)
+PH_FREED_RAW(irisOpen, setIrisOpen, irisOpen, "irisOpen", kMost16)
+PH_FREED_RAW(irisClosed, setIrisClosed, irisClosed, "irisClosed", kMost16)
 #undef PH_FREED_RAW
 
-bool PhFreeDSenderComponent3d::getIrisInSpare() const {
+bool PhFreeDSenderComponent3d::irisInSpare() const {
   return _impl->irisInSpare;
 }
 void PhFreeDSenderComponent3d::setIrisInSpare(bool inSpare) {
@@ -345,7 +344,7 @@ void PhFreeDSenderComponent3d::setIrisInSpare(bool inSpare) {
   notifyPropertyChanged("irisInSpare");
 }
 
-PhDiagnostic PhFreeDSenderComponent3d::getStatus() const {
+PhDiagnostic PhFreeDSenderComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -354,14 +353,14 @@ void PhFreeDSenderComponent3d::setSerialServer(PhSerialServer *server) {
 }
 
 void PhFreeDSenderComponent3d::lateUpdateContent() {
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   if (!node || !isEnabled() || !_impl->worker.joinable())
     return;
 
-  PhMatrix4f pose = node->getWorldMatrix();
+  PhMatrix4f pose = node->worldMatrix();
   if (PhNode3d *origin = _impl->origin.get();
-      origin && origin->getScene() == node->getScene())
-    pose = origin->getWorldMatrix().inverse() * pose;
+      origin && origin->scene() == node->scene())
+    pose = origin->worldMatrix().inverse() * pose;
   const PhVector3f position(pose(0, 3), pose(1, 3), pose(2, 3));
   // The turn alone: a scaled node still looks where it looks.
   PhMatrix3f turn;
@@ -378,12 +377,12 @@ void PhFreeDSenderComponent3d::lateUpdateContent() {
   _impl->lastPan = packet.pan;
   if (const auto *camera = node->getComponent<PhCameraComponent3d>()) {
     packet.zoom =
-        rawAt(camera->getZoomInEffect(), _impl->zoomWide, _impl->zoomTele);
+        rawAt(camera->zoomInEffect(), _impl->zoomWide, _impl->zoomTele);
     packet.focus =
-        rawAt(camera->getFocusInEffect(), _impl->focusNear, _impl->focusFar);
+        rawAt(camera->focusInEffect(), _impl->focusNear, _impl->focusFar);
     if (_impl->irisInSpare)
       packet.spare = static_cast<uint16_t>(
-          rawAt(camera->getIrisInEffect(), _impl->irisOpen, _impl->irisClosed));
+          rawAt(camera->irisInEffect(), _impl->irisOpen, _impl->irisClosed));
   } else {
     packet.zoom = rawAt(0.0f, _impl->zoomWide, _impl->zoomTele);
     packet.focus = rawAt(0.0f, _impl->focusNear, _impl->focusFar);
@@ -429,62 +428,62 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta("label", std::string("FreeD Sender"))
       .type_meta(PhMeta::PresetCategory, "Output")
-      .property("transport", &C::getTransport, &C::setTransport)
+      .property("transport", &C::transport, &C::setTransport)
       .meta(PhMeta::Description,
             "UDP, or a serial line (RS-422, 38400 baud 8O1).")
       .property(
-          "host", [](const C &c) { return c.getHost(); },
+          "host", [](const C &c) { return c.host(); },
           [](C &c, const std::string &v) { c.setHost(v); })
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description,
             "Where the render engine listens: a name, an address, or a "
             "broadcast address.")
-      .property("port", &C::getPort, &C::setPort)
+      .property("port", &C::port, &C::setPort)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description, "The UDP port it listens on.")
       .property(
-          "serialPort", [](const C &c) { return c.getSerialPort(); },
+          "serialPort", [](const C &c) { return c.serialPort(); },
           [](C &c, const std::string &v) { c.setSerialPort(v); })
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kSerialTransport)
       .meta(PhMeta::Description, "The serial port to send on.")
-      .property("cameraId", &C::getCameraId, &C::setCameraId)
+      .property("cameraId", &C::cameraId, &C::setCameraId)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, kAnyCamera - 1)
       .meta(PhMeta::Description,
             "The camera number in each message: the receiving end tells "
             "cameras on one port apart by it.")
-      .property("origin", &C::getOrigin, &C::setOrigin)
+      .property("origin", &C::origin, &C::setOrigin)
       .meta(PhMeta::Description,
             "The studio's origin: the pose is sent from this node. None: from "
             "the world.")
-      .property("zoomWide", &C::getZoomWide, &C::setZoomWide)
+      .property("zoomWide", &C::zoomWide, &C::setZoomWide)
       .meta(PhMeta::Description,
             "The raw zoom sent with the zoom ring all the way wide (0).")
-      .property("zoomTele", &C::getZoomTele, &C::setZoomTele)
+      .property("zoomTele", &C::zoomTele, &C::setZoomTele)
       .meta(PhMeta::Description,
             "The raw zoom sent with the zoom ring all the way long (1).")
-      .property("focusNear", &C::getFocusNear, &C::setFocusNear)
+      .property("focusNear", &C::focusNear, &C::setFocusNear)
       .meta(PhMeta::Description,
             "The raw focus sent with the focus ring at its near end (0).")
-      .property("focusFar", &C::getFocusFar, &C::setFocusFar)
+      .property("focusFar", &C::focusFar, &C::setFocusFar)
       .meta(PhMeta::Description,
             "The raw focus sent with the focus ring at its far end (1).")
-      .property("irisInSpare", &C::getIrisInSpare, &C::setIrisInSpare)
+      .property("irisInSpare", &C::irisInSpare, &C::setIrisInSpare)
       .meta(PhMeta::Description,
             "Whether to put the camera's iris in the message's spare field.")
-      .property("irisOpen", &C::getIrisOpen, &C::setIrisOpen)
+      .property("irisOpen", &C::irisOpen, &C::setIrisOpen)
       .meta(PhMeta::EditorVisibleWhen, "irisInSpare")
       .meta(PhMeta::Description, "The spare field's value with the iris open.")
-      .property("irisClosed", &C::getIrisClosed, &C::setIrisClosed)
+      .property("irisClosed", &C::irisClosed, &C::setIrisClosed)
       .meta(PhMeta::EditorVisibleWhen, "irisInSpare")
       .meta(PhMeta::Description,
             "The spare field's value with the iris closed.")
-      .readonly_property("status", &C::getStatus)
+      .readonly_property("status", &C::status)
       .meta(PhMeta::Transient, true);
 }

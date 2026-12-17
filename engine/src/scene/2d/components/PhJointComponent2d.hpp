@@ -31,45 +31,45 @@ public:
   PhJointComponent2d();
   ~PhJointComponent2d() override;
 
-  PhJoint2dType getType() const;
+  PhJoint2dType type() const;
   void setType(PhJoint2dType type);
-  PhRef<PhNode2d> getConnected() const;
+  PhRef<PhNode2d> connected() const;
   void setConnected(PhRef<PhNode2d> node);
   // In this node's frame.
-  PhVector2f getAnchor() const;
+  PhVector2f anchor() const;
   void setAnchor(const PhVector2f &anchor);
   // Distance: in the connected node's frame (the world's with none).
-  PhVector2f getConnectedAnchor() const;
+  PhVector2f connectedAnchor() const;
   void setConnectedAnchor(const PhVector2f &anchor);
   // Degrees from the node's x.
-  float getAxisAngle() const;
+  float axisAngle() const;
   void setAxisAngle(float degrees);
-  bool getCollideConnected() const;
+  bool collideConnected() const;
   void setCollideConnected(bool collide);
 
-  bool getEnableLimit() const;
+  bool enableLimit() const;
   void setEnableLimit(bool enable);
   // Degrees (Revolute) or world units (Prismatic, Wheel, Distance).
-  float getLower() const;
+  float lower() const;
   void setLower(float lower);
-  float getUpper() const;
+  float upper() const;
   void setUpper(float upper);
-  bool getEnableMotor() const;
+  bool enableMotor() const;
   void setEnableMotor(bool enable);
   // Degrees or world units per second.
-  float getMotorSpeed() const;
+  float motorSpeed() const;
   void setMotorSpeed(float speed);
   // Torque (Revolute, Wheel) or force (Prismatic, Distance).
-  float getMaxMotorForce() const;
+  float maxMotorForce() const;
   void setMaxMotorForce(float force);
-  bool getEnableSpring() const;
+  bool enableSpring() const;
   void setEnableSpring(bool enable);
-  float getHertz() const;
+  float hertz() const;
   void setHertz(float hertz);
-  float getDampingRatio() const;
+  float dampingRatio() const;
   void setDampingRatio(float ratio);
   // Distance: the rest length; zero is the distance when it starts.
-  float getLength() const;
+  float length() const;
   void setLength(float length);
 
   void drawGizmo(const PhGizmo2dContext &context) override;

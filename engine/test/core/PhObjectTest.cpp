@@ -50,7 +50,7 @@ TEST(PhRefTest, RefKeepsIdAfterTargetIsGone) {
     EXPECT_TRUE(ref.isValid());
   }
   EXPECT_FALSE(ref.isValid());
-  EXPECT_EQ(ref.getId(), "ref-id");
+  EXPECT_EQ(ref.id(), "ref-id");
 }
 
 TEST(PhRefTest, RefFollowsAMovedObject) {
@@ -75,7 +75,7 @@ struct LooksLikeARef {
   using element_type = PhObject;
   PhObject *get() const { return nullptr; }
   bool isValid() const { return false; }
-  const std::string &getId() const;
+  const std::string &id() const;
   std::shared_ptr<PhObject> shared() const;
 };
 static_assert(PhTypeTraits::PhRefPointer<PhRef<PhObject>>);
@@ -101,8 +101,8 @@ TEST(PhRefTest, AnAssetIsHeld) {
   PhRef<AssetLike> ref = asset;
   asset.reset();
   ASSERT_FALSE(alive.expired()) << "the reference keeps it";
-  EXPECT_EQ(ref->getId(), "asset");
-  EXPECT_EQ(ref.getId(), "asset");
+  EXPECT_EQ(ref->id(), "asset");
+  EXPECT_EQ(ref.id(), "asset");
   EXPECT_NE(ref.shared(), nullptr);
   ref.reset();
   EXPECT_TRUE(alive.expired());
@@ -119,7 +119,7 @@ TEST(PhRefTest, AnObjectHandedOverSharedIsStillOnlyWatched) {
   object.reset();
   EXPECT_TRUE(alive.expired());
   EXPECT_FALSE(ref.isValid());
-  EXPECT_EQ(ref.getId(), "component");
+  EXPECT_EQ(ref.id(), "component");
 }
 
 TEST(PhRefTest, OneSpellingDecidesByWhatItIsGiven) {
@@ -132,12 +132,12 @@ TEST(PhRefTest, OneSpellingDecidesByWhatItIsGiven) {
   EXPECT_EQ(ref.get(), &node);
   ref = nullptr;
   EXPECT_FALSE(ref.isValid());
-  EXPECT_TRUE(ref.getId().empty());
+  EXPECT_TRUE(ref.id().empty());
 }
 
 TEST(PhRefTest, AReferenceToADerivedAssetConverts) {
   PhRef<AssetLike> ref = std::make_shared<DerivedAsset>("derived");
-  EXPECT_EQ(ref.getId(), "derived");
+  EXPECT_EQ(ref.id(), "derived");
   PhRef<PhObject> base = ref;
   EXPECT_EQ(base.get(), ref.get());
   EXPECT_NE(base.shared(), nullptr);
@@ -160,7 +160,7 @@ TEST(PhObjectTest, EmitsPropertyChangedSignalForName) {
 
   EXPECT_EQ(receivedObject, &object);
   EXPECT_EQ(receivedProperty, "name");
-  EXPECT_EQ(receivedRevision, object.getPropertyRevision());
+  EXPECT_EQ(receivedRevision, object.propertyRevision());
 }
 
 TEST(PhObjectTest, DisconnectPropertyChangedStopsCallbacks) {
@@ -189,8 +189,8 @@ TEST(PhObjectSignalReflectionTest, SignalRegistered) {
   ASSERT_NE(sig, nullptr);
   // The same type, which is not to say the same object: a type the engine and
   // this binary both name has a type_info in each.
-  ASSERT_NE(sig->getEventTypeId(), nullptr);
-  EXPECT_TRUE(*sig->getEventTypeId() == typeid(PhPropertyChangeEvent));
+  ASSERT_NE(sig->eventTypeId(), nullptr);
+  EXPECT_TRUE(*sig->eventTypeId() == typeid(PhPropertyChangeEvent));
 }
 
 TEST(PhObjectSignalReflectionTest, ConnectViaReflectionReceivesEvent) {

@@ -20,21 +20,21 @@ public:
   PhVector2i defaultResolution() const override;
 
   void setDeviceName(const std::string &name);
-  const std::string &getDeviceName() const { return _deviceName; }
-  std::string getDeviceOptions() const;
+  const std::string &deviceName() const { return _deviceName; }
+  std::string deviceOptions() const;
 
   void setOutputFormat(const std::string &format);
-  const std::string &getOutputFormat() const { return _outputFormat; }
-  std::string getOutputFormatOptions() const;
+  const std::string &outputFormat() const { return _outputFormat; }
+  std::string outputFormatOptions() const;
 
   void setPixelFormat(const std::string &format);
-  const std::string &getPixelFormat() const { return _pixelFormat; }
-  std::string getPixelFormatOptions() const;
+  const std::string &pixelFormat() const { return _pixelFormat; }
+  std::string pixelFormatOptions() const;
 
   // Compatibility for projects authored before the output mode supplied the
   // raster. It is only the Auto-mode preference now and is hidden in the UI.
   void setResolution(const PhVector2i &resolution);
-  PhVector2i getResolution() const { return _resolution; }
+  PhVector2i resolution() const { return _resolution; }
 
 private:
   std::string _deviceName = "Auto";

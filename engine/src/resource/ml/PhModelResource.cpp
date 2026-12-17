@@ -97,7 +97,7 @@ void PhModelResource::setDevice(PhMlDevice device) {
   notifyPropertyChanged("device");
 }
 
-const std::string &PhModelResource::getClassNames() const {
+const std::string &PhModelResource::classNames() const {
   return _impl->classNames;
 }
 void PhModelResource::setClassNames(const std::string &names) {
@@ -246,7 +246,7 @@ PH_REGISTRATION {
                          [](const PhModelResource &r) { return r.inputInfo(); })
       .readonly_property(
           "outputs", [](const PhModelResource &r) { return r.outputInfo(); })
-      .property("classNames", &PhModelResource::getClassNames,
+      .property("classNames", &PhModelResource::classNames,
                 &PhModelResource::setClassNames)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,

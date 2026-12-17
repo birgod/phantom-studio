@@ -83,19 +83,18 @@ void PhAnimationBinding::apply(const PhVariant &value) const {
   }
   // One entry of a map: the map as it is with that one changed.
   void *owner = obj;
-  const PhPropertyInfo *prop =
-      obj->getTypeInfo()->findProperty(name, obj, &owner);
+  const PhPropertyInfo *prop = obj->typeInfo()->findProperty(name, obj, &owner);
   if (!prop)
     return;
   PhVariant map = prop->getValue(owner);
-  void *ptr = map.isRawRef()      ? map.getRawPtr()
-              : map.isObjectRef() ? map.getObjectRef().get()
+  void *ptr = map.isRawRef()      ? map.rawPtr()
+              : map.isObjectRef() ? map.objectRef().get()
                                   : nullptr;
-  auto *type = ptr ? PhTypeRegistry::getType(&map.getTypeInfo()) : nullptr;
+  auto *type = ptr ? PhTypeRegistry::getType(&map.typeInfo()) : nullptr;
   if (!type || !type->isContainer() ||
-      type->getContainerInfo()->getType() != PhContainerType::Associative)
+      type->containerInfo()->type() != PhContainerType::Associative)
     return;
-  type->getContainerInfo()->setValue(ptr, PhVariant(std::string(entry)), value);
+  type->containerInfo()->setValue(ptr, PhVariant(std::string(entry)), value);
   PhPropertyEditSession::applyDirect(obj, name, map);
 }
 

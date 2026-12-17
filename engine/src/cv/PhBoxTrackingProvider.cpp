@@ -35,7 +35,7 @@ public:
 };
 
 PhProviderServer *providers() {
-  return PhEngine::getInstance().findSubsystem<PhProviderServer>();
+  return PhEngine::instance().findSubsystem<PhProviderServer>();
 }
 
 // Each leased while it is asked: its plugin going meanwhile waits.

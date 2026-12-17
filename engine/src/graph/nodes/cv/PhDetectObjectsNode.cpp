@@ -50,7 +50,7 @@ struct Slot {
   // Empty when it is ready, or when there is no model and none is needed.
   std::string load(const std::shared_ptr<PhModelResource> &model) {
     const std::string path = model ? model->path() : std::string();
-    const uint64_t version = model ? model->getVersion() : 0;
+    const uint64_t version = model ? model->version() : 0;
     if (path != loadedPath || version != loadedVersion) {
       loadedPath = path;
       loadedVersion = version;
@@ -113,7 +113,7 @@ PhDetectObjectsNode::PhDetectObjectsNode() : _impl(std::make_unique<Impl>()) {
 
 PhDetectObjectsNode::~PhDetectObjectsNode() = default;
 
-PhRef<PhModelResource> PhDetectObjectsNode::getModel() const {
+PhRef<PhModelResource> PhDetectObjectsNode::model() const {
   return _impl->model;
 }
 void PhDetectObjectsNode::setModel(PhRef<PhModelResource> model) {
@@ -122,7 +122,7 @@ void PhDetectObjectsNode::setModel(PhRef<PhModelResource> model) {
   _impl->model = std::move(model);
   notifyPropertyChanged("model");
 }
-PhRef<PhModelResource> PhDetectObjectsNode::getExtraModel() const {
+PhRef<PhModelResource> PhDetectObjectsNode::extraModel() const {
   return _impl->extraModel;
 }
 void PhDetectObjectsNode::setExtraModel(PhRef<PhModelResource> model) {
@@ -141,24 +141,23 @@ void PhDetectObjectsNode::setExtraModel(PhRef<PhModelResource> model) {
     _impl->member = value;                                                     \
     notifyPropertyChanged(name);                                               \
   }
-PH_DETECT_FIELD(float, getMinScore, setMinScore, plan.minScore, "minScore",
+PH_DETECT_FIELD(float, minScore, setMinScore, plan.minScore, "minScore",
                 std::clamp(value, 0.0f, 1.0f))
-PH_DETECT_FIELD(float, getOverlap, setOverlap, plan.overlap, "overlap",
+PH_DETECT_FIELD(float, overlap, setOverlap, plan.overlap, "overlap",
                 std::clamp(value, 0.0f, 1.0f))
-PH_DETECT_FIELD(PhDetectorResize, getResize, setResize, resize, "resize", value)
-PH_DETECT_FIELD(PhDetectionMerge, getMerge, setMerge, plan.merge, "merge",
-                value)
-PH_DETECT_FIELD(float, getSoftSigma, setSoftSigma, plan.softSigma, "softSigma",
+PH_DETECT_FIELD(PhDetectorResize, resize, setResize, resize, "resize", value)
+PH_DETECT_FIELD(PhDetectionMerge, merge, setMerge, plan.merge, "merge", value)
+PH_DETECT_FIELD(float, softSigma, setSoftSigma, plan.softSigma, "softSigma",
                 std::max(value, 0.01f))
-PH_DETECT_FIELD(bool, getFlip, setFlip, plan.flip, "flip", value)
-PH_DETECT_FIELD(PhVector2f, getFocusMin, setFocusMin, plan.focusMin, "focusMin",
+PH_DETECT_FIELD(bool, flip, setFlip, plan.flip, "flip", value)
+PH_DETECT_FIELD(PhVector2f, focusMin, setFocusMin, plan.focusMin, "focusMin",
                 value)
-PH_DETECT_FIELD(PhVector2f, getFocusMax, setFocusMax, plan.focusMax, "focusMax",
+PH_DETECT_FIELD(PhVector2f, focusMax, setFocusMax, plan.focusMax, "focusMax",
                 value)
-PH_DETECT_FIELD(bool, getFocusOnly, setFocusOnly, plan.focusOnly, "focusOnly",
+PH_DETECT_FIELD(bool, focusOnly, setFocusOnly, plan.focusOnly, "focusOnly",
                 value)
 #undef PH_DETECT_FIELD
-const std::string &PhDetectObjectsNode::getClasses() const {
+const std::string &PhDetectObjectsNode::classes() const {
   return _impl->classes;
 }
 void PhDetectObjectsNode::setClasses(const std::string &classes) {
@@ -168,7 +167,7 @@ void PhDetectObjectsNode::setClasses(const std::string &classes) {
   notifyPropertyChanged("classes");
 }
 
-int PhDetectObjectsNode::getInputSize() const { return _impl->inputSize; }
+int PhDetectObjectsNode::inputSize() const { return _impl->inputSize; }
 void PhDetectObjectsNode::setInputSize(int size) {
   size = std::max(size, 0);
   if (_impl->inputSize == size)
@@ -176,7 +175,7 @@ void PhDetectObjectsNode::setInputSize(int size) {
   _impl->inputSize = size;
   notifyPropertyChanged("inputSize");
 }
-bool PhDetectObjectsNode::getImageNetValues() const { return _impl->imageNet; }
+bool PhDetectObjectsNode::imageNetValues() const { return _impl->imageNet; }
 void PhDetectObjectsNode::setImageNetValues(bool imageNet) {
   if (_impl->imageNet == imageNet)
     return;
@@ -188,7 +187,7 @@ bool PhDetectObjectsNode::prepareJob() {
   auto picture = findInput("image")->value().getAs<PhImage>();
   if (!picture)
     return false;
-  const uint64_t revision = getPropertyRevision();
+  const uint64_t revision = propertyRevision();
   if (picture.get() == _impl->lastPicture && revision == _impl->lastRevision)
     return false;
   _impl->lastPicture = picture.get();
@@ -337,21 +336,21 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Detect Objects"))
-      .property("model", &PhDetectObjectsNode::getModel,
+      .property("model", &PhDetectObjectsNode::model,
                 &PhDetectObjectsNode::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The detector (.onnx): YOLOX as Megvii's export_onnx.py exports "
             "it, or the RT-DETR family (RT-DETRv2 / v4, D-FINE, DEIM) with "
             "the postprocessor in the graph.")
-      .property("extraModel", &PhDetectObjectsNode::getExtraModel,
+      .property("extraModel", &PhDetectObjectsNode::extraModel,
                 &PhDetectObjectsNode::setExtraModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "A second detector on the same pictures, its boxes merged with "
             "the first's: an ensemble (WBF is the merge for it). Empty for "
             "none.")
-      .property("minScore", &PhDetectObjectsNode::getMinScore,
+      .property("minScore", &PhDetectObjectsNode::minScore,
                 &PhDetectObjectsNode::setMinScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -359,7 +358,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Less sure than this is left out. Low (0.1) when Track Detections "
             "follows: it uses the unsure ones to carry tracks on.")
-      .property("overlap", &PhDetectObjectsNode::getOverlap,
+      .property("overlap", &PhDetectObjectsNode::overlap,
                 &PhDetectObjectsNode::setOverlap)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -367,61 +366,61 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Boxes overlapping more than this (intersection over union) are "
             "one thing, whatever class each says: the surest is kept.")
-      .property("classes", &PhDetectObjectsNode::getClasses,
+      .property("classes", &PhDetectObjectsNode::classes,
                 &PhDetectObjectsNode::setClasses)
       .meta(PhMeta::Description,
             "Class names to keep, comma-separated (\"car, truck, bus\"); "
             "empty keeps all.")
-      .property("inputSize", &PhDetectObjectsNode::getInputSize,
+      .property("inputSize", &PhDetectObjectsNode::inputSize,
                 &PhDetectObjectsNode::setInputSize)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "For a DETR exported with its picture's size left free: the "
             "square it is given, as its preprocessor_config says (RF-DETR-S "
             "512, -M 576). 0 is 640. A model of a fixed size ignores it.")
-      .property("imageNetValues", &PhDetectObjectsNode::getImageNetValues,
+      .property("imageNetValues", &PhDetectObjectsNode::imageNetValues,
                 &PhDetectObjectsNode::setImageNetValues)
       .meta(PhMeta::Description,
             "For a bare DETR head whose graph does not normalise the picture "
             "(preprocessor_config's do_normalize true): less ImageNet's mean "
             "over its deviation, not 0..1.")
-      .property("resize", &PhDetectObjectsNode::getResize,
+      .property("resize", &PhDetectObjectsNode::resize,
                 &PhDetectObjectsNode::setResize)
       .meta(PhMeta::Description,
             "How the picture is fitted to the model. Native: as it was "
             "trained (YOLOX letterboxed, a DETR stretched). Letterbox: its "
             "aspect kept, the rest grey. Stretch: the aspect not kept.")
-      .property("merge", &PhDetectObjectsNode::getMerge,
+      .property("merge", &PhDetectObjectsNode::merge,
                 &PhDetectObjectsNode::setMerge)
       .meta(PhMeta::Description,
             "How overlapping boxes become one, whatever class each says. "
             "NMS: the surest. Soft-NMS: the others kept, less sure the more "
             "they overlap it. WBF: averaged, surer the more looks (models, "
             "mirror, focus) agree.")
-      .property("softSigma", &PhDetectObjectsNode::getSoftSigma,
+      .property("softSigma", &PhDetectObjectsNode::softSigma,
                 &PhDetectObjectsNode::setSoftSigma)
       .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "Soft-NMS: how gently overlap lowers a score (larger is "
             "gentler).")
-      .property("flip", &PhDetectObjectsNode::getFlip,
+      .property("flip", &PhDetectObjectsNode::flip,
                 &PhDetectObjectsNode::setFlip)
       .meta(PhMeta::Description,
             "Also look at the picture mirrored left to right, and merge: "
             "twice the time.")
-      .property("focusMin", &PhDetectObjectsNode::getFocusMin,
+      .property("focusMin", &PhDetectObjectsNode::focusMin,
                 &PhDetectObjectsNode::setFocusMin)
       .meta(PhMeta::Description,
             "A part of the picture looked at again on its own, filling the "
             "model's input -- far things are larger there: its top-left "
             "corner, as fractions of the picture. The same as Focus Max for "
             "none.")
-      .property("focusMax", &PhDetectObjectsNode::getFocusMax,
+      .property("focusMax", &PhDetectObjectsNode::focusMax,
                 &PhDetectObjectsNode::setFocusMax)
       .meta(PhMeta::Description,
             "The part's bottom-right corner, as fractions of the picture.")
-      .property("focusOnly", &PhDetectObjectsNode::getFocusOnly,
+      .property("focusOnly", &PhDetectObjectsNode::focusOnly,
                 &PhDetectObjectsNode::setFocusOnly)
       .meta(PhMeta::Description,
             "Look at the part only, not the whole picture.");

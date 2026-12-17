@@ -33,7 +33,7 @@ public:
   void execute() override;
   void undo() override;
   std::string whyNot() const override;
-  std::string getName() const override {
+  std::string name() const override {
     return _exposed ? "Drive " + _property + " From a Pin"
                     : "Remove the " + _property + " Pin";
   }

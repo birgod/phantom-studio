@@ -80,7 +80,7 @@ void linesUnder(PhNode2d *node, const PhDetectionTrackerComponent2d *tracker,
   if (auto *line = node->getEnabledComponent<PhCountingLineComponent2d>();
       line && line->tracker() == tracker)
     lines.push_back(line);
-  for (auto *child : node->getChildren())
+  for (auto *child : node->children())
     linesUnder(child, tracker, lines);
 }
 
@@ -91,7 +91,7 @@ std::vector<float>
 anchorsOf(const std::vector<PhCountingLineComponent2d *> &lines) {
   std::vector<float> anchors;
   for (const auto *line : lines) {
-    const float anchor = line->getAnchor();
+    const float anchor = line->anchor();
     if (std::ranges::none_of(
             anchors, [&](float a) { return std::fabs(a - anchor) < 1e-3f; }))
       anchors.push_back(anchor);
@@ -108,7 +108,7 @@ PhDetectionTrackerComponent2d::PhDetectionTrackerComponent2d()
 
 PhDetectionTrackerComponent2d::~PhDetectionTrackerComponent2d() = default;
 
-PhDetectionTrackerMethod PhDetectionTrackerComponent2d::getMethod() const {
+PhDetectionTrackerMethod PhDetectionTrackerComponent2d::method() const {
   return _impl->options.method;
 }
 void PhDetectionTrackerComponent2d::setMethod(PhDetectionTrackerMethod method) {
@@ -129,27 +129,27 @@ void PhDetectionTrackerComponent2d::setMethod(PhDetectionTrackerMethod method) {
     _impl->options.member = value;                                             \
     notifyPropertyChanged(name);                                               \
   }
-PH_TRACKER_FIELD(float, getHighScore, setHighScore, highScore, "highScore",
+PH_TRACKER_FIELD(float, highScore, setHighScore, highScore, "highScore",
                  std::clamp(value, 0.0f, 1.0f))
-PH_TRACKER_FIELD(float, getLowScore, setLowScore, lowScore, "lowScore",
+PH_TRACKER_FIELD(float, lowScore, setLowScore, lowScore, "lowScore",
                  std::clamp(value, 0.0f, 1.0f))
-PH_TRACKER_FIELD(float, getNewTrackScore, setNewTrackScore, newTrackScore,
+PH_TRACKER_FIELD(float, newTrackScore, setNewTrackScore, newTrackScore,
                  "newTrackScore", std::clamp(value, 0.0f, 1.0f))
-PH_TRACKER_FIELD(float, getMatchOverlap, setMatchOverlap, matchOverlap,
+PH_TRACKER_FIELD(float, matchOverlap, setMatchOverlap, matchOverlap,
                  "matchOverlap", std::clamp(value, 0.0f, 1.0f))
-PH_TRACKER_FIELD(float, getLowMatchOverlap, setLowMatchOverlap, lowMatchOverlap,
+PH_TRACKER_FIELD(float, lowMatchOverlap, setLowMatchOverlap, lowMatchOverlap,
                  "lowMatchOverlap", std::clamp(value, 0.0f, 1.0f))
-PH_TRACKER_FIELD(int, getConfirmHits, setConfirmHits, confirmHits,
-                 "confirmHits", std::max(value, 1))
-PH_TRACKER_FIELD(float, getLostTime, setLostTime, lostTime, "lostTime",
+PH_TRACKER_FIELD(int, confirmHits, setConfirmHits, confirmHits, "confirmHits",
+                 std::max(value, 1))
+PH_TRACKER_FIELD(float, lostTime, setLostTime, lostTime, "lostTime",
                  std::max(value, 0.0f))
-PH_TRACKER_FIELD(float, getFrameRate, setFrameRate, frameRate, "frameRate",
+PH_TRACKER_FIELD(float, frameRate, setFrameRate, frameRate, "frameRate",
                  std::max(value, 1.0f))
-PH_TRACKER_FIELD(float, getInertia, setInertia, inertia, "inertia",
+PH_TRACKER_FIELD(float, inertia, setInertia, inertia, "inertia",
                  std::max(value, 0.0f))
 #undef PH_TRACKER_FIELD
 
-float PhDetectionTrackerComponent2d::getFixedStep() const {
+float PhDetectionTrackerComponent2d::fixedStep() const {
   return _impl->fixedStep;
 }
 void PhDetectionTrackerComponent2d::setFixedStep(float seconds) {
@@ -160,7 +160,7 @@ void PhDetectionTrackerComponent2d::setFixedStep(float seconds) {
   notifyPropertyChanged("fixedStep");
 }
 
-bool PhDetectionTrackerComponent2d::getShowTracks() const {
+bool PhDetectionTrackerComponent2d::showTracks() const {
   return _impl->showTracks;
 }
 void PhDetectionTrackerComponent2d::setShowTracks(bool show) {
@@ -170,7 +170,7 @@ void PhDetectionTrackerComponent2d::setShowTracks(bool show) {
   notifyPropertyChanged("showTracks");
 }
 
-bool PhDetectionTrackerComponent2d::getShowLabels() const {
+bool PhDetectionTrackerComponent2d::showLabels() const {
   return _impl->showLabels;
 }
 void PhDetectionTrackerComponent2d::setShowLabels(bool show) {
@@ -180,7 +180,7 @@ void PhDetectionTrackerComponent2d::setShowLabels(bool show) {
   notifyPropertyChanged("showLabels");
 }
 
-bool PhDetectionTrackerComponent2d::getDrawPicture() const {
+bool PhDetectionTrackerComponent2d::drawPicture() const {
   return _impl->drawPicture;
 }
 void PhDetectionTrackerComponent2d::setDrawPicture(bool draw) {
@@ -193,16 +193,16 @@ void PhDetectionTrackerComponent2d::setDrawPicture(bool draw) {
   notifyPropertyChanged("picture");
 }
 
-std::shared_ptr<PhImage> PhDetectionTrackerComponent2d::getPicture() const {
+std::shared_ptr<PhImage> PhDetectionTrackerComponent2d::picture() const {
   Impl &impl = *_impl;
   auto *found = detector();
   if (!impl.drawPicture || !found)
     return nullptr;
   std::vector<PhCountingLineComponent2d *> lines;
-  linesUnder(getNode(), this, lines);
+  linesUnder(node(), this, lines);
   int crossings = 0;
   for (const auto *line : lines)
-    crossings += line->getCrossings();
+    crossings += line->crossings();
   if (impl.picture && impl.paintedSteps == impl.steps &&
       impl.paintedCrossings == crossings)
     return impl.picture;
@@ -220,8 +220,7 @@ std::shared_ptr<PhImage> PhDetectionTrackerComponent2d::getPicture() const {
   const float text = std::max(12.0f, h / 34.0f);
 
   // The part looked at again.
-  if (const PhVector2f a = found->getFocusMin(), b = found->getFocusMax();
-      a != b) {
+  if (const PhVector2f a = found->focusMin(), b = found->focusMax(); a != b) {
     const float x0 = std::clamp(std::min(a.x(), b.x()), 0.0f, 1.0f) * (w - 1);
     const float y0 = std::clamp(std::min(a.y(), b.y()), 0.0f, 1.0f) * (h - 1);
     const float x1 = std::clamp(std::max(a.x(), b.x()), 0.0f, 1.0f) * (w - 1);
@@ -243,7 +242,7 @@ std::shared_ptr<PhImage> PhDetectionTrackerComponent2d::getPicture() const {
       continue;
     // Forward is to the right of start -> end, y down: d turned clockwise.
     const PhVector2f n(-d.y() / length, d.x() / length);
-    for (const float k : {line->getMargin(), -line->getMargin()}) {
+    for (const float k : {line->margin(), -line->margin()}) {
       const PhVector2f a = start + k * n, b = end + k * n;
       paint.line(a.x(), a.y(), b.x(), b.y(), 1, {160, 140, 0});
     }
@@ -258,10 +257,9 @@ std::shared_ptr<PhImage> PhDetectionTrackerComponent2d::getPicture() const {
     }
     // Its counts beside the arrow.
     phPaintStrokeLabel(paint, mid.x() + 0.5f * text, mid.y(),
-                       std::format("{} {} {} {}", line->getForwardName(),
-                                   line->getForwardCount(),
-                                   line->getBackwardName(),
-                                   line->getBackwardCount()),
+                       std::format("{} {} {} {}", line->forwardName(),
+                                   line->forwardCount(), line->backwardName(),
+                                   line->backwardCount()),
                        text, {255, 230, 0});
   }
 
@@ -311,13 +309,13 @@ PhDetectionTrackerComponent2d::tracks() const {
   return _impl->tracker.tracks();
 }
 
-int PhDetectionTrackerComponent2d::getSteps() const { return _impl->steps; }
+int PhDetectionTrackerComponent2d::steps() const { return _impl->steps; }
 
-int PhDetectionTrackerComponent2d::getCount() const {
+int PhDetectionTrackerComponent2d::count() const {
   return static_cast<int>(tracks().size());
 }
 
-std::string PhDetectionTrackerComponent2d::getSummary() const {
+std::string PhDetectionTrackerComponent2d::summary() const {
   std::string summary;
   for (const PhTrackedDetection &t : tracks()) {
     if (!summary.empty())
@@ -337,7 +335,7 @@ void PhDetectionTrackerComponent2d::reset() {
 }
 
 PhObjectDetectorComponent2d *PhDetectionTrackerComponent2d::detector() const {
-  auto *node = getNode();
+  auto *node = this->node();
   return node ? node->getEnabledComponent<PhObjectDetectorComponent2d>()
               : nullptr;
 }
@@ -358,7 +356,7 @@ void PhDetectionTrackerComponent2d::onUpdateContent() {
   auto *found = detector();
   if (!found)
     return;
-  const int frames = found->getFramesDetected();
+  const int frames = found->framesDetected();
   if (frames == _impl->seenFrames)
     return;
   _impl->seenFrames = frames;
@@ -391,7 +389,7 @@ void PhDetectionTrackerComponent2d::drawGizmo(const PhGizmo2dContext &context) {
     return PhVector3f(w.x(), w.y(), 0.0f);
   };
   std::vector<PhCountingLineComponent2d *> lines;
-  linesUnder(getNode(), this, lines);
+  linesUnder(node(), this, lines);
   const std::vector<float> anchors = anchorsOf(lines);
   for (const PhTrackedDetection &t : tracks()) {
     const PhColor color = idColor(t.id);
@@ -446,14 +444,14 @@ PH_REGISTRATION {
                  "Keeps an id on each thing the Object Detector on this node "
                  "finds, picture after picture (ByteTrack, OC-SORT, "
                  "BoT-SORT)")
-      .property("method", &PhDetectionTrackerComponent2d::getMethod,
+      .property("method", &PhDetectionTrackerComponent2d::method,
                 &PhDetectionTrackerComponent2d::setMethod)
       .meta(PhMeta::Description,
             "ByteTrack: overlap, the unsure detections carrying tracks on. "
             "OC-SORT: overlap and the way each was going, re-found where it "
             "was lost; for things hidden a while or turning. BoT-SORT: "
             "ByteTrack's matching with another motion model")
-      .property("highScore", &PhDetectionTrackerComponent2d::getHighScore,
+      .property("highScore", &PhDetectionTrackerComponent2d::highScore,
                 &PhDetectionTrackerComponent2d::setHighScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -461,21 +459,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Detections at least this sure are matched first; less sure "
             "(down to Low Score) only carry on what is already followed")
-      .property("lowScore", &PhDetectionTrackerComponent2d::getLowScore,
+      .property("lowScore", &PhDetectionTrackerComponent2d::lowScore,
                 &PhDetectionTrackerComponent2d::setLowScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description, "Less sure than this is not used at all")
-      .property("newTrackScore",
-                &PhDetectionTrackerComponent2d::getNewTrackScore,
+      .property("newTrackScore", &PhDetectionTrackerComponent2d::newTrackScore,
                 &PhDetectionTrackerComponent2d::setNewTrackScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "A detection left over at least this sure starts a track")
-      .property("matchOverlap", &PhDetectionTrackerComponent2d::getMatchOverlap,
+      .property("matchOverlap", &PhDetectionTrackerComponent2d::matchOverlap,
                 &PhDetectionTrackerComponent2d::setMatchOverlap)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -483,67 +480,67 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The least overlap a sure detection may be matched with")
       .property("lowMatchOverlap",
-                &PhDetectionTrackerComponent2d::getLowMatchOverlap,
+                &PhDetectionTrackerComponent2d::lowMatchOverlap,
                 &PhDetectionTrackerComponent2d::setLowMatchOverlap)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "The least overlap an unsure detection may be matched with")
-      .property("confirmHits", &PhDetectionTrackerComponent2d::getConfirmHits,
+      .property("confirmHits", &PhDetectionTrackerComponent2d::confirmHits,
                 &PhDetectionTrackerComponent2d::setConfirmHits)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "Detections in a row before a track counts and gets its id")
-      .property("lostTime", &PhDetectionTrackerComponent2d::getLostTime,
+      .property("lostTime", &PhDetectionTrackerComponent2d::lostTime,
                 &PhDetectionTrackerComponent2d::setLostTime)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds a track goes on being expected with nothing found of it")
-      .property("frameRate", &PhDetectionTrackerComponent2d::getFrameRate,
+      .property("frameRate", &PhDetectionTrackerComponent2d::frameRate,
                 &PhDetectionTrackerComponent2d::setFrameRate)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description,
             "The pictures a second the motion model is tuned for (the "
             "methods' own: 30). Steps of other lengths are scaled to it")
-      .property("inertia", &PhDetectionTrackerComponent2d::getInertia,
+      .property("inertia", &PhDetectionTrackerComponent2d::inertia,
                 &PhDetectionTrackerComponent2d::setInertia)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "OC-SORT: how much agreeing with the way it was going weighs "
             "against overlap")
-      .property("fixedStep", &PhDetectionTrackerComponent2d::getFixedStep,
+      .property("fixedStep", &PhDetectionTrackerComponent2d::fixedStep,
                 &PhDetectionTrackerComponent2d::setFixedStep)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds each picture stands for; 0 takes them from when the "
             "pictures were taken. A movie read faster than it plays wants "
             "its frame time here")
-      .property("drawPicture", &PhDetectionTrackerComponent2d::getDrawPicture,
+      .property("drawPicture", &PhDetectionTrackerComponent2d::drawPicture,
                 &PhDetectionTrackerComponent2d::setDrawPicture)
       .meta(PhMeta::Description,
             "Paint Picture: the detector's picture with the tracks, the "
             "Counting Lines and their counts on it, once a step -- for a "
             "stream (MJPEG Server) to show")
-      .readonly_property("picture", &PhDetectionTrackerComponent2d::getPicture)
+      .readonly_property("picture", &PhDetectionTrackerComponent2d::picture)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "The detector's picture with what is followed and counted painted "
             "on it, while Draw Picture is on")
-      .property("showTracks", &PhDetectionTrackerComponent2d::getShowTracks,
+      .property("showTracks", &PhDetectionTrackerComponent2d::showTracks,
                 &PhDetectionTrackerComponent2d::setShowTracks)
       .meta(PhMeta::Description, "Draw the tracks over the editor's view")
-      .property("showLabels", &PhDetectionTrackerComponent2d::getShowLabels,
+      .property("showLabels", &PhDetectionTrackerComponent2d::showLabels,
                 &PhDetectionTrackerComponent2d::setShowLabels)
       .meta(PhMeta::Description,
             "Write each track's id and class under its box (\"#3 car\")")
-      .readonly_property("count", &PhDetectionTrackerComponent2d::getCount)
+      .readonly_property("count", &PhDetectionTrackerComponent2d::count)
       .meta(PhMeta::Transient, true)
-      .readonly_property("summary", &PhDetectionTrackerComponent2d::getSummary)
+      .readonly_property("summary", &PhDetectionTrackerComponent2d::summary)
       .meta(PhMeta::Transient, true)
-      .readonly_property("steps", &PhDetectionTrackerComponent2d::getSteps)
+      .readonly_property("steps", &PhDetectionTrackerComponent2d::steps)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
       .method("reset", &PhDetectionTrackerComponent2d::reset)

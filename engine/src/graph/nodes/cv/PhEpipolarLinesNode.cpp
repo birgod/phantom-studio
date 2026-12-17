@@ -29,7 +29,7 @@ PhEpipolarLinesNode::PhEpipolarLinesNode() : _impl(std::make_unique<Impl>()) {
 
 PhEpipolarLinesNode::~PhEpipolarLinesNode() = default;
 
-PhEpipolarSide PhEpipolarLinesNode::getSide() const { return _impl->side; }
+PhEpipolarSide PhEpipolarLinesNode::side() const { return _impl->side; }
 
 void PhEpipolarLinesNode::setSide(PhEpipolarSide side) {
   if (_impl->side == side)
@@ -38,7 +38,7 @@ void PhEpipolarLinesNode::setSide(PhEpipolarSide side) {
   notifyPropertyChanged("side");
 }
 
-int PhEpipolarLinesNode::getMostLines() const { return _impl->mostLines; }
+int PhEpipolarLinesNode::mostLines() const { return _impl->mostLines; }
 
 void PhEpipolarLinesNode::setMostLines(int lines) {
   lines = std::clamp(lines, 1, 1000);
@@ -125,12 +125,12 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Epipolar Lines"))
-      .property("side", &PhEpipolarLinesNode::getSide,
+      .property("side", &PhEpipolarLinesNode::side,
                 &PhEpipolarLinesNode::setSide)
       .meta(PhMeta::Description,
             "Which of the two pictures `image` is, and the lines are drawn "
             "on.")
-      .property("mostLines", &PhEpipolarLinesNode::getMostLines,
+      .property("mostLines", &PhEpipolarLinesNode::mostLines,
                 &PhEpipolarLinesNode::setMostLines)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,

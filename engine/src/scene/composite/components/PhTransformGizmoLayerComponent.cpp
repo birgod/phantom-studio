@@ -170,7 +170,7 @@ bool PhTransformGizmoLayerComponent::isDragging() const {
   return _impl->dragMode != DragMode2d::None;
 }
 PhTransformGizmoLayerHandle
-PhTransformGizmoLayerComponent::getHighlightHandle() const {
+PhTransformGizmoLayerComponent::highlightHandle() const {
   return _impl->highlightHandle;
 }
 
@@ -216,7 +216,7 @@ void PhTransformGizmoLayerComponent::onStop() { invalidateGpu(); }
 // parented to the scene root).
 PhVector2f PhTransformGizmoLayerComponent::viewportToCanvas(float vpX,
                                                             float vpY) const {
-  auto *s = static_cast<PhSceneComposite *>(getLayer()->getScene());
+  auto *s = static_cast<PhSceneComposite *>(layer()->scene());
   if (!s)
     return {};
   return s->viewportToWorld(vpX, vpY);
@@ -224,13 +224,13 @@ PhVector2f PhTransformGizmoLayerComponent::viewportToCanvas(float vpX,
 
 PhVector2f PhTransformGizmoLayerComponent::canvasToViewport(float cx,
                                                             float cy) const {
-  auto *s = static_cast<PhSceneComposite *>(getLayer()->getScene());
+  auto *s = static_cast<PhSceneComposite *>(layer()->scene());
   if (!s)
     return {};
-  float vpCx = s->getViewportWidth() * 0.5f;
-  float vpCy = s->getViewportHeight() * 0.5f;
-  float z = s->getViewZoom();
-  float ox = s->getViewOffsetX(), oy = s->getViewOffsetY();
+  float vpCx = s->viewportWidth() * 0.5f;
+  float vpCy = s->viewportHeight() * 0.5f;
+  float z = s->viewZoom();
+  float ox = s->viewOffsetX(), oy = s->viewOffsetY();
   float vx = cx * z + vpCx + ox;
   float vy = -cy * z + vpCy + oy;
   return {vx, vy};
@@ -255,8 +255,7 @@ static PhVector2f transformPoint2d(const PhMatrix4f &m, const PhVector2f &p) {
 
 std::optional<PhRectf>
 PhTransformGizmoLayerComponent::containingCanvasBounds() const {
-  for (auto *n = getLayer() ? getLayer()->getParent() : nullptr; n;
-       n = n->getParent()) {
+  for (auto *n = layer() ? layer()->parent() : nullptr; n; n = n->parent()) {
     if (n->getComponent<PhCanvasLayerComponent>())
       return n->worldBounds();
   }
@@ -266,8 +265,7 @@ PhTransformGizmoLayerComponent::containingCanvasBounds() const {
 namespace {
 
 PhMatrix4f parentWorldOf(const PhLayer &node) {
-  return node.getParent() ? node.getParent()->getWorldMatrix()
-                          : PhMatrix4f::Identity();
+  return node.parent() ? node.parent()->worldMatrix() : PhMatrix4f::Identity();
 }
 
 } // namespace
@@ -275,7 +273,7 @@ PhMatrix4f parentWorldOf(const PhLayer &node) {
 PhLayer *
 PhTransformGizmoLayerComponent::Impl::resolve(const PhLayer &leader,
                                               const std::string &id) const {
-  auto *scene = leader.getScene();
+  auto *scene = leader.scene();
   return scene ? dynamic_cast<PhLayer *>(scene->findObjectById(id)) : nullptr;
 }
 
@@ -306,7 +304,7 @@ void PhTransformGizmoLayerComponent::Impl::gatherFollowers(PhLayer &leader,
         parent(1, 0) * std::cos(radians) + parent(1, 1) * std::sin(radians));
     const float length = axis.norm();
     followers.push_back(
-        {node.getId(), node.position(), node.rotation(),
+        {node.id(), node.position(), node.rotation(),
          transformPoint2d(parent, node.position()), node.size(),
          length > 1e-6f ? PhVector2f(axis / length) : PhVector2f(1.0f, 0.0f)});
   };
@@ -314,7 +312,7 @@ void PhTransformGizmoLayerComponent::Impl::gatherFollowers(PhLayer &leader,
     follow(leader);
 
   auto isAncestor = [](const PhLayer *ancestor, const PhLayer *node) {
-    for (auto *p = node->getParent(); p; p = p->getParent())
+    for (auto *p = node->parent(); p; p = p->parent())
       if (p == ancestor)
         return true;
     return false;
@@ -444,9 +442,9 @@ void PhTransformGizmoLayerComponent::setSelection(
 }
 
 PhMatrix4f PhTransformGizmoLayerComponent::parentWorldMatrix() const {
-  auto *node = getLayer();
-  auto *parent = node ? node->getParent() : nullptr;
-  return parent ? parent->getWorldMatrix() : PhMatrix4f::Identity();
+  auto *node = layer();
+  auto *parent = node ? node->parent() : nullptr;
+  return parent ? parent->worldMatrix() : PhMatrix4f::Identity();
 }
 
 PhVector2f
@@ -476,7 +474,7 @@ PhTransformGizmoLayerComponent::localToViewport(const PhVector2f &p) const {
 PhTransformGizmoLayerComponent::HandlePositions
 PhTransformGizmoLayerComponent::computeHandlesLocal() const {
   HandlePositions h;
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return h;
 
@@ -486,9 +484,9 @@ PhTransformGizmoLayerComponent::computeHandlesLocal() const {
     const float l = box->min().x(), r = box->max().x();
     const float t = box->min().y(), b = box->max().y();
     const float mx = (l + r) * 0.5f, my = (t + b) * 0.5f;
-    auto *scene = static_cast<PhSceneComposite *>(node->getScene());
+    auto *scene = static_cast<PhSceneComposite *>(node->scene());
     const float zoom =
-        scene && scene->getViewZoom() > 0.0f ? scene->getViewZoom() : 1.0f;
+        scene && scene->viewZoom() > 0.0f ? scene->viewZoom() : 1.0f;
     h.tl = canvasToLocal({l, t});
     h.tc = canvasToLocal({mx, t});
     h.tr = canvasToLocal({r, t});
@@ -527,8 +525,8 @@ PhTransformGizmoLayerComponent::computeHandlesLocal() const {
   h.br = toLocal(r, b);
 
   // Stem length to the rotate knob is constant in viewport px (OBS-style)
-  auto *scene = static_cast<PhSceneComposite *>(node->getScene());
-  float zoom = scene ? scene->getViewZoom() : 1.0f;
+  auto *scene = static_cast<PhSceneComposite *>(node->scene());
+  float zoom = scene ? scene->viewZoom() : 1.0f;
   if (zoom <= 0.0f)
     zoom = 1.0f;
   h.rot = toLocal(mx, b + kRotHandleOffset / zoom);
@@ -565,7 +563,7 @@ bool PhTransformGizmoLayerComponent::hitHandle(const PhVector2f &vp,
 
 PhTransformGizmoLayerHandle
 PhTransformGizmoLayerComponent::hitTestGizmo(const PhVector2f &vpMouse) const {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return PhTransformGizmoLayerHandle::None;
 
@@ -607,7 +605,7 @@ PhTransformGizmoLayerComponent::hitTestGizmo(const PhVector2f &vpMouse) const {
 // ---------------------------------------------------------------------------
 bool PhTransformGizmoLayerComponent::onEvent(const PhEvent &event) {
   // A locked node, or one whose transform is locked, is not moved here.
-  if (auto *node = getLayer(); node && node->isTransformLockedInHierarchy())
+  if (auto *node = layer(); node && node->isTransformLockedInHierarchy())
     return false;
   if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
     return onMouseButton(*e);
@@ -620,7 +618,7 @@ bool PhTransformGizmoLayerComponent::onMouseButton(
     const PhMouseButtonEvent &e) {
   if (e.button != PhMouseButtonEvent::Button::Left)
     return false;
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return false;
 
@@ -773,7 +771,7 @@ bool PhTransformGizmoLayerComponent::onMouseButton(
 
   if (e.action == PhMouseButtonEvent::Action::Release &&
       _impl->dragMode != DragMode2d::None) {
-    auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+    auto *cs = PhEngine::instance().findSubsystem<PhCommandServer>();
     // Only record a command when the value actually changed (a click without a
     // drag leaves it untouched).
     auto vec2 = [](const PhVector2f &v) {
@@ -847,7 +845,7 @@ bool PhTransformGizmoLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
     _impl->highlightHandle = hitTestGizmo({e.x, e.y});
     return false;
   }
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return false;
   if (_impl->group) {
@@ -896,14 +894,14 @@ bool PhTransformGizmoLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
     // The corner being dragged lands on the same lines a move does. Sizing a
     // surface to a cell is the other half of laying a wall out, so it would be
     // strange for only one of them to snap.
-    auto *s = static_cast<PhSceneComposite *>(node->getScene());
+    auto *s = static_cast<PhSceneComposite *>(node->scene());
     const bool snap = s && !(e.modifiers & PhModCtrl);
     if (snap) {
       std::vector<float> xs;
       std::vector<float> ys;
       const PhLayer *dragged[] = {node};
       phCollectLayerSnapLines(*s, dragged, xs, ys);
-      const float z = std::max(s->getViewZoom(), 1e-4f);
+      const float z = std::max(s->viewZoom(), 1e-4f);
       const float threshold = kSnapThresholdPx / z;
       auto nearest = [&](const std::vector<float> &lines, float value) {
         float best = value;
@@ -930,8 +928,8 @@ bool PhTransformGizmoLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
 
 PhVector2f
 PhTransformGizmoLayerComponent::moveSnapDelta(const PhRectf &bounds) const {
-  auto *node = getLayer();
-  auto *s = node ? static_cast<PhSceneComposite *>(node->getScene()) : nullptr;
+  auto *node = layer();
+  auto *s = node ? static_cast<PhSceneComposite *>(node->scene()) : nullptr;
   if (!s)
     return {0.0f, 0.0f};
 
@@ -941,7 +939,7 @@ PhTransformGizmoLayerComponent::moveSnapDelta(const PhRectf &bounds) const {
   if (xs.empty() && ys.empty())
     return {0.0f, 0.0f};
 
-  const float z = std::max(s->getViewZoom(), 1e-4f);
+  const float z = std::max(s->viewZoom(), 1e-4f);
   const float threshold = kMoveSnapThresholdPx / z;
 
   // Three places on the box can land on a line: either edge, or its middle.
@@ -968,7 +966,7 @@ PhTransformGizmoLayerComponent::moveSnapDelta(const PhRectf &bounds) const {
 }
 
 void PhTransformGizmoLayerComponent::snapMoveToLines() {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return;
   const PhVector2f d = moveSnapDelta(node->worldBounds());
@@ -985,8 +983,8 @@ void PhTransformGizmoLayerComponent::snapMoveToLines() {
 
 void PhTransformGizmoLayerComponent::dragGroup(const PhVector2f &mouse,
                                                uint32_t modifiers) {
-  auto *node = getLayer();
-  auto *s = node ? static_cast<PhSceneComposite *>(node->getScene()) : nullptr;
+  auto *node = layer();
+  auto *s = node ? static_cast<PhSceneComposite *>(node->scene()) : nullptr;
   if (!s)
     return;
   const bool snap = !(modifiers & PhModCtrl); // Ctrl: no snapping
@@ -1035,7 +1033,7 @@ void PhTransformGizmoLayerComponent::dragGroup(const PhVector2f &mouse,
     std::vector<float> ys;
     if (snap)
       phCollectLayerSnapLines(*s, _impl->moving(*node), xs, ys);
-    const float z = std::max(s->getViewZoom(), 1e-4f);
+    const float z = std::max(s->viewZoom(), 1e-4f);
     const float threshold = kSnapThresholdPx / z;
     // How far along its span the handle is when it sits at `value`.
     const auto factorAt = [](float value, float from, float length) {
@@ -1085,7 +1083,7 @@ void PhTransformGizmoLayerComponent::dragGroup(const PhVector2f &mouse,
 
 void PhTransformGizmoLayerComponent::applyResize(float mx, float my,
                                                  bool keepAspect, bool snap) {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return;
   float rot = _impl->resizeDragStartRot;
@@ -1150,7 +1148,7 @@ void PhTransformGizmoLayerComponent::applyResize(float mx, float my,
     // snapping would be overridden by the aspect constraint.
     std::vector<float> xs;
     std::vector<float> ys;
-    auto *s = static_cast<PhSceneComposite *>(node->getScene());
+    auto *s = static_cast<PhSceneComposite *>(node->scene());
     const PhLayer *dragged[] = {node};
     if (snap && s)
       phCollectLayerSnapLines(*s, dragged, xs, ys);
@@ -1168,7 +1166,7 @@ void PhTransformGizmoLayerComponent::applyResize(float mx, float my,
       PhVector2f cornerUnitC = localToCanvas({fx + off.x(), fy + off.y()});
       PhVector2f dirC = cornerUnitC - fixedC; // corner travel per unit factor
       float dirLen = std::sqrt(dirC.x() * dirC.x() + dirC.y() * dirC.y());
-      float z = std::max(s->getViewZoom(), 1e-4f);
+      float z = std::max(s->viewZoom(), 1e-4f);
       float bestDist = kSnapThresholdPx / z;
       float best = factor;
       auto consider = [&](float p0, float d, float edge) {
@@ -1273,19 +1271,19 @@ static void clipStripePoly(std::vector<PhVector2f> &poly, float c, float sign) {
 
 void PhTransformGizmoLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
                                                    const PhMatrix4f &ortho) {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return;
 
-  auto *s = static_cast<PhSceneComposite *>(node->getScene());
+  auto *s = static_cast<PhSceneComposite *>(node->scene());
   if (!s)
     return;
-  float vpW = static_cast<float>(s->getViewportWidth());
-  float vpH = static_cast<float>(s->getViewportHeight());
+  float vpW = static_cast<float>(s->viewportWidth());
+  float vpH = static_cast<float>(s->viewportHeight());
   if (vpW <= 0 || vpH <= 0)
     return;
 
-  float z = s->getViewZoom();
+  float z = s->viewZoom();
   // Handle half-size in canvas units (constant viewport px); line widths
   // are viewport px natively.
   float hs = kHandleHalfSize / z;

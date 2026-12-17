@@ -56,14 +56,14 @@ public:
 
   // The device the canvas goes out through. Null means nothing is sent.
   void setTarget(PhRef<PhOutputResource> target);
-  PhRef<PhOutputResource> getTarget() const;
+  PhRef<PhOutputResource> target() const;
 
   // What of the canvas this device gets. For an external keyer, two outputs on
   // one canvas with a transparent background: Fill to one device, Key to the
   // other. The two are always of the same frame (PhOutputServer takes one copy
   // of the canvas for both). Default: the whole picture.
   void setSignal(PhOutputSignal signal);
-  PhOutputSignal getSignal() const;
+  PhOutputSignal signal() const;
 
 protected:
   void onLoad() override;

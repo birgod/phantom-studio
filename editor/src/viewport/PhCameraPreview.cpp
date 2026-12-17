@@ -57,7 +57,7 @@ void PhCameraPreview::resolveCamera(std::string nodeObjectId) {
   QPointer<PhCameraPreview> preview(this);
   const std::string sceneId = baseSceneId();
   runSceneTask([preview, sceneId, nodeObjectId](PhScene &scene) {
-    if (scene.getSceneType() != PhScene::SceneType::Scene3D)
+    if (scene.sceneType() != PhScene::SceneType::Scene3D)
       return;
     auto &scene3d = static_cast<PhScene3d &>(scene);
     auto *node = dynamic_cast<PhNode3d *>(scene3d.findObjectById(nodeObjectId));
@@ -69,20 +69,20 @@ void PhCameraPreview::resolveCamera(std::string nodeObjectId) {
                           ? node->getComponent<PhPanoramicCameraComponent3d>()
                           : nullptr;
 
-    std::string cameraId = camera      ? camera->getId()
-                           : panoramic ? panoramic->getId()
+    std::string cameraId = camera      ? camera->id()
+                           : panoramic ? panoramic->id()
                                        : std::string{};
-    std::string name = node ? node->getName() : std::string{};
+    std::string name = node ? node->name() : std::string{};
     // A panorama's shape is its layout's, so the preview comes out 2:1 for an
     // equirectangular and square for a dome -- the frame says which one it is
     // before the picture does.
-    const qreal aspect = camera      ? camera->getAspectRatio()
-                         : panoramic ? phEnvLayoutAspect(panoramic->getLayout())
+    const qreal aspect = camera      ? camera->aspectRatio()
+                         : panoramic ? phEnvLayoutAspect(panoramic->layout())
                                      : 16.0f / 9.0f;
     // The scene's own background, not the viewport's. What the editor paints
     // behind the grid is the editor's choice; what a camera renders behind the
     // geometry is the scene's, and the preview is showing the camera.
-    const PhColor clearColor = scene3d.getClearColor();
+    const PhColor clearColor = scene3d.clearColor();
 
     if (!preview)
       return;

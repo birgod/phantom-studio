@@ -176,10 +176,10 @@ void PhReadbackOutputTarget::present(PhOutputCompositor &compositor,
                                      const std::vector<PhOutputFeed> &layers) {
   if (!_impl->open)
     return;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
   if (!_impl->ensureSurface(*device, _width, _height))
     return;
   // Give back what the sender has finished reading before asking for more:

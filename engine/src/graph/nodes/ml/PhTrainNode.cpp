@@ -91,7 +91,7 @@ void PhTrainNode::onAsyncReset() {
 }
 
 bool PhTrainNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
   if (!detectTrigger(triggerValue))
     return false;
@@ -173,7 +173,7 @@ void PhTrainNode::publishResult() {
 }
 
 void PhTrainNode::onProcessTick() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0)
     outs[0]->setValue(PhVariant(_impl->modelPath));
   if (outs.size() > 1)

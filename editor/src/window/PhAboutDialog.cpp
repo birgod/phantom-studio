@@ -157,8 +157,8 @@ void phShowAboutDialog(QWidget *parent) {
   PhIconProvider::install(view->engine());
 
   auto *ctx = view->rootContext();
-  ctx->setContextProperty("editor", &PhEditor::getInstance());
-  ctx->setContextProperty("theme", PhEditor::getInstance().theme());
+  ctx->setContextProperty("editor", &PhEditor::instance());
+  ctx->setContextProperty("theme", PhEditor::instance().theme());
   ctx->setContextProperty("about", model);
   view->setSource(QUrl("qrc:/src/window/AboutDialog.qml"));
 

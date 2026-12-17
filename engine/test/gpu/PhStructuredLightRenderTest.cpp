@@ -39,11 +39,11 @@ class PhStructuredLightRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -63,7 +63,7 @@ struct Canvas {
     const PhVector2f size{static_cast<float>(kWidth),
                           static_cast<float>(kHeight)};
     auto *canvasLayer =
-        scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+        scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
     canvasLayer->setSize(size);
     auto canvasComponent = std::make_shared<PhCanvasLayerComponent>();
     canvasComponent->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
@@ -84,10 +84,10 @@ struct Canvas {
     scene.beginRenderEpoch();
     int w = 0, h = 0;
     auto target = canvas->renderToTexture(w, h);
-    auto *server = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!target || !server || !server->getDevice())
+    auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!target || !server || !server->device())
       return nullptr;
-    auto commands = server->getDevice()->acquireCommandBuffer();
+    auto commands = server->device()->acquireCommandBuffer();
     if (!commands || !commands->isValid())
       return nullptr;
     auto out = std::make_shared<PhImage>(w, h, PhPixelFormat::RGBA8);
@@ -110,7 +110,7 @@ TEST_F(PhStructuredLightRender, EachPixelOfThePatternIsAPixelOfTheCanvas) {
   pattern->enable();
   {
     Canvas canvas(pattern);
-    for (int step = 0; step < pattern->getStepCount(); ++step) {
+    for (int step = 0; step < pattern->stepCount(); ++step) {
       pattern->setStep(step);
       const auto shown = canvas.read();
       ASSERT_NE(shown, nullptr);
@@ -209,9 +209,9 @@ TEST_F(PhStructuredLightRender, AFittedWarpLooksSquareFromTheCamera) {
 
   PhFitWarpToScanCommand fit(scanner.get(), warpComponent);
   fit.execute();
-  EXPECT_EQ(warpComponent->getWarpMode(), PhWarpMode::Warp);
-  EXPECT_EQ(warpComponent->getGrid().x(), 17);
-  EXPECT_EQ(warpComponent->getGrid().y(), 11);
+  EXPECT_EQ(warpComponent->warpMode(), PhWarpMode::Warp);
+  EXPECT_EQ(warpComponent->grid().x(), 17);
+  EXPECT_EQ(warpComponent->grid().y(), 11);
 
   const auto thrown = canvas.read();
   ASSERT_NE(thrown, nullptr);
@@ -252,7 +252,7 @@ TEST_F(PhStructuredLightRender, AFittedWarpLooksSquareFromTheCamera) {
 
   // One undo gets the warp back.
   fit.undo();
-  EXPECT_EQ(warpComponent->getGrid().x(), 2);
+  EXPECT_EQ(warpComponent->grid().x(), 2);
   const auto undone = canvas.read();
   ASSERT_NE(undone, nullptr);
   EXPECT_EQ(std::memcmp(undone->data(), before->data(), undone->totalBytes()),

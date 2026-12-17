@@ -94,10 +94,10 @@ struct PhGaussianSplatDraw3d::Impl {
     auto &slot = pipelines[static_cast<size_t>(sampleCount)];
     if (slot)
       return slot.get();
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
       return nullptr;
-    auto *device = gs->getDevice();
+    auto *device = gs->device();
     if (!shader) {
       auto made = device->newShader();
       if (!made->loadVertexBytecodeFromFile(
@@ -135,14 +135,14 @@ struct PhGaussianSplatDraw3d::Impl {
 
   // The order into the GPU, a buffer as big as it needs.
   bool uploadOrder(const std::vector<uint32_t> &indices) {
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice() || indices.empty())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device() || indices.empty())
       return false;
     const auto bytes = static_cast<uint32_t>(indices.size() * 4);
     if (!order || orderCapacity < bytes) {
       if (order)
         order->destroy();
-      order = gs->getDevice()->newBuffer();
+      order = gs->device()->newBuffer();
       order->setType(PhGpuBufferType::Storage);
       // Rewritten whole at each sort, while the last one's draws may be in
       // flight: a stream buffer gets a fresh backing each time.

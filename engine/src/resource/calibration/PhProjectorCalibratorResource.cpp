@@ -59,7 +59,7 @@ PhProjectorCalibratorResource::~PhProjectorCalibratorResource() {
 }
 
 PhRef<PhStructuredLightResource>
-PhProjectorCalibratorResource::getStructuredLight() const {
+PhProjectorCalibratorResource::structuredLight() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->scanner;
 }
@@ -73,7 +73,7 @@ void PhProjectorCalibratorResource::setStructuredLight(
 }
 
 PhRef<PhCalibrationBoardResource>
-PhProjectorCalibratorResource::getPrintedBoard() const {
+PhProjectorCalibratorResource::printedBoard() const {
   return _impl->printed.shared();
 }
 void PhProjectorCalibratorResource::setPrintedBoard(
@@ -86,7 +86,7 @@ void PhProjectorCalibratorResource::setPrintedBoard(
 }
 
 PhRef<PhCalibrationBoardResource>
-PhProjectorCalibratorResource::getProjectedBoard() const {
+PhProjectorCalibratorResource::projectedBoard() const {
   return _impl->projected.shared();
 }
 void PhProjectorCalibratorResource::setProjectedBoard(
@@ -98,7 +98,7 @@ void PhProjectorCalibratorResource::setProjectedBoard(
   notifyPropertyChanged("projectedBoard");
 }
 
-int PhProjectorCalibratorResource::getMinCorners() const {
+int PhProjectorCalibratorResource::minCorners() const {
   return _impl->minCorners;
 }
 void PhProjectorCalibratorResource::setMinCorners(int corners) {
@@ -106,7 +106,7 @@ void PhProjectorCalibratorResource::setMinCorners(int corners) {
   notifyPropertyChanged("minCorners");
 }
 
-std::vector<PhProjectorView> PhProjectorCalibratorResource::getViews() const {
+std::vector<PhProjectorView> PhProjectorCalibratorResource::views() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->views;
 }
@@ -118,7 +118,7 @@ void PhProjectorCalibratorResource::setViews(
   }
   notifyPropertyChanged("views");
 }
-int PhProjectorCalibratorResource::getViewCount() const {
+int PhProjectorCalibratorResource::viewCount() const {
   std::lock_guard lock(_impl->mutex);
   return static_cast<int>(_impl->views.size());
 }
@@ -131,8 +131,8 @@ PhProjectorCalibratorResource::boardsToFind() const {
   if (!printed)
     return {};
   if (!projected)
-    return {printed->getBoard()};
-  return {printed->getBoard(), projected->getBoard()};
+    return {printed->board()};
+  return {printed->board(), projected->board()};
 }
 
 bool PhProjectorCalibratorResource::capture() {
@@ -143,14 +143,13 @@ bool PhProjectorCalibratorResource::capture() {
     auto *printed = _impl->printed.get();
     auto *projected = _impl->projected.get();
     if (printed && projected &&
-        phBoardsConfusable(printed->getBoard(), projected->getBoard())) {
+        phBoardsConfusable(printed->board(), projected->board())) {
       say(PhDiagnostic::error(
           "Each of the two boards would be read as the other. Give the "
           "projected board another dictionary, or another pattern."));
       return false;
     }
-    if (projected &&
-        projected->getSizing() != PhCalibrationBoardSizing::Screen) {
+    if (projected && projected->sizing() != PhCalibrationBoardSizing::Screen) {
       say(PhDiagnostic::error(
           "The projected board has to be sized for a Screen, so its pixels are "
           "known."));
@@ -217,10 +216,10 @@ bool PhProjectorCalibratorResource::scanView() {
       {
         std::lock_guard lock(_impl->mutex);
         if (auto *board = _impl->printed.get())
-          printed = board->getBoard();
+          printed = board->board();
         least = _impl->minCorners;
       }
-      const auto white = scanning->getWhiteFrame();
+      const auto white = scanning->whiteFrame();
       PhBoardDetection found;
       if (white) {
         found = phDetectBoard(*white, printed);
@@ -243,7 +242,7 @@ bool PhProjectorCalibratorResource::scanView() {
         }
         const float marginX = 0.1f * (right - left);
         const float marginY = 0.1f * (bottom - top);
-        const PhProjectionSamples samples = scanning->getSamples();
+        const PhProjectionSamples samples = scanning->samples();
         std::vector<float> points;
         for (int row = 0; row < samples.rows(); ++row)
           for (int column = 0; column < samples.columns(); ++column) {
@@ -287,7 +286,7 @@ bool PhProjectorCalibratorResource::scanView() {
       }
     } else {
       say(PhDiagnostic::error("The scan did not work: " +
-                              scanning->getStatus().message));
+                              scanning->status().message));
     }
     _impl->scanInProgress = false;
   });
@@ -333,10 +332,10 @@ void PhProjectorCalibratorResource::removeWorstView() {
   notifyPropertyChanged("views");
   if (solve())
     say(PhDiagnostic::ok(
-        std::format("Dropped view {}. {}", worst, getSolution())));
+        std::format("Dropped view {}. {}", worst, solution())));
 }
 
-std::vector<double> PhProjectorCalibratorResource::getViewErrors() const {
+std::vector<double> PhProjectorCalibratorResource::viewErrors() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->viewErrors;
 }
@@ -365,7 +364,7 @@ bool PhProjectorCalibratorResource::solve() {
         std::format("Solving needs at least {} views.", kFewestViews)));
     return false;
   }
-  const PhCalibrationBoard printed = printedResource->getBoard();
+  const PhCalibrationBoard printed = printedResource->board();
   // How many pixels the projector has: said by the scans, or by the board it
   // was shown.
   int width = 0;
@@ -388,19 +387,19 @@ bool PhProjectorCalibratorResource::solve() {
       say(PhDiagnostic::info("Choose the projected board."));
       return false;
     }
-    if (projectedResource->getSizing() != PhCalibrationBoardSizing::Screen) {
+    if (projectedResource->sizing() != PhCalibrationBoardSizing::Screen) {
       say(PhDiagnostic::error(
           "The projected board has to be sized to the projector's screen."));
       return false;
     }
-    if (width != 0 && (width != projectedResource->getScreenWidth() ||
-                       height != projectedResource->getScreenHeight())) {
+    if (width != 0 && (width != projectedResource->screenWidth() ||
+                       height != projectedResource->screenHeight())) {
       say(PhDiagnostic::error(
           "The scans and the projected board are of different sizes."));
       return false;
     }
-    width = projectedResource->getScreenWidth();
-    height = projectedResource->getScreenHeight();
+    width = projectedResource->screenWidth();
+    height = projectedResource->screenHeight();
   }
 
   // Each view: where the surface is, from the printed board, and then where on
@@ -466,7 +465,7 @@ bool PhProjectorCalibratorResource::solve() {
   }
 
   PhIntrinsicsOptions options;
-  options.noDistortion = !getSolveDistortion();
+  options.noDistortion = !solveDistortion();
   // Radial only. A tangential term moves the picture as a shifted centre
   // does, and a projector's centre is far off its middle (its lens shift):
   // solved together, the shift came out 60 pixels wrong from eight views.
@@ -504,7 +503,7 @@ bool PhProjectorCalibratorResource::solve() {
   return true;
 }
 
-bool PhProjectorCalibratorResource::getSolveDistortion() const {
+bool PhProjectorCalibratorResource::solveDistortion() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->solveDistortion;
 }
@@ -519,7 +518,7 @@ void PhProjectorCalibratorResource::setSolveDistortion(bool solve) {
   notifyPropertyChanged("solveDistortion");
 }
 
-float PhProjectorCalibratorResource::getBaseline() const {
+float PhProjectorCalibratorResource::baseline() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->baseline;
 }
@@ -530,7 +529,7 @@ void PhProjectorCalibratorResource::setBaseline(float metres) {
   }
   notifyPropertyChanged("baseline");
 }
-float PhProjectorCalibratorResource::getThrowRatio() const {
+float PhProjectorCalibratorResource::throwRatio() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->throwRatio;
 }
@@ -541,7 +540,7 @@ void PhProjectorCalibratorResource::setThrowRatio(float ratio) {
   }
   notifyPropertyChanged("throwRatio");
 }
-PhVector2f PhProjectorCalibratorResource::getLensShift() const {
+PhVector2f PhProjectorCalibratorResource::lensShift() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lensShift;
 }
@@ -552,7 +551,7 @@ void PhProjectorCalibratorResource::setLensShift(const PhVector2f &shift) {
   }
   notifyPropertyChanged("lensShift");
 }
-bool PhProjectorCalibratorResource::getSolveShift() const {
+bool PhProjectorCalibratorResource::solveShift() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->solveShift;
 }
@@ -590,7 +589,7 @@ bool PhProjectorCalibratorResource::solveFromScan() {
         "and give it as the Baseline: nothing seen says how big things are."));
     return false;
   }
-  const PhProjectionSamples samples = scanner->getSamples();
+  const PhProjectionSamples samples = scanner->samples();
   if (!samples.isValid()) {
     say(PhDiagnostic::error(
         "The Structured Light asset has no scan: scan first."));
@@ -662,11 +661,11 @@ bool PhProjectorCalibratorResource::hasSolution() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->intrinsics.isValid();
 }
-PhCameraIntrinsics PhProjectorCalibratorResource::getIntrinsics() const {
+PhCameraIntrinsics PhProjectorCalibratorResource::intrinsics() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->intrinsics;
 }
-PhMatrix4f PhProjectorCalibratorResource::getOpticalFromCamera() const {
+PhMatrix4f PhProjectorCalibratorResource::opticalFromCamera() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->opticalFromCamera;
 }
@@ -675,12 +674,12 @@ PhProjectorCalibratorResource::getCameraIntrinsics(int width,
                                                    int height) const {
   return cameraLens(width, height);
 }
-double PhProjectorCalibratorResource::getRms() const {
+double PhProjectorCalibratorResource::rms() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->rms;
 }
 
-std::string PhProjectorCalibratorResource::getSolution() const {
+std::string PhProjectorCalibratorResource::solution() const {
   std::lock_guard lock(_impl->mutex);
   if (!_impl->intrinsics.isValid())
     return {};
@@ -692,10 +691,10 @@ std::string PhProjectorCalibratorResource::getSolution() const {
       k.fx, k.fy, k.cx, k.cy, inCamera(0, 3), inCamera(1, 3), inCamera(2, 3));
 }
 
-std::vector<PhProcedureStep> PhProjectorCalibratorResource::getSteps() const {
-  const bool setUp = getCamera().get() && getPrintedBoard().get() &&
-                     (getProjectedBoard().get() || getStructuredLight().get());
-  const auto views = static_cast<size_t>(getViewCount());
+std::vector<PhProcedureStep> PhProjectorCalibratorResource::steps() const {
+  const bool setUp = camera().get() && printedBoard().get() &&
+                     (projectedBoard().get() || structuredLight().get());
+  const auto views = static_cast<size_t>(viewCount());
   return {
       {"setup",
        "Camera and Boards",
@@ -749,14 +748,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Projector Calibrator"))
-      .property("printedBoard", &PhProjectorCalibratorResource::getPrintedBoard,
+      .property("printedBoard", &PhProjectorCalibratorResource::printedBoard,
                 &PhProjectorCalibratorResource::setPrintedBoard)
       .meta(PhMeta::Description,
             "The board printed and fixed flat on the surface, which says where "
             "the surface is.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("projectedBoard",
-                &PhProjectorCalibratorResource::getProjectedBoard,
+                &PhProjectorCalibratorResource::projectedBoard,
                 &PhProjectorCalibratorResource::setProjectedBoard)
       .meta(PhMeta::Description,
             "The board the projector shows, sized to its screen, with another "
@@ -764,7 +763,7 @@ PH_REGISTRATION {
             "output on a Sprite.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("structuredLight",
-                &PhProjectorCalibratorResource::getStructuredLight,
+                &PhProjectorCalibratorResource::structuredLight,
                 &PhProjectorCalibratorResource::setStructuredLight)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
@@ -772,27 +771,25 @@ PH_REGISTRATION {
             "showing a projected board: thousands of points in place of some "
             "dozens, and the surface has to hold still through each.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("minCorners", &PhProjectorCalibratorResource::getMinCorners,
+      .property("minCorners", &PhProjectorCalibratorResource::minCorners,
                 &PhProjectorCalibratorResource::setMinCorners)
       .meta(PhMeta::Min, 4)
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("views", &PhProjectorCalibratorResource::getViews,
+      .property("views", &PhProjectorCalibratorResource::views,
                 &PhProjectorCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
       .property("solveDistortion",
-                &PhProjectorCalibratorResource::getSolveDistortion,
+                &PhProjectorCalibratorResource::solveDistortion,
                 &PhProjectorCalibratorResource::setSolveDistortion)
       .meta(PhMeta::Description,
             "Works out how the projector's lens bends too (radially: k1 and "
             "k2), which its light and the picture rendered for it then draw. "
             "Off, a straight lens.")
       .meta(PhMeta::ProcedureStep, "solve")
-      .readonly_property("viewCount",
-                         &PhProjectorCalibratorResource::getViewCount)
+      .readonly_property("viewCount", &PhProjectorCalibratorResource::viewCount)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "capture")
-      .readonly_property("solution",
-                         &PhProjectorCalibratorResource::getSolution)
+      .readonly_property("solution", &PhProjectorCalibratorResource::solution)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhProjectorCalibratorResource::capture)
@@ -800,7 +797,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Counts what is in view now.")
       .meta(PhMeta::ProcedureStep, "capture")
       .readonly_property("viewErrors",
-                         &PhProjectorCalibratorResource::getViewErrors)
+                         &PhProjectorCalibratorResource::viewErrors)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Each view's error as last solved, in pixels: the one far above "
@@ -818,7 +815,7 @@ PH_REGISTRATION {
             "Scans the surface through the Structured Light asset, and counts "
             "what it finds on the printed board. Hold it still until it says.")
       .meta(PhMeta::ProcedureStep, "capture")
-      .property("baseline", &PhProjectorCalibratorResource::getBaseline,
+      .property("baseline", &PhProjectorCalibratorResource::baseline,
                 &PhProjectorCalibratorResource::setBaseline)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
@@ -826,7 +823,7 @@ PH_REGISTRATION {
             "For Solve From Scan: metres between the camera's lens and the "
             "projector's, measured. Nothing seen says how big things are.")
       .meta(PhMeta::ProcedureStep, "solve")
-      .property("throwRatio", &PhProjectorCalibratorResource::getThrowRatio,
+      .property("throwRatio", &PhProjectorCalibratorResource::throwRatio,
                 &PhProjectorCalibratorResource::setThrowRatio)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
@@ -834,14 +831,14 @@ PH_REGISTRATION {
             "For Solve From Scan: the projector's throw distance over its "
             "picture's width, from its specification. 0 solves it.")
       .meta(PhMeta::ProcedureStep, "solve")
-      .property("lensShift", &PhProjectorCalibratorResource::getLensShift,
+      .property("lensShift", &PhProjectorCalibratorResource::lensShift,
                 &PhProjectorCalibratorResource::setLensShift)
       .meta(PhMeta::Description,
             "For Solve From Scan: the projector's lens shift, as a share of "
             "half its picture. Across is taken as given; up and down too, "
             "unless Solve Shift.")
       .meta(PhMeta::ProcedureStep, "solve")
-      .property("solveShift", &PhProjectorCalibratorResource::getSolveShift,
+      .property("solveShift", &PhProjectorCalibratorResource::solveShift,
                 &PhProjectorCalibratorResource::setSolveShift)
       .meta(PhMeta::Description,
             "For Solve From Scan: works out the lens shift up and down.")

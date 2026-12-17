@@ -58,8 +58,7 @@ template <typename T> T *add(PhGraphScene &scene) {
 void wire(PhGraphScene &scene, PhGraphNode *from, const char *output,
           PhGraphNode *to, const char *input) {
   ASSERT_NE(scene.graph().connectByPortNames(from, output, to, input), nullptr)
-      << from->getName() << "." << output << " -> " << to->getName() << "."
-      << input;
+      << from->name() << "." << output << " -> " << to->name() << "." << input;
 }
 
 // Local time as a clock on the wall says it, in Unix seconds.
@@ -80,14 +79,14 @@ int64_t local(int year, int month, int day, int hour, int minute,
 class PhWorkflowTriggerTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    if (!PhEngine::getInstance().initialize())
+    if (!PhEngine::instance().initialize())
       FAIL() << "Failed to initialize PhEngine";
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
   void TearDown() override { runs().clear(); }
 
   static PhGraphRunServer &runs() {
-    return PhEngine::getInstance().getSubsystem<PhGraphRunServer>();
+    return PhEngine::instance().getSubsystem<PhGraphRunServer>();
   }
 
   static bool playUntil(PhGraphScene &scene, const std::function<bool()> &done,
@@ -97,7 +96,7 @@ protected:
       if (std::chrono::steady_clock::now() > end)
         return false;
       scene.update(0.005);
-      PhEngine::getInstance().update();
+      PhEngine::instance().update();
       std::this_thread::sleep_for(2ms);
     }
     return true;
@@ -156,8 +155,8 @@ protected:
   void serve() {
     hook->enable();
     ASSERT_TRUE(playUntil(scene, [&] {
-      return hook->getStatus().message.starts_with("Listening at");
-    })) << hook->getStatus().message;
+      return hook->status().message.starts_with("Listening at");
+    })) << hook->status().message;
   }
 
   PhGraphScene scene;

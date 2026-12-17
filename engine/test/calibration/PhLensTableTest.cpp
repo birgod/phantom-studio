@@ -190,15 +190,15 @@ TEST(PhLensTable, TheRingsReadOffTheirCurves) {
 
 TEST(PhLensResource, AMeasurementJoinsItsFrameAndModel) {
   PhLensResource lens;
-  EXPECT_NE(lens.getStatus().message.find("Nothing"), std::string::npos);
+  EXPECT_NE(lens.status().message.find("Nothing"), std::string::npos);
 
   PhCameraIntrinsics k = PhCameraIntrinsics::fromFovY(1280, 720, 0.6f);
   k.distortion = PhLensDistortion::BrownConrady;
   k.coeffs[0] = -0.1f;
-  const uint64_t before = lens.getVersion();
+  const uint64_t before = lens.version();
   ASSERT_TRUE(lens.addMeasurement(0.0f, 0.0f, k));
-  EXPECT_GT(lens.getVersion(), before);
-  EXPECT_EQ(lens.getWidth(), 1280);
+  EXPECT_GT(lens.version(), before);
+  EXPECT_EQ(lens.width(), 1280);
 
   // Another size is scaled onto the first.
   const PhCameraIntrinsics half = k.resized(640, 360);
@@ -209,8 +209,8 @@ TEST(PhLensResource, AMeasurementJoinsItsFrameAndModel) {
   PhCameraIntrinsics fisheye = k;
   fisheye.distortion = PhLensDistortion::KannalaBrandt4;
   EXPECT_FALSE(lens.addMeasurement(0.5f, 0.0f, fisheye));
-  EXPECT_EQ(lens.getPointCount(), 2);
-  EXPECT_NE(lens.getStatus().message.find("2 points"), std::string::npos);
+  EXPECT_EQ(lens.pointCount(), 2);
+  EXPECT_NE(lens.status().message.find("2 points"), std::string::npos);
 }
 
 TEST(PhLensResource, ItComesBackFromItsAsset) {
@@ -221,10 +221,10 @@ TEST(PhLensResource, ItComesBackFromItsAsset) {
   ASSERT_TRUE(lens.addMeasurement(0.25f, 0.75f, k));
   lens.setFocusDistances({{0.0f, 0.5f}, {1.0f, 50.0f}});
 
-  const PhArchive saved = PhReflectionArchive::save(&lens, lens.getTypeInfo());
+  const PhArchive saved = PhReflectionArchive::save(&lens, lens.typeInfo());
   PhLensResource loaded;
-  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.getTypeInfo(), saved));
-  EXPECT_EQ(loaded.getTable(), lens.getTable());
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), saved));
+  EXPECT_EQ(loaded.table(), lens.table());
   EXPECT_EQ(loaded.intrinsicsAt(0.25f, 0.75f), lens.intrinsicsAt(0.25f, 0.75f));
 }
 
@@ -244,7 +244,7 @@ std::shared_ptr<PhLensResource> zoomLens() {
 
 struct CameraOnANode {
   PhScene3d scene;
-  PhNode3d *node = scene.getRootNode()->createChild("Camera");
+  PhNode3d *node = scene.rootNode()->createChild("Camera");
   std::shared_ptr<PhCameraComponent3d> camera =
       std::make_shared<PhCameraComponent3d>();
   CameraOnANode() {
@@ -259,12 +259,12 @@ TEST(PhLensedCamera, ItLooksThroughTheLensAtItsZoom) {
   CameraOnANode rig;
   rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
   rig.camera->setZoom(0.0f);
-  EXPECT_NEAR(rig.camera->getIntrinsics().fy, 1000.0f, 1e-1f);
-  const float wide = rig.camera->getFieldOfView();
+  EXPECT_NEAR(rig.camera->intrinsics().fy, 1000.0f, 1e-1f);
+  const float wide = rig.camera->fieldOfView();
   rig.camera->setZoom(1.0f);
-  EXPECT_NEAR(rig.camera->getIntrinsics().fy, 4000.0f, 1e-1f);
-  EXPECT_LT(rig.camera->getFieldOfView(), wide);
-  EXPECT_FLOAT_EQ(rig.camera->getProjectionMatrix()(1, 1),
+  EXPECT_NEAR(rig.camera->intrinsics().fy, 4000.0f, 1e-1f);
+  EXPECT_LT(rig.camera->fieldOfView(), wide);
+  EXPECT_FLOAT_EQ(rig.camera->projectionMatrix()(1, 1),
                   2.0f * 4000.0f / 1080.0f);
 }
 
@@ -272,11 +272,11 @@ TEST(PhLensedCamera, AChangedLensIsSeenAtOnce) {
   CameraOnANode rig;
   auto lens = zoomLens();
   rig.camera->setLens(PhRef<PhLensResource>(lens));
-  EXPECT_NEAR(rig.camera->getIntrinsics().fy, 1000.0f, 1e-1f);
+  EXPECT_NEAR(rig.camera->intrinsics().fy, 1000.0f, 1e-1f);
   PhCameraIntrinsics other = PhCameraIntrinsics::fromFovY(1920, 1080, 0.3f);
   other.distortion = PhLensDistortion::BrownConrady;
   ASSERT_TRUE(lens->addMeasurement(0.0f, 0.0f, other));
-  EXPECT_NEAR(rig.camera->getIntrinsics().fy, other.fy, 1e-1f);
+  EXPECT_NEAR(rig.camera->intrinsics().fy, other.fy, 1e-1f);
 }
 
 TEST(PhLensedCamera, WhatWasTypedStaysAndComesBack) {
@@ -284,22 +284,22 @@ TEST(PhLensedCamera, WhatWasTypedStaysAndComesBack) {
   rig.camera->setFieldOfView(33.0f);
   rig.camera->setLensShift(PhVector2f(0.1f, -0.2f));
   PhArchive before =
-      PhReflectionArchive::save(rig.camera.get(), rig.camera->getTypeInfo());
+      PhReflectionArchive::save(rig.camera.get(), rig.camera->typeInfo());
 
   rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
   rig.camera->setZoom(1.0f);
-  EXPECT_NE(rig.camera->getFieldOfView(), 33.0f);
-  EXPECT_FLOAT_EQ(rig.camera->getTypedFieldOfView(), 33.0f);
+  EXPECT_NE(rig.camera->fieldOfView(), 33.0f);
+  EXPECT_FLOAT_EQ(rig.camera->typedFieldOfView(), 33.0f);
 
   // What is saved of the optics is still what was typed.
   PhArchive during =
-      PhReflectionArchive::save(rig.camera.get(), rig.camera->getTypeInfo());
+      PhReflectionArchive::save(rig.camera.get(), rig.camera->typeInfo());
   EXPECT_EQ(during["fieldOfView"], before["fieldOfView"]);
   EXPECT_EQ(during["lensShift"], before["lensShift"]);
 
   rig.camera->setLens(PhRef<PhLensResource>());
-  EXPECT_FLOAT_EQ(rig.camera->getFieldOfView(), 33.0f);
-  EXPECT_NEAR(rig.camera->getLensShift().x(), 0.1f, 1e-6f);
+  EXPECT_FLOAT_EQ(rig.camera->fieldOfView(), 33.0f);
+  EXPECT_NEAR(rig.camera->lensShift().x(), 0.1f, 1e-6f);
 }
 
 // A camera on a head turns about its node; the picture is seen from the lens's
@@ -312,14 +312,14 @@ TEST(PhLensedCamera, ItSeesFromTheNodalPoint) {
       PhVector3f(0.0f, 1.0f, 0.0f), std::numbers::pi_v<float> / 2.0f));
   rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
   rig.camera->setZoom(1.0f);
-  const PhMatrix4f eye = rig.camera->getEyeMatrix();
+  const PhMatrix4f eye = rig.camera->eyeMatrix();
   EXPECT_NEAR(eye(0, 3), 1.1f, 1e-5f);
   EXPECT_NEAR(eye(1, 3), 2.0f, 1e-5f);
   EXPECT_NEAR(eye(2, 3), 3.0f, 1e-5f);
-  const PhMatrix4f viewFrom(rig.camera->getViewMatrix().inverse());
+  const PhMatrix4f viewFrom(rig.camera->viewMatrix().inverse());
   EXPECT_NEAR(viewFrom(0, 3), 1.1f, 1e-5f);
   // The node stays where it is.
-  EXPECT_NEAR(rig.node->getWorldMatrix()(0, 3), 1.0f, 1e-6f);
+  EXPECT_NEAR(rig.node->worldMatrix()(0, 3), 1.0f, 1e-6f);
 }
 
 TEST(PhLensedCamera, TheRingsSayWhatTheyMean) {
@@ -327,8 +327,8 @@ TEST(PhLensedCamera, TheRingsSayWhatTheyMean) {
   rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
   rig.camera->setFocus(1.0f);
   rig.camera->setIris(0.0f);
-  EXPECT_FLOAT_EQ(rig.camera->getFocusDistance(), 50.0f);
-  EXPECT_FLOAT_EQ(rig.camera->getAperture(), 22.0f);
+  EXPECT_FLOAT_EQ(rig.camera->focusDistance(), 50.0f);
+  EXPECT_FLOAT_EQ(rig.camera->aperture(), 22.0f);
 }
 
 TEST(PhLensedCamera, OnlyALensThatBendsBendsThePicture) {
@@ -348,7 +348,7 @@ TEST(PhLensedCamera, ALensOfAnotherShapeFillsTheCamerasFrame) {
   CameraOnANode rig;
   rig.camera->setResolution({1000, 1000});
   rig.camera->setLens(PhRef<PhLensResource>(zoomLens()));
-  const PhCameraIntrinsics k = rig.camera->getIntrinsics();
+  const PhCameraIntrinsics k = rig.camera->intrinsics();
   EXPECT_EQ(k.width, 1000);
   // 1920 x 1080 scaled until it covers 1000 x 1000: by 1000 / 1080, sides cut.
   EXPECT_NEAR(k.fy, 1000.0f * 1000.0f / 1080.0f, 1e-1f);
@@ -362,34 +362,34 @@ TEST(PhLensedCamera, GivenOpticsCarryTheirBending) {
   k.distortion = PhLensDistortion::BrownConrady;
   k.coeffs = {-0.2f, 0.03f};
   rig.camera->setIntrinsics(k);
-  EXPECT_EQ(rig.camera->getDistortion(), PhLensDistortion::BrownConrady);
+  EXPECT_EQ(rig.camera->distortion(), PhLensDistortion::BrownConrady);
   EXPECT_TRUE(rig.camera->bendsPicture());
-  EXPECT_FLOAT_EQ(rig.camera->getIntrinsics().coeffs[1], 0.03f);
+  EXPECT_FLOAT_EQ(rig.camera->intrinsics().coeffs[1], 0.03f);
 
   // And they are saved.
   const PhArchive saved =
-      PhReflectionArchive::save(rig.camera.get(), rig.camera->getTypeInfo());
+      PhReflectionArchive::save(rig.camera.get(), rig.camera->typeInfo());
   auto loaded = std::make_shared<PhCameraComponent3d>();
   ASSERT_TRUE(
-      PhReflectionArchive::load(loaded.get(), loaded->getTypeInfo(), saved));
-  EXPECT_FLOAT_EQ(loaded->getIntrinsics().coeffs[0], -0.2f);
+      PhReflectionArchive::load(loaded.get(), loaded->typeInfo(), saved));
+  EXPECT_FLOAT_EQ(loaded->intrinsics().coeffs[0], -0.2f);
 }
 
 TEST(PhLensedProjector, ItThrowsThroughTheLens) {
   PhScene3d scene;
   auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+      scene.rootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
   auto projector = std::make_shared<PhProjectorComponent3d>();
   node->addComponent(projector);
   projector->setFieldOfView(25.0f);
   projector->setResolution({1920, 1080});
   projector->setLens(PhRef<PhLensResource>(zoomLens()));
   projector->setZoom(1.0f);
-  EXPECT_NEAR(projector->getIntrinsics().fy, 4000.0f, 1e-1f);
-  EXPECT_NEAR(projector->getEyeMatrix()(2, 3), 0.1f, 1e-5f);
-  EXPECT_FLOAT_EQ(projector->getTypedFieldOfView(), 25.0f);
+  EXPECT_NEAR(projector->intrinsics().fy, 4000.0f, 1e-1f);
+  EXPECT_NEAR(projector->eyeMatrix()(2, 3), 0.1f, 1e-5f);
+  EXPECT_FLOAT_EQ(projector->typedFieldOfView(), 25.0f);
   projector->setLens(PhRef<PhLensResource>());
-  EXPECT_FLOAT_EQ(projector->getFieldOfView(), 25.0f);
+  EXPECT_FLOAT_EQ(projector->fieldOfView(), 25.0f);
 }
 
 // Real lenses, measured by SixthSense. They are not in the repository:

@@ -45,7 +45,7 @@ struct PhConsoleSession::Impl {
   PhScriptingServer *resolveScriptingServer() const {
     if (scriptingServer)
       return scriptingServer;
-    return PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    return PhEngine::instance().findSubsystem<PhScriptingServer>();
   }
 
   std::string effectivePrelude() const {
@@ -151,7 +151,7 @@ void PhConsoleSession::setPrelude(const std::string &prelude) {
 }
 
 PhScriptResult PhConsoleSession::runPrelude() {
-  PhScriptContext context = scopedConsoleContext(getId(), getRuntimeId());
+  PhScriptContext context = scopedConsoleContext(id(), runtimeId());
   PhScriptResult result = _impl->ensurePrelude(context);
   if (!result.success)
     return result;
@@ -181,7 +181,7 @@ void PhConsoleSession::setScriptingServer(PhScriptingServer *server) {
 }
 
 PhConsoleEntry PhConsoleSession::submit(const std::string &code) {
-  PhScriptContext context = scopedConsoleContext(getId(), getRuntimeId());
+  PhScriptContext context = scopedConsoleContext(id(), runtimeId());
   PhConsoleEntry entry = _impl->submit(code, &context);
   notifyPropertyChanged("entries");
   return entry;
@@ -191,7 +191,7 @@ PhConsoleEntry
 PhConsoleSession::submitWithContext(const std::string &code,
                                     const PhScriptContext &context) {
   PhScriptContext scopedContext =
-      scopedConsoleContext(getId(), getRuntimeId(), &context);
+      scopedConsoleContext(id(), runtimeId(), &context);
   PhConsoleEntry entry = _impl->submit(code, &scopedContext);
   notifyPropertyChanged("entries");
   return entry;
@@ -199,7 +199,7 @@ PhConsoleSession::submitWithContext(const std::string &code,
 
 PhScriptCompletionResult PhConsoleSession::complete(const std::string &code,
                                                     int64_t cursor) const {
-  PhScriptContext context = scopedConsoleContext(getId(), getRuntimeId());
+  PhScriptContext context = scopedConsoleContext(id(), runtimeId());
   PhScriptResult preludeResult = _impl->ensurePrelude(context);
   if (!preludeResult.success)
     return PhScriptCompletionResult::fail("Console prelude failed: " +

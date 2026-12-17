@@ -22,11 +22,11 @@ public:
   PhDetectPeopleNode();
   ~PhDetectPeopleNode() override;
 
-  PhRef<PhModelResource> getModel() const;
+  PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);
-  float getThreshold() const;
+  float threshold() const;
   void setThreshold(float score);
-  int getMaxPeople() const;
+  int maxPeople() const;
   void setMaxPeople(int count);
 
   bool prepareJob() override;

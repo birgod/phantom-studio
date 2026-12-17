@@ -12,13 +12,13 @@
 // names of their own.
 PhGraphPort *PhSwapGraphNodeCommand::counterpart(const PhGraphNode &next,
                                                  const PhGraphPort &pin) const {
-  auto *named = pin.isInput() ? next.findInput(pin.getName())
-                              : next.findOutput(pin.getName());
+  auto *named =
+      pin.isInput() ? next.findInput(pin.name()) : next.findOutput(pin.name());
   if (named && named->kind() == pin.kind())
     return named;
   const auto former =
-      pin.isInput() ? pin.getNode()->getInputs() : pin.getNode()->getOutputs();
-  const auto pins = pin.isInput() ? next.getInputs() : next.getOutputs();
+      pin.isInput() ? pin.node()->inputs() : pin.node()->outputs();
+  const auto pins = pin.isInput() ? next.inputs() : next.outputs();
   if (former.size() != pins.size())
     return nullptr;
   auto *placed = pins[std::ranges::find(former, &pin) - former.begin()];
@@ -30,7 +30,7 @@ void PhSwapGraphNodeCommand::swap(
     const std::vector<std::shared_ptr<PhGraphConnection>> &outWires,
     const std::shared_ptr<PhGraphNode> &in,
     const std::vector<std::shared_ptr<PhGraphConnection>> &inWires) {
-  PhGraph *scene = out->getGraph();
+  PhGraph *scene = out->graph();
   PhGraphContainer *container = out->owningContainer();
   if (!scene || !container)
     return;
@@ -45,9 +45,9 @@ void PhSwapGraphNodeCommand::swap(
 
 std::string PhSwapGraphNodeCommand::whyNot() const {
   const auto *node = _node.get();
-  if (!node || !node->getGraph())
+  if (!node || !node->graph())
     return "no such node";
-  if (std::string why = phWhyNotEditGroup(node->getParent()); !why.empty())
+  if (std::string why = phWhyNotEditGroup(node->parent()); !why.empty())
     return why;
   return whyNotSwap(*node);
 }
@@ -62,7 +62,7 @@ void PhSwapGraphNodeCommand::execute() {
   if (!container)
     return;
   _former = container->nodeShared(node);
-  _groupId = node->getParent() ? node->getParent()->getId() : std::string();
+  _groupId = node->parent() ? node->parent()->id() : std::string();
   auto next = replacementFor(*node);
   if (!next)
     return;
@@ -74,14 +74,14 @@ void PhSwapGraphNodeCommand::execute() {
     _formerWires.push_back(container->connectionShared(wire));
     auto *from = wire->fromPort();
     auto *to = wire->toPort();
-    if (from && from->getNode() == node)
+    if (from && from->node() == node)
       from = counterpart(*next, *from);
-    if (to && to->getNode() == node)
+    if (to && to->node() == node)
       to = counterpart(*next, *to);
     if (from && to)
       _nextWires.push_back(std::make_shared<PhGraphConnection>(from, to));
   }
-  for (const auto *pin : node->getInputs())
+  for (const auto *pin : node->inputs())
     if (auto *same = counterpart(*next, *pin);
         same && pin->isData() && same->isData() && pin->value().isValid() &&
         std::ranges::none_of(_formerWires, [&](const auto &wire) {

@@ -25,13 +25,13 @@ public:
   PhUnlitMaterial3dResource &
   operator=(const PhUnlitMaterial3dResource &) = delete;
 
-  PhColor getBaseColor() const;
+  PhColor baseColor() const;
   void setBaseColor(const PhColor &color);
 
   // Held as a resource reference (refType): serialized by id and editable as an
   // object reference in the property panel.
   void setBaseColorMap(PhRef<PhTextureResource> tex);
-  PhRef<PhTextureResource> getBaseColorMap() const;
+  PhRef<PhTextureResource> baseColorMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   bool hasLiveTexture() const override;

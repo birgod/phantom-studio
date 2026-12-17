@@ -47,7 +47,6 @@ public:
   const std::vector<PhVector2f> &controlPoints() const {
     return _controlPoints;
   }
-  std::vector<PhVector2f> getControlPoints() const { return _controlPoints; }
   // Raw restore used by serialization; does not resample.
   void setControlPoints(std::vector<PhVector2f> points);
 

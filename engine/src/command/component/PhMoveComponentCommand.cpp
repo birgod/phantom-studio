@@ -7,7 +7,7 @@
 PhMoveComponentCommand::PhMoveComponentCommand(PhSceneNode *node, size_t from,
                                                size_t to)
     : _nodeRef(node), _from(from), _to(to) {
-  if (node && from < node->getComponentCount())
+  if (node && from < node->componentCount())
     _component = node->nodeComponentShared(from);
 }
 

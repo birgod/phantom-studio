@@ -32,53 +32,53 @@ public:
   PhDetectionTrackerComponent2d();
   ~PhDetectionTrackerComponent2d() override;
 
-  PhDetectionTrackerMethod getMethod() const;
+  PhDetectionTrackerMethod method() const;
   void setMethod(PhDetectionTrackerMethod method);
-  float getHighScore() const;
+  float highScore() const;
   void setHighScore(float score);
-  float getLowScore() const;
+  float lowScore() const;
   void setLowScore(float score);
-  float getNewTrackScore() const;
+  float newTrackScore() const;
   void setNewTrackScore(float score);
-  float getMatchOverlap() const;
+  float matchOverlap() const;
   void setMatchOverlap(float overlap);
-  float getLowMatchOverlap() const;
+  float lowMatchOverlap() const;
   void setLowMatchOverlap(float overlap);
-  int getConfirmHits() const;
+  int confirmHits() const;
   void setConfirmHits(int hits);
-  float getLostTime() const;
+  float lostTime() const;
   void setLostTime(float seconds);
-  float getFrameRate() const;
+  float frameRate() const;
   void setFrameRate(float rate);
-  float getInertia() const;
+  float inertia() const;
   void setInertia(float inertia);
   // Seconds each picture stands for; 0 takes them from when the pictures
   // were taken.
-  float getFixedStep() const;
+  float fixedStep() const;
   void setFixedStep(float seconds);
-  bool getShowTracks() const;
+  bool showTracks() const;
   void setShowTracks(bool show);
   // Each track's id and class under its box ("#3 car").
-  bool getShowLabels() const;
+  bool showLabels() const;
   void setShowLabels(bool show);
 
   // Whether to paint `picture`.
-  bool getDrawPicture() const;
+  bool drawPicture() const;
   void setDrawPicture(bool draw);
   // The picture the detector last looked at, with what is followed and the
   // Counting Lines under this node painted on it: boxes and their "#3 car",
   // each line with its margin, its arrow and its counts, the part looked at
   // again. Made once a step, while Draw Picture is on; null otherwise. What a
   // stream (MJPEG Server) shows of the gate.
-  std::shared_ptr<PhImage> getPicture() const;
+  std::shared_ptr<PhImage> picture() const;
 
   // The tracks after the last step, ordered by id, in the picture's pixels.
   const std::vector<PhTrackedDetection> &tracks() const;
   // Steps taken: one for each picture the detector looked at.
-  int getSteps() const;
-  int getCount() const;
+  int steps() const;
+  int count() const;
   // "#3 car, #5 motorcycle": the tracks, for a panel.
-  std::string getSummary() const;
+  std::string summary() const;
   void reset();
 
   // The detector on this node, whose pictures these are.

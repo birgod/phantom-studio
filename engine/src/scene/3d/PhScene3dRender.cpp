@@ -93,7 +93,7 @@ void collectProjectors(
     out.push_back(data);
   }
 
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     collectProjectors(node->getChild(i), mode, tiles, panoramicTiles,
                       atlasTilesPerSide, out);
 }
@@ -118,7 +118,7 @@ void collectLightSources(PhNode3d *node, PhScene3dRenderMode mode,
     out.push_back(light);
   }
 
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     collectLightSources(node->getChild(i), mode, out);
 }
 
@@ -133,10 +133,10 @@ void collectLightSources(PhNode3d *node, PhScene3dRenderMode mode,
 // would have to undo the z-flip getGpuViewMatrix applies, and a sign error
 // there points the default light backwards and renders black.
 PhVector3f cameraForwardAxis(const PhCameraComponent3d &camera) {
-  auto *node = camera.getNode();
+  auto *node = camera.node();
   if (!node)
     return PhVector3f(0.0f, 0.0f, 1.0f);
-  const PhMatrix4f world = node->getWorldMatrix();
+  const PhMatrix4f world = node->worldMatrix();
   PhVector3f forward(world(0, 2), world(1, 2), world(2, 2));
   if (forward.squaredNorm() < 1e-12f)
     return PhVector3f(0.0f, 0.0f, 1.0f);
@@ -222,7 +222,7 @@ PhEnvironmentComponent3d *findEnvironment(PhNode3d *node,
     return environment;
   }
 
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     if (auto *found = findEnvironment(node->getChild(i), mode))
       return found;
   return nullptr;
@@ -245,7 +245,7 @@ void collectProjectorComponents(PhNode3d *node, PhScene3dRenderMode mode,
     out.push_back(projector);
   }
 
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     collectProjectorComponents(node->getChild(i), mode, out);
 }
 
@@ -254,7 +254,7 @@ void collectProjectorComponents(PhNode3d *node, PhScene3dRenderMode mode,
 // The scene's lamps, from the same traversal the frame's lighting is
 // collected with: one walk honouring active nodes, enabled components and
 // editor-only flags, rather than two that can come to differ.
-std::vector<PhLightComponent3d *> PhScene3d::getLights() const {
+std::vector<PhLightComponent3d *> PhScene3d::lights() const {
   std::vector<PhLightSource3d *> sources;
   collectLightSources(_impl->rootNode.get(), PhScene3dRenderMode::Runtime,
                       sources);
@@ -268,7 +268,7 @@ std::vector<PhLightComponent3d *> PhScene3d::getLights() const {
 }
 
 void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer) {
-  if (auto *camera = getRuntimeCamera())
+  if (auto *camera = runtimeCamera())
     renderScene(commandBuffer, *camera, PhScene3dRenderMode::Runtime);
 }
 
@@ -285,16 +285,16 @@ void expandBounds(const PhNode3d *node, PhAABB &out) {
   for (auto *mesh : node->getComponents<PhMeshComponent3d>()) {
     if (!mesh || !mesh->isEnabled())
       continue;
-    auto *data = mesh->getRenderMesh();
+    auto *data = mesh->renderMesh();
     if (!data)
       continue;
-    const PhAABB &local = data->getLocalBounds();
+    const PhAABB &local = data->localBounds();
     if (!local.isValid())
       continue;
 
     // All eight corners: a rotated box's world extent is not its transformed
     // min and max.
-    const PhMatrix4f world = node->getWorldMatrix();
+    const PhMatrix4f world = node->worldMatrix();
     for (int corner = 0; corner < 8; ++corner) {
       const PhVector3f p((corner & 1) ? local.max.x() : local.min.x(),
                          (corner & 2) ? local.max.y() : local.min.y(),
@@ -304,7 +304,7 @@ void expandBounds(const PhNode3d *node, PhAABB &out) {
     }
   }
 
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     expandBounds(node->getChild(i), out);
 }
 
@@ -329,7 +329,7 @@ public:
                                          ? PhRender3dMode::Editor
                                          : PhRender3dMode::Runtime;
     PhDepthRender3dContext ctx{commandBuffer, viewProjection, depthMode};
-    _scene.renderDepthNode(_scene.getRootNode(), ctx);
+    _scene.renderDepthNode(_scene.rootNode(), ctx);
   }
 
   uint64_t geometrySignature() const override {
@@ -355,7 +355,7 @@ void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
   // they stand, and somewhere to put the image they project -- so they are
   // collected together and served together.
   std::vector<PhLightSource3d *> sources;
-  collectLightSources(getRootNode(), mode, sources);
+  collectLightSources(rootNode(), mode, sources);
 
   const PhAABB bounds = computeWorldBounds();
 
@@ -393,7 +393,7 @@ void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
       }
     }
     if (lights[i])
-      requests[i].cookie = source->getCookieTexture();
+      requests[i].cookie = source->cookieTexture();
   }
 
   std::vector<PhLightMapPlacement> placements;
@@ -438,11 +438,11 @@ void PhScene3d::prepareLightMaps(PhGpuCommandBuffer &commandBuffer,
   }
 }
 
-const PhEnvironmentRenderData *PhScene3d::getFrameEnvironment() const {
+const PhEnvironmentRenderData *PhScene3d::frameEnvironment() const {
   return _impl->hasFrameEnvironment ? &_impl->frameEnvironment : nullptr;
 }
 
-const PhRender3dRequests &PhScene3d::getFrameRequests() const {
+const PhRender3dRequests &PhScene3d::frameRequests() const {
   return _impl->frameRequests;
 }
 
@@ -453,7 +453,7 @@ void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
   _impl->hasFrameEnvironment = false;
   _impl->frameEnvironment = PhEnvironmentRenderData{};
 
-  auto *environment = findEnvironment(getRootNode(), mode);
+  auto *environment = findEnvironment(rootNode(), mode);
   if (!environment)
     return;
 
@@ -468,7 +468,7 @@ void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
   // rewrites the same texture with no version bump and no upload to notice, so
   // the only honest answer is to redo the convolution every frame it could have
   // changed. Everything else is caught by the content version.
-  auto texture = environment->getTexture();
+  auto texture = environment->texture();
   if (texture && texture->isLive())
     environment->map().markDirty();
 
@@ -489,11 +489,11 @@ void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
                             const PhMatrix4f *overscan) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
-  PhMatrix4f viewInv = camera.getViewMatrix().inverse();
+  PhMatrix4f viewInv = camera.viewMatrix().inverse();
   PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
   const PhMatrix4f viewProjection =
-      overscan ? PhMatrix4f(*overscan * camera.getViewProjectionMatrix())
-               : camera.getViewProjectionMatrix();
+      overscan ? PhMatrix4f(*overscan * camera.viewProjectionMatrix())
+               : camera.viewProjectionMatrix();
   renderSceneViewLocked(commandBuffer, viewProjection, cameraPos,
                         cameraForwardAxis(camera), mode, viewportWidth,
                         viewportHeight, shadingMode);
@@ -508,12 +508,11 @@ void PhScene3d::renderSceneViewLocked(
     PhScene3dRenderMode mode, uint32_t viewportWidth, uint32_t viewportHeight,
     PhShadingMode shadingMode) {
   std::vector<PhProjectorRenderData> projectors;
-  collectProjectors(getRootNode(), mode, _impl->frameProjectorTiles,
-                    _impl->framePanoramicTiles,
-                    static_cast<float>(_impl->lightMaps.depthTilesPerSide()),
-                    projectors);
+  collectProjectors(
+      rootNode(), mode, _impl->frameProjectorTiles, _impl->framePanoramicTiles,
+      static_cast<float>(_impl->lightMaps.depthTilesPerSide()), projectors);
   PhFrameLighting lighting;
-  collectLighting(getRootNode(), mode, _impl->ambientLight, cameraPos,
+  collectLighting(rootNode(), mode, _impl->ambientLight, cameraPos,
                   cameraForward, lighting);
   applyLightMaps(_impl->frameShadows, _impl->frameCookies, lighting);
   // Bound whenever the atlas holds anything, not only when a light casts: the
@@ -543,12 +542,12 @@ void PhScene3d::renderSceneViewLocked(
                             &meshBatch};
   _impl->frameRequests = {};
   context.requests = &_impl->frameRequests;
-  renderNode(getRootNode(), context);
+  renderNode(rootNode(), context);
   meshBatch.flush(context);
 
   context.pass = PhRender3dPass::Transparent;
   context.meshBatch = nullptr;
-  renderNode(getRootNode(), context);
+  renderNode(rootNode(), context);
 }
 
 void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
@@ -558,8 +557,8 @@ void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
                               std::span<PhNode3d *const> selectedNodes) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
-  PhMatrix4f viewProjection = camera.getViewProjectionMatrix();
-  PhMatrix4f viewInv = camera.getViewMatrix().inverse();
+  PhMatrix4f viewProjection = camera.viewProjectionMatrix();
+  PhMatrix4f viewInv = camera.viewMatrix().inverse();
   PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
 
   PhRender3dContext context{commandBuffer,
@@ -575,7 +574,7 @@ void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
                             PhShadingMode::Full,
                             PhRender3dPass::Overlay,
                             nullptr};
-  renderNode(getRootNode(), context);
+  renderNode(rootNode(), context);
 
   if (mode == PhScene3dRenderMode::Editor)
     renderEditorItems(commandBuffer, camera, viewProjection, cameraPos,
@@ -600,8 +599,8 @@ void PhScene3d::renderEditorItems(PhGpuCommandBuffer &commandBuffer,
 
   _impl->overlayRenderer.render(commandBuffer, viewProjection, cameraPosition,
                                 static_cast<float>(viewportWidth),
-                                static_cast<float>(viewportHeight),
-                                getRootNode(), &camera, selectedNodes);
+                                static_cast<float>(viewportHeight), rootNode(),
+                                &camera, selectedNodes);
 }
 
 void PhScene3d::collectTargetCameras(PhNode3d *node,
@@ -611,9 +610,9 @@ void PhScene3d::collectTargetCameras(PhNode3d *node,
     return;
   for (auto *cam : node->getComponents<PhCameraComponent3d>())
     if (cam && cam->isEnabled() && !cam->hasFlag(PhComponentFlag::EditorOnly) &&
-        cam->getTargetTexture())
+        cam->targetTexture())
       out.push_back(cam);
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     collectTargetCameras(node->getChild(i), out);
 }
 
@@ -624,9 +623,9 @@ void collectPanoramicCameras(PhNode3d *node,
   if (!node || !node->isActiveInHierarchy())
     return;
   for (auto *camera : node->getComponents<PhPanoramicCameraComponent3d>())
-    if (camera && camera->isEnabled() && camera->getTargetTexture().get())
+    if (camera && camera->isEnabled() && camera->targetTexture().get())
       out.push_back(camera);
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     collectPanoramicCameras(node->getChild(i), out);
 }
 
@@ -642,18 +641,18 @@ bool PhScene3d::renderPanoramicView(PhGpuCommandBuffer &commandBuffer,
 bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
                                           PhPanoramicCameraComponent3d &camera,
                                           PhGpuTexture &target) {
-  auto *node = camera.getNode();
+  auto *node = camera.node();
   if (!node || !target.isValid())
     return false;
-  const PhColor authored = camera.getBackgroundColor();
+  const PhColor authored = camera.backgroundColor();
   // Linear and premultiplied, as everything in a scene target is.
   const PhColor background(std::pow(authored.r, 2.2f) * authored.a,
                            std::pow(authored.g, 2.2f) * authored.a,
                            std::pow(authored.b, 2.2f) * authored.a, authored.a);
-  if (!_impl->panorama.ensureCreated(camera.getFaceSize(), background))
+  if (!_impl->panorama.ensureCreated(camera.faceSize(), background))
     return false;
 
-  const PhMatrix4f world = node->getWorldMatrix();
+  const PhMatrix4f world = node->worldMatrix();
   const PhVector3f position(world(0, 3), world(1, 3), world(2, 3));
 
   // Six square views from the one place. Each is an ordinary scene pass, so
@@ -701,7 +700,7 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
     PhVector3f normal;
     PhCubeFace::basis(face, tangent, bitangent, normal);
     const PhMatrix4f viewProjection = PhCubeFace::viewProjection(
-        face, position, camera.getNearPlane(), camera.getFarPlane());
+        face, position, camera.nearPlane(), camera.farPlane());
 
     renderSceneViewLocked(commandBuffer, viewProjection, position, normal,
                           PhScene3dRenderMode::Runtime,
@@ -710,13 +709,13 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
     commandBuffer.endRenderPass();
   }
 
-  return _impl->panorama.composite(commandBuffer, target, camera.getLayout(),
-                                   camera.getBackgroundColor());
+  return _impl->panorama.composite(commandBuffer, target, camera.layout(),
+                                   camera.backgroundColor());
 }
 
 std::vector<PhCameraFeedSource>
 PhScene3d::feedCameras(const PhSceneObjectDirectory &directory) const {
-  const std::string &sceneName = getName();
+  const std::string &sceneName = name();
   std::vector<PhCameraFeedSource> cameras;
   for (const auto &entry : directory.objects) {
     // By name first: finding an object walks the tree.
@@ -726,16 +725,16 @@ PhScene3d::feedCameras(const PhSceneObjectDirectory &directory) const {
     PhVector2i resolution(0, 0);
     PhObject *object = findObjectById(entry.id);
     if (auto *camera = dynamic_cast<PhCameraComponent3d *>(object))
-      resolution = camera->getResolution();
+      resolution = camera->resolution();
     else if (auto *projector = dynamic_cast<PhProjectorComponent3d *>(object))
-      resolution = projector->getResolution();
+      resolution = projector->resolution();
     else
       continue;
     // A component is known by the node it is on.
     const auto *node = directory.findObject(entry.parentId);
     const std::string &name =
         node && !node->name.empty() ? node->name : entry.name;
-    cameras.push_back({entry.id, getId(),
+    cameras.push_back({entry.id, id(),
                        sceneName.empty() ? name : sceneName + " / " + name,
                        entry.parentId, resolution.x(), resolution.y()});
   }
@@ -754,33 +753,33 @@ bool PhScene3d::claimOffscreenFrame() {
 }
 
 bool PhScene3d::hasOffscreenCameras() {
-  if (!PhCameraFeed::forScene(getId()).empty())
+  if (!PhCameraFeed::forScene(id()).empty())
     return true;
   std::vector<PhCameraComponent3d *> cameras;
-  collectTargetCameras(getRootNode(), cameras);
+  collectTargetCameras(rootNode(), cameras);
   if (!cameras.empty())
     return true;
   std::vector<PhPanoramicCameraComponent3d *> panoramas;
-  collectPanoramicCameras(getRootNode(), panoramas);
+  collectPanoramicCameras(rootNode(), panoramas);
   return !panoramas.empty();
 }
 
 bool PhScene3d::offscreenTargetsStale() {
   // A feed is never rebuilt -- another size is another feed -- so the only way
   // it is owed a frame is never having had one.
-  for (const auto &feed : PhCameraFeed::forScene(getId()))
+  for (const auto &feed : PhCameraFeed::forScene(id()))
     if (!feed->hasFrame())
       return true;
 
   std::vector<PhRenderTextureResource *> targets;
   std::vector<PhCameraComponent3d *> cameras;
-  collectTargetCameras(getRootNode(), cameras);
+  collectTargetCameras(rootNode(), cameras);
   for (auto *camera : cameras)
-    targets.push_back(camera->getTargetTexture().get());
+    targets.push_back(camera->targetTexture().get());
   std::vector<PhPanoramicCameraComponent3d *> panoramas;
-  collectPanoramicCameras(getRootNode(), panoramas);
+  collectPanoramicCameras(rootNode(), panoramas);
   for (auto *camera : panoramas)
-    targets.push_back(camera->getTargetTexture().get());
+    targets.push_back(camera->targetTexture().get());
 
   for (auto *rt : targets) {
     if (!rt)
@@ -789,7 +788,7 @@ bool PhScene3d::offscreenTargetsStale() {
     // applied, so apply it before asking.
     rt->syncTargets();
     auto it = _impl->offscreenVersions.find(rt);
-    if (it == _impl->offscreenVersions.end() || it->second != rt->getVersion())
+    if (it == _impl->offscreenVersions.end() || it->second != rt->version())
       return true;
   }
   return false;
@@ -809,22 +808,22 @@ void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   std::vector<PhPanoramicCameraComponent3d *> cameras;
-  collectPanoramicCameras(getRootNode(), cameras);
+  collectPanoramicCameras(rootNode(), cameras);
 
   for (auto *camera : cameras) {
-    auto *rt = camera->getTargetTexture().get();
+    auto *rt = camera->targetTexture().get();
     if (!rt)
       continue;
     // Settings changed since the last frame take effect here, before any
     // target is fetched (see syncTargets).
     rt->syncTargets();
-    PhGpuTexture *scene = rt->getSceneTarget();
+    PhGpuTexture *scene = rt->sceneTarget();
     if (!scene)
       continue;
     if (renderPanoramicViewLocked(commandBuffer, *camera, *scene) &&
         rt->postProcess(commandBuffer)) {
       rt->generateMipmaps(commandBuffer);
-      _impl->offscreenVersions[rt] = rt->getVersion();
+      _impl->offscreenVersions[rt] = rt->version();
     }
   }
 }
@@ -833,25 +832,25 @@ void PhScene3d::renderTargetTextures(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
   std::vector<PhCameraComponent3d *> cameras;
-  collectTargetCameras(getRootNode(), cameras);
+  collectTargetCameras(rootNode(), cameras);
 
   for (auto *cam : cameras)
-    if (auto *rt = cam->getTargetTexture().get();
+    if (auto *rt = cam->targetTexture().get();
         rt && renderCameraIntoLocked(commandBuffer, *cam, *rt))
-      _impl->offscreenVersions[rt] = rt->getVersion();
+      _impl->offscreenVersions[rt] = rt->version();
 }
 
 void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
-  for (const auto &feed : PhCameraFeed::forScene(getId())) {
+  for (const auto &feed : PhCameraFeed::forScene(id())) {
     PhObject *source = findObjectById(feed->cameraId());
     // What a projector should be sent: the scene from where it stands, through
     // its lens. It is drawn by a camera outside the scene, and without the
     // light any projector throws, which here is only a preview of the real
     // one: lit by itself, its picture would have the preview in it.
     if (auto *projector = dynamic_cast<PhProjectorComponent3d *>(source)) {
-      PhNode3d *on = projector->getNode();
+      PhNode3d *on = projector->node();
       if (!projector->isEnabled() || !on || !on->isActiveInHierarchy())
         continue;
       PhNode3d rig("ProjectorEye");
@@ -864,7 +863,7 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
       continue;
     }
     auto *camera = dynamic_cast<PhCameraComponent3d *>(source);
-    PhNode3d *node = camera ? camera->getNode() : nullptr;
+    PhNode3d *node = camera ? camera->node() : nullptr;
     if (!camera || !camera->isEnabled() || !node ||
         !node->isActiveInHierarchy())
       continue;
@@ -887,23 +886,23 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     // target is fetched; the targets then stay as they are for the rest of the
     // frame (see syncTargets). The sample count is the camera's: a target is
     // only ever drawn by the camera rendering into it this pass.
-    rt->setSampleCount(cam->getSampleCount());
+    rt->setSampleCount(cam->sampleCount());
     rt->syncTargets();
-    PhGpuTexture *color = rt->getColorTarget();
-    PhGpuTexture *scene = rt->getSceneTarget();
-    PhGpuTexture *depth = rt->getDepthTarget();
+    PhGpuTexture *color = rt->colorTarget();
+    PhGpuTexture *scene = rt->sceneTarget();
+    PhGpuTexture *depth = rt->depthTarget();
     if (!color || !color->isValid() || !scene || !scene->isValid() || !depth ||
         !depth->isValid())
       return false;
     // Built with the scene target, so fetched after it. Null when
     // single-sampled, or when the device has no multisampling to give.
-    PhGpuTexture *msaaScene = rt->getMsaaSceneTarget();
-    PhGpuTexture *msaaDepth = rt->getMsaaDepthTarget();
+    PhGpuTexture *msaaScene = rt->msaaSceneTarget();
+    PhGpuTexture *msaaDepth = rt->msaaDepthTarget();
     const bool msaa = msaaScene && msaaDepth;
     const PhGpuSampleCount sampleCount =
         msaa ? msaaScene->sampleCount() : PhGpuSampleCount::Count1;
 
-    // The size in effect, not getWidth()/getHeight(): the editor may already
+    // The size in effect, not width()/height(): the editor may already
     // have asked for another one that the next sync will build.
     const float targetWidth = static_cast<float>(color->width());
     const float targetHeight = static_cast<float>(color->height());
@@ -917,8 +916,8 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       warp = &rt->lensWarp();
       if (!warp->prepare(
               commandBuffer,
-              cam->getIntrinsics().filling(static_cast<int>(color->width()),
-                                           static_cast<int>(color->height())),
+              cam->intrinsics().filling(static_cast<int>(color->width()),
+                                        static_cast<int>(color->height())),
               sampleCount))
         warp = nullptr;
     } else {
@@ -936,7 +935,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     colorInfo.resolveTexture = !msaa  ? nullptr
                                : warp ? warp->sceneTarget()
                                       : scene;
-    colorInfo.clearColor = rt->getSceneClearColor();
+    colorInfo.clearColor = rt->sceneClearColor();
     colorInfo.clear = true;
     colorInfo.store = true;
 
@@ -963,16 +962,16 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
         warp ? static_cast<float>(warp->width()) : targetWidth;
     const float passHeight =
         warp ? static_cast<float>(warp->height()) : targetHeight;
-    PhMatrix4f viewInv = cam->getViewMatrix().inverse();
+    PhMatrix4f viewInv = cam->viewMatrix().inverse();
     PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     std::vector<PhProjectorRenderData> projectors;
     if (withProjectors)
       collectProjectors(
-          getRootNode(), PhScene3dRenderMode::Runtime,
-          _impl->frameProjectorTiles, _impl->framePanoramicTiles,
+          rootNode(), PhScene3dRenderMode::Runtime, _impl->frameProjectorTiles,
+          _impl->framePanoramicTiles,
           static_cast<float>(_impl->lightMaps.depthTilesPerSide()), projectors);
     PhFrameLighting lighting;
-    collectLighting(getRootNode(), PhScene3dRenderMode::Runtime,
+    collectLighting(rootNode(), PhScene3dRenderMode::Runtime,
                     _impl->ambientLight, cameraPos, cameraForwardAxis(*cam),
                     lighting);
     // The same atlas the viewport reads. A camera rendering to a texture is
@@ -1003,12 +1002,12 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                               PhShadingMode::Full, PhRender3dPass::Opaque,
                               &meshBatch};
     context.sampleCount = sampleCount;
-    renderNode(getRootNode(), context);
+    renderNode(rootNode(), context);
     meshBatch.flush(context);
 
     context.pass = PhRender3dPass::Transparent;
     context.meshBatch = nullptr;
-    renderNode(getRootNode(), context);
+    renderNode(rootNode(), context);
     // A lens bends what is on top too, and the depth it would be tested against
     // is only straight in this target. So it is drawn here, and graded with the
     // scene: a grid placed in a scene is meant to be seen as the camera sees
@@ -1017,7 +1016,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       context.pass = PhRender3dPass::Overlay;
       context.projectors = nullptr;
       context.overlayFormat = PhPostProcessChain::HdrFormat;
-      renderNode(getRootNode(), context);
+      renderNode(rootNode(), context);
     }
     commandBuffer.endRenderPass();
 
@@ -1051,7 +1050,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       context.projectors = nullptr;
       context.overlayFormat = color->format();
       context.sampleCount = PhGpuSampleCount::Count1;
-      renderNode(getRootNode(), context);
+      renderNode(rootNode(), context);
       commandBuffer.endRenderPass();
     }
     // From the finished picture, overlays and all.
@@ -1060,7 +1059,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     // This scene's picture of this step, for whoever passes it on to say where
     // it came from (output statistics).
     PhFrameStamp stamp =
-        PhFrameStamp::drawn(getId(), PhSceneBoard::stepCount(getId()));
+        PhFrameStamp::drawn(id(), PhSceneBoard::stepCount(id()));
     if (_impl->plateFrame) {
       stamp.plate = _impl->plateFrame;
       stamp.plateSequence = _impl->plateFrame->sequence;
@@ -1081,13 +1080,13 @@ void collectDrawn(PhNode3d *node, const PhRender3dContext &context,
   if (!editor && node->hasFlag(PhNodeFlag::EditorOnly))
     return;
 
-  for (auto *c : node->getAllComponents())
+  for (auto *c : node->allComponents())
     if (c && c->isEnabled() &&
         (editor || !c->hasFlag(PhComponentFlag::EditorOnly)) &&
         c->drawsInPass(context.pass))
       out.push_back(c);
 
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     collectDrawn(node->getChild(i), context, out);
 }
 
@@ -1116,7 +1115,7 @@ void accumulateDepthSignature(const PhNode3d *node, PhScene3dRenderMode mode,
       node->hasFlag(PhNodeFlag::EditorOnly))
     return;
 
-  for (const auto *c : node->getAllComponents()) {
+  for (const auto *c : node->allComponents()) {
     if (!c || !c->isEnabled())
       continue;
     if (mode == PhScene3dRenderMode::Runtime &&
@@ -1127,7 +1126,7 @@ void accumulateDepthSignature(const PhNode3d *node, PhScene3dRenderMode mode,
       PhHash::combine(seed, contribution);
   }
 
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     accumulateDepthSignature(node->getChild(i), mode, seed);
 }
 
@@ -1135,7 +1134,7 @@ void accumulateDepthSignature(const PhNode3d *node, PhScene3dRenderMode mode,
 
 uint64_t PhScene3d::depthGeometrySignature(PhScene3dRenderMode mode) const {
   uint64_t seed = 0;
-  accumulateDepthSignature(getRootNode(), mode, seed);
+  accumulateDepthSignature(rootNode(), mode, seed);
   return seed;
 }
 
@@ -1147,12 +1146,12 @@ void PhScene3d::renderDepthNode(PhNode3d *node,
       node->hasFlag(PhNodeFlag::EditorOnly))
     return;
 
-  for (auto *c : node->getAllComponents())
+  for (auto *c : node->allComponents())
     if (c && c->isEnabled() &&
         (context.mode == PhRender3dMode::Editor ||
          !c->hasFlag(PhComponentFlag::EditorOnly)))
       c->renderDepth3d(context);
 
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     renderDepthNode(node->getChild(i), context);
 }

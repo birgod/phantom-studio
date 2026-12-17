@@ -29,14 +29,14 @@ PhObject *asObject(void *instance, const PhTypeInfo *type) {
 std::shared_ptr<PhScriptHandle> PhScriptHandle::of(const PhVariant &value) {
   if (!value.isObjectRef() && !value.isRawRef())
     return nullptr;
-  const PhTypeInfo *type = PhTypeRegistry::getType(&value.getTypeInfo());
-  if (std::shared_ptr<void> shared = value.getObjectRef()) {
+  const PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
+  if (std::shared_ptr<void> shared = value.objectRef()) {
     void *instance = shared.get();
     if (asObject(instance, type))
       shared.reset(); // the engine's, not the script's
     return std::make_shared<PhScriptHandle>(instance, type, std::move(shared));
   }
-  if (void *raw = value.getRawPtr())
+  if (void *raw = value.rawPtr())
     return std::make_shared<PhScriptHandle>(raw, type);
   return nullptr;
 }
@@ -64,9 +64,9 @@ PhScriptHandle::PhScriptHandle(void *instance, const PhTypeInfo *type,
     _watched = true;
     // Not the name: a handle is made on the script's thread, and the name is
     // the owner's to change. The id is fixed.
-    _description = object->getTypeName() + " " + object->getId();
+    _description = object->typeName() + " " + object->id();
   } else {
-    _description = type ? type->getName() : std::string("object");
+    _description = type ? type->name() : std::string("object");
   }
 }
 

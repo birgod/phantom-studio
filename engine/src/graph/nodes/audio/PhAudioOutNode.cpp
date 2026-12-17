@@ -58,7 +58,7 @@ struct PhAudioOutNode::Impl {
   // another width stays until it has nothing left to play, and what arrives
   // meanwhile is fitted to it.
   bool ensureSource(int channels) {
-    auto *mixer = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+    auto *mixer = PhEngine::instance().findSubsystem<PhAudioServer>();
     if (!mixer || mixer->sampleRate() <= 0)
       return false;
     const bool idle =

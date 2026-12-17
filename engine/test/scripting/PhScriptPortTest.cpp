@@ -31,12 +31,12 @@ namespace {
 class PhScriptPortTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    server = PhEngine::instance().findSubsystem<PhScriptingServer>();
     ASSERT_NE(server, nullptr);
     language = std::make_shared<FakeLanguage>();
     server->registerLanguage(language);
@@ -45,7 +45,7 @@ protected:
   void TearDown() override {
     PhScriptType::undefine("Pins");
     if (server)
-      server->unregisterLanguage(language->getName());
+      server->unregisterLanguage(language->name());
     language.reset();
   }
 
@@ -67,7 +67,7 @@ TEST_F(PhScriptPortTest, AClassDeclaresTheNodesPins) {
   PhGraphNode node;
   bind(node, "in value double\nout result double\nin go exec\nout done exec\n");
 
-  ASSERT_EQ(node.getPortCount(), 4u);
+  ASSERT_EQ(node.portCount(), 4u);
   ASSERT_NE(node.findInput("value"), nullptr);
   ASSERT_NE(node.findOutput("result"), nullptr);
 
@@ -134,8 +134,8 @@ TEST_F(PhScriptPortTest, AReloadKeepsThePinsThatSurviveItAndTheirWires) {
   ASSERT_NE(scene.graph().connect(keptOut, node->findInput("kept")), nullptr);
   ASSERT_NE(scene.graph().connect(droppedOut, node->findInput("dropped")),
             nullptr);
-  ASSERT_EQ(scene.graph().getConnectionCount(), 2u);
-  const std::string keptId = node->findInput("kept")->getId();
+  ASSERT_EQ(scene.graph().connectionCount(), 2u);
+  const std::string keptId = node->findInput("kept")->id();
 
   // The same class, with one member gone and another added.
   phEditTestScript(node->ensureScriptHost(),
@@ -143,15 +143,15 @@ TEST_F(PhScriptPortTest, AReloadKeepsThePinsThatSurviveItAndTheirWires) {
                    "in added double\n");
   ASSERT_TRUE(node->reloadScript());
 
-  EXPECT_EQ(node->findInput("kept")->getId(), keptId)
+  EXPECT_EQ(node->findInput("kept")->id(), keptId)
       << "the surviving pin was rebuilt, so its wire points at nothing";
   EXPECT_NE(node->findInput("added"), nullptr);
   EXPECT_EQ(node->findInput("dropped"), nullptr);
 
   // The wire to the pin that is gone goes with it, rather than being left
   // pointing at an id nothing answers to.
-  EXPECT_EQ(scene.graph().getConnectionCount(), 1u);
-  EXPECT_EQ(scene.graph().getConnections().front()->toPort(),
+  EXPECT_EQ(scene.graph().connectionCount(), 1u);
+  EXPECT_EQ(scene.graph().connections().front()->toPort(),
             node->findInput("kept"));
 }
 
@@ -204,28 +204,28 @@ TEST_F(PhScriptPortTest, WithoutAnExecInputTheNodeKeepsRunningEveryFrame) {
 TEST_F(PhScriptPortTest, AMissingScriptKeepsThePinsSoItCanComeBack) {
   PhGraphNode node;
   bind(node, "in value double\nout result double\n");
-  ASSERT_EQ(node.getPortCount(), 2u);
-  const std::string valueId = node.findInput("value")->getId();
+  ASSERT_EQ(node.portCount(), 2u);
+  const std::string valueId = node.findInput("value")->id();
 
   // What losing the class looks like: the object still says it should be
   // running a script, and has none.
   node.ensureScriptHost().detachScript();
   EXPECT_TRUE(node.ensureScriptHost().scriptMissing());
-  EXPECT_EQ(node.getPortCount(), 2u) << "the wires went with the pins";
+  EXPECT_EQ(node.portCount(), 2u) << "the wires went with the pins";
 
   // And the way back leaves the wires where they were, because the pins were
   // never rebuilt.
   ASSERT_TRUE(node.reloadScript());
   EXPECT_FALSE(node.ensureScriptHost().scriptMissing());
   ASSERT_NE(node.findInput("value"), nullptr);
-  EXPECT_EQ(node.findInput("value")->getId(), valueId);
+  EXPECT_EQ(node.findInput("value")->id(), valueId);
 }
 
 // Deleting the script asset a node runs. The node stayed in the graph with no
 // pins, no name of its own and no way to tell why -- so it read as an ordinary
 // empty node that could not be got rid of.
 TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const auto oldAssetsRoot = PhFilePath::assetsRoot();
@@ -259,18 +259,18 @@ TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
       << node->ensureScriptHost().scriptDiagnostic();
   ASSERT_NE(node->findInput("value"), nullptr);
   ASSERT_NE(scene.graph().connect(out, node->findInput("value")), nullptr);
-  const std::string pinId = node->findInput("value")->getId();
+  const std::string pinId = node->findInput("value")->id();
 
   // The asset goes.
-  EXPECT_TRUE(server->forgetScriptAsset(script->getId()));
+  EXPECT_TRUE(server->forgetScriptAsset(script->id()));
 
   // The node is still there, says what is wrong, and has kept everything the
   // graph was drawn with.
   EXPECT_TRUE(node->ensureScriptHost().scriptMissing());
   EXPECT_FALSE(node->ensureScriptHost().scriptDiagnostic().empty());
-  EXPECT_EQ(node->getPortCount(), 1u);
-  EXPECT_EQ(scene.graph().getConnectionCount(), 1u);
-  EXPECT_EQ(node->findInput("value")->getId(), pinId);
+  EXPECT_EQ(node->portCount(), 1u);
+  EXPECT_EQ(scene.graph().connectionCount(), 1u);
+  EXPECT_EQ(node->findInput("value")->id(), pinId);
 
   PhScriptType::undefine("Pins");
   PhFilePath::setAssetsRoot(oldAssetsRoot);
@@ -282,12 +282,12 @@ TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
 TEST_F(PhScriptPortTest, RemovingTheScriptRemovesThePins) {
   PhGraphNode node;
   bind(node, "in value double\nout result double\n");
-  ASSERT_EQ(node.getPortCount(), 2u);
+  ASSERT_EQ(node.portCount(), 2u);
 
   node.ensureScriptHost().setScriptSource({});
   node.ensureScriptHost().detachScript();
   EXPECT_FALSE(node.ensureScriptHost().scriptMissing());
-  EXPECT_EQ(node.getPortCount(), 0u);
+  EXPECT_EQ(node.portCount(), 0u);
 }
 
 } // namespace

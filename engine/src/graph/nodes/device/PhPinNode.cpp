@@ -24,13 +24,13 @@ void PhPinNode::setDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("device");
 }
 
-std::string PhPinNode::getPinListStr() const {
+std::string PhPinNode::pinListStr() const {
   auto *device = _impl->device.get();
   auto access = device ? device->findService<PhPinAccess>() : nullptr;
   return access ? phPinListStr(access->pins()) : std::string{};
 }
 
-std::string PhPinNode::getPwmPinListStr() const {
+std::string PhPinNode::pwmPinListStr() const {
   auto *device = _impl->device.get();
   auto access = device ? device->findService<PhPinAccess>() : nullptr;
   return access ? phPinListStr(access->pins(), true) : std::string{};
@@ -42,7 +42,7 @@ std::shared_ptr<PhPinAccess> PhPinNode::findAccess() const {
   // A node that cannot drive anything says so: a pin that silently stays low
   // looks exactly like wiring that is wrong.
   if (!access)
-    PH_LOG_WARN("pin: '{}' has {}", getName(),
+    PH_LOG_WARN("pin: '{}' has {}", name(),
                 device ? "a device with no pins" : "no pin header device");
   return access;
 }

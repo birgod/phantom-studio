@@ -113,8 +113,8 @@ PhCameraIntrinsics intrinsicsOf(const std::shared_ptr<ob::VideoFrame> &frame) {
   auto profile = frame->getStreamProfile()->as<ob::VideoStreamProfile>();
   const OBCameraIntrinsic in = profile->getIntrinsic();
   const OBCameraDistortion d = profile->getDistortion();
-  k.width = static_cast<int>(frame->getWidth());
-  k.height = static_cast<int>(frame->getHeight());
+  k.width = static_cast<int>(frame->width());
+  k.height = static_cast<int>(frame->height());
   k.fx = in.fx;
   k.fy = in.fy;
   k.cx = in.cx;
@@ -142,7 +142,7 @@ PhMatrix4f toMatrix(const OBExtrinsic &e) {
 
 PhSensorStamp stampOf(const std::shared_ptr<ob::Frame> &frame) {
   PhSensorStamp stamp;
-  stamp.sequence = frame->getIndex();
+  stamp.sequence = frame->index();
   stamp.deviceTimeNs = static_cast<int64_t>(frame->getTimeStampUs()) * 1000;
   return stamp;
 }
@@ -151,13 +151,13 @@ PhSensorStamp stampOf(const std::shared_ptr<ob::Frame> &frame) {
 // row (the SDK packs rows tightly).
 std::shared_ptr<PhImage> copyImage(const std::shared_ptr<ob::VideoFrame> &frame,
                                    PhPixelFormat format, ImagePool &pool) {
-  const int w = static_cast<int>(frame->getWidth());
-  const int h = static_cast<int>(frame->getHeight());
+  const int w = static_cast<int>(frame->width());
+  const int h = static_cast<int>(frame->height());
   const size_t bytes = phImageRowBytes(w, format) * h;
   if (frame->getDataSize() < bytes)
     return nullptr;
   auto image = pool.acquire(w, h, format);
-  std::memcpy(image->data(), frame->getData(), bytes);
+  std::memcpy(image->data(), frame->data(), bytes);
   return image;
 }
 
@@ -165,16 +165,16 @@ std::shared_ptr<PhImage> copyImage(const std::shared_ptr<ob::VideoFrame> &frame,
 // ones carry the picture.
 std::shared_ptr<PhImage>
 infraredImage(const std::shared_ptr<ob::VideoFrame> &frame, ImagePool &pool) {
-  if (frame->getFormat() == OB_FORMAT_Y8)
+  if (frame->format() == OB_FORMAT_Y8)
     return copyImage(frame, PhPixelFormat::R8, pool);
-  const int w = static_cast<int>(frame->getWidth());
-  const int h = static_cast<int>(frame->getHeight());
+  const int w = static_cast<int>(frame->width());
+  const int h = static_cast<int>(frame->height());
   if (frame->getDataSize() < static_cast<size_t>(w) * h * 2)
     return nullptr;
   const unsigned bits =
       std::clamp<unsigned>(frame->getPixelAvailableBitSize(), 8u, 16u);
   auto image = pool.acquire(w, h, PhPixelFormat::R8);
-  const auto *src = reinterpret_cast<const uint16_t *>(frame->getData());
+  const auto *src = reinterpret_cast<const uint16_t *>(frame->data());
   uint8_t *dst = image->data();
   for (size_t i = 0, n = static_cast<size_t>(w) * h; i < n; ++i)
     dst[i] =
@@ -184,15 +184,15 @@ infraredImage(const std::shared_ptr<ob::VideoFrame> &frame, ImagePool &pool) {
 
 std::shared_ptr<PhImage>
 depthImage(const std::shared_ptr<ob::DepthFrame> &frame, ImagePool &pool) {
-  const int w = static_cast<int>(frame->getWidth());
-  const int h = static_cast<int>(frame->getHeight());
+  const int w = static_cast<int>(frame->width());
+  const int h = static_cast<int>(frame->height());
   if (frame->getDataSize() < static_cast<size_t>(w) * h * 2)
     return nullptr;
   // Each step is valueScale millimetres.
   const float scale = frame->getValueScale() * 0.001f;
   auto image = pool.acquire(w, h, PhPixelFormat::R32F);
   auto *dst = reinterpret_cast<float *>(image->data());
-  const auto *src = reinterpret_cast<const uint16_t *>(frame->getData());
+  const auto *src = reinterpret_cast<const uint16_t *>(frame->data());
   for (size_t i = 0, n = static_cast<size_t>(w) * h; i < n; ++i)
     dst[i] = static_cast<float>(src[i]) * scale;
   return image;
@@ -235,7 +235,7 @@ pickProfile(ob::Pipeline &pipeline, OBSensorType sensor, const Mode &mode,
   } catch (const ob::Error &) {
     return nullptr; // the camera has none
   }
-  if (!list || list->getCount() == 0)
+  if (!list || list->count() == 0)
     return nullptr;
   auto find = [&](const Mode &m) -> std::shared_ptr<ob::VideoStreamProfile> {
     for (OBFormat format : formats) {
@@ -260,13 +260,13 @@ std::vector<Mode> modesOf(ob::Pipeline &pipeline, OBSensorType sensor) {
   std::vector<Mode> modes;
   try {
     auto list = pipeline.getStreamProfileList(sensor);
-    for (uint32_t i = 0; list && i < list->getCount(); ++i) {
+    for (uint32_t i = 0; list && i < list->count(); ++i) {
       auto profile = list->getProfile(i);
       if (!profile->is<ob::VideoStreamProfile>())
         continue;
       auto video = profile->as<ob::VideoStreamProfile>();
-      const Mode mode{static_cast<int>(video->getWidth()),
-                      static_cast<int>(video->getHeight()),
+      const Mode mode{static_cast<int>(video->width()),
+                      static_cast<int>(video->height()),
                       static_cast<int>(video->getFps())};
       if (std::ranges::find(modes, mode) == modes.end())
         modes.push_back(mode);
@@ -391,14 +391,14 @@ private:
                                     : config.serial + " is not connected";
         return false;
       }
-      _serial = device->getDeviceInfo()->getSerialNumber();
+      _serial = device->getDeviceInfo()->serialNumber();
       if (!phDepthCameraClaim(_serial)) {
         why = _serial + " is already driven by another asset";
         return false;
       }
       _claimed = true;
     }
-    _name = device->getDeviceInfo()->getName();
+    _name = device->getDeviceInfo()->name();
 
     _pipeline = std::make_shared<ob::Pipeline>(device);
     _modes.depthModes = modesOf(*_pipeline, OB_SENSOR_DEPTH);
@@ -415,10 +415,10 @@ private:
            OB_FORMAT_NV12, OB_FORMAT_BGR, OB_FORMAT_ANY},
           fellBack);
       if (_colorProfile) {
-        if (auto convert = toRgb(_colorProfile->getFormat())) {
+        if (auto convert = toRgb(_colorProfile->format())) {
           _toRgb = std::make_shared<ob::FormatConvertFilter>();
           _toRgb->setFormatConvertType(*convert);
-        } else if (_colorProfile->getFormat() != OB_FORMAT_RGB) {
+        } else if (_colorProfile->format() != OB_FORMAT_RGB) {
           _colorProfile = nullptr; // nothing to turn it into RGB with
         }
       }
@@ -470,12 +470,12 @@ private:
     const bool colorAndDepth = _colorProfile && _depthProfile;
     // Registration resamples pixels, which needs them as RGB in the frame set.
     const bool canAlign =
-        colorAndDepth && _colorProfile->getFormat() == OB_FORMAT_RGB;
+        colorAndDepth && _colorProfile->format() == OB_FORMAT_RGB;
     if (colorAndDepth && !canAlign &&
         (config.registerColor || config.alignDepthToColor))
       PH_LOG_WARN("orbbec: {} sends colour as {}, which cannot be registered "
                   "to depth",
-                  _serial, static_cast<int>(_colorProfile->getFormat()));
+                  _serial, static_cast<int>(_colorProfile->format()));
     _alignToColor = canAlign && config.alignDepthToColor;
     _registerColor = canAlign && !_alignToColor && config.registerColor;
     if (_alignToColor)
@@ -498,7 +498,7 @@ private:
         continue; // no IMU on this camera
       }
       auto list = sensor->getStreamProfileList();
-      if (!list || list->getCount() == 0)
+      if (!list || list->count() == 0)
         continue;
       auto profile = list->getProfile(0);
       (type == OB_SENSOR_ACCEL ? _accelProfile : _gyroProfile) = profile;
@@ -556,11 +556,11 @@ private:
     if (!frame)
       return nullptr;
     std::shared_ptr<ob::Frame> rgb = frame;
-    if (frame->getFormat() != OB_FORMAT_RGB) {
+    if (frame->format() != OB_FORMAT_RGB) {
       if (!_toRgb)
         return nullptr;
       rgb = _toRgb->process(frame);
-      if (!rgb || rgb->getFormat() != OB_FORMAT_RGB)
+      if (!rgb || rgb->format() != OB_FORMAT_RGB)
         return nullptr;
     }
     return rgb->as<ob::VideoFrame>();
@@ -639,12 +639,12 @@ private:
     {
       std::lock_guard<std::mutex> lock(_motionMutex);
       // m/s^2 and rad/s, as the SDK reads the camera IMUs.
-      if (motion->getType() == OB_FRAME_ACCEL) {
-        const OBAccelValue v = motion->as<ob::AccelFrame>()->getValue();
+      if (motion->type() == OB_FRAME_ACCEL) {
+        const OBAccelValue v = motion->as<ob::AccelFrame>()->value();
         _accel = PhVector3f(v.x, v.y, v.z);
         frame.hasAccel = true;
-      } else if (motion->getType() == OB_FRAME_GYRO) {
-        const OBGyroValue v = motion->as<ob::GyroFrame>()->getValue();
+      } else if (motion->type() == OB_FRAME_GYRO) {
+        const OBGyroValue v = motion->as<ob::GyroFrame>()->value();
         _gyro = PhVector3f(v.x, v.y, v.z);
         frame.hasGyro = true;
       } else {
@@ -738,7 +738,7 @@ bool PhOrbbecDeviceResource::repeatsWhenEnded() const {
   return _impl->source.recordingRepeat;
 }
 
-PhOrbbecInput PhOrbbecDeviceResource::getInput() const {
+PhOrbbecInput PhOrbbecDeviceResource::input() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->source.input;
 }
@@ -753,7 +753,7 @@ void PhOrbbecDeviceResource::setInput(PhOrbbecInput input) {
   notifyPropertyChanged("input");
 }
 
-std::string PhOrbbecDeviceResource::getAddress() const {
+std::string PhOrbbecDeviceResource::address() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->source.address;
 }
@@ -768,7 +768,7 @@ void PhOrbbecDeviceResource::setAddress(const std::string &address) {
   notifyPropertyChanged("address");
 }
 
-std::string PhOrbbecDeviceResource::getRecordingPath() const {
+std::string PhOrbbecDeviceResource::recordingPath() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->source.recordingPath;
 }
@@ -783,7 +783,7 @@ void PhOrbbecDeviceResource::setRecordingPath(const std::string &path) {
   notifyPropertyChanged("recordingPath");
 }
 
-bool PhOrbbecDeviceResource::getRecordingRepeat() const {
+bool PhOrbbecDeviceResource::recordingRepeat() const {
   std::lock_guard<std::mutex> lock(_impl->mutex);
   return _impl->source.recordingRepeat;
 }
@@ -815,13 +815,13 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .property("input", &PhOrbbecDeviceResource::getInput,
+      .property("input", &PhOrbbecDeviceResource::input,
                 &PhOrbbecDeviceResource::setInput)
       .meta(PhMeta::Description,
             "A camera on USB or the network, or a .bag recorded from one.")
       .property(
           "address",
-          [](const PhOrbbecDeviceResource &r) { return r.getAddress(); },
+          [](const PhOrbbecDeviceResource &r) { return r.address(); },
           [](PhOrbbecDeviceResource &r, const std::string &v) {
             r.setAddress(v);
           })
@@ -832,7 +832,7 @@ PH_REGISTRATION {
             "Wins over the serial number.")
       .property(
           "recordingPath",
-          [](const PhOrbbecDeviceResource &r) { return r.getRecordingPath(); },
+          [](const PhOrbbecDeviceResource &r) { return r.recordingPath(); },
           [](PhOrbbecDeviceResource &r, const std::string &v) {
             r.setRecordingPath(v);
           })
@@ -842,7 +842,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, kRecording)
       .meta(PhMeta::Description,
             "A recording made with Orbbec Viewer or the SDK's recorder.")
-      .property("recordingRepeat", &PhOrbbecDeviceResource::getRecordingRepeat,
+      .property("recordingRepeat", &PhOrbbecDeviceResource::recordingRepeat,
                 &PhOrbbecDeviceResource::setRecordingRepeat)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kRecording)

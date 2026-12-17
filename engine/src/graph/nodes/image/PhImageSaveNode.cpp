@@ -38,8 +38,8 @@ void PhImageSaveNode::setPath(const std::string &path) {
 void PhImageSaveNode::onStart() { _impl->success = false; }
 
 void PhImageSaveNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
 
   _impl->success = false;
   if (!_impl->path.empty() && ins.size() > 1) {

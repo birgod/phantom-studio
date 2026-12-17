@@ -7,7 +7,7 @@
 #include <algorithm>
 
 void PhOutputBindings::applied() {
-  if (auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>())
+  if (auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>())
     outputs->syncOutputs();
 }
 

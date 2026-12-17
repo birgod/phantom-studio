@@ -440,17 +440,17 @@ TEST(PhSignalChainTest, ControlOnlyEditsDoNotChangeTheSignature) {
 class PhSignalChainRebuildTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+    server = PhEngine::instance().findSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
     server->registerBackend(std::make_shared<PhNullAudioBackend>());
     server->setOutputDeviceId(
         PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
-    device = static_cast<PhNullAudioDevice *>(server->getOutputDevice());
+    device = static_cast<PhNullAudioDevice *>(server->outputDevice());
     ASSERT_NE(device, nullptr);
   }
 

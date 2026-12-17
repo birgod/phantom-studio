@@ -85,17 +85,17 @@ std::vector<Eigen::Vector3f> corner(int count, unsigned seed) {
 }
 
 std::vector<Eigen::Vector3f> verticesOf(const PhMesh3d &mesh) {
-  std::vector<Eigen::Vector3f> out(mesh.getVertexCount());
+  std::vector<Eigen::Vector3f> out(mesh.vertexCount());
   const auto *v =
-      reinterpret_cast<const PhMesh3d::Vertex *>(mesh.getVertexData().data());
+      reinterpret_cast<const PhMesh3d::Vertex *>(mesh.vertexData().data());
   for (size_t i = 0; i < out.size(); ++i)
     out[i] = v[i].position.toEigen();
   return out;
 }
 
 std::vector<uint32_t> indicesOf(const PhMesh3d &mesh) {
-  std::vector<uint32_t> out(mesh.getIndexCount());
-  std::memcpy(out.data(), mesh.getIndexData().data(),
+  std::vector<uint32_t> out(mesh.indexCount());
+  std::memcpy(out.data(), mesh.indexData().data(),
               out.size() * sizeof(uint32_t));
   return out;
 }
@@ -142,7 +142,7 @@ TEST(PhOpen3DSurface, PoissonWrapsABallFacingOut) {
   EXPECT_GE(out, indices.size() / 3 * 999 / 1000);
   // Coloured from the points.
   const auto *first =
-      reinterpret_cast<const PhMesh3d::Vertex *>(mesh.getVertexData().data());
+      reinterpret_cast<const PhMesh3d::Vertex *>(mesh.vertexData().data());
   EXPECT_NEAR(first->color.r, 0.8f, 0.02f);
   EXPECT_NEAR(first->color.g, 0.3f, 0.02f);
 }
@@ -186,7 +186,7 @@ TEST(PhOpen3DSurface, PoissonTrimCutsWhatWasNeverSeen) {
   settings.trim = 0.2f;
   ASSERT_TRUE(
       PhOpen3DSurfaceProvider().build(points, settings, {}, trimmed, error));
-  EXPECT_LT(trimmed.getVertexCount(), full.getVertexCount() * 9 / 10);
+  EXPECT_LT(trimmed.vertexCount(), full.vertexCount() * 9 / 10);
   for (const Eigen::Vector3f &v : verticesOf(trimmed))
     ASSERT_GT(v.y(), -0.1f);
 }
@@ -207,7 +207,7 @@ TEST(PhOpen3DSurface, BallPivotingJoinsThePoints) {
   ASSERT_TRUE(PhOpen3DSurfaceProvider().build(cloudOf(sheet), settings, {},
                                               mesh, error))
       << error;
-  EXPECT_GT(mesh.getIndexCount() / 3, 3000u);
+  EXPECT_GT(mesh.indexCount() / 3, 3000u);
   for (const Eigen::Vector3f &v : verticesOf(mesh)) {
     const float x = std::round(v.x() / 0.02f) * 0.02f;
     ASSERT_NEAR(v.y(), 0.05f * std::sin(0.2f * x / 0.02f), 1e-4f);
@@ -699,7 +699,7 @@ TEST(PhOpen3DRegistration, AlignsTwoSavedMaps) {
     const Eigen::Matrix4f m = registration.transform.toEigen();
     std::printf("%u vs %u points, voxel %.2f: found %d, fitness %.3f, rmse "
                 "%.3f m, turn %.1f deg, at %.2f %.2f %.2f, %.0f ms\n",
-                today.getPointCount(), saved.getPointCount(), settings.voxel,
+                today.pointCount(), saved.pointCount(), settings.voxel,
                 registration.found, registration.fitness, registration.rmse,
                 std::atan2(m(0, 2), m(2, 2)) / kDegrees, m(0, 3), m(1, 3),
                 m(2, 3),
@@ -780,7 +780,7 @@ TEST(PhOpen3DRegistration, FollowsARecordedWalk) {
     PhPointCloud cloud;
     std::string error;
     EXPECT_TRUE(PhReadPointCloud(file, cloud, &error)) << error;
-    std::vector<PhVector3f> out(cloud.getPointCount());
+    std::vector<PhVector3f> out(cloud.pointCount());
     for (uint32_t i = 0; i < out.size(); ++i)
       cloud.readPosition(i, out[i]);
     return out;
@@ -873,7 +873,7 @@ TEST(PhOpen3DSurface, MakesARecordedMapsSurface) {
     }
     std::fclose(index);
   }
-  const PhAABB box = map.getBounds();
+  const PhAABB box = map.bounds();
   const float across = (box.max - box.min).maxCoeff();
   settings.depth = std::clamp(
       static_cast<int>(std::ceil(std::log2(std::max(across, 0.1f) / 0.05f))), 6,
@@ -885,8 +885,8 @@ TEST(PhOpen3DSurface, MakesARecordedMapsSurface) {
       << error;
   std::printf("%u points, %zu viewpoints, %.1f m across, depth %d: %u "
               "vertices, %u triangles in %.0f ms\n",
-              map.getPointCount(), settings.viewpoints.size(), across,
-              settings.depth, mesh.getVertexCount(), mesh.getIndexCount() / 3,
+              map.pointCount(), settings.viewpoints.size(), across,
+              settings.depth, mesh.vertexCount(), mesh.indexCount() / 3,
               std::chrono::duration<double, std::milli>(
                   std::chrono::steady_clock::now() - began)
                   .count());

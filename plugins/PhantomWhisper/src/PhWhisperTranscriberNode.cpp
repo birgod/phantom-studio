@@ -29,7 +29,7 @@ void PhWhisperTranscriberNode::setModel(PhRef<PhWhisperModelResource> model) {
   if (_model.shared() == model.shared())
     return;
   _model = model;
-  _transcription.model = _model ? _model->getId() : std::string();
+  _transcription.model = _model ? _model->id() : std::string();
   notifyPropertyChanged("model");
 }
 

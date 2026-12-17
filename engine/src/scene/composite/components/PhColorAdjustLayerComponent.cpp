@@ -18,7 +18,7 @@ PhColorAdjustLayerComponent::PhColorAdjustLayerComponent()
     : _impl(std::make_unique<Impl>()) {}
 PhColorAdjustLayerComponent::~PhColorAdjustLayerComponent() = default;
 
-const PhColorAdjust &PhColorAdjustLayerComponent::getAdjust() const {
+const PhColorAdjust &PhColorAdjustLayerComponent::adjust() const {
   return _impl->material.adjust;
 }
 
@@ -36,7 +36,7 @@ float passThrough(float v) { return v; }
 } // namespace
 
 #define PH_COLOR_ADJUST_ACCESSORS(Name, property, member, clamp)               \
-  float PhColorAdjustLayerComponent::get##Name() const {                       \
+  float PhColorAdjustLayerComponent::member() const {                          \
     return _impl->material.adjust.member;                                      \
   }                                                                            \
   void PhColorAdjustLayerComponent::set##Name(float value) {                   \
@@ -55,7 +55,7 @@ PH_COLOR_ADJUST_ACCESSORS(Gamma, "gamma", gamma, clampGamma)
 
 #undef PH_COLOR_ADJUST_ACCESSORS
 
-PhColor PhColorAdjustLayerComponent::getGain() const {
+PhColor PhColorAdjustLayerComponent::gain() const {
   return _impl->material.adjust.gain;
 }
 
@@ -74,11 +74,11 @@ void PhColorAdjustLayerComponent::setLut(PhRef<PhColorLutResource> lut) {
   notifyPropertyChanged("lut");
 }
 
-PhRef<PhColorLutResource> PhColorAdjustLayerComponent::getLut() const {
+PhRef<PhColorLutResource> PhColorAdjustLayerComponent::lut() const {
   return _impl->lut.shared();
 }
 
-float PhColorAdjustLayerComponent::getLutAmount() const {
+float PhColorAdjustLayerComponent::lutAmount() const {
   return _impl->material.lutAmount;
 }
 
@@ -110,49 +110,49 @@ PH_REGISTRATION {
       // Sliders: every one of these is set by eye against the picture.
       // Contrast, saturation and gamma have no natural maximum, so their
       // sliders cover the part of the range that is useful.
-      .property("brightness", &PhColorAdjustLayerComponent::getBrightness,
+      .property("brightness", &PhColorAdjustLayerComponent::brightness,
                 &PhColorAdjustLayerComponent::setBrightness)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, -1)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("contrast", &PhColorAdjustLayerComponent::getContrast,
+      .property("contrast", &PhColorAdjustLayerComponent::contrast,
                 &PhColorAdjustLayerComponent::setContrast)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 2)
       .meta(PhMeta::Widget, "slider")
-      .property("saturation", &PhColorAdjustLayerComponent::getSaturation,
+      .property("saturation", &PhColorAdjustLayerComponent::saturation,
                 &PhColorAdjustLayerComponent::setSaturation)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 2)
       .meta(PhMeta::Widget, "slider")
-      .property("hue", &PhColorAdjustLayerComponent::getHue,
+      .property("hue", &PhColorAdjustLayerComponent::hue,
                 &PhColorAdjustLayerComponent::setHue)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, -180)
       .meta(PhMeta::Max, 180)
       .meta(PhMeta::Widget, "slider")
-      .property("gamma", &PhColorAdjustLayerComponent::getGamma,
+      .property("gamma", &PhColorAdjustLayerComponent::gamma,
                 &PhColorAdjustLayerComponent::setGamma)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0.1f)
       .meta(PhMeta::Max, 3)
       .meta(PhMeta::Widget, "slider")
-      .property("gain", &PhColorAdjustLayerComponent::getGain,
+      .property("gain", &PhColorAdjustLayerComponent::gain,
                 &PhColorAdjustLayerComponent::setGain)
       .meta(PhMeta::Transient, true)
-      .property("lut", &PhColorAdjustLayerComponent::getLut,
+      .property("lut", &PhColorAdjustLayerComponent::lut,
                 &PhColorAdjustLayerComponent::setLut)
-      .property("lutAmount", &PhColorAdjustLayerComponent::getLutAmount,
+      .property("lutAmount", &PhColorAdjustLayerComponent::lutAmount,
                 &PhColorAdjustLayerComponent::setLutAmount)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       // The stored value. Edited through the flat rows above; a value object
       // has no editor of its own, so showing it would be an empty row.
-      .property("adjust", &PhColorAdjustLayerComponent::getAdjust,
+      .property("adjust", &PhColorAdjustLayerComponent::adjust,
                 &PhColorAdjustLayerComponent::setAdjust)
       .meta(PhMeta::EditorVisible, false);
 }

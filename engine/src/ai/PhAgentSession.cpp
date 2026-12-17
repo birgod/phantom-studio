@@ -82,10 +82,10 @@ struct PhAgentSession::Impl {
   std::atomic<bool> cancelled{false};
 
   PhAiServer *aiServer() const {
-    return ai ? ai : PhEngine::getInstance().findSubsystem<PhAiServer>();
+    return ai ? ai : PhEngine::instance().findSubsystem<PhAiServer>();
   }
   PhMcpServer *mcpServer() const {
-    return mcp ? mcp : PhEngine::getInstance().findSubsystem<PhMcpServer>();
+    return mcp ? mcp : PhEngine::instance().findSubsystem<PhMcpServer>();
   }
 
   bool hasUserEntries() const {
@@ -156,7 +156,7 @@ struct PhAgentSession::Impl {
 std::string PhAgentSession::engineToolsGuide(bool edits) {
   std::string guide =
       "The engine's tools reach the open scenes. Find them with object_call "
-      "{ subsystem: \"SceneServer\", method: \"getSceneInfos\" } and their "
+      "{ subsystem: \"SceneServer\", method: \"sceneInfos\" } and their "
       "objects with getObjectDirectory before working on one by id; see a "
       "scene with SceneServer.capture. Engine services (assets, plugins, "
       "physics backends, undo) are subsystems: object_describe { subsystem } "
@@ -339,7 +339,7 @@ void PhAgentSession::send(const std::string &text, const Json &context,
     //
     // The history is shared: an edit the person makes in the editor while the
     // agent is working lands in this group too.
-    auto *commands = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+    auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
     struct GroupGuard {
       PhCommandServer *commands;
       ~GroupGuard() {

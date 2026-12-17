@@ -136,7 +136,7 @@ private:
   QPointer<QQuickWidget> _quickHost;
 };
 
-// QColorDialog::getColor() runs a modal nested event loop, so the first click
+// QColorDialog::color() runs a modal nested event loop, so the first click
 // on a field behind it only dismisses the dialog. Keep the picker non-modal and
 // dismiss it from the application filter without consuming that press; the
 // original event then continues to the clicked QML field.
@@ -166,7 +166,7 @@ protected:
 
 } // namespace
 
-PhEditor &PhEditor::getInstance() {
+PhEditor &PhEditor::instance() {
   static PhEditor editor;
   return editor;
 }
@@ -264,7 +264,7 @@ bool PhEditor::initialize(PhEngine &engine) {
   // deleting it.
   qmlRegisterSingletonType<PhTheme>(
       "Phantom", 1, 0, "Theme", [](QQmlEngine *, QJSEngine *) -> QObject * {
-        auto *theme = PhEditor::getInstance().theme();
+        auto *theme = PhEditor::instance().theme();
         QJSEngine::setObjectOwnership(theme, QJSEngine::CppOwnership);
         return theme;
       });
@@ -291,11 +291,11 @@ bool PhEditor::initialize(PhEngine &engine) {
     updateEngine();
     // SDL turns SIGINT / SIGTERM into the engine's quit(), which only run()'s
     // loop reads: missed here, a plain `kill` leaves the editor up.
-    if (PhEditor::engine().getState() == PhEngineState::Quitting) {
+    if (PhEditor::engine().state() == PhEngineState::Quitting) {
       _mainWindow->quitWithoutAsking();
       return;
     }
-    timer->start(PhEditor::engine().getUpdateInterval());
+    timer->start(PhEditor::engine().updateInterval());
   });
   engine.setWakeHandler([timer] {
     QMetaObject::invokeMethod(
@@ -422,7 +422,7 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
   // snapshots the scenes publish, as everything here that looks at a scene.
   auto &scenes = PhEditor::engine().getSubsystem<PhSceneServer>();
   const std::string id = objectId.toStdString();
-  for (const auto &info : scenes.getSceneInfos()) {
+  for (const auto &info : scenes.sceneInfos()) {
     const auto runtime = scenes.getRuntimeForSceneId(info.id);
     const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
     if (!directory || !directory->findObject(id))
@@ -521,7 +521,7 @@ bool PhEditor::revealSceneObject(const QString &objectId) {
   if (!_host)
     return false;
   const std::string id = objectId.toStdString();
-  for (const auto &info : scenes.getSceneInfos()) {
+  for (const auto &info : scenes.sceneInfos()) {
     const auto runtime = scenes.getRuntimeForSceneId(info.id);
     const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
     const auto *entry = directory ? directory->findObject(id) : nullptr;
@@ -811,7 +811,7 @@ QVariantList PhEditor::listAudioDevices(bool capture) const {
 QStringList PhEditor::listAudioBuses() const {
   QStringList buses;
   auto &as = PhEditor::engine().getSubsystem<PhAudioServer>();
-  const std::vector<std::string> names = as.getBusNames();
+  const std::vector<std::string> names = as.busNames();
   // The first one is the master mix.
   for (size_t i = 1; i < names.size(); ++i)
     buses << QString::fromStdString(names[i]);

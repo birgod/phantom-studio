@@ -65,16 +65,16 @@ void phRunWhereOwned(const PhObject *object,
     work();
     return;
   }
-  runWhereOwned(object->getAffinity(), object->getId(), work);
+  runWhereOwned(object->affinity(), object->id(), work);
 }
 
 void phRunWhereOwned(const PhRef<PhObject> &object,
                      const std::function<void()> &work) {
-  if (object.getId().empty()) {
+  if (object.id().empty()) {
     work();
     return;
   }
-  runWhereOwned(object.getAffinity(), object.getId(), work);
+  runWhereOwned(object.affinity(), object.id(), work);
 }
 
 void phRunWhereOwned(void *instance, const PhTypeInfo *type,

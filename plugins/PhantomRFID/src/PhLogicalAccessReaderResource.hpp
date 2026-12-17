@@ -16,10 +16,10 @@ class PhLogicalAccessReaderResource : public PhRfidReaderResource {
 public:
   ~PhLogicalAccessReaderResource() override;
 
-  std::string getReader() const;
+  std::string reader() const;
   void setReader(const std::string &id);
   // "id\tname" per line, for the property's dropdown (options_method).
-  std::string getReaderListStr() const;
+  std::string readerListStr() const;
 
 protected:
   std::unique_ptr<PhRfidReader> openReader() override;

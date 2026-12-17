@@ -72,23 +72,23 @@ public:
   PhContainerInfo &operator=(PhContainerInfo &&) noexcept;
 
   // Getters
-  PhContainerType getType() const;
-  const std::type_info &getContainerType() const;
+  PhContainerType type() const;
+  const std::type_info &containerType() const;
   // Element / key / value types in both representations, as on
   // PhParameterInfo: the typeid identifies the C++ type, the PhTypeInfo is what
   // bindings and the property panel describe. Resolution is lazy.
-  const std::type_info *getElementTypeId() const;
-  const std::type_info *getKeyTypeId() const;
-  const std::type_info *getValueTypeId() const;
-  PhTypeInfo *getElementType() const;
-  PhTypeInfo *getKeyType() const;
-  PhTypeInfo *getValueType() const;
+  const std::type_info *elementTypeId() const;
+  const std::type_info *keyTypeId() const;
+  const std::type_info *valueTypeId() const;
+  PhTypeInfo *elementType() const;
+  PhTypeInfo *keyType() const;
+  PhTypeInfo *valueType() const;
   // For elements (or mapped values) that are pointers -- T*, shared_ptr<T>,
   // PhRef<T> -- the type of what they point at; null otherwise. The element's
   // own typeid is the pointer, which reflection does not name, so without this
   // a list of nodes reads as a list of unknowns to bindings and to the API.
-  PhTypeInfo *getElementObjectType() const;
-  PhTypeInfo *getValueObjectType() const;
+  PhTypeInfo *elementObjectType() const;
+  PhTypeInfo *valueObjectType() const;
 
   // Setters for template implementation
   void setType(PhContainerType type);

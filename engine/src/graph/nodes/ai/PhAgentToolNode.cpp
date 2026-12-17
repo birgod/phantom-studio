@@ -98,8 +98,8 @@ void PhAgentToolNode::setParameters(
   for (const auto &line : parameters)
     if (auto name = splitParameter(line).first; !line.empty())
       wanted.push_back(name);
-  for (auto *port : getOutputs()) {
-    const std::string &name = port->getName();
+  for (auto *port : outputs()) {
+    const std::string &name = port->name();
     const bool fixed =
         std::find(std::begin(kFixedOutputs), std::end(kFixedOutputs), name) !=
         std::end(kFixedOutputs);
@@ -140,7 +140,7 @@ void PhAgentToolNode::onStop() {
 void PhAgentToolNode::syncState() {
   auto &state = *_impl->state;
   std::lock_guard lock(state.mutex);
-  state.key = phAgentKey(getName());
+  state.key = phAgentKey(name());
   state.description = _impl->description;
   state.timeout = _impl->timeout;
   state.parameters.clear();
@@ -190,7 +190,7 @@ void PhAgentToolResultNode::process() {
   PhAgentToolNode *tool = nullptr;
   for (auto *connection : container->connectionsForNode(this))
     if (connection->toPort() == callPort && connection->fromPort())
-      tool = dynamic_cast<PhAgentToolNode *>(connection->fromPort()->getNode());
+      tool = dynamic_cast<PhAgentToolNode *>(connection->fromPort()->node());
   if (!tool)
     return;
   uint64_t id = 0;

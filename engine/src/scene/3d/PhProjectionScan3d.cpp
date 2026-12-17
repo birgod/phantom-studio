@@ -35,15 +35,15 @@ PhScanTrace phTraceScan(PhScene3d &scene, const PhNode3d &camera,
     return trace;
   }
   PhCameraIntrinsics intrinsics;
-  PhMatrix4f eye = camera.getWorldMatrix();
+  PhMatrix4f eye = camera.worldMatrix();
   if (lens) {
-    intrinsics = lens->getIntrinsics();
+    intrinsics = lens->intrinsics();
     if (!intrinsics.isValid()) {
       trace.error = "the scan's camera has no lens";
       return trace;
     }
     intrinsics = intrinsics.filling(samples.width, samples.height);
-    eye = lens->getEyeMatrix();
+    eye = lens->eyeMatrix();
   }
   const PhVector3f origin(eye(0, 3), eye(1, 3), eye(2, 3));
 
@@ -73,7 +73,7 @@ PhScanTrace phTraceScan(PhScene3d &scene, const PhNode3d &camera,
         const PhVector2f uv((x + 0.5f) / static_cast<float>(samples.width),
                             (y + 0.5f) / static_cast<float>(samples.height));
         PhVector3f inNode;
-        if (!phEnvUvToDirection(uv, panoramic->getLayout(), inNode))
+        if (!phEnvUvToDirection(uv, panoramic->layout(), inNode))
           continue;
         direction = rotated(eye, inNode);
       }

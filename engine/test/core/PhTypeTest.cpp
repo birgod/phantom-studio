@@ -12,7 +12,7 @@
 class TestBase {
 public:
   virtual ~TestBase() = default;
-  virtual std::string getClassName() const { return "TestBase"; }
+  virtual std::string className() const { return "TestBase"; }
 };
 
 class TestClass : public TestBase {
@@ -29,11 +29,11 @@ public:
   TestClass(int32_t v) : _value(v) {}
   TestClass(int32_t v, const std::string &n) : _value(v), _name(n) {}
 
-  int32_t getValue() const { return _value; }
+  int32_t value() const { return _value; }
   void setValue(int32_t v) { _value = v; }
-  const std::string &getName() const { return _name; }
+  const std::string &name() const { return _name; }
   void setName(const std::string &n) { _name = n; }
-  float getSpeed() const { return _speed; }
+  float speed() const { return _speed; }
   void setSpeed(float s) { _speed = s; }
   bool isEnabled() const { return _enabled; }
   void setEnabled(bool e) { _enabled = e; }
@@ -45,7 +45,7 @@ public:
   static void staticVoidMethod() {}
   static unsigned long countLong() { return 7; }
   static unsigned long long countLongLong() { return 8; }
-  std::string getClassName() const override { return "TestClass"; }
+  std::string className() const override { return "TestClass"; }
 };
 
 class DerivedClass : public TestClass {
@@ -55,9 +55,9 @@ private:
 public:
   DerivedClass() = default;
   DerivedClass(int32_t v, double e) : TestClass(v), _extra(e) {}
-  double getExtra() const { return _extra; }
+  double extra() const { return _extra; }
   void setExtra(double e) { _extra = e; }
-  std::string getClassName() const override { return "DerivedClass"; }
+  std::string className() const override { return "DerivedClass"; }
 };
 
 class DefaultArgClass {
@@ -77,14 +77,14 @@ private:
   MySingleton() = default;
 
 public:
-  static std::shared_ptr<MySingleton> getInstance() {
+  static std::shared_ptr<MySingleton> instance() {
     static std::shared_ptr<MySingleton> instance(new MySingleton());
     return instance;
   }
   MySingleton(const MySingleton &) = delete;
   MySingleton &operator=(const MySingleton &) = delete;
 
-  int32_t getData() const { return _data; }
+  int32_t data() const { return _data; }
   void setData(int32_t data) { _data = data; }
 };
 
@@ -103,15 +103,13 @@ public:
     _stringIntMap = {{"one", 1}, {"two", 2}};
   }
 
-  const std::vector<int> &getIntVector() const { return _intVector; }
+  const std::vector<int> &intVector() const { return _intVector; }
   void setIntVector(const std::vector<int> &v) { _intVector = v; }
 
-  const std::vector<std::string> &getStringVector() const {
-    return _stringVector;
-  }
+  const std::vector<std::string> &stringVector() const { return _stringVector; }
   void setStringVector(const std::vector<std::string> &v) { _stringVector = v; }
 
-  const std::map<std::string, int> &getStringIntMap() const {
+  const std::map<std::string, int> &stringIntMap() const {
     return _stringIntMap;
   }
   void setStringIntMap(const std::map<std::string, int> &m) {
@@ -121,7 +119,7 @@ public:
 
 class ContainerMethodTestClass {
 public:
-  std::vector<int> getNumbers() const { return {10, 20, 30}; }
+  std::vector<int> numbers() const { return {10, 20, 30}; }
 
   int sumVector(const std::vector<int> &nums) {
     int sum = 0;
@@ -175,7 +173,7 @@ public:
     _data.insert(_data.end(), b.begin(), b.end());
   }
 
-  const std::vector<int> &getData() const { return _data; }
+  const std::vector<int> &data() const { return _data; }
 };
 
 // Pointer property test classes
@@ -188,9 +186,9 @@ public:
   ReferencedClass() = default;
   ReferencedClass(const std::string &name, int id) : _name(name), _id(id) {}
 
-  const std::string &getName() const { return _name; }
+  const std::string &name() const { return _name; }
   void setName(const std::string &name) { _name = name; }
-  int getId() const { return _id; }
+  int id() const { return _id; }
   void setId(int id) { _id = id; }
 };
 
@@ -202,10 +200,10 @@ private:
 public:
   PointerPropertyClass() = default;
 
-  std::shared_ptr<ReferencedClass> getSharedPtr() const { return _sharedPtr; }
+  std::shared_ptr<ReferencedClass> sharedPtr() const { return _sharedPtr; }
   void setSharedPtr(std::shared_ptr<ReferencedClass> ptr) { _sharedPtr = ptr; }
 
-  ReferencedClass *getRawPtr() const { return _rawPtr; }
+  ReferencedClass *rawPtr() const { return _rawPtr; }
   void setRawPtr(ReferencedClass *ptr) { _rawPtr = ptr; }
 };
 
@@ -238,11 +236,11 @@ private:
   int32_t _flags = 0;
 
 public:
-  InnerState getState() const { return _state; }
+  InnerState state() const { return _state; }
   void setState(InnerState s) { _state = s; }
-  TestStatus getStatus() const { return _status; }
+  TestStatus status() const { return _status; }
   void setStatus(TestStatus s) { _status = s; }
-  int32_t getFlags() const { return _flags; }
+  int32_t flags() const { return _flags; }
   void setFlags(int32_t f) { _flags = f; }
 };
 
@@ -254,7 +252,7 @@ private:
   Mode _mode = Mode::First;
 
 public:
-  Mode getMode() const { return _mode; }
+  Mode mode() const { return _mode; }
   void setMode(Mode mode) { _mode = mode; }
 };
 
@@ -266,7 +264,7 @@ private:
   Mode _mode = Mode::Alpha;
 
 public:
-  Mode getMode() const { return _mode; }
+  Mode mode() const { return _mode; }
   void setMode(Mode mode) { _mode = mode; }
 };
 
@@ -276,17 +274,17 @@ enum class UnregisteredEnum { Value1 = 1, Value2 = 2 };
 PH_REGISTRATION {
   PhType<TestBase>("TestBase")
       .constructor<>()
-      .method("getClassName", &TestBase::getClassName);
+      .method("className", &TestBase::className);
 
   PhType<TestClass>("TestClass")
       .constructor<>()
       .constructor<int32_t>()
       .constructor<int32_t, std::string>()
-      .property("value", &TestClass::getValue, &TestClass::setValue)
-      .property("name", &TestClass::getName, &TestClass::setName)
+      .property("value", &TestClass::value, &TestClass::setValue)
+      .property("name", &TestClass::name, &TestClass::setName)
       .property("speed", &TestClass::_speed)
       .property("enabled", &TestClass::isEnabled, &TestClass::setEnabled)
-      .readonly_property("readOnlySpeed", &TestClass::getSpeed)
+      .readonly_property("readOnlySpeed", &TestClass::speed)
       .method("calculate", &TestClass::calculate)
       .params({"x", "y"})
       .method("voidMethod", &TestClass::voidMethod)
@@ -302,7 +300,7 @@ PH_REGISTRATION {
   PhType<DerivedClass>("DerivedClass")
       .constructor<>()
       .constructor<int32_t, double>()
-      .property("extra", &DerivedClass::getExtra, &DerivedClass::setExtra)
+      .property("extra", &DerivedClass::extra, &DerivedClass::setExtra)
       .base_class<TestClass>();
 
   PhType<DefaultArgClass>("DefaultArgClass")
@@ -314,21 +312,21 @@ PH_REGISTRATION {
       .defaults({10, 20});
 
   PhType<MySingleton>("MySingleton")
-      .singleton_instance(&MySingleton::getInstance)
-      .property("data", &MySingleton::getData, &MySingleton::setData);
+      .singleton_instance(&MySingleton::instance)
+      .property("data", &MySingleton::data, &MySingleton::setData);
 
   PhType<ContainerTestClass>("ContainerTestClass")
       .constructor<>()
-      .property("intVector", &ContainerTestClass::getIntVector,
+      .property("intVector", &ContainerTestClass::intVector,
                 &ContainerTestClass::setIntVector)
-      .property("stringVector", &ContainerTestClass::getStringVector,
+      .property("stringVector", &ContainerTestClass::stringVector,
                 &ContainerTestClass::setStringVector)
-      .property("stringIntMap", &ContainerTestClass::getStringIntMap,
+      .property("stringIntMap", &ContainerTestClass::stringIntMap,
                 &ContainerTestClass::setStringIntMap);
 
   PhType<ContainerMethodTestClass>("ContainerMethodTestClass")
       .constructor<>()
-      .method("getNumbers", &ContainerMethodTestClass::getNumbers)
+      .method("numbers", &ContainerMethodTestClass::numbers)
       .method("sumVector", &ContainerMethodTestClass::sumVector)
       .method("convertToStrings", &ContainerMethodTestClass::convertToStrings)
       .method("mergeVectors", &ContainerMethodTestClass::mergeVectors)
@@ -342,19 +340,19 @@ PH_REGISTRATION {
       .constructor<>()
       .constructor<const std::vector<int> &>()
       .constructor<const std::vector<int> &, const std::vector<int> &>()
-      .readonly_property("data", &ContainerConstructorTestClass::getData);
+      .readonly_property("data", &ContainerConstructorTestClass::data);
 
   PhType<ReferencedClass>("ReferencedClass")
       .constructor<>()
       .constructor<const std::string &, int>()
-      .property("name", &ReferencedClass::getName, &ReferencedClass::setName)
-      .property("id", &ReferencedClass::getId, &ReferencedClass::setId);
+      .property("name", &ReferencedClass::name, &ReferencedClass::setName)
+      .property("id", &ReferencedClass::id, &ReferencedClass::setId);
 
   PhType<PointerPropertyClass>("PointerPropertyClass")
       .constructor<>()
-      .property("sharedPtr", &PointerPropertyClass::getSharedPtr,
+      .property("sharedPtr", &PointerPropertyClass::sharedPtr,
                 &PointerPropertyClass::setSharedPtr)
-      .property("rawPtr", &PointerPropertyClass::getRawPtr,
+      .property("rawPtr", &PointerPropertyClass::rawPtr,
                 &PointerPropertyClass::setRawPtr);
 
   PhType<DirectPointerPropertyClass>("DirectPointerPropertyClass")
@@ -384,11 +382,11 @@ PH_REGISTRATION {
       .value("Complete", TestClassWithEnum::InnerState::Complete)
       .value("Error", TestClassWithEnum::InnerState::Error)
       .end_enum()
-      .property("state", &TestClassWithEnum::getState,
+      .property("state", &TestClassWithEnum::state,
                 &TestClassWithEnum::setState)
-      .property("status", &TestClassWithEnum::getStatus,
+      .property("status", &TestClassWithEnum::status,
                 &TestClassWithEnum::setStatus)
-      .property("flags", &TestClassWithEnum::getFlags,
+      .property("flags", &TestClassWithEnum::flags,
                 &TestClassWithEnum::setFlags);
 
   PhType<TestDuplicateInnerEnumA>("TestDuplicateInnerEnumA")
@@ -397,7 +395,7 @@ PH_REGISTRATION {
       .value("First", TestDuplicateInnerEnumA::Mode::First)
       .value("Second", TestDuplicateInnerEnumA::Mode::Second)
       .end_enum()
-      .property("mode", &TestDuplicateInnerEnumA::getMode,
+      .property("mode", &TestDuplicateInnerEnumA::mode,
                 &TestDuplicateInnerEnumA::setMode);
 
   PhType<TestDuplicateInnerEnumB>("TestDuplicateInnerEnumB")
@@ -406,7 +404,7 @@ PH_REGISTRATION {
       .value("Alpha", TestDuplicateInnerEnumB::Mode::Alpha)
       .value("Beta", TestDuplicateInnerEnumB::Mode::Beta)
       .end_enum()
-      .property("mode", &TestDuplicateInnerEnumB::getMode,
+      .property("mode", &TestDuplicateInnerEnumB::mode,
                 &TestDuplicateInnerEnumB::setMode);
 }
 
@@ -473,44 +471,44 @@ static bool looksMangled(const std::string &name) {
 TEST(PhInstanceTest, ValidityAndOperators) {
   auto instance = PhType<TestClass>::create(42);
   EXPECT_TRUE(instance);
-  EXPECT_EQ(instance->getValue(), 42);
+  EXPECT_EQ(instance->value(), 42);
 }
 
 TEST(PhTypeTest, TypeRegistrationAndTraits) {
   auto *type = PhTypeRegistry::getType<TestClass>();
   ASSERT_NE(type, nullptr);
-  EXPECT_EQ(type->getName(), "TestClass");
+  EXPECT_EQ(type->name(), "TestClass");
 }
 
 TEST(PhTypeTest, Constructor) {
   auto instanceDefault = PhType<TestClass>::create();
   ASSERT_TRUE(instanceDefault);
-  EXPECT_EQ(instanceDefault->getValue(), 0);
+  EXPECT_EQ(instanceDefault->value(), 0);
 
   auto instanceInt = PhType<TestClass>::create(42);
   ASSERT_TRUE(instanceInt);
-  EXPECT_EQ(instanceInt->getValue(), 42);
+  EXPECT_EQ(instanceInt->value(), 42);
 
   auto instanceIntString = PhType<TestClass>::create(100, std::string("Test"));
   ASSERT_TRUE(instanceIntString);
-  EXPECT_EQ(instanceIntString->getValue(), 100);
-  EXPECT_EQ(instanceIntString->getName(), "Test");
+  EXPECT_EQ(instanceIntString->value(), 100);
+  EXPECT_EQ(instanceIntString->name(), "Test");
 }
 
 TEST(PhTypeTest, SingletonCreation) {
   auto instance1 = PhType<MySingleton>::create();
   ASSERT_TRUE(instance1);
   instance1->setData(123);
-  EXPECT_EQ(instance1->getData(), 123);
+  EXPECT_EQ(instance1->data(), 123);
 
   auto instance2 = PhType<MySingleton>::create();
   ASSERT_TRUE(instance2);
-  EXPECT_EQ(instance2->getData(), 123);
+  EXPECT_EQ(instance2->data(), 123);
 
   EXPECT_EQ(instance1.get(), instance2.get());
 
   instance2->setData(456);
-  EXPECT_EQ(instance1->getData(), 456);
+  EXPECT_EQ(instance1->data(), 456);
 
   auto failed_instance = PhType<MySingleton>::create(123);
   EXPECT_FALSE(failed_instance);
@@ -553,7 +551,7 @@ TEST(PhTypeTest, TryCreateReportsSuccessAndDiagnostics) {
 
   PhCreateResult ok = type->tryCreate({1});
   ASSERT_TRUE(ok.success) << ok.diagnostic;
-  auto instance = ok.value.getObjectRef();
+  auto instance = ok.value.objectRef();
   ASSERT_TRUE(instance);
   auto *object = static_cast<DefaultArgClass *>(instance.get());
   EXPECT_EQ(object->value1, 1);
@@ -631,7 +629,7 @@ TEST(PhTypeTest, TryPropertyAccessReportsDiagnostics) {
   PhPropertyResult setOk =
       type->trySetPropertyValue(instance.get(), "value", 7);
   EXPECT_TRUE(setOk.success) << setOk.diagnostic;
-  EXPECT_EQ(instance->getValue(), 7);
+  EXPECT_EQ(instance->value(), 7);
 
   PhPropertyResult missing =
       type->tryGetPropertyValue(instance.get(), "missing");
@@ -717,7 +715,7 @@ TEST(PhTypeTest, VoidMethod) {
 
   auto *type = PhTypeRegistry::getType<TestClass>();
   type->invoke("voidMethod", instance.get());
-  EXPECT_EQ(instance->getValue(), 11);
+  EXPECT_EQ(instance->value(), 11);
 }
 
 TEST(PhTypeTest, StaticMethod) {
@@ -755,8 +753,8 @@ TEST(PhTypeTest, Inheritance) {
 
   auto instance = PhType<DerivedClass>::create(123, 9.8);
   ASSERT_TRUE(instance);
-  EXPECT_EQ(instance->getValue(), 123);
-  EXPECT_EQ(instance->getClassName(), "DerivedClass");
+  EXPECT_EQ(instance->value(), 123);
+  EXPECT_EQ(instance->className(), "DerivedClass");
 }
 
 TEST(PhTypeTest, Metadata) {
@@ -771,7 +769,7 @@ TEST(PhTypeTest, Metadata) {
 TEST(PhTypeTest, Registry) {
   EXPECT_TRUE(PhTypeRegistry::isRegistered<TestClass>());
   EXPECT_TRUE(PhTypeRegistry::isRegistered("TestClass"));
-  EXPECT_GE(PhTypeRegistry::getTypeCount(), 3);
+  EXPECT_GE(PhTypeRegistry::typeCount(), 3);
 }
 
 TEST(PhTypeTest, NullInstanceHandling) {
@@ -790,9 +788,9 @@ TEST(PhContainerTest, AutoRegistration) {
   ASSERT_NE(vectorIntType, nullptr);
   EXPECT_TRUE(vectorIntType->isContainer());
 
-  auto *containerInfo = vectorIntType->getContainerInfo();
+  auto *containerInfo = vectorIntType->containerInfo();
   ASSERT_NE(containerInfo, nullptr);
-  EXPECT_EQ(containerInfo->getType(), PhContainerType::Sequential);
+  EXPECT_EQ(containerInfo->type(), PhContainerType::Sequential);
 }
 
 TEST(PhContainerTest, PropertyRegistration) {
@@ -802,7 +800,7 @@ TEST(PhContainerTest, PropertyRegistration) {
   auto *prop = type->getProperty("intVector");
   ASSERT_NE(prop, nullptr);
 
-  auto *propType = prop->getType();
+  auto *propType = prop->type();
   ASSERT_NE(propType, nullptr);
   EXPECT_TRUE(propType->isContainer());
 }
@@ -838,7 +836,7 @@ TEST(PhContainerTest, VectorIntPropertySet) {
       type->setPropertyValue(instance.get(), "intVector", PhVariant(newVecPtr));
   EXPECT_TRUE(success);
 
-  const auto &actualVec = instance->getIntVector();
+  const auto &actualVec = instance->intVector();
   ASSERT_EQ(actualVec.size(), 4);
   EXPECT_EQ(actualVec[0], 10);
   EXPECT_EQ(actualVec[3], 40);
@@ -848,7 +846,7 @@ TEST(PhContainerTest, ContainerInfoOperations) {
   auto *vectorIntType = PhTypeRegistry::getType<std::vector<int>>();
   ASSERT_NE(vectorIntType, nullptr);
 
-  auto *containerInfo = vectorIntType->getContainerInfo();
+  auto *containerInfo = vectorIntType->containerInfo();
   ASSERT_NE(containerInfo, nullptr);
 
   std::vector<int> testVec = {100, 200, 300};
@@ -910,9 +908,9 @@ TEST(PhContainerTest, MapContainerInfo) {
   ASSERT_NE(mapType, nullptr);
   EXPECT_TRUE(mapType->isContainer());
 
-  auto *containerInfo = mapType->getContainerInfo();
+  auto *containerInfo = mapType->containerInfo();
   ASSERT_NE(containerInfo, nullptr);
-  EXPECT_EQ(containerInfo->getType(), PhContainerType::Associative);
+  EXPECT_EQ(containerInfo->type(), PhContainerType::Associative);
 
   std::map<std::string, int> testMap = {{"a", 1}, {"b", 2}};
   void *ptr = &testMap;
@@ -945,11 +943,11 @@ TEST(PhContainerTest, MultipleContainerTypes) {
   EXPECT_NE(vecIntType, vecStringType);
   EXPECT_NE(vecIntType, mapType);
 
-  auto *vecIntContainerInfo = vecIntType->getContainerInfo();
-  auto *vecStringContainerInfo = vecStringType->getContainerInfo();
+  auto *vecIntContainerInfo = vecIntType->containerInfo();
+  auto *vecStringContainerInfo = vecStringType->containerInfo();
 
-  EXPECT_EQ(*vecIntContainerInfo->getElementTypeId(), typeid(int));
-  EXPECT_EQ(*vecStringContainerInfo->getElementTypeId(), typeid(std::string));
+  EXPECT_EQ(*vecIntContainerInfo->elementTypeId(), typeid(int));
+  EXPECT_EQ(*vecStringContainerInfo->elementTypeId(), typeid(std::string));
 }
 
 TEST(PhContainerMethodTest, ContainerReturnType) {
@@ -959,7 +957,7 @@ TEST(PhContainerMethodTest, ContainerReturnType) {
   auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
   ASSERT_NE(type, nullptr);
 
-  PhVariant result = type->invoke("getNumbers", instance.get());
+  PhVariant result = type->invoke("numbers", instance.get());
   ASSERT_TRUE(result.isValid());
   ASSERT_TRUE(result.isObjectRef());
 
@@ -1113,7 +1111,7 @@ TEST(PhContainerMethodTest, MethodParameterTypeInfo) {
   auto *method = type->getMethod("sumVector");
   ASSERT_NE(method, nullptr);
 
-  const auto &paramTypes = method->getParameterTypes();
+  const auto &paramTypes = method->parameterTypes();
   ASSERT_EQ(paramTypes.size(), 1);
   EXPECT_EQ(*paramTypes[0], typeid(std::vector<int>));
 }
@@ -1125,55 +1123,55 @@ TEST(PhTypeTest, MethodParameterInfoNamesAndDefaults) {
   auto *method = type->getMethod("sum");
   ASSERT_NE(method, nullptr);
 
-  const auto &parameters = method->getParameters();
+  const auto &parameters = method->parameters();
   ASSERT_EQ(parameters.size(), 3);
-  EXPECT_EQ(parameters[0].getName(), "a");
-  EXPECT_EQ(parameters[1].getName(), "b");
-  EXPECT_EQ(parameters[2].getName(), "c");
-  ASSERT_NE(parameters[0].getTypeId(), nullptr);
-  EXPECT_EQ(*parameters[0].getTypeId(), typeid(int32_t));
-  ASSERT_NE(parameters[0].getType(), nullptr);
-  EXPECT_EQ(parameters[0].getType()->getKind(), PhTypeKind::Primitive);
+  EXPECT_EQ(parameters[0].name(), "a");
+  EXPECT_EQ(parameters[1].name(), "b");
+  EXPECT_EQ(parameters[2].name(), "c");
+  ASSERT_NE(parameters[0].typeId(), nullptr);
+  EXPECT_EQ(*parameters[0].typeId(), typeid(int32_t));
+  ASSERT_NE(parameters[0].type(), nullptr);
+  EXPECT_EQ(parameters[0].type()->kind(), PhTypeKind::Primitive);
   EXPECT_FALSE(parameters[0].hasDefaultValue());
   ASSERT_TRUE(parameters[1].hasDefaultValue());
   ASSERT_TRUE(parameters[2].hasDefaultValue());
-  EXPECT_EQ(parameters[1].getDefaultValue().toInt32(), 10);
-  EXPECT_EQ(parameters[2].getDefaultValue().toInt32(), 20);
+  EXPECT_EQ(parameters[1].defaultValue().toInt32(), 10);
+  EXPECT_EQ(parameters[2].defaultValue().toInt32(), 20);
 }
 
 TEST(PhTypeTest, ConstructorParameterInfoNamesAndDefaults) {
   auto *type = PhTypeRegistry::getType<DefaultArgClass>();
   ASSERT_NE(type, nullptr);
 
-  ASSERT_EQ(type->getConstructorCount(), 1);
+  ASSERT_EQ(type->constructorCount(), 1);
   const auto *constructor = type->getConstructorAt(0);
   ASSERT_NE(constructor, nullptr);
 
-  const auto &parameters = constructor->getParameters();
+  const auto &parameters = constructor->parameters();
   ASSERT_EQ(parameters.size(), 3);
-  EXPECT_EQ(parameters[0].getName(), "v1");
-  EXPECT_EQ(parameters[1].getName(), "v2");
-  EXPECT_EQ(parameters[2].getName(), "v3");
+  EXPECT_EQ(parameters[0].name(), "v1");
+  EXPECT_EQ(parameters[1].name(), "v2");
+  EXPECT_EQ(parameters[2].name(), "v3");
   EXPECT_FALSE(parameters[0].hasDefaultValue());
   ASSERT_TRUE(parameters[1].hasDefaultValue());
   ASSERT_TRUE(parameters[2].hasDefaultValue());
-  EXPECT_EQ(parameters[1].getDefaultValue().toInt32(), 100);
-  EXPECT_EQ(parameters[2].getDefaultValue().toString(), "default");
+  EXPECT_EQ(parameters[1].defaultValue().toInt32(), 100);
+  EXPECT_EQ(parameters[2].defaultValue().toString(), "default");
 }
 
 TEST(PhContainerMethodTest, MethodReturnTypeInfo) {
   auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
   ASSERT_NE(type, nullptr);
 
-  auto *method = type->getMethod("getNumbers");
+  auto *method = type->getMethod("numbers");
   ASSERT_NE(method, nullptr);
 
   // Both representations agree: the typeid drives matching, the PhTypeInfo is
   // what bindings describe.
-  ASSERT_NE(method->getReturnTypeId(), nullptr);
-  EXPECT_EQ(*method->getReturnTypeId(), typeid(std::vector<int>));
-  ASSERT_NE(method->getReturnType(), nullptr);
-  EXPECT_TRUE(method->getReturnType()->isContainer());
+  ASSERT_NE(method->returnTypeId(), nullptr);
+  EXPECT_EQ(*method->returnTypeId(), typeid(std::vector<int>));
+  ASSERT_NE(method->returnType(), nullptr);
+  EXPECT_TRUE(method->returnType()->isContainer());
 }
 
 TEST(PhContainerConstructorTest, VectorArgument) {
@@ -1184,8 +1182,8 @@ TEST(PhContainerConstructorTest, VectorArgument) {
       PhType<ContainerConstructorTestClass>::create(PhVariant(inputPtr));
 
   ASSERT_TRUE(instance);
-  EXPECT_EQ(instance->getData().size(), 3);
-  EXPECT_EQ(instance->getData()[0], 10);
+  EXPECT_EQ(instance->data().size(), 3);
+  EXPECT_EQ(instance->data()[0], 10);
 }
 
 TEST(PhContainerConstructorTest, MultipleVectorArguments) {
@@ -1198,7 +1196,7 @@ TEST(PhContainerConstructorTest, MultipleVectorArguments) {
       PhVariant(ptr1), PhVariant(ptr2));
 
   ASSERT_TRUE(instance);
-  EXPECT_EQ(instance->getData().size(), 4);
+  EXPECT_EQ(instance->data().size(), 4);
 }
 
 // --- Pointer Property Tests ---
@@ -1224,8 +1222,8 @@ TEST(PhPointerPropertyTest, SharedPtrPropertyGetterSetter) {
 
   auto retrievedPtr = value.getAs<ReferencedClass>();
   ASSERT_NE(retrievedPtr, nullptr);
-  EXPECT_EQ(retrievedPtr->getName(), "TestObject");
-  EXPECT_EQ(retrievedPtr->getId(), 42);
+  EXPECT_EQ(retrievedPtr->name(), "TestObject");
+  EXPECT_EQ(retrievedPtr->id(), 42);
 
   // Verify same pointer
   EXPECT_EQ(retrievedPtr.get(), refObj.get());
@@ -1251,8 +1249,8 @@ TEST(PhPointerPropertyTest, RawPtrPropertyGetterSetter) {
 
   auto *retrievedPtr = value.getValue<ReferencedClass *>();
   ASSERT_NE(retrievedPtr, nullptr);
-  EXPECT_EQ(retrievedPtr->getName(), "RawTest");
-  EXPECT_EQ(retrievedPtr->getId(), 999);
+  EXPECT_EQ(retrievedPtr->name(), "RawTest");
+  EXPECT_EQ(retrievedPtr->id(), 999);
 
   // Verify same pointer
   EXPECT_EQ(retrievedPtr, &stackObj);
@@ -1274,8 +1272,8 @@ TEST(PhPointerPropertyTest, DirectSharedPtrMember) {
 
   // Verify direct member access
   ASSERT_NE(instance->sharedMember, nullptr);
-  EXPECT_EQ(instance->sharedMember->getName(), "DirectTest");
-  EXPECT_EQ(instance->sharedMember->getId(), 777);
+  EXPECT_EQ(instance->sharedMember->name(), "DirectTest");
+  EXPECT_EQ(instance->sharedMember->id(), 777);
 
   // Get via reflection
   PhVariant value = type->getPropertyValue(instance.get(), "sharedMember");
@@ -1300,8 +1298,8 @@ TEST(PhPointerPropertyTest, DirectRawPtrMember) {
 
   // Verify direct member access
   ASSERT_NE(instance->rawMember, nullptr);
-  EXPECT_EQ(instance->rawMember->getName(), "RawDirect");
-  EXPECT_EQ(instance->rawMember->getId(), 555);
+  EXPECT_EQ(instance->rawMember->name(), "RawDirect");
+  EXPECT_EQ(instance->rawMember->id(), 555);
 }
 
 TEST(PhPointerPropertyTest, NullPointerHandling) {
@@ -1338,16 +1336,16 @@ TEST(PhPointerPropertyTest, PropertyTypeRegistration) {
   ASSERT_NE(sharedProp, nullptr);
 
   // Property type should be ReferencedClass (element type)
-  auto *propType = sharedProp->getType();
+  auto *propType = sharedProp->type();
   ASSERT_NE(propType, nullptr);
-  EXPECT_EQ(propType->getName(), "ReferencedClass");
+  EXPECT_EQ(propType->name(), "ReferencedClass");
 }
 
 // --- Enum Tests ---
 TEST(PhEnumTest, StandaloneEnumRegistration) {
   auto *enumInfo = PhTypeRegistry::getEnumInfo<TestStatus>();
   ASSERT_NE(enumInfo, nullptr);
-  EXPECT_EQ(enumInfo->getName(), "TestStatus");
+  EXPECT_EQ(enumInfo->name(), "TestStatus");
   EXPECT_FALSE(enumInfo->isFlags());
 }
 
@@ -1431,9 +1429,9 @@ TEST(PhEnumTest, InnerEnumRegistration) {
 
   auto *enumInfo = typeInfo->getInnerEnum("InnerState");
   ASSERT_NE(enumInfo, nullptr);
-  EXPECT_EQ(enumInfo->getName(), "InnerState");
+  EXPECT_EQ(enumInfo->name(), "InnerState");
   EXPECT_TRUE(enumInfo->isInnerEnum());
-  EXPECT_EQ(enumInfo->getParentType(), typeInfo);
+  EXPECT_EQ(enumInfo->parentType(), typeInfo);
 }
 
 TEST(PhEnumTest, DuplicateInnerEnumNamesKeepTypeInfoAlive) {
@@ -1447,20 +1445,20 @@ TEST(PhEnumTest, DuplicateInnerEnumNamesKeepTypeInfoAlive) {
   ASSERT_NE(propA, nullptr);
   ASSERT_NE(propB, nullptr);
 
-  auto *enumTypeA = propA->getType();
-  auto *enumTypeB = propB->getType();
+  auto *enumTypeA = propA->type();
+  auto *enumTypeB = propB->type();
   ASSERT_NE(enumTypeA, nullptr);
   ASSERT_NE(enumTypeB, nullptr);
   EXPECT_NE(enumTypeA, enumTypeB);
   ASSERT_TRUE(enumTypeA->isEnum());
   ASSERT_TRUE(enumTypeB->isEnum());
 
-  auto *enumA = enumTypeA->getEnumInfo();
-  auto *enumB = enumTypeB->getEnumInfo();
+  auto *enumA = enumTypeA->enumInfo();
+  auto *enumB = enumTypeB->enumInfo();
   ASSERT_NE(enumA, nullptr);
   ASSERT_NE(enumB, nullptr);
-  EXPECT_EQ(enumA->getName(), "Mode");
-  EXPECT_EQ(enumB->getName(), "Mode");
+  EXPECT_EQ(enumA->name(), "Mode");
+  EXPECT_EQ(enumB->name(), "Mode");
   EXPECT_EQ(enumA->toString(1), "Second");
   EXPECT_EQ(enumB->toString(1), "Beta");
 }
@@ -1503,14 +1501,14 @@ TEST(PhEnumTest, GetAllEnumValues) {
   auto *enumInfo = PhTypeRegistry::getEnumInfo<TestStatus>();
   ASSERT_NE(enumInfo, nullptr);
 
-  auto values = enumInfo->getValues();
+  auto values = enumInfo->values();
   EXPECT_EQ(values.size(), 4);
 
   bool hasIdle = false, hasRunning = false, hasPaused = false,
        hasStopped = false;
   for (const auto &enumValue : values) {
-    const std::string &name = enumValue.getName();
-    const int64_t value = enumValue.getValue();
+    const std::string &name = enumValue.name();
+    const int64_t value = enumValue.value();
     if (name == "Idle" && value == 0)
       hasIdle = true;
     if (name == "Running" && value == 1)
@@ -1537,7 +1535,7 @@ TEST(PhEnumTest, EnumRegistryLookup) {
   ASSERT_NE(enumInfo, nullptr);
   EXPECT_TRUE(enumInfo->isFlags());
 
-  auto allEnums = PhTypeRegistry::getAllEnums();
+  auto allEnums = PhTypeRegistry::allEnums();
   EXPECT_GE(allEnums.size(), 2);
 }
 
@@ -1582,9 +1580,9 @@ TEST(PhOverloadTest, AllOverloadsAreReachable) {
 
   auto overloads = type->getMethodOverloads("set");
   ASSERT_EQ(overloads.size(), 3u);
-  EXPECT_EQ(overloads[0]->getParameterCount(), 1u);
-  EXPECT_EQ(overloads[0]->getParameters()[0].getName(), "value");
-  EXPECT_EQ(overloads[2]->getParameterCount(), 2u);
+  EXPECT_EQ(overloads[0]->parameterCount(), 1u);
+  EXPECT_EQ(overloads[0]->parameters()[0].name(), "value");
+  EXPECT_EQ(overloads[2]->parameterCount(), 2u);
 
   EXPECT_TRUE(type->getMethodOverloads("missing").empty());
 }
@@ -1655,7 +1653,7 @@ TEST(PhTypeNameTest, IntegersAreNamedBySizeOnEveryPlatform) {
   // As the registry holds them.
   const PhTypeInfo *int64 = PhTypeRegistry::getType<int64_t>();
   ASSERT_NE(int64, nullptr);
-  EXPECT_EQ(int64->getName(), "long");
+  EXPECT_EQ(int64->name(), "long");
   EXPECT_EQ(PhTypeRegistry::getTypeByName("long"), int64);
   EXPECT_EQ(PhTypeRegistry::getTypeByName("unsigned long"),
             PhTypeRegistry::getType<uint64_t>());
@@ -1670,55 +1668,55 @@ TEST(PhTypeNameTest, DemangledUserTypes) {
 TEST(PhTypeNameTest, ExplicitlyRegisteredNames) {
   auto *ti = PhTypeRegistry::getType<NamedPoint>();
   ASSERT_NE(ti, nullptr);
-  EXPECT_EQ(ti->getName(), "NamedPoint");
-  EXPECT_FALSE(looksMangled(ti->getName()));
+  EXPECT_EQ(ti->name(), "NamedPoint");
+  EXPECT_FALSE(looksMangled(ti->name()));
 }
 
 TEST(PhTypeNameTest, NestedStructTypeName) {
   auto *ti = PhTypeRegistry::getType<NamedTransform>();
   ASSERT_NE(ti, nullptr);
-  EXPECT_EQ(ti->getName(), "NamedTransform");
-  EXPECT_FALSE(looksMangled(ti->getName()));
+  EXPECT_EQ(ti->name(), "NamedTransform");
+  EXPECT_FALSE(looksMangled(ti->name()));
 }
 
 TEST(PhTypeNameTest, EnumTypeName) {
   auto *ti = PhTypeRegistry::getType<NamedStatus>();
   ASSERT_NE(ti, nullptr);
-  EXPECT_EQ(ti->getName(), "NamedStatus");
-  EXPECT_FALSE(looksMangled(ti->getName()));
+  EXPECT_EQ(ti->name(), "NamedStatus");
+  EXPECT_FALSE(looksMangled(ti->name()));
   EXPECT_TRUE(ti->isEnum());
 }
 
 TEST(PhTypeNameTest, AutoRegisteredNestedStructName) {
   auto *posType = PhTypeRegistry::getType<NamedPoint>();
   ASSERT_NE(posType, nullptr);
-  EXPECT_FALSE(looksMangled(posType->getName()));
+  EXPECT_FALSE(looksMangled(posType->name()));
 }
 
 TEST(PhTypeNameTest, AutoRegisteredEnumPlaceholderName) {
   auto *statusType = PhTypeRegistry::getType<NamedStatus>();
   ASSERT_NE(statusType, nullptr);
-  EXPECT_EQ(statusType->getName(), "NamedStatus");
-  EXPECT_FALSE(looksMangled(statusType->getName()));
+  EXPECT_EQ(statusType->name(), "NamedStatus");
+  EXPECT_FALSE(looksMangled(statusType->name()));
 }
 
 TEST(PhTypeNameTest, VectorContainerTypeName) {
   auto *ti = PhTypeRegistry::getType<std::vector<int32_t>>();
   ASSERT_NE(ti, nullptr);
-  EXPECT_FALSE(looksMangled(ti->getName()));
-  EXPECT_NE(ti->getName().find("vector"), std::string::npos);
+  EXPECT_FALSE(looksMangled(ti->name()));
+  EXPECT_NE(ti->name().find("vector"), std::string::npos);
 }
 
 TEST(PhTypeNameTest, MapContainerTypeName) {
   auto *ti = PhTypeRegistry::getType<std::map<std::string, float>>();
   ASSERT_NE(ti, nullptr);
-  EXPECT_FALSE(looksMangled(ti->getName()));
+  EXPECT_FALSE(looksMangled(ti->name()));
 }
 
 TEST(PhTypeNameTest, VectorFloatContainerName) {
   auto *ti = PhTypeRegistry::getType<std::vector<float>>();
   ASSERT_NE(ti, nullptr);
-  const std::string &name = ti->getName();
+  const std::string &name = ti->name();
   EXPECT_FALSE(looksMangled(name));
   EXPECT_NE(name.find("vector"), std::string::npos);
 }
@@ -1730,9 +1728,9 @@ TEST(PhTypeNameTest, PropertyTypeNameForNestedStruct) {
   auto *posProp = transformType->getProperty("position");
   ASSERT_NE(posProp, nullptr);
 
-  auto *propType = posProp->getType();
+  auto *propType = posProp->type();
   ASSERT_NE(propType, nullptr);
-  EXPECT_FALSE(looksMangled(propType->getName()));
+  EXPECT_FALSE(looksMangled(propType->name()));
 }
 
 TEST(PhTypeNameTest, PropertyTypeNameForEnum) {
@@ -1742,11 +1740,11 @@ TEST(PhTypeNameTest, PropertyTypeNameForEnum) {
   auto *statusProp = withEnumType->getProperty("status");
   ASSERT_NE(statusProp, nullptr);
 
-  auto *propType = statusProp->getType();
+  auto *propType = statusProp->type();
   ASSERT_NE(propType, nullptr);
-  EXPECT_FALSE(looksMangled(propType->getName()));
+  EXPECT_FALSE(looksMangled(propType->name()));
   EXPECT_TRUE(propType->isEnum());
-  EXPECT_EQ(propType->getName(), "NamedStatus");
+  EXPECT_EQ(propType->name(), "NamedStatus");
 }
 
 TEST(PhTypeNameTest, PropertyTypeNameForContainer) {
@@ -1756,9 +1754,9 @@ TEST(PhTypeNameTest, PropertyTypeNameForContainer) {
   auto *intsProp = withConType->getProperty("ints");
   ASSERT_NE(intsProp, nullptr);
 
-  auto *propType = intsProp->getType();
+  auto *propType = intsProp->type();
   ASSERT_NE(propType, nullptr);
-  EXPECT_FALSE(looksMangled(propType->getName()));
+  EXPECT_FALSE(looksMangled(propType->name()));
   EXPECT_TRUE(propType->isContainer());
 }
 
@@ -1777,7 +1775,7 @@ public:
 
   LambdaPropertyClass() = default;
 
-  const Vec2 &getPosition() const { return _position; }
+  const Vec2 &position() const { return _position; }
   void setPosition(const Vec2 &v) { _position = v; }
 };
 
@@ -1791,7 +1789,7 @@ PH_REGISTRATION {
           "speed", [](const LambdaPropertyClass &o) { return o.speed; },
           [](LambdaPropertyClass &o, float v) { o.speed = v; })
       // member-function getter (returns const Vec2&) + setter
-      .property("position", &LambdaPropertyClass::getPosition,
+      .property("position", &LambdaPropertyClass::position,
                 &LambdaPropertyClass::setPosition)
       // lambda readonly
       .readonly_property("readonlySpeed",
@@ -1831,8 +1829,8 @@ TEST(PhLambdaPropertyTest, ClassTypeConstGetterSetter) {
   bool ok =
       type->setPropertyValue(instance.get(), "position", PhVariant(newPosPtr));
   EXPECT_TRUE(ok);
-  EXPECT_FLOAT_EQ(instance->getPosition().x, 3.f);
-  EXPECT_FLOAT_EQ(instance->getPosition().y, 4.f);
+  EXPECT_FLOAT_EQ(instance->position().x, 3.f);
+  EXPECT_FLOAT_EQ(instance->position().y, 4.f);
 }
 
 TEST(PhLambdaPropertyTest, LambdaReadonlyProperty) {
@@ -1951,8 +1949,8 @@ TEST(PhTypeInfoSignalTest, GetSignalByName) {
 
   auto *sig = typeInfo->getSignal("event");
   ASSERT_NE(sig, nullptr);
-  EXPECT_EQ(sig->getName(), "event");
-  EXPECT_EQ(sig->getEventTypeId(), &typeid(TestEvent));
+  EXPECT_EQ(sig->name(), "event");
+  EXPECT_EQ(sig->eventTypeId(), &typeid(TestEvent));
 }
 
 TEST(PhTypeInfoSignalTest, GetSignalByNameReturnsNullForUnknown) {
@@ -1964,7 +1962,7 @@ TEST(PhTypeInfoSignalTest, GetSignalByNameReturnsNullForUnknown) {
 TEST(PhTypeInfoSignalTest, SignalCount) {
   auto *typeInfo = PhTypeRegistry::getType<TestEmitter>();
   ASSERT_NE(typeInfo, nullptr);
-  EXPECT_EQ(typeInfo->getSignalCount(), 1u);
+  EXPECT_EQ(typeInfo->signalCount(), 1u);
 }
 
 TEST(PhTypeInfoSignalTest, GetSignalAt) {
@@ -1973,7 +1971,7 @@ TEST(PhTypeInfoSignalTest, GetSignalAt) {
 
   auto *sig = typeInfo->getSignalAt(0);
   ASSERT_NE(sig, nullptr);
-  EXPECT_EQ(sig->getName(), "event");
+  EXPECT_EQ(sig->name(), "event");
 
   EXPECT_EQ(typeInfo->getSignalAt(1), nullptr);
 }

@@ -49,7 +49,7 @@ void PhTsdfVolume::integrate(const PhPointCloud &points,
   const float inverse = 1.0f / _size;
   // Steps of half a voxel along the ray reach every voxel it crosses.
   const float step = 0.5f * _size;
-  for (uint32_t i = 0; i < points.getPointCount(); ++i) {
+  for (uint32_t i = 0; i < points.pointCount(); ++i) {
     PhVector3f local;
     if (!points.readPosition(i, local))
       continue;

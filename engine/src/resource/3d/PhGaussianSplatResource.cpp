@@ -88,10 +88,10 @@ Packed pack(const PhGaussianSplats &splats) {
 
 // Destroyed with its last holder: a draw that took it keeps it whole.
 std::shared_ptr<PhGpuBuffer> uploaded(const PhByteArray &bytes) {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice() || bytes.empty())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device() || bytes.empty())
     return nullptr;
-  auto buffer = gs->getDevice()->newBuffer();
+  auto buffer = gs->device()->newBuffer();
   buffer->setType(PhGpuBufferType::Storage);
   buffer->setUsage(PhGpuBufferUsage::Static);
   buffer->setSize(static_cast<uint32_t>(bytes.size()));
@@ -142,7 +142,7 @@ void PhGaussianSplatResource::setSplats(PhGaussianSplats splats) {
 }
 
 std::shared_ptr<const PhGaussianSplats>
-PhGaussianSplatResource::getSplats() const {
+PhGaussianSplatResource::splats() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->splats;
 }
@@ -154,7 +154,7 @@ void PhGaussianSplatResource::setSourcePath(const std::string &path) {
   notifyPropertyChanged("sourcePath");
 }
 
-const std::string &PhGaussianSplatResource::getSourcePath() const {
+const std::string &PhGaussianSplatResource::sourcePath() const {
   return _impl->sourcePath;
 }
 
@@ -174,7 +174,7 @@ bool PhGaussianSplatResource::saveSource(const std::string &path) const {
   auto *codec = PhSplatCodecs().findIf(
       [&](const PhSplatCodecInterface &c) { return c.canEncode(ext); });
   std::string error;
-  if (!codec || !codec->encode(path, *getSplats(), error)) {
+  if (!codec || !codec->encode(path, *splats(), error)) {
     PH_LOG_ERROR("{}: {}", path,
                  codec ? error : "no codec writes ." + ext + " splats");
     return false;
@@ -182,19 +182,17 @@ bool PhGaussianSplatResource::saveSource(const std::string &path) const {
   return true;
 }
 
-uint32_t PhGaussianSplatResource::getSplatCount() const {
-  return static_cast<uint32_t>(getSplats()->size());
+uint32_t PhGaussianSplatResource::splatCount() const {
+  return static_cast<uint32_t>(splats()->size());
 }
 
-int PhGaussianSplatResource::getShDegree() const {
-  return getSplats()->shDegree;
+int PhGaussianSplatResource::shDegree() const { return splats()->shDegree; }
+
+PhAABB PhGaussianSplatResource::localBounds() const {
+  return splats()->bounds();
 }
 
-PhAABB PhGaussianSplatResource::getLocalBounds() const {
-  return getSplats()->bounds();
-}
-
-const std::string &PhGaussianSplatResource::getProblem() const {
+const std::string &PhGaussianSplatResource::problem() const {
   return _impl->problem;
 }
 
@@ -299,19 +297,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .meta(PhMeta::Description,
             "Whether the file at a path is one of Gaussian splats.")
-      .property("sourcePath", &PhGaussianSplatResource::getSourcePath,
+      .property("sourcePath", &PhGaussianSplatResource::sourcePath,
                 &PhGaussianSplatResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Gaussian Splats (*.ply *.splat)")
       .meta(PhMeta::Description,
             "The file the splats are read from: a 3DGS .ply or a .splat.")
-      .readonly_property("splatCount", &PhGaussianSplatResource::getSplatCount)
+      .readonly_property("splatCount", &PhGaussianSplatResource::splatCount)
       .meta(PhMeta::Description, "How many splats there are.")
-      .readonly_property("shDegree", &PhGaussianSplatResource::getShDegree)
+      .readonly_property("shDegree", &PhGaussianSplatResource::shDegree)
       .meta(PhMeta::Description,
             "The degree of the splats' spherical harmonics: 0 is one colour "
             "from anywhere, up to 3.")
-      .readonly_property("problem", &PhGaussianSplatResource::getProblem)
+      .readonly_property("problem", &PhGaussianSplatResource::problem)
       .meta(PhMeta::Description, "Why the file did not read, when it did not.")
       .method("saveSource", &PhGaussianSplatResource::saveSource)
       .meta(PhMeta::Description,

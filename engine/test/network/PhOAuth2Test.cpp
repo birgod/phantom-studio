@@ -335,9 +335,9 @@ protected:
     config.gpu = PhEngineGpu::Off;
     config.display = PhEngineDisplay::Off;
     config.secrets["app"] = "app-secret";
-    PhEngine::getInstance().initialize(config);
+    PhEngine::instance().initialize(config);
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override { secrets().clear(); }
 
@@ -345,7 +345,7 @@ protected:
     return PhSettingsServer::section<PhCredentialSettings>()->secrets;
   }
   // What was posted to the main thread happens.
-  static void step() { PhEngine::getInstance().update(); }
+  static void step() { PhEngine::instance().update(); }
 
   static std::shared_ptr<PhOAuth2Resource> account(const FakeProvider &provider,
                                                    PhOAuth2Grant grant) {
@@ -372,7 +372,7 @@ TEST_F(OAuth2Assets, KeepsATokenUntilNearItsEnd) {
   EXPECT_EQ(oauth->accessToken().token.accessToken, "t1");
   EXPECT_EQ(provider.asked().size(), 1u);
   EXPECT_EQ(provider.asked()[0].at("client_secret"), "app-secret");
-  EXPECT_EQ(oauth->getStatus().severity, PhSeverity::Ok);
+  EXPECT_EQ(oauth->status().severity, PhSeverity::Ok);
 
   // Test asks now; one that ends within the minute is asked for each time.
   EXPECT_TRUE(PhArchive::fromJson(oauth->test())["ok"].asBool());
@@ -387,8 +387,7 @@ TEST_F(OAuth2Assets, NotSignedInSaysSoWithoutAsking) {
   EXPECT_FALSE(result.ok);
   EXPECT_NE(result.error.find("Not signed in"), std::string::npos);
   EXPECT_TRUE(provider.asked().empty());
-  EXPECT_EQ(oauth->getStatus().actions,
-            (std::vector<std::string>{"authorize"}));
+  EXPECT_EQ(oauth->status().actions, (std::vector<std::string>{"authorize"}));
 }
 
 // The regression this catches: a revoked sign-in asked about on every use,
@@ -400,10 +399,9 @@ TEST_F(OAuth2Assets, ARefusalIsKeptUntilASettingChanges) {
   EXPECT_TRUE(oauth->accessToken().refused);
   EXPECT_TRUE(oauth->accessToken().refused);
   EXPECT_EQ(provider.asked().size(), 1u);
-  EXPECT_EQ(oauth->getStatus().severity, PhSeverity::Error);
-  EXPECT_EQ(oauth->getStatus().actions,
-            (std::vector<std::string>{"authorize"}));
-  EXPECT_NE(oauth->getStatus().message.find("Authorize"), std::string::npos);
+  EXPECT_EQ(oauth->status().severity, PhSeverity::Error);
+  EXPECT_EQ(oauth->status().actions, (std::vector<std::string>{"authorize"}));
+  EXPECT_NE(oauth->status().message.find("Authorize"), std::string::npos);
 
   oauth->setScopes({"mail"});
   EXPECT_TRUE(oauth->accessToken().refused);
@@ -435,7 +433,7 @@ TEST_F(OAuth2Assets, AuthorizeSignsInThroughTheBrowser) {
                                           "expires_in":3600})"}}));
   auto oauth = account(provider, PhOAuth2Grant::AuthorizationCode);
   std::string opened;
-  auto &network = PhEngine::getInstance().getSubsystem<PhNetworkServer>();
+  auto &network = PhEngine::instance().getSubsystem<PhNetworkServer>();
   const auto heard = network.openUrlRequested().connect(
       [&](const PhOpenUrlRequest &request) { opened = request.url; });
 
@@ -445,7 +443,7 @@ TEST_F(OAuth2Assets, AuthorizeSignsInThroughTheBrowser) {
   step();
   network.openUrlRequested().disconnect(heard);
   EXPECT_EQ(opened, url);
-  EXPECT_EQ(oauth->getStatus().actions,
+  EXPECT_EQ(oauth->status().actions,
             (std::vector<std::string>{"cancelAuthorization"}));
   const auto query = queryOf(url);
   EXPECT_EQ(query.at("login_hint"), "lobby@example.com");
@@ -454,8 +452,8 @@ TEST_F(OAuth2Assets, AuthorizeSignsInThroughTheBrowser) {
       comeBack(query.at("redirect_uri"), "code=c&state=" + query.at("state")),
       200);
   ASSERT_TRUE(eventually([&] {
-    return oauth->getStatus().severity == PhSeverity::Ok;
-  })) << oauth->getStatus().message;
+    return oauth->status().severity == PhSeverity::Ok;
+  })) << oauth->status().message;
   step();
   EXPECT_EQ(secrets()["rt"], "rt-new");
   // The token the sign-in gave is the first one used.
@@ -597,9 +595,8 @@ TEST_F(OAuth2Assets, AMailSenderNotSignedInSaysWhy) {
   mailer->setFrom("lobby@example.com");
   mailer->enable();
   ASSERT_TRUE(eventually([&] {
-    return mailer->getStatus().message.find("Not signed in") !=
-           std::string::npos;
-  })) << mailer->getStatus().message;
+    return mailer->status().message.find("Not signed in") != std::string::npos;
+  })) << mailer->status().message;
   PhMailMessage message;
   message.to = {{"", "visitor@example.com"}};
   auto future = mailer->submit(std::move(message));
@@ -638,7 +635,7 @@ TEST_F(OAuth2Assets, AMailboxLogsInWithAToken) {
     for (auto &mail : listener->take())
       taken.push_back(mail);
     return !taken.empty();
-  })) << mailbox->getStatus().message;
+  })) << mailbox->status().message;
   EXPECT_EQ(taken.front()->message.subject, "Waiting");
   mailbox->disable();
   server.stop();
@@ -699,14 +696,14 @@ TEST_F(OAuth2Assets, AnHttpRequestCarriesATokenAndAsksAgainOn401) {
   node.startNode();
   node.findInput("trigger")->receivePulse();
   const auto done = [&] {
-    auto outs = node.getOutputs();
+    auto outs = node.outputs();
     return outs.size() > 2 && outs[2]->value().isValid();
   };
   for (int i = 0; i < 500 && !done(); ++i) {
     node.process();
     std::this_thread::sleep_for(10ms);
   }
-  EXPECT_EQ(node.getOutputs()[0]->value().toInteger(), 200);
+  EXPECT_EQ(node.outputs()[0]->value().toInteger(), 200);
   EXPECT_EQ(api.given(), (std::vector<std::string>{"Bearer stale-token",
                                                    "Bearer good-token"}));
   node.stopNode();

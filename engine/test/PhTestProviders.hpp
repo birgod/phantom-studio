@@ -17,7 +17,7 @@ class PhTestProviders {
 public:
   PhTestProviders() { server(); }
   ~PhTestProviders() {
-    auto *providers = PhEngine::getInstance().findSubsystem<PhProviderServer>();
+    auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>();
     if (!providers)
       return;
     for (auto it = _added.rbegin(); it != _added.rend(); ++it)
@@ -34,7 +34,7 @@ public:
     server().remove(T::kKind, name);
   }
   static PhProviderServer &server() {
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     if (!engine.findSubsystem<PhProviderServer>())
       engine.registerSubsystem(std::make_unique<PhProviderServer>());
     return engine.getSubsystem<PhProviderServer>();

@@ -84,10 +84,10 @@ TEST(PhRoomPlanes, FindsTheFloorTheCeilingTheWallsAndATable) {
   // As a mesh: a fan per plane, every triangle facing in.
   const PhMesh3d mesh = phRoomPlanesMesh(planes);
   ASSERT_TRUE(mesh.isValid());
-  std::vector<PhMesh3d::Vertex> vertices(mesh.getVertices().begin(),
-                                         mesh.getVertices().end());
-  std::vector<uint32_t> indices(mesh.getIndexCount());
-  std::memcpy(indices.data(), mesh.getIndexData().data(),
+  std::vector<PhMesh3d::Vertex> vertices(mesh.vertices().begin(),
+                                         mesh.vertices().end());
+  std::vector<uint32_t> indices(mesh.indexCount());
+  std::memcpy(indices.data(), mesh.indexData().data(),
               indices.size() * sizeof(uint32_t));
   for (size_t t = 0; t < indices.size(); t += 3) {
     const PhMesh3d::Vertex &a = vertices[indices[t]];

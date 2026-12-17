@@ -186,7 +186,7 @@ void PhGraphPlayer::start() {
   _impl->settle();
   if (!went) {
     _impl->info = {};
-    _impl->info.graph = _impl->node->getName();
+    _impl->info.graph = _impl->node->name();
     _impl->info.input = _impl->inputs;
     _impl->info.startedAt =
         std::chrono::duration<double>(
@@ -278,7 +278,7 @@ void PhGraphPlayer::step(double deltaTime) {
 }
 
 void PhGraphPlayer::refresh() {
-  auto *runs = PhEngine::getInstance().findSubsystem<PhGraphRunServer>();
+  auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
   const uint64_t revision = runs ? runs->library().revision() : 0;
   if (revision == _impl->revision)
     return;

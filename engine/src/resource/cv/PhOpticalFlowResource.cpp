@@ -54,7 +54,7 @@ struct PhOpticalFlowResource::Impl {
   std::atomic<float> rate{0.0f};
 
   void report(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   void start() {
@@ -96,7 +96,7 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
     PhFlowColours frameColours = PhFlowColours::Wheel;
     {
       std::lock_guard lock(mutex);
-      from = playback.getSource().get();
+      from = playback.source().get();
       if (from) {
         frame = playback.acquire();
         count = playback.frameCount();
@@ -205,15 +205,15 @@ PhOpticalFlowResource::PhOpticalFlowResource()
 // server -- and so before any plugin -- is done.
 PhOpticalFlowResource::~PhOpticalFlowResource() { _impl->stop(); }
 
-PhRef<PhResource> PhOpticalFlowResource::getSource() const {
+PhRef<PhResource> PhOpticalFlowResource::source() const {
   std::lock_guard lock(_impl->mutex);
-  return _impl->playback.getSource();
+  return _impl->playback.source();
 }
 void PhOpticalFlowResource::setSource(PhRef<PhResource> source) {
   // Its own picture would hold itself enabled, and is not a picture of
   // anything that moves.
   if (source.get() == this) {
-    PH_LOG_WARN("Optical Flow: '{}' cannot follow its own picture", getName());
+    PH_LOG_WARN("Optical Flow: '{}' cannot follow its own picture", name());
     return;
   }
   bool changed;
@@ -225,7 +225,7 @@ void PhOpticalFlowResource::setSource(PhRef<PhResource> source) {
     notifyPropertyChanged("source");
 }
 
-std::string PhOpticalFlowResource::getSensor() const {
+std::string PhOpticalFlowResource::sensor() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->playback.sensor();
 }
@@ -245,7 +245,7 @@ bool PhOpticalFlowResource::hasDeviceSource() const {
 std::string PhOpticalFlowResource::sourceChoices() const {
   std::string choices;
   const std::string all = PhMediaPlayback::sourceChoices();
-  const std::string own = getId() + '\t';
+  const std::string own = id() + '\t';
   size_t start = 0;
   while (start < all.size()) {
     size_t end = all.find('\n', start);
@@ -263,7 +263,7 @@ std::string PhOpticalFlowResource::sensorChoices() const {
   return _impl->playback.sensorChoices();
 }
 
-std::string PhOpticalFlowResource::getMethod() const {
+std::string PhOpticalFlowResource::method() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->method;
 }
@@ -276,7 +276,7 @@ void PhOpticalFlowResource::setMethod(const std::string &method) {
   }
   notifyPropertyChanged("method");
 }
-PhRef<PhResource> PhOpticalFlowResource::getModel() const {
+PhRef<PhResource> PhOpticalFlowResource::model() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->model;
 }
@@ -290,14 +290,14 @@ void PhOpticalFlowResource::setModel(PhRef<PhResource> model) {
   notifyPropertyChanged("model");
 }
 bool PhOpticalFlowResource::methodNeedsModel() const {
-  const auto found = phFindFlowMethod(getMethod());
+  const auto found = phFindFlowMethod(method());
   return found && found->needsModel;
 }
 std::string PhOpticalFlowResource::methodChoices() const {
   return methodChoicesOf(false);
 }
 std::string PhOpticalFlowResource::modelChoices() const {
-  return modelChoicesOf(getMethod());
+  return modelChoicesOf(method());
 }
 
 #define PH_FLOW_SETTING(Type, Getter, Setter, member, name, ...)               \
@@ -315,18 +315,18 @@ std::string PhOpticalFlowResource::modelChoices() const {
     }                                                                          \
     notifyPropertyChanged(name);                                               \
   }
-PH_FLOW_SETTING(PhFlowQuality, getQuality, setQuality, options.quality,
+PH_FLOW_SETTING(PhFlowQuality, quality, setQuality, options.quality,
                 "quality", )
-PH_FLOW_SETTING(PhFlowModelValues, getModelValues, setModelValues,
+PH_FLOW_SETTING(PhFlowModelValues, modelValues, setModelValues,
                 options.modelValues, "modelValues", )
-PH_FLOW_SETTING(int, getResolution, setResolution, resolution, "resolution",
+PH_FLOW_SETTING(int, resolution, setResolution, resolution, "resolution",
                 value = std::max(0, value))
-PH_FLOW_SETTING(float, getMaxMotion, setMaxMotion, maxMotion, "maxMotion",
+PH_FLOW_SETTING(float, maxMotion, setMaxMotion, maxMotion, "maxMotion",
                 value = std::max(0.0f, value))
-PH_FLOW_SETTING(PhFlowColours, getColours, setColours, colours, "colours", )
+PH_FLOW_SETTING(PhFlowColours, colours, setColours, colours, "colours", )
 #undef PH_FLOW_SETTING
 
-float PhOpticalFlowResource::getRate() const { return _impl->rate; }
+float PhOpticalFlowResource::rate() const { return _impl->rate; }
 
 std::string PhOpticalFlowResource::methodChoicesOf(bool points) {
   const auto methods = phFlowMethods();
@@ -344,7 +344,7 @@ std::string PhOpticalFlowResource::methodChoicesOf(bool points) {
 }
 
 std::string PhOpticalFlowResource::modelChoicesOf(const std::string &method) {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   const auto found = phFindFlowMethod(method);
   std::string choices = "\tNone";
   if (!assets || !found || found->modelType.empty())
@@ -397,7 +397,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("modelChoices", &PhOpticalFlowResource::modelChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("source", &PhOpticalFlowResource::getSource,
+      .property("source", &PhOpticalFlowResource::source,
                 &PhOpticalFlowResource::setSource)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "sourceChoices")
@@ -409,8 +409,7 @@ PH_REGISTRATION {
                          &PhOpticalFlowResource::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
       .property(
-          "sensor",
-          [](const PhOpticalFlowResource &r) { return r.getSensor(); },
+          "sensor", [](const PhOpticalFlowResource &r) { return r.sensor(); },
           [](PhOpticalFlowResource &r, const std::string &v) {
             r.setSensor(v);
           })
@@ -420,8 +419,7 @@ PH_REGISTRATION {
             "Which of the device's sensors. Empty is the first with a "
             "picture.")
       .property(
-          "method",
-          [](const PhOpticalFlowResource &r) { return r.getMethod(); },
+          "method", [](const PhOpticalFlowResource &r) { return r.method(); },
           [](PhOpticalFlowResource &r, const std::string &v) {
             r.setMethod(v);
           })
@@ -435,7 +433,7 @@ PH_REGISTRATION {
       .readonly_property("methodNeedsModel",
                          &PhOpticalFlowResource::methodNeedsModel)
       .meta(PhMeta::EditorVisible, false)
-      .property("model", &PhOpticalFlowResource::getModel,
+      .property("model", &PhOpticalFlowResource::model,
                 &PhOpticalFlowResource::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "modelChoices")
@@ -443,38 +441,38 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The network (.onnx) for ONNX Model: two pictures in, the flow "
             "out.")
-      .property("modelValues", &PhOpticalFlowResource::getModelValues,
+      .property("modelValues", &PhOpticalFlowResource::modelValues,
                 &PhOpticalFlowResource::setModelValues)
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description,
             "How the network wants the pictures' values: Byte (0..255, as "
             "RAFT; Auto), Unit (0..1) or Centered (-1..1).")
-      .property("quality", &PhOpticalFlowResource::getQuality,
+      .property("quality", &PhOpticalFlowResource::quality,
                 &PhOpticalFlowResource::setQuality)
       .meta(PhMeta::Description,
             "How much each frame is worth: Fast, Balanced or Fine (a way "
             "that has no choice ignores it).")
-      .property("resolution", &PhOpticalFlowResource::getResolution,
+      .property("resolution", &PhOpticalFlowResource::resolution,
                 &PhOpticalFlowResource::setResolution)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "The shorter side of the picture the flow is found at, in "
             "pixels: less is quicker and coarser. 0 is the picture's own.")
-      .property("maxMotion", &PhOpticalFlowResource::getMaxMotion,
+      .property("maxMotion", &PhOpticalFlowResource::maxMotion,
                 &PhOpticalFlowResource::setMaxMotion)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.005)
       .meta(PhMeta::Description,
             "The motion Picture draws in full colour, in the picture's "
             "widths a frame. 0 is the largest in each frame.")
-      .property("colours", &PhOpticalFlowResource::getColours,
+      .property("colours", &PhOpticalFlowResource::colours,
                 &PhOpticalFlowResource::setColours)
       .meta(PhMeta::Description,
             "How Picture draws the flow: Wheel (the Middlebury colours, "
             "still is white) or Dark (hue the direction, brightness the "
             "speed, still is black -- nothing where nothing moves, as on a "
             "projector).")
-      .readonly_property("rate", &PhOpticalFlowResource::getRate)
+      .readonly_property("rate", &PhOpticalFlowResource::rate)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Flows found per second.");
 }

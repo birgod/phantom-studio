@@ -19,8 +19,8 @@ class PH_API PhEnumValueInfo : public PhMetadataHolder {
 public:
   PhEnumValueInfo(std::string_view name, int64_t value);
 
-  const std::string &getName() const;
-  int64_t getValue() const;
+  const std::string &name() const;
+  int64_t value() const;
 
 private:
   std::string _name;
@@ -57,15 +57,15 @@ public:
   bool isFlags() const;
 
   void setParentType(PhTypeInfo *parent);
-  PhTypeInfo *getParentType() const;
+  PhTypeInfo *parentType() const;
   bool isInnerEnum() const;
 
-  const std::string &getName() const;
-  const std::type_info &getTypeInfo() const;
-  const std::type_info &getUnderlyingTypeInfo() const;
+  const std::string &name() const;
+  const std::type_info &typeInfo() const;
+  const std::type_info &underlyingTypeInfo() const;
 
   PhVariant toVariant(int64_t value) const;
   int64_t fromVariant(const PhVariant &var) const;
 
-  const std::vector<PhEnumValueInfo> &getValues() const;
+  const std::vector<PhEnumValueInfo> &values() const;
 };

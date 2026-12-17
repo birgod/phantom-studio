@@ -34,9 +34,9 @@ PhCameraComponent3d *cameraUsing(const PhNode3d *node,
   if (!node || !lens)
     return nullptr;
   if (auto *camera = node->getComponent<PhCameraComponent3d>();
-      camera && camera->getId() == lens->getAppliedTo())
+      camera && camera->id() == lens->appliedTo())
     return camera;
-  for (const PhNode3d *child : node->getChildren())
+  for (const PhNode3d *child : node->children())
     if (auto *found = cameraUsing(child, lens))
       return found;
   return nullptr;
@@ -46,9 +46,9 @@ PhCameraComponent3d *cameraUsing(const PhNode3d *node,
 // camera to say, as a pose with no board in the scene has its board there.
 PhMatrix4f cameraEye(const PhNode3d &node, const PhLensCalibratorResource *lens,
                      const char *what) {
-  const auto *scene = dynamic_cast<const PhScene3d *>(node.getScene());
-  if (auto *camera = scene ? cameraUsing(scene->getRootNode(), lens) : nullptr)
-    return camera->getEyeMatrix();
+  const auto *scene = dynamic_cast<const PhScene3d *>(node.scene());
+  if (auto *camera = scene ? cameraUsing(scene->rootNode(), lens) : nullptr)
+    return camera->eyeMatrix();
   PH_LOG_WARN("{}: the Lens Calibrator was not applied to a camera in this "
               "scene; taking the camera to be at the origin.",
               what);
@@ -58,7 +58,7 @@ PhMatrix4f cameraEye(const PhNode3d &node, const PhLensCalibratorResource *lens,
 // The node standing where a scan's camera stood, in the scene.
 const PhNode3d *scanCameraOf(const PhStructuredLightResource &scanner) {
   return dynamic_cast<const PhNode3d *>(
-      PhObjectRegistry::resolve(scanner.getScanCamera()));
+      PhObjectRegistry::resolve(scanner.scanCamera()));
 }
 
 } // namespace
@@ -79,8 +79,8 @@ void PhPlaceFromCalibratorCommand::execute() {
     if (!work(*component, world))
       return;
     const PhMatrix4f local =
-        node->getParent()
-            ? PhMatrix4f(node->getParent()->getWorldMatrix().inverse() * world)
+        node->parent()
+            ? PhMatrix4f(node->parent()->worldMatrix().inverse() * world)
             : world;
     const PhTransformf transform(local);
     _position = std::make_unique<PhSetPropertyCommand>(
@@ -94,8 +94,8 @@ void PhPlaceFromCalibratorCommand::execute() {
   _rotation->execute();
   apply(*component, true);
   if (auto *tool = procedure<PhProcedureResource>()) {
-    _previousTarget = tool->getAppliedTo();
-    tool->setAppliedTo(component->getId());
+    _previousTarget = tool->appliedTo();
+    tool->setAppliedTo(component->id());
   }
 }
 
@@ -112,7 +112,7 @@ void PhPlaceFromCalibratorCommand::undo() {
 
 PhNode3d *PhPlaceProjectorFromScanCommand::nodeOf(PhObject &component) const {
   auto *projector = dynamic_cast<PhProjectorComponent3d *>(&component);
-  return projector ? projector->getNode() : nullptr;
+  return projector ? projector->node() : nullptr;
 }
 
 bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
@@ -122,8 +122,8 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
   constexpr size_t kRays = 3000;
   constexpr const char *kName = "Place From Scan";
   auto *projector = dynamic_cast<PhProjectorComponent3d *>(&component);
-  PhNode3d *node = projector->getNode();
-  auto *scene = dynamic_cast<PhScene3d *>(node->getScene());
+  PhNode3d *node = projector->node();
+  auto *scene = dynamic_cast<PhScene3d *>(node->scene());
   auto *scanner = procedure<PhStructuredLightResource>();
   const PhNode3d *camera = scanner ? scanCameraOf(*scanner) : nullptr;
   if (!scene || !scanner || !camera) {
@@ -132,7 +132,7 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
                 kName);
     return false;
   }
-  const PhProjectionSamples samples = scanner->getSamples();
+  const PhProjectionSamples samples = scanner->samples();
   const PhScanTrace trace = phTraceScan(*scene, *camera, samples, kRays);
   if (!trace.error.empty()) {
     PH_LOG_WARN("{}: {}.", kName, trace.error);
@@ -152,7 +152,7 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
   PhMatrix4f pose;
   double rms = 0.0;
   size_t agreed = 0;
-  if (scanner->getScanSolvesLens()) {
+  if (scanner->scanSolvesLens()) {
     const PhProjectionSolution solution = phSolveProjectionAllowingStrays(
         objects, pixels, samples.projectorWidth, samples.projectorHeight);
     if (!solution.solved) {
@@ -164,7 +164,7 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
     rms = solution.rms;
     agreed = objects.size();
     _lens = solution.intrinsics;
-    _previous = projector->getIntrinsics();
+    _previous = projector->intrinsics();
   } else {
     if (!phCalibrationAvailable()) {
       PH_LOG_WARN("{}: nothing here can solve: enable the OpenCV plugin.",
@@ -175,8 +175,8 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
     view.objectPoints = std::move(objects);
     view.imagePoints = std::move(pixels);
     const PhPoseSolution solution = phSolvePoseAllowingStrays(
-        projector->getIntrinsics().resized(samples.projectorWidth,
-                                           samples.projectorHeight),
+        projector->intrinsics().resized(samples.projectorWidth,
+                                        samples.projectorHeight),
         view);
     if (!solution.solved) {
       PH_LOG_WARN("{}: {} of {} rays hit the model, and no place fits them: "
@@ -192,8 +192,8 @@ bool PhPlaceProjectorFromScanCommand::work(PhObject &component,
               trace.rays, trace.hits.size(), agreed, rms);
 
   const PhMatrix4f eye(phCameraWorldFromPose(pose, PhMatrix4f::Identity()));
-  const PhMatrix4f eyeInNode(node->getWorldMatrix().inverse() *
-                             projector->getEyeMatrix());
+  const PhMatrix4f eyeInNode(node->worldMatrix().inverse() *
+                             projector->eyeMatrix());
   world = PhMatrix4f(eye * eyeInNode.inverse());
   return true;
 }
@@ -213,14 +213,14 @@ void PhBakeScanToUvCommand::execute() {
   constexpr size_t kRays = 20000;
   constexpr const char *kName = "Bake Scan To UV";
   auto *projector = dynamic_cast<PhProjectorComponent3d *>(_component.get());
-  if (!projector || !projector->getNode())
+  if (!projector || !projector->node())
     return;
   auto *scanner = dynamic_cast<PhStructuredLightResource *>(_procedure.get());
   if (!scanner)
     return;
   if (!_worked) {
     const PhNode3d *camera = scanCameraOf(*scanner);
-    auto *scene = dynamic_cast<PhScene3d *>(projector->getNode()->getScene());
+    auto *scene = dynamic_cast<PhScene3d *>(projector->node()->scene());
     if (!scene || !camera) {
       PH_LOG_WARN("{}: the Structured Light has no camera in the scene: Set "
                   "Scan Camera on it first.",
@@ -228,7 +228,7 @@ void PhBakeScanToUvCommand::execute() {
       return;
     }
     const PhScanTrace trace =
-        phTraceScan(*scene, *camera, scanner->getSamples(), kRays);
+        phTraceScan(*scene, *camera, scanner->samples(), kRays);
     if (!trace.error.empty()) {
       PH_LOG_WARN("{}: {}.", kName, trace.error);
       return;
@@ -241,7 +241,7 @@ void PhBakeScanToUvCommand::execute() {
     for (const PhScanHit &hit : trace.hits)
       _points.insert(_points.end(), {hit.uv.x(), hit.uv.y(), hit.projector.x(),
                                      hit.projector.y()});
-    _previous = scanner->getSurfacePoints();
+    _previous = scanner->surfacePoints();
     _worked = true;
     PH_LOG_INFO("{}: {} rays, {} on the model.", kName, trace.rays,
                 trace.hits.size());
@@ -258,7 +258,7 @@ void PhBakeScanToUvCommand::undo() {
 PhNode3d *
 PhApplyProjectorCalibrationCommand::nodeOf(PhObject &component) const {
   auto *projector = dynamic_cast<PhProjectorComponent3d *>(&component);
-  return projector ? projector->getNode() : nullptr;
+  return projector ? projector->node() : nullptr;
 }
 
 bool PhApplyProjectorCalibrationCommand::work(PhObject &component,
@@ -269,17 +269,17 @@ bool PhApplyProjectorCalibrationCommand::work(PhObject &component,
     PH_LOG_WARN("Apply Calibration: the Projector Calibrator has no answer.");
     return false;
   }
-  PhNode3d *node = projector->getNode();
-  const PhMatrix4f eye(phCameraWorldFromPose(
-      calibrator->getOpticalFromCamera(),
-      cameraEye(*node, calibrator->getLensCalibrator().get(),
-                "Apply Calibration")));
+  PhNode3d *node = projector->node();
+  const PhMatrix4f eye(
+      phCameraWorldFromPose(calibrator->opticalFromCamera(),
+                            cameraEye(*node, calibrator->lensCalibrator().get(),
+                                      "Apply Calibration")));
   // The lens's centre is what was solved; a lens asset puts it along the node.
-  const PhMatrix4f eyeInNode(node->getWorldMatrix().inverse() *
-                             projector->getEyeMatrix());
+  const PhMatrix4f eyeInNode(node->worldMatrix().inverse() *
+                             projector->eyeMatrix());
   world = PhMatrix4f(eye * eyeInNode.inverse());
-  _lens = calibrator->getIntrinsics();
-  _previous = projector->getIntrinsics();
+  _lens = calibrator->intrinsics();
+  _previous = projector->intrinsics();
   return true;
 }
 
@@ -291,7 +291,7 @@ void PhApplyProjectorCalibrationCommand::apply(PhObject &component, bool done) {
 
 PhNode3d *PhPlaceCameraOnCarrierCommand::nodeOf(PhObject &component) const {
   auto *camera = dynamic_cast<PhCameraComponent3d *>(&component);
-  return camera ? camera->getNode() : nullptr;
+  return camera ? camera->node() : nullptr;
 }
 
 bool PhPlaceCameraOnCarrierCommand::work(PhObject &component,
@@ -302,26 +302,26 @@ bool PhPlaceCameraOnCarrierCommand::work(PhObject &component,
     PH_LOG_WARN("Place On Carrier: the Hand-Eye Calibrator has no answer.");
     return false;
   }
-  PhNode3d *node = camera->getNode();
+  PhNode3d *node = camera->node();
   if (node->getComponent<PhTrackedPoseComponent3d>()) {
     // It would be overwritten every step: the offset goes on a child.
     PH_LOG_WARN("Place On Carrier: this node follows the tracker itself. Put "
                 "the camera on a child of the node that follows it.");
     return false;
   }
-  const PhMatrix4f carrier = node->getParent()
-                                 ? node->getParent()->getWorldMatrix()
+  const PhMatrix4f carrier = node->parent()
+                                 ? node->parent()->worldMatrix()
                                  : PhMatrix4f(PhMatrix4f::Identity());
-  const PhMatrix4f eyeInNode(node->getWorldMatrix().inverse() *
-                             camera->getEyeMatrix());
-  world = PhMatrix4f(carrier * calibrator->getCameraInCarrier() *
-                     eyeInNode.inverse());
+  const PhMatrix4f eyeInNode(node->worldMatrix().inverse() *
+                             camera->eyeMatrix());
+  world =
+      PhMatrix4f(carrier * calibrator->cameraInCarrier() * eyeInNode.inverse());
   return true;
 }
 
 PhNode3d *PhPlaceCameraFromPairCommand::nodeOf(PhObject &component) const {
   auto *camera = dynamic_cast<PhCameraComponent3d *>(&component);
-  return camera ? camera->getNode() : nullptr;
+  return camera ? camera->node() : nullptr;
 }
 
 bool PhPlaceCameraFromPairCommand::work(PhObject &component,
@@ -333,26 +333,26 @@ bool PhPlaceCameraFromPairCommand::work(PhObject &component,
     PH_LOG_WARN("{}: the Camera Pair Calibrator has no answer.", kName);
     return false;
   }
-  const auto first = pair->getFirstLens();
-  if (first.get() && first->getAppliedTo() == camera->getId()) {
+  const auto first = pair->firstLens();
+  if (first.get() && first->appliedTo() == camera->id()) {
     // It is the camera the other is placed from.
     PH_LOG_WARN("{}: this is the pair's first camera. Place the second one "
                 "from it.",
                 kName);
     return false;
   }
-  PhNode3d *node = camera->getNode();
+  PhNode3d *node = camera->node();
   const PhMatrix4f eye(phCameraWorldFromPose(
-      pair->getSecondFromFirst(), cameraEye(*node, first.get(), kName)));
-  const PhMatrix4f eyeInNode(node->getWorldMatrix().inverse() *
-                             camera->getEyeMatrix());
+      pair->secondFromFirst(), cameraEye(*node, first.get(), kName)));
+  const PhMatrix4f eyeInNode(node->worldMatrix().inverse() *
+                             camera->eyeMatrix());
   world = PhMatrix4f(eye * eyeInNode.inverse());
   return true;
 }
 
 PhNode3d *PhPlaceCameraFromGroupCommand::nodeOf(PhObject &component) const {
   auto *camera = dynamic_cast<PhCameraComponent3d *>(&component);
-  return camera ? camera->getNode() : nullptr;
+  return camera ? camera->node() : nullptr;
 }
 
 bool PhPlaceCameraFromGroupCommand::work(PhObject &component,
@@ -364,10 +364,10 @@ bool PhPlaceCameraFromGroupCommand::work(PhObject &component,
     PH_LOG_WARN("{}: the Multi-Camera Calibrator has no answer.", kName);
     return false;
   }
-  const auto lenses = group->getLenses();
+  const auto lenses = group->lenses();
   int index = -1;
   for (size_t i = 0; i < lenses.size(); ++i)
-    if (lenses[i] && lenses[i]->getAppliedTo() == camera->getId())
+    if (lenses[i] && lenses[i]->appliedTo() == camera->id())
       index = static_cast<int>(i);
   if (index < 0) {
     PH_LOG_WARN("{}: none of the Multi-Camera Calibrator's lenses was applied "
@@ -381,13 +381,13 @@ bool PhPlaceCameraFromGroupCommand::work(PhObject &component,
                 kName);
     return false;
   }
-  PhNode3d *node = camera->getNode();
+  PhNode3d *node = camera->node();
   const PhMatrix4f eye(phCameraWorldFromPose(
       group->getFromFirst(index),
       cameraEye(*node, lenses.empty() ? nullptr : lenses.front().get(),
                 kName)));
-  const PhMatrix4f eyeInNode(node->getWorldMatrix().inverse() *
-                             camera->getEyeMatrix());
+  const PhMatrix4f eyeInNode(node->worldMatrix().inverse() *
+                             camera->eyeMatrix());
   world = PhMatrix4f(eye * eyeInNode.inverse());
   return true;
 }
@@ -395,7 +395,7 @@ bool PhPlaceCameraFromGroupCommand::work(PhObject &component,
 PhNode3d *
 PhPlaceScannerFromCalibratorCommand::nodeOf(PhObject &component) const {
   auto *sensor = dynamic_cast<PhSensorComponent3d *>(&component);
-  return sensor ? sensor->getNode() : nullptr;
+  return sensor ? sensor->node() : nullptr;
 }
 
 bool PhPlaceScannerFromCalibratorCommand::work(PhObject &component,
@@ -408,8 +408,8 @@ bool PhPlaceScannerFromCalibratorCommand::work(PhObject &component,
     return false;
   }
   world = phCameraWorldFromPose(
-      PhMatrix4f(calibrator->getCameraFromDevice().inverse()),
-      cameraEye(*sensor->getNode(), calibrator->getLensCalibrator().get(),
+      PhMatrix4f(calibrator->cameraFromDevice().inverse()),
+      cameraEye(*sensor->node(), calibrator->lensCalibrator().get(),
                 "Place From Camera"));
   return true;
 }

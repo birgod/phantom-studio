@@ -371,10 +371,10 @@ TEST_F(DatabaseFixture, ARefusedConnectionSaysWhyInItsStatus) {
   }
   db->enable();
   EXPECT_TRUE(eventually([&] {
-    return db->getStatus().message.find("password authentication") !=
+    return db->status().message.find("password authentication") !=
            std::string::npos;
-  })) << db->getStatus().message;
-  EXPECT_EQ(db->getStatus().severity, PhSeverity::Error);
+  })) << db->status().message;
+  EXPECT_EQ(db->status().severity, PhSeverity::Error);
 
   // Between tries, what is asked is answered with the refusal at once, not
   // when the next try comes (this held every call 3 s).
@@ -400,8 +400,8 @@ TEST_F(DatabaseFixture, AMissingPasswordIsSaidByItsName) {
   db->setCredential("nobody-has-this");
   db->enable();
   EXPECT_TRUE(eventually([&] {
-    return db->getStatus().message.find("nobody-has-this") != std::string::npos;
-  })) << db->getStatus().message;
+    return db->status().message.find("nobody-has-this") != std::string::npos;
+  })) << db->status().message;
   db->disable();
   std::lock_guard lock(fake->state->mutex);
   EXPECT_EQ(fake->state->connects, 0);
@@ -414,8 +414,8 @@ TEST_F(DatabaseFixture, AConnectionWhoseDriverGoesAnswersSo) {
   const auto outcome = db->run("SELECT 1", {}, PhSqlAccess::Read);
   EXPECT_FALSE(outcome.ok);
   EXPECT_TRUE(eventually([&] {
-    return db->getStatus().message.find("No SQL driver") != std::string::npos;
-  })) << db->getStatus().message;
+    return db->status().message.find("No SQL driver") != std::string::npos;
+  })) << db->status().message;
   db->disable();
 }
 
@@ -570,8 +570,8 @@ TEST_F(DatabaseFixture, RowsWaitForARefusedConnection) {
   }
   db->setQueueLimit(2);
   db->enable();
-  EXPECT_TRUE(eventually(
-      [&] { return db->getStatus().severity == PhSeverity::Error; }));
+  EXPECT_TRUE(
+      eventually([&] { return db->status().severity == PhSeverity::Error; }));
   auto first = db->insert("visits", {"zone"}, {std::string("a")});
   auto second = db->insert("visits", {"zone"}, {std::string("b")});
   auto third = db->insert("visits", {"zone"}, {std::string("c")});
@@ -645,7 +645,7 @@ TEST_F(DatabaseFixture, StoppingAQueryNodeStopsItsStatement) {
 TEST_F(DatabaseFixture, TheTablesAreKnownWithoutWaiting) {
   EXPECT_TRUE(db->knownTables().empty()); // looked up meanwhile
   EXPECT_TRUE(eventually([&] { return db->knownTables().size() == 2; }));
-  EXPECT_EQ(db->getTableListStr(), "visitors\nzones\n");
+  EXPECT_EQ(db->tableListStr(), "visitors\nzones\n");
   EXPECT_TRUE(
       eventually([&] { return db->knownColumns("visitors").size() == 2; }));
   EXPECT_EQ(db->knownColumns("visitors")[1].name, "name");

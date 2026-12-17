@@ -147,11 +147,11 @@ bool PhTextureResource::uploadImageToGpu(const PhImage &image) {
   if (!phIsBlockCompressed(image.format()))
     return uploadDirect(image, gpuFormatFor(image.format()));
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
 
-  if (!deviceSamplesEveryPlane(*gs->getDevice(), image.format())) {
+  if (!deviceSamplesEveryPlane(*gs->device(), image.format())) {
     // No BC on this device: spend the CPU rather than show nothing.
     PhImage decompressed;
     if (!phDecompressBlockImage(image, decompressed))
@@ -169,8 +169,8 @@ std::unique_ptr<PhGpuTexture>
 PhTextureResource::buildGpuTexture(const PhImage &image) const {
   if (!image.isValid() || phIsYuvFormat(image.format()))
     return nullptr;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  PhGpuDevice *device = gs ? gs->getDevice() : nullptr;
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  PhGpuDevice *device = gs ? gs->device() : nullptr;
   if (!device)
     return nullptr;
 
@@ -239,11 +239,11 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
 
   std::lock_guard lock(_impl->gpuMutex);
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
 
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   const bool needsCreate = !_impl->gpuReady || !_impl->gpuTexture ||
                            _impl->gpuWidth != image.width() ||
@@ -296,11 +296,11 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
 bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
   std::lock_guard lock(_impl->gpuMutex);
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
 
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   const int planeCount = phImagePlaneCount(image.format());
 
@@ -396,11 +396,11 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
 bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
   std::lock_guard lock(_impl->gpuMutex);
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
 
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   // NV12 is two planes, UYVY one (its pairs as RGBA8 texels).
   const int planes = phImagePlaneCount(image.format());
@@ -528,11 +528,11 @@ PhGpuSampler *PhTextureResource::currentSampler() {
   if (auto it = _impl->samplers.find(key); it != _impl->samplers.end())
     return it->second.get();
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return nullptr;
 
-  auto sampler = gs->getDevice()->newSampler();
+  auto sampler = gs->device()->newSampler();
 
   auto mapFilter = [](PhTextureFilter mode) {
     return mode == PhTextureFilter::Linear ? PhGpuSamplerFilter::Linear
@@ -573,11 +573,11 @@ bool PhTextureResource::createColorTarget(int width, int height,
 
   std::lock_guard lock(_impl->gpuMutex);
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
 
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   if (_impl->gpuTexture) {
     _impl->gpuTexture->destroy();
@@ -639,14 +639,14 @@ bool PhTextureResource::adoptGpuTexture(std::shared_ptr<PhGpuTexture> texture) {
   return true;
 }
 
-PhGpuTexture *PhTextureResource::getGpuTexture() const {
+PhGpuTexture *PhTextureResource::gpuTexture() const {
   if (!_impl->gpuReady)
     const_cast<PhTextureResource *>(this)->prepareGpuResources();
   return _impl->adoptedTexture ? _impl->adoptedTexture.get()
                                : _impl->gpuTexture.get();
 }
 
-PhGpuSampler *PhTextureResource::getGpuSampler() const {
+PhGpuSampler *PhTextureResource::gpuSampler() const {
   if (!_impl->gpuReady)
     const_cast<PhTextureResource *>(this)->prepareGpuResources();
   std::lock_guard lock(_impl->gpuMutex);
@@ -677,27 +677,27 @@ template <typename T> T readLocked(std::mutex &mutex, const T &field) {
 
 } // namespace
 
-PhTextureFilter PhTextureResource::getMinFilter() const {
+PhTextureFilter PhTextureResource::minFilter() const {
   return readLocked(_impl->gpuMutex, _impl->minFilter);
 }
 
-PhTextureFilter PhTextureResource::getMagFilter() const {
+PhTextureFilter PhTextureResource::magFilter() const {
   return readLocked(_impl->gpuMutex, _impl->magFilter);
 }
 
-PhTextureWrap PhTextureResource::getWrapU() const {
+PhTextureWrap PhTextureResource::wrapU() const {
   return readLocked(_impl->gpuMutex, _impl->wrapU);
 }
 
-PhTextureWrap PhTextureResource::getWrapV() const {
+PhTextureWrap PhTextureResource::wrapV() const {
   return readLocked(_impl->gpuMutex, _impl->wrapV);
 }
 
-bool PhTextureResource::getAnisotropicFiltering() const {
+bool PhTextureResource::anisotropicFiltering() const {
   return readLocked(_impl->gpuMutex, _impl->anisotropic);
 }
 
-// A sampler setting only changes which sampler the next getGpuSampler() hands
+// A sampler setting only changes which sampler the next gpuSampler() hands
 // out. The texture is left alone -- rebuilding it from here, on whatever thread
 // the setter runs, would pull it out from under a renderer, and for a render
 // target throw away what was drawn into it.
@@ -791,29 +791,29 @@ PH_REGISTRATION {
       .method("prepareGpuResources", &PhTextureResource::prepareGpuResources)
       .readonly_property("isGpuReady", &PhTextureResource::isGpuReady)
       .meta(PhMeta::EditorVisible, false)
-      .property("wrapU", &PhTextureResource::getWrapU,
+      .property("wrapU", &PhTextureResource::wrapU,
                 &PhTextureResource::setWrapU)
       .meta(PhMeta::Description,
             "What is sampled past the left and right edges. Repeat tiles the "
             "picture, so linear filtering blends each edge with the opposite "
             "one; ClampToEdge keeps a single picture's edges clean.")
-      .property("wrapV", &PhTextureResource::getWrapV,
+      .property("wrapV", &PhTextureResource::wrapV,
                 &PhTextureResource::setWrapV)
       .meta(PhMeta::Description,
             "What is sampled past the top and bottom edges. Repeat tiles the "
             "picture, so linear filtering blends each edge with the opposite "
             "one; ClampToEdge keeps a single picture's edges clean.")
-      .property("minFilter", &PhTextureResource::getMinFilter,
+      .property("minFilter", &PhTextureResource::minFilter,
                 &PhTextureResource::setMinFilter)
       .meta(PhMeta::Description,
             "How the picture is sampled when it is drawn smaller than it is.")
-      .property("magFilter", &PhTextureResource::getMagFilter,
+      .property("magFilter", &PhTextureResource::magFilter,
                 &PhTextureResource::setMagFilter)
       .meta(PhMeta::Description,
             "How the picture is sampled when it is drawn larger than it is. "
             "Nearest keeps pixel art and test patterns sharp.")
       .property("anisotropicFiltering",
-                &PhTextureResource::getAnisotropicFiltering,
+                &PhTextureResource::anisotropicFiltering,
                 &PhTextureResource::setAnisotropicFiltering)
       .meta(PhMeta::Description,
             "Samples along the slant where the picture is seen at an angle -- "

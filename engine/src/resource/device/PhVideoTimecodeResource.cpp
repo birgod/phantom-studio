@@ -79,7 +79,7 @@ struct PhVideoTimecodeResource::Impl {
   mutable std::mutex statusMutex; // the timecode
   std::string timecode;
   void report(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   // ── Worker state ────────────────────────────────────────────────────────
@@ -192,7 +192,7 @@ struct PhVideoTimecodeResource::Impl {
       std::string name;
       {
         std::lock_guard lock(mutex);
-        auto source = playback.getSource();
+        auto source = playback.source();
         from = source.get();
         if (from) {
           // Counted before the acquire, which still happens every pass
@@ -201,7 +201,7 @@ struct PhVideoTimecodeResource::Impl {
           // frame may be read twice, which take() sees as standing still.
           count = playback.frameCount();
           frame = playback.acquire();
-          name = from->getName();
+          name = from->name();
         }
       }
       const int64_t now = PhFrameStamp::now();
@@ -283,9 +283,9 @@ PhVideoTimecodeResource::~PhVideoTimecodeResource() {
   _impl->playback.setActive(false);
 }
 
-PhRef<PhResource> PhVideoTimecodeResource::getSource() const {
+PhRef<PhResource> PhVideoTimecodeResource::source() const {
   std::lock_guard lock(_impl->mutex);
-  return _impl->playback.getSource();
+  return _impl->playback.source();
 }
 
 void PhVideoTimecodeResource::setSource(PhRef<PhResource> source) {
@@ -304,7 +304,7 @@ std::string PhVideoTimecodeResource::sourceChoices() const {
   // Every source but this one.
   std::string choices;
   const std::string all = PhMediaPlayback::sourceChoices();
-  const std::string own = getId() + '\t';
+  const std::string own = id() + '\t';
   size_t start = 0;
   while (start < all.size()) {
     size_t end = all.find('\n', start);
@@ -318,9 +318,7 @@ std::string PhVideoTimecodeResource::sourceChoices() const {
   return choices;
 }
 
-bool PhVideoTimecodeResource::getDetectRate() const {
-  return _impl->detectRate;
-}
+bool PhVideoTimecodeResource::detectRate() const { return _impl->detectRate; }
 void PhVideoTimecodeResource::setDetectRate(bool detect) {
   if (_impl->detectRate == detect)
     return;
@@ -328,7 +326,7 @@ void PhVideoTimecodeResource::setDetectRate(bool detect) {
   notifyPropertyChanged("detectRate");
 }
 
-PhTimecodeRate PhVideoTimecodeResource::getRate() const { return _impl->rate; }
+PhTimecodeRate PhVideoTimecodeResource::rate() const { return _impl->rate; }
 void PhVideoTimecodeResource::setRate(PhTimecodeRate rate) {
   if (_impl->rate == rate)
     return;
@@ -336,9 +334,7 @@ void PhVideoTimecodeResource::setRate(PhTimecodeRate rate) {
   notifyPropertyChanged("rate");
 }
 
-double PhVideoTimecodeResource::getFreewheel() const {
-  return _impl->freewheel;
-}
+double PhVideoTimecodeResource::freewheel() const { return _impl->freewheel; }
 void PhVideoTimecodeResource::setFreewheel(double seconds) {
   seconds = std::clamp(seconds, 0.05, 10.0);
   if (_impl->freewheel == seconds)
@@ -347,7 +343,7 @@ void PhVideoTimecodeResource::setFreewheel(double seconds) {
   notifyPropertyChanged("freewheel");
 }
 
-std::string PhVideoTimecodeResource::getTimecode() const {
+std::string PhVideoTimecodeResource::timecode() const {
   std::lock_guard lock(_impl->statusMutex);
   return _impl->timecode;
 }
@@ -379,31 +375,31 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Video Timecode"))
       .method("sourceChoices", &PhVideoTimecodeResource::sourceChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("source", &PhVideoTimecodeResource::getSource,
+      .property("source", &PhVideoTimecodeResource::source,
                 &PhVideoTimecodeResource::setSource)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "sourceChoices")
       .meta(PhMeta::Description,
             "The input whose frames carry the timecode: a capture card's (RP "
             "188, VITC) or an NDI stream's.")
-      .property("detectRate", &PhVideoTimecodeResource::getDetectRate,
+      .property("detectRate", &PhVideoTimecodeResource::detectRate,
                 &PhVideoTimecodeResource::setDetectRate)
       .meta(PhMeta::Description,
             "Take the rate from the signal (a 50 or 60 frame signal counting "
             "a label a pair of frames is read at half). Off, Rate says -- "
             "for an NDI stream at 29.97 counted non-drop, which NDI does not "
             "tell.")
-      .property("rate", &PhVideoTimecodeResource::getRate,
+      .property("rate", &PhVideoTimecodeResource::rate,
                 &PhVideoTimecodeResource::setRate)
       .meta(PhMeta::EditorVisibleWhen, "detectRate")
       .meta(PhMeta::EditorVisibleEquals, false)
       .meta(PhMeta::Description, "The timecode's rate, when not detected.")
-      .property("freewheel", &PhVideoTimecodeResource::getFreewheel,
+      .property("freewheel", &PhVideoTimecodeResource::freewheel,
                 &PhVideoTimecodeResource::setFreewheel)
       .meta(PhMeta::Min, 0.05)
       .meta(PhMeta::Max, 10.0)
       .meta(PhMeta::Description,
             "Seconds without a frame before the code counts as stopped.")
-      .readonly_property("timecode", &PhVideoTimecodeResource::getTimecode)
+      .readonly_property("timecode", &PhVideoTimecodeResource::timecode)
       .meta(PhMeta::Transient, true);
 }

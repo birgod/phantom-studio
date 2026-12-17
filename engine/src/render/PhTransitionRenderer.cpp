@@ -44,10 +44,10 @@ bool PhTransitionRenderer::Impl::ensure(PhGpuTextureFormat format) {
   if (pipeline && pipelineFormat == format)
     return true;
   pipeline.reset();
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   if (!shader) {
     auto sh = device->newShader();
@@ -85,7 +85,7 @@ bool PhTransitionRenderer::Impl::ensure(PhGpuTextureFormat format) {
 
   // Drawn wherever 2D layers are drawn, so built the way they are.
   desc.colorAttachmentFormats.push_back(format);
-  desc.sampleCount = gs->getMsaaSampleCount();
+  desc.sampleCount = gs->msaaSampleCount();
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
   desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;

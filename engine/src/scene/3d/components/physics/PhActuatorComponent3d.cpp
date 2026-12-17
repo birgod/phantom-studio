@@ -40,7 +40,7 @@ PhActuatorComponent3d::PhActuatorComponent3d()
 
 PhActuatorComponent3d::~PhActuatorComponent3d() = default;
 
-PhRef<PhJointComponent3d> PhActuatorComponent3d::getTargetJoint() const {
+PhRef<PhJointComponent3d> PhActuatorComponent3d::targetJoint() const {
   return _impl->targetJoint;
 }
 
@@ -56,7 +56,7 @@ void PhActuatorComponent3d::setTargetJoint(PhRef<PhJointComponent3d> joint) {
   notifyPropertyChanged("targetJoint");
 }
 
-PhPhysicsActuatorType PhActuatorComponent3d::getActuatorType() const {
+PhPhysicsActuatorType PhActuatorComponent3d::actuatorType() const {
   return _impl->type;
 }
 
@@ -67,7 +67,7 @@ void PhActuatorComponent3d::setActuatorType(PhPhysicsActuatorType type) {
   notifyPropertyChanged("actuatorType");
 }
 
-float PhActuatorComponent3d::getGear() const { return _impl->gear; }
+float PhActuatorComponent3d::gear() const { return _impl->gear; }
 
 void PhActuatorComponent3d::setGear(float gear) {
   if (_impl->gear == gear)
@@ -76,7 +76,7 @@ void PhActuatorComponent3d::setGear(float gear) {
   notifyPropertyChanged("gear");
 }
 
-float PhActuatorComponent3d::getGain() const { return _impl->gain; }
+float PhActuatorComponent3d::gain() const { return _impl->gain; }
 
 void PhActuatorComponent3d::setGain(float gain) {
   if (_impl->gain == gain)
@@ -85,7 +85,7 @@ void PhActuatorComponent3d::setGain(float gain) {
   notifyPropertyChanged("gain");
 }
 
-float PhActuatorComponent3d::getDamping() const { return _impl->damping; }
+float PhActuatorComponent3d::damping() const { return _impl->damping; }
 
 void PhActuatorComponent3d::setDamping(float damping) {
   if (_impl->damping == damping)
@@ -94,7 +94,7 @@ void PhActuatorComponent3d::setDamping(float damping) {
   notifyPropertyChanged("damping");
 }
 
-float PhActuatorComponent3d::getBias() const { return _impl->bias; }
+float PhActuatorComponent3d::bias() const { return _impl->bias; }
 
 void PhActuatorComponent3d::setBias(float bias) {
   if (_impl->bias == bias)
@@ -103,7 +103,7 @@ void PhActuatorComponent3d::setBias(float bias) {
   notifyPropertyChanged("bias");
 }
 
-const PhPhysicsMuscleDesc &PhActuatorComponent3d::getMuscle() const {
+const PhPhysicsMuscleDesc &PhActuatorComponent3d::muscle() const {
   return _impl->muscle;
 }
 
@@ -112,7 +112,7 @@ void PhActuatorComponent3d::setMuscle(PhPhysicsMuscleDesc muscle) {
   notifyPropertyChanged("muscle");
 }
 
-PhRef<PhRigidBodyComponent3d> PhActuatorComponent3d::getTargetBody() const {
+PhRef<PhRigidBodyComponent3d> PhActuatorComponent3d::targetBody() const {
   return _impl->targetBody;
 }
 
@@ -130,8 +130,7 @@ void PhActuatorComponent3d::setTargetBody(PhRef<PhRigidBodyComponent3d> body) {
   notifyPropertyChanged("targetBody");
 }
 
-PhRef<PhDeformableComponent3d>
-PhActuatorComponent3d::getTargetDeformable() const {
+PhRef<PhDeformableComponent3d> PhActuatorComponent3d::targetDeformable() const {
   return _impl->targetDeformable;
 }
 
@@ -150,7 +149,7 @@ void PhActuatorComponent3d::setTargetDeformable(
   notifyPropertyChanged("targetDeformable");
 }
 
-int PhActuatorComponent3d::getTwistEdge() const { return _impl->twistEdge; }
+int PhActuatorComponent3d::twistEdge() const { return _impl->twistEdge; }
 
 void PhActuatorComponent3d::setTwistEdge(int edge) {
   edge = std::max(0, edge);
@@ -160,7 +159,7 @@ void PhActuatorComponent3d::setTwistEdge(int edge) {
   notifyPropertyChanged("twistEdge");
 }
 
-float PhActuatorComponent3d::getForceMin() const { return _impl->forceMin; }
+float PhActuatorComponent3d::forceMin() const { return _impl->forceMin; }
 
 void PhActuatorComponent3d::setForceMin(float value) {
   if (_impl->forceMin == value)
@@ -169,7 +168,7 @@ void PhActuatorComponent3d::setForceMin(float value) {
   notifyPropertyChanged("forceMin");
 }
 
-float PhActuatorComponent3d::getForceMax() const { return _impl->forceMax; }
+float PhActuatorComponent3d::forceMax() const { return _impl->forceMax; }
 
 void PhActuatorComponent3d::setForceMax(float value) {
   if (_impl->forceMax == value)
@@ -178,9 +177,7 @@ void PhActuatorComponent3d::setForceMax(float value) {
   notifyPropertyChanged("forceMax");
 }
 
-float PhActuatorComponent3d::getNoLoadSpeed() const {
-  return _impl->noLoadSpeed;
-}
+float PhActuatorComponent3d::noLoadSpeed() const { return _impl->noLoadSpeed; }
 
 void PhActuatorComponent3d::setNoLoadSpeed(float value) {
   value = std::max(0.0f, value);
@@ -190,9 +187,7 @@ void PhActuatorComponent3d::setNoLoadSpeed(float value) {
   notifyPropertyChanged("noLoadSpeed");
 }
 
-PhVector3f PhActuatorComponent3d::getForceGear() const {
-  return _impl->forceGear;
-}
+PhVector3f PhActuatorComponent3d::forceGear() const { return _impl->forceGear; }
 
 void PhActuatorComponent3d::setForceGear(const PhVector3f &gear) {
   if (_impl->forceGear == gear)
@@ -201,7 +196,7 @@ void PhActuatorComponent3d::setForceGear(const PhVector3f &gear) {
   notifyPropertyChanged("forceGear");
 }
 
-PhVector3f PhActuatorComponent3d::getTorqueGear() const {
+PhVector3f PhActuatorComponent3d::torqueGear() const {
   return _impl->torqueGear;
 }
 
@@ -212,7 +207,7 @@ void PhActuatorComponent3d::setTorqueGear(const PhVector3f &gear) {
   notifyPropertyChanged("torqueGear");
 }
 
-PhRef<PhPhysicsSettingsResource> PhActuatorComponent3d::getSettings() const {
+PhRef<PhPhysicsSettingsResource> PhActuatorComponent3d::settings() const {
   return _impl->settings;
 }
 
@@ -224,7 +219,7 @@ void PhActuatorComponent3d::setSettings(
   notifyPropertyChanged("settings");
 }
 
-float PhActuatorComponent3d::getControlMin() const { return _impl->controlMin; }
+float PhActuatorComponent3d::controlMin() const { return _impl->controlMin; }
 
 void PhActuatorComponent3d::setControlMin(float value) {
   if (_impl->controlMin == value)
@@ -233,7 +228,7 @@ void PhActuatorComponent3d::setControlMin(float value) {
   notifyPropertyChanged("controlMin");
 }
 
-float PhActuatorComponent3d::getControlMax() const { return _impl->controlMax; }
+float PhActuatorComponent3d::controlMax() const { return _impl->controlMax; }
 
 void PhActuatorComponent3d::setControlMax(float value) {
   if (_impl->controlMax == value)
@@ -242,7 +237,7 @@ void PhActuatorComponent3d::setControlMax(float value) {
   notifyPropertyChanged("controlMax");
 }
 
-float PhActuatorComponent3d::getControl() const { return _impl->control; }
+float PhActuatorComponent3d::control() const { return _impl->control; }
 
 void PhActuatorComponent3d::setControl(float value) {
   if (_impl->control == value)
@@ -251,7 +246,7 @@ void PhActuatorComponent3d::setControl(float value) {
   notifyPropertyChanged("control");
 }
 
-PhRef<PhTendonComponent3d> PhActuatorComponent3d::getTargetTendon() const {
+PhRef<PhTendonComponent3d> PhActuatorComponent3d::targetTendon() const {
   return _impl->targetTendon;
 }
 
@@ -269,7 +264,7 @@ void PhActuatorComponent3d::setTargetTendon(PhRef<PhTendonComponent3d> tendon) {
   notifyPropertyChanged("targetTendon");
 }
 
-const PhPhysicsSliderCrankDesc &PhActuatorComponent3d::getSliderCrank() const {
+const PhPhysicsSliderCrankDesc &PhActuatorComponent3d::sliderCrank() const {
   return _impl->sliderCrank;
 }
 
@@ -290,12 +285,12 @@ namespace {
 PhNode3d *actuatorBodyNode(const std::string &id) {
   if (auto *object = PhObjectRegistry::resolve(id))
     if (auto *body = dynamic_cast<PhRigidBodyComponent3d *>(object))
-      return body->getNode();
+      return body->node();
   return nullptr;
 }
 
 PhVector3f worldPoint(PhNode3d &node, const PhVector3f &local) {
-  const PhVector4f point(node.getWorldMatrix() *
+  const PhVector4f point(node.worldMatrix() *
                          PhVector4f(local.x(), local.y(), local.z(), 1.0f));
   return {point.x(), point.y(), point.z()};
 }
@@ -312,7 +307,7 @@ void PhActuatorComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   const PhVector3f slider =
       worldPoint(*sliderNode, transmission.sliderLocalAnchor);
   const PhQuaternionf sliderRotation =
-      PhTransformf(sliderNode->getWorldMatrix()).rotation();
+      PhTransformf(sliderNode->worldMatrix()).rotation();
   const PhVector3f axis =
       (sliderRotation * transmission.sliderLocalAxis).normalized();
   const auto state =
@@ -341,47 +336,47 @@ PH_REGISTRATION {
       // Inert on a backend without it; the panel says so rather than letting it
       // look configured.
       .type_meta(PhMeta::RequiresFeature, "Actuators")
-      .property("targetJoint", &PhActuatorComponent3d::getTargetJoint,
+      .property("targetJoint", &PhActuatorComponent3d::targetJoint,
                 &PhActuatorComponent3d::setTargetJoint)
-      .property("targetTendon", &PhActuatorComponent3d::getTargetTendon,
+      .property("targetTendon", &PhActuatorComponent3d::targetTendon,
                 &PhActuatorComponent3d::setTargetTendon)
-      .property("targetBody", &PhActuatorComponent3d::getTargetBody,
+      .property("targetBody", &PhActuatorComponent3d::targetBody,
                 &PhActuatorComponent3d::setTargetBody)
-      .property("targetDeformable", &PhActuatorComponent3d::getTargetDeformable,
+      .property("targetDeformable", &PhActuatorComponent3d::targetDeformable,
                 &PhActuatorComponent3d::setTargetDeformable)
-      .property("twistEdge", &PhActuatorComponent3d::getTwistEdge,
+      .property("twistEdge", &PhActuatorComponent3d::twistEdge,
                 &PhActuatorComponent3d::setTwistEdge)
-      .property("sliderCrank", &PhActuatorComponent3d::getSliderCrank,
+      .property("sliderCrank", &PhActuatorComponent3d::sliderCrank,
                 &PhActuatorComponent3d::setSliderCrank)
-      .property("actuatorType", &PhActuatorComponent3d::getActuatorType,
+      .property("actuatorType", &PhActuatorComponent3d::actuatorType,
                 &PhActuatorComponent3d::setActuatorType)
-      .property("gear", &PhActuatorComponent3d::getGear,
+      .property("gear", &PhActuatorComponent3d::gear,
                 &PhActuatorComponent3d::setGear)
-      .property("gain", &PhActuatorComponent3d::getGain,
+      .property("gain", &PhActuatorComponent3d::gain,
                 &PhActuatorComponent3d::setGain)
-      .property("damping", &PhActuatorComponent3d::getDamping,
+      .property("damping", &PhActuatorComponent3d::damping,
                 &PhActuatorComponent3d::setDamping)
-      .property("bias", &PhActuatorComponent3d::getBias,
+      .property("bias", &PhActuatorComponent3d::bias,
                 &PhActuatorComponent3d::setBias)
-      .property("muscle", &PhActuatorComponent3d::getMuscle,
+      .property("muscle", &PhActuatorComponent3d::muscle,
                 &PhActuatorComponent3d::setMuscle)
-      .property("controlMin", &PhActuatorComponent3d::getControlMin,
+      .property("controlMin", &PhActuatorComponent3d::controlMin,
                 &PhActuatorComponent3d::setControlMin)
-      .property("controlMax", &PhActuatorComponent3d::getControlMax,
+      .property("controlMax", &PhActuatorComponent3d::controlMax,
                 &PhActuatorComponent3d::setControlMax)
-      .property("forceMin", &PhActuatorComponent3d::getForceMin,
+      .property("forceMin", &PhActuatorComponent3d::forceMin,
                 &PhActuatorComponent3d::setForceMin)
-      .property("forceMax", &PhActuatorComponent3d::getForceMax,
+      .property("forceMax", &PhActuatorComponent3d::forceMax,
                 &PhActuatorComponent3d::setForceMax)
-      .property("noLoadSpeed", &PhActuatorComponent3d::getNoLoadSpeed,
+      .property("noLoadSpeed", &PhActuatorComponent3d::noLoadSpeed,
                 &PhActuatorComponent3d::setNoLoadSpeed)
-      .property("forceGear", &PhActuatorComponent3d::getForceGear,
+      .property("forceGear", &PhActuatorComponent3d::forceGear,
                 &PhActuatorComponent3d::setForceGear)
-      .property("torqueGear", &PhActuatorComponent3d::getTorqueGear,
+      .property("torqueGear", &PhActuatorComponent3d::torqueGear,
                 &PhActuatorComponent3d::setTorqueGear)
-      .property("settings", &PhActuatorComponent3d::getSettings,
+      .property("settings", &PhActuatorComponent3d::settings,
                 &PhActuatorComponent3d::setSettings)
       .meta(PhMeta::NoClaim, true)
-      .property("control", &PhActuatorComponent3d::getControl,
+      .property("control", &PhActuatorComponent3d::control,
                 &PhActuatorComponent3d::setControl);
 }

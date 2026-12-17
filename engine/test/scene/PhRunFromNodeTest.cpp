@@ -116,8 +116,7 @@ std::string outputOf(const PhGraphRunInfo &run, const char *name) {
 
 const PhGraphRunStep *stepOf(const std::vector<PhGraphRunStep> &steps,
                              const PhGraphNode *node) {
-  const auto it =
-      std::ranges::find(steps, node->getId(), &PhGraphRunStep::nodeId);
+  const auto it = std::ranges::find(steps, node->id(), &PhGraphRunStep::nodeId);
   return it != steps.end() ? &*it : nullptr;
 }
 
@@ -139,7 +138,7 @@ TEST_F(PhRunFromNodeTest, TheOthersGiveWhatTheyGave) {
   graph.suffix->setSuffix("-y");
   const auto again =
       waitFor(runServer(), runServer().rerunGraph(scene.graph(), first.id,
-                                                  graph.suffix->getId()));
+                                                  graph.suffix->id()));
   ASSERT_EQ(again.state, PhGraphRunState::Succeeded) << again.error;
   EXPECT_EQ(outputOf(again, "result"), "Ada!-y");
   // What a node worked out from what the costly one gave is there too.
@@ -160,7 +159,7 @@ TEST_F(PhRunFromNodeTest, TheOthersGiveWhatTheyGave) {
   // From a run that was itself run from a node, and from the start.
   const auto fromCostly =
       waitFor(runServer(), runServer().rerunGraph(scene.graph(), again.id,
-                                                  graph.costly->getId()));
+                                                  graph.costly->id()));
   EXPECT_EQ(outputOf(fromCostly, "result"), "Ada!-y") << fromCostly.error;
   EXPECT_EQ(PhCostlyNode::times, 2);
   const auto whole =
@@ -182,7 +181,7 @@ TEST_F(PhRunFromNodeTest, LongValuesAreKeptWhole) {
   ASSERT_EQ(first.state, PhGraphRunState::Succeeded) << first.error;
   const auto again =
       waitFor(runServer(), runServer().rerunGraph(scene.graph(), first.id,
-                                                  graph.suffix->getId()));
+                                                  graph.suffix->id()));
   EXPECT_EQ(outputOf(again, "result"), name + "!-x") << again.error;
 }
 
@@ -202,16 +201,15 @@ TEST_F(PhRunFromNodeTest, SaysWhyNot) {
     EXPECT_EQ(run.state, PhGraphRunState::Failed);
     return run.error;
   };
-  EXPECT_NE(why(scene, "nothing", graph.suffix->getId()).find("no such run"),
+  EXPECT_NE(why(scene, "nothing", graph.suffix->id()).find("no such run"),
             std::string::npos);
   EXPECT_NE(why(scene, first.id, "nothing").find("no such node"),
             std::string::npos);
-  EXPECT_NE(
-      why(scene, first.id, graph.format->getId()).find("has no exec input"),
-      std::string::npos);
+  EXPECT_NE(why(scene, first.id, graph.format->id()).find("has no exec input"),
+            std::string::npos);
   PhGraphScene other;
   makeGraph(other);
-  EXPECT_NE(why(other, first.id, graph.suffix->getId()).find("another graph"),
+  EXPECT_NE(why(other, first.id, graph.suffix->id()).find("another graph"),
             std::string::npos);
 }
 
@@ -229,7 +227,7 @@ TEST_F(PhRunFromNodeTest, ByTheGraphsFile) {
 
   graph.suffix->setSuffix("-z");
   save("costly", scene);
-  const std::string again = runServer().rerun(id, graph.suffix->getId());
+  const std::string again = runServer().rerun(id, graph.suffix->id());
   ASSERT_TRUE(eventually([&] { return runServer().getRun(again).isOver(); }));
   const auto run = runServer().getRun(again);
   EXPECT_EQ(outputOf(run, "result"), "Bo!-z") << run.error;

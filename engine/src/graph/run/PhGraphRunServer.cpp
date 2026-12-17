@@ -183,7 +183,7 @@ struct PhGraphRunServer::Impl {
       return entry->definition;
     }
     entry->wanted = true;
-    PhEngine::getInstance().wake();
+    PhEngine::instance().wake();
     changed.wait(lock, stop,
                  [&] { return stopping.stop_requested() || !entry->wanted; });
     return entry->wanted ? nullptr : entry->definition;
@@ -448,7 +448,7 @@ PhDiagnostic replaceWithNew(PhGraphNode &node, const std::string &assetPath,
   if (asset.empty())
     return PhDiagnostic::error("could not write " + assetPath);
   phRunWhereOwned(&node, [&] {
-    PhEngine::getInstance().getSubsystem<PhCommandServer>().execute(
+    PhEngine::instance().getSubsystem<PhCommandServer>().execute(
         std::make_unique<PhReplaceWithGraphCommand>(&node, asset));
   });
   return PhDiagnostic::ok(assetPath);
@@ -459,7 +459,7 @@ PhDiagnostic replaceWithNew(PhGraphNode &node, const std::string &assetPath,
 bool PhGraphRunServer::initialize() {
   _impl->engineThread = std::this_thread::get_id();
   _impl->stopping = std::stop_source();
-  if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
+  if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
     _impl->moved = assets->changed().connect(
         [this](const PhAssetsChangedEvent &) { _impl->assetsMoved = true; });
   _impl->claims.readAssets();
@@ -467,7 +467,7 @@ bool PhGraphRunServer::initialize() {
 }
 
 void PhGraphRunServer::finalize() {
-  if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
+  if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
     assets->changed().disconnect(_impl->moved);
   _impl->moved = 0;
   clear();
@@ -528,13 +528,13 @@ PhGraphRunServer::startGraph(const PhGraph &graph, const PhGraphNode &trigger,
                              std::shared_ptr<PhGraphRunHandoff> handoff) {
   auto run = std::make_shared<Impl::Run>();
   auto definition = std::make_shared<PhGraphDefinition>(
-      phReadGraph(PhGraphArchive::saveGraph(graph), graph.getName()));
+      phReadGraph(PhGraphArchive::saveGraph(graph), graph.name()));
   if (definition->error.empty())
     definition->error = phWhyNotRun(graph.rootContainer());
   run->definition = std::move(definition);
-  run->trigger = trigger.getId();
+  run->trigger = trigger.id();
   run->handoff = std::move(handoff);
-  run->info.graph = graph.getName();
+  run->info.graph = graph.name();
   run->info.input = event;
   return _impl->enqueue(std::move(run));
 }
@@ -543,7 +543,7 @@ std::string PhGraphRunServer::rerunGraph(const PhGraph &graph,
                                          const std::string &runId,
                                          const std::string &nodeId) {
   auto definition = std::make_shared<PhGraphDefinition>(
-      phReadGraph(PhGraphArchive::saveGraph(graph), graph.getName()));
+      phReadGraph(PhGraphArchive::saveGraph(graph), graph.name()));
   // A Graph's model, open: run as the Graph is.
   definition->isGraph = graph.isModel();
   if (definition->error.empty() && !definition->isGraph)
@@ -564,9 +564,9 @@ bool PhGraphRunServer::stop(const std::string &runId) {
   return false;
 }
 
-std::vector<PhVariant> PhGraphRunServer::getGraphs() const {
+std::vector<PhVariant> PhGraphRunServer::graphs() const {
   std::vector<PhVariant> graphs;
-  const auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  const auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     return graphs;
   for (const auto &path : assets->assetPathsOfType("GraphResource")) {
@@ -612,7 +612,7 @@ PhGraphRunServer::getRuns(const std::string &graph) const {
 std::vector<PhVariant>
 PhGraphRunServer::getInstances(const std::string &graph) const {
   std::string assetId = graph;
-  if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
+  if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
     if (const PhAsset *asset = assets->getByPath(graph))
       assetId = asset->id;
   std::vector<PhVariant> found;
@@ -645,15 +645,14 @@ PhGraphRunServer::getInstanceValues(const std::string &instance) const {
       auto named = std::make_shared<std::map<std::string, PhVariant>>();
       for (const auto *pin : pins)
         if (pin->isData())
-          (*named)[pin->getName()] = pin->value();
+          (*named)[pin->name()] = pin->value();
       return PhVariant(std::move(named));
     };
-    for (auto *inside : std::as_const(*graph).container().getNodes())
-      if (const std::string model = graph->modelIdOf(inside->getId());
+    for (auto *inside : std::as_const(*graph).container().nodes())
+      if (const std::string model = graph->modelIdOf(inside->id());
           !model.empty())
-        (*values)[model] =
-            variantMap({{"inputs", pinsOf(inside->getInputs())},
-                        {"outputs", pinsOf(inside->getOutputs())}});
+        (*values)[model] = variantMap({{"inputs", pinsOf(inside->inputs())},
+                                       {"outputs", pinsOf(inside->outputs())}});
   });
   return there ? PhVariant(std::move(values)) : PhVariant();
 }
@@ -664,11 +663,11 @@ void PhGraphRunServer::setInstance(PhGraphPartNode &node,
                                    const std::string &where) {
   std::lock_guard lock(_impl->instancesMutex);
   if (assetId.empty()) {
-    _impl->instances.erase(node.getId());
+    _impl->instances.erase(node.id());
     return;
   }
-  _impl->instances[node.getId()] = {PhRef<PhObject>(&node), assetId, graphId,
-                                    where};
+  _impl->instances[node.id()] = {PhRef<PhObject>(&node), assetId, graphId,
+                                 where};
 }
 
 std::vector<PhGraphRunStep>
@@ -726,7 +725,7 @@ std::shared_ptr<void> PhGraphRunServer::hold(const std::string &graph) {
   std::lock_guard lock(_impl->mutex);
   auto entry = _impl->entryFor(graph);
   if (entry->wanted)
-    PhEngine::getInstance().wake();
+    PhEngine::instance().wake();
   return entry;
 }
 
@@ -740,7 +739,7 @@ PhDiagnostic PhGraphRunServer::extractGraph(PhContainerNode *group,
     why = phWhyNotEditGroup(group);
     if (why.empty() && !dynamic_cast<PhGroupNode *>(group) &&
         !dynamic_cast<PhStateMachineNode *>(group))
-      why = "\"" + group->getName() +
+      why = "\"" + group->name() +
             "\" is neither a Group nor a State Machine: group it, to make a "
             "graph of that group";
     if (why.empty())
@@ -758,7 +757,7 @@ PhDiagnostic PhGraphRunServer::duplicateGraph(PhGraphPartNode *node,
   if (definition->assetId.empty())
     return PhDiagnostic::error(definition->error);
   std::string why;
-  phRunWhereOwned(node, [&] { why = phWhyNotEditGroup(node->getParent()); });
+  phRunWhereOwned(node, [&] { why = phWhyNotEditGroup(node->parent()); });
   if (!why.empty())
     return PhDiagnostic::error(why);
   PhArchive graph = definition->archive;
@@ -828,7 +827,7 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .signal("finished", &PhGraphRunServer::finished)
       .signal("graphsChanged", &PhGraphRunServer::graphsChanged)
-      .method("getGraphs", &PhGraphRunServer::getGraphs)
+      .method("graphs", &PhGraphRunServer::graphs)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The project's Graphs: what each is for and what it takes and "

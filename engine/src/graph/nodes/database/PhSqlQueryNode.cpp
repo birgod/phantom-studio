@@ -83,8 +83,8 @@ void PhSqlQueryNode::setSql(const std::string &sql) {
   _impl->sql = sql;
   // A parameter that stays keeps its port, and what it is wired to.
   const auto wanted = phSqlParamNames(sql);
-  for (auto *port : getInputs()) {
-    const std::string &name = port->getName();
+  for (auto *port : inputs()) {
+    const std::string &name = port->name();
     const bool fixed = std::find(kFixedInputs.begin(), kFixedInputs.end(),
                                  name) != kFixedInputs.end();
     if (!fixed && port->drivesProperty().empty() &&

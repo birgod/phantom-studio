@@ -47,7 +47,7 @@ struct SubsystemToolFixture {
   std::string path = "scenes/subsystems.scene";
 
   SubsystemToolFixture() {
-    auto &engine = PhEngine::getInstance();
+    auto &engine = PhEngine::instance();
     if (!engine.findSubsystem<PhSceneServer>())
       engine.registerSubsystem(std::make_unique<PhSceneServer>());
     if (!engine.findSubsystem<PhCommandServer>())
@@ -86,7 +86,7 @@ PH_REGISTRATION {
 TEST(PhSubsystemTool, ListsTheOpenScenesThroughTheSceneServer) {
   SubsystemToolFixture f;
 
-  const Json scenes = f.call("getSceneInfos");
+  const Json scenes = f.call("sceneInfos");
   ASSERT_TRUE(scenes.isArray()) << scenes.toJson();
   const std::string id = f.scenes->getSceneId(f.path);
   const Json *found = nullptr;
@@ -114,14 +114,14 @@ TEST(PhSubsystemTool, ReachesMembersOfASecondBase) {
 
 TEST(PhSubsystemTool, UndoesThroughTheCommandServer) {
   SubsystemToolFixture f;
-  const std::string rootId = f.scene->getRootNode()->getId();
+  const std::string rootId = f.scene->rootNode()->id();
 
   f.catalog.call(
       "command_execute",
       Json::object({{"type", "CreateNodeCommand"},
                     {"kwargs", Json::object({{"parent", rootId},
                                              {"name", "Temporary"}})}}));
-  ASSERT_EQ(f.scene->getRootNode()->getChildren().size(), 1u);
+  ASSERT_EQ(f.scene->rootNode()->children().size(), 1u);
 
   const Json description = f.catalog.call(
       "object_describe", Json::object({{"subsystem", "CommandServer"}}));
@@ -132,7 +132,7 @@ TEST(PhSubsystemTool, UndoesThroughTheCommandServer) {
 
   f.catalog.call("object_call", Json::object({{"subsystem", "CommandServer"},
                                               {"method", "undo"}}));
-  EXPECT_TRUE(f.scene->getRootNode()->getChildren().empty());
+  EXPECT_TRUE(f.scene->rootNode()->children().empty());
 }
 
 TEST(PhSubsystemTool, AnUnknownSubsystemSaysWhatIsRunning) {
@@ -156,18 +156,18 @@ TEST(PhSubsystemTool, ReadsAMeshsGeometryAsProperties) {
 
   const Json bounds = f.catalog.call(
       "object_get",
-      Json::object({{"object", box->getId()}, {"property", "bounds"}}));
+      Json::object({{"object", box->id()}, {"property", "bounds"}}));
   EXPECT_FLOAT_EQ(bounds["size"]["x"].as<float>(), 2.0f) << bounds.toJson();
   EXPECT_FLOAT_EQ(bounds["size"]["y"].as<float>(), 4.0f);
   EXPECT_FLOAT_EQ(bounds["size"]["z"].as<float>(), 6.0f);
   EXPECT_FLOAT_EQ(bounds["center"]["y"].as<float>(), 0.0f);
 
   EXPECT_EQ(
-      f.catalog.call("object_get", Json::object({{"object", box->getId()},
+      f.catalog.call("object_get", Json::object({{"object", box->id()},
                                                  {"property", "topology"}})),
       "Triangles");
   EXPECT_EQ(f.catalog.call("object_get",
-                           Json::object({{"object", box->getId()},
+                           Json::object({{"object", box->id()},
                                          {"property", "primitiveCount"}})),
             12);
 }
@@ -183,48 +183,47 @@ TEST(PhSubsystemTool, AnAssetSetFromOutsideIsOneEditToUndo) {
   f.catalog.call(
       "object_set",
       Json::object(
-          {{"object", box->getId()},
+          {{"object", box->id()},
            {"property", "size"},
            {"value", Json::object({{"x", 2.0}, {"y", 3.0}, {"z", 4.0}})}}));
-  EXPECT_EQ(box->getSize(), PhVector3f(2.0f, 3.0f, 4.0f));
+  EXPECT_EQ(box->size(), PhVector3f(2.0f, 3.0f, 4.0f));
   f.catalog.call(
       "object_set_many",
       Json::object(
-          {{"object", box->getId()},
+          {{"object", box->id()},
            {"values", Json::object({{"size", Json::object({{"x", 5.0}})},
                                     {"name", "Boxy"}})}}));
-  EXPECT_EQ(box->getSize(), PhVector3f(5.0f, 3.0f, 4.0f));
-  EXPECT_EQ(box->getName(), "Boxy");
+  EXPECT_EQ(box->size(), PhVector3f(5.0f, 3.0f, 4.0f));
+  EXPECT_EQ(box->name(), "Boxy");
 
   f.commands->undo(); // both of the second call
-  EXPECT_EQ(box->getSize(), PhVector3f(2.0f, 3.0f, 4.0f));
-  EXPECT_NE(box->getName(), "Boxy");
+  EXPECT_EQ(box->size(), PhVector3f(2.0f, 3.0f, 4.0f));
+  EXPECT_NE(box->name(), "Boxy");
   f.commands->undo();
-  EXPECT_EQ(box->getSize(), PhVector3f(1.0f, 1.0f, 1.0f));
+  EXPECT_EQ(box->size(), PhVector3f(1.0f, 1.0f, 1.0f));
 }
 
 TEST(PhSubsystemTool, NeverLetsASecretOut) {
   SubsystemToolFixture f;
   auto vault = std::make_shared<PhToolTestVault>();
 
-  EXPECT_EQ(
-      f.catalog.call("object_get", Json::object({{"object", vault->getId()},
-                                                 {"property", "token"}})),
-      "<set>");
+  EXPECT_EQ(f.catalog.call("object_get", Json::object({{"object", vault->id()},
+                                                       {"property", "token"}})),
+            "<set>");
   const Json all = f.catalog.call("object_get_many",
-                                  Json::object({{"object", vault->getId()}}));
+                                  Json::object({{"object", vault->id()}}));
   EXPECT_EQ(all.toJson().find("sk-live"), std::string::npos) << all.toJson();
   EXPECT_EQ(all["mode"], "Loud");
 
   EXPECT_THROW(
-      f.catalog.call("object_set", Json::object({{"object", vault->getId()},
+      f.catalog.call("object_set", Json::object({{"object", vault->id()},
                                                  {"property", "token"},
                                                  {"value", "sk-attacker"}})),
       std::runtime_error);
   EXPECT_EQ(vault->token, "sk-live");
 
   const Json description = f.catalog.call(
-      "object_describe", Json::object({{"object", vault->getId()}}));
+      "object_describe", Json::object({{"object", vault->id()}}));
   EXPECT_EQ(description.toJson().find("sk-live"), std::string::npos);
 }
 
@@ -251,7 +250,7 @@ TEST(PhSubsystemTool, KeepsTheEnginesOwnMethodsToItself) {
   for (const auto &method : description["methods"].elements()) {
     const std::string name = method.value("name", std::string());
     listsInternal |= name == "initialize" || name == "unregisterScene";
-    listsPublic |= name == "getSceneInfos";
+    listsPublic |= name == "sceneInfos";
   }
   EXPECT_FALSE(listsInternal) << description.toJson();
   EXPECT_TRUE(listsPublic) << description.toJson();
@@ -265,7 +264,7 @@ TEST(PhSubsystemTool, KeepsTheEnginesOwnMethodsToItself) {
 // read from the snapshot, not the live scene.
 TEST(PhSubsystemTool, ReadsASceneTreeWithItsGraphPorts) {
   SubsystemToolFixture f;
-  const std::string rootId = f.scene->getRootNode()->getId();
+  const std::string rootId = f.scene->rootNode()->id();
   f.catalog.call(
       "command_execute",
       Json::object({{"type", "CreateNodeCommand"},
@@ -368,7 +367,7 @@ TEST(PhSubsystemTool, ProjectsAMeshWithItsMapping) {
       PhPrimitiveMesh3d::makeBoxGeometry(2.0f, 1.0f, 4.0f));
   const auto project = [&](Json kwargs) {
     return f.catalog.call("object_call",
-                          Json::object({{"object", resource->getId()},
+                          Json::object({{"object", resource->id()},
                                         {"method", "project"},
                                         {"kwargs", std::move(kwargs)}}));
   };
@@ -419,10 +418,10 @@ TEST(PhSubsystemTool, ACallThatOnlyReadsNeedsNoApproval) {
       Json::object({{"subsystem", "NoSuchServer"}, {"method", "capture"}})));
 
   auto resource = std::make_shared<PhMesh3dResource>();
-  EXPECT_TRUE(reads(
-      Json::object({{"object", resource->getId()}, {"method", "project"}})));
+  EXPECT_TRUE(
+      reads(Json::object({{"object", resource->id()}, {"method", "project"}})));
   EXPECT_FALSE(reads(Json::object(
-      {{"object", resource->getId()}, {"method", "prepareGpuResources"}})));
+      {{"object", resource->id()}, {"method", "prepareGpuResources"}})));
 }
 
 // The engine itself is named as a service is, and answers what only it knows:
@@ -433,7 +432,7 @@ TEST(PhSubsystemTool, TheEngineIsNamedAsItsServicesAre) {
 
   const Json config = f.catalog.call(
       "object_call",
-      Json::object({{"subsystem", "Engine"}, {"method", "getConfig"}}));
+      Json::object({{"subsystem", "Engine"}, {"method", "config"}}));
   ASSERT_TRUE(config.isObject()) << config.toJson();
   EXPECT_TRUE(config.has("gpu")) << config.toJson();
   EXPECT_TRUE(config.has("display")) << config.toJson();
@@ -441,8 +440,8 @@ TEST(PhSubsystemTool, TheEngineIsNamedAsItsServicesAre) {
   // Null while no project is open; its name and folders once one is.
   const Json project = f.catalog.call(
       "object_call",
-      Json::object({{"subsystem", "Engine"}, {"method", "getProject"}}));
-  if (PhEngine::getInstance().getProject())
+      Json::object({{"subsystem", "Engine"}, {"method", "project"}}));
+  if (PhEngine::instance().project())
     EXPECT_TRUE(project.has("name")) << project.toJson();
   else
     EXPECT_TRUE(project.isNull()) << project.toJson();
@@ -455,7 +454,7 @@ TEST(PhSubsystemTool, TheEngineIsNamedAsItsServicesAre) {
       "object_describe", Json::object({{"subsystem", "Engine"}}));
   EXPECT_EQ(description.toJson().find("\"finalize\""), std::string::npos)
       << description.toJson();
-  EXPECT_NE(description.toJson().find("\"getConfig\""), std::string::npos)
+  EXPECT_NE(description.toJson().find("\"config\""), std::string::npos)
       << description.toJson();
 }
 

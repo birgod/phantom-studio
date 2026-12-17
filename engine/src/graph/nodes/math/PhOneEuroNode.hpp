@@ -17,9 +17,9 @@ public:
   PhOneEuroNode();
   ~PhOneEuroNode() override;
 
-  float getMinCutoff() const;
+  float minCutoff() const;
   void setMinCutoff(float hertz);
-  float getBeta() const;
+  float beta() const;
   void setBeta(float beta);
 
   void onStart() override;

@@ -29,11 +29,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -53,7 +53,7 @@ template <typename Content> struct LayerFixture {
 
   LayerFixture() {
     auto *canvasLayer =
-        scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+        scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
     canvasLayer->setSize(
         {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
     auto canvasComp = std::make_shared<PhCanvasLayerComponent>();
@@ -79,10 +79,10 @@ template <typename Content> struct LayerFixture {
     auto texture = canvas->renderToTexture(w, h);
     if (!texture || w <= 0 || h <= 0)
       return false;
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
       return false;
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     if (!cb || !cb->isValid())
       return false;
     out.resize(w, h, PhImage::Format::RGBA8);
@@ -221,11 +221,11 @@ TEST_F(PhProceduralLayerRender, NoiseMovesOnlyWhenItHasASpeed) {
 TEST_F(PhProceduralLayerRender, NoiseParametersStayInRange) {
   PhNoiseLayerComponent noise;
   noise.setScale(0.0f);
-  EXPECT_GT(noise.getScale(), 0.0f) << "a zero cell divides by zero";
+  EXPECT_GT(noise.scale(), 0.0f) << "a zero cell divides by zero";
   noise.setOctaves(0);
-  EXPECT_EQ(noise.getOctaves(), 1);
+  EXPECT_EQ(noise.octaves(), 1);
   noise.setOctaves(100);
-  EXPECT_EQ(noise.getOctaves(), 8);
+  EXPECT_EQ(noise.octaves(), 8);
   noise.setRoughness(2.0f);
-  EXPECT_FLOAT_EQ(noise.getRoughness(), 1.0f);
+  EXPECT_FLOAT_EQ(noise.roughness(), 1.0f);
 }

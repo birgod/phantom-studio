@@ -58,8 +58,8 @@ bool PhGpuDevice::initialize(bool enableValidation) {
   _impl->held =
       std::shared_ptr<SDL_GPUDevice>(_impl->device, SDL_DestroyGPUDevice);
   _impl->initialized = true;
-  PH_LOG_INFO("GPU backend initialized: {} on {}", getDriverName(),
-              getDeviceName());
+  PH_LOG_INFO("GPU backend initialized: {} on {}", this->driverName(),
+              deviceName());
   return true;
 }
 
@@ -78,7 +78,7 @@ void PhGpuDevice::finalize() {
 
 bool PhGpuDevice::isInitialized() const { return _impl->initialized; }
 
-std::string PhGpuDevice::getDeviceName() const {
+std::string PhGpuDevice::deviceName() const {
   if (!_impl->device)
     return "";
   return SDL_GetStringProperty(SDL_GetGPUDeviceProperties(_impl->device),
@@ -89,7 +89,7 @@ PhGpuAdapterId PhGpuDevice::adapterId() const {
   return phGpuAdapterIdOf(_impl->device);
 }
 
-std::string PhGpuDevice::getDriverName() const {
+std::string PhGpuDevice::driverName() const {
   if (!_impl->device)
     return "";
   const char *driver = SDL_GetGPUDeviceDriver(_impl->device);
@@ -268,6 +268,6 @@ PH_REGISTRATION {
       .method("initialize", &PhGpuDevice::initialize)
       .method("finalize", &PhGpuDevice::finalize)
       .method("isInitialized", &PhGpuDevice::isInitialized)
-      .method("getDeviceName", &PhGpuDevice::getDeviceName)
-      .method("getDriverName", &PhGpuDevice::getDriverName);
+      .method("deviceName", &PhGpuDevice::deviceName)
+      .method("driverName", &PhGpuDevice::driverName);
 }

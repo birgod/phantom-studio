@@ -77,7 +77,7 @@ bool PhVectorShapeEditLayerComponent::hasSelection() const {
 
 std::vector<PhVector2f> PhVectorShapeEditLayerComponent::controlPoints() const {
   auto *comp = maskComponent();
-  return comp ? comp->vectorShape().getPoints() : std::vector<PhVector2f>{};
+  return comp ? comp->vectorShape().points() : std::vector<PhVector2f>{};
 }
 PhCursorShape PhVectorShapeEditLayerComponent::desiredCursor() const {
   return (_impl->hotIndex >= 0 || _impl->dragging || _impl->hoverInside)
@@ -92,7 +92,7 @@ void PhVectorShapeEditLayerComponent::onStop() {
 
 PhVectorShapeLayerComponent *
 PhVectorShapeEditLayerComponent::maskComponent() const {
-  auto *node = getLayer();
+  auto *node = layer();
   return node ? node->getComponent<PhVectorShapeLayerComponent>() : nullptr;
 }
 
@@ -101,7 +101,7 @@ int PhVectorShapeEditLayerComponent::hitEdge(const PhVector2f &vp,
   auto *comp = maskComponent();
   if (!comp)
     return -1;
-  const std::vector<PhVector2f> pts = comp->vectorShape().getPoints();
+  const std::vector<PhVector2f> pts = comp->vectorShape().points();
   const size_t n = pts.size();
   if (n < 2)
     return -1;
@@ -152,12 +152,12 @@ void PhVectorShapeEditLayerComponent::commitMask(const PhVectorShape2d &before,
   auto *comp = maskComponent();
   if (!comp)
     return;
-  auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+  auto *cs = PhEngine::instance().findSubsystem<PhCommandServer>();
   auto wrap = [](const PhVectorShape2d &m) {
     return PhVariant(std::make_shared<PhVectorShape2d>(m));
   };
   const PhVariant oldV = wrap(before);
-  const PhVariant newV = wrap(comp->getVectorShape());
+  const PhVariant newV = wrap(comp->vectorShape());
   if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
     cs->execute(std::make_unique<PhSetPropertyCommand>(comp, "vectorShape",
                                                        oldV, newV, mergeKey));
@@ -180,7 +180,7 @@ bool PhVectorShapeEditLayerComponent::onMouseButton(
       PhVector2f localPt;
       const int insertAt = hitEdge({e.x, e.y}, localPt);
       if (insertAt >= 0) {
-        const PhVectorShape2d before = comp->getVectorShape();
+        const PhVectorShape2d before = comp->vectorShape();
         PhVectorShape2d m = before;
         m.insertPoint(insertAt, localPt);
         comp->setVectorShape(m);
@@ -191,7 +191,7 @@ bool PhVectorShapeEditLayerComponent::onMouseButton(
         _impl->dragMoved = true; // new point follows the cursor immediately
         _impl->pressCollapseIndex = -1;
         _impl->pressViewport = {e.x, e.y};
-        _impl->dragStartMask = comp->getVectorShape();
+        _impl->dragStartMask = comp->vectorShape();
         _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
         _impl->dragStartPoints = {comp->vectorShape().point(insertAt)};
         return true;
@@ -207,9 +207,9 @@ bool PhVectorShapeEditLayerComponent::onMouseButton(
         _impl->dragMoved = false;
         _impl->pressCollapseIndex = -1;
         _impl->pressViewport = {e.x, e.y};
-        _impl->dragStartMask = comp->getVectorShape();
+        _impl->dragStartMask = comp->vectorShape();
         _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
-        _impl->dragStartPoints = comp->vectorShape().getPoints();
+        _impl->dragStartPoints = comp->vectorShape().points();
         return true;
       }
       if (!ctrl)
@@ -240,10 +240,10 @@ bool PhVectorShapeEditLayerComponent::onMouseButton(
     // a multi-selection member waits so a plain click can collapse to it.
     _impl->dragMoved = _impl->pressCollapseIndex < 0;
     _impl->pressViewport = {e.x, e.y};
-    _impl->dragStartMask = comp->getVectorShape();
+    _impl->dragStartMask = comp->vectorShape();
     _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
     _impl->dragStartPoints.clear();
-    const auto pts = comp->vectorShape().getPoints();
+    const auto pts = comp->vectorShape().points();
     for (int idx : _impl->selection)
       _impl->dragStartPoints.push_back(pts[idx]);
     return true;
@@ -311,7 +311,7 @@ void PhVectorShapeEditLayerComponent::nudgeSelection(float worldDx,
   auto *comp = maskComponent();
   if (!comp || _impl->selection.empty())
     return;
-  const PhVectorShape2d before = comp->getVectorShape();
+  const PhVectorShape2d before = comp->vectorShape();
   const PhVector2f localDelta = worldVectorToLocal({worldDx, worldDy});
   PhVectorShape2d m = before;
   for (int idx : _impl->selection)
@@ -324,7 +324,7 @@ void PhVectorShapeEditLayerComponent::removeSelection() {
   auto *comp = maskComponent();
   if (!comp || _impl->selection.empty())
     return;
-  const PhVectorShape2d before = comp->getVectorShape();
+  const PhVectorShape2d before = comp->vectorShape();
   PhVectorShape2d m = before;
   std::vector<int> idx = _impl->selection;
   std::sort(idx.begin(), idx.end(), std::greater<int>());
@@ -338,19 +338,19 @@ void PhVectorShapeEditLayerComponent::removeSelection() {
 
 void PhVectorShapeEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
                                                     const PhMatrix4f &ortho) {
-  auto *node = getLayer();
+  auto *node = layer();
   auto *comp = maskComponent();
   if (!node || !comp)
     return;
-  auto *s = static_cast<PhSceneComposite *>(node->getScene());
+  auto *s = static_cast<PhSceneComposite *>(node->scene());
   if (!s)
     return;
-  const float vpW = static_cast<float>(s->getViewportWidth());
-  const float vpH = static_cast<float>(s->getViewportHeight());
+  const float vpW = static_cast<float>(s->viewportWidth());
+  const float vpH = static_cast<float>(s->viewportHeight());
   if (vpW <= 0 || vpH <= 0)
     return;
 
-  const PhMatrix4f viewProjection = ortho * node->getRenderMatrix();
+  const PhMatrix4f viewProjection = ortho * node->renderMatrix();
   _impl->lineBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
   _impl->handleBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
 
@@ -369,7 +369,7 @@ void PhVectorShapeEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
   // Control-point handles.
   auto &handles = _impl->handleBatch;
   handles.clear();
-  const std::vector<PhVector2f> ctrl = comp->vectorShape().getPoints();
+  const std::vector<PhVector2f> ctrl = comp->vectorShape().points();
   for (size_t i = 0; i < ctrl.size(); ++i) {
     const int idx = static_cast<int>(i);
     PhColor color = kHandleColor;

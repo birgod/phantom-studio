@@ -80,11 +80,11 @@ PhGpuPipeline *PhShapeRenderer2d::Impl::ensurePipeline(
   const char *blendTag = blend == PhBlendMode2d::Additive   ? "/add"
                          : blend == PhBlendMode2d::Multiply ? "/mul"
                                                             : "/over";
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return nullptr;
   const PhGpuSampleCount sampleCount =
-      requestedSamples.value_or(gs->getMsaaSampleCount());
+      requestedSamples.value_or(gs->msaaSampleCount());
   std::string key = std::string(mat.shaderKey()) + layoutTag + blendTag + "/" +
                     std::to_string(static_cast<int>(colorFormat)) + "x" +
                     std::to_string(static_cast<int>(sampleCount));
@@ -103,7 +103,7 @@ PhGpuPipeline *PhShapeRenderer2d::Impl::ensurePipeline(
     });
   }
 
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   auto shader = device->newShader();
   if (!shader->loadVertexBytecodeFromFile(mat.vertShaderPath()) ||
@@ -196,10 +196,10 @@ bool PhShapeRenderer2d::Impl::uploadShape(const PhShape2d &shape, bool flipH,
       uploadedSource == source && vertexBuffer && indexBuffer)
     return true;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   const uint32_t vbytes =
       static_cast<uint32_t>(shape.vertices.size() * sizeof(float));
@@ -257,10 +257,10 @@ bool PhShapeRenderer2d::Impl::uploadShape(const PhShape2d &shape, bool flipH,
 bool PhShapeRenderer2d::Impl::ensureWhite() {
   if (whiteTexture && whiteTexture->isValid())
     return true;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   auto tex = device->newTexture();
   tex->setType(PhGpuTextureType::Texture2D);
@@ -311,8 +311,8 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
   // cannot be drawn with it missing, so a table that is not there is a draw
   // that does not happen.
   PhTextureResource *lookup = material.lookupTexture();
-  PhGpuTexture *lookupTexture = lookup ? lookup->getGpuTexture() : nullptr;
-  PhGpuSampler *lookupSampler = lookup ? lookup->getGpuSampler() : nullptr;
+  PhGpuTexture *lookupTexture = lookup ? lookup->gpuTexture() : nullptr;
+  PhGpuSampler *lookupSampler = lookup ? lookup->gpuSampler() : nullptr;
   if (lookup && (!lookupTexture || !lookupTexture->isValid() ||
                  !lookupSampler || !lookupSampler->isValid()))
     return false;

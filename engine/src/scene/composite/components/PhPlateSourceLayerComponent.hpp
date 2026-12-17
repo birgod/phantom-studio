@@ -14,7 +14,7 @@ class PhCameraSourceLayerComponent;
 // layer broadcast AR puts under its CG.
 //
 // It shows no source of its own. The 3D scene takes a step for each frame of
-// its plate (PhScene3d::getPlate) and the picture it draws carries that frame
+// its plate (PhScene3d::plate) and the picture it draws carries that frame
 // (PhFrameStamp::plate), so this asks a Camera Source layer of the same canvas
 // what it is showing and shows the frame that came with it. So the two cannot
 // part: a CG picture that runs late brings its frame late with it, and however
@@ -40,16 +40,16 @@ public:
 
   // The Camera Source layer whose frames to show: the layer's node or its
   // component. Empty: the first in this canvas.
-  const std::string &getCameraLayer() const;
+  const std::string &cameraLayer() const;
   void setCameraLayer(const std::string &id);
-  std::string getCameraLayerOptions() const;
+  std::string cameraLayerOptions() const;
 
   // The sequence number of the frame showing, and how many of the plate's
   // frames were never shown, because no picture was drawn for them.
-  uint64_t getShownSequence() const;
-  uint64_t getSkippedFrames() const;
-  PhDiagnostic getStatus() const;
+  uint64_t shownSequence() const;
+  uint64_t skippedFrames() const;
+  PhDiagnostic status() const;
 
-  PhTextureResource *texture() const override;
+  PhTextureResource *providedTexture() const override;
   void renderOffscreen2d(PhGpuCommandBuffer &cb) override;
 };

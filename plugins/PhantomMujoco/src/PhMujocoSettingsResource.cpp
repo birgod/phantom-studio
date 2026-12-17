@@ -29,9 +29,7 @@ PhMujocoSettingsResource::PhMujocoSettingsResource()
 
 PhMujocoSettingsResource::~PhMujocoSettingsResource() = default;
 
-int PhMujocoSettingsResource::getIntegrator() const {
-  return _impl->integrator;
-}
+int PhMujocoSettingsResource::integrator() const { return _impl->integrator; }
 
 void PhMujocoSettingsResource::setIntegrator(int integrator) {
   integrator = std::clamp(integrator, 0, static_cast<int>(mjINT_DISCRETE));
@@ -41,7 +39,7 @@ void PhMujocoSettingsResource::setIntegrator(int integrator) {
   notifyPropertyChanged("integrator");
 }
 
-int PhMujocoSettingsResource::getSolver() const { return _impl->solver; }
+int PhMujocoSettingsResource::solver() const { return _impl->solver; }
 
 void PhMujocoSettingsResource::setSolver(int solver) {
   solver = std::clamp(solver, 0, static_cast<int>(mjSOL_NEWTON));
@@ -51,7 +49,7 @@ void PhMujocoSettingsResource::setSolver(int solver) {
   notifyPropertyChanged("solver");
 }
 
-int PhMujocoSettingsResource::getCone() const { return _impl->cone; }
+int PhMujocoSettingsResource::cone() const { return _impl->cone; }
 
 void PhMujocoSettingsResource::setCone(int cone) {
   cone = std::clamp(cone, 0, static_cast<int>(mjCONE_ELLIPTIC));
@@ -61,9 +59,7 @@ void PhMujocoSettingsResource::setCone(int cone) {
   notifyPropertyChanged("cone");
 }
 
-int PhMujocoSettingsResource::getFrictionMix() const {
-  return _impl->frictionMix;
-}
+int PhMujocoSettingsResource::frictionMix() const { return _impl->frictionMix; }
 
 void PhMujocoSettingsResource::setFrictionMix(int mix) {
   mix = std::clamp(mix, 0, static_cast<int>(mjFRICMIX_MIN));
@@ -73,7 +69,7 @@ void PhMujocoSettingsResource::setFrictionMix(int mix) {
   notifyPropertyChanged("frictionMix");
 }
 
-int PhMujocoSettingsResource::getSolverMix() const { return _impl->solverMix; }
+int PhMujocoSettingsResource::solverMix() const { return _impl->solverMix; }
 
 void PhMujocoSettingsResource::setSolverMix(int mix) {
   mix = std::clamp(mix, 0, static_cast<int>(mjSOLMIX_SERIES));
@@ -83,7 +79,7 @@ void PhMujocoSettingsResource::setSolverMix(int mix) {
   notifyPropertyChanged("solverMix");
 }
 
-double PhMujocoSettingsResource::getImpedanceRatio() const {
+double PhMujocoSettingsResource::impedanceRatio() const {
   return _impl->impedanceRatio;
 }
 
@@ -95,9 +91,7 @@ void PhMujocoSettingsResource::setImpedanceRatio(double ratio) {
   notifyPropertyChanged("impedanceRatio");
 }
 
-int PhMujocoSettingsResource::getIterations() const {
-  return _impl->iterations;
-}
+int PhMujocoSettingsResource::iterations() const { return _impl->iterations; }
 
 void PhMujocoSettingsResource::setIterations(int iterations) {
   iterations = std::max(1, iterations);
@@ -107,9 +101,7 @@ void PhMujocoSettingsResource::setIterations(int iterations) {
   notifyPropertyChanged("iterations");
 }
 
-double PhMujocoSettingsResource::getTolerance() const {
-  return _impl->tolerance;
-}
+double PhMujocoSettingsResource::tolerance() const { return _impl->tolerance; }
 
 void PhMujocoSettingsResource::setTolerance(double tolerance) {
   tolerance = std::max(0.0, tolerance);
@@ -119,7 +111,7 @@ void PhMujocoSettingsResource::setTolerance(double tolerance) {
   notifyPropertyChanged("tolerance");
 }
 
-double PhMujocoSettingsResource::getTimestep() const { return _impl->timestep; }
+double PhMujocoSettingsResource::timestep() const { return _impl->timestep; }
 
 void PhMujocoSettingsResource::setTimestep(double timestep) {
   timestep = std::max(1.0e-6, timestep);
@@ -129,7 +121,7 @@ void PhMujocoSettingsResource::setTimestep(double timestep) {
   notifyPropertyChanged("timestep");
 }
 
-int PhMujocoSettingsResource::getNoslipIterations() const {
+int PhMujocoSettingsResource::noslipIterations() const {
   return _impl->noslipIterations;
 }
 
@@ -141,7 +133,7 @@ void PhMujocoSettingsResource::setNoslipIterations(int iterations) {
   notifyPropertyChanged("noslipIterations");
 }
 
-int PhMujocoSettingsResource::getSdfIterations() const {
+int PhMujocoSettingsResource::sdfIterations() const {
   return _impl->sdfIterations;
 }
 
@@ -153,7 +145,7 @@ void PhMujocoSettingsResource::setSdfIterations(int iterations) {
   notifyPropertyChanged("sdfIterations");
 }
 
-int PhMujocoSettingsResource::getDisableFlags() const {
+int PhMujocoSettingsResource::disableFlags() const {
   return _impl->disableFlags;
 }
 
@@ -164,9 +156,7 @@ void PhMujocoSettingsResource::setDisableFlags(int flags) {
   notifyPropertyChanged("disableFlags");
 }
 
-int PhMujocoSettingsResource::getEnableFlags() const {
-  return _impl->enableFlags;
-}
+int PhMujocoSettingsResource::enableFlags() const { return _impl->enableFlags; }
 
 void PhMujocoSettingsResource::setEnableFlags(int flags) {
   if (_impl->enableFlags == flags)
@@ -175,7 +165,7 @@ void PhMujocoSettingsResource::setEnableFlags(int flags) {
   notifyPropertyChanged("enableFlags");
 }
 
-int PhMujocoSettingsResource::getMemoryMegabytes() const {
+int PhMujocoSettingsResource::memoryMegabytes() const {
   return _impl->memoryMegabytes;
 }
 
@@ -187,9 +177,7 @@ void PhMujocoSettingsResource::setMemoryMegabytes(int memoryMegabytes) {
   notifyPropertyChanged("memoryMegabytes");
 }
 
-int PhMujocoSettingsResource::getThreadCount() const {
-  return _impl->threadCount;
-}
+int PhMujocoSettingsResource::threadCount() const { return _impl->threadCount; }
 
 void PhMujocoSettingsResource::setThreadCount(int threadCount) {
   threadCount = std::clamp(threadCount, 0, 64);
@@ -205,36 +193,34 @@ PH_REGISTRATION {
       .type_meta("category", "Physics")
       .constructor<>()
       .base_class<PhPhysicsSettingsResource>()
-      .property("integrator", &PhMujocoSettingsResource::getIntegrator,
+      .property("integrator", &PhMujocoSettingsResource::integrator,
                 &PhMujocoSettingsResource::setIntegrator)
-      .property("solver", &PhMujocoSettingsResource::getSolver,
+      .property("solver", &PhMujocoSettingsResource::solver,
                 &PhMujocoSettingsResource::setSolver)
-      .property("cone", &PhMujocoSettingsResource::getCone,
+      .property("cone", &PhMujocoSettingsResource::cone,
                 &PhMujocoSettingsResource::setCone)
-      .property("frictionMix", &PhMujocoSettingsResource::getFrictionMix,
+      .property("frictionMix", &PhMujocoSettingsResource::frictionMix,
                 &PhMujocoSettingsResource::setFrictionMix)
-      .property("solverMix", &PhMujocoSettingsResource::getSolverMix,
+      .property("solverMix", &PhMujocoSettingsResource::solverMix,
                 &PhMujocoSettingsResource::setSolverMix)
-      .property("impedanceRatio", &PhMujocoSettingsResource::getImpedanceRatio,
+      .property("impedanceRatio", &PhMujocoSettingsResource::impedanceRatio,
                 &PhMujocoSettingsResource::setImpedanceRatio)
-      .property("iterations", &PhMujocoSettingsResource::getIterations,
+      .property("iterations", &PhMujocoSettingsResource::iterations,
                 &PhMujocoSettingsResource::setIterations)
-      .property("tolerance", &PhMujocoSettingsResource::getTolerance,
+      .property("tolerance", &PhMujocoSettingsResource::tolerance,
                 &PhMujocoSettingsResource::setTolerance)
-      .property("timestep", &PhMujocoSettingsResource::getTimestep,
+      .property("timestep", &PhMujocoSettingsResource::timestep,
                 &PhMujocoSettingsResource::setTimestep)
-      .property("noslipIterations",
-                &PhMujocoSettingsResource::getNoslipIterations,
+      .property("noslipIterations", &PhMujocoSettingsResource::noslipIterations,
                 &PhMujocoSettingsResource::setNoslipIterations)
-      .property("sdfIterations", &PhMujocoSettingsResource::getSdfIterations,
+      .property("sdfIterations", &PhMujocoSettingsResource::sdfIterations,
                 &PhMujocoSettingsResource::setSdfIterations)
-      .property("disableFlags", &PhMujocoSettingsResource::getDisableFlags,
+      .property("disableFlags", &PhMujocoSettingsResource::disableFlags,
                 &PhMujocoSettingsResource::setDisableFlags)
-      .property("enableFlags", &PhMujocoSettingsResource::getEnableFlags,
+      .property("enableFlags", &PhMujocoSettingsResource::enableFlags,
                 &PhMujocoSettingsResource::setEnableFlags)
-      .property("memoryMegabytes",
-                &PhMujocoSettingsResource::getMemoryMegabytes,
+      .property("memoryMegabytes", &PhMujocoSettingsResource::memoryMegabytes,
                 &PhMujocoSettingsResource::setMemoryMegabytes)
-      .property("threadCount", &PhMujocoSettingsResource::getThreadCount,
+      .property("threadCount", &PhMujocoSettingsResource::threadCount,
                 &PhMujocoSettingsResource::setThreadCount);
 }

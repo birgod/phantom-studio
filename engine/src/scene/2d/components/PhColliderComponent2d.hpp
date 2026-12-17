@@ -27,33 +27,33 @@ public:
   PhColliderComponent2d();
   ~PhColliderComponent2d() override;
 
-  PhShape2dType getShape() const;
+  PhShape2dType shape() const;
   void setShape(PhShape2dType shape);
-  PhVector2f getSize() const;
+  PhVector2f size() const;
   void setSize(const PhVector2f &size);
-  float getRadius() const;
+  float radius() const;
   void setRadius(float radius);
-  float getLength() const;
+  float length() const;
   void setLength(float length);
-  const std::vector<PhVector2f> &getPoints() const;
+  const std::vector<PhVector2f> &points() const;
   void setPoints(std::vector<PhVector2f> points);
-  PhVector2f getOffset() const;
+  PhVector2f offset() const;
   void setOffset(const PhVector2f &offset);
   // Degrees, counter-clockwise.
-  float getAngle() const;
+  float angle() const;
   void setAngle(float degrees);
 
-  float getDensity() const;
+  float density() const;
   void setDensity(float density);
-  float getFriction() const;
+  float friction() const;
   void setFriction(float friction);
-  float getRestitution() const;
+  float restitution() const;
   void setRestitution(float restitution);
   bool isSensor() const;
   void setSensor(bool sensor);
-  uint32_t getLayer() const;
+  uint32_t layer() const;
   void setLayer(uint32_t layer);
-  uint32_t getMask() const;
+  uint32_t mask() const;
   void setMask(uint32_t mask);
 
   // The shape in its node's frame, before the node's transform: what is drawn

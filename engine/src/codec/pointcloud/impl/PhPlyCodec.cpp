@@ -274,7 +274,7 @@ bool PhPlyCodec::encode(const std::string &filepath, const PhPointCloud &cloud,
                         const PhPointCloudCodecParams &) const {
   static_assert(std::endian::native == std::endian::little,
                 "the body is the points' bytes as they are");
-  const uint32_t count = cloud.getPointCount();
+  const uint32_t count = cloud.pointCount();
   std::string file = "ply\nformat binary_little_endian 1.0\n"
                      "element vertex " +
                      std::to_string(count) +
@@ -286,7 +286,7 @@ bool PhPlyCodec::encode(const std::string &filepath, const PhPointCloud &cloud,
   file.resize(bodyStart + count * sizeof(PhPointCloud::PackedPoint));
   char *body = file.data() + bodyStart;
   if (cloud.isPacked()) {
-    std::memcpy(body, cloud.getPointData().data(),
+    std::memcpy(body, cloud.pointData().data(),
                 count * sizeof(PhPointCloud::PackedPoint));
   } else {
     for (uint32_t i = 0; i < count; ++i) {

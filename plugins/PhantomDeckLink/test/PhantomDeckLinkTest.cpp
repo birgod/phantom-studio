@@ -34,11 +34,11 @@ class PhantomDeckLinkTest : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -78,12 +78,12 @@ TEST_F(PhantomDeckLinkTest, TargetDeclaresItTakesAudio) {
 
 TEST_F(PhantomDeckLinkTest, PropertyChoicesAlwaysHaveSafeAutomaticDefaults) {
   PhDeckLinkOutputResource resource;
-  EXPECT_EQ(resource.getDeviceName(), "Auto");
-  EXPECT_EQ(resource.getOutputFormat(), "Auto");
-  EXPECT_EQ(resource.getPixelFormat(), "Auto");
-  EXPECT_EQ(resource.getDeviceOptions().substr(0, 4), "Auto");
-  EXPECT_EQ(resource.getOutputFormatOptions().substr(0, 4), "Auto");
-  EXPECT_EQ(resource.getPixelFormatOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.deviceName(), "Auto");
+  EXPECT_EQ(resource.outputFormat(), "Auto");
+  EXPECT_EQ(resource.pixelFormat(), "Auto");
+  EXPECT_EQ(resource.deviceOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.outputFormatOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.pixelFormatOptions().substr(0, 4), "Auto");
 }
 
 TEST_F(PhantomDeckLinkTest, PixelFormatNamesRoundTripToTheSdk) {
@@ -238,14 +238,14 @@ TEST_F(PhantomDeckLinkTest, InputEnumerationSurvivesAMachineWithNoDriver) {
 
 TEST_F(PhantomDeckLinkTest, InputPropertiesHaveSafeAutomaticDefaults) {
   PhDeckLinkInputResource resource;
-  EXPECT_EQ(resource.getDeviceName(), "Auto");
-  EXPECT_EQ(resource.getInputConnection(), "Auto");
-  EXPECT_EQ(resource.getInputFormat(), "Auto");
-  EXPECT_EQ(resource.getPixelFormat(), "Auto");
-  EXPECT_EQ(resource.getDeviceOptions().substr(0, 4), "Auto");
-  EXPECT_EQ(resource.getInputConnectionOptions().substr(0, 4), "Auto");
-  EXPECT_EQ(resource.getInputFormatOptions().substr(0, 4), "Auto");
-  EXPECT_EQ(resource.getPixelFormatOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.deviceName(), "Auto");
+  EXPECT_EQ(resource.inputConnection(), "Auto");
+  EXPECT_EQ(resource.inputFormat(), "Auto");
+  EXPECT_EQ(resource.pixelFormat(), "Auto");
+  EXPECT_EQ(resource.deviceOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.inputConnectionOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.inputFormatOptions().substr(0, 4), "Auto");
+  EXPECT_EQ(resource.pixelFormatOptions().substr(0, 4), "Auto");
 }
 
 TEST_F(PhantomDeckLinkTest, InputConnectionNamesRoundTripToTheSdk) {
@@ -273,7 +273,7 @@ TEST_F(PhantomDeckLinkTest, InputConnectionChoicesComeFromTheSelectedCard) {
 
   PhDeckLinkInputResource resource;
   resource.setDeviceName(devices.front().name);
-  EXPECT_NE(resource.getInputConnectionOptions().find(connections.front().name),
+  EXPECT_NE(resource.inputConnectionOptions().find(connections.front().name),
             std::string::npos);
 }
 
@@ -318,14 +318,14 @@ TEST_F(PhantomDeckLinkTest, InputFormatChoicesComeFromTheSelectedCard) {
   PhDeckLinkInputResource resource;
   resource.setDeviceName(devices.front().name);
   resource.setInputFormat(modes.front().name);
-  EXPECT_NE(resource.getInputFormatOptions().find(modes.front().name),
+  EXPECT_NE(resource.inputFormatOptions().find(modes.front().name),
             std::string::npos);
   const std::string expectedPixel =
       modes.front().supportsBgra   ? "8-bit BGRA"
       : modes.front().supportsYuv8 ? "8-bit YUV 4:2:2"
       : modes.front().supportsRgb8 ? "8-bit RGB 4:4:4"
                                    : "10-bit RGB 4:4:4";
-  EXPECT_NE(resource.getPixelFormatOptions().find(expectedPixel),
+  EXPECT_NE(resource.pixelFormatOptions().find(expectedPixel),
             std::string::npos);
 }
 
@@ -549,10 +549,10 @@ TEST_F(PhantomDeckLinkTest, TheCardAsksForFramesOnItsOwnClock) {
   const auto modes = phDeckLinkOutputModes(devices.front().name);
   if (modes.empty())
     GTEST_SKIP() << "the DeckLink card reports no output modes";
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     GTEST_SKIP() << "no GPU device";
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   // Prefer YUV here so the asynchronous conversion path is exercised on cards
   // that support it. Otherwise this still verifies an explicit BGRA choice.

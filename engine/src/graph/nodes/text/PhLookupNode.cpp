@@ -40,7 +40,7 @@ void PhLookupNode::setFallback(const std::string &fallback) {
 }
 
 void PhLookupNode::process() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const PhVariant key = ins.size() > 1 ? ins[1]->value() : PhVariant();
   const auto hit =
       key.isString() ? _impl->table.find(key.toString()) : _impl->table.end();

@@ -30,47 +30,47 @@ public:
   ~PhCalibrationBoardResource() override;
 
   // The board as it stands, however it is sized. Safe from any thread.
-  PhCalibrationBoard getBoard() const;
+  PhCalibrationBoard board() const;
   // A board of exactly these lengths (Custom).
   void setBoard(const PhCalibrationBoard &board);
 
-  PhCalibrationBoardSizing getSizing() const;
+  PhCalibrationBoardSizing sizing() const;
   void setSizing(PhCalibrationBoardSizing sizing);
-  PhPaperSize getPaper() const;
+  PhPaperSize paper() const;
   void setPaper(PhPaperSize paper);
-  bool getLandscape() const;
+  bool landscape() const;
   void setLandscape(bool landscape);
-  float getMargin() const; // millimetres
+  float margin() const; // millimetres
   void setMargin(float millimetres);
-  int getScreenWidth() const;
+  int screenWidth() const;
   void setScreenWidth(int pixels);
-  int getScreenHeight() const;
+  int screenHeight() const;
   void setScreenHeight(int pixels);
-  float getScreenWidthMm() const;
+  float screenWidthMm() const;
   void setScreenWidthMm(float millimetres);
 
-  PhBoardPattern getPattern() const;
+  PhBoardPattern pattern() const;
   void setPattern(PhBoardPattern pattern);
-  int getColumns() const;
+  int columns() const;
   void setColumns(int count);
-  int getRows() const;
+  int rows() const;
   void setRows(int count);
-  float getSpacing() const;
+  float spacing() const;
   void setSpacing(float metres);
-  float getMarkerLength() const;
+  float markerLength() const;
   void setMarkerLength(float metres);
-  float getCircleDiameter() const;
+  float circleDiameter() const;
   void setCircleDiameter(float metres);
-  bool getLightOnDark() const;
+  bool lightOnDark() const;
   void setLightOnDark(bool light);
-  PhArucoDictionary getDictionary() const;
+  PhArucoDictionary dictionary() const;
   void setDictionary(PhArucoDictionary dictionary);
-  int getPixelsPerCell() const;
+  int pixelsPerCell() const;
   void setPixelsPerCell(int pixels);
-  const std::string &getExportPath() const;
+  const std::string &exportPath() const;
   void setExportPath(const std::string &path);
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   // Where a point falls on a Screen board's own picture, in pixels with their
   // centres at whole coordinates: what a projector showing it throws from

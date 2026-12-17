@@ -313,7 +313,7 @@ struct SceneArm {
 };
 
 PhVector3d worldOf(const PhNode3d &node) {
-  const PhMatrix4f m = node.getWorldMatrix();
+  const PhMatrix4f m = node.worldMatrix();
   return PhVector3d(m.toEigen()(0, 3), m.toEigen()(1, 3), m.toEigen()(2, 3));
 }
 
@@ -325,7 +325,7 @@ TEST(PhKinematics3d, AModelOfANodeTreePosesItAsTheNodesWould) {
   ASSERT_EQ(model.joints.size(), 4u);
   ASSERT_EQ(model.coordinateCount(), 2);
   EXPECT_EQ(model.findJoint("elbow"), 2);
-  const int tip = model.findLink(arm.tip->getId());
+  const int tip = model.findLink(arm.tip->id());
   ASSERT_EQ(tip, 3);
 
   // Posed from the coordinates as a robot poses its nodes, the tip lands where
@@ -357,8 +357,8 @@ TEST(PhInverseKinematicsNode, CommandsTheJointsThatReachTheTarget) {
   ensureServer();
   SceneArm arm;
   PhInverseKinematicsNode ik;
-  ik.setRobot(arm.root->getId());
-  ik.setTip(arm.tip->getId());
+  ik.setRobot(arm.root->id());
+  ik.setTip(arm.tip->id());
   ik.setJoints("elbow, shoulder");
   ik.startNode();
 
@@ -379,8 +379,8 @@ TEST(PhInverseKinematicsNode, CommandsTheJointsThatReachTheTarget) {
 
   // And back: where those coordinates put the tip.
   PhForwardKinematicsNode fk;
-  fk.setRobot(arm.root->getId());
-  fk.setTip(arm.tip->getId());
+  fk.setRobot(arm.root->id());
+  fk.setTip(arm.tip->id());
   fk.setJoints("elbow, shoulder");
   fk.startNode();
   fk.findInput("joints")->setValue(PhVariant(joints));
@@ -397,8 +397,8 @@ TEST(PhForwardKinematicsNode, FollowsTheRobotAsItIsEdited) {
   ensureServer();
   SceneArm arm;
   PhForwardKinematicsNode fk;
-  fk.setRobot(arm.root->getId());
-  fk.setTip(arm.tip->getId());
+  fk.setRobot(arm.root->id());
+  fk.setTip(arm.tip->id());
   fk.setJoints("shoulder, elbow");
   fk.startNode();
   const float coordinates[] = {0.3f, 0.5f};
@@ -434,7 +434,7 @@ TEST(PhInverseKinematicsNode, SaysWhatIsMissing) {
             std::string::npos);
 
   SceneArm arm;
-  ik.setRobot(arm.root->getId());
+  ik.setRobot(arm.root->id());
   ik.process();
   EXPECT_NE(ik.findOutput("error")->value().toString().find("tip"),
             std::string::npos);
@@ -478,10 +478,10 @@ TEST(PhInverseKinematicsComponent3d, PosesTheArmOntoTheTargetAndKeepsItsZero) {
   IkArm arm;
   const PhVector3d goal = planarTip(0.5, -0.8);
   arm.aimAt(goal);
-  EXPECT_TRUE(arm.ik->isReached()) << arm.ik->getStatus().message;
+  EXPECT_TRUE(arm.ik->isReached()) << arm.ik->status().message;
   EXPECT_LT(distance(worldOf(*arm.tip), goal + PhVector3d(5.0, 0.0, 0.0)),
             2e-3);
-  const auto coordinates = arm.ik->getCoordinates();
+  const auto coordinates = arm.ik->coordinates();
   ASSERT_EQ(coordinates.size(), 2u);
   EXPECT_TRUE(coordinates.contains("shoulder"));
   EXPECT_TRUE(coordinates.contains("elbow"));
@@ -513,8 +513,8 @@ TEST(PhInverseKinematicsComponent3d, SaysHowFarATargetOutOfReachIs) {
   IkArm arm;
   arm.aimAt(PhVector3d(0.0, 1.0, 0.0));
   EXPECT_FALSE(arm.ik->isReached());
-  EXPECT_NE(arm.ik->getStatus().message.find("450"), std::string::npos)
-      << arm.ik->getStatus().message;
+  EXPECT_NE(arm.ik->status().message.find("450"), std::string::npos)
+      << arm.ik->status().message;
 }
 
 TEST(PhCreateIkTargetCommand, PutsATargetOnTheTipAndTakesItBack) {
@@ -524,16 +524,16 @@ TEST(PhCreateIkTargetCommand, PutsATargetOnTheTipAndTakesItBack) {
   command.execute();
   PhNode3d *made = command.createdNode();
   ASSERT_NE(made, nullptr);
-  EXPECT_EQ(made->getParent(), &arm.world); // beside the robot, not in it
-  EXPECT_EQ(arm.ik->getTarget().get(), made);
+  EXPECT_EQ(made->parent(), &arm.world); // beside the robot, not in it
+  EXPECT_EQ(arm.ik->target().get(), made);
   EXPECT_LT(distance(worldOf(*made), worldOf(*arm.tip)), 1e-6);
 
   command.undo();
-  EXPECT_EQ(arm.ik->getTarget().get(), nullptr);
-  EXPECT_EQ(made->getParent(), nullptr);
+  EXPECT_EQ(arm.ik->target().get(), nullptr);
+  EXPECT_EQ(made->parent(), nullptr);
   command.execute();
-  EXPECT_EQ(arm.ik->getTarget().get(), made);
-  EXPECT_EQ(made->getParent(), &arm.world);
+  EXPECT_EQ(arm.ik->target().get(), made);
+  EXPECT_EQ(made->parent(), &arm.world);
 }
 
 TEST(PhCreateIkTargetCommand, IsMadeByNameAsTheCardMenuMakesIt) {
@@ -542,18 +542,18 @@ TEST(PhCreateIkTargetCommand, IsMadeByNameAsTheCardMenuMakesIt) {
   std::string why;
   auto command = phCreateCommand(
       "CreateIkTargetCommand",
-      PhArchive::object({{"args", PhArchive::array({arm.ik->getId()})}}), &why);
+      PhArchive::object({{"args", PhArchive::array({arm.ik->id()})}}), &why);
   ASSERT_NE(command, nullptr) << why;
   command->execute();
-  EXPECT_NE(arm.ik->getTarget().get(), nullptr);
+  EXPECT_NE(arm.ik->target().get(), nullptr);
   // A second one does not take the first one's name.
   auto again = phCreateCommand(
       "CreateIkTargetCommand",
-      PhArchive::object({{"args", PhArchive::array({arm.ik->getId()})}}), &why);
+      PhArchive::object({{"args", PhArchive::array({arm.ik->id()})}}), &why);
   ASSERT_NE(again, nullptr) << why;
   again->execute();
-  EXPECT_EQ(arm.ik->getTarget().get()->getName(), "Tip Target (1)");
-  EXPECT_EQ(command->getName(), "Create IK Target");
+  EXPECT_EQ(arm.ik->target().get()->name(), "Tip Target (1)");
+  EXPECT_EQ(command->name(), "Create IK Target");
   EXPECT_EQ(phCreateCommand("NoSuchCommand", PhArchive::object(), &why),
             nullptr);
 }
@@ -592,7 +592,7 @@ struct Skeleton {
 };
 
 PhVector3f worldPos(const PhNode3d &node) {
-  const PhMatrix4f m = node.getWorldMatrix();
+  const PhMatrix4f m = node.worldMatrix();
   return PhVector3f(m.toEigen()(0, 3), m.toEigen()(1, 3), m.toEigen()(2, 3));
 }
 
@@ -603,7 +603,7 @@ bool sameRotation(const PhQuaternionf &a, const PhQuaternionf &b) {
 }
 
 PhVector3f worldAxis(const PhNode3d &node, const PhVector3f &axis) {
-  return PhTransformf(node.getWorldMatrix()).rotation().rotate(axis);
+  return PhTransformf(node.worldMatrix()).rotation().rotate(axis);
 }
 
 } // namespace
@@ -697,7 +697,7 @@ TEST(PhInverseKinematicsComponent3d, TurnsASkeletonsBones) {
   const PhVector3f goal(0.2f, 1.3f, 0.25f);
   s.aim(goal);
   component->updateNodeContent();
-  EXPECT_TRUE(component->isReached()) << component->getStatus().message;
+  EXPECT_TRUE(component->isReached()) << component->status().message;
   EXPECT_LT((worldPos(*s.hand) - goal).norm(), 2e-3f);
   // The pose saved is the one the author left.
   ASSERT_NE(s.upper->savedPose(), nullptr);
@@ -727,8 +727,7 @@ TEST(PhTwoBoneIkComponent3d, PutsTheHandOnTheTarget) {
   const PhVector3f goal(0.25f, 1.2f, 0.2f);
   s.aim(goal);
   s.ik->updateNodeContent();
-  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-4f)
-      << s.ik->getStatus().message;
+  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-4f) << s.ik->status().message;
   // The bones keep their lengths.
   EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f, 1e-5f);
   EXPECT_NEAR((worldPos(*s.hand) - worldPos(*s.fore)).norm(), 0.25f, 1e-5f);
@@ -769,8 +768,7 @@ TEST(PhTwoBoneIkComponent3d, StretchesToATargetOutOfReach) {
   s.aim(goal);
   s.ik->setMaxStretch(1.5);
   s.ik->updateNodeContent();
-  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f)
-      << s.ik->getStatus().message;
+  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f) << s.ik->status().message;
   EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f * 1.3f,
               1e-3f);
   EXPECT_NEAR((worldPos(*s.hand) - worldPos(*s.fore)).norm(), 0.25f * 1.3f,
@@ -803,8 +801,7 @@ TEST(PhTwoBoneIkComponent3d, SquashesToATargetNearerThanItFolds) {
   EXPECT_GT((worldPos(*s.hand) - goal).norm(), 0.01f) << "folded, not there";
   s.ik->setMaxStretch(2.0);
   s.ik->updateNodeContent();
-  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f)
-      << s.ik->getStatus().message;
+  EXPECT_LT((worldPos(*s.hand) - goal).norm(), 1e-3f) << s.ik->status().message;
   EXPECT_NEAR((worldPos(*s.fore) - worldPos(*s.upper)).norm(), 0.3f * 0.6f,
               1e-3f);
   EXPECT_NEAR((worldPos(*s.hand) - worldPos(*s.fore)).norm(), 0.25f * 0.6f,
@@ -870,9 +867,9 @@ TEST(PhCreatePoleTargetCommand, PutsThePoleWhereTheElbowAlreadyPoints) {
 
   PhCreatePoleTargetCommand pole(s.ik);
   pole.execute();
-  ASSERT_NE(s.ik->getPole().get(), nullptr);
+  ASSERT_NE(s.ik->pole().get(), nullptr);
   // Under the shoulder's parent: outside the limb it solves.
-  EXPECT_EQ(s.ik->getPole().get()->getParent(), s.root);
+  EXPECT_EQ(s.ik->pole().get()->parent(), s.root);
   s.ik->updateNodeContent();
   EXPECT_LT((worldPos(*s.fore) - elbow).norm(), 1e-4f)
       << "adding the pole moved the elbow";
@@ -880,9 +877,9 @@ TEST(PhCreatePoleTargetCommand, PutsThePoleWhereTheElbowAlreadyPoints) {
   PhCreateIkTargetCommand target(s.ik);
   s.ik->setTarget(PhRef<PhNode3d>());
   target.execute();
-  ASSERT_NE(s.ik->getTarget().get(), nullptr);
-  EXPECT_LT((worldPos(*s.ik->getTarget().get()) - worldPos(*s.hand)).norm(),
+  ASSERT_NE(s.ik->target().get(), nullptr);
+  EXPECT_LT((worldPos(*s.ik->target().get()) - worldPos(*s.hand)).norm(),
             1e-5f);
   pole.undo();
-  EXPECT_EQ(s.ik->getPole().get(), nullptr);
+  EXPECT_EQ(s.ik->pole().get(), nullptr);
 }

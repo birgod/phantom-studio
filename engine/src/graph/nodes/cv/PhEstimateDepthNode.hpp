@@ -22,21 +22,21 @@ public:
   PhEstimateDepthNode();
   ~PhEstimateDepthNode() override;
 
-  PhRef<PhModelResource> getModel() const;
+  PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);
-  PhMonoDepthValues getValues() const;
+  PhMonoDepthValues values() const;
   void setValues(PhMonoDepthValues values);
-  int getInputSize() const;
+  int inputSize() const;
   void setInputSize(int size);
-  float getNear() const;
-  void setNear(float metres);
-  float getFar() const;
-  void setFar(float metres);
+  float nearDepth() const;
+  void setNearDepth(float metres);
+  float farDepth() const;
+  void setFarDepth(float metres);
   // Metres: the training lens's degrees across, for a picture taken through
   // `fieldOfView` degrees across (phDepthForLens); 0 leaves it.
-  float getTrainedFieldOfView() const;
+  float trainedFieldOfView() const;
   void setTrainedFieldOfView(float degrees);
-  float getFieldOfView() const;
+  float fieldOfView() const;
   void setFieldOfView(float degrees);
 
   bool prepareJob() override;

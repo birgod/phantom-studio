@@ -19,7 +19,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 // The Output settings page shows **every output device the project defines**,
@@ -60,19 +60,19 @@ protected:
     fs::create_directories(_root / "user");
     PhFilePath::setProjectRoot(_root);
     PhFilePath::setAssetsRoot(PhFilePath::toUtf8(_root / "assets"));
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
 
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
     fs::remove_all(_root);
   }
 
   void SetUp() override {
     if (!_engineReady)
       GTEST_SKIP() << "engine init failed";
-    _assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+    _assets = PhEngine::instance().findSubsystem<PhAssetServer>();
     _bindings = PhSettingsServer::section<PhOutputBindings>();
     ASSERT_NE(_assets, nullptr);
     ASSERT_NE(_bindings, nullptr);

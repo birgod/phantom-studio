@@ -61,7 +61,7 @@ inline constexpr uint8_t phInputScopeBit(PhInputScope scope) {
   return static_cast<uint8_t>(1u << static_cast<unsigned>(scope));
 }
 
-// A connected gamepad, as getGamepads() lists them.
+// A connected gamepad, as gamepads() lists them.
 struct PhGamepadInfo {
   // This connection: a pad unplugged and plugged back in gets a new one. Not
   // for storing -- a gamepad asset names a pad by name and order instead.
@@ -167,21 +167,21 @@ public:
   bool isGlobalInputActive() const;
   // Why it is not, for whoever shows the setting. Empty when it is, or when
   // it was not asked for.
-  std::string getGlobalInputStatus() const;
+  std::string globalInputStatus() const;
   // The keyboards and pointers global input reads, by name.
-  std::vector<std::string> getGlobalInputDevices() const;
+  std::vector<std::string> globalInputDevices() const;
   // Settings changed: start, stop or re-grab.
   void applySettings();
 
   // ── Gamepads ───────────────────────────────────────────────────────────
   // Connected pads, in the order they were connected.
-  std::vector<PhGamepadInfo> getGamepads() const;
+  std::vector<PhGamepadInfo> gamepads() const;
   // Any connected: their state is polled, and goes quiet unless it is.
   bool hasGamepads() const;
   float getGamepadAxis(uint32_t pad, PhGamepadAxis axis) const;
   bool isGamepadButtonDown(uint32_t pad, PhGamepadButton button) const;
   // Names of the connected pads, one per line (options_method).
-  std::string getGamepadListStr() const;
+  std::string gamepadListStr() const;
 
   // Told, on the update() thread, of every pad that connects or disconnects,
   // its state as it changes, and its motion while someone wants it. A new

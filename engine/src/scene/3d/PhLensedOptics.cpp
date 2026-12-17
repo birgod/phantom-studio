@@ -20,7 +20,7 @@ const PhLensState &PhLensedOptics::state() const {
   const PhLensResource *lens = _lens.get();
   if (!lens)
     return _state;
-  const uint64_t version = lens->getVersion();
+  const uint64_t version = lens->version();
   const float zoom = _live ? _liveZoom : _zoom;
   const float focus = _live ? _liveFocus : _focus;
   const float iris = _live ? _liveIris.value_or(_iris) : _iris;
@@ -41,10 +41,10 @@ bool PhLensedOptics::hasLens() const { return state().intrinsics.isValid(); }
 const PhProjection3d &
 PhLensedOptics::projection(const PhProjection3d &typed,
                            const PhVector2i &resolution) const {
-  if (typed.getType() != PhProjection3d::Type::Perspective || !hasLens())
+  if (typed.type() != PhProjection3d::Type::Perspective || !hasLens())
     return typed;
   _projection.setIntrinsics(
       state().intrinsics.filling(resolution.x(), resolution.y()),
-      typed.getNearPlane(), typed.getFarPlane());
+      typed.nearPlane(), typed.farPlane());
   return _projection;
 }

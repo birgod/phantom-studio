@@ -11,7 +11,7 @@ void PhPythonPackageSettings::applied() {
     return;
   packages->settle();
   if (auto *server =
-          PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+          PhEngine::instance().findSubsystem<PhScriptPackageServer>())
     server->sync(packages->language());
 }
 

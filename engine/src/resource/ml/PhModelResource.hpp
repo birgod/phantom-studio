@@ -57,7 +57,7 @@ public:
   // The names of a detector's classes, as written by hand (PhClassNames: one
   // a line, comma-separated, or a pasted JSON / YAML / labels file). Empty
   // leaves them to the model.
-  const std::string &getClassNames() const;
+  const std::string &classNames() const;
   void setClassNames(const std::string &names);
   // The names to use: those written here, else those in a file beside the
   // model (classes.txt, <model>.names, ...); empty when neither has any --

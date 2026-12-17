@@ -95,7 +95,7 @@ protected:
   void onOwnerChanged() override {
     Base::onOwnerChanged();
     const auto *node = this->ownerNode();
-    _player.setSelf(node ? node->getId() : std::string());
+    _player.setSelf(node ? node->id() : std::string());
   }
 
 private:

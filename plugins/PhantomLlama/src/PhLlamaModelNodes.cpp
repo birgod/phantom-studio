@@ -14,12 +14,12 @@ void PhLlamaModelNode::setModelAsset(PhRef<PhLlamaModelResource> asset) {
   if (_asset.shared() == asset.shared())
     return;
   _asset = asset;
-  setModel(_asset ? _asset->getId() : std::string());
+  setModel(_asset ? _asset->id() : std::string());
   notifyPropertyChanged("modelAsset");
 }
 
 std::string PhLlamaModelNode::modelAssetChoices() const {
-  auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhAiServer>();
   auto provider = server ? server->getProvider(this->provider()) : nullptr;
   if (!provider)
     return "\tDefault";
@@ -27,7 +27,7 @@ std::string PhLlamaModelNode::modelAssetChoices() const {
   std::string choices = "\tDefault";
   if (!fallback.empty())
     choices += " (" + phAiModelLabel(fallback) + ")";
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   for (const auto &model : provider->modelNames())
     if (assets && assets->getById(model))
       choices += "\n" + model + "\t" + phAiModelLabel(model);

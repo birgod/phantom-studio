@@ -44,7 +44,7 @@ void PhSensorNode::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhSensorNode::getSensorListStr() const {
+std::string PhSensorNode::sensorListStr() const {
   auto *device = _impl->device.get();
   return device ? device->getSensorListStr(_impl->kind) : std::string();
 }
@@ -79,11 +79,11 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Device")
       .property("device", &PhSensorNode::device, &PhSensorNode::setDevice)
-      .method("getSensorListStr", &PhSensorNode::getSensorListStr)
+      .method("sensorListStr", &PhSensorNode::sensorListStr)
       .property(
           "sensor", [](const PhSensorNode &n) { return n.sensor(); },
           [](PhSensorNode &n, const std::string &v) { n.setSensor(v); })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first one.");
 }

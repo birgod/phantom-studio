@@ -92,7 +92,7 @@ class PhEditor : public QObject {
   Q_OBJECT
 
 public:
-  static PhEditor &getInstance();
+  static PhEditor &instance();
 
   static void configureQtQuickGraphicsApi();
 
@@ -117,7 +117,7 @@ public:
   PhEngineBridge *engineBridge() const;
 
   // The engine the editor was given: the only way editor code (and an editor
-  // module of a plugin) reaches it. Not PhEngine::getInstance(), which only
+  // module of a plugin) reaches it. Not PhEngine::instance(), which only
   // the front end that wires the two together calls (PhSourceLayoutTest).
   static PhEngine &engine();
   // What initialize() does first. A test that builds editor parts without the

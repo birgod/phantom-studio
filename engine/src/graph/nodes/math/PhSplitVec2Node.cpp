@@ -13,8 +13,8 @@ PhSplitVec2Node::PhSplitVec2Node() {
 }
 
 void PhSplitVec2Node::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   const auto vec = ins.empty() ? nullptr : ins[0]->value().getAs<PhVector2f>();
   const PhVector2f v = vec ? *vec : PhVector2f::Zero();
   if (outs.size() > 1) {

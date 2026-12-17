@@ -108,8 +108,8 @@ std::vector<PhRoomPlane> phFindRoomPlanes(const PhPointCloud &cloud,
                                           const PhVector3f &inside,
                                           const PhRoomPlaneOptions &options) {
   std::vector<Point> points;
-  points.reserve(cloud.getPointCount());
-  for (uint32_t i = 0; i < cloud.getPointCount(); ++i) {
+  points.reserve(cloud.pointCount());
+  for (uint32_t i = 0; i < cloud.pointCount(); ++i) {
     Point point;
     PhVector3f at;
     if (!cloud.readPosition(i, at))

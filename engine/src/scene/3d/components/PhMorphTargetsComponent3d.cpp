@@ -33,16 +33,16 @@ namespace {
 
 std::shared_ptr<const PhMesh3d> meshOf(const PhNode3d *node) {
   auto *component = node ? node->getComponent<PhMeshComponent3d>() : nullptr;
-  PhMesh3dResource *resource = component ? component->getMesh().get() : nullptr;
-  return resource ? resource->getMesh() : nullptr;
+  PhMesh3dResource *resource = component ? component->mesh().get() : nullptr;
+  return resource ? resource->mesh() : nullptr;
 }
 
 } // namespace
 
-std::map<std::string, double> PhMorphTargetsComponent3d::getWeights() const {
+std::map<std::string, double> PhMorphTargetsComponent3d::weights() const {
   std::map<std::string, double> out = _impl->weights;
-  if (const auto mesh = meshOf(getNode()))
-    for (const auto &target : mesh->getMorphTargets())
+  if (const auto mesh = meshOf(node()))
+    for (const auto &target : mesh->morphTargets())
       out.try_emplace(target.name, target.weight);
   return out;
 }
@@ -55,7 +55,7 @@ void PhMorphTargetsComponent3d::setWeights(
 }
 
 double PhMorphTargetsComponent3d::getWeight(const std::string &target) const {
-  const auto weights = getWeights();
+  const auto weights = this->weights();
   const auto it = weights.find(target);
   return it != weights.end() ? it->second : 0.0;
 }
@@ -67,11 +67,11 @@ void PhMorphTargetsComponent3d::setWeight(const std::string &target,
   notifyPropertyChanged("weights");
 }
 
-PhMesh3dResource *PhMorphTargetsComponent3d::getMorphedMesh() const {
+PhMesh3dResource *PhMorphTargetsComponent3d::morphedMesh() const {
   return _impl->moved ? _impl->morphed.get() : nullptr;
 }
 
-PhDiagnostic PhMorphTargetsComponent3d::getStatus() const {
+PhDiagnostic PhMorphTargetsComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -82,15 +82,15 @@ void PhMorphTargetsComponent3d::setLiveWeights(
 
 void PhMorphTargetsComponent3d::morph() {
   Impl &impl = *_impl;
-  const std::shared_ptr<const PhMesh3d> source = meshOf(getNode());
-  if (!source || source->getMorphTargets().empty()) {
+  const std::shared_ptr<const PhMesh3d> source = meshOf(node());
+  if (!source || source->morphTargets().empty()) {
     impl.moved = false;
     impl.source.reset();
     return impl.report(
         source ? PhDiagnostic::info("The mesh has no morph targets.")
                : PhDiagnostic::error("No mesh to move: add a Mesh beside it."));
   }
-  const auto &targets = source->getMorphTargets();
+  const auto &targets = source->morphTargets();
   std::vector<float> weights(targets.size());
   for (size_t t = 0; t < targets.size(); ++t) {
     if (const auto live = impl.live.find(targets[t].name);
@@ -108,7 +108,7 @@ void PhMorphTargetsComponent3d::morph() {
   impl.applied = weights;
   impl.current = true;
 
-  const uint32_t count = source->getVertexCount();
+  const uint32_t count = source->vertexCount();
   size_t active = 0;
   for (float w : weights)
     active += w != 0.0f ? 1 : 0;
@@ -118,8 +118,8 @@ void PhMorphTargetsComponent3d::morph() {
         std::format("{} targets, all at 0.", targets.size())));
   }
 
-  const auto *in = reinterpret_cast<const PhMesh3d::Vertex *>(
-      source->getVertexData().data());
+  const auto *in =
+      reinterpret_cast<const PhMesh3d::Vertex *>(source->vertexData().data());
   std::vector<PhMesh3d::Vertex> out(in, in + count);
   for (size_t t = 0; t < targets.size(); ++t) {
     const float w = weights[t];
@@ -142,16 +142,16 @@ void PhMorphTargetsComponent3d::morph() {
   }
 
   auto mesh = std::make_shared<PhMesh3d>();
-  mesh->setTopology(source->getTopology());
+  mesh->setTopology(source->topology());
   mesh->setVertexData(PhByteArray(reinterpret_cast<const uint8_t *>(out.data()),
                                   out.size() * sizeof(PhMesh3d::Vertex)),
                       count);
-  if (source->getIndexCount() > 0)
-    mesh->setIndexData(source->getIndexData(), source->getIndexCount());
-  for (const auto &subMesh : source->getSubMeshes())
+  if (source->indexCount() > 0)
+    mesh->setIndexData(source->indexData(), source->indexCount());
+  for (const auto &subMesh : source->subMeshes())
     mesh->addSubMesh(subMesh);
   // A skin bends this copy: it keeps the influences.
-  mesh->setInfluences(source->getInfluences());
+  mesh->setInfluences(source->influences());
   if (!impl.morphed)
     impl.morphed = std::make_shared<PhMesh3dResource>();
   impl.morphed->setMesh(std::move(mesh));
@@ -177,7 +177,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::RequiresComponents, "MeshComponent3d")
       .type_meta(PhMeta::Unique, true)
       .type_meta("label", std::string("Morph Targets"))
-      .property("weights", &PhMorphTargetsComponent3d::getWeights,
+      .property("weights", &PhMorphTargetsComponent3d::weights,
                 &PhMorphTargetsComponent3d::setWeights)
       .meta(PhMeta::Description,
             "Each blend shape of the mesh and how far it moves it: 0 not at "
@@ -187,6 +187,6 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("setWeight", &PhMorphTargetsComponent3d::setWeight)
       .params({"target", "weight"})
-      .readonly_property("status", &PhMorphTargetsComponent3d::getStatus)
+      .readonly_property("status", &PhMorphTargetsComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

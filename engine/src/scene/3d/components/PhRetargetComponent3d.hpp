@@ -87,60 +87,60 @@ public:
   PhRetargetComponent3d &operator=(const PhRetargetComponent3d &) = delete;
 
   // The figure to follow: the node above its skeleton.
-  PhRef<PhNode3d> getSource() const;
+  PhRef<PhNode3d> source() const;
   void setSource(PhRef<PhNode3d> source);
   // A device to follow instead, by its Skeleton sensor.
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
-  double getWeight() const;
+  double weight() const;
   void setWeight(double weight);
-  bool getTranslateHips() const;
+  bool translateHips() const;
   void setTranslateHips(bool translate);
-  bool getScaleTravel() const;
+  bool scaleTravel() const;
   void setScaleTravel(bool scale);
   // How far the hands are put where the source's are for the figure's size
   // (PhHumanoidRetarget::handReach) by bending the arms, over where turning
   // the bones leaves them: 0 not at all, 1 all the way.
-  double getReachHands() const;
+  double reachHands() const;
   void setReachHands(double weight);
   // PhHumanoidRetargetOptions::forearmTwist.
-  double getForearmTwist() const;
+  double forearmTwist() const;
   void setForearmTwist(double share);
-  PhRetargetLowerBody getLowerBody() const;
+  PhRetargetLowerBody lowerBody() const;
   void setLowerBody(PhRetargetLowerBody lowerBody);
-  PhRetargetFit getFit() const;
+  PhRetargetFit fit() const;
   void setFit(PhRetargetFit fit);
   // With Points: the figure made the size of who it follows (scaled about
   // its hips; the size found by what fits the points best), so that its
   // joints can be on all of them at once; otherwise it keeps its size and
   // gets as near as it can.
-  bool getMatchSize() const;
+  bool matchSize() const;
   void setMatchSize(bool match);
   // With Points: how much longer (or shorter, to its inverse) a bone may grow
   // to get onto points it cannot reach by turning (phSolveFullBody3d's
   // maxStretch): 1, never.
-  double getMaxStretch() const;
+  double maxStretch() const;
   void setMaxStretch(double factor);
-  PhRetargetHipsHeight getUnseenHipsHeight() const;
+  PhRetargetHipsHeight unseenHipsHeight() const;
   void setUnseenHipsHeight(PhRetargetHipsHeight height);
-  PhRetargetWhenLost getWhenLost() const;
+  PhRetargetWhenLost whenLost() const;
   void setWhenLost(PhRetargetWhenLost whenLost);
   // How long a bone the source has lost stays where it was, then how long it
   // takes to go back to the pose under, seconds.
-  double getLostHold() const;
+  double lostHold() const;
   void setLostHold(double seconds);
-  double getLostFade() const;
+  double lostFade() const;
   void setLostFade(double seconds);
 
   // Whether the source shows anyone this step: their trunk is followed, or
   // was less than `lostHold` ago.
   bool isTracking() const;
 
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
   // Following a device: it moves on its own.
   bool hasLiveContent() const override;

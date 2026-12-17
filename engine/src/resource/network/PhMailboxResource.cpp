@@ -107,7 +107,7 @@ Prepared prepare(const Settings &s) {
       static_cast<uint16_t>(std::clamp(server ? 993 : s.port, 1, 65535));
   imap.security = server ? PhMailSecurity::Tls : s.security;
   imap.tls.verify = server != nullptr || s.verifyCertificate;
-  imap.user = s.user.empty() && s.oauth ? s.oauth->getUser() : s.user;
+  imap.user = s.user.empty() && s.oauth ? s.oauth->user() : s.user;
   out.oauth = s.oauth;
   imap.timeout = std::chrono::milliseconds(
       static_cast<int64_t>(std::max(s.timeout, 1.0) * 1000.0));
@@ -179,8 +179,8 @@ std::string refusal(const Settings &s, const PhImapClient::Result &result) {
   if (s.oauth)
     return std::format("{} -- check that '{}' signs in as {} and asks for "
                        "the mail scopes.",
-                       result.error, s.oauth->getName(),
-                       s.user.empty() ? s.oauth->getUser() : s.user);
+                       result.error, s.oauth->name(),
+                       s.user.empty() ? s.oauth->user() : s.user);
   const Server *server = serverOf(s.preset);
   return std::format("{} -- check the secret '{}'{}.", result.error,
                      s.credential,
@@ -509,7 +509,7 @@ private:
                       {"test"});
     }
     if (!_impl->receivedSignal.empty())
-      PhEngine::getInstance().post(
+      PhEngine::instance().post(
           [impl = _impl, mail] { impl->receivedSignal.notify(*mail); });
   }
 
@@ -549,7 +549,7 @@ PhMailboxResource::openDriver(std::string &why) {
   const Settings s = _impl->snapshot();
   Prepared prepared = prepare(s);
   if (!prepared.step.empty()) {
-    status().info(prepared.step);
+    statusReporter().info(prepared.step);
     return nullptr;
   }
   if (!prepared.error.empty()) {
@@ -573,7 +573,7 @@ PhMailboxResource::openDriver(std::string &why) {
     if (signedOut) {
       // Asked again each retryInterval: the OAuth2 asset answers at once
       // until a person signs in.
-      status().error(result.error);
+      statusReporter().error(result.error);
       return nullptr;
     }
     if (result.authFailed || !result.temporary) {
@@ -619,10 +619,10 @@ PhMailboxResource::openDriver(std::string &why) {
     _impl->lastUid = last;
   }
 
-  return std::make_unique<MailboxDriver>(_impl, status(), s, std::move(client),
-                                         prepared.imap.tls.verify ||
-                                             prepared.imap.security ==
-                                                 PhMailSecurity::None);
+  return std::make_unique<MailboxDriver>(
+      _impl, statusReporter(), s, std::move(client),
+      prepared.imap.tls.verify ||
+          prepared.imap.security == PhMailSecurity::None);
 }
 
 std::chrono::milliseconds PhMailboxResource::retryInterval() const {
@@ -709,18 +709,18 @@ PhSignal<PhReceivedMail> &PhMailboxResource::received() {
 
 using Patterns = std::vector<std::string>;
 
-PH_MAILBOX_SETTING(PhMailboxPreset, PhMailboxPreset, getPreset, setPreset,
-                   preset, "preset")
-PH_MAILBOX_TEXT(getHost, setHost, host, "host")
-PH_MAILBOX_SETTING(int, int, getPort, setPort, port, "port")
-PH_MAILBOX_SETTING(PhMailSecurity, PhMailSecurity, getSecurity, setSecurity,
+PH_MAILBOX_SETTING(PhMailboxPreset, PhMailboxPreset, preset, setPreset, preset,
+                   "preset")
+PH_MAILBOX_TEXT(host, setHost, host, "host")
+PH_MAILBOX_SETTING(int, int, port, setPort, port, "port")
+PH_MAILBOX_SETTING(PhMailSecurity, PhMailSecurity, security, setSecurity,
                    security, "security")
-PH_MAILBOX_SETTING(bool, bool, getVerifyCertificate, setVerifyCertificate,
+PH_MAILBOX_SETTING(bool, bool, verifyCertificate, setVerifyCertificate,
                    verifyCertificate, "verifyCertificate")
-PH_MAILBOX_TEXT(getUser, setUser, user, "user")
-PH_MAILBOX_TEXT(getCredential, setCredential, credential, "credential")
+PH_MAILBOX_TEXT(user, setUser, user, "user")
+PH_MAILBOX_TEXT(credential, setCredential, credential, "credential")
 
-PhRef<PhOAuth2Resource> PhMailboxResource::getOAuth() const {
+PhRef<PhOAuth2Resource> PhMailboxResource::oauth() const {
   std::lock_guard lock(_impl->settingsMutex);
   return _impl->settings.oauth;
 }
@@ -734,21 +734,21 @@ void PhMailboxResource::setOAuth(PhRef<PhOAuth2Resource> oauth) {
   restartDriver();
   notifyPropertyChanged("oauth");
 }
-PH_MAILBOX_TEXT(getFolder, setFolder, folder, "folder")
-PH_MAILBOX_SETTING(PhMailTake, PhMailTake, getTake, setTake, take, "take")
-PH_MAILBOX_SETTING(PhMailAfterTaking, PhMailAfterTaking, getAfterTaking,
+PH_MAILBOX_TEXT(folder, setFolder, folder, "folder")
+PH_MAILBOX_SETTING(PhMailTake, PhMailTake, take, setTake, take, "take")
+PH_MAILBOX_SETTING(PhMailAfterTaking, PhMailAfterTaking, afterTaking,
                    setAfterTaking, afterTaking, "afterTaking")
-PH_MAILBOX_TEXT(getMoveTo, setMoveTo, moveTo, "moveTo")
-PH_MAILBOX_SETTING(double, double, getPollInterval, setPollInterval,
-                   pollInterval, "pollInterval")
-PH_MAILBOX_SETTING(int, int, getMaxSize, setMaxSize, maxSize, "maxSize")
-PH_MAILBOX_TEXT(getSaveAttachments, setSaveAttachments, saveAttachments,
+PH_MAILBOX_TEXT(moveTo, setMoveTo, moveTo, "moveTo")
+PH_MAILBOX_SETTING(double, double, pollInterval, setPollInterval, pollInterval,
+                   "pollInterval")
+PH_MAILBOX_SETTING(int, int, maxSize, setMaxSize, maxSize, "maxSize")
+PH_MAILBOX_TEXT(saveAttachments, setSaveAttachments, saveAttachments,
                 "saveAttachments")
-PH_MAILBOX_SETTING(Patterns, const Patterns &, getAllowedSenders,
+PH_MAILBOX_SETTING(Patterns, const Patterns &, allowedSenders,
                    setAllowedSenders, allowedSenders, "allowedSenders")
-PH_MAILBOX_SETTING(int, int, getQueueLimit, setQueueLimit, queueLimit,
+PH_MAILBOX_SETTING(int, int, queueLimit, setQueueLimit, queueLimit,
                    "queueLimit")
-PH_MAILBOX_SETTING(double, double, getTimeout, setTimeout, timeout, "timeout")
+PH_MAILBOX_SETTING(double, double, timeout, setTimeout, timeout, "timeout")
 
 PH_REGISTRATION {
   // The rows a preset fills in are shown for Custom only.
@@ -809,32 +809,30 @@ PH_REGISTRATION {
                  "folder and hands each message on. By default it takes "
                  "unread ones and marks them read: give it an account of its "
                  "own, not one a person reads.")
-      .property("preset", &PhMailboxResource::getPreset,
+      .property("preset", &PhMailboxResource::preset,
                 &PhMailboxResource::setPreset)
       .meta(PhMeta::Description,
             "A service whose server is known (Gmail, iCloud and Yahoo want "
             "an app password). Custom: give the host, port and security.")
-      .property("host", &PhMailboxResource::getHost,
-                &PhMailboxResource::setHost)
+      .property("host", &PhMailboxResource::host, &PhMailboxResource::setHost)
       .meta(PhMeta::EditorVisibleWhen, "preset")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
       .meta(PhMeta::Description, "The IMAP server: imap.example.com.")
-      .property("port", &PhMailboxResource::getPort,
-                &PhMailboxResource::setPort)
+      .property("port", &PhMailboxResource::port, &PhMailboxResource::setPort)
       .meta(PhMeta::EditorVisibleWhen, "preset")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description,
             "993 for Tls, 143 for StartTls; a test server's own (3143).")
-      .property("security", &PhMailboxResource::getSecurity,
+      .property("security", &PhMailboxResource::security,
                 &PhMailboxResource::setSecurity)
       .meta(PhMeta::EditorVisibleWhen, "preset")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
       .meta(PhMeta::Description,
             "Tls from the start (993), StartTls after the greeting (143), or "
             "None: in the clear, for a server on this machine only.")
-      .property("verifyCertificate", &PhMailboxResource::getVerifyCertificate,
+      .property("verifyCertificate", &PhMailboxResource::verifyCertificate,
                 &PhMailboxResource::setVerifyCertificate)
       .meta(PhMeta::EditorVisibleWhen, "preset")
       .meta(PhMeta::EditorVisibleEquals, kCustom)
@@ -842,79 +840,77 @@ PH_REGISTRATION {
             "Whether the server's certificate is checked against this "
             "machine's authorities. Off for a company server with its own "
             "certificate, and the status says so while it is.")
-      .property("user", &PhMailboxResource::getUser,
-                &PhMailboxResource::setUser)
+      .property("user", &PhMailboxResource::user, &PhMailboxResource::setUser)
       .meta(PhMeta::Description,
             "Who it logs in as: the account (lobby@example.com).")
-      .property("credential", &PhMailboxResource::getCredential,
+      .property("credential", &PhMailboxResource::credential,
                 &PhMailboxResource::setCredential)
       .meta(PhMeta::Description,
             "The name of the secret it logs in with (a password, an app "
             "password), which this machine's settings (Credentials) or the "
             "launch (--secret name=...) give. A Mail Sender may name the "
             "same one. After fixing a refused one, press Test.")
-      .property("oauth", &PhMailboxResource::getOAuth,
+      .property("oauth", &PhMailboxResource::oauth,
                 &PhMailboxResource::setOAuth)
       .meta(PhMeta::Description,
             "An OAuth2 asset to log in with (XOAUTH2) instead of the "
             "credential: what Microsoft 365 wants, and Gmail without an app "
             "password. user defaults to the OAuth2 asset's.")
-      .property("folder", &PhMailboxResource::getFolder,
+      .property("folder", &PhMailboxResource::folder,
                 &PhMailboxResource::setFolder)
       .meta(PhMeta::Description,
             "The folder it watches: INBOX, or another by its name "
             "(Orders, [Gmail]/All Mail).")
-      .property("take", &PhMailboxResource::getTake,
-                &PhMailboxResource::setTake)
+      .property("take", &PhMailboxResource::take, &PhMailboxResource::setTake)
       .meta(PhMeta::Description,
             "Unseen: the unread ones, those that came while it was stopped "
             "too. New: only what arrives while it is in use, the mailbox "
             "left as it is (what comes while it is stopped is not taken).")
-      .property("afterTaking", &PhMailboxResource::getAfterTaking,
+      .property("afterTaking", &PhMailboxResource::afterTaking,
                 &PhMailboxResource::setAfterTaking)
       .meta(PhMeta::Description,
             "What becomes of a message taken: MarkSeen (read, so not taken "
             "again), Move (to moveTo), or Leave.")
-      .property("moveTo", &PhMailboxResource::getMoveTo,
+      .property("moveTo", &PhMailboxResource::moveTo,
                 &PhMailboxResource::setMoveTo)
       .meta(PhMeta::EditorVisibleWhen, "afterTaking")
       .meta(PhMeta::EditorVisibleEquals, kMove)
       .meta(PhMeta::Description,
             "Move: the folder taken messages go to, made when missing.")
-      .property("pollInterval", &PhMailboxResource::getPollInterval,
+      .property("pollInterval", &PhMailboxResource::pollInterval,
                 &PhMailboxResource::setPollInterval)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "How often it looks, on a server that cannot say when mail comes "
             "(no IDLE). Gmail, Outlook and iCloud say it at once.")
-      .property("maxSize", &PhMailboxResource::getMaxSize,
+      .property("maxSize", &PhMailboxResource::maxSize,
                 &PhMailboxResource::setMaxSize)
       .meta(PhMeta::Min, 1024)
       .meta(PhMeta::Unit, "B")
       .meta(PhMeta::Description,
             "A larger message is taken with its header alone: no text, no "
             "attachments.")
-      .property("saveAttachments", &PhMailboxResource::getSaveAttachments,
+      .property("saveAttachments", &PhMailboxResource::saveAttachments,
                 &PhMailboxResource::setSaveAttachments)
       .meta(PhMeta::Description,
             "A folder to save attachments in (user://mail): each message's "
             "attachments then say where. Empty: not saved. Outside the "
             "project, as what is in it is exported with it.")
-      .property("allowedSenders", &PhMailboxResource::getAllowedSenders,
+      .property("allowedSenders", &PhMailboxResource::allowedSenders,
                 &PhMailboxResource::setAllowedSenders)
       .meta(PhMeta::Description,
             "Who it takes mail from: addresses, or *@example.com for a "
             "domain; other mail is left in the folder. Empty: anyone. "
             "Anyone can write any From: where it matters, look at "
             "authenticated too.")
-      .property("queueLimit", &PhMailboxResource::getQueueLimit,
+      .property("queueLimit", &PhMailboxResource::queueLimit,
                 &PhMailboxResource::setQueueLimit)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "How many messages wait for a listener at most; past it the "
             "oldest are dropped.")
-      .property("timeout", &PhMailboxResource::getTimeout,
+      .property("timeout", &PhMailboxResource::timeout,
                 &PhMailboxResource::setTimeout)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 300.0)

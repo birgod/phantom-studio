@@ -20,7 +20,7 @@ std::vector<PhLayer *> choicesOf(const PhLayer *node) {
   std::vector<PhLayer *> out;
   if (!node)
     return out;
-  for (auto *child : node->getChildren())
+  for (auto *child : node->children())
     if (child && !child->hasFlag(PhNodeFlag::EditorOnly))
       out.push_back(child);
   return out;
@@ -54,7 +54,7 @@ PhSwitcherLayerComponent::PhSwitcherLayerComponent()
 PhSwitcherLayerComponent::~PhSwitcherLayerComponent() = default;
 
 PhLayer *PhSwitcherLayerComponent::selectedChild() const {
-  const auto choices = choicesOf(getLayer());
+  const auto choices = choicesOf(layer());
   const int index = _impl->index;
   return index >= 0 && index < static_cast<int>(choices.size())
              ? choices[static_cast<size_t>(index)]
@@ -64,7 +64,7 @@ PhLayer *PhSwitcherLayerComponent::selectedChild() const {
 void PhSwitcherLayerComponent::setIndex(int index) {
   if (_impl->index == index)
     return;
-  auto *node = getLayer();
+  auto *node = layer();
   PhLayer *outgoing = selectedChild();
   _impl->index = index;
   PhLayer *incoming = selectedChild();
@@ -80,7 +80,7 @@ void PhSwitcherLayerComponent::setIndex(int index) {
                        _impl->duration > 0.0;
   // A change in the middle of one starts the next from what was coming in; the
   // branch that was going out leaves at once.
-  _impl->outgoingId = animate && outgoing ? outgoing->getId() : std::string();
+  _impl->outgoingId = animate && outgoing ? outgoing->id() : std::string();
   _impl->transitioning = animate;
   _impl->progress = 0.0;
   _impl->lastStep.reset();
@@ -90,7 +90,7 @@ void PhSwitcherLayerComponent::setIndex(int index) {
     node->refreshActivity();
   notifyPropertyChanged("index");
 }
-int PhSwitcherLayerComponent::getIndex() const { return _impl->index; }
+int PhSwitcherLayerComponent::index() const { return _impl->index; }
 
 void PhSwitcherLayerComponent::setTransition(PhTransition transition) {
   if (_impl->transition == transition)
@@ -98,7 +98,7 @@ void PhSwitcherLayerComponent::setTransition(PhTransition transition) {
   _impl->transition = transition;
   notifyPropertyChanged("transition");
 }
-PhTransition PhSwitcherLayerComponent::getTransition() const {
+PhTransition PhSwitcherLayerComponent::transition() const {
   return _impl->transition;
 }
 
@@ -109,7 +109,7 @@ void PhSwitcherLayerComponent::setDuration(double seconds) {
   _impl->duration = seconds;
   notifyPropertyChanged("duration");
 }
-double PhSwitcherLayerComponent::getDuration() const { return _impl->duration; }
+double PhSwitcherLayerComponent::duration() const { return _impl->duration; }
 
 void PhSwitcherLayerComponent::setEasing(PhTweenEasing easing) {
   if (_impl->easing == easing)
@@ -117,9 +117,7 @@ void PhSwitcherLayerComponent::setEasing(PhTweenEasing easing) {
   _impl->easing = easing;
   notifyPropertyChanged("easing");
 }
-PhTweenEasing PhSwitcherLayerComponent::getEasing() const {
-  return _impl->easing;
-}
+PhTweenEasing PhSwitcherLayerComponent::easing() const { return _impl->easing; }
 
 void PhSwitcherLayerComponent::setRestartOnSelect(bool restart) {
   if (_impl->restartOnSelect == restart)
@@ -127,7 +125,7 @@ void PhSwitcherLayerComponent::setRestartOnSelect(bool restart) {
   _impl->restartOnSelect = restart;
   notifyPropertyChanged("restartOnSelect");
 }
-bool PhSwitcherLayerComponent::getRestartOnSelect() const {
+bool PhSwitcherLayerComponent::restartOnSelect() const {
   return _impl->restartOnSelect;
 }
 
@@ -137,8 +135,8 @@ bool PhSwitcherLayerComponent::isTransitioning() const {
 double PhSwitcherLayerComponent::progress() const { return _impl->progress; }
 
 PhVector2f PhSwitcherLayerComponent::preferredLayerSize() const {
-  auto *node = getLayer();
-  auto *parent = node ? node->getParent() : nullptr;
+  auto *node = layer();
+  auto *parent = node ? node->parent() : nullptr;
   return parent ? parent->size() : PhVector2f{0.0f, 0.0f};
 }
 
@@ -148,7 +146,7 @@ bool PhSwitcherLayerComponent::showsChild(const PhSceneNode &child) const {
   if (&child == selectedChild())
     return true;
   return _impl->transitioning && !_impl->outgoingId.empty() &&
-         child.getId() == _impl->outgoingId;
+         child.id() == _impl->outgoingId;
 }
 
 bool PhSwitcherLayerComponent::drawsChildren() const {
@@ -165,7 +163,7 @@ void PhSwitcherLayerComponent::advance(double seconds) {
   _impl->transitioning = false;
   _impl->outgoingId.clear();
   _impl->lastStep.reset();
-  if (auto *node = getLayer())
+  if (auto *node = layer())
     node->refreshActivity();
 }
 
@@ -188,12 +186,12 @@ bool PhSwitcherLayerComponent::hasLiveContent() const {
 }
 
 void PhSwitcherLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!_impl->transitioning || !node)
     return;
   // Once per step, like a canvas: the scene is fixed for the step, and every
   // view of it shows the same mix.
-  auto *scene = dynamic_cast<PhSceneComposite *>(node->getScene());
+  auto *scene = dynamic_cast<PhSceneComposite *>(node->scene());
   if (scene && _impl->rendered && _impl->renderedEpoch == scene->renderEpoch())
     return;
   _impl->rendered = false;
@@ -212,8 +210,8 @@ void PhSwitcherLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
 
   PhLayer *outgoing = nullptr;
   if (!_impl->outgoingId.empty())
-    for (auto *child : node->getChildren())
-      if (child && child->getId() == _impl->outgoingId)
+    for (auto *child : node->children())
+      if (child && child->id() == _impl->outgoingId)
         outgoing = child;
 
   std::vector<PhLayer *> nodes;
@@ -233,7 +231,7 @@ void PhSwitcherLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
 void PhSwitcherLayerComponent::render2d(PhGpuCommandBuffer &cb,
                                         const PhMatrix4f &ortho,
                                         PhGpuTextureFormat colorFormat) {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!_impl->transitioning || !_impl->rendered || !node)
     return;
   auto *from = _impl->outgoingTarget.texture();
@@ -244,8 +242,7 @@ void PhSwitcherLayerComponent::render2d(PhGpuCommandBuffer &cb,
   // The branches are not faded by the switcher's own opacity: between
   // transitions they are drawn directly, where it does not reach them either.
   _impl->renderer.draw(
-      cb, ortho * node->getRenderMatrix(), _impl->transition, *from, *to,
-      *sampler,
+      cb, ortho * node->renderMatrix(), _impl->transition, *from, *to, *sampler,
       static_cast<float>(PhTween::ease(_impl->progress, _impl->easing)), 1.0f,
       colorFormat);
 }
@@ -264,7 +261,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Switcher")
       .type_meta(PhMeta::PresetCategory, "Composite")
       .type_meta(PhMeta::Unique, true)
-      .property("index", &PhSwitcherLayerComponent::getIndex,
+      .property("index", &PhSwitcherLayerComponent::index,
                 &PhSwitcherLayerComponent::setIndex)
       .begin_enum<PhTransition>("Transition")
       .value("Cut", PhTransition::Cut)
@@ -273,25 +270,24 @@ PH_REGISTRATION {
       .property(
           "transition",
           [](const PhSwitcherLayerComponent &s) {
-            return static_cast<int>(s.getTransition());
+            return static_cast<int>(s.transition());
           },
           [](PhSwitcherLayerComponent &s, int v) {
             s.setTransition(static_cast<PhTransition>(v));
           })
       .meta(PhMeta::Enum, "Transition")
-      .property("duration", &PhSwitcherLayerComponent::getDuration,
+      .property("duration", &PhSwitcherLayerComponent::duration,
                 &PhSwitcherLayerComponent::setDuration)
       .property(
           "easing",
           [](const PhSwitcherLayerComponent &s) {
-            return static_cast<int>(s.getEasing());
+            return static_cast<int>(s.easing());
           },
           [](PhSwitcherLayerComponent &s, int v) {
             s.setEasing(static_cast<PhTweenEasing>(v));
           })
       .meta(PhMeta::Enum, "TweenEasing")
-      .property("restartOnSelect",
-                &PhSwitcherLayerComponent::getRestartOnSelect,
+      .property("restartOnSelect", &PhSwitcherLayerComponent::restartOnSelect,
                 &PhSwitcherLayerComponent::setRestartOnSelect)
       .readonly_property("transitioning",
                          &PhSwitcherLayerComponent::isTransitioning)

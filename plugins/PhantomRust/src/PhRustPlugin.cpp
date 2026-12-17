@@ -28,8 +28,7 @@
 class PhRustPlugin : public PhPlugin {
 public:
   bool initialize() override {
-    auto *scripting =
-        PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+    auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
     if (!scripting) {
       PH_LOG_WARN("Rust: no scripting server to register with");
       return false;
@@ -39,7 +38,7 @@ public:
 
     // A project may already be open: this plugin was enabled after it.
     if (auto *server =
-            PhEngine::getInstance().findSubsystem<PhScriptPackageServer>()) {
+            PhEngine::instance().findSubsystem<PhScriptPackageServer>()) {
       _packages = std::make_shared<PhRustPackages>(PH_CARGO, crateDir());
       server->addBackend(_packages);
       server->sync(_packages->language());
@@ -50,15 +49,15 @@ public:
   void finalize() override {
     if (_packages) {
       if (auto *server =
-              PhEngine::getInstance().findSubsystem<PhScriptPackageServer>())
+              PhEngine::instance().findSubsystem<PhScriptPackageServer>())
         server->removeBackend(_packages->language());
       _packages.reset();
     }
     if (!_language)
       return;
     if (auto *scripting =
-            PhEngine::getInstance().findSubsystem<PhScriptingServer>())
-      scripting->unregisterLanguage(_language->getName());
+            PhEngine::instance().findSubsystem<PhScriptingServer>())
+      scripting->unregisterLanguage(_language->name());
     _language.reset();
     // The libraries a session loaded stay mapped. Unmapping them here would be
     // no safer than unmapping them earlier, and the process is ending anyway.

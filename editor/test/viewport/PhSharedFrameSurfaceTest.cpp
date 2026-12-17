@@ -30,7 +30,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 // The textures a view shares with the engine, with Qt Quick's own renderer on
@@ -156,7 +156,7 @@ bool waitFor(const std::function<bool()> &done, int timeoutMs = 5000) {
 }
 
 struct EngineScope {
-  ~EngineScope() { PhEngine::getInstance().finalize(); }
+  ~EngineScope() { PhEngine::instance().finalize(); }
 };
 
 } // namespace
@@ -173,11 +173,11 @@ TEST(PhSharedFrameSurface, DISABLED_AViewShowsWhatTheEngineDrew) {
   PhEditor::configureQtQuickGraphicsApi();
   QGuiApplication app(argc, argv);
 
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
   EngineScope engine;
-  auto *gpu = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  PhGpuDevice *device = gpu ? gpu->getDevice() : nullptr;
+  auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
+  PhGpuDevice *device = gpu ? gpu->device() : nullptr;
   ASSERT_NE(device, nullptr);
   // As the editor does, between the engine's device and Qt Quick's.
   PhSharedFrameSurface::useEngineAdapter();

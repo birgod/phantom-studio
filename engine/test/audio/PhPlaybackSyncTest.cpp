@@ -63,17 +63,17 @@ PhRef<PhAudioClipResource> rampClip(int sampleRate) {
 class PhPlaybackSyncTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+    server = PhEngine::instance().findSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
     server->registerBackend(std::make_shared<PhNullAudioBackend>());
     server->setOutputDeviceId(
         PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
-    device = static_cast<PhNullAudioDevice *>(server->getOutputDevice());
+    device = static_cast<PhNullAudioDevice *>(server->outputDevice());
     ASSERT_NE(device, nullptr);
     rate = server->sampleRate();
     channels = device->format().channels;
@@ -196,7 +196,7 @@ TEST_F(PhPlaybackSyncTest, ATimelineStartsItsClipsOnOneSample) {
     player->setClip(rampClip(rate));
     node->addComponent(player);
     PhTimelineClip clip;
-    clip.reference = node->getId();
+    clip.reference = node->id();
     track.clips.push_back(clip);
   }
   auto timelineComponent = std::make_shared<PhTimelineLayerComponent>();
@@ -235,7 +235,7 @@ TEST_F(PhPlaybackSyncTest, APlayerThatTurnsUpLateJoinsInStep) {
   earlyPlayer->setClip(rampClip(rate));
   earlyPlayer->setPlayOnStart(false);
   early->addComponent(earlyPlayer);
-  for (const std::string reference : {early->getId(), std::string("late")}) {
+  for (const std::string reference : {early->id(), std::string("late")}) {
     PhTimelineClip clip;
     clip.reference = reference;
     track.clips.push_back(clip);
@@ -290,7 +290,7 @@ TEST_F(PhPlaybackSyncTest, AGraphTransportStartsATimelineInAnotherScene) {
     player->setClip(rampClip(rate));
     node->addComponent(player);
     PhTimelineClip clip;
-    clip.reference = node->getId();
+    clip.reference = node->id();
     track.clips.push_back(clip);
   }
   auto conductor = std::make_shared<PhTimelineLayerComponent>();
@@ -299,10 +299,10 @@ TEST_F(PhPlaybackSyncTest, AGraphTransportStartsATimelineInAnotherScene) {
   PhLayer *timelineNode = show->createLayer("Timeline");
   timelineNode->addComponent(conductor);
 
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   ASSERT_TRUE(scenes->registerScene("sync-show", show));
-  auto runtime = scenes->getRuntimeForSceneId(show->getId());
+  auto runtime = scenes->getRuntimeForSceneId(show->id());
   ASSERT_TRUE(runtime);
   runtime->load();
   runtime->start();
@@ -310,7 +310,7 @@ TEST_F(PhPlaybackSyncTest, AGraphTransportStartsATimelineInAnotherScene) {
   PhGraphScene graph;
   auto *transport = static_cast<PhTransportNode *>(
       graph.graph().addNode(std::make_shared<PhTransportNode>()));
-  transport->setTargetId(timelineNode->getId());
+  transport->setTargetId(timelineNode->id());
 
   for (int i = 0; i < 10; ++i) {
     transport->process();
@@ -596,7 +596,7 @@ TEST_F(PhPlaybackSyncTest, OnePulseStartsAClipAndAMediaTextureTogether) {
   }
   auto *video = static_cast<PhTransportNode *>(
       graph.graph().addNode(std::make_shared<PhTransportNode>()));
-  video->setTargetId(texture->getId());
+  video->setTargetId(texture->id());
   ASSERT_NE(graph.graph().connect(trigger->findOutput("fired"),
                                   video->findInput("play")),
             nullptr);
@@ -702,7 +702,7 @@ TEST_F(PhPlaybackSyncTest, AClipThatArrivesLateIsWhereItWouldHaveBeen) {
   pump();
   EXPECT_EQ(firstHeard(), -1);
 
-  resource->setClip(rampClip(rate)->getClip());
+  resource->setClip(rampClip(rate)->clip());
   played.clear();
   pump();
   ASSERT_FALSE(played.empty());
@@ -715,7 +715,7 @@ TEST_F(PhPlaybackSyncTest, AClipThatArrivesLateIsWhereItWouldHaveBeen) {
 // place on, without a stop or a restart.
 TEST_F(PhPlaybackSyncTest, AReplacedClipPlaysOnFromWhereItWas) {
   auto resource = std::make_shared<PhAudioClipResource>();
-  resource->setClip(rampClip(rate)->getClip());
+  resource->setClip(rampClip(rate)->clip());
   PhAudioPlayer player;
   player.setClip(PhRef<PhAudioClipResource>(resource));
   player.open();

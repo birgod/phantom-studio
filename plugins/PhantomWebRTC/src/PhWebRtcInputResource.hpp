@@ -24,15 +24,15 @@ public:
 
   // Empty means the asset's own name.
   void setStreamName(const std::string &name);
-  std::string getStreamName() const;
+  std::string streamName() const;
 
   void setPort(int port);
-  int getPort() const;
+  int port() const;
 
   void setIceServers(const std::string &servers);
-  std::string getIceServers() const;
+  std::string iceServers() const;
 
-  std::string getUrl() const;
+  std::string url() const;
 
   bool isReceiving() const;
   uint64_t frameCount() const;

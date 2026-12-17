@@ -36,36 +36,36 @@ public:
   PhBodyTrackerResource();
   ~PhBodyTrackerResource() override;
 
-  PhRef<PhSensorSourceResource> getCamera() const;
+  PhRef<PhSensorSourceResource> camera() const;
   void setCamera(PhRef<PhSensorSourceResource> camera);
   // The camera's Depth sensor; empty, its first.
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
 
-  PhRef<PhModelResource> getDetector() const;
+  PhRef<PhModelResource> detector() const;
   void setDetector(PhRef<PhModelResource> model);
-  PhRef<PhModelResource> getPoseModel() const;
+  PhRef<PhModelResource> poseModel() const;
   void setPoseModel(PhRef<PhModelResource> model);
 
   // How sure the pose model must be of a keypoint for it to count.
-  float getKeypointThreshold() const;
+  float keypointThreshold() const;
   void setKeypointThreshold(float threshold);
   // Where the camera stands: metres above the floor, degrees pitched down.
-  float getCameraHeight() const;
+  float cameraHeight() const;
   void setCameraHeight(float metres);
-  float getCameraTilt() const;
+  float cameraTilt() const;
   void setCameraTilt(float degrees);
   // Left for right, as in a mirror: the performer's right hand moves the
   // figure's left.
-  bool getMirror() const;
+  bool mirror() const;
   void setMirror(bool mirror);
   // How much jitter is smoothed away, 0 to 1. More is steadier and slower.
-  float getSmoothing() const;
+  float smoothing() const;
   void setSmoothing(float smoothing);
 
   // Camera frames looked at per second (whether anyone was in them).
-  float getRate() const;
+  float rate() const;
 
 protected:
   void onEnable() override;

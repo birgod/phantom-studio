@@ -31,10 +31,10 @@ PhProviderEmbedderNode::PhProviderEmbedderNode(std::string provider)
 
 std::shared_ptr<PhEmbedder>
 PhProviderEmbedderNode::embedder(std::string &error) const {
-  auto *server = PhEngine::getInstance().findSubsystem<PhAiServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhAiServer>();
   auto embedder = phEmbedder(server ? server->getProvider(_provider) : nullptr);
   if (!embedder)
-    error = getName() + ": " + _provider + " does not embed here";
+    error = name() + ": " + _provider + " does not embed here";
   return embedder;
 }
 

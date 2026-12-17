@@ -27,7 +27,6 @@ public:
   void setTypeName(std::string typeName) { _typeName = std::move(typeName); }
 
   const std::vector<PhAnimationChannel> &channels() const { return _channels; }
-  std::vector<PhAnimationChannel> getChannels() const { return _channels; }
   void setChannels(std::vector<PhAnimationChannel> channels) {
     _channels = std::move(channels);
   }

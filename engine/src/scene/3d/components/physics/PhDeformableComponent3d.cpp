@@ -91,9 +91,7 @@ PhDeformableComponent3d::PhDeformableComponent3d()
 PhDeformableComponent3d::~PhDeformableComponent3d() = default;
 
 #define PH_DEFORMABLE_VALUE_ACCESSORS(Type, Name, Field)                       \
-  Type PhDeformableComponent3d::get##Name() const {                            \
-    return _impl->desc.Field;                                                  \
-  }                                                                            \
+  Type PhDeformableComponent3d::Field() const { return _impl->desc.Field; }    \
   void PhDeformableComponent3d::set##Name(Type value) {                        \
     if (_impl->desc.Field == value)                                            \
       return;                                                                  \
@@ -132,9 +130,7 @@ PH_DEFORMABLE_VALUE_ACCESSORS(bool, Planar, planar)
 
 #undef PH_DEFORMABLE_VALUE_ACCESSORS
 
-float PhDeformableComponent3d::getAdhesion() const {
-  return _impl->desc.adhesion;
-}
+float PhDeformableComponent3d::adhesion() const { return _impl->desc.adhesion; }
 
 void PhDeformableComponent3d::setAdhesion(float adhesion) {
   adhesion = std::max(0.0f, adhesion);
@@ -144,7 +140,7 @@ void PhDeformableComponent3d::setAdhesion(float adhesion) {
   notifyPropertyChanged("adhesion");
 }
 
-PhVector2f PhDeformableComponent3d::getSectionSize() const {
+PhVector2f PhDeformableComponent3d::sectionSize() const {
   return _impl->desc.sectionSize;
 }
 
@@ -156,7 +152,7 @@ void PhDeformableComponent3d::setSectionSize(const PhVector2f &size) {
   notifyPropertyChanged("sectionSize");
 }
 
-PhVector2f PhDeformableComponent3d::getYieldStrain() const {
+PhVector2f PhDeformableComponent3d::yieldStrain() const {
   return _impl->desc.yieldStrain;
 }
 
@@ -169,7 +165,7 @@ void PhDeformableComponent3d::setYieldStrain(const PhVector2f &strain) {
   notifyPropertyChanged("yieldStrain");
 }
 
-PhVector3i PhDeformableComponent3d::getCellCount() const {
+PhVector3i PhDeformableComponent3d::cellCount() const {
   return _impl->desc.cellCount;
 }
 void PhDeformableComponent3d::setCellCount(const PhVector3i &count) {
@@ -181,9 +177,7 @@ void PhDeformableComponent3d::setCellCount(const PhVector3i &count) {
   notifyPropertyChanged("cellCount");
 }
 
-int PhDeformableComponent3d::getDimension() const {
-  return _impl->desc.dimension;
-}
+int PhDeformableComponent3d::dimension() const { return _impl->desc.dimension; }
 void PhDeformableComponent3d::setDimension(int dimension) {
   dimension = std::clamp(dimension, 1, 3);
   if (_impl->desc.dimension == dimension)
@@ -193,7 +187,7 @@ void PhDeformableComponent3d::setDimension(int dimension) {
   refreshRenderMesh();
 }
 
-float PhDeformableComponent3d::getRadius() const { return _impl->desc.radius; }
+float PhDeformableComponent3d::radius() const { return _impl->desc.radius; }
 void PhDeformableComponent3d::setRadius(float radius) {
   radius = std::max(0.0f, radius);
   if (_impl->desc.radius == radius)
@@ -203,7 +197,7 @@ void PhDeformableComponent3d::setRadius(float radius) {
   refreshRenderMesh();
 }
 
-const std::vector<PhVector3f> &PhDeformableComponent3d::getVertices() const {
+const std::vector<PhVector3f> &PhDeformableComponent3d::vertices() const {
   return _impl->desc.vertices;
 }
 
@@ -214,8 +208,7 @@ void PhDeformableComponent3d::setVertices(std::vector<PhVector3f> vertices) {
   refreshRenderMesh();
 }
 
-const std::vector<PhVector3f> &
-PhDeformableComponent3d::getRestVertices() const {
+const std::vector<PhVector3f> &PhDeformableComponent3d::restVertices() const {
   return _impl->desc.restVertices;
 }
 
@@ -225,7 +218,7 @@ void PhDeformableComponent3d::setRestVertices(
   notifyPropertyChanged("restVertices");
 }
 
-const std::vector<uint32_t> &PhDeformableComponent3d::getElements() const {
+const std::vector<uint32_t> &PhDeformableComponent3d::elements() const {
   return _impl->desc.elements;
 }
 
@@ -235,7 +228,7 @@ void PhDeformableComponent3d::setElements(std::vector<uint32_t> elements) {
   refreshRenderMesh();
 }
 
-const std::vector<uint32_t> &PhDeformableComponent3d::getFixedVertices() const {
+const std::vector<uint32_t> &PhDeformableComponent3d::fixedVertices() const {
   return _impl->desc.fixedVertices;
 }
 
@@ -244,7 +237,7 @@ void PhDeformableComponent3d::setFixedVertices(std::vector<uint32_t> vertices) {
   notifyPropertyChanged("fixedVertices");
 }
 
-const std::vector<uint32_t> &PhDeformableComponent3d::getSoftPins() const {
+const std::vector<uint32_t> &PhDeformableComponent3d::softPins() const {
   return _impl->desc.softPins;
 }
 
@@ -256,7 +249,7 @@ void PhDeformableComponent3d::setSoftPins(std::vector<uint32_t> vertices) {
 }
 
 const std::vector<PhPhysicsDeformablePin> &
-PhDeformableComponent3d::getPins() const {
+PhDeformableComponent3d::pins() const {
   return _impl->desc.pins;
 }
 
@@ -267,7 +260,7 @@ void PhDeformableComponent3d::setPins(
 }
 
 const std::vector<PhPhysicsDeformableControlPin> &
-PhDeformableComponent3d::getControlPins() const {
+PhDeformableComponent3d::controlPins() const {
   return _impl->desc.controlPins;
 }
 
@@ -277,8 +270,7 @@ void PhDeformableComponent3d::setControlPins(
   notifyPropertyChanged("controlPins");
 }
 
-const std::vector<uint32_t> &
-PhDeformableComponent3d::getSoftControlPins() const {
+const std::vector<uint32_t> &PhDeformableComponent3d::softControlPins() const {
   return _impl->desc.softControlPins;
 }
 
@@ -292,7 +284,7 @@ void PhDeformableComponent3d::setSoftControlPins(
 }
 
 const std::vector<PhVector2f> &
-PhDeformableComponent3d::getTextureCoordinates() const {
+PhDeformableComponent3d::textureCoordinates() const {
   return _impl->textureCoordinates;
 }
 
@@ -304,7 +296,7 @@ void PhDeformableComponent3d::setTextureCoordinates(
 }
 
 const std::vector<uint32_t> &
-PhDeformableComponent3d::getElementTextureCoordinates() const {
+PhDeformableComponent3d::elementTextureCoordinates() const {
   return _impl->elementTextureCoordinates;
 }
 
@@ -315,7 +307,7 @@ void PhDeformableComponent3d::setElementTextureCoordinates(
   refreshRenderMesh();
 }
 
-PhVector3f PhDeformableComponent3d::getFriction() const {
+PhVector3f PhDeformableComponent3d::friction() const {
   return _impl->desc.friction;
 }
 void PhDeformableComponent3d::setFriction(const PhVector3f &friction) {
@@ -323,7 +315,7 @@ void PhDeformableComponent3d::setFriction(const PhVector3f &friction) {
   notifyPropertyChanged("friction");
 }
 
-std::array<float, 2> PhDeformableComponent3d::getContactSolref() const {
+std::array<float, 2> PhDeformableComponent3d::contactSolref() const {
   return _impl->desc.contactSolref;
 }
 void PhDeformableComponent3d::setContactSolref(
@@ -332,7 +324,7 @@ void PhDeformableComponent3d::setContactSolref(
   notifyPropertyChanged("contactSolref");
 }
 
-std::array<float, 5> PhDeformableComponent3d::getContactSolimp() const {
+std::array<float, 5> PhDeformableComponent3d::contactSolimp() const {
   return _impl->desc.contactSolimp;
 }
 void PhDeformableComponent3d::setContactSolimp(
@@ -341,7 +333,7 @@ void PhDeformableComponent3d::setContactSolimp(
   notifyPropertyChanged("contactSolimp");
 }
 
-std::array<float, 2> PhDeformableComponent3d::getEdgeSolref() const {
+std::array<float, 2> PhDeformableComponent3d::edgeSolref() const {
   return _impl->desc.edgeSolref;
 }
 void PhDeformableComponent3d::setEdgeSolref(const std::array<float, 2> &value) {
@@ -349,7 +341,7 @@ void PhDeformableComponent3d::setEdgeSolref(const std::array<float, 2> &value) {
   notifyPropertyChanged("edgeSolref");
 }
 
-std::array<float, 2> PhDeformableComponent3d::getSoftPinSolref() const {
+std::array<float, 2> PhDeformableComponent3d::softPinSolref() const {
   return _impl->desc.softPinSolref;
 }
 void PhDeformableComponent3d::setSoftPinSolref(
@@ -358,7 +350,7 @@ void PhDeformableComponent3d::setSoftPinSolref(
   notifyPropertyChanged("softPinSolref");
 }
 
-std::array<float, 5> PhDeformableComponent3d::getSoftPinSolimp() const {
+std::array<float, 5> PhDeformableComponent3d::softPinSolimp() const {
   return _impl->desc.softPinSolimp;
 }
 void PhDeformableComponent3d::setSoftPinSolimp(
@@ -367,7 +359,7 @@ void PhDeformableComponent3d::setSoftPinSolimp(
   notifyPropertyChanged("softPinSolimp");
 }
 
-std::array<float, 5> PhDeformableComponent3d::getEdgeSolimp() const {
+std::array<float, 5> PhDeformableComponent3d::edgeSolimp() const {
   return _impl->desc.edgeSolimp;
 }
 void PhDeformableComponent3d::setEdgeSolimp(const std::array<float, 5> &value) {
@@ -377,19 +369,19 @@ void PhDeformableComponent3d::setEdgeSolimp(const std::array<float, 5> &value) {
 
 PhPhysicsDeformableDesc PhDeformableComponent3d::buildPhysicsDesc() const {
   PhPhysicsDeformableDesc result = _impl->desc;
-  result.deformableId = getId();
-  if (auto *node = getNode()) {
-    result.nodeId = node->getId();
-    result.worldTransform = PhTransformf(node->getWorldMatrix());
+  result.deformableId = id();
+  if (auto *node = this->node()) {
+    result.nodeId = node->id();
+    result.worldTransform = PhTransformf(node->worldMatrix());
   }
   return result;
 }
 
 void PhDeformableComponent3d::applyWorldVertices(
     const std::vector<PhVector3f> &vertices) {
-  if (!getNode() || vertices.size() != _impl->desc.vertices.size())
+  if (!node() || vertices.size() != _impl->desc.vertices.size())
     return;
-  const PhMatrix4f inverse = getNode()->getWorldMatrix().inverse();
+  const PhMatrix4f inverse = node()->worldMatrix().inverse();
   _impl->displayVertices.resize(vertices.size());
   for (size_t i = 0; i < vertices.size(); ++i) {
     const auto &p = vertices[i];
@@ -400,7 +392,7 @@ void PhDeformableComponent3d::applyWorldVertices(
 }
 
 void PhDeformableComponent3d::refreshRenderMesh() {
-  auto *node = getNode();
+  auto *node = this->node();
   auto *meshComponent =
       node ? node->getComponent<PhMeshComponent3d>() : nullptr;
   const std::vector<uint32_t> surfaceElements =
@@ -624,7 +616,7 @@ void PhDeformableComponent3d::refreshRenderMesh() {
   resource->prepareGpuResources();
 }
 
-PhMesh3dResource *PhDeformableComponent3d::getDeformedMesh() const {
+PhMesh3dResource *PhDeformableComponent3d::deformedMesh() const {
   return _impl->renderMesh.get();
 }
 
@@ -675,38 +667,38 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Deformable")
       .type_meta(PhMeta::PresetCategory, "Physics")
       .type_meta(PhMeta::RequiresFeature, "Deformables")
-      .property("dimension", &PhDeformableComponent3d::getDimension,
+      .property("dimension", &PhDeformableComponent3d::dimension,
                 &PhDeformableComponent3d::setDimension)
-      .property("dof", &PhDeformableComponent3d::getDof,
+      .property("dof", &PhDeformableComponent3d::dof,
                 &PhDeformableComponent3d::setDof)
-      .property("cellCount", &PhDeformableComponent3d::getCellCount,
+      .property("cellCount", &PhDeformableComponent3d::cellCount,
                 &PhDeformableComponent3d::setCellCount)
-      .property("planar", &PhDeformableComponent3d::getPlanar,
+      .property("planar", &PhDeformableComponent3d::planar,
                 &PhDeformableComponent3d::setPlanar)
-      .property("vertices", &PhDeformableComponent3d::getVertices,
+      .property("vertices", &PhDeformableComponent3d::vertices,
                 &PhDeformableComponent3d::setVertices)
-      .property("restVertices", &PhDeformableComponent3d::getRestVertices,
+      .property("restVertices", &PhDeformableComponent3d::restVertices,
                 &PhDeformableComponent3d::setRestVertices)
-      .property("elements", &PhDeformableComponent3d::getElements,
+      .property("elements", &PhDeformableComponent3d::elements,
                 &PhDeformableComponent3d::setElements)
-      .property("fixedVertices", &PhDeformableComponent3d::getFixedVertices,
+      .property("fixedVertices", &PhDeformableComponent3d::fixedVertices,
                 &PhDeformableComponent3d::setFixedVertices)
-      .property("pins", &PhDeformableComponent3d::getPins,
+      .property("pins", &PhDeformableComponent3d::pins,
                 &PhDeformableComponent3d::setPins)
-      .property("softPins", &PhDeformableComponent3d::getSoftPins,
+      .property("softPins", &PhDeformableComponent3d::softPins,
                 &PhDeformableComponent3d::setSoftPins)
-      .property("controlPins", &PhDeformableComponent3d::getControlPins,
+      .property("controlPins", &PhDeformableComponent3d::controlPins,
                 &PhDeformableComponent3d::setControlPins)
-      .property("softControlPins", &PhDeformableComponent3d::getSoftControlPins,
+      .property("softControlPins", &PhDeformableComponent3d::softControlPins,
                 &PhDeformableComponent3d::setSoftControlPins)
       .property(
           "softPinSolref",
           [](const PhDeformableComponent3d &c) {
-            const auto value = c.getSoftPinSolref();
+            const auto value = c.softPinSolref();
             return std::vector<float>(value.begin(), value.end());
           },
           [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.getSoftPinSolref();
+            auto result = c.softPinSolref();
             for (size_t i = 0; i < result.size() && i < value.size(); ++i)
               result[i] = value[i];
             c.setSoftPinSolref(result);
@@ -714,42 +706,42 @@ PH_REGISTRATION {
       .property(
           "softPinSolimp",
           [](const PhDeformableComponent3d &c) {
-            const auto value = c.getSoftPinSolimp();
+            const auto value = c.softPinSolimp();
             return std::vector<float>(value.begin(), value.end());
           },
           [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.getSoftPinSolimp();
+            auto result = c.softPinSolimp();
             for (size_t i = 0; i < result.size() && i < value.size(); ++i)
               result[i] = value[i];
             c.setSoftPinSolimp(result);
           })
       .property("textureCoordinates",
-                &PhDeformableComponent3d::getTextureCoordinates,
+                &PhDeformableComponent3d::textureCoordinates,
                 &PhDeformableComponent3d::setTextureCoordinates)
       .property("elementTextureCoordinates",
-                &PhDeformableComponent3d::getElementTextureCoordinates,
+                &PhDeformableComponent3d::elementTextureCoordinates,
                 &PhDeformableComponent3d::setElementTextureCoordinates)
-      .property("mass", &PhDeformableComponent3d::getMass,
+      .property("mass", &PhDeformableComponent3d::mass,
                 &PhDeformableComponent3d::setMass)
-      .property("radius", &PhDeformableComponent3d::getRadius,
+      .property("radius", &PhDeformableComponent3d::radius,
                 &PhDeformableComponent3d::setRadius)
-      .property("layer", &PhDeformableComponent3d::getLayer,
+      .property("layer", &PhDeformableComponent3d::layer,
                 &PhDeformableComponent3d::setLayer)
-      .property("mask", &PhDeformableComponent3d::getMask,
+      .property("mask", &PhDeformableComponent3d::mask,
                 &PhDeformableComponent3d::setMask)
       .property("contactDimensions",
-                &PhDeformableComponent3d::getContactDimensions,
+                &PhDeformableComponent3d::contactDimensions,
                 &PhDeformableComponent3d::setContactDimensions)
-      .property("friction", &PhDeformableComponent3d::getFriction,
+      .property("friction", &PhDeformableComponent3d::friction,
                 &PhDeformableComponent3d::setFriction)
       .property(
           "contactSolref",
           [](const PhDeformableComponent3d &c) {
-            const auto value = c.getContactSolref();
+            const auto value = c.contactSolref();
             return std::vector<float>(value.begin(), value.end());
           },
           [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.getContactSolref();
+            auto result = c.contactSolref();
             for (size_t i = 0; i < result.size() && i < value.size(); ++i)
               result[i] = value[i];
             c.setContactSolref(result);
@@ -757,43 +749,43 @@ PH_REGISTRATION {
       .property(
           "contactSolimp",
           [](const PhDeformableComponent3d &c) {
-            const auto value = c.getContactSolimp();
+            const auto value = c.contactSolimp();
             return std::vector<float>(value.begin(), value.end());
           },
           [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.getContactSolimp();
+            auto result = c.contactSolimp();
             for (size_t i = 0; i < result.size() && i < value.size(); ++i)
               result[i] = value[i];
             c.setContactSolimp(result);
           })
-      .property("contactMargin", &PhDeformableComponent3d::getContactMargin,
+      .property("contactMargin", &PhDeformableComponent3d::contactMargin,
                 &PhDeformableComponent3d::setContactMargin)
-      .property("contactGap", &PhDeformableComponent3d::getContactGap,
+      .property("contactGap", &PhDeformableComponent3d::contactGap,
                 &PhDeformableComponent3d::setContactGap)
-      .property("contactPriority", &PhDeformableComponent3d::getContactPriority,
+      .property("contactPriority", &PhDeformableComponent3d::contactPriority,
                 &PhDeformableComponent3d::setContactPriority)
       .property("internalCollision",
-                &PhDeformableComponent3d::getInternalCollision,
+                &PhDeformableComponent3d::internalCollision,
                 &PhDeformableComponent3d::setInternalCollision)
       .property("intersectionFreeContact",
-                &PhDeformableComponent3d::getIntersectionFreeContact,
+                &PhDeformableComponent3d::intersectionFreeContact,
                 &PhDeformableComponent3d::setIntersectionFreeContact)
-      .property("adhesion", &PhDeformableComponent3d::getAdhesion,
+      .property("adhesion", &PhDeformableComponent3d::adhesion,
                 &PhDeformableComponent3d::setAdhesion)
-      .property("adhesionSide", &PhDeformableComponent3d::getAdhesionSide,
+      .property("adhesionSide", &PhDeformableComponent3d::adhesionSide,
                 &PhDeformableComponent3d::setAdhesionSide)
-      .property("selfCollision", &PhDeformableComponent3d::getSelfCollision,
+      .property("selfCollision", &PhDeformableComponent3d::selfCollision,
                 &PhDeformableComponent3d::setSelfCollision)
-      .property("equality", &PhDeformableComponent3d::getEquality,
+      .property("equality", &PhDeformableComponent3d::equality,
                 &PhDeformableComponent3d::setEquality)
       .property(
           "edgeSolref",
           [](const PhDeformableComponent3d &c) {
-            const auto value = c.getEdgeSolref();
+            const auto value = c.edgeSolref();
             return std::vector<float>(value.begin(), value.end());
           },
           [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.getEdgeSolref();
+            auto result = c.edgeSolref();
             for (size_t i = 0; i < result.size() && i < value.size(); ++i)
               result[i] = value[i];
             c.setEdgeSolref(result);
@@ -801,37 +793,37 @@ PH_REGISTRATION {
       .property(
           "edgeSolimp",
           [](const PhDeformableComponent3d &c) {
-            const auto value = c.getEdgeSolimp();
+            const auto value = c.edgeSolimp();
             return std::vector<float>(value.begin(), value.end());
           },
           [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.getEdgeSolimp();
+            auto result = c.edgeSolimp();
             for (size_t i = 0; i < result.size() && i < value.size(); ++i)
               result[i] = value[i];
             c.setEdgeSolimp(result);
           })
-      .property("edgeStiffness", &PhDeformableComponent3d::getEdgeStiffness,
+      .property("edgeStiffness", &PhDeformableComponent3d::edgeStiffness,
                 &PhDeformableComponent3d::setEdgeStiffness)
-      .property("edgeDamping", &PhDeformableComponent3d::getEdgeDamping,
+      .property("edgeDamping", &PhDeformableComponent3d::edgeDamping,
                 &PhDeformableComponent3d::setEdgeDamping)
-      .property("young", &PhDeformableComponent3d::getYoung,
+      .property("young", &PhDeformableComponent3d::young,
                 &PhDeformableComponent3d::setYoung)
-      .property("poisson", &PhDeformableComponent3d::getPoisson,
+      .property("poisson", &PhDeformableComponent3d::poisson,
                 &PhDeformableComponent3d::setPoisson)
-      .property("thickness", &PhDeformableComponent3d::getThickness,
+      .property("thickness", &PhDeformableComponent3d::thickness,
                 &PhDeformableComponent3d::setThickness)
-      .property("elasticDamping", &PhDeformableComponent3d::getElasticDamping,
+      .property("elasticDamping", &PhDeformableComponent3d::elasticDamping,
                 &PhDeformableComponent3d::setElasticDamping)
-      .property("vertexDamping", &PhDeformableComponent3d::getVertexDamping,
+      .property("vertexDamping", &PhDeformableComponent3d::vertexDamping,
                 &PhDeformableComponent3d::setVertexDamping)
-      .property("elastic2d", &PhDeformableComponent3d::getElastic2d,
+      .property("elastic2d", &PhDeformableComponent3d::elastic2d,
                 &PhDeformableComponent3d::setElastic2d)
-      .property("section", &PhDeformableComponent3d::getSection,
+      .property("section", &PhDeformableComponent3d::section,
                 &PhDeformableComponent3d::setSection)
-      .property("sectionSize", &PhDeformableComponent3d::getSectionSize,
+      .property("sectionSize", &PhDeformableComponent3d::sectionSize,
                 &PhDeformableComponent3d::setSectionSize)
-      .property("shear", &PhDeformableComponent3d::getShear,
+      .property("shear", &PhDeformableComponent3d::shear,
                 &PhDeformableComponent3d::setShear)
-      .property("yieldStrain", &PhDeformableComponent3d::getYieldStrain,
+      .property("yieldStrain", &PhDeformableComponent3d::yieldStrain,
                 &PhDeformableComponent3d::setYieldStrain);
 }

@@ -158,7 +158,7 @@ void collectTemplates(const fs::path &dir, const std::string &plugin,
 
 } // namespace
 
-std::string PhProject::getFile() const {
+std::string PhProject::file() const {
   return PhFilePath::toUtf8(PhFilePath::fromUtf8(_root) / kFileName);
 }
 
@@ -185,10 +185,9 @@ bool PhProject::read(const std::string &folderOrFile) {
 }
 
 bool PhProject::save() const {
-  if (auto *settings =
-          PhEngine::getInstance().findSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>())
     settings->saveAll();
-  return write(_name, _assets, PhFilePath::fromUtf8(getFile()));
+  return write(_name, _assets, PhFilePath::fromUtf8(file()));
 }
 
 bool PhProject::create(const std::string &folder, const std::string &name,
@@ -222,7 +221,7 @@ bool PhProject::createFrom(const std::string &folder, const std::string &name,
 std::vector<PhProjectTemplate> PhProject::templates() {
   std::vector<PhProjectTemplate> all;
   collectTemplates(PhFilePath::resolve("exe://templates"), {}, all);
-  if (auto *plugins = PhEngine::getInstance().findSubsystem<PhPluginServer>())
+  if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>())
     for (const PhPluginInfo &plugin : plugins->plugins())
       if (plugins->isLoaded(plugin.id))
         collectTemplates(PhFilePath::fromUtf8(plugin.bundleDir) /
@@ -241,8 +240,7 @@ std::vector<PhProjectTemplate> PhProject::templates() {
 namespace {
 
 void saveRecent() {
-  if (auto *settings =
-          PhEngine::getInstance().findSubsystem<PhSettingsServer>())
+  if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>())
     settings->saveScope(PhSettingsScope::User);
 }
 
@@ -289,7 +287,7 @@ std::vector<PhRecentProject> PhRecentProjects::list() {
     PhProject project;
     item.exists = project.read(root);
     item.name = item.exists
-                    ? project.getName()
+                    ? project.name()
                     : PhFilePath::toUtf8(PhFilePath::fromUtf8(root).filename());
     result.push_back(std::move(item));
   }
@@ -302,10 +300,10 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "The project the engine has open: a folder with a "
                  "phantom.toml and its assets")
-      .readonly_property("name", &PhProject::getName)
-      .readonly_property("root", &PhProject::getRoot)
+      .readonly_property("name", &PhProject::name)
+      .readonly_property("root", &PhProject::root)
       .meta(PhMeta::Description, "The folder phantom.toml is in")
-      .readonly_property("assetsRoot", &PhProject::getAssetsRoot)
+      .readonly_property("assetsRoot", &PhProject::assetsRoot)
       .method("save", &PhProject::save)
       .meta(PhMeta::Description,
             "Writes phantom.toml and the project's settings");

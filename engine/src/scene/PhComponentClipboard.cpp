@@ -13,7 +13,7 @@ std::string phCopyComponent(const PhNode &object) {
   auto *component = dynamic_cast<const PhComponent *>(&object);
   if (!component || component->hasFlag(PhComponentFlag::EditorOnly))
     return {};
-  const std::string kind = phComponentFamily(component->getTypeInfo());
+  const std::string kind = phComponentFamily(component->typeInfo());
   PhArchive values = PhSceneNodeArchive::saveComponent(*component);
   if (kind.empty() || !values.isObject())
     return {};

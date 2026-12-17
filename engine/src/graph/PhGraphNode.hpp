@@ -90,18 +90,18 @@ public:
   // interface edits so the same port — and its id — can be reattached.
   std::shared_ptr<PhGraphPort> detachPort(PhGraphPort *port);
   std::shared_ptr<PhGraphPort> getPortShared(size_t index) const;
-  std::vector<PhGraphPort *> getInputs() const;
-  std::vector<PhGraphPort *> getOutputs() const;
-  std::vector<PhGraphPort *> getAllPorts() const;
-  size_t getInputCount() const;
-  size_t getOutputCount() const;
-  size_t getPortCount() const;
+  std::vector<PhGraphPort *> inputs() const;
+  std::vector<PhGraphPort *> outputs() const;
+  std::vector<PhGraphPort *> allPorts() const;
+  size_t inputCount() const;
+  size_t outputCount() const;
+  size_t portCount() const;
   PhGraphPort *findPort(const std::string &id) const;
   PhGraphPort *findPortByName(const std::string &name) const;
   PhGraphPort *findInput(const std::string &name) const;
   PhGraphPort *findOutput(const std::string &name) const;
 
-  PhGraph *getGraph() const;
+  PhGraph *graph() const;
   // The run it is a node of: of the part that runs apart it is in, or of the
   // graph. Null in one that just plays.
   std::shared_ptr<PhGraphRun> run() const;
@@ -109,7 +109,7 @@ public:
 
   // Owning group (null when the node lives directly in the graph root). Set by
   // the owning container; used for hierarchy navigation and breadcrumbs.
-  PhContainerNode *getParent() const;
+  PhContainerNode *parent() const;
   void setParent(PhContainerNode *parent);
   // Also when it is in a node that is another graph: that graph's file is
   // where it is changed.

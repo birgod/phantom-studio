@@ -9,7 +9,7 @@ PhDeleteNodeCommand::PhDeleteNodeCommand(PhSceneNode *node) {
     return;
   _parentRef = PhRef<PhSceneNode>(parent);
   _nodeRef = PhRef<PhSceneNode>(node);
-  for (size_t i = 0; i < parent->getChildCount(); ++i)
+  for (size_t i = 0; i < parent->childCount(); ++i)
     if (parent->childNode(i) == node) {
       _childIndex = i;
       break;
@@ -21,9 +21,9 @@ PhDeleteNodeCommand::~PhDeleteNodeCommand() = default;
 // The parent's child of the node's id: what stopping play rebuilt it as.
 PhSceneNode *PhDeleteNodeCommand::rebuiltNode() const {
   auto *parent = _parentRef.get();
-  for (size_t i = 0; parent && i < parent->getChildCount(); ++i)
+  for (size_t i = 0; parent && i < parent->childCount(); ++i)
     if (auto *child = parent->childNode(i);
-        child && child->getId() == _nodeRef.getId())
+        child && child->id() == _nodeRef.id())
       return child;
   return nullptr;
 }

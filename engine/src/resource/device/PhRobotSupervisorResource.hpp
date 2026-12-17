@@ -57,69 +57,69 @@ public:
   ~PhRobotSupervisorResource() override;
 
   // The devices that move the robot; their actuators are offered here.
-  std::vector<std::shared_ptr<PhSensorSourceResource>> getDevices() const;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> devices() const;
   void
   setDevices(const std::vector<std::shared_ptr<PhSensorSourceResource>> &devs);
 
   // A source with an IMU on the robot's body, for the tilt. Empty: no fall
   // detection.
-  PhRef<PhSensorSourceResource> getImu() const;
+  PhRef<PhSensorSourceResource> imu() const;
   void setImu(PhRef<PhSensorSourceResource> imu);
 
   // Refused (and logged) while a trip stands: Active only after clearTrip().
-  PhRobotSupervisorMode getMode() const;
+  PhRobotSupervisorMode mode() const;
   void setMode(PhRobotSupervisorMode mode);
 
   // The pose Hold moves to, one joint a line: "<name> <value>". A joint not
   // listed holds where it is.
-  std::string getHoldPose() const;
+  std::string holdPose() const;
   void setHoldPose(const std::string &pose);
   // How fast Hold moves each joint, rad/s (or m/s).
-  float getHoldSpeed() const;
+  float holdSpeed() const;
   void setHoldSpeed(float speed);
 
   // One row a line: "<joint> <other> <at> <min> <max>" -- with <joint> at
   // <at>, <other> is kept within [<min>, <max>]. Rows of the same pair are
   // interpolated in <at>, and held flat past the first and the last.
-  std::string getCoupledLimits() const;
+  std::string coupledLimits() const;
   void setCoupledLimits(const std::string &limits);
 
-  float getCommandTimeout() const;
+  float commandTimeout() const;
   void setCommandTimeout(float seconds);
-  float getStaleTimeout() const;
+  float staleTimeout() const;
   void setStaleTimeout(float seconds);
-  int getMissedFrames() const;
+  int missedFrames() const;
   void setMissedFrames(int frames);
-  float getWarnTemperature() const;
+  float warnTemperature() const;
   void setWarnTemperature(float celsius);
-  float getMaxTemperature() const;
+  float maxTemperature() const;
   void setMaxTemperature(float celsius);
   // The supply's cells in series (3 for a 3S pack); 0: no voltage checks.
-  int getCells() const;
+  int cells() const;
   void setCells(int cells);
-  float getWarnCellVoltage() const;
+  float warnCellVoltage() const;
   void setWarnCellVoltage(float volts);
-  float getMinCellVoltage() const;
+  float minCellVoltage() const;
   void setMinCellVoltage(float volts);
   // Above this the supply is the wrong pack (a warning).
-  float getMaxVoltage() const;
+  float maxVoltage() const;
   void setMaxVoltage(float volts);
   // Degrees from upright.
-  float getMaxTilt() const;
+  float maxTilt() const;
   void setMaxTilt(float degrees);
   // While set, a tilt past maxTilt is not a trip, and does not keep a tilt
   // trip from clearing: the robot is getting up from a fall on purpose. Every
   // other trip stands. Whoever stands the robot up sets it for that and
   // clears it once up (or given up); not saved.
-  bool getStandingUp() const;
+  bool standingUp() const;
   void setStandingUp(bool standingUp);
 
   // Why it tripped; empty when it has not.
-  std::string getTrip() const;
+  std::string trip() const;
   // What it warns of now, short of a trip (a servo over warnTemperature, the
   // supply under warnCellVoltage a cell or over maxVoltage), ", " between;
   // empty for nothing. A behavior shows it (a pad's rumble).
-  std::string getWarnings() const;
+  std::string warnings() const;
   // Trip now: everything limp.
   void estop();
   // Forget the trip, into Hold. False (the trip kept) while its cause still

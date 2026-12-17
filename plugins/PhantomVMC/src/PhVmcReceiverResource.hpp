@@ -28,7 +28,7 @@ public:
   PhVmcReceiverResource();
   ~PhVmcReceiverResource() override;
 
-  int getPort() const;
+  int port() const;
   void setPort(int port);
 
   // Stand the avatar in a T-pose, then call: its rest becomes that pose. Only

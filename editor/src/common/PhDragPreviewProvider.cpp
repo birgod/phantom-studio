@@ -25,12 +25,12 @@ constexpr qreal kStackStep = 3;
 constexpr qreal kBadge = 16;
 
 QColor themeColor(const char *key, const QColor &fallback) {
-  const PhTheme *theme = PhEditor::getInstance().theme();
+  const PhTheme *theme = PhEditor::instance().theme();
   return theme ? theme->color(QString::fromLatin1(key), fallback) : fallback;
 }
 
 qreal themeScale() {
-  const PhTheme *theme = PhEditor::getInstance().theme();
+  const PhTheme *theme = PhEditor::instance().theme();
   return theme ? theme->scale() : 1.0;
 }
 
@@ -58,7 +58,7 @@ QString PhDragPreviewProvider::urlFor(const QVariantMap &spec) {
   add("color", spec.value("color").toString());
   add("thumbnail", spec.value("thumbnail").toString());
   // The picture is cached by URL; a theme change has to make a new one.
-  if (const PhTheme *theme = PhEditor::getInstance().theme())
+  if (const PhTheme *theme = PhEditor::instance().theme())
     add("theme", theme->id());
   return QStringLiteral("image://%1/card?%2")
       .arg(QString::fromLatin1(providerId), query);

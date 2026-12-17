@@ -68,7 +68,7 @@ public:
   // View stays as it was until its last holder lets it go.
   void setMesh(std::shared_ptr<PhMesh3d> mesh);
   // The geometry now (never null).
-  std::shared_ptr<PhMesh3d> getMesh() const;
+  std::shared_ptr<PhMesh3d> mesh() const;
   // Geometry as the container this mesh belongs to read it from its file
   // (PhResourceContainer::refillContent): let go while nothing draws it, and
   // put back by the container when something does. setMesh makes it this
@@ -93,17 +93,17 @@ public:
   // Geometry accessors delegating to the held PhMesh3d. ⚠️ The ones handing
   // back a reference are for the thread that replaces the geometry; anyone
   // else (a draw) takes a View.
-  const PhByteArray &getVertexData() const;
-  const PhByteArray &getIndexData() const;
-  uint32_t getVertexCount() const;
-  uint32_t getIndexCount() const;
-  Topology getTopology() const;
-  const std::vector<PhSubMesh3d> &getSubMeshes() const;
+  const PhByteArray &vertexData() const;
+  const PhByteArray &indexData() const;
+  uint32_t vertexCount() const;
+  uint32_t indexCount() const;
+  Topology topology() const;
+  const std::vector<PhSubMesh3d> &subMeshes() const;
 
-  // Local-space axis-aligned bounds (see PhMesh3d::getLocalBounds), or the
+  // Local-space axis-aligned bounds (see PhMesh3d::localBounds), or the
   // ones given, for a mesh whose vertices are moved where the CPU does not
   // see them (skinned on the GPU).
-  const PhAABB &getLocalBounds() const;
+  const PhAABB &localBounds() const;
   void setLocalBounds(const PhAABB &bounds);
 
   // Its vertex buffer is written by a compute shader too (GPU skinning). Set
@@ -118,8 +118,8 @@ public:
 
   // Of the geometry now. ⚠️ A draw takes a View instead: these can belong to
   // a geometry replaced before the draw is over.
-  PhGpuBuffer *getVertexBuffer() const;
-  PhGpuBuffer *getIndexBuffer() const;
+  PhGpuBuffer *vertexBuffer() const;
+  PhGpuBuffer *indexBuffer() const;
 
   /**
    * @brief Check if GPU resources are ready

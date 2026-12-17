@@ -70,15 +70,15 @@ TEST(PhGraphResource, AnEditIsFollowedBeforeItIsSaved) {
   PhGraph graph;
   graph.createNode("MathNode");
   PhGraphResource resource;
-  const uint64_t before = resource.getVersion();
+  const uint64_t before = resource.version();
   ASSERT_TRUE(resource.setModel(PhGraphArchive::saveGraph(graph)));
-  EXPECT_GT(resource.getVersion(), before);
+  EXPECT_GT(resource.version(), before);
   EXPECT_TRUE(resource.isDirty());
 
-  const uint64_t edited = resource.getVersion();
+  const uint64_t edited = resource.version();
   EXPECT_FALSE(resource.setModel(PhGraphArchive::saveGraph(graph)))
       << "the same again is no edit";
-  EXPECT_EQ(resource.getVersion(), edited);
+  EXPECT_EQ(resource.version(), edited);
 }
 
 TEST(PhGraphResource, ANewAssetsEmptyFileIsAnEmptyGraph) {

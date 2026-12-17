@@ -50,29 +50,29 @@ public:
   // The input to show, a media asset or a device (PhMediaPlayback::setSource):
   // serialized by id, edited as an object ref.
   void setSource(PhRef<PhResource> source);
-  PhRef<PhResource> getSource() const;
+  PhRef<PhResource> source() const;
   // Which of the device's sensors, when the source is a device.
   void setSensor(const std::string &name);
-  const std::string &getSensor() const;
-  std::string getSourceChoices() const;
-  std::string getSensorChoices() const;
+  const std::string &sensor() const;
+  std::string sourceChoices() const;
+  std::string sensorChoices() const;
   bool hasDeviceSource() const;
 
   // Authoring transport. Applied to the source when one opens and kept here
   // afterwards, so a live input accepts them and simply has nowhere to use
   // them.
   void setLoop(bool loop);
-  bool getLoop() const;
+  bool loop() const;
   void setAutoPlay(bool autoPlay);
-  bool getAutoPlay() const;
+  bool autoPlay() const;
   void setVolume(float volume);
-  float getVolume() const;
+  float volume() const;
   // Which mix the movie's sound is heard on (PhAudioMixSettings). Empty =
   // master.
   void setAudioBus(const std::string &bus);
-  const std::string &getAudioBus() const;
+  const std::string &audioBus() const;
   void setMute(bool mute);
-  bool getMute() const;
+  bool mute() const;
   void setPlaying(bool playing);
   bool isPlaying() const;
   double duration() const;

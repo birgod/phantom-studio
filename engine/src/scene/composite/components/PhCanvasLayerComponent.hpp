@@ -33,7 +33,7 @@ public:
   PhCanvasLayerComponent &operator=(const PhCanvasLayerComponent &) = delete;
 
   void setBackgroundColor(const PhColor &color);
-  PhColor getBackgroundColor() const;
+  PhColor backgroundColor() const;
 
   // A new canvas is 1080p. Content has to be authored at some resolution, and
   // the one nobody has to explain is the one everything else already is.
@@ -44,7 +44,7 @@ public:
   // The copy is stretched to the texture's own size and converted to its
   // format; the canvas keeps rendering at its node size either way.
   void setTargetTexture(PhRef<PhRenderTextureResource> texture);
-  PhRef<PhRenderTextureResource> getTargetTexture() const;
+  PhRef<PhRenderTextureResource> targetTexture() const;
 
   // Copy the last rendered frame into the target texture, when the texture
   // does not hold it yet: a new frame since the last copy, another texture, or
@@ -61,12 +61,12 @@ public:
   bool render(PhGpuCommandBuffer &cb);
 
   // Master frame texture/sampler (valid after a successful render()).
-  PhGpuTexture *getGpuTexture() const;
-  PhGpuSampler *getGpuSampler() const;
+  PhGpuTexture *gpuTexture() const;
+  PhGpuSampler *gpuSampler() const;
   // The same texture, shared. Whatever shows this canvas -- a device, another
   // canvas's layer -- holds one of these so the frame stays alive for as long
   // as it is being shown.
-  std::shared_ptr<PhGpuTexture> getSharedGpuTexture() const;
+  std::shared_ptr<PhGpuTexture> sharedGpuTexture() const;
 
   // Render the canvas and return its master texture directly (zero-copy output
   // path: no readback). The texture is shared so it stays alive while a

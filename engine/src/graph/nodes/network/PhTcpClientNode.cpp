@@ -72,9 +72,8 @@ void PhTcpClientNode::onStart() {
   _impl->success = false;
 
   PhNetworkServer *server =
-      _impl->injected
-          ? _impl->injected
-          : PhEngine::getInstance().findSubsystem<PhNetworkServer>();
+      _impl->injected ? _impl->injected
+                      : PhEngine::instance().findSubsystem<PhNetworkServer>();
   if (!server) {
     return;
   }
@@ -109,7 +108,7 @@ void PhTcpClientNode::onStop() {
 }
 
 void PhTcpClientNode::process() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const bool fire = !ins.empty() && _impl->trigger.detect(ins[0]->value());
 
   if (fire) {
@@ -127,7 +126,7 @@ void PhTcpClientNode::process() {
     std::lock_guard<std::mutex> lock(_impl->mutex);
     received = _impl->received;
   }
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (!outs.empty()) {
     outs.front()->setValue(PhVariant(received));
   }
@@ -141,7 +140,7 @@ void PhTcpClientNode::publishSendResult() {
   else
     ++_impl->donePulse;
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 1)
     outs[1]->setValue(PhVariant(_impl->success));
   if (outs.size() > 2 && _impl->donePulse > 0)

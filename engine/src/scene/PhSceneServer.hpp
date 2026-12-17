@@ -80,7 +80,7 @@ public:
   std::shared_ptr<PhSceneRuntime>
   findRuntimeForObject(const std::string &objectId) const;
 
-  std::vector<PhSceneInfo> getSceneInfos() const;
+  std::vector<PhSceneInfo> sceneInfos() const;
   // The scene itself, for code that goes on to call it. Calls made from
   // another thread are carried to the scene's runtime (phRunWhereOwned).
   PhScene *getScene(const std::string &sceneId) const;
@@ -89,11 +89,11 @@ public:
   PhSceneObjectDirectory getObjectDirectory(const std::string &sceneId) const;
   // Which open scene draws with which one's pictures, and whether it waits for
   // them (PhSceneBoard). Inferred from the scenes' references.
-  std::vector<PhSceneDependency> getSceneDependencies() const;
+  std::vector<PhSceneDependency> sceneDependencies() const;
   // A picture of a live scene, drawn on its own thread. Throws when there is
   // no such scene or nothing could be drawn.
   PhSceneCaptureResult capture(const PhSceneCaptureRequest &request) const;
-  size_t getSceneCount() const;
+  size_t sceneCount() const;
 
   // The scene a scene asset holds, opened and registered under the asset's
   // path; asking again hands back the one already open. Returns its id, empty
@@ -139,7 +139,7 @@ public:
   // it would write anything else. Asked of the scene now, on its own thread.
   bool isSceneModified(const std::string &assetPath) const;
   // The asset paths of the open scenes that do.
-  std::vector<std::string> getModifiedScenes() const;
+  std::vector<std::string> modifiedScenes() const;
   // When an open scene comes to hold something its file does not, or stops
   // to. On the scene's own thread.
   PhSignal<PhSceneModifiedEvent> &modifiedChanged();

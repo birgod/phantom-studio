@@ -42,11 +42,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -95,7 +95,7 @@ struct LayerFixture {
     const PhVector2f size{static_cast<float>(kCanvasSize),
                           static_cast<float>(kCanvasSize)};
     auto *canvasLayer =
-        scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+        scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
     canvasLayer->setSize(size);
     auto canvasComp = std::make_shared<PhCanvasLayerComponent>();
     canvasComp->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
@@ -124,10 +124,10 @@ struct LayerFixture {
     auto target = canvas->renderToTexture(w, h);
     if (!target || w <= 0 || h <= 0)
       return false;
-    auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-    if (!gs || !gs->getDevice())
+    auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+    if (!gs || !gs->device())
       return false;
-    auto cb = gs->getDevice()->acquireCommandBuffer();
+    auto cb = gs->device()->acquireCommandBuffer();
     if (!cb || !cb->isValid())
       return false;
     out.resize(w, h, PhImage::Format::RGBA8);
@@ -402,19 +402,19 @@ TEST_F(PhLayerColorAdjustRender, TheSettingsSurviveASavedScene) {
   PhSceneComposite restored;
   ASSERT_TRUE(PhSceneCompositeArchive::loadScene(restored, saved));
   PhColorAdjustLayerComponent *adjust = nullptr;
-  for (auto *canvas : restored.getCanvases())
-    for (size_t i = 0; i < canvas->getChildCount(); ++i)
+  for (auto *canvas : restored.canvases())
+    for (size_t i = 0; i < canvas->childCount(); ++i)
       if (auto *found =
               canvas->getChild(i)->getComponent<PhColorAdjustLayerComponent>())
         adjust = found;
   ASSERT_NE(adjust, nullptr) << "the component did not come back at all";
 
-  EXPECT_FLOAT_EQ(adjust->getBrightness(), settings.brightness);
-  EXPECT_FLOAT_EQ(adjust->getContrast(), settings.contrast);
-  EXPECT_FLOAT_EQ(adjust->getSaturation(), settings.saturation);
-  EXPECT_FLOAT_EQ(adjust->getHue(), settings.hue);
-  EXPECT_FLOAT_EQ(adjust->getGamma(), settings.gamma);
-  EXPECT_FLOAT_EQ(adjust->getGain().r, settings.gain.r);
-  EXPECT_FLOAT_EQ(adjust->getGain().b, settings.gain.b);
-  EXPECT_FLOAT_EQ(adjust->getLutAmount(), 0.5f);
+  EXPECT_FLOAT_EQ(adjust->brightness(), settings.brightness);
+  EXPECT_FLOAT_EQ(adjust->contrast(), settings.contrast);
+  EXPECT_FLOAT_EQ(adjust->saturation(), settings.saturation);
+  EXPECT_FLOAT_EQ(adjust->hue(), settings.hue);
+  EXPECT_FLOAT_EQ(adjust->gamma(), settings.gamma);
+  EXPECT_FLOAT_EQ(adjust->gain().r, settings.gain.r);
+  EXPECT_FLOAT_EQ(adjust->gain().b, settings.gain.b);
+  EXPECT_FLOAT_EQ(adjust->lutAmount(), 0.5f);
 }

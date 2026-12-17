@@ -331,8 +331,8 @@ struct PhMediaPlayer::Impl {
   float effectiveGain() const { return mute ? 0.0f : volume; }
 
   std::string resolvePath() const {
-    if (source && !source->getSourcePath().empty())
-      return source->getSourcePath();
+    if (source && !source->sourcePath().empty())
+      return source->sourcePath();
     return sourcePath;
   }
 
@@ -593,7 +593,7 @@ void PhMediaPlayer::setSource(PhRef<PhMovieResource> source) {
     openMedia();
 }
 
-PhRef<PhMovieResource> PhMediaPlayer::getSource() const {
+PhRef<PhMovieResource> PhMediaPlayer::source() const {
   return _impl->source.shared();
 }
 
@@ -608,7 +608,7 @@ void PhMediaPlayer::setSourcePath(const std::string &path) {
     openMedia();
 }
 
-const std::string &PhMediaPlayer::getSourcePath() const {
+const std::string &PhMediaPlayer::sourcePath() const {
   return _impl->sourcePath;
 }
 
@@ -640,7 +640,7 @@ void PhMediaPlayer::openMedia() {
   // way -- by the device, or by the server's own clock when there is none --
   // so the audio is read, its clock runs, and an output that carries sound
   // gets it on a machine that has no speakers at all.
-  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
   const bool wantAudio = server != nullptr;
   _impl->server = server;
 
@@ -674,7 +674,7 @@ void PhMediaPlayer::closeMedia() {
     _impl->thread.join();
 
   if (_impl->soundSource) {
-    if (auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>())
+    if (auto *server = PhEngine::instance().findSubsystem<PhAudioServer>())
       server->removeSource(_impl->soundSource.get());
     _impl->soundSource.reset();
   }
@@ -791,7 +791,7 @@ void PhMediaPlayer::setAudioBus(const std::string &bus) {
   _impl->audioBus = bus;
   // Adding a source again is how it changes bus.
   if (_impl->soundSource)
-    if (auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>())
+    if (auto *server = PhEngine::instance().findSubsystem<PhAudioServer>())
       server->addSource(_impl->soundSource.get(), _impl->audioBus);
 }
 

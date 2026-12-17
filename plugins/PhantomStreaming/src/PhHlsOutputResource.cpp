@@ -21,7 +21,7 @@ PhHlsOutputResource::createTarget(const PhOutputBinding &binding) {
   stream.segmentDuration = _segmentDuration;
   stream.partDuration = _partDuration;
   return std::make_unique<PhHlsOutputTarget>(
-      getStreamName(), static_cast<uint16_t>(_port), encoder, stream);
+      streamName(), static_cast<uint16_t>(_port), encoder, stream);
 }
 
 void PhHlsOutputResource::setStreamName(const std::string &name) {
@@ -31,8 +31,8 @@ void PhHlsOutputResource::setStreamName(const std::string &name) {
   invalidateTarget();
 }
 
-std::string PhHlsOutputResource::getStreamName() const {
-  return _streamName.empty() ? getName() : _streamName;
+std::string PhHlsOutputResource::streamName() const {
+  return _streamName.empty() ? name() : _streamName;
 }
 
 void PhHlsOutputResource::setResolution(const PhVector2i &resolution) {
@@ -75,9 +75,9 @@ void PhHlsOutputResource::setPartDuration(double seconds) {
   invalidateTarget();
 }
 
-std::string PhHlsOutputResource::getUrl() const {
+std::string PhHlsOutputResource::url() const {
   return "http://localhost:" + std::to_string(_port) +
-         PhHlsServer::path(getStreamName()) + "index.m3u8";
+         PhHlsServer::path(streamName()) + "index.m3u8";
 }
 
 PH_REGISTRATION {
@@ -87,17 +87,17 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "broadcast")
       .type_meta(PhMeta::AssetColor, "#e5a50a")
-      .property("streamName", &PhHlsOutputResource::getStreamName,
+      .property("streamName", &PhHlsOutputResource::streamName,
                 &PhHlsOutputResource::setStreamName)
-      .property("resolution", &PhHlsOutputResource::getResolution,
+      .property("resolution", &PhHlsOutputResource::resolution,
                 &PhHlsOutputResource::setResolution)
-      .property("bitrate", &PhHlsOutputResource::getBitrate,
+      .property("bitrate", &PhHlsOutputResource::bitrate,
                 &PhHlsOutputResource::setBitrate)
-      .property("port", &PhHlsOutputResource::getPort,
+      .property("port", &PhHlsOutputResource::port,
                 &PhHlsOutputResource::setPort)
-      .property("segmentDuration", &PhHlsOutputResource::getSegmentDuration,
+      .property("segmentDuration", &PhHlsOutputResource::segmentDuration,
                 &PhHlsOutputResource::setSegmentDuration)
-      .property("partDuration", &PhHlsOutputResource::getPartDuration,
+      .property("partDuration", &PhHlsOutputResource::partDuration,
                 &PhHlsOutputResource::setPartDuration)
-      .readonly_property("url", &PhHlsOutputResource::getUrl);
+      .readonly_property("url", &PhHlsOutputResource::url);
 }

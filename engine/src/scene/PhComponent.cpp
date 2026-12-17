@@ -26,7 +26,7 @@ void PhComponent::setOwnerNode(PhSceneNode *node) {
     return;
   _impl->node = node;
   // Its node's scene's, as the node is; kept when it leaves.
-  if (PhScene *scene = node ? node->getScene() : nullptr)
+  if (PhScene *scene = node ? node->scene() : nullptr)
     setAffinity(scene);
   onOwnerChanged();
 }
@@ -60,7 +60,7 @@ void PhComponent::onEnabledChanged(bool) {
     return;
   noteActivity(node->isActiveInHierarchy());
   if (choosesChildren())
-    for (size_t i = 0; i < node->getChildCount(); ++i)
+    for (size_t i = 0; i < node->childCount(); ++i)
       node->childNode(i)->refreshActivity();
 }
 

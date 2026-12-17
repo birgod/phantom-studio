@@ -22,17 +22,17 @@ public:
   PhImageTextureResource &operator=(PhImageTextureResource &&) = delete;
 
   void setSourcePath(const std::string &path);
-  const std::string &getSourcePath() const;
+  const std::string &sourcePath() const;
 
   bool loadSource(const std::string &path) override;
   void sourceMoved(const std::string &newPath) override;
 
   void setImage(std::shared_ptr<PhImage> image);
-  std::shared_ptr<const PhImage> getImage() const;
+  std::shared_ptr<const PhImage> image() const;
   // The same image as a mutable alias, for the reflected API only: PhVariant
   // cannot hold a const shared_ptr (it erases the type through void). C++
-  // callers use getImage() -- a texture's pixels are not theirs to write.
-  std::shared_ptr<PhImage> getImageMutable() const;
+  // callers use image() -- a texture's pixels are not theirs to write.
+  std::shared_ptr<PhImage> imageMutable() const;
 
   // Thread-safe live push: store a new frame from any thread; the owner thread
   // swaps it in and re-uploads to the GPU during update(). Turns this texture

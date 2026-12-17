@@ -41,10 +41,10 @@ public:
   PhPropertyResult tryGetValue(void *object) const;
   PhPropertyResult trySetValue(void *object, const PhVariant &value) const;
 
-  const std::string &getName() const;
+  const std::string &name() const;
   void setName(const std::string &name);
 
-  PhTypeInfo *getType() const;
+  PhTypeInfo *type() const;
   void setType(PhTypeInfo *type);
   // The declared type's typeid, kept so that a type registered after this
   // property was declared still resolves. Static initialisation order across
@@ -55,10 +55,10 @@ public:
   // an object too.
   bool holdsAnything() const;
 
-  const std::function<PhVariant(void *)> &getGetter() const;
+  const std::function<PhVariant(void *)> &getter() const;
   void setGetter(std::function<PhVariant(void *)> func);
 
-  const std::function<void(void *, const PhVariant &)> &getSetter() const;
+  const std::function<void(void *, const PhVariant &)> &setter() const;
   void setSetter(std::function<void(void *, const PhVariant &)> func);
 
   bool isReadOnly() const;

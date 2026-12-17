@@ -74,7 +74,7 @@ void PhColorLutResource::setSourcePath(const std::string &path) {
   edited();
 }
 
-const std::string &PhColorLutResource::getSourcePath() const {
+const std::string &PhColorLutResource::sourcePath() const {
   return _impl->sourcePath;
 }
 
@@ -104,10 +104,10 @@ void PhColorLutResource::setLut(PhColorLut lut) {
   notifyPropertyChanged("title");
 }
 
-int PhColorLutResource::getLutSize() const {
+int PhColorLutResource::lutSize() const {
   return _impl->table.get()->lut.size();
 }
-std::string PhColorLutResource::getTitle() const {
+std::string PhColorLutResource::title() const {
   return _impl->table.get()->lut.title();
 }
 
@@ -183,10 +183,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .type_meta(PhMeta::Extensions, "cube")
-      .property("sourcePath", &PhColorLutResource::getSourcePath,
+      .property("sourcePath", &PhColorLutResource::sourcePath,
                 &PhColorLutResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Lookup tables (*.cube)")
-      .readonly_property("lutSize", &PhColorLutResource::getLutSize)
-      .readonly_property("title", &PhColorLutResource::getTitle);
+      .readonly_property("lutSize", &PhColorLutResource::lutSize)
+      .readonly_property("title", &PhColorLutResource::title);
 }

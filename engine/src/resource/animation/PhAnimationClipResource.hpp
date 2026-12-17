@@ -16,7 +16,6 @@ public:
 
   const PhAnimationClip &clip() const { return _clip; }
   PhAnimationClip &clip() { return _clip; }
-  PhAnimationClip getClip() const { return _clip; }
   void setClip(PhAnimationClip clip);
 
   double duration() const { return _clip.effectiveDuration(); }

@@ -33,18 +33,18 @@ public:
 
   // The input: a capture card's or an NDI stream's (any media input; one whose
   // frames carry no timecode says so).
-  PhRef<PhResource> getSource() const;
+  PhRef<PhResource> source() const;
   void setSource(PhRef<PhResource> source);
   std::string sourceChoices() const;
 
-  bool getDetectRate() const;
+  bool detectRate() const;
   void setDetectRate(bool detect);
-  PhTimecodeRate getRate() const;
+  PhTimecodeRate rate() const;
   void setRate(PhTimecodeRate rate);
-  double getFreewheel() const;
+  double freewheel() const;
   void setFreewheel(double seconds);
 
-  std::string getTimecode() const;
+  std::string timecode() const;
 
 protected:
   void onEnable() override;

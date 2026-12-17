@@ -76,13 +76,13 @@ struct PhWebCameraResource::Impl {
     stateListener = webcam->addStateListener(
         [this](bool connected, const std::string &what) {
           if (connected) {
-            owner->status().ok(what);
+            owner->statusReporter().ok(what);
           } else if (what.empty()) {
             owner->setStreaming(false);
-            owner->status().info("Looking for the camera.");
+            owner->statusReporter().info("Looking for the camera.");
           } else {
             owner->setStreaming(false);
-            owner->status().warning(what + " -- waiting for it");
+            owner->statusReporter().warning(what + " -- waiting for it");
           }
         });
   }
@@ -134,7 +134,7 @@ void PhWebCameraResource::setDeviceName(const std::string &name) {
   notifyPropertyChanged("deviceName");
 }
 
-std::string PhWebCameraResource::getDeviceName() const {
+std::string PhWebCameraResource::deviceName() const {
   return _impl->deviceName;
 }
 
@@ -146,15 +146,13 @@ void PhWebCameraResource::setFormatKey(const std::string &key) {
   notifyPropertyChanged("formatKey");
 }
 
-std::string PhWebCameraResource::getFormatKey() const {
-  return _impl->formatKey;
-}
+std::string PhWebCameraResource::formatKey() const { return _impl->formatKey; }
 
-std::string PhWebCameraResource::getDeviceListStr() const {
+std::string PhWebCameraResource::deviceListStr() const {
   return PhWebCamera::listDevices();
 }
 
-std::string PhWebCameraResource::getFormatListStr() const {
+std::string PhWebCameraResource::formatListStr() const {
   return PhWebCamera::listFormats(_impl->deviceName);
 }
 
@@ -178,17 +176,16 @@ bool PhWebCameraResource::hasPermission() const {
     notifyPropertyChanged(name);                                               \
   }
 
-PH_WEBCAM_LENS(getHorizontalFov, setHorizontalFov, horizontalFov,
-               "horizontalFov")
-PH_WEBCAM_LENS(getFx, setFx, fx, "fx")
-PH_WEBCAM_LENS(getFy, setFy, fy, "fy")
-PH_WEBCAM_LENS(getCx, setCx, cx, "cx")
-PH_WEBCAM_LENS(getCy, setCy, cy, "cy")
-PH_WEBCAM_LENS(getK1, setK1, coeffs[0], "k1")
-PH_WEBCAM_LENS(getK2, setK2, coeffs[1], "k2")
-PH_WEBCAM_LENS(getP1, setP1, coeffs[2], "p1")
-PH_WEBCAM_LENS(getP2, setP2, coeffs[3], "p2")
-PH_WEBCAM_LENS(getK3, setK3, coeffs[4], "k3")
+PH_WEBCAM_LENS(horizontalFov, setHorizontalFov, horizontalFov, "horizontalFov")
+PH_WEBCAM_LENS(fx, setFx, fx, "fx")
+PH_WEBCAM_LENS(fy, setFy, fy, "fy")
+PH_WEBCAM_LENS(cx, setCx, cx, "cx")
+PH_WEBCAM_LENS(cy, setCy, cy, "cy")
+PH_WEBCAM_LENS(k1, setK1, coeffs[0], "k1")
+PH_WEBCAM_LENS(k2, setK2, coeffs[1], "k2")
+PH_WEBCAM_LENS(p1, setP1, coeffs[2], "p1")
+PH_WEBCAM_LENS(p2, setP2, coeffs[3], "p2")
+PH_WEBCAM_LENS(k3, setK3, coeffs[4], "k3")
 
 #undef PH_WEBCAM_LENS
 
@@ -212,37 +209,37 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .method("getDeviceListStr", &PhWebCameraResource::getDeviceListStr)
-      .method("getFormatListStr", &PhWebCameraResource::getFormatListStr)
-      .property("deviceName", &PhWebCameraResource::getDeviceName,
+      .method("deviceListStr", &PhWebCameraResource::deviceListStr)
+      .method("formatListStr", &PhWebCameraResource::formatListStr)
+      .property("deviceName", &PhWebCameraResource::deviceName,
                 &PhWebCameraResource::setDeviceName)
-      .meta("options_method", "getDeviceListStr")
+      .meta("options_method", "deviceListStr")
       .meta(PhMeta::Description,
             "The camera, by the name the OS gives it. Empty is the first "
             "one connected.")
-      .property("formatKey", &PhWebCameraResource::getFormatKey,
+      .property("formatKey", &PhWebCameraResource::formatKey,
                 &PhWebCameraResource::setFormatKey)
-      .meta("options_method", "getFormatListStr")
+      .meta("options_method", "formatListStr")
       .readonly_property("hasPermission", &PhWebCameraResource::hasPermission)
-      .property("horizontalFov", &PhWebCameraResource::getHorizontalFov,
+      .property("horizontalFov", &PhWebCameraResource::horizontalFov,
                 &PhWebCameraResource::setHorizontalFov)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Horizontal field of view in degrees, from the camera's data "
             "sheet. Used when no calibration is entered.")
-      .property("fx", &PhWebCameraResource::getFx, &PhWebCameraResource::setFx)
+      .property("fx", &PhWebCameraResource::fx, &PhWebCameraResource::setFx)
       .meta(PhMeta::Description,
             "Calibrated focal length in pixels. 0 uses the field of view.")
-      .property("fy", &PhWebCameraResource::getFy, &PhWebCameraResource::setFy)
-      .property("cx", &PhWebCameraResource::getCx, &PhWebCameraResource::setCx)
+      .property("fy", &PhWebCameraResource::fy, &PhWebCameraResource::setFy)
+      .property("cx", &PhWebCameraResource::cx, &PhWebCameraResource::setCx)
       .meta(PhMeta::Description,
             "Calibrated principal point in pixels. 0 is the image centre.")
-      .property("cy", &PhWebCameraResource::getCy, &PhWebCameraResource::setCy)
-      .property("k1", &PhWebCameraResource::getK1, &PhWebCameraResource::setK1)
+      .property("cy", &PhWebCameraResource::cy, &PhWebCameraResource::setCy)
+      .property("k1", &PhWebCameraResource::k1, &PhWebCameraResource::setK1)
       .meta(PhMeta::Description,
             "Brown-Conrady distortion (OpenCV k1 k2 p1 p2 k3).")
-      .property("k2", &PhWebCameraResource::getK2, &PhWebCameraResource::setK2)
-      .property("p1", &PhWebCameraResource::getP1, &PhWebCameraResource::setP1)
-      .property("p2", &PhWebCameraResource::getP2, &PhWebCameraResource::setP2)
-      .property("k3", &PhWebCameraResource::getK3, &PhWebCameraResource::setK3);
+      .property("k2", &PhWebCameraResource::k2, &PhWebCameraResource::setK2)
+      .property("p1", &PhWebCameraResource::p1, &PhWebCameraResource::setP1)
+      .property("p2", &PhWebCameraResource::p2, &PhWebCameraResource::setP2)
+      .property("k3", &PhWebCameraResource::k3, &PhWebCameraResource::setK3);
 }

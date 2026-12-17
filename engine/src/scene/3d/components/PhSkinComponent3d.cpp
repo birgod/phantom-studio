@@ -55,10 +55,10 @@ std::shared_ptr<PhMesh3d> bendOnCpu(const PhMesh3d &source,
     for (const Eigen::Matrix4f &m : palette)
       duals.push_back(dualOf(m));
 
-  const uint32_t count = source.getVertexCount();
+  const uint32_t count = source.vertexCount();
   const auto *in =
-      reinterpret_cast<const PhMesh3d::Vertex *>(source.getVertexData().data());
-  const auto &influences = source.getInfluences();
+      reinterpret_cast<const PhMesh3d::Vertex *>(source.vertexData().data());
+  const auto &influences = source.influences();
   std::vector<PhMesh3d::Vertex> out(in, in + count);
   for (uint32_t i = 0; i < count; ++i) {
     const PhMesh3d::Influence &influence = influences[i];
@@ -121,13 +121,13 @@ std::shared_ptr<PhMesh3d> bendOnCpu(const PhMesh3d &source,
   }
 
   auto mesh = std::make_shared<PhMesh3d>();
-  mesh->setTopology(source.getTopology());
+  mesh->setTopology(source.topology());
   mesh->setVertexData(PhByteArray(reinterpret_cast<const uint8_t *>(out.data()),
                                   out.size() * sizeof(PhMesh3d::Vertex)),
                       count);
-  if (source.getIndexCount() > 0)
-    mesh->setIndexData(source.getIndexData(), source.getIndexCount());
-  for (const auto &subMesh : source.getSubMeshes())
+  if (source.indexCount() > 0)
+    mesh->setIndexData(source.indexData(), source.indexCount());
+  for (const auto &subMesh : source.subMeshes())
     mesh->addSubMesh(subMesh);
   return mesh;
 }
@@ -233,13 +233,13 @@ struct PhSkinComponent3d::Impl {
 };
 
 bool PhSkinComponent3d::Impl::bendOnGpu() {
-  auto *server = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  PhGpuDevice *device = server ? server->getDevice() : nullptr;
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  PhGpuDevice *device = server ? server->device() : nullptr;
   PhGpuComputePipeline *pipeline =
       device ? skinningPipeline(*server, *device) : nullptr;
   if (!pipeline)
     return false;
-  const uint32_t count = source->getVertexCount();
+  const uint32_t count = source->vertexCount();
   if (count == 0)
     return false;
 
@@ -252,7 +252,7 @@ bool PhSkinComponent3d::Impl::bendOnGpu() {
     mesh->prepareGpuResources();
     std::vector<uint32_t> packed;
     packed.reserve(static_cast<size_t>(count) * 6);
-    for (const PhMesh3d::Influence &influence : source->getInfluences()) {
+    for (const PhMesh3d::Influence &influence : source->influences()) {
       packed.push_back(influence.joints[0] |
                        (uint32_t(influence.joints[1]) << 16));
       packed.push_back(influence.joints[2] |
@@ -264,14 +264,14 @@ bool PhSkinComponent3d::Impl::bendOnGpu() {
         packed.push_back(bits);
       }
     }
-    g.vertices = storageBuffer(*device, source->getVertexData(),
-                               PhGpuBufferUsage::Static);
+    g.vertices =
+        storageBuffer(*device, source->vertexData(), PhGpuBufferUsage::Static);
     g.influences = storageBuffer(
         *device,
         PhByteArray(reinterpret_cast<const uint8_t *>(packed.data()),
                     packed.size() * sizeof(uint32_t)),
         PhGpuBufferUsage::Static);
-    if (!mesh->getVertexBuffer() || !g.vertices || !g.influences) {
+    if (!mesh->vertexBuffer() || !g.vertices || !g.influences) {
       g = {};
       return false;
     }
@@ -312,7 +312,7 @@ bool PhSkinComponent3d::Impl::bendOnGpu() {
   // not recursive -- taking it again froze every scene with a skin on open.
   {
     auto commands = device->acquireCommandBuffer();
-    PhGpuBuffer *written = g.mesh->getVertexBuffer();
+    PhGpuBuffer *written = g.mesh->vertexBuffer();
     if (!commands || !written)
       return false;
     PhGpuBuffer *const out[] = {written};
@@ -337,7 +337,7 @@ bool PhSkinComponent3d::Impl::bendOnGpu() {
   // Where the bent mesh can be, for what culls and fits shadows without
   // reading it back: the source's bounds as each joint carries them -- every
   // bent vertex is a blend of those.
-  const PhAABB &rest = source->getLocalBounds();
+  const PhAABB &rest = source->localBounds();
   PhAABB bounds;
   if (rest.isValid())
     for (const Eigen::Matrix4f &m : palette)
@@ -360,7 +360,7 @@ PhSkinComponent3d::PhSkinComponent3d() : _impl(std::make_unique<Impl>()) {
 
 PhSkinComponent3d::~PhSkinComponent3d() = default;
 
-PhRef<PhSkin3dResource> PhSkinComponent3d::getSkin() const {
+PhRef<PhSkin3dResource> PhSkinComponent3d::skin() const {
   return _impl->skin.shared();
 }
 
@@ -372,9 +372,7 @@ void PhSkinComponent3d::setSkin(PhRef<PhSkin3dResource> skin) {
   notifyPropertyChanged("skin");
 }
 
-PhRef<PhNode3d> PhSkinComponent3d::getSkeleton() const {
-  return _impl->skeleton;
-}
+PhRef<PhNode3d> PhSkinComponent3d::skeleton() const { return _impl->skeleton; }
 
 void PhSkinComponent3d::setSkeleton(PhRef<PhNode3d> skeleton) {
   _impl->skeleton = std::move(skeleton);
@@ -382,7 +380,7 @@ void PhSkinComponent3d::setSkeleton(PhRef<PhNode3d> skeleton) {
   notifyPropertyChanged("skeleton");
 }
 
-PhMesh3dResource *PhSkinComponent3d::getSkinnedMesh() const {
+PhMesh3dResource *PhSkinComponent3d::skinnedMesh() const {
   Impl &impl = *_impl;
   if (!impl.valid)
     return nullptr;
@@ -396,32 +394,30 @@ PhMesh3dResource *PhSkinComponent3d::getSkinnedMesh() const {
   return impl.skinned.get();
 }
 
-PhMesh3dResource *PhSkinComponent3d::getGpuSkinnedMesh() const {
+PhMesh3dResource *PhSkinComponent3d::gpuSkinnedMesh() const {
   return _impl->valid && _impl->gpuState.current ? _impl->gpuState.mesh.get()
                                                  : nullptr;
 }
 
-PhDiagnostic PhSkinComponent3d::getStatus() const {
-  return _impl->status.get();
-}
+PhDiagnostic PhSkinComponent3d::status() const { return _impl->status.get(); }
 
 void PhSkinComponent3d::deform() {
   Impl &impl = *_impl;
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   auto *meshComponent =
       node ? node->getComponent<PhMeshComponent3d>() : nullptr;
   PhMesh3dResource *resource =
-      meshComponent ? meshComponent->getMesh().get() : nullptr;
+      meshComponent ? meshComponent->mesh().get() : nullptr;
   if (!resource)
     return impl.fail(
         PhDiagnostic::error("No mesh to bend: add a Mesh beside it."));
   // Blend shapes first: they are offsets of the mesh as it was bound.
-  std::shared_ptr<const PhMesh3d> source = resource->getMesh();
+  std::shared_ptr<const PhMesh3d> source = resource->mesh();
   if (auto *morphs = node->getComponent<PhMorphTargetsComponent3d>();
       morphs && morphs->isEnabled()) {
     morphs->morph();
-    if (PhMesh3dResource *moved = morphs->getMorphedMesh())
-      source = moved->getMesh();
+    if (PhMesh3dResource *moved = morphs->morphedMesh())
+      source = moved->mesh();
   }
   if (!source->isSkinned())
     return impl.fail(PhDiagnostic::error(
@@ -437,7 +433,7 @@ void PhSkinComponent3d::deform() {
   // Each joint's matrix from where it was bound to where it is, brought into
   // this node's space -- the space the mesh is drawn in. The skeleton's own
   // placement cancels out: the bind matrices are in its space, as is the mesh.
-  const Eigen::Matrix4f toMesh = node->getWorldMatrix().inverse().toEigen();
+  const Eigen::Matrix4f toMesh = node->worldMatrix().inverse().toEigen();
   std::vector<Eigen::Matrix4f> palette;
   palette.reserve(skin->joints().size());
   for (const auto &joint : skin->joints()) {
@@ -445,7 +441,7 @@ void PhSkinComponent3d::deform() {
     if (!at)
       return impl.fail(PhDiagnostic::error("No joint \"" + joint.path +
                                            "\" under the skeleton."));
-    palette.push_back(toMesh * at->getWorldMatrix().toEigen() *
+    palette.push_back(toMesh * at->worldMatrix().toEigen() *
                       joint.inverseBind.toEigen());
   }
   if (impl.valid && impl.source == source && impl.palette == palette)
@@ -480,7 +476,7 @@ void PhSkinComponent3d::onUnload() {
   PhComponent3d::onUnload();
 }
 
-PhSkinMethod PhSkinComponent3d::getMethod() const { return _impl->method; }
+PhSkinMethod PhSkinComponent3d::method() const { return _impl->method; }
 void PhSkinComponent3d::setMethod(PhSkinMethod method) {
   if (_impl->method == method)
     return;
@@ -489,7 +485,7 @@ void PhSkinComponent3d::setMethod(PhSkinMethod method) {
   notifyPropertyChanged("method");
 }
 
-bool PhSkinComponent3d::getGpu() const { return _impl->gpu; }
+bool PhSkinComponent3d::gpu() const { return _impl->gpu; }
 void PhSkinComponent3d::setGpu(bool gpu) {
   if (_impl->gpu == gpu)
     return;
@@ -511,28 +507,27 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Geometry")
       .type_meta(PhMeta::RequiresComponents, "MeshComponent3d")
       .type_meta(PhMeta::Unique, true)
-      .property("skin", &PhSkinComponent3d::getSkin,
-                &PhSkinComponent3d::setSkin)
+      .property("skin", &PhSkinComponent3d::skin, &PhSkinComponent3d::setSkin)
       .meta(PhMeta::Description,
             "The joints that bend the mesh and where each was when it was "
             "bound: a model's skin, made when it is imported.")
-      .property("skeleton", &PhSkinComponent3d::getSkeleton,
+      .property("skeleton", &PhSkinComponent3d::skeleton,
                 &PhSkinComponent3d::setSkeleton)
       .meta(PhMeta::Description,
             "The node the skin's joints are found under, by their paths: the "
             "model's root.")
-      .property("method", &PhSkinComponent3d::getMethod,
+      .property("method", &PhSkinComponent3d::method,
                 &PhSkinComponent3d::setMethod)
       .meta(
           PhMeta::Description,
           "How a vertex follows its joints. Linear: their matrices blended -- "
           "a joint twisted far pinches the skin. DualQuaternion: their turns "
           "blended, so the skin keeps its volume as it twists and bends.")
-      .property("gpu", &PhSkinComponent3d::getGpu, &PhSkinComponent3d::setGpu)
+      .property("gpu", &PhSkinComponent3d::gpu, &PhSkinComponent3d::setGpu)
       .meta(PhMeta::Description,
             "Bend on the GPU (a compute shader) where there is one; off, or "
             "with none, on the CPU. What reads the mesh on the CPU (picking) "
             "gets it bent there either way, when it asks.")
-      .readonly_property("status", &PhSkinComponent3d::getStatus)
+      .readonly_property("status", &PhSkinComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

@@ -68,7 +68,7 @@ public:
   PhModule &params(std::initializer_list<std::string_view> names) {
     if (!_lastFunction)
       return *this;
-    auto parameters = _lastFunction->getParameters();
+    auto parameters = _lastFunction->parameters();
     size_t index = 0;
     for (std::string_view name : names) {
       if (index >= parameters.size())
@@ -100,5 +100,5 @@ public:
     return *this;
   }
 
-  PhModuleInfo *getModuleInfo() const { return _moduleInfo; }
+  PhModuleInfo *moduleInfo() const { return _moduleInfo; }
 };

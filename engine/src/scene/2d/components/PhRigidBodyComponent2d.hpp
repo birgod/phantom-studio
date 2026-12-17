@@ -28,29 +28,29 @@ public:
   PhRigidBodyComponent2d();
   ~PhRigidBodyComponent2d() override;
 
-  PhBody2dMotion getMotion() const;
+  PhBody2dMotion motion() const;
   void setMotion(PhBody2dMotion motion);
   // Above zero, the mass whatever the colliders' densities make it.
-  float getMass() const;
+  float mass() const;
   void setMass(float mass);
-  float getGravityScale() const;
+  float gravityScale() const;
   void setGravityScale(float scale);
-  float getLinearDamping() const;
+  float linearDamping() const;
   void setLinearDamping(float damping);
-  float getAngularDamping() const;
+  float angularDamping() const;
   void setAngularDamping(float damping);
-  bool getFixedRotation() const;
+  bool fixedRotation() const;
   void setFixedRotation(bool fixed);
-  bool getBullet() const;
+  bool bullet() const;
   void setBullet(bool bullet);
-  bool getSleepEnabled() const;
+  bool sleepEnabled() const;
   void setSleepEnabled(bool enabled);
 
   // Where it starts, and -- while it plays -- how fast it is going (world
   // units and degrees per second). Set while playing, it is set at once.
-  PhVector2f getLinearVelocity() const;
+  PhVector2f linearVelocity() const;
   void setLinearVelocity(const PhVector2f &velocity);
-  float getAngularVelocity() const;
+  float angularVelocity() const;
   void setAngularVelocity(float degreesPerSecond);
 
   // While playing: forces act over the next step, impulses at once. A point is
@@ -63,7 +63,7 @@ public:
   void applyAngularImpulse(float impulse);
 
   // While playing: how many shapes touch it, and whether it is awake.
-  int getContactCount() const;
+  int contactCount() const;
   bool isAwake() const;
 
   // --- The scene's physics --------------------------------------------------

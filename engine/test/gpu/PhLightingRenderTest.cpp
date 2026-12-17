@@ -29,11 +29,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -61,7 +61,7 @@ struct LitSceneFixture {
     material->setSpecularRoughness(1.0f);
 
     auto *planeNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
@@ -70,7 +70,7 @@ struct LitSceneFixture {
     planeNode->addComponent(std::move(renderer));
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
@@ -84,7 +84,7 @@ struct LitSceneFixture {
   PhLightComponent3d *addLight(PhLightComponent3d::LightType type,
                                const PhColor &color, float intensity) {
     auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     node->transform().setPosition({0.0f, 4.0f, 0.0f});
     // lookAt aims the node's forward axis, which is the direction the light
     // travels -- straight down onto the plane.
@@ -210,7 +210,7 @@ TEST_F(PhLightingRender, AmbientLightsUnlitFacing) {
   LitSceneFixture fixture;
   // A light pointing away from the plane contributes nothing, leaving ambient
   // as the only term -- and keeps the headlight fallback out of the picture.
-  auto *node = fixture.scene.getRootNode()->addChild(
+  auto *node = fixture.scene.rootNode()->addChild(
       std::make_unique<PhNode3d>("AwayLight"));
   node->transform().setPosition({0.0f, 4.0f, 0.0f});
   node->transform().lookAt(PhVector3f(0.0f, 40.0f, 0.0f));
@@ -238,7 +238,7 @@ TEST_F(PhLightingRender, DirectionalLightIgnoresItsPosition) {
   LitSceneFixture fixture;
   auto *light = fixture.addLight(PhLightComponent3d::LightType::Directional,
                                  PhColor::White, 2.0f);
-  auto *node = light->getNode();
+  auto *node = light->node();
   ASSERT_NE(node, nullptr);
 
   PhColor before;
@@ -265,7 +265,7 @@ TEST_F(PhLightingRender, DirectionalLightFollowsItsRotation) {
   LitSceneFixture fixture;
   auto *light = fixture.addLight(PhLightComponent3d::LightType::Directional,
                                  PhColor::White, 2.0f);
-  auto *node = light->getNode();
+  auto *node = light->node();
   ASSERT_NE(node, nullptr);
 
   PhColor facingDown;
@@ -294,8 +294,8 @@ TEST_F(PhLightingRender, DirectionalShadowIgnoresLightPosition) {
   auto blocker = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makePlaneGeometry(2.0f, 2.0f));
   auto blockerMaterial = std::make_shared<PhPbrMaterial3dResource>();
-  auto *blockerNode = fixture.scene.getRootNode()->addChild(
-      std::make_unique<PhNode3d>("Blocker"));
+  auto *blockerNode =
+      fixture.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Blocker"));
   blockerNode->transform().setPosition({0.0f, 2.0f, 0.0f});
   auto meshComp = std::make_shared<PhMeshComponent3d>();
   meshComp->setMesh(PhRef<PhMesh3dResource>(blocker));
@@ -308,7 +308,7 @@ TEST_F(PhLightingRender, DirectionalShadowIgnoresLightPosition) {
   if (!renderCenter(fixture.scene, before))
     GTEST_SKIP() << "offscreen render unavailable";
 
-  auto *node = light->getNode();
+  auto *node = light->node();
   ASSERT_NE(node, nullptr);
   node->transform().setPosition({250.0f, 900.0f, -430.0f});
   node->transform().lookAt(node->transform().position() +

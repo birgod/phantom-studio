@@ -251,13 +251,14 @@ PhPtzCameraResource::openDriver(std::string &why) {
   auto camera = openCamera(why);
   if (!camera)
     return nullptr;
-  return std::make_unique<PtzDriver>(*_impl, status(), std::move(camera));
+  return std::make_unique<PtzDriver>(*_impl, statusReporter(),
+                                     std::move(camera));
 }
 
 void PhPtzCameraResource::onDisable() {
   PhDeviceResource::onDisable();
   // What it was told is not what it is doing when it next starts.
-  for (const auto &actuator : getActuators())
+  for (const auto &actuator : actuators())
     actuator->reset();
 }
 

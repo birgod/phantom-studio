@@ -46,18 +46,18 @@ const void *sceneOf(const PhObject &object) {
   if (auto *scene = dynamic_cast<const PhScene *>(&object))
     return scene;
   if (auto *node = dynamic_cast<const PhNode3d *>(&object))
-    return node->getScene();
+    return node->scene();
   if (auto *node = dynamic_cast<const PhLayer *>(&object))
-    return node->getScene();
+    return node->scene();
   if (auto *component = dynamic_cast<const PhComponent3d *>(&object))
-    return component->getNode() ? component->getNode()->getScene() : nullptr;
+    return component->node() ? component->node()->scene() : nullptr;
   if (auto *component = dynamic_cast<const PhLayerComponent *>(&object))
-    return component->getLayer() ? component->getLayer()->getScene() : nullptr;
+    return component->layer() ? component->layer()->scene() : nullptr;
   if (auto *node = dynamic_cast<const PhGraphNode *>(&object))
-    return node->getGraph() ? node->getGraph()->getAffinity() : nullptr;
+    return node->graph() ? node->graph()->affinity() : nullptr;
   if (auto *port = dynamic_cast<const PhGraphPort *>(&object))
-    return port->getNode() && port->getNode()->getGraph()
-               ? port->getNode()->getGraph()->getAffinity()
+    return port->node() && port->node()->graph()
+               ? port->node()->graph()->affinity()
                : nullptr;
   return nullptr;
 }
@@ -155,7 +155,7 @@ bool PhSceneServer::initialize() {
   // An open scene follows its asset however it was renamed or moved (the
   // asset browser, a script, a remote tool). Left under the old path, it would
   // keep answering there: a new asset made at that path would open as it.
-  if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
+  if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
     _impl->assetsChanged =
         assets->changed().connect([this](const PhAssetsChangedEvent &event) {
           if (event.moved && event.paths.size() == 2)
@@ -198,7 +198,7 @@ void PhSceneServer::finalize() {
     return;
   }
   phClearAffinityExecutor(this);
-  if (auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>())
+  if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
     assets->changed().disconnect(_impl->assetsChanged);
   _impl->assetsChanged = 0;
   shutdownAllRuntimes();
@@ -307,7 +307,7 @@ PhSceneServer::findRuntimeForObject(const std::string &objectId) const {
   return nullptr;
 }
 
-std::vector<PhSceneInfo> PhSceneServer::getSceneInfos() const {
+std::vector<PhSceneInfo> PhSceneServer::sceneInfos() const {
   struct SnapshotEntry {
     std::string name;
     std::string sceneId;
@@ -341,8 +341,8 @@ std::vector<PhSceneInfo> PhSceneServer::getSceneInfos() const {
         .state = snapshot.sceneState,
         .loaded = snapshot.loaded,
         .hasRuntime = true,
-        .targetFps = entry.runtime->getTargetFPS(),
-        .currentFps = entry.runtime->getCurrentFPS(),
+        .targetFps = entry.runtime->targetFPS(),
+        .currentFps = entry.runtime->currentFPS(),
         .modified = entry.runtime->isModified(),
         .plays = snapshot.plays,
     });
@@ -366,7 +366,7 @@ PhSceneServer::getObjectDirectory(const std::string &sceneId) const {
   return *directory;
 }
 
-std::vector<PhSceneDependency> PhSceneServer::getSceneDependencies() const {
+std::vector<PhSceneDependency> PhSceneServer::sceneDependencies() const {
   return PhSceneBoard::dependencies();
 }
 
@@ -388,7 +388,7 @@ PhSceneServer::capture(const PhSceneCaptureRequest &request) const {
   return result;
 }
 
-size_t PhSceneServer::getSceneCount() const {
+size_t PhSceneServer::sceneCount() const {
   std::shared_lock lock(_impl->mutex);
   return _impl->entries.size();
 }
@@ -398,8 +398,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
     return open;
 
   const PhAsset *asset =
-      PhEngine::getInstance().getSubsystem<PhAssetServer>().getByPath(
-          assetPath);
+      PhEngine::instance().getSubsystem<PhAssetServer>().getByPath(assetPath);
   PhTypeInfo *type =
       asset ? PhTypeRegistry::getTypeByName(asset->typeName) : nullptr;
   // An asset that is edited as a scene (a Graph): that scene, on its model.
@@ -412,7 +411,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
     PH_LOG_ERROR("PhSceneServer: '{}' is not a scene asset", assetPath);
     return {};
   }
-  auto scene = std::static_pointer_cast<PhScene>(type->create().getObjectRef());
+  auto scene = std::static_pointer_cast<PhScene>(type->create().objectRef());
   if (!scene)
     return {};
 
@@ -422,7 +421,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   const std::string source = PhAssetServer::resolveSource(*asset);
   if (!editedIn.empty()) {
     if (!scene->editResource(
-            PhEngine::getInstance().getSubsystem<PhAssetServer>().openAsset(
+            PhEngine::instance().getSubsystem<PhAssetServer>().openAsset(
                 assetPath)))
       PH_LOG_WARN("PhSceneServer: could not read '{}'; '{}' opens empty",
                   source, assetPath);
@@ -434,21 +433,21 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
 
   if (!registerScene(assetPath, scene))
     return {};
-  loadScene(scene->getId());
+  loadScene(scene->id());
   // What the file holds is the scene as it stands loaded: whatever loading
   // settles on its own (references found, a format migrated) is not an edit.
-  if (auto runtime = getRuntimeForSceneId(scene->getId()))
+  if (auto runtime = getRuntimeForSceneId(scene->id()))
     runtime->runTaskSync([&runtime](PhScene &) { runtime->markSaved(); },
                          PhSceneRuntime::Publish::WithNextStep);
 
-  _impl->opened.notify({assetPath, scene->getId()});
-  return scene->getId();
+  _impl->opened.notify({assetPath, scene->id()});
+  return scene->id();
 }
 
 std::shared_future<void>
 PhSceneServer::preloadScenes(const std::vector<std::string> &assetPaths,
                              std::function<void()> done) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto &assets = engine.getSubsystem<PhAssetServer>();
   auto &resources = engine.getSubsystem<PhResourceServer>();
   // Taken here, on the asset server's thread: a loading thread reads this,
@@ -471,7 +470,7 @@ PhSceneServer::preloadScenes(const std::vector<std::string> &assetPaths,
         return;
       ready.set_value();
       if (done)
-        PhEngine::getInstance().post(std::move(done));
+        PhEngine::instance().post(std::move(done));
     }
   };
   auto pending = std::make_shared<Pending>();
@@ -540,7 +539,7 @@ bool PhSceneServer::preloadScenesAndWait(
     return false;
   const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
       until - std::chrono::steady_clock::now());
-  return PhEngine::getInstance().getSubsystem<PhResourceServer>().waitForLoads(
+  return PhEngine::instance().getSubsystem<PhResourceServer>().waitForLoads(
       std::max(left, std::chrono::milliseconds(0)));
 }
 
@@ -617,8 +616,7 @@ PhSignal<PhSceneStateEvent> &PhSceneServer::stateChanged() {
 bool PhSceneServer::saveSceneAsset(const std::string &assetPath) {
   auto runtime = getRuntimeForSceneId(getSceneId(assetPath));
   const PhAsset *asset =
-      PhEngine::getInstance().getSubsystem<PhAssetServer>().getByPath(
-          assetPath);
+      PhEngine::instance().getSubsystem<PhAssetServer>().getByPath(assetPath);
   if (!runtime || !asset || asset->source.empty()) {
     PH_LOG_WARN("PhSceneServer: cannot save '{}': {}", assetPath,
                 !runtime ? "no scene is open from it" : "it is not an asset");
@@ -647,7 +645,7 @@ bool PhSceneServer::isSceneModified(const std::string &assetPath) const {
   return modified;
 }
 
-std::vector<std::string> PhSceneServer::getModifiedScenes() const {
+std::vector<std::string> PhSceneServer::modifiedScenes() const {
   std::vector<std::pair<std::string, std::shared_ptr<PhSceneRuntime>>> entries;
   {
     std::shared_lock lock(_impl->mutex);
@@ -1003,7 +1001,7 @@ PH_REGISTRATION {
       .method("hasSceneId", &PhSceneServer::hasSceneId)
       .meta(PhMeta::ReadOnly, true)
       .params({"sceneId"})
-      .method("getSceneCount", &PhSceneServer::getSceneCount)
+      .method("sceneCount", &PhSceneServer::sceneCount)
       .meta(PhMeta::ReadOnly, true)
       .method("getScene", &PhSceneServer::getScene)
       .meta(PhMeta::ReadOnly, true)
@@ -1021,7 +1019,7 @@ PH_REGISTRATION {
           "type, current properties, and for graph nodes their ports (the "
           "ids ConnectGraphCommand takes). Read from the snapshot the "
           "scene last published, not the live scene.")
-      .method("getSceneDependencies", &PhSceneServer::getSceneDependencies)
+      .method("sceneDependencies", &PhSceneServer::sceneDependencies)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "Which open scene draws with which one's pictures (a 3D camera on "
@@ -1029,7 +1027,7 @@ PH_REGISTRATION {
             "and whether the downstream scene waits for the upstream one's "
             "step (Wait) or takes its latest picture (Latest, with the "
             "reason).")
-      .method("getSceneInfos", &PhSceneServer::getSceneInfos)
+      .method("sceneInfos", &PhSceneServer::sceneInfos)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The open scenes: id, name, type, play state, frame rates. A "
@@ -1080,7 +1078,7 @@ PH_REGISTRATION {
       .method("saveSceneAsset", &PhSceneServer::saveSceneAsset)
       .params({"assetPath"})
       .meta(PhMeta::Description,
-            "Write an open scene (by its asset path, as getSceneInfos names "
+            "Write an open scene (by its asset path, as sceneInfos names "
             "it) back to its file.")
       .method("isSceneModified", &PhSceneServer::isSceneModified)
       .meta(PhMeta::ReadOnly, true)
@@ -1089,7 +1087,7 @@ PH_REGISTRATION {
             "Whether an open scene holds something its file does not: whether "
             "saveSceneAsset would write anything else. An edit undone, or a "
             "play session rewound on stop, is no change.")
-      .method("getModifiedScenes", &PhSceneServer::getModifiedScenes)
+      .method("modifiedScenes", &PhSceneServer::modifiedScenes)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The asset paths of the open scenes that hold something their "

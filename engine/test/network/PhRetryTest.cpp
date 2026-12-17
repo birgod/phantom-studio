@@ -116,8 +116,7 @@ TEST(PhSensorSourceResource, ARefusalAtOpeningWaitsForAChange) {
   std::this_thread::sleep_for(150ms);
   EXPECT_EQ(account.opened, 1);
   EXPECT_EQ(account.refusedUntilChanged(), "Login refused.");
-  EXPECT_EQ(account.getStatus(),
-            PhDiagnostic::error("Login refused.", {"test"}));
+  EXPECT_EQ(account.status(), PhDiagnostic::error("Login refused.", {"test"}));
 
   account.fix();
   EXPECT_TRUE(eventually([&] { return account.opened == 2; }));
@@ -134,7 +133,7 @@ TEST(PhSensorSourceResource, ARefusalWhileOpenClosesAndWaitsForAChange) {
       [&] { return account.refusedUntilChanged() == "Login refused later."; }));
   std::this_thread::sleep_for(150ms);
   EXPECT_EQ(account.opened, 1);
-  EXPECT_EQ(account.getStatus(),
+  EXPECT_EQ(account.status(),
             PhDiagnostic::error("Login refused later.", {"test"}));
 
   account.fix();

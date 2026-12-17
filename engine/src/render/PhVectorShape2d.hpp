@@ -57,7 +57,7 @@ public:
   void setTessellation(int t) { _tessellation = t < 1 ? 1 : t; }
 
   // Outline control points (closed), in local space.
-  std::vector<PhVector2f> getPoints() const;
+  std::vector<PhVector2f> points() const;
   void setPoints(std::vector<PhVector2f> pts);
   size_t pointCount() const { return _outline.knotCount(); }
   PhVector2f point(int i) const;
@@ -67,7 +67,7 @@ public:
   void removePoint(int i);
 
   // Full knot storage (preserves Bezier tangents) for serialization.
-  std::vector<PhSplineKnot2f> getKnots() const { return _outline.getKnots(); }
+  std::vector<PhSplineKnot2f> knots() const { return _outline.knots(); }
   void setKnots(std::vector<PhSplineKnot2f> k);
 
   // Sampled closed contour (polyline) for tessellation and overlay drawing.

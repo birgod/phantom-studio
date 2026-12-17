@@ -25,7 +25,7 @@ using Vec3 = Eigen::Vector3f;
 using Quat = Eigen::Quaternionf;
 
 Vec3 worldOf(const PhNode3d &node) {
-  return node.getWorldMatrix().toEigen().topRightCorner<3, 1>();
+  return node.worldMatrix().toEigen().topRightCorner<3, 1>();
 }
 
 // A figure standing on its floor (its root's y = 0): legs straight down from
@@ -78,7 +78,7 @@ PhNode3d *ground(PhNode3d &parent, float x, float z, float top, float width,
 
 struct Stage {
   PhScene3d scene;
-  PhNode3d *world = scene.getRootNode();
+  PhNode3d *world = scene.rootNode();
   Figure figure{*world};
   PhFootPlacementComponent3d *feet = nullptr;
 
@@ -110,8 +110,8 @@ TEST(PhFootPlacementComponent3d, StandsAsItIsOnItsOwnFloor) {
   s.step();
   EXPECT_LT((s.figure.at("Hips") - hips).norm(), kTolerance);
   EXPECT_LT((s.figure.at("LeftFoot") - left).norm(), kTolerance);
-  EXPECT_NE(s.feet->getStatus().message.find("Left +0.0 cm"), std::string::npos)
-      << s.feet->getStatus().message;
+  EXPECT_NE(s.feet->status().message.find("Left +0.0 cm"), std::string::npos)
+      << s.feet->status().message;
 }
 
 // A step under one foot: that foot goes up onto it, its knee bending; the
@@ -128,7 +128,7 @@ TEST(PhFootPlacementComponent3d, AFootStepsUpAndItsKneeBends) {
   s.step();
   EXPECT_LT((s.figure.at("LeftFoot") - (left + Vec3(0, 0.2f, 0))).norm(),
             kTolerance)
-      << s.feet->getStatus().message;
+      << s.feet->status().message;
   EXPECT_LT((s.figure.at("RightFoot") - right).norm(), kTolerance);
   EXPECT_LT((s.figure.at("Hips") - hips).norm(), kTolerance);
   EXPECT_NEAR((s.figure.at("LeftLeg") - s.figure.at("LeftUpLeg")).norm(), thigh,
@@ -153,14 +153,14 @@ TEST(PhFootPlacementComponent3d, TheHipsComeDownForTheLowerFoot) {
   EXPECT_LT((s.figure.at("RightFoot") - (right - Vec3(0, 0.15f, 0))).norm(),
             kTolerance);
   EXPECT_LT((s.figure.at("LeftFoot") - left).norm(), kTolerance)
-      << s.feet->getStatus().message;
+      << s.feet->status().message;
 
   // Without moving the hips, the lower foot is as far down as the leg goes.
   s.feet->setMoveHips(false);
   s.step();
   EXPECT_LT((s.figure.at("Hips") - hips).norm(), kTolerance);
-  EXPECT_NE(s.feet->getStatus().message.find("short"), std::string::npos)
-      << s.feet->getStatus().message;
+  EXPECT_NE(s.feet->status().message.find("short"), std::string::npos)
+      << s.feet->status().message;
 }
 
 // On a slope a planted foot tips to lie on it, but no further than it may.
@@ -173,7 +173,7 @@ TEST(PhFootPlacementComponent3d, APlantedFootLiesOnASlope) {
   const Vec3 toes = s.figure.at("LeftToeBase") - s.figure.at("LeftFoot");
   const Quat tipped(Eigen::AngleAxisf(slope, Vec3::UnitX()));
   EXPECT_LT((toes - tipped * toes0).norm(), kTolerance)
-      << s.feet->getStatus().message;
+      << s.feet->status().message;
 
   s.feet->setMaxFootAngle(10.0);
   s.step();
@@ -201,14 +201,14 @@ TEST(PhFootPlacementComponent3d, PlantedFeetStandOnTheGroundAtTheirRestHeight) {
   hips->transform().setPosition(PhVector3f(Vec3(0, 1.05f, 0)));
   s.step();
   EXPECT_NEAR(s.figure.at("LeftFoot").y(), ankle, kTolerance)
-      << s.feet->getStatus().message;
+      << s.feet->status().message;
   EXPECT_NEAR(s.figure.at("RightFoot").y(), ankle, kTolerance);
   EXPECT_NEAR(s.figure.at("Hips").y(), 0.95f, kTolerance);
 
   hips->transform().setPosition(PhVector3f(Vec3(0, 0.8f, 0)));
   s.step();
   EXPECT_NEAR(s.figure.at("LeftFoot").y(), ankle, kTolerance)
-      << s.feet->getStatus().message;
+      << s.feet->status().message;
   EXPECT_NEAR(s.figure.at("Hips").y(), 0.8f, kTolerance);
   EXPECT_NEAR((s.figure.at("LeftLeg") - s.figure.at("LeftUpLeg")).norm(), thigh,
               1e-4f);
@@ -271,10 +271,10 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
     GTEST_SKIP() << "PHANTOM_SKINNED_FBX is not set";
   auto container = std::make_shared<PhSceneContainer3dResource>();
   ASSERT_TRUE(container->loadFromFile(path));
-  ASSERT_FALSE(container->getAnimations().empty());
+  ASSERT_FALSE(container->animations().empty());
 
   PhScene3d scene;
-  PhNode3d *world = scene.getRootNode();
+  PhNode3d *world = scene.rootNode();
   PhNode3d *character =
       world->addChild(PhScene3dArchive::instantiateContainer(*container));
   ASSERT_NE(character, nullptr);
@@ -305,7 +305,7 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
   feet->updateNodeContent(); // taken up at rest, as in the editor
 
   PhAnimationPlayer player;
-  player.setClip(container->getAnimations()[0].clip->clip());
+  player.setClip(container->animations()[0].clip->clip());
   const auto findNode = [&](const std::string &p) -> PhObject * {
     return character->findByPath(p);
   };
@@ -327,7 +327,7 @@ TEST(PhFootPlacementComponent3d, ARealRigDancesOverAStep) {
       const Vec3 expected = under[s] + Vec3(0, groundAt(under[s].x()), 0);
       EXPECT_LT((worldOf(*feetNodes[s]) - expected).norm(), 2e-3f)
           << (s ? "right" : "left") << " foot at " << time
-          << " s: " << feet->getStatus().message;
+          << " s: " << feet->status().message;
       EXPECT_NEAR((worldOf(*feetNodes[s]) - worldOf(*knees[s])).norm(), shin[s],
                   1e-4f);
       EXPECT_NEAR((worldOf(*knees[s]) - worldOf(*thighs[s])).norm(), thigh[s],
@@ -401,7 +401,7 @@ TEST(PhFootPlacementComponent3d, OverAnotherLayerItNeitherSinksNorIsSaved) {
   for (int i = 0; i < 10; ++i)
     s.scene.updateContent();
   EXPECT_NEAR(s.figure.at("Hips").y(), 0.85f, kTolerance)
-      << s.feet->getStatus().message;
+      << s.feet->status().message;
   ASSERT_NE(hips->savedPose(), nullptr);
   EXPECT_LT(
       (hips->savedPose()->position().toEigen() - authored.toEigen()).norm(),

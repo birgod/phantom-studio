@@ -7,7 +7,7 @@
 #include <QString>
 
 std::string PhEditorSettings::themeOptions() const {
-  auto *theme = PhEditor::getInstance().theme();
+  auto *theme = PhEditor::instance().theme();
   if (!theme)
     return {};
   return theme->available().join('\n').toStdString();
@@ -18,7 +18,7 @@ void PhEditorSettings::applied() {
   // $PH_THEME is a deliberate override for one run, so leave it alone.
   if (theme.empty() || qEnvironmentVariableIsSet("PH_THEME"))
     return;
-  PhEditor::getInstance().setTheme(QString::fromStdString(theme));
+  PhEditor::instance().setTheme(QString::fromStdString(theme));
 }
 
 PH_REGISTRATION {

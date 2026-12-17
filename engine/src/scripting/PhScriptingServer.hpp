@@ -243,6 +243,6 @@ public:
   bool hasLanguage(const std::string &languageName) const;
   std::string getLanguageForExtension(const std::string &extension) const;
   std::string getLanguageForPath(const std::string &path) const;
-  std::vector<std::string> getRegisteredLanguages() const;
-  std::vector<PhScriptLanguageInfo> getRegisteredLanguageInfos() const;
+  std::vector<std::string> registeredLanguages() const;
+  std::vector<PhScriptLanguageInfo> registeredLanguageInfos() const;
 };

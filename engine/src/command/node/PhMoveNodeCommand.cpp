@@ -7,7 +7,7 @@
 
 namespace {
 PhVariant getProp(PhSceneNode *n, std::string_view name) {
-  if (auto *t = n->getTypeInfo()) {
+  if (auto *t = n->typeInfo()) {
     void *o = n;
     if (auto *p = t->findProperty(name, o, &o))
       return p->getValue(o);
@@ -18,7 +18,7 @@ PhVariant getProp(PhSceneNode *n, std::string_view name) {
 void setProp(PhSceneNode *n, std::string_view name, const PhVariant &v) {
   if (!v.isValid())
     return;
-  if (auto *t = n->getTypeInfo()) {
+  if (auto *t = n->typeInfo()) {
     void *o = n;
     if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
       p->setValue(o, v);
@@ -33,7 +33,7 @@ PhMoveNodeCommand::PhMoveNodeCommand(PhSceneNode *node, PhSceneNode *newParent,
     return;
   if (auto *oldParent = node->parentNode()) {
     _oldParentRef = PhRef<PhSceneNode>(oldParent);
-    for (size_t i = 0; i < oldParent->getChildCount(); ++i)
+    for (size_t i = 0; i < oldParent->childCount(); ++i)
       if (oldParent->childNode(i) == node) {
         _oldIndex = i;
         break;

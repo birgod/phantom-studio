@@ -42,7 +42,7 @@ PhScene3d::PhScene3d()
 }
 
 PhScene3d::~PhScene3d() {
-  if (getSceneState() != SceneState::Stopped)
+  if (sceneState() != SceneState::Stopped)
     stop();
   if (isLoaded())
     unload();
@@ -50,8 +50,8 @@ PhScene3d::~PhScene3d() {
 
 void PhScene3d::setRuntimeCamera(PhCameraComponent3d *camera) {
   if (camera) {
-    auto *node = camera->getNode();
-    if (!node || node->getScene() != this ||
+    auto *node = camera->node();
+    if (!node || node->scene() != this ||
         node->hasFlag(PhNodeFlag::EditorOnly) ||
         camera->hasFlag(PhComponentFlag::EditorOnly)) {
       return;
@@ -61,26 +61,26 @@ void PhScene3d::setRuntimeCamera(PhCameraComponent3d *camera) {
 }
 // Only while it is in this scene: a camera taken off its node (an undo command
 // keeps it) or whose node left is not the scene's view any more.
-PhCameraComponent3d *PhScene3d::getRuntimeCamera() {
+PhCameraComponent3d *PhScene3d::runtimeCamera() {
   PhCameraComponent3d *camera = _impl->runtimeCamera.get();
-  const PhNode3d *node = camera ? camera->getNode() : nullptr;
-  return node && node->getScene() == this ? camera : nullptr;
+  const PhNode3d *node = camera ? camera->node() : nullptr;
+  return node && node->scene() == this ? camera : nullptr;
 }
-const PhCameraComponent3d *PhScene3d::getRuntimeCamera() const {
-  return const_cast<PhScene3d *>(this)->getRuntimeCamera();
+const PhCameraComponent3d *PhScene3d::runtimeCamera() const {
+  return const_cast<PhScene3d *>(this)->runtimeCamera();
 }
 
 void PhScene3d::setClearColor(const PhColor &color) {
   _impl->clearColor = color;
 }
-PhColor PhScene3d::getClearColor() const { return _impl->clearColor; }
+PhColor PhScene3d::clearColor() const { return _impl->clearColor; }
 void PhScene3d::setAmbientLight(const PhColor &color) {
   _impl->ambientLight = color;
 }
-PhColor PhScene3d::getAmbientLight() const { return _impl->ambientLight; }
+PhColor PhScene3d::ambientLight() const { return _impl->ambientLight; }
 
-PhNode3d *PhScene3d::getRootNode() { return _impl->rootNode.get(); }
-const PhNode3d *PhScene3d::getRootNode() const { return _impl->rootNode.get(); }
+PhNode3d *PhScene3d::rootNode() { return _impl->rootNode.get(); }
+const PhNode3d *PhScene3d::rootNode() const { return _impl->rootNode.get(); }
 
 PhNode3d *PhScene3d::createNode(const std::string &name) {
   return _impl->rootNode ? _impl->rootNode->createChild(name) : nullptr;
@@ -116,11 +116,11 @@ PhNode3d *PhScene3d::createNodeWithComponentProperties(
   return node;
 }
 
-std::vector<std::string> PhScene3d::getComponentTypeNames() const {
+std::vector<std::string> PhScene3d::componentTypeNames() const {
   return phComponentTypeNames("Component3d");
 }
 
-std::vector<PhVariant> PhScene3d::getComponentTypeCatalog() const {
+std::vector<PhVariant> PhScene3d::componentTypeCatalog() const {
   return phComponentTypeCatalog("Component3d");
 }
 
@@ -185,13 +185,11 @@ void PhScene3d::removePriorityEventHandler(PhComponent3d *handler) {
 void PhScene3d::onSceneEvent(const PhEvent &event) { dispatchEvent(event); }
 
 bool PhScene3d::hasLiveContent() const {
-  const PhNode3d *root = getRootNode();
+  const PhNode3d *root = rootNode();
   return hasPlate() || (root && root->nodeHasLiveContent());
 }
 
-PhRef<PhResource> PhScene3d::getPlate() const {
-  return _impl->plate.getSource();
-}
+PhRef<PhResource> PhScene3d::plate() const { return _impl->plate.source(); }
 
 void PhScene3d::setPlate(PhRef<PhResource> plate) {
   if (!_impl->plate.setSource(std::move(plate)))
@@ -201,7 +199,7 @@ void PhScene3d::setPlate(PhRef<PhResource> plate) {
   notifyPropertyChanged("plate");
 }
 
-const std::string &PhScene3d::getPlateSensor() const {
+const std::string &PhScene3d::plateSensor() const {
   return _impl->plate.sensor();
 }
 
@@ -210,11 +208,11 @@ void PhScene3d::setPlateSensor(const std::string &name) {
     notifyPropertyChanged("plateSensor");
 }
 
-std::string PhScene3d::getPlateChoices() const {
+std::string PhScene3d::plateChoices() const {
   return PhMediaPlayback::sourceChoices();
 }
 
-std::string PhScene3d::getPlateSensorChoices() const {
+std::string PhScene3d::plateSensorChoices() const {
   return _impl->plate.sensorChoices();
 }
 
@@ -229,14 +227,14 @@ int64_t PhScene3d::plateTimeNs() const {
 }
 
 bool PhScene3d::hasPlate() const {
-  return static_cast<bool>(_impl->plate.getSource());
+  return static_cast<bool>(_impl->plate.source());
 }
 
 uint64_t PhScene3d::plateFrameCount() const {
   return _impl->plate.frameCount();
 }
 
-PhRef<PhSensorSourceResource> PhScene3d::getStepDevice() const {
+PhRef<PhSensorSourceResource> PhScene3d::stepDevice() const {
   return _impl->stepDevice.shared();
 }
 
@@ -248,9 +246,7 @@ void PhScene3d::setStepDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("stepDevice");
 }
 
-const std::string &PhScene3d::getStepSensor() const {
-  return _impl->stepSensor;
-}
+const std::string &PhScene3d::stepSensor() const { return _impl->stepSensor; }
 
 void PhScene3d::setStepSensor(const std::string &sensor) {
   if (_impl->stepSensor == sensor)
@@ -259,10 +255,10 @@ void PhScene3d::setStepSensor(const std::string &sensor) {
   notifyPropertyChanged("stepSensor");
 }
 
-std::string PhScene3d::getStepSensorChoices() const {
+std::string PhScene3d::stepSensorChoices() const {
   std::string choices;
   if (const PhSensorSourceResource *device = _impl->stepDevice.get())
-    for (const std::string &name : device->getSensorNames())
+    for (const std::string &name : device->sensorNames())
       choices += (choices.empty() ? "" : "\n") + name;
   return choices;
 }
@@ -280,7 +276,7 @@ uint64_t PhScene3d::stepSourceCount() const {
   if (!device)
     return 0;
   // Looked up each time: a device's sensors change with its settings.
-  for (const auto &sensor : device->getSensors())
+  for (const auto &sensor : device->sensors())
     if (sensor && (_impl->stepSensor.empty() ||
                    sensor->kind() + "/" + sensor->name() == _impl->stepSensor))
       return sensor->frameCount();
@@ -298,9 +294,9 @@ namespace {
 void peelNodePoses(PhNode3d *node) {
   if (!node || !node->isActiveInHierarchy())
     return;
-  for (size_t i = node->getChildCount(); i-- > 0;)
+  for (size_t i = node->childCount(); i-- > 0;)
     peelNodePoses(node->getChild(i));
-  const auto &components = node->getAllComponents();
+  const auto &components = node->allComponents();
   for (auto it = components.rbegin(); it != components.rend(); ++it)
     if (*it && (*it)->isEnabled())
       (*it)->peelPose();
@@ -312,10 +308,10 @@ void peelNodePoses(PhNode3d *node) {
 void lateUpdateNodeContent(PhNode3d *node) {
   if (!node || !node->isActiveInHierarchy())
     return;
-  for (auto *component : node->getAllComponents())
+  for (auto *component : node->allComponents())
     if (component && component->isEnabled())
       component->lateUpdateContent();
-  for (size_t i = 0; i < node->getChildCount(); ++i)
+  for (size_t i = 0; i < node->childCount(); ++i)
     lateUpdateNodeContent(node->getChild(i));
 }
 
@@ -336,10 +332,10 @@ void PhScene3d::updateContent() {
       _impl->plateCount = count;
     }
   }
-  peelNodePoses(getRootNode());
-  if (PhNode3d *root = getRootNode())
+  peelNodePoses(rootNode());
+  if (PhNode3d *root = rootNode())
     root->updateNodeContent();
-  lateUpdateNodeContent(getRootNode());
+  lateUpdateNodeContent(rootNode());
 }
 
 bool PhScene3d::saveToFile(const std::string &path) const {
@@ -378,7 +374,7 @@ bool makePickContext(float screenX, float screenY,
     return false;
   const float ndcX = 2.0f * screenX / w - 1.0f;
   const float ndcY = 1.0f - 2.0f * screenY / h;
-  const PhMatrix4f invVP = camera.getViewProjectionMatrix().inverse();
+  const PhMatrix4f invVP = camera.viewProjectionMatrix().inverse();
   auto unproject = [&](float z) -> PhVector3f {
     auto hv = invVP * PhVector4f(ndcX, ndcY, z, 1.0f);
     const float iw = hv(3);
@@ -387,7 +383,7 @@ bool makePickContext(float screenX, float screenY,
   ctx.cursor = {screenX, screenY};
   ctx.rayOrigin = unproject(0.0f);
   ctx.rayDirection = (unproject(1.0f) - ctx.rayOrigin).normalized();
-  ctx.viewProjection = camera.getViewProjectionMatrix();
+  ctx.viewProjection = camera.viewProjectionMatrix();
   ctx.viewportWidth = w;
   ctx.viewportHeight = h;
   return true;
@@ -413,8 +409,8 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
   std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
     if (!node || !node->isActiveInHierarchy())
       return;
-    if ((node->getFlags() & excludeFlags) == 0) {
-      for (auto *c : node->getAllComponents()) {
+    if ((node->flags() & excludeFlags) == 0) {
+      for (auto *c : node->allComponents()) {
         if (!c || !c->isEnabled() || c == &camera)
           continue;
         const float t = c->pick(ctx);
@@ -424,10 +420,10 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
         }
       }
     }
-    for (size_t i = 0; i < node->getChildCount(); ++i)
+    for (size_t i = 0; i < node->childCount(); ++i)
       walk(node->getChild(i));
   };
-  walk(getRootNode());
+  walk(rootNode());
   return best;
 }
 
@@ -444,25 +440,25 @@ PhScene3d::pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
              std::min(corner0.y(), corner1.y())};
   ctx.max = {std::max(corner0.x(), corner1.x()),
              std::max(corner0.y(), corner1.y())};
-  ctx.viewProjection = camera.getViewProjectionMatrix();
+  ctx.viewProjection = camera.viewProjectionMatrix();
   ctx.viewportWidth = static_cast<float>(viewportWidth);
   ctx.viewportHeight = static_cast<float>(viewportHeight);
 
   std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
     if (!node || !node->isActiveInHierarchy())
       return;
-    if ((node->getFlags() & excludeFlags) == 0) {
-      for (auto *c : node->getAllComponents()) {
+    if ((node->flags() & excludeFlags) == 0) {
+      for (auto *c : node->allComponents()) {
         if (c && c->isEnabled() && c != &camera && c->pickRect(ctx)) {
           hits.push_back(node);
           break;
         }
       }
     }
-    for (size_t i = 0; i < node->getChildCount(); ++i)
+    for (size_t i = 0; i < node->childCount(); ++i)
       walk(node->getChild(i));
   };
-  walk(getRootNode());
+  walk(rootNode());
   return hits;
 }
 
@@ -484,23 +480,23 @@ PhVector3f PhScene3d::placementPoint(float screenX, float screenY,
     // An excluded node takes what is under it along: a thing being placed
     // (a drop preview) must not land on itself.
     if (!node || !node->isActiveInHierarchy() ||
-        (node->getFlags() & excludeFlags) != 0)
+        (node->flags() & excludeFlags) != 0)
       return;
-    for (auto *c : node->getAllComponents()) {
+    for (auto *c : node->allComponents()) {
       auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
       if (!mesh || !mesh->isEnabled())
         continue;
-      const auto *resource = mesh->getDrawnMesh();
-      if (!resource || resource->getTopology() == PhMesh3d::Topology::Lines)
+      const auto *resource = mesh->drawnMesh();
+      if (!resource || resource->topology() == PhMesh3d::Topology::Lines)
         continue;
       const float t = mesh->pick(ctx);
       if (t >= 0.0f && t < bestT)
         bestT = t;
     }
-    for (size_t i = 0; i < node->getChildCount(); ++i)
+    for (size_t i = 0; i < node->childCount(); ++i)
       walk(node->getChild(i));
   };
-  walk(getRootNode());
+  walk(rootNode());
   if (bestT < std::numeric_limits<float>::max())
     return ctx.rayOrigin + ctx.rayDirection * bestT;
 
@@ -527,7 +523,7 @@ PhScene3d::RayHit PhScene3d::castRay(const PhVector3f &origin,
   std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
     if (!node || node == skip || !node->isActiveInHierarchy())
       return;
-    for (auto *c : node->getAllComponents()) {
+    for (auto *c : node->allComponents()) {
       auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
       if (!mesh || !mesh->isEnabled())
         continue;
@@ -541,10 +537,10 @@ PhScene3d::RayHit PhScene3d::castRay(const PhVector3f &origin,
             hit.normal.dot(ctx.rayDirection) > 0.0f ? -hit.normal : hit.normal;
       }
     }
-    for (size_t i = 0; i < node->getChildCount(); ++i)
+    for (size_t i = 0; i < node->childCount(); ++i)
       walk(node->getChild(i));
   };
-  walk(getRootNode());
+  walk(rootNode());
   if (best.node)
     best.point = ctx.rayOrigin + ctx.rayDirection * best.distance;
   return best;
@@ -565,8 +561,8 @@ PhScene3d::MaterialSlotHit PhScene3d::pickMaterialSlot(
   std::function<void(PhNode3d *)> walk = [&](PhNode3d *node) {
     if (!node || !node->isActiveInHierarchy())
       return;
-    if ((node->getFlags() & excludeFlags) == 0) {
-      for (auto *c : node->getAllComponents()) {
+    if ((node->flags() & excludeFlags) == 0) {
+      for (auto *c : node->allComponents()) {
         auto *mesh = dynamic_cast<PhMeshComponent3d *>(c);
         if (!mesh || !mesh->isEnabled())
           continue;
@@ -577,10 +573,10 @@ PhScene3d::MaterialSlotHit PhScene3d::pickMaterialSlot(
         }
       }
     }
-    for (size_t i = 0; i < node->getChildCount(); ++i)
+    for (size_t i = 0; i < node->childCount(); ++i)
       walk(node->getChild(i));
   };
-  walk(getRootNode());
+  walk(rootNode());
   if (best.node && !best.node->getComponent<PhMeshRendererComponent3d>())
     return {};
   return best;
@@ -596,7 +592,7 @@ void PhScene3d::removeNodeSafe(PhNode3d *node) {
   if (node->isLoaded())
     node->unloadNode();
   // A node with no parent is the root, which the scene keeps.
-  if (auto *parent = node->getParent())
+  if (auto *parent = node->parent())
     _impl->pendingDestroyNodes.push_back(parent->takeChild(node));
 }
 
@@ -606,9 +602,9 @@ void PhScene3d::flushPendingDeletions() {
   // node whose derived part is already gone (PhObject::invalidateRefs).
   std::function<void(PhNode3d *)> invalidate = [&](PhNode3d *node) {
     node->invalidateRefs();
-    for (auto *c : node->getAllComponents())
+    for (auto *c : node->allComponents())
       c->invalidateRefs();
-    for (auto *child : node->getChildren())
+    for (auto *child : node->children())
       invalidate(child);
   };
   for (auto &node : _impl->pendingDestroyNodes)
@@ -622,12 +618,12 @@ std::vector<PhObject *> PhScene3d::collectObjects() const {
     if (!node)
       return;
     out.push_back(node);
-    for (auto *c : node->getAllComponents())
+    for (auto *c : node->allComponents())
       out.push_back(c);
-    for (auto *child : node->getChildren())
+    for (auto *child : node->children())
       walk(child);
   };
-  for (auto *child : getRootNode()->getChildren())
+  for (auto *child : rootNode()->children())
     walk(child);
   return out;
 }
@@ -643,14 +639,14 @@ void PhScene3d::placeNewNode(PhSceneNode &parent, PhSceneNode &node) const {
            : nullptr;
   if (!to || !placed || !controller)
     return;
-  const PhVector3f focus = controller->getTarget();
-  const auto local = to->getWorldMatrix().inverse() *
+  const PhVector3f focus = controller->target();
+  const auto local = to->worldMatrix().inverse() *
                      PhVector4f(focus.x(), focus.y(), focus.z(), 1.0f);
   placed->transform().setPosition(PhVector3f(local(0), local(1), local(2)));
 }
 
-PhSceneNode *PhScene3d::getRootSceneNode() const {
-  return const_cast<PhScene3d *>(this)->getRootNode();
+PhSceneNode *PhScene3d::rootSceneNode() const {
+  return const_cast<PhScene3d *>(this)->rootNode();
 }
 
 PH_REGISTRATION {
@@ -665,19 +661,18 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#569cd6")
       .readonly_property("rootNode",
                          [](const PhScene3d &s) {
-                           return const_cast<PhNode3d *>(s.getRootNode());
+                           return const_cast<PhNode3d *>(s.rootNode());
                          })
-      .readonly_property("componentTypeNames",
-                         &PhScene3d::getComponentTypeNames)
+      .readonly_property("componentTypeNames", &PhScene3d::componentTypeNames)
       .readonly_property("componentTypeCatalog",
-                         &PhScene3d::getComponentTypeCatalog)
-      .readonly_property("lights", &PhScene3d::getLights)
-      .method("getPlateChoices", &PhScene3d::getPlateChoices)
+                         &PhScene3d::componentTypeCatalog)
+      .readonly_property("lights", &PhScene3d::lights)
+      .method("plateChoices", &PhScene3d::plateChoices)
       .meta(PhMeta::ReadOnly, true)
-      .method("getPlateSensorChoices", &PhScene3d::getPlateSensorChoices)
+      .method("plateSensorChoices", &PhScene3d::plateSensorChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("plate", &PhScene3d::getPlate, &PhScene3d::setPlate)
-      .meta("options_method", "getPlateChoices")
+      .property("plate", &PhScene3d::plate, &PhScene3d::setPlate)
+      .meta("options_method", "plateChoices")
       .meta(PhMeta::Description,
             "The live picture this scene is drawn to lie over: the camera's "
             "own video, for CG in it. The scene then takes a step for each of "
@@ -687,40 +682,36 @@ PH_REGISTRATION {
       .readonly_property("hasPlateDevice", &PhScene3d::hasPlateDevice)
       .meta(PhMeta::EditorVisible, false)
       .property(
-          "plateSensor", [](const PhScene3d &s) { return s.getPlateSensor(); },
+          "plateSensor", [](const PhScene3d &s) { return s.plateSensor(); },
           [](PhScene3d &s, const std::string &v) { s.setPlateSensor(v); })
-      .meta("options_method", "getPlateSensorChoices")
+      .meta("options_method", "plateSensorChoices")
       .meta(PhMeta::EditorVisibleWhen, "hasPlateDevice")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "
             "picture.")
-      .property("stepDevice", &PhScene3d::getStepDevice,
-                &PhScene3d::setStepDevice)
+      .property("stepDevice", &PhScene3d::stepDevice, &PhScene3d::setStepDevice)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "A device whose sensor steps the scene: one step for each of its "
             "samples, so the picture follows a tracker sample by sample "
             "rather than beating against it. A plate steps it instead.")
-      .method("getStepSensorChoices", &PhScene3d::getStepSensorChoices)
+      .method("stepSensorChoices", &PhScene3d::stepSensorChoices)
       .meta(PhMeta::ReadOnly, true)
       .readonly_property("hasStepDevice", &PhScene3d::hasStepDevice)
       .meta(PhMeta::EditorVisible, false)
       .property(
-          "stepSensor", [](const PhScene3d &s) { return s.getStepSensor(); },
+          "stepSensor", [](const PhScene3d &s) { return s.stepSensor(); },
           [](PhScene3d &s, const std::string &v) { s.setStepSensor(v); })
-      .meta("options_method", "getStepSensorChoices")
+      .meta("options_method", "stepSensorChoices")
       .meta(PhMeta::EditorVisibleWhen, "hasStepDevice")
       .meta(PhMeta::Description,
             "Which of the device's sensors, as Kind/Name. Empty is its first.")
       .property(
-          "clearColor", [](const PhScene3d &s) { return s.getClearColor(); },
+          "clearColor", [](const PhScene3d &s) { return s.clearColor(); },
           [](PhScene3d &s, const PhColor &v) { s.setClearColor(v); })
       .property(
-          "ambientLight",
-          [](const PhScene3d &s) { return s.getAmbientLight(); },
+          "ambientLight", [](const PhScene3d &s) { return s.ambientLight(); },
           [](PhScene3d &s, const PhColor &v) { s.setAmbientLight(v); })
-      .method("getRootNode",
-              static_cast<PhNode3d *(PhScene3d::*)()>(&PhScene3d::getRootNode))
       .method("createNode", &PhScene3d::createNode)
       .params({"name"})
       .defaults({"Node"})
@@ -731,14 +722,11 @@ PH_REGISTRATION {
               &PhScene3d::createNodeWithComponentProperties)
       .params({"componentTypeName", "properties", "name"})
       .defaults({std::string()})
-      .method("getComponentTypeNames", &PhScene3d::getComponentTypeNames)
-      .method("getComponentTypeCatalog", &PhScene3d::getComponentTypeCatalog)
       .method("describeComponentType", &PhScene3d::describeComponentType)
       .params({"typeName"})
       .method("setRuntimeCamera", &PhScene3d::setRuntimeCamera)
       .params({"camera"})
-      .method("getRuntimeCamera",
+      .method("runtimeCamera",
               static_cast<PhCameraComponent3d *(PhScene3d::*)()>(
-                  &PhScene3d::getRuntimeCamera))
-      .method("getLights", &PhScene3d::getLights);
+                  &PhScene3d::runtimeCamera));
 }

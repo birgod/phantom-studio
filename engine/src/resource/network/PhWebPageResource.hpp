@@ -50,27 +50,27 @@ public:
   PhWebPageResource();
   ~PhWebPageResource() override;
 
-  std::string getAddress() const;
+  std::string address() const;
   void setAddress(const std::string &address);
-  int getPort() const;
+  int port() const;
   void setPort(int port);
-  std::string getPath() const;
+  std::string path() const;
   void setPath(const std::string &path);
-  std::string getUser() const;
+  std::string user() const;
   void setUser(const std::string &user);
-  std::string getCredential() const;
+  std::string credential() const;
   void setCredential(const std::string &credential);
-  double getReplyTimeout() const;
+  double replyTimeout() const;
   void setReplyTimeout(double seconds);
-  std::string getTlsCertificate() const;
+  std::string tlsCertificate() const;
   void setTlsCertificate(const std::string &file);
-  std::string getTlsKey() const;
+  std::string tlsKey() const;
   void setTlsKey(const std::string &file);
-  std::string getPublicUrl() const;
+  std::string publicUrl() const;
   void setPublicUrl(const std::string &url);
-  bool getTrustProxy() const;
+  bool trustProxy() const;
   void setTrustProxy(bool trust);
-  int getMaxBodySize() const;
+  int maxBodySize() const;
   void setMaxBodySize(int bytes);
 
   // Where to open it: publicUrl's, or this machine's.

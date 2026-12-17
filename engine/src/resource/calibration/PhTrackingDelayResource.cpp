@@ -35,7 +35,7 @@ struct PhTrackingDelayResource::Impl {
   double lensMatch = 0.0;
 
   void say(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   void listen(std::stop_token stop) {
@@ -167,7 +167,7 @@ struct PhTrackingDelayResource::Impl {
 PhTrackingDelayResource::PhTrackingDelayResource()
     : _impl(std::make_shared<Impl>()) {
   _impl->owner = this;
-  status().info("Press Measure, then pan, tilt and zoom unevenly.");
+  statusReporter().info("Press Measure, then pan, tilt and zoom unevenly.");
 }
 
 PhTrackingDelayResource::~PhTrackingDelayResource() {
@@ -177,7 +177,7 @@ PhTrackingDelayResource::~PhTrackingDelayResource() {
   }
 }
 
-PhRef<PhResource> PhTrackingDelayResource::getPicture() const {
+PhRef<PhResource> PhTrackingDelayResource::picture() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->picture;
 }
@@ -188,7 +188,7 @@ void PhTrackingDelayResource::setPicture(PhRef<PhResource> picture) {
   }
   notifyPropertyChanged("picture");
 }
-const std::string &PhTrackingDelayResource::getPictureSensor() const {
+const std::string &PhTrackingDelayResource::pictureSensor() const {
   return _impl->pictureSensor;
 }
 void PhTrackingDelayResource::setPictureSensor(const std::string &name) {
@@ -198,17 +198,17 @@ void PhTrackingDelayResource::setPictureSensor(const std::string &name) {
   }
   notifyPropertyChanged("pictureSensor");
 }
-std::string PhTrackingDelayResource::getPictureChoices() const {
+std::string PhTrackingDelayResource::pictureChoices() const {
   return PhMediaPlayback::sourceChoices();
 }
-std::string PhTrackingDelayResource::getPictureSensorChoices() const {
+std::string PhTrackingDelayResource::pictureSensorChoices() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = dynamic_cast<PhSensorSourceResource *>(_impl->picture.get());
   return device ? device->getSensorListStr(PhCameraFrame::kKind)
                 : std::string();
 }
 
-PhRef<PhSensorSourceResource> PhTrackingDelayResource::getTracker() const {
+PhRef<PhSensorSourceResource> PhTrackingDelayResource::tracker() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->tracker;
 }
@@ -220,7 +220,7 @@ void PhTrackingDelayResource::setTracker(
   }
   notifyPropertyChanged("tracker");
 }
-const std::string &PhTrackingDelayResource::getPoseSensor() const {
+const std::string &PhTrackingDelayResource::poseSensor() const {
   return _impl->poseSensor;
 }
 void PhTrackingDelayResource::setPoseSensor(const std::string &name) {
@@ -230,12 +230,12 @@ void PhTrackingDelayResource::setPoseSensor(const std::string &name) {
   }
   notifyPropertyChanged("poseSensor");
 }
-std::string PhTrackingDelayResource::getPoseSensorListStr() const {
+std::string PhTrackingDelayResource::poseSensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->tracker.get();
   return device ? device->getSensorListStr(PhPoseFrame::kKind) : std::string();
 }
-const std::string &PhTrackingDelayResource::getLensSensor() const {
+const std::string &PhTrackingDelayResource::lensSensor() const {
   return _impl->lensSensor;
 }
 void PhTrackingDelayResource::setLensSensor(const std::string &name) {
@@ -245,13 +245,13 @@ void PhTrackingDelayResource::setLensSensor(const std::string &name) {
   }
   notifyPropertyChanged("lensSensor");
 }
-std::string PhTrackingDelayResource::getLensSensorListStr() const {
+std::string PhTrackingDelayResource::lensSensorListStr() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->tracker.get();
   return device ? device->getSensorListStr(PhLensEncoderFrame::kKind)
                 : std::string();
 }
-float PhTrackingDelayResource::getSeconds() const {
+float PhTrackingDelayResource::seconds() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->seconds;
 }
@@ -262,7 +262,7 @@ void PhTrackingDelayResource::setSeconds(float seconds) {
   }
   notifyPropertyChanged("seconds");
 }
-float PhTrackingDelayResource::getLongestDelay() const {
+float PhTrackingDelayResource::longestDelay() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->longest;
 }
@@ -306,11 +306,11 @@ bool PhTrackingDelayResource::hasPoseDelay() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->hasPose;
 }
-double PhTrackingDelayResource::getPoseDelay() const {
+double PhTrackingDelayResource::poseDelay() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->poseDelay;
 }
-double PhTrackingDelayResource::getPoseMatch() const {
+double PhTrackingDelayResource::poseMatch() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->poseMatch;
 }
@@ -318,17 +318,17 @@ bool PhTrackingDelayResource::hasLensDelay() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->hasLens;
 }
-double PhTrackingDelayResource::getLensDelay() const {
+double PhTrackingDelayResource::lensDelay() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lensDelay;
 }
-double PhTrackingDelayResource::getLensMatch() const {
+double PhTrackingDelayResource::lensMatch() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lensMatch;
 }
 
-std::vector<PhProcedureStep> PhTrackingDelayResource::getSteps() const {
-  const bool setUp = getPicture().get() && getTracker().get();
+std::vector<PhProcedureStep> PhTrackingDelayResource::steps() const {
+  const bool setUp = picture().get() && tracker().get();
   const bool measured = hasPoseDelay() || hasLensDelay();
   return {
       {"setup",
@@ -361,68 +361,66 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta("label", std::string("Tracking Delay Meter"))
-      .method("getPictureChoices", &PhTrackingDelayResource::getPictureChoices)
-      .property("picture", &PhTrackingDelayResource::getPicture,
+      .method("pictureChoices", &PhTrackingDelayResource::pictureChoices)
+      .property("picture", &PhTrackingDelayResource::picture,
                 &PhTrackingDelayResource::setPicture)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "getPictureChoices")
+      .meta("options_method", "pictureChoices")
       .meta(PhMeta::Description,
             "The camera's picture, as the scene's plate is.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("getPictureSensorChoices",
-              &PhTrackingDelayResource::getPictureSensorChoices)
+      .method("pictureSensorChoices",
+              &PhTrackingDelayResource::pictureSensorChoices)
       .property(
           "pictureSensor",
-          [](const PhTrackingDelayResource &c) { return c.getPictureSensor(); },
+          [](const PhTrackingDelayResource &c) { return c.pictureSensor(); },
           [](PhTrackingDelayResource &c, const std::string &v) {
             c.setPictureSensor(v);
           })
-      .meta("options_method", "getPictureSensorChoices")
+      .meta("options_method", "pictureSensorChoices")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("tracker", &PhTrackingDelayResource::getTracker,
+      .property("tracker", &PhTrackingDelayResource::tracker,
                 &PhTrackingDelayResource::setTracker)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description, "The device that tracks this camera.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("getPoseSensorListStr",
-              &PhTrackingDelayResource::getPoseSensorListStr)
+      .method("poseSensorListStr", &PhTrackingDelayResource::poseSensorListStr)
       .property(
           "poseSensor",
-          [](const PhTrackingDelayResource &c) { return c.getPoseSensor(); },
+          [](const PhTrackingDelayResource &c) { return c.poseSensor(); },
           [](PhTrackingDelayResource &c, const std::string &v) {
             c.setPoseSensor(v);
           })
-      .meta("options_method", "getPoseSensorListStr")
+      .meta("options_method", "poseSensorListStr")
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("getLensSensorListStr",
-              &PhTrackingDelayResource::getLensSensorListStr)
+      .method("lensSensorListStr", &PhTrackingDelayResource::lensSensorListStr)
       .property(
           "lensSensor",
-          [](const PhTrackingDelayResource &c) { return c.getLensSensor(); },
+          [](const PhTrackingDelayResource &c) { return c.lensSensor(); },
           [](PhTrackingDelayResource &c, const std::string &v) {
             c.setLensSensor(v);
           })
-      .meta("options_method", "getLensSensorListStr")
+      .meta("options_method", "lensSensorListStr")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("seconds", &PhTrackingDelayResource::getSeconds,
+      .property("seconds", &PhTrackingDelayResource::seconds,
                 &PhTrackingDelayResource::setSeconds)
       .meta(PhMeta::Min, 2.0)
       .meta(PhMeta::Description, "How long it listens.")
       .meta(PhMeta::ProcedureStep, "measure")
-      .property("longestDelay", &PhTrackingDelayResource::getLongestDelay,
+      .property("longestDelay", &PhTrackingDelayResource::longestDelay,
                 &PhTrackingDelayResource::setLongestDelay)
       .meta(PhMeta::Min, 0.05)
       .meta(PhMeta::ProcedureStep, "measure")
-      .readonly_property("poseDelay", &PhTrackingDelayResource::getPoseDelay)
+      .readonly_property("poseDelay", &PhTrackingDelayResource::poseDelay)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "measure")
-      .readonly_property("poseMatch", &PhTrackingDelayResource::getPoseMatch)
+      .readonly_property("poseMatch", &PhTrackingDelayResource::poseMatch)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "measure")
-      .readonly_property("lensDelay", &PhTrackingDelayResource::getLensDelay)
+      .readonly_property("lensDelay", &PhTrackingDelayResource::lensDelay)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "measure")
-      .readonly_property("lensMatch", &PhTrackingDelayResource::getLensMatch)
+      .readonly_property("lensMatch", &PhTrackingDelayResource::lensMatch)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::ProcedureStep, "measure")
       .method("measure", &PhTrackingDelayResource::measure)

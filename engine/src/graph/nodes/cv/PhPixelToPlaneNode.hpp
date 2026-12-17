@@ -25,7 +25,7 @@ public:
   PhPixelToPlaneNode();
   ~PhPixelToPlaneNode() override;
 
-  float getHeight() const;
+  float height() const;
   void setHeight(float metres);
 
   void process() override;

@@ -52,18 +52,18 @@ public:
   ~PhPhysicsWorldComponent2d() override;
 
   // A registered 2D backend; empty is the first registered.
-  const std::string &getProviderName() const;
+  const std::string &providerName() const;
   void setProviderName(const std::string &name);
-  std::string getProviderOptions() const;
-  PhVector2f getGravity() const;
+  std::string providerOptions() const;
+  PhVector2f gravity() const;
   void setGravity(const PhVector2f &gravity);
   // Seconds of one step; the scene steps as many as its time took.
-  float getTimeStep() const;
+  float timeStep() const;
   void setTimeStep(float seconds);
-  int getSubSteps() const;
+  int subSteps() const;
   void setSubSteps(int count);
 
   // What runs, and why not.
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
   void setStatus(PhDiagnostic status);
 };

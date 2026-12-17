@@ -59,32 +59,30 @@ PhCvColorMaskNode::~PhCvColorMaskNode() = default;
     notifyPropertyChanged(name);                                               \
   }
 
-PhColor PhCvColorMaskNode::getColor() const { return _impl->color; }
+PhColor PhCvColorMaskNode::color() const { return _impl->color; }
 void PhCvColorMaskNode::setColor(const PhColor &color) {
   if (_impl->color == color)
     return;
   _impl->color = color;
   notifyPropertyChanged("color");
 }
-float PhCvColorMaskNode::getHueRange() const { return _impl->hueRange; }
+float PhCvColorMaskNode::hueRange() const { return _impl->hueRange; }
 PH_COLOR_MASK_SETTER(HueRange, float, hueRange, "hueRange",
                      std::clamp(value, 0.0f, 180.0f))
-float PhCvColorMaskNode::getMinSaturation() const {
-  return _impl->minSaturation;
-}
+float PhCvColorMaskNode::minSaturation() const { return _impl->minSaturation; }
 PH_COLOR_MASK_SETTER(MinSaturation, float, minSaturation, "minSaturation",
                      std::clamp(value, 0.0f, 1.0f))
-float PhCvColorMaskNode::getMinValue() const { return _impl->minValue; }
+float PhCvColorMaskNode::minValue() const { return _impl->minValue; }
 PH_COLOR_MASK_SETTER(MinValue, float, minValue, "minValue",
                      std::clamp(value, 0.0f, 1.0f))
-int PhCvColorMaskNode::getClean() const { return _impl->clean; }
+int PhCvColorMaskNode::clean() const { return _impl->clean; }
 PH_COLOR_MASK_SETTER(Clean, int, clean, "clean", std::clamp(value, 0, 50))
 
 #undef PH_COLOR_MASK_SETTER
 
 void PhCvColorMaskNode::process() {
-  auto ins = getInputs();
-  auto outs = getOutputs();
+  auto ins = inputs();
+  auto outs = outputs();
   const std::shared_ptr<PhImage> src =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
   const cv::Mat mat = src ? PhCv::toMat(*src) : cv::Mat();
@@ -145,25 +143,25 @@ PH_REGISTRATION {
                  "White where the picture is of one colour (by hue, vivid and "
                  "bright enough), black elsewhere: what Find Blobs looks in "
                  "to find coloured things.")
-      .property("color", &PhCvColorMaskNode::getColor,
+      .property("color", &PhCvColorMaskNode::color,
                 &PhCvColorMaskNode::setColor)
       .meta(PhMeta::Description,
             "The colour to find; only its hue counts. A pin takes #rrggbb.")
-      .property("hueRange", &PhCvColorMaskNode::getHueRange,
+      .property("hueRange", &PhCvColorMaskNode::hueRange,
                 &PhCvColorMaskNode::setHueRange)
       .meta(PhMeta::Description,
             "How far from the colour's hue still counts, in degrees either "
             "way.")
-      .property("minSaturation", &PhCvColorMaskNode::getMinSaturation,
+      .property("minSaturation", &PhCvColorMaskNode::minSaturation,
                 &PhCvColorMaskNode::setMinSaturation)
       .meta(PhMeta::Description,
             "How vivid a pixel must be, 0..1: white, grey and pale grounds "
             "fall below it.")
-      .property("minValue", &PhCvColorMaskNode::getMinValue,
+      .property("minValue", &PhCvColorMaskNode::minValue,
                 &PhCvColorMaskNode::setMinValue)
       .meta(PhMeta::Description,
             "How bright a pixel must be, 0..1: shadows fall below it.")
-      .property("clean", &PhCvColorMaskNode::getClean,
+      .property("clean", &PhCvColorMaskNode::clean,
                 &PhCvColorMaskNode::setClean)
       .meta(PhMeta::Description,
             "Specks smaller than this many pixels are taken out and holes as "

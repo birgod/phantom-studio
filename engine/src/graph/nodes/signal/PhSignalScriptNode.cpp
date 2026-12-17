@@ -18,7 +18,7 @@ PhAudioNativeProcessorApi apiFor(const std::string &language,
                                  const std::string &className) {
   if (className.empty())
     return {};
-  auto *server = PhEngine::getInstance().findSubsystem<PhScriptingServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhScriptingServer>();
   if (!server)
     return {};
 
@@ -37,7 +37,7 @@ PhAudioNativeProcessorApi apiFor(const std::string &language,
   // No language named: whichever realtime-safe one has the class. There is
   // only ever one such backend today, and asking is cheaper than making a
   // person name it.
-  for (const std::string &name : server->getRegisteredLanguages()) {
+  for (const std::string &name : server->registeredLanguages()) {
     PhAudioNativeProcessorApi api = tryLanguage(name);
     if (api.isComplete())
       return api;

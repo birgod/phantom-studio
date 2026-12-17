@@ -22,7 +22,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 // The settings window draws the same rows as the property panel and has to
@@ -50,12 +50,12 @@ protected:
     PhFilePath::setUserRoot(_root / "user");
     PhFilePath::setProjectRoot(_root);
     PhFilePath::setAssetsRoot(PhFilePath::toUtf8(_root / "assets"));
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
 
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
     fs::remove_all(_root);
   }
 

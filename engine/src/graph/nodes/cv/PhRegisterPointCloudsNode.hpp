@@ -24,14 +24,14 @@ public:
   PhRegisterPointCloudsNode();
   ~PhRegisterPointCloudsNode() override;
 
-  const std::string &getMethod() const;
+  const std::string &method() const;
   void setMethod(const std::string &method);
-  std::string getMethodListStr() const;
-  float getVoxel() const;
+  std::string methodListStr() const;
+  float voxel() const;
   void setVoxel(float metres);
-  bool getRefine() const;
+  bool refine() const;
   void setRefine(bool refine);
-  bool getUpright() const;
+  bool upright() const;
   void setUpright(bool upright);
 
   bool prepareJob() override;

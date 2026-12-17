@@ -261,21 +261,20 @@ TEST(PhPhotoReconstruction, ReconstructsKeepsAndExports) {
   tool.setName("Room");
   tool.setPhotos((folder / "photos").string());
   tool.setModel((folder / "model").string());
-  EXPECT_EQ(tool.getPhotoCount(), 3);
+  EXPECT_EQ(tool.photoCount(), 3);
   tool.enable();
-  ASSERT_TRUE(tool.reconstructAndWait()) << tool.getStatus().message;
+  ASSERT_TRUE(tool.reconstructAndWait()) << tool.status().message;
   EXPECT_EQ(fs::path(known->askedPaths[0]).filename(), "a.png");
-  EXPECT_EQ(tool.getPlacedCount(), 2);
-  EXPECT_EQ(tool.getPointCount(), 40);
-  EXPECT_EQ(tool.getPlacedNames(),
-            (std::vector<std::string>{"a.png", "b.png"}));
-  EXPECT_EQ(tool.getStatus().severity, PhSeverity::Ok);
+  EXPECT_EQ(tool.placedCount(), 2);
+  EXPECT_EQ(tool.pointCount(), 40);
+  EXPECT_EQ(tool.placedNames(), (std::vector<std::string>{"a.png", "b.png"}));
+  EXPECT_EQ(tool.status().severity, PhSeverity::Ok);
   auto points = tool.find<PhPointCloudSensor>("Points");
   auto cameras = tool.find<PhPointCloudSensor>("Cameras");
   ASSERT_TRUE(points && cameras);
   ASSERT_TRUE(points->latest() && points->latest()->points);
-  EXPECT_EQ(points->latest()->points->getPointCount(), 40u);
-  EXPECT_EQ(cameras->latest()->points->getPointCount(), 2u);
+  EXPECT_EQ(points->latest()->points->pointCount(), 40u);
+  EXPECT_EQ(cameras->latest()->points->pointCount(), 2u);
   ASSERT_TRUE(fs::exists(folder / "model" / "points3D.txt"));
   // The photos side by side, edged green where placed and red where not.
   auto picture = tool.find<PhCameraSensor>("Picture");
@@ -298,13 +297,13 @@ TEST(PhPhotoReconstruction, ReconstructsKeepsAndExports) {
   again.setModel((folder / "model").string());
   again.enable();
   ASSERT_TRUE(waitFor([&] { return again.hasResult(); }));
-  EXPECT_EQ(again.getPointCount(), 40);
+  EXPECT_EQ(again.pointCount(), 40);
   EXPECT_TRUE(again.getPose("b.png").toEigen().isApprox(
       tool.getPose("b.png").toEigen(), 1e-5f));
 
   // For a trainer: straight photos, PINHOLE lenses.
   again.setExportFolder((folder / "splats").string());
-  ASSERT_TRUE(again.exportForSplats()) << again.getStatus().message;
+  ASSERT_TRUE(again.exportForSplats()) << again.status().message;
   EXPECT_TRUE(fs::exists(folder / "splats" / "images" / "a.png"));
   EXPECT_TRUE(fs::exists(folder / "splats" / "images" / "b.png"));
   EXPECT_FALSE(fs::exists(folder / "splats" / "images" / "c.png"));
@@ -340,12 +339,12 @@ TEST(PhPhotoReconstruction, CancelStops) {
   PhPhotoReconstructionResource tool;
   tool.setPhotos(folder.string());
   ASSERT_TRUE(tool.reconstruct());
-  ASSERT_TRUE(waitFor(
-      [&] { return tool.getStatus().message.starts_with("Thinking"); }));
+  ASSERT_TRUE(
+      waitFor([&] { return tool.status().message.starts_with("Thinking"); }));
   tool.cancel();
   ASSERT_TRUE(waitFor([&] { return !tool.isBusy(); }));
   EXPECT_FALSE(tool.hasResult());
-  EXPECT_EQ(tool.getStatus().message, "Cancelled.");
+  EXPECT_EQ(tool.status().message, "Cancelled.");
   fs::remove_all(folder);
 }
 
@@ -360,8 +359,8 @@ TEST(PhPhotoReconstruction, WithoutAWaySaysWhichPluginHasOne) {
   PhPhotoReconstructionResource tool;
   tool.setPhotos(folder.string());
   EXPECT_FALSE(tool.reconstructAndWait());
-  EXPECT_EQ(tool.getStatus().severity, PhSeverity::Error);
-  EXPECT_NE(tool.getStatus().message.find("OpenMVG"), std::string::npos);
+  EXPECT_EQ(tool.status().severity, PhSeverity::Error);
+  EXPECT_NE(tool.status().message.find("OpenMVG"), std::string::npos);
   fs::remove_all(folder);
 }
 
@@ -514,11 +513,11 @@ TEST(PhPhotoReconstruction, ScalesToTheBoardInThePhotos) {
   tool.setPhotos((folder / "photos").string());
   tool.setModel((folder / "model").string());
   tool.enable();
-  ASSERT_TRUE(tool.reconstructAndWait()) << tool.getStatus().message;
+  ASSERT_TRUE(tool.reconstructAndWait()) << tool.status().message;
   EXPECT_FALSE(tool.scaleToBoardAndWait()); // no board chosen
   tool.setScaleBoard(PhRef<PhCalibrationBoardResource>(board));
-  ASSERT_TRUE(tool.scaleToBoardAndWait()) << tool.getStatus().message;
-  EXPECT_NEAR(tool.getScaledBy(), 2.5f, 0.02f);
+  ASSERT_TRUE(tool.scaleToBoardAndWait()) << tool.status().message;
+  EXPECT_NEAR(tool.scaledBy(), 2.5f, 0.02f);
   // Normalized to the first photo: the steps between them are in metres.
   const auto apart = [&](const char *a, const char *b) {
     return (tool.getPose(a).toEigen().topRightCorner<3, 1>() -
@@ -530,7 +529,7 @@ TEST(PhPhotoReconstruction, ScalesToTheBoardInThePhotos) {
 
   // And by hand: twice as big again, kept.
   ASSERT_TRUE(tool.scaleModel(2.0f));
-  EXPECT_NEAR(tool.getScaledBy(), 5.0f, 0.04f);
+  EXPECT_NEAR(tool.scaledBy(), 5.0f, 0.04f);
   PhSfmReconstruction kept;
   std::vector<std::string> names;
   std::string error;
@@ -559,7 +558,7 @@ TEST(PhPhotoReconstruction, PlacesItsCamerasInAScene) {
     ASSERT_TRUE(photo.save((folder / "photos" / name).string().c_str()));
   }
   // An asset as a project has one: from the resource server.
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhResourceServer>()) {
     engine.registerSubsystem(std::make_unique<PhResourceServer>());
     engine.getSubsystem<PhResourceServer>().initialize();
@@ -570,8 +569,8 @@ TEST(PhPhotoReconstruction, PlacesItsCamerasInAScene) {
   tool->setPhotos((folder / "photos").string());
   tool->setModel((folder / "model").string());
   tool->enable();
-  ASSERT_TRUE(tool->reconstructAndWait()) << tool->getStatus().message;
-  const PhSfmReconstruction made = tool->getResult();
+  ASSERT_TRUE(tool->reconstructAndWait()) << tool->status().message;
+  const PhSfmReconstruction made = tool->result();
 
   PhNode3d root("Root");
   root.transform().setPosition(PhVector3f(5.0f, 0.0f, -2.0f));
@@ -581,20 +580,19 @@ TEST(PhPhotoReconstruction, PlacesItsCamerasInAScene) {
   ASSERT_TRUE(placed);
   auto *points = placed->getComponent<PhSensorComponent3d>();
   ASSERT_TRUE(points);
-  EXPECT_EQ(points->getDevice().get(), tool.get());
-  EXPECT_EQ(points->getSensor(), "Points");
-  ASSERT_EQ(placed->getChildren().size(), 2u); // c was not placed
+  EXPECT_EQ(points->device().get(), tool.get());
+  EXPECT_EQ(points->sensor(), "Points");
+  ASSERT_EQ(placed->children().size(), 2u); // c was not placed
   for (int v = 0; v < 2; ++v) {
     PhNode3d *node = placed->findChild(v == 0 ? "a" : "b");
     ASSERT_TRUE(node);
     auto *camera = node->getComponent<PhCameraComponent3d>();
     ASSERT_TRUE(camera);
-    const PhCameraIntrinsics lens = camera->getIntrinsics();
+    const PhCameraIntrinsics lens = camera->intrinsics();
     EXPECT_NEAR(lens.fx, made.lenses[made.views[v].lens].fx, 1e-2f);
     // The points are under the same node, as the Sensor shows them.
-    const Eigen::Matrix4f toCamera =
-        node->getWorldMatrix().toEigen().inverse() *
-        placed->getWorldMatrix().toEigen();
+    const Eigen::Matrix4f toCamera = node->worldMatrix().toEigen().inverse() *
+                                     placed->worldMatrix().toEigen();
     for (const PhSfmPoint &point : made.points) {
       const Eigen::Vector4f local =
           toCamera * Eigen::Vector4f(point.position.x(), point.position.y(),

@@ -13,8 +13,8 @@ PhSyphonOutputResource::createTarget(const PhOutputBinding &binding) {
   // keeps it either way.
   if (!PhSyphonOutputTarget::available())
     return nullptr;
-  return std::make_unique<PhSyphonOutputTarget>(
-      getServerName(), _resolution.x(), _resolution.y());
+  return std::make_unique<PhSyphonOutputTarget>(serverName(), _resolution.x(),
+                                                _resolution.y());
 }
 
 void PhSyphonOutputResource::setServerName(const std::string &name) {
@@ -24,8 +24,8 @@ void PhSyphonOutputResource::setServerName(const std::string &name) {
   invalidateTarget();
 }
 
-std::string PhSyphonOutputResource::getServerName() const {
-  return _serverName.empty() ? getName() : _serverName;
+std::string PhSyphonOutputResource::serverName() const {
+  return _serverName.empty() ? name() : _serverName;
 }
 
 void PhSyphonOutputResource::setResolution(const PhVector2i &resolution) {
@@ -42,8 +42,8 @@ PH_REGISTRATION {
       .base_class<PhOutputResource>()
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#c586c0")
-      .property("serverName", &PhSyphonOutputResource::getServerName,
+      .property("serverName", &PhSyphonOutputResource::serverName,
                 &PhSyphonOutputResource::setServerName)
-      .property("resolution", &PhSyphonOutputResource::getResolution,
+      .property("resolution", &PhSyphonOutputResource::resolution,
                 &PhSyphonOutputResource::setResolution);
 }

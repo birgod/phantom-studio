@@ -47,37 +47,37 @@ public:
   PhStructuredLightResource();
   ~PhStructuredLightResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
-  PhRef<PhSensorSourceResource> getCamera() const;
+  PhRef<PhSensorSourceResource> camera() const;
   void setCamera(PhRef<PhSensorSourceResource> camera);
-  const std::string &getSensor() const;
+  const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string getSensorListStr() const;
+  std::string sensorListStr() const;
   // More cameras that watch the same scan; each reads what it sees.
-  std::vector<std::shared_ptr<PhSensorSourceResource>> getOtherCameras() const;
+  std::vector<std::shared_ptr<PhSensorSourceResource>> otherCameras() const;
   void setOtherCameras(
       const std::vector<std::shared_ptr<PhSensorSourceResource>> &cameras);
-  PhRef<PhTestPatternResource> getPattern() const;
+  PhRef<PhTestPatternResource> pattern() const;
   void setPattern(PhRef<PhTestPatternResource> pattern);
 
   // Seconds to wait after changing the picture, for it to have left the
   // projector and reached the camera. Zero measures it at the start of a scan.
-  float getSettle() const;
+  float settle() const;
   void setSettle(float seconds);
   // What was measured last.
-  float getMeasuredSettle() const;
+  float measuredSettle() const;
   // Pictures averaged for each step, against the camera's grain.
-  int getFramesPerStep() const;
+  int framesPerStep() const;
   void setFramesPerStep(int frames);
-  float getMinContrast() const;
+  float minContrast() const;
   void setMinContrast(float levels);
-  int getWindow() const;
+  int window() const;
   void setWindow(int pixels);
-  int getSampleSpacing() const;
+  int sampleSpacing() const;
   void setSampleSpacing(int pixels);
   // Shows what was found rather than the camera's picture.
-  bool getShowMap() const;
+  bool showMap() const;
   void setShowMap(bool show);
 
   // On its own thread: the status says when it is done, and `done`, if given,
@@ -89,25 +89,25 @@ public:
   bool scanAndWait();
   void cancelScan();
   bool isScanning() const;
-  float getProgress() const; // 0 to 1
+  float progress() const; // 0 to 1
 
   // The last scan whole, while this asset has been open since. Null after it
-  // is opened again: what is kept with the project is getSamples().
-  std::shared_ptr<const PhGrayCodeMap> getMap() const;
+  // is opened again: what is kept with the project is samples().
+  std::shared_ptr<const PhGrayCodeMap> map() const;
   // The camera's picture with the projector showing white: what is lit, as it
-  // was during the last scan. Null as for getMap().
-  std::shared_ptr<const PhImage> getWhiteFrame() const;
-  PhProjectionSamples getSamples() const;
+  // was during the last scan. Null as for map().
+  std::shared_ptr<const PhImage> whiteFrame() const;
+  PhProjectionSamples samples() const;
   void setSamples(const PhProjectionSamples &samples);
   // What each of the other cameras read in the same scan, in their order.
   // Invalid for one that read nothing.
-  std::vector<PhProjectionSamples> getOtherSamples() const;
+  std::vector<PhProjectionSamples> otherSamples() const;
   void setOtherSamples(const std::vector<PhProjectionSamples> &samples);
   // The camera's (0) or another's (1 on): invalid if there is none.
   PhProjectionSamples getSamplesOf(int camera) const;
   // What of the scan fell on a model's surface: u, v of its texture and u, v of
   // the projector, for each place. Baked by the projector's Bake Scan To UV.
-  std::vector<float> getSurfacePoints() const;
+  std::vector<float> surfacePoints() const;
   void setSurfacePoints(const std::vector<float> &points);
   void clearScan();
 
@@ -115,23 +115,23 @@ public:
   // scene that models the room, by id (a Camera, or a Panoramic Camera for a
   // 360 degree one): Place From Scan and Bake Scan To UV trace rays from it.
   // Set by its step's command (PhSetScanCameraCommand).
-  std::string getScanCamera() const;
+  std::string scanCamera() const;
   void setScanCamera(const std::string &nodeId);
   // Place From Scan works out the lens too, rather than taking the
   // projector's. Needs a model with depth: on one flat wall a lens cannot be
   // told from a distance.
-  bool getScanSolvesLens() const;
+  bool scanSolvesLens() const;
   void setScanSolvesLens(bool solves);
   // How Fit Warp To Scan fits a warp, and which part of the camera's picture
   // (x, y, width, height in its pixels; empty, all the scan found) the warped
   // picture fills.
-  PhWarpScanFit getWarpFit() const;
+  PhWarpScanFit warpFit() const;
   void setWarpFit(PhWarpScanFit fit);
-  PhVector4f getWarpRegion() const;
+  PhVector4f warpRegion() const;
   void setWarpRegion(const PhVector4f &region);
 
   // Scans that have worked since this was opened.
-  uint64_t getScanCount() const;
+  uint64_t scanCount() const;
 
 protected:
   void onEnable() override;

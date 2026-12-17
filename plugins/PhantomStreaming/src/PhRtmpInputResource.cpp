@@ -41,7 +41,7 @@ void PhRtmpInputResource::onDisable() {
 std::shared_ptr<PhMediaSource> PhRtmpInputResource::openSource() {
   if (!_impl->ingest)
     _impl->ingest = std::make_shared<PhRtmpIngest>(
-        getStreamName(), static_cast<uint16_t>(_impl->port));
+        streamName(), static_cast<uint16_t>(_impl->port));
   if (!_impl->ingest->isOpen())
     _impl->ingest->open();
   return _impl->ingest;
@@ -59,8 +59,8 @@ void PhRtmpInputResource::setStreamName(const std::string &name) {
   notifyPropertyChanged("streamName");
 }
 
-std::string PhRtmpInputResource::getStreamName() const {
-  return _impl->streamName.empty() ? getName() : _impl->streamName;
+std::string PhRtmpInputResource::streamName() const {
+  return _impl->streamName.empty() ? name() : _impl->streamName;
 }
 
 void PhRtmpInputResource::setPort(int port) {
@@ -76,11 +76,11 @@ void PhRtmpInputResource::setPort(int port) {
   notifyPropertyChanged("port");
 }
 
-int PhRtmpInputResource::getPort() const { return _impl->port; }
+int PhRtmpInputResource::port() const { return _impl->port; }
 
-std::string PhRtmpInputResource::getUrl() const {
+std::string PhRtmpInputResource::url() const {
   return "rtmp://localhost:" + std::to_string(_impl->port) + "/live/" +
-         getStreamName();
+         streamName();
 }
 
 bool PhRtmpInputResource::isReceiving() const {
@@ -107,9 +107,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "broadcast")
       .type_meta(PhMeta::AssetColor, "#e5a50a")
-      .property("streamName", &PhRtmpInputResource::getStreamName,
+      .property("streamName", &PhRtmpInputResource::streamName,
                 &PhRtmpInputResource::setStreamName)
-      .property("port", &PhRtmpInputResource::getPort,
+      .property("port", &PhRtmpInputResource::port,
                 &PhRtmpInputResource::setPort)
-      .readonly_property("url", &PhRtmpInputResource::getUrl);
+      .readonly_property("url", &PhRtmpInputResource::url);
 }

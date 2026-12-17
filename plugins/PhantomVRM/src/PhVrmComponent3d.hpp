@@ -18,19 +18,19 @@ class PhVrmContainer3dResource;
 // scene.
 class PhVrmComponent3d : public PhComponent3d {
 public:
-  PhRef<PhVrmContainer3dResource> getModel() const;
+  PhRef<PhVrmContainer3dResource> model() const;
   void setModel(PhRef<PhVrmContainer3dResource> model);
   // What VRM says about the avatar; null without a VRM.
-  std::shared_ptr<const PhVrmModel> getVrm() const;
+  std::shared_ptr<const PhVrmModel> vrm() const;
 
-  std::string getSpecVersion() const;
-  std::string getName() const;
-  std::string getVersion() const;
-  std::vector<std::string> getAuthors() const;
-  std::string getContactInformation() const;
-  std::vector<std::string> getReferences() const;
-  std::map<std::string, std::string> getTerms() const;
-  PhDiagnostic getStatus() const;
+  std::string specVersion() const;
+  std::string name() const;
+  std::string version() const;
+  std::vector<std::string> authors() const;
+  std::string contactInformation() const;
+  std::vector<std::string> references() const;
+  std::map<std::string, std::string> terms() const;
+  PhDiagnostic status() const;
 
 private:
   PhRef<PhVrmContainer3dResource> _model;

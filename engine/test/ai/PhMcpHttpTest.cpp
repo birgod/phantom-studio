@@ -107,12 +107,12 @@ TEST_F(McpHttpFixture, ToolsListOverHttp) {
 }
 
 TEST_F(McpHttpFixture, ToolsCallMutatesLiveObject) {
-  const Json res = rpc(
-      request("tools/call",
-              toolCall("object_set", Json::object({{"object", widget->getId()},
-                                                   {"property", "value"},
-                                                   {"value", 99}})),
-              3));
+  const Json res =
+      rpc(request("tools/call",
+                  toolCall("object_set", Json::object({{"object", widget->id()},
+                                                       {"property", "value"},
+                                                       {"value", 99}})),
+                  3));
   ASSERT_TRUE(res.has("result")) << res.toJson();
   EXPECT_FALSE(res["result"]["isError"].asBool());
   EXPECT_EQ(widget->value, 99);
@@ -256,7 +256,7 @@ TEST_F(McpHttpFixture, AnAgentWithoutTheCatalogSeesOnlyItsOwnTools) {
   EXPECT_EQ(list["result"]["tools"][0]["name"], "own_probe");
   const Json call = post(request(
       "tools/call",
-      toolCall("object_get", Json::object({{"object", widget->getId()}})), 2));
+      toolCall("object_get", Json::object({{"object", widget->id()}})), 2));
   EXPECT_TRUE(call.has("error")) << call.toJson();
   server.unregisterAgent("own-only");
 }
@@ -281,7 +281,7 @@ TEST_F(McpHttpFixture, ToolCallGateRunsBeforeDispatcherAndExpiresWithAgent) {
   PhHttpClient client(loopbackUrl(server.httpPort()));
   const Json message =
       request("tools/call",
-              toolCall("object_set", Json::object({{"object", widget->getId()},
+              toolCall("object_set", Json::object({{"object", widget->id()},
                                                    {"property", "value"},
                                                    {"value", 99}})));
   const auto call = [&] {
@@ -329,7 +329,7 @@ TEST_F(McpHttpFixture, AnEndpointThatOnlyLooksRefusesEdits) {
         rpc(request("tools/call", toolCall(tool, arguments), 11));
     return reply["result"];
   };
-  const Json set = call("object_set", Json::object({{"object", widget->getId()},
+  const Json set = call("object_set", Json::object({{"object", widget->id()},
                                                     {"property", "value"},
                                                     {"value", 99}}));
   EXPECT_TRUE(set["isError"].asBool()) << set.toJson();
@@ -338,11 +338,11 @@ TEST_F(McpHttpFixture, AnEndpointThatOnlyLooksRefusesEdits) {
   EXPECT_EQ(widget->value, 5);
   const Json get =
       call("object_get",
-           Json::object({{"object", widget->getId()}, {"property", "value"}}));
+           Json::object({{"object", widget->id()}, {"property", "value"}}));
   EXPECT_FALSE(get["isError"].asBool()) << get.toJson();
 
   const Json method =
-      Json::object({{"object", widget->getId()}, {"method", "poke"}});
+      Json::object({{"object", widget->id()}, {"method", "poke"}});
   EXPECT_NE(call("object_call", method).toJson().find("not allowed"),
             std::string::npos);
   server.setAccess({true, false});
@@ -361,8 +361,8 @@ TEST_F(McpHttpFixture, AnEndpointCanKeepTheProjectAsItIs) {
   const Json close = Json::object({{"subsystem", "Engine"},
                                    {"method", "closeProject"},
                                    {"args", Json::array({"Refuse"})}});
-  const Json look = Json::object(
-      {{"subsystem", "Engine"}, {"method", "getProjectTemplates"}});
+  const Json look =
+      Json::object({{"subsystem", "Engine"}, {"method", "projectTemplates"}});
 
   server.setAccess({true, false, false});
   EXPECT_NE(call(close).find("not allowed"), std::string::npos);

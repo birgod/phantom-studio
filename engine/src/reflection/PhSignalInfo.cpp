@@ -28,17 +28,17 @@ PhSignalInfo &PhSignalInfo::operator=(const PhSignalInfo &other) {
 PhSignalInfo::PhSignalInfo(PhSignalInfo &&) noexcept = default;
 PhSignalInfo &PhSignalInfo::operator=(PhSignalInfo &&) noexcept = default;
 
-const std::string &PhSignalInfo::getName() const { return _impl->name; }
+const std::string &PhSignalInfo::name() const { return _impl->name; }
 void PhSignalInfo::setName(const std::string &name) { _impl->name = name; }
 
-const std::type_info *PhSignalInfo::getEventTypeId() const {
+const std::type_info *PhSignalInfo::eventTypeId() const {
   return _impl->eventTypeId;
 }
 void PhSignalInfo::setEventTypeId(const std::type_info *typeId) {
   _impl->eventTypeId = typeId;
   _impl->eventType = nullptr;
 }
-PhTypeInfo *PhSignalInfo::getEventType() const {
+PhTypeInfo *PhSignalInfo::eventType() const {
   if (!_impl->eventType && _impl->eventTypeId)
     _impl->eventType = PhTypeRegistry::getType(_impl->eventTypeId);
   return _impl->eventType;

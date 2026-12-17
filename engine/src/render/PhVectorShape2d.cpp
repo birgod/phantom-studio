@@ -25,7 +25,7 @@ void PhVectorShape2d::reset() {
   setPoints(std::move(pts));
 }
 
-std::vector<PhVector2f> PhVectorShape2d::getPoints() const {
+std::vector<PhVector2f> PhVectorShape2d::points() const {
   std::vector<PhVector2f> pts;
   pts.reserve(_outline.knotCount());
   for (const auto &k : _outline.knots())
@@ -56,7 +56,7 @@ PhVector2f PhVectorShape2d::point(int i) const {
 void PhVectorShape2d::setPoint(int i, const PhVector2f &p) {
   if (i < 0 || i >= static_cast<int>(_outline.knotCount()))
     return;
-  auto knots = _outline.getKnots();
+  auto knots = _outline.knots();
   knots[i].position = p;
   _outline.setKnots(std::move(knots));
 }
@@ -64,7 +64,7 @@ void PhVectorShape2d::setPoint(int i, const PhVector2f &p) {
 void PhVectorShape2d::addPoint(const PhVector2f &p) { _outline.addPoint(p); }
 
 void PhVectorShape2d::insertPoint(int i, const PhVector2f &p) {
-  auto knots = _outline.getKnots();
+  auto knots = _outline.knots();
   if (i < 0)
     i = 0;
   if (i > static_cast<int>(knots.size()))
@@ -74,7 +74,7 @@ void PhVectorShape2d::insertPoint(int i, const PhVector2f &p) {
 }
 
 void PhVectorShape2d::removePoint(int i) {
-  auto knots = _outline.getKnots();
+  auto knots = _outline.knots();
   if (i < 0 || i >= static_cast<int>(knots.size()) || knots.size() <= 3)
     return; // keep at least a triangle
   knots.erase(knots.begin() + i);
@@ -578,6 +578,6 @@ PH_REGISTRATION {
           "tessellation",
           [](const PhVectorShape2d &m) { return m.tessellation(); },
           [](PhVectorShape2d &m, int v) { m.setTessellation(v); })
-      .property("knots", &PhVectorShape2d::getKnots, &PhVectorShape2d::setKnots)
+      .property("knots", &PhVectorShape2d::knots, &PhVectorShape2d::setKnots)
       .meta(PhMeta::EditorVisible, false);
 }

@@ -331,10 +331,10 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
                                 const PhColorSpace &output) {
   if (!target.isValid())
     return false;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  PhGpuDevice *device = gs->getDevice();
+  PhGpuDevice *device = gs->device();
 
   PhGpuPipeline *pipeline = _impl->ensurePipeline(device, target.format());
   if (!pipeline)

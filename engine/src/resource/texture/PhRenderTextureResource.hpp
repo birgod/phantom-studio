@@ -40,24 +40,24 @@ public:
   PhRenderTextureResource &operator=(PhRenderTextureResource &&) = delete;
 
   void setWidth(int width);
-  int getWidth() const;
+  int width() const;
 
   void setHeight(int height);
-  int getHeight() const;
+  int height() const;
 
   void setSize(int width, int height);
 
   void setFormat(PhRenderTextureFormat format);
-  PhRenderTextureFormat getFormat() const;
+  PhRenderTextureFormat format() const;
 
   void setClearColor(const PhColor &color);
-  PhColor getClearColor() const;
+  PhColor clearColor() const;
 
   // A full mip chain on the colour target, refilled after every frame written
   // into it, so a surface showing it smaller than it is filters it down
   // instead of skipping texels.
   void setMipmaps(bool enabled);
-  bool getMipmaps() const;
+  bool mipmaps() const;
 
   // The setters above only record what is asked for: they are called from the
   // editor while a camera may be rendering into the targets on another thread.
@@ -67,16 +67,16 @@ public:
   // are for the rest of it.
   void syncTargets();
 
-  // Color target == base getGpuTexture(): the display image, what samplers
+  // Color target == base gpuTexture(): the display image, what samplers
   // read. Written by the post-process chain, not by the scene. Its size is the
-  // one in effect, which trails getWidth()/getHeight() until the next sync.
-  PhGpuTexture *getColorTarget() const;
-  PhGpuTexture *getDepthTarget() const;
+  // one in effect, which trails width()/height() until the next sync.
+  PhGpuTexture *colorTarget() const;
+  PhGpuTexture *depthTarget() const;
 
   // HDR target the scene actually renders into, before exposure and tone
   // mapping. Single-sampled, so a single-sampled depth buffer is one the
   // overlay pass can share; a multisampled scene pass resolves into it.
-  PhGpuTexture *getSceneTarget() const;
+  PhGpuTexture *sceneTarget() const;
 
   // What a camera whose lens bends uses between the scene and the scene target,
   // kept with the targets it feeds. Built on first use; released when a camera
@@ -90,14 +90,14 @@ public:
   // back to the most it can below it.
   void setSampleCount(PhGpuSampleCount count);
   // What the targets are built to: Count1 unless the multisampled pair exists.
-  PhGpuSampleCount getSampleCount() const;
+  PhGpuSampleCount sampleCount() const;
   // The multisampled colour and depth the scene pass draws into before its
   // colour is resolved into the scene target. Null while single-sampled; built
   // alongside the scene target, so fetch that first.
-  PhGpuTexture *getMsaaSceneTarget() const;
-  PhGpuTexture *getMsaaDepthTarget() const;
+  PhGpuTexture *msaaSceneTarget() const;
+  PhGpuTexture *msaaDepthTarget() const;
   // What the scene target is cleared to: the clear colour, linearized for it.
-  PhColor getSceneClearColor() const;
+  PhColor sceneClearColor() const;
 
   // Run exposure / tone mapping / FXAA from the scene target into the color
   // target. Must be called outside a render pass.

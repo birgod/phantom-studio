@@ -20,12 +20,12 @@
 // seconds. Disabled by default (needs a display); run with:
 //   ./PhCanvasOutputTest --gtest_also_run_disabled_tests
 TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
-  if (!PhEngine::getInstance().initialize())
+  if (!PhEngine::instance().initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
-  auto *scenes = PhEngine::getInstance().findSubsystem<PhSceneServer>();
-  auto *outputs = PhEngine::getInstance().findSubsystem<PhOutputServer>();
-  auto *resources = PhEngine::getInstance().findSubsystem<PhResourceServer>();
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>();
+  auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
   ASSERT_NE(scenes, nullptr);
   ASSERT_NE(outputs, nullptr);
   ASSERT_NE(resources, nullptr);
@@ -39,11 +39,11 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
   auto canvas = std::make_shared<PhCanvasLayerComponent>();
   canvas->setBackgroundColor(PhColor{0.10f, 0.45f, 0.20f, 1.0f});
   canvasLayer->addComponent(canvas);
-  scene->getRootLayer()->addChild(std::move(canvasNodeOwned));
-  const std::string canvasId = canvasLayer->getId();
+  scene->rootLayer()->addChild(std::move(canvasNodeOwned));
+  const std::string canvasId = canvasLayer->id();
 
   ASSERT_TRUE(scenes->registerScene("OutputTest", scene));
-  const std::string sceneId = scene->getId();
+  const std::string sceneId = scene->id();
   scenes->loadScene(sceneId);
 
   // One device, two outputs: both halves are layers of the same window, which
@@ -65,7 +65,7 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
   ASSERT_NE(rightId, 0u);
 
   for (int frame = 0; frame < 180; ++frame) {
-    PhEngine::getInstance().update();
+    PhEngine::instance().update();
     std::this_thread::sleep_for(std::chrono::milliseconds(16));
   }
 
@@ -78,5 +78,5 @@ TEST(PhCanvasOutputTest, DISABLED_PresentsCanvasInWindow) {
   // Release every owner of the canvas GPU textures before the device dies.
   canvas.reset();
   scene.reset();
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

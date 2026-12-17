@@ -58,9 +58,9 @@ namespace {
 PhNode3d *findDescendant(PhNode3d *node, const std::string &name) {
   if (!node)
     return nullptr;
-  if (node->getName() == name)
+  if (node->name() == name)
     return node;
-  for (auto *child : node->getChildren())
+  for (auto *child : node->children())
     if (auto *found = findDescendant(child, name))
       return found;
   return nullptr;
@@ -73,7 +73,7 @@ PhColliderComponent3d *findCollider(PhNode3d *node) {
     return nullptr;
   if (auto *collider = node->getComponent<PhColliderComponent3d>())
     return collider;
-  for (auto *child : node->getChildren())
+  for (auto *child : node->children())
     if (auto *found = findCollider(child))
       return found;
   return nullptr;
@@ -98,15 +98,15 @@ TEST(PhantomMujocoImportTest,
   PhMujocoContainer3dResource visuals;
   ASSERT_TRUE(visuals.loadSource(kOfficialHundredHumanoidsPath));
   std::unordered_set<const PhMesh3dResource *> uniqueMeshes;
-  for (const auto &entry : visuals.getMeshes())
+  for (const auto &entry : visuals.meshes())
     uniqueMeshes.insert(entry.mesh.get());
   std::unordered_set<const PhMaterial3dResource *> uniqueMaterials;
-  for (const auto &entry : visuals.getMaterials())
+  for (const auto &entry : visuals.materials())
     uniqueMaterials.insert(entry.material.get());
-  EXPECT_LE(visuals.getMeshCount(), 16u);
-  EXPECT_EQ(uniqueMeshes.size(), visuals.getMeshCount());
-  EXPECT_LE(visuals.getMaterialCount(), 4u);
-  EXPECT_EQ(uniqueMaterials.size(), visuals.getMaterialCount());
+  EXPECT_LE(visuals.meshCount(), 16u);
+  EXPECT_EQ(uniqueMeshes.size(), visuals.meshCount());
+  EXPECT_LE(visuals.materialCount(), 4u);
+  EXPECT_EQ(uniqueMaterials.size(), visuals.materialCount());
   EXPECT_NE(visuals.getMesh(PhMujocoContainer3dResource::meshId(1900)),
             nullptr);
   EXPECT_NE(visuals.getMaterial(PhMujocoContainer3dResource::materialId(1900)),
@@ -115,7 +115,7 @@ TEST(PhantomMujocoImportTest,
   PhScene3d scene;
   auto root = importMujocoScene(kOfficialHundredHumanoidsPath, &visuals);
   ASSERT_NE(root, nullptr);
-  scene.getRootNode()->addChild(std::move(root));
+  scene.rootNode()->addChild(std::move(root));
   const auto snapshot = scene.buildPhysicsSnapshot();
   EXPECT_EQ(snapshot.bodies.size(), 1301u);
   EXPECT_EQ(snapshot.colliders.size(), 1901u);
@@ -125,7 +125,7 @@ TEST(PhantomMujocoImportTest,
   const auto *settings = dynamic_cast<const PhMujocoSettingsResource *>(
       snapshot.world.settings.get());
   ASSERT_NE(settings, nullptr);
-  EXPECT_GE(settings->getMemoryMegabytes(), 95);
+  EXPECT_GE(settings->memoryMegabytes(), 95);
 
   PhMujocoProvider provider;
   auto physics = provider.createWorld(snapshot.world);
@@ -224,7 +224,7 @@ TEST(PhantomMujocoImportTest, ImportsTactileMeshSensorsForEveryBackend) {
   if (!importedRoot && !mjp_getPlugin("mujoco.sdf.gear", nullptr))
     GTEST_SKIP() << "MuJoCo plugin 'mujoco.sdf.gear' is not in this build";
   ASSERT_NE(importedRoot, nullptr);
-  scene.getRootNode()->addChild(std::move(importedRoot));
+  scene.rootNode()->addChild(std::move(importedRoot));
   EXPECT_NE(scene.findObjectById("mjsensor_0"), nullptr);
   EXPECT_NE(scene.findObjectById("mjsensor_1"), nullptr);
 
@@ -249,12 +249,12 @@ TEST(PhantomMujocoImportTest, ImportsTactileMeshSensorsForEveryBackend) {
     taxelCounts.emplace(sensor.sensorId, sensor.positions.size());
   }
 
-  auto *gear = findDescendant(scene.getRootNode(), "gear");
+  auto *gear = findDescendant(scene.rootNode(), "gear");
   ASSERT_NE(gear, nullptr);
   auto *gearCollider = findCollider(gear);
   ASSERT_NE(gearCollider, nullptr);
-  ASSERT_NE(gearCollider->getShape().get(), nullptr);
-  EXPECT_EQ(gearCollider->getShape()->getShapeType(),
+  ASSERT_NE(gearCollider->shape().get(), nullptr);
+  EXPECT_EQ(gearCollider->shape()->shapeType(),
             PhCollisionShapeType::TriangleMesh);
   EXPECT_NE(gear->getComponent<PhMeshComponent3d>(), nullptr);
 
@@ -309,7 +309,7 @@ TEST(PhantomMujocoImportTest, ImportsTactileMeshSensorsForEveryBackend) {
       auto *component = dynamic_cast<PhTactileSensorComponent3d *>(
           reloaded.findObjectById(sensor.sensorId));
       ASSERT_NE(component, nullptr);
-      EXPECT_EQ(component->getValues().size(), 3u * sensor.positions.size());
+      EXPECT_EQ(component->values().size(), 3u * sensor.positions.size());
     }
   };
 
@@ -343,7 +343,7 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
     providers.add(std::make_shared<PhMujocoProvider>());
 
   auto scene = std::make_shared<PhScene3d>();
-  scene->getRootNode()->addChild(importMujocoScene(path));
+  scene->rootNode()->addChild(importMujocoScene(path));
 
   // The first ball's node id and its import-time (pre-play) local position,
   // captured before any Start -- this is what a correct restore must return
@@ -352,12 +352,12 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
   std::function<void(PhNode3d *)> collect = [&](PhNode3d *n) {
     if (n->getComponents<PhJointComponent3d>().size() == 3)
       balls.push_back(n);
-    for (auto *c : n->getChildren())
+    for (auto *c : n->children())
       collect(c);
   };
-  collect(scene->getRootNode());
+  collect(scene->rootNode());
   ASSERT_FALSE(balls.empty()) << "no replicate balls found in the model";
-  const std::string firstBallId = balls[0]->getId();
+  const std::string firstBallId = balls[0]->id();
   const PhVector3f importPos = balls[0]->transform().position();
 
   PhSceneRuntime runtime(scene);
@@ -383,9 +383,9 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
     auto *node = dynamic_cast<PhNode3d *>(scene->findObjectById(firstBallId));
     auto *collider = findCollider(node);
     ASSERT_NE(collider, nullptr) << label;
-    auto material = collider->getMaterial();
+    auto material = collider->material();
     ASSERT_NE(material.get(), nullptr) << label;
-    EXPECT_NE(material->getSettings().get(), nullptr)
+    EXPECT_NE(material->settings().get(), nullptr)
         << label << ": collider material lost its settings resource";
   };
 
@@ -430,9 +430,9 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
             "%s: step0 pos=(%.4f,%.4f,%.4f) vel=(%.4f,%.4f,%.4f)  "
             "step299 pos=(%.4f,%.4f,%.4f)\n",
             label, trace.front().x(), trace.front().y(), trace.front().z(),
-            firstBallBody->getLinearVelocity().x(),
-            firstBallBody->getLinearVelocity().y(),
-            firstBallBody->getLinearVelocity().z(), trace.back().x(),
+            firstBallBody->linearVelocity().x(),
+            firstBallBody->linearVelocity().y(),
+            firstBallBody->linearVelocity().z(), trace.back().x(),
             trace.back().y(), trace.back().z());
     return trace;
   };
@@ -441,7 +441,7 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
 
   // Session 1: run long enough for the balls to fall and settle.
   runtime.start();
-  EXPECT_NEAR(firstBallBody->getLinearVelocity().norm(), 0.0f, 1e-5f)
+  EXPECT_NEAR(firstBallBody->linearVelocity().norm(), 0.0f, 1e-5f)
       << "ball should start at rest";
   assertSettingsSurvive("session 1 start");
   pileStats("session 1 start (all balls)");
@@ -469,7 +469,7 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
       << "second Start began from a different position than the import -- "
          "the freshly-compiled model's collision geometry starts offset from "
          "where it was originally authored";
-  EXPECT_NEAR(firstBallBody->getLinearVelocity().norm(), 0.0f, 1e-5f)
+  EXPECT_NEAR(firstBallBody->linearVelocity().norm(), 0.0f, 1e-5f)
       << "ball should start session 2 at rest too, not carrying session 1's "
          "final (settled) velocity forward";
   pileStats("session 2 start (all balls)");
@@ -511,5 +511,5 @@ TEST(PhantomMujocoImportTest, BallPositionsMatchAcrossReplaySessions) {
          "starting position and velocity -- something about the rebuilt "
          "model itself differs between play sessions";
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
 }

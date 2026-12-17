@@ -42,39 +42,39 @@ public:
   enum class ShadingMode { Light, Decal };
 
   void setShadingMode(ShadingMode mode);
-  ShadingMode getShadingMode() const;
+  ShadingMode shadingMode() const;
 
   // How a Decal combines with what is already on the surface.
   enum class BlendMode { Normal, Additive, Multiply };
 
   void setBlendMode(BlendMode mode);
-  BlendMode getBlendMode() const;
+  BlendMode blendMode() const;
 
   void setOpacity(float opacity);
-  float getOpacity() const;
+  float opacity() const;
 
   void setOcclusionBias(float bias);
-  float getOcclusionBias() const;
+  float occlusionBias() const;
 
   // Which layout the image is written in. Domemaster throws the upper
   // hemisphere and nothing below its horizon; the other two cover everything.
   void setLayout(PhEnvironmentLayout layout);
-  PhEnvironmentLayout getLayout() const;
+  PhEnvironmentLayout layout() const;
 
   void setTexture(PhRef<PhTextureResource> texture);
-  PhRef<PhTextureResource> getTexture() const;
+  PhRef<PhTextureResource> texture() const;
 
   void setColor(const PhColor &color);
-  PhColor getColor() const;
+  PhColor color() const;
 
   void setIntensity(float intensity);
-  float getIntensity() const;
+  float intensity() const;
 
   // How far it carries. It has no frustum, so this is the whole of its reach:
   // the light falls off as 1/d^2 and is windowed to nothing here, and the
   // occlusion maps are drawn to it.
   void setRange(float range);
-  float getRange() const;
+  float range() const;
 
   // Lights only in Light mode; in Decal mode it draws in the decal pass and
   // contributes nothing to the lighting.
@@ -91,7 +91,7 @@ public:
   uint32_t depthMapCount() const override;
   bool getDepthMapMatrix(const PhAABB &sceneBounds, uint32_t index,
                          PhMatrix4f &out) const override;
-  PhGpuTexture *getCookieTexture() const override;
+  PhGpuTexture *cookieTexture() const override;
 
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;

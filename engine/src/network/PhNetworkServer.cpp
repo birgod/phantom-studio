@@ -231,7 +231,7 @@ void PhNetworkServer::drainUdp(uint16_t port) {
 }
 
 void PhNetworkServer::requestOpenUrl(std::string url, std::string reason) {
-  PhEngine::getInstance().post(
+  PhEngine::instance().post(
       [this, request = PhOpenUrlRequest{std::move(url), std::move(reason)}] {
         if (_impl->openUrlRequested.empty())
           PH_LOG_INFO("{}: open {} in a browser on this machine",

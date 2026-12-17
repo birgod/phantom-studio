@@ -46,10 +46,10 @@ bool PhPanoramaRenderer::Impl::ensurePipeline() {
   if (pipeline && pipeline->isValid())
     return true;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   auto gpuShader = device->newShader();
   if (!gpuShader->loadVertexBytecodeFromFile(
@@ -96,10 +96,10 @@ bool PhPanoramaRenderer::ensureCreated(int faceSize,
       _impl->faces->clearColor() == clearColor)
     return true;
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   const auto atlas = static_cast<uint32_t>(faceSize) * TilesPerSide;
 

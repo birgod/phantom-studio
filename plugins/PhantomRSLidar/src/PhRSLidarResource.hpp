@@ -20,34 +20,34 @@ public:
   // Which scanner it is, by rs_driver's name ("RSAIRY", "RSHELIOS", "RSM1").
   // The packets do not say, and each model's are laid out differently. A name
   // that is not one is refused.
-  const std::string &getModel() const;
+  const std::string &model() const;
   void setModel(const std::string &model);
   // The models, "name\tlabel" per line (options_method).
   std::string modelChoices() const;
 
   // Network. The local address to listen on (0.0.0.0: every interface), and a
   // multicast group to join when the scanner sends to one.
-  const std::string &getHostAddress() const;
+  const std::string &hostAddress() const;
   void setHostAddress(const std::string &address);
-  const std::string &getGroupAddress() const;
+  const std::string &groupAddress() const;
   void setGroupAddress(const std::string &address);
 
   // Where the scanner sends to: points (MSOP), its calibration and state
   // (DIFOP), and its IMU (0: none). Also what a capture is filtered by.
-  int getMsopPort() const;
+  int msopPort() const;
   void setMsopPort(int port);
-  int getDifopPort() const;
+  int difopPort() const;
   void setDifopPort(int port);
-  int getImuPort() const;
+  int imuPort() const;
   void setImuPort(int port);
 
   // Returns weaker than this are dropped (0-255; 0 keeps all). Applies from
   // the next frame, without restarting.
-  int getMinIntensity() const;
+  int minIntensity() const;
   void setMinIntensity(int intensity);
   // Stamp samples with the scanner's clock (set by PTP / GPS on the rig)
   // rather than with when they arrived.
-  bool getUseLidarClock() const;
+  bool useLidarClock() const;
   void setUseLidarClock(bool enabled);
 
 protected:

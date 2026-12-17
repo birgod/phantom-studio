@@ -99,12 +99,12 @@ public:
 TEST(PhNode3dTest, DefaultName) {
   PhNode3d node;
   // Name defaults to empty or some value — just check it doesn't crash
-  EXPECT_NO_THROW(node.getName());
+  EXPECT_NO_THROW(node.name());
 }
 
 TEST(PhNode3dTest, NamedConstruction) {
   PhNode3d node("Player");
-  EXPECT_EQ(node.getName(), "Player");
+  EXPECT_EQ(node.name(), "Player");
 }
 
 TEST(PhNode3dTest, ActiveByDefault) {
@@ -130,9 +130,9 @@ TEST(PhNode3dTest, ParentChild) {
 
   parent.addChild(std::move(childOwned));
 
-  EXPECT_EQ(parent.getChildCount(), 1u);
+  EXPECT_EQ(parent.childCount(), 1u);
   EXPECT_EQ(parent.getChild(0), child);
-  EXPECT_EQ(child->getParent(), &parent);
+  EXPECT_EQ(child->parent(), &parent);
 }
 
 TEST(PhNode3dTest, RemoveChild) {
@@ -141,11 +141,11 @@ TEST(PhNode3dTest, RemoveChild) {
   auto *child = childOwned.get();
 
   parent.addChild(std::move(childOwned));
-  EXPECT_EQ(parent.getChildCount(), 1u);
+  EXPECT_EQ(parent.childCount(), 1u);
 
   childOwned = parent.takeChild(child);
-  EXPECT_EQ(parent.getChildCount(), 0u);
-  EXPECT_EQ(child->getParent(), nullptr);
+  EXPECT_EQ(parent.childCount(), 0u);
+  EXPECT_EQ(child->parent(), nullptr);
 }
 
 TEST(PhNode3dTest, MultipleChildren) {
@@ -154,8 +154,8 @@ TEST(PhNode3dTest, MultipleChildren) {
   root.addChild(std::make_unique<PhNode3d>("C2"));
   root.addChild(std::make_unique<PhNode3d>("C3"));
 
-  EXPECT_EQ(root.getChildCount(), 3u);
-  EXPECT_EQ(root.getChildren().size(), 3u);
+  EXPECT_EQ(root.childCount(), 3u);
+  EXPECT_EQ(root.children().size(), 3u);
 }
 
 TEST(PhNode3dTest, FindChildByName) {
@@ -291,7 +291,7 @@ TEST(PhScene3dTest, RemoveNodeSafeStopsAndUnloadsRemovedSubtree) {
   auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   node->addComponent(comp);
-  scene.getRootNode()->addChild(std::move(nodeOwned));
+  scene.rootNode()->addChild(std::move(nodeOwned));
 
   scene.start();
   ASSERT_EQ(comp->loadCount, 1);
@@ -317,16 +317,16 @@ TEST(PhScene3dTest, FlushInvalidatesRefsBeforeDestroying) {
     comp->resolved = &resolved;
     child->addComponent(comp);
   }
-  scene.getRootNode()->addChild(std::move(nodeOwned));
+  scene.rootNode()->addChild(std::move(nodeOwned));
 
   PhRef<PhNode3d> childRef(child);
-  const std::string childId = child->getId();
+  const std::string childId = child->id();
   scene.removeNodeSafe(node);
   EXPECT_TRUE(childRef.isValid()) << "removed, but not destroyed yet";
 
   scene.flushPendingDeletions();
   EXPECT_FALSE(childRef.isValid());
-  EXPECT_EQ(childRef.getId(), childId);
+  EXPECT_EQ(childRef.id(), childId);
   // The component went with the child's destructor, and by then the child no
   // longer resolved: a half-destroyed node is not handed out.
   EXPECT_FALSE(resolved);
@@ -338,7 +338,7 @@ TEST(PhScene3dTest, DestructorStopsAndUnloadsRunningScene) {
   auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   node->addComponent(comp);
-  scene->getRootNode()->addChild(std::move(nodeOwned));
+  scene->rootNode()->addChild(std::move(nodeOwned));
 
   scene->start();
   ASSERT_EQ(comp->loadCount, 1);
@@ -358,7 +358,7 @@ TEST(PhScene3dTest, UnloadStopsRunningScene) {
   auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   node->addComponent(comp);
-  scene.getRootNode()->addChild(std::move(nodeOwned));
+  scene.rootNode()->addChild(std::move(nodeOwned));
 
   scene.start();
   ASSERT_EQ(comp->loadCount, 1);
@@ -366,19 +366,19 @@ TEST(PhScene3dTest, UnloadStopsRunningScene) {
 
   scene.unload();
 
-  EXPECT_EQ(scene.getSceneState(), PhScene::SceneState::Stopped);
+  EXPECT_EQ(scene.sceneState(), PhScene::SceneState::Stopped);
   EXPECT_EQ(comp->stopCount, 1);
   EXPECT_EQ(comp->unloadCount, 1);
   EXPECT_FALSE(comp->isStarted());
   EXPECT_FALSE(comp->isLoaded());
 }
 
-TEST(PhNode3dTest, GetAllComponents) {
+TEST(PhNode3dTest, AllComponents) {
   PhNode3d node;
   node.addComponent(std::make_shared<CounterComponent>());
   node.addComponent(std::make_shared<TaggedComponent>("t"));
 
-  EXPECT_EQ(node.getAllComponents().size(), 2u);
+  EXPECT_EQ(node.allComponents().size(), 2u);
 }
 
 TEST(PhNode3dTest, GetComponentInChildren) {
@@ -514,20 +514,20 @@ TEST(PhNode3dTest, ReparentToDifferentRunningSceneRestartsSubtree) {
   auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterComponent>();
   node->addComponent(comp);
-  sceneA.getRootNode()->addChild(std::move(nodeOwned));
+  sceneA.rootNode()->addChild(std::move(nodeOwned));
 
   sceneA.start();
   sceneB.start();
   ASSERT_EQ(comp->loadCount, 1);
   ASSERT_EQ(comp->startCount, 1);
 
-  node->moveTo(*sceneB.getRootNode());
+  node->moveTo(*sceneB.rootNode());
 
   EXPECT_EQ(comp->stopCount, 1);
   EXPECT_EQ(comp->unloadCount, 1);
   EXPECT_EQ(comp->loadCount, 2);
   EXPECT_EQ(comp->startCount, 2);
-  EXPECT_EQ(node->getScene(), &sceneB);
+  EXPECT_EQ(node->scene(), &sceneB);
   EXPECT_TRUE(node->isLoaded());
   EXPECT_TRUE(node->isStarted());
 }
@@ -609,16 +609,16 @@ TEST(PhNode3dTest, ANodeEnabledWhilePlayingStartsItsComponents) {
 TEST(PhNode3dTest, TagAndLayer) {
   PhNode3d node;
   node.setTag("Enemy");
-  EXPECT_EQ(node.getTag(), "Enemy");
+  EXPECT_EQ(node.tag(), "Enemy");
 
   node.setLayer(0x02);
-  EXPECT_EQ(node.getLayer(), 0x02u);
+  EXPECT_EQ(node.layer(), 0x02u);
 }
 
 TEST(PhNode3dTest, Flags) {
   PhNode3d node;
 
-  EXPECT_EQ(node.getFlags(), 0u);
+  EXPECT_EQ(node.flags(), 0u);
   EXPECT_FALSE(node.hasFlag(PhNodeFlag::EditorOnly));
 
   node.setFlag(PhNodeFlag::EditorOnly);
@@ -651,7 +651,7 @@ TEST(PhNode3dTest, TransformAccess) {
 
 TEST(PhNode3dTest, WorldMatrix) {
   PhNode3d node;
-  auto mat = node.getWorldMatrix();
+  auto mat = node.worldMatrix();
   // With identity transform, world matrix should be identity
   EXPECT_FLOAT_EQ(mat(0, 0), 1.f);
   EXPECT_FLOAT_EQ(mat(1, 1), 1.f);
@@ -667,8 +667,7 @@ TEST(PhCameraComponent3dTest, ViewMatrixConvertsWorldForwardToNegativeViewZ) {
   auto camera = std::make_shared<PhCameraComponent3d>();
   cameraNode.addComponent(camera);
 
-  PhVector3f viewPoint =
-      camera->getViewMatrix() * PhVector3f(0.0f, 0.0f, 10.0f);
+  PhVector3f viewPoint = camera->viewMatrix() * PhVector3f(0.0f, 0.0f, 10.0f);
   EXPECT_TRUE(viewPoint.isApprox({0.0f, 0.0f, -10.0f}, 1e-6f));
 }
 
@@ -678,7 +677,7 @@ TEST(PhCameraComponent3dTest,
   camera.setResolution({512, 512});
   camera.setPerspective(60.0f, 0.1f, 100.0f);
 
-  PhMatrix4f projection = camera.getProjectionMatrix();
+  PhMatrix4f projection = camera.projectionMatrix();
   PhVector4f nearClip =
       PhVector4f(projection * PhVector4f(0.0f, 0.0f, -0.1f, 1.0f));
   PhVector4f farClip =
@@ -693,7 +692,7 @@ TEST(PhCameraComponent3dTest,
   PhCameraComponent3d camera;
   camera.setOrthographic(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 100.0f);
 
-  PhMatrix4f projection = camera.getProjectionMatrix();
+  PhMatrix4f projection = camera.projectionMatrix();
   PhVector4f nearClip =
       PhVector4f(projection * PhVector4f(0.0f, 0.0f, -0.1f, 1.0f));
   PhVector4f farClip =
@@ -707,20 +706,20 @@ TEST(PhCameraComponent3dTest,
 TEST(PhCameraComponent3dTest, DerivesAspectRatioFromResolution) {
   PhCameraComponent3d camera;
 
-  EXPECT_EQ(camera.getResolution(), PhVector2i(1920, 1080));
-  EXPECT_FLOAT_EQ(camera.getAspectRatio(), 16.0f / 9.0f);
+  EXPECT_EQ(camera.resolution(), PhVector2i(1920, 1080));
+  EXPECT_FLOAT_EQ(camera.aspectRatio(), 16.0f / 9.0f);
 
   camera.setResolution({1440, 1080});
-  EXPECT_FLOAT_EQ(camera.getAspectRatio(), 4.0f / 3.0f);
+  EXPECT_FLOAT_EQ(camera.aspectRatio(), 4.0f / 3.0f);
 
-  const PhMatrix4f projection = camera.getProjectionMatrix();
+  const PhMatrix4f projection = camera.projectionMatrix();
   const float tanHalfFov =
-      std::tan(camera.getFieldOfView() * (std::numbers::pi_v<float> / 360.0f));
+      std::tan(camera.fieldOfView() * (std::numbers::pi_v<float> / 360.0f));
   EXPECT_NEAR(projection(0, 0), 1.0f / ((4.0f / 3.0f) * tanHalfFov), 1e-5f);
 
   camera.setResolution({0, 0});
-  EXPECT_EQ(camera.getResolution(), PhVector2i(1, 1));
-  EXPECT_FLOAT_EQ(camera.getAspectRatio(), 1.0f);
+  EXPECT_EQ(camera.resolution(), PhVector2i(1, 1));
+  EXPECT_FLOAT_EQ(camera.aspectRatio(), 1.0f);
 }
 
 // ⚠️ A picture of another shape is the middle of the camera's frame: cropped,
@@ -735,7 +734,7 @@ TEST(PhCameraComponent3dTest, APictureOfAnotherShapeIsTheMiddleOfTheFrame) {
     const PhVector4f clip(viewProjection * PhVector4f(0.3f, 0.2f, -5.0f, 1.0f));
     return PhVector2f(clip.x() / clip.w(), clip.y() / clip.w());
   };
-  const PhVector2f own = ndc(camera.getViewProjectionMatrix());
+  const PhVector2f own = ndc(camera.viewProjectionMatrix());
 
   // Square: the frame's sides go, so what is left is twice as wide on screen.
   const PhVector2f square = ndc(camera.getViewProjectionMatrix(1.0f));
@@ -749,8 +748,8 @@ TEST(PhCameraComponent3dTest, APictureOfAnotherShapeIsTheMiddleOfTheFrame) {
 
   // Its own shape is its own frame, and asking changes nothing about it.
   EXPECT_TRUE(camera.getViewProjectionMatrix(2.0f).isApprox(
-      camera.getViewProjectionMatrix()));
-  EXPECT_EQ(camera.getResolution(), PhVector2i(200, 100));
+      camera.viewProjectionMatrix()));
+  EXPECT_EQ(camera.resolution(), PhVector2i(200, 100));
 }
 
 TEST(PhProjection3dTest, MatchesCameraPerspectiveProjection) {
@@ -762,15 +761,14 @@ TEST(PhProjection3dTest, MatchesCameraPerspectiveProjection) {
   camera.setPerspective(45.0f, 0.25f, 250.0f);
   camera.setLensShift({0.1f, -0.2f});
 
-  EXPECT_TRUE(
-      projectionData.getMatrix().isApprox(camera.getProjectionMatrix()));
+  EXPECT_TRUE(projectionData.matrix().isApprox(camera.projectionMatrix()));
 }
 
 TEST(PhProjectorComponent3dTest, UsesSharedProjectionMath) {
   PhProjectorComponent3d projector;
   projector.setPerspective(60.0f, 0.1f, 100.0f);
 
-  PhMatrix4f projection = projector.getProjectionMatrix();
+  PhMatrix4f projection = projector.projectionMatrix();
   PhVector4f nearClip =
       PhVector4f(projection * PhVector4f(0.0f, 0.0f, -0.1f, 1.0f));
   PhVector4f farClip =
@@ -823,11 +821,11 @@ TEST(PhCameraControllerComponent3dTest, TheNearPlaneFollowsARestoredVantage) {
   };
 
   restore(PhVector3f(0.0f, 0.0f, -5.0f), PhVector3f::Zero());
-  EXPECT_NEAR(cam->getNearPlane(), 0.05f, 1e-6f);
+  EXPECT_NEAR(cam->nearPlane(), 0.05f, 1e-6f);
 
   // Closer in, where a 0.1 near plane reaches a third of the way to the pivot.
   restore(PhVector3f(0.0f, 0.0f, -0.3f), PhVector3f::Zero());
-  EXPECT_NEAR(cam->getNearPlane(), 0.003f, 1e-6f);
+  EXPECT_NEAR(cam->nearPlane(), 0.003f, 1e-6f);
 }
 
 // Going to an axis view and back used to restore the near plane saved on the
@@ -846,7 +844,7 @@ TEST(PhCameraControllerComponent3dTest,
   ctrl->setTarget(PhVector3f::Zero());
 
   ctrl->setProjectionType(PhCameraComponent3d::ProjectionType::Perspective);
-  EXPECT_NEAR(cam->getNearPlane(), 0.004f, 1e-6f)
+  EXPECT_NEAR(cam->nearPlane(), 0.004f, 1e-6f)
       << "the near plane came back from where the camera used to be";
 }
 
@@ -873,7 +871,7 @@ TEST(PhCameraControllerComponent3dTest, ViewPresetsKeepPivotAndDistance) {
         << "got " << pos.x() << "," << pos.y() << "," << pos.z();
     // Whatever the vantage, the camera keeps looking at the pivot.
     const PhVector3f forward = node->transform().forward().normalized();
-    const PhVector3f toPivot = (ctrl->getTarget() - pos).normalized();
+    const PhVector3f toPivot = (ctrl->target() - pos).normalized();
     EXPECT_TRUE(forward.isApprox(toPivot, 1e-4f));
   }
 }
@@ -885,41 +883,39 @@ TEST(PhCameraControllerComponent3dTest,
   auto *cam = node->getComponent<PhCameraComponent3d>();
 
   ctrl->setProjectionType(PhCameraComponent3d::ProjectionType::Orthographic);
-  EXPECT_EQ(cam->getProjectionType(),
+  EXPECT_EQ(cam->projectionType(),
             PhCameraComponent3d::ProjectionType::Orthographic);
 
   // Extents match what the perspective camera frames at the pivot, so the
   // toggle preserves the framing.
   const float expectedHalfHeight =
       5.0f * std::tan(60.0f * (std::numbers::pi_v<float> / 360.0f));
-  EXPECT_NEAR(cam->getProjectionMatrix()(1, 1), 1.0f / expectedHalfHeight,
-              1e-4f);
-  EXPECT_NEAR(cam->getProjectionMatrix()(0, 0),
+  EXPECT_NEAR(cam->projectionMatrix()(1, 1), 1.0f / expectedHalfHeight, 1e-4f);
+  EXPECT_NEAR(cam->projectionMatrix()(0, 0),
               1.0f / (expectedHalfHeight * 16.0f / 9.0f), 1e-4f);
 
   // Dollying in halves the distance, so it halves the extents: zoom works in
   // orthographic even though the projection has no perspective divide.
   node->transform().setPosition(PhVector3f(0.0f, 0.0f, -2.5f));
   ctrl->setViewPreset(PhCameraControllerComponent3d::ViewPreset::Front);
-  EXPECT_NEAR(cam->getProjectionMatrix()(1, 1), 2.0f / expectedHalfHeight,
-              1e-4f);
+  EXPECT_NEAR(cam->projectionMatrix()(1, 1), 2.0f / expectedHalfHeight, 1e-4f);
 }
 
 TEST(PhCameraControllerComponent3dTest, RestoresNearPlaneLeavingOrthographic) {
   std::shared_ptr<PhCameraControllerComponent3d> ctrl;
   auto node = makeControlledCamera(ctrl);
   auto *cam = node->getComponent<PhCameraComponent3d>();
-  const float perspectiveNear = cam->getNearPlane();
+  const float perspectiveNear = cam->nearPlane();
 
   // Orthographic borrows the near plane to extend behind the camera...
   ctrl->setProjectionType(PhCameraComponent3d::ProjectionType::Orthographic);
-  EXPECT_LT(cam->getNearPlane(), 0.0f);
+  EXPECT_LT(cam->nearPlane(), 0.0f);
 
   // ...and toggling back must not leave the perspective frustum inverted.
   ctrl->toggleProjectionType();
-  EXPECT_EQ(cam->getProjectionType(),
+  EXPECT_EQ(cam->projectionType(),
             PhCameraComponent3d::ProjectionType::Perspective);
-  EXPECT_FLOAT_EQ(cam->getNearPlane(), perspectiveNear);
+  EXPECT_FLOAT_EQ(cam->nearPlane(), perspectiveNear);
 }
 
 // The hand tool is a grab: whatever sat under the cursor at the pivot's depth
@@ -946,7 +942,7 @@ TEST(PhCameraControllerComponent3dTest, PanningCarriesThePivotWithTheCursor) {
   const PhVector3f moved = node->transform().position() - startPos;
   EXPECT_NEAR(moved.dot(right), -120.0f * worldPerPixel, 1e-4f);
   EXPECT_NEAR(moved.dot(up), -45.0f * worldPerPixel, 1e-4f);
-  EXPECT_TRUE((ctrl->getTarget() - PhVector3f::Zero()).isApprox(moved, 1e-4f));
+  EXPECT_TRUE((ctrl->target() - PhVector3f::Zero()).isApprox(moved, 1e-4f));
   EXPECT_TRUE(node->transform().rotation().isApprox(startRot, 1e-5f));
 
   // Each call is measured from the gesture's start, not from the last call:
@@ -959,7 +955,7 @@ TEST(PhCameraControllerComponent3dTest, DraggingUpZoomsInAndDownZoomsOut) {
   std::shared_ptr<PhCameraControllerComponent3d> ctrl;
   auto node = makeControlledCamera(ctrl);
   const auto distance = [&] {
-    return (node->transform().position() - ctrl->getTarget()).norm();
+    return (node->transform().position() - ctrl->target()).norm();
   };
 
   ctrl->beginGesture();
@@ -967,7 +963,7 @@ TEST(PhCameraControllerComponent3dTest, DraggingUpZoomsInAndDownZoomsOut) {
   const float closer = distance();
   EXPECT_LT(closer, 5.0f);
   // The pivot and the direction to it are what a dolly leaves alone.
-  EXPECT_TRUE(ctrl->getTarget().isApprox(PhVector3f::Zero(), 1e-6f));
+  EXPECT_TRUE(ctrl->target().isApprox(PhVector3f::Zero(), 1e-6f));
   EXPECT_NEAR(node->transform().position().x(), 0.0f, 1e-5f);
   EXPECT_NEAR(node->transform().position().y(), 0.0f, 1e-5f);
 
@@ -986,11 +982,11 @@ TEST(PhCameraControllerComponent3dTest, DragZoomScalesAnOrthographicView) {
   auto node = makeControlledCamera(ctrl);
   auto *cam = node->getComponent<PhCameraComponent3d>();
   ctrl->setProjectionType(PhCameraComponent3d::ProjectionType::Orthographic);
-  const float before = cam->getProjectionMatrix()(1, 1);
+  const float before = cam->projectionMatrix()(1, 1);
 
   ctrl->beginGesture();
   ctrl->zoomBy(-100.0f);
-  EXPECT_GT(cam->getProjectionMatrix()(1, 1), before);
+  EXPECT_GT(cam->projectionMatrix()(1, 1), before);
 }
 
 // A pinch or a two-finger scroll moves the view wherever in it the pointer is:
@@ -1004,7 +1000,7 @@ TEST(PhCameraControllerComponent3dTest, GesturesNeedNoHover) {
   pinch.gesture = PhMouseScrollEvent::Gesture::Zoom;
   pinch.dy = 0.1f;
   EXPECT_TRUE(ctrl->onEvent(pinch));
-  EXPECT_LT((node->transform().position() - ctrl->getTarget()).norm(), 5.0f);
+  EXPECT_LT((node->transform().position() - ctrl->target()).norm(), 5.0f);
 
   // The pointer leaving the view takes nothing from the gestures after it.
   ctrl->resetDrag();
@@ -1035,20 +1031,20 @@ TEST(PhCameraControllerComponent3dTest, AResetDragIsOverWithoutARelease) {
 TEST(PhProjectorComponent3dTest, DerivesAspectRatioFromResolution) {
   PhProjectorComponent3d projector;
 
-  EXPECT_EQ(projector.getResolution(), PhVector2i(1920, 1080));
-  EXPECT_FLOAT_EQ(projector.getAspectRatio(), 16.0f / 9.0f);
+  EXPECT_EQ(projector.resolution(), PhVector2i(1920, 1080));
+  EXPECT_FLOAT_EQ(projector.aspectRatio(), 16.0f / 9.0f);
 
   projector.setResolution({1920, 1200});
-  EXPECT_FLOAT_EQ(projector.getAspectRatio(), 16.0f / 10.0f);
+  EXPECT_FLOAT_EQ(projector.aspectRatio(), 16.0f / 10.0f);
 
-  const PhMatrix4f projection = projector.getProjectionMatrix();
-  const float tanHalfFov = std::tan(projector.getFieldOfView() *
-                                    (std::numbers::pi_v<float> / 360.0f));
+  const PhMatrix4f projection = projector.projectionMatrix();
+  const float tanHalfFov =
+      std::tan(projector.fieldOfView() * (std::numbers::pi_v<float> / 360.0f));
   EXPECT_NEAR(projection(0, 0), 1.0f / ((16.0f / 10.0f) * tanHalfFov), 1e-5f);
 
   projector.setResolution({0, 0});
-  EXPECT_EQ(projector.getResolution(), PhVector2i(1, 1));
-  EXPECT_FLOAT_EQ(projector.getAspectRatio(), 1.0f);
+  EXPECT_EQ(projector.resolution(), PhVector2i(1, 1));
+  EXPECT_FLOAT_EQ(projector.aspectRatio(), 1.0f);
 }
 
 TEST(PhProjectorComponent3dTest, StoresProjectionMaskControls) {
@@ -1058,9 +1054,9 @@ TEST(PhProjectorComponent3dTest, StoresProjectionMaskControls) {
   projector.setFadeEndAngle(80.0f);
   projector.setOcclusionBias(0.005f);
 
-  EXPECT_FLOAT_EQ(projector.getFadeStartAngle(), 60.0f);
-  EXPECT_FLOAT_EQ(projector.getFadeEndAngle(), 80.0f);
-  EXPECT_FLOAT_EQ(projector.getOcclusionBias(), 0.005f);
+  EXPECT_FLOAT_EQ(projector.fadeStartAngle(), 60.0f);
+  EXPECT_FLOAT_EQ(projector.fadeEndAngle(), 80.0f);
+  EXPECT_FLOAT_EQ(projector.occlusionBias(), 0.005f);
 }
 
 TEST(PhScene3dTest, PickNodeSelectsCameraVisualization) {
@@ -1077,7 +1073,7 @@ TEST(PhScene3dTest, PickNodeSelectsCameraVisualization) {
   auto cameraNodeOwned = std::make_unique<PhNode3d>("Camera");
   auto *cameraNode = cameraNodeOwned.get();
   cameraNode->addComponent(std::make_shared<PhCameraComponent3d>());
-  scene.getRootNode()->addChild(std::move(cameraNodeOwned));
+  scene.rootNode()->addChild(std::move(cameraNodeOwned));
 
   EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600), cameraNode);
 }
@@ -1105,7 +1101,7 @@ struct MarqueeFixture {
     upper = addBox("Upper", {0.0f, 1.5f, 0.0f});
     lower = addBox("Lower", {0.0f, -1.5f, 0.0f});
     behind = addBox("Behind", {0.0f, 0.0f, -8.0f});
-    light = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Light"));
+    light = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Light"));
     light->transform().setPosition({2.0f, 0.0f, 0.0f});
     light->addComponent(std::make_shared<PhLightComponent3d>());
   }
@@ -1119,7 +1115,7 @@ struct MarqueeFixture {
     auto *node = nodeOwned.get();
     node->transform().setPosition(position);
     node->addComponent(mesh);
-    scene.getRootNode()->addChild(std::move(nodeOwned));
+    scene.rootNode()->addChild(std::move(nodeOwned));
     return node;
   }
 
@@ -1206,7 +1202,7 @@ TEST(PhScene3dTest, APlacementSkipsAnExcludedSubtree) {
   auto *preview = previewOwned.get();
   preview->setFlag(PhNodeFlag::NotSelectable);
   f.upper->moveTo(*preview);
-  f.scene.getRootNode()->addChild(std::move(previewOwned));
+  f.scene.rootNode()->addChild(std::move(previewOwned));
   const PhVector3f p =
       f.scene.placementPoint(400.0f, 144.0f, *f.view, 800, 600, 10.0f,
                              static_cast<uint32_t>(PhNodeFlag::NotSelectable));
@@ -1233,7 +1229,7 @@ namespace {
 
 PhVector2f toScreen(const PhCameraComponent3d &camera,
                     const PhVector3f &world) {
-  const auto clip = camera.getViewProjectionMatrix() *
+  const auto clip = camera.viewProjectionMatrix() *
                     PhVector4f(world.x(), world.y(), world.z(), 1.0f);
   return {(clip(0) / clip(3) * 0.5f + 0.5f) * 800.0f,
           (0.5f - clip(1) / clip(3) * 0.5f) * 600.0f};
@@ -1244,7 +1240,7 @@ PhVector2f toScreen(const PhCameraComponent3d &camera,
 float dragXHandle(PhTransformGizmoComponent3d &gizmo,
                   const PhCameraComponent3d &camera, float along,
                   float further) {
-  const PhVector2f pivot = toScreen(camera, gizmo.getPivot());
+  const PhVector2f pivot = toScreen(camera, gizmo.pivot());
   auto press = [&](float side) {
     return gizmo.onEvent(PhMouseButtonEvent{
         PhMouseButtonEvent::Button::Left, PhMouseButtonEvent::Action::Press,
@@ -1275,8 +1271,7 @@ TEST(PhTransformGizmoComponent3dTest, ADragMovesTheWholeSelection) {
   auto gizmo = std::make_shared<PhTransformGizmoComponent3d>();
   lead->addComponent(gizmo);
   gizmo->setView(f.view.get(), 800, 600);
-  gizmo->setSelection(
-      {lead->getId(), f.upper->getId(), f.lower->getId(), child->getId()});
+  gizmo->setSelection({lead->id(), f.upper->id(), f.lower->id(), child->id()});
 
   ASSERT_NE(dragXHandle(*gizmo, *f.view, 40.0f, 40.0f), 0.0f);
   const float moved = lead->transform().position().x();
@@ -1298,10 +1293,10 @@ TEST(PhTransformGizmoComponent3dTest, AStretchIsAboutTheMiddleOfTheSelection) {
   auto gizmo = std::make_shared<PhTransformGizmoComponent3d>();
   left->addComponent(gizmo);
   gizmo->setView(f.view.get(), 800, 600);
-  EXPECT_TRUE(gizmo->getPivot().isApprox(PhVector3f(-1.0f, 0.0f, 0.0f)));
+  EXPECT_TRUE(gizmo->pivot().isApprox(PhVector3f(-1.0f, 0.0f, 0.0f)));
 
-  gizmo->setSelection({left->getId(), right->getId()});
-  EXPECT_TRUE(gizmo->getPivot().isApprox(PhVector3f(0.0f, 0.0f, 0.0f)));
+  gizmo->setSelection({left->id(), right->id()});
+  EXPECT_TRUE(gizmo->pivot().isApprox(PhVector3f(0.0f, 0.0f, 0.0f)));
 
   gizmo->setMode(PhTransformGizmoMode::Scale);
   // The scale handle sits at nine tenths of the 90px arrow.
@@ -1365,7 +1360,7 @@ TEST(PhScene3dTest, AMaterialLandsOnTheSlotOfThePartUnderTheCursor) {
   mesh->setMesh(PhRef<PhMesh3dResource>(twoPartMesh()));
   node->addComponent(mesh);
   node->addComponent(std::make_shared<PhMeshRendererComponent3d>());
-  f.scene.getRootNode()->addChild(std::move(nodeOwned));
+  f.scene.rootNode()->addChild(std::move(nodeOwned));
 
   auto at = [&](const PhVector3f &world) {
     const PhVector2f p = toScreen(*f.view, world);
@@ -1414,7 +1409,7 @@ TEST(PhScene3dTest, CameraVisualizationPickingRespectsNotSelectable) {
   auto *cameraNode = cameraNodeOwned.get();
   cameraNode->setFlag(PhNodeFlag::NotSelectable);
   cameraNode->addComponent(std::make_shared<PhCameraComponent3d>());
-  scene.getRootNode()->addChild(std::move(cameraNodeOwned));
+  scene.rootNode()->addChild(std::move(cameraNodeOwned));
 
   EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600,
                            static_cast<uint32_t>(PhNodeFlag::NotSelectable)),
@@ -1435,7 +1430,7 @@ TEST(PhScene3dTest, PickNodeSelectsProjectorVisualization) {
   auto projectorNodeOwned = std::make_unique<PhNode3d>("Projector");
   auto *projectorNode = projectorNodeOwned.get();
   projectorNode->addComponent(std::make_shared<PhProjectorComponent3d>());
-  scene.getRootNode()->addChild(std::move(projectorNodeOwned));
+  scene.rootNode()->addChild(std::move(projectorNodeOwned));
 
   EXPECT_EQ(scene.pickNode(400.0f, 300.0f, *viewCamera, 800, 600),
             projectorNode);
@@ -1448,9 +1443,9 @@ TEST(PhScene3dTest, RuntimeCameraRejectsEditorOnlyCamera) {
   auto *runtimeNode = runtimeNodeOwned.get();
   auto runtimeCamera = std::make_shared<PhCameraComponent3d>();
   runtimeNode->addComponent(runtimeCamera);
-  scene.getRootNode()->addChild(std::move(runtimeNodeOwned));
+  scene.rootNode()->addChild(std::move(runtimeNodeOwned));
   scene.setRuntimeCamera(runtimeCamera.get());
-  EXPECT_EQ(scene.getRuntimeCamera(), runtimeCamera.get());
+  EXPECT_EQ(scene.runtimeCamera(), runtimeCamera.get());
 
   auto editorNodeOwned = std::make_unique<PhNode3d>("EditorCamera");
   auto *editorNode = editorNodeOwned.get();
@@ -1458,14 +1453,14 @@ TEST(PhScene3dTest, RuntimeCameraRejectsEditorOnlyCamera) {
   auto editorCamera = std::make_shared<PhCameraComponent3d>();
   editorCamera->setFlag(PhComponentFlag::EditorOnly);
   editorNode->addComponent(editorCamera);
-  scene.getRootNode()->addChild(std::move(editorNodeOwned));
+  scene.rootNode()->addChild(std::move(editorNodeOwned));
 
   scene.setRuntimeCamera(editorCamera.get());
-  EXPECT_EQ(scene.getRuntimeCamera(), runtimeCamera.get());
+  EXPECT_EQ(scene.runtimeCamera(), runtimeCamera.get());
 
   scene.setRuntimeCamera(nullptr);
   scene.setRuntimeCamera(editorCamera.get());
-  EXPECT_EQ(scene.getRuntimeCamera(), nullptr);
+  EXPECT_EQ(scene.runtimeCamera(), nullptr);
 }
 
 TEST(PhScene3dTest, RenderModeSeparatesEditorOnlyItems) {
@@ -1477,27 +1472,27 @@ TEST(PhScene3dTest, RenderModeSeparatesEditorOnlyItems) {
   auto camera = std::make_shared<PhCameraComponent3d>();
   camera->setFlag(PhComponentFlag::EditorOnly);
   cameraNode->addComponent(camera);
-  scene.getRootNode()->addChild(std::move(cameraNodeOwned));
+  scene.rootNode()->addChild(std::move(cameraNodeOwned));
 
   auto runtimeNodeOwned = std::make_unique<PhNode3d>("Runtime");
   auto *runtimeNode = runtimeNodeOwned.get();
   auto runtimeRenderer = std::make_shared<RenderCounterComponent>();
   runtimeNode->addComponent(runtimeRenderer);
-  scene.getRootNode()->addChild(std::move(runtimeNodeOwned));
+  scene.rootNode()->addChild(std::move(runtimeNodeOwned));
 
   auto editorNodeOwned = std::make_unique<PhNode3d>("Editor");
   auto *editorNode = editorNodeOwned.get();
   editorNode->setFlag(PhNodeFlag::EditorOnly);
   auto editorNodeRenderer = std::make_shared<RenderCounterComponent>();
   editorNode->addComponent(editorNodeRenderer);
-  scene.getRootNode()->addChild(std::move(editorNodeOwned));
+  scene.rootNode()->addChild(std::move(editorNodeOwned));
 
   auto mixedNodeOwned = std::make_unique<PhNode3d>("Mixed");
   auto *mixedNode = mixedNodeOwned.get();
   auto editorComponentRenderer = std::make_shared<RenderCounterComponent>();
   editorComponentRenderer->setFlag(PhComponentFlag::EditorOnly);
   mixedNode->addComponent(editorComponentRenderer);
-  scene.getRootNode()->addChild(std::move(mixedNodeOwned));
+  scene.rootNode()->addChild(std::move(mixedNodeOwned));
 
   PhGpuCommandBuffer commandBuffer;
   scene.renderScene(commandBuffer, *camera, PhScene3dRenderMode::Runtime);
@@ -1529,7 +1524,7 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   auto *child = childOwned.get();
   child->setFlag(PhNodeFlag::HiddenInHierarchy);
   node->addChild(std::move(childOwned));
-  scene.getRootNode()->addChild(std::move(nodeOwned));
+  scene.rootNode()->addChild(std::move(nodeOwned));
 
   const auto directory = buildSceneObjectDirectory(scene);
 
@@ -1538,26 +1533,26 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
   const PhSceneObjectDirectoryEntry *visibleComponentEntry = nullptr;
   const PhSceneObjectDirectoryEntry *editorComponentEntry = nullptr;
   for (const auto &candidate : directory.objects) {
-    if (candidate.id == node->getId())
+    if (candidate.id == node->id())
       entry = &candidate;
-    else if (candidate.id == child->getId())
+    else if (candidate.id == child->id())
       childEntry = &candidate;
-    else if (candidate.id == visibleComponent->getId())
+    else if (candidate.id == visibleComponent->id())
       visibleComponentEntry = &candidate;
-    else if (candidate.id == editorComponent->getId())
+    else if (candidate.id == editorComponent->id())
       editorComponentEntry = &candidate;
   }
 
-  EXPECT_EQ(directory.rootObjectId, scene.getRootNode()->getId());
+  EXPECT_EQ(directory.rootObjectId, scene.rootNode()->id());
   EXPECT_EQ(directory.rootObjectKind, PhSceneObjectKind::Node);
 
   ASSERT_NE(entry, nullptr);
-  EXPECT_EQ(directory.findObject(node->getId()), entry);
+  EXPECT_EQ(directory.findObject(node->id()), entry);
   EXPECT_EQ(directory.findObject("missing"), nullptr);
   EXPECT_EQ(entry->name, "DirectoryNode");
   EXPECT_EQ(entry->objectKind, PhSceneObjectKind::Node);
   EXPECT_EQ(entry->typeName, "Node3d");
-  EXPECT_EQ(entry->parentId, scene.getRootNode()->getId());
+  EXPECT_EQ(entry->parentId, scene.rootNode()->id());
   EXPECT_EQ(entry->siblingIndex, 0);
   EXPECT_FALSE(entry->active);
   EXPECT_EQ(entry->tag, "enemy");
@@ -1572,41 +1567,41 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {
             entry->editableProperties.end());
 
   ASSERT_NE(childEntry, nullptr);
-  EXPECT_EQ(childEntry->parentId, node->getId());
+  EXPECT_EQ(childEntry->parentId, node->id());
   EXPECT_EQ(childEntry->siblingIndex, 0);
   EXPECT_TRUE(childEntry->hiddenInHierarchy);
 
   ASSERT_NE(visibleComponentEntry, nullptr);
   EXPECT_EQ(visibleComponentEntry->objectKind, PhSceneObjectKind::Component);
-  EXPECT_EQ(visibleComponentEntry->parentId, node->getId());
+  EXPECT_EQ(visibleComponentEntry->parentId, node->id());
   EXPECT_EQ(visibleComponentEntry->siblingIndex, 0);
   EXPECT_FALSE(visibleComponentEntry->active);
   EXPECT_FALSE(visibleComponentEntry->hiddenInHierarchy);
 
   ASSERT_NE(editorComponentEntry, nullptr);
   EXPECT_EQ(editorComponentEntry->objectKind, PhSceneObjectKind::Component);
-  EXPECT_EQ(editorComponentEntry->parentId, node->getId());
+  EXPECT_EQ(editorComponentEntry->parentId, node->id());
   EXPECT_EQ(editorComponentEntry->siblingIndex, 1);
   EXPECT_TRUE(editorComponentEntry->active);
   EXPECT_TRUE(editorComponentEntry->hiddenInHierarchy);
 
-  const auto rootChildren = directory.childObjects(scene.getRootNode()->getId(),
-                                                   PhSceneObjectKind::Node);
+  const auto rootChildren =
+      directory.childObjects(scene.rootNode()->id(), PhSceneObjectKind::Node);
   ASSERT_EQ(rootChildren.size(), 1u);
   EXPECT_EQ(rootChildren.front(), entry);
   EXPECT_TRUE(
-      directory.childObjects(node->getId(), PhSceneObjectKind::Node).empty());
+      directory.childObjects(node->id(), PhSceneObjectKind::Node).empty());
   const auto allNodeChildren =
-      directory.childObjects(node->getId(), PhSceneObjectKind::Node, true);
+      directory.childObjects(node->id(), PhSceneObjectKind::Node, true);
   ASSERT_EQ(allNodeChildren.size(), 1u);
   EXPECT_EQ(allNodeChildren.front(), childEntry);
 
   const auto visibleComponents =
-      directory.childObjects(node->getId(), PhSceneObjectKind::Component);
+      directory.childObjects(node->id(), PhSceneObjectKind::Component);
   ASSERT_EQ(visibleComponents.size(), 1u);
   EXPECT_EQ(visibleComponents.front(), visibleComponentEntry);
   const auto allComponents =
-      directory.childObjects(node->getId(), PhSceneObjectKind::Component, true);
+      directory.childObjects(node->id(), PhSceneObjectKind::Component, true);
   ASSERT_EQ(allComponents.size(), 2u);
   EXPECT_EQ(allComponents[0], visibleComponentEntry);
   EXPECT_EQ(allComponents[1], editorComponentEntry);
@@ -1636,12 +1631,12 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   node->addComponent(meshComp);
   node->addComponent(renderer);
   node->addComponent(projector);
-  scene->getRootNode()->addChild(std::move(nodeOwned));
+  scene->rootNode()->addChild(std::move(nodeOwned));
 
   const auto directory = buildSceneObjectDirectory(*scene);
-  const auto *meshEntry = directory.findObject(meshComp->getId());
-  const auto *entry = directory.findObject(renderer->getId());
-  const auto *projectorEntry = directory.findObject(projector->getId());
+  const auto *meshEntry = directory.findObject(meshComp->id());
+  const auto *entry = directory.findObject(renderer->id());
+  const auto *projectorEntry = directory.findObject(projector->id());
 
   // Geometry reference lives on the mesh component; materials on the renderer.
   ASSERT_NE(meshEntry, nullptr);
@@ -1678,11 +1673,11 @@ TEST(PhScene3dTest, SceneObjectDirectoryListsResourceReferences) {
   PhSceneRuntime runtime(scene);
   const auto runtimeDirectory = runtime.latestObjectDirectory();
   ASSERT_NE(runtimeDirectory, nullptr);
-  const auto *runtimeEntry = runtimeDirectory->findObject(renderer->getId());
+  const auto *runtimeEntry = runtimeDirectory->findObject(renderer->id());
   ASSERT_NE(runtimeEntry, nullptr);
   EXPECT_EQ(runtimeEntry->resourceReferences.size(), 3u);
   const auto *runtimeProjectorEntry =
-      runtimeDirectory->findObject(projector->getId());
+      runtimeDirectory->findObject(projector->id());
   ASSERT_NE(runtimeProjectorEntry, nullptr);
   ASSERT_EQ(runtimeProjectorEntry->resourceReferences.size(), 1u);
 }
@@ -1746,17 +1741,17 @@ TEST(PhScene3dTest, TendonReferencesSurviveSerialization) {
   // The whole routed path (body ids and anchors) and the range survive the
   // round trip, waypoints included.
   PhTendonComponent3d *restored = nullptr;
-  for (auto *child : loaded.getRootNode()->getChildren())
+  for (auto *child : loaded.rootNode()->children())
     if (auto *t = child->getComponent<PhTendonComponent3d>())
       restored = t;
   ASSERT_NE(restored, nullptr);
-  ASSERT_EQ(restored->getAttachments().size(), 3u);
-  EXPECT_EQ(restored->getAttachments()[0].bodyId, "bodyA");
-  EXPECT_EQ(restored->getAttachments()[1].bodyId, "waypoint");
-  EXPECT_EQ(restored->getAttachments()[2].bodyId, "bodyB");
-  EXPECT_NEAR(restored->getMaxLength(), 0.6f, 1e-5f);
-  EXPECT_NEAR(restored->getAttachments()[0].localAnchor.x(), 0.1f, 1e-5f);
-  EXPECT_NEAR(restored->getAttachments()[1].localAnchor.y(), 0.5f, 1e-5f);
+  ASSERT_EQ(restored->attachments().size(), 3u);
+  EXPECT_EQ(restored->attachments()[0].bodyId, "bodyA");
+  EXPECT_EQ(restored->attachments()[1].bodyId, "waypoint");
+  EXPECT_EQ(restored->attachments()[2].bodyId, "bodyB");
+  EXPECT_NEAR(restored->maxLength(), 0.6f, 1e-5f);
+  EXPECT_NEAR(restored->attachments()[0].localAnchor.x(), 0.1f, 1e-5f);
+  EXPECT_NEAR(restored->attachments()[1].localAnchor.y(), 0.5f, 1e-5f);
 }
 
 TEST(PhScene3dTest, PhysicsWriteBackPreservesParentLink) {
@@ -1779,7 +1774,7 @@ TEST(PhScene3dTest, PhysicsWriteBackPreservesParentLink) {
   // to parentInverse*world on the first apply and never match the command.
   for (int i = 0; i < 2; ++i) {
     scene.applyPhysicsWriteBack(writeBack);
-    const auto world = PhTransformf(child->getWorldMatrix()).position();
+    const auto world = PhTransformf(child->worldMatrix()).position();
     EXPECT_NEAR(world.x(), 1.0f, 1e-4f);
     EXPECT_NEAR(world.y(), 2.0f, 1e-4f);
     EXPECT_NEAR(world.z(), 3.0f, 1e-4f);
@@ -1810,9 +1805,8 @@ TEST(PhScene3dTest, PhysicsWriteBackLeavesAKinematicBodysNodeAlone) {
   body->setPosedFromOutside(true);
   scene.applyPhysicsWriteBack(writeBack);
   EXPECT_FLOAT_EQ(node->transform().position().y(), 2.0f);
-  EXPECT_FLOAT_EQ(body->getLinearVelocity().y(), 0.0f)
-      << "a speed is saved too";
-  EXPECT_EQ(body->getMotionType(), PhPhysicsBodyMotion::Dynamic)
+  EXPECT_FLOAT_EQ(body->linearVelocity().y(), 0.0f) << "a speed is saved too";
+  EXPECT_EQ(body->motionType(), PhPhysicsBodyMotion::Dynamic)
       << "posed from outside for now, not authored so";
 
   body->setPosedFromOutside(false);
@@ -1853,13 +1847,13 @@ TEST(PhScene3dTest, PhysicsWriteBackAppliesArticulatedBodiesParentFirst) {
   writeBack.bodies.push_back(worldUpdate("left", {-0.1f, 0.1f, 0.0f}));
   scene.applyPhysicsWriteBack(writeBack);
 
-  EXPECT_TRUE(PhTransformf(gripper->getWorldMatrix())
+  EXPECT_TRUE(PhTransformf(gripper->worldMatrix())
                   .position()
                   .isApprox({0.0f, 0.2f, 0.0f}, 1.0e-5f));
-  EXPECT_TRUE(PhTransformf(right->getWorldMatrix())
+  EXPECT_TRUE(PhTransformf(right->worldMatrix())
                   .position()
                   .isApprox({0.1f, 0.1f, 0.0f}, 1.0e-5f));
-  EXPECT_TRUE(PhTransformf(left->getWorldMatrix())
+  EXPECT_TRUE(PhTransformf(left->worldMatrix())
                   .position()
                   .isApprox({-0.1f, 0.1f, 0.0f}, 1.0e-5f));
 }
@@ -1873,7 +1867,7 @@ TEST(PhNode3dTest, CreateComponentPullsInCompanions) {
   ASSERT_NE(mesh, nullptr);
   EXPECT_NE(node->getComponent<PhMeshComponent3d>(), nullptr);
   EXPECT_NE(node->getComponent<PhMeshRendererComponent3d>(), nullptr);
-  EXPECT_EQ(node->getComponentCount(), 2u);
+  EXPECT_EQ(node->componentCount(), 2u);
 
   // Companions already present are not duplicated.
   node->createComponent("MeshComponent3d");
@@ -1899,9 +1893,9 @@ TEST(PhScene3dRestoreTest, RevertsStateWithoutReplacingObjects) {
       PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
 
   // Same instance, same id: editor selection and PhRef stay valid.
-  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u);
-  EXPECT_EQ(scene.getRootNode()->getChild(0), node);
-  EXPECT_EQ(node->getName(), "Body");
+  ASSERT_EQ(scene.rootNode()->childCount(), 1u);
+  EXPECT_EQ(scene.rootNode()->getChild(0), node);
+  EXPECT_EQ(node->name(), "Body");
   EXPECT_NEAR(node->transform().position().y(), 5.0f, 1e-5f);
 }
 
@@ -1915,26 +1909,26 @@ TEST(PhScene3dRestoreTest, RemovesNodesSpawnedDuringPlay) {
   ASSERT_TRUE(
       PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
 
-  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u);
-  EXPECT_EQ(scene.getRootNode()->getChild(0), kept);
+  ASSERT_EQ(scene.rootNode()->childCount(), 1u);
+  EXPECT_EQ(scene.rootNode()->getChild(0), kept);
 }
 
 TEST(PhScene3dRestoreTest, RecreatesNodesDestroyedDuringPlay) {
   PhScene3d scene;
   auto *doomed = scene.createNode("Doomed");
-  const std::string doomedId = doomed->getId();
+  const std::string doomedId = doomed->id();
 
   const auto baseline = PhScene3dArchive::saveScene(scene);
 
-  scene.getRootNode()->takeChild(doomed);
-  ASSERT_EQ(scene.getRootNode()->getChildCount(), 0u);
+  scene.rootNode()->takeChild(doomed);
+  ASSERT_EQ(scene.rootNode()->childCount(), 0u);
 
   ASSERT_TRUE(
       PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
 
-  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u);
+  ASSERT_EQ(scene.rootNode()->childCount(), 1u);
   // The id is restored too, so references recorded elsewhere reconnect.
-  EXPECT_EQ(scene.getRootNode()->getChild(0)->getId(), doomedId);
+  EXPECT_EQ(scene.rootNode()->getChild(0)->id(), doomedId);
 }
 
 TEST(PhScene3dRestoreTest, LeavesNonSerializableNodesAlone) {
@@ -1951,8 +1945,8 @@ TEST(PhScene3dRestoreTest, LeavesNonSerializableNodesAlone) {
       PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
 
   // Neither deleted as an extra, nor rewound: the editor owns this node.
-  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u);
-  EXPECT_EQ(scene.getRootNode()->getChild(0), editorOnly);
+  ASSERT_EQ(scene.rootNode()->childCount(), 1u);
+  EXPECT_EQ(scene.rootNode()->getChild(0), editorOnly);
   EXPECT_NEAR(editorOnly->transform().position().x(), 9.0f, 1e-5f);
 }
 
@@ -1971,7 +1965,7 @@ TEST(PhScene3dRestoreTest, RestoresComponentsInPlace) {
 
   ASSERT_EQ(node->getComponents<PhTendonComponent3d>().size(), 1u);
   EXPECT_EQ(node->getComponent<PhTendonComponent3d>(), tendon.get());
-  EXPECT_NEAR(tendon->getMaxLength(), 0.6f, 1e-5f);
+  EXPECT_NEAR(tendon->maxLength(), 0.6f, 1e-5f);
 }
 
 TEST(PhScene3dRestoreTest, ReleasesRuntimeCameraWithItsNode) {
@@ -1988,8 +1982,8 @@ TEST(PhScene3dRestoreTest, ReleasesRuntimeCameraWithItsNode) {
   ASSERT_TRUE(
       PhScene3dArchive::restoreScene(scene, baseline, nullptr, nullptr));
 
-  EXPECT_EQ(scene.getRootNode()->getChildCount(), 0u);
-  EXPECT_EQ(scene.getRuntimeCamera(), nullptr);
+  EXPECT_EQ(scene.rootNode()->childCount(), 0u);
+  EXPECT_EQ(scene.runtimeCamera(), nullptr);
 }
 
 TEST(PhScene3dRestoreTest, ReconnectsUnpublishedResourceReferences) {
@@ -2013,9 +2007,9 @@ TEST(PhScene3dRestoreTest, ReconnectsUnpublishedResourceReferences) {
   const auto baseline = PhScene3dArchive::saveScene(scene, &refs);
   ASSERT_TRUE(PhScene3dArchive::restoreScene(scene, baseline, &refs));
 
-  ASSERT_EQ(renderer->getMaterials().size(), 1u);
-  EXPECT_EQ(renderer->getMaterials()[0].get(), material.get());
-  EXPECT_EQ(meshComp->getMesh().get(), mesh.get());
+  ASSERT_EQ(renderer->materials().size(), 1u);
+  EXPECT_EQ(renderer->materials()[0].get(), material.get());
+  EXPECT_EQ(meshComp->mesh().get(), mesh.get());
 }
 
 namespace {
@@ -2052,12 +2046,12 @@ TEST(PhScene3dRestoreTest, RecreatedNodesAreLoadedAndStarted) {
   scene.start();
 
   const auto baseline = PhScene3dArchive::saveScene(scene);
-  scene.getRootNode()->takeChild(doomed);
+  scene.rootNode()->takeChild(doomed);
 
   ASSERT_TRUE(PhScene3dArchive::restoreScene(scene, baseline));
 
-  ASSERT_EQ(scene.getRootNode()->getChildCount(), 1u);
-  auto *restored = scene.getRootNode()->getChild(0);
+  ASSERT_EQ(scene.rootNode()->childCount(), 1u);
+  auto *restored = scene.rootNode()->getChild(0);
   EXPECT_TRUE(restored->isLoaded());
   EXPECT_TRUE(restored->isStarted());
 }
@@ -2105,7 +2099,7 @@ TEST(PhNode3dTest, WorldDirectionComesBackThroughTheParent) {
 
   // Applying it puts the child where the drag asked for, in world terms.
   child->transform().setPosition(local * 2.0f);
-  const PhVector3f world = PhTransformf(child->getWorldMatrix()).position();
+  const PhVector3f world = PhTransformf(child->worldMatrix()).position();
   EXPECT_NEAR(world.x(), 0.0f, 1e-4f);
   EXPECT_NEAR(world.y(), 2.0f, 1e-4f);
   EXPECT_NEAR(world.z(), 0.0f, 1e-4f);
@@ -2130,30 +2124,30 @@ TEST(PhScene3dFactoryTest, CreatesNodesAndComponentsByTypeName) {
   PhScene3d scene;
   auto *node = scene.createNode("Light Node");
   ASSERT_NE(node, nullptr);
-  EXPECT_EQ(node->getParent(), scene.getRootNode());
+  EXPECT_EQ(node->parent(), scene.rootNode());
 
   auto *component = dynamic_cast<PhLightComponent3d *>(
       node->createComponent("LightComponent3d"));
   ASSERT_NE(component, nullptr);
   EXPECT_EQ(node->findComponent("LightComponent3d"), component);
-  EXPECT_EQ(scene.findObjectById(node->getId()), node);
-  EXPECT_EQ(scene.findObjectById(component->getId()), component);
+  EXPECT_EQ(scene.findObjectById(node->id()), node);
+  EXPECT_EQ(scene.findObjectById(component->id()), component);
 
   auto *preset = scene.createNodeWithComponent("LightComponent3d", "Lamp");
   ASSERT_NE(preset, nullptr);
-  EXPECT_EQ(preset->getName(), "Lamp");
+  EXPECT_EQ(preset->name(), "Lamp");
   EXPECT_NE(preset->findComponent("LightComponent3d"), nullptr);
 
   auto *configured = scene.createNodeWithComponentProperties(
       "LightComponent3d", {{"intensity", 2.5f}, {"castShadows", true}},
       "Configured");
   ASSERT_NE(configured, nullptr);
-  EXPECT_EQ(configured->getName(), "Configured");
+  EXPECT_EQ(configured->name(), "Configured");
   auto *configuredComponent = dynamic_cast<PhLightComponent3d *>(
       configured->findComponent("LightComponent3d"));
   ASSERT_NE(configuredComponent, nullptr);
-  EXPECT_FLOAT_EQ(configuredComponent->getIntensity(), 2.5f);
-  EXPECT_TRUE(configuredComponent->getCastShadows());
+  EXPECT_FLOAT_EQ(configuredComponent->intensity(), 2.5f);
+  EXPECT_TRUE(configuredComponent->castShadows());
 
   // An unknown property fails the whole creation rather than leaving a
   // half-configured node behind.
@@ -2176,7 +2170,7 @@ TEST(PhScene3dFactoryTest, CreatesNodesAndComponentsByTypeName) {
 
 TEST(PhScene3dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   PhScene3d scene;
-  const auto names = scene.getComponentTypeNames();
+  const auto names = scene.componentTypeNames();
   EXPECT_NE(std::find(names.begin(), names.end(), "LightComponent3d"),
             names.end());
   EXPECT_TRUE(std::is_sorted(names.begin(), names.end()));
@@ -2191,7 +2185,7 @@ TEST(PhScene3dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   EXPECT_FALSE(properties->empty());
 
   EXPECT_TRUE(scene.describeComponentType("__missing_component__").empty());
-  EXPECT_FALSE(scene.getComponentTypeCatalog().empty());
+  EXPECT_FALSE(scene.componentTypeCatalog().empty());
 
   auto *sceneType = PhTypeRegistry::getTypeByName("Scene3d");
   ASSERT_NE(sceneType, nullptr);
@@ -2317,7 +2311,7 @@ TEST(PhPreviewOrbit3d, TurnsOverThePoleStillLookingAtTheCentre) {
 // first and get them back unowned -- a webcam the Body Tracker had opened
 // reached its Media Player with its weak half already expired.
 TEST(PhScene3dTest, AReferenceToALoadedResourceHoldsIt) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
   auto *rs = engine.findSubsystem<PhResourceServer>();
@@ -2336,8 +2330,7 @@ TEST(PhScene3dTest, AReferenceToALoadedResourceHoldsIt) {
     ASSERT_NE(loaded, nullptr);
     auto *loadedMesh = loaded->getComponent<PhMeshComponent3d>();
     ASSERT_NE(loadedMesh, nullptr);
-    const std::shared_ptr<PhMesh3dResource> held =
-        loadedMesh->getMesh().shared();
+    const std::shared_ptr<PhMesh3dResource> held = loadedMesh->mesh().shared();
     ASSERT_EQ(held.get(), box.get());
     EXPECT_GT(held.use_count(), 0);
     EXPECT_FALSE(std::weak_ptr<PhMesh3dResource>(held).expired());

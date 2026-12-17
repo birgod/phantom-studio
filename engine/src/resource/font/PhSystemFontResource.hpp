@@ -12,10 +12,10 @@
 class PH_API PhSystemFontResource : public PhFontResource {
 public:
   void setFamily(const std::string &family);
-  const std::string &getFamily() const;
+  const std::string &family() const;
 
   void setStyle(const std::string &style);
-  const std::string &getStyle() const;
+  const std::string &style() const;
 
   // Newline-separated lists for the inspector combos.
   std::string familyOptions() const;

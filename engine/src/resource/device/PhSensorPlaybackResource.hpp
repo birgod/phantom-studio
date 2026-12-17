@@ -26,21 +26,21 @@ public:
   PhSensorPlaybackResource();
   ~PhSensorPlaybackResource() override;
 
-  const std::string &getPath() const;
+  const std::string &path() const;
   void setPath(const std::string &path);
   // Plays again from the start when it ends.
-  bool getRepeat() const;
+  bool repeat() const;
   void setRepeat(bool repeat);
   // 1 is as recorded.
-  float getRate() const;
+  float rate() const;
   void setRate(float rate);
 
   // Reads the file again: after it was recorded over.
   void reload();
 
-  float getDuration() const; // seconds
-  float getPosition() const; // seconds into the take, while playing
-  std::string getRecordedDevice() const;
+  float duration() const; // seconds
+  float position() const; // seconds into the take, while playing
+  std::string recordedDevice() const;
 
 protected:
   void onEnable() override;

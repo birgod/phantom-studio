@@ -89,7 +89,7 @@ struct PhActuatorArrayNode::Impl {
     if (!target)
       return {};
     if (actuators.empty())
-      return target->getActuators();
+      return target->actuators();
     std::vector<std::shared_ptr<PhActuator>> slots;
     for (const std::string &name : splitNames(actuators))
       slots.push_back(name.empty() ? nullptr : target->findActuator(name));
@@ -152,7 +152,7 @@ void PhActuatorArrayNode::process() {
   _impl->count = static_cast<int>(n);
   _impl->sent.resize(slots.size());
 
-  auto ins = getInputs();
+  auto ins = inputs();
   std::shared_ptr<PhTensor> command =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhTensor>();
   if (command && command->isValid()) {
@@ -172,7 +172,7 @@ void PhActuatorArrayNode::process() {
     }
   }
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (n == 0) {
     for (auto &out : outs)
       out->setValue(PhVariant());

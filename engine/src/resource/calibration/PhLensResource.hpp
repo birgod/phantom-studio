@@ -22,24 +22,24 @@ public:
   ~PhLensResource() override;
 
   // A copy, safe from any thread. What it reads is what it was when asked.
-  PhLensTable getTable() const;
+  PhLensTable table() const;
   void setTable(const PhLensTable &table);
 
   // Safe from any thread.
   PhLensState evaluate(float zoom, float focus, float iris) const;
   PhCameraIntrinsics intrinsicsAt(float zoom, float focus) const;
 
-  int getWidth() const;
+  int width() const;
   void setWidth(int width);
-  int getHeight() const;
+  int height() const;
   void setHeight(int height);
-  PhLensDistortion getDistortion() const;
+  PhLensDistortion distortion() const;
   void setDistortion(PhLensDistortion model);
-  std::vector<PhLensPoint> getPoints() const;
+  std::vector<PhLensPoint> points() const;
   void setPoints(const std::vector<PhLensPoint> &points);
-  std::vector<PhLensCurvePoint> getFocusDistances() const;
+  std::vector<PhLensCurvePoint> focusDistances() const;
   void setFocusDistances(const std::vector<PhLensCurvePoint> &curve);
-  std::vector<PhLensCurvePoint> getApertures() const;
+  std::vector<PhLensCurvePoint> apertures() const;
   void setApertures(const std::vector<PhLensCurvePoint> &curve);
 
   // A measurement at this zoom and focus: the frame and the distortion model
@@ -50,6 +50,6 @@ public:
                       const PhCameraIntrinsics &intrinsics,
                       float nodalOffset = 0.0f);
 
-  int getPointCount() const;
-  PhDiagnostic getStatus() const;
+  int pointCount() const;
+  PhDiagnostic status() const;
 };

@@ -97,7 +97,7 @@ PhCalibrationBoardResource::PhCalibrationBoardResource()
 
 PhCalibrationBoardResource::~PhCalibrationBoardResource() = default;
 
-PhCalibrationBoard PhCalibrationBoardResource::getBoard() const {
+PhCalibrationBoard PhCalibrationBoardResource::board() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->current();
 }
@@ -129,32 +129,27 @@ void PhCalibrationBoardResource::setBoard(const PhCalibrationBoard &board) {
     notifyPropertyChanged(name);                                               \
   }
 
-PH_BOARD_SETTING(PhCalibrationBoardSizing, getSizing, setSizing, sizing,
-                 "sizing")
-PH_BOARD_SETTING(PhPaperSize, getPaper, setPaper, paper, "paper")
-PH_BOARD_SETTING(bool, getLandscape, setLandscape, landscape, "landscape")
-PH_BOARD_SETTING(float, getMargin, setMargin, margin, "margin")
-PH_BOARD_SETTING(int, getScreenWidth, setScreenWidth, screenWidth,
-                 "screenWidth")
-PH_BOARD_SETTING(int, getScreenHeight, setScreenHeight, screenHeight,
+PH_BOARD_SETTING(PhCalibrationBoardSizing, sizing, setSizing, sizing, "sizing")
+PH_BOARD_SETTING(PhPaperSize, paper, setPaper, paper, "paper")
+PH_BOARD_SETTING(bool, landscape, setLandscape, landscape, "landscape")
+PH_BOARD_SETTING(float, margin, setMargin, margin, "margin")
+PH_BOARD_SETTING(int, screenWidth, setScreenWidth, screenWidth, "screenWidth")
+PH_BOARD_SETTING(int, screenHeight, setScreenHeight, screenHeight,
                  "screenHeight")
-PH_BOARD_SETTING(float, getScreenWidthMm, setScreenWidthMm, screenWidthMm,
+PH_BOARD_SETTING(float, screenWidthMm, setScreenWidthMm, screenWidthMm,
                  "screenWidthMm")
-PH_BOARD_SETTING(PhBoardPattern, getPattern, setPattern, board.pattern,
-                 "pattern")
-PH_BOARD_SETTING(bool, getLightOnDark, setLightOnDark, board.lightOnDark,
+PH_BOARD_SETTING(PhBoardPattern, pattern, setPattern, board.pattern, "pattern")
+PH_BOARD_SETTING(bool, lightOnDark, setLightOnDark, board.lightOnDark,
                  "lightOnDark")
-PH_BOARD_SETTING(int, getColumns, setColumns, board.columns, "columns")
-PH_BOARD_SETTING(int, getRows, setRows, board.rows, "rows")
-PH_BOARD_SETTING(PhArucoDictionary, getDictionary, setDictionary,
-                 board.dictionary, "dictionary")
+PH_BOARD_SETTING(int, columns, setColumns, board.columns, "columns")
+PH_BOARD_SETTING(int, rows, setRows, board.rows, "rows")
+PH_BOARD_SETTING(PhArucoDictionary, dictionary, setDictionary, board.dictionary,
+                 "dictionary")
 
 #undef PH_BOARD_SETTING
 
 // The lengths read as they stand, and what is typed is for Custom.
-float PhCalibrationBoardResource::getSpacing() const {
-  return getBoard().spacing;
-}
+float PhCalibrationBoardResource::spacing() const { return board().spacing; }
 
 void PhCalibrationBoardResource::setSpacing(float metres) {
   {
@@ -167,8 +162,8 @@ void PhCalibrationBoardResource::setSpacing(float metres) {
   notifyPropertyChanged("spacing");
 }
 
-float PhCalibrationBoardResource::getMarkerLength() const {
-  return getBoard().markerLength;
+float PhCalibrationBoardResource::markerLength() const {
+  return board().markerLength;
 }
 
 void PhCalibrationBoardResource::setMarkerLength(float metres) {
@@ -182,8 +177,8 @@ void PhCalibrationBoardResource::setMarkerLength(float metres) {
   notifyPropertyChanged("markerLength");
 }
 
-float PhCalibrationBoardResource::getCircleDiameter() const {
-  return getBoard().circleDiameter;
+float PhCalibrationBoardResource::circleDiameter() const {
+  return board().circleDiameter;
 }
 
 void PhCalibrationBoardResource::setCircleDiameter(float metres) {
@@ -197,7 +192,7 @@ void PhCalibrationBoardResource::setCircleDiameter(float metres) {
   notifyPropertyChanged("circleDiameter");
 }
 
-int PhCalibrationBoardResource::getPixelsPerCell() const {
+int PhCalibrationBoardResource::pixelsPerCell() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->pixelsPerCell;
 }
@@ -214,7 +209,7 @@ void PhCalibrationBoardResource::setPixelsPerCell(int pixels) {
   notifyPropertyChanged("pixelsPerCell");
 }
 
-const std::string &PhCalibrationBoardResource::getExportPath() const {
+const std::string &PhCalibrationBoardResource::exportPath() const {
   return _impl->exportPath;
 }
 
@@ -225,9 +220,9 @@ void PhCalibrationBoardResource::setExportPath(const std::string &path) {
   notifyPropertyChanged("exportPath");
 }
 
-PhDiagnostic PhCalibrationBoardResource::getStatus() const {
-  const PhCalibrationBoard board = getBoard();
-  const PhCalibrationBoardSizing sizing = getSizing();
+PhDiagnostic PhCalibrationBoardResource::status() const {
+  const PhCalibrationBoard board = this->board();
+  const PhCalibrationBoardSizing sizing = this->sizing();
   if (!board.isValid()) {
     if (board.columns == board.rows && board.pattern != PhBoardPattern::ChArUco)
       return PhDiagnostic::error(
@@ -263,7 +258,7 @@ PhDiagnostic PhCalibrationBoardResource::getStatus() const {
   else if (sizing == PhCalibrationBoardSizing::Screen)
     status = std::format(
         "{} ({} px if the width is right: check with a ruler), {} points.",
-        size, phScreenPixelsPerCell(board, getScreenWidth(), getScreenHeight()),
+        size, phScreenPixelsPerCell(board, screenWidth(), screenHeight()),
         board.pointCount());
   else
     status = std::format("{}, {} points.", size, board.pointCount());
@@ -280,10 +275,10 @@ bool PhCalibrationBoardResource::exportImage() {
     PH_LOG_WARN("Calibration board: choose where to export it first.");
     return false;
   }
-  const PhCalibrationBoard board = getBoard();
-  const PhCalibrationBoardSizing sizing = getSizing();
+  const PhCalibrationBoard board = this->board();
+  const PhCalibrationBoardSizing sizing = this->sizing();
   if (!board.isValid()) {
-    PH_LOG_WARN("Calibration board: {}", getStatus().message);
+    PH_LOG_WARN("Calibration board: {}", status().message);
     return false;
   }
   const size_t dot = path.find_last_of('.');
@@ -299,7 +294,7 @@ bool PhCalibrationBoardResource::exportImage() {
   }
   const PhPaperMillimetres page =
       sizing == PhCalibrationBoardSizing::Paper
-          ? phPaperMillimetres(getPaper(), getLandscape())
+          ? phPaperMillimetres(paper(), landscape())
           : PhPaperMillimetres{board.width() * 1000.0f + 2.0f * margin,
                                board.height() * 1000.0f + 2.0f * margin};
 
@@ -308,7 +303,7 @@ bool PhCalibrationBoardResource::exportImage() {
     if (!image || sizing == PhCalibrationBoardSizing::Screen) {
       PH_LOG_WARN("Calibration board: {}",
                   image ? "a board for a screen is exported as a PNG."
-                        : getStatus().message);
+                        : status().message);
       return false;
     }
     const std::string pdf = phBoardPdf(*image, board, page);
@@ -336,7 +331,7 @@ bool PhCalibrationBoardResource::exportImage() {
     image = _impl->drawn();
   }
   if (!image) {
-    PH_LOG_WARN("Calibration board: {}", getStatus().message);
+    PH_LOG_WARN("Calibration board: {}", status().message);
     return false;
   }
   if (!image->save(path.c_str())) {
@@ -348,11 +343,11 @@ bool PhCalibrationBoardResource::exportImage() {
 
 bool PhCalibrationBoardResource::screenPixelOfPoint(int id,
                                                     PhVector2f &pixel) const {
-  if (getSizing() != PhCalibrationBoardSizing::Screen)
+  if (sizing() != PhCalibrationBoardSizing::Screen)
     return false;
-  const PhCalibrationBoard board = getBoard();
-  const int width = getScreenWidth();
-  const int height = getScreenHeight();
+  const PhCalibrationBoard board = this->board();
+  const int width = screenWidth();
+  const int height = screenHeight();
   const int pixels = phScreenPixelsPerCell(board, width, height);
   if (pixels <= 0 || id < 0 || id >= board.pointCount())
     return false;
@@ -406,35 +401,35 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "layout-board-split")
       .type_meta("label", std::string("Calibration Board"))
-      .property("sizing", &PhCalibrationBoardResource::getSizing,
+      .property("sizing", &PhCalibrationBoardResource::sizing,
                 &PhCalibrationBoardResource::setSizing)
       .meta(PhMeta::Description,
             "What the size of a cell follows from: a sheet of paper, a "
             "screen, or lengths you type for a board you already have.")
-      .property("pattern", &PhCalibrationBoardResource::getPattern,
+      .property("pattern", &PhCalibrationBoardResource::pattern,
                 &PhCalibrationBoardResource::setPattern)
       .meta(PhMeta::Description,
             "What is printed. ChArUco can be partly out of view, which gets "
             "the corners of a lens. The others have to be wholly in view.")
-      .property("columns", &PhCalibrationBoardResource::getColumns,
+      .property("columns", &PhCalibrationBoardResource::columns,
                 &PhCalibrationBoardResource::setColumns)
       .meta(PhMeta::Min, 3)
       .meta(PhMeta::Description,
             "Squares across, or circles across. Not inner corners: a "
             "chessboard OpenCV calls 10 x 7 is 11 x 8 here.")
-      .property("rows", &PhCalibrationBoardResource::getRows,
+      .property("rows", &PhCalibrationBoardResource::rows,
                 &PhCalibrationBoardResource::setRows)
       .meta(PhMeta::Min, 3)
       .meta(PhMeta::Description, "Squares down, or rows of circles.")
-      .property("paper", &PhCalibrationBoardResource::getPaper,
+      .property("paper", &PhCalibrationBoardResource::paper,
                 &PhCalibrationBoardResource::setPaper)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
       .meta(PhMeta::EditorVisibleEquals, kPaper)
-      .property("landscape", &PhCalibrationBoardResource::getLandscape,
+      .property("landscape", &PhCalibrationBoardResource::landscape,
                 &PhCalibrationBoardResource::setLandscape)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
       .meta(PhMeta::EditorVisibleEquals, kPaper)
-      .property("margin", &PhCalibrationBoardResource::getMargin,
+      .property("margin", &PhCalibrationBoardResource::margin,
                 &PhCalibrationBoardResource::setMargin)
       .meta(PhMeta::Step, 1.0f)
       .meta(PhMeta::Min, 0.0f)
@@ -443,17 +438,17 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Millimetres of white around the board. Printers cannot reach the "
             "edge of a sheet.")
-      .property("screenWidth", &PhCalibrationBoardResource::getScreenWidth,
+      .property("screenWidth", &PhCalibrationBoardResource::screenWidth,
                 &PhCalibrationBoardResource::setScreenWidth)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
       .meta(PhMeta::EditorVisibleEquals, kScreen)
-      .property("screenHeight", &PhCalibrationBoardResource::getScreenHeight,
+      .property("screenHeight", &PhCalibrationBoardResource::screenHeight,
                 &PhCalibrationBoardResource::setScreenHeight)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
       .meta(PhMeta::EditorVisibleEquals, kScreen)
-      .property("screenWidthMm", &PhCalibrationBoardResource::getScreenWidthMm,
+      .property("screenWidthMm", &PhCalibrationBoardResource::screenWidthMm,
                 &PhCalibrationBoardResource::setScreenWidthMm)
       .meta(PhMeta::Step, 1.0f)
       .meta(PhMeta::Min, 1.0f)
@@ -462,7 +457,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The width of the picture on the screen, in millimetres. Measure "
             "it: everything a calibration says about distance comes from it.")
-      .property("spacing", &PhCalibrationBoardResource::getSpacing,
+      .property("spacing", &PhCalibrationBoardResource::spacing,
                 &PhCalibrationBoardResource::setSpacing)
       .meta(PhMeta::Step, 0.001f)
       .meta(PhMeta::Min, 0.001f)
@@ -472,21 +467,20 @@ PH_REGISTRATION {
             "One square, or the distance between neighbouring rows of circles, "
             "in metres, as it actually measures. Everything a calibration says "
             "about distance comes from this number.")
-      .property("markerLength", &PhCalibrationBoardResource::getMarkerLength,
+      .property("markerLength", &PhCalibrationBoardResource::markerLength,
                 &PhCalibrationBoardResource::setMarkerLength)
       .meta(PhMeta::Step, 0.001f)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::EditorVisibleWhen, "typesMarker")
       .readonly_property("typesMarker",
                          [](const PhCalibrationBoardResource &r) {
-                           return r.getSizing() ==
+                           return r.sizing() ==
                                       PhCalibrationBoardSizing::Custom &&
-                                  r.getPattern() == PhBoardPattern::ChArUco;
+                                  r.pattern() == PhBoardPattern::ChArUco;
                          })
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property("circleDiameter",
-                &PhCalibrationBoardResource::getCircleDiameter,
+      .property("circleDiameter", &PhCalibrationBoardResource::circleDiameter,
                 &PhCalibrationBoardResource::setCircleDiameter)
       .meta(PhMeta::Step, 0.001f)
       .meta(PhMeta::Min, 0.001f)
@@ -494,13 +488,13 @@ PH_REGISTRATION {
       .readonly_property(
           "typesCircle",
           [](const PhCalibrationBoardResource &r) {
-            return r.getSizing() == PhCalibrationBoardSizing::Custom &&
-                   (r.getPattern() == PhBoardPattern::Circles ||
-                    r.getPattern() == PhBoardPattern::AsymmetricCircles);
+            return r.sizing() == PhCalibrationBoardSizing::Custom &&
+                   (r.pattern() == PhBoardPattern::Circles ||
+                    r.pattern() == PhBoardPattern::AsymmetricCircles);
           })
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property("lightOnDark", &PhCalibrationBoardResource::getLightOnDark,
+      .property("lightOnDark", &PhCalibrationBoardResource::lightOnDark,
                 &PhCalibrationBoardResource::setLightOnDark)
       .meta(PhMeta::EditorVisibleWhen, "hasCircles")
       .meta(PhMeta::Description,
@@ -508,18 +502,18 @@ PH_REGISTRATION {
             "only what it has to.")
       .readonly_property("hasCircles",
                          [](const PhCalibrationBoardResource &r) {
-                           return r.getPattern() == PhBoardPattern::Circles ||
-                                  r.getPattern() ==
+                           return r.pattern() == PhBoardPattern::Circles ||
+                                  r.pattern() ==
                                       PhBoardPattern::AsymmetricCircles;
                          })
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property("dictionary", &PhCalibrationBoardResource::getDictionary,
+      .property("dictionary", &PhCalibrationBoardResource::dictionary,
                 &PhCalibrationBoardResource::setDictionary)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
       .meta(PhMeta::EditorVisibleEquals,
             static_cast<int>(PhBoardPattern::ChArUco))
-      .property("pixelsPerCell", &PhCalibrationBoardResource::getPixelsPerCell,
+      .property("pixelsPerCell", &PhCalibrationBoardResource::pixelsPerCell,
                 &PhCalibrationBoardResource::setPixelsPerCell)
       .meta(PhMeta::Min, 8)
       .meta(PhMeta::Max, 1024)
@@ -527,12 +521,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "How sharp the texture is.")
       .readonly_property("drawnAtItsOwnPixels",
                          [](const PhCalibrationBoardResource &r) {
-                           return r.getSizing() !=
+                           return r.sizing() !=
                                   PhCalibrationBoardSizing::Screen;
                          })
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property("exportPath", &PhCalibrationBoardResource::getExportPath,
+      .property("exportPath", &PhCalibrationBoardResource::exportPath,
                 &PhCalibrationBoardResource::setExportPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
@@ -540,7 +534,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A PDF prints at its true size. A PNG of a sheet is at 300 dpi; of "
             "a screen, its pixels.")
-      .readonly_property("status", &PhCalibrationBoardResource::getStatus)
+      .readonly_property("status", &PhCalibrationBoardResource::status)
       .meta(PhMeta::Transient, true)
       .method("exportImage", &PhCalibrationBoardResource::exportImage)
       .meta(PhMeta::AssetAction, "Export")

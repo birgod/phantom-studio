@@ -24,11 +24,11 @@ public:
   PhBaseClassInfo(const PhBaseClassInfo &);
   PhBaseClassInfo &operator=(const PhBaseClassInfo &);
 
-  PhTypeInfo *getType() const;
+  PhTypeInfo *type() const;
   void setType(PhTypeInfo *type);
 
   void setCastFunction(CastFunc *func);
-  CastFunc *getCastFunction() const;
+  CastFunc *castFunction() const;
 
   bool isValid() const noexcept;
 

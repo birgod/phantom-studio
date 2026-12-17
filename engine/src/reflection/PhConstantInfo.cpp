@@ -34,15 +34,15 @@ PhConstantInfo &PhConstantInfo::operator=(const PhConstantInfo &other) {
 PhConstantInfo::PhConstantInfo(PhConstantInfo &&) noexcept = default;
 PhConstantInfo &PhConstantInfo::operator=(PhConstantInfo &&) noexcept = default;
 
-const std::string &PhConstantInfo::getName() const { return _impl->name; }
+const std::string &PhConstantInfo::name() const { return _impl->name; }
 void PhConstantInfo::setName(std::string name) {
   _impl->name = std::move(name);
 }
 
-const PhVariant &PhConstantInfo::getValue() const { return _impl->value; }
+const PhVariant &PhConstantInfo::value() const { return _impl->value; }
 void PhConstantInfo::setValue(PhVariant value) {
   _impl->value = std::move(value);
 }
 
-PhTypeInfo *PhConstantInfo::getType() const { return _impl->type; }
+PhTypeInfo *PhConstantInfo::type() const { return _impl->type; }
 void PhConstantInfo::setType(PhTypeInfo *type) { _impl->type = type; }

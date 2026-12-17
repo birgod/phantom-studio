@@ -23,7 +23,7 @@ namespace {
 std::optional<Eigen::Matrix4f> inFrame(const PhNode3d &root,
                                        const PhNode3d *node, bool saved) {
   Eigen::Matrix4f m = Eigen::Matrix4f::Identity();
-  for (const PhNode3d *at = node; at; at = at->getParent()) {
+  for (const PhNode3d *at = node; at; at = at->parent()) {
     if (at == &root)
       return m;
     m = (saved ? phZeroTransformOf(*at) : at->transform())
@@ -56,14 +56,14 @@ PhHumanoidMap3d::resolve(PhNode3d &root,
                                                         int parent) {
     const int self = static_cast<int>(nodes.size());
     nodes.push_back(&node);
-    joints.push_back({node.getName(), parent});
+    joints.push_back({node.name(), parent});
     signature = mix(signature, reinterpret_cast<uintptr_t>(&node));
     signature = mix(signature, static_cast<uint64_t>(parent + 1));
-    signature = mix(signature, std::hash<std::string>{}(node.getName()));
-    for (auto *child : node.getChildren())
+    signature = mix(signature, std::hash<std::string>{}(node.name()));
+    for (auto *child : node.children())
       walk(*child, self);
   };
-  for (auto *child : root.getChildren())
+  for (auto *child : root.children())
     walk(*child, -1);
   for (const auto &[bone, node] : overrides) {
     signature = mix(signature, std::hash<std::string>{}(bone));
@@ -85,7 +85,7 @@ PhHumanoidMap3d::resolve(PhNode3d &root,
     if (!path.empty()) {
       node = root.findByPath(path);
       for (size_t i = 0; !node && i < nodes.size(); ++i)
-        if (nodes[i]->getName() == path)
+        if (nodes[i]->name() == path)
           node = nodes[i];
     }
     found[static_cast<size_t>(*bone)] = node;

@@ -210,7 +210,7 @@ void PhProcessNode::onAsyncReset() {
 }
 
 bool PhProcessNode::prepareJob() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const PhVariant triggerValue = ins.size() > 0 ? ins[0]->value() : PhVariant();
   if (!detectTrigger(triggerValue))
     return false;
@@ -312,7 +312,7 @@ void PhProcessNode::publishResult() {
 }
 
 void PhProcessNode::onProcessTick() {
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0)
     outs[0]->setValue(_impl->running);
   if (outs.size() > 1)

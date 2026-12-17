@@ -33,7 +33,7 @@ double secondsSince(Clock::time_point start) {
 // The Wait All nodes some of whose pulses came, and some not.
 std::string waitingIn(const PhGraph &scene) {
   std::string waiting;
-  for (const auto *node : scene.getAllNodesRecursive())
+  for (const auto *node : scene.allNodesRecursive())
     if (const auto *wait = dynamic_cast<const PhWaitAllNode *>(node);
         wait && wait->isWaiting())
       waiting += (waiting.empty() ? "" : "; ") + wait->waitsFor();
@@ -54,14 +54,14 @@ PhGraphRunValues valuesOf(PhGraphInstance &instance) {
   for (const auto &[file, own] : instance.ids())
     files.emplace(own, file);
   PhGraphRunValues values;
-  for (const auto *node : instance.graph().getAllNodesRecursive()) {
-    const auto file = files.find(node->getId());
+  for (const auto *node : instance.graph().allNodesRecursive()) {
+    const auto file = files.find(node->id());
     if (file == files.end())
       continue;
-    for (const auto *output : node->getOutputs())
+    for (const auto *output : node->outputs())
       if (output->isData() && output->value().isValid() &&
           isKept(output->value()))
-        values[file->second][output->getName()] = output->value();
+        values[file->second][output->name()] = output->value();
   }
   return values;
 }
@@ -75,12 +75,12 @@ std::string resumeFrom(PhGraphInstance &instance,
     return "the graph has no such node";
   if (PhStartableNode::startableAround(*from) ||
       PhContainerNode::apartAround(*from))
-    return "\"" + from->getName() +
+    return "\"" + from->name() +
            "\" runs inside a Graph node or a For Each: run from that";
-  const auto inputs = from->getInputs();
+  const auto inputs = from->inputs();
   const auto pulse = std::ranges::find_if(inputs, &PhGraphPort::isExec);
   if (pulse == inputs.end())
-    return "\"" + from->getName() +
+    return "\"" + from->name() +
            "\" has no exec input: it runs as what it is given changes";
   // Not instance.begin: the node's run is recorded as it runs.
   PhGraphRunRecord *record = instance.run().record.get();

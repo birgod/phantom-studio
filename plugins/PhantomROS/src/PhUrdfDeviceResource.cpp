@@ -33,7 +33,7 @@ PhUrdfDeviceResource::PhUrdfDeviceResource() = default;
 
 PhUrdfDeviceResource::~PhUrdfDeviceResource() = default;
 
-const std::string &PhUrdfDeviceResource::getRobot() const { return _robot; }
+const std::string &PhUrdfDeviceResource::robot() const { return _robot; }
 
 void PhUrdfDeviceResource::setRobot(const std::string &path) {
   if (_robot == path)
@@ -43,7 +43,7 @@ void PhUrdfDeviceResource::setRobot(const std::string &path) {
   notifyPropertyChanged("robot");
 }
 
-const std::string &PhUrdfDeviceResource::getVelocityJoints() const {
+const std::string &PhUrdfDeviceResource::velocityJoints() const {
   return _velocityJoints;
 }
 
@@ -102,14 +102,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "robot")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .property("robot", &PhUrdfDeviceResource::getRobot,
+      .property("robot", &PhUrdfDeviceResource::robot,
                 &PhUrdfDeviceResource::setRobot)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "URDF (*.urdf)")
       .meta(PhMeta::Description,
             "The URDF robot whose moving joints become this device's "
             "actuators, named as the joints.")
-      .property("velocityJoints", &PhUrdfDeviceResource::getVelocityJoints,
+      .property("velocityJoints", &PhUrdfDeviceResource::velocityJoints,
                 &PhUrdfDeviceResource::setVelocityJoints)
       .meta(PhMeta::Description,
             "Joints held at a speed rather than a position -- wheels -- "

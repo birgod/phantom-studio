@@ -40,7 +40,7 @@ std::string variantDisplayText(const PhVariant &value, int depth = 0) {
   if (depth > 4)
     return "...";
 
-  switch (value.getValueType()) {
+  switch (value.valueType()) {
   case PhVariant::ValueType::BOOL:
     return value.toBool() ? "True" : "False";
   case PhVariant::ValueType::STRING:
@@ -111,17 +111,17 @@ std::string variantDisplayText(const PhVariant &value, int depth = 0) {
     return stream.str();
   }
 
-  auto *typeInfo = PhTypeRegistry::getType(&value.getTypeInfo());
-  auto *containerInfo = typeInfo ? typeInfo->getContainerInfo() : nullptr;
+  auto *typeInfo = PhTypeRegistry::getType(&value.typeInfo());
+  auto *containerInfo = typeInfo ? typeInfo->containerInfo() : nullptr;
   if (!containerInfo)
     return value.toString();
 
-  auto object = value.getObjectRef();
+  auto object = value.objectRef();
   if (!object)
     return {};
 
-  if (containerInfo->getType() == PhContainerType::Sequential ||
-      containerInfo->getType() == PhContainerType::Set) {
+  if (containerInfo->type() == PhContainerType::Sequential ||
+      containerInfo->type() == PhContainerType::Set) {
     std::ostringstream stream;
     stream << "[";
     const size_t size = containerInfo->getSize(object.get());
@@ -135,7 +135,7 @@ std::string variantDisplayText(const PhVariant &value, int depth = 0) {
     return stream.str();
   }
 
-  if (containerInfo->getType() == PhContainerType::Associative) {
+  if (containerInfo->type() == PhContainerType::Associative) {
     std::ostringstream stream;
     stream << "{";
     bool first = true;
@@ -234,8 +234,7 @@ void PhConsoleModel::refreshLanguages() {
   QStringList languages;
   QVariantList languageInfos;
   auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
-  for (const PhScriptLanguageInfo &info :
-       scripting.getRegisteredLanguageInfos()) {
+  for (const PhScriptLanguageInfo &info : scripting.registeredLanguageInfos()) {
     const QString name = QString::fromStdString(info.name);
     if (name.isEmpty() || languages.contains(name))
       continue;

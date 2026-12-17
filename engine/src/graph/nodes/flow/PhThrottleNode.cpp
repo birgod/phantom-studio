@@ -39,8 +39,8 @@ uint64_t PhThrottleNode::pulseCount() const { return _impl->pulseCount; }
 uint64_t PhThrottleNode::blockedCount() const { return _impl->blockedCount; }
 
 void PhThrottleNode::process() {
-  auto inputs = getInputs();
-  auto outputs = getOutputs();
+  auto inputs = this->inputs();
+  auto outputs = this->outputs();
   if (inputs.empty() || outputs.empty())
     return;
 

@@ -66,7 +66,7 @@ struct GizmoFixture {
     scene.setViewOffset(0.0f, 0.0f);
 
     // World origin maps to the viewport center (500, 500).
-    node = scene.getRootLayer()->createChild("Selected");
+    node = scene.rootLayer()->createChild("Selected");
     node->setPosition({0.0f, 0.0f});
     node->setSize({100.0f, 100.0f});
 
@@ -118,7 +118,7 @@ TEST(PhCanvasControllerLayerComponentTest, TouchpadScrollPansWithoutZooming) {
   scene.setViewZoom(2.0f);
   scene.setViewOffset(10.0f, -5.0f);
   auto controller = std::make_shared<PhCanvasControllerLayerComponent>();
-  scene.getRootLayer()->addComponent(controller);
+  scene.rootLayer()->addComponent(controller);
 
   PhMouseScrollEvent scroll;
   scroll.source = PhMouseScrollEvent::Source::Touchpad;
@@ -126,9 +126,9 @@ TEST(PhCanvasControllerLayerComponentTest, TouchpadScrollPansWithoutZooming) {
   scroll.dy = -8.0f;
 
   EXPECT_TRUE(controller->onEvent(scroll));
-  EXPECT_FLOAT_EQ(scene.getViewZoom(), 2.0f);
-  EXPECT_FLOAT_EQ(scene.getViewOffsetX(), 22.0f);
-  EXPECT_FLOAT_EQ(scene.getViewOffsetY(), -13.0f);
+  EXPECT_FLOAT_EQ(scene.viewZoom(), 2.0f);
+  EXPECT_FLOAT_EQ(scene.viewOffsetX(), 22.0f);
+  EXPECT_FLOAT_EQ(scene.viewOffsetY(), -13.0f);
 }
 
 TEST(PhCanvasControllerLayerComponentTest, PinchZoomUsesIncrementalScale) {
@@ -136,7 +136,7 @@ TEST(PhCanvasControllerLayerComponentTest, PinchZoomUsesIncrementalScale) {
   scene.setViewZoom(2.0f);
   scene.setViewOffset(10.0f, -5.0f);
   auto controller = std::make_shared<PhCanvasControllerLayerComponent>();
-  scene.getRootLayer()->addComponent(controller);
+  scene.rootLayer()->addComponent(controller);
 
   PhMouseScrollEvent pinch;
   pinch.source = PhMouseScrollEvent::Source::Touchpad;
@@ -144,22 +144,22 @@ TEST(PhCanvasControllerLayerComponentTest, PinchZoomUsesIncrementalScale) {
   pinch.dy = std::log(1.25f);
 
   EXPECT_TRUE(controller->onEvent(pinch));
-  EXPECT_NEAR(scene.getViewZoom(), 2.5f, 1e-5f);
-  EXPECT_NEAR(scene.getViewOffsetX(), 12.5f, 1e-5f);
-  EXPECT_NEAR(scene.getViewOffsetY(), -6.25f, 1e-5f);
+  EXPECT_NEAR(scene.viewZoom(), 2.5f, 1e-5f);
+  EXPECT_NEAR(scene.viewOffsetX(), 12.5f, 1e-5f);
+  EXPECT_NEAR(scene.viewOffsetY(), -6.25f, 1e-5f);
 }
 
 TEST(PhCanvasControllerLayerComponentTest, MouseWheelStillZooms) {
   PhSceneComposite scene;
   scene.setViewZoom(1.0f);
   auto controller = std::make_shared<PhCanvasControllerLayerComponent>();
-  scene.getRootLayer()->addComponent(controller);
+  scene.rootLayer()->addComponent(controller);
 
   PhMouseScrollEvent wheel;
   wheel.dy = 120.0f;
 
   EXPECT_TRUE(controller->onEvent(wheel));
-  EXPECT_FLOAT_EQ(scene.getViewZoom(), 1.05f);
+  EXPECT_FLOAT_EQ(scene.viewZoom(), 1.05f);
 }
 
 // The pointer leaves the view for a button drawn over it; what it does there
@@ -169,7 +169,7 @@ TEST(PhCanvasControllerLayerComponentTest, ScrollStillWorksAfterADragReset) {
   scene.setViewZoom(1.0f);
   scene.setViewOffset(0.0f, 0.0f);
   auto controller = std::make_shared<PhCanvasControllerLayerComponent>();
-  scene.getRootLayer()->addComponent(controller);
+  scene.rootLayer()->addComponent(controller);
 
   controller->onEvent(
       PhMouseButtonEvent{.button = PhMouseButtonEvent::Button::Middle,
@@ -178,12 +178,12 @@ TEST(PhCanvasControllerLayerComponentTest, ScrollStillWorksAfterADragReset) {
                          .y = 10.0f});
   controller->resetDrag();
   EXPECT_FALSE(controller->onEvent(PhMouseMoveEvent{90.0f, 10.0f, 0.0f, 0.0f}));
-  EXPECT_FLOAT_EQ(scene.getViewOffsetX(), 0.0f);
+  EXPECT_FLOAT_EQ(scene.viewOffsetX(), 0.0f);
 
   PhMouseScrollEvent wheel;
   wheel.dy = 120.0f;
   EXPECT_TRUE(controller->onEvent(wheel));
-  EXPECT_FLOAT_EQ(scene.getViewZoom(), 1.05f);
+  EXPECT_FLOAT_EQ(scene.viewZoom(), 1.05f);
 }
 
 TEST(PhCanvasControllerLayerComponentTest, PanGestureFollowsTheCursor) {
@@ -191,18 +191,18 @@ TEST(PhCanvasControllerLayerComponentTest, PanGestureFollowsTheCursor) {
   scene.setViewZoom(2.0f);
   scene.setViewOffset(10.0f, -5.0f);
   auto controller = std::make_shared<PhCanvasControllerLayerComponent>();
-  scene.getRootLayer()->addComponent(controller);
+  scene.rootLayer()->addComponent(controller);
 
   controller->beginGesture();
   controller->panBy(30.0f, 12.0f);
-  EXPECT_FLOAT_EQ(scene.getViewZoom(), 2.0f);
-  EXPECT_FLOAT_EQ(scene.getViewOffsetX(), 40.0f);
-  EXPECT_FLOAT_EQ(scene.getViewOffsetY(), 7.0f);
+  EXPECT_FLOAT_EQ(scene.viewZoom(), 2.0f);
+  EXPECT_FLOAT_EQ(scene.viewOffsetX(), 40.0f);
+  EXPECT_FLOAT_EQ(scene.viewOffsetY(), 7.0f);
 
   // Measured from the gesture's start, not accumulated call over call.
   controller->panBy(-4.0f, 0.0f);
-  EXPECT_FLOAT_EQ(scene.getViewOffsetX(), 6.0f);
-  EXPECT_FLOAT_EQ(scene.getViewOffsetY(), -5.0f);
+  EXPECT_FLOAT_EQ(scene.viewOffsetX(), 6.0f);
+  EXPECT_FLOAT_EQ(scene.viewOffsetY(), -5.0f);
 }
 
 TEST(PhCanvasControllerLayerComponentTest, DraggingUpZoomsInAboutTheCentre) {
@@ -210,30 +210,30 @@ TEST(PhCanvasControllerLayerComponentTest, DraggingUpZoomsInAboutTheCentre) {
   scene.setViewZoom(2.0f);
   scene.setViewOffset(10.0f, -5.0f);
   auto controller = std::make_shared<PhCanvasControllerLayerComponent>();
-  scene.getRootLayer()->addComponent(controller);
+  scene.rootLayer()->addComponent(controller);
 
   controller->beginGesture();
   controller->zoomBy(-100.0f);
-  const float zoomedIn = scene.getViewZoom();
+  const float zoomedIn = scene.viewZoom();
   EXPECT_GT(zoomedIn, 2.0f);
   // The offset is measured from the viewport centre, so it scales with the
   // zoom: the world point at the centre stays there.
   const float ratio = zoomedIn / 2.0f;
-  EXPECT_NEAR(scene.getViewOffsetX(), 10.0f * ratio, 1e-4f);
-  EXPECT_NEAR(scene.getViewOffsetY(), -5.0f * ratio, 1e-4f);
+  EXPECT_NEAR(scene.viewOffsetX(), 10.0f * ratio, 1e-4f);
+  EXPECT_NEAR(scene.viewOffsetY(), -5.0f * ratio, 1e-4f);
 
   // Equal drags are equal ratios either way, and going back to the press
   // point restores the view exactly.
   controller->zoomBy(100.0f);
-  EXPECT_NEAR(scene.getViewZoom() * zoomedIn, 4.0f, 1e-4f);
+  EXPECT_NEAR(scene.viewZoom() * zoomedIn, 4.0f, 1e-4f);
   controller->zoomBy(0.0f);
-  EXPECT_FLOAT_EQ(scene.getViewZoom(), 2.0f);
-  EXPECT_FLOAT_EQ(scene.getViewOffsetX(), 10.0f);
-  EXPECT_FLOAT_EQ(scene.getViewOffsetY(), -5.0f);
+  EXPECT_FLOAT_EQ(scene.viewZoom(), 2.0f);
+  EXPECT_FLOAT_EQ(scene.viewOffsetX(), 10.0f);
+  EXPECT_FLOAT_EQ(scene.viewOffsetY(), -5.0f);
 
   // However far the drag goes, the zoom stays inside the wheel's range.
   controller->zoomBy(-100000.0f);
-  EXPECT_FLOAT_EQ(scene.getViewZoom(), 32.0f);
+  EXPECT_FLOAT_EQ(scene.viewZoom(), 32.0f);
 }
 
 TEST(PhTransformGizmoLayerComponentTest, ResizeCursorMatchesUnrotatedHandles) {
@@ -280,7 +280,7 @@ TEST(PhTransformGizmoLayerComponentTest, ResizeCursorTracksParentRotation) {
   auto *parent = parentOwned.get();
   parent->setPosition({0.0f, 0.0f});
   parent->setRotation(90.0f);
-  scene.getRootLayer()->addChild(std::move(parentOwned));
+  scene.rootLayer()->addChild(std::move(parentOwned));
 
   auto nodeOwned = std::make_unique<PhLayer>("Selected");
   auto *node = nodeOwned.get();
@@ -313,13 +313,13 @@ TEST(PhTransformGizmoLayerComponentTest, ABodyDragMovesTheWholeSelection) {
   auto *other = otherOwned.get();
   other->setPosition({200.0f, 0.0f});
   other->setSize({100.0f, 100.0f});
-  fixture.scene.getRootLayer()->addChild(std::move(otherOwned));
+  fixture.scene.rootLayer()->addChild(std::move(otherOwned));
   auto outsideOwned = std::make_unique<PhLayer>("Outside");
   auto *outside = outsideOwned.get();
   outside->setPosition({-200.0f, 0.0f});
   outside->setSize({100.0f, 100.0f});
-  fixture.scene.getRootLayer()->addChild(std::move(outsideOwned));
-  fixture.gizmo->setSelection({fixture.node->getId(), other->getId()});
+  fixture.scene.rootLayer()->addChild(std::move(outsideOwned));
+  fixture.gizmo->setSelection({fixture.node->id(), other->id()});
 
   // A node outside the selection is the editor's to pick, not the gizmo's.
   EXPECT_FALSE(fixture.gizmo->onEvent(
@@ -347,7 +347,7 @@ TEST(PhTransformGizmoLayerComponentTest,
   fixture.scene.setSnapEnabled(false);
   fixture.node->setSize({400.0f, 400.0f});
   // Last: drawn in front.
-  auto *front = fixture.scene.getRootLayer()->createChild("Front");
+  auto *front = fixture.scene.rootLayer()->createChild("Front");
   front->setPosition({100.0f, 0.0f});
   front->setSize({50.0f, 50.0f});
   ASSERT_EQ(fixture.scene.pickLayer({100.0f, 0.0f}), front);
@@ -372,7 +372,7 @@ TEST(PhTransformGizmoLayerComponentTest, AChildOfAMovingNodeIsCarriedOnlyOnce) {
   child->setPosition({10.0f, 0.0f});
   child->setSize({20.0f, 20.0f});
   fixture.node->addChild(std::move(childOwned));
-  fixture.gizmo->setSelection({fixture.node->getId(), child->getId()});
+  fixture.gizmo->setSelection({fixture.node->id(), child->id()});
 
   ASSERT_TRUE(fixture.gizmo->onEvent(
       leftButton(PhMouseButtonEvent::Action::Press, 480.0f, 480.0f)));
@@ -391,10 +391,10 @@ struct PairFixture : GizmoFixture {
 
   PairFixture() {
     scene.setSnapEnabled(false);
-    other = scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Other"));
+    other = scene.rootLayer()->addChild(std::make_unique<PhLayer>("Other"));
     other->setPosition({200.0f, 0.0f});
     other->setSize({100.0f, 100.0f});
-    gizmo->setSelection({node->getId(), other->getId()});
+    gizmo->setSelection({node->id(), other->id()});
   }
 
   // Viewport = world + (500, 500), y flipped. Not released: with no command
@@ -582,15 +582,15 @@ TEST(PhSpriteLayerComponentTest, CropEditsNotifyNode) {
 TEST(PhSpriteLayerComponentTest, CropEdgesStayInsideThePicture) {
   PhSpriteLayerComponent sprite;
   sprite.setCropLeft(-0.5f);
-  EXPECT_FLOAT_EQ(sprite.getCropLeft(), 0.0f);
+  EXPECT_FLOAT_EQ(sprite.cropLeft(), 0.0f);
   sprite.setCropLeft(2.0f);
-  EXPECT_LT(sprite.getCropLeft(), 1.0f);
+  EXPECT_LT(sprite.cropLeft(), 1.0f);
   EXPECT_GT(sprite.sourceRect().width(), 0.0f);
 
   sprite.setCropLeft(0.6f);
   sprite.setCropRight(0.6f);
-  EXPECT_FLOAT_EQ(sprite.getCropLeft(), 0.6f) << "the edge set first stays";
-  EXPECT_LT(sprite.getCropRight(), 0.4f);
+  EXPECT_FLOAT_EQ(sprite.cropLeft(), 0.6f) << "the edge set first stays";
+  EXPECT_LT(sprite.cropRight(), 0.4f);
   EXPECT_GT(sprite.sourceRect().width(), 0.0f);
 
   sprite.setCropTop(0.3f);
@@ -606,12 +606,12 @@ TEST(PhSpriteLayerComponentTest, ACropValueMovesAllEdgesAtOnce) {
   sprite.setCrop({.left = 0.0f, .top = 0.0f, .right = 0.6f, .bottom = 0.0f});
   // A narrow crop moved from one side of the picture to the other.
   sprite.setCrop({.left = 0.6f, .top = 0.0f, .right = 0.0f, .bottom = 0.0f});
-  EXPECT_FLOAT_EQ(sprite.getCropLeft(), 0.6f);
-  EXPECT_FLOAT_EQ(sprite.getCropRight(), 0.0f);
+  EXPECT_FLOAT_EQ(sprite.cropLeft(), 0.6f);
+  EXPECT_FLOAT_EQ(sprite.cropRight(), 0.0f);
 
   sprite.setCrop({.left = 0.7f, .top = -1.0f, .right = 0.7f, .bottom = 2.0f});
-  EXPECT_FLOAT_EQ(sprite.getCropLeft(), 0.7f);
-  EXPECT_FLOAT_EQ(sprite.getCropTop(), 0.0f);
+  EXPECT_FLOAT_EQ(sprite.cropLeft(), 0.7f);
+  EXPECT_FLOAT_EQ(sprite.cropTop(), 0.0f);
   EXPECT_GT(sprite.sourceRect().width(), 0.0f) << "something is always left";
   EXPECT_GT(sprite.sourceRect().height(), 0.0f);
 }
@@ -633,7 +633,7 @@ struct CropFixture {
     scene.setViewportSize(1000, 1000);
     scene.setViewZoom(1.0f);
     scene.setViewOffset(0.0f, 0.0f);
-    node = scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Picture"));
+    node = scene.rootLayer()->addChild(std::make_unique<PhLayer>("Picture"));
     node->setPosition({0.0f, 0.0f});
     node->setSize({100.0f, 100.0f});
     node->addComponent(sprite);
@@ -668,8 +668,8 @@ TEST(PhCropEditLayerComponentTest, AnEdgeTrimsWithoutMovingThePicture) {
   CropFixture f;
   f.drag({450.0f, 500.0f}, {475.0f, 500.0f}); // the left edge, a quarter in
 
-  EXPECT_NEAR(f.sprite->getCropLeft(), 0.25f, 1e-4f);
-  EXPECT_NEAR(f.sprite->getCropRight(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropLeft(), 0.25f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropRight(), 0.0f, 1e-4f);
   EXPECT_NEAR(f.node->size().x(), 75.0f, 1e-3f);
   EXPECT_NEAR(f.node->size().y(), 100.0f, 1e-3f);
   // Its right edge stays at world x 50, so its middle is at 12.5.
@@ -682,9 +682,9 @@ TEST(PhCropEditLayerComponentTest, ACornerMovesBothOfItsEdges) {
   CropFixture f;
   f.drag({450.0f, 450.0f}, {470.0f, 480.0f}); // top-left, in and down
 
-  EXPECT_NEAR(f.sprite->getCropLeft(), 0.2f, 1e-4f);
-  EXPECT_NEAR(f.sprite->getCropTop(), 0.3f, 1e-4f);
-  EXPECT_NEAR(f.sprite->getCropBottom(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropLeft(), 0.2f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropTop(), 0.3f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropBottom(), 0.0f, 1e-4f);
   EXPECT_NEAR(f.node->size().x(), 80.0f, 1e-3f);
   EXPECT_NEAR(f.node->size().y(), 70.0f, 1e-3f);
   EXPECT_NEAR(f.node->position().x(), 10.0f, 1e-3f);
@@ -698,7 +698,7 @@ TEST(PhCropEditLayerComponentTest, AnEdgePullsBackOutToThePicturesEdge) {
   f.sprite->setCropLeft(0.5f); // the layer shows the right half
   f.drag({450.0f, 500.0f}, {0.0f, 500.0f});
 
-  EXPECT_NEAR(f.sprite->getCropLeft(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropLeft(), 0.0f, 1e-4f);
   EXPECT_NEAR(f.node->size().x(), 200.0f, 1e-3f);
   EXPECT_NEAR(f.node->position().x(), -50.0f, 1e-3f);
 }
@@ -710,15 +710,15 @@ TEST(PhCropEditLayerComponentTest, DraggingInsideSlidesThePicture) {
   f.sprite->setCropRight(0.25f);
   f.drag({500.0f, 500.0f}, {520.0f, 500.0f}); // the picture moves right
 
-  EXPECT_NEAR(f.sprite->getCropLeft(), 0.15f, 1e-4f);
-  EXPECT_NEAR(f.sprite->getCropRight(), 0.35f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropLeft(), 0.15f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropRight(), 0.35f, 1e-4f);
   EXPECT_FLOAT_EQ(f.node->size().x(), 100.0f);
   EXPECT_FLOAT_EQ(f.node->position().x(), 0.0f);
 
   // Only as far as the picture still fills the window.
   f.drag({500.0f, 500.0f}, {900.0f, 500.0f});
-  EXPECT_NEAR(f.sprite->getCropLeft(), 0.0f, 1e-4f);
-  EXPECT_NEAR(f.sprite->getCropRight(), 0.5f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropLeft(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropRight(), 0.5f, 1e-4f);
 }
 
 // Mirrored, the left of the layer is the right of the picture: the handle
@@ -728,8 +728,8 @@ TEST(PhCropEditLayerComponentTest, AFlippedLayerTrimsWhatIsUnderTheHandle) {
   f.sprite->setFlipHorizontal(true);
   f.drag({450.0f, 500.0f}, {475.0f, 500.0f});
 
-  EXPECT_NEAR(f.sprite->getCropRight(), 0.25f, 1e-4f);
-  EXPECT_NEAR(f.sprite->getCropLeft(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropRight(), 0.25f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropLeft(), 0.0f, 1e-4f);
   EXPECT_NEAR(f.node->position().x(), 12.5f, 1e-3f);
 }
 
@@ -742,7 +742,7 @@ TEST(PhCropEditLayerComponentTest, APressOffThePictureIsLeftToTheEditor) {
   ASSERT_TRUE(f.press(450.0f, 500.0f));
   f.dragTo(451.0f, 500.0f);
   f.release(451.0f, 500.0f);
-  EXPECT_FLOAT_EQ(f.sprite->getCropLeft(), 0.0f);
+  EXPECT_FLOAT_EQ(f.sprite->cropLeft(), 0.0f);
   EXPECT_FLOAT_EQ(f.node->size().x(), 100.0f);
 
   // A source that cannot be cropped gives the tool nothing to do.
@@ -783,7 +783,7 @@ TEST(PhSceneCompositeArchiveTest, ASpriteStoresItsCropAsOneValue) {
   auto *loaded = dynamic_cast<PhSpriteLayerComponent *>(
       restored->findComponent("SpriteLayerComponent"));
   ASSERT_NE(loaded, nullptr);
-  EXPECT_EQ(loaded->getCrop(), sprite->getCrop());
+  EXPECT_EQ(loaded->crop(), sprite->crop());
 }
 
 // Choosing another face replaces it: one a layout holds stays open, glyphs and
@@ -877,7 +877,7 @@ TEST(PhTextLayerComponentTest, MultilineContentTracksLineSpacing) {
       phLayoutText(*font->face(), "One\nTwo", PhTextAlign::Left, 2.0f);
   EXPECT_GT(node.size().y(), originalHeight);
   EXPECT_NEAR(node.size().y(),
-              layout.height * static_cast<float>(text->getFontSize()), 0.01f);
+              layout.height * static_cast<float>(text->fontSize()), 0.01f);
 }
 
 TEST(PhTextLayerComponentTest, ComponentChangesNotifyOwningNode) {
@@ -885,14 +885,14 @@ TEST(PhTextLayerComponentTest, ComponentChangesNotifyOwningNode) {
   auto text = std::make_shared<PhTextLayerComponent>();
   node.addComponent(text);
 
-  const uint64_t attachedRevision = node.getPropertyRevision();
+  const uint64_t attachedRevision = node.propertyRevision();
   text->setColor({0.5f, 0.5f, 0.5f, 1.0f});
-  EXPECT_GT(node.getPropertyRevision(), attachedRevision);
+  EXPECT_GT(node.propertyRevision(), attachedRevision);
 
   node.removeComponent(text.get());
-  const uint64_t detachedRevision = node.getPropertyRevision();
+  const uint64_t detachedRevision = node.propertyRevision();
   text->setColor({1.0f, 0.5f, 0.5f, 1.0f});
-  EXPECT_EQ(node.getPropertyRevision(), detachedRevision);
+  EXPECT_EQ(node.propertyRevision(), detachedRevision);
 }
 
 TEST(PhLayerTest, AddChildLoadsAndStartsWhenParentIsStarted) {
@@ -936,20 +936,20 @@ TEST(PhLayerTest, ReparentToDifferentRunningSceneRestartsSubtree) {
   auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterLayerComponent>();
   node->addComponent(comp);
-  sceneA.getRootLayer()->addChild(std::move(nodeOwned));
+  sceneA.rootLayer()->addChild(std::move(nodeOwned));
 
   sceneA.start();
   sceneB.start();
   ASSERT_EQ(comp->loadCount, 1);
   ASSERT_EQ(comp->startCount, 1);
 
-  node->moveTo(*sceneB.getRootLayer());
+  node->moveTo(*sceneB.rootLayer());
 
   EXPECT_EQ(comp->stopCount, 1);
   EXPECT_EQ(comp->unloadCount, 1);
   EXPECT_EQ(comp->loadCount, 2);
   EXPECT_EQ(comp->startCount, 2);
-  EXPECT_EQ(node->getScene(), &sceneB);
+  EXPECT_EQ(node->scene(), &sceneB);
   EXPECT_TRUE(node->isLoaded());
   EXPECT_TRUE(node->isStarted());
 }
@@ -960,7 +960,7 @@ TEST(PhSceneCompositeTest, RemoveNodeSafeStopsAndUnloadsRemovedSubtree) {
   auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterLayerComponent>();
   node->addComponent(comp);
-  scene.getRootLayer()->addChild(std::move(nodeOwned));
+  scene.rootLayer()->addChild(std::move(nodeOwned));
 
   scene.start();
   ASSERT_EQ(comp->loadCount, 1);
@@ -980,7 +980,7 @@ TEST(PhSceneCompositeTest, DestructorStopsAndUnloadsRunningScene) {
   auto *node = nodeOwned.get();
   auto comp = std::make_shared<CounterLayerComponent>();
   node->addComponent(comp);
-  scene->getRootLayer()->addChild(std::move(nodeOwned));
+  scene->rootLayer()->addChild(std::move(nodeOwned));
 
   scene->start();
   ASSERT_EQ(comp->loadCount, 1);
@@ -997,14 +997,14 @@ TEST(PhSceneCompositeTest, DestructorStopsAndUnloadsRunningScene) {
 TEST(PhSceneCompositeArchiveTest, LoadSceneDeletesExistingRootChildren) {
   CountingLayer::destroyed = 0;
   PhSceneComposite scene;
-  scene.getRootLayer()->addChild(std::make_unique<CountingLayer>("Old"));
+  scene.rootLayer()->addChild(std::make_unique<CountingLayer>("Old"));
 
   PhSceneComposite emptyScene;
   const PhArchive archive = PhSceneCompositeArchive::saveScene(emptyScene);
   ASSERT_TRUE(PhSceneCompositeArchive::loadScene(scene, archive));
 
   EXPECT_EQ(CountingLayer::destroyed, 1);
-  EXPECT_EQ(scene.getRootLayer()->getChildCount(), 0u);
+  EXPECT_EQ(scene.rootLayer()->childCount(), 0u);
 }
 
 TEST(PhSceneCompositeArchiveTest, MediaPlayerPropertiesPersistTogether) {
@@ -1033,7 +1033,7 @@ TEST(PhSceneCompositeArchiveTest, MediaPlayerPropertiesPersistTogether) {
   const PhArchive &saved = components->elements().front();
 
   ASSERT_NE(saved.find("source"), nullptr);
-  EXPECT_EQ(saved.find("source")->asString(), source->getId());
+  EXPECT_EQ(saved.find("source")->asString(), source->id());
   ASSERT_NE(saved.find("playing"), nullptr);
   EXPECT_TRUE(saved.find("playing")->asBool());
   EXPECT_NE(saved.find("crop"), nullptr);
@@ -1045,17 +1045,17 @@ TEST(PhSceneCompositeArchiveTest, MediaPlayerPropertiesPersistTogether) {
   auto *loaded = dynamic_cast<PhMediaPlayerLayerComponent *>(
       restored->findComponent("MediaPlayerLayerComponent"));
   ASSERT_NE(loaded, nullptr);
-  EXPECT_TRUE(loaded->getLoop());
-  EXPECT_FLOAT_EQ(loaded->getVolume(), 0.35f);
-  EXPECT_TRUE(loaded->getMute());
+  EXPECT_TRUE(loaded->loop());
+  EXPECT_FLOAT_EQ(loaded->volume(), 0.35f);
+  EXPECT_TRUE(loaded->mute());
   EXPECT_TRUE(loaded->isPlaying());
-  EXPECT_FALSE(loaded->getPlayOnStart());
+  EXPECT_FALSE(loaded->playOnStart());
   EXPECT_TRUE(loaded->flipHorizontal());
   EXPECT_TRUE(loaded->flipVertical());
-  EXPECT_FLOAT_EQ(loaded->getCropLeft(), 0.1f);
-  EXPECT_FLOAT_EQ(loaded->getCropTop(), 0.2f);
-  EXPECT_FLOAT_EQ(loaded->getCropRight(), 0.3f);
-  EXPECT_FLOAT_EQ(loaded->getCropBottom(), 0.4f);
+  EXPECT_FLOAT_EQ(loaded->cropLeft(), 0.1f);
+  EXPECT_FLOAT_EQ(loaded->cropTop(), 0.2f);
+  EXPECT_FLOAT_EQ(loaded->cropRight(), 0.3f);
+  EXPECT_FLOAT_EQ(loaded->cropBottom(), 0.4f);
 }
 
 TEST(PhSceneCompositeContentTest, AMediaPlayerReportsLiveBeforeItsFirstFrame) {
@@ -1087,24 +1087,24 @@ TEST(PhSceneCompositeFactoryTest, CreatesNodesAndComponentsByTypeName) {
   PhSceneComposite scene;
   auto *node = scene.createLayer("Sprite Node");
   ASSERT_NE(node, nullptr);
-  EXPECT_EQ(node->getParent(), scene.getRootLayer());
+  EXPECT_EQ(node->parent(), scene.rootLayer());
 
   auto *component = dynamic_cast<PhSpriteLayerComponent *>(
       node->createComponent("SpriteLayerComponent"));
   ASSERT_NE(component, nullptr);
   EXPECT_EQ(node->findComponent("SpriteLayerComponent"), component);
-  EXPECT_EQ(scene.findObjectById(node->getId()), node);
-  EXPECT_EQ(scene.findObjectById(component->getId()), component);
+  EXPECT_EQ(scene.findObjectById(node->id()), node);
+  EXPECT_EQ(scene.findObjectById(component->id()), component);
 
   auto *preset = scene.createLayerWithComponent("SpriteLayerComponent");
   ASSERT_NE(preset, nullptr);
-  EXPECT_EQ(preset->getName(), "Sprite");
+  EXPECT_EQ(preset->name(), "Sprite");
   EXPECT_NE(preset->findComponent("SpriteLayerComponent"), nullptr);
 
   auto *configured = scene.createLayerWithComponentProperties(
       "SpriteLayerComponent", {{"flipHorizontal", true}}, "Configured");
   ASSERT_NE(configured, nullptr);
-  EXPECT_EQ(configured->getName(), "Configured");
+  EXPECT_EQ(configured->name(), "Configured");
   auto *configuredComponent = dynamic_cast<PhSpriteLayerComponent *>(
       configured->findComponent("SpriteLayerComponent"));
   ASSERT_NE(configuredComponent, nullptr);
@@ -1133,7 +1133,7 @@ TEST(PhSceneCompositeFactoryTest, CreatesNodesAndComponentsByTypeName) {
 
 TEST(PhSceneCompositeFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   PhSceneComposite scene;
-  const auto names = scene.getComponentTypeNames();
+  const auto names = scene.componentTypeNames();
   EXPECT_NE(std::find(names.begin(), names.end(), "SpriteLayerComponent"),
             names.end());
   EXPECT_TRUE(std::is_sorted(names.begin(), names.end()));
@@ -1148,7 +1148,7 @@ TEST(PhSceneCompositeFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   EXPECT_FALSE(properties->empty());
 
   EXPECT_TRUE(scene.describeComponentType("__missing_component__").empty());
-  EXPECT_FALSE(scene.getComponentTypeCatalog().empty());
+  EXPECT_FALSE(scene.componentTypeCatalog().empty());
 
   auto *sceneType = PhTypeRegistry::getTypeByName("SceneComposite");
   ASSERT_NE(sceneType, nullptr);
@@ -1171,8 +1171,7 @@ struct PickFixture {
   PhLayer *back = nullptr;
 
   PickFixture() {
-    canvas =
-        scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+    canvas = scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
     canvas->setSize({1000.0f, 1000.0f});
     canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
     back = addLayer("Back");

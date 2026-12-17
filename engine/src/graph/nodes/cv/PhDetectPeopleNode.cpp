@@ -61,7 +61,7 @@ PhDetectPeopleNode::PhDetectPeopleNode() : _impl(std::make_unique<Impl>()) {
 
 PhDetectPeopleNode::~PhDetectPeopleNode() = default;
 
-PhRef<PhModelResource> PhDetectPeopleNode::getModel() const {
+PhRef<PhModelResource> PhDetectPeopleNode::model() const {
   return _impl->model;
 }
 void PhDetectPeopleNode::setModel(PhRef<PhModelResource> model) {
@@ -70,7 +70,7 @@ void PhDetectPeopleNode::setModel(PhRef<PhModelResource> model) {
   _impl->model = std::move(model);
   notifyPropertyChanged("model");
 }
-float PhDetectPeopleNode::getThreshold() const { return _impl->threshold; }
+float PhDetectPeopleNode::threshold() const { return _impl->threshold; }
 void PhDetectPeopleNode::setThreshold(float score) {
   score = std::clamp(score, 0.0f, 1.0f);
   if (_impl->threshold == score)
@@ -78,7 +78,7 @@ void PhDetectPeopleNode::setThreshold(float score) {
   _impl->threshold = score;
   notifyPropertyChanged("threshold");
 }
-int PhDetectPeopleNode::getMaxPeople() const { return _impl->maxPeople; }
+int PhDetectPeopleNode::maxPeople() const { return _impl->maxPeople; }
 void PhDetectPeopleNode::setMaxPeople(int count) {
   count = std::max(0, count);
   if (_impl->maxPeople == count)
@@ -91,7 +91,7 @@ bool PhDetectPeopleNode::prepareJob() {
   auto picture = findInput("image")->value().getAs<PhImage>();
   if (!picture)
     return false;
-  const uint64_t revision = getPropertyRevision();
+  const uint64_t revision = propertyRevision();
   if (picture.get() == _impl->lastPicture && revision == _impl->lastRevision)
     return false;
   _impl->lastPicture = picture.get();
@@ -111,7 +111,7 @@ void PhDetectPeopleNode::runJob() {
   _impl->error.clear();
   const std::string path =
       _impl->jobModel ? _impl->jobModel->path() : std::string();
-  const uint64_t version = _impl->jobModel ? _impl->jobModel->getVersion() : 0;
+  const uint64_t version = _impl->jobModel ? _impl->jobModel->version() : 0;
   if (path != _impl->loadedPath || version != _impl->loadedVersion) {
     _impl->loadedPath = path;
     _impl->loadedVersion = version;
@@ -213,20 +213,20 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Detect People"))
-      .property("model", &PhDetectPeopleNode::getModel,
+      .property("model", &PhDetectPeopleNode::model,
                 &PhDetectPeopleNode::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The person detector (.onnx): YOLOX as mmdeploy exports it -- "
             "the one the Body Tracker uses (rtmlib's yolox_tiny / yolox_m "
             "HumanArt).")
-      .property("threshold", &PhDetectPeopleNode::getThreshold,
+      .property("threshold", &PhDetectPeopleNode::threshold,
                 &PhDetectPeopleNode::setThreshold)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description, "Less sure than this is not a person.")
-      .property("maxPeople", &PhDetectPeopleNode::getMaxPeople,
+      .property("maxPeople", &PhDetectPeopleNode::maxPeople,
                 &PhDetectPeopleNode::setMaxPeople)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,

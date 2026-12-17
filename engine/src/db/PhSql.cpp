@@ -95,7 +95,7 @@ public:
 };
 
 PhProviderServer *providers() {
-  return PhEngine::getInstance().findSubsystem<PhProviderServer>();
+  return PhEngine::instance().findSubsystem<PhProviderServer>();
 }
 
 std::vector<PhProviderServer::Lease<PhSqlProvider>> sqlProviders() {

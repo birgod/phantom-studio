@@ -161,7 +161,7 @@ void PhRenderTextureResource::setWidth(int width) {
   markDirty();
 }
 
-int PhRenderTextureResource::getWidth() const {
+int PhRenderTextureResource::width() const {
   return _impl->requestedSettings().width;
 }
 
@@ -175,7 +175,7 @@ void PhRenderTextureResource::setHeight(int height) {
   markDirty();
 }
 
-int PhRenderTextureResource::getHeight() const {
+int PhRenderTextureResource::height() const {
   return _impl->requestedSettings().height;
 }
 
@@ -201,7 +201,7 @@ void PhRenderTextureResource::setFormat(PhRenderTextureFormat format) {
   markDirty();
 }
 
-PhRenderTextureFormat PhRenderTextureResource::getFormat() const {
+PhRenderTextureFormat PhRenderTextureResource::format() const {
   return _impl->requestedSettings().format;
 }
 
@@ -210,7 +210,7 @@ void PhRenderTextureResource::setClearColor(const PhColor &color) {
   _impl->requested.clearColor = color;
 }
 
-PhColor PhRenderTextureResource::getClearColor() const {
+PhColor PhRenderTextureResource::clearColor() const {
   return _impl->requestedSettings().clearColor;
 }
 
@@ -224,7 +224,7 @@ void PhRenderTextureResource::setMipmaps(bool enabled) {
   markDirty();
 }
 
-bool PhRenderTextureResource::getMipmaps() const {
+bool PhRenderTextureResource::mipmaps() const {
   return _impl->requestedSettings().mipmaps;
 }
 
@@ -233,24 +233,24 @@ void PhRenderTextureResource::setSampleCount(PhGpuSampleCount count) {
   _impl->requested.sampleCount = count;
 }
 
-PhGpuSampleCount PhRenderTextureResource::getSampleCount() const {
+PhGpuSampleCount PhRenderTextureResource::sampleCount() const {
   return _impl->msaaSceneTarget ? _impl->msaaSceneTarget->sampleCount()
                                 : PhGpuSampleCount::Count1;
 }
 
-PhGpuTexture *PhRenderTextureResource::getMsaaSceneTarget() const {
+PhGpuTexture *PhRenderTextureResource::msaaSceneTarget() const {
   return _impl->msaaSceneTarget.get();
 }
 
-PhGpuTexture *PhRenderTextureResource::getMsaaDepthTarget() const {
+PhGpuTexture *PhRenderTextureResource::msaaDepthTarget() const {
   return _impl->msaaDepthTarget.get();
 }
 
-PhGpuTexture *PhRenderTextureResource::getColorTarget() const {
-  return getGpuTexture();
+PhGpuTexture *PhRenderTextureResource::colorTarget() const {
+  return gpuTexture();
 }
 
-PhGpuTexture *PhRenderTextureResource::getDepthTarget() const {
+PhGpuTexture *PhRenderTextureResource::depthTarget() const {
   if (!_impl->depthTarget) {
     _impl->sceneTargetsWanted = true;
     const_cast<PhRenderTextureResource *>(this)->prepareGpuResources();
@@ -258,7 +258,7 @@ PhGpuTexture *PhRenderTextureResource::getDepthTarget() const {
   return _impl->depthTarget.get();
 }
 
-PhGpuTexture *PhRenderTextureResource::getSceneTarget() const {
+PhGpuTexture *PhRenderTextureResource::sceneTarget() const {
   if (!_impl->sceneTarget) {
     _impl->sceneTargetsWanted = true;
     const_cast<PhRenderTextureResource *>(this)->prepareGpuResources();
@@ -266,7 +266,7 @@ PhGpuTexture *PhRenderTextureResource::getSceneTarget() const {
   return _impl->sceneTarget.get();
 }
 
-PhColor PhRenderTextureResource::getSceneClearColor() const {
+PhColor PhRenderTextureResource::sceneClearColor() const {
   return toSceneClear(_impl->applied.clearColor);
 }
 
@@ -283,8 +283,8 @@ PhPostProcessChain &PhRenderTextureResource::postProcessChain() {
 }
 
 bool PhRenderTextureResource::postProcess(PhGpuCommandBuffer &cb) {
-  PhGpuTexture *scene = getSceneTarget();
-  PhGpuTexture *color = getColorTarget();
+  PhGpuTexture *scene = sceneTarget();
+  PhGpuTexture *color = colorTarget();
   if (!scene || !color)
     return false;
   _impl->postProcess.setFormat(color->format());
@@ -296,7 +296,7 @@ bool PhRenderTextureResource::postProcess(PhGpuCommandBuffer &cb) {
 void PhRenderTextureResource::generateMipmaps(PhGpuCommandBuffer &cb) {
   // The built target's, not the setting: a setting changed this frame has
   // not been applied yet.
-  if (PhGpuTexture *color = getColorTarget(); color && color->isValid())
+  if (PhGpuTexture *color = colorTarget(); color && color->isValid())
     cb.generateMipmaps(*color);
 }
 
@@ -327,11 +327,11 @@ void PhRenderTextureResource::buildTargets() {
   if (width <= 0 || height <= 0)
     return;
 
-  // isGpuReady() first: getGpuTexture() on a texture that is not ready would
+  // isGpuReady() first: gpuTexture() on a texture that is not ready would
   // come back to prepareGpuResources().
   const PhGpuTextureFormat colorFormat = toGpuFormat(settings.format);
   const uint32_t mipLevels = mipLevelsFor(width, height, settings.mipmaps);
-  const PhGpuTexture *current = isGpuReady() ? getGpuTexture() : nullptr;
+  const PhGpuTexture *current = isGpuReady() ? gpuTexture() : nullptr;
   if ((!matchesSize(current, width, height) ||
        current->format() != colorFormat || current->mipLevels() != mipLevels) &&
       !createColorTarget(width, height, colorFormat, mipLevels))
@@ -340,17 +340,17 @@ void PhRenderTextureResource::buildTargets() {
   if (!_impl->sceneTargetsWanted)
     return;
 
-  const PhColor sceneClear = getSceneClearColor();
+  const PhColor sceneClear = sceneClearColor();
   const bool sceneMatches =
       matchesSize(_impl->sceneTarget.get(), width, height) &&
       _impl->sceneTarget->clearColor() == sceneClear;
   const bool depthMatches =
       matchesSize(_impl->depthTarget.get(), width, height);
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
-  PhGpuDevice &device = *gs->getDevice();
+  PhGpuDevice &device = *gs->device();
 
   // Multisampled, the scene pass draws into a pair of its own and only its
   // colour is resolved into the scene target -- a depth buffer cannot be
@@ -423,8 +423,8 @@ void PhRenderTextureResource::buildTargets() {
 }
 
 std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return nullptr;
 
   std::shared_ptr<PhImage> image;
@@ -438,7 +438,7 @@ std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
     // and waits.
     std::lock_guard lock(PhGpuServer::renderMutex());
     const_cast<PhRenderTextureResource *>(this)->syncTargets();
-    PhGpuTexture *color = getColorTarget();
+    PhGpuTexture *color = colorTarget();
     if (!color || !color->isValid())
       return nullptr;
 
@@ -451,7 +451,7 @@ std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
     if (format != PhGpuTextureFormat::RGBA8)
       raw.resize(pixels * phTexelBytes(format));
 
-    auto commandBuffer = gs->getDevice()->acquireCommandBuffer();
+    auto commandBuffer = gs->device()->acquireCommandBuffer();
     if (!commandBuffer || !commandBuffer->isValid())
       return nullptr;
     if (!color->download(*commandBuffer,
@@ -507,15 +507,15 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhTextureResource>()
-      .property("width", &PhRenderTextureResource::getWidth,
+      .property("width", &PhRenderTextureResource::width,
                 &PhRenderTextureResource::setWidth)
-      .property("height", &PhRenderTextureResource::getHeight,
+      .property("height", &PhRenderTextureResource::height,
                 &PhRenderTextureResource::setHeight)
-      .property("format", &PhRenderTextureResource::getFormat,
+      .property("format", &PhRenderTextureResource::format,
                 &PhRenderTextureResource::setFormat)
-      .property("clearColor", &PhRenderTextureResource::getClearColor,
+      .property("clearColor", &PhRenderTextureResource::clearColor,
                 &PhRenderTextureResource::setClearColor)
-      .property("mipmaps", &PhRenderTextureResource::getMipmaps,
+      .property("mipmaps", &PhRenderTextureResource::mipmaps,
                 &PhRenderTextureResource::setMipmaps)
       .meta(PhMeta::Description,
             "Keeps smaller copies of every frame, for a surface that shows "

@@ -53,25 +53,25 @@ public:
   PhProjectorCalibratorResource();
   ~PhProjectorCalibratorResource() override;
 
-  std::vector<PhProcedureStep> getSteps() const override;
+  std::vector<PhProcedureStep> steps() const override;
 
-  PhRef<PhCalibrationBoardResource> getPrintedBoard() const;
+  PhRef<PhCalibrationBoardResource> printedBoard() const;
   void setPrintedBoard(PhRef<PhCalibrationBoardResource> board);
-  PhRef<PhCalibrationBoardResource> getProjectedBoard() const;
+  PhRef<PhCalibrationBoardResource> projectedBoard() const;
   void setProjectedBoard(PhRef<PhCalibrationBoardResource> board);
-  PhRef<PhStructuredLightResource> getStructuredLight() const;
+  PhRef<PhStructuredLightResource> structuredLight() const;
   void setStructuredLight(PhRef<PhStructuredLightResource> scanner);
   // The fewest corners of each board a view has to show.
-  int getMinCorners() const;
+  int minCorners() const;
   void setMinCorners(int corners);
 
-  std::vector<PhProjectorView> getViews() const;
+  std::vector<PhProjectorView> views() const;
   void setViews(const std::vector<PhProjectorView> &views);
-  int getViewCount() const;
+  int viewCount() const;
 
   // Works out how the projector's lens bends too, radially (k1 and k2), which
   // its light and the picture rendered for it then draw.
-  bool getSolveDistortion() const;
+  bool solveDistortion() const;
   void setSolveDistortion(bool solve);
 
   bool capture();
@@ -83,32 +83,32 @@ public:
   // Drops the view the last solution fitted worst, and solves again.
   void removeWorstView();
   // Each view's error as last solved, in pixels; -1 for one not used.
-  std::vector<double> getViewErrors() const;
+  std::vector<double> viewErrors() const;
 
   // For Solve From Scan. Metres between the camera's lens and the projector's.
-  float getBaseline() const;
+  float baseline() const;
   void setBaseline(float metres);
   // The projector's throw ratio, its throw distance over its picture's width.
   // Zero solves it.
-  float getThrowRatio() const;
+  float throwRatio() const;
   void setThrowRatio(float ratio);
   // The projector's lens shift, as a share of half its picture. Across is
   // taken as given; up and down too unless solveShift.
-  PhVector2f getLensShift() const;
+  PhVector2f lensShift() const;
   void setLensShift(const PhVector2f &shift);
-  bool getSolveShift() const;
+  bool solveShift() const;
   void setSolveShift(bool solve);
   // Solves from the Structured Light asset's last scan alone.
   bool solveFromScan();
 
   bool hasSolution() const;
-  PhCameraIntrinsics getIntrinsics() const;
+  PhCameraIntrinsics intrinsics() const;
   // Where the projector is: optical frame of the camera -> its own.
-  PhMatrix4f getOpticalFromCamera() const;
+  PhMatrix4f opticalFromCamera() const;
   // The camera's lens, for a picture of this size.
   PhCameraIntrinsics getCameraIntrinsics(int width, int height) const;
-  double getRms() const;
-  std::string getSolution() const;
+  double rms() const;
+  std::string solution() const;
 
 protected:
   std::vector<PhCalibrationBoard> boardsToFind() const override;

@@ -10,7 +10,7 @@ PhMaterial3dResource::PhMaterial3dResource()
     : _impl(std::make_unique<Impl>()) {}
 PhMaterial3dResource::~PhMaterial3dResource() = default;
 
-int PhMaterial3dResource::getRenderOrder() const { return _impl->renderOrder; }
+int PhMaterial3dResource::renderOrder() const { return _impl->renderOrder; }
 
 void PhMaterial3dResource::setRenderOrder(int order) {
   if (_impl->renderOrder == order)
@@ -23,7 +23,7 @@ PH_REGISTRATION {
   PhType<PhMaterial3dResource>("Material3dResource")
       .module("Resource")
       .base_class<PhResource>()
-      .property("renderOrder", &PhMaterial3dResource::getRenderOrder,
+      .property("renderOrder", &PhMaterial3dResource::renderOrder,
                 &PhMaterial3dResource::setRenderOrder)
       .meta(PhMeta::Description,
             "Where it draws among the transparent surfaces, which no depth "

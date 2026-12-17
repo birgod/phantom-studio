@@ -19,7 +19,7 @@ PhEdgeBlendLayerComponent::PhEdgeBlendLayerComponent()
     : _impl(std::make_unique<Impl>()) {}
 PhEdgeBlendLayerComponent::~PhEdgeBlendLayerComponent() = default;
 
-const PhEdgeBlend &PhEdgeBlendLayerComponent::getBlend() const {
+const PhEdgeBlend &PhEdgeBlendLayerComponent::blend() const {
   return _impl->material.blend;
 }
 
@@ -35,8 +35,8 @@ float clampWidth(float v) { return std::clamp(v, 0.0f, 1.0f); }
 float clampGamma(float v) { return std::max(v, 0.01f); }
 } // namespace
 
-#define PH_EDGE_BLEND_ACCESSORS(Name, member, clamp)                           \
-  float PhEdgeBlendLayerComponent::get##Name() const {                         \
+#define PH_EDGE_BLEND_ACCESSORS(name, Name, member, clamp)                     \
+  float PhEdgeBlendLayerComponent::name() const {                              \
     return _impl->material.blend.member;                                       \
   }                                                                            \
   void PhEdgeBlendLayerComponent::set##Name(float value) {                     \
@@ -44,17 +44,17 @@ float clampGamma(float v) { return std::max(v, 0.01f); }
     if (_impl->material.blend.member == value)                                 \
       return;                                                                  \
     _impl->material.blend.member = value;                                      \
-    notifyPropertyChanged(#Name);                                              \
+    notifyPropertyChanged(#name);                                              \
   }
 
-PH_EDGE_BLEND_ACCESSORS(WidthLeft, widthL, clampWidth)
-PH_EDGE_BLEND_ACCESSORS(WidthRight, widthR, clampWidth)
-PH_EDGE_BLEND_ACCESSORS(WidthTop, widthT, clampWidth)
-PH_EDGE_BLEND_ACCESSORS(WidthBottom, widthB, clampWidth)
-PH_EDGE_BLEND_ACCESSORS(GammaLeft, gammaL, clampGamma)
-PH_EDGE_BLEND_ACCESSORS(GammaRight, gammaR, clampGamma)
-PH_EDGE_BLEND_ACCESSORS(GammaTop, gammaT, clampGamma)
-PH_EDGE_BLEND_ACCESSORS(GammaBottom, gammaB, clampGamma)
+PH_EDGE_BLEND_ACCESSORS(widthLeft, WidthLeft, widthL, clampWidth)
+PH_EDGE_BLEND_ACCESSORS(widthRight, WidthRight, widthR, clampWidth)
+PH_EDGE_BLEND_ACCESSORS(widthTop, WidthTop, widthT, clampWidth)
+PH_EDGE_BLEND_ACCESSORS(widthBottom, WidthBottom, widthB, clampWidth)
+PH_EDGE_BLEND_ACCESSORS(gammaLeft, GammaLeft, gammaL, clampGamma)
+PH_EDGE_BLEND_ACCESSORS(gammaRight, GammaRight, gammaR, clampGamma)
+PH_EDGE_BLEND_ACCESSORS(gammaTop, GammaTop, gammaT, clampGamma)
+PH_EDGE_BLEND_ACCESSORS(gammaBottom, GammaBottom, gammaB, clampGamma)
 
 #undef PH_EDGE_BLEND_ACCESSORS
 
@@ -81,49 +81,49 @@ PH_REGISTRATION {
       // 0..1 range, and a blend band is set by eye against the overlap on the
       // wall rather than by typing a number. The gammas below stay plain
       // fields -- they have no natural maximum to slide between.
-      .property("widthLeft", &PhEdgeBlendLayerComponent::getWidthLeft,
+      .property("widthLeft", &PhEdgeBlendLayerComponent::widthLeft,
                 &PhEdgeBlendLayerComponent::setWidthLeft)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("widthRight", &PhEdgeBlendLayerComponent::getWidthRight,
+      .property("widthRight", &PhEdgeBlendLayerComponent::widthRight,
                 &PhEdgeBlendLayerComponent::setWidthRight)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("widthTop", &PhEdgeBlendLayerComponent::getWidthTop,
+      .property("widthTop", &PhEdgeBlendLayerComponent::widthTop,
                 &PhEdgeBlendLayerComponent::setWidthTop)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("widthBottom", &PhEdgeBlendLayerComponent::getWidthBottom,
+      .property("widthBottom", &PhEdgeBlendLayerComponent::widthBottom,
                 &PhEdgeBlendLayerComponent::setWidthBottom)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .property("gammaLeft", &PhEdgeBlendLayerComponent::getGammaLeft,
+      .property("gammaLeft", &PhEdgeBlendLayerComponent::gammaLeft,
                 &PhEdgeBlendLayerComponent::setGammaLeft)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
-      .property("gammaRight", &PhEdgeBlendLayerComponent::getGammaRight,
+      .property("gammaRight", &PhEdgeBlendLayerComponent::gammaRight,
                 &PhEdgeBlendLayerComponent::setGammaRight)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
-      .property("gammaTop", &PhEdgeBlendLayerComponent::getGammaTop,
+      .property("gammaTop", &PhEdgeBlendLayerComponent::gammaTop,
                 &PhEdgeBlendLayerComponent::setGammaTop)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
-      .property("gammaBottom", &PhEdgeBlendLayerComponent::getGammaBottom,
+      .property("gammaBottom", &PhEdgeBlendLayerComponent::gammaBottom,
                 &PhEdgeBlendLayerComponent::setGammaBottom)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Min, 0)
       // The stored value. Edited through the flat rows above; a value object
       // has no editor of its own, so showing it would be an empty row.
-      .property("blend", &PhEdgeBlendLayerComponent::getBlend,
+      .property("blend", &PhEdgeBlendLayerComponent::blend,
                 &PhEdgeBlendLayerComponent::setBlend)
       .meta(PhMeta::EditorVisible, false);
 }

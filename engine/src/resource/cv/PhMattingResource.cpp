@@ -36,7 +36,7 @@ struct PhMattingResource::Impl {
   std::atomic<float> rate{0.0f};
 
   void report(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   void start() {
@@ -73,7 +73,7 @@ void PhMattingResource::Impl::run(std::stop_token stop) {
     PhMattingSettings frameSettings;
     {
       std::lock_guard lock(mutex);
-      from = playback.getSource().get();
+      from = playback.source().get();
       if (from) {
         // Acquire first, then compare (PhMediaPlayback::acquire).
         frame = playback.acquire();
@@ -207,14 +207,14 @@ PhMattingResource::openSession(const PhModelResource *model,
   return session;
 }
 
-PhRef<PhResource> PhMattingResource::getSource() const {
+PhRef<PhResource> PhMattingResource::source() const {
   std::lock_guard lock(_impl->mutex);
-  return _impl->playback.getSource();
+  return _impl->playback.source();
 }
 void PhMattingResource::setSource(PhRef<PhResource> source) {
   // Its own picture would hold itself enabled, and is not a picture of anyone.
   if (source.get() == this) {
-    PH_LOG_WARN("Matting: '{}' cannot cut out its own picture", getName());
+    PH_LOG_WARN("Matting: '{}' cannot cut out its own picture", name());
     return;
   }
   bool changed;
@@ -226,7 +226,7 @@ void PhMattingResource::setSource(PhRef<PhResource> source) {
     notifyPropertyChanged("source");
 }
 
-std::string PhMattingResource::getSensor() const {
+std::string PhMattingResource::sensor() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->playback.sensor();
 }
@@ -247,7 +247,7 @@ std::string PhMattingResource::sourceChoices() const {
   // Every source but this one (setSource refuses it).
   std::string choices;
   const std::string all = PhMediaPlayback::sourceChoices();
-  const std::string own = getId() + '\t';
+  const std::string own = id() + '\t';
   size_t start = 0;
   while (start < all.size()) {
     size_t end = all.find('\n', start);
@@ -265,7 +265,7 @@ std::string PhMattingResource::sensorChoices() const {
   return _impl->playback.sensorChoices();
 }
 
-PhRef<PhModelResource> PhMattingResource::getModel() const {
+PhRef<PhModelResource> PhMattingResource::model() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->model;
 }
@@ -294,18 +294,18 @@ void PhMattingResource::setModel(PhRef<PhModelResource> model) {
     }                                                                          \
     notifyPropertyChanged(name);                                               \
   }
-PH_MATTING_SETTING(int, getResolution, setResolution, resolution, "resolution",
+PH_MATTING_SETTING(int, resolution, setResolution, resolution, "resolution",
                    value = std::max(0, value))
-PH_MATTING_SETTING(PhMattingValues, getValues, setValues, values, "values", )
-PH_MATTING_SETTING(float, getClipBlack, setClipBlack, clipBlack, "clipBlack",
+PH_MATTING_SETTING(PhMattingValues, values, setValues, values, "values", )
+PH_MATTING_SETTING(float, clipBlack, setClipBlack, clipBlack, "clipBlack",
                    value = std::clamp(value, 0.0f, 1.0f))
-PH_MATTING_SETTING(float, getClipWhite, setClipWhite, clipWhite, "clipWhite",
+PH_MATTING_SETTING(float, clipWhite, setClipWhite, clipWhite, "clipWhite",
                    value = std::clamp(value, 0.0f, 1.0f))
-PH_MATTING_SETTING(bool, getDecontaminate, setDecontaminate, decontaminate,
+PH_MATTING_SETTING(bool, decontaminate, setDecontaminate, decontaminate,
                    "decontaminate", )
 #undef PH_MATTING_SETTING
 
-float PhMattingResource::getRate() const { return _impl->rate; }
+float PhMattingResource::rate() const { return _impl->rate; }
 
 void PhMattingResource::onEnable() {
   {
@@ -337,7 +337,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("sensorChoices", &PhMattingResource::sensorChoices)
       .meta(PhMeta::ReadOnly, true)
-      .property("source", &PhMattingResource::getSource,
+      .property("source", &PhMattingResource::source,
                 &PhMattingResource::setSource)
       .meta(PhMeta::NoClaim, true)
       .meta("options_method", "sourceChoices")
@@ -348,14 +348,14 @@ PH_REGISTRATION {
       .readonly_property("hasDeviceSource", &PhMattingResource::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
       .property(
-          "sensor", [](const PhMattingResource &r) { return r.getSensor(); },
+          "sensor", [](const PhMattingResource &r) { return r.sensor(); },
           [](PhMattingResource &r, const std::string &v) { r.setSensor(v); })
       .meta("options_method", "sensorChoices")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "
             "picture.")
-      .property("model", &PhMattingResource::getModel,
+      .property("model", &PhMattingResource::model,
                 &PhMattingResource::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
@@ -363,38 +363,38 @@ PH_REGISTRATION {
             "(rvm_mobilenetv3_fp32.onnx; for live video), MODNet, BiRefNet "
             "(the finest edges, seconds a frame on a CPU), or MediaPipe's "
             "selfie segmenter.")
-      .property("resolution", &PhMattingResource::getResolution,
+      .property("resolution", &PhMattingResource::resolution,
                 &PhMattingResource::setResolution)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "The shorter side of the picture the model looks at, in pixels: "
             "more is finer and slower. 0 is the model's own (Robust Video "
             "Matting 288, others 512); a model of a fixed size takes that.")
-      .property("values", &PhMattingResource::getValues,
+      .property("values", &PhMattingResource::values,
                 &PhMattingResource::setValues)
       .meta(PhMeta::Description,
             "How the model wants the picture's values. Auto reads it off the "
             "model; set it for a model it reads wrong.")
-      .property("clipBlack", &PhMattingResource::getClipBlack,
+      .property("clipBlack", &PhMattingResource::clipBlack,
                 &PhMattingResource::setClipBlack)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "Alpha below this is none: clears a faint haze over the "
             "background.")
-      .property("clipWhite", &PhMattingResource::getClipWhite,
+      .property("clipWhite", &PhMattingResource::clipWhite,
                 &PhMattingResource::setClipWhite)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "Alpha above this is whole: fills a person the model was unsure "
             "of.")
-      .property("decontaminate", &PhMattingResource::getDecontaminate,
+      .property("decontaminate", &PhMattingResource::decontaminate,
                 &PhMattingResource::setDecontaminate)
       .meta(PhMeta::Description,
             "Take the background's colour out of the edges (hair, motion "
             "blur). Robust Video Matting gives the colour itself.")
-      .readonly_property("rate", &PhMattingResource::getRate)
+      .readonly_property("rate", &PhMattingResource::rate)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Frames matted per second.");
 }

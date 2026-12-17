@@ -94,10 +94,10 @@ void PhSpoutOutputTarget::present(PhOutputCompositor &compositor,
                                   const std::vector<PhOutputFeed> &layers) {
   if (!_impl->open)
     return;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   const auto w = static_cast<uint32_t>(_impl->width);
   const auto h = static_cast<uint32_t>(_impl->height);

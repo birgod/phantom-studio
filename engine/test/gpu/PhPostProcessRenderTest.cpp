@@ -34,11 +34,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -64,7 +64,7 @@ struct FlatSceneFixture {
     material->setBaseColor(color);
 
     auto *planeNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Plane"));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(plane));
     planeNode->addComponent(std::move(meshComp));
@@ -73,7 +73,7 @@ struct FlatSceneFixture {
     planeNode->addComponent(std::move(renderer));
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 6.0f, 0.01f});
@@ -238,8 +238,7 @@ TEST_F(PhPostProcessRender, FxaaSoftensASilhouetteEdge) {
     material->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
     keepAlive.push_back(material);
 
-    auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Quad"));
+    auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Quad"));
     node->transform().setRotation(PhQuaternionf(PhVector3f::UnitY(), 0.6f));
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(quad));
@@ -249,7 +248,7 @@ TEST_F(PhPostProcessRender, FxaaSoftensASilhouetteEdge) {
     node->addComponent(std::move(renderer));
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 5.0f, 0.01f});
@@ -310,7 +309,7 @@ TEST_F(PhPostProcessRender, ToneMappingDoesNotTouchOverlays) {
       return false;
 
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto camera = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(camera);
     cameraNode->transform().setPosition({0.0f, 2.0f, 4.0f});

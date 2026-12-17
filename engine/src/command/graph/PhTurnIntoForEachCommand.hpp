@@ -17,5 +17,5 @@ protected:
 public:
   explicit PhTurnIntoForEachCommand(PhGraphNode *group)
       : PhSwapGraphNodeCommand(group) {}
-  std::string getName() const override { return "Turn Into For Each"; }
+  std::string name() const override { return "Turn Into For Each"; }
 };

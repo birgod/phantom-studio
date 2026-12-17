@@ -27,8 +27,8 @@ public:
   const std::vector<Joint> &joints() const { return _joints; }
   void setJoints(std::vector<Joint> joints);
 
-  size_t getJointCount() const { return _joints.size(); }
-  std::vector<std::string> getJointPaths() const;
+  size_t jointCount() const { return _joints.size(); }
+  std::vector<std::string> jointPaths() const;
 
 private:
   std::vector<Joint> _joints;

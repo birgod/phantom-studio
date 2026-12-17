@@ -404,8 +404,8 @@ PhRSLidarResource::openLidar(const PhLidarConfig &common,
     config = _impl->config;
   }
   static_cast<PhLidarConfig &>(config) = common;
-  config.minDistance = getMinDistance();
-  config.maxDistance = getMaxDistance();
+  config.minDistance = minDistance();
+  config.maxDistance = maxDistance();
   return Session::start(config, sensors, _impl->minIntensity, why);
 }
 
@@ -414,7 +414,7 @@ void PhRSLidarResource::configured(const char *property) {
   notifyPropertyChanged(property);
 }
 
-const std::string &PhRSLidarResource::getModel() const {
+const std::string &PhRSLidarResource::model() const {
   return _impl->config.model;
 }
 
@@ -437,7 +437,7 @@ std::string PhRSLidarResource::modelChoices() const {
   return list;
 }
 
-const std::string &PhRSLidarResource::getHostAddress() const {
+const std::string &PhRSLidarResource::hostAddress() const {
   return _impl->config.hostAddress;
 }
 
@@ -447,7 +447,7 @@ void PhRSLidarResource::setHostAddress(const std::string &address) {
     configured("hostAddress");
 }
 
-const std::string &PhRSLidarResource::getGroupAddress() const {
+const std::string &PhRSLidarResource::groupAddress() const {
   return _impl->config.groupAddress;
 }
 
@@ -457,7 +457,7 @@ void PhRSLidarResource::setGroupAddress(const std::string &address) {
     configured("groupAddress");
 }
 
-int PhRSLidarResource::getMsopPort() const {
+int PhRSLidarResource::msopPort() const {
   return _impl->get(&Config::msopPort);
 }
 
@@ -466,7 +466,7 @@ void PhRSLidarResource::setMsopPort(int port) {
     configured("msopPort");
 }
 
-int PhRSLidarResource::getDifopPort() const {
+int PhRSLidarResource::difopPort() const {
   return _impl->get(&Config::difopPort);
 }
 
@@ -475,9 +475,7 @@ void PhRSLidarResource::setDifopPort(int port) {
     configured("difopPort");
 }
 
-int PhRSLidarResource::getImuPort() const {
-  return _impl->get(&Config::imuPort);
-}
+int PhRSLidarResource::imuPort() const { return _impl->get(&Config::imuPort); }
 
 void PhRSLidarResource::setImuPort(int port) {
   // The IMU sensor exists while there is a port to hear it on.
@@ -488,7 +486,7 @@ void PhRSLidarResource::setImuPort(int port) {
   }
 }
 
-int PhRSLidarResource::getMinIntensity() const {
+int PhRSLidarResource::minIntensity() const {
   return _impl->minIntensity.load();
 }
 
@@ -498,7 +496,7 @@ void PhRSLidarResource::setMinIntensity(int intensity) {
     notifyPropertyChanged("minIntensity");
 }
 
-bool PhRSLidarResource::getUseLidarClock() const {
+bool PhRSLidarResource::useLidarClock() const {
   return _impl->get(&Config::useLidarClock);
 }
 
@@ -518,7 +516,7 @@ PH_REGISTRATION {
       .method("modelChoices", &PhRSLidarResource::modelChoices)
       .meta(PhMeta::ReadOnly, true)
       .property(
-          "model", [](const PhRSLidarResource &r) { return r.getModel(); },
+          "model", [](const PhRSLidarResource &r) { return r.model(); },
           [](PhRSLidarResource &r, const std::string &v) { r.setModel(v); })
       .meta("options_method", "modelChoices")
       .meta(PhMeta::Description,
@@ -526,7 +524,7 @@ PH_REGISTRATION {
             "are laid out differently.")
       .property(
           "hostAddress",
-          [](const PhRSLidarResource &r) { return r.getHostAddress(); },
+          [](const PhRSLidarResource &r) { return r.hostAddress(); },
           [](PhRSLidarResource &r, const std::string &v) {
             r.setHostAddress(v);
           })
@@ -537,7 +535,7 @@ PH_REGISTRATION {
             "interface.")
       .property(
           "groupAddress",
-          [](const PhRSLidarResource &r) { return r.getGroupAddress(); },
+          [](const PhRSLidarResource &r) { return r.groupAddress(); },
           [](PhRSLidarResource &r, const std::string &v) {
             r.setGroupAddress(v);
           })
@@ -546,33 +544,33 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The multicast group the scanner sends to, if it does. 0.0.0.0 "
             "for none.")
-      .property("msopPort", &PhRSLidarResource::getMsopPort,
+      .property("msopPort", &PhRSLidarResource::msopPort,
                 &PhRSLidarResource::setMsopPort)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 65535.0)
       .meta(PhMeta::Description,
             "The port the scanner sends its points (MSOP) to.")
-      .property("difopPort", &PhRSLidarResource::getDifopPort,
+      .property("difopPort", &PhRSLidarResource::difopPort,
                 &PhRSLidarResource::setDifopPort)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 65535.0)
       .meta(PhMeta::Description,
             "The port the scanner sends its calibration and state (DIFOP) "
             "to. Points wait for it.")
-      .property("imuPort", &PhRSLidarResource::getImuPort,
+      .property("imuPort", &PhRSLidarResource::imuPort,
                 &PhRSLidarResource::setImuPort)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 65535.0)
       .meta(PhMeta::Description,
             "The port the scanner sends its IMU to (6688 on an Airy). 0: no "
             "IMU sensor.")
-      .property("minIntensity", &PhRSLidarResource::getMinIntensity,
+      .property("minIntensity", &PhRSLidarResource::minIntensity,
                 &PhRSLidarResource::setMinIntensity)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 255.0)
       .meta(PhMeta::Description,
             "Returns weaker than this are dropped (0-255). 0 keeps them all.")
-      .property("useLidarClock", &PhRSLidarResource::getUseLidarClock,
+      .property("useLidarClock", &PhRSLidarResource::useLidarClock,
                 &PhRSLidarResource::setUseLidarClock)
       .meta(PhMeta::Description,
             "Stamp samples with the scanner's clock (synchronised by PTP or "

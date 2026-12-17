@@ -47,7 +47,7 @@ public:
   PhEngine(PhEngine &&) = delete;
   PhEngine &operator=(PhEngine &&) = delete;
 
-  static PhEngine &getInstance();
+  static PhEngine &instance();
 
   // The machine's display and GPU are used when there are any: without, it
   // comes up all the same (config.display, config.gpu) and says so. True when
@@ -55,9 +55,9 @@ public:
   bool
   initialize(const PhEngineConfig &config = PhEngineConfig::fromEnvironment());
   void finalize();
-  PhEngineState getState() const;
+  PhEngineState state() const;
   // What initialize() was given.
-  const PhEngineConfig &getConfig() const;
+  const PhEngineConfig &config() const;
 
   // One step of the thread that called initialize(): what was posted, input,
   // resource reloads, scenes without a thread of their own, outputs. For a
@@ -84,7 +84,7 @@ public:
   // How long a loop may wait for wake() before the next update() is due all
   // the same: 1 ms while something must be polled (a scene without a thread of
   // its own, a gamepad), 100 ms otherwise.
-  std::chrono::milliseconds getUpdateInterval() const;
+  std::chrono::milliseconds updateInterval() const;
 
   // Runs `task` on the thread that calls update(), at the start of the next
   // one: for work a worker thread finishes that must happen where assets and
@@ -131,7 +131,7 @@ public:
   void removeSubsystemsOf(const std::string &pluginId);
 
   // By reflected type name, for scripts and remote callers.
-  std::vector<std::string> getSubsystemTypeNames() const;
+  std::vector<std::string> subsystemTypeNames() const;
   PhVariant getSubsystem(const std::string &typeName) const;
 
   // --- Project --------------------------------------------------------------
@@ -152,15 +152,15 @@ public:
   // when none is open; throws as openProject does.
   bool closeProject(PhUnsavedChanges unsaved = PhUnsavedChanges::Discard);
   // Null while none is open.
-  PhProject *getProject() const;
-  // A new project in `folder` from a template (getProjectTemplates; empty for
+  PhProject *project() const;
+  // A new project in `folder` from a template (projectTemplates; empty for
   // none), not opened. Its root; throws with the reason when it could not be
   // made (PhProject::create).
   std::string createProject(const std::string &folder, const std::string &name,
                             const std::string &templateId);
-  std::vector<PhProjectTemplate> getProjectTemplates() const;
+  std::vector<PhProjectTemplate> projectTemplates() const;
   // Latest first, as the front ends remember them (PhRecentProjects).
-  std::vector<PhRecentProject> getRecentProjects() const;
+  std::vector<PhRecentProject> recentProjects() const;
   // Whether closing the project now would lose anything: an open scene or an
   // asset holding what its file does not.
   bool hasUnsavedChanges() const;

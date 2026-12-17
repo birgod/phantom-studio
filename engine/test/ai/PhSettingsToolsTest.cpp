@@ -68,9 +68,9 @@ namespace {
 class PhSettingsToolsTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    PhEngine::getInstance().registerSubsystem(
+    PhEngine::instance().registerSubsystem(
         std::make_unique<PhSettingsServer>());
-    _server = PhEngine::getInstance().findSubsystem<PhSettingsServer>();
+    _server = PhEngine::instance().findSubsystem<PhSettingsServer>();
     ASSERT_NE(_server, nullptr);
     _server->initialize();
     _catalog.installReflectionTools();

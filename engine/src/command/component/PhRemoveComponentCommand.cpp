@@ -7,7 +7,7 @@
 PhRemoveComponentCommand::PhRemoveComponentCommand(PhSceneNode *node,
                                                    size_t componentIndex)
     : _nodeRef(node), _index(componentIndex) {
-  if (node && componentIndex < node->getComponentCount())
+  if (node && componentIndex < node->componentCount())
     _component = node->nodeComponentShared(componentIndex);
 }
 

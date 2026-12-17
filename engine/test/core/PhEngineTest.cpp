@@ -18,16 +18,16 @@
 class PhEngineTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    if (!PhEngine::getInstance().initialize())
+    if (!PhEngine::instance().initialize())
       FAIL() << "Failed to initialize PhEngine";
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 };
 
 // What a worker posts runs on the thread that updates, at the next update,
 // in the order it was posted -- and not before.
 TEST_F(PhEngineTest, PostedTasksRunAtTheNextUpdate) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   const std::thread::id updater = std::this_thread::get_id();
   std::vector<int> ran;
   std::thread::id ranOn;
@@ -52,7 +52,7 @@ TEST_F(PhEngineTest, PostedTasksRunAtTheNextUpdate) {
 
 // A task that throws is logged and does not keep the rest from running.
 TEST_F(PhEngineTest, ThrowingTaskDoesNotStopTheOthers) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   bool after = false;
   engine.post([] { throw std::runtime_error("posted failure"); });
   engine.post([&] { after = true; });
@@ -62,7 +62,7 @@ TEST_F(PhEngineTest, ThrowingTaskDoesNotStopTheOthers) {
 
 // A task posted from a task waits for the update after.
 TEST_F(PhEngineTest, TaskPostedDuringUpdateWaitsForTheNext) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   int count = 0;
   engine.post([&] {
     ++count;
@@ -78,7 +78,7 @@ TEST_F(PhEngineTest, TaskPostedDuringUpdateWaitsForTheNext) {
 // it sleeps runs at once, not at the end of its longest sleep (100 ms). With a
 // window it sleeps in SDL, and is woken through SDL's queue instead.
 TEST_F(PhEngineTest, RunWakesForWhatIsPosted) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   using Clock = std::chrono::steady_clock;
   std::unique_ptr<PhWindow> window;
   std::vector<double> plain, windowed;
@@ -119,11 +119,11 @@ TEST_F(PhEngineTest, RunWakesForWhatIsPosted) {
       engine.quit();
     });
   });
-  ASSERT_EQ(engine.getState(), PhEngineState::Running);
+  ASSERT_EQ(engine.state(), PhEngineState::Running);
   engine.run();
   worker.join();
   // Quitting is not undone by run() returning; finalize() ends it.
-  EXPECT_EQ(engine.getState(), PhEngineState::Quitting);
+  EXPECT_EQ(engine.state(), PhEngineState::Quitting);
   EXPECT_FALSE(engine.initialize());
 
   // Unwoken, each would wait out the rest of a sleep: about 70 ms.
@@ -159,11 +159,11 @@ private:
 // The engine's own are there once it is up, and getSubsystem() and
 // findSubsystem() are two ways to the same one.
 TEST_F(PhEngineTest, TheEnginesOwnSubsystemsAreThere) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   EXPECT_EQ(&engine.getSubsystem<PhSceneServer>(),
             engine.findSubsystem<PhSceneServer>());
   EXPECT_EQ(engine.findSubsystem<PhProbeSubsystem<0>>(), nullptr);
-  const auto names = engine.getSubsystemTypeNames();
+  const auto names = engine.subsystemTypeNames();
   EXPECT_NE(std::ranges::find(names, "SceneServer"), names.end());
   EXPECT_TRUE(engine.getSubsystem("SceneServer").isValid());
 }
@@ -171,7 +171,7 @@ TEST_F(PhEngineTest, TheEnginesOwnSubsystemsAreThere) {
 // A plugin's subsystem comes up as it is registered, and goes -- finalized,
 // then destroyed, the last registered first -- when the plugin does.
 TEST_F(PhEngineTest, APluginsSubsystemsComeAndGoWithIt) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   g_events.clear();
   {
     PhProvided::Scope scope("ProbePlugin");
@@ -207,7 +207,7 @@ TEST_F(PhEngineTest, APluginsSubsystemsComeAndGoWithIt) {
 
 // One that does not come up is not kept.
 TEST_F(PhEngineTest, ASubsystemThatFailsToInitializeIsNotKept) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   PhProvided::Scope scope("ProbePlugin");
   EXPECT_FALSE(engine.registerSubsystem(
       std::make_unique<PhProbeSubsystem<3>>(/*succeeds=*/false)));
@@ -217,7 +217,7 @@ TEST_F(PhEngineTest, ASubsystemThatFailsToInitializeIsNotKept) {
 // A running engine's subsystem is never swapped out from under whoever holds
 // it: a second of the same type is refused, plugin or not.
 TEST_F(PhEngineTest, ARunningEnginesSubsystemIsNotReplaced) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *scenes = engine.findSubsystem<PhSceneServer>();
   {
     PhProvided::Scope scope("ProbePlugin");

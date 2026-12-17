@@ -57,17 +57,17 @@ PhRigidBodyComponent2d::~PhRigidBodyComponent2d() = default;
     authored(name);                                                            \
   }
 
-PH_BODY_SETTING(PhBody2dMotion, getMotion, setMotion, motion, "motion")
-PH_BODY_SETTING(float, getGravityScale, setGravityScale, gravityScale,
+PH_BODY_SETTING(PhBody2dMotion, motion, setMotion, motion, "motion")
+PH_BODY_SETTING(float, gravityScale, setGravityScale, gravityScale,
                 "gravityScale")
-PH_BODY_SETTING(bool, getFixedRotation, setFixedRotation, fixedRotation,
+PH_BODY_SETTING(bool, fixedRotation, setFixedRotation, fixedRotation,
                 "fixedRotation")
-PH_BODY_SETTING(bool, getBullet, setBullet, bullet, "bullet")
-PH_BODY_SETTING(bool, getSleepEnabled, setSleepEnabled, sleepEnabled,
+PH_BODY_SETTING(bool, bullet, setBullet, bullet, "bullet")
+PH_BODY_SETTING(bool, sleepEnabled, setSleepEnabled, sleepEnabled,
                 "sleepEnabled")
 #undef PH_BODY_SETTING
 
-float PhRigidBodyComponent2d::getMass() const { return _impl->mass; }
+float PhRigidBodyComponent2d::mass() const { return _impl->mass; }
 void PhRigidBodyComponent2d::setMass(float mass) {
   mass = std::max(mass, 0.0f);
   if (_impl->mass == mass)
@@ -76,7 +76,7 @@ void PhRigidBodyComponent2d::setMass(float mass) {
   authored("mass");
 }
 
-float PhRigidBodyComponent2d::getLinearDamping() const {
+float PhRigidBodyComponent2d::linearDamping() const {
   return _impl->linearDamping;
 }
 void PhRigidBodyComponent2d::setLinearDamping(float damping) {
@@ -87,7 +87,7 @@ void PhRigidBodyComponent2d::setLinearDamping(float damping) {
   authored("linearDamping");
 }
 
-float PhRigidBodyComponent2d::getAngularDamping() const {
+float PhRigidBodyComponent2d::angularDamping() const {
   return _impl->angularDamping;
 }
 void PhRigidBodyComponent2d::setAngularDamping(float damping) {
@@ -98,7 +98,7 @@ void PhRigidBodyComponent2d::setAngularDamping(float damping) {
   authored("angularDamping");
 }
 
-PhVector2f PhRigidBodyComponent2d::getLinearVelocity() const {
+PhVector2f PhRigidBodyComponent2d::linearVelocity() const {
   return _impl->linearVelocity;
 }
 
@@ -111,7 +111,7 @@ void PhRigidBodyComponent2d::setLinearVelocity(const PhVector2f &velocity) {
   notifyPropertyChanged("linearVelocity");
 }
 
-float PhRigidBodyComponent2d::getAngularVelocity() const {
+float PhRigidBodyComponent2d::angularVelocity() const {
   return _impl->angularVelocity;
 }
 
@@ -145,7 +145,7 @@ void PhRigidBodyComponent2d::applyAngularImpulse(float impulse) {
   _impl->push(PhPhysics2dPush::Kind::AngularImpulse, {0.0f, 0.0f}, impulse);
 }
 
-int PhRigidBodyComponent2d::getContactCount() const { return _impl->contacts; }
+int PhRigidBodyComponent2d::contactCount() const { return _impl->contacts; }
 bool PhRigidBodyComponent2d::isAwake() const { return _impl->awake; }
 
 void PhRigidBodyComponent2d::setLive(bool live) {
@@ -204,7 +204,7 @@ PH_REGISTRATION {
       .property(
           "motion",
           [](const PhRigidBodyComponent2d &c) {
-            return static_cast<int>(c.getMotion());
+            return static_cast<int>(c.motion());
           },
           [](PhRigidBodyComponent2d &c, int v) {
             c.setMotion(static_cast<PhBody2dMotion>(v));
@@ -213,38 +213,37 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Dynamic: the physics moves it. Kinematic: moving the node moves "
             "it, and it pushes what it meets. Static: it does not move")
-      .property("mass", &PhRigidBodyComponent2d::getMass,
+      .property("mass", &PhRigidBodyComponent2d::mass,
                 &PhRigidBodyComponent2d::setMass)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Above zero, the mass whatever the colliders' densities make it")
-      .property("gravityScale", &PhRigidBodyComponent2d::getGravityScale,
+      .property("gravityScale", &PhRigidBodyComponent2d::gravityScale,
                 &PhRigidBodyComponent2d::setGravityScale)
-      .property("linearDamping", &PhRigidBodyComponent2d::getLinearDamping,
+      .property("linearDamping", &PhRigidBodyComponent2d::linearDamping,
                 &PhRigidBodyComponent2d::setLinearDamping)
       .meta(PhMeta::Min, 0.0)
-      .property("angularDamping", &PhRigidBodyComponent2d::getAngularDamping,
+      .property("angularDamping", &PhRigidBodyComponent2d::angularDamping,
                 &PhRigidBodyComponent2d::setAngularDamping)
       .meta(PhMeta::Min, 0.0)
-      .property("fixedRotation", &PhRigidBodyComponent2d::getFixedRotation,
+      .property("fixedRotation", &PhRigidBodyComponent2d::fixedRotation,
                 &PhRigidBodyComponent2d::setFixedRotation)
       .meta(PhMeta::Description, "Never turns")
-      .property("bullet", &PhRigidBodyComponent2d::getBullet,
+      .property("bullet", &PhRigidBodyComponent2d::bullet,
                 &PhRigidBodyComponent2d::setBullet)
       .meta(PhMeta::Description,
             "Fast: does not pass through other moving bodies either")
-      .property("sleepEnabled", &PhRigidBodyComponent2d::getSleepEnabled,
+      .property("sleepEnabled", &PhRigidBodyComponent2d::sleepEnabled,
                 &PhRigidBodyComponent2d::setSleepEnabled)
-      .property("linearVelocity", &PhRigidBodyComponent2d::getLinearVelocity,
+      .property("linearVelocity", &PhRigidBodyComponent2d::linearVelocity,
                 &PhRigidBodyComponent2d::setLinearVelocity)
       .meta(PhMeta::Description,
             "World units per second: where it starts, and while playing how "
             "fast it goes")
-      .property("angularVelocity", &PhRigidBodyComponent2d::getAngularVelocity,
+      .property("angularVelocity", &PhRigidBodyComponent2d::angularVelocity,
                 &PhRigidBodyComponent2d::setAngularVelocity)
       .meta(PhMeta::Description, "Degrees per second, counter-clockwise")
-      .readonly_property("contactCount",
-                         &PhRigidBodyComponent2d::getContactCount)
+      .readonly_property("contactCount", &PhRigidBodyComponent2d::contactCount)
       .meta(PhMeta::Transient, true)
       .readonly_property("awake", &PhRigidBodyComponent2d::isAwake)
       .meta(PhMeta::Transient, true)

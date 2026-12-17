@@ -225,7 +225,7 @@ PhSignal<PhProviderRemovedEvent> &PhProviderServer::removed() {
   return _impl->removed;
 }
 
-std::vector<std::string> PhProviderServer::getKinds() const {
+std::vector<std::string> PhProviderServer::kinds() const {
   const std::shared_lock lock(_impl->mutex);
   std::vector<std::string> kinds;
   for (const auto &[kind, list] : _impl->kinds)
@@ -276,7 +276,7 @@ PH_REGISTRATION {
                  "The providers there are -- physics and ML backends, AI "
                  "providers, ways of finding faces or flow -- by kind, in the "
                  "order they came. Most come with plugins.")
-      .method("getKinds", &PhProviderServer::getKinds)
+      .method("kinds", &PhProviderServer::kinds)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "The kinds there are providers of: physics, physics2d, kinematics, "

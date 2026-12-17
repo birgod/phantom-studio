@@ -12,7 +12,7 @@
 namespace {
 
 PhInputServer *inputServer() {
-  return PhEngine::getInstance().findSubsystem<PhInputServer>();
+  return PhEngine::instance().findSubsystem<PhInputServer>();
 }
 
 PhVariant vec2(float x, float y) {
@@ -23,7 +23,7 @@ PhVariant vec2(float x, float y) {
 std::string globalDeviceList() {
   std::string list;
   if (auto *server = inputServer())
-    for (const auto &name : server->getGlobalInputDevices()) {
+    for (const auto &name : server->globalInputDevices()) {
       if (!list.empty())
         list += '\n';
       list += name;
@@ -85,9 +85,7 @@ void PhKeyboardNode::setDevice(const std::string &device) {
   notifyPropertyChanged("device");
 }
 
-std::string PhKeyboardNode::getDeviceListStr() const {
-  return globalDeviceList();
-}
+std::string PhKeyboardNode::deviceListStr() const { return globalDeviceList(); }
 
 void PhKeyboardNode::onStart() {
   PhGraphNode::onStart();
@@ -137,7 +135,7 @@ void PhKeyboardNode::process() {
 
   const bool down = impl.key == PhKey::None ? !impl.held.empty()
                                             : impl.held.contains(impl.key);
-  auto outs = getOutputs();
+  auto outs = outputs();
   outs[0]->setValue(PhVariant(down));
   outs[1]->setValue(PhVariant(impl.lastKey));
   // Fired here rather than where the key arrived: the pins belong to the
@@ -203,7 +201,7 @@ void PhMouseNode::setDevice(const std::string &device) {
   notifyPropertyChanged("device");
 }
 
-std::string PhMouseNode::getDeviceListStr() const { return globalDeviceList(); }
+std::string PhMouseNode::deviceListStr() const { return globalDeviceList(); }
 
 void PhMouseNode::onStart() {
   PhGraphNode::onStart();
@@ -269,7 +267,7 @@ void PhMouseNode::process() {
     }
   }
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   outs[0]->setValue(vec2(impl.x, impl.y));
   outs[1]->setValue(vec2(dx, dy));
   outs[2]->setValue(vec2(wheelX, wheelY));
@@ -311,7 +309,7 @@ void PhGamepadNode::process() {
   const PhGamepadFrame &frame = _impl->frame ? *_impl->frame : rest;
   using A = PhGamepadAxis;
   using B = PhGamepadButton;
-  auto outs = getOutputs();
+  auto outs = outputs();
   outs[0]->setValue(vec2(frame.axis(A::LeftX), frame.axis(A::LeftY)));
   outs[1]->setValue(vec2(frame.axis(A::RightX), frame.axis(A::RightY)));
   outs[2]->setValue(static_cast<double>(frame.axis(A::LeftTrigger)));
@@ -374,7 +372,7 @@ void PhGamepadButtonNode::process() {
     }
   }
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   outs[0]->setValue(PhVariant(impl.down));
   outs[1]->setValue(static_cast<double>(impl.value));
   if (pressed)
@@ -390,7 +388,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Input")
       .type_meta(PhMeta::LiveOnly, true)
-      .method("getDeviceListStr", &PhKeyboardNode::getDeviceListStr)
+      .method("deviceListStr", &PhKeyboardNode::deviceListStr)
       .property("key", &PhKeyboardNode::key, &PhKeyboardNode::setKey)
       .meta(PhMeta::Description,
             "The key it listens to, by where it is on the keyboard. None is "
@@ -405,7 +403,7 @@ PH_REGISTRATION {
       .property(
           "device", [](const PhKeyboardNode &n) { return n.device(); },
           [](PhKeyboardNode &n, const std::string &v) { n.setDevice(v); })
-      .meta("options_method", "getDeviceListStr")
+      .meta("options_method", "deviceListStr")
       .meta(PhMeta::Description,
             "System scope only: the keyboard, by name. Empty is any.");
 
@@ -415,7 +413,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Input")
       .type_meta(PhMeta::LiveOnly, true)
-      .method("getDeviceListStr", &PhMouseNode::getDeviceListStr)
+      .method("deviceListStr", &PhMouseNode::deviceListStr)
       .property("button", &PhMouseNode::button, &PhMouseNode::setButton)
       .property("scope", &PhMouseNode::scope, &PhMouseNode::setScope)
       .meta(PhMeta::Description,
@@ -426,7 +424,7 @@ PH_REGISTRATION {
       .property(
           "device", [](const PhMouseNode &n) { return n.device(); },
           [](PhMouseNode &n, const std::string &v) { n.setDevice(v); })
-      .meta("options_method", "getDeviceListStr")
+      .meta("options_method", "deviceListStr")
       .meta(PhMeta::Description,
             "System scope only: the pointing device, by name. Empty is any.");
 

@@ -46,17 +46,17 @@ public:
   PhRobotComponent3d(const PhRobotComponent3d &) = delete;
   PhRobotComponent3d &operator=(const PhRobotComponent3d &) = delete;
 
-  PhRef<PhSensorSourceResource> getDevice() const;
+  PhRef<PhSensorSourceResource> device() const;
   void setDevice(PhRef<PhSensorSourceResource> device);
 
   // Changed while the scene runs, it takes effect at once, the joints back at
   // their zeros first.
-  PhRobotMode getMode() const;
+  PhRobotMode mode() const;
   void setMode(PhRobotMode mode);
 
   // The joints found when the scene started and whether the device has an
   // actuator for each, "joint\tstate" per line: what is connected, or why not.
-  PhDiagnostic getStatus() const;
+  PhDiagnostic status() const;
 
 protected:
   void onStart() override;

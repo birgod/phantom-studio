@@ -77,9 +77,9 @@ public:
 
   // World frame (parent chain * local TRS), excluding this node's size/pivot.
   // This is the coordinate frame children attach to.
-  PhMatrix4f getWorldMatrix() const;
+  PhMatrix4f worldMatrix() const;
   // Full matrix for drawing this node's quad: world frame * size * -pivot.
-  PhMatrix4f getRenderMatrix() const;
+  PhMatrix4f renderMatrix() const;
   // Local-space rect (size/pivot), in this node's own frame: origin at
   // -pivot*size, extent = size.
   PhRectf localBounds() const;

@@ -18,7 +18,7 @@ static_assert(sizeof(PhPointCloudResource::GpuPoint) == 20);
 // Repacked once into the vertex layout: a cloud decoded from a file comes in
 // its own. A packed one (every live sensor) goes up as its own bytes.
 PhByteArray packForGpu(const PhPointCloud &cloud) {
-  const uint32_t count = cloud.getPointCount();
+  const uint32_t count = cloud.pointCount();
   PhByteArray packed(static_cast<size_t>(count) *
                      sizeof(PhPointCloudResource::GpuPoint));
   auto *dst = reinterpret_cast<PhPointCloudResource::GpuPoint *>(packed.data());
@@ -92,8 +92,7 @@ void PhPointCloudResource::setPointCloud(PhPointCloud pointCloud) {
   notifyPropertyChanged("pointCount");
 }
 
-std::shared_ptr<const PhPointCloud>
-PhPointCloudResource::getPointCloud() const {
+std::shared_ptr<const PhPointCloud> PhPointCloudResource::pointCloud() const {
   std::lock_guard lock(_impl->gpuMutex);
   return _impl->pointCloud;
 }
@@ -103,8 +102,8 @@ PhPointCloudResource::Draw PhPointCloudResource::takeDraw() const {
   std::lock_guard lock(_impl->gpuMutex);
   Draw draw;
   draw.buffer = _impl->pointBuffer;
-  draw.count = _impl->pointCloud->getPointCount();
-  draw.bounds = _impl->pointCloud->getBounds();
+  draw.count = _impl->pointCloud->pointCount();
+  draw.bounds = _impl->pointCloud->bounds();
   if (!draw.buffer)
     draw.count = 0;
   return draw;
@@ -121,7 +120,7 @@ void PhPointCloudResource::setSourcePath(const std::string &path) {
   notifyPropertyChanged("sourcePath");
 }
 
-const std::string &PhPointCloudResource::getSourcePath() const {
+const std::string &PhPointCloudResource::sourcePath() const {
   return _impl->sourcePath;
 }
 
@@ -134,15 +133,15 @@ bool PhPointCloudResource::loadSource(const std::string &path) {
 }
 
 bool PhPointCloudResource::saveSource(const std::string &path) const {
-  return PhWritePointCloud(path, *getPointCloud());
+  return PhWritePointCloud(path, *pointCloud());
 }
 
-uint32_t PhPointCloudResource::getPointCount() const {
-  return getPointCloud()->getPointCount();
+uint32_t PhPointCloudResource::pointCount() const {
+  return pointCloud()->pointCount();
 }
 
-PhAABB PhPointCloudResource::getLocalBounds() const {
-  return getPointCloud()->getBounds();
+PhAABB PhPointCloudResource::localBounds() const {
+  return pointCloud()->bounds();
 }
 
 void PhPointCloudResource::setDynamic(bool dynamic) {
@@ -160,15 +159,15 @@ void PhPointCloudResource::prepareGpuResources() {
   std::lock_guard lock(_impl->gpuMutex);
   if (_impl->gpuReady)
     return;
-  const uint32_t count = _impl->pointCloud->getPointCount();
+  const uint32_t count = _impl->pointCloud->pointCount();
   if (count == 0)
     return;
   const PhByteArray &upload = _impl->gpuPointData
                                   ? *_impl->gpuPointData
-                                  : _impl->pointCloud->getPointData();
+                                  : _impl->pointCloud->pointData();
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return;
 
   const auto needed = static_cast<uint32_t>(upload.size());
@@ -185,7 +184,7 @@ void PhPointCloudResource::prepareGpuResources() {
     return;
   }
 
-  auto buffer = gs->getDevice()->newBuffer();
+  auto buffer = gs->device()->newBuffer();
   buffer->setType(PhGpuBufferType::Vertex);
   buffer->setUsage(_impl->dynamic ? PhGpuBufferUsage::Dynamic
                                   : PhGpuBufferUsage::Static);
@@ -204,7 +203,7 @@ void PhPointCloudResource::prepareGpuResources() {
   incrementVersion();
 }
 
-PhGpuBuffer *PhPointCloudResource::getPointBuffer() const {
+PhGpuBuffer *PhPointCloudResource::pointBuffer() const {
   const_cast<PhPointCloudResource *>(this)->prepareGpuResources();
   std::lock_guard lock(_impl->gpuMutex);
   return _impl->pointBuffer.get();
@@ -237,7 +236,7 @@ void PhPointCloudResource::onEdited() {
 }
 
 void PhPointCloudResource::onEnable() {
-  if (isDirty() && getPointCount() > 0)
+  if (isDirty() && pointCount() > 0)
     prepareGpuResources();
 }
 
@@ -249,7 +248,7 @@ void PhPointCloudResource::onDisable() {}
 
 size_t PhPointCloudResource::contentBytes() const {
   std::lock_guard lock(_impl->gpuMutex);
-  size_t bytes = _impl->pointCloud->getPointData().size();
+  size_t bytes = _impl->pointCloud->pointData().size();
   if (_impl->gpuPointData)
     bytes += _impl->gpuPointData->size();
   return bytes;
@@ -279,13 +278,13 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Extensions, "pcd ply")
       .type_meta(PhMeta::ShownBy,
                  std::string("PointCloudRendererComponent3d pointCloud"))
-      .property("sourcePath", &PhPointCloudResource::getSourcePath,
+      .property("sourcePath", &PhPointCloudResource::sourcePath,
                 &PhPointCloudResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Point Clouds (*.pcd *.ply)")
       .property("dynamic", &PhPointCloudResource::isDynamic,
                 &PhPointCloudResource::setDynamic)
-      .readonly_property("pointCount", &PhPointCloudResource::getPointCount)
+      .readonly_property("pointCount", &PhPointCloudResource::pointCount)
       .readonly_property("isGpuReady", &PhPointCloudResource::isGpuReady)
       .method("prepareGpuResources", &PhPointCloudResource::prepareGpuResources)
       .method("saveSource", &PhPointCloudResource::saveSource);

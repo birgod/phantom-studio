@@ -47,7 +47,7 @@ public:
 
   void execute() override;
   void undo() override;
-  std::string getName() const override { return "Set " + _propertyName; }
+  std::string name() const override { return "Set " + _propertyName; }
 
   bool canMerge(const PhCommand *other) const override;
   void mergeWith(PhCommand *other) override;

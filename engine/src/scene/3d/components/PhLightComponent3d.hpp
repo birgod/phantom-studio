@@ -24,25 +24,25 @@ public:
   PhLightComponent3d &operator=(PhLightComponent3d &&) = delete;
 
   void setLightType(LightType type);
-  LightType getLightType() const;
+  LightType lightType() const;
 
   void setColor(const PhColor &color);
-  PhColor getColor() const;
+  PhColor color() const;
 
   void setIntensity(float intensity);
-  float getIntensity() const;
+  float intensity() const;
 
   void setRange(float range);
-  float getRange() const;
+  float range() const;
 
   void setSpotAngle(float angle);
-  float getSpotAngle() const;
+  float spotAngle() const;
 
   void setInnerSpotAngle(float angle);
-  float getInnerSpotAngle() const;
+  float innerSpotAngle() const;
 
   void setCastShadows(bool castShadows);
-  bool getCastShadows() const;
+  bool castShadows() const;
 
   bool getLightData(PhLightRenderData &out) const override;
   bool wantsDepthMap() const override;

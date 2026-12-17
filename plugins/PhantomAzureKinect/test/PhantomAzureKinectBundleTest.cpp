@@ -59,19 +59,19 @@ TEST(PhantomAzureKinectBundle, RunsFromWhereverItIsCopied) {
     ASSERT_NE(type, nullptr);
     {
       const PhVariant made = type->create();
-      auto object = made.getObjectRef();
+      auto object = made.objectRef();
       auto *camera = static_cast<PhDepthCameraResource *>(PhTypeChain::upcast(
           type, PhTypeRegistry::getType<PhDepthCameraResource>(),
           object.get()));
       ASSERT_NE(camera, nullptr);
 
       // Through the module to the SDK and back.
-      const std::string connected = camera->getDeviceListStr();
+      const std::string connected = camera->deviceListStr();
       camera->enable();
       std::this_thread::sleep_for(300ms);
       if (connected.empty()) {
         EXPECT_FALSE(camera->isStreaming());
-        EXPECT_EQ(camera->getStatus().message, "no camera connected");
+        EXPECT_EQ(camera->status().message, "no camera connected");
       }
       camera->disable();
     }

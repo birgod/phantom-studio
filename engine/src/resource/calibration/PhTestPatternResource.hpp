@@ -46,48 +46,48 @@ public:
   PhTestPatternResource();
   ~PhTestPatternResource() override;
 
-  PhTestPatternKind getPattern() const;
+  PhTestPatternKind pattern() const;
   void setPattern(PhTestPatternKind pattern);
-  PhTestPatternArea getArea() const;
+  PhTestPatternArea area() const;
   void setArea(PhTestPatternArea area);
-  int getWidth() const;
+  int width() const;
   void setWidth(int pixels);
-  int getHeight() const;
+  int height() const;
   void setHeight(int pixels);
 
   // Which picture of the Gray code sequence is showing.
-  int getStep() const;
+  int step() const;
   void setStep(int step);
-  int getStepCount() const;
+  int stepCount() const;
   // The next and the one before, whichever pattern it is: through the kinds,
   // and through the sequence on the way.
   void next();
   void previous();
 
-  int getCircleColumns() const;
+  int circleColumns() const;
   void setCircleColumns(int columns);
-  int getCircleRows() const;
+  int circleRows() const;
   void setCircleRows(int rows);
-  float getCircleDiameter() const; // pixels
+  float circleDiameter() const; // pixels
   void setCircleDiameter(float pixels);
   // Dark on light rather than light on dark. A projector throws what is light,
   // so light on dark leaves the room alone.
-  bool getDarkOnLight() const;
+  bool darkOnLight() const;
   void setDarkOnLight(bool dark);
 
   // What Color shows, as sent to the projector (alpha is not used).
-  PhColor getColor() const;
+  PhColor color() const;
   void setColor(const PhColor &color);
 
   // What Crosshair shows, in the area's pixels. A Point Align sets them.
-  PhVector2f getCursor() const;
+  PhVector2f cursor() const;
   void setCursor(const PhVector2f &pixel);
-  std::vector<PhVector2f> getMarks() const;
+  std::vector<PhVector2f> marks() const;
   void setMarks(const std::vector<PhVector2f> &pixels);
 
   // Where the Gray code goes. Safe from any thread.
-  PhGrayCodeLayout getLayout() const;
-  PhDiagnostic getStatus() const;
+  PhGrayCodeLayout layout() const;
+  PhDiagnostic status() const;
 
   void prepareGpuResources() override;
   void update() override;

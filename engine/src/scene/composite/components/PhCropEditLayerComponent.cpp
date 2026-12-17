@@ -158,10 +158,10 @@ struct PhCropEditLayerComponent::Impl {
 bool PhCropEditLayerComponent::Impl::ensureGhostPipeline() {
   if (ghostPipeline)
     return true;
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
 
   auto shader = device->newShader();
   if (!shader->loadVertexBytecodeFromFile("exe://shader/sprite.vert.spv") ||
@@ -197,7 +197,7 @@ bool PhCropEditLayerComponent::Impl::ensureGhostPipeline() {
 
   // The editor's viewport pass, which the canvases composite into.
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::RGBA8);
-  desc.sampleCount = gs->getMsaaSampleCount();
+  desc.sampleCount = gs->msaaSampleCount();
   desc.depthTestEnable = false;
   desc.depthWriteEnable = false;
   desc.depthAttachmentFormat = PhGpuTextureFormat::Unknown;
@@ -258,10 +258,10 @@ bool PhCropEditLayerComponent::Impl::uploadGhost(const CropFrame &frame) {
                                    static_cast<uint16_t>(base + 3)});
   }
 
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->getDevice())
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
     return false;
-  auto *device = gs->getDevice();
+  auto *device = gs->device();
   // Sized for the most strips there can be, so a drag re-uploads into the
   // same buffers rather than making new ones per move.
   constexpr uint32_t kVertexBytes = 4 * 4 * 4 * sizeof(float);
@@ -302,12 +302,12 @@ PhCropEditLayerComponent::PhCropEditLayerComponent()
 PhCropEditLayerComponent::~PhCropEditLayerComponent() = default;
 
 PhLayerComponent *PhCropEditLayerComponent::targetComponent() const {
-  auto *node = getLayer();
+  auto *node = layer();
   if (!node)
     return nullptr;
   // The source the renderer draws: the node's enabled texture provider, when
   // that one can be cropped.
-  for (auto *component : node->getAllComponents())
+  for (auto *component : node->allComponents())
     if (component->isEnabled() &&
         dynamic_cast<PhTextureProvider2d *>(component))
       return dynamic_cast<PhCroppableLayer *>(component) ? component : nullptr;
@@ -379,7 +379,7 @@ CropFrame currentFrame(PhTextureProvider2d &tp) {
 bool PhCropEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   if (e.button != PhMouseButtonEvent::Button::Left)
     return false;
-  auto *node = getLayer();
+  auto *node = layer();
   auto *crop = croppable();
   auto *tp = textureProvider();
   if (!node || !crop || !tp)
@@ -400,16 +400,15 @@ bool PhCropEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
     d.dragMoved = false;
     d.pressViewport = {e.x, e.y};
     d.startMouseLocal = local;
-    d.startRender = node->getRenderMatrix();
+    d.startRender = node->renderMatrix();
     d.startRenderInv = d.startRender.inverse();
-    d.parentInv =
-        node->getParent()
-            ? PhMatrix4f(node->getParent()->getWorldMatrix().inverse())
-            : PhMatrix4f::Identity();
+    d.parentInv = node->parent()
+                      ? PhMatrix4f(node->parent()->worldMatrix().inverse())
+                      : PhMatrix4f::Identity();
     d.startSize = node->size();
     d.startPosition = node->position();
     d.pivot = node->pivot();
-    d.startCrop = crop->getCrop();
+    d.startCrop = crop->crop();
     d.startFrame = frame;
     return true;
   }
@@ -423,11 +422,11 @@ bool PhCropEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   if (!d.dragMoved)
     return true;
 
-  auto *cs = PhEngine::getInstance().findSubsystem<PhCommandServer>();
+  auto *cs = PhEngine::instance().findSubsystem<PhCommandServer>();
   if (!cs)
     return true; // nothing to record it in: the drag simply stands
   auto *target = targetComponent();
-  const PhTextureCrop2d finalCrop = crop->getCrop();
+  const PhTextureCrop2d finalCrop = crop->crop();
   const PhVector2f finalSize = node->size();
   const PhVector2f finalPosition = node->position();
   // Back to where the drag began, so the commands carry the whole change and
@@ -466,7 +465,7 @@ bool PhCropEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
 }
 
 bool PhCropEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
-  auto *node = getLayer();
+  auto *node = layer();
   auto *crop = croppable();
   auto *tp = textureProvider();
   if (!node || !crop || !tp)
@@ -489,7 +488,7 @@ bool PhCropEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
     d.dragMoved = true;
   }
 
-  auto *scene = static_cast<PhSceneComposite *>(node->getScene());
+  auto *scene = static_cast<PhSceneComposite *>(node->scene());
   if (!scene)
     return true;
   // In the frame the drag began in: the node moves and resizes under it.
@@ -540,22 +539,21 @@ bool PhCropEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
 // ---------------------------------------------------------------------------
 void PhCropEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
                                              const PhMatrix4f &ortho) {
-  auto *node = getLayer();
+  auto *node = layer();
   auto *tp = textureProvider();
-  auto *scene =
-      node ? static_cast<PhSceneComposite *>(node->getScene()) : nullptr;
+  auto *scene = node ? static_cast<PhSceneComposite *>(node->scene()) : nullptr;
   if (!node || !tp || !scene)
     return;
-  const float vpW = static_cast<float>(scene->getViewportWidth());
-  const float vpH = static_cast<float>(scene->getViewportHeight());
+  const float vpW = static_cast<float>(scene->viewportWidth());
+  const float vpH = static_cast<float>(scene->viewportHeight());
   if (vpW <= 0.0f || vpH <= 0.0f)
     return;
   const CropFrame frame = currentFrame(*tp);
 
   // The picture outside the window, faint.
-  PhTextureResource *texture = tp->texture();
-  PhGpuTexture *gpuTexture = texture ? texture->getGpuTexture() : nullptr;
-  PhGpuSampler *gpuSampler = texture ? texture->getGpuSampler() : nullptr;
+  PhTextureResource *texture = tp->providedTexture();
+  PhGpuTexture *gpuTexture = texture ? texture->gpuTexture() : nullptr;
+  PhGpuSampler *gpuSampler = texture ? texture->gpuSampler() : nullptr;
   if (gpuTexture && gpuTexture->isValid() && gpuSampler &&
       gpuSampler->isValid() && _impl->ensureGhostPipeline() &&
       _impl->uploadGhost(frame)) {
@@ -563,7 +561,7 @@ void PhCropEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
     cb.bindVertexBuffer(0, *_impl->ghostVertices, 0);
     cb.bindIndexBuffer(*_impl->ghostIndices, 0, true);
     GhostVertUniform vu{};
-    const PhMatrix4f mvp = ortho * node->getRenderMatrix();
+    const PhMatrix4f mvp = ortho * node->renderMatrix();
     std::memcpy(vu.mvp, mvp.data(), sizeof(vu.mvp));
     cb.pushVertexUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&vu), sizeof(vu)));

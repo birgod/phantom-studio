@@ -24,11 +24,11 @@ class PhSensorRender : public ::testing::Test {
 protected:
   static bool _engineReady;
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -112,8 +112,7 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
 
   // The sensor at the origin, looking down its node's +z as a camera node
   // does.
-  auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Sensor"));
+  auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Sensor"));
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(device));
   sensor->setStride(1);
@@ -121,7 +120,7 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
   node->addComponent(sensor);
   sensor->loadNode();
   sensor->updateNodeContent();
-  ASSERT_EQ(sensor->getPointCount(), 96u * 72u);
+  ASSERT_EQ(sensor->pointCount(), 96u * 72u);
 
   // Looked at from just behind the sensor, along the way it looks: the wall
   // should appear as the sensor saw it.
@@ -193,7 +192,7 @@ public:
 TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   PhScene3d scene;
   auto source = std::make_shared<SurfaceSource>();
-  auto *node = scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Map"));
+  auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Map"));
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(source));
   node->addComponent(sensor);
@@ -269,8 +268,7 @@ public:
 TEST_F(PhSensorRender, AnObjectIsTheEdgesOfItsBox) {
   PhScene3d scene;
   auto source = std::make_shared<ObjectsSource>();
-  auto *node =
-      scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Things"));
+  auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Things"));
   auto sensor = std::make_shared<PhSensorComponent3d>();
   sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(source));
   node->addComponent(sensor);

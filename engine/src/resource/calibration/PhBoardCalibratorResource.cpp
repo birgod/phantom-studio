@@ -50,7 +50,7 @@ struct PhBoardCalibratorResource::Impl {
   std::shared_ptr<PhCameraSensor> output =
       std::make_shared<PhCameraSensor>("Annotated");
   void report(PhDiagnostic diagnostic) {
-    owner->status().report(std::move(diagnostic));
+    owner->statusReporter().report(std::move(diagnostic));
   }
 
   void run(std::stop_token stop) {
@@ -113,7 +113,7 @@ PhBoardCalibratorResource::PhBoardCalibratorResource()
 
 PhBoardCalibratorResource::~PhBoardCalibratorResource() { stopWorker(); }
 
-PhRef<PhSensorSourceResource> PhBoardCalibratorResource::getCamera() const {
+PhRef<PhSensorSourceResource> PhBoardCalibratorResource::camera() const {
   return _impl->camera.shared();
 }
 void PhBoardCalibratorResource::setCamera(
@@ -125,7 +125,7 @@ void PhBoardCalibratorResource::setCamera(
   notifyPropertyChanged("camera");
 }
 
-const std::string &PhBoardCalibratorResource::getSensor() const {
+const std::string &PhBoardCalibratorResource::sensor() const {
   return _impl->sensor;
 }
 void PhBoardCalibratorResource::setSensor(const std::string &name) {
@@ -135,14 +135,14 @@ void PhBoardCalibratorResource::setSensor(const std::string &name) {
   }
   notifyPropertyChanged("sensor");
 }
-std::string PhBoardCalibratorResource::getSensorListStr() const {
+std::string PhBoardCalibratorResource::sensorListStr() const {
   auto *device = _impl->camera.get();
   return device ? device->getSensorListStr(PhCameraFrame::kKind)
                 : std::string();
 }
 
 PhRef<PhLensCalibratorResource>
-PhBoardCalibratorResource::getLensCalibrator() const {
+PhBoardCalibratorResource::lensCalibrator() const {
   return _impl->lensCalibrator.shared();
 }
 void PhBoardCalibratorResource::setLensCalibrator(
@@ -154,9 +154,7 @@ void PhBoardCalibratorResource::setLensCalibrator(
   notifyPropertyChanged("lensCalibrator");
 }
 
-uint64_t PhBoardCalibratorResource::getPicturesSeen() const {
-  return _impl->seen;
-}
+uint64_t PhBoardCalibratorResource::picturesSeen() const { return _impl->seen; }
 
 std::vector<PhBoardDetection> PhBoardCalibratorResource::detections() const {
   std::lock_guard lock(_impl->mutex);
@@ -168,7 +166,7 @@ PhCameraIntrinsics PhBoardCalibratorResource::cameraLens(int width,
   std::lock_guard lock(_impl->mutex);
   if (auto *calibrator = _impl->lensCalibrator.get();
       calibrator && calibrator->hasSolution())
-    return calibrator->getIntrinsics().resized(width, height);
+    return calibrator->intrinsics().resized(width, height);
   return _impl->frameLens.isValid() ? _impl->frameLens.resized(width, height)
                                     : PhCameraIntrinsics{};
 }
@@ -192,21 +190,21 @@ PH_REGISTRATION {
       .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .base_class<PhProcedureResource>()
-      .method("getSensorListStr", &PhBoardCalibratorResource::getSensorListStr)
-      .property("camera", &PhBoardCalibratorResource::getCamera,
+      .method("sensorListStr", &PhBoardCalibratorResource::sensorListStr)
+      .property("camera", &PhBoardCalibratorResource::camera,
                 &PhBoardCalibratorResource::setCamera)
       .meta(PhMeta::Description, "The camera that sees the board.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property(
           "sensor",
-          [](const PhBoardCalibratorResource &c) { return c.getSensor(); },
+          [](const PhBoardCalibratorResource &c) { return c.sensor(); },
           [](PhBoardCalibratorResource &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property("lensCalibrator", &PhBoardCalibratorResource::getLensCalibrator,
+      .property("lensCalibrator", &PhBoardCalibratorResource::lensCalibrator,
                 &PhBoardCalibratorResource::setLensCalibrator)
       .meta(PhMeta::Description,
             "The Lens Calibrator that solved this camera's lens. With none, "

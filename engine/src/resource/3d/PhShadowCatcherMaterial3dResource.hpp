@@ -30,10 +30,10 @@ public:
   operator=(const PhShadowCatcherMaterial3dResource &) = delete;
 
   // 0 no shadow at all, 1 as dark as the lights say.
-  float getShadowStrength() const;
+  float shadowStrength() const;
   void setShadowStrength(float strength);
   // What the shadow is tinted towards. Black is the frame simply darkening.
-  PhColor getShadowColor() const;
+  PhColor shadowColor() const;
   void setShadowColor(const PhColor &color);
 
 protected:

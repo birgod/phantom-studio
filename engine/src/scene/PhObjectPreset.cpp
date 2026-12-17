@@ -30,11 +30,11 @@ void appendComponentPresets(PhSceneKind kind,
   if (!base)
     return;
   for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
-    if (!type || type->getConstructorCount() == 0 ||
+    if (!type || type->constructorCount() == 0 ||
         !type->hasMetadata("nodePreset"))
       continue;
     PhObjectPreset preset;
-    preset.id = type->getName();
+    preset.id = type->name();
     preset.displayName = type->getMetadata("nodePreset").toString();
     preset.category =
         PhTypeChain::metadataString(type, PhMeta::PresetCategory, "General");
@@ -51,11 +51,11 @@ void appendGraphPresets(std::vector<PhObjectPreset> &out) {
     return;
 
   auto append = [&out](PhTypeInfo *type) {
-    if (!type || type->isAbstract() || type->getConstructorCount() == 0)
+    if (!type || type->isAbstract() || type->constructorCount() == 0)
       return;
     PhObjectPreset preset;
-    preset.id = type->getName();
-    preset.displayName = type->getName();
+    preset.id = type->name();
+    preset.displayName = type->name();
     preset.category =
         PhTypeChain::metadataString(type, PhMeta::Category, "Other");
     preset.sceneKind = PhSceneKind::Graph;

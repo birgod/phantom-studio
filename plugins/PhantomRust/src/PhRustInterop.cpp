@@ -46,8 +46,8 @@ char *duplicate(const std::string &text) {
 // registered, in which case the script side gets a bare pointer -- which is all
 // it could have done with it anyway.
 std::string reflectedNameOf(const PhVariant &value) {
-  PhTypeInfo *type = PhTypeRegistry::getType(&value.getTypeInfo());
-  return type ? type->getName() : std::string();
+  PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
+  return type ? type->name() : std::string();
 }
 
 bool isEngineObject(PhTypeInfo *type) {
@@ -60,24 +60,21 @@ bool isEngineObject(PhTypeInfo *type) {
 // value that crosses, so it has to be safe for a number: one holding a number
 // has no pointer to read and says so by refusing.
 PhContainerInfo *containerOf(const PhVariant &value, void *&ptr) {
-  ptr = value.isRawRef()      ? value.getRawPtr()
-        : value.isObjectRef() ? value.getObjectRef().get()
+  ptr = value.isRawRef()      ? value.rawPtr()
+        : value.isObjectRef() ? value.objectRef().get()
                               : nullptr;
-  PhTypeInfo *type =
-      ptr ? PhTypeRegistry::getType(&value.getTypeInfo()) : nullptr;
-  return type && type->isContainer() ? type->getContainerInfo() : nullptr;
+  PhTypeInfo *type = ptr ? PhTypeRegistry::getType(&value.typeInfo()) : nullptr;
+  return type && type->isContainer() ? type->containerInfo() : nullptr;
 }
 
 PhContainerInfo *sequentialOf(const PhVariant &value, void *&ptr) {
   PhContainerInfo *info = containerOf(value, ptr);
-  return info && info->getType() == PhContainerType::Sequential ? info
-                                                                : nullptr;
+  return info && info->type() == PhContainerType::Sequential ? info : nullptr;
 }
 
 PhContainerInfo *associativeOf(const PhVariant &value, void *&ptr) {
   PhContainerInfo *info = containerOf(value, ptr);
-  return info && info->getType() == PhContainerType::Associative ? info
-                                                                 : nullptr;
+  return info && info->type() == PhContainerType::Associative ? info : nullptr;
 }
 
 // The reflected type to reach a member through, for a pointer that is *not* a
@@ -175,9 +172,8 @@ PhRustValue apiCallMethod(void *object, const char *objectType,
 const char *apiTypeName(void *object) {
   PhScriptHandle *handle = unbox(object);
   if (PhObject *target = handle ? handle->object() : nullptr)
-    return duplicate(target->getTypeName());
-  return handle && handle->type() ? duplicate(handle->type()->getName())
-                                  : nullptr;
+    return duplicate(target->typeName());
+  return handle && handle->type() ? duplicate(handle->type()->name()) : nullptr;
 }
 
 void apiFreeString(const char *text) { delete[] text; }
@@ -208,7 +204,7 @@ PhRustValue apiCreateObject(const char *typeName, const PhRustValue *args,
   out.type = PhRustValue_Null;
   PhTypeInfo *type =
       typeName ? PhTypeRegistry::getTypeByName(typeName) : nullptr;
-  if (!type || (type->getConstructorCount() == 0 && !type->isSingleton())) {
+  if (!type || (type->constructorCount() == 0 && !type->isSingleton())) {
     PH_LOG_ERROR("Rust: cannot construct '{}'", typeName ? typeName : "");
     return out;
   }
@@ -219,7 +215,7 @@ PhRustValue apiCreateObject(const char *typeName, const PhRustValue *args,
     converted.push_back(phFromRustValue(args[i]));
 
   const PhVariant created = type->create(converted);
-  auto shared = created.getObjectRef();
+  auto shared = created.objectRef();
   if (!shared)
     return out;
 
@@ -229,7 +225,7 @@ PhRustValue apiCreateObject(const char *typeName, const PhRustValue *args,
   out.type = PhRustValue_Object;
   out.object = box(PhScriptHandle::owning(std::move(shared), type));
   out.owner = out.object;
-  out.typeName = duplicate(type->getName());
+  out.typeName = duplicate(type->name());
   return out;
 }
 
@@ -258,8 +254,8 @@ void apiLogAt(int32_t level, const char *file, int32_t line,
     return;
   std::filesystem::path path(file ? file : "");
   if (!path.empty() && path.is_relative())
-    if (const PhProject *project = PhEngine::getInstance().getProject())
-      path = std::filesystem::path(project->getRoot()) / path;
+    if (const PhProject *project = PhEngine::instance().project())
+      path = std::filesystem::path(project->root()) / path;
   const PhLog::Level severity = level == 0   ? PhLog::Level::Debug
                                 : level == 2 ? PhLog::Level::Warn
                                 : level == 3 ? PhLog::Level::Error
@@ -279,7 +275,7 @@ void apiOutput(int32_t stream, const char *text) {
 const PhSignalInfo *signalOf(void *object, const char *name, void *&owner) {
   PhScriptHandle *handle = unbox(object);
   PhObject *target = handle ? handle->object() : nullptr;
-  PhTypeInfo *type = target ? target->getTypeInfo() : nullptr;
+  PhTypeInfo *type = target ? target->typeInfo() : nullptr;
   if (!type || !name)
     return nullptr;
   return type->findSignal(name, dynamic_cast<void *>(target), &owner);
@@ -357,7 +353,7 @@ PhRustValue phToRustValue(const PhVariant &value) {
     return out;
   }
 
-  switch (value.getValueType()) {
+  switch (value.valueType()) {
   case PhVariant::ValueType::BOOL:
     out.type = PhRustValue_Bool;
     out.integer = value.toBool() ? 1 : 0;
@@ -446,7 +442,7 @@ PhVariant phFromRustValue(const PhRustValue &value) {
                            ? PhTypeRegistry::getTypeByName(value.typeName)
                            : nullptr;
     if (type && !isEngineObject(type))
-      return PhVariant::fromRawPtr(instance, &type->getTypeInfo(), false);
+      return PhVariant::fromRawPtr(instance, &type->typeInfo(), false);
     return PhVariant(handle->object());
   }
   default:

@@ -62,7 +62,7 @@ bool PhLiveTextureFeed::step() {
   if (!_texture || !_device || _unavailable || _displaySize.isEmpty())
     return false;
   auto &gs = PhEditor::engine().getSubsystem<PhGpuServer>();
-  PhGpuDevice *device = gs.getDevice();
+  PhGpuDevice *device = gs.device();
   if (!device)
     return false;
 
@@ -84,8 +84,8 @@ bool PhLiveTextureFeed::step() {
   if (auto *renderTexture =
           dynamic_cast<PhRenderTextureResource *>(_texture.get()))
     renderTexture->syncTargets();
-  PhGpuTexture *source = _texture->getGpuTexture();
-  PhGpuSampler *sampler = _texture->getGpuSampler();
+  PhGpuTexture *source = _texture->gpuTexture();
+  PhGpuSampler *sampler = _texture->gpuSampler();
   if (!source || !source->isValid() || !sampler)
     return _sharing;
 

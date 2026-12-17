@@ -31,9 +31,9 @@ public:
   void setDevice(PhRef<PhSensorSourceResource> device);
 
   // The device's pins, "number\tlabel" per line (options_method).
-  std::string getPinListStr() const;
+  std::string pinListStr() const;
   // Only those with a PWM generator.
-  std::string getPwmPinListStr() const;
+  std::string pwmPinListStr() const;
 
 protected:
   // The device's pin access, for onStart(). Null -- and said so in the log --

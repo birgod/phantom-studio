@@ -134,7 +134,7 @@ void PhHttpServerNode::onStop() {
 }
 
 void PhHttpServerNode::process() {
-  auto ins = getInputs();
+  auto ins = inputs();
   const std::string override =
       ins.size() > 0 ? ins[0]->value().toString() : std::string();
 
@@ -150,7 +150,7 @@ void PhHttpServerNode::process() {
     method = _impl->requestMethod;
   }
 
-  auto outs = getOutputs();
+  auto outs = outputs();
   if (outs.size() > 0) {
     outs[0]->setValue(PhVariant(body));
   }

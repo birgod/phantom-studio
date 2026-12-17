@@ -64,7 +64,7 @@ void PhLogNode::onStart() {
 }
 
 void PhLogNode::process() {
-  auto ins = getInputs();
+  auto ins = inputs();
   if (ins.empty())
     return;
   const auto value = ins.front()->value();
@@ -81,7 +81,7 @@ void PhLogNode::process() {
   _impl->lastLogged = str;
   _impl->hasLogged = true;
   ++_impl->logCount;
-  PH_LOG_INFO("[Graph] {} = {}", getName(), str);
+  PH_LOG_INFO("[Graph] {} = {}", name(), str);
   notifyPropertyChanged("lastValue");
 }
 

@@ -31,8 +31,8 @@ void syncFieldPins(PhGraphNode &node, const std::vector<std::string> &fields,
     if (!field.empty() && std::ranges::find(fixed, field) == fixed.end() &&
         std::ranges::find(wanted, field) == wanted.end())
       wanted.push_back(field);
-  for (auto *port : inputs ? node.getInputs() : node.getOutputs()) {
-    const std::string &name = port->getName();
+  for (auto *port : inputs ? node.inputs() : node.outputs()) {
+    const std::string &name = port->name();
     if (std::ranges::find(fixed, name) == fixed.end() &&
         std::ranges::find(wanted, name) == wanted.end())
       node.removePort(port);
@@ -87,7 +87,7 @@ void PhDdsNode::setQos(const std::string &qos) {
   notifyPropertyChanged("qos");
 }
 
-std::string PhDdsNode::getTopicListStr() const {
+std::string PhDdsNode::topicListStr() const {
   std::string list = "\t(none)";
   bool listed = _topic.empty();
   std::string ignored;
@@ -107,7 +107,7 @@ std::string PhDdsNode::getTopicListStr() const {
   return list;
 }
 
-std::string PhDdsNode::typeListStr(const std::string &chosen) const {
+std::string PhDdsNode::listTypes(const std::string &chosen) const {
   std::string list = "\t(from the topic)";
   std::vector<std::string> listed;
   std::string ignored;
@@ -130,7 +130,7 @@ std::string PhDdsNode::typeListStr(const std::string &chosen) const {
   return list;
 }
 
-std::string PhDdsNode::getStatus() const {
+std::string PhDdsNode::status() const {
   std::lock_guard<std::mutex> lock(_statusMutex);
   return _status;
 }
@@ -234,14 +234,13 @@ void PhDdsSubscribeNode::setQueue(bool queue) {
 
 bool PhDdsSubscribeNode::open(PhDdsDomain &domain, std::string &error) {
   DynamicType::_ref_type type;
-  if (!domain.resolveType({getTopic(), _type, _idl}, type, error))
+  if (!domain.resolveType({topic(), _type, _idl}, type, error))
     return false;
-  _reader = domain.createReader(getTopic(), type, phDdsQos(getQos()),
+  _reader = domain.createReader(topic(), type, phDdsQos(qos()),
                                 _queue ? kQueueDepth : 1, error);
   if (!_reader)
     return false;
-  setStatus("subscribed to " + getTopic() + " as " +
-            type->get_name().to_string());
+  setStatus("subscribed to " + topic() + " as " + type->get_name().to_string());
   return true;
 }
 
@@ -319,26 +318,25 @@ void PhDdsPublishNode::setFields(const std::vector<std::string> &fields) {
   notifyPropertyChanged("fields");
 }
 
-std::string PhDdsPublishNode::getMessageTemplate() const {
-  if (getTopic().empty() && _idl.empty())
+std::string PhDdsPublishNode::messageTemplate() const {
+  if (topic().empty() && _idl.empty())
     return {};
   std::string error;
-  auto domain = PhDdsDomain::acquire(domainIdOf(getDomain()), error);
+  auto domain = PhDdsDomain::acquire(domainIdOf(_domain), error);
   DynamicType::_ref_type type;
-  if (!domain || !domain->resolveType({getTopic(), _type, _idl}, type, error))
+  if (!domain || !domain->resolveType({topic(), _type, _idl}, type, error))
     return error;
   return PhDdsJson::defaults(type).toJson(2);
 }
 
 bool PhDdsPublishNode::open(PhDdsDomain &domain, std::string &error) {
   DynamicType::_ref_type type;
-  if (!domain.resolveType({getTopic(), _type, _idl}, type, error))
+  if (!domain.resolveType({topic(), _type, _idl}, type, error))
     return false;
-  _writer = domain.createWriter(getTopic(), type, phDdsQos(getQos()), error);
+  _writer = domain.createWriter(topic(), type, phDdsQos(qos()), error);
   if (!_writer)
     return false;
-  setStatus("publishing on " + getTopic() + " as " +
-            type->get_name().to_string());
+  setStatus("publishing on " + topic() + " as " + type->get_name().to_string());
   return true;
 }
 
@@ -348,7 +346,7 @@ void PhDdsPublishNode::process() {
   std::string error;
   bool ok = ready();
   if (!ok)
-    error = getStatus();
+    error = status();
   // Nothing wired in is a message at its defaults.
   PhArchive message;
   if (ok) {
@@ -377,7 +375,7 @@ void PhDdsPublishNode::process() {
          _writer->write(sample, error);
   findOutput("error")->setValue(PhVariant(ok ? std::string() : error));
   if (ok) {
-    setStatus("published on " + getTopic() + " (" +
+    setStatus("published on " + topic() + " (" +
               plural(_writer->matched(), "reader") + ")");
     trigger("done");
   } else {
@@ -401,11 +399,11 @@ PhDdsSendNode::PhDdsSendNode() : PhDdsNode("DDS Send", "reliable") {
 PhDdsSendNode::~PhDdsSendNode() { close(); }
 
 bool PhDdsSendNode::open(PhDdsDomain &domain, std::string &error) {
-  _writer = domain.createWriter(getTopic(), phDdsBytesType(),
-                                phDdsQos(getQos()), error);
+  _writer =
+      domain.createWriter(topic(), phDdsBytesType(), phDdsQos(qos()), error);
   if (!_writer)
     return false;
-  setStatus("sending on " + getTopic());
+  setStatus("sending on " + topic());
   return true;
 }
 
@@ -421,7 +419,7 @@ void PhDdsSendNode::process() {
   std::string error;
   bool ok = ready();
   if (!ok) {
-    error = getStatus();
+    error = status();
   } else {
     const std::string bytes = findInput("data")->value().toString();
     DynamicData::_ref_type sample =
@@ -458,12 +456,11 @@ void PhDdsReceiveNode::setQueue(bool queue) {
 }
 
 bool PhDdsReceiveNode::open(PhDdsDomain &domain, std::string &error) {
-  _reader =
-      domain.createReader(getTopic(), phDdsBytesType(), phDdsQos(getQos()),
-                          _queue ? kQueueDepth : 1, error);
+  _reader = domain.createReader(topic(), phDdsBytesType(), phDdsQos(qos()),
+                                _queue ? kQueueDepth : 1, error);
   if (!_reader)
     return false;
-  setStatus("receiving on " + getTopic());
+  setStatus("receiving on " + topic());
   return true;
 }
 
@@ -490,7 +487,7 @@ void PhDdsReceiveNode::process() {
   ByteSeq data;
   if (sample->get_byte_values(data, sample->get_member_id_by_name("data")) !=
       RETCODE_OK) {
-    setStatus("a sample on " + getTopic() + " could not be read");
+    setStatus("a sample on " + topic() + " could not be read");
     return;
   }
   findOutput("data")->setValue(
@@ -504,29 +501,29 @@ PH_REGISTRATION {
   PhType<PhDdsNode>("DdsNode")
       .module("FastDDS")
       .base_class<PhGraphNode>()
-      .method("getTopicListStr", &PhDdsNode::getTopicListStr)
-      .method("getQosListStr", &PhDdsNode::getQosListStr)
-      .property("domain", &PhDdsNode::getDomain, &PhDdsNode::setDomain)
+      .method("topicListStr", &PhDdsNode::topicListStr)
+      .method("qosListStr", &PhDdsNode::qosListStr)
+      .property("domain", &PhDdsNode::domain, &PhDdsNode::setDomain)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 232)
       .meta(PhMeta::Description,
             "The DDS domain to join: 0 unless the other side says otherwise "
             "(ROS_DOMAIN_ID for ROS 2).")
       .property(
-          "topic", [](const PhDdsNode &n) { return n.getTopic(); },
+          "topic", [](const PhDdsNode &n) { return n.topic(); },
           [](PhDdsNode &n, const std::string &v) { n.setTopic(v); })
-      .meta("options_method", "getTopicListStr")
+      .meta("options_method", "topicListStr")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The DDS topic. A ROS 2 topic \"/chatter\" is \"rt/chatter\".")
       .property(
-          "qos", [](const PhDdsNode &n) { return n.getQos(); },
+          "qos", [](const PhDdsNode &n) { return n.qos(); },
           [](PhDdsNode &n, const std::string &v) { n.setQos(v); })
-      .meta("options_method", "getQosListStr")
+      .meta("options_method", "qosListStr")
       .meta(PhMeta::Description,
             "How samples are delivered. A best-effort reader takes from any "
             "writer; a reliable one only from reliable writers.")
-      .readonly_property("status", &PhDdsNode::getStatus)
+      .readonly_property("status", &PhDdsNode::status)
       .meta(PhMeta::Transient, true);
 
   const char *type =
@@ -545,26 +542,26 @@ PH_REGISTRATION {
       .base_class<PhDdsNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("DDS Subscribe"))
-      .method("getTypeListStr", &S::getTypeListStr)
+      .method("typeListStr", &S::typeListStr)
       .property(
-          "type", [](const S &n) { return n.getType(); },
+          "type", [](const S &n) { return n.type(); },
           [](S &n, const std::string &v) { n.setType(v); })
-      .meta("options_method", "getTypeListStr")
+      .meta("options_method", "typeListStr")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, type)
       .property(
-          "idl", [](const S &n) { return n.getIdl(); },
+          "idl", [](const S &n) { return n.idl(); },
           [](S &n, const std::string &v) { n.setIdl(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "IDL (*.idl)")
       .meta(PhMeta::Description, idl)
       .property(
-          "fields", [](const S &n) { return n.getFields(); },
+          "fields", [](const S &n) { return n.fields(); },
           [](S &n, const std::vector<std::string> &v) { n.setFields(v); })
       .meta(PhMeta::Description,
             "Members that get pins of their own, by path: \"linear.x\", "
             "\"header.frame_id\", \"position[2]\".")
-      .property("queue", &S::getQueue, &S::setQueue)
+      .property("queue", &S::queue, &S::setQueue)
       .meta(PhMeta::Description,
             "One sample a step, every one in order, rather than the latest.");
 
@@ -575,27 +572,27 @@ PH_REGISTRATION {
       .base_class<PhDdsNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("DDS Publish"))
-      .method("getTypeListStr", &P::getTypeListStr)
+      .method("typeListStr", &P::typeListStr)
       .property(
-          "type", [](const P &n) { return n.getType(); },
+          "type", [](const P &n) { return n.type(); },
           [](P &n, const std::string &v) { n.setType(v); })
-      .meta("options_method", "getTypeListStr")
+      .meta("options_method", "typeListStr")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, type)
       .property(
-          "idl", [](const P &n) { return n.getIdl(); },
+          "idl", [](const P &n) { return n.idl(); },
           [](P &n, const std::string &v) { n.setIdl(v); })
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "IDL (*.idl)")
       .meta(PhMeta::Description, idl)
       .property(
-          "fields", [](const P &n) { return n.getFields(); },
+          "fields", [](const P &n) { return n.fields(); },
           [](P &n, const std::vector<std::string> &v) { n.setFields(v); })
       .meta(PhMeta::Description,
             "Members that get input pins of their own, by path: "
             "\"linear.x\". Their values go into the message on top of "
             "\"message\".")
-      .readonly_property("messageTemplate", &P::getMessageTemplate)
+      .readonly_property("messageTemplate", &P::messageTemplate)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
@@ -616,8 +613,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("DDS Receive"))
-      .property("queue", &PhDdsReceiveNode::getQueue,
-                &PhDdsReceiveNode::setQueue)
+      .property("queue", &PhDdsReceiveNode::queue, &PhDdsReceiveNode::setQueue)
       .meta(PhMeta::Description,
             "One sample a step, every one in order, rather than the latest.");
 }

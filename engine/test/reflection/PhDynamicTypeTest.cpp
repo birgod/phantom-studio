@@ -29,8 +29,8 @@ public:
   PhTypeInfo *scriptType = nullptr;
   std::map<std::string, PhVariant> members;
 
-  PhTypeInfo *getTypeInfo() const override {
-    return scriptType ? scriptType : PhObject::getTypeInfo();
+  PhTypeInfo *typeInfo() const override {
+    return scriptType ? scriptType : PhObject::typeInfo();
   }
 };
 
@@ -91,7 +91,7 @@ TEST_F(PhDynamicTypeTest, RegistersUnderItsNameAndReportsItsBase) {
   const auto derived = PhTypeRegistry::getAllDerivedTypes(base);
   EXPECT_NE(std::find(derived.begin(), derived.end(), type), derived.end());
 
-  const auto all = PhTypeRegistry::getAllTypes();
+  const auto all = PhTypeRegistry::allTypes();
   EXPECT_NE(std::find(all.begin(), all.end(), type), all.end());
 }
 
@@ -109,13 +109,13 @@ TEST_F(PhDynamicTypeTest, InstanceReportsTheDynamicTypeThroughPhObject) {
   DynamicTestHost host;
   host.scriptType = type;
 
-  EXPECT_EQ(host.getTypeInfo(), type);
-  EXPECT_EQ(host.getTypeName(), typeName);
+  EXPECT_EQ(host.typeInfo(), type);
+  EXPECT_EQ(host.typeName(), typeName);
   EXPECT_TRUE(host.isA(typeName));
   EXPECT_TRUE(host.isA("DynamicTestBase"));
   EXPECT_TRUE(host.hasProperty("speed"));
 
-  const auto names = host.getPropertyNames();
+  const auto names = host.propertyNames();
   EXPECT_NE(std::find(names.begin(), names.end(), "speed"), names.end());
   // Base-class properties stay reachable through the dynamic type.
   EXPECT_NE(std::find(names.begin(), names.end(), "baseValue"), names.end());
@@ -143,7 +143,7 @@ TEST_F(PhDynamicTypeTest, SerializesAndRestoresByName) {
   saved.setProperty("label", std::string("saved"));
   saved.baseValue = 3;
 
-  const PhArchive node = PhReflectionArchive::save(&saved, saved.getTypeInfo());
+  const PhArchive node = PhReflectionArchive::save(&saved, saved.typeInfo());
   const PhArchive *typeNode = node.find("__type");
   ASSERT_NE(typeNode, nullptr);
   EXPECT_EQ(typeNode->asString(), typeName);

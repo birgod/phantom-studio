@@ -29,7 +29,7 @@ public:
   PhPackBinaryNode();
   ~PhPackBinaryNode() override;
 
-  const std::string &getFormat() const;
+  const std::string &format() const;
   void setFormat(const std::string &format);
 
   void onStart() override;

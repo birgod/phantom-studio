@@ -275,7 +275,7 @@ TEST(PhantomSQLite, UserDataWritesACopyAndLeavesTheProjectsFile) {
   db->setDriver("SQLite");
   db->setFile("project://data/show.sqlite");
   db->setLocation(PhDatabaseLocation::UserData);
-  const fs::path copy = db->getOpenedFile();
+  const fs::path copy = db->openedFile();
   EXPECT_EQ(copy.parent_path().parent_path().parent_path(), user / "databases")
       << copy;
   EXPECT_EQ(copy.filename(), "show.sqlite");
@@ -433,18 +433,18 @@ TEST(PhantomSQLite, ASensorLoggerWritesEverySample) {
   logger->startLogging();
   ASSERT_TRUE(logger->isLogging());
 
-  auto sensor = std::dynamic_pointer_cast<PhImuSensor>(imu->getSensors()[0]);
+  auto sensor = std::dynamic_pointer_cast<PhImuSensor>(imu->sensors()[0]);
   ASSERT_TRUE(sensor);
   // Samples count from when the logger first sees the sensor: wait for it.
   const auto statusHas = [&](const std::string &text) {
     for (int i = 0; i < 300; ++i) {
-      if (logger->getStatus().message.find(text) != std::string::npos)
+      if (logger->status().message.find(text) != std::string::npos)
         return true;
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     return false;
   };
-  ASSERT_TRUE(statusHas("Logging: 0 rows")) << logger->getStatus().message;
+  ASSERT_TRUE(statusHas("Logging: 0 rows")) << logger->status().message;
   for (int i = 0; i < 5; ++i) {
     PhImuFrame frame;
     frame.accel = PhVector3f(0.0f, 9.8f, float(i));
@@ -459,7 +459,7 @@ TEST(PhantomSQLite, ASensorLoggerWritesEverySample) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   EXPECT_NE(counted.find(R"("n":5)"), std::string::npos) << counted;
-  EXPECT_TRUE(statusHas("Logging: 5 rows")) << logger->getStatus().message;
+  EXPECT_TRUE(statusHas("Logging: 5 rows")) << logger->status().message;
   logger->stopLogging();
 
   const std::string last = db->select(
@@ -471,9 +471,8 @@ TEST(PhantomSQLite, ASensorLoggerWritesEverySample) {
   EXPECT_NE(last.find(R"("kind":"Imu")"), std::string::npos) << last;
   EXPECT_NE(last.find(R"("z":4.0)"), std::string::npos) << last;
   EXPECT_NE(last.find(R"("recent":1)"), std::string::npos) << last;
-  EXPECT_NE(logger->getStatus().message.find("Logged 5 rows"),
-            std::string::npos)
-      << logger->getStatus().message;
+  EXPECT_NE(logger->status().message.find("Logged 5 rows"), std::string::npos)
+      << logger->status().message;
   logger.reset();
   db.reset();
   fs::remove_all(folder);

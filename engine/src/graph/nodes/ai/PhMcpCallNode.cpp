@@ -87,7 +87,7 @@ PhDiagnostic PhMcpCallNode::status() const {
   if (!server->allows(_impl->tool))
     return PhDiagnostic::error(_impl->tool +
                                " is not one of the tools the asset allows.");
-  return server->getStatus();
+  return server->status();
 }
 
 void PhMcpCallNode::onAsyncReset() {

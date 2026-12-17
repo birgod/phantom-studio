@@ -75,14 +75,14 @@ PhSegmentNode::PhSegmentNode() : _impl(std::make_unique<Impl>()) {
 
 PhSegmentNode::~PhSegmentNode() = default;
 
-PhRef<PhModelResource> PhSegmentNode::getModel() const { return _impl->model; }
+PhRef<PhModelResource> PhSegmentNode::model() const { return _impl->model; }
 void PhSegmentNode::setModel(PhRef<PhModelResource> model) {
   if (_impl->model.shared() == model.shared())
     return;
   _impl->model = std::move(model);
   notifyPropertyChanged("model");
 }
-float PhSegmentNode::getMinScore() const { return _impl->minScore; }
+float PhSegmentNode::minScore() const { return _impl->minScore; }
 void PhSegmentNode::setMinScore(float score) {
   score = std::clamp(score, 0.0f, 1.0f);
   if (_impl->minScore == score)
@@ -90,7 +90,7 @@ void PhSegmentNode::setMinScore(float score) {
   _impl->minScore = score;
   notifyPropertyChanged("minScore");
 }
-int PhSegmentNode::getMinPixels() const { return _impl->minPixels; }
+int PhSegmentNode::minPixels() const { return _impl->minPixels; }
 void PhSegmentNode::setMinPixels(int pixels) {
   pixels = std::max(pixels, 1);
   if (_impl->minPixels == pixels)
@@ -98,14 +98,14 @@ void PhSegmentNode::setMinPixels(int pixels) {
   _impl->minPixels = pixels;
   notifyPropertyChanged("minPixels");
 }
-const std::string &PhSegmentNode::getClasses() const { return _impl->classes; }
+const std::string &PhSegmentNode::classes() const { return _impl->classes; }
 void PhSegmentNode::setClasses(const std::string &classes) {
   if (_impl->classes == classes)
     return;
   _impl->classes = classes;
   notifyPropertyChanged("classes");
 }
-int PhSegmentNode::getInputSize() const { return _impl->inputSize; }
+int PhSegmentNode::inputSize() const { return _impl->inputSize; }
 void PhSegmentNode::setInputSize(int size) {
   size = std::max(size, 0);
   if (_impl->inputSize == size)
@@ -118,7 +118,7 @@ bool PhSegmentNode::prepareJob() {
   auto picture = findInput("image")->value().getAs<PhImage>();
   if (!picture)
     return false;
-  const uint64_t revision = getPropertyRevision();
+  const uint64_t revision = propertyRevision();
   if (picture.get() == _impl->lastPicture && revision == _impl->lastRevision)
     return false;
   _impl->lastPicture = picture.get();
@@ -144,7 +144,7 @@ void PhSegmentNode::runJob() {
               "DeepLabV3, SegFormer).";
     return;
   }
-  if (const uint64_t version = d.jobModel->getVersion();
+  if (const uint64_t version = d.jobModel->version();
       path != d.loadedPath || version != d.loadedVersion) {
     d.loadedPath = path;
     d.loadedVersion = version;
@@ -222,13 +222,13 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Segment"))
-      .property("model", &PhSegmentNode::getModel, &PhSegmentNode::setModel)
+      .property("model", &PhSegmentNode::model, &PhSegmentNode::setModel)
       .meta(PhMeta::NoClaim, true)
       .meta(PhMeta::Description,
             "The segmentation model (.onnx): an instance one as torchvision "
             "exports Mask R-CNN, or a semantic one (LRASPP, DeepLabV3, "
             "SegFormer) giving each class's score at each place.")
-      .property("minScore", &PhSegmentNode::getMinScore,
+      .property("minScore", &PhSegmentNode::minScore,
                 &PhSegmentNode::setMinScore)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
@@ -236,18 +236,17 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Less sure than this is left out: an instance's score, a "
             "semantic piece's mean probability.")
-      .property("minPixels", &PhSegmentNode::getMinPixels,
+      .property("minPixels", &PhSegmentNode::minPixels,
                 &PhSegmentNode::setMinPixels)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "A semantic model's piece smaller than this many pixels is left "
             "out.")
-      .property("classes", &PhSegmentNode::getClasses,
-                &PhSegmentNode::setClasses)
+      .property("classes", &PhSegmentNode::classes, &PhSegmentNode::setClasses)
       .meta(PhMeta::Description,
             "Class names to keep, comma-separated (\"person, chair\"); "
             "empty keeps all.")
-      .property("inputSize", &PhSegmentNode::getInputSize,
+      .property("inputSize", &PhSegmentNode::inputSize,
                 &PhSegmentNode::setInputSize)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,

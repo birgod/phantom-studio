@@ -25,7 +25,7 @@ namespace {
 // Editor code reaches the engine through the editor, which a test without the
 // window never initializes.
 const bool g_engineAttached =
-    (PhEditor::attachEngine(&PhEngine::getInstance()), true);
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
 } // namespace
 
 // What the "New Asset" menu calls things.
@@ -39,9 +39,9 @@ namespace {
 class PhAssetLabelsTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   PhAssetBrowserModel model;
 };
@@ -109,7 +109,7 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   const auto assetPath = root / "mug.asset";
   ASSERT_TRUE(wrong.save(assetPath.string()));
 
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   auto *assets = engine.findSubsystem<PhAssetServer>();
   auto *resources = engine.findSubsystem<PhResourceServer>();
   auto *drops = engine.findSubsystem<PhDropServer>();
@@ -159,7 +159,7 @@ TEST_F(PhAssetLabelsTest, TheTreeIsWholeWhenTheListResets) {
   std::filesystem::create_directories(dir.filePath("models").toStdString());
   std::ofstream(dir.filePath("models/notes.txt").toStdString()) << "x";
 
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
   model.setAssetServer(assets);
   model.setRootPath(dir.path());
@@ -194,7 +194,7 @@ TEST_F(PhAssetLabelsTest, TheTreeIsWholeWhenTheListResets) {
 // The rule the scene labels broke, over every type the menu offers: a label
 // that another type in the same submenu already uses picks nothing.
 TEST_F(PhAssetLabelsTest, NoTwoEntriesInASubmenuReadTheSame) {
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
 
   const std::vector<std::string> types = assets->availableAssetTypes();

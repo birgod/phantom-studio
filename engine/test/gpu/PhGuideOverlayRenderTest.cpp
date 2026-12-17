@@ -30,11 +30,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -44,7 +44,7 @@ protected:
   // A guide filling most of the view, so its lines cannot fall outside it.
   static PhGuideLayerComponent *addGuide(PhSceneComposite &scene) {
     auto *node =
-        scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Guide"));
+        scene.rootLayer()->addChild(std::make_unique<PhLayer>("Guide"));
     node->setSize({kView * 0.75f, kView * 0.75f});
     auto guide = std::make_shared<PhGuideLayerComponent>();
     guide->setColumns(2);
@@ -113,7 +113,7 @@ TEST_F(PhGuideOverlayRender, AGuideNeverReachesACanvas) {
   PhSceneComposite scene;
 
   auto *canvasLayer =
-      scene.getRootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
   canvasLayer->setSize({static_cast<float>(kView), static_cast<float>(kView)});
   auto canvas = std::make_shared<PhCanvasLayerComponent>();
   canvas->setBackgroundColor(kClear);
@@ -137,9 +137,9 @@ TEST_F(PhGuideOverlayRender, AGuideNeverReachesACanvas) {
   auto master = canvasComponent->renderToTexture(width, height);
   ASSERT_NE(master, nullptr);
   PhImage surface(width, height, PhImage::Format::RGBA8);
-  auto *gs = PhEngine::getInstance().findSubsystem<PhGpuServer>();
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   ASSERT_NE(gs, nullptr);
-  auto cb = gs->getDevice()->acquireCommandBuffer();
+  auto cb = gs->device()->acquireCommandBuffer();
   ASSERT_TRUE(cb && cb->isValid());
   ASSERT_TRUE(master->download(*cb, surface.data()));
   cb->submit(/*waitForIdle=*/true);

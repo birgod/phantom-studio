@@ -22,24 +22,24 @@ public:
 
   // The URL path's name. Empty means the asset's own name.
   void setStreamName(const std::string &name);
-  std::string getStreamName() const;
+  std::string streamName() const;
 
   void setResolution(const PhVector2i &resolution);
-  PhVector2i getResolution() const { return _resolution; }
+  PhVector2i resolution() const { return _resolution; }
 
   // Kbit/s the encoder starts at; congestion feedback only lowers it.
   void setBitrate(int kbps);
-  int getBitrate() const { return _bitrateKbps; }
+  int bitrate() const { return _bitrateKbps; }
 
   void setPort(int port);
-  int getPort() const { return _port; }
+  int port() const { return _port; }
 
   // STUN/TURN servers, comma separated ("stun:stun.l.google.com:19302").
   // None are needed when the viewers are on the same network.
   void setIceServers(const std::string &servers);
-  std::string getIceServers() const { return _iceServers; }
+  std::string iceServers() const { return _iceServers; }
 
-  std::string getUrl() const;
+  std::string url() const;
 
 private:
   std::string _streamName;

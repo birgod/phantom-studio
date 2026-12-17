@@ -36,7 +36,7 @@ PhTrackedLensComponent3d::PhTrackedLensComponent3d()
 
 PhTrackedLensComponent3d::~PhTrackedLensComponent3d() = default;
 
-PhRef<PhSensorSourceResource> PhTrackedLensComponent3d::getDevice() const {
+PhRef<PhSensorSourceResource> PhTrackedLensComponent3d::device() const {
   return _impl->device.shared();
 }
 void PhTrackedLensComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
@@ -46,7 +46,7 @@ void PhTrackedLensComponent3d::setDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("device");
 }
 
-const std::string &PhTrackedLensComponent3d::getSensor() const {
+const std::string &PhTrackedLensComponent3d::sensor() const {
   return _impl->sensor;
 }
 void PhTrackedLensComponent3d::setSensor(const std::string &name) {
@@ -56,13 +56,13 @@ void PhTrackedLensComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhTrackedLensComponent3d::getSensorListStr() const {
+std::string PhTrackedLensComponent3d::sensorListStr() const {
   auto *device = _impl->device.get();
   return device ? device->getSensorListStr(PhLensEncoderFrame::kKind)
                 : std::string();
 }
 
-double PhTrackedLensComponent3d::getDelay() const { return _impl->delay; }
+double PhTrackedLensComponent3d::delay() const { return _impl->delay; }
 void PhTrackedLensComponent3d::setDelay(double seconds) {
   seconds = std::clamp(seconds, 0.0, kMostDelay);
   if (_impl->delay == seconds)
@@ -71,7 +71,7 @@ void PhTrackedLensComponent3d::setDelay(double seconds) {
   notifyPropertyChanged("delay");
 }
 
-PhDiagnostic PhTrackedLensComponent3d::getStatus() const {
+PhDiagnostic PhTrackedLensComponent3d::status() const {
   return _impl->status.get();
 }
 
@@ -82,7 +82,7 @@ bool PhTrackedLensComponent3d::hasLiveContent() const {
 void PhTrackedLensComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   auto *camera = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
   const auto letGo = [&](PhDiagnostic why) {
     if (camera && impl.driving)
@@ -105,7 +105,7 @@ void PhTrackedLensComponent3d::onUpdateContent() {
   const int64_t now = PhFrameStamp::now();
   // With a plate, its frame's time; without, the newest there is unless told to
   // hang back.
-  const auto *scene = dynamic_cast<const PhScene3d *>(node->getScene());
+  const auto *scene = dynamic_cast<const PhScene3d *>(node->scene());
   const int64_t plateNs = scene ? scene->plateTimeNs() : 0;
   const int64_t delayNs = static_cast<int64_t>(impl.delay * 1e9);
   const auto at =
@@ -116,7 +116,7 @@ void PhTrackedLensComponent3d::onUpdateContent() {
                        at->hasIris ? std::optional<float>(at->iris)
                                    : std::nullopt);
   impl.driving = true;
-  if (!camera->getLens())
+  if (!camera->lens())
     return impl.report(PhDiagnostic::error(
         "The camera has no Lens asset to turn the rings of."));
   impl.report(now - newest->stamp.hostTimeNs > kQuietNs
@@ -129,7 +129,7 @@ void PhTrackedLensComponent3d::onUpdateContent() {
 void PhTrackedLensComponent3d::onLoad() { PhComponent3d::onLoad(); }
 
 void PhTrackedLensComponent3d::onUnload() {
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   if (auto *camera = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
       camera && _impl->driving)
     camera->clearLiveRings();
@@ -140,7 +140,7 @@ void PhTrackedLensComponent3d::onUnload() {
 void PhTrackedLensComponent3d::onEnabledChanged(bool enabled) {
   if (enabled)
     return;
-  PhNode3d *node = getNode();
+  PhNode3d *node = this->node();
   if (auto *camera = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
       camera && _impl->driving)
     camera->clearLiveRings();
@@ -152,22 +152,22 @@ PH_REGISTRATION {
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .property("device", &PhTrackedLensComponent3d::getDevice,
+      .property("device", &PhTrackedLensComponent3d::device,
                 &PhTrackedLensComponent3d::setDevice)
       .meta(PhMeta::Description,
             "The device whose lens encoder turns this camera's rings. The "
             "camera's own Zoom and Focus stay as they are, unread meanwhile.")
-      .method("getSensorListStr", &PhTrackedLensComponent3d::getSensorListStr)
+      .method("sensorListStr", &PhTrackedLensComponent3d::sensorListStr)
       .property(
           "sensor",
-          [](const PhTrackedLensComponent3d &c) { return c.getSensor(); },
+          [](const PhTrackedLensComponent3d &c) { return c.sensor(); },
           [](PhTrackedLensComponent3d &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "getSensorListStr")
+      .meta("options_method", "sensorListStr")
       .meta(PhMeta::Description,
             "The device's LensEncoder sensor. Empty: its first.")
-      .property("delay", &PhTrackedLensComponent3d::getDelay,
+      .property("delay", &PhTrackedLensComponent3d::delay,
                 &PhTrackedLensComponent3d::setDelay)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, kMostDelay)
@@ -176,6 +176,6 @@ PH_REGISTRATION {
             "How far behind now to read the encoder, in seconds -- or, in a "
             "scene with a plate, behind that frame's time. A lens has its own "
             "delay, apart from the head's.")
-      .readonly_property("status", &PhTrackedLensComponent3d::getStatus)
+      .readonly_property("status", &PhTrackedLensComponent3d::status)
       .meta(PhMeta::Transient, true);
 }

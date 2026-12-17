@@ -33,12 +33,12 @@ protected:
   static constexpr int kBlock = 480;
 
   static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::getInstance().initialize());
+    ASSERT_TRUE(PhEngine::instance().initialize());
   }
-  static void TearDownTestSuite() { PhEngine::getInstance().finalize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
   void SetUp() override {
-    server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+    server = PhEngine::instance().findSubsystem<PhAudioServer>();
     ASSERT_NE(server, nullptr);
     desk = std::make_shared<FakeBackend>("desk", "out");
     desk->hardwareChannels = 1;
@@ -53,7 +53,7 @@ protected:
 
     mic = std::make_shared<PhMicrophoneResource>();
     mic->setChannel(1); // the code is on the interface's second input
-    server->setInputDevices({{mic->getId(), "rack:iface"}});
+    server->setInputDevices({{mic->id(), "rack:iface"}});
     reader = std::make_shared<PhLtcReaderResource>();
     reader->setInput(PhRef<PhMicrophoneResource>(mic));
   }
@@ -146,8 +146,8 @@ TEST_F(PhLtcDeviceTest, AReaderHearsItsInputsChannelAndTellsTheRate) {
     buffer.assign(static_cast<size_t>(rate) * kInputs, 0.0f);
     rack->last->pump(rate);
   }
-  EXPECT_NE(reader->getStatus().message.find("Reading"), std::string::npos)
-      << reader->getStatus().message;
+  EXPECT_NE(reader->status().message.find("Reading"), std::string::npos)
+      << reader->status().message;
 }
 
 TEST_F(PhLtcDeviceTest, ARateCanBeSaidWhenTheCodeIsNotAtRealTime) {
@@ -173,8 +173,8 @@ TEST_F(PhLtcDeviceTest, TheCodeStoppingIsASample) {
   EXPECT_FALSE(frame->running);
   EXPECT_EQ(frame->speed, 0.0);
   EXPECT_FALSE(reader->isStreaming());
-  EXPECT_NE(reader->getStatus().message.find("Stopped"), std::string::npos)
-      << reader->getStatus().message;
+  EXPECT_NE(reader->status().message.find("Stopped"), std::string::npos)
+      << reader->status().message;
 }
 
 // Heard in real time, the code read now is the code arriving now: a frame's
@@ -337,7 +337,7 @@ TEST_F(PhLtcDeviceTest, AGeneratorsArtNetIsHeardByAReceiver) {
   hold.set(receiver);
   hold.setActive(true);
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  if (receiver->getStatus().message.find("Cannot listen") != std::string::npos)
+  if (receiver->status().message.find("Cannot listen") != std::string::npos)
     GTEST_SKIP() << "port 6454 is held by another program";
 
   PhGraphScene scene;

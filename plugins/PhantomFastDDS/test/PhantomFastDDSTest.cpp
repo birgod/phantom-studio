@@ -335,7 +335,7 @@ TEST(PhDdsNodes, BytesGoFromSendToReceive) {
   sender.setDomain(domain);
   sender.setTopic("phtest/bytes");
   sender.onStart();
-  ASSERT_EQ(sender.getStatus(), "sending on phtest/bytes");
+  ASSERT_EQ(sender.status(), "sending on phtest/bytes");
 
   const std::string payload("b\0y\xfftes", 7);
   sender.findInput("data")->setValue(PhVariant(payload));
@@ -349,7 +349,7 @@ TEST(PhDdsNodes, BytesGoFromSendToReceive) {
         got = text(receiver, "data");
         return !got.empty();
       }))
-      << receiver.getStatus();
+      << receiver.status();
   EXPECT_EQ(got, payload);
   receiver.onStop();
   sender.onStop();
@@ -375,18 +375,17 @@ TEST(PhDdsNodes, ASubscriberLearnsTheTypeFromAnotherProgram) {
         subscriber.process();
       },
       [&] { return !text(subscriber, "message").empty(); }))
-      << subscriber.getStatus();
-  EXPECT_EQ(subscriber.getStatus(),
-            "subscribed to phtest/pose as phtest::Pose");
+      << subscriber.status();
+  EXPECT_EQ(subscriber.status(), "subscribed to phtest/pose as phtest::Pose");
   EXPECT_DOUBLE_EQ(subscriber.findOutput("position.y")->value().toDouble(),
                    4.25);
   EXPECT_EQ(text(subscriber, "mode"), "phtest::RUNNING");
   EXPECT_EQ(text(subscriber, "frame"), "map");
 
   // The topic is listed with its type.
-  EXPECT_NE(subscriber.getTopicListStr().find("phtest/pose  (phtest::Pose"),
+  EXPECT_NE(subscriber.topicListStr().find("phtest/pose  (phtest::Pose"),
             std::string::npos)
-      << subscriber.getTopicListStr();
+      << subscriber.topicListStr();
   subscriber.onStop();
 }
 
@@ -401,7 +400,7 @@ TEST(PhDdsNodes, APublisherWithAnIdlReachesASubscriberHere) {
   publisher.setIdl(idl);
   publisher.setType("phtest::Pose");
   publisher.setFields({"position.x"});
-  const std::string shape = publisher.getMessageTemplate();
+  const std::string shape = publisher.messageTemplate();
   EXPECT_NE(shape.find("\"path\""), std::string::npos) << shape;
   publisher.onStart();
 
@@ -427,7 +426,7 @@ TEST(PhDdsNodes, APublisherWithAnIdlReachesASubscriberHere) {
         got = PhArchive::fromJson(message);
         return true;
       }))
-      << publisher.getStatus() << " / " << subscriber.getStatus();
+      << publisher.status() << " / " << subscriber.status();
   EXPECT_EQ(got["count"], 3);
   EXPECT_DOUBLE_EQ(got["position"]["x"].asDouble(), 2.0);
   EXPECT_TRUE(text(publisher, "error").empty());
@@ -452,8 +451,8 @@ TEST(PhDdsRos, DISABLED_ASubscriberHearsARosTalker) {
   subscriber.onStart();
   ASSERT_TRUE(stepUntil([&] { subscriber.process(); },
                         [&] { return !text(subscriber, "data").empty(); }, 20))
-      << subscriber.getStatus();
-  std::cout << subscriber.getStatus() << "\n"
+      << subscriber.status();
+  std::cout << subscriber.status() << "\n"
             << text(subscriber, "message") << "\n";
   EXPECT_NE(text(subscriber, "data").find("Hello"), std::string::npos);
   subscriber.onStop();
@@ -479,7 +478,7 @@ TEST(PhDdsRos, DISABLED_APublisherReachesARosListener) {
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
       },
       [&] { return published >= 10; }, 30))
-      << publisher.getStatus();
-  std::cout << publisher.getStatus() << "\n";
+      << publisher.status();
+  std::cout << publisher.status() << "\n";
   publisher.onStop();
 }

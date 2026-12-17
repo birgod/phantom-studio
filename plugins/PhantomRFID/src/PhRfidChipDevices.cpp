@@ -10,7 +10,7 @@ PhMfrc522ReaderResource::PhMfrc522ReaderResource() = default;
 
 PhMfrc522ReaderResource::~PhMfrc522ReaderResource() { stopDriver(); }
 
-PhRef<PhSensorSourceResource> PhMfrc522ReaderResource::getHeader() const {
+PhRef<PhSensorSourceResource> PhMfrc522ReaderResource::header() const {
   return _header.shared();
 }
 
@@ -26,7 +26,7 @@ void PhMfrc522ReaderResource::setHeader(PhRef<PhSensorSourceResource> header) {
   notifyPropertyChanged("header");
 }
 
-int PhMfrc522ReaderResource::getBus() const {
+int PhMfrc522ReaderResource::bus() const {
   std::lock_guard<std::mutex> lock(_mutex);
   return _bus;
 }
@@ -42,7 +42,7 @@ void PhMfrc522ReaderResource::setBus(int bus) {
   notifyPropertyChanged("bus");
 }
 
-int PhMfrc522ReaderResource::getChipSelect() const {
+int PhMfrc522ReaderResource::chipSelect() const {
   std::lock_guard<std::mutex> lock(_mutex);
   return _chipSelect;
 }
@@ -97,12 +97,12 @@ template <typename Device> void registerReader(const char *name) {
       .template constructor<>()
       .template base_class<PhRfidReaderResource>()
       .type_meta(PhMeta::Category, "Device")
-      .method("getReaderListStr", static_cast<std::string (Device::*)() const>(
-                                      &Device::getReaderListStr))
+      .method("readerListStr", static_cast<std::string (Device::*)() const>(
+                                   &Device::readerListStr))
       .property(
-          "reader", [](const Device &device) { return device.getReader(); },
+          "reader", [](const Device &device) { return device.reader(); },
           [](Device &device, const std::string &id) { device.setReader(id); })
-      .meta("options_method", "getReaderListStr")
+      .meta("options_method", "readerListStr")
       .meta(PhMeta::Description,
             "Which reader. Empty takes the first one found.");
 }
@@ -120,13 +120,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhRfidReaderResource>()
       .type_meta(PhMeta::Category, "Device")
-      .property("header", &PhMfrc522ReaderResource::getHeader,
+      .property("header", &PhMfrc522ReaderResource::header,
                 &PhMfrc522ReaderResource::setHeader)
       .meta(PhMeta::Description,
             "The pin header the board is wired to: a device that offers pins.")
-      .property("bus", &PhMfrc522ReaderResource::getBus,
+      .property("bus", &PhMfrc522ReaderResource::bus,
                 &PhMfrc522ReaderResource::setBus)
       .meta(PhMeta::Description, "SPI bus on the header (spidev<bus>.<cs>).")
-      .property("chipSelect", &PhMfrc522ReaderResource::getChipSelect,
+      .property("chipSelect", &PhMfrc522ReaderResource::chipSelect,
                 &PhMfrc522ReaderResource::setChipSelect);
 }

@@ -230,9 +230,9 @@ TEST(PhModelMaterialImport, GltfSamplersReachTheTextures) {
   auto texture = model.getTexture(
       "textures/" + std::to_string(result.materials[0].baseColorMap));
   ASSERT_TRUE(texture);
-  EXPECT_EQ(texture->getWrapU(), PhTextureWrap::ClampToEdge);
-  EXPECT_EQ(texture->getWrapV(), PhTextureWrap::MirroredRepeat);
-  EXPECT_EQ(texture->getMagFilter(), PhTextureFilter::Nearest);
+  EXPECT_EQ(texture->wrapU(), PhTextureWrap::ClampToEdge);
+  EXPECT_EQ(texture->wrapV(), PhTextureWrap::MirroredRepeat);
+  EXPECT_EQ(texture->magFilter(), PhTextureFilter::Nearest);
 }
 
 // The shader multiplies vertex colour by the material's base colour. Seeding
@@ -335,7 +335,7 @@ TEST(PhModelMaterialImport, PartsLetGoAreReadBackFromTheModelTogether) {
   "textures": [{"source": 0}],
   "images": [{"uri": "label.png"}])"));
 
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize());
   auto &resources = engine.getSubsystem<PhResourceServer>();
   auto model = std::static_pointer_cast<PhSceneContainer3dResource>(
@@ -361,13 +361,13 @@ TEST(PhModelMaterialImport, PartsLetGoAreReadBackFromTheModelTogether) {
   EXPECT_GT(texture->contentBytes(), 0u);
   EXPECT_TRUE(mesh->releaseIfUnused());
   EXPECT_TRUE(texture->releaseIfUnused());
-  EXPECT_EQ(mesh->getVertexCount(), 0u);
-  EXPECT_EQ(texture->getImage(), nullptr);
+  EXPECT_EQ(mesh->vertexCount(), 0u);
+  EXPECT_EQ(texture->image(), nullptr);
 
   mesh->load();
-  EXPECT_EQ(mesh->getVertexCount(), 3u);
-  EXPECT_NE(texture->getImage(), nullptr) << "read back with its sibling";
-  EXPECT_EQ(material->getBaseColor(), edited);
+  EXPECT_EQ(mesh->vertexCount(), 3u);
+  EXPECT_NE(texture->image(), nullptr) << "read back with its sibling";
+  EXPECT_EQ(material->baseColor(), edited);
 
   // Content handed over in code is the mesh's own: nothing reads it back.
   mesh->setMesh(std::make_shared<PhMesh3d>());

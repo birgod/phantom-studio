@@ -33,11 +33,11 @@ protected:
   static bool _engineReady;
 
   static void SetUpTestSuite() {
-    _engineReady = PhEngine::getInstance().initialize();
+    _engineReady = PhEngine::instance().initialize();
   }
   static void TearDownTestSuite() {
     if (_engineReady)
-      PhEngine::getInstance().finalize();
+      PhEngine::instance().finalize();
   }
   void SetUp() override {
     if (!_engineReady)
@@ -75,8 +75,7 @@ struct DomeSceneFixture {
     material->setSpecular(0.0f);
     keepAlive.push_back(material);
 
-    auto *ball =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Ball"));
+    auto *ball = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Ball"));
     ball->transform().setPosition(axis * 6.0f);
     auto meshComp = std::make_shared<PhMeshComponent3d>();
     meshComp->setMesh(PhRef<PhMesh3dResource>(mesh));
@@ -91,7 +90,7 @@ struct DomeSceneFixture {
     keepAlive.push_back(texture);
 
     auto *node =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Projector"));
     auto component = std::make_shared<PhPanoramicProjectorComponent3d>();
     component->setLayout(layout);
     component->setShadingMode(shading);
@@ -104,7 +103,7 @@ struct DomeSceneFixture {
     // Between the projector and the ball, so what it sees is the side the
     // projector lights.
     auto *cameraNode =
-        scene.getRootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
+        scene.rootNode()->addChild(std::make_unique<PhNode3d>("Camera"));
     auto cam = std::make_shared<PhCameraComponent3d>();
     cameraNode->addComponent(cam);
     cameraNode->transform().setPosition(axis * 1.5f);

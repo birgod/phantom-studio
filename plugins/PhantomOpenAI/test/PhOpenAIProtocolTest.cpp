@@ -435,7 +435,7 @@ TEST(PhOpenAISpeech, StreamsWhatTheServerSays) {
 // The model nodes give the registered OpenAI provider, asked as they are set:
 // the API with temperature and a reply's length, Codex by name only.
 TEST(PhOpenAIModelNodes, GiveTheProviderAsTheyAreSet) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.findSubsystem<PhAiServer>())
     engine.registerSubsystem(std::make_unique<PhAiServer>());
   auto *server = engine.findSubsystem<PhAiServer>();

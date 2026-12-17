@@ -82,7 +82,7 @@ struct PhMcpConnectionResource::Impl {
     if (account && out.transport == PhMcpEndpoint::Transport::Http) {
       const PhOAuth2Result token = account->accessToken();
       if (!token.ok) {
-        error = "no token from " + account->getName() + ": " + token.error;
+        error = "no token from " + account->name() + ": " + token.error;
         return false;
       }
       out.headers.emplace_back("Authorization",
@@ -197,7 +197,7 @@ void PhMcpConnectionResource::onUnload() {
 }
 
 #define PH_MCP_SETTING(Type, Name, member)                                     \
-  Type PhMcpConnectionResource::get##Name() const {                            \
+  Type PhMcpConnectionResource::member() const {                               \
     std::lock_guard lock(_impl->mutex);                                        \
     return _impl->member;                                                      \
   }                                                                            \
@@ -222,7 +222,7 @@ PH_MCP_SETTING(PhMcpStringMap, Headers, headers)
 PH_MCP_SETTING(std::string, Credential, credential)
 #undef PH_MCP_SETTING
 
-PhMcpTransport PhMcpConnectionResource::getTransport() const {
+PhMcpTransport PhMcpConnectionResource::transport() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->transport;
 }
@@ -236,7 +236,7 @@ void PhMcpConnectionResource::setTransport(PhMcpTransport transport) {
   _impl->forget();
 }
 
-PhRef<PhOAuth2Resource> PhMcpConnectionResource::getOAuth() const {
+PhRef<PhOAuth2Resource> PhMcpConnectionResource::oauth() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->oauth.shared();
 }
@@ -250,7 +250,7 @@ void PhMcpConnectionResource::setOAuth(PhRef<PhOAuth2Resource> oauth) {
   _impl->forget();
 }
 
-std::vector<std::string> PhMcpConnectionResource::getAllowedTools() const {
+std::vector<std::string> PhMcpConnectionResource::allowedTools() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->allowedTools;
 }
@@ -260,7 +260,7 @@ void PhMcpConnectionResource::setAllowedTools(
   _impl->allowedTools = tools;
 }
 
-double PhMcpConnectionResource::getTimeout() const {
+double PhMcpConnectionResource::timeout() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->timeout;
 }
@@ -275,7 +275,7 @@ void PhMcpConnectionResource::setTimeout(double seconds) {
   _impl->forget();
 }
 
-PhDiagnostic PhMcpConnectionResource::getStatus() const {
+PhDiagnostic PhMcpConnectionResource::status() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->status;
 }
@@ -293,7 +293,7 @@ std::vector<PhMcpTool> PhMcpConnectionResource::tools(std::string &error) {
   return _impl->listTools(error);
 }
 
-std::string PhMcpConnectionResource::getToolChoicesStr() {
+std::string PhMcpConnectionResource::toolChoicesStr() {
   std::vector<std::string> names;
   {
     std::lock_guard lock(_impl->mutex);
@@ -321,7 +321,7 @@ std::string PhMcpConnectionResource::getToolChoicesStr() {
 }
 
 std::string PhMcpConnectionResource::allowedToolChoices() {
-  const std::string all = getToolChoicesStr();
+  const std::string all = toolChoicesStr();
   std::string allowed;
   for (size_t start = 0; start < all.size();) {
     const size_t end = std::min(all.find(',', start), all.size());
@@ -390,87 +390,86 @@ PH_REGISTRATION {
                  "Another program's tools, by MCP: a program this machine "
                  "runs (npx, uvx, a binary) or an address. An MCP Tools node "
                  "gives them to an Agent, an MCP Call node calls one.")
-      .property("transport", &PhMcpConnectionResource::getTransport,
+      .property("transport", &PhMcpConnectionResource::transport,
                 &PhMcpConnectionResource::setTransport)
       .meta(PhMeta::Description,
             "Stdio: a program this machine runs, spoken to over its stdin "
             "and stdout. Http: an address (Streamable HTTP).")
-      .property("command", &PhMcpConnectionResource::getCommand,
+      .property("command", &PhMcpConnectionResource::command,
                 &PhMcpConnectionResource::setCommand)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kStdio)
       .meta(PhMeta::Description,
             "The program that is the server: npx, uvx, docker, a path.")
-      .property("arguments", &PhMcpConnectionResource::getArguments,
+      .property("arguments", &PhMcpConnectionResource::arguments,
                 &PhMcpConnectionResource::setArguments)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kStdio)
       .meta(PhMeta::Description,
             "What it is given, one each: -y, @modelcontextprotocol/"
             "server-filesystem, /data.")
-      .property("environment", &PhMcpConnectionResource::getEnvironment,
+      .property("environment", &PhMcpConnectionResource::environment,
                 &PhMcpConnectionResource::setEnvironment)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kStdio)
       .meta(PhMeta::Description,
             "Variables it is started with, besides this program's own.")
       .property("secretEnvironment",
-                &PhMcpConnectionResource::getSecretEnvironment,
+                &PhMcpConnectionResource::secretEnvironment,
                 &PhMcpConnectionResource::setSecretEnvironment)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kStdio)
       .meta(PhMeta::Description,
             "Variables set to a secret: GITHUB_TOKEN = the name of the "
             "secret (this machine's settings, or --secret name=...).")
-      .property("workingDirectory",
-                &PhMcpConnectionResource::getWorkingDirectory,
+      .property("workingDirectory", &PhMcpConnectionResource::workingDirectory,
                 &PhMcpConnectionResource::setWorkingDirectory)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kStdio)
       .meta(PhMeta::Description,
             "Where it runs; a relative path is in the project. Empty: this "
             "program's own.")
-      .property("url", &PhMcpConnectionResource::getUrl,
+      .property("url", &PhMcpConnectionResource::url,
                 &PhMcpConnectionResource::setUrl)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kHttp)
       .meta(PhMeta::Description,
             "The server's address: https://example.com/mcp.")
-      .property("headers", &PhMcpConnectionResource::getHeaders,
+      .property("headers", &PhMcpConnectionResource::headers,
                 &PhMcpConnectionResource::setHeaders)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kHttp)
       .meta(PhMeta::Description, "What goes with every request, besides a "
                                  "token.")
-      .property("credential", &PhMcpConnectionResource::getCredential,
+      .property("credential", &PhMcpConnectionResource::credential,
                 &PhMcpConnectionResource::setCredential)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kHttp)
       .meta(PhMeta::Description,
             "The name of the secret sent as its bearer token "
             "(Authorization: Bearer ...).")
-      .property("oauth", &PhMcpConnectionResource::getOAuth,
+      .property("oauth", &PhMcpConnectionResource::oauth,
                 &PhMcpConnectionResource::setOAuth)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kHttp)
       .meta(PhMeta::Description,
             "An OAuth2 account whose access token is sent as the bearer "
             "token.")
-      .property("allowedTools", &PhMcpConnectionResource::getAllowedTools,
+      .property("allowedTools", &PhMcpConnectionResource::allowedTools,
                 &PhMcpConnectionResource::setAllowedTools)
-      .meta("options_method", "getToolChoicesStr")
+      .meta("options_method", "toolChoicesStr")
       .meta(PhMeta::Description,
             "The tools that may be used, by name. Empty: all the server has, "
             "now and later.")
-      .method("getToolChoicesStr", &PhMcpConnectionResource::getToolChoicesStr)
+      .method("toolChoicesStr", &PhMcpConnectionResource::toolChoicesStr)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description, "The server's tools, as last listed.")
-      .property("timeout", &PhMcpConnectionResource::getTimeout,
+      .property("timeout", &PhMcpConnectionResource::timeout,
                 &PhMcpConnectionResource::setTimeout)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description,
             "Seconds a request waits for its answer before it fails.")
-      .readonly_property("status", &PhMcpConnectionResource::getStatus)
+      .readonly_property("status", &PhMcpConnectionResource::status)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "How the connection is.")
       .method("test", &PhMcpConnectionResource::test)

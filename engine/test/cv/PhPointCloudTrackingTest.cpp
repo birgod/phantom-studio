@@ -703,7 +703,7 @@ TEST(PhPointCloudTrackerAsset, FollowsWhatStandsOnTheFloor) {
   placeAt(tracker, camera.place);
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).size() == 2; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
   EXPECT_TRUE(tracker.isStreaming());
   const auto objects = objectsOf(tracker);
   const PhTrackedObject *low = nearestTo(objects, 0.9f, 1.2f);
@@ -721,13 +721,13 @@ TEST(PhPointCloudTrackerAsset, FollowsWhatStandsOnTheFloor) {
   // What stood over the floor, in the colours of what it was taken for.
   const auto shown = tracker.find<PhPointCloudSensor>("Points")->latest();
   ASSERT_TRUE(shown);
-  ASSERT_GT(shown->points->getPointCount(), 100u);
+  ASSERT_GT(shown->points->pointCount(), 100u);
   // Most of it in two colours, one for each box; the rest, at their edges, in
   // cells with too few points to be anything.
   int coloured = 0;
   std::set<std::tuple<float, float, float>> colours;
   PhVector3f p;
-  for (uint32_t i = 0; i < shown->points->getPointCount(); ++i) {
+  for (uint32_t i = 0; i < shown->points->pointCount(); ++i) {
     ASSERT_TRUE(shown->points->readPosition(i, p));
     EXPECT_GT(p.y(), 0.02f);
     PhColor colour;
@@ -737,7 +737,7 @@ TEST(PhPointCloudTrackerAsset, FollowsWhatStandsOnTheFloor) {
     ++coloured;
     colours.emplace(colour.r, colour.g, colour.b);
   }
-  EXPECT_GT(coloured, static_cast<int>(shown->points->getPointCount()) * 3 / 4);
+  EXPECT_GT(coloured, static_cast<int>(shown->points->pointCount()) * 3 / 4);
   EXPECT_EQ(colours.size(), 2u);
 
   ASSERT_TRUE(waitFor([&] {
@@ -747,9 +747,9 @@ TEST(PhPointCloudTrackerAsset, FollowsWhatStandsOnTheFloor) {
   ASSERT_TRUE(picture);
   EXPECT_EQ(picture->width(), picture->height());
   EXPECT_TRUE(waitFor([&] {
-    return tracker.getStatus().message.find("1 of 1 sensors, 2 objects") !=
+    return tracker.status().message.find("1 of 1 sensors, 2 objects") !=
            std::string::npos;
-  })) << tracker.getStatus().message;
+  })) << tracker.status().message;
   tracker.disable();
   EXPECT_FALSE(tracker.isStreaming());
 }
@@ -777,24 +777,23 @@ TEST(PhPointCloudTrackerAsset, FindFloorPlacesTheCamera) {
   ASSERT_TRUE(waitFor([&] { return tracker.isStreaming(); }));
   tracker.findFloor();
   ASSERT_TRUE(waitFor([&] {
-    const auto rotations = tracker.getRotations();
+    const auto rotations = tracker.rotations();
     return !rotations.empty() && rotations[0].y() > 30.0f;
-  })) << tracker.getStatus().message;
-  EXPECT_NE(tracker.getStatus().message.find("over the floor"),
-            std::string::npos)
-      << tracker.getStatus().message;
-  EXPECT_NEAR(tracker.getPositions()[0].y(), camera.place.height, 0.01f);
-  EXPECT_FLOAT_EQ(tracker.getPositions()[0].x(), camera.place.x);
-  EXPECT_NEAR(tracker.getRotations()[0].y(), camera.place.tilt, 0.5f);
-  EXPECT_NEAR(tracker.getRotations()[0].z(), camera.place.roll, 0.5f);
-  EXPECT_FLOAT_EQ(tracker.getRotations()[0].x(), camera.place.yaw);
+  })) << tracker.status().message;
+  EXPECT_NE(tracker.status().message.find("over the floor"), std::string::npos)
+      << tracker.status().message;
+  EXPECT_NEAR(tracker.positions()[0].y(), camera.place.height, 0.01f);
+  EXPECT_FLOAT_EQ(tracker.positions()[0].x(), camera.place.x);
+  EXPECT_NEAR(tracker.rotations()[0].y(), camera.place.tilt, 0.5f);
+  EXPECT_NEAR(tracker.rotations()[0].z(), camera.place.roll, 0.5f);
+  EXPECT_FLOAT_EQ(tracker.rotations()[0].x(), camera.place.yaw);
 
   // Not the last of what it made of the view before (which is all the room,
   // tipped up): the box on the floor.
   ASSERT_TRUE(waitFor([&] {
     const auto objects = objectsOf(tracker);
     return objects.size() == 1 && objects[0].height < 1.0f;
-  })) << tracker.getStatus().message;
+  })) << tracker.status().message;
   const auto objects = objectsOf(tracker);
   EXPECT_NEAR(objects[0].position.x(), 1.0f, 0.06f);
   EXPECT_NEAR(objects[0].position.z(), 1.3f, 0.06f);
@@ -823,13 +822,13 @@ TEST(PhPointCloudTrackerAsset, TheBackgroundIsLearnedThenLeftOut) {
   tracker.enable();
   // The table is a thing until it knows better.
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).size() == 1; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
   tracker.learnBackground();
   EXPECT_TRUE(tracker.isLearning());
   ASSERT_TRUE(waitFor([&] { return !tracker.isLearning(); }));
-  EXPECT_FALSE(tracker.getBackground().empty());
+  EXPECT_FALSE(tracker.background().empty());
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).empty(); }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
 
   {
     std::lock_guard lock(mutex);
@@ -837,14 +836,14 @@ TEST(PhPointCloudTrackerAsset, TheBackgroundIsLearnedThenLeftOut) {
         {PhVector3f(0.95f, 0.7f, 1.2f), PhVector3f(1.05f, 0.82f, 1.3f)});
   }
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).size() == 1; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
   const auto cup = objectsOf(tracker)[0];
   EXPECT_NEAR(cup.position.x(), 1.0f, 0.05f);
   EXPECT_NEAR(cup.position.z(), 1.25f, 0.06f);
   EXPECT_NEAR(cup.height, 0.82f, 0.02f);
 
   tracker.clearBackground();
-  EXPECT_TRUE(tracker.getBackground().empty());
+  EXPECT_TRUE(tracker.background().empty());
   tracker.disable();
 }
 
@@ -874,12 +873,12 @@ TEST(PhPointCloudTrackerAsset, AScannersPointsComeThroughItsPose) {
   placeAt(tracker, camera.place);
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).size() == 1; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
   const auto object = objectsOf(tracker)[0];
   EXPECT_NEAR(object.position.x(), 0.9f, 0.06f);
   EXPECT_NEAR(object.position.z(), 1.2f, 0.06f);
   EXPECT_NEAR(object.height, 0.3f, 0.02f);
-  EXPECT_EQ(tracker.getSensorListStr(), "Points");
+  EXPECT_EQ(tracker.sensorListStr(), "Points");
   tracker.disable();
 }
 
@@ -897,17 +896,17 @@ TEST(PhPointCloudTrackerAsset, OutsideTheAreaOrTheHeightsIsNothing) {
   tracker.setAreaMax(PhVector2f(1.7f, 1.8f));
   tracker.enable();
   ASSERT_TRUE(waitFor([&] { return objectsOf(tracker).size() == 1; }))
-      << tracker.getStatus().message;
+      << tracker.status().message;
   EXPECT_NEAR(objectsOf(tracker)[0].position.x(), 1.4f, 0.06f);
 
   // Only what is higher than the low box.
-  tracker.setAreaMax(tracker.getAreaMin());
+  tracker.setAreaMax(tracker.areaMin());
   tracker.setLowest(0.35f);
   ASSERT_TRUE(waitFor([&] {
     const auto objects = objectsOf(tracker);
     return objects.size() == 1 &&
            std::abs(objects[0].position.x() - 1.4f) < 0.08f;
-  })) << tracker.getStatus().message;
+  })) << tracker.status().message;
   tracker.disable();
 }
 
@@ -933,26 +932,26 @@ TEST(PhPointCloudTrackerAsset, ItsSettingsSurviveAnAsset) {
 
   PhPointCloudTrackerResource loaded;
   ASSERT_TRUE(PhReflectionArchive::load(
-      &loaded, loaded.getTypeInfo(),
-      PhReflectionArchive::save(&tracker, tracker.getTypeInfo())));
-  EXPECT_EQ(loaded.getSensor(), "Depth");
-  EXPECT_EQ(loaded.getStride(), 3);
-  ASSERT_EQ(loaded.getPositions().size(), 1u);
-  EXPECT_FLOAT_EQ(loaded.getPositions()[0].y(), 2.0f);
-  ASSERT_EQ(loaded.getRotations().size(), 1u);
-  EXPECT_FLOAT_EQ(loaded.getRotations()[0].y(), 40.0f);
-  EXPECT_FLOAT_EQ(loaded.getLowest(), 0.05f);
-  EXPECT_FLOAT_EQ(loaded.getHighest(), 1.8f);
-  EXPECT_FLOAT_EQ(loaded.getAreaMax().y(), 4.0f);
-  EXPECT_FLOAT_EQ(loaded.getCellSize(), 0.04f);
-  EXPECT_EQ(loaded.getFewestPoints(), 7);
-  EXPECT_FLOAT_EQ(loaded.getGroupDistance(), 0.12f);
-  EXPECT_FLOAT_EQ(loaded.getSmallestObject(), 0.06f);
-  EXPECT_FLOAT_EQ(loaded.getLargestObject(), 1.5f);
-  EXPECT_FLOAT_EQ(loaded.getTrackDistance(), 0.4f);
-  EXPECT_FLOAT_EQ(loaded.getLostTime(), 1.2f);
-  EXPECT_FLOAT_EQ(loaded.getBackgroundMargin(), 0.05f);
-  EXPECT_EQ(loaded.getBackground(), tracker.getBackground());
+      &loaded, loaded.typeInfo(),
+      PhReflectionArchive::save(&tracker, tracker.typeInfo())));
+  EXPECT_EQ(loaded.sensor(), "Depth");
+  EXPECT_EQ(loaded.stride(), 3);
+  ASSERT_EQ(loaded.positions().size(), 1u);
+  EXPECT_FLOAT_EQ(loaded.positions()[0].y(), 2.0f);
+  ASSERT_EQ(loaded.rotations().size(), 1u);
+  EXPECT_FLOAT_EQ(loaded.rotations()[0].y(), 40.0f);
+  EXPECT_FLOAT_EQ(loaded.lowest(), 0.05f);
+  EXPECT_FLOAT_EQ(loaded.highest(), 1.8f);
+  EXPECT_FLOAT_EQ(loaded.areaMax().y(), 4.0f);
+  EXPECT_FLOAT_EQ(loaded.cellSize(), 0.04f);
+  EXPECT_EQ(loaded.fewestPoints(), 7);
+  EXPECT_FLOAT_EQ(loaded.groupDistance(), 0.12f);
+  EXPECT_FLOAT_EQ(loaded.smallestObject(), 0.06f);
+  EXPECT_FLOAT_EQ(loaded.largestObject(), 1.5f);
+  EXPECT_FLOAT_EQ(loaded.trackDistance(), 0.4f);
+  EXPECT_FLOAT_EQ(loaded.lostTime(), 1.2f);
+  EXPECT_FLOAT_EQ(loaded.backgroundMargin(), 0.05f);
+  EXPECT_EQ(loaded.background(), tracker.background());
 }
 
 TEST(PhPointCloudTrackerAsset, ZonesLeaveOutAndSayWhereThingsAre) {
@@ -985,7 +984,7 @@ TEST(PhPointCloudTrackerAsset, ZonesLeaveOutAndSayWhereThingsAre) {
   ASSERT_TRUE(waitFor([&] {
     const auto objects = objectsOf(tracker);
     return objects.size() == 1 && objects[0].dwelling;
-  })) << tracker.getStatus().message;
+  })) << tracker.status().message;
   const PhTrackedObject object = objectsOf(tracker)[0];
   EXPECT_NEAR(object.position.x(), 1.4f, 0.06f);
   EXPECT_EQ(object.zone, 2);

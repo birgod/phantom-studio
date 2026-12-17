@@ -25,7 +25,7 @@ PhOneEuroNode::PhOneEuroNode() : _impl(std::make_unique<Impl>()) {
 
 PhOneEuroNode::~PhOneEuroNode() = default;
 
-float PhOneEuroNode::getMinCutoff() const { return _impl->minCutoff; }
+float PhOneEuroNode::minCutoff() const { return _impl->minCutoff; }
 
 void PhOneEuroNode::setMinCutoff(float hertz) {
   hertz = std::max(hertz, 0.001f);
@@ -35,7 +35,7 @@ void PhOneEuroNode::setMinCutoff(float hertz) {
   notifyPropertyChanged("minCutoff");
 }
 
-float PhOneEuroNode::getBeta() const { return _impl->beta; }
+float PhOneEuroNode::beta() const { return _impl->beta; }
 
 void PhOneEuroNode::setBeta(float beta) {
   beta = std::max(beta, 0.0f);
@@ -82,13 +82,13 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Math")
       .type_meta("label", std::string("One Euro"))
-      .property("minCutoff", &PhOneEuroNode::getMinCutoff,
+      .property("minCutoff", &PhOneEuroNode::minCutoff,
                 &PhOneEuroNode::setMinCutoff)
       .meta(PhMeta::Min, 0.001f)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Description,
             "Hertz. Lower is steadier when still and slower to catch up.")
-      .property("beta", &PhOneEuroNode::getBeta, &PhOneEuroNode::setBeta)
+      .property("beta", &PhOneEuroNode::beta, &PhOneEuroNode::setBeta)
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::Description,

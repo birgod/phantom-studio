@@ -448,18 +448,17 @@ TEST(PhProjectorColorCalibrator, MeasuresAProjectorAndBakesItsTable) {
   Rig rig(projector);
   rig.pattern->setPattern(PhTestPatternKind::CircleGrid);
   ASSERT_TRUE(rig.calibrator->measureAndWait())
-      << rig.calibrator->getStatus().message;
-  std::cout << "measured " << rig.calibrator->getMeasuredSettle() << " s; "
-            << rig.calibrator->getResult() << "\n";
-  EXPECT_GE(rig.calibrator->getMeasuredSettle(), 0.04f);
-  EXPECT_EQ(rig.calibrator->getPatches().size(), 48u);
+      << rig.calibrator->status().message;
+  std::cout << "measured " << rig.calibrator->measuredSettle() << " s; "
+            << rig.calibrator->result() << "\n";
+  EXPECT_GE(rig.calibrator->measuredSettle(), 0.04f);
+  EXPECT_EQ(rig.calibrator->patches().size(), 48u);
   // The lit part, less its edge: 52 x 40 less 2 each side.
-  EXPECT_EQ(rig.calibrator->getMeasuredPixels(), 48 * 36);
-  EXPECT_NE(rig.calibrator->getResult().find("white segment"),
-            std::string::npos);
+  EXPECT_EQ(rig.calibrator->measuredPixels(), 48 * 36);
+  EXPECT_NE(rig.calibrator->result().find("white segment"), std::string::npos);
   // It leaves the pattern as it found it, and lets go of the camera.
-  EXPECT_EQ(rig.pattern->getPattern(), PhTestPatternKind::CircleGrid);
-  EXPECT_EQ(rig.camera->getEnableCount(), 0);
+  EXPECT_EQ(rig.pattern->pattern(), PhTestPatternKind::CircleGrid);
+  EXPECT_EQ(rig.camera->enableCount(), 0);
 
   std::string error;
   const PhColorLut lut = rig.calibrator->makeLut(&error);
@@ -480,7 +479,7 @@ TEST(PhProjectorColorCalibrator, MeasuresAProjectorAndBakesItsTable) {
       std::filesystem::temp_directory_path() / "PhProjectorColorTest";
   std::filesystem::remove_all(folder);
   rig.calibrator->setLutPath((folder / "projector.cube").string());
-  ASSERT_TRUE(rig.calibrator->bakeLut()) << rig.calibrator->getStatus().message;
+  ASSERT_TRUE(rig.calibrator->bakeLut()) << rig.calibrator->status().message;
   PhFile file((folder / "projector.cube").string());
   ASSERT_TRUE(file.open(PhFile::ReadOnly | PhFile::Text));
   PhColorLut back;
@@ -495,16 +494,16 @@ TEST(PhProjectorColorCalibrator, SaysWhenTheCameraClipsWhite) {
   rig.calibrator->setSettle(0.08f);
   rig.camera->exposure = 4.0;
   EXPECT_FALSE(rig.calibrator->measureAndWait());
-  EXPECT_NE(rig.calibrator->getStatus().message.find("exposure"),
+  EXPECT_NE(rig.calibrator->status().message.find("exposure"),
             std::string::npos)
-      << rig.calibrator->getStatus().message;
-  EXPECT_TRUE(rig.calibrator->getPatches().empty());
+      << rig.calibrator->status().message;
+  EXPECT_TRUE(rig.calibrator->patches().empty());
 }
 
 TEST(PhProjectorColorCalibrator, SaysWhatIsMissing) {
   PhProjectorColorCalibratorResource calibrator;
   EXPECT_FALSE(calibrator.measureAndWait());
-  EXPECT_NE(calibrator.getStatus().message.find("camera"), std::string::npos);
+  EXPECT_NE(calibrator.status().message.find("camera"), std::string::npos);
   std::string error;
   EXPECT_FALSE(calibrator.makeLut(&error).isValid());
   EXPECT_NE(error.find("Measure"), std::string::npos);
@@ -519,13 +518,13 @@ TEST(PhProjectorColorCalibrator, WhatItMeasuredSurvivesAnAsset) {
   calibrator.setLutSize(17);
   PhProjectorColorCalibratorResource back;
   PhReflectionArchive::load(
-      &back, back.getTypeInfo(),
-      PhReflectionArchive::save(&calibrator, calibrator.getTypeInfo()));
-  EXPECT_EQ(back.getPatches().size(), calibrator.getPatches().size());
-  EXPECT_TRUE(back.getMatchBlack());
-  EXPECT_EQ(back.getLutSize(), 17);
+      &back, back.typeInfo(),
+      PhReflectionArchive::save(&calibrator, calibrator.typeInfo()));
+  EXPECT_EQ(back.patches().size(), calibrator.patches().size());
+  EXPECT_TRUE(back.matchBlack());
+  EXPECT_EQ(back.lutSize(), 17);
   EXPECT_TRUE(back.model().isValid());
-  EXPECT_FALSE(back.getResult().empty());
+  EXPECT_FALSE(back.result().empty());
 }
 
 // Two calibrators, one camera: baking one writes both, to one white.
@@ -547,8 +546,8 @@ TEST(PhProjectorColorCalibrator, MatchWithBakesThemAllToOneWhite) {
   std::filesystem::remove_all(folder);
   first->setLutPath((folder / "a.cube").string());
   second->setLutPath((folder / "b.cube").string());
-  ASSERT_TRUE(first->bakeLut()) << first->getStatus().message;
-  std::cout << first->getStatus().message << "\n";
+  ASSERT_TRUE(first->bakeLut()) << first->status().message;
+  std::cout << first->status().message << "\n";
   const auto read = [&](const char *name) {
     PhFile file((folder / name).string());
     PhColorLut lut;
@@ -569,8 +568,7 @@ TEST(PhProjectorColorCalibrator, MatchWithBakesThemAllToOneWhite) {
       std::make_shared<PhTestPatternResource>(), b, 0.0);
   second->setCamera(PhRef<PhSensorSourceResource>(other));
   EXPECT_FALSE(first->bakeLut());
-  EXPECT_NE(first->getStatus().message.find("another camera"),
-            std::string::npos);
+  EXPECT_NE(first->status().message.find("another camera"), std::string::npos);
 }
 
 // In a project, with nowhere said: the table is written beside the asset and
@@ -583,8 +581,8 @@ TEST(PhProjectorColorCalibrator, BakesIntoTheProjectBesideItself) {
   std::filesystem::create_directories(root / "assets" / "calibration");
   PhFilePath::setProjectRoot(root);
   PhFilePath::setAssetsRoot(root / "assets");
-  ASSERT_TRUE(PhEngine::getInstance().initialize());
-  auto *assets = PhEngine::getInstance().findSubsystem<PhAssetServer>();
+  ASSERT_TRUE(PhEngine::instance().initialize());
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   ASSERT_NE(assets, nullptr);
   const std::string own =
       (root / "assets" / "calibration" / "Left.asset").string();
@@ -595,7 +593,7 @@ TEST(PhProjectorColorCalibrator, BakesIntoTheProjectBesideItself) {
   ASSERT_NE(calibrator, nullptr);
   calibrator->setPatches(measure(crooked()));
   calibrator->setLutSize(9);
-  ASSERT_TRUE(calibrator->bakeLut()) << calibrator->getStatus().message;
+  ASSERT_TRUE(calibrator->bakeLut()) << calibrator->status().message;
 
   const auto cube = root / "assets" / "calibration" / "Left LUT.cube";
   EXPECT_TRUE(std::filesystem::exists(cube));
@@ -609,14 +607,14 @@ TEST(PhProjectorColorCalibrator, BakesIntoTheProjectBesideItself) {
       assets->openAsset(lutAsset));
   ASSERT_NE(lut, nullptr);
   lut->load();
-  EXPECT_EQ(lut->getLutSize(), 9);
+  EXPECT_EQ(lut->lutSize(), 9);
 
   calibrator->setLutSize(5);
-  ASSERT_TRUE(calibrator->bakeLut()) << calibrator->getStatus().message;
+  ASSERT_TRUE(calibrator->bakeLut()) << calibrator->status().message;
   ASSERT_NE(assets->getByPath(lutAsset), nullptr);
   EXPECT_EQ(assets->getByPath(lutAsset)->id, id);
-  EXPECT_EQ(lut->getLutSize(), 5);
+  EXPECT_EQ(lut->lutSize(), 5);
 
-  PhEngine::getInstance().finalize();
+  PhEngine::instance().finalize();
   std::filesystem::remove_all(root);
 }

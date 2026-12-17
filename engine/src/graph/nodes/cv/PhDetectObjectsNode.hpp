@@ -34,41 +34,41 @@ public:
   PhDetectObjectsNode();
   ~PhDetectObjectsNode() override;
 
-  PhRef<PhModelResource> getModel() const;
+  PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);
   // A second detector on the same looks, merged with the first's (an
   // ensemble: WBF is the merge for it). None by default.
-  PhRef<PhModelResource> getExtraModel() const;
+  PhRef<PhModelResource> extraModel() const;
   void setExtraModel(PhRef<PhModelResource> model);
-  float getMinScore() const;
+  float minScore() const;
   void setMinScore(float score);
-  float getOverlap() const;
+  float overlap() const;
   void setOverlap(float overlap);
   // Class names to keep, comma-separated ("car, truck"); empty keeps all.
-  const std::string &getClasses() const;
+  const std::string &classes() const;
   void setClasses(const std::string &classes);
   // For a DETR exported with its picture's size left free: the square it is
   // given (0: 640). RF-DETR-S wants 512, -M 576.
-  int getInputSize() const;
+  int inputSize() const;
   void setInputSize(int size);
   // For a bare DETR head whose graph does not normalise the picture itself.
-  bool getImageNetValues() const;
+  bool imageNetValues() const;
   void setImageNetValues(bool imageNet);
   // How the picture is fitted to the model (PhDetectorResize), and how what
   // is found comes together (PhDetectionMerge, PhDetectionPlan).
-  PhDetectorResize getResize() const;
+  PhDetectorResize resize() const;
   void setResize(PhDetectorResize resize);
-  PhDetectionMerge getMerge() const;
+  PhDetectionMerge merge() const;
   void setMerge(PhDetectionMerge merge);
-  float getSoftSigma() const;
+  float softSigma() const;
   void setSoftSigma(float sigma);
-  bool getFlip() const;
+  bool flip() const;
   void setFlip(bool flip);
-  PhVector2f getFocusMin() const;
+  PhVector2f focusMin() const;
   void setFocusMin(PhVector2f corner);
-  PhVector2f getFocusMax() const;
+  PhVector2f focusMax() const;
   void setFocusMax(PhVector2f corner);
-  bool getFocusOnly() const;
+  bool focusOnly() const;
   void setFocusOnly(bool only);
 
   bool prepareJob() override;

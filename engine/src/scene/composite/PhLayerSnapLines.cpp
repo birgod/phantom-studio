@@ -11,7 +11,7 @@
 namespace {
 
 bool isUnder(const PhLayer *node, std::span<const PhLayer *const> ancestors) {
-  for (const PhLayer *n = node; n; n = n->getParent())
+  for (const PhLayer *n = node; n; n = n->parent())
     if (std::ranges::find(ancestors, n) != ancestors.end())
       return true;
   return false;
@@ -22,7 +22,7 @@ bool isUnder(const PhLayer *node, std::span<const PhLayer *const> ancestors) {
 // nothing the person can see.
 bool contributes(const PhLayerComponent &component,
                  std::span<const PhLayer *const> dragged) {
-  auto *node = component.getLayer();
+  auto *node = component.layer();
   return node && component.isEnabled() && node->isActiveInHierarchy() &&
          !isUnder(node, dragged);
 }
@@ -53,14 +53,14 @@ void phCollectLayerSnapLines(const PhSceneComposite &scene,
   // a drawable is a layer the day it is added.
   for (auto *object : scene.collectObjects()) {
     if (auto *guide = dynamic_cast<PhGuideLayerComponent *>(object)) {
-      if (!isUnder(guide->getLayer(), dragged))
+      if (!isUnder(guide->layer(), dragged))
         guide->collectSnapLines(outX, outY);
     } else if (auto *canvas = dynamic_cast<PhCanvasLayerComponent *>(object)) {
       if (contributes(*canvas, dragged))
-        addLines(*canvas->getLayer(), true, outX, outY);
+        addLines(*canvas->layer(), true, outX, outY);
     } else if (auto *layer = dynamic_cast<PhRendererLayerComponent *>(object)) {
       if (contributes(*layer, dragged))
-        addLines(*layer->getLayer(), false, outX, outY);
+        addLines(*layer->layer(), false, outX, outY);
     }
   }
 }

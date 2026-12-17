@@ -50,11 +50,11 @@ struct PH_API PhRecentProject {
 // of a project is its settings (PhSettingsServer, Project scope).
 class PH_API PhProject {
 public:
-  const std::string &getName() const { return _name; }
+  const std::string &name() const { return _name; }
   // The folder phantom.toml is in.
-  const std::string &getRoot() const { return _root; }
-  const std::string &getAssetsRoot() const { return _assetsRoot; }
-  std::string getFile() const;
+  const std::string &root() const { return _root; }
+  const std::string &assetsRoot() const { return _assetsRoot; }
+  std::string file() const;
 
   // phantom.toml and the project's settings, written.
   bool save() const;

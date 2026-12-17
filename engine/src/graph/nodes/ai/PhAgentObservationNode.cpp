@@ -87,7 +87,7 @@ void PhAgentObservationNode::syncState() {
                            .count();
   }
   std::lock_guard lock(_impl->state->mutex);
-  _impl->state->key = phAgentKey(getName());
+  _impl->state->key = phAgentKey(name());
   _impl->state->description = _impl->description;
   _impl->state->value = value ? value->value() : PhVariant();
   _impl->state->shown = _impl->shown;

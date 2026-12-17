@@ -28,8 +28,8 @@ uint64_t PhOnceNode::blockedCount() const { return _impl->blockedCount; }
 uint64_t PhOnceNode::resetCount() const { return _impl->resetCount; }
 
 void PhOnceNode::process() {
-  auto inputs = getInputs();
-  auto outputs = getOutputs();
+  auto inputs = this->inputs();
+  auto outputs = this->outputs();
   if (inputs.size() < 2 || outputs.empty())
     return;
 

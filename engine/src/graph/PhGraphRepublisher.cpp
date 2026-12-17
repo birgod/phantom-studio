@@ -4,6 +4,6 @@
 #include "graph/PhGraphNode.hpp"
 
 std::function<void()> phGraphRepublisher(const PhGraphNode &node) {
-  const PhGraph *graph = node.getGraph();
+  const PhGraph *graph = node.graph();
   return graph && graph->wake() ? graph->wake() : [] {};
 }

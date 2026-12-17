@@ -26,13 +26,13 @@ public:
   PhSignalInfo(PhSignalInfo &&) noexcept;
   PhSignalInfo &operator=(PhSignalInfo &&) noexcept;
 
-  const std::string &getName() const;
+  const std::string &name() const;
   void setName(const std::string &name);
 
   // Both representations, as on PhParameterInfo.
-  const std::type_info *getEventTypeId() const;
+  const std::type_info *eventTypeId() const;
   void setEventTypeId(const std::type_info *typeId);
-  PhTypeInfo *getEventType() const;
+  PhTypeInfo *eventType() const;
 
   // connect: object ptr + type-erased callback (const void* = &Event) →
   // ConnectionId

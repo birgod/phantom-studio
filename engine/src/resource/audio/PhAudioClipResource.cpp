@@ -77,7 +77,7 @@ void PhAudioClipResource::setSourcePath(const std::string &path) {
   edited();
 }
 
-const std::string &PhAudioClipResource::getSourcePath() const {
+const std::string &PhAudioClipResource::sourcePath() const {
   return _impl->sourcePath;
 }
 
@@ -103,13 +103,13 @@ void PhAudioClipResource::publishClip(std::shared_ptr<const PhAudioClip> clip,
   notifyPropertyChanged("duration");
   // Set from outside a load (code, a test): those playing it are told here.
   // A load tells them as it becomes Ready.
-  if (getStatus() == PhResourceStatus::Ready) {
+  if (status() == PhResourceStatus::Ready) {
     incrementVersion();
-    changed().notify({PhResourceStatus::Ready, getVersion()});
+    changed().notify({PhResourceStatus::Ready, version()});
   }
 }
 
-std::shared_ptr<const PhAudioClip> PhAudioClipResource::getClip() const {
+std::shared_ptr<const PhAudioClip> PhAudioClipResource::clip() const {
   return _impl->clip.get();
 }
 
@@ -121,7 +121,7 @@ void PhAudioClipResource::onLoad() {
   // Decode at the mixer's format so the voice can be pulled without
   // resampling. With no server -- a headless tool just reading a file -- the
   // defaults stand in.
-  auto *server = PhEngine::getInstance().findSubsystem<PhAudioServer>();
+  auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
   const PhAudioFormat format = server ? server->format() : PhAudioFormat{};
 
   if (auto clip = decodeWithCodec(path, format.sampleRate)) {
@@ -198,7 +198,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Extensions, "mp3 ogg flac aac m4a")
       .type_meta(PhMeta::CodecExtensions, "AudioCodecInterface")
       .type_meta(PhMeta::AssetPreview, "audio")
-      .property("sourcePath", &PhAudioClipResource::getSourcePath,
+      .property("sourcePath", &PhAudioClipResource::sourcePath,
                 &PhAudioClipResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Audio (*.wav *.mp3 *.ogg *.flac *.aac *.m4a)")

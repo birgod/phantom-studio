@@ -148,7 +148,7 @@ TEST(PhDropServerTest, RegisteredFactoryEnablesATypeThroughItsBase) {
   auto outcome = drops.resolve(PhDropTarget::Scene3d, payload);
   ASSERT_TRUE(static_cast<bool>(outcome));
   ASSERT_NE(outcome.node3d, nullptr);
-  EXPECT_EQ(outcome.node3d->getName(), "from-factory");
+  EXPECT_EQ(outcome.node3d->name(), "from-factory");
 }
 
 // The graph scene is a target like any other: no built-in handler, so it
@@ -203,7 +203,7 @@ TEST(PhDropServerTest, FileImporterClaimsAnExtension) {
   EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene3d, payload));
   const auto imported = drops.importFile3d("/p/ROBOT.MJCF");
   ASSERT_NE(imported, nullptr);
-  EXPECT_EQ(imported->getName(), "imported");
+  EXPECT_EQ(imported->name(), "imported");
 
   PhFileImporters3d().remove("test-mjcf");
   EXPECT_FALSE(drops.hasFileImporter3d("mjcf"));
@@ -238,7 +238,7 @@ TEST(PhDropServerTest, OutcomeOwnsTheProducedNode) {
 // dropped resource, a renderer to draw it, and the picture's own size -- or HD
 // when the source cannot say before it opens.
 TEST(PhDropServerTest, SceneCompositeDropBuildsALayer) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
   auto *rs = engine.findSubsystem<PhResourceServer>();
@@ -264,7 +264,7 @@ TEST(PhDropServerTest, SceneCompositeDropBuildsALayer) {
     ASSERT_NE(outcome.node2d, nullptr);
     auto *sprite = outcome.node2d->getComponent<PhSpriteLayerComponent>();
     ASSERT_NE(sprite, nullptr);
-    EXPECT_EQ(sprite->getTexture().get(), target.get());
+    EXPECT_EQ(sprite->texture().get(), target.get());
     EXPECT_NE(outcome.node2d->getComponent<PhRendererLayerComponent>(),
               nullptr);
     EXPECT_EQ(outcome.node2d->size().x(), 640.0f);
@@ -281,7 +281,7 @@ TEST(PhDropServerTest, SceneCompositeDropBuildsALayer) {
     ASSERT_NE(outcome.node2d, nullptr);
     auto *player = outcome.node2d->getComponent<PhMediaPlayerLayerComponent>();
     ASSERT_NE(player, nullptr);
-    EXPECT_EQ(player->getSource().get(), movie.get());
+    EXPECT_EQ(player->source().get(), movie.get());
     EXPECT_NE(outcome.node2d->getComponent<PhRendererLayerComponent>(),
               nullptr);
     EXPECT_EQ(outcome.node2d->size().x(), 1920.0f);
@@ -297,7 +297,7 @@ TEST(PhDropServerTest, SceneCompositeDropBuildsALayer) {
 // Answering this one with the container is what made a selected mesh show the
 // container's properties (and its preview refuse to orbit).
 TEST(PhDropServerTest, AFragmentResolvesToThePublishedSubresource) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
 
@@ -330,7 +330,7 @@ TEST(PhDropServerTest, AFragmentResolvesToThePublishedSubresource) {
   ASSERT_NE(as->openAssetById(owner.id), nullptr);
   auto container = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
       rs->getById(owner.id));
-  ASSERT_TRUE(container && container->getMeshCount() > 0);
+  ASSERT_TRUE(container && container->meshCount() > 0);
 
   PhDropServer drops;
   drops.initialize();
@@ -339,7 +339,7 @@ TEST(PhDropServerTest, AFragmentResolvesToThePublishedSubresource) {
   payload.kind = PhDropPayload::Kind::Asset;
   payload.path = PhFilePath::toUtf8(assetPath);
   payload.typeName = "Mesh3dResource";
-  payload.fragment = "mesh:" + container->getMeshes().front().id;
+  payload.fragment = "mesh:" + container->meshes().front().id;
 
   auto resolved = drops.resolveResource(payload);
   ASSERT_NE(resolved, nullptr);
@@ -358,7 +358,7 @@ TEST(PhDropServerTest, AFragmentResolvesToThePublishedSubresource) {
 // A resource a 3D component shows (PhMeta::ShownBy) dropped into a 3D scene
 // is a node with that component showing it: splats, points.
 TEST(PhDropServerTest, AShownResourceBecomesANodeShowingIt) {
-  auto &engine = PhEngine::getInstance();
+  auto &engine = PhEngine::instance();
   if (!engine.initialize())
     GTEST_SKIP() << "engine init failed (no display/GPU)";
   auto *rs = engine.findSubsystem<PhResourceServer>();
@@ -383,7 +383,7 @@ TEST(PhDropServerTest, AShownResourceBecomesANodeShowingIt) {
   auto *renderer =
       outcome.node3d->getComponent<PhGaussianSplatRendererComponent3d>();
   ASSERT_NE(renderer, nullptr);
-  EXPECT_EQ(renderer->getSplats().get(), splats.get());
+  EXPECT_EQ(renderer->splats().get(), splats.get());
 
   auto cloud = rs->create<PhPointCloudResource>("drop-points");
   ASSERT_NE(cloud, nullptr);
@@ -393,6 +393,6 @@ TEST(PhDropServerTest, AShownResourceBecomesANodeShowingIt) {
   auto *points =
       outcome.node3d->getComponent<PhPointCloudRendererComponent3d>();
   ASSERT_NE(points, nullptr);
-  EXPECT_EQ(points->getPointCloud().get(), cloud.get());
+  EXPECT_EQ(points->pointCloud().get(), cloud.get());
   engine.finalize();
 }

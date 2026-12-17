@@ -27,35 +27,35 @@ public:
   ~PhTrackingZoneResource() override;
 
   // All of it at once, from any thread: what a tracker reads each step.
-  PhTrackingZone getZone() const;
+  PhTrackingZone zone() const;
   void setZone(const PhTrackingZone &zone);
 
-  int getNumber() const;
+  int number() const;
   void setNumber(int number);
-  PhZoneShape getShape() const;
+  PhZoneShape shape() const;
   void setShape(PhZoneShape shape);
-  PhZoneUse getUse() const;
+  PhZoneUse use() const;
   void setUse(PhZoneUse use);
-  PhVector3f getPosition() const;
+  PhVector3f position() const;
   void setPosition(const PhVector3f &position);
-  float getYaw() const;
+  float yaw() const;
   void setYaw(float degrees);
-  PhVector3f getSize() const;
+  PhVector3f size() const;
   void setSize(const PhVector3f &size);
-  float getRadius() const;
+  float radius() const;
   void setRadius(float metres);
-  float getInnerRadius() const;
+  float innerRadius() const;
   void setInnerRadius(float metres);
-  float getHeight() const;
+  float height() const;
   void setHeight(float metres);
-  float getFromAngle() const;
+  float fromAngle() const;
   void setFromAngle(float degrees);
-  float getToAngle() const;
+  float toAngle() const;
   void setToAngle(float degrees);
-  float getDwellTime() const;
+  float dwellTime() const;
   void setDwellTime(float seconds);
   // A painted picture laid over it: only its white part holds.
-  PhRef<PhPaintMaskResource> getMask() const;
+  PhRef<PhPaintMaskResource> mask() const;
   void setMask(PhRef<PhPaintMaskResource> mask);
   bool isBox() const;
   bool isRing() const;
