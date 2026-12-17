@@ -8,7 +8,7 @@
 #include "core/PhRef.hpp"
 #include "core/PhString.hpp"
 #include "graph/PhGraphNode.hpp"
-#include "graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -334,7 +334,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
           assetServer() ? assetServer()->getByPath(payload.path) : nullptr;
       if (!asset)
         return outcome;
-      auto part = std::make_shared<PhGraphReferenceNode>();
+      auto part = std::make_shared<PhGraphPartNode>();
       part->setName(stemOf(payload.path));
       part->setAsset(asset->id);
       outcome.graphNode = std::move(part);

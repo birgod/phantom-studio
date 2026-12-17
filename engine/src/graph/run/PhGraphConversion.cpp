@@ -10,10 +10,9 @@
 #include "graph/PhGroupNode.hpp"
 #include "graph/nodes/flow/PhForEachNode.hpp"
 #include "graph/nodes/flow/PhStateMachineNode.hpp"
-#include "graph/nodes/flow/PhStateNode.hpp"
 #include "graph/nodes/graph/PhGraphInputNode.hpp"
 #include "graph/nodes/graph/PhGraphOutputNode.hpp"
-#include "graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "graph/run/PhGraphLibrary.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
 #include "resource/graph/PhGraphResource.hpp"
@@ -47,7 +46,7 @@ std::string declaredName(std::string name,
 }
 
 std::shared_ptr<const PhGraphDefinition>
-definitionOf(const PhGraphReferenceNode &part) {
+definitionOf(const PhGraphPartNode &part) {
   return PhEngine::getInstance()
       .getSubsystem<PhGraphRunServer>()
       .library()
@@ -56,7 +55,7 @@ definitionOf(const PhGraphReferenceNode &part) {
 
 } // namespace
 
-std::string phWhyNotUnpack(const PhGraphReferenceNode &part) {
+std::string phWhyNotUnpack(const PhGraphPartNode &part) {
   if (part.asset().empty())
     return "\"" + part.getName() + "\" has no graph";
   const auto definition = definitionOf(part);
@@ -69,7 +68,7 @@ std::string phWhyNotUnpack(const PhGraphReferenceNode &part) {
              : std::string();
 }
 
-std::shared_ptr<PhGroupNode> phUnpackGraph(const PhGraphReferenceNode &part) {
+std::shared_ptr<PhGroupNode> phUnpackGraph(const PhGraphPartNode &part) {
   if (!phWhyNotUnpack(part).empty())
     return nullptr;
   const auto definition = definitionOf(part);
@@ -210,14 +209,14 @@ std::shared_ptr<PhForEachNode> phForEachOf(const PhGroupNode &group,
 
 namespace {
 
-// A State is a started Graph already: what is in it, as it is.
-PhArchive extractState(PhStateNode &state, PhGraph &graph) {
+// An embedded Graph is one already: what is in it, as it is.
+PhArchive extractEmbedded(PhGraphPartNode &part, PhGraph &graph) {
   std::vector<std::pair<PhGraphPort *, PhGraphPort *>> wires;
-  for (const auto *wire : state.container().getConnections())
+  for (const auto *wire : part.container().getConnections())
     wires.emplace_back(wire->fromPort(), wire->toPort());
-  for (auto *node : state.container().getNodes())
+  for (auto *node : part.container().getNodes())
     if (!dynamic_cast<PhGraphInterfaceNode *>(node))
-      graph.addNode(state.detachNode(node));
+      graph.addNode(part.detachNode(node));
   for (const auto &[from, to] : wires)
     if (from && to)
       graph.connect(from, to);
@@ -269,8 +268,9 @@ PhArchive phExtractGraph(const PhGroupNode &group) {
     return PhGraphArchive::saveGraph(graph);
   if (auto machine = std::dynamic_pointer_cast<PhStateMachineNode>(copy))
     return extractMachine(std::move(machine), graph);
-  if (auto *state = dynamic_cast<PhStateNode *>(copy.get()))
-    return extractState(*state, graph);
+  if (auto *part = dynamic_cast<PhGraphPartNode *>(copy.get());
+      part && part->isEmbedded())
+    return extractEmbedded(*part, graph);
 
   // The pins' names as the two nodes declare them, by slot.
   std::map<std::string, std::string> inputs, outputs;

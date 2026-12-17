@@ -1,7 +1,7 @@
 #include "command/graph/PhReplaceWithGraphCommand.hpp"
 
 #include "PhEngine.hpp"
-#include "graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "graph/run/PhGraphLibrary.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
 #include "reflection/PhReflection.hpp"
@@ -17,12 +17,13 @@ PhReplaceWithGraphCommand::whyNotSwap(const PhGraphNode & /*node*/) const {
 
 std::shared_ptr<PhGraphNode>
 PhReplaceWithGraphCommand::replacementFor(PhGraphNode &node) {
-  auto part = std::make_shared<PhGraphReferenceNode>();
+  auto part = std::make_shared<PhGraphPartNode>();
   part->setName(node.getName());
   // It plays as what it takes the place of: a group is spliced in, what runs
   // apart is started.
-  if (const auto *former = dynamic_cast<const PhGraphReferenceNode *>(&node))
-    part->setMode(former->mode());
+  if (const auto *former = dynamic_cast<const PhGraphPartNode *>(&node))
+    part->setMode(former->isEmbedded() ? PhGraphPartMode::Started
+                                       : former->mode());
   else if (const auto *group = dynamic_cast<const PhGroupNode *>(&node))
     part->setMode(group->runsApart() ? PhGraphPartMode::Started
                                      : PhGraphPartMode::Always);

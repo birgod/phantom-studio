@@ -1,4 +1,4 @@
-#include "graph/PhGraphTaskNode.hpp"
+#include "graph/PhStartableNode.hpp"
 
 #include "graph/PhGraphExecutor.hpp"
 #include "graph/PhGraphRun.hpp"
@@ -8,13 +8,14 @@
 #include "graph/run/PhGraphTask.hpp"
 #include "reflection/PhReflection.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <thread>
 #include <unordered_map>
 #include <utility>
 
-struct PhGraphTaskNode::Impl {
+struct PhStartableNode::Impl {
   PhGraphExecutor executor;
   PhGraphTask task;
   // Its nodes have been through a start.
@@ -31,8 +32,12 @@ struct PhGraphTaskNode::Impl {
   using Pulses = std::unordered_map<std::string, uint64_t>;
   Pulses taken;
   Pulses given;
+  // Of its own contents: what they declare, and the pins nothing does any
+  // more, kept for their wires.
+  PhGraphSignature declared;
+  std::vector<std::string> absent;
 
-  explicit Impl(PhGraphTaskNode &node)
+  explicit Impl(PhStartableNode &node)
       : executor(node.container(), &node), task(node.container(), executor) {}
 
   static bool isNew(const PhGraphPort &port, Pulses &pulses) {
@@ -41,36 +46,91 @@ struct PhGraphTaskNode::Impl {
   }
 };
 
-PhGraphTaskNode::PhGraphTaskNode(const std::string &name)
+PhStartableNode::PhStartableNode(const std::string &name)
     : PhGroupNode(name), _impl(std::make_unique<Impl>(*this)) {}
 
-PhGraphTaskNode::~PhGraphTaskNode() = default;
+PhStartableNode::~PhStartableNode() = default;
 
-PhGraphTaskNode *PhGraphTaskNode::taskAround(const PhGraphNode &node) {
-  return dynamic_cast<PhGraphTaskNode *>(apartAround(node));
+PhStartableNode *PhStartableNode::startableAround(const PhGraphNode &node) {
+  return dynamic_cast<PhStartableNode *>(apartAround(node));
 }
 
-bool PhGraphTaskNode::isGoing() const { return _impl->task.isGoing(); }
-bool PhGraphTaskNode::isStopping() const { return _impl->task.isStopping(); }
+bool PhStartableNode::isGoing() const { return _impl->task.isGoing(); }
+bool PhStartableNode::isStopping() const { return _impl->task.isStopping(); }
 
-std::shared_ptr<PhGraphRun> PhGraphTaskNode::taskRun() const {
+std::shared_ptr<PhGraphRun> PhStartableNode::taskRun() const {
   return _impl->task.run();
 }
 
-PhGraphExecutor &PhGraphTaskNode::executor() { return _impl->executor; }
+PhGraphExecutor &PhStartableNode::executor() { return _impl->executor; }
 
-uint64_t PhGraphTaskNode::steps() const { return _impl->steps; }
-void PhGraphTaskNode::contentsAreNew() { _impl->used = false; }
+std::vector<std::string_view> PhStartableNode::runOutputs() const {
+  return phRunOutputs(PhGraphPartMode::Started);
+}
 
-std::string PhGraphTaskNode::failureMessage() const { return _impl->failure; }
+void PhStartableNode::makeOwnContents() {
+  clearContents();
+  auto input = std::make_shared<PhGraphInputNode>();
+  input->setPosition({-320.0f, 0.0f});
+  addNode(std::move(input));
+  auto output = std::make_shared<PhGraphOutputNode>();
+  output->setPosition({320.0f, 0.0f});
+  addNode(std::move(output));
+}
+
+void PhStartableNode::declareOwnContents(PhAbsentPin absent) {
+  PhGraphSignature &signature = _impl->declared;
+  signature = {};
+  if (const auto *input = inputNode()) {
+    signature.description = input->description();
+    signature.inputs = phGraphParameters(input->inputs());
+    signature.timeout = input->timeout();
+  }
+  for (const auto *node : container().getNodes())
+    if (const auto *output = dynamic_cast<const PhGraphOutputNode *>(node))
+      for (auto &parameter : phGraphParameters(output->outputs()))
+        if (std::ranges::none_of(signature.outputs, [&](const auto &known) {
+              return known.name == parameter.name;
+            }))
+          signature.outputs.push_back(std::move(parameter));
+  _impl->absent =
+      syncTaskPins(phRunInputs(PhGraphPartMode::Started), runOutputs(), absent);
+  bindFaces();
+}
+
+const PhGraphSignature &PhStartableNode::ownSignature() const {
+  return _impl->declared;
+}
+
+PhDiagnostic PhStartableNode::ownContentsStatus() const {
+  if (!inputNode())
+    return PhDiagnostic::error(
+        "It has no Graph Input to start from: put one in it.");
+  if (const std::string why = phWhyNotRun(container(), true); !why.empty())
+    return PhDiagnostic::error(why);
+  if (!_impl->absent.empty()) {
+    std::string names;
+    for (const auto &name : _impl->absent)
+      names += (names.empty() ? "" : ", ") + name;
+    return PhDiagnostic::warning("Nothing in it declares " + names +
+                                 " any more. Move or remove what is wired "
+                                 "there.");
+  }
+  return PhDiagnostic::ok({});
+}
+
+uint64_t PhStartableNode::steps() const { return _impl->steps; }
+void PhStartableNode::contentsAreNew() { _impl->used = false; }
+
+std::string PhStartableNode::failureMessage() const { return _impl->failure; }
 
 PhVariant
-PhGraphTaskNode::slotFallback(const PhGraphInterfaceSlot &slot) const {
+PhStartableNode::slotFallback(const PhGraphInterfaceSlot &slot) const {
   const auto *parameter = signature().input(slot.name);
   return parameter ? parameter->fallback : PhVariant();
 }
 
-PhGraphInputNode *PhGraphTaskNode::inputNode() const {
+PhGraphInputNode *PhStartableNode::inputNode() const {
   for (auto *node : container().getNodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
       return input;
@@ -78,7 +138,7 @@ PhGraphInputNode *PhGraphTaskNode::inputNode() const {
 }
 
 std::vector<std::string>
-PhGraphTaskNode::syncTaskPins(const std::vector<std::string_view> &inputs,
+PhStartableNode::syncTaskPins(const std::vector<std::string_view> &inputs,
                               const std::vector<std::string_view> &outputs,
                               PhAbsentPin absent) {
   for (const auto name : inputs)
@@ -101,7 +161,7 @@ PhGraphTaskNode::syncTaskPins(const std::vector<std::string_view> &inputs,
   return kept;
 }
 
-void PhGraphTaskNode::bindFaces() {
+void PhStartableNode::bindFaces() {
   clearSlots();
   const auto addFace = [&](PhGraphPort *outside, PhGraphPort *inside) {
     if (!outside || !inside)
@@ -128,29 +188,29 @@ void PhGraphTaskNode::bindFaces() {
         }
 }
 
-bool PhGraphTaskNode::takePulse(const std::string &input) {
+bool PhStartableNode::takePulse(const std::string &input) {
   const auto *port = findInput(input);
   return port && port->isExec() && Impl::isNew(*port, _impl->taken);
 }
 
-void PhGraphTaskNode::onStart() {
+void PhStartableNode::onStart() {
   PhGroupNode::onStart();
   // What came in before is over.
   for (const auto *port : getInputs())
     Impl::isNew(*port, _impl->taken);
 }
 
-void PhGraphTaskNode::onUpdate(double deltaTime) {
+void PhStartableNode::onUpdate(double deltaTime) {
   PhGroupNode::onUpdate(deltaTime);
   _impl->due += deltaTime;
 }
 
-void PhGraphTaskNode::processTask() {
+void PhStartableNode::processTask() {
   double due = std::exchange(_impl->due, 0.0);
   bool starts = takePulse("start");
   const bool cancels = takePulse("cancel");
   // What it is in may have it wait, or not start at all.
-  if (auto *around = dynamic_cast<PhGraphTaskNode *>(getParent());
+  if (auto *around = dynamic_cast<PhStartableNode *>(getParent());
       starts && around && !around->admits(*this))
     starts = false;
   if (starts && !isGoing()) {
@@ -176,17 +236,17 @@ void PhGraphTaskNode::processTask() {
     stepTask(due);
 }
 
-void PhGraphTaskNode::cancel() {
+void PhStartableNode::cancel() {
   _impl->again = false;
   _impl->task.stop(PhGraphRunState::Stopped);
 }
 
-void PhGraphTaskNode::pulse(const std::string &input) {
+void PhStartableNode::pulse(const std::string &input) {
   if (auto *port = findInput(input); port && port->isExec() && isStarted())
     port->receivePulse();
 }
 
-void PhGraphTaskNode::startTask() {
+void PhStartableNode::startTask() {
   _impl->again = false;
   _impl->failure = whyNotStart();
   if (!_impl->failure.empty()) {
@@ -223,7 +283,7 @@ void PhGraphTaskNode::startTask() {
   trigger("failed");
 }
 
-void PhGraphTaskNode::stepTask(double deltaTime) {
+void PhStartableNode::stepTask(double deltaTime) {
   for (auto *node : container().getNodes())
     node->updateNode(deltaTime);
   _impl->time += deltaTime;
@@ -259,7 +319,7 @@ void PhGraphTaskNode::stepTask(double deltaTime) {
 }
 
 // What its Graph Outputs have now; once it has given its result, that.
-void PhGraphTaskNode::showOutputs() {
+void PhStartableNode::showOutputs() {
   findOutput("running")->setValue(PhVariant(isGoing()));
   findOutput("error")->setValue(PhVariant(_impl->failure));
   const auto outputs =
@@ -273,7 +333,7 @@ void PhGraphTaskNode::showOutputs() {
 
 // Its graph lets its Tasks clean up before it stops (PhGraph); this is for
 // a node taken out of one that goes on.
-void PhGraphTaskNode::onStop() {
+void PhStartableNode::onStop() {
   if (isGoing()) {
     cancel();
     auto last = std::chrono::steady_clock::now();
@@ -292,13 +352,13 @@ void PhGraphTaskNode::onStop() {
 }
 
 PH_REGISTRATION {
-  PhType<PhGraphTaskNode>("GraphTaskNode")
+  PhType<PhStartableNode>("StartableNode")
       .module("Graph")
       .base_class<PhGroupNode>()
-      .method("cancel", &PhGraphTaskNode::cancel)
+      .method("cancel", &PhStartableNode::cancel)
       .meta(PhMeta::Description,
             "End a Task that is going on, once it has cleaned up.")
-      .method("pulse", &PhGraphTaskNode::pulse)
+      .method("pulse", &PhStartableNode::pulse)
       .params({"input"})
       .meta(PhMeta::Description,
             "Fire an input that is a pulse, as a wire would: `start`, "

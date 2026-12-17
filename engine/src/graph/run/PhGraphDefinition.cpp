@@ -74,7 +74,7 @@ void readNodes(const PhArchive &container, PhGraphDefinition &definition,
                 definition.signature.outputs,
                 [&](const auto &o) { return o.name == output.name; }))
           definition.signature.outputs.push_back(std::move(output));
-    } else if (type == "GraphReferenceNode") {
+    } else if (type == "GraphPartNode") {
       if (const std::string part = node.value("graph", ""); !part.empty())
         definition.parts.push_back(part);
     }

@@ -3,7 +3,7 @@
 #include "PhEngine.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphPort.hpp"
-#include "graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "graph/run/PhGraphLibrary.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
 
@@ -15,7 +15,7 @@ using Values = std::map<std::string, PhVariant>;
 
 struct PhGraphPlayer::Impl {
   PhGraph graph;
-  PhGraphReferenceNode *node = nullptr;
+  PhGraphPartNode *node = nullptr;
   PhVariant inputs;
   std::string self;
   // What the node is, as last taken up here.
@@ -113,8 +113,8 @@ struct PhGraphPlayer::Impl {
 };
 
 PhGraphPlayer::PhGraphPlayer() : _impl(std::make_unique<Impl>()) {
-  _impl->node = static_cast<PhGraphReferenceNode *>(
-      _impl->graph.addNode(std::make_shared<PhGraphReferenceNode>()));
+  _impl->node = static_cast<PhGraphPartNode *>(
+      _impl->graph.addNode(std::make_shared<PhGraphPartNode>()));
 }
 
 PhGraphPlayer::~PhGraphPlayer() = default;

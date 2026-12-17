@@ -5,9 +5,9 @@
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
-#include "graph/PhGraphTaskNode.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "graph/PhGroupNode.hpp"
+#include "graph/PhStartableNode.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
 #include "math/PhMath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -308,7 +308,7 @@ PhGraphPort *PhGraphNode::findOutput(const std::string &name) const {
 PhGraph *PhGraphNode::getGraph() const { return _impl->graph; }
 
 std::shared_ptr<PhGraphRun> PhGraphNode::run() const {
-  if (const auto *task = PhGraphTaskNode::taskAround(*this))
+  if (const auto *task = PhStartableNode::startableAround(*this))
     return task->taskRun();
   return _impl->graph ? _impl->graph->run() : nullptr;
 }

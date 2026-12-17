@@ -1041,6 +1041,13 @@ type Graph.GraphNode : Node [scriptable]
 type Graph.GraphOutputNode : GraphNode
   constructor()
   property outputs: List<string>
+type Graph.GraphPartNode : StartableNode
+  constructor()
+  method graphChoices() -> string [reads]
+  property graph: string
+  property mode: GraphPartMode
+  property source: GraphSource
+  property status: Diagnostic [readonly]
 type Graph.GraphPort : Object
   constructor()
   method isData() -> bool
@@ -1055,12 +1062,6 @@ type Graph.GraphPort : Object
   property node: GraphNode [readonly]
   property revision: long [readonly]
   property value: Variant
-type Graph.GraphReferenceNode : GraphTaskNode
-  constructor()
-  method graphChoices() -> string [reads]
-  property graph: string
-  property mode: GraphPartMode
-  property status: Diagnostic [readonly]
 type Graph.GraphRunInfo
   constructor()
   property caller: string
@@ -1076,7 +1077,7 @@ type Graph.GraphRunInfo
   property startedAt: double
   property state: GraphRunState
 type Graph.GraphRunServer : Subsystem
-  method duplicateGraph(node: GraphReferenceNode, assetPath: string) -> Diagnostic
+  method duplicateGraph(node: GraphPartNode, assetPath: string) -> Diagnostic
   method extractGraph(group: GroupNode, assetPath: string) -> Diagnostic
   method getGraphs() -> List<Variant> [reads]
   method getInstanceValues(instance: string) -> Variant [reads]
@@ -1108,9 +1109,6 @@ type Graph.GraphRunStep
   property runs: long
   property startedAt: double
   property state: GraphRunState
-type Graph.GraphTaskNode : GroupNode [abstract]
-  method cancel() -> void
-  method pulse(input: string) -> void
 type Graph.GraphsChangedEvent
   constructor()
   property revision: unsigned long
@@ -1554,11 +1552,12 @@ type Graph.SqlQueryNode : RequestGraphNode
   property access: SqlAccess
   property database: Ref<DatabaseResource>
   property sql: string
-type Graph.StateMachineNode : StateNode
+type Graph.StartableNode : GroupNode [abstract]
+  method cancel() -> void
+  method pulse(input: string) -> void
+type Graph.StateMachineNode : StartableNode
   constructor()
   property currentState: string [readonly]
-type Graph.StateNode : GraphTaskNode
-  constructor()
   property status: Diagnostic [readonly]
 type Graph.StillCaptureNode : AsyncGraphNode
   constructor()
@@ -5448,6 +5447,7 @@ enum GraphPartMode: Started=0 Always=1
 enum GraphPortDirection: Input=0 Output=1
 enum GraphPortKind: Data=0 Exec=1
 enum GraphRunState: Queued=0 Running=1 Succeeded=2 Failed=3 Stopped=4 NoOutput=5
+enum GraphSource: Asset=0 Embedded=1
 enum GraphWhenRunning: Ignore=0 Restart=1
 enum HdrMasteringDisplay: BT2020=0 P3D65=1
 enum HmacAlgorithm: Sha256=0 Sha1=1 Sha512=2
@@ -5941,7 +5941,15 @@ node GraphInterfaceNode
 node GraphOutputNode
   input finish: exec
   input result: any
-node GraphReferenceNode
+node GraphPartNode
+  input cancel: exec
+  input start: exec
+  output cancelled: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output result: any
+  output running: bool
 node GroupNode
 node HttpRequestNode
   input body: string
@@ -6525,15 +6533,6 @@ node StateMachineNode
   output result: any
   output running: bool
   output state: string
-node StateNode
-  input cancel: exec
-  input start: exec
-  output cancelled: exec
-  output done: exec
-  output error: string
-  output failed: exec
-  output result: any
-  output running: bool
 node StillCaptureNode
   input autofocus: exec
   input capture: exec

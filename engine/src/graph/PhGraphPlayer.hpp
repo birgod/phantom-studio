@@ -28,7 +28,7 @@ public:
   // By its asset's id, or its path.
   const std::string &graph() const;
   void setGraph(const std::string &graph);
-  // As a Graph node plays it (PhGraphReferenceNode::mode).
+  // As a Graph node plays it (PhGraphPartNode::mode).
   PhGraphPartMode mode() const;
   void setMode(PhGraphPartMode mode);
 

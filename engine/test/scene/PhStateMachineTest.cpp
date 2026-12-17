@@ -5,7 +5,6 @@
 #include <graph/PhGraphValue.hpp>
 #include <graph/nodes/flow/PhOnceNode.hpp>
 #include <graph/nodes/flow/PhStateMachineNode.hpp>
-#include <graph/nodes/flow/PhStateNode.hpp>
 #include <graph/nodes/flow/PhWaitUntilNode.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/graph/PhGraphOutputNode.hpp>
@@ -82,7 +81,7 @@ std::string textOf(const PhGraphNode *node, const char *output) {
 
 // Once started it works for `seconds`, then finishes; ended early, it takes
 // `tidy` s to put things in order. "Started" and "Tidied" count both.
-template <typename State = PhStateNode>
+template <typename State = PhGraphPartNode>
 State *makeState(PhGroupNode *in, const std::string &name, double seconds,
                  double tidy = -1.0) {
   auto *state = addIn<State>(in);
@@ -125,7 +124,7 @@ double stepWhile(PhGraphScene &scene, const std::function<bool()> &going,
 int goingStates(const PhGroupNode *machine) {
   int going = 0;
   for (const auto *node : machine->container().getNodes())
-    if (const auto *state = dynamic_cast<const PhGraphTaskNode *>(node))
+    if (const auto *state = dynamic_cast<const PhStartableNode *>(node))
       going += state->isGoing();
   return going;
 }
@@ -165,7 +164,7 @@ using Names = std::vector<std::string>;
 // from any of them.
 struct Arm {
   PhStateMachineNode *machine;
-  PhStateNode *waiting, *search, *grasp, *carry;
+  PhGraphPartNode *waiting, *search, *grasp, *carry;
 };
 
 Arm makeArm(PhGraphScene &scene, double grasping = 0.05) {
@@ -191,7 +190,7 @@ Arm makeArm(PhGraphScene &scene, double grasping = 0.05) {
 
 TEST_F(PhStateMachineTest, AStateRunsWhatIsInIt) {
   PhGraphScene scene;
-  auto *state = add<PhStateNode>(scene);
+  auto *state = add<PhGraphPartNode>(scene);
   const Faces faces = facesOf(state);
   ASSERT_NE(faces.input, nullptr);
   ASSERT_NE(faces.output, nullptr);
@@ -242,7 +241,7 @@ TEST_F(PhStateMachineTest, AStateRunsWhatIsInIt) {
 
 TEST_F(PhStateMachineTest, CancelledAStatePutsThingsInOrderFirst) {
   PhGraphScene top;
-  auto *work = add<PhStateNode>(top);
+  auto *work = add<PhGraphPartNode>(top);
   const Faces faces = facesOf(work);
   auto *delay = addIn<PhDelayNode>(work);
   delay->setDelaySeconds(10.0);
@@ -271,7 +270,7 @@ TEST_F(PhStateMachineTest, CancelledAStatePutsThingsInOrderFirst) {
 
 TEST_F(PhStateMachineTest, ItsPinsAreWhatItDeclaresAndAreReadBack) {
   PhGraphScene scene;
-  auto *state = add<PhStateNode>(scene);
+  auto *state = add<PhGraphPartNode>(scene);
   state->setName("Work");
   const Faces faces = facesOf(state);
   faces.input->setInputs({"speed (number) = 2", "go (pulse)"});
@@ -294,9 +293,9 @@ TEST_F(PhStateMachineTest, ItsPinsAreWhatItDeclaresAndAreReadBack) {
   ASSERT_TRUE(scene.saveToFile(file));
   PhGraphScene read;
   ASSERT_TRUE(read.loadFromFile(file));
-  PhStateNode *back = nullptr;
+  PhGraphPartNode *back = nullptr;
   for (auto *node : read.graph().getNodes())
-    if (auto *found = dynamic_cast<PhStateNode *>(node))
+    if (auto *found = dynamic_cast<PhGraphPartNode *>(node))
       back = found;
   ASSERT_NE(back, nullptr);
   EXPECT_EQ(back->getName(), "Work");
@@ -554,7 +553,7 @@ TEST_F(PhStateMachineTest, ReadBackAMachineRunsAsItDid) {
 TEST_F(PhStateMachineTest, AStateOrAMachineBecomesAGraphOfItsOwn) {
   PhGraphScene scene;
   auto &runs = workflows();
-  auto *state = add<PhStateNode>(scene);
+  auto *state = add<PhGraphPartNode>(scene);
   state->setName("Work");
   {
     const Faces faces = facesOf(state);
@@ -576,10 +575,10 @@ TEST_F(PhStateMachineTest, AStateOrAMachineBecomesAGraphOfItsOwn) {
             PhSeverity::Ok);
   const auto partNamed = [&](const std::string &name) {
     for (auto *node : scene.graph().getNodes())
-      if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node);
+      if (auto *part = dynamic_cast<PhGraphPartNode *>(node);
           part && part->getName() == name)
         return part;
-    return static_cast<PhGraphReferenceNode *>(nullptr);
+    return static_cast<PhGraphPartNode *>(nullptr);
   };
   auto *work = partNamed("Work");
   auto *machine = partNamed("Arm");
@@ -602,4 +601,79 @@ TEST_F(PhStateMachineTest, AStateOrAMachineBecomesAGraphOfItsOwn) {
   EXPECT_EQ(pulses(machine, "done"), 1u);
   EXPECT_EQ(textOf(count, "count"), "2");
   scene.stop();
+}
+
+TEST_F(PhStateMachineTest, AGraphNodeMakesWhatItsGraphHasItsOwn) {
+  PhGraphScene work;
+  {
+    auto *input = add<PhGraphInputNode>(work);
+    input->setInputs({"speed (number) = 2"});
+    auto *delay = add<PhDelayNode>(work);
+    delay->setDelaySeconds(0.1);
+    auto *output = add<PhGraphOutputNode>(work);
+    wire(work, input, "started", delay, "in");
+    wire(work, delay, "out", output, "finish");
+  }
+  const std::string path = save("Work", work);
+
+  PhGraphScene scene;
+  auto *part = addPart(scene, path);
+  ASSERT_FALSE(part->isEmbedded());
+  ASSERT_NE(part->findInput("speed"), nullptr);
+  auto *speed = add<PhMathNode>(scene);
+  wire(scene, speed, "out", part, "speed");
+
+  part->setSource(PhGraphSource::Embedded);
+  EXPECT_TRUE(part->asset().empty());
+  EXPECT_EQ(part->definition(), nullptr);
+  EXPECT_TRUE(part->ownsContents());
+  EXPECT_EQ(part->status().severity, PhSeverity::Ok) << part->status().message;
+  ASSERT_NE(named(part, "Delay"), nullptr);
+  ASSERT_NE(part->findInput("speed"), nullptr);
+
+  // Its own now: saved with the graph it is in, and the Graph may go.
+  const std::string file = (root / "embedded.graph").string();
+  ASSERT_TRUE(scene.saveToFile(file));
+  std::filesystem::remove_all(root / "assets");
+  PhGraphScene read;
+  ASSERT_TRUE(read.loadFromFile(file));
+  PhGraphPartNode *back = nullptr;
+  for (auto *node : read.graph().getNodes())
+    if (auto *found = dynamic_cast<PhGraphPartNode *>(node))
+      back = found;
+  ASSERT_NE(back, nullptr);
+  EXPECT_TRUE(back->isEmbedded());
+  ASSERT_NE(named(back, "Delay"), nullptr);
+  bool wired = false;
+  for (const auto *connection : read.graph().getConnections())
+    wired |= connection->toPort() == back->findInput("speed");
+  EXPECT_TRUE(wired);
+
+  play(read);
+  pulse(back, "start");
+  read.update(0.01);
+  EXPECT_NEAR(stepWhile(read, [&] { return back->isGoing(); }), 0.09, 0.025);
+  EXPECT_EQ(pulses(back, "done"), 1u);
+  read.stop();
+
+  // Back to Asset, it lets go of them until it has a Graph.
+  back->setSource(PhGraphSource::Asset);
+  EXPECT_FALSE(back->ownsContents());
+  EXPECT_EQ(named(back, "Delay"), nullptr);
+  EXPECT_EQ(back->status().severity, PhSeverity::Info);
+}
+
+TEST_F(PhStateMachineTest, ANewGraphNodeIsWrittenInPlace) {
+  PhGraphScene scene;
+  auto *part = add<PhGraphPartNode>(scene);
+  EXPECT_TRUE(part->isEmbedded());
+  const Faces faces = facesOf(part);
+  EXPECT_NE(faces.input, nullptr);
+  EXPECT_NE(faces.output, nullptr);
+  EXPECT_NE(part->findInput("start"), nullptr);
+  EXPECT_NE(part->findOutput("done"), nullptr);
+  // Choosing a Graph makes it that Graph.
+  part->setAsset("assets://Missing.asset");
+  EXPECT_FALSE(part->isEmbedded());
+  EXPECT_EQ(facesOf(part).input, nullptr);
 }

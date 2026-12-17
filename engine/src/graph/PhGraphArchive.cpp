@@ -10,7 +10,7 @@
 #include "graph/PhGraphNode.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGroupNode.hpp"
-#include "graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "os/PhFile.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -265,7 +265,7 @@ void PhGraphArchive::fillGroup(PhGroupNode &group, const PhArchive &graph) {
   fillContents(group, graph, makeResolver(nullptr));
   bindWires(group.container());
   for (auto *node : group.container().getNodes())
-    if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node))
+    if (auto *part = dynamic_cast<PhGraphPartNode *>(node))
       part->dropAbsentPins();
 }
 

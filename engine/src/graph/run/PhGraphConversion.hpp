@@ -8,15 +8,14 @@
 #include <string>
 
 class PhForEachNode;
-class PhGraphReferenceNode;
+class PhGraphPartNode;
 class PhGroupNode;
 
 // The contents of a graph that is a node, as a group that has them for its own:
 // same pins, the same nodes under ids of their own. Null when there are none
 // to have, for the reason phWhyNotUnpack gives.
-PH_API std::string phWhyNotUnpack(const PhGraphReferenceNode &part);
-PH_API std::shared_ptr<PhGroupNode>
-phUnpackGraph(const PhGraphReferenceNode &part);
+PH_API std::string phWhyNotUnpack(const PhGraphPartNode &part);
+PH_API std::shared_ptr<PhGroupNode> phUnpackGraph(const PhGraphPartNode &part);
 
 // The group as a For Each with a copy of its contents: its pulse starts it, the
 // input that is a list, or the only one, has the items, and the only output the

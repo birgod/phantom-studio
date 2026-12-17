@@ -14,8 +14,8 @@
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/PhGroupNode.hpp"
-#include "graph/nodes/flow/PhStateNode.hpp"
-#include "graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "graph/nodes/flow/PhStateMachineNode.hpp"
+#include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "graph/run/PhGraphClaims.hpp"
 #include "graph/run/PhGraphConversion.hpp"
 #include "graph/run/PhGraphLibrary.hpp"
@@ -635,7 +635,7 @@ PhGraphRunServer::getInstanceValues(const std::string &instance) const {
   auto values = std::make_shared<std::map<std::string, PhVariant>>();
   bool there = false;
   phRunWhereOwned(node, [&] {
-    auto *graph = dynamic_cast<PhGraphReferenceNode *>(node.get());
+    auto *graph = dynamic_cast<PhGraphPartNode *>(node.get());
     if (!graph)
       return;
     there = true;
@@ -656,7 +656,7 @@ PhGraphRunServer::getInstanceValues(const std::string &instance) const {
   return there ? PhVariant(std::move(values)) : PhVariant();
 }
 
-void PhGraphRunServer::setInstance(PhGraphReferenceNode &node,
+void PhGraphRunServer::setInstance(PhGraphPartNode &node,
                                    const std::string &assetId,
                                    const std::string &graphId,
                                    const std::string &where) {
@@ -736,8 +736,9 @@ PhDiagnostic PhGraphRunServer::extractGraph(PhGroupNode *group,
   PhArchive graph;
   phRunWhereOwned(group, [&] {
     why = phWhyNotEditGroup(group);
-    if (why.empty() && group->runsApart() &&
-        !dynamic_cast<PhStateNode *>(group))
+    const auto *part = dynamic_cast<PhGraphPartNode *>(group);
+    if (why.empty() && group->runsApart() && !(part && part->isEmbedded()) &&
+        !dynamic_cast<PhStateMachineNode *>(group))
       why = "\"" + group->getName() +
             "\" runs what is in it on its own: group it, to make a graph of "
             "that group";
@@ -748,7 +749,7 @@ PhDiagnostic PhGraphRunServer::extractGraph(PhGroupNode *group,
                      : PhDiagnostic::error(why);
 }
 
-PhDiagnostic PhGraphRunServer::duplicateGraph(PhGraphReferenceNode *node,
+PhDiagnostic PhGraphRunServer::duplicateGraph(PhGraphPartNode *node,
                                               const std::string &assetPath) {
   if (!node)
     return PhDiagnostic::error("no such node");

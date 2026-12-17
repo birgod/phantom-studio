@@ -44,7 +44,7 @@
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
 #include <graph/PhGroupNode.hpp>
-#include <graph/nodes/graph/PhGraphReferenceNode.hpp>
+#include <graph/nodes/graph/PhGraphPartNode.hpp>
 #include <graph/run/PhGraphDefinition.hpp>
 #include <graph/run/PhGraphRunServer.hpp>
 #include <math/PhMath.hpp>
@@ -4542,7 +4542,7 @@ constexpr std::string_view kPinRow = "pin:";
 // settings: one nothing is wired to is set here, and shows the graph's own
 // default until then.
 void appendPinRows(const PhGroupNode &node, QVariantList &rows) {
-  const auto *part = dynamic_cast<const PhGraphReferenceNode *>(&node);
+  const auto *part = dynamic_cast<const PhGraphPartNode *>(&node);
   std::unordered_set<const PhGraphPort *> wired;
   if (const auto *container = node.owningContainer())
     for (const auto *wire : container->connectionsForNode(&node))

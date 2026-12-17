@@ -16,7 +16,7 @@
 class PhGraphClaims;
 class PhGraphLibrary;
 class PhGraphNode;
-class PhGraphReferenceNode;
+class PhGraphPartNode;
 class PhGraphRun;
 class PhGraph;
 class PhGroupNode;
@@ -92,7 +92,7 @@ public:
   PhVariant getInstanceValues(const std::string &instance) const;
   // A Graph node says which Graph it is now (its asset and its graph's id),
   // and where; none, with an empty asset.
-  void setInstance(PhGraphReferenceNode &node, const std::string &assetId,
+  void setInstance(PhGraphPartNode &node, const std::string &assetId,
                    const std::string &graphId, const std::string &where);
   // Moves as a run starts, ends or is forgotten. Any thread.
   uint64_t revision() const;
@@ -117,7 +117,7 @@ public:
   PhDiagnostic extractGraph(PhGroupNode *group, const std::string &assetPath);
   // Makes a copy of the graph a node is, for a version of its own, and the
   // node that copy.
-  PhDiagnostic duplicateGraph(PhGraphReferenceNode *node,
+  PhDiagnostic duplicateGraph(PhGraphPartNode *node,
                               const std::string &assetPath);
 
   // The graphs the project has, as their files have them.

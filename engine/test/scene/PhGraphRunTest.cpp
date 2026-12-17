@@ -22,7 +22,7 @@
 #include <graph/nodes/flow/PhManualTriggerNode.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/graph/PhGraphOutputNode.hpp>
-#include <graph/nodes/graph/PhGraphReferenceNode.hpp>
+#include <graph/nodes/graph/PhGraphPartNode.hpp>
 #include <graph/nodes/math/PhMathNode.hpp>
 #include <graph/nodes/network/PhHttpRequestNode.hpp>
 #include <graph/nodes/signal/PhSignalMixInputNode.hpp>
@@ -408,7 +408,7 @@ TEST_F(PhGraphRunTest, AGraphCallsAnother) {
 
   PhGraphScene caller;
   auto *trigger = add<PhManualTriggerNode>(caller);
-  auto *call = add<PhGraphReferenceNode>(caller);
+  auto *call = add<PhGraphPartNode>(caller);
   auto *done = add<PhFlipFlopNode>(caller);
   call->setAsset(path);
   // Its pins are the graph's.
@@ -449,7 +449,7 @@ TEST_F(PhGraphRunTest, CallingItselfWithoutEndFails) {
   PhGraphScene scene;
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
-  auto *call = add<PhGraphReferenceNode>(scene);
+  auto *call = add<PhGraphPartNode>(scene);
   auto *output = add<PhGraphOutputNode>(scene);
   const std::string path = save("Loop", scene);
   call->setAsset(path);
@@ -748,8 +748,8 @@ TEST_F(PhGraphRunTest, APinTheGraphNoLongerHasStaysForItsWire) {
   fs::create_directories(root / "assets");
   PhGraphScene again;
   ASSERT_TRUE(again.graph().loadArchiveText(scene.graph().dumpArchive()));
-  auto *lost = dynamic_cast<PhGraphReferenceNode *>(
-      again.graph().findNode(part->getId()));
+  auto *lost =
+      dynamic_cast<PhGraphPartNode *>(again.graph().findNode(part->getId()));
   ASSERT_NE(lost, nullptr);
   EXPECT_NE(lost->findOutput("out"), nullptr);
   ASSERT_NE(again.graph().findNode(sink->getId()), nullptr);
@@ -864,9 +864,9 @@ TEST_F(PhGraphRunTest, AGroupBecomesAGraphAndAGraphAGroup) {
   const std::string path = std::string("assets://Add Five.asset");
   const PhDiagnostic made = runs.extractGraph(group, path);
   ASSERT_EQ(made.severity, PhSeverity::Ok) << made.message;
-  const auto partOf = [&]() -> PhGraphReferenceNode * {
+  const auto partOf = [&]() -> PhGraphPartNode * {
     for (auto *node : scene.graph().getNodes())
-      if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node))
+      if (auto *part = dynamic_cast<PhGraphPartNode *>(node))
         return part;
     return nullptr;
   };
@@ -1132,7 +1132,7 @@ TEST_F(PhGraphRunTest, AGraphNodeShowsWhatItsNodesHoldByTheModelsIds) {
 
   PhGraphScene scene;
   scene.setName("Main");
-  auto part = std::make_shared<PhGraphReferenceNode>();
+  auto part = std::make_shared<PhGraphPartNode>();
   part->setAsset(path);
   auto *node = scene.graph().addNode(std::move(part));
   const auto instances = runs.getInstances(path);

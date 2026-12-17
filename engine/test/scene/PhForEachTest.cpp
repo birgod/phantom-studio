@@ -441,7 +441,7 @@ TEST_F(PhForEachTest, AGraphInAnItemCleansUpFirst) {
   PhGraphScene scene;
   auto *each = add<PhForEachNode>(scene);
   each->setParallel(2);
-  auto *part = addIn<PhGraphReferenceNode>(each);
+  auto *part = addIn<PhGraphPartNode>(each);
   part->setAsset(path);
   wireIn(each, each->inputAnchor(), "each", part, "start");
   each->findInput("items")->setValue(json("[1,2,3]"));

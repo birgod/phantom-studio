@@ -40,7 +40,7 @@ PhGraphNode *PhGroupNode::addNode(std::shared_ptr<PhGraphNode> node) {
     return nullptr;
   auto *raw = node.get();
   // Its parents first: a node that is another graph looks up through them for
-  // itself (PhGraphReferenceNode).
+  // itself (PhGraphPartNode).
   raw->setParent(this);
   raw->setGraph(getGraph());
   syncDriven(*raw);

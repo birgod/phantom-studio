@@ -1,12 +1,12 @@
 #include "command/graph/PhUnpackGraphCommand.hpp"
 
 #include "graph/PhGroupNode.hpp"
-#include "graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "graph/run/PhGraphConversion.hpp"
 #include "reflection/PhReflection.hpp"
 
 std::string PhUnpackGraphCommand::whyNotSwap(const PhGraphNode &node) const {
-  const auto *part = dynamic_cast<const PhGraphReferenceNode *>(&node);
+  const auto *part = dynamic_cast<const PhGraphPartNode *>(&node);
   if (!part)
     return "\"" + node.getName() + "\" is not another graph";
   return phWhyNotUnpack(*part);
@@ -14,7 +14,7 @@ std::string PhUnpackGraphCommand::whyNotSwap(const PhGraphNode &node) const {
 
 std::shared_ptr<PhGraphNode>
 PhUnpackGraphCommand::replacementFor(PhGraphNode &node) {
-  return phUnpackGraph(dynamic_cast<const PhGraphReferenceNode &>(node));
+  return phUnpackGraph(dynamic_cast<const PhGraphPartNode &>(node));
 }
 
 PH_REGISTRATION {

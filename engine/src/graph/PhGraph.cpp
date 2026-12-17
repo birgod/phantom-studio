@@ -14,9 +14,9 @@
 #include "graph/PhGraphValue.hpp"
 #include "graph/PhGroupNode.hpp"
 #include "graph/nodes/flow/PhForEachNode.hpp"
-#include "graph/nodes/flow/PhStateNode.hpp"
+#include "graph/nodes/flow/PhStateMachineNode.hpp"
 #include "graph/nodes/graph/PhGraphInputNode.hpp"
-#include "graph/nodes/graph/PhGraphReferenceNode.hpp"
+#include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "graph/run/PhGraphLibrary.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
 #include "graph/run/PhGraphTask.hpp"
@@ -491,7 +491,7 @@ void PhGraph::rebindConnections() {
       conn->setToPort(findPort(conn->toPortId()));
     }
     for (auto *node : c.getNodes())
-      if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node))
+      if (auto *part = dynamic_cast<PhGraphPartNode *>(node))
         part->dropAbsentPins();
   });
 }
@@ -561,7 +561,7 @@ void PhGraph::refreshParts() {
     return;
   const auto refreshIn = [](auto &self, PhGraphContainer &container) -> void {
     for (auto *node : container.getNodes()) {
-      if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node);
+      if (auto *part = dynamic_cast<PhGraphPartNode *>(node);
           part && part->refresh())
         continue;
       if (auto *group = dynamic_cast<PhGroupNode *>(node))
@@ -573,7 +573,7 @@ void PhGraph::refreshParts() {
 
 void PhGraph::forgetPulses(const PhGraphPort *port) {
   if (auto *task = port->getNode()
-                       ? PhGraphTaskNode::taskAround(*port->getNode())
+                       ? PhStartableNode::startableAround(*port->getNode())
                        : nullptr)
     task->executor().forgetPulses(port);
   else
@@ -587,7 +587,7 @@ bool PhGraph::isStepping() const {
 void PhGraph::routePulses(PhGraphNode &node) {
   // Those of a part that runs apart go on in its next step: it may be anywhere
   // in this one.
-  if (auto *task = PhGraphTaskNode::taskAround(node)) {
+  if (auto *task = PhStartableNode::startableAround(node)) {
     if (task->isGoing())
       task->executor().notePulses(node);
     return;
@@ -634,7 +634,7 @@ void PhGraph::processNode(PhGraphNode *node) {
   }
   if (!node)
     return;
-  if (auto *task = PhGraphTaskNode::taskAround(*node)) {
+  if (auto *task = PhStartableNode::startableAround(*node)) {
     if (task->isGoing())
       task->executor().processNode(node);
     return;
@@ -648,13 +648,13 @@ void PhGraph::processNode(PhGraphNode *node) {
     return;
   }
   // To run a node that is a graph with an end is to start it.
-  if (auto *part = dynamic_cast<PhGraphReferenceNode *>(node);
+  if (auto *part = dynamic_cast<PhGraphPartNode *>(node);
       part && part->runsApart())
     part->pulse("start");
   else if (auto *each = dynamic_cast<PhForEachNode *>(node))
     each->findInput("start")->receivePulse();
-  else if (auto *state = dynamic_cast<PhStateNode *>(node))
-    state->findInput("start")->receivePulse();
+  else if (auto *machine = dynamic_cast<PhStateMachineNode *>(node))
+    machine->findInput("start")->receivePulse();
   _impl->executor.processNode(node);
 }
 

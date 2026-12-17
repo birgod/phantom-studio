@@ -21,23 +21,31 @@ struct PhStateMachineNode::Impl {
 };
 
 PhStateMachineNode::PhStateMachineNode()
-    : PhStateNode("State Machine"), _impl(std::make_unique<Impl>()) {
+    : PhStartableNode("State Machine"), _impl(std::make_unique<Impl>()) {
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  // What it starts with; a file's take their place as it is read.
+  makeOwnContents();
   // What runs a robot goes on until it is stopped.
   inputNode()->setTimeout(0.0);
-  declare(PhAbsentPin::Remove); // with its own pins, which the State's had not
+  declareOwnContents(PhAbsentPin::Remove);
 }
 
 PhStateMachineNode::~PhStateMachineNode() = default;
 
+void PhStateMachineNode::contentsDeclared() {
+  if (!isGoing())
+    declareOwnContents(PhAbsentPin::KeepWired);
+}
+
 std::vector<std::string_view> PhStateMachineNode::runOutputs() const {
-  auto names = PhStateNode::runOutputs();
+  auto names = PhStartableNode::runOutputs();
   names.insert(names.begin(), "state");
   return names;
 }
 
-PhGraphTaskNode *PhStateMachineNode::goingState() const {
+PhStartableNode *PhStateMachineNode::goingState() const {
   for (auto *node : container().getNodes())
-    if (auto *state = dynamic_cast<PhGraphTaskNode *>(node);
+    if (auto *state = dynamic_cast<PhStartableNode *>(node);
         state && state->isGoing())
       return state;
   return nullptr;
@@ -48,7 +56,7 @@ std::string PhStateMachineNode::currentState() const {
   return state ? state->getName() : std::string();
 }
 
-bool PhStateMachineNode::fromOutside(const PhGraphTaskNode &part) const {
+bool PhStateMachineNode::fromOutside(const PhStartableNode &part) const {
   const auto *input = inputNode();
   const auto *start = part.findInput("start");
   if (!input || !start)
@@ -66,7 +74,7 @@ bool PhStateMachineNode::fromOutside(const PhGraphTaskNode &part) const {
 // Asked for in the same step, the way from outside goes first -- a stop is not
 // lost to a state that finishes just then -- and otherwise the first; asked for
 // while the last state cleans up, the last.
-bool PhStateMachineNode::admits(PhGraphTaskNode &part) {
+bool PhStateMachineNode::admits(PhStartableNode &part) {
   // One tried by hand while this waits to be started.
   if (!isGoing())
     return true;
@@ -86,7 +94,7 @@ void PhStateMachineNode::stepped() {
     if (auto *going = goingState()) {
       if (!going->isStopping())
         going->cancel();
-    } else if (auto *next = dynamic_cast<PhGraphTaskNode *>(
+    } else if (auto *next = dynamic_cast<PhStartableNode *>(
                    container().findNode(_impl->pending))) {
       _impl->pending.clear();
       next->startTask();
@@ -110,15 +118,18 @@ PH_REGISTRATION {
   PhType<PhStateMachineNode>("StateMachineNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhStateNode>()
+      .base_class<PhStartableNode>()
       .type_meta(PhMeta::Category, "Flow")
       .type_meta("label", std::string("State Machine"))
-      .type_meta(PhMeta::Description,
-                 "States, one at a time. Open it and put States or Graphs "
-                 "in it; a wire to a state's `start` is a way into it. The "
-                 "next state starts once the one before has cleaned up. A "
-                 "pulse its Graph Input declares leads from any state.")
+      .type_meta(
+          PhMeta::Description,
+          "States, one at a time. Open it and put Graphs or State "
+          "Machines in it; a wire to a state's `start` is a way into it. The "
+          "next state starts once the one before has cleaned up. A "
+          "pulse its Graph Input declares leads from any state.")
       .readonly_property("currentState", &PhStateMachineNode::currentState)
       .meta(PhMeta::Description,
-            "The state going on, or cleaning up; empty when none.");
+            "The state going on, or cleaning up; empty when none.")
+      .readonly_property("status", &PhStateMachineNode::status)
+      .meta(PhMeta::Description, "Whether it can run as it is.");
 }

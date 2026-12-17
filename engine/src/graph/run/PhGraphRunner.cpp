@@ -7,9 +7,9 @@
 #include "graph/PhGraphNode.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
-#include "graph/PhGraphTaskNode.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "graph/PhGroupNode.hpp"
+#include "graph/PhStartableNode.hpp"
 #include "graph/nodes/flow/PhWaitAllNode.hpp"
 #include "graph/run/PhGraphInstance.hpp"
 #include "graph/run/PhGraphRunRecord.hpp"
@@ -73,7 +73,8 @@ std::string resumeFrom(PhGraphInstance &instance,
   PhGraphNode *from = instance.node(request.from);
   if (!from)
     return "the graph has no such node";
-  if (PhGraphTaskNode::taskAround(*from) || PhGroupNode::apartAround(*from))
+  if (PhStartableNode::startableAround(*from) ||
+      PhGroupNode::apartAround(*from))
     return "\"" + from->getName() +
            "\" runs inside a Graph node or a For Each: run from that";
   const auto inputs = from->getInputs();

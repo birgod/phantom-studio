@@ -39,8 +39,7 @@
 #include <graph/nodes/ai/PhChatTriggerNode.hpp>
 #include <graph/nodes/flow/PhForEachNode.hpp>
 #include <graph/nodes/flow/PhStateMachineNode.hpp>
-#include <graph/nodes/flow/PhStateNode.hpp>
-#include <graph/nodes/graph/PhGraphReferenceNode.hpp>
+#include <graph/nodes/graph/PhGraphPartNode.hpp>
 #include <graph/run/PhGraphLibrary.hpp>
 #include <graph/run/PhGraphRunServer.hpp>
 #include <math/PhVector.hpp>
@@ -110,7 +109,7 @@ PhGraphContainer *containerForPath(PhGraph &scene,
 }
 
 // The file a node that is another graph is, or empty.
-QString partPathOf(const PhGraphReferenceNode &part) {
+QString partPathOf(const PhGraphPartNode &part) {
   if (part.asset().empty())
     return {};
   return QString::fromStdString(PhEditor::engine()
@@ -136,7 +135,7 @@ QVariantList buildBreadcrumb(PhGraph &scene,
     m["id"] = QString::fromStdString(groupId);
     m["name"] = node ? QString::fromStdString(node->getName())
                      : QStringLiteral("(missing)");
-    const auto *part = dynamic_cast<PhGraphReferenceNode *>(node);
+    const auto *part = dynamic_cast<PhGraphPartNode *>(node);
     m["part"] = part ? partPathOf(*part) : QString();
     m["isEach"] = dynamic_cast<PhForEachNode *>(node) != nullptr;
     out.append(m);
@@ -936,13 +935,13 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   if (isGroup) {
     const bool isPart = nodeMap.value("isPart").toBool();
     const bool isEach = nodeMap.value("isEach").toBool();
-    const bool isState = nodeMap.value("isState").toBool();
-    menu.addAction(isPart    ? tr("Look Inside")
-                   : isEach  ? tr("Open For Each")
-                   : isState ? (nodeMap.value("isMachine").toBool()
-                                    ? tr("Open State Machine")
-                                    : tr("Open State"))
-                             : tr("Enter Group"),
+    const bool isEmbedded = nodeMap.value("isEmbedded").toBool();
+    const bool isMachine = nodeMap.value("isMachine").toBool();
+    menu.addAction(isPart       ? tr("Look Inside")
+                   : isEach     ? tr("Open For Each")
+                   : isEmbedded ? tr("Open Graph")
+                   : isMachine  ? tr("Open State Machine")
+                                : tr("Enter Group"),
                    this, [this, id] { enterGroup(id); });
     if (isPart) {
       const QString path = nodeMap.value("partPath").toString();
@@ -956,7 +955,7 @@ void PhGraphModel::showNodeMenu(const QString &id) {
       for (QAction *action : {open, duplicate})
         action->setEnabled(!path.isEmpty());
       unpack->setEnabled(!path.isEmpty() && !nodeMap.value("isTask").toBool());
-    } else if (isState) {
+    } else if (isEmbedded || isMachine) {
       // Its Graph Input and Output would be loose in this graph: no Ungroup.
       menu.addAction(tr("Extract as Graph"), this,
                      [this, id] { extractGraph(id); });
@@ -1498,20 +1497,21 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     // Group / interface-anchor flags let the canvas render a descend
     // affordance and pin the anchors to the view edges.
     m["isGroup"] = dynamic_cast<PhGroupNode *>(n) != nullptr;
-    const auto *part = dynamic_cast<PhGraphReferenceNode *>(n);
-    m["isPart"] = part != nullptr;
+    const auto *part = dynamic_cast<PhGraphPartNode *>(n);
+    // A Graph of the project; one written in place is its own.
+    m["isPart"] = part && !part->isEmbedded();
+    m["isEmbedded"] = part && part->isEmbedded();
     m["partPath"] = part ? partPathOf(*part) : QString();
-    const auto *state = dynamic_cast<PhStateNode *>(n);
-    m["isState"] = state != nullptr;
-    m["isMachine"] = dynamic_cast<PhStateMachineNode *>(n) != nullptr;
-    // A Task has no life of its own as a group: it is started and ends.
-    m["isTask"] = (part && part->runsApart()) || state;
+    const auto *machine = dynamic_cast<PhStateMachineNode *>(n);
+    m["isMachine"] = machine != nullptr;
+    // What is started has no life of its own as a group: it starts and ends.
+    m["isTask"] = (part && part->runsApart()) || machine;
     const auto *each = dynamic_cast<PhForEachNode *>(n);
     m["isEach"] = each != nullptr;
-    const PhDiagnostic status = part    ? part->status()
-                                : each  ? each->status()
-                                : state ? state->status()
-                                        : PhDiagnostic();
+    const PhDiagnostic status = part      ? part->status()
+                                : each    ? each->status()
+                                : machine ? machine->status()
+                                          : PhDiagnostic();
     m["problem"] = status.severity == PhSeverity::Error ||
                            status.severity == PhSeverity::Warning
                        ? QString::fromStdString(status.message)
@@ -1551,7 +1551,7 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     m["inputs"] = portList(n->getInputs());
     m["outputs"] = portList(n->getOutputs());
     // One with an end runs when it is started, not as its wires change.
-    const bool startable = each || state || (part && part->runsApart());
+    const bool startable = each || machine || (part && part->runsApart());
     m["startable"] = startable;
     m["executionPolicy"] = executionPolicyName(
         startable ? PhGraphExecutionPolicy::OnExecute : n->executionPolicy());
@@ -1951,8 +1951,7 @@ void PhGraphModel::extractGraph(const QString &id) {
 void PhGraphModel::duplicateGraph(const QString &id) {
   makeGraphOf(
       id, [](PhGraphRunServer &runs, PhObject *node, const std::string &path) {
-        return runs.duplicateGraph(dynamic_cast<PhGraphReferenceNode *>(node),
-                                   path);
+        return runs.duplicateGraph(dynamic_cast<PhGraphPartNode *>(node), path);
       });
 }
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/PhDiagnostic.hpp"
-#include "graph/PhGraphTaskNode.hpp"
+#include "graph/PhStartableNode.hpp"
 #include "graph/run/PhGraphDefinition.hpp"
 #include "graph/run/PhGraphParameterPorts.hpp"
 #include "reflection/PhApi.hpp"
@@ -13,27 +13,45 @@
 struct PhGraphDefinition;
 struct PhGraphParameter;
 
-// A Graph of the project, used as one node. Its pins are what the Graph's
-// Graph Input and Outputs declare, and its contents are made from the Graph's
-// model: they are not this graph's, are not saved with it, and are made again
-// when the model changes. Many nodes may be one Graph, each with values of its
-// own.
+// Where a Graph node's graph is written.
+enum class PhGraphSource {
+  // A Graph of the project, which many nodes may be.
+  Asset,
+  // In the node itself, saved with the graph it is in.
+  Embedded,
+};
+
+// A Graph as one node. Its pins are what the Graph Input and Outputs in it
+// declare.
 //
-// How it plays the Graph is its mode. Started: "start" begins it, it steps
-// with this graph in nodes it has to itself until its Graph Output finishes
+// Asset: its contents are made from the model of a Graph of the project, are
+// not this graph's, are not saved with it, and are made again when the model
+// changes. Many nodes may be one Graph, each with values of its own. How it
+// plays the Graph is its mode. Started: "start" begins it, it steps with this
+// graph in nodes it has to itself until its Graph Output finishes
 // (PhGraphTask), and "cancel" ends it; every start begins with fresh nodes,
 // and those of the last one stay to be looked at. Always: spliced in as a
 // group's contents are, it steps with the rest.
-class PH_API PhGraphReferenceNode : public PhGraphTaskNode {
+//
+// Embedded: its contents are its own, edited and saved with it, and it is
+// always started. The nodes are the same from one start to the next, and what
+// their pins had stays to be looked at. One grown worth using elsewhere is
+// made a Graph of the project with Extract as Graph.
+class PH_API PhGraphPartNode : public PhStartableNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhGraphReferenceNode();
-  ~PhGraphReferenceNode() override;
+  PhGraphPartNode();
+  ~PhGraphPartNode() override;
 
-  // The graph, by its asset's id or its path.
+  PhGraphSource source() const;
+  // To Embedded, what it has from its Graph becomes its own; to Asset, it lets
+  // go of what it has.
+  void setSource(PhGraphSource source);
+  bool isEmbedded() const { return source() == PhGraphSource::Embedded; }
+  // The graph, by its asset's id or its path; choosing one makes it Asset.
   const std::string &asset() const;
   void setAsset(const std::string &graph);
   PhGraphPartMode mode() const;
@@ -67,9 +85,11 @@ public:
   const PhGraphSignature &signature() const override;
 
   void setGraph(PhGraph *graph) override;
-  bool ownsContents() const override { return false; }
+  bool ownsContents() const override { return isEmbedded(); }
   bool runsApart() const override;
   void process() override;
+  void rebindInterface() override;
+  void contentsDeclared() override;
 
 protected:
   bool playsDriven() const override { return !runsApart(); }
@@ -78,6 +98,7 @@ protected:
   void ended() override;
 
 private:
+  void becomeEmbedded();
   void build();
   void makeContents();
   void syncPins(PhAbsentPin absent);

@@ -5,7 +5,7 @@
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
-#include <graph/nodes/graph/PhGraphReferenceNode.hpp>
+#include <graph/nodes/graph/PhGraphPartNode.hpp>
 #include <graph/run/PhGraphRunServer.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
@@ -54,18 +54,17 @@ inline void wire(PhGraphScene &scene, PhGraphNode *from, const char *output,
       << input;
 }
 
-inline PhGraphReferenceNode *addPart(PhGraphScene &scene,
-                                     const std::string &path) {
-  auto *part = add<PhGraphReferenceNode>(scene);
+inline PhGraphPartNode *addPart(PhGraphScene &scene, const std::string &path) {
+  auto *part = add<PhGraphPartNode>(scene);
   part->setAsset(path);
   return part;
 }
 
 // One spliced into the graph it is in, its values flowing through as a
 // group's do.
-inline PhGraphReferenceNode *addAlwaysPart(PhGraphScene &scene,
-                                           const std::string &path) {
-  auto *part = add<PhGraphReferenceNode>(scene);
+inline PhGraphPartNode *addAlwaysPart(PhGraphScene &scene,
+                                      const std::string &path) {
+  auto *part = add<PhGraphPartNode>(scene);
   part->setMode(PhGraphPartMode::Always);
   part->setAsset(path);
   return part;

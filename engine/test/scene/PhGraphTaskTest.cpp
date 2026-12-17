@@ -69,19 +69,19 @@ std::string textOf(const PhGraphNode *node, const char *output) {
   return phValueText(node->findOutput(output)->value());
 }
 
-PhGraphNode *inside(PhGraphReferenceNode *part, const char *name) {
+PhGraphNode *inside(PhGraphPartNode *part, const char *name) {
   for (auto *node : part->container().getNodes())
     if (node->getName() == name)
       return node;
   return nullptr;
 }
 
-uint64_t tidiedTimes(PhGraphReferenceNode *part) {
+uint64_t tidiedTimes(PhGraphPartNode *part) {
   return pulses(inside(part, "Tidied"), "out");
 }
 
 // Steps of 10 ms until the Task is over; how long that took.
-double stepUntilOver(PhGraphScene &scene, PhGraphReferenceNode *part,
+double stepUntilOver(PhGraphScene &scene, PhGraphPartNode *part,
                      double most = 5.0) {
   double time = 0.0;
   for (; part->isGoing() && time < most; time += 0.01)
@@ -346,8 +346,8 @@ TEST_F(PhGraphTaskTest, WhatOneHasToItselfAnotherDoesNotGet) {
   play(outer);
   pulse(both, "start");
   outer.update(0.01);
-  auto *one = dynamic_cast<PhGraphReferenceNode *>(inside(both, "One"));
-  auto *two = dynamic_cast<PhGraphReferenceNode *>(inside(both, "Two"));
+  auto *one = dynamic_cast<PhGraphPartNode *>(inside(both, "One"));
+  auto *two = dynamic_cast<PhGraphPartNode *>(inside(both, "Two"));
   EXPECT_NE(one->isGoing(), two->isGoing());
   stepUntilOver(outer, both);
   outer.stop();
@@ -371,7 +371,7 @@ TEST_F(PhGraphTaskTest, WhatGoesOnInItEndsBeforeItDoes) {
   play(scene);
   pulse(part, "start");
   scene.update(0.01);
-  grasp = dynamic_cast<PhGraphReferenceNode *>(inside(part, "Grasp"));
+  grasp = dynamic_cast<PhGraphPartNode *>(inside(part, "Grasp"));
   ASSERT_TRUE(grasp->isGoing());
   pulse(part, "cancel");
   while (grasp->isGoing()) {
@@ -386,7 +386,7 @@ TEST_F(PhGraphTaskTest, WhatGoesOnInItEndsBeforeItDoes) {
   pulse(part, "start");
   scene.update(0.01);
   stepUntilOver(scene, part);
-  grasp = dynamic_cast<PhGraphReferenceNode *>(inside(part, "Grasp"));
+  grasp = dynamic_cast<PhGraphPartNode *>(inside(part, "Grasp"));
   EXPECT_EQ(tidiedTimes(grasp), 1u);
   EXPECT_EQ(tidiedTimes(part), 0u);
   EXPECT_EQ(pulses(part, "done"), 1u);
