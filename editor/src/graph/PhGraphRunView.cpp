@@ -304,6 +304,13 @@ void PhGraphRunView::pickSteps() {
     QStringList fired;
     for (const auto &name : step.fired)
       fired.append(QString::fromStdString(name));
+    QVariantList transitions;
+    for (const auto &transition : step.transitions)
+      transitions.append(
+          QVariantMap{{"at", durationText(transition.at)},
+                      {"from", QString::fromStdString(transition.from)},
+                      {"to", QString::fromStdString(transition.to)},
+                      {"via", QString::fromStdString(transition.via)}});
     _steps[QString::fromStdString(step.nodeId)] =
         QVariantMap{{"state", stateName(step.state)},
                     {"error", QString::fromStdString(step.error)},
@@ -312,7 +319,8 @@ void PhGraphRunView::pickSteps() {
                     {"attempts", static_cast<qlonglong>(step.attempts)},
                     {"inputs", textsOf(step.inputs)},
                     {"outputs", textsOf(step.outputs)},
-                    {"fired", fired}};
+                    {"fired", fired},
+                    {"transitions", transitions}};
   }
 }
 

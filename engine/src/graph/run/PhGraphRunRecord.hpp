@@ -12,6 +12,16 @@
 
 class PhGraphNode;
 
+// A State Machine going from one state to the next.
+struct PH_API PhGraphRunTransition {
+  double at = 0.0; // seconds since the run started
+  // The state before; empty for the first.
+  std::string from;
+  std::string to;
+  // The pin whose pulse led there, as "<node>.<pin>".
+  std::string via;
+};
+
 // What one node did in a run.
 struct PH_API PhGraphRunStep {
   // As the graph's file has it.
@@ -34,6 +44,8 @@ struct PH_API PhGraphRunStep {
   PhVariant outputs;
   // The exec outputs that fired.
   std::vector<std::string> fired;
+  // A State Machine's, oldest first: the latest ones of a long run.
+  std::vector<PhGraphRunTransition> transitions;
 };
 
 // Keeps what the nodes of a run did, as they do it. Written on the run's
@@ -59,6 +71,9 @@ public:
   // A node that does not run again, giving what it gave in the run this one
   // is run from: written down with no runs.
   void kept(const PhGraphNode &node);
+  // `machine`, a State Machine, starts the state `to`.
+  void moved(const PhGraphNode &machine, std::string from, std::string to,
+             std::string via);
   // The run ends at `node`, whose failure nothing takes up.
   void failed(const PhGraphNode &node, const std::string &error);
   // Takes in what the run of one item did, whose file is this one's instance.

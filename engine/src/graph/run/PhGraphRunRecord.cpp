@@ -20,6 +20,8 @@ using Clock = PhGraphRunRecord::Clock;
 using Values = std::map<std::string, PhVariant>;
 
 constexpr size_t kItemsKept = 50; // and as many that failed
+// A machine that runs a robot moves for as long as it is on.
+constexpr size_t kTransitionsKept = 200;
 constexpr size_t kLongestText = 16 * 1024;
 constexpr size_t kLargestValue = 64 * 1024;
 
@@ -208,6 +210,20 @@ void PhGraphRunRecord::kept(const PhGraphNode &node) {
   }
 }
 
+void PhGraphRunRecord::moved(const PhGraphNode &machine, std::string from,
+                             std::string to, std::string via) {
+  std::lock_guard lock(_impl->mutex);
+  const auto now = Clock::now();
+  Impl::Entry *entry = _impl->entryFor(machine, now);
+  if (!entry)
+    return;
+  auto &transitions = entry->step.transitions;
+  if (transitions.size() >= kTransitionsKept)
+    transitions.erase(transitions.begin());
+  transitions.push_back({seconds(now - _impl->start), std::move(from),
+                         std::move(to), std::move(via)});
+}
+
 void PhGraphRunRecord::failed(const PhGraphNode &node,
                               const std::string &error) {
   std::lock_guard lock(_impl->mutex);
@@ -240,6 +256,8 @@ void PhGraphRunRecord::absorb(size_t item, const PhGraphRunRecord &of,
     step.item =
         std::to_string(item) + (step.item.empty() ? "" : "/" + step.item);
     step.startedAt += later;
+    for (auto &transition : step.transitions)
+      transition.at += later;
     _impl->inItems.push_back(std::move(step));
   }
 }
@@ -261,6 +279,19 @@ std::vector<PhGraphRunStep> PhGraphRunRecord::steps() const {
 }
 
 PH_REGISTRATION {
+  PhType<PhGraphRunTransition>("GraphRunTransition")
+      .module("Graph")
+      .constructor<>()
+      .property("at", &PhGraphRunTransition::at)
+      .meta(PhMeta::Description, "Seconds since the run started.")
+      .property("from", &PhGraphRunTransition::from)
+      .meta(PhMeta::Description, "The state before; empty for the first.")
+      .property("to", &PhGraphRunTransition::to)
+      .meta(PhMeta::Description, "The state it started.")
+      .property("via", &PhGraphRunTransition::via)
+      .meta(PhMeta::Description,
+            "The pin whose pulse led there, as \"<node>.<pin>\".");
+
   PhType<PhGraphRunStep>("GraphRunStep")
       .module("Graph")
       .constructor<>()
@@ -275,5 +306,8 @@ PH_REGISTRATION {
       .property("error", &PhGraphRunStep::error)
       .property("inputs", &PhGraphRunStep::inputs)
       .property("outputs", &PhGraphRunStep::outputs)
-      .property("fired", &PhGraphRunStep::fired);
+      .property("fired", &PhGraphRunStep::fired)
+      .property("transitions", &PhGraphRunStep::transitions)
+      .meta(PhMeta::Description,
+            "A State Machine's moves from state to state, oldest first.");
 }

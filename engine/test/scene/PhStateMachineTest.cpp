@@ -4,6 +4,7 @@
 #include <command/graph/PhUnpackGraphCommand.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphPort.hpp>
+#include <graph/PhGraphRun.hpp>
 #include <graph/PhGraphValue.hpp>
 #include <graph/PhGroupNode.hpp>
 #include <graph/nodes/flow/PhOnceNode.hpp>
@@ -13,10 +14,13 @@
 #include <graph/nodes/graph/PhGraphOutputNode.hpp>
 #include <graph/nodes/math/PhMathNode.hpp>
 #include <graph/nodes/time/PhDelayNode.hpp>
+#include <graph/run/PhGraphRunRecord.hpp>
 #include "PhGraphAssetsTest.hpp"
 
 #include <functional>
+#include <memory>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -380,6 +384,43 @@ TEST_F(PhStateMachineTest, TheNextStateWaitsForTheLastToPutThingsInOrder) {
   EXPECT_EQ(countOf(arm.waiting, "Started"), 2);
   // Waiting leads to Search again: the machine goes on.
   EXPECT_TRUE(arm.machine->isGoing());
+  scene.stop();
+}
+
+// A run's record says which states it went through, when, and which pin led
+// there: what the editor shows of a run that is over.
+TEST_F(PhStateMachineTest, ARunWritesDownTheWayThroughTheStates) {
+  PhGraphScene scene;
+  const Arm arm = makeArm(scene, 10.0);
+  auto run = std::make_shared<PhGraphRun>();
+  run->record = std::make_shared<PhGraphRunRecord>();
+  run->record->know({{arm.machine->getId(), "machine"}});
+  scene.graph().beginRun(run);
+  play(scene);
+  pulse(arm.machine, "start");
+  scene.update(0.01);
+  stepWhile(scene, [&] { return !arm.grasp->isGoing(); });
+  arm.machine->pulse("stop");
+  stepWhile(scene, [&] { return !arm.waiting->isGoing(); });
+  scene.update(0.01);
+
+  const auto steps = run->record->steps();
+  const auto machine =
+      std::ranges::find(steps, std::string("machine"), &PhGraphRunStep::nodeId);
+  ASSERT_NE(machine, steps.end());
+  const std::string input = facesOf(arm.machine).input->getName();
+  using Move = std::tuple<std::string, std::string, std::string>;
+  std::vector<Move> moves;
+  double last = -1.0;
+  for (const auto &transition : machine->transitions) {
+    moves.emplace_back(transition.from, transition.to, transition.via);
+    EXPECT_GE(transition.at, last);
+    last = transition.at;
+  }
+  EXPECT_EQ(moves, (std::vector<Move>{{"", "Waiting", input + ".started"},
+                                      {"Waiting", "Search", "Waiting.done"},
+                                      {"Search", "Grasp", "Search.done"},
+                                      {"Grasp", "Waiting", input + ".stop"}}));
   scene.stop();
 }
 

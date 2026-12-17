@@ -2,22 +2,30 @@
 
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "graph/PhGraphRun.hpp"
 #include "graph/nodes/graph/PhGraphInputNode.hpp"
 #include "graph/run/PhGraphDefinition.hpp"
+#include "graph/run/PhGraphRunRecord.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <limits>
 #include <unordered_map>
+#include <utility>
 
 struct PhStateMachineNode::Impl {
   // The state to start once none goes on.
   std::string pending;
+  // The pin that led to it, for the run's record.
+  std::string via;
   // Whether the way to it was taken from outside.
   bool fromOutside = false;
   // The step it was asked for in.
   uint64_t askedAt = std::numeric_limits<uint64_t>::max();
-  // The Graph Input's pulses as of the last step: one since is from outside.
+  // The pulses of the exec outputs in it as of the last step: one since is
+  // the way a state is started.
   std::unordered_map<std::string, uint64_t> seen;
+  // The state started last.
+  std::string last;
 };
 
 PhStateMachineNode::PhStateMachineNode()
@@ -56,19 +64,25 @@ std::string PhStateMachineNode::currentState() const {
   return state ? state->getName() : std::string();
 }
 
-bool PhStateMachineNode::fromOutside(const PhStartableNode &part) const {
-  const auto *input = inputNode();
+const PhGraphPort *
+PhStateMachineNode::wayIn(const PhStartableNode &part) const {
   const auto *start = part.findInput("start");
-  if (!input || !start)
-    return false;
+  if (!start)
+    return nullptr;
+  const PhGraphPort *way = nullptr;
   for (const auto *connection : container().getConnections())
     if (const auto *from = connection->fromPort();
-        connection->toPort() == start && from && from->getNode() == input) {
+        connection->toPort() == start && from) {
       const auto seen = _impl->seen.find(from->getId());
-      if (seen == _impl->seen.end() || seen->second != from->revision())
-        return true;
+      if (seen != _impl->seen.end() && seen->second == from->revision())
+        continue;
+      // From outside goes first, as it does between states.
+      if (from->getNode() == inputNode())
+        return from;
+      if (!way)
+        way = from;
     }
-  return false;
+  return way;
 }
 
 // Asked for in the same step, the way from outside goes first -- a stop is not
@@ -80,9 +94,12 @@ bool PhStateMachineNode::admits(PhStartableNode &part) {
     return true;
   if (isStopping())
     return false;
-  const bool outside = fromOutside(part);
+  const PhGraphPort *way = wayIn(part);
+  const bool outside = way && way->getNode() == inputNode();
   if (_impl->askedAt != steps() || (outside && !_impl->fromOutside)) {
     _impl->pending = part.getId();
+    _impl->via =
+        way ? way->getNode()->getName() + "." + way->getName() : std::string();
     _impl->fromOutside = outside;
     _impl->askedAt = steps();
   }
@@ -98,18 +115,26 @@ void PhStateMachineNode::stepped() {
                    container().findNode(_impl->pending))) {
       _impl->pending.clear();
       next->beginSession();
+      const auto run = this->run();
+      if (run && run->record)
+        run->record->moved(*this, std::exchange(_impl->last, next->getName()),
+                           next->getName(), std::exchange(_impl->via, {}));
+      else
+        _impl->last = next->getName();
     } else {
       _impl->pending.clear();
     }
   }
-  if (const auto *input = inputNode())
-    for (const auto *port : input->getOutputs())
-      _impl->seen[port->getId()] = port->revision();
+  for (const auto *node : container().getNodes())
+    for (const auto *port : node->getOutputs())
+      if (port->isExec())
+        _impl->seen[port->getId()] = port->revision();
   findOutput("state")->setValue(PhVariant(currentState()));
 }
 
 void PhStateMachineNode::ended() {
   _impl->pending.clear();
+  _impl->last.clear();
   _impl->askedAt = std::numeric_limits<uint64_t>::max();
   findOutput("state")->setValue(PhVariant(std::string()));
 }

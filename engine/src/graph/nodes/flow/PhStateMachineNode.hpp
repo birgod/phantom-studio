@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+class PhGraphPort;
+
 // States, one at a time. What is in it is its own and runs as an embedded
 // Graph's contents do; the nodes in it that are started -- Graphs, State
 // Machines -- are its states, and a wire to one's "start" is a way into it:
@@ -50,6 +52,7 @@ protected:
 
 private:
   PhStartableNode *goingState() const;
-  // Whether the pulse that starts `part` came in through the Graph Input.
-  bool fromOutside(const PhStartableNode &part) const;
+  // The pin whose pulse since the last step starts `part`: through the Graph
+  // Input when it came from outside. Null when none is new.
+  const PhGraphPort *wayIn(const PhStartableNode &part) const;
 };

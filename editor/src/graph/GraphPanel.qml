@@ -226,6 +226,16 @@ Rectangle {
             lines.push(qsTr("Ran %1 times").arg(step.runs))
         if (step.attempts > 1)
             lines.push(qsTr("Asked %1 times").arg(step.attempts))
+        // A State Machine's way through its states, the latest last.
+        const moves = step.transitions || []
+        const shown = moves.slice(Math.max(0, moves.length - 12))
+        if (shown.length < moves.length)
+            lines.push(qsTr("… %1 earlier").arg(moves.length - shown.length))
+        for (let i = 0; i < shown.length; ++i) {
+            const move = shown[i]
+            lines.push(move.at + "  " + (move.from !== "" ? move.from + " \u2192 " : "\u2192 ")
+                       + move.to + (move.via !== "" ? "  (" + move.via + ")" : ""))
+        }
         return lines.join("\n")
     }
 
@@ -1301,10 +1311,13 @@ Rectangle {
                 z: root.stackOrder[nodeId] || 0
                 radius: 6
                 color: theme.color.graph.node
-                border.width: stepState === "failed" || stepState === "running" ? 2
+                // A state at work, live or in the run looked at, is framed.
+                readonly property bool atWork: nodeRect.stepState === "running"
+                                               || (nodeRect.going && !root.showsRun)
+                border.width: stepState === "failed" || nodeRect.atWork ? 2
                               : ((locked && root.viewedPart === "") || broken) ? 1 : 0
                 border.color: stepState === "failed" ? theme.color.error
-                              : stepState === "running" ? theme.color.accent
+                              : nodeRect.atWork ? theme.color.accent
                               : broken ? theme.color.graph.nodeMissing
                                        : theme.color.graph.nodeLocked
 
@@ -1994,11 +2007,13 @@ Rectangle {
     }
 
     // FPS readout: graph has no rendered viewport, so only the scene (runtime
-    // update rate) is shown. Polled on a timer, not per frame: a FrameAnimation
-    // keeps the window rendering every frame just to run, which kept the whole
-    // editor window redrawing and presenting continuously.
+    // update rate) is shown, and none for a model, which never runs. Polled on
+    // a timer, not per frame: a FrameAnimation keeps the window rendering every
+    // frame just to run, which kept the whole editor window redrawing and
+    // presenting continuously.
     Text {
         id: fpsText
+        visible: (editorState.sceneStates[documentSceneId] ?? "Stopped") !== "Model"
         anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.margins: 6
@@ -2011,7 +2026,7 @@ Rectangle {
     Timer {
         interval: 250
         repeat: true
-        running: true
+        running: fpsText.visible
         triggeredOnStart: true
         onTriggered: fpsText.sceneFps = graphModel ? graphModel.sceneFps() : 0
     }

@@ -2339,7 +2339,12 @@ QString PhPropertyModel::headerTypeName() const {
       return QString::fromStdString(type->metaString("label"));
     return phDisplayTypeName(resourceTypeName());
   case HeaderKind::Scene:
-    return phStripTypePrefix(_sceneTypeSnapshot);
+    if (const PhTypeInfo *type =
+            PhTypeRegistry::getTypeByName(_sceneTypeSnapshot.toStdString());
+        type && type->hasMetadata("label"))
+      return QString::fromStdString(type->metaString("label"));
+    return _scenePlaysSnapshot ? phStripTypePrefix(_sceneTypeSnapshot)
+                               : phDisplayTypeName(_sceneTypeSnapshot);
   case HeaderKind::None:
     return {};
   }
@@ -5248,7 +5253,10 @@ SceneSnapshot buildSceneSnapshot(PhScene *scene) {
   if (!scene)
     return snapshot;
 
-  auto *typeInfo = scene->getTypeInfo();
+  // One open on a Graph is a Graph to whoever edits it, not the scene kind
+  // that shows it.
+  const auto edited = scene->editedResource();
+  auto *typeInfo = edited ? edited->getTypeInfo() : scene->getTypeInfo();
   snapshot.typeName =
       typeInfo ? QString::fromStdString(typeInfo->getName()) : QString("Scene");
   snapshot.name = scene->getName().empty()

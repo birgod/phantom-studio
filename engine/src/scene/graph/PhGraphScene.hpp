@@ -33,6 +33,7 @@ public:
   // the Graph's, which holds the graph alone.
   bool editsGraph() const;
   bool editResource(std::shared_ptr<PhResource> resource) override;
+  std::shared_ptr<PhResource> editedResource() const override;
   bool plays() const override { return !editsGraph(); }
   void formChanged(const PhArchive &form) override;
 

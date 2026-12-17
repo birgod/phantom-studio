@@ -92,6 +92,10 @@ bool PhGraphScene::editResource(std::shared_ptr<PhResource> resource) {
   return model.isNull() || PhGraphArchive::loadGraph(_impl->graph, model);
 }
 
+std::shared_ptr<PhResource> PhGraphScene::editedResource() const {
+  return _impl->edited;
+}
+
 void PhGraphScene::formChanged(const PhArchive &form) {
   if (_impl->edited)
     _impl->edited->setModel(form);

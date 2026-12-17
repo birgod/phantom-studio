@@ -166,6 +166,8 @@ public:
     (void)resource;
     return false;
   }
+  // The asset editResource took, or null: what to call the open document.
+  virtual std::shared_ptr<PhResource> editedResource() const { return nullptr; }
   // What saveArchive() gives now that an edit may have changed it: checked a
   // moment after edits, on the scene's thread.
   virtual void formChanged(const PhArchive &form) { (void)form; }
