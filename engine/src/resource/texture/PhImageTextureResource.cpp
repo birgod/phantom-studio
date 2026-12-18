@@ -162,11 +162,11 @@ void PhImageTextureResource::onEdited() {
 
 void PhImageTextureResource::uploadNow() {
   _impl->uploadQueued = false;
-  const auto image = this->image();
-  if (!image)
+  const auto loaded = image();
+  if (!loaded)
     return;
-  if (auto texture = buildGpuTexture(*image))
-    publishGpuTexture(std::move(texture), *image);
+  if (auto texture = buildGpuTexture(*loaded))
+    publishGpuTexture(std::move(texture), *loaded);
 }
 
 void PhImageTextureResource::uploadInBackground() {
@@ -180,8 +180,8 @@ void PhImageTextureResource::uploadInBackground() {
     // Not the server's: uploaded here as it always was. Not publishGpuTexture
     // -- this is reached from a draw, which holds the render lock it takes.
     _impl->uploadQueued = false;
-    if (const auto image = this->image())
-      uploadImageToGpu(*image);
+    if (const auto loaded = image())
+      uploadImageToGpu(*loaded);
     return;
   }
   server->runInBackground([self] { self->uploadNow(); });
@@ -205,8 +205,8 @@ void PhImageTextureResource::prepareGpuResources() {
       uploadInBackground();
     return;
   }
-  if (const auto image = this->image())
-    uploadImageToGpu(*image);
+  if (const auto loaded = image())
+    uploadImageToGpu(*loaded);
 }
 
 void PhImageTextureResource::update() {
@@ -232,14 +232,14 @@ void PhImageTextureResource::update() {
 bool PhImageTextureResource::isLive() const { return _impl->live; }
 
 std::shared_ptr<const PhImage> PhImageTextureResource::acquireImage() const {
-  std::shared_ptr<const PhImage> image = this->image();
-  if (!image || !PhImageOps::needsExpansion(image->format()))
-    return image;
+  std::shared_ptr<const PhImage> loaded = image();
+  if (!loaded || !PhImageOps::needsExpansion(loaded->format()))
+    return loaded;
 
   std::lock_guard lock(_impl->readableMutex);
-  if (_impl->readableSource != image) {
-    _impl->readable = PhImageOps::convert(*image, PhPixelFormat::RGBA8);
-    _impl->readableSource = image;
+  if (_impl->readableSource != loaded) {
+    _impl->readable = PhImageOps::convert(*loaded, PhPixelFormat::RGBA8);
+    _impl->readableSource = loaded;
   }
   return _impl->readable;
 }
@@ -248,8 +248,8 @@ void PhImageTextureResource::onEnable() { prepareGpuResources(); }
 
 size_t PhImageTextureResource::contentBytes() const {
   size_t bytes = 0;
-  if (const auto image = this->image())
-    bytes += image->totalBytes();
+  if (const auto loaded = image())
+    bytes += loaded->totalBytes();
   std::lock_guard lock(_impl->readableMutex);
   if (_impl->readable)
     bytes += _impl->readable->totalBytes();

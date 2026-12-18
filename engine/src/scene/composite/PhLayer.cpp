@@ -140,8 +140,8 @@ PhMatrix4f PhLayer::worldMatrix() const {
       Eigen::AngleAxisf(rad, Eigen::Vector3f::UnitZ()) *
       Eigen::Scaling(_impl->scale.x(), _impl->scale.y(), 1.0f);
   PhMatrix4f localMat(local.matrix());
-  if (auto *parent = this->parent())
-    return parent->worldMatrix() * localMat;
+  if (auto *parentLayer = parent())
+    return parentLayer->worldMatrix() * localMat;
   return localMat;
 }
 

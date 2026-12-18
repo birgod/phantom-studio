@@ -240,8 +240,8 @@ PhTransformGizmoComponent2d::PhTransformGizmoComponent2d()
 PhTransformGizmoComponent2d::~PhTransformGizmoComponent2d() = default;
 
 PhScene2d *PhTransformGizmoComponent2d::scene() const {
-  auto *node = this->node();
-  return node ? dynamic_cast<PhScene2d *>(node->scene()) : nullptr;
+  auto *owner = node();
+  return owner ? dynamic_cast<PhScene2d *>(owner->scene()) : nullptr;
 }
 
 void PhTransformGizmoComponent2d::setSelection(
@@ -261,9 +261,9 @@ PhTransformGizmoMode PhTransformGizmoComponent2d::mode() const {
 }
 
 PhVector2f PhTransformGizmoComponent2d::pivot() const {
-  auto *node = this->node();
+  auto *owner = node();
   auto *s = scene();
-  return node && s ? _impl->medianOf(*node, *s) : PhVector2f(0.0f, 0.0f);
+  return owner && s ? _impl->medianOf(*owner, *s) : PhVector2f(0.0f, 0.0f);
 }
 
 bool PhTransformGizmoComponent2d::isDragging() const { return _impl->dragging; }
@@ -300,13 +300,13 @@ PhCursorShape PhTransformGizmoComponent2d::desiredCursor() const {
 PhTransformGizmo2dHandle PhTransformGizmoComponent2d::handleAt(float x,
                                                                float y) const {
   using H = PhTransformGizmo2dHandle;
-  auto *node = this->node();
+  auto *owner = node();
   auto *s = scene();
-  if (!node || !s || node->isTransformLockedInHierarchy())
+  if (!owner || !s || owner->isTransformLockedInHierarchy())
     return H::None;
   // The pivot in view pixels (y down); the handles' offsets from it, with
   // screen y flipped so world y is up.
-  const PhVector2f pivot = _impl->medianOf(*node, *s);
+  const PhVector2f pivot = _impl->medianOf(*owner, *s);
   const PhVector2f center = s->viewCenter();
   const float scale = s->viewScale();
   const PhVector2f at(
@@ -359,13 +359,13 @@ PhTransformGizmo2dHandle PhTransformGizmoComponent2d::handleAt(float x,
 
 void PhTransformGizmoComponent2d::drawGizmo(const PhGizmo2dContext &context) {
   using H = PhTransformGizmo2dHandle;
-  auto *node = this->node();
+  auto *owner = node();
   auto *s = scene();
-  if (!node || !s || node->isTransformLockedInHierarchy())
+  if (!owner || !s || owner->isTransformLockedInHierarchy())
     return;
   auto &batch = context.batch;
   const float unit = kSpanPixels * context.worldPerPixel;
-  const PhVector2f o = _impl->medianOf(*node, *s);
+  const PhVector2f o = _impl->medianOf(*owner, *s);
   const H lit = _impl->dragging ? _impl->pressed : _impl->hover;
   auto colorOf = [&](H handle, const PhColor &base) {
     return lit == handle ? highlighted(base) : base;
@@ -465,9 +465,9 @@ void PhTransformGizmoComponent2d::drawGizmo(const PhGizmo2dContext &context) {
 
 bool PhTransformGizmoComponent2d::onEvent(const PhEvent &event) {
   using H = PhTransformGizmo2dHandle;
-  auto *node = this->node();
+  auto *owner = node();
   auto *s = scene();
-  if (!node || !s)
+  if (!owner || !s)
     return false;
 
   if (auto *e = std::get_if<PhMouseMoveEvent>(&event)) {
@@ -538,7 +538,7 @@ bool PhTransformGizmoComponent2d::onEvent(const PhEvent &event) {
       return false;
     H handle = handleAt(e->x, e->y);
     const PhVector2f world = s->viewportToWorld(e->x, e->y);
-    if (handle == H::None && !node->isTransformLockedInHierarchy()) {
+    if (handle == H::None && !owner->isTransformLockedInHierarchy()) {
       // The body of anything selected moves the selection.
       if (auto *hit = s->pickNode(world);
           hit && std::ranges::find(_impl->selection, hit->id()) !=
@@ -552,13 +552,13 @@ bool PhTransformGizmoComponent2d::onEvent(const PhEvent &event) {
     _impl->operation = handle == H::Body || handle == H::Center
                            ? PhTransformGizmoMode::Translate
                            : _impl->mode;
-    _impl->pivot = _impl->medianOf(*node, *s);
+    _impl->pivot = _impl->medianOf(*owner, *s);
     _impl->startWorld = world;
     const PhVector2f d = world - _impl->pivot;
     _impl->startAngle = _impl->lastAngle = std::atan2(d.y(), d.x());
     _impl->turned = _impl->shownTurn = 0.0f;
     _impl->shownScale = PhVector2f(1.0f, 1.0f);
-    _impl->gatherTargets(*node, *s);
+    _impl->gatherTargets(*owner, *s);
     return true;
   }
 

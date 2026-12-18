@@ -138,10 +138,10 @@ public:
 
   void process() override {
     ++processCount;
-    auto inputs = this->inputs();
-    auto outputs = this->outputs();
-    if (!inputs.empty() && !outputs.empty())
-      outputs.front()->setValue(inputs.front()->value());
+    auto inputPorts = inputs();
+    auto outputPorts = outputs();
+    if (!inputPorts.empty() && !outputPorts.empty())
+      outputPorts.front()->setValue(inputPorts.front()->value());
   }
 };
 
@@ -156,9 +156,9 @@ public:
 
   void process() override {
     ++processCount;
-    auto outputs = this->outputs();
-    if (!outputs.empty())
-      outputs.front()->setValue(processCount);
+    auto outputPorts = outputs();
+    if (!outputPorts.empty())
+      outputPorts.front()->setValue(processCount);
   }
 };
 
@@ -173,9 +173,9 @@ public:
 
   void process() override {
     ++processCount;
-    auto outputs = this->outputs();
-    if (!outputs.empty())
-      outputs.front()->setValue(processCount);
+    auto outputPorts = outputs();
+    if (!outputPorts.empty())
+      outputPorts.front()->setValue(processCount);
   }
 };
 
@@ -195,9 +195,9 @@ public:
     ++processCount;
     if (processCount >= limit)
       return;
-    auto outputs = this->outputs();
-    if (!outputs.empty())
-      outputs.front()->setValue(processCount);
+    auto outputPorts = outputs();
+    if (!outputPorts.empty())
+      outputPorts.front()->setValue(processCount);
   }
 };
 

@@ -29,31 +29,31 @@ uint64_t PhDoNNode::blockedCount() const { return _impl->blockedCount; }
 uint64_t PhDoNNode::resetCount() const { return _impl->resetCount; }
 
 void PhDoNNode::process() {
-  auto inputs = this->inputs();
-  auto outputs = this->outputs();
-  if (inputs.size() < 3 || outputs.empty())
+  auto inputPorts = inputs();
+  auto outputPorts = outputs();
+  if (inputPorts.size() < 3 || outputPorts.empty())
     return;
 
-  const uint64_t resetRevision = inputs[1]->revision();
+  const uint64_t resetRevision = inputPorts[1]->revision();
   if (resetRevision != 0 && resetRevision != _impl->lastResetRevision) {
     _impl->lastResetRevision = resetRevision;
     _impl->pulseCount = 0;
     ++_impl->resetCount;
   }
 
-  const uint64_t inputRevision = inputs[0]->revision();
+  const uint64_t inputRevision = inputPorts[0]->revision();
   if (inputRevision == 0 || inputRevision == _impl->lastInputRevision)
     return;
   _impl->lastInputRevision = inputRevision;
 
   const auto limit = static_cast<uint64_t>(
-      std::max<int64_t>(0, inputs[2]->value().toInteger()));
+      std::max<int64_t>(0, inputPorts[2]->value().toInteger()));
   if (_impl->pulseCount >= limit) {
     ++_impl->blockedCount;
     return;
   }
 
-  outputs.front()->setValue(++_impl->pulseCount);
+  outputPorts.front()->setValue(++_impl->pulseCount);
 }
 
 void PhDoNNode::onStart() {

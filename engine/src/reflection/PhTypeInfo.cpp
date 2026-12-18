@@ -255,12 +255,12 @@ PhCreateResult PhTypeInfo::tryCreateImpl(std::span<const PhVariant> args) {
           "Type '{}' is a singleton and expects 0 arguments, got {}", name(),
           args.size()));
     }
-    PhVariant instance = this->instance();
-    if (!instance.isValid()) {
+    PhVariant value = instance();
+    if (!value.isValid()) {
       return PhCreateResult::fail(
           std::format("Type '{}' singleton instance is unavailable", name()));
     }
-    return PhCreateResult::ok(std::move(instance));
+    return PhCreateResult::ok(std::move(value));
   }
   if (_impl->isAbstract) {
     return PhCreateResult::fail(

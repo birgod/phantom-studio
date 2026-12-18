@@ -211,7 +211,7 @@ PhVector2i PhPointAlignResource::pictureSize() const {
 }
 
 std::vector<PhProcedureStep> PhPointAlignResource::steps() const {
-  const size_t points = this->points().size();
+  const size_t pointCount = points().size();
   const size_t enough = solveLens() ? kFewestForLens : kFewestPoints;
   return {
       {"setup",
@@ -226,14 +226,14 @@ std::vector<PhProcedureStep> PhPointAlignResource::steps() const {
        std::format("For each known place, choose it (a node, or a position), "
                    "move the cursor onto it and Add Point: {} or more{}.",
                    enough, solveLens() ? ", not all on one plane" : ""),
-       phProcedureState(true, points >= enough),
+       phProcedureState(true, pointCount >= enough),
        {},
        {}},
       {"apply",
        "Apply",
        "Puts a camera or a projector where each place lands on its pixel; "
        "with Solve Lens, gives it the lens too.",
-       phProcedureState(points >= enough, false),
+       phProcedureState(pointCount >= enough, false),
        "CameraComponent3d ProjectorComponent3d",
        {"PlaceFromPointsCommand"}},
   };

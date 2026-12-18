@@ -353,13 +353,13 @@ void PhFreeDSenderComponent3d::setSerialServer(PhSerialServer *server) {
 }
 
 void PhFreeDSenderComponent3d::lateUpdateContent() {
-  PhNode3d *node = this->node();
-  if (!node || !isEnabled() || !_impl->worker.joinable())
+  PhNode3d *owner = node();
+  if (!owner || !isEnabled() || !_impl->worker.joinable())
     return;
 
-  PhMatrix4f pose = node->worldMatrix();
+  PhMatrix4f pose = owner->worldMatrix();
   if (PhNode3d *origin = _impl->origin.get();
-      origin && origin->scene() == node->scene())
+      origin && origin->scene() == owner->scene())
     pose = origin->worldMatrix().inverse() * pose;
   const PhVector3f position(pose(0, 3), pose(1, 3), pose(2, 3));
   // The turn alone: a scaled node still looks where it looks.
@@ -375,7 +375,7 @@ void PhFreeDSenderComponent3d::lateUpdateContent() {
   packet.camera = static_cast<uint8_t>(_impl->cameraId);
   phFreeDSetPose(packet, position, PhQuaternionf(turn), _impl->lastPan);
   _impl->lastPan = packet.pan;
-  if (const auto *camera = node->getComponent<PhCameraComponent3d>()) {
+  if (const auto *camera = owner->getComponent<PhCameraComponent3d>()) {
     packet.zoom =
         rawAt(camera->zoomInEffect(), _impl->zoomWide, _impl->zoomTele);
     packet.focus =

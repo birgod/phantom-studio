@@ -76,8 +76,8 @@ PhMatrix4f PhNode2d::localMatrix() const {
 }
 
 PhMatrix4f PhNode2d::worldMatrix() const {
-  if (auto *parent = this->parent())
-    return parent->worldMatrix() * localMatrix();
+  if (auto *outer = parent())
+    return outer->worldMatrix() * localMatrix();
   return localMatrix();
 }
 

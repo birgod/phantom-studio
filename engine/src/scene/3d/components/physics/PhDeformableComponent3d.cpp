@@ -370,9 +370,9 @@ void PhDeformableComponent3d::setEdgeSolimp(const std::array<float, 5> &value) {
 PhPhysicsDeformableDesc PhDeformableComponent3d::buildPhysicsDesc() const {
   PhPhysicsDeformableDesc result = _impl->desc;
   result.deformableId = id();
-  if (auto *node = this->node()) {
-    result.nodeId = node->id();
-    result.worldTransform = PhTransformf(node->worldMatrix());
+  if (auto *owner = node()) {
+    result.nodeId = owner->id();
+    result.worldTransform = PhTransformf(owner->worldMatrix());
   }
   return result;
 }
@@ -392,9 +392,9 @@ void PhDeformableComponent3d::applyWorldVertices(
 }
 
 void PhDeformableComponent3d::refreshRenderMesh() {
-  auto *node = this->node();
+  auto *owner = node();
   auto *meshComponent =
-      node ? node->getComponent<PhMeshComponent3d>() : nullptr;
+      owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;
   const std::vector<uint32_t> surfaceElements =
       phPhysicsDeformableSurfaceTriangles(_impl->desc);
   if (!meshComponent || _impl->desc.vertices.empty() ||

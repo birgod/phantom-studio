@@ -218,12 +218,12 @@ void PhLegOdometryComponent3d::onStart() {
 
 void PhLegOdometryComponent3d::onUpdate(double deltaTime) {
   Impl &impl = *_impl;
-  PhNode3d *node = this->node();
-  if (!node)
+  PhNode3d *owner = node();
+  if (!owner)
     return;
 
   if (!impl.built) {
-    impl.model = phKinematicModelOf(*node);
+    impl.model = phKinematicModelOf(*owner);
     impl.base = impl.model.findLink(impl.baseLink);
     impl.feet.clear();
     std::string &unknown = impl.unknown;

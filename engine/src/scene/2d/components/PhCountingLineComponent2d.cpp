@@ -170,20 +170,20 @@ void PhCountingLineComponent2d::resetCounts() {
 }
 
 PhDetectionTrackerComponent2d *PhCountingLineComponent2d::tracker() const {
-  for (PhNode2d *node = this->node(); node; node = node->parent())
+  for (PhNode2d *owner = node(); owner; owner = owner->parent())
     if (auto *found =
-            node->getEnabledComponent<PhDetectionTrackerComponent2d>())
+            owner->getEnabledComponent<PhDetectionTrackerComponent2d>())
       return found;
   return nullptr;
 }
 
 std::pair<PhVector2f, PhVector2f> PhCountingLineComponent2d::pixelLine() const {
-  auto *node = this->node();
+  auto *owner = node();
   auto *follows = tracker();
   auto *detector = follows ? follows->detector() : nullptr;
-  if (!node || !detector)
+  if (!owner || !detector)
     return {PhVector2f(0.0f, 0.0f), PhVector2f(0.0f, 0.0f)};
-  const PhMatrix4f world = node->worldMatrix();
+  const PhMatrix4f world = owner->worldMatrix();
   const float half = 0.5f * _impl->length;
   const PhVector2f a =
       detector->worldToPixel(transformed(world, PhVector2f(-half, 0.0f)));
@@ -249,10 +249,10 @@ std::optional<PhRectf> PhCountingLineComponent2d::localBounds() const {
 }
 
 void PhCountingLineComponent2d::drawGizmo(const PhGizmo2dContext &context) {
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return;
-  const PhMatrix4f world = node->worldMatrix();
+  const PhMatrix4f world = owner->worldMatrix();
   const float half = 0.5f * _impl->length;
   const PhVector2f a = transformed(world, PhVector2f(-half, 0.0f));
   const PhVector2f b = transformed(world, PhVector2f(half, 0.0f));

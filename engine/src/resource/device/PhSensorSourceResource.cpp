@@ -377,9 +377,8 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
   auto openedAt = Clock::now();
   // Of a device with a silence: not heard from yet, heard, or gone quiet.
   enum class Heard { Waiting, Yes, Quiet } heard = Heard::Waiting;
-  const std::string name = this->name().empty()
-                               ? (typeInfo() ? typeInfo()->name() : "")
-                               : this->name();
+  const std::string logName =
+      name().empty() ? (typeInfo() ? typeInfo()->name() : "") : name();
 
   const auto close = [&] {
     driver.reset();
@@ -387,7 +386,7 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
   };
   const auto fail = [&](const std::string &why) {
     if (why != failure)
-      PH_LOG_WARN("{}: {} -- trying again", name, why);
+      PH_LOG_WARN("{}: {} -- trying again", logName, why);
     failure = why;
     statusReporter().error(why);
     nextAttempt = Clock::now() + retryInterval();
@@ -405,7 +404,7 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
       const std::string what = driver->describe();
       close();
       if (!repeatsWhenEnded()) {
-        PH_LOG_INFO("{}: {} played to the end", name, what);
+        PH_LOG_INFO("{}: {} played to the end", logName, what);
         statusReporter().info(what.empty()
                                   ? "Played to the end."
                                   : std::format("{} played to the end.", what));
@@ -444,7 +443,7 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
         continue;
       }
       const std::string what = driver->describe();
-      PH_LOG_INFO("{}: opened {}", name, what);
+      PH_LOG_INFO("{}: opened {}", logName, what);
       failure.clear();
       heard = Heard::Waiting;
       appliedLive = 0;
@@ -461,7 +460,7 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
       try {
         applyLiveSettings(*driver);
       } catch (const std::exception &e) {
-        PH_LOG_WARN("{}: {}", name, e.what());
+        PH_LOG_WARN("{}: {}", logName, e.what());
       }
       appliedLive = live; // 0 is "not yet applied to this driver"
     }
@@ -511,18 +510,18 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
     if (heard == Heard::Quiet || now - since < timeout || driver->ended())
       continue;
     if (restartsWhenSilent()) {
-      PH_LOG_WARN("{}: {} went quiet -- opening it again", name, what);
+      PH_LOG_WARN("{}: {} went quiet -- opening it again", logName, what);
       statusReporter().warning(about(what, "went quiet; opening it again."));
       close();
       nextAttempt = {};
       continue;
     }
     if (heard == Heard::Waiting) {
-      PH_LOG_WARN("{}: nothing from {} -- is it sending here?", name, what);
+      PH_LOG_WARN("{}: nothing from {} -- is it sending here?", logName, what);
       statusReporter().warning(
           about(what, "nothing heard yet. Is it sending here?"));
     } else {
-      PH_LOG_WARN("{}: {} went quiet", name, what);
+      PH_LOG_WARN("{}: {} went quiet", logName, what);
       statusReporter().warning(about(what, "gone quiet."));
     }
     heard = Heard::Quiet;

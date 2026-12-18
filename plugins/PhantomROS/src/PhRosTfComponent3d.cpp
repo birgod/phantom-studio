@@ -79,8 +79,8 @@ bool PhRosTfComponent3d::hasLiveContent() const {
 }
 
 void PhRosTfComponent3d::onUpdateContent() {
-  PhNode3d *node = this->node();
-  if (!node || !hasLiveContent())
+  PhNode3d *owner = node();
+  if (!owner || !hasLiveContent())
     return;
   PhRosBackend *backend = PhRosRuntime::acquire();
   if (!backend) {
@@ -98,7 +98,7 @@ void PhRosTfComponent3d::onUpdateContent() {
   const PhMatrix3f turn = local.block<3, 3>(0, 0);
   // Set field by field: the transform carries the node's change hook, which
   // assigning a whole one would drop. Unchanged, nothing is marked dirty.
-  PhTransformf &transform = node->transform();
+  PhTransformf &transform = owner->transform();
   if (!transform.position().isApprox(position, 1e-6f))
     transform.setPosition(position);
   const PhQuaternionf rotation(turn);

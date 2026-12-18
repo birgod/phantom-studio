@@ -82,8 +82,8 @@ bool PhTrackedLensComponent3d::hasLiveContent() const {
 void PhTrackedLensComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
-  PhNode3d *node = this->node();
-  auto *camera = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
+  PhNode3d *owner = node();
+  auto *camera = owner ? owner->getComponent<PhCameraComponent3d>() : nullptr;
   const auto letGo = [&](PhDiagnostic why) {
     if (camera && impl.driving)
       camera->clearLiveRings();
@@ -105,7 +105,7 @@ void PhTrackedLensComponent3d::onUpdateContent() {
   const int64_t now = PhFrameStamp::now();
   // With a plate, its frame's time; without, the newest there is unless told to
   // hang back.
-  const auto *scene = dynamic_cast<const PhScene3d *>(node->scene());
+  const auto *scene = dynamic_cast<const PhScene3d *>(owner->scene());
   const int64_t plateNs = scene ? scene->plateTimeNs() : 0;
   const int64_t delayNs = static_cast<int64_t>(impl.delay * 1e9);
   const auto at =
@@ -129,8 +129,9 @@ void PhTrackedLensComponent3d::onUpdateContent() {
 void PhTrackedLensComponent3d::onLoad() { PhComponent3d::onLoad(); }
 
 void PhTrackedLensComponent3d::onUnload() {
-  PhNode3d *node = this->node();
-  if (auto *camera = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
+  PhNode3d *owner = node();
+  if (auto *camera =
+          owner ? owner->getComponent<PhCameraComponent3d>() : nullptr;
       camera && _impl->driving)
     camera->clearLiveRings();
   _impl->driving = false;
@@ -140,8 +141,9 @@ void PhTrackedLensComponent3d::onUnload() {
 void PhTrackedLensComponent3d::onEnabledChanged(bool enabled) {
   if (enabled)
     return;
-  PhNode3d *node = this->node();
-  if (auto *camera = node ? node->getComponent<PhCameraComponent3d>() : nullptr;
+  PhNode3d *owner = node();
+  if (auto *camera =
+          owner ? owner->getComponent<PhCameraComponent3d>() : nullptr;
       camera && _impl->driving)
     camera->clearLiveRings();
   _impl->driving = false;

@@ -38,8 +38,8 @@ void PhForwardKinematicsNode::process() {
     if (error)
       error->setValue(PhVariant(why));
   };
-  const auto model = this->model();
-  if (!model)
+  const auto kinematicModel = model();
+  if (!kinematicModel)
     return fail(problem());
   if (tipLink() < 0)
     return fail("Choose the tip: a node under the robot.");
@@ -51,12 +51,12 @@ void PhForwardKinematicsNode::process() {
   _impl->modelRevision = modelRevision();
   _impl->jointsRevision = joints->revision();
 
-  std::vector<double> coordinates(static_cast<size_t>(model->coordinateCount()),
-                                  0.0);
+  std::vector<double> coordinates(
+      static_cast<size_t>(kinematicModel->coordinateCount()), 0.0);
   if (const auto tensor = joints->value().getAs<PhTensor>();
       tensor && tensor->isValid())
     readCoordinates(*tensor, coordinates);
-  const PhKinematicPose tip = model->forward(coordinates)[tipLink()];
+  const PhKinematicPose tip = kinematicModel->forward(coordinates)[tipLink()];
   if (PhGraphPort *out = findOutput("position"))
     out->setValue(PhVariant(toFloat(tip.position)));
   if (PhGraphPort *out = findOutput("rotation"))

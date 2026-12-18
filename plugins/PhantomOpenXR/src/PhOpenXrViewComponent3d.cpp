@@ -68,14 +68,14 @@ bool PhOpenXrViewComponent3d::hasLiveContent() const { return false; }
 void PhOpenXrViewComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   auto *device = _impl->device.get();
-  PhNode3d *node = this->node();
+  PhNode3d *owner = node();
   const bool wanted =
-      device && node && isEnabled() && node->isActiveInHierarchy();
+      device && owner && isEnabled() && owner->isActiveInHierarchy();
   if (!wanted) {
     _impl->detach();
     return;
   }
-  if (_impl->attached == device && _impl->attachedNode == node->id() &&
+  if (_impl->attached == device && _impl->attachedNode == owner->id() &&
       _impl->attachedNear == _impl->nearPlane &&
       _impl->attachedFar == _impl->farPlane)
     return;
@@ -84,9 +84,9 @@ void PhOpenXrViewComponent3d::onUpdateContent() {
   if (!runtime)
     return; // not in a scene that is running anywhere, yet
   _impl->detach();
-  device->attachView(runtime, node->id(), _impl->nearPlane, _impl->farPlane);
+  device->attachView(runtime, owner->id(), _impl->nearPlane, _impl->farPlane);
   _impl->attached = device;
-  _impl->attachedNode = node->id();
+  _impl->attachedNode = owner->id();
   _impl->attachedNear = _impl->nearPlane;
   _impl->attachedFar = _impl->farPlane;
 }

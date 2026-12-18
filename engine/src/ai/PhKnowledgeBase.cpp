@@ -29,10 +29,10 @@ void PhKnowledgeBase::setIndex(std::unique_ptr<PhVectorIndex> index) {
 }
 
 bool PhKnowledgeBase::addText(const std::string &id, const std::string &text) {
-  const auto embedder = this->embedder();
-  if (!embedder)
+  const auto provider = embedder();
+  if (!provider)
     return false;
-  std::vector<float> vector = embedder->embed(text);
+  std::vector<float> vector = provider->embed(text);
   if (vector.empty())
     return false;
   add(id, text, std::move(vector));
@@ -67,10 +67,10 @@ size_t PhKnowledgeBase::size() const {
 
 std::vector<PhVectorMatch> PhKnowledgeBase::retrieve(const std::string &query,
                                                      size_t k) {
-  const auto embedder = this->embedder();
-  if (!embedder || query.empty() || k == 0)
+  const auto provider = embedder();
+  if (!provider || query.empty() || k == 0)
     return {};
-  const std::vector<float> vector = embedder->embed(query);
+  const std::vector<float> vector = provider->embed(query);
   if (vector.empty())
     return {};
   std::lock_guard lock(_mutex);

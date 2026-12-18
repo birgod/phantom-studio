@@ -64,8 +64,8 @@ PhNode3d::makeComponent(const std::string &typeName) const {
 }
 
 void PhNode3d::onParentChanged() {
-  auto *parent = this->parent();
-  _impl->transform.setParent(parent ? &parent->_impl->transform : nullptr);
+  auto *outer = parent();
+  _impl->transform.setParent(outer ? &outer->_impl->transform : nullptr);
 }
 
 PhTransformf &PhNode3d::transform() { return _impl->transform; }

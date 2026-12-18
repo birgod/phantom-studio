@@ -92,8 +92,8 @@ void PhTimelineMarkerNode::process() {
     return;
   std::shared_ptr<Inbox> inbox = _impl->inbox;
   bool here = false;
-  if (auto *graph = this->graph())
-    if (auto *timeline = timelineOf(graph->findObjectById(id))) {
+  if (auto *ownerGraph = graph())
+    if (auto *timeline = timelineOf(ownerGraph->findObjectById(id))) {
       readInto(*timeline, *inbox);
       here = true;
     }

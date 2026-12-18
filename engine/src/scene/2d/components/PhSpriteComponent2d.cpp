@@ -151,17 +151,17 @@ PhVector2f PhSpriteComponent2d::localToPixel(const PhVector2f &local) const {
 
 PhVector2f PhSpriteComponent2d::pixelToWorld(const PhVector2f &pixel) const {
   const PhVector2f local = pixelToLocal(pixel);
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return local;
-  const PhMatrix4f world = node->worldMatrix();
+  const PhMatrix4f world = owner->worldMatrix();
   return {world(0, 0) * local.x() + world(0, 1) * local.y() + world(0, 3),
           world(1, 0) * local.x() + world(1, 1) * local.y() + world(1, 3)};
 }
 
 PhVector2f PhSpriteComponent2d::worldToPixel(const PhVector2f &world) const {
-  auto *node = this->node();
-  return localToPixel(node ? node->worldToLocal(world) : world);
+  auto *owner = node();
+  return localToPixel(owner ? owner->worldToLocal(world) : world);
 }
 
 std::optional<PhRectf> PhSpriteComponent2d::localBounds() const {
@@ -173,9 +173,9 @@ std::optional<PhRectf> PhSpriteComponent2d::localBounds() const {
 }
 
 void PhSpriteComponent2d::draw2d(const PhDraw2dContext &context) {
-  auto *node = this->node();
+  auto *owner = node();
   PhTextureResource *texture = _impl->texture.get();
-  if (!node || !texture)
+  if (!owner || !texture)
     return;
   const std::optional<PhRectf> bounds = localBounds();
   if (!bounds)
@@ -188,8 +188,8 @@ void PhSpriteComponent2d::draw2d(const PhDraw2dContext &context) {
   const Eigen::Affine3f place =
       Eigen::Translation3f(bounds->x(), bounds->y(), 0.0f) *
       Eigen::Scaling(bounds->width(), bounds->height(), 1.0f);
-  draw.mvp =
-      context.viewProjection * node->worldMatrix() * PhMatrix4f(place.matrix());
+  draw.mvp = context.viewProjection * owner->worldMatrix() *
+             PhMatrix4f(place.matrix());
   draw.texture = texture->gpuTexture();
   draw.sampler = texture->gpuSampler();
   draw.flipHorizontal = _impl->flipX;

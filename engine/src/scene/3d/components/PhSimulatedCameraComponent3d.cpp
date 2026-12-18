@@ -111,8 +111,8 @@ void PhSimulatedCameraComponent3d::onUnload() { _impl->renderer.reset(); }
 void PhSimulatedCameraComponent3d::onUpdateContent() {
   Impl &impl = *_impl;
   auto *device = impl.device.get();
-  PhNode3d *node = this->node();
-  if (!device || !node)
+  PhNode3d *owner = node();
+  if (!device || !owner)
     return impl.report(PhDiagnostic::info("Choose the simulated camera."));
   if (!device->isSimulated())
     return impl.report(PhDiagnostic::warning(
@@ -122,8 +122,8 @@ void PhSimulatedCameraComponent3d::onUpdateContent() {
     return impl.report(PhDiagnostic::warning(
         "The device has no camera " +
         (impl.sensor.empty() ? std::string("sensor.") : impl.sensor + ".")));
-  auto *camera = node->getComponent<PhCameraComponent3d>();
-  auto *scene = dynamic_cast<PhScene3d *>(node->scene());
+  auto *camera = owner->getComponent<PhCameraComponent3d>();
+  auto *scene = dynamic_cast<PhScene3d *>(owner->scene());
   if (!camera || !scene)
     return impl.report(
         PhDiagnostic::warning("Put a Camera on this node: it films with it."));

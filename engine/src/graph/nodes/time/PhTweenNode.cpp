@@ -64,9 +64,9 @@ bool PhTweenNode::needsGraphTick() const {
 }
 
 void PhTweenNode::process() {
-  auto inputs = this->inputs();
-  if (!inputs.empty()) {
-    const uint64_t inputRevision = inputs.front()->revision();
+  auto inputPorts = inputs();
+  if (!inputPorts.empty()) {
+    const uint64_t inputRevision = inputPorts.front()->revision();
     if (inputRevision != 0 && inputRevision != _impl->lastInputRevision) {
       _impl->lastInputRevision = inputRevision;
       _impl->elapsedSeconds = 0.0;
@@ -80,23 +80,25 @@ void PhTweenNode::process() {
   if (!_impl->pendingSample && !_impl->pendingFinished)
     return;
 
-  const double from = inputs.size() > 1 ? inputs[1]->value().toReal() : 0.0;
-  const double to = inputs.size() > 2 ? inputs[2]->value().toReal() : 1.0;
+  const double from =
+      inputPorts.size() > 1 ? inputPorts[1]->value().toReal() : 0.0;
+  const double to =
+      inputPorts.size() > 2 ? inputPorts[2]->value().toReal() : 1.0;
   _impl->lastValue =
       PhTween::evaluate(from, to, _impl->progress, _impl->easing);
 
-  auto outputs = this->outputs();
-  if (outputs.size() > 0)
-    outputs[0]->setValue(_impl->lastValue);
-  if (outputs.size() > 1)
-    outputs[1]->setValue(_impl->progress);
+  auto outputPorts = outputs();
+  if (outputPorts.size() > 0)
+    outputPorts[0]->setValue(_impl->lastValue);
+  if (outputPorts.size() > 1)
+    outputPorts[1]->setValue(_impl->progress);
 
-  if (_impl->pendingSample && outputs.size() > 2)
-    outputs[2]->setValue(++_impl->pulseCount);
+  if (_impl->pendingSample && outputPorts.size() > 2)
+    outputPorts[2]->setValue(++_impl->pulseCount);
   _impl->pendingSample = false;
 
-  if (_impl->pendingFinished && outputs.size() > 3)
-    outputs[3]->setValue(++_impl->finishedCount);
+  if (_impl->pendingFinished && outputPorts.size() > 3)
+    outputPorts[3]->setValue(++_impl->finishedCount);
   _impl->pendingFinished = false;
 }
 

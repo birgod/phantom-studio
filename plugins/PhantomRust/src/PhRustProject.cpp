@@ -762,12 +762,12 @@ PhRustProject::BuildResult PhRustProject::build() {
           // agreed to: a build itself never asks the network.
           "--offline",
       });
-  const std::vector<PhProcess::EnvVar> environment = this->environment();
+  const std::vector<PhProcess::EnvVar> variables = environment();
   // Only fetch() writes the lock. A build whose Cargo.toml lists fewer
   // packages than a lock pulled from elsewhere would prune it.
   const std::string lockBefore = readText(lockPath());
 
-  if (!process.start(_cargo, args, environment)) {
+  if (!process.start(_cargo, args, variables)) {
     result.diagnostic = "Could not run " + _cargo;
     return result;
   }

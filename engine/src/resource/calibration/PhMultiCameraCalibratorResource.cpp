@@ -623,10 +623,11 @@ void PhMultiCameraCalibratorResource::onDisable() {
 }
 
 std::vector<PhProcedureStep> PhMultiCameraCalibratorResource::steps() const {
-  const auto cameras = this->cameras();
-  const auto lenses = this->lenses();
-  const bool setUp =
-      cameras.size() >= 2 && lenses.size() == cameras.size() && board().get();
+  const auto cameraSources = cameras();
+  const auto calibrators = lenses();
+  const bool setUp = cameraSources.size() >= 2 &&
+                     calibrators.size() == cameraSources.size() &&
+                     board().get();
   const int views = viewCount();
   return {
       {"setup",

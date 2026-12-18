@@ -193,8 +193,9 @@ void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
   if (!picture || !picture->isValid())
     return;
 
-  auto *node = this->node();
-  const PhMatrix4f model = node ? node->worldMatrix() : PhMatrix4f::Identity();
+  auto *owner = node();
+  const PhMatrix4f model =
+      owner ? owner->worldMatrix() : PhMatrix4f::Identity();
 
   PhMaterialRenderContext ctx;
   ctx.mvp = context.viewProjection * model;

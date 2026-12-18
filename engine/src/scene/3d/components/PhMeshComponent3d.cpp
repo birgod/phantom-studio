@@ -237,11 +237,11 @@ PhRef<PhMesh3dResource> PhMeshComponent3d::mesh() const {
 }
 
 PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
-  if (auto *node = this->node()) {
-    if (auto *body = node->getComponent<PhDeformableComponent3d>();
+  if (auto *owner = node()) {
+    if (auto *body = owner->getComponent<PhDeformableComponent3d>();
         body && body->isEnabled() && body->deformedMesh())
       return drawnMesh();
-    if (auto *skin = node->getComponent<PhSkinComponent3d>();
+    if (auto *skin = owner->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())
       if (PhMesh3dResource *bent = skin->gpuSkinnedMesh())
         return bent;
@@ -250,17 +250,17 @@ PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
 }
 
 PhMesh3dResource *PhMeshComponent3d::drawnMesh() const {
-  if (auto *node = this->node()) {
+  if (auto *owner = node()) {
     // A soft body's own shape, then a skin's bend, then the blend shapes.
-    if (auto *body = node->getComponent<PhDeformableComponent3d>();
+    if (auto *body = owner->getComponent<PhDeformableComponent3d>();
         body && body->isEnabled())
       if (PhMesh3dResource *deformed = body->deformedMesh())
         return deformed;
-    if (auto *skin = node->getComponent<PhSkinComponent3d>();
+    if (auto *skin = owner->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())
       if (PhMesh3dResource *bent = skin->skinnedMesh())
         return bent;
-    if (auto *morphs = node->getComponent<PhMorphTargetsComponent3d>();
+    if (auto *morphs = owner->getComponent<PhMorphTargetsComponent3d>();
         morphs && morphs->isEnabled())
       if (PhMesh3dResource *moved = morphs->morphedMesh())
         return moved;

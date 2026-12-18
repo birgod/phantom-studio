@@ -204,10 +204,10 @@ void PhRobotComponent3d::setMode(PhRobotMode mode) {
 PhDiagnostic PhRobotComponent3d::status() const { return _impl->status.get(); }
 
 void PhRobotComponent3d::onStart() {
-  PhNode3d *node = this->node();
-  if (!node)
+  PhNode3d *owner = node();
+  if (!owner)
     return;
-  _impl->collect(*node);
+  _impl->collect(*owner);
 
   // A joint's zero is what the scene holds; its angle while this runs is only
   // what the device or the simulation says, and saved it would become the next
@@ -232,7 +232,7 @@ void PhRobotComponent3d::onStart() {
       for (auto *child : n.children())
         walk(*child);
     };
-    walk(*node);
+    walk(*owner);
   }
 
   std::string status;

@@ -250,10 +250,10 @@ PhDiagnostic PhForEachNode::status() const {
                                    "\" is a pulse, which does not pass into "
                                    "an item or out of one.");
   // Where nothing runs by itself: a run, a Graph, a OneShot Graph Scene.
-  if (const auto *graph = this->graph();
-      graph &&
-      (graph->execution() == PhGraphExecution::OneShot || graph->isModel() ||
-       graph->run()) &&
+  if (const auto *ownerGraph = graph();
+      ownerGraph &&
+      (ownerGraph->execution() == PhGraphExecution::OneShot ||
+       ownerGraph->isModel() || ownerGraph->run()) &&
       !isWired(*this, *findInput("start")))
     return PhDiagnostic::warning(
         "Nothing starts it: wire what comes before it to \"start\".");
@@ -332,8 +332,8 @@ void PhForEachNode::begin() {
 
 void PhForEachNode::advance() {
   Impl &impl = *_impl;
-  const auto run = this->run();
-  const auto until = Clock::now() + (run ? kInRun : kInScene);
+  const auto current = run();
+  const auto until = Clock::now() + (current ? kInRun : kInScene);
   for (;;) {
     bool hasMore = false;
     while (!impl.isEnding && impl.next < impl.items->size() &&
@@ -362,13 +362,13 @@ void PhForEachNode::advance() {
       return;
     }
     // The run it is in is over: that one ends this.
-    if (run && run->stop.stop_requested())
+    if (current && current->stop.stop_requested())
       return;
     if (!hasMore)
       return;
     if (Clock::now() >= until) {
-      if (run)
-        run->wake();
+      if (current)
+        current->wake();
       return;
     }
   }

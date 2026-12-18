@@ -436,11 +436,11 @@ void PhFormTriggerNode::process() {
 
 bool PhFormTriggerNode::replyWired() const {
   const PhGraphPort *reply = findInput("reply");
-  auto *graph = this->graph();
-  return graph && std::ranges::any_of(graph->allConnectionsRecursive(),
-                                      [&](const PhGraphConnection *c) {
-                                        return c->toPort() == reply;
-                                      });
+  auto *ownerGraph = graph();
+  return ownerGraph &&
+         std::ranges::any_of(
+             ownerGraph->allConnectionsRecursive(),
+             [&](const PhGraphConnection *c) { return c->toPort() == reply; });
 }
 
 PH_REGISTRATION {

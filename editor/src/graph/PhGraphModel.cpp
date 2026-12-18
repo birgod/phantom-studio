@@ -813,11 +813,11 @@ QStringList PhGraphModel::nodesFor(const QString &id) const {
 }
 
 void PhGraphModel::showNodeMenu(const QString &id) {
-  auto *parent = qobject_cast<QWidget *>(this->parent());
+  auto *widget = qobject_cast<QWidget *>(parent());
   // Popped up rather than exec'd: Delete, Cut, Group and the rest rebuild the
   // nodes, and a nested event loop would destroy the node whose click opened
   // the menu while its handler is still on the stack.
-  auto *menuPtr = new QMenu(parent);
+  auto *menuPtr = new QMenu(widget);
   menuPtr->setAttribute(Qt::WA_DeleteOnClose);
   QMenu &menu = *menuPtr;
   bool locked = false;
@@ -883,10 +883,10 @@ void PhGraphModel::showNodeMenu(const QString &id) {
         const bool isExec = pm.value("kind").toString() == "exec";
         QMenu *pinMenu = menu.addMenu(name);
         pinMenu->addAction(
-            tr("Rename…"), this, [this, parent, portId, name, dtype, isExec] {
+            tr("Rename…"), this, [this, widget, portId, name, dtype, isExec] {
               bool ok = false;
               const QString nn =
-                  QInputDialog::getText(parent, tr("Rename Pin"), tr("Name:"),
+                  QInputDialog::getText(widget, tr("Rename Pin"), tr("Name:"),
                                         QLineEdit::Normal, name, &ok);
               if (ok && !nn.isEmpty())
                 editGroupSlot(portId, nn, isExec ? "exec" : dtype, isExec);
@@ -911,10 +911,10 @@ void PhGraphModel::showNodeMenu(const QString &id) {
         }
         typeMenu->addSeparator();
         typeMenu->addAction(
-            tr("Custom…"), this, [this, parent, portId, name, dtype] {
+            tr("Custom…"), this, [this, widget, portId, name, dtype] {
               bool ok = false;
               const QString ct =
-                  QInputDialog::getText(parent, tr("Pin Type"), tr("Type:"),
+                  QInputDialog::getText(widget, tr("Pin Type"), tr("Type:"),
                                         QLineEdit::Normal, dtype, &ok);
               if (ok && !ct.isEmpty())
                 editGroupSlot(portId, name, ct, false);
@@ -1186,8 +1186,8 @@ void PhGraphModel::removeNodeScript(const QString &nodeId) {
 }
 
 void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
-  auto *parent = qobject_cast<QWidget *>(this->parent());
-  QMenu menu(parent);
+  auto *widget = qobject_cast<QWidget *>(parent());
+  QMenu menu(widget);
 
   if (const QString path = viewedPart(); !path.isEmpty()) {
     menu.addAction(tr("Open Graph"), this,

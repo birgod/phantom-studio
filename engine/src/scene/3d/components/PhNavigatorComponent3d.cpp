@@ -190,9 +190,9 @@ void PhNavigatorComponent3d::onUpdate(double deltaTime) {
     impl.planned = PhPath{};
     return impl.halt(PhNavigationState::Idle, PhDiagnostic::info("Not going."));
   }
-  PhNode3d *node = this->node();
+  PhNode3d *owner = node();
   auto *clearance =
-      node ? node->getComponent<PhClearanceComponent3d>() : nullptr;
+      owner ? owner->getComponent<PhClearanceComponent3d>() : nullptr;
   if (!clearance)
     return impl.halt(
         PhNavigationState::Waiting,

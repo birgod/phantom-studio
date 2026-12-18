@@ -16,8 +16,8 @@ PhTimelineComponent3d::PhTimelineComponent3d() { setName("Timeline"); }
 PhTimelineComponent3d::~PhTimelineComponent3d() = default;
 
 PhScene *PhTimelineComponent3d::scene() const {
-  PhNode3d *node = this->node();
-  return node ? node->scene() : nullptr;
+  PhNode3d *owner = node();
+  return owner ? owner->scene() : nullptr;
 }
 
 PhRef<PhTimelineResource> PhTimelineComponent3d::timelineResource() const {

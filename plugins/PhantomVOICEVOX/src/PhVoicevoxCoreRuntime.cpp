@@ -311,10 +311,10 @@ void PhVoicevoxCoreRuntime::prepare(const std::string &model,
                                     const std::string &voice) {
   std::string id = voice;
   if (id.empty()) {
-    const auto voices = this->voices(model);
-    if (voices.empty())
+    const auto available = voices(model);
+    if (available.empty())
       return;
-    id = voices.front().id;
+    id = available.front().id;
   }
   std::lock_guard lock(_impl->coreMutex);
   std::string error;
@@ -328,13 +328,13 @@ PhAiResponse PhVoicevoxCoreRuntime::synthesize(
   PhAiResponse response;
   std::string voice = request.voice;
   if (voice.empty()) {
-    const auto voices = this->voices(request.model);
-    if (voices.empty()) {
+    const auto available = voices(request.model);
+    if (available.empty()) {
       response.errorMessage = "no VOICEVOX voices: import a .vvm and choose "
                               "it as the model";
       return response;
     }
-    voice = voices.front().id;
+    voice = available.front().id;
   }
   VoicevoxStyleId style = 0;
   if (!styleOf(voice, style)) {

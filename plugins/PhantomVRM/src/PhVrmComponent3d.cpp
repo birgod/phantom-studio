@@ -17,49 +17,50 @@ std::shared_ptr<const PhVrmModel> PhVrmComponent3d::vrm() const {
 }
 
 std::string PhVrmComponent3d::specVersion() const {
-  const auto vrm = this->vrm();
-  return vrm ? vrm->specVersion : std::string{};
+  const auto loaded = vrm();
+  return loaded ? loaded->specVersion : std::string{};
 }
 
 std::string PhVrmComponent3d::name() const {
-  const auto vrm = this->vrm();
-  return vrm ? vrm->meta.name : std::string{};
+  const auto loaded = vrm();
+  return loaded ? loaded->meta.name : std::string{};
 }
 
 std::string PhVrmComponent3d::version() const {
-  const auto vrm = this->vrm();
-  return vrm ? vrm->meta.version : std::string{};
+  const auto loaded = vrm();
+  return loaded ? loaded->meta.version : std::string{};
 }
 
 std::vector<std::string> PhVrmComponent3d::authors() const {
-  const auto vrm = this->vrm();
-  return vrm ? vrm->meta.authors : std::vector<std::string>{};
+  const auto loaded = vrm();
+  return loaded ? loaded->meta.authors : std::vector<std::string>{};
 }
 
 std::string PhVrmComponent3d::contactInformation() const {
-  const auto vrm = this->vrm();
-  return vrm ? vrm->meta.contactInformation : std::string{};
+  const auto loaded = vrm();
+  return loaded ? loaded->meta.contactInformation : std::string{};
 }
 
 std::vector<std::string> PhVrmComponent3d::references() const {
-  const auto vrm = this->vrm();
-  return vrm ? vrm->meta.references : std::vector<std::string>{};
+  const auto loaded = vrm();
+  return loaded ? loaded->meta.references : std::vector<std::string>{};
 }
 
 std::map<std::string, std::string> PhVrmComponent3d::terms() const {
-  const auto vrm = this->vrm();
-  return vrm ? vrm->meta.terms : std::map<std::string, std::string>{};
+  const auto loaded = vrm();
+  return loaded ? loaded->meta.terms : std::map<std::string, std::string>{};
 }
 
 PhDiagnostic PhVrmComponent3d::status() const {
   if (!_model)
     return PhDiagnostic::info("No VRM: set the model to a .vrm asset.");
-  const auto vrm = this->vrm();
-  if (!vrm)
+  const auto loaded = vrm();
+  if (!loaded)
     return PhDiagnostic::error("The model has no VRM in it.");
-  if (vrm->legacy)
-    return PhDiagnostic::ok("VRM " + vrm->specVersion + ", read as VRM 1.0.");
-  return PhDiagnostic::ok("VRM " + vrm->specVersion + ".");
+  if (loaded->legacy)
+    return PhDiagnostic::ok("VRM " + loaded->specVersion +
+                            ", read as VRM 1.0.");
+  return PhDiagnostic::ok("VRM " + loaded->specVersion + ".");
 }
 
 PH_REGISTRATION {

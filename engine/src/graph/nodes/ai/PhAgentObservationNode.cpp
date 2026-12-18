@@ -79,9 +79,8 @@ void PhAgentObservationNode::process() { syncState(); }
 
 void PhAgentObservationNode::syncState() {
   const PhGraphPort *value = findInput("value");
-  if (const uint64_t revision = this->revision();
-      revision != _impl->seenRevision) {
-    _impl->seenRevision = revision;
+  if (const uint64_t latest = revision(); latest != _impl->seenRevision) {
+    _impl->seenRevision = latest;
     _impl->changedAt = std::chrono::duration<double>(
                            std::chrono::steady_clock::now().time_since_epoch())
                            .count();

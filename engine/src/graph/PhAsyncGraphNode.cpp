@@ -123,8 +123,8 @@ void PhAsyncGraphNode::waitForJob() {
 }
 
 PhVariant PhAsyncGraphNode::currentTriggerValue() const {
-  auto inputs = this->inputs();
-  return inputs.empty() ? PhVariant() : inputs.front()->value();
+  auto inputPorts = inputs();
+  return inputPorts.empty() ? PhVariant() : inputPorts.front()->value();
 }
 
 void PhAsyncGraphNode::observeTriggerWhileRunning() {

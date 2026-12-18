@@ -69,10 +69,10 @@ std::vector<PhAiVoice> PhVoicevoxApi::voices() const {
 void PhVoicevoxApi::prepare(const std::string &voice) const {
   std::string id = voice;
   if (id.empty()) {
-    const auto voices = this->voices();
-    if (voices.empty())
+    const auto available = voices();
+    if (available.empty())
       return;
-    id = voices.front().id;
+    id = available.front().id;
   }
   auto http = client(engineUrl(), 60);
   http.post("/initialize_speaker?speaker=" + escaped(id) + "&skip_reinit=true",
@@ -86,13 +86,13 @@ PhAiResponse PhVoicevoxApi::synthesize(
   const std::string url = engineUrl();
   std::string voice = request.voice;
   if (voice.empty()) {
-    const auto voices = this->voices();
-    if (voices.empty()) {
+    const auto available = voices();
+    if (available.empty()) {
       response.errorMessage =
           "VOICEVOX engine at " + url + " is not running, or has no voices";
       return response;
     }
-    voice = voices.front().id;
+    voice = available.front().id;
   }
 
   // A long sentence on a CPU takes seconds.

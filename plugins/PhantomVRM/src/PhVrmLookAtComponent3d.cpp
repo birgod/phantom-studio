@@ -169,8 +169,8 @@ void PhVrmLookAtComponent3d::onEnabledChanged(bool enabled) {
   if (enabled)
     return;
   _impl->pose.release();
-  if (auto *node = this->node())
-    if (auto *expressions = node->getComponent<PhVrmExpressionsComponent3d>())
+  if (auto *owner = node())
+    if (auto *expressions = owner->getComponent<PhVrmExpressionsComponent3d>())
       expressions->setLookWeights({});
 }
 

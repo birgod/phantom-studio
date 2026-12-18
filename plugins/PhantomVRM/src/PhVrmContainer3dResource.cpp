@@ -56,22 +56,22 @@ template <typename T> T &componentOn(PhNode3d &node) {
 } // namespace
 
 void PhVrmContainer3dResource::finishInstance(PhNode3d &root) const {
-  const auto vrm = this->vrm();
-  if (!vrm)
+  const auto model = vrm();
+  if (!model)
     return;
   // Every bone, the ones the avatar lacks as "": a guess from the names would
   // take a hair or accessory bone named like one.
   std::map<std::string, std::string> bones;
   for (size_t b = 0; b < kPhHumanoidBoneCount; ++b)
     bones[std::string(phHumanoidBoneName(static_cast<PhHumanoidBone>(b)))] =
-        getNodePathOf(vrm->bones[b]);
+        getNodePathOf(model->bones[b]);
   componentOn<PhHumanoidComponent3d>(root).setBones(bones);
   componentOn<PhVrmComponent3d>(root).setModel(PhRef<PhVrmContainer3dResource>(
       const_cast<PhVrmContainer3dResource *>(this)));
   componentOn<PhVrmLookAtComponent3d>(root);
-  if (!vrm->expressions.empty())
+  if (!model->expressions.empty())
     componentOn<PhVrmExpressionsComponent3d>(root);
-  if (!vrm->springs.empty())
+  if (!model->springs.empty())
     componentOn<PhVrmSpringBoneComponent3d>(root);
 
   // Each MToon surface drawn again as its outline, by a second material.
@@ -103,11 +103,11 @@ std::shared_ptr<PhMaterial3dResource>
 PhVrmContainer3dResource::createMaterial(size_t index,
                                          const Ph3dDecodeMaterial &decoded,
                                          const TextureOf &textureOf) {
-  const auto vrm = this->vrm();
-  if (!vrm || index >= vrm->materials.size() || !vrm->materials[index])
+  const auto model = vrm();
+  if (!model || index >= model->materials.size() || !model->materials[index])
     return nullptr;
-  auto material =
-      PhVrmMToonMaterial3dResource::fromVrm(*vrm->materials[index], textureOf);
+  auto material = PhVrmMToonMaterial3dResource::fromVrm(
+      *model->materials[index], textureOf);
   auto outline = std::make_shared<PhVrmMToonOutlineMaterial3dResource>();
   outline->setSurface(PhRef<PhVrmMToonMaterial3dResource>(material));
   const std::string name =

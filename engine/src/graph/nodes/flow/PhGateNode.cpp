@@ -32,17 +32,17 @@ uint64_t PhGateNode::pulseCount() const { return _impl->pulseCount; }
 uint64_t PhGateNode::blockedCount() const { return _impl->blockedCount; }
 
 void PhGateNode::process() {
-  auto inputs = this->inputs();
-  auto outputs = this->outputs();
-  if (inputs.size() < 2 || outputs.empty())
+  auto inputPorts = inputs();
+  auto outputPorts = outputs();
+  if (inputPorts.size() < 2 || outputPorts.empty())
     return;
 
-  if (!truthy(inputs[1]->value())) {
+  if (!truthy(inputPorts[1]->value())) {
     ++_impl->blockedCount;
     return;
   }
 
-  outputs.front()->setValue(++_impl->pulseCount);
+  outputPorts.front()->setValue(++_impl->pulseCount);
 }
 
 void PhGateNode::onStart() {

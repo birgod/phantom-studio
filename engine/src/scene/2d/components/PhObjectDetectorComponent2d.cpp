@@ -534,8 +534,8 @@ int PhObjectDetectorComponent2d::framesDetected() const {
 
 PhVector2f
 PhObjectDetectorComponent2d::pixelToWorld(const PhVector2f &pixel) const {
-  auto *node = this->node();
-  if (auto *sprite = pictureSprite(node)) {
+  auto *owner = node();
+  if (auto *sprite = pictureSprite(owner)) {
     // The picture's pixels may be another size than the texture's for a
     // step, while a stream changes resolution.
     const PhVector2i texture = sprite->pictureSize();
@@ -548,15 +548,15 @@ PhObjectDetectorComponent2d::pixelToWorld(const PhVector2f &pixel) const {
     return sprite->pixelToWorld(pixel);
   }
   if (auto *camera =
-          node ? node->getEnabledComponent<PhCameraComponent2d>() : nullptr)
+          owner ? owner->getEnabledComponent<PhCameraComponent2d>() : nullptr)
     return camera->pixelToWorld(pixel);
   return pixel;
 }
 
 PhVector2f
 PhObjectDetectorComponent2d::worldToPixel(const PhVector2f &world) const {
-  auto *node = this->node();
-  if (auto *sprite = pictureSprite(node)) {
+  auto *owner = node();
+  if (auto *sprite = pictureSprite(owner)) {
     const PhVector2f p = sprite->worldToPixel(world);
     const PhVector2i texture = sprite->pictureSize();
     const PhVector2i found = _impl->size;
@@ -567,7 +567,7 @@ PhObjectDetectorComponent2d::worldToPixel(const PhVector2f &world) const {
     return p;
   }
   if (auto *camera =
-          node ? node->getEnabledComponent<PhCameraComponent2d>() : nullptr)
+          owner ? owner->getEnabledComponent<PhCameraComponent2d>() : nullptr)
     return camera->worldToPixel(world);
   return world;
 }
@@ -597,11 +597,11 @@ void PhObjectDetectorComponent2d::onUpdateContent() {
   }
   retired.clear();
 
-  auto *node = this->node();
-  auto *sprite = pictureSprite(node);
+  auto *owner = node();
+  auto *sprite = pictureSprite(owner);
   auto *camera =
-      node ? node->getEnabledComponent<PhCameraComponent2d>() : nullptr;
-  PhScene *scene = node ? node->scene() : nullptr;
+      owner ? owner->getEnabledComponent<PhCameraComponent2d>() : nullptr;
+  PhScene *scene = owner ? owner->scene() : nullptr;
   if ((!sprite && (!camera || !scene)) || !model()) {
     _impl->stop();
     if (!_impl->detections.empty()) {

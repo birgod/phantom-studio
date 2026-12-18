@@ -61,47 +61,47 @@ PhVariant PhMethodInfo::call(void *object,
 
 PhInvokeResult PhMethodInfo::tryCall(void *object,
                                      std::span<const PhVariant> args) const {
-  const std::string &name = this->name();
+  const std::string &methodName = name();
 
   if (!_impl->invoke) {
     return PhInvokeResult::fail(
-        std::format("Method '{}' has no invoker", name));
+        std::format("Method '{}' has no invoker", methodName));
   }
 
   if (!isStatic() && object == nullptr) {
     return PhInvokeResult::fail(
-        std::format("Method '{}' requires an object instance", name));
+        std::format("Method '{}' requires an object instance", methodName));
   }
 
-  const auto &parameterTypes = this->parameterTypes();
-  const size_t parameterCount = parameterTypes.size();
-  const auto &defaultArguments = this->defaultArguments();
+  const auto &types = parameterTypes();
+  const size_t parameterCount = types.size();
+  const auto &defaults = defaultArguments();
   const size_t requiredParams = requiredParameterCount();
 
   if (args.size() < requiredParams || args.size() > parameterCount) {
     return PhInvokeResult::fail(
-        std::format("Method '{}' expects {} to {} arguments, got {}", name,
-                    requiredParams, parameterCount, args.size()));
+        std::format("Method '{}' expects {} to {} arguments, got {}",
+                    methodName, requiredParams, parameterCount, args.size()));
   }
 
   for (size_t i = 0; i < args.size(); ++i) {
-    if (parameterTypes[i] && !acceptsArgument(args[i], *parameterTypes[i])) {
+    if (types[i] && !acceptsArgument(args[i], *types[i])) {
       return PhInvokeResult::fail(std::format(
-          "Method '{}' argument {} type mismatch: expected {}, got {}", name, i,
-          typeName(parameterTypes[i]), args[i].typeInfo().name()));
+          "Method '{}' argument {} type mismatch: expected {}, got {}",
+          methodName, i, typeName(types[i]), args[i].typeInfo().name()));
     }
   }
 
   // Derived objects passed as their base: the pointer the method expects.
-  const std::vector<PhVariant> adapted = adaptArguments(args, parameterTypes);
+  const std::vector<PhVariant> adapted = adaptArguments(args, types);
   args = adapted;
 
   try {
     if (args.size() < parameterCount) {
       std::vector<PhVariant> finalArgs(args.begin(), args.end());
       size_t missingArgs = parameterCount - args.size();
-      finalArgs.insert(finalArgs.end(), defaultArguments.end() - missingArgs,
-                       defaultArguments.end());
+      finalArgs.insert(finalArgs.end(), defaults.end() - missingArgs,
+                       defaults.end());
       return PhInvokeResult::ok(
           _impl->invoke(object, finalArgs.data(), finalArgs.size()));
     }
@@ -110,10 +110,10 @@ PhInvokeResult PhMethodInfo::tryCall(void *object,
         object, const_cast<PhVariant *>(args.data()), args.size()));
   } catch (const std::exception &e) {
     return PhInvokeResult::fail(
-        std::format("Method '{}' threw: {}", name, e.what()));
+        std::format("Method '{}' threw: {}", methodName, e.what()));
   } catch (...) {
     return PhInvokeResult::fail(
-        std::format("Method '{}' threw an unknown exception", name));
+        std::format("Method '{}' threw an unknown exception", methodName));
   }
 }
 

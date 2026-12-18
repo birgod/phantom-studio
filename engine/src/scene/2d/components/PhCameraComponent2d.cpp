@@ -66,12 +66,12 @@ PhVector2f PhCameraComponent2d::halfExtents() const {
 }
 
 PhMatrix4f PhCameraComponent2d::viewMatrix() const {
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return PhMatrix4f::Identity();
   // Where it is and which way it turns, without the scale: a camera sees as
   // much as its size says whatever its node is scaled by.
-  const PhMatrix4f world = node->worldMatrix();
+  const PhMatrix4f world = owner->worldMatrix();
   const float angle = std::atan2(world(1, 0), world(0, 0));
   const Eigen::Affine3f placed =
       Eigen::Translation3f(world(0, 3), world(1, 3), 0.0f) *

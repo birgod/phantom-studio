@@ -240,9 +240,9 @@ void PhFollowTargetComponent3d::onUpdate(double) {
   const auto say = [&](PhDiagnostic why) {
     impl.status.report(std::move(why));
   };
-  PhNode3d *node = this->node();
+  PhNode3d *owner = node();
   auto *clearance =
-      node ? node->getComponent<PhClearanceComponent3d>() : nullptr;
+      owner ? owner->getComponent<PhClearanceComponent3d>() : nullptr;
   if (!impl.active) {
     impl.tracking = false;
     impl.targetId = 0;

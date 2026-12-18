@@ -28,19 +28,19 @@ uint64_t PhOnceNode::blockedCount() const { return _impl->blockedCount; }
 uint64_t PhOnceNode::resetCount() const { return _impl->resetCount; }
 
 void PhOnceNode::process() {
-  auto inputs = this->inputs();
-  auto outputs = this->outputs();
-  if (inputs.size() < 2 || outputs.empty())
+  auto inputPorts = inputs();
+  auto outputPorts = outputs();
+  if (inputPorts.size() < 2 || outputPorts.empty())
     return;
 
-  const uint64_t resetRevision = inputs[1]->revision();
+  const uint64_t resetRevision = inputPorts[1]->revision();
   if (resetRevision != 0 && resetRevision != _impl->lastResetRevision) {
     _impl->lastResetRevision = resetRevision;
     _impl->armed = true;
     ++_impl->resetCount;
   }
 
-  const uint64_t inputRevision = inputs[0]->revision();
+  const uint64_t inputRevision = inputPorts[0]->revision();
   if (inputRevision == 0 || inputRevision == _impl->lastInputRevision)
     return;
   _impl->lastInputRevision = inputRevision;
@@ -51,7 +51,7 @@ void PhOnceNode::process() {
   }
 
   _impl->armed = false;
-  outputs.front()->setValue(++_impl->pulseCount);
+  outputPorts.front()->setValue(++_impl->pulseCount);
 }
 
 void PhOnceNode::onStart() {

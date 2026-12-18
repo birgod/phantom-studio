@@ -45,9 +45,9 @@ public:
           const bool dropLast = shortFrames > 0;
           if (dropLast)
             --shortFrames;
-          const auto actuators = this->actuators();
-          for (const auto &actuator : actuators) {
-            if (dropLast && actuator == actuators.back())
+          const auto all = this->actuators();
+          for (const auto &actuator : all) {
+            if (dropLast && actuator == all.back())
               break;
             PhJointState joint;
             joint.name = actuator->name();

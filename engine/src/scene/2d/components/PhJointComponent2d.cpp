@@ -102,10 +102,10 @@ void PhJointComponent2d::setConnectedAnchor(const PhVector2f &anchor) {
 }
 
 void PhJointComponent2d::drawGizmo(const PhGizmo2dContext &context) {
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return;
-  const PhVector2f anchor = apply(node->worldMatrix(), _impl->anchor);
+  const PhVector2f anchor = apply(owner->worldMatrix(), _impl->anchor);
   const PhColor color(0.3f, 0.75f, 1.0f, context.selected ? 1.0f : 0.7f);
   const float r = 5.0f * context.worldPerPixel;
   std::vector<PhVector3f> ring;

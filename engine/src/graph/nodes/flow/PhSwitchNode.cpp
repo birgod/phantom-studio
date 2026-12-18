@@ -27,15 +27,16 @@ uint64_t PhSwitchNode::pulseCount() const { return _impl->pulseCount; }
 int PhSwitchNode::lastIndex() const { return _impl->lastIndex; }
 
 void PhSwitchNode::process() {
-  auto inputs = this->inputs();
-  auto outputs = this->outputs();
-  if (inputs.size() < 2 || outputs.empty())
+  auto inputPorts = inputs();
+  auto outputPorts = outputs();
+  if (inputPorts.size() < 2 || outputPorts.empty())
     return;
 
-  const int index = std::clamp(static_cast<int>(inputs[1]->value().toInteger()),
-                               0, static_cast<int>(outputs.size()) - 1);
+  const int index =
+      std::clamp(static_cast<int>(inputPorts[1]->value().toInteger()), 0,
+                 static_cast<int>(outputPorts.size()) - 1);
   _impl->lastIndex = index;
-  outputs[static_cast<size_t>(index)]->setValue(++_impl->pulseCount);
+  outputPorts[static_cast<size_t>(index)]->setValue(++_impl->pulseCount);
 }
 
 void PhSwitchNode::onStart() {

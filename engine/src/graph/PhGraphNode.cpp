@@ -343,8 +343,8 @@ bool PhGraphNode::trigger(const std::string &name) {
   if (!port || !port->isExec())
     return false;
   port->setValue(++_impl->pulse);
-  if (auto *graph = this->graph())
-    graph->routePulses(*this);
+  if (auto *ownerGraph = graph())
+    ownerGraph->routePulses(*this);
   return true;
 }
 
@@ -601,22 +601,22 @@ bool PhGraphNode::startsRun() const {
 }
 
 PhGraphNode::TriggerRole PhGraphNode::triggerRole() const {
-  const PhGraph *graph = this->graph();
-  if (!graph || graph->execution() != PhGraphExecution::OneShot)
+  const PhGraph *ownerGraph = graph();
+  if (!ownerGraph || ownerGraph->execution() != PhGraphExecution::OneShot)
     return TriggerRole::Plays;
   // A keeper (PhGraphRunServer) has a run too: it must not take events
   // either, or each would be taken twice.
-  return graph->run() ? TriggerRole::GivesEvent : TriggerRole::StartsRuns;
+  return ownerGraph->run() ? TriggerRole::GivesEvent : TriggerRole::StartsRuns;
 }
 
 std::string
 PhGraphNode::startRunFor(const PhVariant &event,
                          std::shared_ptr<PhGraphRunHandoff> handoff) {
   auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
-  const PhGraph *graph = this->graph();
-  if (!runs || !graph)
+  const PhGraph *ownerGraph = graph();
+  if (!runs || !ownerGraph)
     return {};
-  return runs->startGraph(*graph, *this, event, std::move(handoff));
+  return runs->startGraph(*ownerGraph, *this, event, std::move(handoff));
 }
 
 std::string PhGraphNode::failureMessage() const {

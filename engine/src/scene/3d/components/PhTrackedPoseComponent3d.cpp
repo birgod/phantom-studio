@@ -81,8 +81,8 @@ bool PhTrackedPoseComponent3d::hasLiveContent() const {
 void PhTrackedPoseComponent3d::onUpdateContent() {
   PhComponent3d::onUpdateContent();
   Impl &impl = *_impl;
-  PhNode3d *node = this->node();
-  if (!node)
+  PhNode3d *owner = node();
+  if (!owner)
     return;
   auto *device = impl.device.get();
   if (!device) {
@@ -101,16 +101,16 @@ void PhTrackedPoseComponent3d::onUpdateContent() {
 
   // With a plate, its frame's time; without, the newest there is unless told to
   // hang back.
-  const auto *scene = dynamic_cast<const PhScene3d *>(node->scene());
+  const auto *scene = dynamic_cast<const PhScene3d *>(owner->scene());
   const int64_t plateNs = scene ? scene->plateTimeNs() : 0;
   const int64_t delayNs = static_cast<int64_t>(impl.delay * 1e9);
   const int64_t readNs = plateNs ? plateNs - delayNs : now - delayNs;
-  impl.pose.under(*node);
+  impl.pose.under(*owner);
   if (plateNs || impl.delay > 0.0) {
     const auto at = phPoseAt(*sensor, readNs);
-    impl.pose.write(*node, at->rotation, at->position);
+    impl.pose.write(*owner, at->rotation, at->position);
   } else {
-    impl.pose.write(*node, newest->rotation, newest->position);
+    impl.pose.write(*owner, newest->rotation, newest->position);
   }
   const int64_t shortNs = readNs - newest->stamp.hostTimeNs;
   if (now - newest->stamp.hostTimeNs > kQuietNs)

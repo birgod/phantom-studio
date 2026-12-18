@@ -55,9 +55,9 @@ void PhMorphTargetsComponent3d::setWeights(
 }
 
 double PhMorphTargetsComponent3d::getWeight(const std::string &target) const {
-  const auto weights = this->weights();
-  const auto it = weights.find(target);
-  return it != weights.end() ? it->second : 0.0;
+  const auto current = weights();
+  const auto it = current.find(target);
+  return it != current.end() ? it->second : 0.0;
 }
 
 void PhMorphTargetsComponent3d::setWeight(const std::string &target,

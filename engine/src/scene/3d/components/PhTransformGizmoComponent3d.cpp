@@ -340,8 +340,8 @@ void PhTransformGizmoComponent3d::setSelection(
 }
 
 PhVector3f PhTransformGizmoComponent3d::pivot() const {
-  auto *node = this->node();
-  return node ? _impl->pivot(*node) : PhVector3f(0.0f, 0.0f, 0.0f);
+  auto *owner = node();
+  return owner ? _impl->pivot(*owner) : PhVector3f(0.0f, 0.0f, 0.0f);
 }
 
 void PhTransformGizmoComponent3d::setMode(PhTransformGizmoMode mode) {
@@ -392,8 +392,8 @@ void PhTransformGizmoComponent3d::render(PhGpuCommandBuffer &cb,
                                          const PhVector3f &cameraPos,
                                          float viewportWidth,
                                          float viewportHeight) {
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return;
   if (viewportWidth <= 0 || viewportHeight <= 0)
     return;
@@ -401,7 +401,7 @@ void PhTransformGizmoComponent3d::render(PhGpuCommandBuffer &cb,
   (void)vp;
   (void)cameraPos;
 
-  const PhVector3f pos = _impl->pivot(*node);
+  const PhVector3f pos = _impl->pivot(*owner);
   PhMatrix4f gizmoVP;
   float scale;
   gizmoView(pos, gizmoVP, scale);
@@ -493,8 +493,8 @@ void PhTransformGizmoComponent3d::render(PhGpuCommandBuffer &cb,
 // ---------------------------------------------------------------------------
 std::pair<PhVector3f, PhVector3f>
 PhTransformGizmoComponent3d::computeRay(float screenX, float screenY) const {
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return {{}, {}};
   auto *cam = _impl->camera.get();
   if (!cam)
@@ -511,7 +511,7 @@ PhTransformGizmoComponent3d::computeRay(float screenX, float screenY) const {
   // The pivot stays where the drag began while one is going: the ray must not
   // move under the cursor as the selection does.
   const PhVector3f gizmoPos =
-      _impl->dragAxis >= 0 ? _impl->dragWorldStart : _impl->pivot(*node);
+      _impl->dragAxis >= 0 ? _impl->dragWorldStart : _impl->pivot(*owner);
   PhMatrix4f gizmoVP;
   float scale;
   gizmoView(gizmoPos, gizmoVP, scale);
@@ -571,7 +571,7 @@ void PhTransformGizmoComponent3d::gizmoView(const PhVector3f &gizmoPos,
 // ---------------------------------------------------------------------------
 bool PhTransformGizmoComponent3d::onEvent(const PhEvent &event) {
   // A locked node, or one whose transform is locked, is not moved here.
-  if (auto *node = this->node(); node && node->isTransformLockedInHierarchy())
+  if (auto *owner = node(); owner && owner->isTransformLockedInHierarchy())
     return false;
   if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
     return onMouseButton(*e);
@@ -584,8 +584,8 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
   if (e.button != PhMouseButtonEvent::Button::Left)
     return false;
 
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return false;
 
   if (e.action == PhMouseButtonEvent::Action::Press) {
@@ -593,7 +593,7 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
     if (rayDir.norm() < 0.5f)
       return false;
 
-    const PhVector3f gizmoPos = _impl->pivot(*node);
+    const PhVector3f gizmoPos = _impl->pivot(*owner);
     PhMatrix4f gizmoVP;
     float scale;
     gizmoView(gizmoPos, gizmoVP, scale);
@@ -651,7 +651,7 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
 
     _impl->dragAxis = hitAxis;
     _impl->dragWorldStart = gizmoPos;
-    _impl->gatherTargets(*node);
+    _impl->gatherTargets(*owner);
 
     if (hitAxis >= 3) { // Plane handle
       _impl->dragPlaneStart = planeHit;
@@ -706,15 +706,15 @@ bool PhTransformGizmoComponent3d::onMouseButton(const PhMouseButtonEvent &e) {
         _impl->mode == PhTransformGizmoMode::Translate ? "Move"
         : _impl->mode == PhTransformGizmoMode::Rotate  ? "Rotate"
                                                        : "Scale");
-    _impl->commitTargets(*node, cs);
+    _impl->commitTargets(*owner, cs);
     return true;
   }
   return false;
 }
 
 bool PhTransformGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return false;
 
   if (_impl->dragAxis < 0) {
@@ -725,7 +725,7 @@ bool PhTransformGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
       return false;
     }
 
-    const PhVector3f gizmoPos = _impl->pivot(*node);
+    const PhVector3f gizmoPos = _impl->pivot(*owner);
     PhMatrix4f gizmoVP;
     float scale;
     gizmoView(gizmoPos, gizmoVP, scale);
@@ -827,6 +827,6 @@ bool PhTransformGizmoComponent3d::onMouseMove(const PhMouseMoveEvent &e) {
         dx * _impl->dragAxisScreen.x() + dy * _impl->dragAxisScreen.y();
     change.scale[axis] = std::max(0.001f, 1.0f + along / SCALE_PIXELS);
   }
-  _impl->moveTargets(*node, change);
+  _impl->moveTargets(*owner, change);
   return true;
 }

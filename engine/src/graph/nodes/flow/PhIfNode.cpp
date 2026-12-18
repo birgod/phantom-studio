@@ -33,15 +33,15 @@ uint64_t PhIfNode::trueCount() const { return _impl->trueCount; }
 uint64_t PhIfNode::falseCount() const { return _impl->falseCount; }
 
 void PhIfNode::process() {
-  auto inputs = this->inputs();
-  auto outputs = this->outputs();
-  if (inputs.size() < 2 || outputs.size() < 2)
+  auto inputPorts = inputs();
+  auto outputPorts = outputs();
+  if (inputPorts.size() < 2 || outputPorts.size() < 2)
     return;
 
-  if (truthy(inputs[1]->value())) {
-    outputs[0]->setValue(++_impl->trueCount);
+  if (truthy(inputPorts[1]->value())) {
+    outputPorts[0]->setValue(++_impl->trueCount);
   } else {
-    outputs[1]->setValue(++_impl->falseCount);
+    outputPorts[1]->setValue(++_impl->falseCount);
   }
 }
 

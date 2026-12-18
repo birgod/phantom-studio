@@ -20,15 +20,15 @@ uint64_t PhManualTriggerNode::pulseCount() const { return _impl->pulseCount; }
 
 void PhManualTriggerNode::process() {
   ++_impl->pulseCount;
-  auto outputs = this->outputs();
-  if (!outputs.empty())
-    outputs.front()->setValue(_impl->pulseCount);
+  auto outputPorts = outputs();
+  if (!outputPorts.empty())
+    outputPorts.front()->setValue(_impl->pulseCount);
 }
 
 void PhManualTriggerNode::startRun(const PhVariant &) {
   process();
-  if (auto *graph = this->graph())
-    graph->routePulses(*this);
+  if (auto *ownerGraph = graph())
+    ownerGraph->routePulses(*this);
 }
 
 void PhManualTriggerNode::onStart() { _impl->pulseCount = 0; }

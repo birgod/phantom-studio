@@ -994,8 +994,8 @@ std::vector<std::string> PhScriptingServer::reloadQueuedModules(bool wait) {
       source.code = file.readAll();
     }
 
-    if (auto domain = this->domain(languageIt->second))
-      domain->stageModule(source);
+    if (auto loaded = domain(languageIt->second))
+      loaded->stageModule(source);
     sources.push_back(std::move(source));
   }
 
@@ -1004,8 +1004,8 @@ std::vector<std::string> PhScriptingServer::reloadQueuedModules(bool wait) {
   // the change lands on the frame the compiler is done.
   std::unordered_set<std::string> deferred;
   for (const PhScriptModuleSource &source : sources) {
-    auto domain = this->domain(_impl->moduleLanguages[source.id]);
-    if (domain && !domain->prepareBuild(wait))
+    auto loaded = domain(_impl->moduleLanguages[source.id]);
+    if (loaded && !loaded->prepareBuild(wait))
       deferred.insert(source.id);
   }
   if (!deferred.empty()) {

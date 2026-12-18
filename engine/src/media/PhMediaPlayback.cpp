@@ -93,8 +93,8 @@ struct PhMediaPlayback::Impl {
 
   // A device that hands out a media source (a stream, a capture card).
   std::shared_ptr<PhMediaService> mediaService() const {
-    auto *device = this->device();
-    return device ? device->findService<PhMediaService>() : nullptr;
+    auto *resource = device();
+    return resource ? resource->findService<PhMediaService>() : nullptr;
   }
 
   // A live input is asked again every frame: the resource swaps its capture
@@ -116,16 +116,16 @@ struct PhMediaPlayback::Impl {
       follow(service->openSource());
       return;
     }
-    if (auto *device = this->device()) {
+    if (auto *resource = device()) {
       // The device's sensors are looked up by the source on every frame, so
       // it only has to be rebuilt for another device or another name.
-      if (opened && openedDevice == device && openedSensor == sensor)
+      if (opened && openedDevice == resource && openedSensor == sensor)
         return;
       release();
       adopt(std::make_shared<PhSensorPictureSource>(
           std::static_pointer_cast<PhSensorSourceResource>(source.shared()),
           sensor));
-      openedDevice = device;
+      openedDevice = resource;
       openedSensor = sensor;
       return;
     }

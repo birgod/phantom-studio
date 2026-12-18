@@ -2008,8 +2008,8 @@ void PhAssetBrowserModel::popUpContextMenu(int row, const QString &treePath) {
 }
 
 void PhAssetBrowserModel::showSortMenu() {
-  auto *parent = qobject_cast<QWidget *>(this->parent());
-  QMenu menu(parent);
+  auto *widget = qobject_cast<QWidget *>(parent());
+  QMenu menu(widget);
 
   auto addKey = [&](const QString &label, int key) {
     QAction *a = menu.addAction(label);
@@ -2035,8 +2035,8 @@ void PhAssetBrowserModel::showSortMenu() {
 }
 
 void PhAssetBrowserModel::showCreateAssetMenu(const QString &destDir) {
-  auto *parent = qobject_cast<QWidget *>(this->parent());
-  QMenu menu(parent);
+  auto *widget = qobject_cast<QWidget *>(parent());
+  QMenu menu(widget);
   const QString dir = createDirForPath(destDir);
   menu.addAction(tr("New Folder"), this,
                  [this, dir] { createFolderInteractive(dir); });

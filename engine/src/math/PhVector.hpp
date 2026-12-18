@@ -177,9 +177,9 @@ public:
 
     Scalar sqNormA = this->squaredNorm();
     Scalar sqNormB = other.squaredNorm();
-    Scalar dot = this->dot(other);
+    Scalar product = dot(other);
 
-    return (dot * dot) >= (sqNormA * sqNormB) * (Scalar(1) - precision);
+    return (product * product) >= (sqNormA * sqNormB) * (Scalar(1) - precision);
   }
 
   [[nodiscard]] PhVector project(const PhVector &onto) const {

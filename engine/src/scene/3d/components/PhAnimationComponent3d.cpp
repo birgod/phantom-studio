@@ -9,8 +9,8 @@ PhAnimationComponent3d::PhAnimationComponent3d() { setName("Animation"); }
 PhAnimationComponent3d::~PhAnimationComponent3d() = default;
 
 PhScene *PhAnimationComponent3d::scene() const {
-  PhNode3d *node = this->node();
-  return node ? node->scene() : nullptr;
+  PhNode3d *owner = node();
+  return owner ? owner->scene() : nullptr;
 }
 
 PhRef<PhAnimationClipResource> PhAnimationComponent3d::clipResource() const {

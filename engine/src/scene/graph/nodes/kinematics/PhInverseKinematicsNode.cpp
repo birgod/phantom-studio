@@ -85,16 +85,18 @@ void PhInverseKinematicsNode::process() {
       error->setValue(PhVariant(why));
   };
 
-  const auto model = this->model();
-  if (!model)
+  const auto kinematicModel = model();
+  if (!kinematicModel)
     return fail(problem());
-  if (impl.solved != model || impl.solverProvider != impl.provider) {
-    impl.solver = phCreateKinematicsSolver(*model, impl.provider);
-    impl.solved = model;
+  if (impl.solved != kinematicModel || impl.solverProvider != impl.provider) {
+    impl.solver = phCreateKinematicsSolver(*kinematicModel, impl.provider);
+    impl.solved = kinematicModel;
     impl.solverProvider = impl.provider;
     // An edited robot of the same joints goes on from where it was.
-    if (impl.last.size() != static_cast<size_t>(model->coordinateCount()))
-      impl.last.assign(static_cast<size_t>(model->coordinateCount()), 0.0);
+    if (impl.last.size() !=
+        static_cast<size_t>(kinematicModel->coordinateCount()))
+      impl.last.assign(static_cast<size_t>(kinematicModel->coordinateCount()),
+                       0.0);
   }
   if (!impl.solver)
     return fail("No kinematics provider \"" + impl.provider +

@@ -45,8 +45,8 @@ PhViewControllerComponent2d::PhViewControllerComponent2d()
 PhViewControllerComponent2d::~PhViewControllerComponent2d() = default;
 
 PhScene2d *PhViewControllerComponent2d::scene() const {
-  auto *node = this->node();
-  return node ? dynamic_cast<PhScene2d *>(node->scene()) : nullptr;
+  auto *owner = node();
+  return owner ? dynamic_cast<PhScene2d *>(owner->scene()) : nullptr;
 }
 
 void PhViewControllerComponent2d::onStop() { _impl->panning = false; }

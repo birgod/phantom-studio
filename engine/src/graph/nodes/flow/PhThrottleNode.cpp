@@ -39,12 +39,12 @@ uint64_t PhThrottleNode::pulseCount() const { return _impl->pulseCount; }
 uint64_t PhThrottleNode::blockedCount() const { return _impl->blockedCount; }
 
 void PhThrottleNode::process() {
-  auto inputs = this->inputs();
-  auto outputs = this->outputs();
-  if (inputs.empty() || outputs.empty())
+  auto inputPorts = inputs();
+  auto outputPorts = outputs();
+  if (inputPorts.empty() || outputPorts.empty())
     return;
 
-  const uint64_t inputRevision = inputs.front()->revision();
+  const uint64_t inputRevision = inputPorts.front()->revision();
   if (inputRevision == 0 || inputRevision == _impl->lastInputRevision)
     return;
   _impl->lastInputRevision = inputRevision;
@@ -55,7 +55,7 @@ void PhThrottleNode::process() {
   }
 
   _impl->elapsedSeconds = 0.0;
-  outputs.front()->setValue(++_impl->pulseCount);
+  outputPorts.front()->setValue(++_impl->pulseCount);
 }
 
 void PhThrottleNode::onStart() {

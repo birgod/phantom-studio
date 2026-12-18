@@ -200,10 +200,10 @@ std::optional<PhRectf> PhColliderComponent2d::localBounds() const {
 }
 
 void PhColliderComponent2d::drawGizmo(const PhGizmo2dContext &context) {
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return;
-  const PhMatrix4f world = node->worldMatrix();
+  const PhMatrix4f world = owner->worldMatrix();
   auto points = outline();
   if (points.size() < 2)
     return;

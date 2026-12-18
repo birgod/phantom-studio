@@ -57,10 +57,10 @@ void PhHumanoidComponent3d::retakeRest() { _impl->map.reset(); }
 
 const PhHumanoidFigure3d &PhHumanoidComponent3d::figure() {
   static const PhHumanoidFigure3d kNone{};
-  PhNode3d *node = this->node();
-  if (!node)
+  PhNode3d *owner = node();
+  if (!owner)
     return kNone;
-  const PhHumanoidFigure3d &figure = _impl->map.resolve(*node, _impl->bones);
+  const PhHumanoidFigure3d &figure = _impl->map.resolve(*owner, _impl->bones);
   const PhHumanoidNodes3d &nodes = figure.nodes;
 
   std::map<std::string, std::string> mapping;

@@ -122,8 +122,8 @@ void PhSimulatedImuComponent3d::onUpdate(double deltaTime) {
   impl.simTime += deltaTime;
 
   auto *device = impl.device.get();
-  PhNode3d *node = this->node();
-  if (!device || !node)
+  PhNode3d *owner = node();
+  if (!device || !owner)
     return impl.report(PhDiagnostic::info("Choose the simulated IMU."));
   if (!device->isSimulated())
     return impl.report(PhDiagnostic::warning(
@@ -133,14 +133,14 @@ void PhSimulatedImuComponent3d::onUpdate(double deltaTime) {
     return impl.report(PhDiagnostic::warning(
         "The device has no IMU " +
         (impl.sensor.empty() ? std::string("sensor.") : impl.sensor + ".")));
-  auto *body = bodyOf(node);
+  auto *body = bodyOf(owner);
   if (!body)
     return impl.report(PhDiagnostic::warning(
         "Put this on a rigid body or under one: it measures that body."));
 
   // Where this point is and how fast it moves, in the world: the body's
   // velocity is its centre of mass's (PhPhysicsBodyWriteBack).
-  const PhTransformf pose(node->worldMatrix());
+  const PhTransformf pose(owner->worldMatrix());
   const PhTransformf bodyPose(body->node()->worldMatrix());
   const PhVector3f inertia = body->inertiaDiagonal();
   // A derived mass distribution leaves the centre to the backend: taken at the
@@ -162,7 +162,7 @@ void PhSimulatedImuComponent3d::onUpdate(double deltaTime) {
     acceleration = (velocity - impl.lastVelocity) / static_cast<float>(stepDt);
   impl.lastVelocity = velocity;
   impl.hasLast = true;
-  const PhVector3f force = acceleration - gravityOf(node);
+  const PhVector3f force = acceleration - gravityOf(owner);
 
   const auto &rotation = pose.rotation();
   impl.gyro = toRosAxial(rotation.rotateInverse(omega));

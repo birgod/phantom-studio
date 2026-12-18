@@ -37,13 +37,13 @@ void PhBoolNode::setOperation(Operation operation) {
 }
 
 void PhBoolNode::process() {
-  auto inputs = this->inputs();
-  auto outputs = this->outputs();
-  if (inputs.size() < 2 || outputs.empty())
+  auto inputPorts = inputs();
+  auto outputPorts = outputs();
+  if (inputPorts.size() < 2 || outputPorts.empty())
     return;
 
-  const bool a = truthy(inputs[0]->value());
-  const bool b = truthy(inputs[1]->value());
+  const bool a = truthy(inputPorts[0]->value());
+  const bool b = truthy(inputPorts[1]->value());
   bool result = false;
   switch (_impl->operation) {
   case Operation::And:
@@ -59,7 +59,7 @@ void PhBoolNode::process() {
     result = !a;
     break;
   }
-  outputs.front()->setValue(result);
+  outputPorts.front()->setValue(result);
 }
 
 PH_REGISTRATION {

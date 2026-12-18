@@ -81,12 +81,12 @@ void PhUdpReceiveNode::process() {
     data = _impl->data;
     from = _impl->from;
   }
-  auto outputs = this->outputs();
-  if (outputs.size() >= 1) {
-    outputs[0]->setValue(PhVariant(data));
+  auto outputPorts = outputs();
+  if (outputPorts.size() >= 1) {
+    outputPorts[0]->setValue(PhVariant(data));
   }
-  if (outputs.size() >= 2) {
-    outputs[1]->setValue(PhVariant(from));
+  if (outputPorts.size() >= 2) {
+    outputPorts[1]->setValue(PhVariant(from));
   }
 }
 

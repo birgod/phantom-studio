@@ -28,20 +28,20 @@ uint64_t PhRandomNode::pulseCount() const { return _impl->pulseCount; }
 double PhRandomNode::lastValue() const { return _impl->lastValue; }
 
 void PhRandomNode::process() {
-  auto inputs = this->inputs();
-  auto outputs = this->outputs();
-  if (inputs.size() < 3 || outputs.size() < 2)
+  auto inputPorts = inputs();
+  auto outputPorts = outputs();
+  if (inputPorts.size() < 3 || outputPorts.size() < 2)
     return;
 
-  double minValue = inputs[1]->value().toReal();
-  double maxValue = inputs[2]->value().toReal();
+  double minValue = inputPorts[1]->value().toReal();
+  double maxValue = inputPorts[2]->value().toReal();
   if (maxValue < minValue)
     std::swap(minValue, maxValue);
 
   std::uniform_real_distribution<double> dist(minValue, maxValue);
   _impl->lastValue = dist(_impl->rng);
-  outputs[0]->setValue(_impl->lastValue);
-  outputs[1]->setValue(++_impl->pulseCount);
+  outputPorts[0]->setValue(_impl->lastValue);
+  outputPorts[1]->setValue(++_impl->pulseCount);
 }
 
 void PhRandomNode::onStart() {

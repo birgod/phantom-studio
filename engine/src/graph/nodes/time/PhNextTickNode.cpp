@@ -23,9 +23,9 @@ uint64_t PhNextTickNode::pulseCount() const { return _impl->pulseCount; }
 bool PhNextTickNode::needsGraphTick() const { return _impl->waiting; }
 
 void PhNextTickNode::process() {
-  auto inputs = this->inputs();
-  if (!inputs.empty()) {
-    const uint64_t inputRevision = inputs.front()->revision();
+  auto inputPorts = inputs();
+  if (!inputPorts.empty()) {
+    const uint64_t inputRevision = inputPorts.front()->revision();
     if (inputRevision != 0 && inputRevision != _impl->lastInputRevision) {
       _impl->lastInputRevision = inputRevision;
       _impl->waiting = true;
@@ -38,9 +38,9 @@ void PhNextTickNode::process() {
 
   _impl->waiting = false;
   ++_impl->pulseCount;
-  auto outputs = this->outputs();
-  if (!outputs.empty())
-    outputs.front()->setValue(_impl->pulseCount);
+  auto outputPorts = outputs();
+  if (!outputPorts.empty())
+    outputPorts.front()->setValue(_impl->pulseCount);
 }
 
 void PhNextTickNode::onStart() {

@@ -114,10 +114,10 @@ void PhStateMachineNode::stepped() {
                    container().findNode(_impl->pending))) {
       _impl->pending.clear();
       next->beginSession();
-      const auto run = this->run();
-      if (run && run->record)
-        run->record->moved(*this, std::exchange(_impl->last, next->name()),
-                           next->name(), std::exchange(_impl->via, {}));
+      const auto current = run();
+      if (current && current->record)
+        current->record->moved(*this, std::exchange(_impl->last, next->name()),
+                               next->name(), std::exchange(_impl->via, {}));
       else
         _impl->last = next->name();
     } else {

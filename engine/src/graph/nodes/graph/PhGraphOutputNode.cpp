@@ -42,14 +42,14 @@ void PhGraphOutputNode::process() {
   const uint64_t finishes = findInput("finish")->revision();
   if (std::exchange(_impl->finishes, finishes) == finishes)
     return;
-  const auto run = this->run();
-  if (!run)
+  const auto current = run();
+  if (!current)
     return;
   std::map<std::string, PhVariant> values;
   for (const auto &parameter : phGraphParameters(_impl->results))
     if (const auto *port = findInput(parameter.name))
       values[parameter.name] = port->value();
-  run->give(values);
+  current->give(values);
 }
 
 PH_REGISTRATION {

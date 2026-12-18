@@ -29,27 +29,27 @@ uint64_t PhFlipFlopNode::bCount() const { return _impl->bCount; }
 uint64_t PhFlipFlopNode::resetCount() const { return _impl->resetCount; }
 
 void PhFlipFlopNode::process() {
-  auto inputs = this->inputs();
-  auto outputs = this->outputs();
-  if (inputs.size() < 2 || outputs.size() < 2)
+  auto inputPorts = inputs();
+  auto outputPorts = outputs();
+  if (inputPorts.size() < 2 || outputPorts.size() < 2)
     return;
 
-  const uint64_t resetRevision = inputs[1]->revision();
+  const uint64_t resetRevision = inputPorts[1]->revision();
   if (resetRevision != 0 && resetRevision != _impl->lastResetRevision) {
     _impl->lastResetRevision = resetRevision;
     _impl->nextIsA = true;
     ++_impl->resetCount;
   }
 
-  const uint64_t inputRevision = inputs[0]->revision();
+  const uint64_t inputRevision = inputPorts[0]->revision();
   if (inputRevision == 0 || inputRevision == _impl->lastInputRevision)
     return;
   _impl->lastInputRevision = inputRevision;
 
   if (_impl->nextIsA) {
-    outputs[0]->setValue(++_impl->aCount);
+    outputPorts[0]->setValue(++_impl->aCount);
   } else {
-    outputs[1]->setValue(++_impl->bCount);
+    outputPorts[1]->setValue(++_impl->bCount);
   }
   _impl->nextIsA = !_impl->nextIsA;
 }

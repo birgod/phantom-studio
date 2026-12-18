@@ -403,9 +403,9 @@ PhDiagnostic PhSkinComponent3d::status() const { return _impl->status.get(); }
 
 void PhSkinComponent3d::deform() {
   Impl &impl = *_impl;
-  PhNode3d *node = this->node();
+  PhNode3d *owner = node();
   auto *meshComponent =
-      node ? node->getComponent<PhMeshComponent3d>() : nullptr;
+      owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;
   PhMesh3dResource *resource =
       meshComponent ? meshComponent->mesh().get() : nullptr;
   if (!resource)
@@ -413,7 +413,7 @@ void PhSkinComponent3d::deform() {
         PhDiagnostic::error("No mesh to bend: add a Mesh beside it."));
   // Blend shapes first: they are offsets of the mesh as it was bound.
   std::shared_ptr<const PhMesh3d> source = resource->mesh();
-  if (auto *morphs = node->getComponent<PhMorphTargetsComponent3d>();
+  if (auto *morphs = owner->getComponent<PhMorphTargetsComponent3d>();
       morphs && morphs->isEnabled()) {
     morphs->morph();
     if (PhMesh3dResource *moved = morphs->morphedMesh())
@@ -433,7 +433,7 @@ void PhSkinComponent3d::deform() {
   // Each joint's matrix from where it was bound to where it is, brought into
   // this node's space -- the space the mesh is drawn in. The skeleton's own
   // placement cancels out: the bind matrices are in its space, as is the mesh.
-  const Eigen::Matrix4f toMesh = node->worldMatrix().inverse().toEigen();
+  const Eigen::Matrix4f toMesh = owner->worldMatrix().inverse().toEigen();
   std::vector<Eigen::Matrix4f> palette;
   palette.reserve(skin->joints().size());
   for (const auto &joint : skin->joints()) {

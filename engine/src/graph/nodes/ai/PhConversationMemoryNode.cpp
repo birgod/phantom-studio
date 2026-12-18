@@ -126,9 +126,9 @@ PhConversationMemoryNode::memory(std::string &error,
 
 void PhConversationMemoryNode::clear() {
   std::string error;
-  if (auto memory = this->memory(error, {}))
+  if (auto conversation = memory(error, {}))
     try {
-      memory->store->clear(memory->key);
+      conversation->store->clear(conversation->key);
     } catch (const std::exception &) {
       // Nothing kept that could be reached: nothing to forget.
     }

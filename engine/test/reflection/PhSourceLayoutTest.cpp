@@ -696,18 +696,26 @@ TEST(PhSourceLayoutTest, AGetterIsNamedAsWhatItAnswers) {
 // A lookup by name or id that may come back empty is `find`: the name tells
 // the caller to check. `get` is for what is there unless the caller erred (an
 // index, a type).
-TEST(PhSourceLayoutTest, ALookupThatMayFindNothingIsFind) {
+namespace {
+
+// The engine's, the editor's and every plugin's sources.
+std::vector<fs::path> sourceRoots() {
   const fs::path engine(PH_ENGINE_SOURCE_DIR);
   std::vector<fs::path> roots = {engine, fs::path(PH_EDITOR_SOURCE_DIR)};
   for (const auto &plugin :
        fs::directory_iterator(engine.parent_path().parent_path() / "plugins"))
     if (fs::is_directory(plugin.path() / "src"))
       roots.push_back(plugin.path() / "src");
+  return roots;
+}
 
+} // namespace
+
+TEST(PhSourceLayoutTest, ALookupThatMayFindNothingIsFind) {
   const std::regex lookup(
       R"RX((\*|shared_ptr<[^;()]*>|optional<[^;()]*>)\s*get[A-Z]\w*\(\s*(const\s+)?(std::)?(string|string_view)\b)RX");
   std::vector<std::string> found;
-  for (const fs::path &root : roots)
+  for (const fs::path &root : sourceRoots())
     for (const auto &entry : fs::recursive_directory_iterator(root)) {
       const auto extension = entry.path().extension();
       if (!entry.is_regular_file() ||
@@ -724,4 +732,27 @@ TEST(PhSourceLayoutTest, ALookupThatMayFindNothingIsFind) {
   EXPECT_TRUE(found.empty())
       << "lookups by name that may find nothing, named get*:\n  "
       << joined(found);
+}
+
+// `auto *node = this->node();` hides the getter for the rest of the scope, and
+// the next `node()` there does not compile.
+TEST(PhSourceLayoutTest, ALocalIsNotNamedAsAGetter) {
+  const std::regex hiding(R"RX(\b(\w+)\s*=\s*this->\1\()RX");
+  std::vector<std::string> found;
+  for (const fs::path &root : sourceRoots())
+    for (const auto &entry : fs::recursive_directory_iterator(root)) {
+      const auto extension = entry.path().extension();
+      if (!entry.is_regular_file() ||
+          (extension != ".cpp" && extension != ".hpp" && extension != ".mm"))
+        continue;
+      std::ifstream in(entry.path());
+      std::string line;
+      while (std::getline(in, line)) {
+        const std::string code = line.substr(0, line.find("//"));
+        if (std::regex_search(code, hiding))
+          found.push_back(entry.path().filename().string() + ": " + code);
+      }
+    }
+  EXPECT_TRUE(found.empty())
+      << "locals named as the getter they are read from:\n  " << joined(found);
 }

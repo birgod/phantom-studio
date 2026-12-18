@@ -334,11 +334,11 @@ std::string PhMcpConnectionResource::allowedToolOptions() {
 
 std::string PhMcpConnectionResource::test() {
   std::string error;
-  const auto tools = this->tools(error);
+  const auto listed = tools(error);
   if (!error.empty())
     return Json::object({{"ok", false}, {"error", error}}).toJson();
   Json names = Json::array();
-  for (const auto &tool : tools)
+  for (const auto &tool : listed)
     names.push(tool.name);
   std::shared_ptr<PhMcpClient> client;
   {
@@ -357,14 +357,14 @@ std::string PhMcpConnectionResource::callTool(const std::string &tool,
   if (!allows(tool))
     return Json::object({{"error", tool + " is not one of the tools allowed"}})
         .toJson();
-  auto client = this->client(error);
-  if (!client)
+  auto connection = client(error);
+  if (!connection)
     return Json::object({{"error", error}}).toJson();
   bool ok = arguments.empty();
   const Json args = ok ? Json::object() : Json::fromJson(arguments, &ok);
   if (!ok)
     return Json::object({{"error", "the arguments are not JSON"}}).toJson();
-  const Json result = client->call(tool, args, error);
+  const Json result = connection->call(tool, args, error);
   if (!error.empty())
     return Json::object({{"error", error}}).toJson();
   return result.toJson();

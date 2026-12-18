@@ -335,9 +335,9 @@ void PhDetectionTrackerComponent2d::reset() {
 }
 
 PhObjectDetectorComponent2d *PhDetectionTrackerComponent2d::detector() const {
-  auto *node = this->node();
-  return node ? node->getEnabledComponent<PhObjectDetectorComponent2d>()
-              : nullptr;
+  auto *owner = node();
+  return owner ? owner->getEnabledComponent<PhObjectDetectorComponent2d>()
+               : nullptr;
 }
 
 void PhDetectionTrackerComponent2d::onStart() {

@@ -131,8 +131,8 @@ std::string PhModelResource::classesInfo() const {
     from = "a file beside the model";
   }
   if (names.empty()) {
-    if (const auto session = this->session())
-      names = phClassNamesOfMetadata(session->metadata());
+    if (const auto opened = session())
+      names = phClassNamesOfMetadata(opened->metadata());
     from = "the model's metadata";
   }
   if (names.empty())

@@ -53,8 +53,8 @@ void PhTransportNode::process() {
     return;
 
   // A player node in this graph: on this thread, so now.
-  if (auto *graph = this->graph())
-    if (auto *object = graph->findObjectById(id)) {
+  if (auto *ownerGraph = graph())
+    if (auto *object = ownerGraph->findObjectById(id)) {
       if (PhTransport *transport = phFindTransport(object)) {
         commands.applyTo(*transport);
         _impl->control.report(*this, transport->playbackState(),

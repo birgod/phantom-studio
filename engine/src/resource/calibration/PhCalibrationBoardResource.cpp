@@ -221,20 +221,20 @@ void PhCalibrationBoardResource::setExportPath(const std::string &path) {
 }
 
 PhDiagnostic PhCalibrationBoardResource::status() const {
-  const PhCalibrationBoard board = this->board();
-  const PhCalibrationBoardSizing sizing = this->sizing();
-  if (!board.isValid()) {
-    if (board.columns == board.rows && board.pattern != PhBoardPattern::ChArUco)
+  const PhCalibrationBoard spec = board();
+  const PhCalibrationBoardSizing scale = sizing();
+  if (!spec.isValid()) {
+    if (spec.columns == spec.rows && spec.pattern != PhBoardPattern::ChArUco)
       return PhDiagnostic::error(
           "This pattern looks the same turned a quarter when it is as many "
           "across as down, so nothing could tell its rows from its columns. "
           "Make the two different.");
-    if (sizing != PhCalibrationBoardSizing::Custom)
+    if (scale != PhCalibrationBoardSizing::Custom)
       return PhDiagnostic::error(
           "This many do not fit, or the dictionary has too few markers for "
           "them.");
     return PhDiagnostic::error(
-        board.pattern == PhBoardPattern::ChArUco
+        spec.pattern == PhBoardPattern::ChArUco
             ? "This board cannot exist: it needs at least 3 x 3 squares, a "
               "marker smaller than its square, and a dictionary with a "
               "marker for each white square."
@@ -244,25 +244,25 @@ PhDiagnostic PhCalibrationBoardResource::status() const {
   if (!phCalibrationAvailable())
     return PhDiagnostic::error(
         "Nothing here can draw it: enable the OpenCV plugin.");
-  const float cell = board.spacing * 1000.0f;
-  const bool squares = board.pattern == PhBoardPattern::ChArUco ||
-                       board.pattern == PhBoardPattern::Chessboard;
+  const float cell = spec.spacing * 1000.0f;
+  const bool squares = spec.pattern == PhBoardPattern::ChArUco ||
+                       spec.pattern == PhBoardPattern::Chessboard;
   const std::string size = squares
                                ? std::format("Squares of {:.1f} mm", cell)
                                : std::format("Circles {:.1f} mm apart", cell);
   std::string status;
-  if (sizing == PhCalibrationBoardSizing::Paper)
+  if (scale == PhCalibrationBoardSizing::Paper)
     status = std::format("{}, {} points. Print at 100%, then check with a "
                          "ruler.",
-                         size, board.pointCount());
-  else if (sizing == PhCalibrationBoardSizing::Screen)
+                         size, spec.pointCount());
+  else if (scale == PhCalibrationBoardSizing::Screen)
     status = std::format(
         "{} ({} px if the width is right: check with a ruler), {} points.",
-        size, phScreenPixelsPerCell(board, screenWidth(), screenHeight()),
-        board.pointCount());
+        size, phScreenPixelsPerCell(spec, screenWidth(), screenHeight()),
+        spec.pointCount());
   else
-    status = std::format("{}, {} points.", size, board.pointCount());
-  if (!board.hasWayUp())
+    status = std::format("{}, {} points.", size, spec.pointCount());
+  if (!spec.hasWayUp())
     status += " It looks the same upside down: good for a lens, but to place "
               "anything from it keep it the way up.";
   return PhDiagnostic::info(status);
@@ -275,9 +275,9 @@ bool PhCalibrationBoardResource::exportImage() {
     PH_LOG_WARN("Calibration board: choose where to export it first.");
     return false;
   }
-  const PhCalibrationBoard board = this->board();
-  const PhCalibrationBoardSizing sizing = this->sizing();
-  if (!board.isValid()) {
+  const PhCalibrationBoard spec = board();
+  const PhCalibrationBoardSizing scale = sizing();
+  if (!spec.isValid()) {
     PH_LOG_WARN("Calibration board: {}", status().message);
     return false;
   }
@@ -293,20 +293,20 @@ bool PhCalibrationBoardResource::exportImage() {
     margin = _impl->margin;
   }
   const PhPaperMillimetres page =
-      sizing == PhCalibrationBoardSizing::Paper
+      scale == PhCalibrationBoardSizing::Paper
           ? phPaperMillimetres(paper(), landscape())
-          : PhPaperMillimetres{board.width() * 1000.0f + 2.0f * margin,
-                               board.height() * 1000.0f + 2.0f * margin};
+          : PhPaperMillimetres{spec.width() * 1000.0f + 2.0f * margin,
+                               spec.height() * 1000.0f + 2.0f * margin};
 
   if (extension == ".pdf") {
     const auto image = _impl->drawn();
-    if (!image || sizing == PhCalibrationBoardSizing::Screen) {
+    if (!image || scale == PhCalibrationBoardSizing::Screen) {
       PH_LOG_WARN("Calibration board: {}",
                   image ? "a board for a screen is exported as a PNG."
                         : status().message);
       return false;
     }
-    const std::string pdf = phBoardPdf(*image, board, page);
+    const std::string pdf = phBoardPdf(*image, spec, page);
     PhFile file(path);
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate) || !file.write(pdf)) {
       PH_LOG_WARN("Calibration board: could not write {}", path);
@@ -316,17 +316,17 @@ bool PhCalibrationBoardResource::exportImage() {
   }
 
   std::shared_ptr<const PhImage> image;
-  if (sizing == PhCalibrationBoardSizing::Paper) {
+  if (scale == PhCalibrationBoardSizing::Paper) {
     const float pixelsPerMillimetre = static_cast<float>(kPrintDpi) / 25.4f;
     const int pixels = static_cast<int>(
-        std::lround(board.spacing * 1000.0f * pixelsPerMillimetre));
-    const auto drawn = phDrawBoard(board, pixels);
+        std::lround(spec.spacing * 1000.0f * pixelsPerMillimetre));
+    const auto drawn = phDrawBoard(spec, pixels);
     if (drawn)
       image = phBoardOnPage(
           *drawn,
           static_cast<int>(std::lround(page.width * pixelsPerMillimetre)),
           static_cast<int>(std::lround(page.height * pixelsPerMillimetre)),
-          board.lightOnDark ? 0 : 255);
+          spec.lightOnDark ? 0 : 255);
   } else {
     image = _impl->drawn();
   }
@@ -345,16 +345,16 @@ bool PhCalibrationBoardResource::screenPixelOfPoint(int id,
                                                     PhVector2f &pixel) const {
   if (sizing() != PhCalibrationBoardSizing::Screen)
     return false;
-  const PhCalibrationBoard board = this->board();
+  const PhCalibrationBoard spec = board();
   const int width = screenWidth();
   const int height = screenHeight();
-  const int pixels = phScreenPixelsPerCell(board, width, height);
-  if (pixels <= 0 || id < 0 || id >= board.pointCount())
+  const int pixels = phScreenPixelsPerCell(spec, width, height);
+  if (pixels <= 0 || id < 0 || id >= spec.pointCount())
     return false;
   // phBoardOnPage puts the board in the middle, by whole pixels.
-  const int left = (width - board.cellsAcross() * pixels) / 2;
-  const int top = (height - board.cellsDown() * pixels) / 2;
-  const PhVector2f cell = board.pointCell(id);
+  const int left = (width - spec.cellsAcross() * pixels) / 2;
+  const int top = (height - spec.cellsDown() * pixels) / 2;
+  const PhVector2f cell = spec.pointCell(id);
   pixel = PhVector2f(
       static_cast<float>(left) + cell.x() * static_cast<float>(pixels) - 0.5f,
       static_cast<float>(top) + cell.y() * static_cast<float>(pixels) - 0.5f);

@@ -129,18 +129,18 @@ void PhComponent3d::onOwnerChanged() { notifyPropertyChanged("node"); }
 
 PhTransformf &PhComponent3d::transform() {
   static thread_local PhTransformf dummy;
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return dummy;
-  return node->transform();
+  return owner->transform();
 }
 
 const PhTransformf &PhComponent3d::transform() const {
   static thread_local PhTransformf dummy;
-  auto *node = this->node();
-  if (!node)
+  auto *owner = node();
+  if (!owner)
     return dummy;
-  return node->transform();
+  return owner->transform();
 }
 
 PH_REGISTRATION {
