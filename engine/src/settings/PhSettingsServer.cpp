@@ -190,10 +190,10 @@ void PhSettingsServer::discoverSections() {
 }
 
 void *PhSettingsServer::sectionRaw(PhTypeInfo *type) {
-  return g_activeServer ? g_activeServer->getSection(type) : nullptr;
+  return g_activeServer ? g_activeServer->findSection(type) : nullptr;
 }
 
-void *PhSettingsServer::getSection(PhTypeInfo *type) const {
+void *PhSettingsServer::findSection(PhTypeInfo *type) const {
   const Impl::Section *section = _impl->find(type);
   return section ? section->ptr : nullptr;
 }
@@ -340,7 +340,7 @@ bool PhSettingsServer::saveFile(PhSettingsScope scope, PhSettingsDomain domain,
       if (defaultValue && archiveEquals(value, *defaultValue))
         continue;
 
-      PhPropertyInfo *prop = type->getProperty(name);
+      PhPropertyInfo *prop = type->findProperty(name);
       if (scope == PhSettingsScope::Project && prop &&
           prop->metaBool(PhMeta::Secret)) {
         PH_LOG_ERROR("settings property '{}.{}' is a secret and cannot live in "
@@ -393,7 +393,7 @@ bool PhSettingsServer::setValue(PhTypeInfo *type, const std::string &property,
   if (!section)
     return false;
 
-  PhPropertyInfo *prop = type->getProperty(property);
+  PhPropertyInfo *prop = type->findProperty(property);
   if (!prop || prop->isReadOnly())
     return false;
 

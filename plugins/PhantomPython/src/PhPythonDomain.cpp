@@ -111,7 +111,7 @@ std::string engineBaseOf(const py::object &cls) {
     if (!py::hasattr(entry, "_cpp_type"))
       continue;
     const std::string name = entry.attr("_cpp_type").cast<std::string>();
-    if (PhTypeRegistry::getTypeByName(name))
+    if (PhTypeRegistry::findType(name))
       return name;
   }
   return {};
@@ -155,8 +155,7 @@ PhVariant containerOfLiteral(const py::object &literal, bool keyed,
   // is an empty id rather than an empty value: the row is a picker with nothing
   // picked yet, and a null of some other shape is not something it can fill in.
   const bool references = phIsScriptReferenceType(
-      elementType.empty() ? nullptr
-                          : PhTypeRegistry::getTypeByName(elementType));
+      elementType.empty() ? nullptr : PhTypeRegistry::findType(elementType));
 
   const auto element = [&](const py::object &item) -> PhVariant {
     if (references)
@@ -198,8 +197,7 @@ PhVariant containerOfLiteral(const py::object &literal, bool keyed,
 // own.
 PhVariant valueOfDeclaredType(const std::string &declared,
                               const py::object &literal, PhTypeInfo *&type) {
-  PhTypeInfo *engineType =
-      PhTypeRegistry::getTypeByName(engineNameOf(declared));
+  PhTypeInfo *engineType = PhTypeRegistry::findType(engineNameOf(declared));
   if (!engineType || engineType->constructorCount() == 0)
     return {};
 
@@ -829,7 +827,7 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source,
           // obj: PhObject = None -- a reference, empty for now. There is
           // nothing to build: what the member holds is whatever the editor
           // points it at, and until then the honest value is no value.
-          type = PhTypeRegistry::getTypeByName(engineNameOf(declaredType));
+          type = PhTypeRegistry::findType(engineNameOf(declaredType));
         else
           defaultValue = valueOfDeclaredType(declaredType, value, type);
       }
@@ -873,8 +871,7 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source,
       const std::string declaredType = member["type"].cast<std::string>();
       port.exec = engineNameOf(declaredType) == "Exec";
       if (!port.exec) {
-        port.type =
-            PhTypeRegistry::getTypeByName(engineTypeNameOf(declaredType));
+        port.type = PhTypeRegistry::findType(engineTypeNameOf(declaredType));
         py::object value = member["default"];
         if (!value.is_none()) {
           if (!port.type)

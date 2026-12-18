@@ -31,8 +31,8 @@ PhAnimationPreviewProvider::generate(const PhAsset &asset,
     return nullptr;
   if (!rs->isCreated(asset.id))
     as->openAssetById(PhSubAsset::ownerOf(asset.id));
-  auto clip =
-      std::dynamic_pointer_cast<PhAnimationClipResource>(rs->getById(asset.id));
+  auto clip = std::dynamic_pointer_cast<PhAnimationClipResource>(
+      rs->findById(asset.id));
   if (!clip)
     return nullptr;
   auto container = std::dynamic_pointer_cast<PhSceneContainer3dResource>(

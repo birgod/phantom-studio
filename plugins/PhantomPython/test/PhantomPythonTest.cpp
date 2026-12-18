@@ -406,8 +406,8 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
 
     // Pins for the whole graph-node family, not one name: an async node is a
     // node, and its script declares its pins the same way.
-    PhTypeInfo *graphNode = PhTypeRegistry::getTypeByName("GraphNode");
-    PhTypeInfo *baseType = PhTypeRegistry::getTypeByName(base);
+    PhTypeInfo *graphNode = PhTypeRegistry::findType("GraphNode");
+    PhTypeInfo *baseType = PhTypeRegistry::findType(base);
     if (graphNode && baseType &&
         (baseType == graphNode ||
          PhTypeRegistry::isDerivedFrom(baseType, graphNode))) {
@@ -542,10 +542,10 @@ TEST_F(PhantomPythonTest, AnAnnotationTurnsLiteralsIntoAnEngineValue) {
 
   ASSERT_NE(described.findProperty("vec2"), nullptr);
   EXPECT_EQ(described.findProperty("vec2")->type,
-            PhTypeRegistry::getTypeByName("Vector2f"));
+            PhTypeRegistry::findType("Vector2f"));
   EXPECT_DOUBLE_EQ(valueOf("vec2", "y"), 2.0);
   EXPECT_EQ(described.findProperty("vec3")->type,
-            PhTypeRegistry::getTypeByName("Vector3f"));
+            PhTypeRegistry::findType("Vector3f"));
   EXPECT_DOUBLE_EQ(valueOf("vec3", "z"), 3.0);
   // The same thing said the other way.
   EXPECT_DOUBLE_EQ(valueOf("made", "x"), 4.0);
@@ -565,8 +565,8 @@ TEST_F(PhantomPythonTest, AnAnnotationTurnsLiteralsIntoAnEngineValue) {
   ASSERT_NE(instance, nullptr);
   const PhVariant live = instance->get("vec2");
   ASSERT_TRUE(live.isValid());
-  EXPECT_EQ(PhTypeRegistry::getType(&live.typeInfo()),
-            PhTypeRegistry::getTypeByName("Vector2f"))
+  EXPECT_EQ(PhTypeRegistry::findType(&live.typeInfo()),
+            PhTypeRegistry::findType("Vector2f"))
       << "the script was left holding the literal";
 
   PhScriptType::undefine("Valued");
@@ -676,20 +676,20 @@ TEST_F(PhantomPythonTest, AnEnumNameCanOnlyMeanOneThing) {
   ASSERT_TRUE(scriptingServer->loadModule("python", second).success);
 
   // The first declaration keeps the name.
-  PhEnumInfo *declared = PhTypeRegistry::getEnumInfoByName("Weather");
+  PhEnumInfo *declared = PhTypeRegistry::findEnumInfo("Weather");
   ASSERT_NE(declared, nullptr);
   EXPECT_EQ(declared->toString(1), "RAIN");
 
-  PhTypeInfo *forecast = PhTypeRegistry::getTypeByName("Forecast");
+  PhTypeInfo *forecast = PhTypeRegistry::findType("Forecast");
   ASSERT_NE(forecast, nullptr);
-  ASSERT_NE(forecast->getProperty("today"), nullptr);
-  EXPECT_TRUE(forecast->getProperty("today")->hasMetadata("enum"));
+  ASSERT_NE(forecast->findProperty("today"), nullptr);
+  EXPECT_TRUE(forecast->findProperty("today")->hasMetadata("enum"));
 
   // ...and the second one's member is a plain number rather than a dropdown
   // showing somebody else's names.
-  PhTypeInfo *almanac = PhTypeRegistry::getTypeByName("Almanac");
+  PhTypeInfo *almanac = PhTypeRegistry::findType("Almanac");
   ASSERT_NE(almanac, nullptr);
-  const PhPropertyInfo *clashing = almanac->getProperty("today");
+  const PhPropertyInfo *clashing = almanac->findProperty("today");
   ASSERT_NE(clashing, nullptr);
   EXPECT_FALSE(clashing->hasMetadata("enum"));
 
@@ -722,25 +722,25 @@ TEST_F(PhantomPythonTest, ANoneAnnotatedWithAnEngineTypeIsAReference) {
   ASSERT_TRUE(loaded.success) << loaded.diagnostic;
   ASSERT_EQ(loaded.classes.size(), 1u);
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Referring");
+  PhTypeInfo *type = PhTypeRegistry::findType("Referring");
   ASSERT_NE(type, nullptr);
 
   // An object reference is kept as an id, and says so; that is what gives the
   // row a scene-object picker.
-  const PhPropertyInfo *object = type->getProperty("obj");
+  const PhPropertyInfo *object = type->findProperty("obj");
   ASSERT_NE(object, nullptr) << "the reference was not described";
   EXPECT_EQ(object->getMetadata("ref").toString(), "object");
   EXPECT_EQ(object->type(), PhTypeRegistry::getType<std::string>());
 
   // A resource is a reference the engine already has a form for: the resource
   // itself, picked from the assets.
-  const PhPropertyInfo *resource = type->getProperty("resource");
+  const PhPropertyInfo *resource = type->findProperty("resource");
   ASSERT_NE(resource, nullptr);
   EXPECT_EQ(resource->getMetadata("refType").toString(), "Resource");
   EXPECT_FALSE(resource->hasMetadata("ref"));
 
   // ...and a None that names no type is ordinary script state.
-  EXPECT_EQ(type->getProperty("nothing"), nullptr);
+  EXPECT_EQ(type->findProperty("nothing"), nullptr);
 
   PhScriptType::undefine("Referring");
   scriptingServer->unloadModule("python", "reference_probe");
@@ -771,10 +771,10 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
       scriptingServer->loadModule("python", source);
   ASSERT_TRUE(loaded.success) << loaded.diagnostic;
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Held");
+  PhTypeInfo *type = PhTypeRegistry::findType("Held");
   ASSERT_NE(type, nullptr);
 
-  const PhPropertyInfo *marks = type->getProperty("marks");
+  const PhPropertyInfo *marks = type->findProperty("marks");
   ASSERT_NE(marks, nullptr) << "the list was not described";
   EXPECT_TRUE(marks->type()->isContainer());
   EXPECT_EQ(marks->getMetadata("elementType").toString(), "double");
@@ -787,7 +787,7 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
   const auto points = described->defaultValue.getAs<std::vector<PhVariant>>();
   ASSERT_NE(points, nullptr);
   ASSERT_EQ(points->size(), 1u);
-  PhTypeInfo *vector = PhTypeRegistry::getTypeByName("Vector2f");
+  PhTypeInfo *vector = PhTypeRegistry::findType("Vector2f");
   ASSERT_NE(vector, nullptr);
   void *first = points->front().objectRef().get();
   ASSERT_NE(first, nullptr);
@@ -808,7 +808,7 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
   // A list of references is one, which is what gives the rows a picker. Its
   // elements are ids: a row with nothing picked yet is an empty one, not a
   // null of some other shape the picker could not fill in.
-  EXPECT_EQ(type->getProperty("targets")->getMetadata("refElement").toString(),
+  EXPECT_EQ(type->findProperty("targets")->getMetadata("refElement").toString(),
             "Object");
   const auto references = loaded.classes.front()
                               .findProperty("targets")
@@ -827,13 +827,13 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
   EXPECT_TRUE(keyed->at("a").isString());
 
   // A dictionary says what it maps as well as what it holds.
-  const PhPropertyInfo *scores = type->getProperty("scores");
+  const PhPropertyInfo *scores = type->findProperty("scores");
   ASSERT_NE(scores, nullptr);
   EXPECT_EQ(scores->getMetadata("elementType").toString(), "double");
   EXPECT_EQ(scores->getMetadata("keyType").toString(), "string");
 
   // ...and numbers nothing names stay ordinary script state.
-  EXPECT_EQ(type->getProperty("loose"), nullptr);
+  EXPECT_EQ(type->findProperty("loose"), nullptr);
 
   PhScriptType::undefine("Held");
   scriptingServer->unloadModule("python", "container_probe");
@@ -862,7 +862,7 @@ TEST_F(PhantomPythonTest, DeclaredContainersReachEveryComponentSeparately) {
                   "    places: dict[str, PhObject | None] = {'a': None}\n");
   ASSERT_FALSE(scriptingServer->classesOfScript(script).empty());
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Declared");
+  PhTypeInfo *type = PhTypeRegistry::findType("Declared");
   ASSERT_NE(type, nullptr);
 
   PhVariant first = type->create();
@@ -939,9 +939,9 @@ TEST_F(PhantomPythonTest, ExportedMembersCarryEditorHints) {
 
   // And the hints reach the reflected property, which is what the panel reads.
   PhScriptType::define(loaded.classes.front());
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Hinted");
+  PhTypeInfo *type = PhTypeRegistry::findType("Hinted");
   ASSERT_NE(type, nullptr);
-  const PhPropertyInfo *reflected = type->getProperty("speed");
+  const PhPropertyInfo *reflected = type->findProperty("speed");
   ASSERT_NE(reflected, nullptr);
   EXPECT_DOUBLE_EQ(reflected->getMetadata("max").toDouble(), 180.0);
   EXPECT_EQ(reflected->getMetadata("widget").toString(), "slider");
@@ -955,21 +955,21 @@ TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
   auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>();
   ASSERT_NE(settings, nullptr);
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PythonEditorSettings");
+  PhTypeInfo *type = PhTypeRegistry::findType("PythonEditorSettings");
   ASSERT_NE(type, nullptr) << "the plugin's settings type is not registered";
-  EXPECT_NE(settings->getSection(type), nullptr)
+  EXPECT_NE(settings->findSection(type), nullptr)
       << "the section was never discovered after the plugin loaded";
 
   EXPECT_EQ(PhSettingsServer::domainOf(type), PhSettingsDomain::Editor);
   EXPECT_EQ(PhSettingsServer::scopeOf(type), PhSettingsScope::User);
 
-  const PhPropertyInfo *command = type->getProperty("languageServer");
+  const PhPropertyInfo *command = type->findProperty("languageServer");
   ASSERT_NE(command, nullptr);
   EXPECT_EQ(command->metaString(PhMeta::ScriptLanguageServer), "python");
 
   // The engine's own scripting settings keep only what holds for every
   // language: a server named there could never be contributed by a plugin.
-  PhTypeInfo *shared = PhTypeRegistry::getTypeByName("ScriptEditorSettings");
+  PhTypeInfo *shared = PhTypeRegistry::findType("ScriptEditorSettings");
   if (shared)
     for (size_t i = 0; i < shared->propertyCount(); ++i)
       EXPECT_TRUE(shared->getPropertyAt(i)
@@ -981,11 +981,11 @@ TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
 
 // Which Python runs is this machine's to say, and the runtime obeys it too.
 TEST_F(PhantomPythonTest, WhichPythonRunsIsAUserSettingTheRuntimeObeys) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("PythonSettings");
+  PhTypeInfo *type = PhTypeRegistry::findType("PythonSettings");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(PhSettingsServer::domainOf(type), PhSettingsDomain::Runtime);
   EXPECT_EQ(PhSettingsServer::scopeOf(type), PhSettingsScope::User);
-  EXPECT_NE(type->getProperty("installation"), nullptr);
+  EXPECT_NE(type->findProperty("installation"), nullptr);
 }
 
 // Left unset, scripts run in the Python the plugin carries -- not one that
@@ -1066,7 +1066,7 @@ with zipfile.ZipFile(wheel, "w") as z:
   // Listed with the file as its source: nothing asks an index.
   auto &settings = PhEngine::instance().getSubsystem<PhSettingsServer>();
   ASSERT_TRUE(settings.setValue(
-      PhTypeRegistry::getTypeByName("PythonPackageSettings"), "packages",
+      PhTypeRegistry::findType("PythonPackageSettings"), "packages",
       PhVariant(std::make_shared<std::vector<PhScriptPackage>>(
           std::vector<PhScriptPackage>{
               {.name = "phprobe", .source = wheel.filename().string()}}))));
@@ -1209,7 +1209,7 @@ with zipfile.ZipFile(wheel, "w") as z:
     while (packages.busy() && std::chrono::steady_clock::now() < deadline)
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
   };
-  PhTypeInfo *section = PhTypeRegistry::getTypeByName("PythonPackageSettings");
+  PhTypeInfo *section = PhTypeRegistry::findType("PythonPackageSettings");
   // In PyPI's place: nothing asks the internet.
   ASSERT_TRUE(settings.setValue(
       section, "indexes",
@@ -1766,7 +1766,7 @@ session = server.create_session("python-return-wrapper-test")
 assert session.__class__.__name__ == "PhConsoleSession"
 session.language = "python"
 session.prompt = "wrapped> "
-same_session = server.get_session("python-return-wrapper-test")
+same_session = server.find_session("python-return-wrapper-test")
 assert same_session.__class__.__name__ == "PhConsoleSession"
 assert same_session.language == "python"
 assert same_session.prompt == "wrapped> "
@@ -1789,7 +1789,7 @@ entry = session.submit(code="print('keyword args ok')")
 assert entry.success
 assert "keyword args ok" in entry.output
 
-same = server.get_session(id="python-keyword-args-test")
+same = server.find_session(id="python-keyword-args-test")
 assert same.language == "python"
 
 try:
@@ -1922,7 +1922,7 @@ assert resource_server is not None
 assert resource_server.type_name == "ResourceServer"
 assert resource_server.is_created("python-subsystem-script-resource")
 
-resource = resource_server.get_by_id("python-subsystem-script-resource")
+resource = resource_server.find_by_id("python-subsystem-script-resource")
 assert resource is not None
 assert resource.type_name == "ScriptResource"
 assert resource.is_a("ScriptResource")
@@ -1970,7 +1970,7 @@ TEST_F(PhantomPythonTest, AssetServerSnapshotsArePythonAccessible) {
   ASSERT_TRUE(assetServer->createAsset("ScriptResource",
                                        PhFilePath::toUtf8(assetPath)));
   const PhAsset *created =
-      assetServer->getByPath(PhFilePath::toUtf8(assetPath));
+      assetServer->findByPath(PhFilePath::toUtf8(assetPath));
   ASSERT_NE(created, nullptr);
 
   PhScriptContext context;
@@ -2038,7 +2038,7 @@ TEST_F(PhantomPythonTest,
   ASSERT_TRUE(assetServer->createAsset("ScriptResource",
                                        PhFilePath::toUtf8(assetPath)));
   const PhAsset *created =
-      assetServer->getByPath(PhFilePath::toUtf8(assetPath));
+      assetServer->findByPath(PhFilePath::toUtf8(assetPath));
   ASSERT_NE(created, nullptr);
 
   PhScriptContext context;
@@ -2054,7 +2054,7 @@ asset_server = engine.get_subsystem("AssetServer")
 resource_server = engine.get_subsystem("ResourceServer")
 
 assert asset_server.open_asset(assetPath)
-resource = resource_server.get_by_id(assetId)
+resource = resource_server.find_by_id(assetId)
 assert resource is not None
 assert resource.type_name == "ScriptResource"
 resource.text = "print('persisted from python asset server')"
@@ -2069,7 +2069,7 @@ resource_server.destroy(assetId)
 assert not resource_server.is_created(assetId)
 
 assert asset_server.open_asset_by_id(assetId)
-reloaded = resource_server.get_by_id(assetId)
+reloaded = resource_server.find_by_id(assetId)
 assert reloaded is not None
 assert reloaded.type_name == "ScriptResource"
 assert reloaded.text == "print('persisted from python asset server')"
@@ -2616,7 +2616,7 @@ assert created is not None
 assert created.type_name == "TextResource"
 created.text = "from resource server"
 assert created.line_count == 1
-assert resource_server.get_by_id("python-reflected-text-resource").text == "from resource server"
+assert resource_server.find_by_id("python-reflected-text-resource").text == "from resource server"
 assert resource_server.create("__MissingResourceType", "missing") is None
 resource_server.destroy("python-reflected-text-resource")
 
@@ -3260,7 +3260,7 @@ class Suffix(PhGraphNode):
   ASSERT_EQ(loaded.classes.size(), 1u) << loaded.diagnostic;
   EXPECT_EQ(loaded.classes.front().baseTypeName, "GraphNode");
   ASSERT_EQ(loaded.classes.front().ports.size(), 2u);
-  ASSERT_NE(PhTypeRegistry::getTypeByName("Suffix"), nullptr);
+  ASSERT_NE(PhTypeRegistry::findType("Suffix"), nullptr);
 
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
@@ -3474,7 +3474,7 @@ class Calendar(PhLayerComponent):
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
 
-  PhEnumInfo *declared = PhTypeRegistry::getEnumInfoByName("Season");
+  PhEnumInfo *declared = PhTypeRegistry::findEnumInfo("Season");
   ASSERT_NE(declared, nullptr)
       << "the script's enum did not reach the registry";
   EXPECT_EQ(declared->values().size(), 4u);
@@ -3483,7 +3483,7 @@ class Calendar(PhLayerComponent):
 
   // Which enum the member holds, said the way a native property says it. This
   // is the whole point: it is what the panel reads to build the dropdown.
-  const PhPropertyInfo *property = component.typeInfo()->getProperty("season");
+  const PhPropertyInfo *property = component.typeInfo()->findProperty("season");
   ASSERT_NE(property, nullptr);
   EXPECT_EQ(property->getMetadata("enum").toString(), "Season");
   EXPECT_EQ(component.getProperty("season").toInt64(), 3);
@@ -3904,9 +3904,9 @@ class Reloadable(PhLayerComponent):
   }
   ASSERT_EQ(reloaded, 1u);
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Reloadable");
+  PhTypeInfo *type = PhTypeRegistry::findType("Reloadable");
   ASSERT_NE(type, nullptr);
-  EXPECT_NE(type->getProperty("radius"), nullptr);
+  EXPECT_NE(type->findProperty("radius"), nullptr);
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 12.0);
 
   PhScriptType::undefine("Reloadable");
@@ -4018,7 +4018,7 @@ TEST_F(PhantomPythonTest, AScriptReachesASceneRunningOnItsOwnThread) {
   const std::string path = "scenes/agent-script.scene";
   ASSERT_TRUE(scenes->registerScene(path, scene));
   const std::string sceneId = scenes->getSceneId(path);
-  auto runtime = scenes->getRuntimeForSceneId(sceneId);
+  auto runtime = scenes->findRuntimeForSceneId(sceneId);
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
@@ -4034,7 +4034,7 @@ TEST_F(PhantomPythonTest, AScriptReachesASceneRunningOnItsOwnThread) {
 
   const auto made = run("from PhantomEngine import PhEngine\n"
                         "scene = PhEngine().get_subsystem('SceneServer')"
-                        ".get_scene('" +
+                        ".find_scene('" +
                         sceneId +
                         "')\n"
                         "node = scene.create_node('FromScript')\n"
@@ -4100,7 +4100,7 @@ TEST_F(PhantomPythonTest, AnAttributeIsReadAndWrittenOnItsScenesThread) {
   const std::string path = "scenes/attribute-thread.scene";
   ASSERT_TRUE(scenes->registerScene(path, scene));
   const std::string sceneId = scenes->getSceneId(path);
-  auto runtime = scenes->getRuntimeForSceneId(sceneId);
+  auto runtime = scenes->findRuntimeForSceneId(sceneId);
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
@@ -4124,7 +4124,7 @@ TEST_F(PhantomPythonTest, AnAttributeIsReadAndWrittenOnItsScenesThread) {
   ASSERT_TRUE(scriptingServer
                   ->runString("from PhantomEngine import PhEngine\n"
                               "probe = PhEngine().get_subsystem('SceneServer')"
-                              ".get_scene('" +
+                              ".find_scene('" +
                                   sceneId + "').find_object_by_id('" +
                                   componentId + "')\n",
                               "python")
@@ -4154,7 +4154,7 @@ TEST_F(PhantomPythonTest, AScriptsWriteToAResourceReachesItsUsers) {
   const PhScriptResult result = scriptingServer->runString(
       "import PhantomEngine\n"
       "text = PhantomEngine.PhEngine().get_subsystem('ResourceServer')"
-      ".get_by_id('script-written-text')\n"
+      ".find_by_id('script-written-text')\n"
       "text.text = 'from a script'\n",
       "python");
   ASSERT_TRUE(result.success) << result.error << result.diagnostic;

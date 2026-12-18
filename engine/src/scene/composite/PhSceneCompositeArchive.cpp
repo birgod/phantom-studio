@@ -78,7 +78,7 @@ PhSceneCompositeArchive::instantiateComponent(const PhArchive &component) {
   PhArchiveRefResolver refs = makeResolver(nullptr);
   PhVariant created = PhReflectionArchive::create(fresh, &refs);
   auto object = created.objectRef();
-  PhTypeInfo *type = PhTypeRegistry::getType(&created.typeInfo());
+  PhTypeInfo *type = PhTypeRegistry::findType(&created.typeInfo());
   void *base =
       object && type
           ? PhTypeChain::upcast(

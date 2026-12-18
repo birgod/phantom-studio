@@ -16,10 +16,10 @@ public:
   PhImageResizeNode();
   ~PhImageResizeNode() override;
 
-  int width() const;
-  void setWidth(int width);
-  int height() const;
-  void setHeight(int height);
+  int imageWidth() const;
+  void setImageWidth(int imageWidth);
+  int imageHeight() const;
+  void setImageHeight(int imageHeight);
   PhImageOps::ResizeFilter filter() const;
   void setFilter(PhImageOps::ResizeFilter filter);
 

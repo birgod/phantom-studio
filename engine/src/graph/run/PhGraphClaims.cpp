@@ -27,7 +27,7 @@ void PhGraphClaims::readAssets() {
   std::set<std::string> ambiguous;
   if (const auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
     for (const auto &path : assets->assetPaths())
-      if (const PhAsset *asset = assets->getByPath(path)) {
+      if (const PhAsset *asset = assets->findByPath(path)) {
         const std::string name = std::filesystem::path(path).stem().string();
         const std::pair entry{asset->id, name};
         known[asset->id] = known[path] = known[PhFilePath::shorten(path)] =

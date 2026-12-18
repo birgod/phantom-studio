@@ -49,7 +49,7 @@ std::string normalizeExtension(std::string extension) {
 void refreshScriptAssetExtensions(
     const std::unordered_map<std::string, std::weak_ptr<PhScriptingLanguage>>
         &backends) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("ScriptResource");
+  PhTypeInfo *type = PhTypeRegistry::findType("ScriptResource");
   if (!type)
     return;
 
@@ -106,7 +106,7 @@ void refreshScriptAssetExtensions(
   }
 
   type->addMetadata(PhMeta::Extensions, joined);
-  if (PhPropertyInfo *property = type->getProperty("sourcePath"))
+  if (PhPropertyInfo *property = type->findProperty("sourcePath"))
     property->addMetadata(PhMeta::PathFilter, "Scripts (" + filter + ")");
   // Both the descriptors and the extension lookup cached the old list.
   PhAssetTypes::invalidate();
@@ -322,7 +322,7 @@ PhScriptingServer::resolveScriptModule(const std::string &languageName,
   std::ranges::replace(relative, '.', '/');
 
   for (const auto &assetPath : assets->assetPathsOfType("ScriptResource")) {
-    const PhAsset *asset = assets->getByPath(assetPath);
+    const PhAsset *asset = assets->findByPath(assetPath);
     if (!asset)
       continue;
 
@@ -604,7 +604,7 @@ std::vector<PhScriptClass> PhScriptingServer::classesOfScript(
 
 size_t PhScriptingServer::discoverProjectScripts() {
   auto *assets = &PhEngine::instance().getSubsystem<PhAssetServer>();
-  PhTypeInfo *scriptType = PhTypeRegistry::getTypeByName("ScriptResource");
+  PhTypeInfo *scriptType = PhTypeRegistry::findType("ScriptResource");
   if (!scriptType)
     return 0;
 
@@ -612,7 +612,7 @@ size_t PhScriptingServer::discoverProjectScripts() {
   for (const PhAsset *asset : assets->allAssets()) {
     if (!asset || !asset->isValid())
       continue;
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(asset->typeName);
+    PhTypeInfo *type = PhTypeRegistry::findType(asset->typeName);
     if (!type || (type != scriptType &&
                   !PhTypeRegistry::isDerivedFrom(type, scriptType)))
       continue;
@@ -788,7 +788,7 @@ size_t PhScriptingServer::renameScriptReferences(
   auto *assets = &PhEngine::instance().getSubsystem<PhAssetServer>();
   size_t changed = 0;
   for (const auto &assetPath : assets->assetPathsOfType("ScriptResource")) {
-    const PhAsset *asset = assets->getByPath(assetPath);
+    const PhAsset *asset = assets->findByPath(assetPath);
     if (!asset || asset->id == exceptAssetId)
       continue;
     auto other = std::dynamic_pointer_cast<PhScriptResource>(
@@ -976,7 +976,7 @@ std::vector<std::string> PhScriptingServer::reloadQueuedModules(bool wait) {
     std::shared_ptr<PhScriptResource> script;
     if (moduleId.starts_with("asset:")) {
       script = std::dynamic_pointer_cast<PhScriptResource>(
-          PhEngine::instance().getSubsystem<PhResourceServer>().getById(
+          PhEngine::instance().getSubsystem<PhResourceServer>().findById(
               moduleId.substr(6)));
       if (script)
         script->reload();
@@ -1116,7 +1116,7 @@ PhScriptingServer::resolveClass(const PhScriptSource &source) {
   }
 
   result.className = className;
-  result.type = PhTypeRegistry::getTypeByName(className);
+  result.type = PhTypeRegistry::findType(className);
   if (!result.type)
     result.diagnostic = "Script class is not a registered type: " + className;
   return result;
@@ -1248,7 +1248,7 @@ PH_REGISTRATION {
       .params({"code", "languageName"})
       .meta(PhMeta::Description,
             "Run code. It reaches anything reflected, e.g. "
-            "PhEngine().get_subsystem(\"SceneServer\").get_scene(id); calls "
+            "PhEngine().get_subsystem(\"SceneServer\").find_scene(id); calls "
             "on a scene and its objects run on that scene's own thread. The "
             "last expression, or a variable named result, comes back as "
             "value, and print() as output. Edits made this way are not undo "

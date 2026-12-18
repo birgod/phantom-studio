@@ -114,7 +114,7 @@ protected:
     // itself as a clean run. The plugin's settings type exists only if the
     // plugin loaded, so it tells the two apart.
     const bool pluginLoaded =
-        PhTypeRegistry::getTypeByName("CSharpEditorSettings") != nullptr;
+        PhTypeRegistry::findType("CSharpEditorSettings") != nullptr;
     if (!scripting || !scripting->hasLanguage("csharp")) {
       ASSERT_FALSE(pluginLoaded)
           << "the DotNet plugin loaded but registered no language -- the "
@@ -150,10 +150,10 @@ TEST_F(PhantomDotNetTest, ClaimsTheCSharpExtension) {
 
   // Registering the language has to reach the asset type too, or a C# script
   // could never be made from the asset browser.
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("ScriptResource");
+  PhTypeInfo *type = PhTypeRegistry::findType("ScriptResource");
   ASSERT_NE(type, nullptr);
   EXPECT_NE(type->metaString(PhMeta::Extensions).find("cs"), std::string::npos);
-  const PhPropertyInfo *sourcePath = type->getProperty("sourcePath");
+  const PhPropertyInfo *sourcePath = type->findProperty("sourcePath");
   ASSERT_NE(sourcePath, nullptr);
   EXPECT_NE(sourcePath->metaString(PhMeta::PathFilter).find("*.cs"),
             std::string::npos);
@@ -250,8 +250,8 @@ TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryScriptableBase) {
 
     // Pins for the whole graph-node family, not one name: an async node is a
     // node, and its script declares its pins the same way.
-    PhTypeInfo *graphNode = PhTypeRegistry::getTypeByName("GraphNode");
-    PhTypeInfo *baseType = PhTypeRegistry::getTypeByName(base);
+    PhTypeInfo *graphNode = PhTypeRegistry::findType("GraphNode");
+    PhTypeInfo *baseType = PhTypeRegistry::findType(base);
     if (graphNode && baseType &&
         (baseType == graphNode ||
          PhTypeRegistry::isDerivedFrom(baseType, graphNode))) {
@@ -599,18 +599,18 @@ TEST_F(PhantomDotNetTest, RegistersACSharpClassAsAReflectedType) {
   const PhScriptModuleResult result = scripting->loadModule("csharp", source);
   ASSERT_TRUE(result.success) << result.diagnostic;
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
+  PhTypeInfo *type = PhTypeRegistry::findType("Spinner");
   ASSERT_NE(type, nullptr) << "the class never became a reflected type";
 
   // The base the script named, which is also what an object of the class is:
   // there is no separate class for a component that carries a script.
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Component3d");
+  PhTypeInfo *base = PhTypeRegistry::findType("Component3d");
   ASSERT_NE(base, nullptr);
   EXPECT_TRUE(PhTypeRegistry::isDerivedFrom(type, base));
 
   // The exported members are what the property panel and serialization see.
-  EXPECT_NE(type->getProperty("Speed"), nullptr);
-  EXPECT_NE(type->getProperty("Label"), nullptr);
+  EXPECT_NE(type->findProperty("Speed"), nullptr);
+  EXPECT_NE(type->findProperty("Label"), nullptr);
 }
 
 // What the assembly was built from, recorded beside it. The next launch reads
@@ -704,7 +704,7 @@ TEST_F(PhantomDotNetTest, DescribesAScriptAssetUnderTheServersModuleId) {
   EXPECT_EQ(classes.front().moduleId, "asset:" + script->id());
 
   // And that class is a type the editor can put on a node.
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Rotator");
+  PhTypeInfo *type = PhTypeRegistry::findType("Rotator");
   ASSERT_NE(type, nullptr);
   EXPECT_GT(type->constructorCount(), 0u);
 
@@ -770,7 +770,7 @@ public class Suffix : PhGraphNode
   EXPECT_EQ(cls.properties.front().name, "Tail");
 
   // Built from the type name, the way the graph's create-node does it.
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Suffix");
+  PhTypeInfo *type = PhTypeRegistry::findType("Suffix");
   ASSERT_NE(type, nullptr);
   PhCreateResult made = type->tryCreate();
   ASSERT_TRUE(made.success) << made.diagnostic;
@@ -1108,9 +1108,9 @@ TEST_F(PhantomDotNetTest, ContributesItsOwnLanguageServerSetting) {
   auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>();
   ASSERT_NE(settings, nullptr);
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("CSharpEditorSettings");
+  PhTypeInfo *type = PhTypeRegistry::findType("CSharpEditorSettings");
   ASSERT_NE(type, nullptr) << "the plugin's settings type is not registered";
-  EXPECT_NE(settings->getSection(type), nullptr)
+  EXPECT_NE(settings->findSection(type), nullptr)
       << "the section was never discovered after the plugin loaded";
 
   // Personal and GUI-only: a headless build never opens a language server, and
@@ -1118,7 +1118,7 @@ TEST_F(PhantomDotNetTest, ContributesItsOwnLanguageServerSetting) {
   EXPECT_EQ(PhSettingsServer::domainOf(type), PhSettingsDomain::Editor);
   EXPECT_EQ(PhSettingsServer::scopeOf(type), PhSettingsScope::User);
 
-  const PhPropertyInfo *command = type->getProperty("languageServer");
+  const PhPropertyInfo *command = type->findProperty("languageServer");
   ASSERT_NE(command, nullptr);
   EXPECT_EQ(command->metaString(PhMeta::ScriptLanguageServer), "csharp");
 }
@@ -1205,7 +1205,7 @@ TEST_F(PhantomDotNetTest, GeneratesATypedClassForEveryReflectedType) {
 
   // A plugin's types are in it too: the API is generated per project, after the
   // plugins are loaded, which is the whole reason it is not shipped prebuilt.
-  if (PhTypeRegistry::getTypeByName("MujocoPhysicsProvider"))
+  if (PhTypeRegistry::findType("MujocoPhysicsProvider"))
     EXPECT_FALSE(PhScriptStubGenerator::generateCSharpModule("Mujoco").empty());
 }
 
@@ -1403,7 +1403,7 @@ public class Placed : PhComponent3d
   // ...and what the class says it starts as, which JSON could not have
   // carried: it is a handle to something the engine owns.
   ASSERT_TRUE(offset->defaultValue.isValid());
-  PhTypeInfo *vector = PhTypeRegistry::getTypeByName("Vector2f");
+  PhTypeInfo *vector = PhTypeRegistry::findType("Vector2f");
   ASSERT_NE(vector, nullptr);
   void *value = offset->defaultValue.objectRef().get();
   ASSERT_NE(value, nullptr);
@@ -1453,7 +1453,7 @@ public class Running : PhComponent3d
   auto held = read.objectRef();
   ASSERT_NE(held, nullptr) << "the value came back as a reference";
 
-  PhTypeInfo *vector = PhTypeRegistry::getTypeByName("Vector2f");
+  PhTypeInfo *vector = PhTypeRegistry::findType("Vector2f");
   ASSERT_NE(vector, nullptr);
   EXPECT_FLOAT_EQ(
       static_cast<float>(vector->getPropertyValue(held.get(), "x").toDouble()),
@@ -1509,7 +1509,7 @@ public class Living : PhComponent3d
   ASSERT_TRUE(result.success) << result.diagnostic;
 
   EXPECT_FALSE(fs::exists(staged)) << "the leftover was still compiled";
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("Ghost"), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findType("Ghost"), nullptr);
 
   fs::remove(file);
   domain->unloadModule("scripts/Living");
@@ -1665,7 +1665,7 @@ public class Calendar : PhComponent3d
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
-  PhEnumInfo *declared = PhTypeRegistry::getEnumInfoByName("Season");
+  PhEnumInfo *declared = PhTypeRegistry::findEnumInfo("Season");
   ASSERT_NE(declared, nullptr)
       << "the script's enum did not reach the registry";
   EXPECT_EQ(declared->values().size(), 4u);
@@ -1675,7 +1675,7 @@ public class Calendar : PhComponent3d
   // Which enum the member holds, said the way a native property says it. This
   // is what the panel reads to build the dropdown.
   const PhPropertyInfo *property =
-      component->typeInfo()->getProperty("Current");
+      component->typeInfo()->findProperty("Current");
   ASSERT_NE(property, nullptr);
   EXPECT_EQ(property->getMetadata("enum").toString(), "Season");
   EXPECT_EQ(component->getProperty("Current").toInt64(), 3);
@@ -1717,7 +1717,7 @@ public class Watcher : PhComponent3d
 
   PhTypeInfo *type = component->typeInfo();
   ASSERT_NE(type, nullptr);
-  const PhPropertyInfo *property = type->getProperty("Target");
+  const PhPropertyInfo *property = type->findProperty("Target");
   ASSERT_NE(property, nullptr) << "the exported object was not described";
   EXPECT_EQ(property->getMetadata("ref").toString(), "object");
 
@@ -1810,7 +1810,7 @@ public class Keeper : PhComponent3d
 
   PhTypeInfo *type = component->typeInfo();
   ASSERT_NE(type, nullptr);
-  const PhPropertyInfo *property = type->getProperty("Clip");
+  const PhPropertyInfo *property = type->findProperty("Clip");
   ASSERT_NE(property, nullptr) << "the exported resource was not described";
   EXPECT_EQ(property->getMetadata("refType").toString(), "Resource");
   EXPECT_FALSE(property->hasMetadata("ref"));
@@ -1950,15 +1950,16 @@ public class Listed : PhComponent3d
   ASSERT_NE(type, nullptr);
 
   // Described as a list of something, not as an untyped handle.
-  const PhPropertyInfo *sizes = type->getProperty("_sizes");
+  const PhPropertyInfo *sizes = type->findProperty("_sizes");
   ASSERT_NE(sizes, nullptr) << "the exported array was not described";
   ASSERT_NE(sizes->type(), nullptr);
   EXPECT_TRUE(sizes->type()->isContainer());
   EXPECT_EQ(sizes->getMetadata("elementType").toString(), "double");
-  EXPECT_EQ(type->getProperty("_names")->getMetadata("elementType").toString(),
+  EXPECT_EQ(type->findProperty("_names")->getMetadata("elementType").toString(),
             "string");
-  EXPECT_EQ(type->getProperty("_points")->getMetadata("elementType").toString(),
-            "Vector2f");
+  EXPECT_EQ(
+      type->findProperty("_points")->getMetadata("elementType").toString(),
+      "Vector2f");
 
   // Coming out: the declared value, element by element.
   const PhVariant read = component->getProperty("_sizes");
@@ -1973,7 +1974,7 @@ public class Listed : PhComponent3d
       component->getProperty("_points").getAs<std::vector<PhVariant>>();
   ASSERT_NE(points, nullptr);
   ASSERT_EQ(points->size(), 2u);
-  PhTypeInfo *vector = PhTypeRegistry::getTypeByName("Vector2f");
+  PhTypeInfo *vector = PhTypeRegistry::findType("Vector2f");
   ASSERT_NE(vector, nullptr);
   void *second = points->at(1).objectRef().get();
   ASSERT_NE(second, nullptr);
@@ -2031,7 +2032,7 @@ public class Gathered : PhComponent3d
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
-  const PhPropertyInfo *property = component->typeInfo()->getProperty("_objs");
+  const PhPropertyInfo *property = component->typeInfo()->findProperty("_objs");
   ASSERT_NE(property, nullptr);
   // A list of references, which is what the panel draws pickers and a + button
   // from. Without it the row was read-only and could not grow.
@@ -2090,7 +2091,7 @@ public class Mapped : PhComponent3d
 
   PhTypeInfo *type = component->typeInfo();
   ASSERT_NE(type, nullptr);
-  const PhPropertyInfo *scores = type->getProperty("_scores");
+  const PhPropertyInfo *scores = type->findProperty("_scores");
   ASSERT_NE(scores, nullptr) << "the exported dictionary was not described";
   ASSERT_NE(scores->type(), nullptr);
   EXPECT_TRUE(scores->type()->isContainer());
@@ -2098,7 +2099,7 @@ public class Mapped : PhComponent3d
   EXPECT_EQ(scores->getMetadata("keyType").toString(), "string");
   // A dictionary of references is one: the values are ids, like every other
   // object reference.
-  EXPECT_EQ(type->getProperty("_dict")->getMetadata("refElement").toString(),
+  EXPECT_EQ(type->findProperty("_dict")->getMetadata("refElement").toString(),
             "Object");
 
   // Coming out: the declared entries.
@@ -2173,7 +2174,7 @@ TEST_F(PhantomDotNetTest, AProjectsNuGetPackageReachesItsScripts) {
       fs::remove(root / "nuget.config", error);
       auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>();
       settings->setValue(
-          PhTypeRegistry::getTypeByName("CSharpPackageSettings"), "packages",
+          PhTypeRegistry::findType("CSharpPackageSettings"), "packages",
           PhVariant(std::make_shared<std::vector<PhScriptPackage>>()));
       waitForPackages(
           PhEngine::instance().getSubsystem<PhScriptPackageServer>());
@@ -2204,7 +2205,7 @@ TEST_F(PhantomDotNetTest, AProjectsNuGetPackageReachesItsScripts) {
 
   auto &settings = PhEngine::instance().getSubsystem<PhSettingsServer>();
   ASSERT_TRUE(settings.setValue(
-      PhTypeRegistry::getTypeByName("CSharpPackageSettings"), "packages",
+      PhTypeRegistry::findType("CSharpPackageSettings"), "packages",
       PhVariant(std::make_shared<std::vector<PhScriptPackage>>(
           std::vector<PhScriptPackage>{{.name = "Phantom.Probe",
                                         .version = "1.0.0",
@@ -2259,7 +2260,7 @@ public class UsesProbe : PhComponent3d
 TEST_F(PhantomDotNetTest, PackagesComeFromAFeedThatTakesASecret) {
   auto &packages = PhEngine::instance().getSubsystem<PhScriptPackageServer>();
   auto &settings = PhEngine::instance().getSubsystem<PhSettingsServer>();
-  PhTypeInfo *section = PhTypeRegistry::getTypeByName("CSharpPackageSettings");
+  PhTypeInfo *section = PhTypeRegistry::findType("CSharpPackageSettings");
   const fs::path library = projectRoot / "company-source";
   const fs::path packed = projectRoot / "company-packed";
   setEnvironment("NUGET_PACKAGES", (projectRoot / "nuget-cache").string());

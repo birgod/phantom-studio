@@ -212,18 +212,18 @@ PhArchive extractMachine(std::shared_ptr<PhStateMachineNode> machine,
   for (auto *node : machine->container().nodes()) {
     if (const auto *inner = dynamic_cast<PhGraphInputNode *>(node);
         inner && inputLines.empty())
-      inputLines = inner->inputs();
+      inputLines = inner->parameters();
     if (const auto *inner = dynamic_cast<PhGraphOutputNode *>(node))
-      for (const auto &line : inner->outputs())
+      for (const auto &line : inner->results())
         if (std::ranges::find(outputLines, line) == outputLines.end())
           outputLines.push_back(line);
   }
   auto input = std::make_shared<PhGraphInputNode>();
-  input->setInputs(inputLines);
+  input->setParameters(inputLines);
   input->setPosition(
       {machine->position().x() - 320.0f, machine->position().y()});
   auto output = std::make_shared<PhGraphOutputNode>();
-  output->setOutputs(outputLines);
+  output->setResults(outputLines);
   output->setPosition(
       {machine->position().x() + 320.0f, machine->position().y()});
   auto *in = graph.addNode(input);
@@ -260,7 +260,7 @@ std::string phWhyNotCreateGraphAsset(const std::string &assetPath) {
   const auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     return "there are no assets here";
-  return assets->getByPath(assetPath)
+  return assets->findByPath(assetPath)
              ? "there is already an asset at " + assetPath
              : std::string();
 }
@@ -271,7 +271,7 @@ std::string phCreateGraphAsset(const std::string &assetPath,
   auto *assets = engine.findSubsystem<PhAssetServer>();
   if (!assets || !assets->createAsset("GraphResource", assetPath))
     return {};
-  const PhAsset *asset = assets->getByPath(assetPath);
+  const PhAsset *asset = assets->findByPath(assetPath);
   // The Graph writes its own file, and what was open on its empty one follows.
   const auto model =
       std::dynamic_pointer_cast<PhGraphResource>(assets->openAsset(assetPath));

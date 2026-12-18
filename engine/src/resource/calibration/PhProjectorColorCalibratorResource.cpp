@@ -758,7 +758,7 @@ PhProjectorColorCalibratorResource::writeLut(const PhColorLut &lut) {
       auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
       if (imported.succeeded && resources && !imported.mainAssetId.empty())
         if (const auto live = std::dynamic_pointer_cast<PhColorLutResource>(
-                resources->getById(imported.mainAssetId)))
+                resources->findById(imported.mainAssetId)))
           live->setLut(lut);
     }
   }

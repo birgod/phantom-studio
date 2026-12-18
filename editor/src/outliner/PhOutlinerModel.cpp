@@ -83,7 +83,7 @@ void applyObjectPropertyFallback(PhCommandServer *cs, PhObject *target,
   }
   if (auto *t = target->typeInfo()) {
     void *o = target;
-    if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
+    if (auto *p = t->resolveProperty(name, o, &o); p && !p->isReadOnly())
       p->setValue(o, value);
   }
 }
@@ -504,7 +504,7 @@ QModelIndex PhOutlinerModel::addNode(const QModelIndex &parentIndex,
   const std::string sceneId = targetSceneId(parentIndex);
   if (!_ss)
     return {};
-  auto sceneType = _ss->getSceneTypeForId(sceneId);
+  auto sceneType = _ss->findSceneTypeForId(sceneId);
   if (!sceneType)
     return {};
   if (*sceneType == PhScene::SceneType::SceneGraph)
@@ -523,7 +523,7 @@ QVariantList
 PhOutlinerModel::presetCatalog(const QModelIndex &parentIndex) const {
   QVariantList list;
   auto sceneType =
-      _ss ? _ss->getSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
+      _ss ? _ss->findSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
   if (!sceneType)
     return list;
 
@@ -548,7 +548,7 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
   const std::string sceneId = targetSceneId(parentIndex);
   if (!_ss)
     return {};
-  auto sceneType = _ss->getSceneTypeForId(sceneId);
+  auto sceneType = _ss->findSceneTypeForId(sceneId);
   if (!sceneType)
     return {};
   if (*sceneType == PhScene::SceneType::SceneGraph)
@@ -566,11 +566,11 @@ QModelIndex PhOutlinerModel::instantiatePreset(const QString &componentTypeName,
 QModelIndex PhOutlinerModel::addGraphNode(const QModelIndex &parentIndex,
                                           const QString &typeName) {
   const std::string sceneId = targetSceneId(parentIndex);
-  auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
+  auto sceneType = _ss ? _ss->findSceneTypeForId(sceneId) : std::nullopt;
   if (!sceneType || *sceneType != PhScene::SceneType::SceneGraph)
     return {};
   std::shared_ptr<PhGraphNode> node;
-  if (auto *ti = PhTypeRegistry::getTypeByName(typeName.toStdString())) {
+  if (auto *ti = PhTypeRegistry::findType(typeName.toStdString())) {
     PhVariant v = ti->create(std::vector<PhVariant>{});
     if (auto sp = v.objectRef())
       node = std::static_pointer_cast<PhGraphNode>(sp);
@@ -616,7 +616,7 @@ bool PhOutlinerModel::addScriptComponent(const std::string &sceneId,
   if (auto dir = latestObjectDirectoryForSceneId(sceneId))
     if (const auto *entry = dir->findObject(nodeId))
       slot.componentBase =
-          phNodeComponentBase(PhTypeRegistry::getTypeByName(entry->typeName));
+          phNodeComponentBase(PhTypeRegistry::findType(entry->typeName));
   // A dragged class row already names one ("class:Spinner").
   const std::string fragment = item.fragment.toStdString();
   if (fragment.starts_with("class:"))
@@ -739,7 +739,7 @@ QModelIndex PhOutlinerModel::dropItem(const QString &descriptor,
   // of the target, so the last is dropped first; a 2D one goes in last (in
   // front), so the first is.
   const auto sceneType =
-      _ss ? _ss->getSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
+      _ss ? _ss->findSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
   const bool atTop = sceneType == PhScene::SceneType::Scene3D;
   std::vector<QString> made;
   {
@@ -783,7 +783,7 @@ QModelIndex PhOutlinerModel::dropOne(const PhDragItem &item,
                                    ? targetItem->objectId.toStdString()
                                    : std::string{};
 
-  auto sceneType = _ss ? _ss->getSceneTypeForId(sceneId) : std::nullopt;
+  auto sceneType = _ss ? _ss->findSceneTypeForId(sceneId) : std::nullopt;
   if (!sceneType)
     return {};
   auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
@@ -912,7 +912,7 @@ bool PhOutlinerModel::canDropItem(const QString &descriptor,
   if (!itemFromIndex(parentIndex) || !canCreateChild(parentIndex))
     return false;
   const auto sceneType =
-      _ss ? _ss->getSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
+      _ss ? _ss->findSceneTypeForId(targetSceneId(parentIndex)) : std::nullopt;
   const auto target = sceneType ? PhDragItem::sceneTarget(*sceneType)
                                 : std::optional<PhDropTarget>();
   return target && PhDragItem::canDropAny(descriptor, *target);
@@ -1227,7 +1227,7 @@ bool PhOutlinerModel::isGraphSceneItem(const QModelIndex &index) const {
   auto *item = itemFromIndex(index);
   if (!item || item->kind != ItemKind::Scene || !_ss)
     return false;
-  auto sceneType = _ss->getSceneTypeForId(sceneIdForItem(item));
+  auto sceneType = _ss->findSceneTypeForId(sceneIdForItem(item));
   return sceneType && *sceneType == PhScene::SceneType::SceneGraph;
 }
 
@@ -1694,7 +1694,7 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
   };
 
   const auto sceneType =
-      _ss ? _ss->getSceneTypeForId(targetSceneId(index)) : std::nullopt;
+      _ss ? _ss->findSceneTypeForId(targetSceneId(index)) : std::nullopt;
   const auto presetKind = sceneType ? presetKindFor(*sceneType) : std::nullopt;
   if (canCreateChild(index) && !isGraphSceneItem(index) && presetKind &&
       *presetKind != PhSceneKind::Graph) {
@@ -1824,7 +1824,7 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     std::vector<WindowDevice> windows;
     auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
     const PhTypeInfo *windowType =
-        PhTypeRegistry::getTypeByName("WindowOutputResource");
+        PhTypeRegistry::findType("WindowOutputResource");
     if (auto dir = latestObjectDirectoryForSceneId(sceneId); dir) {
       for (const auto *comp :
            dir->childObjects(nodeId, PhSceneObjectKind::Component, true)) {
@@ -1833,9 +1833,9 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
         for (const auto &ref : comp->resourceReferences) {
           if (ref.propertyName != "target" || ref.resourceId.empty())
             continue;
-          const PhAsset *asset = assets.getById(ref.resourceId);
+          const PhAsset *asset = assets.findById(ref.resourceId);
           const PhTypeInfo *type =
-              asset ? PhTypeRegistry::getTypeByName(asset->typeName) : nullptr;
+              asset ? PhTypeRegistry::findType(asset->typeName) : nullptr;
           const bool listed = std::any_of(
               windows.begin(), windows.end(),
               [&](const WindowDevice &w) { return w.id == ref.resourceId; });
@@ -1971,7 +1971,7 @@ bool PhOutlinerModel::hasSceneId(const std::string &sceneId) const {
 
 std::shared_ptr<PhSceneRuntime>
 PhOutlinerModel::runtimeForSceneId(const std::string &sceneId) const {
-  return _ss ? _ss->getRuntimeForSceneId(sceneId) : nullptr;
+  return _ss ? _ss->findRuntimeForSceneId(sceneId) : nullptr;
 }
 
 bool PhOutlinerModel::runSceneTaskSync(const std::string &sceneId,
@@ -2025,7 +2025,7 @@ bool PhOutlinerModel::acceptsScene(const std::string &sceneId,
                                    const QString &name) const {
   if (!_ss)
     return false;
-  auto sceneType = _ss->getSceneTypeForId(sceneId);
+  auto sceneType = _ss->findSceneTypeForId(sceneId);
   if (!sceneType)
     return false;
   switch (_sceneFilter) {

@@ -2515,7 +2515,7 @@ TEST(PhantomPcapRecorderNode, ThePanelCanAskForTheInterfaces) {
   PhPcapRecorderNode node;
   auto *type = node.typeInfo();
   ASSERT_NE(type, nullptr);
-  auto *property = type->getProperty("interface");
+  auto *property = type->findProperty("interface");
   ASSERT_NE(property, nullptr);
   ASSERT_TRUE(property->hasMetadata("options_method"));
   const PhVariant method = property->getMetadata("options_method");
@@ -3361,7 +3361,7 @@ TEST(PhantomPcapNode, ArmingIsNeverSaved) {
 TEST(PhantomPcapNode, ThePanelCanAskForTheInterfacesToSendOn) {
   PhPcapPlayerNode node;
   auto *type = node.typeInfo();
-  auto *property = type->getProperty("interface");
+  auto *property = type->findProperty("interface");
   ASSERT_NE(property, nullptr);
   const PhVariant method = property->getMetadata("options_method");
   EXPECT_EQ(method.toString(), "deviceChoices");

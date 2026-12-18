@@ -223,7 +223,7 @@ struct TargetEntry {
 std::shared_ptr<PhSceneRuntime> runtimeFor(const std::string &sceneId) {
   return PhEngine::instance()
       .getSubsystem<PhSceneServer>()
-      .getRuntimeForSceneId(sceneId);
+      .findRuntimeForSceneId(sceneId);
 }
 
 // What this machine says about an output device: which screen or card fills
@@ -240,7 +240,7 @@ PhOutputBinding bindingFor(const std::string &resourceId) {
 // undoing the delete restores the output.
 std::shared_ptr<PhOutputResource> resourceFor(const std::string &resourceId) {
   return std::dynamic_pointer_cast<PhOutputResource>(
-      PhEngine::instance().getSubsystem<PhResourceServer>().getById(
+      PhEngine::instance().getSubsystem<PhResourceServer>().findById(
           resourceId));
 }
 
@@ -304,7 +304,7 @@ std::vector<LayoutOutput> collectOpenScreens() {
   for (const auto &info : scenes.sceneInfos()) {
     if (info.type != PhScene::SceneType::SceneComposite)
       continue;
-    auto runtime = scenes.getRuntimeForSceneId(info.id);
+    auto runtime = scenes.findRuntimeForSceneId(info.id);
     if (!runtime)
       continue;
     for (auto &screen : collectScreens(*runtime, info.id))

@@ -863,7 +863,7 @@ public:
     using D = std::decay_t<ValueType>;
     _typeInfo->addConstant(
         PhConstantInfo(name, PhVariant(value), resolvePropType<D>()));
-    return ConstantScope(*this, _typeInfo->getConstant(name));
+    return ConstantScope(*this, _typeInfo->findConstant(name));
   }
 
   template <typename V> PhType &type_meta(std::string_view key, V &&value) {

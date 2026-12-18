@@ -201,7 +201,7 @@ TEST(PhRfidReaderResource, OffersATagSensorAndAccess) {
             std::vector<std::string>{"rfidAccess/Access"});
 
   // The base is no device of its own: a plugin's reader type is.
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("RfidReaderResource");
+  PhTypeInfo *base = PhTypeRegistry::findType("RfidReaderResource");
   ASSERT_NE(base, nullptr);
   EXPECT_EQ(base->constructorCount(), 0u);
 }
@@ -596,11 +596,11 @@ TEST(PhRfidKeys, NamesResolveToBytesFromTheSettings) {
 }
 
 TEST(PhRfidKeys, TheSectionIsUserScopedAndSecret) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("RfidSettings");
+  PhTypeInfo *type = PhTypeRegistry::findType("RfidSettings");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(PhSettingsServer::scopeOf(type), PhSettingsScope::User);
   EXPECT_EQ(PhSettingsServer::domainOf(type), PhSettingsDomain::Runtime);
-  PhPropertyInfo *keys = type->getProperty("keys");
+  PhPropertyInfo *keys = type->findProperty("keys");
   ASSERT_NE(keys, nullptr);
   EXPECT_TRUE(keys->metaBool(PhMeta::Secret));
 }
@@ -794,24 +794,24 @@ TEST(PhRfidNdefNode, RefusesACardItCannotAddressAsPages) {
 }
 
 TEST(PhRfidAccessNode, MemoryNodesInheritTheDeviceAndKeyProperties) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("RfidBlockReadNode");
+  PhTypeInfo *type = PhTypeRegistry::findType("RfidBlockReadNode");
   ASSERT_NE(type, nullptr);
 
   // Declared once on PhRfidAccessNode, so the lookup has to walk the bases --
   // which is what the property panel does when it draws one of these.
   PhRfidBlockReadNode node;
   void *adjusted = nullptr;
-  PhPropertyInfo *device = type->findProperty("device", &node, &adjusted);
+  PhPropertyInfo *device = type->resolveProperty("device", &node, &adjusted);
   ASSERT_NE(device, nullptr);
 
-  PhPropertyInfo *keyName = type->findProperty("keyName", &node, &adjusted);
+  PhPropertyInfo *keyName = type->resolveProperty("keyName", &node, &adjusted);
   EXPECT_NE(keyName, nullptr);
-  PhPropertyInfo *keyKind = type->findProperty("keyKind", &node, &adjusted);
+  PhPropertyInfo *keyKind = type->resolveProperty("keyKind", &node, &adjusted);
   ASSERT_NE(keyKind, nullptr);
   EXPECT_EQ(keyKind->getMetadata("enum").toString(), "RfidKeyKind");
 
   // The base is not a node kind: it must not show up in the creation menu.
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("RfidAccessNode");
+  PhTypeInfo *base = PhTypeRegistry::findType("RfidAccessNode");
   ASSERT_NE(base, nullptr);
   EXPECT_EQ(base->constructorCount(), 0u);
 }

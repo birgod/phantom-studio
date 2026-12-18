@@ -651,7 +651,7 @@ TEST(PhSourceLayoutTest, ReflectionStandsOnItsOwn) {
 
 // A getter is named as what it answers -- `position()`, not `getPosition()` --
 // so it reads as the reflected property it backs. `get` is left to lookups
-// that take something to look up by: an argument (`getNodeById(id)`) or a type
+// that take something to look up by: an index (`getChild(i)`) or a type
 // (`getSubsystem<T>()`).
 TEST(PhSourceLayoutTest, AGetterIsNamedAsWhatItAnswers) {
   const fs::path engine(PH_ENGINE_SOURCE_DIR);
@@ -690,5 +690,38 @@ TEST(PhSourceLayoutTest, AGetterIsNamedAsWhatItAnswers) {
   }
   EXPECT_TRUE(found.empty())
       << "getters named get*() (name them as what they answer):\n  "
+      << joined(found);
+}
+
+// A lookup by name or id that may come back empty is `find`: the name tells
+// the caller to check. `get` is for what is there unless the caller erred (an
+// index, a type).
+TEST(PhSourceLayoutTest, ALookupThatMayFindNothingIsFind) {
+  const fs::path engine(PH_ENGINE_SOURCE_DIR);
+  std::vector<fs::path> roots = {engine, fs::path(PH_EDITOR_SOURCE_DIR)};
+  for (const auto &plugin :
+       fs::directory_iterator(engine.parent_path().parent_path() / "plugins"))
+    if (fs::is_directory(plugin.path() / "src"))
+      roots.push_back(plugin.path() / "src");
+
+  const std::regex lookup(
+      R"RX((\*|shared_ptr<[^;()]*>|optional<[^;()]*>)\s*get[A-Z]\w*\(\s*(const\s+)?(std::)?(string|string_view)\b)RX");
+  std::vector<std::string> found;
+  for (const fs::path &root : roots)
+    for (const auto &entry : fs::recursive_directory_iterator(root)) {
+      const auto extension = entry.path().extension();
+      if (!entry.is_regular_file() ||
+          (extension != ".hpp" && extension != ".h"))
+        continue;
+      std::ifstream in(entry.path());
+      std::string line;
+      while (std::getline(in, line)) {
+        const std::string code = line.substr(0, line.find("//"));
+        if (std::regex_search(code, lookup))
+          found.push_back(entry.path().filename().string() + ": " + code);
+      }
+    }
+  EXPECT_TRUE(found.empty())
+      << "lookups by name that may find nothing, named get*:\n  "
       << joined(found);
 }

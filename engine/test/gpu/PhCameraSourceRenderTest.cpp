@@ -163,7 +163,7 @@ protected:
   // An edit to the studio, the way the editor makes one: a task on its
   // runtime, which publishes the scene's objects -- cameras included -- after.
   void editStudio(const std::function<void()> &change) {
-    auto studio = _scenes->getRuntimeForSceneId(studioId());
+    auto studio = _scenes->findRuntimeForSceneId(studioId());
     ASSERT_NE(studio, nullptr);
     ASSERT_TRUE(studio->runTaskSync([&](PhScene &) { change(); }));
   }
@@ -171,13 +171,13 @@ protected:
   // One step of each runtime, then what an output on the canvas does: draw
   // it. Nothing ever renders the studio but its own runtime.
   void frame() {
-    auto studio = _scenes->getRuntimeForSceneId(studioId());
-    auto show = _scenes->getRuntimeForSceneId(_scenes->getSceneId(kShowPath));
+    auto studio = _scenes->findRuntimeForSceneId(studioId());
+    auto show = _scenes->findRuntimeForSceneId(_scenes->getSceneId(kShowPath));
     ASSERT_NE(studio, nullptr);
     ASSERT_NE(show, nullptr);
     studio->update();
     if (auto board =
-            _scenes->getRuntimeForSceneId(_scenes->getSceneId(kBoardPath)))
+            _scenes->findRuntimeForSceneId(_scenes->getSceneId(kBoardPath)))
       board->update();
     show->update();
 

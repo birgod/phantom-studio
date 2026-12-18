@@ -219,7 +219,7 @@ bool PhSceneContainer3dResource::addAnimation(
 }
 
 std::shared_ptr<PhSkin3dResource>
-PhSceneContainer3dResource::getSkin(const std::string &id) const {
+PhSceneContainer3dResource::findSkin(const std::string &id) const {
   for (const auto &entry : _impl->skins)
     if (entry.id == id)
       return entry.skin;
@@ -250,7 +250,7 @@ std::shared_ptr<PhSceneContainer3dResource>
 PhSceneContainer3dResource::createFor(const std::string &path) {
   const std::string type = PhAssetTypes::typeForFile(path);
   if (PhTypeChain::derivesFrom(type, "SceneContainer3dResource"))
-    if (PhTypeInfo *info = PhTypeRegistry::getTypeByName(type))
+    if (PhTypeInfo *info = PhTypeRegistry::findType(type))
       if (PhCreateResult made = info->tryCreate(); made.success)
         if (auto container =
                 std::dynamic_pointer_cast<PhSceneContainer3dResource>(
@@ -355,19 +355,19 @@ void PhSceneContainer3dResource::prepareGpuResources() {
 }
 
 std::shared_ptr<PhMesh3dResource>
-PhSceneContainer3dResource::getMesh(const std::string &id) const {
+PhSceneContainer3dResource::findMesh(const std::string &id) const {
   const auto it = _impl->meshById.find(id);
   return it == _impl->meshById.end() ? nullptr : it->second;
 }
 
 std::shared_ptr<PhMaterial3dResource>
-PhSceneContainer3dResource::getMaterial(const std::string &id) const {
+PhSceneContainer3dResource::findMaterial(const std::string &id) const {
   const auto it = _impl->materialById.find(id);
   return it == _impl->materialById.end() ? nullptr : it->second;
 }
 
 std::shared_ptr<PhTextureResource>
-PhSceneContainer3dResource::getTexture(const std::string &id) const {
+PhSceneContainer3dResource::findTexture(const std::string &id) const {
   const auto it = _impl->textureById.find(id);
   return it == _impl->textureById.end() ? nullptr : it->second;
 }
@@ -395,7 +395,7 @@ bool PhSceneContainer3dResource::addMaterialAlias(
 }
 
 const PhSceneContainer3dResource::Primitive *
-PhSceneContainer3dResource::getPrimitive(const std::string &id) const {
+PhSceneContainer3dResource::findPrimitive(const std::string &id) const {
   for (const auto &primitive : _impl->primitives) {
     if (primitive.id == id) {
       return &primitive;
@@ -405,7 +405,7 @@ PhSceneContainer3dResource::getPrimitive(const std::string &id) const {
 }
 
 const PhSceneContainer3dResource::Node *
-PhSceneContainer3dResource::getNode(const std::string &id) const {
+PhSceneContainer3dResource::findNode(const std::string &id) const {
   for (const auto &node : _impl->nodes) {
     if (node.id == id) {
       return &node;
@@ -420,7 +420,7 @@ PhSceneContainer3dResource::getNodePath(const std::string &id) const {
   for (const auto &node : _impl->nodes)
     for (const auto &child : node.childIds)
       parents.emplace(child, &node);
-  const Node *node = getNode(id);
+  const Node *node = findNode(id);
   if (!node)
     return {};
   // Several roots are built under a wrapper (instantiateContainer), so their

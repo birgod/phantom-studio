@@ -633,7 +633,7 @@ TEST_F(PhOpticalFlowFixture, TheNodeGivesAFlowFromTheSecondPicture) {
 
 TEST_F(PhOpticalFlowFixture, StatsTurnOnAtTheTriggerAndOffUnderHalf) {
   PhFlowStatsNode node;
-  node.setTrigger(0.4f);
+  node.setMovingAt(0.4f);
   node.setThreshold(0.005f);
   node.setColumns(2);
   node.setRows(1);

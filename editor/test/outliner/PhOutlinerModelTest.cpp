@@ -100,7 +100,7 @@ TEST_F(PhOutlinerModelTest, AddedNodeAppearsAfterThreadedDirectoryPublish) {
   constexpr auto sceneName = "outliner-publish-test";
   auto scene = std::make_shared<SlowDirectoryScene3d>();
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
@@ -139,7 +139,7 @@ TEST_F(PhOutlinerModelTest,
   root->createChild("Third");
 
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
@@ -183,7 +183,7 @@ TEST_F(PhOutlinerModelTest,
   root->createChild("Child");
 
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 

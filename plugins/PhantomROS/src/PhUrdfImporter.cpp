@@ -432,7 +432,7 @@ bool PhUrdfContainer3dResource::loadSource(const std::string &path) {
 
       // Like rviz: a sub-mesh keeps the material its file gave it, and the
       // URDF's material paints what the file left bare.
-      const uint32_t slots = slotCount(*getMesh(meshId));
+      const uint32_t slots = slotCount(*findMesh(meshId));
       for (uint32_t s = 0; s < slots; ++s) {
         const auto &fromFile = shared->slotMaterialIds;
         const std::string sharedId = s < fromFile.size() && !fromFile[s].empty()
@@ -509,7 +509,7 @@ std::unique_ptr<PhNode3d> importUrdfScene(const std::string &path,
                              PhNode3d &node) -> void {
     linkNodes[link.name] = &node;
     for (int v = 0; v < static_cast<int>(link.visuals.size()); ++v) {
-      auto mesh = resources->getMesh(
+      auto mesh = resources->findMesh(
           PhUrdfContainer3dResource::visualMeshId(link.name, v));
       if (!mesh)
         continue;
@@ -522,7 +522,7 @@ std::unique_ptr<PhNode3d> importUrdfScene(const std::string &path,
       const uint32_t slots = slotCount(*mesh);
       for (uint32_t s = 0; s < slots; ++s)
         materials.push_back(
-            resources->getMaterial(PhUrdfContainer3dResource::visualMaterialId(
+            resources->findMaterial(PhUrdfContainer3dResource::visualMaterialId(
                 link.name, v, static_cast<int>(s))));
       auto meshComponent = std::make_shared<PhMeshComponent3d>();
       meshComponent->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
@@ -561,10 +561,10 @@ std::unique_ptr<PhNode3d> importUrdf(const std::string &path,
   std::string file = path;
   if (auto *rs = drops.resourceServer())
     if (auto *as = drops.assetServer())
-      if (const PhAsset *asset = as->getByPath(path)) {
+      if (const PhAsset *asset = as->findByPath(path)) {
         as->openAsset(path);
         resources = std::dynamic_pointer_cast<PhUrdfContainer3dResource>(
-            rs->getById(asset->id));
+            rs->findById(asset->id));
         file = PhAssetServer::resolveSource(*asset);
       }
   return importUrdfScene(file, resources.get(), physics);

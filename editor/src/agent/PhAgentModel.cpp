@@ -44,7 +44,7 @@ PhAiServer *aiServer() {
 
 std::shared_ptr<PhAiProvider> providerNamed(const QString &name) {
   auto *server = aiServer();
-  return server ? server->getProvider(name.toStdString()) : nullptr;
+  return server ? server->findProvider(name.toStdString()) : nullptr;
 }
 
 QString providerDefaultModel(const QString &name) {
@@ -492,7 +492,7 @@ QStringList PhAgentModel::backendNames() const {
   QStringList names;
   if (auto *server = aiServer())
     for (const auto &name : server->providerNames())
-      if (auto provider = server->getProvider(name);
+      if (auto provider = server->findProvider(name);
           provider && provider->can(PhAiNeed::Chat))
         names.push_back(QString::fromStdString(name));
   return names;
@@ -713,7 +713,7 @@ QString PhAgentModel::attachDroppedItem(const PhDragItem &item) {
                           "it, not by dropping it here");
 
   auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
-  const PhAsset *asset = assets.getByPath(item.path.toStdString());
+  const PhAsset *asset = assets.findByPath(item.path.toStdString());
   if (!asset)
     return QStringLiteral("%1 is not an asset of this project").arg(item.path);
   const std::string id =

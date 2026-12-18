@@ -174,7 +174,7 @@ void PhImageTextureResource::uploadInBackground() {
     return;
   auto *server = PhEngine::instance().findSubsystem<PhResourceServer>();
   auto self = server ? std::dynamic_pointer_cast<PhImageTextureResource>(
-                           server->getById(id()))
+                           server->findById(id()))
                      : nullptr;
   if (self.get() != this) {
     // Not the server's: uploaded here as it always was. Not publishGpuTexture

@@ -361,7 +361,7 @@ QVariantList animatableOf(PhObject *obj) {
   for (const std::string &name : obj->propertyNames()) {
     if (skipped.contains(name))
       continue;
-    PhPropertyInfo *info = type ? type->getProperty(name) : nullptr;
+    PhPropertyInfo *info = type ? type->findProperty(name) : nullptr;
     if (!info || info->isReadOnly())
       continue;
     const std::string typeName = obj->getPropertyTypeName(name);
@@ -561,7 +561,7 @@ std::shared_ptr<PhSceneRuntime> PhTimelineModel::runtime() const {
   if (_sceneId.empty())
     return nullptr;
   auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
-  return ss.getRuntimeForSceneId(_sceneId);
+  return ss.findRuntimeForSceneId(_sceneId);
 }
 
 void PhTimelineModel::setSelection(

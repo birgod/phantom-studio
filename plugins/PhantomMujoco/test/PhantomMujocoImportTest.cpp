@@ -107,9 +107,9 @@ TEST(PhantomMujocoImportTest,
   EXPECT_EQ(uniqueMeshes.size(), visuals.meshCount());
   EXPECT_LE(visuals.materialCount(), 4u);
   EXPECT_EQ(uniqueMaterials.size(), visuals.materialCount());
-  EXPECT_NE(visuals.getMesh(PhMujocoContainer3dResource::meshId(1900)),
+  EXPECT_NE(visuals.findMesh(PhMujocoContainer3dResource::meshId(1900)),
             nullptr);
-  EXPECT_NE(visuals.getMaterial(PhMujocoContainer3dResource::materialId(1900)),
+  EXPECT_NE(visuals.findMaterial(PhMujocoContainer3dResource::materialId(1900)),
             nullptr);
 
   PhScene3d scene;
@@ -186,7 +186,7 @@ TEST(PhantomMujocoImportTest, FolderImportKeepsMugSceneAsCanonicalAsset) {
           .succeeded);
 
   const PhAsset *scene =
-      assetServer.getByPath((importedDir / "mug.asset").string());
+      assetServer.findByPath((importedDir / "mug.asset").string());
   ASSERT_NE(scene, nullptr);
   EXPECT_EQ(scene->typeName, "MujocoContainer3dResource");
   EXPECT_NE(scene->id, legacyTexture.id);
@@ -194,9 +194,9 @@ TEST(PhantomMujocoImportTest, FolderImportKeepsMugSceneAsCanonicalAsset) {
             importedDir / "mug.xml");
 
   const PhAsset *mesh =
-      assetServer.getByPath((importedDir / "mug.obj.asset").string());
+      assetServer.findByPath((importedDir / "mug.obj.asset").string());
   const PhAsset *texture =
-      assetServer.getByPath((importedDir / "mug.png.asset").string());
+      assetServer.findByPath((importedDir / "mug.png.asset").string());
   ASSERT_NE(mesh, nullptr);
   ASSERT_NE(texture, nullptr);
   EXPECT_EQ(mesh->typeName, "SceneContainer3dResource");
@@ -209,12 +209,14 @@ TEST(PhantomMujocoImportTest, FolderImportKeepsMugSceneAsCanonicalAsset) {
   ASSERT_TRUE(
       assetServer.importAsset(source.parent_path().string(), assets.string())
           .succeeded);
-  EXPECT_EQ(assetServer.getByPath((importedDir / "mug.asset").string())->id,
+  EXPECT_EQ(assetServer.findByPath((importedDir / "mug.asset").string())->id,
             sceneId);
-  EXPECT_EQ(assetServer.getByPath((importedDir / "mug.obj.asset").string())->id,
-            meshId);
-  EXPECT_EQ(assetServer.getByPath((importedDir / "mug.png.asset").string())->id,
-            textureId);
+  EXPECT_EQ(
+      assetServer.findByPath((importedDir / "mug.obj.asset").string())->id,
+      meshId);
+  EXPECT_EQ(
+      assetServer.findByPath((importedDir / "mug.png.asset").string())->id,
+      textureId);
 }
 
 TEST(PhantomMujocoImportTest, ImportsTactileMeshSensorsForEveryBackend) {

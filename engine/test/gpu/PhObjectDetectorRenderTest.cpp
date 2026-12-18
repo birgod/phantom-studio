@@ -181,7 +181,7 @@ protected:
   }
 
   std::shared_ptr<PhSceneRuntime> runtime() {
-    return _scenes->getRuntimeForSceneId(_scenes->getSceneId(kScenePath));
+    return _scenes->findRuntimeForSceneId(_scenes->getSceneId(kScenePath));
   }
 
   void steps(int count) {

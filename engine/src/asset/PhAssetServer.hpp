@@ -48,8 +48,8 @@ public:
   bool initialize() override;
   void finalize() override;
 
-  const PhAsset *getById(const std::string &id) const;
-  const PhAsset *getByPath(const std::string &assetPath) const;
+  const PhAsset *findById(const std::string &id) const;
+  const PhAsset *findByPath(const std::string &assetPath) const;
   PhAsset assetById(const std::string &id) const;
   PhAsset assetByPath(const std::string &assetPath) const;
   std::vector<const PhAsset *>

@@ -217,8 +217,8 @@ TEST(PhCameraFromPointsNode, FindsTheLensAndWhereTheCameraIs) {
   }
   const auto n = static_cast<int64_t>(scene.places.size());
   PhCameraFromPointsNode node;
-  node.setWidth(k.width);
-  node.setHeight(k.height);
+  node.setImageWidth(k.width);
+  node.setImageHeight(k.height);
   node.setAllowStrays(true);
   node.findInput("objectPoints")
       ->setValue(PhVariant(PhTensor::fromFloats({n, 3}, objects.data())));

@@ -29,7 +29,7 @@
 namespace {
 
 bool derivesFrom(PhTypeInfo *type, const char *baseName) {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
+  PhTypeInfo *base = PhTypeRegistry::findType(baseName);
   return type && base &&
          (type == base || PhTypeRegistry::isDerivedFrom(type, base));
 }
@@ -85,8 +85,8 @@ bool phIsScriptReferenceProperty(const PhPropertyInfo *property) {
   // up -- and resolving those would replace every element with nothing.
   if (!property->hasMetadata("refElement"))
     return false;
-  return phIsScriptReferenceType(PhTypeRegistry::getTypeByName(
-      property->getMetadata("refElement").toString()));
+  return phIsScriptReferenceType(
+      PhTypeRegistry::findType(property->getMetadata("refElement").toString()));
 }
 
 namespace {
@@ -97,7 +97,7 @@ namespace {
 PhTypeInfo *elementTypeOf(const PhScriptProperty &property) {
   for (const auto &[key, value] : property.metadata)
     if (key == "elementType" && value.isString())
-      return PhTypeRegistry::getTypeByName(value.toString());
+      return PhTypeRegistry::findType(value.toString());
   return nullptr;
 }
 
@@ -123,7 +123,8 @@ PhVariant copyScriptDefault(const PhVariant &value) {
   void *ptr = value.isRawRef()      ? value.rawPtr()
               : value.isObjectRef() ? value.objectRef().get()
                                     : nullptr;
-  PhTypeInfo *type = ptr ? PhTypeRegistry::getType(&value.typeInfo()) : nullptr;
+  PhTypeInfo *type =
+      ptr ? PhTypeRegistry::findType(&value.typeInfo()) : nullptr;
   // A number, a string, an id -- or one of the engine's own objects, which a
   // script never declares as a default and must never be duplicated.
   if (!type || phIsScriptReferenceType(type) || phIsScriptResourceType(type))
@@ -313,7 +314,7 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
   PhConstructorInfo ctor;
   ctor.setConstruct([baseType, className, moduleId](PhVariant *,
                                                     size_t) -> PhVariant {
-    PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
+    PhTypeInfo *base = PhTypeRegistry::findType(baseType);
     if (!base || base->constructorCount() == 0)
       return {};
 
@@ -333,7 +334,7 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
       const std::string assetId = moduleId.substr(6);
       auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
       auto script = resources ? std::dynamic_pointer_cast<PhScriptResource>(
-                                    resources->getById(assetId))
+                                    resources->findById(assetId))
                               : nullptr;
       if (!script)
         if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
@@ -365,7 +366,7 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
 void addScriptAssetProperty(PhTypeInfo *type) {
   PhPropertyInfo info;
   info.setName("script");
-  info.setType(PhTypeRegistry::getTypeByName("ScriptResource"));
+  info.setType(PhTypeRegistry::findType("ScriptResource"));
   // What makes the panel draw a reference field, and with it the way to reveal
   // the asset it points at.
   info.addMetadata(PhMeta::RefType, PhVariant(std::string("ScriptResource")));
@@ -485,7 +486,7 @@ std::vector<std::string> PhScriptType::allowedBaseTypes() {
 const std::vector<PhScriptHookInfo> &
 PhScriptType::hooksFor(const std::string &declaredBase) {
   static const std::vector<PhScriptHookInfo> none;
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(declaredBase);
+  PhTypeInfo *type = PhTypeRegistry::findType(declaredBase);
   if (!isScriptableBase(type))
     return none;
   // Every extension point reachable from the base: its own and its bases'. A
@@ -494,7 +495,7 @@ PhScriptType::hooksFor(const std::string &declaredBase) {
 }
 
 bool PhScriptType::isAllowedBase(const std::string &typeName) {
-  return isScriptableBase(PhTypeRegistry::getTypeByName(typeName));
+  return isScriptableBase(PhTypeRegistry::findType(typeName));
 }
 
 PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
@@ -537,7 +538,7 @@ PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
     return it->second.type;
   }
 
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName(cls.baseTypeName);
+  PhTypeInfo *base = PhTypeRegistry::findType(cls.baseTypeName);
   PhTypeInfo *type = PhTypeRegistry::registerDynamicType(cls.name, base);
   if (!type) {
     PH_LOG_ERROR("Script class {}: the name is already taken by another type",
@@ -569,7 +570,7 @@ std::string PhScriptType::nameConflict(const std::string &className,
                      it->second.cls.moduleId;
   // A script type registers in the same namespace as the engine's own, so a
   // name a C++ type holds is not free either.
-  if (PhTypeRegistry::getTypeByName(className))
+  if (PhTypeRegistry::findType(className))
     return "The engine already has a type called '" + className + "'";
   return {};
 }

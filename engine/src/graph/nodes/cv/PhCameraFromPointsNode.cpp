@@ -9,8 +9,8 @@
 #include <algorithm>
 
 struct PhCameraFromPointsNode::Impl {
-  int width = 1920;
-  int height = 1080;
+  int imageWidth = 1920;
+  int imageHeight = 1080;
   bool allowStrays = false;
   float tolerance = 3.0f;
 };
@@ -41,8 +41,10 @@ PhCameraFromPointsNode::~PhCameraFromPointsNode() = default;
     notifyPropertyChanged(name);                                               \
   }
 
-PH_POINTS_FIELD(int, width, setWidth, width, "width", std::max(value, 1))
-PH_POINTS_FIELD(int, height, setHeight, height, "height", std::max(value, 1))
+PH_POINTS_FIELD(int, imageWidth, setImageWidth, imageWidth, "imageWidth",
+                std::max(value, 1))
+PH_POINTS_FIELD(int, imageHeight, setImageHeight, imageHeight, "imageHeight",
+                std::max(value, 1))
 PH_POINTS_FIELD(bool, allowStrays, setAllowStrays, allowStrays, "allowStrays",
                 value)
 PH_POINTS_FIELD(float, tolerance, setTolerance, tolerance, "tolerance",
@@ -86,8 +88,8 @@ void PhCameraFromPointsNode::process() {
     places.emplace_back(o[0], o[1], o[2]);
     seen.emplace_back(p[0], p[1]);
   }
-  const int width = picture ? picture->width() : _impl->width;
-  const int height = picture ? picture->height() : _impl->height;
+  const int width = picture ? picture->width() : _impl->imageWidth;
+  const int height = picture ? picture->height() : _impl->imageHeight;
   const PhProjectionSolution solved =
       _impl->allowStrays ? phSolveProjectionAllowingStrays(
                                places, seen, width, height, _impl->tolerance)
@@ -121,13 +123,13 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Camera From Points"))
-      .property("width", &PhCameraFromPointsNode::width,
-                &PhCameraFromPointsNode::setWidth)
+      .property("imageWidth", &PhCameraFromPointsNode::imageWidth,
+                &PhCameraFromPointsNode::setImageWidth)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "The picture's size, when no image is wired to say it.")
-      .property("height", &PhCameraFromPointsNode::height,
-                &PhCameraFromPointsNode::setHeight)
+      .property("imageHeight", &PhCameraFromPointsNode::imageHeight,
+                &PhCameraFromPointsNode::setImageHeight)
       .meta(PhMeta::Min, 1)
       .property("allowStrays", &PhCameraFromPointsNode::allowStrays,
                 &PhCameraFromPointsNode::setAllowStrays)

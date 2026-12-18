@@ -153,9 +153,9 @@ bool renderPixel(PhScene3d &scene, int x, int y, PhColor &out) {
 // what differs is that this one also serializes as the name rather than the
 // number. Needs no GPU, so it is a plain TEST.
 TEST(PhEnvironmentReflection, LayoutIsExposedAsAnEnum) {
-  auto *type = PhTypeRegistry::getTypeByName("EnvironmentComponent3d");
+  auto *type = PhTypeRegistry::findType("EnvironmentComponent3d");
   ASSERT_NE(type, nullptr);
-  auto *property = type->getProperty("layout");
+  auto *property = type->findProperty("layout");
   ASSERT_NE(property, nullptr);
 
   auto *propertyType = property->type();

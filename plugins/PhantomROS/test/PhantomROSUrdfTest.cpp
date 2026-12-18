@@ -317,7 +317,7 @@ TEST(Urdf, MeshesTurnIntoTheScenesAxesAndScale) {
   auto visuals = std::make_shared<PhUrdfContainer3dResource>();
   ASSERT_TRUE(visuals->loadSource(urdf.string()));
   const auto mesh =
-      visuals->getMesh(PhUrdfContainer3dResource::visualMeshId("base", 0));
+      visuals->findMesh(PhUrdfContainer3dResource::visualMeshId("base", 0));
   ASSERT_TRUE(mesh && mesh->mesh());
   const auto positions = positionsOf(*mesh->mesh());
   // Forward 2 m, left 3 m, up 4 m.
@@ -325,12 +325,12 @@ TEST(Urdf, MeshesTurnIntoTheScenesAxesAndScale) {
   EXPECT_TRUE(containsPoint(positions, {-3, 0, 0}));
   EXPECT_TRUE(containsPoint(positions, {0, 4, 0}));
   EXPECT_EQ(
-      visuals->getMesh(PhUrdfContainer3dResource::visualMeshId("base", 1)),
+      visuals->findMesh(PhUrdfContainer3dResource::visualMeshId("base", 1)),
       mesh)
       << "the same file at the same scale is one mesh";
 
   const auto material =
-      std::dynamic_pointer_cast<PhPbrMaterial3dResource>(visuals->getMaterial(
+      std::dynamic_pointer_cast<PhPbrMaterial3dResource>(visuals->findMaterial(
           PhUrdfContainer3dResource::visualMaterialId("base", 0, 0)));
   ASSERT_TRUE(material);
   EXPECT_FLOAT_EQ(material->baseColor().g, 1.0f)

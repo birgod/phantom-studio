@@ -310,7 +310,7 @@ PhArchive archiveOf(const PhVariant &value, int depth) {
     return a;
   }
 
-  PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
+  PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
   void *ptr = value.rawPtr();
   if (!ptr)
     ptr = value.objectRef().get();

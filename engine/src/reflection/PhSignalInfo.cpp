@@ -40,7 +40,7 @@ void PhSignalInfo::setEventTypeId(const std::type_info *typeId) {
 }
 PhTypeInfo *PhSignalInfo::eventType() const {
   if (!_impl->eventType && _impl->eventTypeId)
-    _impl->eventType = PhTypeRegistry::getType(_impl->eventTypeId);
+    _impl->eventType = PhTypeRegistry::findType(_impl->eventTypeId);
   return _impl->eventType;
 }
 

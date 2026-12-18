@@ -49,14 +49,14 @@ QVariantList PhOutputBindingModel::devices() const {
   QVariantList out;
   auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
   auto *section = bindings();
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("OutputResource");
+  PhTypeInfo *base = PhTypeRegistry::findType("OutputResource");
   if (!section || !base)
     return out;
 
   const std::vector<PhDisplayInfo> screens = PhDisplay::list();
 
   for (const PhAsset *asset : assets.allAssets()) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(asset->typeName);
+    PhTypeInfo *type = PhTypeRegistry::findType(asset->typeName);
     // Not an output device, or its plugin is not loaded -- in which case the
     // asset is still the project's and its binding is still kept; there is
     // simply nothing here to say about it.

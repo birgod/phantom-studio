@@ -28,7 +28,7 @@ public:
   void finalize() override;
 
   std::shared_ptr<PhConsoleSession> createSession(const std::string &id);
-  std::shared_ptr<PhConsoleSession> getSession(const std::string &id) const;
+  std::shared_ptr<PhConsoleSession> findSession(const std::string &id) const;
   void closeSession(const std::string &id);
   void closeAllSessions();
   std::vector<std::string> sessionIds() const;

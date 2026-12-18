@@ -47,7 +47,7 @@ public:
     // names the reflection registry does not know.
     if (auto it = _bindings.find(typeName); it != _bindings.end())
       return &it->second;
-    return find(PhTypeRegistry::getTypeByName(typeName));
+    return find(PhTypeRegistry::findType(typeName));
   }
 
   const Value *find(PhTypeInfo *type) const {

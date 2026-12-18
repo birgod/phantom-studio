@@ -149,7 +149,7 @@ std::string PhGraphSession::begin(PhGraphInputNode *input,
   }
 
   // An input's name stands for what it was given.
-  const auto parameters = phGraphParameters(input->inputs());
+  const auto parameters = phGraphParameters(input->parameters());
   std::vector<std::string> claimed;
   for (const auto &written : input->exclusive()) {
     const auto parameter =

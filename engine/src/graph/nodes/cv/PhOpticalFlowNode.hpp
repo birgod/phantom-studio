@@ -69,7 +69,7 @@ public:
 
 // How a flow picture moves, in the picture's widths (PhFlowMeasure): within
 // `region`, and in a grid of `columns` x `rows` cells. `moving` turns on when
-// `activity` (the share moving faster than `threshold`) reaches `trigger`,
+// `activity` (the share moving faster than `threshold`) reaches `movingAt`,
 // and off when it falls under half of it; `started` and `stopped` pulse then.
 class PH_API PhFlowStatsNode : public PhGraphNode {
 private:
@@ -90,8 +90,8 @@ public:
   void setRegionHeight(float share);
   float threshold() const;
   void setThreshold(float widths);
-  float trigger() const;
-  void setTrigger(float share);
+  float movingAt() const;
+  void setMovingAt(float share);
   int columns() const;
   void setColumns(int count);
   int rows() const;

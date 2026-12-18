@@ -29,7 +29,7 @@ PhMaterialPreviewProvider::generate(const PhAsset &asset,
   if (!rs->isCreated(asset.id))
     as->openAssetById(asset.id);
   auto material =
-      std::dynamic_pointer_cast<PhMaterial3dResource>(rs->getById(asset.id));
+      std::dynamic_pointer_cast<PhMaterial3dResource>(rs->findById(asset.id));
   if (!material)
     return nullptr;
   material->load();

@@ -692,8 +692,8 @@ GroupEnds addGroup(PhGraphNode *added, const std::vector<std::string> &inputs,
     if (auto *out = dynamic_cast<PhGraphOutputNode *>(node))
       ends.out = out;
   }
-  ends.in->setInputs(inputs);
-  ends.out->setOutputs(outputs);
+  ends.in->setParameters(inputs);
+  ends.out->setResults(outputs);
   return ends;
 }
 
@@ -1465,7 +1465,7 @@ TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {
   auto *target =
       targetScene->rootLayer()->addChild(std::make_unique<PhLayer>("Player"));
   ASSERT_TRUE(server->registerScene("target-2d", targetScene));
-  auto targetRuntime = server->getRuntimeForSceneId(targetScene->id());
+  auto targetRuntime = server->findRuntimeForSceneId(targetScene->id());
   ASSERT_TRUE(targetRuntime);
   EXPECT_FLOAT_EQ(target->rotation(), 0.0f);
 
@@ -1501,7 +1501,7 @@ TEST(PhGraphDataflowTest, SetPropertyPostsToThreadedTargetRuntime) {
       targetScene->rootLayer()->addChild(std::make_unique<PhLayer>("Player"));
   const std::string targetId = target->id();
   ASSERT_TRUE(server->registerScene("threaded-target-2d", targetScene));
-  auto targetRuntime = server->getRuntimeForSceneId(targetScene->id());
+  auto targetRuntime = server->findRuntimeForSceneId(targetScene->id());
   ASSERT_TRUE(targetRuntime);
   targetRuntime->setThreaded(true);
   targetRuntime->start();
@@ -1556,7 +1556,7 @@ TEST(PhGraphDataflowTest, GetPropertyReadsThreadedTargetRuntimeMirror) {
       targetScene->rootLayer()->addChild(std::make_unique<PhLayer>("Source"));
   source->setRotation(30.0f);
   ASSERT_TRUE(server->registerScene("threaded-source-2d", targetScene));
-  auto targetRuntime = server->getRuntimeForSceneId(targetScene->id());
+  auto targetRuntime = server->findRuntimeForSceneId(targetScene->id());
   ASSERT_TRUE(targetRuntime);
   targetRuntime->setThreaded(true);
   targetRuntime->start();
@@ -1584,7 +1584,7 @@ TEST(PhGraphDataflowTest, GetPropertyBridgesObjects) {
   auto *dest =
       targetScene->rootLayer()->addChild(std::make_unique<PhLayer>("Dest"));
   ASSERT_TRUE(server->registerScene("bridge-2d", targetScene));
-  auto targetRuntime = server->getRuntimeForSceneId(targetScene->id());
+  auto targetRuntime = server->findRuntimeForSceneId(targetScene->id());
   ASSERT_TRUE(targetRuntime);
   source->setRotation(30.0f);
 
@@ -1622,7 +1622,7 @@ TEST(PhGraphDataflowTest, SetVectorPropertyViaVec3Node) {
   auto *target =
       targetScene->rootNode()->addChild(std::make_unique<PhNode3d>("Obj"));
   ASSERT_TRUE(server->registerScene("target-3d", targetScene));
-  auto targetRuntime = server->getRuntimeForSceneId(targetScene->id());
+  auto targetRuntime = server->findRuntimeForSceneId(targetScene->id());
   ASSERT_TRUE(targetRuntime);
 
   PhGraphScene scene;
@@ -1671,7 +1671,7 @@ TEST(PhGraphDataflowTest, SetPropertyWritesTheAssetTheAssetNodeNames) {
       layer->createComponent("MediaPlayerLayerComponent"));
   ASSERT_NE(player, nullptr);
   ASSERT_TRUE(server->registerScene("asset-target-2d", targetScene));
-  auto targetRuntime = server->getRuntimeForSceneId(targetScene->id());
+  auto targetRuntime = server->findRuntimeForSceneId(targetScene->id());
   ASSERT_TRUE(targetRuntime);
 
   auto movie = std::make_shared<PhMovieResource>();

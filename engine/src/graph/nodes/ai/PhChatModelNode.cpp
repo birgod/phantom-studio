@@ -63,7 +63,7 @@ std::string PhProviderChatModelNode::modelChoices() const {
 std::shared_ptr<PhChatModel>
 PhProviderChatModelNode::chatModel(std::string &error) const {
   auto *server = PhEngine::instance().findSubsystem<PhAiServer>();
-  auto provider = server ? server->getProvider(_provider) : nullptr;
+  auto provider = server ? server->findProvider(_provider) : nullptr;
   if (!provider) {
     error = name() + ": " + _provider + " is not available here";
     return nullptr;

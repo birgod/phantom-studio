@@ -148,9 +148,9 @@ TEST(PhLighting3dTest, EditorOnlyLightsStayOutOfRuntime) {
 // the metadata is the only thing that makes the panel offer the three names
 // instead of a number field.
 TEST(PhLighting3dTest, LightTypeIsExposedAsAnEnum) {
-  auto *type = PhTypeRegistry::getTypeByName("LightComponent3d");
+  auto *type = PhTypeRegistry::findType("LightComponent3d");
   ASSERT_NE(type, nullptr);
-  auto *property = type->getProperty("lightType");
+  auto *property = type->findProperty("lightType");
   ASSERT_NE(property, nullptr);
 
   ASSERT_TRUE(property->hasMetadata(std::string(PhMeta::Enum)))
@@ -158,7 +158,7 @@ TEST(PhLighting3dTest, LightTypeIsExposedAsAnEnum) {
   const std::string enumName =
       property->getMetadata(std::string(PhMeta::Enum)).toString();
 
-  auto *enumInfo = PhTypeRegistry::getEnumInfoByName(enumName);
+  auto *enumInfo = PhTypeRegistry::findEnumInfo(enumName);
   ASSERT_NE(enumInfo, nullptr)
       << "the metadata names an enum nothing registered: " << enumName;
 

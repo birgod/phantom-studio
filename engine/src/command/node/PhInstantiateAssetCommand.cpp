@@ -24,11 +24,11 @@ void PhInstantiateAsset3dCommand::execute() {
     return;
   // By path (the .asset or its file), or by id.
   std::string path = _asset;
-  const PhAsset *asset = assets->getByPath(path);
+  const PhAsset *asset = assets->findByPath(path);
   if (!asset)
-    if ((asset = assets->getById(_asset)))
+    if ((asset = assets->findById(_asset)))
       for (const auto &candidate : assets->assetPaths())
-        if (const PhAsset *a = assets->getByPath(candidate); a == asset) {
+        if (const PhAsset *a = assets->findByPath(candidate); a == asset) {
           path = candidate;
           break;
         }

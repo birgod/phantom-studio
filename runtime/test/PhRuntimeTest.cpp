@@ -83,7 +83,7 @@ protected:
     const std::string scene =
         PhFilePath::toUtf8(root / "project" / "assets" / "Show.asset");
     ASSERT_TRUE(assets->createAsset("GraphScene", scene));
-    scenes->getRuntimeForSceneId(scenes->openSceneAsset(scene))->start();
+    scenes->findRuntimeForSceneId(scenes->openSceneAsset(scene))->start();
     ASSERT_TRUE(scenes->saveSceneAsset(scene));
     scenes->unregisterScene(scene);
     auto *launchSettings = PhSettingsServer::section<PhLaunchSettings>();
@@ -333,7 +333,7 @@ TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
   const std::string world =
       PhFilePath::toUtf8(root / "project" / "assets" / "World.asset");
   ASSERT_TRUE(assets->createAsset("Scene2d", world));
-  scenes->getRuntimeForSceneId(scenes->openSceneAsset(world))
+  scenes->findRuntimeForSceneId(scenes->openSceneAsset(world))
       ->runTaskSync([](PhScene &scene) {
         static_cast<PhScene2d &>(scene).createNodeWithComponent(
             "PhysicsWorldComponent2d", "World");
@@ -456,7 +456,7 @@ TEST_F(PhRuntimeTest, AnExportedWorkflowAnswersCallsAtOnce) {
 
   const std::string show =
       PhFilePath::toUtf8(root / "project" / "assets" / "Show.asset");
-  auto runtime = scenes->getRuntimeForSceneId(scenes->openSceneAsset(show));
+  auto runtime = scenes->findRuntimeForSceneId(scenes->openSceneAsset(show));
   ASSERT_NE(runtime, nullptr);
   runtime->runTaskSync([&](PhScene &scene) {
     auto &graphScene = static_cast<PhGraphScene &>(scene);

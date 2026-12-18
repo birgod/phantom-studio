@@ -21,7 +21,7 @@ std::shared_ptr<PhImage> PhMediaTexturePreviewProvider::generate(
   if (!rs->isCreated(asset.id))
     as->openAssetById(asset.id);
   auto texture =
-      std::dynamic_pointer_cast<PhMediaTextureResource>(rs->getById(asset.id));
+      std::dynamic_pointer_cast<PhMediaTextureResource>(rs->findById(asset.id));
   if (!texture)
     return nullptr;
   texture->load();

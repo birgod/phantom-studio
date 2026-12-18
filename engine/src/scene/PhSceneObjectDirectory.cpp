@@ -238,7 +238,7 @@ resourceReferences(const PhObject &object) {
         value.isRawRef() ? value.rawPtr() : value.objectRef().get();
     if (!containerPtr)
       continue;
-    auto *containerType = PhTypeRegistry::getType(&value.typeInfo());
+    auto *containerType = PhTypeRegistry::findType(&value.typeInfo());
     auto *containerInfo = containerType && containerType->isContainer()
                               ? containerType->containerInfo()
                               : nullptr;

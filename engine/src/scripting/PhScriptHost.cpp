@@ -200,7 +200,7 @@ bool PhScriptHost::attachScript() {
   // built after the value was read back from the scene file.
   for (const auto &[name, value] : _impl->values) {
     const PhPropertyInfo *property =
-        _impl->type ? _impl->type->getProperty(name) : nullptr;
+        _impl->type ? _impl->type->findProperty(name) : nullptr;
     _impl->instance->set(name, phIsScriptReferenceProperty(property)
                                    ? phResolveScriptReference(value)
                                    : value);

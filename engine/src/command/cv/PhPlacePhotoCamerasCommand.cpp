@@ -42,7 +42,7 @@ void PhPlacePhotoCamerasCommand::execute() {
     if (auto *resources =
             PhEngine::instance().findSubsystem<PhResourceServer>())
       device = std::dynamic_pointer_cast<PhSensorSourceResource>(
-          resources->getById(photos->id()));
+          resources->findById(photos->id()));
     auto points = std::make_shared<PhSensorComponent3d>();
     points->setDevice(PhRef<PhSensorSourceResource>(device));
     points->setSensor("Points");

@@ -76,7 +76,7 @@ public:
   // Until loaded or failed, at most `timeout`. True when loaded.
   bool waitLoaded(std::chrono::milliseconds timeout) const;
   void unload();
-  PhResourceStatus status() const;
+  PhResourceStatus loadStatus() const;
   bool isLoaded() const; // Ready
   // Why the last load failed; empty unless Failed.
   std::string loadError() const;

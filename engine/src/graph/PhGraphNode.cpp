@@ -542,7 +542,7 @@ PhPropertyInfo *writableProperty(const PhGraphNode &node,
   PhTypeInfo *type = node.typeInfo();
   void *object = const_cast<PhGraphNode *>(&node);
   PhPropertyInfo *property =
-      type ? type->findProperty(name, object, &object) : nullptr;
+      type ? type->resolveProperty(name, object, &object) : nullptr;
   return property && !property->isReadOnly() ? property : nullptr;
 }
 } // namespace

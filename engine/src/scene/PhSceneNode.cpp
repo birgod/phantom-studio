@@ -51,7 +51,7 @@ struct PhSceneNode::Impl {
 namespace {
 bool componentTypeMatches(const PhComponent &component,
                           const std::string &typeName) {
-  PhTypeInfo *targetType = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *targetType = PhTypeRegistry::findType(typeName);
   if (!targetType)
     return false;
   PhTypeInfo *componentType = component.typeInfo();
@@ -289,7 +289,7 @@ std::string PhSceneNode::componentConflict(const std::string &typeName) const {
   for (const auto &c : _impl->components)
     if (c)
       present.push_back(c->typeInfo());
-  return phComponentConflict(PhTypeRegistry::getTypeByName(typeName), present);
+  return phComponentConflict(PhTypeRegistry::findType(typeName), present);
 }
 
 std::string PhSceneNode::componentConflict(const PhComponent &component) const {
@@ -346,7 +346,7 @@ PhComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
   // type_meta("companionComponents", "TypeA,TypeB"), skipping any already
   // present. Recursion is bounded because companions we add are then present
   // for their own companions' existence check (breaks cycles).
-  if (auto *type = PhTypeRegistry::getTypeByName(typeName);
+  if (auto *type = PhTypeRegistry::findType(typeName);
       type && type->hasMetadata("companionComponents")) {
     const std::string list =
         type->getMetadata("companionComponents").toString();
@@ -359,7 +359,7 @@ PhComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
       i = j + 1;
       if (name.empty())
         continue;
-      auto *companionType = PhTypeRegistry::getTypeByName(name);
+      auto *companionType = PhTypeRegistry::findType(name);
       if (!companionType)
         continue;
       const bool present = std::ranges::any_of(

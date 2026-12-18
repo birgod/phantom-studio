@@ -108,7 +108,7 @@ public:
         PhScriptProperty property;
         std::string typeName;
         parts >> property.name >> typeName;
-        property.type = PhTypeRegistry::getTypeByName(typeName);
+        property.type = PhTypeRegistry::findType(typeName);
         current.properties.push_back(property);
       } else if (keyword == "listprop") {
         // A list, as the .NET bridge describes one: a run of variants whose
@@ -138,7 +138,7 @@ public:
         port.output = keyword == "out";
         port.exec = typeName == "exec";
         if (!port.exec) {
-          port.type = PhTypeRegistry::getTypeByName(typeName);
+          port.type = PhTypeRegistry::findType(typeName);
           // An optional trailing number is what an unconnected pin reads as.
           if (double value = 0.0; parts >> value)
             port.defaultValue = value;

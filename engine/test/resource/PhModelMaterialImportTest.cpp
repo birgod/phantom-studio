@@ -227,7 +227,7 @@ TEST(PhModelMaterialImport, GltfSamplersReachTheTextures) {
   // And the texture the model publishes is sampled that way.
   PhSceneContainer3dResource model;
   ASSERT_TRUE(model.loadSource(path));
-  auto texture = model.getTexture(
+  auto texture = model.findTexture(
       "textures/" + std::to_string(result.materials[0].baseColorMap));
   ASSERT_TRUE(texture);
   EXPECT_EQ(texture->wrapU(), PhTextureWrap::ClampToEdge);
@@ -348,11 +348,11 @@ TEST(PhModelMaterialImport, PartsLetGoAreReadBackFromTheModelTogether) {
   model->publishInto(resources);
   ASSERT_TRUE(resources.waitForLoads(std::chrono::seconds(10)));
   auto mesh = std::dynamic_pointer_cast<PhMesh3dResource>(
-      resources.getById("released-model#mesh:meshes/0"));
+      resources.findById("released-model#mesh:meshes/0"));
   auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
-      resources.getById("released-model#tex:textures/0"));
+      resources.findById("released-model#tex:textures/0"));
   auto material = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
-      resources.getById("released-model#mat:materials/0"));
+      resources.findById("released-model#mat:materials/0"));
   ASSERT_TRUE(mesh && texture && material);
   const PhColor edited(0.0f, 1.0f, 0.0f, 1.0f);
   material->setBaseColor(edited);

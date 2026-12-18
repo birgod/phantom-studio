@@ -29,7 +29,7 @@ PhCommandServer *commandServer() {
 bool runOnScene(const std::string &sceneId,
                 std::function<void(PhScene &)> task) {
   auto *scenes = sceneServer();
-  auto runtime = scenes ? scenes->getRuntimeForSceneId(sceneId) : nullptr;
+  auto runtime = scenes ? scenes->findRuntimeForSceneId(sceneId) : nullptr;
   if (!runtime || !runtime->runTaskSync(std::move(task)))
     return false;
   if (!runtime->isThreaded())
@@ -39,7 +39,7 @@ bool runOnScene(const std::string &sceneId,
 
 std::optional<PhSelectionModel::Kind> kindFor(const std::string &sceneId) {
   auto *scenes = sceneServer();
-  const auto type = scenes ? scenes->getSceneTypeForId(sceneId) : std::nullopt;
+  const auto type = scenes ? scenes->findSceneTypeForId(sceneId) : std::nullopt;
   if (!type)
     return std::nullopt;
   switch (*type) {
@@ -129,7 +129,7 @@ bool PhSelectionEdits::cut(const std::string &sceneId,
 
 bool PhSelectionEdits::canPaste(const std::string &sceneId) const {
   auto *scenes = sceneServer();
-  const auto type = scenes ? scenes->getSceneTypeForId(sceneId) : std::nullopt;
+  const auto type = scenes ? scenes->findSceneTypeForId(sceneId) : std::nullopt;
   return type && phCanPasteSceneObjects(*type, clipboardText().toStdString());
 }
 

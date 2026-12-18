@@ -88,12 +88,12 @@ void PhStartableNode::declareOwnContents(PhAbsentPin absent) {
   signature = {};
   if (const auto *input = inputNode()) {
     signature.description = input->description();
-    signature.inputs = phGraphParameters(input->inputs());
+    signature.inputs = phGraphParameters(input->parameters());
     signature.timeout = input->timeout();
   }
   for (const auto *node : container().nodes())
     if (const auto *output = dynamic_cast<const PhGraphOutputNode *>(node))
-      for (auto &parameter : phGraphParameters(output->outputs()))
+      for (auto &parameter : phGraphParameters(output->results()))
         if (std::ranges::none_of(signature.outputs, [&](const auto &known) {
               return known.name == parameter.name;
             }))

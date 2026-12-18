@@ -124,7 +124,7 @@ private:
   }
 
   std::vector<std::shared_ptr<Codec>> discover() const {
-    PhTypeInfo *base = PhTypeRegistry::getTypeByName(_baseTypeName);
+    PhTypeInfo *base = PhTypeRegistry::findType(_baseTypeName);
     if (!base)
       return {};
 

@@ -94,7 +94,7 @@ TEST(PhObjectAffinityTest, ACallByReferenceRunsWhereTheObjectLives) {
 
   auto scene = std::make_shared<PhScene3d>();
   ASSERT_TRUE(scenes->registerScene("affinity.scene", scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_TRUE(runtime);
   runtime->setThreaded(true);
 

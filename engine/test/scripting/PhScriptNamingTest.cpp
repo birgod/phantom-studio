@@ -52,9 +52,6 @@ TEST(PhScriptNamingTest, CSharpSpellsMembersInPascal) {
   EXPECT_EQ(pascalCase("onUpdate"), "OnUpdate");
 }
 
-// Two engine names must never land on one Python name: the second would
-// silently shadow the first, and a script calling it would reach the wrong
-// member with no error anywhere.
 // The class a new script declares, from the name its asset was given. One rule
 // for both templates and for the editor's "is this name free" check -- a second
 // copy would clear a name the file then fails to register under.
@@ -67,6 +64,10 @@ TEST(PhScriptNamingTest, AnAssetNameBecomesAClassName) {
   EXPECT_EQ(PhScriptNaming::classIdentifier("   "), "_");
 }
 
+// Two engine names must never land on one Python name: the second would
+// silently shadow the first, and a script calling it would reach the wrong
+// member with no error anywhere.
+// A property and a method of one name collide too: C# and Rust keep the first.
 TEST(PhScriptNamingTest, NoTwoReflectedNamesCollide) {
   // Names the Python binding adds to every class itself. They are the generic
   // escape hatches, and they took these spellings before reflected members had
@@ -98,12 +99,12 @@ TEST(PhScriptNamingTest, NoTwoReflectedNamesCollide) {
     for (const PhPropertyInfo &property : type->properties()) {
       if (knownShadowed.contains(property.name()))
         continue;
-      here[snakeCase(property.name())].push_back(property.name());
+      here[snakeCase(property.name())].push_back("property " + property.name());
     }
     for (const PhMethodInfo &method : type->methods()) {
       if (knownShadowed.contains(method.name()))
         continue;
-      here[snakeCase(method.name())].push_back(method.name());
+      here[snakeCase(method.name())].push_back("method " + method.name());
     }
 
     for (const auto &[python, engine] : here)

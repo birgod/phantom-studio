@@ -59,9 +59,9 @@ std::string phAiModelChoices(const std::string &provider,
     return modelChoices({}, {}, current);
   std::string name = provider;
   if (name.empty())
-    if (auto fallback = server->getDefaultProvider())
+    if (auto fallback = server->findDefaultProvider())
       name = fallback->name();
-  auto resolved = server->getProvider(name);
+  auto resolved = server->findProvider(name);
   return modelChoices(server->knownModelNames(name, std::move(whenKnown)),
                       resolved ? resolved->defaultModel() : std::string(),
                       current);

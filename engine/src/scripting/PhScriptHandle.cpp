@@ -29,7 +29,7 @@ PhObject *asObject(void *instance, const PhTypeInfo *type) {
 std::shared_ptr<PhScriptHandle> PhScriptHandle::of(const PhVariant &value) {
   if (!value.isObjectRef() && !value.isRawRef())
     return nullptr;
-  const PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
+  const PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
   if (std::shared_ptr<void> shared = value.objectRef()) {
     void *instance = shared.get();
     if (asObject(instance, type))

@@ -171,7 +171,7 @@ std::string PhTrackBoxNode::modelChoices() const {
   if (!assets || !method || method->modelType.empty())
     return choices;
   for (const std::string &path : assets->assetPathsOfType(method->modelType))
-    if (const PhAsset *asset = assets->getByPath(path))
+    if (const PhAsset *asset = assets->findByPath(path))
       choices +=
           "\n" + asset->id + "\t" + std::filesystem::path(path).stem().string();
   return choices;

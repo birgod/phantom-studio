@@ -61,7 +61,7 @@ public:
   void registerBackend(const std::shared_ptr<PhAudioBackend> &backend);
   void unregisterBackend(const std::string &name);
   bool hasBackend(const std::string &name) const;
-  PhAudioBackend *getBackend(const std::string &name) const;
+  PhAudioBackend *findBackend(const std::string &name) const;
   std::vector<std::string> backendNames() const;
 
   // The id of one backend's device, as devices() spells it. An empty
@@ -121,7 +121,7 @@ public:
   // bus(name) is the programmatic way to make one, for a test or a script.
   PhAudioBus *masterBus() const;
   PhAudioBus *bus(const std::string &name);
-  PhAudioBus *getBus(const std::string &name) const;
+  PhAudioBus *findBus(const std::string &name) const;
   std::vector<std::string> busNames() const;
   // The master bus cannot be removed; what named another bus is heard on the
   // master mix from then on.

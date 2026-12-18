@@ -95,7 +95,7 @@ protected:
   void open() {
     ASSERT_TRUE(scenes->registerScene(sceneName, scene));
     registered = true;
-    runtime = scenes->getRuntimeForSceneId(scene->id());
+    runtime = scenes->findRuntimeForSceneId(scene->id());
     ASSERT_NE(runtime, nullptr);
     model.setCommandServer(commands);
   }

@@ -68,7 +68,7 @@ phComponentMissingRequirement(const PhTypeInfo *candidate,
     return {};
   for (const std::string &name :
        splitWords(candidate->metaString(PhMeta::RequiresComponents))) {
-    const PhTypeInfo *required = PhTypeRegistry::getTypeByName(name);
+    const PhTypeInfo *required = PhTypeRegistry::findType(name);
     const bool found =
         required && std::any_of(present.begin(), present.end(),
                                 [&](const PhTypeInfo *existing) {

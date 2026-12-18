@@ -304,9 +304,9 @@ std::shared_ptr<PhImage> PhPreviewServer::thumbnail(const std::string &ref,
   if (!assets)
     throw std::runtime_error("asset server unavailable");
   const std::string base = PhSubAsset::ownerOf(ref);
-  const PhAsset *owner = assets->getById(base);
+  const PhAsset *owner = assets->findById(base);
   if (!owner)
-    owner = assets->getByPath(base);
+    owner = assets->findByPath(base);
   if (!owner)
     throw std::runtime_error("asset not found: " + ref);
   PhAsset asset = *owner;

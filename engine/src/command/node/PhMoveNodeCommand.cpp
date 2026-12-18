@@ -9,7 +9,7 @@ namespace {
 PhVariant getProp(PhSceneNode *n, std::string_view name) {
   if (auto *t = n->typeInfo()) {
     void *o = n;
-    if (auto *p = t->findProperty(name, o, &o))
+    if (auto *p = t->resolveProperty(name, o, &o))
       return p->getValue(o);
   }
   return {};
@@ -20,7 +20,7 @@ void setProp(PhSceneNode *n, std::string_view name, const PhVariant &v) {
     return;
   if (auto *t = n->typeInfo()) {
     void *o = n;
-    if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
+    if (auto *p = t->resolveProperty(name, o, &o); p && !p->isReadOnly())
       p->setValue(o, v);
   }
 }

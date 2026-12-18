@@ -189,7 +189,7 @@ TEST(PhPinHeaderResource, OffersPinAccess) {
   EXPECT_EQ(pins->pins().size(), 28u);
 
   // The base is no device of its own: a plugin's header type is.
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PinHeaderResource");
+  PhTypeInfo *base = PhTypeRegistry::findType("PinHeaderResource");
   ASSERT_NE(base, nullptr);
   EXPECT_EQ(base->constructorCount(), 0u);
 }
@@ -326,9 +326,9 @@ TEST(PhPinHeaderResource, ClosingAPluginsHeadersDropsTheirClaims) {
 TEST(PhPinNodes, EveryNodeNamesItsDevice) {
   for (const char *typeName : {"GpioReadNode", "GpioWriteNode", "PwmWriteNode",
                                "I2cNode", "SpiNode"}) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+    PhTypeInfo *type = PhTypeRegistry::findType(typeName);
     ASSERT_NE(type, nullptr) << typeName;
-    EXPECT_TRUE(type->isDerivedFrom(PhTypeRegistry::getTypeByName("PinNode")))
+    EXPECT_TRUE(type->isDerivedFrom(PhTypeRegistry::findType("PinNode")))
         << typeName;
   }
 }
@@ -349,8 +349,8 @@ TEST(PhPinNodes, ThePinPickerOffersTheDevicesPins) {
 
   for (const char *typeName :
        {"GpioReadNode", "GpioWriteNode", "PwmWriteNode"}) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
-    PhPropertyInfo *pin = type->getProperty("pin");
+    PhTypeInfo *type = PhTypeRegistry::findType(typeName);
+    PhPropertyInfo *pin = type->findProperty("pin");
     ASSERT_NE(pin, nullptr) << typeName;
     EXPECT_TRUE(pin->hasMetadata("options_method")) << typeName;
   }

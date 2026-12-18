@@ -402,7 +402,7 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
   // An asset from the browser stands for its id (a sub-asset's, with one).
   if (item.isValid() && item.kind == PhDragItem::Kind::Asset) {
     auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
-    const PhAsset *asset = assets.getByPath(item.path.toStdString());
+    const PhAsset *asset = assets.findByPath(item.path.toStdString());
     if (!asset)
       return {};
     const QString id = QString::fromStdString(
@@ -423,7 +423,7 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
   auto &scenes = PhEditor::engine().getSubsystem<PhSceneServer>();
   const std::string id = objectId.toStdString();
   for (const auto &info : scenes.sceneInfos()) {
-    const auto runtime = scenes.getRuntimeForSceneId(info.id);
+    const auto runtime = scenes.findRuntimeForSceneId(info.id);
     const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
     if (!directory || !directory->findObject(id))
       continue;
@@ -447,7 +447,7 @@ QString PhEditor::thumbnailForResource(const QString &resourceId,
   // A "<owner>#<sub>" id is a container subresource; the owner asset backs the
   // source file and drives cache freshness. A plain id is an asset itself.
   const std::string id = resourceId.toStdString();
-  const PhAsset *owner = as.getById(PhSubAsset::ownerOf(id));
+  const PhAsset *owner = as.findById(PhSubAsset::ownerOf(id));
   if (!owner)
     return {};
 
@@ -502,7 +502,7 @@ QString PhEditor::newAsset(const QString &typeName) {
   if (path.isEmpty())
     return {};
   const PhAsset *asset =
-      PhEditor::engine().getSubsystem<PhAssetServer>().getByPath(
+      PhEditor::engine().getSubsystem<PhAssetServer>().findByPath(
           path.toStdString());
   if (!asset)
     return {};
@@ -522,7 +522,7 @@ bool PhEditor::revealSceneObject(const QString &objectId) {
     return false;
   const std::string id = objectId.toStdString();
   for (const auto &info : scenes.sceneInfos()) {
-    const auto runtime = scenes.getRuntimeForSceneId(info.id);
+    const auto runtime = scenes.findRuntimeForSceneId(info.id);
     const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
     const auto *entry = directory ? directory->findObject(id) : nullptr;
     if (!entry)

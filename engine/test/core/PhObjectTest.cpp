@@ -185,7 +185,7 @@ TEST(PhObjectSignalReflectionTest, SignalRegistered) {
   auto *typeInfo = PhTypeRegistry::getType<PhObject>();
   ASSERT_NE(typeInfo, nullptr);
 
-  auto *sig = typeInfo->getSignal("propertyChanged");
+  auto *sig = typeInfo->findSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
   // The same type, which is not to say the same object: a type the engine and
   // this binary both name has a type_info in each.
@@ -194,7 +194,8 @@ TEST(PhObjectSignalReflectionTest, SignalRegistered) {
 }
 
 TEST(PhObjectSignalReflectionTest, ConnectViaReflectionReceivesEvent) {
-  auto *sig = PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
+  auto *sig =
+      PhTypeRegistry::getType<PhObject>()->findSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
 
   PhObject object("test-id");
@@ -216,7 +217,8 @@ TEST(PhObjectSignalReflectionTest, ConnectViaReflectionReceivesEvent) {
 }
 
 TEST(PhObjectSignalReflectionTest, DisconnectViaReflectionStopsCallbacks) {
-  auto *sig = PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
+  auto *sig =
+      PhTypeRegistry::getType<PhObject>()->findSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
 
   PhObject object("test-id");
@@ -231,7 +233,8 @@ TEST(PhObjectSignalReflectionTest, DisconnectViaReflectionStopsCallbacks) {
 }
 
 TEST(PhObjectSignalReflectionTest, MultipleConnectionsAllReceive) {
-  auto *sig = PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
+  auto *sig =
+      PhTypeRegistry::getType<PhObject>()->findSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
 
   PhObject object("test-id");
@@ -249,7 +252,8 @@ TEST(PhObjectSignalReflectionTest, MultipleConnectionsAllReceive) {
 }
 
 TEST(PhObjectSignalReflectionTest, EventDataMatchesDirectCallback) {
-  auto *sig = PhTypeRegistry::getType<PhObject>()->getSignal("propertyChanged");
+  auto *sig =
+      PhTypeRegistry::getType<PhObject>()->findSignal("propertyChanged");
   ASSERT_NE(sig, nullptr);
 
   PhObject object("test-id");

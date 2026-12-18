@@ -243,7 +243,7 @@ protected:
 void makeGreeting(PhGraphScene &scene, const char *format = "Hello {{name}}") {
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"name (text): who to greet"});
+  input->setParameters({"name (text): who to greet"});
   auto *format_ = add<PhFormatTextNode>(scene);
   format_->setFormat(format);
   auto *output = add<PhGraphOutputNode>(scene);
@@ -335,7 +335,7 @@ TEST_F(PhGraphRunTest, ANodeReadsWhatTheOneBeforeItJustWrote) {
   PhGraphScene scene;
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"order"});
+  input->setParameters({"order"});
   auto *get = add<PhJsonGetNode>(scene);
   get->setPath("items[1]");
   auto *format = add<PhFormatTextNode>(scene);
@@ -369,7 +369,7 @@ TEST_F(PhGraphRunTest, AHundredCallsAtOnceKeepTheirValuesApart) {
   PhGraphScene scene;
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"n (number)"});
+  input->setParameters({"n (number)"});
   auto *request = add<PhHttpRequestNode>(scene);
   request->setUrl("http://127.0.0.1:" + std::to_string(server.port()) +
                   "/echo");
@@ -378,7 +378,7 @@ TEST_F(PhGraphRunTest, AHundredCallsAtOnceKeepTheirValuesApart) {
   auto *get = add<PhJsonGetNode>(scene);
   get->setPath("got.n");
   auto *output = add<PhGraphOutputNode>(scene);
-  output->setOutputs({"n", "asked"});
+  output->setResults({"n", "asked"});
   wire(scene, input, "n", request, "n");
   wire(scene, input, "started", request, "trigger");
   wire(scene, request, "json", get, "json");
@@ -568,7 +568,7 @@ TEST_F(PhGraphRunTest, RunByHandAPartIsCalled) {
   PhGraphScene echo;
   echo.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(echo);
-  input->setInputs({"text"});
+  input->setParameters({"text"});
   auto *output = add<PhGraphOutputNode>(echo);
   wire(echo, input, "text", output, "result");
   wire(echo, input, "started", output, "finish");
@@ -610,13 +610,13 @@ namespace {
 // `went`.
 void makePart(PhGraphScene &scene, double by = 10.0) {
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"a (number) = 2: what to multiply", "go (pulse)"});
+  input->setParameters({"a (number) = 2: what to multiply", "go (pulse)"});
   auto *times = add<PhMathNode>(scene);
   times->setOperation(PhMathNode::Operation::Multiply);
   times->findInput("b")->setValue(PhVariant(by));
   auto *every = add<PhFlipFlopNode>(scene);
   auto *output = add<PhGraphOutputNode>(scene);
-  output->setOutputs({"out (number)", "went (pulse)"});
+  output->setResults({"out (number)", "went (pulse)"});
   wire(scene, input, "a", times, "a");
   wire(scene, times, "out", output, "out");
   wire(scene, input, "go", every, "in");
@@ -725,9 +725,9 @@ TEST_F(PhGraphRunTest, APinTheGraphNoLongerHasStaysForItsWire) {
   // It has neither `a` nor `went` any more.
   PhGraphScene other;
   auto *input = add<PhGraphInputNode>(other);
-  input->setInputs({"b (number)"});
+  input->setParameters({"b (number)"});
   auto *output = add<PhGraphOutputNode>(other);
-  output->setOutputs({"out (number)"});
+  output->setResults({"out (number)"});
   wire(other, input, "b", output, "out");
   std::this_thread::sleep_for(20ms);
   save("Part", other);
@@ -780,7 +780,7 @@ TEST_F(PhGraphRunTest, ARunHasPartsToo) {
   PhGraphScene failing;
   {
     auto *input = add<PhGraphInputNode>(failing);
-    input->setInputs({"go (pulse)"});
+    input->setParameters({"go (pulse)"});
     auto *request = add<PhHttpRequestNode>(failing);
     request->setUrl("http://127.0.0.1:1/");
     wire(failing, input, "go", request, "trigger");
@@ -790,7 +790,7 @@ TEST_F(PhGraphRunTest, ARunHasPartsToo) {
   PhGraphScene scene;
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"n (number)"});
+  input->setParameters({"n (number)"});
   auto *part = addAlwaysPart(scene, path);
   auto *output = add<PhGraphOutputNode>(scene);
   wire(scene, input, "n", part, "a");
@@ -953,11 +953,11 @@ TEST_F(PhGraphRunTest, UnpackedItKeepsWhatItsPinsHad) {
 TEST_F(PhGraphRunTest, ABlockOfSoundGoesThroughAPart) {
   PhGraphScene inner;
   auto *input = add<PhGraphInputNode>(inner);
-  input->setInputs({"sound (audio)"});
+  input->setParameters({"sound (audio)"});
   auto *half = add<PhAudioGainNode>(inner);
   half->setGain(0.5f);
   auto *output = add<PhGraphOutputNode>(inner);
-  output->setOutputs({"sound (audio)"});
+  output->setResults({"sound (audio)"});
   wire(inner, input, "sound", half, "audio");
   wire(inner, half, "audio", output, "sound");
   const std::string path = save("Quieter", inner);
@@ -983,8 +983,8 @@ TEST_F(PhGraphRunTest, ABlockOfSoundGoesThroughAPart) {
 // As a group of signal nodes does: Mix Input and Signal Output are its edges.
 TEST_F(PhGraphRunTest, APartOfSignalNodesIsOneStepOfTheChain) {
   PhGraphScene inner;
-  add<PhGraphInputNode>(inner)->setInputs({"in (signal)"});
-  add<PhGraphOutputNode>(inner)->setOutputs({"out (signal)"});
+  add<PhGraphInputNode>(inner)->setParameters({"in (signal)"});
+  add<PhGraphOutputNode>(inner)->setResults({"out (signal)"});
   auto *from = add<PhSignalMixInputNode>(inner);
   auto *quarter = add<PhSignalConstantNode>(inner);
   quarter->setValue(0.25f);
@@ -1082,7 +1082,7 @@ TEST_F(PhGraphRunTest, WhatPlaysAGraphFollowsItsUnsavedEdits) {
   const std::string path = std::string("assets://Edited.asset");
   ASSERT_TRUE(assets.createAsset("GraphResource", path));
   const std::string file =
-      PhAssetServer::resolveSource(*assets.getByPath(path));
+      PhAssetServer::resolveSource(*assets.findByPath(path));
   const auto outputsOf = [&] {
     std::vector<std::string> names;
     for (const auto &output : runs.library().latest(path)->signature.outputs)
@@ -1106,7 +1106,7 @@ TEST_F(PhGraphRunTest, WhatPlaysAGraphFollowsItsUnsavedEdits) {
   ASSERT_NE(output, nullptr);
   const auto written = std::filesystem::last_write_time(file);
 
-  output->setOutputs({"progress (number)", "count (number)"});
+  output->setResults({"progress (number)", "count (number)"});
   editor.formChanged(editor.saveArchive());
   EXPECT_EQ(outputsOf(), (std::vector<std::string>{"progress", "count"}))
       << "an edit reaches what plays the Graph before it is saved";
@@ -1118,7 +1118,7 @@ TEST_F(PhGraphRunTest, WhatPlaysAGraphFollowsItsUnsavedEdits) {
   EXPECT_EQ(runs.library().stampOf(path), stamp)
       << "saving what was followed already builds nothing anew";
 
-  output->setOutputs({"progress (number)"});
+  output->setResults({"progress (number)"});
   editor.formChanged(editor.saveArchive());
   ASSERT_EQ(outputsOf(), std::vector<std::string>{"progress"});
   editor.unload();

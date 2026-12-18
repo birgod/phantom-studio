@@ -66,7 +66,7 @@ protected:
 
   std::string sceneName(const std::string &sceneId) const {
     std::string name;
-    scenes->getRuntimeForSceneId(sceneId)->runTaskSync(
+    scenes->findRuntimeForSceneId(sceneId)->runTaskSync(
         [&](PhScene &scene) { name = scene.name(); });
     return name;
   }
@@ -215,25 +215,25 @@ TEST_F(PhSceneAssetTest, AProjectAndEveryKindOfSceneRoundTrip) {
     ASSERT_TRUE(assets->createAsset(type, path)) << type;
     // The new file is its type's own, readable before anything has saved it.
     auto fresh = std::static_pointer_cast<PhScene>(
-        PhTypeRegistry::getTypeByName(type)->create().objectRef());
+        PhTypeRegistry::findType(type)->create().objectRef());
     EXPECT_TRUE(fresh->loadFromFile(
         PhFilePath::toUtf8(fs::path(asset).replace_extension(".scene"))))
         << type;
 
     const std::string opened = scenes->openSceneAsset(path);
     ASSERT_FALSE(opened.empty()) << type;
-    EXPECT_EQ(scenes->getSceneTypeForId(opened), kind) << type;
+    EXPECT_EQ(scenes->findSceneTypeForId(opened), kind) << type;
     // A new scene opens stopped: nobody pressed play.
     EXPECT_FALSE(fresh->autoStart()) << type;
     EXPECT_FALSE(
-        scenes->getRuntimeForSceneId(opened)->lifecycleSnapshot().autoStart)
+        scenes->findRuntimeForSceneId(opened)->lifecycleSnapshot().autoStart)
         << type;
     ASSERT_TRUE(scenes->saveSceneAsset(path)) << type;
     ASSERT_TRUE(scenes->unregisterScene(path)) << type;
 
     const std::string reopened = scenes->openSceneAsset(path);
     ASSERT_FALSE(reopened.empty()) << type;
-    EXPECT_EQ(scenes->getSceneTypeForId(reopened), kind) << type;
+    EXPECT_EQ(scenes->findSceneTypeForId(reopened), kind) << type;
     EXPECT_EQ(sceneName(reopened), type);
     scenes->unregisterScene(path);
 
@@ -257,7 +257,7 @@ TEST_F(PhSceneAssetTest, ASceneIsUnsavedOnlyWhileItHoldsWhatItsFileDoesNot) {
     ASSERT_TRUE(assets->createAsset(type, path)) << type;
     const std::string sceneId = scenes->openSceneAsset(path);
     ASSERT_FALSE(sceneId.empty()) << type;
-    auto runtime = scenes->getRuntimeForSceneId(sceneId);
+    auto runtime = scenes->findRuntimeForSceneId(sceneId);
     EXPECT_FALSE(scenes->isSceneModified(path)) << type << ": just opened";
 
     const auto setFrameRate = [&](PhFrameRate rate) {
@@ -292,7 +292,7 @@ TEST_F(PhSceneAssetTest, ANodeAddedAndRemovedLeavesTheSceneSaved) {
   const std::string path = PhFilePath::toUtf8(root / "assets" / "Stage.asset");
   ASSERT_TRUE(assets->createAsset("Scene3d", path));
   const std::string sceneId = scenes->openSceneAsset(path);
-  auto runtime = scenes->getRuntimeForSceneId(sceneId);
+  auto runtime = scenes->findRuntimeForSceneId(sceneId);
   ASSERT_NE(runtime, nullptr);
 
   PhNode3d *node = nullptr;
@@ -314,7 +314,7 @@ TEST_F(PhSceneAssetTest, WhoeverListensIsToldWhenASceneComesToNeedSaving) {
   const std::string path = PhFilePath::toUtf8(root / "assets" / "Stage.asset");
   ASSERT_TRUE(assets->createAsset("Scene3d", path));
   const std::string sceneId = scenes->openSceneAsset(path);
-  auto runtime = scenes->getRuntimeForSceneId(sceneId);
+  auto runtime = scenes->findRuntimeForSceneId(sceneId);
   ASSERT_NE(runtime, nullptr);
 
   std::mutex mutex;
@@ -369,7 +369,7 @@ TEST_F(PhSceneAssetTest, TheLaunchScenesRunAsTheyWereSaved) {
     EXPECT_TRUE(assets->createAsset("GraphScene", path));
     const std::string id = scenes->openSceneAsset(path);
     if (playing)
-      scenes->getRuntimeForSceneId(id)->start();
+      scenes->findRuntimeForSceneId(id)->start();
     EXPECT_TRUE(scenes->saveSceneAsset(path));
     EXPECT_TRUE(scenes->unregisterScene(path));
     return path;
@@ -383,12 +383,12 @@ TEST_F(PhSceneAssetTest, TheLaunchScenesRunAsTheyWereSaved) {
                     "assets://Missing.asset"};
   EXPECT_EQ(scenes->runLaunchScenes(), 2u);
 
-  const auto running = scenes->getRuntimeForSceneId(scenes->getSceneId(show));
+  const auto running = scenes->findRuntimeForSceneId(scenes->getSceneId(show));
   ASSERT_TRUE(running);
   EXPECT_EQ(running->isThreaded(), scenes->threadsScenes());
   EXPECT_EQ(running->lifecycleSnapshot().sceneState,
             PhScene::SceneState::Running);
-  const auto stopped = scenes->getRuntimeForSceneId(scenes->getSceneId(spare));
+  const auto stopped = scenes->findRuntimeForSceneId(scenes->getSceneId(spare));
   ASSERT_TRUE(stopped);
   EXPECT_EQ(stopped->lifecycleSnapshot().sceneState,
             PhScene::SceneState::Stopped);
@@ -415,7 +415,7 @@ TEST_F(PhSceneAssetTest, WhatASceneNamesIsReadAheadOfOpeningIt) {
   ASSERT_TRUE(assets->createAsset("Scene3d", path));
   {
     // As a reference would sit in the file; a comment keeps it a valid one.
-    std::ofstream(PhAssetServer::resolveSource(*assets->getByPath(path)),
+    std::ofstream(PhAssetServer::resolveSource(*assets->findByPath(path)),
                   std::ios::app)
         << "\n# " << pictureId << "\n";
   }
@@ -423,7 +423,7 @@ TEST_F(PhSceneAssetTest, WhatASceneNamesIsReadAheadOfOpeningIt) {
   auto &resources = PhEngine::instance().getSubsystem<PhResourceServer>();
   resources.destroy(pictureId);
   scenes->preloadScenes({path}).wait();
-  auto read = resources.getById(pictureId);
+  auto read = resources.findById(pictureId);
   ASSERT_NE(read, nullptr) << "the picture was not read ahead";
   EXPECT_TRUE(read->waitLoaded(std::chrono::seconds(5)));
 

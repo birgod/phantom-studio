@@ -40,11 +40,11 @@ public:
   const std::vector<PhModuleInfo *> &submodules() const;
 
   void addConstant(PhConstantInfo &&constant);
-  PhConstantInfo *getConstant(std::string_view name) const;
+  PhConstantInfo *findConstant(std::string_view name) const;
   const std::vector<PhConstantInfo> &constants() const;
 
   void addFunction(PhMethodInfo &&function);
-  PhMethodInfo *getFunction(std::string_view name) const;
+  PhMethodInfo *findFunction(std::string_view name) const;
   const std::vector<PhMethodInfo> &functions() const;
 
   // Types declared to belong here. The module does not own them (the type

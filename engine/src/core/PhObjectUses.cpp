@@ -50,13 +50,14 @@ PhTypeInfo *declaredTarget(const PhObject &owner, const std::string &name) {
   PhTypeInfo *type = owner.typeInfo();
   void *adjusted = nullptr;
   PhPropertyInfo *property =
-      type ? type->findProperty(name, const_cast<PhObject *>(&owner), &adjusted)
+      type ? type->resolveProperty(name, const_cast<PhObject *>(&owner),
+                                   &adjusted)
            : nullptr;
   if (!property)
     return nullptr;
   if (property->hasMetadata(PhMeta::RefType))
     return property->type();
-  return PhTypeRegistry::getTypeByName(
+  return PhTypeRegistry::findType(
       property->getMetadata(PhMeta::RefElement).toString());
 }
 
@@ -95,7 +96,7 @@ Held read(const PhObject &owner, const std::string &name) {
     return out;
   }
   PhTypeInfo *type = value.isObjectRef()
-                         ? PhTypeRegistry::getType(&value.typeInfo())
+                         ? PhTypeRegistry::findType(&value.typeInfo())
                          : nullptr;
   if (!type || !type->isContainer()) {
     addShared(value, declared, out);

@@ -428,5 +428,11 @@ set(LICENSE_COLLECTOR [==[@LICENSE_COLLECTOR@]==])
     if(PH_ENABLE_TESTING AND NOT ARG_NO_TESTS
        AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/CMakeLists.txt)
         add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/test)
+        # The engine's lint sees only the engine's types; this one runs where
+        # the plugin's are registered.
+        if(TARGET ${PROJECT_NAME}Test)
+            target_sources(${PROJECT_NAME}Test PRIVATE
+                "${CMAKE_SOURCE_DIR}/engine/test/reflection/PhPluginApiLintTest.cpp")
+        endif()
     endif()
 endfunction()

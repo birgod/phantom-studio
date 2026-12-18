@@ -68,7 +68,7 @@ std::string componentCategory(PhTypeInfo *type) {
 
 std::vector<std::string> phComponentTypeNames(const std::string &baseName) {
   std::vector<std::string> names;
-  auto *base = PhTypeRegistry::getTypeByName(baseName);
+  auto *base = PhTypeRegistry::findType(baseName);
   if (!base)
     return names;
   // The base itself, when it can be built: a component that runs a script is
@@ -87,8 +87,8 @@ std::map<std::string, PhVariant>
 phDescribeComponentType(const std::string &baseName,
                         const std::string &typeName) {
   std::map<std::string, PhVariant> result;
-  auto *base = PhTypeRegistry::getTypeByName(baseName);
-  auto *type = PhTypeRegistry::getTypeByName(typeName);
+  auto *base = PhTypeRegistry::findType(baseName);
+  auto *type = PhTypeRegistry::findType(typeName);
   if (!isConstructibleComponentType(type, base))
     return result;
 

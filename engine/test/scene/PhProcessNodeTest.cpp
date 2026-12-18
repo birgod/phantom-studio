@@ -357,11 +357,11 @@ TEST(PhProcessNode, TimesOutLongRunningProcess) {
 }
 
 TEST(PhProcessNode, RegistersForGraphCatalog) {
-  auto *type = PhTypeRegistry::getTypeByName("ProcessNode");
+  auto *type = PhTypeRegistry::findType("ProcessNode");
   ASSERT_NE(type, nullptr);
   EXPECT_GT(type->constructorCount(), 0u);
 
-  auto *policyEnum = PhTypeRegistry::getEnumInfoByName("AsyncTriggerPolicy");
+  auto *policyEnum = PhTypeRegistry::findEnumInfo("AsyncTriggerPolicy");
   ASSERT_NE(policyEnum, nullptr);
   EXPECT_TRUE(policyEnum->isValid(
       static_cast<int64_t>(PhAsyncTriggerPolicy::IgnoreWhileRunning)));
@@ -370,13 +370,13 @@ TEST(PhProcessNode, RegistersForGraphCatalog) {
 
   PhProcessNode node;
   void *resolved = &node;
-  auto *runningProp = type->findProperty("running", &node, &resolved);
+  auto *runningProp = type->resolveProperty("running", &node, &resolved);
   ASSERT_NE(runningProp, nullptr);
   EXPECT_TRUE(runningProp->isReadOnly());
 
   resolved = &node;
   auto *deferredProp =
-      type->findProperty("deferredTriggerPending", &node, &resolved);
+      type->resolveProperty("deferredTriggerPending", &node, &resolved);
   ASSERT_NE(deferredProp, nullptr);
   EXPECT_TRUE(deferredProp->isReadOnly());
 }

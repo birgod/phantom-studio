@@ -43,8 +43,8 @@ PhImportedAsset makeAssetFor(const fs::path &dataPath,
 
 std::string resourceType(const fs::path &path) {
   const std::string typeName = PhAssetTypes::typeForFile(pathString(path));
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource");
+  PhTypeInfo *type = PhTypeRegistry::findType(typeName);
+  PhTypeInfo *base = PhTypeRegistry::findType("Resource");
   return type && base && PhTypeRegistry::isDerivedFrom(type, base) &&
                  !type->isAbstract() && type->constructorCount() > 0
              ? typeName
@@ -67,7 +67,7 @@ canonicalCandidate(const std::vector<FolderCandidate> &candidates) {
 
   const FolderCandidate *best = nullptr;
   for (const auto &candidate : candidates) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(candidate.typeName);
+    PhTypeInfo *type = PhTypeRegistry::findType(candidate.typeName);
     if (!type || !PhAssetTypes::describe(candidate.typeName).isContainer)
       continue;
     const bool moreSpecificThanAll =
@@ -76,7 +76,7 @@ canonicalCandidate(const std::vector<FolderCandidate> &candidates) {
             return true;
           if (!PhAssetTypes::describe(other.typeName).isContainer)
             return true;
-          PhTypeInfo *otherType = PhTypeRegistry::getTypeByName(other.typeName);
+          PhTypeInfo *otherType = PhTypeRegistry::findType(other.typeName);
           return otherType && type != otherType &&
                  PhTypeRegistry::isDerivedFrom(type, otherType);
         });

@@ -229,7 +229,7 @@ protected:
   // The server reads the runtime's published directory, so the scene has to
   // have been stepped once before it can see anything.
   void publish(const std::string &path) {
-    auto runtime = _scenes->getRuntimeForSceneId(_scenes->getSceneId(path));
+    auto runtime = _scenes->findRuntimeForSceneId(_scenes->getSceneId(path));
     ASSERT_NE(runtime, nullptr);
     ASSERT_TRUE(runtime->runTaskSync([](PhScene &) {}));
   }
@@ -268,7 +268,7 @@ TEST_F(PhOutputSceneTest, AnUndeliveredFrameIsOfferedAgain) {
   _outputs->present(); // builds the target
   ASSERT_EQ(_outputs->outputCount(), 1u);
 
-  auto runtime = _scenes->getRuntimeForSceneId(_scenes->getSceneId(kShow));
+  auto runtime = _scenes->findRuntimeForSceneId(_scenes->getSceneId(kShow));
   runtime->update(); // renders the canvas for its output
   _stub.presentCount = 0;
   _stub.undeliverable = 1;
@@ -294,7 +294,7 @@ TEST_F(PhOutputSceneTest, TheOutputsThreadPresentsAFrameAsItIsPublished) {
   _outputs->present(); // builds the target
   ASSERT_EQ(_outputs->outputCount(), 1u);
 
-  auto runtime = _scenes->getRuntimeForSceneId(_scenes->getSceneId(kShow));
+  auto runtime = _scenes->findRuntimeForSceneId(_scenes->getSceneId(kShow));
   _stub.presentCount = 0;
   _stub.undeliverable = 1;
   const auto published = std::chrono::steady_clock::now();

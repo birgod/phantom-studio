@@ -74,7 +74,7 @@ std::unique_ptr<NodeT> phMakePresetNode(const std::string &componentType) {
 // non-constructible, or not derived from Base.
 template <typename Base>
 std::shared_ptr<Base> phCreateComponentInstance(const std::string &typeName) {
-  auto *typeInfo = PhTypeRegistry::getTypeByName(typeName);
+  auto *typeInfo = PhTypeRegistry::findType(typeName);
   if (!typeInfo || typeInfo->constructorCount() == 0)
     return nullptr;
 

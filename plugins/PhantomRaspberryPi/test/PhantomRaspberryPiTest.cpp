@@ -25,7 +25,7 @@ const PhPinInfo *findPin(const std::vector<PhPinInfo> &pins, int bcm) {
 // ── Hardware-free: the pin map is well-formed regardless of the host ────────
 
 TEST(PhRaspberryPiHeaderResource, IsANewPinHeaderAsset) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("RaspberryPiHeaderResource");
+  PhTypeInfo *type = PhTypeRegistry::findType("RaspberryPiHeaderResource");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->constructorCount(), 1u);
 }

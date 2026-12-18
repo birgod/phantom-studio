@@ -28,7 +28,7 @@ std::optional<PhVariant> readObjectProperty(PhObject *target,
   auto *type = target->typeInfo();
   if (!type)
     return std::nullopt;
-  auto *prop = type->getProperty(propertyName);
+  auto *prop = type->findProperty(propertyName);
   if (!prop)
     return std::nullopt;
   return prop->getValue(target);

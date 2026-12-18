@@ -216,7 +216,7 @@ bool PhGraphModel::hasCurrentGraphScene() const {
   if (_sceneId.empty())
     return false;
   auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
-  auto type = ss.getSceneTypeForId(_sceneId);
+  auto type = ss.findSceneTypeForId(_sceneId);
   return type && *type == PhScene::SceneType::SceneGraph;
 }
 
@@ -234,7 +234,7 @@ PhGraphModel::runtimeForSceneId(const std::string &sceneId) const {
   if (sceneId.empty())
     return nullptr;
   auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
-  return ss.getRuntimeForSceneId(sceneId);
+  return ss.findRuntimeForSceneId(sceneId);
 }
 
 void PhGraphModel::finishPropertyEdit(bool refreshAfterCommit) {
@@ -1393,8 +1393,7 @@ QVariantList nodeParams(PhGraphNode *node) {
 // type whose name a split cannot spell ("OpenAI Voice", "VOICEVOX CORE
 // Voice") says it with its own `label` type meta (not a base's).
 QString nodeTypeLabel(const QString &typeName) {
-  if (const PhTypeInfo *type =
-          PhTypeRegistry::getTypeByName(typeName.toStdString());
+  if (const PhTypeInfo *type = PhTypeRegistry::findType(typeName.toStdString());
       type && type->hasMetadata("label"))
     return QString::fromStdString(type->getMetadata("label").toString());
   QString s = phReflectedTypeName(typeName);
@@ -1960,7 +1959,7 @@ QVariantList PhGraphModel::connections() const { return _connectionsSnapshot; }
 QStringList PhGraphModel::nodeCatalog() const {
   // The PhGraphNode base itself is excluded: a port-less node is useless.
   QStringList out;
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
+  PhTypeInfo *base = PhTypeRegistry::findType("GraphNode");
   if (!base)
     return out;
   for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
@@ -1979,7 +1978,7 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
     return {};
 
   std::shared_ptr<PhGraphNode> node;
-  if (PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName.toStdString())) {
+  if (PhTypeInfo *ti = PhTypeRegistry::findType(typeName.toStdString())) {
     PhVariant v = ti->create(std::vector<PhVariant>{});
     if (auto sp = v.objectRef())
       node = std::static_pointer_cast<PhGraphNode>(sp);

@@ -54,8 +54,7 @@ TEST(PhantomAzureKinectBundle, RunsFromWhereverItIsCopied) {
     ASSERT_TRUE(server.isLoaded("AzureKinect")) << info->statusMessage;
     server.initializePlugins();
 
-    PhTypeInfo *type =
-        PhTypeRegistry::getTypeByName("AzureKinectDeviceResource");
+    PhTypeInfo *type = PhTypeRegistry::findType("AzureKinectDeviceResource");
     ASSERT_NE(type, nullptr);
     {
       const PhVariant made = type->create();

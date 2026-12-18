@@ -87,7 +87,8 @@ protected:
   }
 
   PhSceneRuntime *runtime() {
-    return _scenes->getRuntimeForSceneId(_scenes->getSceneId(kScenePath)).get();
+    return _scenes->findRuntimeForSceneId(_scenes->getSceneId(kScenePath))
+        .get();
   }
 
   // An edit, the way the editor makes one: a task on the scene's runtime,

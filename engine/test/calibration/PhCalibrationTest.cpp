@@ -647,7 +647,7 @@ TEST_F(PhCalibrationFixture, AProcedureGoesStepByStepAndRemembersItsCamera) {
   EXPECT_TRUE(calibrator->appliedTo().empty());
 
   // Nothing in the camera says which calibrator: the scene never names a tool.
-  EXPECT_EQ(component->typeInfo()->getProperty("calibrator"), nullptr);
+  EXPECT_EQ(component->typeInfo()->findProperty("calibrator"), nullptr);
 }
 
 TEST_F(PhCalibrationFixture, ASolutionJoinsALensAtItsPosition) {

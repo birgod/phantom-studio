@@ -129,7 +129,7 @@ void set(const std::shared_ptr<Rig> &rig,
 } // namespace
 
 TEST(PhLidarResource, IsNoDeviceOfItsOwn) {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("LidarResource");
+  PhTypeInfo *base = PhTypeRegistry::findType("LidarResource");
   ASSERT_NE(base, nullptr);
   EXPECT_EQ(base->constructorCount(), 0u);
 }

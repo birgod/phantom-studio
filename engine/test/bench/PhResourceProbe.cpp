@@ -193,7 +193,7 @@ void releaseModel(PhResourceServer &resources, const std::string &path) {
   size_t held = 0;
   for (const auto &entry : model->resourceEntries())
     if (auto part =
-            resources.getById(PhSubAsset::makeId(model->id(), entry.id))) {
+            resources.findById(PhSubAsset::makeId(model->id(), entry.id))) {
       held += part->contentBytes();
       parts.push_back(part);
     }

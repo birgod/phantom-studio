@@ -137,7 +137,7 @@ void PhAiServer::finalize() {
 }
 
 std::shared_ptr<PhAiProvider>
-PhAiServer::getProvider(const std::string &name) const {
+PhAiServer::findProvider(const std::string &name) const {
   auto *providers = providerServer();
   return providers ? providers->find<PhAiProvider>(name) : nullptr;
 }
@@ -151,7 +151,7 @@ std::vector<std::string> PhAiServer::providerNames() const {
 std::vector<std::string>
 PhAiServer::knownModelNames(const std::string &name,
                             std::function<void()> whenKnown) const {
-  const auto provider = getProvider(name);
+  const auto provider = findProvider(name);
   if (!provider)
     return {};
   if (provider->modelsAreLocal())
@@ -175,7 +175,7 @@ void PhAiServer::forgetModelNames(const std::string &name) {
 }
 
 std::shared_ptr<PhAiProvider>
-PhAiServer::getDefaultProvider(PhAiNeed need) const {
+PhAiServer::findDefaultProvider(PhAiNeed need) const {
   auto *providers = providerServer();
   if (!providers)
     return nullptr;
@@ -190,7 +190,7 @@ PhAiServer::getDefaultProvider(PhAiNeed need) const {
 
 std::shared_ptr<PhAiProvider>
 PhAiServer::resolveProvider(const std::string &name, PhAiNeed need) const {
-  return name.empty() ? getDefaultProvider(need) : getProvider(name);
+  return name.empty() ? findDefaultProvider(need) : findProvider(name);
 }
 
 PH_REGISTRATION {

@@ -88,7 +88,7 @@ TEST(PhKey, NamesGoBothWays) {
   EXPECT_EQ(phKeyFromName("nope"), PhKey::None);
 
   // The enum the property panel and scripts see is the same table.
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Key");
+  PhTypeInfo *type = PhTypeRegistry::findType("Key");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->qualifiedName(), "Input.Key");
 }
@@ -635,10 +635,10 @@ TEST(PhGamepadResource, MotionReachesTheImuSensor) {
 // ── Global input ─────────────────────────────────────────────────────────────
 
 TEST(PhInputSettings, OnlyThePersonAtTheMachineCanTurnItOn) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("InputSettings");
+  PhTypeInfo *type = PhTypeRegistry::findType("InputSettings");
   ASSERT_NE(type, nullptr);
   for (const char *name : {"globalInput", "grabDevices"}) {
-    PhPropertyInfo *property = type->getProperty(name);
+    PhPropertyInfo *property = type->findProperty(name);
     ASSERT_NE(property, nullptr) << name;
     EXPECT_TRUE(property->metaBool(PhMeta::LocalOnly)) << name;
   }

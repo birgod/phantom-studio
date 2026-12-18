@@ -262,7 +262,7 @@ TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
        },
        true});
   PhApiAgent agent(catalog);
-  agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  agent.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   ASSERT_TRUE(agent.acceptsDocuments());
   PhAgentTurn turn;
   turn.message = "Compare this PDF with the scene";
@@ -288,7 +288,7 @@ TEST(PhOpenAIProtocol, AgentLoopCarriesPdfToolImagesAndRestoredReasoning) {
   EXPECT_EQ(secondInput[4]["output"][1]["text"], "Scene view");
 
   PhApiAgent resumed(catalog);
-  resumed.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  resumed.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   resumed.restoreState(Json::fromJson(agent.saveState().toJson()));
   resumed.runTurn("Continue", checkEvent);
   ASSERT_EQ(provider->requests.size(), 3u);
@@ -450,9 +450,9 @@ TEST(PhOpenAIModelNodes, GiveTheProviderAsTheyAreSet) {
   EXPECT_EQ(model->model(), "gpt-test");
   EXPECT_TRUE(model->supportsVision());
   auto *api = PhTypeRegistry::getType<PhOpenAIModelNode>();
-  EXPECT_TRUE(api->getProperty("temperature"));
+  EXPECT_TRUE(api->findProperty("temperature"));
   EXPECT_FALSE(
-      PhTypeRegistry::getType<PhCodexModelNode>()->getProperty("temperature"));
+      PhTypeRegistry::getType<PhCodexModelNode>()->findProperty("temperature"));
 
   PhOpenAIEmbeddingNode embedding;
   auto embedder = embedding.embedder(error);

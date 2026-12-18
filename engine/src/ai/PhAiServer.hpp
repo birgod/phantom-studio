@@ -32,7 +32,7 @@ public:
 
   // The providers are the provider server's (PhProviderServer, kind "ai"):
   // plugins add them there, and these read them.
-  std::shared_ptr<PhAiProvider> getProvider(const std::string &name) const;
+  std::shared_ptr<PhAiProvider> findProvider(const std::string &name) const;
   std::vector<std::string> providerNames() const;
 
   // A provider's models as far as they are known. Answering can mean asking a
@@ -48,7 +48,7 @@ public:
   // The default (PhProviderServer::setDefault, else the first registered),
   // narrowed by a need: the default when it can, else the first that can.
   std::shared_ptr<PhAiProvider>
-  getDefaultProvider(PhAiNeed need = PhAiNeed::Chat) const;
+  findDefaultProvider(PhAiNeed need = PhAiNeed::Chat) const;
   // The provider a node or session names, or -- when it names none -- the
   // default for what it needs. Null when there is none; a named provider is
   // returned whether or not it can, so the caller can say why not.

@@ -604,7 +604,7 @@ TEST(PhTypeTest, ReadOnlyProperty) {
   ASSERT_TRUE(instance);
 
   auto *type = PhTypeRegistry::getType<TestClass>();
-  auto *prop = type->getProperty("readOnlySpeed");
+  auto *prop = type->findProperty("readOnlySpeed");
   ASSERT_NE(prop, nullptr);
   EXPECT_TRUE(prop->isReadOnly());
 
@@ -797,7 +797,7 @@ TEST(PhContainerTest, PropertyRegistration) {
   auto *type = PhTypeRegistry::getType<ContainerTestClass>();
   ASSERT_NE(type, nullptr);
 
-  auto *prop = type->getProperty("intVector");
+  auto *prop = type->findProperty("intVector");
   ASSERT_NE(prop, nullptr);
 
   auto *propType = prop->type();
@@ -1108,7 +1108,7 @@ TEST(PhContainerMethodTest, MethodParameterTypeInfo) {
   auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
   ASSERT_NE(type, nullptr);
 
-  auto *method = type->getMethod("sumVector");
+  auto *method = type->findMethod("sumVector");
   ASSERT_NE(method, nullptr);
 
   const auto &paramTypes = method->parameterTypes();
@@ -1120,7 +1120,7 @@ TEST(PhTypeTest, MethodParameterInfoNamesAndDefaults) {
   auto *type = PhTypeRegistry::getType<DefaultArgClass>();
   ASSERT_NE(type, nullptr);
 
-  auto *method = type->getMethod("sum");
+  auto *method = type->findMethod("sum");
   ASSERT_NE(method, nullptr);
 
   const auto &parameters = method->parameters();
@@ -1163,7 +1163,7 @@ TEST(PhContainerMethodTest, MethodReturnTypeInfo) {
   auto *type = PhTypeRegistry::getType<ContainerMethodTestClass>();
   ASSERT_NE(type, nullptr);
 
-  auto *method = type->getMethod("numbers");
+  auto *method = type->findMethod("numbers");
   ASSERT_NE(method, nullptr);
 
   // Both representations agree: the typeid drives matching, the PhTypeInfo is
@@ -1332,7 +1332,7 @@ TEST(PhPointerPropertyTest, PropertyTypeRegistration) {
   auto *type = PhTypeRegistry::getType<PointerPropertyClass>();
   ASSERT_NE(type, nullptr);
 
-  auto *sharedProp = type->getProperty("sharedPtr");
+  auto *sharedProp = type->findProperty("sharedPtr");
   ASSERT_NE(sharedProp, nullptr);
 
   // Property type should be ReferencedClass (element type)
@@ -1427,7 +1427,7 @@ TEST(PhEnumTest, InnerEnumRegistration) {
   auto *typeInfo = PhTypeRegistry::getType<TestClassWithEnum>();
   ASSERT_NE(typeInfo, nullptr);
 
-  auto *enumInfo = typeInfo->getInnerEnum("InnerState");
+  auto *enumInfo = typeInfo->findInnerEnum("InnerState");
   ASSERT_NE(enumInfo, nullptr);
   EXPECT_EQ(enumInfo->name(), "InnerState");
   EXPECT_TRUE(enumInfo->isInnerEnum());
@@ -1440,8 +1440,8 @@ TEST(PhEnumTest, DuplicateInnerEnumNamesKeepTypeInfoAlive) {
   ASSERT_NE(typeA, nullptr);
   ASSERT_NE(typeB, nullptr);
 
-  auto *propA = typeA->getProperty("mode");
-  auto *propB = typeB->getProperty("mode");
+  auto *propA = typeA->findProperty("mode");
+  auto *propB = typeB->findProperty("mode");
   ASSERT_NE(propA, nullptr);
   ASSERT_NE(propB, nullptr);
 
@@ -1467,7 +1467,7 @@ TEST(PhEnumTest, InnerEnumValues) {
   auto *typeInfo = PhTypeRegistry::getType<TestClassWithEnum>();
   ASSERT_NE(typeInfo, nullptr);
 
-  auto *enumInfo = typeInfo->getInnerEnum("InnerState");
+  auto *enumInfo = typeInfo->findInnerEnum("InnerState");
   ASSERT_NE(enumInfo, nullptr);
 
   EXPECT_EQ(enumInfo->toString(0), "Init");
@@ -1531,7 +1531,7 @@ TEST(PhEnumTest, EnumRegistryLookup) {
   EXPECT_FALSE(PhTypeRegistry::isEnumRegistered<UnregisteredEnum>());
   EXPECT_FALSE(PhTypeRegistry::isEnumRegistered("UnregisteredEnum"));
 
-  auto *enumInfo = PhTypeRegistry::getEnumInfoByName("TestFlags");
+  auto *enumInfo = PhTypeRegistry::findEnumInfo("TestFlags");
   ASSERT_NE(enumInfo, nullptr);
   EXPECT_TRUE(enumInfo->isFlags());
 
@@ -1540,7 +1540,7 @@ TEST(PhEnumTest, EnumRegistryLookup) {
 }
 
 TEST(PhEnumTest, NonEnumTypeCheck) {
-  auto *enumInfo = PhTypeRegistry::getEnumInfoByName("TestClass");
+  auto *enumInfo = PhTypeRegistry::findEnumInfo("TestClass");
   EXPECT_EQ(enumInfo, nullptr);
 
   auto *typeInfo = PhTypeRegistry::getType<TestClass>();
@@ -1654,8 +1654,8 @@ TEST(PhTypeNameTest, IntegersAreNamedBySizeOnEveryPlatform) {
   const PhTypeInfo *int64 = PhTypeRegistry::getType<int64_t>();
   ASSERT_NE(int64, nullptr);
   EXPECT_EQ(int64->name(), "long");
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("long"), int64);
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("unsigned long"),
+  EXPECT_EQ(PhTypeRegistry::findType("long"), int64);
+  EXPECT_EQ(PhTypeRegistry::findType("unsigned long"),
             PhTypeRegistry::getType<uint64_t>());
 }
 
@@ -1725,7 +1725,7 @@ TEST(PhTypeNameTest, PropertyTypeNameForNestedStruct) {
   auto *transformType = PhTypeRegistry::getType<NamedTransform>();
   ASSERT_NE(transformType, nullptr);
 
-  auto *posProp = transformType->getProperty("position");
+  auto *posProp = transformType->findProperty("position");
   ASSERT_NE(posProp, nullptr);
 
   auto *propType = posProp->type();
@@ -1737,7 +1737,7 @@ TEST(PhTypeNameTest, PropertyTypeNameForEnum) {
   auto *withEnumType = PhTypeRegistry::getType<NamedWithEnum>();
   ASSERT_NE(withEnumType, nullptr);
 
-  auto *statusProp = withEnumType->getProperty("status");
+  auto *statusProp = withEnumType->findProperty("status");
   ASSERT_NE(statusProp, nullptr);
 
   auto *propType = statusProp->type();
@@ -1751,7 +1751,7 @@ TEST(PhTypeNameTest, PropertyTypeNameForContainer) {
   auto *withConType = PhTypeRegistry::getType<NamedWithContainers>();
   ASSERT_NE(withConType, nullptr);
 
-  auto *intsProp = withConType->getProperty("ints");
+  auto *intsProp = withConType->findProperty("ints");
   ASSERT_NE(intsProp, nullptr);
 
   auto *propType = intsProp->type();
@@ -1840,7 +1840,7 @@ TEST(PhLambdaPropertyTest, LambdaReadonlyProperty) {
   auto *type = PhTypeRegistry::getType<LambdaPropertyClass>();
   ASSERT_NE(type, nullptr);
 
-  auto *prop = type->getProperty("readonlySpeed");
+  auto *prop = type->findProperty("readonlySpeed");
   ASSERT_NE(prop, nullptr);
   EXPECT_TRUE(prop->isReadOnly());
 
@@ -1947,7 +1947,7 @@ TEST(PhTypeInfoSignalTest, GetSignalByName) {
   auto *typeInfo = PhTypeRegistry::getType<TestEmitter>();
   ASSERT_NE(typeInfo, nullptr);
 
-  auto *sig = typeInfo->getSignal("event");
+  auto *sig = typeInfo->findSignal("event");
   ASSERT_NE(sig, nullptr);
   EXPECT_EQ(sig->name(), "event");
   EXPECT_EQ(sig->eventTypeId(), &typeid(TestEvent));
@@ -1956,7 +1956,7 @@ TEST(PhTypeInfoSignalTest, GetSignalByName) {
 TEST(PhTypeInfoSignalTest, GetSignalByNameReturnsNullForUnknown) {
   auto *typeInfo = PhTypeRegistry::getType<TestEmitter>();
   ASSERT_NE(typeInfo, nullptr);
-  EXPECT_EQ(typeInfo->getSignal("nonexistent"), nullptr);
+  EXPECT_EQ(typeInfo->findSignal("nonexistent"), nullptr);
 }
 
 TEST(PhTypeInfoSignalTest, SignalCount) {
@@ -1979,7 +1979,7 @@ TEST(PhTypeInfoSignalTest, GetSignalAt) {
 TEST(PhTypeInfoSignalTest, ConnectViaTypeInfo) {
   auto *typeInfo = PhTypeRegistry::getType<TestEmitter>();
   ASSERT_NE(typeInfo, nullptr);
-  auto *sig = typeInfo->getSignal("event");
+  auto *sig = typeInfo->findSignal("event");
   ASSERT_NE(sig, nullptr);
 
   TestEmitter emitter;
@@ -1999,7 +1999,7 @@ TEST(PhTypeInfoSignalTest, ConnectViaTypeInfo) {
 // misread as Copy stops being saved at all -- so the lookup falls back to a
 // case-insensitive match before giving up.
 TEST(PhEnumInfoTest, ParsesAValueWrittenWithDifferentCase) {
-  PhEnumInfo *mode = PhTypeRegistry::getEnumInfoByName("AssetMode");
+  PhEnumInfo *mode = PhTypeRegistry::findEnumInfo("AssetMode");
   ASSERT_NE(mode, nullptr);
 
   const int64_t internalValue = mode->fromString("Internal");

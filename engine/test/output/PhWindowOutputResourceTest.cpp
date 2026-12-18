@@ -227,7 +227,7 @@ TEST_F(PhWindowOutputResourceTest, WhatIsAuthoredSurvivesTheProjectClosing) {
   const std::string path =
       PhFilePath::toUtf8(_root / "assets" / "Projector L.asset");
   ASSERT_TRUE(assets->createAsset("WindowOutputResource", path));
-  const PhAsset *asset = assets->getByPath(path);
+  const PhAsset *asset = assets->findByPath(path);
   ASSERT_NE(asset, nullptr);
   const std::string id = asset->id;
 

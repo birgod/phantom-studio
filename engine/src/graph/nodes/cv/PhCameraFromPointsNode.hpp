@@ -14,8 +14,8 @@
 // Out come K (3 x 3), `pose` (4 x 4: the places' frame -> the camera's, x
 // right, y down, z ahead, as OpenCV's), where the camera is (`centre`, in the
 // places' frame) and how far each place lands from where it was seen (`rms`,
-// pixels). The picture's size is `image`'s if one is wired, else width and
-// height.
+// pixels). The picture's size is `image`'s if one is wired, else imageWidth
+// and imageHeight.
 class PH_API PhCameraFromPointsNode : public PhGraphNode {
 private:
   struct Impl;
@@ -25,10 +25,10 @@ public:
   PhCameraFromPointsNode();
   ~PhCameraFromPointsNode() override;
 
-  int width() const;
-  void setWidth(int pixels);
-  int height() const;
-  void setHeight(int pixels);
+  int imageWidth() const;
+  void setImageWidth(int pixels);
+  int imageHeight() const;
+  void setImageHeight(int pixels);
   // Some places are wrong: what most agree on to within `tolerance` pixels.
   bool allowStrays() const;
   void setAllowStrays(bool allow);

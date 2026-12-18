@@ -69,14 +69,14 @@ std::string extensionOf(const fs::path &path) {
 }
 
 std::string typeNameOf(const std::type_info &type) {
-  const PhTypeInfo *info = PhTypeRegistry::getType(&type);
+  const PhTypeInfo *info = PhTypeRegistry::findType(&type);
   return info ? info->name() : std::string{};
 }
 
 PhPropertyInfo *propertyInChain(PhTypeInfo *type, std::string_view name) {
   PhPropertyInfo *found = nullptr;
   PhTypeChain::walk(type, [&](PhTypeInfo *t) {
-    found = t->getProperty(name);
+    found = t->findProperty(name);
     return found != nullptr;
   });
   return found;
@@ -111,7 +111,7 @@ struct Planner {
       need(owner, std::format("{}: {}", where, name));
       return;
     }
-    PhTypeInfo *info = PhTypeRegistry::getTypeByName(name);
+    PhTypeInfo *info = PhTypeRegistry::findType(name);
     if (!info) {
       unknownTypes.emplace(name, where);
       return;
@@ -160,7 +160,7 @@ struct Planner {
     if (const PhArchive *declared = node.find("__type");
         declared && declared->isString()) {
       type(declared->asString(), where);
-      owner = PhTypeRegistry::getTypeByName(declared->asString());
+      owner = PhTypeRegistry::findType(declared->asString());
     }
 
     for (const auto &[key, value] : node.members()) {
@@ -359,7 +359,7 @@ struct Planner {
     // A movie's video codec is chosen by what is inside the file, which a
     // scan by name cannot see.
     if (hasMovies) {
-      PhTypeInfo *base = PhTypeRegistry::getTypeByName("VideoCodecInterface");
+      PhTypeInfo *base = PhTypeRegistry::findType("VideoCodecInterface");
       for (PhTypeInfo *codec : PhTypeRegistry::getAllDerivedTypes(base))
         if (const std::string owner = plugins.pluginForType(codec->name());
             !owner.empty() &&

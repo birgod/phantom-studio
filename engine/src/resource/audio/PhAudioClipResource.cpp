@@ -103,7 +103,7 @@ void PhAudioClipResource::publishClip(std::shared_ptr<const PhAudioClip> clip,
   notifyPropertyChanged("duration");
   // Set from outside a load (code, a test): those playing it are told here.
   // A load tells them as it becomes Ready.
-  if (status() == PhResourceStatus::Ready) {
+  if (loadStatus() == PhResourceStatus::Ready) {
     incrementVersion();
     changed().notify({PhResourceStatus::Ready, version()});
   }

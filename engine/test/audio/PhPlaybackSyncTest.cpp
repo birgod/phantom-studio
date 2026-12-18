@@ -302,7 +302,7 @@ TEST_F(PhPlaybackSyncTest, AGraphTransportStartsATimelineInAnotherScene) {
   auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
   ASSERT_NE(scenes, nullptr);
   ASSERT_TRUE(scenes->registerScene("sync-show", show));
-  auto runtime = scenes->getRuntimeForSceneId(show->id());
+  auto runtime = scenes->findRuntimeForSceneId(show->id());
   ASSERT_TRUE(runtime);
   runtime->load();
   runtime->start();

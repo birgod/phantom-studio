@@ -96,13 +96,13 @@ QList<QPair<QString, QString>> phScriptBaseChoices(const QString &derivedFrom) {
   PhTypeInfo *family =
       derivedFrom.isEmpty()
           ? nullptr
-          : PhTypeRegistry::getTypeByName(derivedFrom.toStdString());
+          : PhTypeRegistry::findType(derivedFrom.toStdString());
 
   QList<QPair<QString, QString>> bases;
   for (const std::string &name : PhScriptType::allowedBaseTypes()) {
     const QString typeName = QString::fromStdString(name);
     if (family) {
-      PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+      PhTypeInfo *type = PhTypeRegistry::findType(name);
       if (!type ||
           (type != family && !PhTypeRegistry::isDerivedFrom(type, family)))
         continue;

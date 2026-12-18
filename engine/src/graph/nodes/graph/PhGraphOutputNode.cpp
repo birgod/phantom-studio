@@ -10,7 +10,7 @@
 #include <utility>
 
 struct PhGraphOutputNode::Impl {
-  std::vector<std::string> outputs = {"result"};
+  std::vector<std::string> results = {"result"};
   uint64_t finishes = 0; // the revision of "finish" last seen
 };
 
@@ -23,18 +23,18 @@ PhGraphOutputNode::PhGraphOutputNode() : _impl(std::make_unique<Impl>()) {
 
 PhGraphOutputNode::~PhGraphOutputNode() = default;
 
-const std::vector<std::string> &PhGraphOutputNode::outputs() const {
-  return _impl->outputs;
+const std::vector<std::string> &PhGraphOutputNode::results() const {
+  return _impl->results;
 }
-void PhGraphOutputNode::setOutputs(const std::vector<std::string> &outputs) {
-  if (_impl->outputs == outputs)
+void PhGraphOutputNode::setResults(const std::vector<std::string> &results) {
+  if (_impl->results == results)
     return;
-  _impl->outputs = outputs;
+  _impl->results = results;
   phSyncParameterPorts(*this, PhGraphPortDirection::Input,
-                       phGraphParameters(outputs), {"finish"});
+                       phGraphParameters(results), {"finish"});
   if (auto *group = parent())
     group->contentsDeclared();
-  notifyPropertyChanged("outputs");
+  notifyPropertyChanged("results");
 }
 
 void PhGraphOutputNode::process() {
@@ -46,7 +46,7 @@ void PhGraphOutputNode::process() {
   if (!run)
     return;
   std::map<std::string, PhVariant> values;
-  for (const auto &parameter : phGraphParameters(_impl->outputs))
+  for (const auto &parameter : phGraphParameters(_impl->results))
     if (const auto *port = findInput(parameter.name))
       values[parameter.name] = port->value();
   run->give(values);
@@ -63,8 +63,8 @@ PH_REGISTRATION {
                  "What the graph gives whoever uses it: all the while, or of a "
                  "run, when finish fires. A run that comes to rest without "
                  "reaching one ends as NoOutput.")
-      .property("outputs", &PhGraphOutputNode::outputs,
-                &PhGraphOutputNode::setOutputs)
+      .property("results", &PhGraphOutputNode::results,
+                &PhGraphOutputNode::setResults)
       .meta(PhMeta::Description,
             "One per line: \"name\", \"name: what it is\" or \"name (type): "
             "what it is\". Each is a pin of that name, and an output of every "

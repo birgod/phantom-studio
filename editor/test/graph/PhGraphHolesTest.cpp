@@ -27,11 +27,11 @@ protected:
     PhGraphAssetsTest::SetUp();
     scene.setExecution(PhGraphExecution::OneShot);
     input = add<PhGraphInputNode>(scene);
-    input->setInputs({"order (json)"});
+    input->setParameters({"order (json)"});
     text = add<PhFormatTextNode>(scene);
     text->setFormat("");
     output = add<PhGraphOutputNode>(scene);
-    output->setOutputs({"said"});
+    output->setResults({"said"});
     wire(scene, text, "text", output, "said");
     wire(scene, input, "started", output, "finish");
   }

@@ -8,7 +8,7 @@ PhObjectCast toObject(const PhVariant &value, PhTypeInfo *target,
                       const std::type_info &exact) {
   if (value.isObjectRef() && target)
     if (auto object = value.objectRef()) {
-      PhTypeInfo *actual = PhTypeRegistry::getType(&value.typeInfo());
+      PhTypeInfo *actual = PhTypeRegistry::findType(&value.typeInfo());
       if (actual && actual->isDerivedFrom(target))
         if (void *adjusted = actual->castTo(object.get(), target))
           return {adjusted, std::move(object)};
@@ -25,7 +25,7 @@ bool fillFields(PhTypeInfo *type, void *object,
     return false;
   for (const auto &[name, value] : fields) {
     void *owner = object;
-    PhPropertyInfo *property = type->findProperty(name, object, &owner);
+    PhPropertyInfo *property = type->resolveProperty(name, object, &owner);
     if (!property || property->isReadOnly())
       return false;
     property->setValue(owner, value);

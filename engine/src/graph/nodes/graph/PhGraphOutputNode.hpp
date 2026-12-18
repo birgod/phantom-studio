@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-// What the graph gives: a pin per line of `outputs` (PhGraphParameter). Of a
+// What the graph gives: a pin per line of `results` (PhGraphParameter). Of a
 // run, the values there when "finish" fires are its result, and there may be
 // several, one at the end of each branch.
 class PH_API PhGraphOutputNode : public PhGraphNode {
@@ -19,8 +19,8 @@ public:
   PhGraphOutputNode();
   ~PhGraphOutputNode() override;
 
-  const std::vector<std::string> &outputs() const;
-  void setOutputs(const std::vector<std::string> &outputs);
+  const std::vector<std::string> &results() const;
+  void setResults(const std::vector<std::string> &results);
 
   void process() override;
 };

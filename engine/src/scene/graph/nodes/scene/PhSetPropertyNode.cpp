@@ -40,7 +40,7 @@ makePropertyEdit(PhObject *target, std::string propertyName, PhVariant value) {
   auto *type = target->typeInfo();
   if (!type)
     return std::nullopt;
-  auto *prop = type->getProperty(propertyName);
+  auto *prop = type->findProperty(propertyName);
   if (!prop || prop->isReadOnly())
     return std::nullopt;
   return PhScenePropertyEdit{PhRef<PhObject>(target), std::move(propertyName),

@@ -350,7 +350,7 @@ std::string PhOpticalFlowResource::modelChoicesOf(const std::string &method) {
   if (!assets || !found || found->modelType.empty())
     return choices;
   for (const std::string &path : assets->assetPathsOfType(found->modelType))
-    if (const PhAsset *asset = assets->getByPath(path))
+    if (const PhAsset *asset = assets->findByPath(path))
       choices +=
           "\n" + asset->id + "\t" + std::filesystem::path(path).stem().string();
   return choices;

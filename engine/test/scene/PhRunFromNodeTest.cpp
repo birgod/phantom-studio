@@ -89,8 +89,8 @@ Graph makeGraph(PhGraphScene &scene) {
   Graph made{add<PhGraphInputNode>(scene), add<PhCostlyNode>(scene),
              add<PhSuffixNode>(scene), add<PhFormatTextNode>(scene)};
   auto *output = add<PhGraphOutputNode>(scene);
-  made.input->setInputs({"name (text)"});
-  output->setOutputs({"result", "length"});
+  made.input->setParameters({"name (text)"});
+  output->setResults({"result", "length"});
   made.format->setFormat("{{data.length}}");
   wire(scene, made.input, "started", made.costly, "in");
   wire(scene, made.input, "name", made.costly, "text");

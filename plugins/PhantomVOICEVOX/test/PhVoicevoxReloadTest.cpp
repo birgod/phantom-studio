@@ -50,7 +50,7 @@ TEST(PhVoicevoxReload, UnloadingAndLoadingAgainRunsTheCoreBothTimes) {
     // With GCC on Linux the module is never unmapped (below), so loading it
     // again runs none of its registrations: the types unloading took away
     // stay away, and there is no node to make the second time.
-    if (!PhTypeRegistry::getTypeByName("VoicevoxCoreVoiceNode")) {
+    if (!PhTypeRegistry::findType("VoicevoxCoreVoiceNode")) {
 #if defined(__linux__)
       EXPECT_GT(round, 0);
 #else

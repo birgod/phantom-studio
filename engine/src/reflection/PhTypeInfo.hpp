@@ -114,7 +114,7 @@ public:
   size_t constructorCount() const;
   const PhConstructorInfo *getConstructorAt(size_t index) const;
   PhConstructorInfo *getConstructorAt(size_t index);
-  PhConstructorInfo *getConstructor(std::span<const PhVariant> args);
+  PhConstructorInfo *findConstructor(std::span<const PhVariant> args);
   const std::vector<PhConstructorInfo> &constructors() const;
 
   void setSingletonInstanceGetter(std::function<PhVariant()> func);
@@ -126,7 +126,7 @@ public:
   PhEnumInfo *enumInfo() const;
   bool isEnum() const;
   void addInnerEnum(std::string_view name, PhEnumInfo *enumInfo);
-  PhEnumInfo *getInnerEnum(std::string_view name) const;
+  PhEnumInfo *findInnerEnum(std::string_view name) const;
   std::vector<PhEnumInfo *> innerEnums() const;
 
   template <PhVariantContainer Container>
@@ -158,7 +158,7 @@ public:
   // Class constants (static const members, enum-adjacent values). Same shape as
   // module constants so bindings surface them identically.
   void addConstant(PhConstantInfo &&constant);
-  PhConstantInfo *getConstant(std::string_view name) const;
+  PhConstantInfo *findConstant(std::string_view name) const;
   const std::vector<PhConstantInfo> &constants() const;
 
   void addProperty(PhPropertyInfo &&prop);
@@ -172,7 +172,7 @@ public:
               std::function<PhVariant(void *)> &&getter,
               std::function<void(void *, const PhVariant &)> &&setter,
               std::string_view refType = {});
-  PhPropertyInfo *getProperty(std::string_view name);
+  PhPropertyInfo *findProperty(std::string_view name);
 
   // Drop every member declared directly on this type. Only a type whose
   // definition can change at runtime has any use for these: redefining a script
@@ -183,8 +183,8 @@ public:
 
   // Find a property by name in this type or any base class. On success the
   // object pointer is adjusted to the property's declaring type via base casts.
-  PhPropertyInfo *findProperty(std::string_view name, void *obj,
-                               void **adjustedObj);
+  PhPropertyInfo *resolveProperty(std::string_view name, void *obj,
+                                  void **adjustedObj);
 
   size_t propertyCount() const;
   const PhPropertyInfo *getPropertyAt(size_t index) const;
@@ -204,7 +204,7 @@ public:
     requires std::convertible_to<T, PhVariant>
   PhPropertyResult trySetPropertyValue(void *obj, std::string_view name,
                                        T &&value) {
-    if (auto *prop = getProperty(name)) {
+    if (auto *prop = findProperty(name)) {
       return prop->trySetValue(obj, PhVariant(std::forward<T>(value)));
     }
     return PhPropertyResult::fail(
@@ -213,13 +213,13 @@ public:
 
   void addMethod(PhMethodInfo &&method);
   // First declared overload of `name`, for callers that only need identity.
-  PhMethodInfo *getMethod(std::string_view name);
-  // Overload resolution by argument list, exactly as getConstructor does:
+  PhMethodInfo *findMethod(std::string_view name);
+  // Overload resolution by argument list, exactly as findConstructor does:
   // methods sharing a name form an overload set, and the reflected API keeps
   // the same shape as the C++ one instead of forcing declarations to be
   // renamed apart.
-  PhMethodInfo *getMethod(std::string_view name,
-                          std::span<const PhVariant> args);
+  PhMethodInfo *findMethod(std::string_view name,
+                           std::span<const PhVariant> args);
   // Every overload of `name`, in declaration order. Bindings describe them all.
   std::vector<PhMethodInfo *> getMethodOverloads(std::string_view name);
   bool hasMethod(std::string_view name) const;
@@ -254,12 +254,12 @@ public:
   std::vector<PhScriptHookInfo> scriptHooks() const;
 
   void addSignal(PhSignalInfo &&signal);
-  PhSignalInfo *getSignal(std::string_view name);
-  const PhSignalInfo *getSignal(std::string_view name) const;
+  PhSignalInfo *findSignal(std::string_view name);
+  const PhSignalInfo *findSignal(std::string_view name) const;
   // A signal by name, here or on a base, with `obj` adjusted to the type that
-  // declares it: what PhSignalInfo::connect takes (as findProperty does).
-  const PhSignalInfo *findSignal(std::string_view name, void *obj,
-                                 void **adjustedObj) const;
+  // declares it: what PhSignalInfo::connect takes (as resolveProperty does).
+  const PhSignalInfo *resolveSignal(std::string_view name, void *obj,
+                                    void **adjustedObj) const;
 
   size_t signalCount() const;
   const PhSignalInfo *getSignalAt(size_t index) const;

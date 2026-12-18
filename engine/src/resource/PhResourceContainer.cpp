@@ -49,13 +49,13 @@ bool PhResourceContainer::addResource(const std::string &id,
 }
 
 std::shared_ptr<PhResource>
-PhResourceContainer::getResource(const std::string &id) const {
-  const Entry *entry = getResourceEntry(id);
+PhResourceContainer::findResource(const std::string &id) const {
+  const Entry *entry = findResourceEntry(id);
   return entry ? entry->resource : nullptr;
 }
 
 const PhResourceContainer::Entry *
-PhResourceContainer::getResourceEntry(const std::string &id) const {
+PhResourceContainer::findResourceEntry(const std::string &id) const {
   auto found = _impl->indexById.find(id);
   if (found == _impl->indexById.end()) {
     return nullptr;
@@ -93,7 +93,7 @@ PhResourceContainer::ownerOf(const PhResource &resource) {
     return nullptr;
   auto *server = PhEngine::instance().findSubsystem<PhResourceServer>();
   return server ? std::dynamic_pointer_cast<PhResourceContainer>(
-                      server->getById(PhSubAsset::ownerOf(id)))
+                      server->findById(PhSubAsset::ownerOf(id)))
                 : nullptr;
 }
 

@@ -254,7 +254,7 @@ void PhFlowColorizeNode::process() {
 struct PhFlowStatsNode::Impl {
   PhFlowRegion region;
   float threshold = 0.002f;
-  float trigger = 0.05f;
+  float movingAt = 0.05f;
   int columns = 0, rows = 0;
   bool moving = false;
 };
@@ -287,8 +287,8 @@ PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, regionHeight, setRegionHeight,
                      value = std::clamp(value, 0.0f, 1.0f))
 PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, threshold, setThreshold, threshold,
                      "threshold", value = std::max(0.0f, value))
-PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, trigger, setTrigger, trigger,
-                     "trigger", value = std::clamp(value, 0.0f, 1.0f))
+PH_FLOW_NODE_SETTING(PhFlowStatsNode, float, movingAt, setMovingAt, movingAt,
+                     "movingAt", value = std::clamp(value, 0.0f, 1.0f))
 PH_FLOW_NODE_SETTING(PhFlowStatsNode, int, columns, setColumns, columns,
                      "columns", value = std::clamp(value, 0, 256))
 PH_FLOW_NODE_SETTING(PhFlowStatsNode, int, rows, setRows, rows, "rows",
@@ -327,18 +327,18 @@ void PhFlowStatsNode::process() {
     findOutput("grid")->setValue(PhVariant());
   }
 
-  // On at the trigger, off under half of it: a hand held still at the edge
+  // On at `movingAt`, off under half of it: a hand held still at the edge
   // does not flicker it.
   const bool was = _impl->moving;
-  if (!was && _impl->trigger > 0.0f && measure.activity >= _impl->trigger)
+  if (!was && _impl->movingAt > 0.0f && measure.activity >= _impl->movingAt)
     _impl->moving = true;
-  else if (was && measure.activity < _impl->trigger * 0.5f)
+  else if (was && measure.activity < _impl->movingAt * 0.5f)
     _impl->moving = false;
   findOutput("moving")->setValue(_impl->moving);
   if (_impl->moving && !was)
-    PhGraphNode::trigger("started");
+    trigger("started");
   else if (!_impl->moving && was)
-    PhGraphNode::trigger("stopped");
+    trigger("stopped");
 }
 
 // ── Track Points ──────────────────────────────────────────────────────────
@@ -676,8 +676,8 @@ PH_REGISTRATION {
             "Faster than this a pixel moves, in the picture's widths a "
             "frame (0.002 is a pixel and a bit of 640): what counts as "
             "moving. Below it is the camera's noise.")
-      .property("trigger", &PhFlowStatsNode::trigger,
-                &PhFlowStatsNode::setTrigger)
+      .property("movingAt", &PhFlowStatsNode::movingAt,
+                &PhFlowStatsNode::setMovingAt)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.01)

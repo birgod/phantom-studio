@@ -307,7 +307,7 @@ struct XrStage {
     const std::string id = scenes->getSceneId(kPath);
     if (!scenes->loadScene(id))
       return false;
-    runtime = scenes->getRuntimeForSceneId(id);
+    runtime = scenes->findRuntimeForSceneId(id);
     if (!runtime)
       return false;
     runtime->setThreaded(true);

@@ -70,20 +70,20 @@ public:
   void finalize() override;
 
   std::shared_ptr<PhSceneRuntime>
-  getRuntimeForSceneId(const std::string &sceneId) const;
+  findRuntimeForSceneId(const std::string &sceneId) const;
   std::string getSceneId(const std::string &name) const;
   bool hasSceneId(const std::string &sceneId) const;
   std::optional<PhScene::SceneType>
-  getSceneTypeForId(const std::string &sceneId) const;
+  findSceneTypeForId(const std::string &sceneId) const;
   std::optional<PhScene::SceneState>
-  getSceneStateForId(const std::string &sceneId) const;
+  findSceneStateForId(const std::string &sceneId) const;
   std::shared_ptr<PhSceneRuntime>
   findRuntimeForObject(const std::string &objectId) const;
 
   std::vector<PhSceneInfo> sceneInfos() const;
   // The scene itself, for code that goes on to call it. Calls made from
   // another thread are carried to the scene's runtime (phRunWhereOwned).
-  PhScene *getScene(const std::string &sceneId) const;
+  PhScene *findScene(const std::string &sceneId) const;
   // The scene's objects as its runtime last published them: the whole tree,
   // properties and graph ports, read without touching the live scene.
   PhSceneObjectDirectory getObjectDirectory(const std::string &sceneId) const;

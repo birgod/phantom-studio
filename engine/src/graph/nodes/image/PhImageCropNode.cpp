@@ -8,8 +8,8 @@
 struct PhImageCropNode::Impl {
   int x = 0;
   int y = 0;
-  int width = 128;
-  int height = 128;
+  int cropWidth = 128;
+  int cropHeight = 128;
 };
 
 PhImageCropNode::PhImageCropNode() : _impl(std::make_unique<Impl>()) {
@@ -37,20 +37,20 @@ void PhImageCropNode::setY(int y) {
   notifyPropertyChanged("y");
 }
 
-int PhImageCropNode::width() const { return _impl->width; }
-void PhImageCropNode::setWidth(int width) {
-  if (_impl->width == width)
+int PhImageCropNode::cropWidth() const { return _impl->cropWidth; }
+void PhImageCropNode::setCropWidth(int cropWidth) {
+  if (_impl->cropWidth == cropWidth)
     return;
-  _impl->width = width;
-  notifyPropertyChanged("width");
+  _impl->cropWidth = cropWidth;
+  notifyPropertyChanged("cropWidth");
 }
 
-int PhImageCropNode::height() const { return _impl->height; }
-void PhImageCropNode::setHeight(int height) {
-  if (_impl->height == height)
+int PhImageCropNode::cropHeight() const { return _impl->cropHeight; }
+void PhImageCropNode::setCropHeight(int cropHeight) {
+  if (_impl->cropHeight == cropHeight)
     return;
-  _impl->height = height;
-  notifyPropertyChanged("height");
+  _impl->cropHeight = cropHeight;
+  notifyPropertyChanged("cropHeight");
 }
 
 void PhImageCropNode::process() {
@@ -59,8 +59,8 @@ void PhImageCropNode::process() {
   std::shared_ptr<PhImage> src =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
   std::shared_ptr<PhImage> out =
-      src ? PhImageOps::crop(*src, _impl->x, _impl->y, _impl->width,
-                             _impl->height)
+      src ? PhImageOps::crop(*src, _impl->x, _impl->y, _impl->cropWidth,
+                             _impl->cropHeight)
           : nullptr;
   if (!outs.empty())
     outs[0]->setValue(out ? PhVariant(out) : PhVariant());
@@ -79,9 +79,9 @@ PH_REGISTRATION {
           "y", [](const PhImageCropNode &n) { return n.y(); },
           [](PhImageCropNode &n, int v) { n.setY(v); })
       .property(
-          "width", [](const PhImageCropNode &n) { return n.width(); },
-          [](PhImageCropNode &n, int v) { n.setWidth(v); })
+          "cropWidth", [](const PhImageCropNode &n) { return n.cropWidth(); },
+          [](PhImageCropNode &n, int v) { n.setCropWidth(v); })
       .property(
-          "height", [](const PhImageCropNode &n) { return n.height(); },
-          [](PhImageCropNode &n, int v) { n.setHeight(v); });
+          "cropHeight", [](const PhImageCropNode &n) { return n.cropHeight(); },
+          [](PhImageCropNode &n, int v) { n.setCropHeight(v); });
 }

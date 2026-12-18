@@ -253,10 +253,10 @@ protected:
   }
 
   std::shared_ptr<PhSceneRuntime> studio() const {
-    return _scenes->getRuntimeForSceneId(_scenes->getSceneId(kStudioPath));
+    return _scenes->findRuntimeForSceneId(_scenes->getSceneId(kStudioPath));
   }
   std::shared_ptr<PhSceneRuntime> show() const {
-    return _scenes->getRuntimeForSceneId(_scenes->getSceneId(kShowPath));
+    return _scenes->findRuntimeForSceneId(_scenes->getSceneId(kShowPath));
   }
 
   // What the composite says: which frame's colour is behind it, and which frame

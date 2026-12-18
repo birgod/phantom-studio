@@ -182,7 +182,7 @@ struct PhVrmExpressionsComponent3d::Impl {
         return;
       const std::string id = "materials/" + std::to_string(index);
       auto shared = std::dynamic_pointer_cast<PhVrmMToonMaterial3dResource>(
-          container.getMaterial(id));
+          container.findMaterial(id));
       if (!shared) {
         ++untinted;
         return;
@@ -190,7 +190,7 @@ struct PhVrmExpressionsComponent3d::Impl {
       Tinted material;
       material.material = index;
       material.shared = shared;
-      material.sharedOutline = container.getMaterial(id + "/outline");
+      material.sharedOutline = container.findMaterial(id + "/outline");
       eachRenderer(
           root, [&](PhNode3d &node, PhMeshRendererComponent3d &renderer) {
             const auto materials = renderer.materials();

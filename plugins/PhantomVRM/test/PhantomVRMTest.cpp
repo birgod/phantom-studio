@@ -912,8 +912,8 @@ TEST(PhVrmContainer3dResource, DrawsWithMToonAndItsOutline) {
   EXPECT_EQ(mtoon->renderOrder(), 500);
   EXPECT_EQ(outline->renderOrder(), 500) << "with what it outlines";
   // Published, so a saved scene finds both again.
-  EXPECT_EQ(container.getMaterial("materials/0").get(), mtoon);
-  EXPECT_EQ(container.getMaterial("materials/0/outline").get(), outline);
+  EXPECT_EQ(container.findMaterial("materials/0").get(), mtoon);
+  EXPECT_EQ(container.findMaterial("materials/0/outline").get(), outline);
   fs::remove(path);
 }
 

@@ -184,7 +184,8 @@ const std::vector<PhConstructorInfo> &PhTypeInfo::constructors() const {
   return _impl->constructors;
 }
 
-PhConstructorInfo *PhTypeInfo::getConstructor(std::span<const PhVariant> args) {
+PhConstructorInfo *
+PhTypeInfo::findConstructor(std::span<const PhVariant> args) {
   for (auto &ctor : _impl->constructors) {
     if (args.size() < ctor.requiredParameterCount() ||
         args.size() > ctor.parameterCount())
@@ -231,7 +232,7 @@ void PhTypeInfo::addInnerEnum(std::string_view name, PhEnumInfo *enumInfo) {
   _impl->innerEnums[std::string(name)] = enumInfo;
   enumInfo->setParentType(this);
 }
-PhEnumInfo *PhTypeInfo::getInnerEnum(std::string_view name) const {
+PhEnumInfo *PhTypeInfo::findInnerEnum(std::string_view name) const {
   auto it = _impl->innerEnums.find(name);
   return it != _impl->innerEnums.end() ? it->second : nullptr;
 }
@@ -347,7 +348,7 @@ void PhTypeInfo::addConstant(PhConstantInfo &&constant) {
       _impl->constants.size() - 1;
 }
 
-PhConstantInfo *PhTypeInfo::getConstant(std::string_view name) const {
+PhConstantInfo *PhTypeInfo::findConstant(std::string_view name) const {
   auto it = _impl->constantMap.find(name);
   return it != _impl->constantMap.end() ? &_impl->constants[it->second]
                                         : nullptr;
@@ -392,13 +393,13 @@ void PhTypeInfo::clearMethods() {
   _impl->methodMap.clear();
 }
 
-PhPropertyInfo *PhTypeInfo::getProperty(std::string_view name) {
+PhPropertyInfo *PhTypeInfo::findProperty(std::string_view name) {
   return Impl::lookup(_impl->properties, _impl->propertyMap, name);
 }
 
-PhPropertyInfo *PhTypeInfo::findProperty(std::string_view name, void *obj,
-                                         void **adjustedObj) {
-  if (auto *prop = getProperty(name)) {
+PhPropertyInfo *PhTypeInfo::resolveProperty(std::string_view name, void *obj,
+                                            void **adjustedObj) {
+  if (auto *prop = findProperty(name)) {
     if (adjustedObj)
       *adjustedObj = obj;
     return prop;
@@ -408,7 +409,7 @@ PhPropertyInfo *PhTypeInfo::findProperty(std::string_view name, void *obj,
     if (!baseType)
       continue;
     void *basePtr = obj ? base.cast(obj) : nullptr;
-    if (auto *prop = baseType->findProperty(name, basePtr, adjustedObj))
+    if (auto *prop = baseType->resolveProperty(name, basePtr, adjustedObj))
       return prop;
   }
   return nullptr;
@@ -440,7 +441,7 @@ PhVariant PhTypeInfo::getPropertyValue(void *obj, std::string_view name) {
 
 PhPropertyResult PhTypeInfo::tryGetPropertyValue(void *obj,
                                                  std::string_view name) {
-  if (auto *prop = getProperty(name)) {
+  if (auto *prop = findProperty(name)) {
     return prop->tryGetValue(obj);
   }
   return PhPropertyResult::fail(
@@ -453,15 +454,15 @@ void PhTypeInfo::addMethod(PhMethodInfo &&method) {
       _impl->methods.size() - 1);
 }
 
-PhMethodInfo *PhTypeInfo::getMethod(std::string_view name) {
+PhMethodInfo *PhTypeInfo::findMethod(std::string_view name) {
   auto it = _impl->methodMap.find(name);
   return it != _impl->methodMap.end() && !it->second.empty()
              ? &_impl->methods[it->second.front()]
              : nullptr;
 }
 
-PhMethodInfo *PhTypeInfo::getMethod(std::string_view name,
-                                    std::span<const PhVariant> args) {
+PhMethodInfo *PhTypeInfo::findMethod(std::string_view name,
+                                     std::span<const PhVariant> args) {
   auto it = _impl->methodMap.find(name);
   if (it == _impl->methodMap.end() || it->second.empty())
     return nullptr;
@@ -526,7 +527,7 @@ bool PhTypeInfo::hasMethod(std::string_view name) const {
 
 PhInvokeResult PhTypeInfo::tryInvoke(std::string_view methodName, void *obj,
                                      std::span<const PhVariant> args) {
-  if (auto *method = getMethod(methodName, args))
+  if (auto *method = findMethod(methodName, args))
     return method->tryCall(obj, args);
   return PhInvokeResult::fail(
       std::format("Type '{}' has no method '{}'", _impl->name, methodName));
@@ -642,7 +643,7 @@ std::vector<PhScriptHookInfo> PhTypeInfo::scriptHooks() const {
     // A hook is always the mark on a method, so one with nothing to read is a
     // registration that lost its method rather than a hook without a signature.
     if (const PhMethodInfo *method =
-            const_cast<PhTypeInfo *>(this)->getMethod(name))
+            const_cast<PhTypeInfo *>(this)->findMethod(name))
       hooks.push_back({*method, required});
   }
   return hooks;
@@ -653,17 +654,17 @@ void PhTypeInfo::addSignal(PhSignalInfo &&signal) {
   _impl->signalMap[_impl->signals.back().name()] = _impl->signals.size() - 1;
 }
 
-PhSignalInfo *PhTypeInfo::getSignal(std::string_view name) {
+PhSignalInfo *PhTypeInfo::findSignal(std::string_view name) {
   return Impl::lookup(_impl->signals, _impl->signalMap, name);
 }
 
-const PhSignalInfo *PhTypeInfo::getSignal(std::string_view name) const {
+const PhSignalInfo *PhTypeInfo::findSignal(std::string_view name) const {
   return Impl::lookup(_impl->signals, _impl->signalMap, name);
 }
 
-const PhSignalInfo *PhTypeInfo::findSignal(std::string_view name, void *obj,
-                                           void **adjustedObj) const {
-  if (const PhSignalInfo *signal = getSignal(name)) {
+const PhSignalInfo *PhTypeInfo::resolveSignal(std::string_view name, void *obj,
+                                              void **adjustedObj) const {
+  if (const PhSignalInfo *signal = findSignal(name)) {
     if (adjustedObj)
       *adjustedObj = obj;
     return signal;
@@ -674,7 +675,7 @@ const PhSignalInfo *PhTypeInfo::findSignal(std::string_view name, void *obj,
       continue;
     void *basePtr = obj ? base.cast(obj) : nullptr;
     if (const PhSignalInfo *signal =
-            baseType->findSignal(name, basePtr, adjustedObj))
+            baseType->resolveSignal(name, basePtr, adjustedObj))
       return signal;
   }
   return nullptr;

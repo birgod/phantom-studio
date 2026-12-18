@@ -101,7 +101,7 @@ protected:
   std::string save(const std::string &name, const PhGraphScene &scene) {
     auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
     const std::string path = "assets://" + name + ".asset";
-    if (!assets.getByPath(path)) {
+    if (!assets.findByPath(path)) {
       EXPECT_TRUE(assets.createAsset("GraphResource", path));
     }
     EXPECT_TRUE(scene.saveToFile(

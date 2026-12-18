@@ -200,7 +200,7 @@ void PhShaderMaterial3dResource::setTexture(
 }
 
 std::shared_ptr<PhTextureResource>
-PhShaderMaterial3dResource::getTexture(const std::string &name) const {
+PhShaderMaterial3dResource::findTexture(const std::string &name) const {
   auto it = _impl->textures.find(name);
   return it != _impl->textures.end() ? it->second : nullptr;
 }

@@ -20,7 +20,7 @@ void PhLlamaModelNode::setModelAsset(PhRef<PhLlamaModelResource> asset) {
 
 std::string PhLlamaModelNode::modelAssetChoices() const {
   auto *server = PhEngine::instance().findSubsystem<PhAiServer>();
-  auto provider = server ? server->getProvider(this->provider()) : nullptr;
+  auto provider = server ? server->findProvider(this->provider()) : nullptr;
   if (!provider)
     return "\tDefault";
   const std::string fallback = provider->defaultModel();
@@ -29,7 +29,7 @@ std::string PhLlamaModelNode::modelAssetChoices() const {
     choices += " (" + phAiModelLabel(fallback) + ")";
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   for (const auto &model : provider->modelNames())
-    if (assets && assets->getById(model))
+    if (assets && assets->findById(model))
       choices += "\n" + model + "\t" + phAiModelLabel(model);
   return choices;
 }

@@ -109,14 +109,14 @@ TEST(PhPrimitiveMeshResourceTest, ConcreteTypesAreCreatableAssets) {
        {"BoxMesh3dResource", "PlaneMesh3dResource", "SphereMesh3dResource",
         "CylinderMesh3dResource", "ConeMesh3dResource", "TorusMesh3dResource",
         "CapsuleMesh3dResource", "EllipsoidMesh3dResource"}) {
-    PhTypeInfo *ti = PhTypeRegistry::getTypeByName(name);
+    PhTypeInfo *ti = PhTypeRegistry::findType(name);
     ASSERT_NE(ti, nullptr) << name;
     EXPECT_GT(ti->constructorCount(), 0u) << name;
     EXPECT_FALSE(ti->isAbstract()) << name;
     EXPECT_FALSE(ti->getMetadata("extensions").isValid()) << name;
   }
 
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("PrimitiveMesh3dResource");
+  PhTypeInfo *base = PhTypeRegistry::findType("PrimitiveMesh3dResource");
   ASSERT_NE(base, nullptr);
   EXPECT_EQ(base->constructorCount(),
             0u); // abstract: excluded from creation
@@ -138,7 +138,7 @@ std::string resolveCategory(PhTypeInfo *ti) {
   return {};
 }
 std::string categoryOf(const char *typeName) {
-  return resolveCategory(PhTypeRegistry::getTypeByName(typeName));
+  return resolveCategory(PhTypeRegistry::findType(typeName));
 }
 } // namespace
 

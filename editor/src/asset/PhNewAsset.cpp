@@ -70,7 +70,7 @@ phAskNewAssetFile(const QString &title, const QString &filter,
 
 void phOpenMadeAsset(const QString &assetPath) {
   const PhAsset *asset =
-      PhEditor::engine().getSubsystem<PhAssetServer>().getByPath(
+      PhEditor::engine().getSubsystem<PhAssetServer>().findByPath(
           assetPath.toStdString());
   if (!asset)
     return;

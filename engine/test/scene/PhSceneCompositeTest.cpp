@@ -1117,18 +1117,18 @@ TEST(PhSceneCompositeFactoryTest, CreatesNodesAndComponentsByTypeName) {
           "SpriteLayerComponent", {{"__missing_property__", true}}, "Bad"),
       nullptr);
 
-  auto *sceneType = PhTypeRegistry::getTypeByName("SceneComposite");
+  auto *sceneType = PhTypeRegistry::findType("SceneComposite");
   ASSERT_NE(sceneType, nullptr);
-  EXPECT_NE(sceneType->getMethod("createLayer"), nullptr);
-  EXPECT_NE(sceneType->getMethod("createLayerWithComponent"), nullptr);
-  EXPECT_NE(sceneType->getMethod("createLayerWithComponentProperties"),
+  EXPECT_NE(sceneType->findMethod("createLayer"), nullptr);
+  EXPECT_NE(sceneType->findMethod("createLayerWithComponent"), nullptr);
+  EXPECT_NE(sceneType->findMethod("createLayerWithComponentProperties"),
             nullptr);
 
-  auto *nodeType = PhTypeRegistry::getTypeByName("Layer");
+  auto *nodeType = PhTypeRegistry::findType("Layer");
   ASSERT_NE(nodeType, nullptr);
-  EXPECT_NE(nodeType->getMethod("createChild"), nullptr);
-  EXPECT_NE(nodeType->getMethod("createComponent"), nullptr);
-  EXPECT_NE(nodeType->getMethod("createComponentWithProperties"), nullptr);
+  EXPECT_NE(nodeType->findMethod("createChild"), nullptr);
+  EXPECT_NE(nodeType->findMethod("createComponent"), nullptr);
+  EXPECT_NE(nodeType->findMethod("createComponentWithProperties"), nullptr);
 }
 
 TEST(PhSceneCompositeFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
@@ -1150,11 +1150,11 @@ TEST(PhSceneCompositeFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   EXPECT_TRUE(scene.describeComponentType("__missing_component__").empty());
   EXPECT_FALSE(scene.componentTypeCatalog().empty());
 
-  auto *sceneType = PhTypeRegistry::getTypeByName("SceneComposite");
+  auto *sceneType = PhTypeRegistry::findType("SceneComposite");
   ASSERT_NE(sceneType, nullptr);
-  EXPECT_NE(sceneType->getProperty("componentTypeNames"), nullptr);
-  EXPECT_NE(sceneType->getProperty("componentTypeCatalog"), nullptr);
-  EXPECT_NE(sceneType->getMethod("describeComponentType"), nullptr);
+  EXPECT_NE(sceneType->findProperty("componentTypeNames"), nullptr);
+  EXPECT_NE(sceneType->findProperty("componentTypeCatalog"), nullptr);
+  EXPECT_NE(sceneType->findMethod("describeComponentType"), nullptr);
 }
 
 // A lock is a person putting a finished thing out of the way so they can work

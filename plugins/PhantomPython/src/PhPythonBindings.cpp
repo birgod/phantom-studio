@@ -388,14 +388,14 @@ py::object callReflectedMethod(const PhMethodInfo *methodInfo, void *object,
 PhVariant toPhVariantForExpectedType(py::object object,
                                      const std::type_info *expectedType) {
   if (expectedType && py::isinstance<py::str>(object)) {
-    if (auto *enumInfo = PhTypeRegistry::getEnumInfo(expectedType)) {
+    if (auto *enumInfo = PhTypeRegistry::findEnumInfo(expectedType)) {
       return enumInfo->toVariant(
           enumInfo->fromString(object.cast<std::string>()));
     }
   }
 
   if (expectedType && py::hasattr(object, "_cpp_ptr")) {
-    if (auto *targetType = PhTypeRegistry::getType(expectedType)) {
+    if (auto *targetType = PhTypeRegistry::findType(expectedType)) {
       if (auto *sourceType = pythonObjectType(object)) {
         if (sourceType == targetType)
           return PhPythonBindings::toPhVariant(object);
@@ -719,8 +719,7 @@ py::object boundClassFor(py::module_ &module, PhTypeInfo *typeInfo) {
   }
   // PhObject lives in Core like everything else, so it is reached the same way
   // rather than off the root.
-  return moduleFor(PhTypeRegistry::getTypeByName("Object"), module)
-      .attr("PhObject");
+  return moduleFor(PhTypeRegistry::findType("Object"), module).attr("PhObject");
 }
 
 py::object wrapReflectedObject(PhTypeInfo *typeInfo,
@@ -750,7 +749,7 @@ py::object wrapBorrowedReflectedObject(PhTypeInfo *typeInfo, void *object) {
   // the pointer as the type it was handed over as.
   auto handle = std::make_shared<PhScriptHandle>(object, typeInfo);
 
-  if (auto *objectType = PhTypeRegistry::getTypeByName("Object")) {
+  if (auto *objectType = PhTypeRegistry::findType("Object")) {
     if (typeInfo == objectType || typeInfo->isDerivedFrom(objectType)) {
       void *objectPtr = typeInfo == objectType
                             ? object
@@ -758,7 +757,7 @@ py::object wrapBorrowedReflectedObject(PhTypeInfo *typeInfo, void *object) {
       if (objectPtr) {
         auto *phantomObject = static_cast<PhObject *>(objectPtr);
         if (auto *dynamicType =
-                PhTypeRegistry::getTypeByName(phantomObject->typeName())) {
+                PhTypeRegistry::findType(phantomObject->typeName())) {
           if (dynamicType->isDerivedFrom(typeInfo))
             typeInfo = dynamicType;
         }
@@ -784,13 +783,13 @@ PhTypeInfo *pythonObjectType(py::object object) {
   try {
     if (py::hasattr(object, "_cpp_type")) {
       std::string typeName = object.attr("_cpp_type").cast<std::string>();
-      if (auto *typeInfo = PhTypeRegistry::getTypeByName(typeName))
+      if (auto *typeInfo = PhTypeRegistry::findType(typeName))
         return typeInfo;
     }
 
     std::string typeName =
         object.attr("__class__").attr("__name__").cast<std::string>();
-    return PhTypeRegistry::getTypeByName(typeName);
+    return PhTypeRegistry::findType(typeName);
   } catch (const std::exception &) {
     return nullptr;
   }
@@ -829,7 +828,7 @@ std::string reflectedTypeName(const std::type_info *type) {
 
   // Enums are ordinary registry entries whose name is the enum name, so one
   // lookup covers every declared type.
-  if (auto *typeInfo = PhTypeRegistry::getType(type))
+  if (auto *typeInfo = PhTypeRegistry::findType(type))
     return typeInfo->name();
   // Through the engine, never type->name() here: on MSVC that leaves the
   // engine's type_info pointing into this module once it is unloaded.
@@ -1110,7 +1109,7 @@ const PhEnumInfo *enumInfoFromMetadata(const PhVariant &value) {
   const std::string enumName = value.toString();
   if (enumName.empty())
     return nullptr;
-  return PhTypeRegistry::getEnumInfoByName(enumName);
+  return PhTypeRegistry::findEnumInfo(enumName);
 }
 
 const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo *propertyInfo) {
@@ -1129,7 +1128,7 @@ const PhEnumInfo *enumInfoForParameter(const PhParameterInfo *parameterInfo) {
   if (!parameterInfo)
     return nullptr;
 
-  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(parameterInfo->typeId()))
+  if (auto *enumInfo = PhTypeRegistry::findEnumInfo(parameterInfo->typeId()))
     return enumInfo;
 
   return enumInfoFromMetadata(parameterInfo->getMetadata("enum"));
@@ -1517,7 +1516,7 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
 PhTypeInfo *typeInfoFromPythonSpecifier(const py::object &object) {
   try {
     if (py::isinstance<py::str>(object)) {
-      return PhTypeRegistry::getTypeByName(object.cast<std::string>());
+      return PhTypeRegistry::findType(object.cast<std::string>());
     }
     return pythonObjectType(object);
   } catch (const std::exception &) {
@@ -1583,7 +1582,7 @@ const PhMethodInfo *findMethodInfo(PhTypeInfo *typeInfo,
   if (!typeInfo)
     return nullptr;
 
-  if (auto *methodInfo = typeInfo->getMethod(name)) {
+  if (auto *methodInfo = typeInfo->findMethod(name)) {
     if (adjustedObject)
       *adjustedObject = object;
     return methodInfo;
@@ -1676,7 +1675,7 @@ py::object getReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
 
   void *ptr = cppObjectPointer(object, typeInfo);
   void *adjustedPtr = nullptr;
-  PhPropertyInfo *propertyInfo = typeInfo->findProperty(
+  PhPropertyInfo *propertyInfo = typeInfo->resolveProperty(
       engineMemberName(typeInfo, name), ptr, &adjustedPtr);
   if (!propertyInfo) {
     throw std::runtime_error("Type '" + typeInfo->name() +
@@ -1694,7 +1693,7 @@ void setReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
 
   void *ptr = cppObjectPointer(object, typeInfo);
   void *adjustedPtr = nullptr;
-  PhPropertyInfo *propertyInfo = typeInfo->findProperty(
+  PhPropertyInfo *propertyInfo = typeInfo->resolveProperty(
       engineMemberName(typeInfo, name), ptr, &adjustedPtr);
   if (!propertyInfo) {
     throw std::runtime_error("Type '" + typeInfo->name() +
@@ -1711,8 +1710,8 @@ bool hasReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
 
   void *ptr = cppObjectPointer(object, typeInfo);
   void *adjustedPtr = nullptr;
-  return typeInfo->findProperty(engineMemberName(typeInfo, name), ptr,
-                                &adjustedPtr) != nullptr;
+  return typeInfo->resolveProperty(engineMemberName(typeInfo, name), ptr,
+                                   &adjustedPtr) != nullptr;
 }
 
 py::object callReflectedObjectMethod(PhTypeInfo *fallbackTypeInfo,
@@ -1754,7 +1753,7 @@ bool hasReflectedMethod(PhTypeInfo *fallbackTypeInfo, py::object object,
 
 py::object createReflectedObject(const std::string &name, py::args args,
                                  py::kwargs kwargs) {
-  auto *typeInfo = PhTypeRegistry::getTypeByName(name);
+  auto *typeInfo = PhTypeRegistry::findType(name);
   if (!typeInfo)
     throw std::runtime_error("Unknown reflected type '" + name + "'");
   if (typeInfo->isAbstract())
@@ -2029,9 +2028,9 @@ std::string pythonCompletionKind(const std::string &expression,
     if (PyType_Check(object.ptr())) {
       try {
         const std::string name = object.attr("__name__").cast<std::string>();
-        if (PhTypeRegistry::getTypeByName(name))
+        if (PhTypeRegistry::findType(name))
           return "type";
-        if (PhTypeRegistry::getEnumInfoByName(name))
+        if (PhTypeRegistry::findEnumInfo(name))
           return "enum";
       } catch (const std::exception &) {
       }
@@ -2431,7 +2430,7 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
       return py::cast(*values);
 
     // Check if it's a container type
-    auto *typeInfo = PhTypeRegistry::getType(&var.typeInfo());
+    auto *typeInfo = PhTypeRegistry::findType(&var.typeInfo());
     if (typeInfo && typeInfo->isContainer()) {
       auto *containerInfo = typeInfo->containerInfo();
 
@@ -2474,7 +2473,7 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
     if (!rawPtr)
       return py::none();
 
-    auto *typeInfo = PhTypeRegistry::getType(&var.typeInfo());
+    auto *typeInfo = PhTypeRegistry::findType(&var.typeInfo());
     if (!typeInfo)
       return py::none();
 
@@ -3137,7 +3136,7 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
     // An enum's module is recorded on its type entry (PhEnum::module() calls
     // addType), so the same lookup places it.
     py::module_ target =
-        moduleFor(PhTypeRegistry::getTypeByName(enumInfo->name()), m);
+        moduleFor(PhTypeRegistry::findType(enumInfo->name()), m);
     PhPythonBindings::bindEnum(enumInfo, target);
   }
 
@@ -3197,7 +3196,7 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
     }
 
     for (const PhMethodInfo &function : module->functions()) {
-      const PhMethodInfo *info = module->getFunction(function.name());
+      const PhMethodInfo *info = module->findFunction(function.name());
       target.def(
           PhScriptNaming::snakeCase(function.name()).c_str(),
           [info](py::args args, py::kwargs kwargs) -> py::object {
@@ -3295,7 +3294,7 @@ static void definePhantomEngineModule(py::module_ &m) {
         py::arg("include_abstract") = true, py::arg("include_enums") = true);
 
   m.def("has_type", [](const std::string &name) {
-    return PhTypeRegistry::getTypeByName(name) != nullptr;
+    return PhTypeRegistry::findType(name) != nullptr;
   });
 
   m.def("create_object", &createReflectedObject);
@@ -3313,7 +3312,7 @@ static void definePhantomEngineModule(py::module_ &m) {
         });
 
   m.def("describe_type", [](const std::string &name) {
-    auto *typeInfo = PhTypeRegistry::getTypeByName(name);
+    auto *typeInfo = PhTypeRegistry::findType(name);
     if (!typeInfo)
       throw std::runtime_error("Unknown reflected type '" + name + "'");
     return describeTypeInfo(typeInfo);
@@ -3427,11 +3426,11 @@ static void definePhantomEngineModule(py::module_ &m) {
   m.def("list_enums", []() { return sortedEnumNames(); });
 
   m.def("has_enum", [](const std::string &name) {
-    return PhTypeRegistry::getEnumInfoByName(name) != nullptr;
+    return PhTypeRegistry::findEnumInfo(name) != nullptr;
   });
 
   m.def("describe_enum", [](const std::string &name) {
-    auto *enumInfo = PhTypeRegistry::getEnumInfoByName(name);
+    auto *enumInfo = PhTypeRegistry::findEnumInfo(name);
     if (!enumInfo)
       throw std::runtime_error("Unknown reflected enum '" + name + "'");
     return describeEnumInfo(enumInfo);

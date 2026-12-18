@@ -85,7 +85,7 @@ bool isPathInside(const fs::path &path, const fs::path &root,
 // Types whose "New" writes a file of their own format. Declared on the type,
 // so a plugin's text-ish resource behaves the same with no changes here.
 bool createsSourceFile(const std::string &typeName) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *type = PhTypeRegistry::findType(typeName);
   return type &&
          PhTypeChain::metadataBool(type, PhMeta::CreatesSourceFile, false);
 }
@@ -98,10 +98,10 @@ std::string sourceFileTemplate(const std::string &typeName,
                                const std::string &assetName,
                                const std::string &baseTypeName) {
   // The type's own (PhMeta::NewFile): a graph that is ready to start.
-  if (PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  if (PhTypeInfo *type = PhTypeRegistry::findType(typeName);
       type && type->hasMetadata(PhMeta::NewFile))
     if (PhMethodInfo *method =
-            type->getMethod(type->getMetadata(PhMeta::NewFile).toString());
+            type->findMethod(type->getMetadata(PhMeta::NewFile).toString());
         method && method->isStatic()) {
       const PhVariant argument(baseTypeName);
       const PhInvokeResult made = method->tryCall(nullptr, {&argument, 1});
@@ -117,20 +117,20 @@ std::string sourceFileTemplate(const std::string &typeName,
 }
 
 bool isSceneType(const std::string &typeName) {
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeName);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Scene");
+  PhTypeInfo *ti = PhTypeRegistry::findType(typeName);
+  PhTypeInfo *base = PhTypeRegistry::findType("Scene");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
 }
 
 std::string canonicalAssetTypeName(const std::string &typeName) {
-  if (PhTypeRegistry::getTypeByName(typeName))
+  if (PhTypeRegistry::findType(typeName))
     return typeName;
   if (typeName.ends_with("Resource"))
     return typeName;
 
   const std::string candidate = typeName + "Resource";
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(candidate);
-  PhTypeInfo *resourceBase = PhTypeRegistry::getTypeByName("Resource");
+  PhTypeInfo *type = PhTypeRegistry::findType(candidate);
+  PhTypeInfo *resourceBase = PhTypeRegistry::findType("Resource");
   if (type && resourceBase &&
       (type == resourceBase ||
        PhTypeRegistry::isDerivedFrom(type, resourceBase)))
@@ -158,14 +158,14 @@ PhArchiveRefResolver PhAssetServer::referenceResolver() {
       return {};
     // Cached, or opened on demand -- opening hands the resource straight back,
     // so the id is resolved once either way.
-    auto obj = rs->getById(id);
+    auto obj = rs->findById(id);
     if (!obj)
       if (auto *as = PhEngine::instance().findSubsystem<PhAssetServer>()) {
         // A sub-resource is published when the asset that owns it opens.
         const std::string owner = PhSubAsset::ownerOf(id);
         obj = as->openAssetById(owner);
         if (owner != id)
-          obj = rs->getById(id);
+          obj = rs->findById(id);
       }
     if (!obj)
       return {};
@@ -232,7 +232,7 @@ void loadInstanceData(PhResource &resource, const std::string &resPath) {
 // Generic source-backed resource factory: instantiate the reflected type and
 // hand it its source path. Shared by openAsset / preloadAll — no per-type code.
 bool isSourceBackedResource(PhTypeInfo *ti) {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource");
+  PhTypeInfo *base = PhTypeRegistry::findType("Resource");
   return ti && base && PhTypeRegistry::isDerivedFrom(ti, base) &&
          !ti->isAbstract() && ti->constructorCount() > 0;
 }
@@ -469,7 +469,7 @@ std::string PhAssetServer::pathForId(const std::string &id) const {
   return it == _idToPath.end() ? std::string{} : it->second;
 }
 
-const PhAsset *PhAssetServer::getById(const std::string &id) const {
+const PhAsset *PhAssetServer::findById(const std::string &id) const {
   auto it = _idToPath.find(id);
   if (it == _idToPath.end())
     return nullptr;
@@ -477,20 +477,20 @@ const PhAsset *PhAssetServer::getById(const std::string &id) const {
   return jt != _byPath.end() ? &jt->second : nullptr;
 }
 
-const PhAsset *PhAssetServer::getByPath(const std::string &assetPath) const {
+const PhAsset *PhAssetServer::findByPath(const std::string &assetPath) const {
   std::string canonical = canonicalPath(assetPath);
   auto it = _byPath.find(canonical);
   return it != _byPath.end() ? &it->second : nullptr;
 }
 
 PhAsset PhAssetServer::assetById(const std::string &id) const {
-  if (const PhAsset *asset = getById(id))
+  if (const PhAsset *asset = findById(id))
     return *asset;
   return {};
 }
 
 PhAsset PhAssetServer::assetByPath(const std::string &assetPath) const {
-  if (const PhAsset *asset = getByPath(assetPath))
+  if (const PhAsset *asset = findByPath(assetPath))
     return *asset;
   return {};
 }
@@ -525,13 +525,13 @@ std::vector<std::string> PhAssetServer::assetPaths() const {
 std::vector<std::string>
 PhAssetServer::assetPathsOfType(const std::string &typeName) const {
   const std::string canonicalType = canonicalAssetTypeName(typeName);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName(canonicalType);
+  PhTypeInfo *base = PhTypeRegistry::findType(canonicalType);
   std::vector<std::string> result;
   for (const auto &[path, asset] : _byPath) {
     if (asset.typeName == canonicalType) {
       result.push_back(path);
     } else if (base) {
-      PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset.typeName);
+      PhTypeInfo *ti = PhTypeRegistry::findType(asset.typeName);
       if (ti && ti->isDerivedFrom(base))
         result.push_back(path);
     }
@@ -641,7 +641,7 @@ PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
 bool PhAssetServer::reimport(const std::string &assetPath) {
   if (refuseReadOnly(assetPath, "reimport"))
     return false;
-  const PhAsset *existing = getByPath(assetPath);
+  const PhAsset *existing = findByPath(assetPath);
   if (!existing)
     return false;
   const PhAsset previous = *existing;
@@ -693,7 +693,7 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     return false;
   const std::string canonicalType = canonicalAssetTypeName(typeName);
   // A name no type answers to would make an asset nothing can open.
-  if (!PhTypeRegistry::getTypeByName(canonicalType)) {
+  if (!PhTypeRegistry::findType(canonicalType)) {
     PH_LOG_WARN("PhAssetServer: no type called '{}' to create", typeName);
     return false;
   }
@@ -711,7 +711,7 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     asset.source = makeAssetSourcePath(pathString(dataPath));
     // An empty scene, written by its own type: each kind of scene keeps its
     // own format in a .scene.
-    PhTypeInfo *sceneType = PhTypeRegistry::getTypeByName(canonicalType);
+    PhTypeInfo *sceneType = PhTypeRegistry::findType(canonicalType);
     auto scene =
         sceneType
             ? std::static_pointer_cast<PhScene>(sceneType->create().objectRef())
@@ -790,7 +790,7 @@ void PhAssetServer::preloadAll() {
   for (const auto *asset : allAssets()) {
     if (!asset || !asset->isValid())
       continue;
-    PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);
+    PhTypeInfo *ti = PhTypeRegistry::findType(asset->typeName);
     if (!isSourceBackedResource(ti))
       continue; // scenes / unknown types are not preloaded as resources
     // Heavy or on-demand resources opt out via type_meta("preload", false).
@@ -819,7 +819,7 @@ PhAssetServer::aheadAssets() const {
     if (!asset.isValid())
       continue;
     AheadAsset each;
-    each.type = PhTypeRegistry::getTypeByName(asset.typeName);
+    each.type = PhTypeRegistry::findType(asset.typeName);
     each.source = resolveSource(asset);
     const std::string extension =
         pathString(pathFromString(each.source).extension());
@@ -850,11 +850,11 @@ PhResourceServer *PhAssetServer::resourceServer() const {
 std::shared_ptr<PhResource>
 PhAssetServer::openAsset(const std::string &assetPath) {
   PhResourceServer *rs = resourceServer();
-  const PhAsset *asset = getByPath(assetPath);
+  const PhAsset *asset = findByPath(assetPath);
   if (!rs || !asset || !asset->isValid())
     return nullptr;
 
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(asset->typeName);
+  PhTypeInfo *ti = PhTypeRegistry::findType(asset->typeName);
   if (!isSourceBackedResource(ti))
     return nullptr; // not source-backed (e.g. a scene) -- nothing to open
 
@@ -919,7 +919,7 @@ void PhAssetServer::trackResource(const PhAsset &asset,
     if (asset.subresourceOverrides.isObject())
       for (const auto &[localId, overrides] :
            asset.subresourceOverrides.members())
-        if (auto sub = container->getResource(localId))
+        if (auto sub = container->findResource(localId))
           applyArchive(*sub, overrides);
   }
 
@@ -993,7 +993,7 @@ std::string PhAssetServer::makeReferenceSourcePath(const std::string &path) {
 std::vector<std::string> PhAssetServer::availableAssetTypes() const {
   std::vector<std::string> result;
   for (const char *baseName : {"Resource", "Scene"}) {
-    PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
+    PhTypeInfo *base = PhTypeRegistry::findType(baseName);
     if (!base)
       continue;
     for (PhTypeInfo *ti : PhTypeRegistry::getAllDerivedTypes(base)) {
@@ -1020,7 +1020,7 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) {
   // By the path the asset is known by, as every other lookup is: the one it
   // is asked for by may reach the same file another way -- through a symbolic
   // link, as everything under macOS's temporary directory does.
-  const PhAsset *known = getByPath(assetPath);
+  const PhAsset *known = findByPath(assetPath);
   if (!known)
     return false;
   const PhAsset &asset = *known;
@@ -1033,7 +1033,7 @@ bool PhAssetServer::saveInstanceAsset(const std::string &assetPath) {
   const std::string src = resolveSource(asset);
   if (!isInstanceData(src))
     return false;
-  auto res = rs->getById(asset.id);
+  auto res = rs->findById(asset.id);
   if (!res)
     return false;
   auto *ti = res->typeInfo();
@@ -1080,9 +1080,10 @@ PhAssetServer::pendingSave(const std::string &canonicalPath, bool forSaving) {
     baseline = it->second;
   }
   const auto resource = baseline.resource.lock();
-  if (resource && forSaving && resource->status() == PhResourceStatus::Loading)
+  if (resource && forSaving &&
+      resource->loadStatus() == PhResourceStatus::Loading)
     resource->waitLoaded(std::chrono::seconds(30));
-  if (!resource || resource->status() == PhResourceStatus::Loading)
+  if (!resource || resource->loadStatus() == PhResourceStatus::Loading)
     return pending;
 
   if (!baseline.state)
@@ -1161,7 +1162,7 @@ uint64_t PhAssetServer::revisionsOf(const std::string &canonicalPath) {
       return 0;
     resource = it->second.resource.lock();
   }
-  if (!resource || resource->status() == PhResourceStatus::Loading)
+  if (!resource || resource->loadStatus() == PhResourceStatus::Loading)
     return 0;
   uint64_t folded = 1469598103934665603ull;
   const auto fold = [&folded](uint64_t value) {
@@ -1290,7 +1291,7 @@ bool PhAssetServer::deleteAsset(const std::string &assetPath) {
   // .asset would be trashed and its data file (e.g. a copied .xml) orphaned.
   std::string source;
   std::string id;
-  if (const PhAsset *asset = getByPath(assetPath)) {
+  if (const PhAsset *asset = findByPath(assetPath)) {
     id = asset->id;
     if (asset->ownsSource())
       source = asset->source;
@@ -1334,7 +1335,7 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
   // from inside a file and answers to no path at all -- and since a rename
   // creates its target's parent first, walking the string anyway left an empty
   // "<asset>#mesh:meshes" directory behind for the asset browser to show.
-  const PhAsset *asset = getByPath(assetPath);
+  const PhAsset *asset = findByPath(assetPath);
   if (!asset)
     return false;
   const fs::path resolved = pathFromString(PhFile::resolvePath(assetPath));
@@ -1364,7 +1365,7 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
         // for it to follow.
         if (PhResourceServer *rs = resourceServer();
             rs && !isInstanceData(pathString(newSrc)))
-          if (auto resource = rs->getById(asset->id))
+          if (auto resource = rs->findById(asset->id))
             followSourceMove(asset->id, *resource, pathString(newSrc));
       }
     }
@@ -1493,7 +1494,7 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
   // Only an asset this server knows. One read straight off the disk names its
   // project data through assets://, which resolves against whichever project
   // is open now -- not necessarily the one it came from.
-  const PhAsset *known = getByPath(assetPath);
+  const PhAsset *known = findByPath(assetPath);
   if (!known)
     return {};
   const PhAsset original = *known;
@@ -1559,7 +1560,7 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
     const std::string to = pathString(dataDest);
     PhResourceServer *rs = resourceServer();
     const auto live =
-        rs && isInstanceData(from) ? rs->getById(original.id) : nullptr;
+        rs && isInstanceData(from) ? rs->findById(original.id) : nullptr;
     bool written = false;
     if (isSceneType(original.typeName)) {
       // Every object in a scene carries an id unique across everything open;
@@ -1677,7 +1678,7 @@ std::string PhAssetServer::move(const std::string &path,
 
 std::string PhAssetServer::moveAsset(const std::string &assetPath,
                                      const std::string &target) {
-  const PhAsset *known = getByPath(assetPath);
+  const PhAsset *known = findByPath(assetPath);
   if (!known)
     return {};
   const PhAsset asset = *known;
@@ -1779,7 +1780,7 @@ void PhAssetServer::relocate(const std::string &oldPath,
     // An open resource keeps its identity across the move and has to be told
     // where its file went, exactly as on a rename (see renameAsset).
     if (PhResourceServer *rs = resourceServer(); rs && !isInstanceData(newData))
-      if (auto resource = rs->getById(asset.id))
+      if (auto resource = rs->findById(asset.id))
         followSourceMove(asset.id, *resource, newData);
   }
   unloadAsset(oldPath);

@@ -92,7 +92,7 @@ PH_REGISTRATION {
 }
 
 TEST(PhModuleTest, RegistersAndNests) {
-  PhModuleInfo *module = PhTypeRegistry::getModule("Test.Sub");
+  PhModuleInfo *module = PhTypeRegistry::findModule("Test.Sub");
   ASSERT_NE(module, nullptr);
   EXPECT_EQ(module->name(), "Test.Sub");
   EXPECT_EQ(module->shortName(), "Sub");
@@ -111,34 +111,34 @@ TEST(PhModuleTest, RegistersAndNests) {
 
 TEST(PhModuleTest, ReRegistrationExtendsSameModule) {
   PhModuleInfo *first = PhModule("Test.Sub").moduleInfo();
-  EXPECT_EQ(first, PhTypeRegistry::getModule("Test.Sub"));
+  EXPECT_EQ(first, PhTypeRegistry::findModule("Test.Sub"));
 }
 
 TEST(PhModuleTest, Constants) {
-  PhModuleInfo *module = PhTypeRegistry::getModule("Test.Sub");
+  PhModuleInfo *module = PhTypeRegistry::findModule("Test.Sub");
   ASSERT_NE(module, nullptr);
   EXPECT_EQ(module->constants().size(), 2u);
 
-  const PhConstantInfo *answer = module->getConstant("Answer");
+  const PhConstantInfo *answer = module->findConstant("Answer");
   ASSERT_NE(answer, nullptr);
   EXPECT_EQ(answer->value().toInteger(), 42);
   ASSERT_NE(answer->type(), nullptr);
   EXPECT_EQ(answer->type()->kind(), PhTypeKind::Primitive);
   EXPECT_EQ(answer->getMetadata("unit").toString(), "count");
 
-  const PhConstantInfo *ratio = module->getConstant("Ratio");
+  const PhConstantInfo *ratio = module->findConstant("Ratio");
   ASSERT_NE(ratio, nullptr);
   EXPECT_DOUBLE_EQ(ratio->value().toReal(), 0.5);
 
-  EXPECT_EQ(module->getConstant("Missing"), nullptr);
+  EXPECT_EQ(module->findConstant("Missing"), nullptr);
   EXPECT_EQ(module->getMetadata("doc").toString(), "module fixture");
 }
 
 TEST(PhModuleTest, CallsFreeFunctions) {
-  PhModuleInfo *module = PhTypeRegistry::getModule("Test.Sub");
+  PhModuleInfo *module = PhTypeRegistry::findModule("Test.Sub");
   ASSERT_NE(module, nullptr);
 
-  PhMethodInfo *add = module->getFunction("addInts");
+  PhMethodInfo *add = module->findFunction("addInts");
   ASSERT_NE(add, nullptr);
   // Free functions are static methods: no object, and every binding layer can
   // reuse its method path.
@@ -153,10 +153,10 @@ TEST(PhModuleTest, CallsFreeFunctions) {
 }
 
 TEST(PhModuleTest, FreeFunctionDefaultsAndVoid) {
-  PhModuleInfo *module = PhTypeRegistry::getModule("Test.Sub");
+  PhModuleInfo *module = PhTypeRegistry::findModule("Test.Sub");
   ASSERT_NE(module, nullptr);
 
-  PhMethodInfo *repeat = module->getFunction("repeatText");
+  PhMethodInfo *repeat = module->findFunction("repeatText");
   ASSERT_NE(repeat, nullptr);
   EXPECT_EQ(repeat->requiredParameterCount(), 1u);
 
@@ -171,7 +171,7 @@ TEST(PhModuleTest, FreeFunctionDefaultsAndVoid) {
   ASSERT_TRUE(explicitCall.success) << explicitCall.diagnostic;
   EXPECT_EQ(explicitCall.value.toString(), "xxx");
 
-  PhMethodInfo *voidFn = module->getFunction("noReturn");
+  PhMethodInfo *voidFn = module->findFunction("noReturn");
   ASSERT_NE(voidFn, nullptr);
   const std::vector<PhVariant> voidArgs = {PhVariant(1)};
   EXPECT_TRUE(voidFn->tryCall(nullptr, voidArgs).success);
@@ -179,7 +179,7 @@ TEST(PhModuleTest, FreeFunctionDefaultsAndVoid) {
 
 TEST(PhModuleTest, WrongArgumentCountFails) {
   PhMethodInfo *add =
-      PhTypeRegistry::getModule("Test.Sub")->getFunction("addInts");
+      PhTypeRegistry::findModule("Test.Sub")->findFunction("addInts");
   ASSERT_NE(add, nullptr);
   const std::vector<PhVariant> tooFew = {PhVariant(1)};
   PhInvokeResult result = add->tryCall(nullptr, tooFew);
@@ -188,7 +188,7 @@ TEST(PhModuleTest, WrongArgumentCountFails) {
 }
 
 TEST(PhModuleTest, TypeMembership) {
-  PhModuleInfo *module = PhTypeRegistry::getModule("Test.Sub");
+  PhModuleInfo *module = PhTypeRegistry::findModule("Test.Sub");
   ASSERT_NE(module, nullptr);
   ASSERT_EQ(module->types().size(), 1u);
   EXPECT_EQ(module->types()[0], PhTypeRegistry::getType<ModuleWidget>());
@@ -199,19 +199,19 @@ TEST(PhModuleTest, ClassConstants) {
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->constants().size(), 2u);
 
-  const PhConstantInfo *maxSize = type->getConstant("MaxSize");
+  const PhConstantInfo *maxSize = type->findConstant("MaxSize");
   ASSERT_NE(maxSize, nullptr);
   EXPECT_EQ(maxSize->value().toInteger(), 4096);
 
-  const PhConstantInfo *label = type->getConstant("DefaultLabel");
+  const PhConstantInfo *label = type->findConstant("DefaultLabel");
   ASSERT_NE(label, nullptr);
   EXPECT_EQ(label->value().toString(), "widget");
 
-  EXPECT_EQ(type->getConstant("Nope"), nullptr);
+  EXPECT_EQ(type->findConstant("Nope"), nullptr);
 }
 
 TEST(PhModuleTest, EnumValueMetadata) {
-  PhEnumInfo *enumInfo = PhTypeRegistry::getEnumInfoByName("ModuleColor");
+  PhEnumInfo *enumInfo = PhTypeRegistry::findEnumInfo("ModuleColor");
   ASSERT_NE(enumInfo, nullptr);
   ASSERT_EQ(enumInfo->values().size(), 2u);
   EXPECT_EQ(enumInfo->values()[1].name(), "Green");
@@ -223,14 +223,14 @@ TEST(PhModuleTest, EnumValueMetadata) {
 // The engine's own math module, proving the facility carries real declarations
 // rather than only test fixtures.
 TEST(PhModuleTest, EngineMathModule) {
-  PhModuleInfo *math = PhTypeRegistry::getModule("Math");
+  PhModuleInfo *math = PhTypeRegistry::findModule("Math");
   ASSERT_NE(math, nullptr);
 
-  const PhConstantInfo *pi = math->getConstant("PI");
+  const PhConstantInfo *pi = math->findConstant("PI");
   ASSERT_NE(pi, nullptr);
   EXPECT_DOUBLE_EQ(pi->value().toReal(), PH_PI_D);
 
-  PhMethodInfo *deg2radFn = math->getFunction("deg2rad");
+  PhMethodInfo *deg2radFn = math->findFunction("deg2rad");
   ASSERT_NE(deg2radFn, nullptr);
   const std::vector<PhVariant> args = {PhVariant(180.0)};
   PhInvokeResult result = deg2radFn->tryCall(nullptr, args);
@@ -245,14 +245,14 @@ TEST(PhModuleTest, ScopedModifiersBindToTheirOwnMember) {
   PhTypeInfo *type = PhTypeRegistry::getType<ScopedTarget>();
   ASSERT_NE(type, nullptr);
 
-  ASSERT_NE(type->getProperty("alpha"), nullptr);
-  EXPECT_EQ(type->getProperty("alpha")->getMetadata("tag").toString(),
+  ASSERT_NE(type->findProperty("alpha"), nullptr);
+  EXPECT_EQ(type->findProperty("alpha")->getMetadata("tag").toString(),
             "on-alpha");
-  ASSERT_NE(type->getProperty("beta"), nullptr);
-  EXPECT_EQ(type->getProperty("beta")->getMetadata("tag").toString(),
+  ASSERT_NE(type->findProperty("beta"), nullptr);
+  EXPECT_EQ(type->findProperty("beta")->getMetadata("tag").toString(),
             "on-beta");
 
-  PhMethodInfo *first = type->getMethod("firstMethod");
+  PhMethodInfo *first = type->findMethod("firstMethod");
   ASSERT_NE(first, nullptr);
   EXPECT_EQ(first->getMetadata("tag").toString(), "on-first");
   ASSERT_EQ(first->parameterCount(), 2u);
@@ -260,7 +260,7 @@ TEST(PhModuleTest, ScopedModifiersBindToTheirOwnMember) {
   EXPECT_EQ(first->parameters()[1].name(), "b");
   EXPECT_EQ(first->requiredParameterCount(), 2u);
 
-  PhMethodInfo *second = type->getMethod("secondMethod");
+  PhMethodInfo *second = type->findMethod("secondMethod");
   ASSERT_NE(second, nullptr);
   EXPECT_EQ(second->getMetadata("tag").toString(), "on-second");
   ASSERT_EQ(second->parameterCount(), 1u);
@@ -280,15 +280,15 @@ TEST(PhModuleTest, ATypeReachedBeforeItsDeclarationTakesTheDeclaredName) {
   PhTypeInfo *shade = PhTypeRegistry::getType<LateHolder::Shade>();
   ASSERT_NE(shade, nullptr);
   EXPECT_EQ(shade->name(), "LateShade");
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("LateShade"), shade);
-  EXPECT_EQ(PhTypeRegistry::getTypeByName(
-                PhTypeTraits::typeNameOf<LateHolder::Shade>()),
-            nullptr);
+  EXPECT_EQ(PhTypeRegistry::findType("LateShade"), shade);
+  EXPECT_EQ(
+      PhTypeRegistry::findType(PhTypeTraits::typeNameOf<LateHolder::Shade>()),
+      nullptr);
   ASSERT_NE(shade->enumInfo(), nullptr);
   EXPECT_EQ(shade->enumInfo()->name(), "LateShade");
 
   PhPropertyInfo *property =
-      PhTypeRegistry::getType<LateHolder>()->getProperty("shade");
+      PhTypeRegistry::getType<LateHolder>()->findProperty("shade");
   ASSERT_NE(property, nullptr);
   EXPECT_EQ(property->type(), shade);
 }

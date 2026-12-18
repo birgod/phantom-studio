@@ -625,7 +625,7 @@ TEST_F(PhPropertyEditsTest,
   ASSERT_NE(node, nullptr);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
 
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
@@ -678,7 +678,7 @@ TEST_F(PhPropertyEditsTest, AnOpenGestureHoldsTheRowsUntilItCloses) {
   ASSERT_NE(node, nullptr);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
 
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 
@@ -731,7 +731,7 @@ TEST_F(PhPropertyEditsTest, WhatAComponentTellsIsFollowedWhileTheScenePlays) {
   auto *node = scene->createNode("Counter");
   node->addComponent(std::make_shared<PhTickingComponent3d>());
   ASSERT_TRUE(scenes.registerScene(sceneName, scene));
-  auto runtime = scenes.getRuntimeForSceneId(scene->id());
+  auto runtime = scenes.findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
   const auto onScene = [&](auto &&act) {
@@ -805,14 +805,14 @@ TEST_F(PhPropertyEditsTest, RowsAreAddressedTheWayTheirContainerAddressesThem) {
 // serves every element type -- so the row editor comes from the name beside it.
 TEST_F(PhPropertyEditsTest, TheRowEditorComesFromTheDeclaredElementType) {
   declare("listprop marks double\nlistprop labels string\n");
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Holder");
+  PhTypeInfo *type = PhTypeRegistry::findType("Holder");
   ASSERT_NE(type, nullptr);
 
   EXPECT_EQ(phElementKindByName(
-                type->getProperty("marks")->getMetadata("elementType")),
+                type->findProperty("marks")->getMetadata("elementType")),
             "float");
   EXPECT_EQ(phElementKindByName(
-                type->getProperty("labels")->getMetadata("elementType")),
+                type->findProperty("labels")->getMetadata("elementType")),
             "string");
   // And a type nothing can draw says so, rather than guessing.
   EXPECT_TRUE(phElementKindByName(PhVariant(std::string("Engine"))).isEmpty());
@@ -878,7 +878,8 @@ TEST_F(PhPropertyEditsTest, AGroupsInputsAreSetWhereItIsPlaced) {
   PhGroupNode group;
   for (auto *node : group.container().nodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
-      input->setInputs({"speed (number)", "note (json)", "camera (texture)"});
+      input->setParameters(
+          {"speed (number)", "note (json)", "camera (texture)"});
   const QVariantList before = phGraphNodeProperties(&group);
   EXPECT_EQ(rowNamed(before, "pin:speed").value("typeName"), "double");
   // Nothing to type for a picture.
@@ -988,7 +989,7 @@ TEST_F(PhPropertyEditsTest, AnEditReachesEverySelectedNode) {
   b->setPosition({20.0f, 5.0f});
   b->getComponent<PhWarpLayerComponent>()->setWarpMode(PhWarpMode::Warp);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
 
   PhSelectionModel selection;
@@ -1041,7 +1042,7 @@ TEST_F(PhPropertyEditsTest, ThreeDimensionalNodesShareTheirEditsToo) {
   b->transform().setPosition({1.0f, 5.0f, 3.0f});
   b->transform().setRotation(PhQuaternionf::fromEuler(0.0f, 0.5f, 0.0f));
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
 
   PhSelectionModel selection;
@@ -1078,7 +1079,7 @@ TEST_F(PhPropertyEditsTest, RotationAnglesStayAsTyped) {
   c->transform().setRotation(
       PhQuaternionf(PhVector3f::UnitY(), std::numbers::pi_v<float> / 2));
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
 
   PhSelectionModel selection;
@@ -1136,7 +1137,7 @@ TEST_F(PhPropertyEditsTest, UndoingARotationTakesItsAnglesBack) {
   auto scene = std::make_shared<PhScene3d>();
   auto *a = scene->createNode("A");
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
   ASSERT_NE(commands, nullptr);
@@ -1178,7 +1179,7 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
   a->addComponent(std::make_shared<PhGuideLayerComponent>());
   c->setLocked(true);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
-  auto runtime = scenes->getRuntimeForSceneId(scene->id());
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
   ASSERT_NE(runtime, nullptr);
   auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
   ASSERT_NE(commands, nullptr);

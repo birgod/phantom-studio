@@ -126,7 +126,7 @@ void PhMethodInfo::setReturnTypeId(const std::type_info *typeId) {
 }
 PhTypeInfo *PhMethodInfo::returnType() const {
   if (!_impl->returnType && _impl->returnTypeId)
-    _impl->returnType = PhTypeRegistry::getType(_impl->returnTypeId);
+    _impl->returnType = PhTypeRegistry::findType(_impl->returnTypeId);
   return _impl->returnType;
 }
 

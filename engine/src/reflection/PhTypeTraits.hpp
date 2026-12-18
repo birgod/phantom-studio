@@ -38,7 +38,7 @@ inline std::string demangle(const char *mangledName) {
   // as "class PhResource" or "struct Foo". GCC/Clang demangle to the bare
   // "Resource". Strip the leading class-key so type names match across
   // compilers and against the explicit names used in PH_REGISTRATION; without
-  // this, base lookups like getTypeByName("Resource") fail on Windows.
+  // this, base lookups like findType("Resource") fail on Windows.
   std::string name(mangledName);
   for (std::string_view prefix : {"class ", "struct ", "enum ", "union "}) {
     if (name.compare(0, prefix.size(), prefix) == 0) {

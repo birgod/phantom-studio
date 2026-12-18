@@ -256,7 +256,7 @@ TEST(PhSensorSourceResource, StreamsWhileAnythingUsesIt) {
 }
 
 TEST(PhSensorSourceResource, BaseTypeIsNotCreatable) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("SensorSourceResource");
+  PhTypeInfo *type = PhTypeRegistry::findType("SensorSourceResource");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->constructorCount(), 0u);
 }
@@ -427,7 +427,7 @@ TEST(PhSensorNode, OffersTheDevicesSensorsOfItsType) {
   // Declared once on the base and inherited by every sensor node.
   PhPropertyInfo *prop = nullptr;
   PhTypeChain::walk("CameraSensorNode", [&](PhTypeInfo *type) {
-    prop = type->getProperty("sensor");
+    prop = type->findProperty("sensor");
     return prop != nullptr;
   });
   ASSERT_NE(prop, nullptr);
@@ -755,7 +755,7 @@ TEST(PhMediaPlayback, ASourceIsMediaOrADeviceWithAPicture) {
 // ── Webcam ───────────────────────────────────────────────────────────────
 
 TEST(PhWebCameraResource, IsACameraDevice) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("WebCameraResource");
+  PhTypeInfo *type = PhTypeRegistry::findType("WebCameraResource");
   ASSERT_NE(type, nullptr);
   EXPECT_GT(type->constructorCount(), 0u); // New Asset offers it
   EXPECT_TRUE(

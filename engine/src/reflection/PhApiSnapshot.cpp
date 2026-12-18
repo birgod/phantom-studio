@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -52,9 +53,9 @@ std::string typeOf(const std::type_info *id) {
     return "string";
   if (std::string integer = PhTypeTraits::integerName(*id); !integer.empty())
     return integer;
-  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(id))
+  if (auto *enumInfo = PhTypeRegistry::findEnumInfo(id))
     return enumInfo->name();
-  return phApiTypeName(PhTypeRegistry::getType(id));
+  return phApiTypeName(PhTypeRegistry::findType(id));
 }
 
 // A property's type as a script sees it: a reference or an enum stored as its
@@ -249,6 +250,29 @@ std::string phApiSnapshot(const std::vector<std::string> &modules) {
   return out.str();
 }
 
+// Every member a base declares, nearest base first: what a derived type's own
+// member of that name would hide.
+namespace {
+struct Inherited {
+  std::string where;
+  const PhPropertyInfo *property = nullptr;
+};
+void collectInherited(const PhTypeInfo &type,
+                      std::map<std::string, Inherited> &members) {
+  for (const PhBaseClassInfo &base : type.baseClasses()) {
+    const PhTypeInfo *baseType = base.type();
+    if (!baseType)
+      continue;
+    for (const PhPropertyInfo &property : baseType->properties())
+      members.try_emplace(property.name(),
+                          Inherited{baseType->name(), &property});
+    for (const PhMethodInfo &method : baseType->methods())
+      members.try_emplace(method.name(), Inherited{baseType->name()});
+    collectInherited(*baseType, members);
+  }
+}
+} // namespace
+
 std::vector<PhApiFinding> phApiLint(const std::vector<std::string> &modules) {
   std::vector<PhApiFinding> findings;
   const auto find = [&](std::string where, std::string rule) {
@@ -273,6 +297,32 @@ std::vector<PhApiFinding> phApiLint(const std::vector<std::string> &modules) {
         find(where, "a property's type is reflected");
       if (isAngle(property) && !property.hasMetadata(PhMeta::Unit))
         find(where, "an angle says its unit (PhMeta::Unit, degrees)");
+    }
+    // One name is one member: C# and Rust keep the first of two, and a
+    // derived type's member hides a base's (C++ answers by the pointer's
+    // type). Overriding is fine: a method over a method, a property over a
+    // property of the same type.
+    std::set<std::string> propertyNames;
+    for (const PhPropertyInfo &property : type->properties())
+      propertyNames.insert(property.name());
+    std::map<std::string, Inherited> inherited;
+    collectInherited(*type, inherited);
+    for (const PhPropertyInfo &property : type->properties())
+      if (auto it = inherited.find(property.name());
+          it != inherited.end() &&
+          !(it->second.property && property.type() &&
+            it->second.property->type() == property.type()))
+        find(at + "." + property.name(),
+             "a member does not reuse a name of its base (" + it->second.where +
+                 ")");
+    for (const PhMethodInfo &method : type->methods()) {
+      const std::string where = at + "." + method.name() + "()";
+      if (propertyNames.contains(method.name()))
+        find(where, "a name is a property or a method, not both");
+      else if (auto it = inherited.find(method.name());
+               it != inherited.end() && it->second.property)
+        find(where, "a member does not reuse a name of its base (" +
+                        it->second.where + ")");
     }
     std::set<std::string> hooks;
     for (const PhScriptHookInfo &hook : type->scriptHooks())

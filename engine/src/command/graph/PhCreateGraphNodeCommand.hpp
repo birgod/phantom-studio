@@ -32,7 +32,7 @@ public:
     if (!scene)
       return;
     if (!_node) {
-      PhTypeInfo *type = PhTypeRegistry::getTypeByName(_typeName);
+      PhTypeInfo *type = PhTypeRegistry::findType(_typeName);
       if (!type)
         return;
       PhVariant created = type->create();

@@ -151,8 +151,8 @@ Lists makeLists(PhGraphScene &scene, bool keepLarge) {
   scene.setExecution(PhGraphExecution::OneShot);
   Lists made{add<PhGraphInputNode>(scene), add<PhForEachNode>(scene), nullptr,
              add<PhGraphOutputNode>(scene)};
-  made.input->setInputs({"items (json)"});
-  made.output->setOutputs({"kept", "count", "failedCount"});
+  made.input->setParameters({"items (json)"});
+  made.output->setResults({"kept", "count", "failedCount"});
   auto *each = made.each;
   made.total = addIn<PhTotalNode>(each);
   wireIn(each, each->inputAnchor(), "each", made.total, "in");
@@ -346,7 +346,7 @@ TEST_F(PhForEachTest, OneInAnotherAndInputsTheSameForAll) {
   PhGraphScene scene;
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"rows (json)", "unit (text)"});
+  input->setParameters({"rows (json)", "unit (text)"});
   auto *output = add<PhGraphOutputNode>(scene);
   auto *rows = add<PhForEachNode>(scene);
   auto *cells = addIn<PhForEachNode>(rows);
@@ -504,7 +504,7 @@ TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
   PhGraphScene scene;
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"items (json)"});
+  input->setParameters({"items (json)"});
   auto *total = add<PhTotalNode>(scene);
   auto *output = add<PhGraphOutputNode>(scene);
   wire(scene, input, "started", total, "in");
@@ -559,7 +559,7 @@ TEST_F(PhForEachTest, WaitAllGoesOnOnceAllCame) {
   PhGraphScene scene;
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"isBoth (bool)"});
+  input->setParameters({"isBoth (bool)"});
   auto *delay = add<PhDelayNode>(scene);
   delay->setDelaySeconds(0.02);
   auto *isBoth = add<PhIfNode>(scene);
@@ -591,7 +591,7 @@ TEST_F(PhForEachTest, FailSaysWhy) {
   PhGraphScene scene;
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"name (text)"});
+  input->setParameters({"name (text)"});
   auto *fail = add<PhFailNode>(scene);
   fail->setMessage("{{name}} is not here");
   wire(scene, input, "started", fail, "in");
@@ -681,7 +681,7 @@ TEST_F(PhForEachTest, APartInARunIsOfThatRun) {
   PhGraphScene outer;
   outer.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(outer);
-  input->setInputs({"items (json)"});
+  input->setParameters({"items (json)"});
   auto *call = addPart(outer, path);
   auto *output = add<PhGraphOutputNode>(outer);
   wire(outer, input, "started", call, "start");
@@ -703,7 +703,7 @@ TEST_F(PhForEachTest, OnlyTheLastFewAreKeptAndLargeValuesAreCut) {
   PhGraphScene scene;
   scene.setExecution(PhGraphExecution::OneShot);
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"text (text)"});
+  input->setParameters({"text (text)"});
   auto *output = add<PhGraphOutputNode>(scene);
   wire(scene, input, "started", output, "finish");
   wire(scene, input, "text", output, "result");

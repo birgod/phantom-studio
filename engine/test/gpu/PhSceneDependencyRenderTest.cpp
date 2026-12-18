@@ -176,10 +176,10 @@ protected:
   std::string studioId() const { return _scenes->getSceneId(kStudioPath); }
   std::string showId() const { return _scenes->getSceneId(kShowPath); }
   std::shared_ptr<PhSceneRuntime> studio() const {
-    return _scenes->getRuntimeForSceneId(studioId());
+    return _scenes->findRuntimeForSceneId(studioId());
   }
   std::shared_ptr<PhSceneRuntime> show() const {
-    return _scenes->getRuntimeForSceneId(showId());
+    return _scenes->findRuntimeForSceneId(showId());
   }
 
   // An edit the way the editor makes one -- a task, after which the scene

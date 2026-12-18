@@ -66,7 +66,7 @@ PhAssetTypeDesc build(const std::string &typeName) {
   desc.typeName = typeName;
   desc.kind = typeName;
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *type = PhTypeRegistry::findType(typeName);
   if (!type)
     return desc;
 
@@ -124,7 +124,7 @@ std::vector<std::string> claimants(std::string_view extension) {
   if (!g_typeByExtensionBuilt) {
     // Only what a type declares itself: an undeclaring subclass does not also
     // claim its base's formats.
-    if (PhTypeInfo *base = PhTypeRegistry::getTypeByName("Resource"))
+    if (PhTypeInfo *base = PhTypeRegistry::findType("Resource"))
       for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base))
         if (type && declaresExtensions(type))
           for (const std::string &claimed : ownExtensions(type)) {
@@ -144,7 +144,7 @@ std::vector<std::string> claimants(std::string_view extension) {
 }
 
 bool asksOfFiles(const std::string &typeName) {
-  const PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  const PhTypeInfo *type = PhTypeRegistry::findType(typeName);
   return type && type->hasMetadata(PhMeta::ClaimsFile);
 }
 
@@ -162,11 +162,11 @@ std::string PhAssetTypes::typeForFile(const std::string &path) {
   const std::string extension =
       std::filesystem::path(path).extension().string();
   for (const std::string &name : claimants(extension)) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+    PhTypeInfo *type = PhTypeRegistry::findType(name);
     if (!type || !type->hasMetadata(PhMeta::ClaimsFile))
       continue;
     PhMethodInfo *method =
-        type->getMethod(type->getMetadata(PhMeta::ClaimsFile).toString());
+        type->findMethod(type->getMetadata(PhMeta::ClaimsFile).toString());
     if (!method || !method->isStatic())
       continue;
     const PhVariant argument(path);

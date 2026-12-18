@@ -54,7 +54,7 @@ std::string PhRustLanguage::getSourceTemplate(const std::string &className,
   // module of its own, and the base names which -- so the import is derived
   // rather than guessed, and a base a plugin registered imports correctly.
   std::string traitModule;
-  if (PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType))
+  if (PhTypeInfo *base = PhTypeRegistry::findType(baseType))
     if (PhModuleInfo *module = base->module())
       traitModule = PhScriptNaming::snakeCase(module->name());
 
@@ -69,8 +69,8 @@ std::string PhRustLanguage::getSourceTemplate(const std::string &className,
   // A graph node gets pins as well as an export -- the two are different things
   // and the template is where that shows: a pin is where a value passes
   // through, an export is the node's own state and is saved with the scene.
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
-  PhTypeInfo *graphNodeType = PhTypeRegistry::getTypeByName("GraphNode");
+  PhTypeInfo *base = PhTypeRegistry::findType(baseType);
+  PhTypeInfo *graphNodeType = PhTypeRegistry::findType("GraphNode");
   const bool graphNode = base && graphNodeType &&
                          (base == graphNodeType ||
                           PhTypeRegistry::isDerivedFrom(base, graphNodeType));

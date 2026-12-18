@@ -188,8 +188,8 @@ protected:
   // so the camera texture is only ever drawn by the runtime's own pass.
   void frame() {
     auto studio =
-        _scenes->getRuntimeForSceneId(_scenes->getSceneId(kStudioPath));
-    auto wall = _scenes->getRuntimeForSceneId(_scenes->getSceneId(kWallPath));
+        _scenes->findRuntimeForSceneId(_scenes->getSceneId(kStudioPath));
+    auto wall = _scenes->findRuntimeForSceneId(_scenes->getSceneId(kWallPath));
     ASSERT_NE(studio, nullptr);
     ASSERT_NE(wall, nullptr);
     studio->update();

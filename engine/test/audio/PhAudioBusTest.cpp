@@ -266,9 +266,9 @@ TEST_F(PhAudioBusTest, ALayoutReplacesTheOneBeforeAndLeavesHandMadeBusesAlone) {
                        {"B", 8, 1.0f, true}});
   EXPECT_EQ(server.busNames(),
             (std::vector<std::string>{"Master", "ByHand", "B"}));
-  ASSERT_NE(server.getBus("B"), nullptr);
-  EXPECT_FLOAT_EQ(server.getBus("B")->gain(), 0.5f);
-  EXPECT_EQ(server.getBus("B")->channels(), 0)
+  ASSERT_NE(server.findBus("B"), nullptr);
+  EXPECT_FLOAT_EQ(server.findBus("B")->gain(), 0.5f);
+  EXPECT_EQ(server.findBus("B")->channels(), 0)
       << "the first row of a name wins";
 }
 

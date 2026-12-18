@@ -222,11 +222,11 @@ TEST(PhDimeCodecTest, TheContainerDrawsLayersAsUnlitLines) {
   ASSERT_TRUE(container.loadFromFile(file.path()));
   ASSERT_FALSE(container.primitives().empty());
   for (const auto &primitive : container.primitives()) {
-    const auto mesh = container.getMesh(primitive.meshId);
+    const auto mesh = container.findMesh(primitive.meshId);
     ASSERT_NE(mesh, nullptr);
     EXPECT_EQ(mesh->topology(), PhMesh3d::Topology::Lines);
     EXPECT_NE(std::dynamic_pointer_cast<PhUnlitMaterial3dResource>(
-                  container.getMaterial(primitive.materialId)),
+                  container.findMaterial(primitive.materialId)),
               nullptr);
   }
 }

@@ -49,7 +49,7 @@ public:
   // slots)
   void setTexture(const std::string &name,
                   std::shared_ptr<PhTextureResource> texture);
-  std::shared_ptr<PhTextureResource> getTexture(const std::string &name) const;
+  std::shared_ptr<PhTextureResource> findTexture(const std::string &name) const;
 
   // Full texture table + binding order, exposed for reflection-driven
   // serialization (textures as resource references) and inspection. The map

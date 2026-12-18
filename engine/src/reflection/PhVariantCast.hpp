@@ -34,7 +34,7 @@ template <typename E> std::shared_ptr<E> to(const PhVariant &value) {
   auto object = value.objectRef();
   if (!object)
     return nullptr;
-  PhTypeInfo *actualType = PhTypeRegistry::getType(&value.typeInfo());
+  PhTypeInfo *actualType = PhTypeRegistry::findType(&value.typeInfo());
   PhTypeInfo *declaredType = PhTypeRegistry::getType<E>();
   if (!actualType || !declaredType || !actualType->isDerivedFrom(declaredType))
     return nullptr;
@@ -52,7 +52,7 @@ inline void *toRaw(const PhVariant &value, PhTypeInfo *target) {
   void *pointer = value.isRawRef() ? value.rawPtr() : value.objectRef().get();
   if (!pointer)
     return nullptr;
-  PhTypeInfo *actualType = PhTypeRegistry::getType(&value.typeInfo());
+  PhTypeInfo *actualType = PhTypeRegistry::findType(&value.typeInfo());
   if (!actualType)
     return nullptr;
   return PhTypeChain::upcast(actualType, target, pointer);

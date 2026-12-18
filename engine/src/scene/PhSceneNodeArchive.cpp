@@ -83,7 +83,7 @@ PhSceneNodeArchive::resolver(PhResourceServer *rs, PhAssetServer *as,
     // reached its Media Player as a pointer whose weak half was born expired,
     // and no picture ever came.
     if (res)
-      if (auto obj = res->getById(id))
+      if (auto obj = res->findById(id))
         return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
                                         want);
     // An intra-scene reference (a coupling -> joint, a joint -> body) targets a
@@ -98,10 +98,10 @@ PhSceneNodeArchive::resolver(PhResourceServer *rs, PhAssetServer *as,
     // are published into the ResourceServer when their owner asset is opened,
     // so the only special handling is knowing which asset to open on a cache
     // miss — the owner is the id up to '#'.
-    auto obj = res->getById(id);
+    auto obj = res->findById(id);
     if (!obj && assets) {
       assets->openAssetById(PhSubAsset::ownerOf(id));
-      obj = res->getById(id);
+      obj = res->findById(id);
     }
     if (!obj)
       return {};
@@ -136,7 +136,7 @@ std::string archivedId(const PhArchive &node) {
 // was never meant to be saved, and the editor adds its own).
 std::shared_ptr<PhComponent> asComponent(const PhVariant &created) {
   auto object = created.objectRef();
-  PhTypeInfo *type = PhTypeRegistry::getType(&created.typeInfo());
+  PhTypeInfo *type = PhTypeRegistry::findType(&created.typeInfo());
   void *base =
       object && type
           ? PhTypeChain::upcast(type, PhTypeRegistry::getType<PhComponent>(),

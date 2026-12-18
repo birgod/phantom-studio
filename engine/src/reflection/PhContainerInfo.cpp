@@ -222,19 +222,19 @@ PhVariant PhContainerInfo::create() const {
 
 PhTypeInfo *PhContainerInfo::elementType() const {
   if (!_impl->elementType && _impl->elementTypeId)
-    _impl->elementType = PhTypeRegistry::getType(_impl->elementTypeId);
+    _impl->elementType = PhTypeRegistry::findType(_impl->elementTypeId);
   return _impl->elementType;
 }
 
 PhTypeInfo *PhContainerInfo::keyType() const {
   if (!_impl->keyType && _impl->keyTypeId)
-    _impl->keyType = PhTypeRegistry::getType(_impl->keyTypeId);
+    _impl->keyType = PhTypeRegistry::findType(_impl->keyTypeId);
   return _impl->keyType;
 }
 
 PhTypeInfo *PhContainerInfo::valueType() const {
   if (!_impl->valueType && _impl->valueTypeId)
-    _impl->valueType = PhTypeRegistry::getType(_impl->valueTypeId);
+    _impl->valueType = PhTypeRegistry::findType(_impl->valueTypeId);
   return _impl->valueType;
 }
 
@@ -248,12 +248,12 @@ void PhContainerInfo::setValueObjectTypeId(const std::type_info *typeId) {
 
 PhTypeInfo *PhContainerInfo::elementObjectType() const {
   return _impl->elementObjectTypeId
-             ? PhTypeRegistry::getType(_impl->elementObjectTypeId)
+             ? PhTypeRegistry::findType(_impl->elementObjectTypeId)
              : nullptr;
 }
 
 PhTypeInfo *PhContainerInfo::valueObjectType() const {
   return _impl->valueObjectTypeId
-             ? PhTypeRegistry::getType(_impl->valueObjectTypeId)
+             ? PhTypeRegistry::findType(_impl->valueObjectTypeId)
              : nullptr;
 }

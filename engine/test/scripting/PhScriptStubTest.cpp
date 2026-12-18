@@ -336,7 +336,7 @@ TEST(PhScriptStubTest, WritingThePythonStubsAgainRewritesOnlyWhatChanged) {
 TEST(PhScriptStubTest, EveryScriptableBaseIsExtendableFromCSharp) {
   size_t checked = 0;
   for (const std::string &base : PhScriptType::allowedBaseTypes()) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(base);
+    PhTypeInfo *type = PhTypeRegistry::findType(base);
     ASSERT_NE(type, nullptr) << base;
     PhModuleInfo *module = type->module();
     ASSERT_NE(module, nullptr) << base;

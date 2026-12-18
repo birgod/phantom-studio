@@ -40,8 +40,8 @@ public:
   bool addResource(const std::string &id, const std::string &name,
                    const std::string &typeName,
                    std::shared_ptr<PhResource> resource);
-  std::shared_ptr<PhResource> getResource(const std::string &id) const;
-  const Entry *getResourceEntry(const std::string &id) const;
+  std::shared_ptr<PhResource> findResource(const std::string &id) const;
+  const Entry *findResourceEntry(const std::string &id) const;
   const std::vector<Entry> &resourceEntries() const;
   size_t resourceCount() const;
   void clearResources();

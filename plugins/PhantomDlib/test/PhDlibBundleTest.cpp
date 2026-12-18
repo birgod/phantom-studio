@@ -96,7 +96,7 @@ public:
 };
 
 std::shared_ptr<PhResource> model(const char *file) {
-  auto *type = PhTypeRegistry::getTypeByName("DlibModelResource");
+  auto *type = PhTypeRegistry::findType("DlibModelResource");
   if (!type)
     return nullptr;
   auto resource = std::dynamic_pointer_cast<PhResource>(phNewObjectOf(type));

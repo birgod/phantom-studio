@@ -66,7 +66,7 @@ protected:
 TEST_F(PhScriptHookTest, ExtensionPointsAreDeclaredWhereTheyBelong) {
   const auto hooksOf = [](const char *typeName) {
     std::set<std::string> names;
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+    PhTypeInfo *type = PhTypeRegistry::findType(typeName);
     EXPECT_NE(type, nullptr) << typeName;
     if (type)
       for (const PhScriptHookInfo &hook : type->scriptHooks())
@@ -210,7 +210,7 @@ TEST_F(PhScriptHookTest, AHookTheScriptDoesNotImplementFallsThrough) {
 // for a class per kind of scriptable thing; one value that knows when it is
 // unset is what replaces them.
 TEST_F(PhScriptHookTest, AnUnscriptedObjectWritesNoScript) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Component3d");
+  PhTypeInfo *type = PhTypeRegistry::findType("Component3d");
   ASSERT_NE(type, nullptr);
 
   PhComponent3d plain;

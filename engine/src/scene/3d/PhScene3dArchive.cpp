@@ -77,7 +77,7 @@ void addPrimitiveComponents(PhNode3d &node,
                             const PhSceneContainer3dResource &container,
                             const PhSceneContainer3dResource::Primitive &prim,
                             const std::string &skinId) {
-  auto meshResource = container.getMesh(prim.meshId);
+  auto meshResource = container.findMesh(prim.meshId);
   const bool morphs =
       meshResource && !meshResource->mesh()->morphTargets().empty();
   auto mesh = std::make_shared<PhMeshComponent3d>();
@@ -88,7 +88,7 @@ void addPrimitiveComponents(PhNode3d &node,
     node.addComponent(std::make_shared<PhMorphTargetsComponent3d>());
 
   // Its skeleton is the model's root, set once the whole model is built.
-  if (auto skin = container.getSkin(skinId)) {
+  if (auto skin = container.findSkin(skinId)) {
     auto skinComponent = std::make_shared<PhSkinComponent3d>();
     skinComponent->setSkin(PhRef<PhSkin3dResource>(std::move(skin)));
     node.addComponent(std::move(skinComponent));
@@ -96,7 +96,7 @@ void addPrimitiveComponents(PhNode3d &node,
 
   auto mr = std::make_shared<PhMeshRendererComponent3d>();
   std::vector<std::shared_ptr<PhMaterial3dResource>> materials;
-  if (auto mat = container.getMaterial(prim.materialId))
+  if (auto mat = container.findMaterial(prim.materialId))
     materials.push_back(std::move(mat));
   mr->setMaterials(std::move(materials));
   node.addComponent(std::move(mr));
@@ -112,11 +112,11 @@ buildContainerNode(const PhSceneContainer3dResource &container,
   // primitive its own child node (one mesh per node).
   if (PhSceneContainer3dResource::drawsOnItself(cnode.primitiveIds.size(),
                                                 cnode.childIds.size())) {
-    if (const auto *prim = container.getPrimitive(cnode.primitiveIds[0]))
+    if (const auto *prim = container.findPrimitive(cnode.primitiveIds[0]))
       addPrimitiveComponents(*node, container, *prim, cnode.skinId);
   } else {
     for (const auto &primId : cnode.primitiveIds) {
-      const auto *prim = container.getPrimitive(primId);
+      const auto *prim = container.findPrimitive(primId);
       if (!prim)
         continue;
       auto *child = node->createChild(
@@ -126,7 +126,7 @@ buildContainerNode(const PhSceneContainer3dResource &container,
   }
 
   for (const auto &childId : cnode.childIds)
-    if (const auto *child = container.getNode(childId))
+    if (const auto *child = container.findNode(childId))
       node->addChild(buildContainerNode(container, *child));
 
   return node;
@@ -244,7 +244,7 @@ PhScene3dArchive::instantiateComponent(const PhArchive &component) {
   PhVariant created = PhReflectionArchive::create(fresh, &refs);
   refs.runDeferred();
   auto object = created.objectRef();
-  PhTypeInfo *type = PhTypeRegistry::getType(&created.typeInfo());
+  PhTypeInfo *type = PhTypeRegistry::findType(&created.typeInfo());
   void *base =
       object && type
           ? PhTypeChain::upcast(type, PhTypeRegistry::getType<PhComponent3d>(),

@@ -340,11 +340,13 @@ PH_REGISTRATION {
             "the AW-HE and AW-UE heads. Negative if the head counts the other "
             "way (hung upside down).")
       .property("fastestPan", &R::fastestPan, &R::setFastestPan)
+      .meta(PhMeta::Unit, "deg/s")
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description,
             "The head's fastest pan, degrees a second: what its top speed "
             "means.")
       .property("fastestTilt", &R::fastestTilt, &R::setFastestTilt)
+      .meta(PhMeta::Unit, "deg/s")
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description, "The head's fastest tilt, degrees a second.");
 }

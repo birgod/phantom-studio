@@ -216,7 +216,7 @@ void PhSceneServer::finalize() {
 }
 
 std::shared_ptr<PhSceneRuntime>
-PhSceneServer::getRuntimeForSceneId(const std::string &sceneId) const {
+PhSceneServer::findRuntimeForSceneId(const std::string &sceneId) const {
   if (sceneId.empty())
     return nullptr;
 
@@ -248,7 +248,7 @@ bool PhSceneServer::hasSceneId(const std::string &sceneId) const {
 }
 
 std::optional<PhScene::SceneType>
-PhSceneServer::getSceneTypeForId(const std::string &sceneId) const {
+PhSceneServer::findSceneTypeForId(const std::string &sceneId) const {
   if (sceneId.empty())
     return std::nullopt;
 
@@ -260,11 +260,11 @@ PhSceneServer::getSceneTypeForId(const std::string &sceneId) const {
 }
 
 std::optional<PhScene::SceneState>
-PhSceneServer::getSceneStateForId(const std::string &sceneId) const {
+PhSceneServer::findSceneStateForId(const std::string &sceneId) const {
   if (sceneId.empty())
     return std::nullopt;
 
-  auto runtime = getRuntimeForSceneId(sceneId);
+  auto runtime = findRuntimeForSceneId(sceneId);
   return runtime ? std::optional<PhScene::SceneState>(
                        runtime->lifecycleSnapshot().sceneState)
                  : std::nullopt;
@@ -276,7 +276,7 @@ PhSceneServer::findRuntimeForObject(const std::string &objectId) const {
     return nullptr;
 
   // A scene is addressable too: "create a node" is a call on the scene.
-  if (auto runtime = getRuntimeForSceneId(objectId))
+  if (auto runtime = findRuntimeForSceneId(objectId))
     return runtime;
 
   std::vector<std::shared_ptr<PhSceneRuntime>> runtimes;
@@ -350,14 +350,14 @@ std::vector<PhSceneInfo> PhSceneServer::sceneInfos() const {
   return infos;
 }
 
-PhScene *PhSceneServer::getScene(const std::string &sceneId) const {
-  const auto runtime = getRuntimeForSceneId(sceneId);
+PhScene *PhSceneServer::findScene(const std::string &sceneId) const {
+  const auto runtime = findRuntimeForSceneId(sceneId);
   return runtime ? runtime->scene() : nullptr;
 }
 
 PhSceneObjectDirectory
 PhSceneServer::getObjectDirectory(const std::string &sceneId) const {
-  const auto runtime = getRuntimeForSceneId(sceneId);
+  const auto runtime = findRuntimeForSceneId(sceneId);
   if (!runtime)
     throw std::runtime_error("no scene has the id " + sceneId);
   const auto directory = runtime->latestObjectDirectory();
@@ -373,7 +373,7 @@ std::vector<PhSceneDependency> PhSceneServer::sceneDependencies() const {
 PhSceneCaptureResult
 PhSceneServer::capture(const PhSceneCaptureRequest &request) const {
   const auto runtime = !request.sceneId.empty()
-                           ? getRuntimeForSceneId(request.sceneId)
+                           ? findRuntimeForSceneId(request.sceneId)
                            : findRuntimeForObject(request.viewId);
   if (!runtime)
     throw std::runtime_error(
@@ -398,14 +398,14 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
     return open;
 
   const PhAsset *asset =
-      PhEngine::instance().getSubsystem<PhAssetServer>().getByPath(assetPath);
+      PhEngine::instance().getSubsystem<PhAssetServer>().findByPath(assetPath);
   PhTypeInfo *type =
-      asset ? PhTypeRegistry::getTypeByName(asset->typeName) : nullptr;
+      asset ? PhTypeRegistry::findType(asset->typeName) : nullptr;
   // An asset that is edited as a scene (a Graph): that scene, on its model.
   const std::string editedIn =
       type ? PhTypeChain::metadataString(type, PhMeta::EditedIn) : "";
   if (!editedIn.empty())
-    type = PhTypeRegistry::getTypeByName(editedIn);
+    type = PhTypeRegistry::findType(editedIn);
   if (!type || !PhTypeRegistry::isDerivedFrom(
                    type, PhTypeRegistry::getType<PhScene>())) {
     PH_LOG_ERROR("PhSceneServer: '{}' is not a scene asset", assetPath);
@@ -436,7 +436,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
   loadScene(scene->id());
   // What the file holds is the scene as it stands loaded: whatever loading
   // settles on its own (references found, a format migrated) is not an edit.
-  if (auto runtime = getRuntimeForSceneId(scene->id()))
+  if (auto runtime = findRuntimeForSceneId(scene->id()))
     runtime->runTaskSync([&runtime](PhScene &) { runtime->markSaved(); },
                          PhSceneRuntime::Publish::WithNextStep);
 
@@ -457,7 +457,7 @@ PhSceneServer::preloadScenes(const std::vector<std::string> &assetPaths,
       assets.aheadAssets());
   std::vector<std::string> files;
   for (const auto &path : assetPaths)
-    if (const PhAsset *asset = assets.getByPath(path))
+    if (const PhAsset *asset = assets.findByPath(path))
       files.push_back(PhAssetServer::resolveSource(*asset));
 
   // The last of the reads to finish tells `done`.
@@ -557,7 +557,7 @@ bool PhSceneServer::threadsScenes() const { return _impl->threadsScenes; }
 
 std::string PhSceneServer::runSceneAsset(const std::string &assetPath) {
   const std::string sceneId = openSceneAsset(assetPath);
-  auto runtime = getRuntimeForSceneId(sceneId);
+  auto runtime = findRuntimeForSceneId(sceneId);
   if (!runtime)
     return {};
   // Threaded before it starts: a runtime picks how it runs once.
@@ -614,9 +614,9 @@ PhSignal<PhSceneStateEvent> &PhSceneServer::stateChanged() {
 }
 
 bool PhSceneServer::saveSceneAsset(const std::string &assetPath) {
-  auto runtime = getRuntimeForSceneId(getSceneId(assetPath));
+  auto runtime = findRuntimeForSceneId(getSceneId(assetPath));
   const PhAsset *asset =
-      PhEngine::instance().getSubsystem<PhAssetServer>().getByPath(assetPath);
+      PhEngine::instance().getSubsystem<PhAssetServer>().findByPath(assetPath);
   if (!runtime || !asset || asset->source.empty()) {
     PH_LOG_WARN("PhSceneServer: cannot save '{}': {}", assetPath,
                 !runtime ? "no scene is open from it" : "it is not an asset");
@@ -635,7 +635,7 @@ bool PhSceneServer::saveSceneAsset(const std::string &assetPath) {
 }
 
 bool PhSceneServer::isSceneModified(const std::string &assetPath) const {
-  const auto runtime = getRuntimeForSceneId(getSceneId(assetPath));
+  const auto runtime = findRuntimeForSceneId(getSceneId(assetPath));
   if (!runtime)
     return false;
   bool modified = false;
@@ -765,7 +765,7 @@ void PhSceneServer::followAssetMove(const std::string &from,
 }
 
 bool PhSceneServer::loadScene(const std::string &sceneId) {
-  auto runtime = getRuntimeForSceneId(sceneId);
+  auto runtime = findRuntimeForSceneId(sceneId);
   if (!runtime)
     return false;
   runtime->load();
@@ -773,7 +773,7 @@ bool PhSceneServer::loadScene(const std::string &sceneId) {
 }
 
 bool PhSceneServer::unloadScene(const std::string &sceneId) {
-  auto runtime = getRuntimeForSceneId(sceneId);
+  auto runtime = findRuntimeForSceneId(sceneId);
   if (!runtime)
     return false;
   runtime->unload();
@@ -781,7 +781,7 @@ bool PhSceneServer::unloadScene(const std::string &sceneId) {
 }
 
 bool PhSceneServer::startScene(const std::string &sceneId) {
-  auto runtime = getRuntimeForSceneId(sceneId);
+  auto runtime = findRuntimeForSceneId(sceneId);
   if (!runtime)
     return false;
   runtime->start();
@@ -789,7 +789,7 @@ bool PhSceneServer::startScene(const std::string &sceneId) {
 }
 
 bool PhSceneServer::stopScene(const std::string &sceneId) {
-  auto runtime = getRuntimeForSceneId(sceneId);
+  auto runtime = findRuntimeForSceneId(sceneId);
   if (!runtime)
     return false;
   runtime->stop();
@@ -797,7 +797,7 @@ bool PhSceneServer::stopScene(const std::string &sceneId) {
 }
 
 bool PhSceneServer::pauseScene(const std::string &sceneId) {
-  auto runtime = getRuntimeForSceneId(sceneId);
+  auto runtime = findRuntimeForSceneId(sceneId);
   if (!runtime)
     return false;
   runtime->pause();
@@ -805,7 +805,7 @@ bool PhSceneServer::pauseScene(const std::string &sceneId) {
 }
 
 bool PhSceneServer::resumeScene(const std::string &sceneId) {
-  auto runtime = getRuntimeForSceneId(sceneId);
+  auto runtime = findRuntimeForSceneId(sceneId);
   if (!runtime)
     return false;
   runtime->resume();
@@ -813,7 +813,7 @@ bool PhSceneServer::resumeScene(const std::string &sceneId) {
 }
 
 bool PhSceneServer::stepScene(const std::string &sceneId) {
-  auto runtime = getRuntimeForSceneId(sceneId);
+  auto runtime = findRuntimeForSceneId(sceneId);
   if (!runtime)
     return false;
   runtime->stepOnce();
@@ -1003,7 +1003,7 @@ PH_REGISTRATION {
       .params({"sceneId"})
       .method("sceneCount", &PhSceneServer::sceneCount)
       .meta(PhMeta::ReadOnly, true)
-      .method("getScene", &PhSceneServer::getScene)
+      .method("findScene", &PhSceneServer::findScene)
       .meta(PhMeta::ReadOnly, true)
       .params({"sceneId"})
       .meta(

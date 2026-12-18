@@ -159,7 +159,7 @@ TEST(PhantomFTDITest, AMachineWithNoDeviceOffersNoPins) {
 }
 
 TEST(PhantomFTDITest, ACableIsANewPinHeaderAsset) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("FtdiHeaderResource");
+  PhTypeInfo *type = PhTypeRegistry::findType("FtdiHeaderResource");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->constructorCount(), 1u);
   EXPECT_TRUE(

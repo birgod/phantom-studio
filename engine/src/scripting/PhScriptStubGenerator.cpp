@@ -181,9 +181,8 @@ void emitEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
 // whatever the plugins loaded in.
 std::vector<PhTypeInfo *> namedReturnCandidates(const PhMethodInfo &method) {
   const PhVariant &base = method.getMetadata(PhMeta::ReturnsTypeNamedBy);
-  PhTypeInfo *baseType = base.isString()
-                             ? PhTypeRegistry::getTypeByName(base.toString())
-                             : nullptr;
+  PhTypeInfo *baseType =
+      base.isString() ? PhTypeRegistry::findType(base.toString()) : nullptr;
   // The name is the first parameter, so there has to be one to write.
   if (!baseType || method.parameters().empty() ||
       !isEmittableName(method.parameters().front().name()))
@@ -342,7 +341,7 @@ std::string moduleNameOf(const PhEnumInfo *enumInfo) {
     return {};
   if (PhTypeInfo *parent = enumInfo->parentType())
     return moduleNameOf(parent);
-  return moduleNameOf(PhTypeRegistry::getTypeByName(enumInfo->name()));
+  return moduleNameOf(PhTypeRegistry::findType(enumInfo->name()));
 }
 
 bool belongsTo(PhTypeInfo *type, const std::string &moduleName) {
@@ -547,7 +546,7 @@ PhScriptStubGenerator::generatePythonModule(const std::string &moduleName) {
       << "from enum import IntEnum\n"
       << "from typing import Any, Literal, TypeVar, overload\n\n";
 
-  PhModuleInfo *module = PhTypeRegistry::getModule(moduleName);
+  PhModuleInfo *module = PhTypeRegistry::findModule(moduleName);
   if (!module)
     return out.str();
 
@@ -771,7 +770,7 @@ std::string qualified(const PhTypeInfo *type) {
 // Whether this is one of the engine's own objects rather than a plain value.
 // Decides who builds one, who owns it, and how it crosses the bridge.
 bool derivesFromObject(const PhTypeInfo *type) {
-  PhTypeInfo *root = PhTypeRegistry::getTypeByName("Object");
+  PhTypeInfo *root = PhTypeRegistry::findType("Object");
   return type && root &&
          (type == root ||
           PhTypeRegistry::isDerivedFrom(const_cast<PhTypeInfo *>(type), root));
@@ -1222,7 +1221,7 @@ std::string csharpModule(const std::string &moduleName,
   // order, unlike the Python stub above.
   for (PhTypeInfo *type : *types)
     if (type->isEnum())
-      emitCSharpEnum(out, PhTypeRegistry::getEnumInfoByName(type->name()));
+      emitCSharpEnum(out, PhTypeRegistry::findEnumInfo(type->name()));
 
   for (PhTypeInfo *type : *types)
     if (!type->isEnum())
@@ -1353,7 +1352,7 @@ std::string rustQualified(const PhTypeInfo *type) {
 }
 
 bool rustDerivesFromObject(const PhTypeInfo *type) {
-  PhTypeInfo *root = PhTypeRegistry::getTypeByName("Object");
+  PhTypeInfo *root = PhTypeRegistry::findType("Object");
   return type && root &&
          (type == root ||
           PhTypeRegistry::isDerivedFrom(const_cast<PhTypeInfo *>(type), root));
@@ -1791,7 +1790,7 @@ std::string rustModule(const std::string &moduleName,
 
   for (PhTypeInfo *type : *types)
     if (type->isEnum())
-      emitRustEnum(out, PhTypeRegistry::getEnumInfoByName(type->name()));
+      emitRustEnum(out, PhTypeRegistry::findEnumInfo(type->name()));
 
   for (PhTypeInfo *type : *types)
     if (!type->isEnum())

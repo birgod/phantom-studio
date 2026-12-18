@@ -341,7 +341,7 @@ bool PhKimodoMotionResource::generate() {
         auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
         const PhAsset *existing =
             assets && !current.empty()
-                ? assets->getByPath(PhFilePath::resolveString(current))
+                ? assets->findByPath(PhFilePath::resolveString(current))
                 : nullptr;
         if (existing) {
           // Again: the same asset, its file rewritten and reread.
@@ -352,7 +352,7 @@ bool PhKimodoMotionResource::generate() {
             status = "Could not rewrite the motion: " + failed.message();
           } else if (auto *resources = PhEngine::instance()
                                            .findSubsystem<PhResourceServer>()) {
-            if (auto resource = resources->getById(existing->id))
+            if (auto resource = resources->findById(existing->id))
               resources->queueReload(*resource);
           }
         } else if (assets) {

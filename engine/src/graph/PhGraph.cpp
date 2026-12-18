@@ -48,8 +48,8 @@ void forEachContainer(PhGraphContainer &container,
 }
 
 std::shared_ptr<PhGraphNode> constructGraphNode(const std::string &typeName) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
+  PhTypeInfo *type = PhTypeRegistry::findType(typeName);
+  PhTypeInfo *base = PhTypeRegistry::findType("GraphNode");
   if (!type || !base || type->isAbstract() || !type->isDerivedFrom(base) ||
       type->constructorCount() == 0)
     return nullptr;
@@ -88,7 +88,7 @@ PhArchive::Format archiveFormatForName(const std::string &name) {
 }
 
 bool isConstructibleGraphNodeType(PhTypeInfo *type) {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
+  PhTypeInfo *base = PhTypeRegistry::findType("GraphNode");
   return type && base && !type->isAbstract() && type->isDerivedFrom(base) &&
          type->constructorCount() > 0;
 }
@@ -324,7 +324,7 @@ std::vector<PhVariant> PhGraph::nodeTypeCatalog() const {
 std::map<std::string, PhVariant>
 PhGraph::describeNodeType(const std::string &typeName) const {
   std::map<std::string, PhVariant> result;
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *type = PhTypeRegistry::findType(typeName);
   if (!isConstructibleGraphNodeType(type))
     return result;
 

@@ -45,7 +45,7 @@ char *duplicate(const std::string &text) {
 // never registered, in which case the managed side gets a bare handle -- which
 // is all it could have done with it anyway.
 std::string reflectedNameOf(const PhVariant &value) {
-  PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
+  PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
   return type ? type->name() : std::string();
 }
 
@@ -56,8 +56,8 @@ std::string reflectedNameOf(const PhVariant &value) {
 // -- exists solely because a getter returned it by value, and dies with the
 // variant unless it is handed over.
 bool isEngineObject(const PhVariant &value) {
-  PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
-  PhTypeInfo *root = PhTypeRegistry::getTypeByName("Object");
+  PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
+  PhTypeInfo *root = PhTypeRegistry::findType("Object");
   return type && root &&
          (type == root || PhTypeRegistry::isDerivedFrom(type, root));
 }
@@ -71,7 +71,8 @@ PhContainerInfo *containerOf(const PhVariant &value, void *&ptr) {
   ptr = value.isRawRef()      ? value.rawPtr()
         : value.isObjectRef() ? value.objectRef().get()
                               : nullptr;
-  PhTypeInfo *type = ptr ? PhTypeRegistry::getType(&value.typeInfo()) : nullptr;
+  PhTypeInfo *type =
+      ptr ? PhTypeRegistry::findType(&value.typeInfo()) : nullptr;
   return type && type->isContainer() ? type->containerInfo() : nullptr;
 }
 
@@ -192,9 +193,8 @@ PhVariant fromInterop(const PhDotNetValue &value) {
     // off -- which is what lets a script write back a Vector3f as well as a
     // node. Without it everything would have to be a PhObject, and a value
     // type handed to setProperty would be read as one.
-    PhTypeInfo *type = value.typeName
-                           ? PhTypeRegistry::getTypeByName(value.typeName)
-                           : nullptr;
+    PhTypeInfo *type =
+        value.typeName ? PhTypeRegistry::findType(value.typeName) : nullptr;
     if (type)
       return PhVariant::fromRawPtr(instance, &type->typeInfo(), false);
     return PhVariant(handle->object());
@@ -212,8 +212,8 @@ PhVariant fromInterop(const PhDotNetValue &value) {
 // Node3d's properties.
 PhTypeInfo *valueTypeOf(const char *objectType) {
   PhTypeInfo *type =
-      objectType ? PhTypeRegistry::getTypeByName(objectType) : nullptr;
-  PhTypeInfo *root = PhTypeRegistry::getTypeByName("Object");
+      objectType ? PhTypeRegistry::findType(objectType) : nullptr;
+  PhTypeInfo *root = PhTypeRegistry::findType("Object");
   if (!type || !root || type == root ||
       PhTypeRegistry::isDerivedFrom(type, root))
     return nullptr;
@@ -319,8 +319,7 @@ PhDotNetValue apiCreateObject(const char *typeName, const PhDotNetValue *args,
                               int32_t argCount) {
   PhDotNetValue out{};
   out.type = PhDotNetValue_Null;
-  PhTypeInfo *type =
-      typeName ? PhTypeRegistry::getTypeByName(typeName) : nullptr;
+  PhTypeInfo *type = typeName ? PhTypeRegistry::findType(typeName) : nullptr;
   // A singleton declares no constructor and is still reachable by name: what
   // comes back is the one instance. `new PhantomEngine.PhEngine()` on the
   // script side is a script says "the engine", and refusing it left the
@@ -461,7 +460,7 @@ PhVariant phCopyEngineValue(const PhVariant &value) {
     return PhVariant(std::move(copy));
   }
 
-  PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
+  PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
   const void *source =
       value.isRawRef() ? value.rawPtr() : value.objectRef().get();
   if (!type || !source || type->constructorCount() == 0)
@@ -494,7 +493,7 @@ const PhSignalInfo *signalOf(void *object, const char *name, void *&owner) {
   PhTypeInfo *type = target ? target->typeInfo() : nullptr;
   if (!type || !name)
     return nullptr;
-  return type->findSignal(name, dynamic_cast<void *>(target), &owner);
+  return type->resolveSignal(name, dynamic_cast<void *>(target), &owner);
 }
 
 uint64_t apiConnectSignal(void *object, const char *name, SignalHandler handler,

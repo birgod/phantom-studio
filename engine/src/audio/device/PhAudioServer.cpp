@@ -1667,7 +1667,7 @@ bool PhAudioServer::hasBackend(const std::string &name) const {
   return _impl->find(name) != nullptr;
 }
 
-PhAudioBackend *PhAudioServer::getBackend(const std::string &name) const {
+PhAudioBackend *PhAudioServer::findBackend(const std::string &name) const {
   std::lock_guard lock(_impl->control);
   return _impl->find(name);
 }
@@ -1772,7 +1772,7 @@ PhAudioBus *PhAudioServer::masterBus() const {
   return _impl->master();
 }
 
-PhAudioBus *PhAudioServer::getBus(const std::string &name) const {
+PhAudioBus *PhAudioServer::findBus(const std::string &name) const {
   std::lock_guard lock(_impl->control);
   return _impl->findBus(name);
 }

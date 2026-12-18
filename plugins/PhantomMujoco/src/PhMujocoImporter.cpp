@@ -2829,9 +2829,10 @@ importMujocoScene(const std::string &path,
       if (!shape) {
         if (isMesh) {
           auto collisionMesh =
-              visuals ? visuals->getMesh(PhMujocoContainer3dResource::meshId(g))
-                      : buildMeshFromModel(model, meshId,
-                                           geomAlbedoTexId(model, g));
+              visuals
+                  ? visuals->findMesh(PhMujocoContainer3dResource::meshId(g))
+                  : buildMeshFromModel(model, meshId,
+                                       geomAlbedoTexId(model, g));
           shape = makeMeshShape(model, meshId, std::move(collisionMesh),
                                 geomType == mjGEOM_SDF);
           if (!shape)
@@ -2924,7 +2925,7 @@ importMujocoScene(const std::string &path,
     // round trip; fall back to a private copy when there is none.
     std::shared_ptr<PhMesh3dResource> mesh;
     if (visuals)
-      mesh = visuals->getMesh(PhMujocoContainer3dResource::meshId(g));
+      mesh = visuals->findMesh(PhMujocoContainer3dResource::meshId(g));
     if (!mesh)
       mesh = isMesh
                  ? buildMeshFromModel(model, meshId, geomAlbedoTexId(model, g))
@@ -2939,7 +2940,7 @@ importMujocoScene(const std::string &path,
     std::shared_ptr<PhMaterial3dResource> material;
     if (visuals)
       material =
-          visuals->getMaterial(PhMujocoContainer3dResource::materialId(g));
+          visuals->findMaterial(PhMujocoContainer3dResource::materialId(g));
     if (!material)
       material = makeGeomMaterial(model, g);
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
@@ -2952,7 +2953,7 @@ importMujocoScene(const std::string &path,
   for (int f = 0; f < model->nflex; ++f) {
     std::shared_ptr<PhMesh3dResource> mesh;
     if (visuals)
-      mesh = visuals->getMesh(PhMujocoContainer3dResource::flexMeshId(f));
+      mesh = visuals->findMesh(PhMujocoContainer3dResource::flexMeshId(f));
     if (!mesh) {
       if (inlineFlexMeshes.empty())
         inlineFlexMeshes = buildFlexMeshes(model, data);
@@ -3367,7 +3368,7 @@ importMujocoScene(const std::string &path,
     std::shared_ptr<PhMaterial3dResource> material;
     if (visuals)
       material =
-          visuals->getMaterial(PhMujocoContainer3dResource::flexMaterialId(f));
+          visuals->findMaterial(PhMujocoContainer3dResource::flexMaterialId(f));
     if (!material)
       material = makeFlexMaterial(model, f);
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
@@ -3397,10 +3398,10 @@ std::unique_ptr<PhNode3d> importMujocoDrop(const PhDropPayload &payload,
   std::shared_ptr<PhMujocoContainer3dResource> visuals;
   if (auto *rs = instancer.resourceServer())
     if (auto *as = instancer.assetServer())
-      if (const PhAsset *asset = as->getByPath(payload.path)) {
+      if (const PhAsset *asset = as->findByPath(payload.path)) {
         as->openAsset(payload.path);
         visuals = std::dynamic_pointer_cast<PhMujocoContainer3dResource>(
-            rs->getById(asset->id));
+            rs->findById(asset->id));
       }
 
   const std::string &file =

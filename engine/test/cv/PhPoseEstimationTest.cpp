@@ -644,7 +644,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
   if (!camera || !*camera || detectorPath.empty() || posePath.empty())
     GTEST_SKIP() << "PHANTOM_BODY_TRACKER_CAMERA / PHANTOM_POSE_* not set";
   ASSERT_TRUE(PhEngine::instance().initialize());
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("RealsenseDeviceResource");
+  PhTypeInfo *type = PhTypeRegistry::findType("RealsenseDeviceResource");
   ASSERT_NE(type, nullptr) << "the RealSense plugin is not loaded";
   const PhVariant made = type->create();
   auto object = made.objectRef();
@@ -652,7 +652,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
       type, PhTypeRegistry::getType<PhSensorSourceResource>(), object.get()));
   ASSERT_NE(base, nullptr);
   std::shared_ptr<PhSensorSourceResource> realsense(object, base);
-  type->getProperty("registerColor")->setValue(object.get(), PhVariant(true));
+  type->findProperty("registerColor")->setValue(object.get(), PhVariant(true));
 
   auto detector = std::make_shared<PhModelResource>();
   detector->loadSource(detectorPath.string());

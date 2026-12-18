@@ -101,7 +101,7 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
   return ptr;
 }
 
-PhTypeInfo *PhTypeRegistry::getType(const std::type_info *typeInfo) {
+PhTypeInfo *PhTypeRegistry::findType(const std::type_info *typeInfo) {
   // What a script declares has no C++ type: a C# method's parameters.
   if (!typeInfo)
     return nullptr;
@@ -115,7 +115,7 @@ PhTypeInfo *PhTypeRegistry::getType(const std::type_info *typeInfo) {
   return nullptr;
 }
 
-PhTypeInfo *PhTypeRegistry::getTypeByName(std::string_view name) {
+PhTypeInfo *PhTypeRegistry::findType(std::string_view name) {
   auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   if (auto it = registry._impl->typesByName.find(std::string(name));
@@ -266,13 +266,13 @@ PhEnumInfo *PhTypeRegistry::registerEnum(const std::type_info *typeInfo,
   return type->enumInfo();
 }
 
-PhEnumInfo *PhTypeRegistry::getEnumInfo(const std::type_info *typeInfo) {
-  PhTypeInfo *type = getType(typeInfo);
+PhEnumInfo *PhTypeRegistry::findEnumInfo(const std::type_info *typeInfo) {
+  PhTypeInfo *type = findType(typeInfo);
   return type ? type->enumInfo() : nullptr;
 }
 
-PhEnumInfo *PhTypeRegistry::getEnumInfoByName(std::string_view name) {
-  PhTypeInfo *type = getTypeByName(name);
+PhEnumInfo *PhTypeRegistry::findEnumInfo(std::string_view name) {
+  PhTypeInfo *type = findType(name);
   return type ? type->enumInfo() : nullptr;
 }
 
@@ -288,11 +288,11 @@ std::vector<PhEnumInfo *> PhTypeRegistry::allEnums() {
 }
 
 bool PhTypeRegistry::isEnumRegistered(const std::type_info *typeInfo) {
-  return getEnumInfo(typeInfo) != nullptr;
+  return findEnumInfo(typeInfo) != nullptr;
 }
 
 bool PhTypeRegistry::isEnumRegistered(std::string_view name) {
-  return getEnumInfoByName(name) != nullptr;
+  return findEnumInfo(name) != nullptr;
 }
 
 namespace {
@@ -330,7 +330,7 @@ PhModuleInfo *PhTypeRegistry::registerModule(std::string_view name) {
   return ensureModule(registry._impl->modules, name);
 }
 
-PhModuleInfo *PhTypeRegistry::getModule(std::string_view name) {
+PhModuleInfo *PhTypeRegistry::findModule(std::string_view name) {
   auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   auto it = registry._impl->modules.find(std::string(name));

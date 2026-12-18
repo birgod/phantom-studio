@@ -2155,17 +2155,18 @@ TEST(PhScene3dFactoryTest, CreatesNodesAndComponentsByTypeName) {
                 "LightComponent3d", {{"__missing_property__", true}}, "Bad"),
             nullptr);
 
-  auto *sceneType = PhTypeRegistry::getTypeByName("Scene3d");
+  auto *sceneType = PhTypeRegistry::findType("Scene3d");
   ASSERT_NE(sceneType, nullptr);
-  EXPECT_NE(sceneType->getMethod("createNode"), nullptr);
-  EXPECT_NE(sceneType->getMethod("createNodeWithComponent"), nullptr);
-  EXPECT_NE(sceneType->getMethod("createNodeWithComponentProperties"), nullptr);
+  EXPECT_NE(sceneType->findMethod("createNode"), nullptr);
+  EXPECT_NE(sceneType->findMethod("createNodeWithComponent"), nullptr);
+  EXPECT_NE(sceneType->findMethod("createNodeWithComponentProperties"),
+            nullptr);
 
-  auto *nodeType = PhTypeRegistry::getTypeByName("Node3d");
+  auto *nodeType = PhTypeRegistry::findType("Node3d");
   ASSERT_NE(nodeType, nullptr);
-  EXPECT_NE(nodeType->getMethod("createChild"), nullptr);
-  EXPECT_NE(nodeType->getMethod("createComponent"), nullptr);
-  EXPECT_NE(nodeType->getMethod("createComponentWithProperties"), nullptr);
+  EXPECT_NE(nodeType->findMethod("createChild"), nullptr);
+  EXPECT_NE(nodeType->findMethod("createComponent"), nullptr);
+  EXPECT_NE(nodeType->findMethod("createComponentWithProperties"), nullptr);
 }
 
 TEST(PhScene3dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
@@ -2187,11 +2188,11 @@ TEST(PhScene3dFactoryTest, ComponentCatalogDescribesConstructibleTypes) {
   EXPECT_TRUE(scene.describeComponentType("__missing_component__").empty());
   EXPECT_FALSE(scene.componentTypeCatalog().empty());
 
-  auto *sceneType = PhTypeRegistry::getTypeByName("Scene3d");
+  auto *sceneType = PhTypeRegistry::findType("Scene3d");
   ASSERT_NE(sceneType, nullptr);
-  EXPECT_NE(sceneType->getProperty("componentTypeNames"), nullptr);
-  EXPECT_NE(sceneType->getProperty("componentTypeCatalog"), nullptr);
-  EXPECT_NE(sceneType->getMethod("describeComponentType"), nullptr);
+  EXPECT_NE(sceneType->findProperty("componentTypeNames"), nullptr);
+  EXPECT_NE(sceneType->findProperty("componentTypeCatalog"), nullptr);
+  EXPECT_NE(sceneType->findMethod("describeComponentType"), nullptr);
 }
 
 namespace {

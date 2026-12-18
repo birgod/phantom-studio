@@ -28,7 +28,7 @@ const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo *property) {
   const PhVariant metadataEnum = property->getMetadata("enum");
   if (!metadataEnum.isValid())
     return nullptr;
-  return PhTypeRegistry::getEnumInfoByName(metadataEnum.toString());
+  return PhTypeRegistry::findEnumInfo(metadataEnum.toString());
 }
 
 bool isNumberType(const std::type_info &t) {
@@ -81,7 +81,7 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
   auto *type = target->typeInfo();
   void *object = target;
   PhPropertyInfo *property =
-      type ? type->findProperty(name, object, &object) : nullptr;
+      type ? type->resolveProperty(name, object, &object) : nullptr;
   if (!property)
     return value;
 
@@ -95,9 +95,8 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
     std::string error;
     PhVariant resolved = PhAssetServer::resolveReference(
         value.toString(), property->type(),
-        targetName.isString()
-            ? PhTypeRegistry::getTypeByName(targetName.toString())
-            : nullptr,
+        targetName.isString() ? PhTypeRegistry::findType(targetName.toString())
+                              : nullptr,
         &error);
     if (!resolved.isValid())
       PH_LOG_WARN("cannot set {}.{}: {}", target->name(), name, error);
@@ -132,7 +131,7 @@ void PhPropertyEditSession::applyDirect(PhObject *target,
     return;
   if (auto *t = target->typeInfo()) {
     void *o = target;
-    if (auto *p = t->findProperty(name, o, &o); p && !p->isReadOnly())
+    if (auto *p = t->resolveProperty(name, o, &o); p && !p->isReadOnly())
       if (PhVariant coerced = coercePropertyValue(target, name, value);
           coerced.isValid())
         p->setValue(o, coerced);
@@ -145,7 +144,7 @@ PhVariant PhPropertyEditSession::read(PhObject *target,
     return {};
   if (auto *t = target->typeInfo()) {
     void *o = target;
-    if (auto *p = t->findProperty(name, o, &o))
+    if (auto *p = t->resolveProperty(name, o, &o))
       return p->getValue(o);
   }
   return {};

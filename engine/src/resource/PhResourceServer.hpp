@@ -97,7 +97,7 @@ public:
   void destroy(const std::string &id);
   void destroyAll();
 
-  std::shared_ptr<PhResource> getById(const std::string &id) const;
+  std::shared_ptr<PhResource> findById(const std::string &id) const;
   bool isCreated(const std::string &id) const;
 
   std::vector<std::string> createdIds() const;

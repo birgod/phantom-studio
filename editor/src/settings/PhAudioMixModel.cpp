@@ -209,11 +209,11 @@ microphones() {
   std::vector<std::pair<const PhAsset *, std::shared_ptr<PhMicrophoneResource>>>
       found;
   auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("MicrophoneResource");
+  PhTypeInfo *base = PhTypeRegistry::findType("MicrophoneResource");
   if (!base)
     return found;
   for (const PhAsset *asset : assets.allAssets()) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(asset->typeName);
+    PhTypeInfo *type = PhTypeRegistry::findType(asset->typeName);
     if (!type || !type->isDerivedFrom(base))
       continue;
     if (auto input = std::dynamic_pointer_cast<PhMicrophoneResource>(
@@ -327,7 +327,7 @@ QVariantMap PhAudioMixModel::routeState(int index) const {
     return state;
   };
 
-  if (!route->bus.empty() && !audio->getBus(route->bus))
+  if (!route->bus.empty() && !audio->findBus(route->bus))
     return wrong(tr("no such bus"));
 
   // The output as it stands here: which may be nothing at all.
@@ -385,7 +385,7 @@ QVariantList PhAudioMixModel::outputs() const {
     bool masterRouted = false;
     for (const PhAudioRoute &route : section->routes) {
       if (route.output != info.name ||
-          (!route.bus.empty() && !audio->getBus(route.bus)))
+          (!route.bus.empty() && !audio->findBus(route.bus)))
         continue;
       masterRouted = masterRouted || route.bus.empty();
       place(route.bus, route.channel);

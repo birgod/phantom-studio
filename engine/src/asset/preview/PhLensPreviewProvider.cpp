@@ -39,7 +39,7 @@ std::shared_ptr<PhImage> PhLensPreviewProvider::generate(const PhAsset &asset,
   if (!resources->isCreated(asset.id))
     assets->openAssetById(asset.id);
   auto lens =
-      std::dynamic_pointer_cast<PhLensResource>(resources->getById(asset.id));
+      std::dynamic_pointer_cast<PhLensResource>(resources->findById(asset.id));
   if (!lens)
     return nullptr;
   lens->load();

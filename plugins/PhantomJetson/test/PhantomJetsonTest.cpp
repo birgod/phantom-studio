@@ -10,7 +10,7 @@
 // model-specific, so there is no portable hardware test here.
 
 TEST(PhJetsonHeaderResource, IsANewPinHeaderAsset) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("JetsonHeaderResource");
+  PhTypeInfo *type = PhTypeRegistry::findType("JetsonHeaderResource");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->constructorCount(), 1u);
 }

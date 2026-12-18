@@ -28,7 +28,7 @@ PhPropertyInfo *propertyOf(PhObject &object, const std::string &name,
                            void **owner) {
   PhTypeInfo *type = object.typeInfo();
   *owner = &object;
-  return type ? type->findProperty(name, *owner, owner) : nullptr;
+  return type ? type->resolveProperty(name, *owner, owner) : nullptr;
 }
 
 const PhEnumInfo *enumOf(const PhPropertyInfo &property) {
@@ -36,7 +36,7 @@ const PhEnumInfo *enumOf(const PhPropertyInfo &property) {
     if (auto *info = type->enumInfo())
       return info;
   const PhVariant named = property.getMetadata(PhMeta::Enum);
-  return named.isString() ? PhTypeRegistry::getEnumInfoByName(named.toString())
+  return named.isString() ? PhTypeRegistry::findEnumInfo(named.toString())
                           : nullptr;
 }
 
@@ -148,7 +148,7 @@ std::shared_ptr<PhObject> phNewObjectOf(PhTypeInfo *type) {
     return nullptr;
   PhVariant created = type->create();
   auto object = created.objectRef();
-  PhTypeInfo *made = PhTypeRegistry::getType(&created.typeInfo());
+  PhTypeInfo *made = PhTypeRegistry::findType(&created.typeInfo());
   void *base =
       object && made
           ? PhTypeChain::upcast(made, PhTypeRegistry::getType<PhObject>(),

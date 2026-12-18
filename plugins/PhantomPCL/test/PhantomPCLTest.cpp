@@ -350,7 +350,7 @@ TEST(PhPclNodes, EveryKindIsMadeByName) {
   for (const char *name :
        {"PclRegionGrowingNode", "PclSupervoxelNode", "PclMinCutNode",
         "PclParticleTrackerNode", "PclAlignNode"}) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+    PhTypeInfo *type = PhTypeRegistry::findType(name);
     ASSERT_TRUE(type) << name;
     EXPECT_EQ(PhTypeChain::metadataString(type, PhMeta::Category, ""), "CV")
         << name;

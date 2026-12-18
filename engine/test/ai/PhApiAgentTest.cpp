@@ -101,7 +101,7 @@ TEST(PhApiAgent, InjectsRetrievedContext) {
   kb.addText("d", "The dog is in the yard.");
 
   PhApiAgent session(catalog);
-  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  session.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   session.setKnowledgeBase(&kb, 1);
 
   bool sawRetrieval = false;
@@ -131,7 +131,7 @@ TEST(PhApiAgent, NoKnowledgeBaseNoRetrieval) {
   providers.add(std::make_shared<RecordingEmbedProvider>());
 
   PhApiAgent session(catalog);
-  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  session.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   bool sawRetrieval = false;
   session.runTurn("hello", [&](const PhAgentEvent &e) {
     if (e.type == PhAgentEvent::Type::Retrieval)
@@ -154,7 +154,7 @@ TEST(PhApiAgent, ToolUseLoop) {
                }});
 
   PhApiAgent session(catalog);
-  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  session.setChatModel(phChatModel(server.findDefaultProvider(), {}));
 
   std::vector<PhAgentEvent::Type> types;
   std::string toolCalled, finalText;
@@ -192,7 +192,7 @@ TEST(PhApiAgent, ApprovalRejectSkipsTool) {
                }});
 
   PhApiAgent session(catalog);
-  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  session.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   std::string approvalAsked;
   session.setApprovalCallback([&](const PhAgentToolUse &use) {
     approvalAsked = use.name;
@@ -226,7 +226,7 @@ TEST(PhApiAgent, ReadOnlyToolsBypassApproval) {
   catalog.add(tool);
 
   PhApiAgent session(catalog);
-  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  session.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   bool asked = false;
   session.setApprovalCallback([&](const PhAgentToolUse &) {
     asked = true;
@@ -259,7 +259,7 @@ TEST(PhApiAgent, PairsToolResultsWithTheirCall) {
                [](const PhArchive &) { return PhArchive(); }});
 
   PhApiAgent agent(catalog);
-  agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  agent.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   std::string callId, resultId;
   agent.runTurn("echo", [&](const PhAgentEvent &e) {
     if (e.type == PhAgentEvent::Type::ToolCall)
@@ -287,7 +287,7 @@ TEST(PhApiAgent, CancelAnswersEveryCallAndStops) {
                }});
 
   PhApiAgent agent(catalog);
-  agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  agent.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   agent.setApprovalCallback([&](const PhAgentToolUse &) {
     agent.cancel();
     return true;
@@ -327,7 +327,7 @@ TEST(PhApiAgent, CancelEndsTheRequestInFlight) {
   PhToolCatalog catalog;
   providers.add(std::make_shared<StoppedProvider>());
   PhApiAgent agent(catalog);
-  agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  agent.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   std::thread canceller([&] {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     agent.cancel();
@@ -351,12 +351,12 @@ TEST(PhApiAgent, HistorySurvivesSaveAndRestore) {
                [](const PhArchive &) { return PhArchive(); }});
 
   PhApiAgent first(catalog);
-  first.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  first.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   first.runTurn("echo", nullptr);
   const PhArchive state = PhArchive::fromJson(first.saveState().toJson());
 
   PhApiAgent second(catalog);
-  second.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  second.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   second.restoreState(state);
   ASSERT_EQ(second.history().size(), first.history().size());
   EXPECT_EQ(second.history()[1].toolCalls, first.history()[1].toolCalls);
@@ -376,7 +376,7 @@ TEST(PhApiAgent, ErrorsWithoutAModel) {
   PhAiServer server;
   PhToolCatalog catalog;
   PhApiAgent session(catalog);
-  session.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  session.setChatModel(phChatModel(server.findDefaultProvider(), {}));
 
   PhAgentEvent::Type last = PhAgentEvent::Type::Done;
   bool got = false;
@@ -442,7 +442,7 @@ TEST(PhApiAgent, ToolImagesReachTheProviderAsImages) {
        }});
 
   PhApiAgent agent(catalog);
-  agent.setChatModel(phChatModel(server.getDefaultProvider(), {}));
+  agent.setChatModel(phChatModel(server.findDefaultProvider(), {}));
   agent.runTurn("draw", nullptr);
   ASSERT_EQ(provider->images.size(), 1u);
   EXPECT_EQ(provider->images[0].mimeType, "image/png");

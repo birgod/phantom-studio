@@ -77,7 +77,7 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
     if (prop->hasMetadata("refElement")) {
       void *ptr = v.isRawRef() ? v.rawPtr() : v.objectRef().get();
       PhTypeInfo *subType =
-          ptr ? PhTypeRegistry::getType(&v.typeInfo()) : nullptr;
+          ptr ? PhTypeRegistry::findType(&v.typeInfo()) : nullptr;
       // What the file holds for one element. A container of resources holds the
       // resources and the id is asked of the resolver; a script's container of
       // object references holds the ids already -- an object is not a resource,
@@ -128,7 +128,7 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
     void *ptr = v.isRawRef() ? v.rawPtr() : v.objectRef().get();
     if (!ptr)
       return PhArchive{};
-    PhTypeInfo *subType = PhTypeRegistry::getType(&v.typeInfo());
+    PhTypeInfo *subType = PhTypeRegistry::findType(&v.typeInfo());
     if (!subType)
       return PhArchive{};
     if (subType->isContainer())
@@ -196,7 +196,7 @@ PhVariant scalarToVariant(const PhArchive &node) {
 
 bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
                     const PhArchive &value, const PhArchiveRefResolver *refs) {
-  PhPropertyInfo *prop = typeInfo->getProperty(key);
+  PhPropertyInfo *prop = typeInfo->findProperty(key);
   if (!prop || prop->isReadOnly())
     return false;
 
@@ -233,14 +233,14 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
                    : cur.isObjectRef() ? cur.objectRef().get()
                                        : nullptr;
     PhTypeInfo *subType =
-        subPtr ? PhTypeRegistry::getType(&cur.typeInfo()) : nullptr;
+        subPtr ? PhTypeRegistry::findType(&cur.typeInfo()) : nullptr;
     if (!subType || !subType->isContainer())
       return true;
     auto *ci = subType->containerInfo();
     PhVariant elemMeta = prop->getMetadata("refElement");
-    PhTypeInfo *elemType =
-        elemMeta.isValid() ? PhTypeRegistry::getTypeByName(elemMeta.toString())
-                           : nullptr;
+    PhTypeInfo *elemType = elemMeta.isValid()
+                               ? PhTypeRegistry::findType(elemMeta.toString())
+                               : nullptr;
     // Whether the container can hold an id as it stands. A script's is
     // type-erased -- one container type for every element type -- and keeps its
     // object references as ids, which is what survives the target being rebuilt
@@ -319,7 +319,7 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
       }
       return false;
     }
-    PhTypeInfo *subType = PhTypeRegistry::getType(&cur.typeInfo());
+    PhTypeInfo *subType = PhTypeRegistry::findType(&cur.typeInfo());
     if (!subType)
       return false;
     if (subType->isContainer()) {
@@ -352,7 +352,7 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
                                        : nullptr;
     if (!subPtr)
       return false;
-    PhTypeInfo *subType = PhTypeRegistry::getType(&cur.typeInfo());
+    PhTypeInfo *subType = PhTypeRegistry::findType(&cur.typeInfo());
     if (subType && subType->isContainer()) {
       auto *ci = subType->containerInfo();
       if (ci && ci->type() == PhContainerType::Sequential) {
@@ -420,7 +420,7 @@ bool PhReflectionArchive::valueEquals(const PhVariant &a, const PhVariant &b) {
     if (isStructured(a))
       return PhArchive::fromVariant(a).toJson() ==
              PhArchive::fromVariant(b).toJson();
-    PhTypeInfo *ti = PhTypeRegistry::getType(&a.typeInfo());
+    PhTypeInfo *ti = PhTypeRegistry::findType(&a.typeInfo());
     if (!ti)
       return false;
     // Keep shared owners alive while we read through the raw pointers.
@@ -490,7 +490,7 @@ PhVariant PhReflectionArchive::create(const PhArchive &node,
   const PhArchive *typeNode = node.find("__type");
   if (!typeNode || !typeNode->isString())
     return PhVariant();
-  PhTypeInfo *ti = PhTypeRegistry::getTypeByName(typeNode->asString());
+  PhTypeInfo *ti = PhTypeRegistry::findType(typeNode->asString());
   if (!ti || ti->isAbstract() || ti->constructorCount() == 0)
     return PhVariant();
   PhVariant inst = ti->create();

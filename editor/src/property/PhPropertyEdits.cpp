@@ -56,7 +56,7 @@ QString phElementKindByName(const PhVariant &name) {
     return "float";
   if (spelled == "string")
     return "string";
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(spelled);
+  PhTypeInfo *type = PhTypeRegistry::findType(spelled);
   return type ? phScalarElementKind(&type->typeInfo()) : QString();
 }
 
@@ -104,8 +104,8 @@ QString phScalarElementKind(const std::type_info *t) {
 bool phIsObjectRefElement(const PhPropertyInfo *prop) {
   if (!prop || !prop->hasMetadata("refElement"))
     return false;
-  return phIsScriptReferenceType(PhTypeRegistry::getTypeByName(
-      prop->getMetadata("refElement").toString()));
+  return phIsScriptReferenceType(
+      PhTypeRegistry::findType(prop->getMetadata("refElement").toString()));
 }
 
 // A container's entries in the order the panel draws them. A list numbers its
@@ -136,7 +136,7 @@ PhContainerInfo *phResolveListProperty(void *object, PhTypeInfo *type,
   // Through the bases too: a node's list may be declared on the class it
   // derives from, and the edit that commits it resolves the same way.
   void *owner = object;
-  auto *prop = type->findProperty(propName, object, &owner);
+  auto *prop = type->resolveProperty(propName, object, &owner);
   if (!prop || prop->isReadOnly())
     return nullptr;
   if (property)
@@ -145,7 +145,7 @@ PhContainerInfo *phResolveListProperty(void *object, PhTypeInfo *type,
   ptr = cur.isRawRef()      ? cur.rawPtr()
         : cur.isObjectRef() ? cur.objectRef().get()
                             : nullptr;
-  auto *subType = ptr ? PhTypeRegistry::getType(&cur.typeInfo()) : nullptr;
+  auto *subType = ptr ? PhTypeRegistry::findType(&cur.typeInfo()) : nullptr;
   if (!subType || !subType->isContainer())
     return nullptr;
   auto *ci = subType->containerInfo();

@@ -134,7 +134,7 @@ protected:
 
   void step() {
     auto runtime =
-        _scenes->getRuntimeForSceneId(_scenes->getSceneId(kScenePath));
+        _scenes->findRuntimeForSceneId(_scenes->getSceneId(kScenePath));
     ASSERT_NE(runtime, nullptr);
     ASSERT_TRUE(runtime->runTaskSync([](PhScene &) {}));
     runtime->update();

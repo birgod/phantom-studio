@@ -298,12 +298,11 @@ TEST(PhPinActuators, AreDevicesWithOneActuator) {
   EXPECT_EQ(dimmer.findActuator()->type(), PhActuatorType::Level);
 
   // What New Asset offers: the three kinds, not their base.
-  EXPECT_EQ(
-      PhTypeRegistry::getTypeByName("PinActuatorResource")->constructorCount(),
-      0u);
+  EXPECT_EQ(PhTypeRegistry::findType("PinActuatorResource")->constructorCount(),
+            0u);
   for (const char *name :
        {"ServoResource", "PwmOutputResource", "DigitalOutputResource"}) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+    PhTypeInfo *type = PhTypeRegistry::findType(name);
     ASSERT_NE(type, nullptr) << name;
     EXPECT_EQ(type->constructorCount(), 1u) << name;
   }
@@ -561,10 +560,10 @@ TEST(PhActuatorGlyph, ALevelFillsItsBarAndASwitchLightsUp) {
 }
 
 TEST(PhSensorComponent3d, ShowsADevicesActuators) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("SensorComponent3d");
+  PhTypeInfo *type = PhTypeRegistry::findType("SensorComponent3d");
   ASSERT_NE(type, nullptr);
-  EXPECT_NE(type->getProperty("showActuators"), nullptr);
-  EXPECT_NE(type->getProperty("actuatorSize"), nullptr);
+  EXPECT_NE(type->findProperty("showActuators"), nullptr);
+  EXPECT_NE(type->findProperty("actuatorSize"), nullptr);
 
   PhSensorComponent3d component;
   EXPECT_TRUE(component.showActuators());

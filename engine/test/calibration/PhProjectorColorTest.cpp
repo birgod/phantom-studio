@@ -599,7 +599,7 @@ TEST(PhProjectorColorCalibrator, BakesIntoTheProjectBesideItself) {
   EXPECT_TRUE(std::filesystem::exists(cube));
   const std::string lutAsset =
       (root / "assets" / "calibration" / "Left LUT.asset").string();
-  const PhAsset *first = assets->getByPath(lutAsset);
+  const PhAsset *first = assets->findByPath(lutAsset);
   ASSERT_NE(first, nullptr);
   EXPECT_EQ(first->typeName, "ColorLutResource");
   const std::string id = first->id;
@@ -611,8 +611,8 @@ TEST(PhProjectorColorCalibrator, BakesIntoTheProjectBesideItself) {
 
   calibrator->setLutSize(5);
   ASSERT_TRUE(calibrator->bakeLut()) << calibrator->status().message;
-  ASSERT_NE(assets->getByPath(lutAsset), nullptr);
-  EXPECT_EQ(assets->getByPath(lutAsset)->id, id);
+  ASSERT_NE(assets->findByPath(lutAsset), nullptr);
+  EXPECT_EQ(assets->findByPath(lutAsset)->id, id);
   EXPECT_EQ(lut->lutSize(), 5);
 
   PhEngine::instance().finalize();

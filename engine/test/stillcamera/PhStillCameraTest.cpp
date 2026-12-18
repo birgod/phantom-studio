@@ -219,7 +219,7 @@ TEST(PhStillCameraResource, OffersItsSensorsAndServiceAndIsNoDeviceOfItsOwn) {
   EXPECT_TRUE(camera.find<PhCameraSensor>("Live View"));
   EXPECT_TRUE(camera.find<PhCameraSensor>("Photo"));
   EXPECT_TRUE(camera.findService<PhStillCameraAccess>());
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("StillCameraResource");
+  PhTypeInfo *base = PhTypeRegistry::findType("StillCameraResource");
   ASSERT_NE(base, nullptr);
   EXPECT_EQ(base->constructorCount(), 0u);
 }

@@ -14,11 +14,11 @@ enum class PhGraphWhenRunning {
   Restart,
 };
 
-// What the graph takes. `inputs` declares it, a line each (PhGraphParameter),
-// and each comes out on a pin of that name; "input" is all of it as one value.
-// In a Graph, or a OneShot Graph Scene, it is where a run starts: "started"
-// fires once. "stopping" fires when a run is ended before it finished: what is
-// wired there puts things in order (PhGraphSession).
+// What the graph takes. `parameters` declares it, a line each
+// (PhGraphParameter), and each comes out on a pin of that name; "input" is all
+// of it as one value. In a Graph, or a OneShot Graph Scene, it is where a run
+// starts: "started" fires once. "stopping" fires when a run is ended before it
+// finished: what is wired there puts things in order (PhGraphSession).
 class PH_API PhGraphInputNode : public PhGraphNode {
 private:
   struct Impl;
@@ -30,8 +30,8 @@ public:
 
   const std::string &description() const;
   void setDescription(const std::string &description);
-  const std::vector<std::string> &inputs() const;
-  void setInputs(const std::vector<std::string> &inputs);
+  const std::vector<std::string> &parameters() const;
+  void setParameters(const std::vector<std::string> &parameters);
   double timeout() const;
   void setTimeout(double seconds);
   double stopTimeout() const;

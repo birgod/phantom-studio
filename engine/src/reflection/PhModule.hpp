@@ -44,7 +44,7 @@ public:
                        PhTypeRegistry::kindOf<D>() == PhTypeKind::Class
                            ? PhTypeRegistry::getType<D>()
                            : ensureTypeRegistered<D>()));
-    _lastConstant = _moduleInfo->getConstant(name);
+    _lastConstant = _moduleInfo->findConstant(name);
     _lastFunction = nullptr;
     return *this;
   }
@@ -53,7 +53,7 @@ public:
   PhModule &function(std::string_view name, RetType (*funcPtr)(Args...)) {
     _moduleInfo->addFunction(
         PhReflectionDetail::makeFunctionInfo(name, funcPtr));
-    _lastFunction = _moduleInfo->getFunction(name);
+    _lastFunction = _moduleInfo->findFunction(name);
     _lastConstant = nullptr;
     return *this;
   }

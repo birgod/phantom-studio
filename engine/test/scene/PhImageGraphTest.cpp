@@ -90,8 +90,8 @@ TEST(PhImageGraphTest, LoadResizeConvertChain) {
       scene.graph().addNode(std::make_shared<PhImagePreviewNode>()));
 
   load->setPath(path);
-  resize->setWidth(4);
-  resize->setHeight(8);
+  resize->setImageWidth(4);
+  resize->setImageHeight(8);
   convert->setTargetFormat(PhPixelFormat::R8);
 
   scene.graph().connect(load->outputs()[0], resize->inputs()[0]);

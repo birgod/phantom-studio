@@ -95,16 +95,16 @@ TEST_F(PhScriptClassTest, LoadingAModuleRegistersItsClassesAsTypes) {
   ASSERT_TRUE(result.success) << result.diagnostic;
   ASSERT_EQ(result.classes.size(), 1u);
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
+  PhTypeInfo *type = PhTypeRegistry::findType("Spinner");
   ASSERT_NE(type, nullptr);
   EXPECT_TRUE(PhTypeRegistry::isDynamicType(type));
-  EXPECT_NE(type->getProperty("speed"), nullptr);
-  EXPECT_NE(type->getMethod("onUpdate"), nullptr);
+  EXPECT_NE(type->findProperty("speed"), nullptr);
+  EXPECT_NE(type->findMethod("onUpdate"), nullptr);
   EXPECT_EQ(PhScriptType::moduleOf("Spinner"), moduleId);
 
   // It shows up wherever components are offered, with no code that knows about
   // scripts.
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Component3d");
+  PhTypeInfo *base = PhTypeRegistry::findType("Component3d");
   const auto derived = PhTypeRegistry::getAllDerivedTypes(base);
   EXPECT_NE(std::find(derived.begin(), derived.end(), type), derived.end());
 }
@@ -179,8 +179,8 @@ TEST_F(PhScriptClassTest,
 
   EXPECT_EQ(server->renameScriptClass(script, "Spinner", "Twirler"), "");
   EXPECT_NE(script->text().find("class Twirler"), std::string::npos);
-  EXPECT_NE(PhTypeRegistry::getTypeByName("Twirler"), nullptr);
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+  EXPECT_NE(PhTypeRegistry::findType("Twirler"), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findType("Spinner"), nullptr);
 
   // The object was re-pointed rather than left holding a name nothing answers
   // to, which is what an open scene full of scripts depends on.
@@ -356,7 +356,7 @@ TEST_F(PhScriptClassTest, TheAssetBrowsersRenameSequenceRenamesTheClass) {
   PhFile written(PhFilePath::toUtf8(renamedPath));
   ASSERT_TRUE(written.open(PhFile::ReadOnly | PhFile::Text));
   EXPECT_NE(written.readAll().find("class Twirler"), std::string::npos);
-  EXPECT_NE(PhTypeRegistry::getTypeByName("Twirler"), nullptr);
+  EXPECT_NE(PhTypeRegistry::findType("Twirler"), nullptr);
   written.close();
 
   PhScriptType::undefine("Twirler");
@@ -456,7 +456,7 @@ TEST_F(PhScriptClassTest, ScriptsMayOnlyExtendHostedBases) {
   cls.moduleId = moduleId;
   cls.baseTypeName = "Resource"; // no host drives a scripted resource
   EXPECT_EQ(PhScriptType::define(cls), nullptr);
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("Rogue"), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findType("Rogue"), nullptr);
 }
 
 TEST_F(PhScriptClassTest, ComponentReportsTheScriptTypeAndItsProperties) {
@@ -497,9 +497,9 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Follower");
+  PhTypeInfo *type = PhTypeRegistry::findType("Follower");
   ASSERT_NE(type, nullptr);
-  const PhPropertyInfo *property = type->getProperty("target");
+  const PhPropertyInfo *property = type->findProperty("target");
   ASSERT_NE(property, nullptr);
   // A string carrying the object mark. That pair is the whole thing: the string
   // is what a scene file can hold, and the mark is what gives the panel a
@@ -547,14 +547,14 @@ TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
   ASSERT_TRUE(component.reloadScript())
       << component.ensureScriptHost().scriptDiagnostic();
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Follower");
+  PhTypeInfo *type = PhTypeRegistry::findType("Follower");
   ASSERT_NE(type, nullptr);
-  const PhPropertyInfo *property = type->getProperty("clip");
+  const PhPropertyInfo *property = type->findProperty("clip");
   ASSERT_NE(property, nullptr);
 
   // The resource's own type, marked the way a native resource reference is.
   // That pair is what serializes as an id and offers assets in the picker.
-  EXPECT_EQ(property->type(), PhTypeRegistry::getTypeByName("ScriptResource"));
+  EXPECT_EQ(property->type(), PhTypeRegistry::findType("ScriptResource"));
   EXPECT_EQ(property->getMetadata("refType").toString(), "ScriptResource");
   EXPECT_FALSE(property->hasMetadata("ref"))
       << "a resource is not looked up by id";
@@ -633,9 +633,9 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
   ASSERT_TRUE(component->reloadScript())
       << component->ensureScriptHost().scriptDiagnostic();
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Follower");
+  PhTypeInfo *type = PhTypeRegistry::findType("Follower");
   ASSERT_NE(type, nullptr);
-  const PhPropertyInfo *property = type->getProperty("targets");
+  const PhPropertyInfo *property = type->findProperty("targets");
   ASSERT_NE(property, nullptr);
   // Marked as a list of references, which is what gives the rows a picker and
   // the row itself a + button. Not marked as a single one.
@@ -864,7 +864,7 @@ TEST_F(PhScriptClassTest, SerializesUnderTheScriptClassName) {
 
 TEST_F(PhScriptClassTest, RedefiningAClassKeepsItsTypeObject) {
   ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
-  PhTypeInfo *before = PhTypeRegistry::getTypeByName("Spinner");
+  PhTypeInfo *before = PhTypeRegistry::findType("Spinner");
   ASSERT_NE(before, nullptr);
 
   const char *changed = "class Spinner : Component3d\n"
@@ -872,12 +872,12 @@ TEST_F(PhScriptClassTest, RedefiningAClassKeepsItsTypeObject) {
                         "prop radius 3\n";
   ASSERT_TRUE(server->loadModule("fake", sourceOf(changed)).success);
 
-  PhTypeInfo *after = PhTypeRegistry::getTypeByName("Spinner");
+  PhTypeInfo *after = PhTypeRegistry::findType("Spinner");
   // Same object: a live scene holds this pointer.
   EXPECT_EQ(after, before);
-  EXPECT_NE(after->getProperty("radius"), nullptr);
+  EXPECT_NE(after->findProperty("radius"), nullptr);
   // The method that is gone from the source is gone from the type.
-  EXPECT_EQ(after->getMethod("onUpdate"), nullptr);
+  EXPECT_EQ(after->findMethod("onUpdate"), nullptr);
 }
 
 // A module is loaded again by every scene that opens and every folder the asset
@@ -886,15 +886,15 @@ TEST_F(PhScriptClassTest, RedefiningAClassKeepsItsTypeObject) {
 // under a scene publishing its objects.
 TEST_F(PhScriptClassTest, LoadingAnUnchangedModuleLeavesTheTypeAlone) {
   ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
+  PhTypeInfo *type = PhTypeRegistry::findType("Spinner");
   ASSERT_NE(type, nullptr);
   // A rewrite rebuilds the property, so a mark left on it says whether one
   // happened.
-  type->getProperty("speed")->addMetadata("test.mark", true);
+  type->findProperty("speed")->addMetadata("test.mark", true);
 
   ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
-  ASSERT_NE(type->getProperty("speed"), nullptr);
-  EXPECT_TRUE(type->getProperty("speed")->hasMetadata("test.mark"))
+  ASSERT_NE(type->findProperty("speed"), nullptr);
+  EXPECT_TRUE(type->findProperty("speed")->hasMetadata("test.mark"))
       << "an unchanged class rewrote its type";
 
   const char *changed = "class Spinner : Component3d\n"
@@ -902,8 +902,8 @@ TEST_F(PhScriptClassTest, LoadingAnUnchangedModuleLeavesTheTypeAlone) {
                         "method onStart\n"
                         "method onUpdate\n";
   ASSERT_TRUE(server->loadModule("fake", sourceOf(changed)).success);
-  ASSERT_NE(type->getProperty("speed"), nullptr);
-  EXPECT_FALSE(type->getProperty("speed")->hasMetadata("test.mark"))
+  ASSERT_NE(type->findProperty("speed"), nullptr);
+  EXPECT_FALSE(type->findProperty("speed")->hasMetadata("test.mark"))
       << "a changed default did not reach the type";
 }
 
@@ -913,16 +913,16 @@ TEST_F(PhScriptClassTest, ClassesDroppedFromAModuleAreUnregistered) {
                     "class Follower : Component3d\n"
                     "prop distance 2\n";
   ASSERT_TRUE(server->loadModule("fake", sourceOf(two)).success);
-  ASSERT_NE(PhTypeRegistry::getTypeByName("Follower"), nullptr);
+  ASSERT_NE(PhTypeRegistry::findType("Follower"), nullptr);
 
   ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("Follower"), nullptr);
-  EXPECT_NE(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findType("Follower"), nullptr);
+  EXPECT_NE(PhTypeRegistry::findType("Spinner"), nullptr);
 }
 
 TEST_F(PhScriptClassTest, AFailedReloadLeavesTheLiveTypeAlone) {
   ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
-  PhTypeInfo *before = PhTypeRegistry::getTypeByName("Spinner");
+  PhTypeInfo *before = PhTypeRegistry::findType("Spinner");
   ASSERT_NE(before, nullptr);
 
   const PhScriptModuleResult failed =
@@ -931,8 +931,8 @@ TEST_F(PhScriptClassTest, AFailedReloadLeavesTheLiveTypeAlone) {
   EXPECT_FALSE(failed.diagnostic.empty());
 
   // A typo must not take the scene down with it.
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("Spinner"), before);
-  EXPECT_NE(before->getProperty("speed"), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findType("Spinner"), before);
+  EXPECT_NE(before->findProperty("speed"), nullptr);
 }
 
 TEST_F(PhScriptClassTest, ReattachCarriesExportedStateAcrossANewInstance) {
@@ -1108,9 +1108,9 @@ TEST_F(PhScriptClassTest, ReloadingAModuleRebuildsItsLiveObjects) {
 
   EXPECT_EQ(server->processReloads(), 1u);
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
+  PhTypeInfo *type = PhTypeRegistry::findType("Spinner");
   ASSERT_NE(type, nullptr);
-  EXPECT_NE(type->getProperty("radius"), nullptr);
+  EXPECT_NE(type->findProperty("radius"), nullptr);
   // The value the user had set survives the class being recompiled.
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 55.0);
 
@@ -1175,7 +1175,7 @@ TEST_F(PhScriptClassTest, ABrokenReloadKeepsTheRunningObjects) {
 
   // Nothing was reloaded, and nothing was lost.
   EXPECT_EQ(server->processReloads(), 0u);
-  EXPECT_NE(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+  EXPECT_NE(PhTypeRegistry::findType("Spinner"), nullptr);
   EXPECT_EQ(component.typeName(), "Spinner");
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 77.0);
 
@@ -1296,7 +1296,7 @@ TEST_F(PhScriptClassTest, AScriptClassCanBeCreatedByName) {
   script->setText(kSpinner);
   ASSERT_FALSE(server->classesOfScript(script).empty());
 
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("Spinner");
+  PhTypeInfo *type = PhTypeRegistry::findType("Spinner");
   ASSERT_NE(type, nullptr);
   // The menu lists what it can construct; a class with no constructor would
   // simply never appear.
@@ -1340,7 +1340,7 @@ TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->name(), "Spinner");
 
-  const PhPropertyInfo *reference = type->getProperty("script");
+  const PhPropertyInfo *reference = type->findProperty("script");
   ASSERT_NE(reference, nullptr) << "no way back to the asset";
   // Declared as a reference, which is what makes the panel draw a field that
   // can be followed rather than a line of text.
@@ -1361,7 +1361,7 @@ TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
 
   // It survives a reload, which clears the class's own members.
   ASSERT_TRUE(component.reloadScript());
-  EXPECT_NE(component.typeInfo()->getProperty("script"), nullptr);
+  EXPECT_NE(component.typeInfo()->findProperty("script"), nullptr);
 
   resources->destroy("shown-spinner");
 }
@@ -1400,7 +1400,7 @@ TEST_F(PhScriptClassTest, DeletingAScriptAssetTakesItsClassWithIt) {
   script->setLanguage("fake");
   script->setText(kSpinner);
   ASSERT_FALSE(server->classesOfScript(script).empty());
-  ASSERT_NE(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+  ASSERT_NE(PhTypeRegistry::findType("Spinner"), nullptr);
 
   PhComponent3d component;
   component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
@@ -1410,7 +1410,7 @@ TEST_F(PhScriptClassTest, DeletingAScriptAssetTakesItsClassWithIt) {
 
   ASSERT_TRUE(assets->deleteAsset(assetFile.string()));
 
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("Spinner"), nullptr)
+  EXPECT_EQ(PhTypeRegistry::findType("Spinner"), nullptr)
       << "the class outlived the file that defined it";
   // The component is still here, and is honest about what happened. Reporting
   // the host type again is the point: the script's PhTypeInfo is gone, so a
@@ -1423,7 +1423,7 @@ TEST_F(PhScriptClassTest, DeletingAScriptAssetTakesItsClassWithIt) {
   // a component still holding it would redefine the class from the deleted
   // script's text the next time anything asked.
   EXPECT_FALSE(component.reloadScript());
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findType("Spinner"), nullptr);
 
   fs::remove_all(root);
 }
@@ -1454,8 +1454,8 @@ TEST_F(PhScriptClassTest, AClassDroppedByAnEditIsLetGoOfByItsObjects) {
   // The file is saved with Follower gone. Spinner is untouched and must stay.
   script->setText("class Spinner : Component3d\nprop speed 90\n");
   ASSERT_EQ(server->classesOfScript(script).size(), 1u);
-  EXPECT_EQ(PhTypeRegistry::getTypeByName("Follower"), nullptr);
-  EXPECT_NE(PhTypeRegistry::getTypeByName("Spinner"), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findType("Follower"), nullptr);
+  EXPECT_NE(PhTypeRegistry::findType("Spinner"), nullptr);
 
   EXPECT_EQ(component.ensureScriptHost().scriptType(), nullptr)
       << "the freed type was kept";

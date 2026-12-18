@@ -79,14 +79,14 @@ protected:
     PhGraphScene graph;
     auto *input = add<PhGraphInputNode>(graph);
     input->setDescription("Drives to the dock.");
-    input->setInputs({"speed (number): in m/s", "gear (number) = 1"});
+    input->setParameters({"speed (number): in m/s", "gear (number) = 1"});
     auto *work = add<PhDelayNode>(graph);
     work->setDelaySeconds(seconds);
     auto *times = add<PhMathNode>(graph);
     times->setOperation(PhMathNode::Operation::Multiply);
     times->findInput("b")->setValue(PhVariant(10.0));
     auto *output = add<PhGraphOutputNode>(graph);
-    output->setOutputs({"motor (number): what the motor was given"});
+    output->setResults({"motor (number): what the motor was given"});
     wire(graph, input, "speed", times, "a");
     wire(graph, times, "out", output, "motor");
     wire(graph, input, "started", work, "in");

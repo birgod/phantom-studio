@@ -13,7 +13,7 @@ void PhAddComponentByTypeCommand::execute() {
   if (!node)
     return;
   if (!_component) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(_typeName);
+    PhTypeInfo *type = PhTypeRegistry::findType(_typeName);
     if (!type)
       return;
     PhVariant created = type->create();

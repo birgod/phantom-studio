@@ -129,7 +129,7 @@ void PhPropertyInfo::setName(const std::string &name) { _impl->name = name; }
 
 PhTypeInfo *PhPropertyInfo::type() const {
   if (!_impl->type && _impl->typeId)
-    _impl->type = PhTypeRegistry::getType(_impl->typeId);
+    _impl->type = PhTypeRegistry::findType(_impl->typeId);
   return _impl->type;
 }
 void PhPropertyInfo::setType(PhTypeInfo *type) { _impl->type = type; }

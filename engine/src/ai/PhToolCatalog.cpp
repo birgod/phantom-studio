@@ -217,7 +217,8 @@ runReflection(const PhToolCatalog::Json &params,
 PhVariant valueFor(PhObject &target, const std::string &name,
                    const PhToolCatalog::Json &value) {
   void *owner = &target;
-  PhPropertyInfo *prop = target.typeInfo()->findProperty(name, &target, &owner);
+  PhPropertyInfo *prop =
+      target.typeInfo()->resolveProperty(name, &target, &owner);
   if (!prop)
     throw std::runtime_error("no property: " + name);
   // What the reflection RPC refuses, an edit refuses too.

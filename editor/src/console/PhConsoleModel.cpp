@@ -111,7 +111,7 @@ std::string variantDisplayText(const PhVariant &value, int depth = 0) {
     return stream.str();
   }
 
-  auto *typeInfo = PhTypeRegistry::getType(&value.typeInfo());
+  auto *typeInfo = PhTypeRegistry::findType(&value.typeInfo());
   auto *containerInfo = typeInfo ? typeInfo->containerInfo() : nullptr;
   if (!containerInfo)
     return value.toString();
@@ -405,7 +405,7 @@ bool PhConsoleModel::ensureSession() {
 
   auto &console = PhEditor::engine().getSubsystem<PhConsoleServer>();
 
-  _session = console.getSession(kEditorConsoleSessionId);
+  _session = console.findSession(kEditorConsoleSessionId);
   if (!_session)
     _session = console.createSession(kEditorConsoleSessionId);
   if (!_session) {

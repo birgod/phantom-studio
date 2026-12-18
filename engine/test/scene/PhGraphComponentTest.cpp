@@ -85,7 +85,7 @@ TYPED_TEST_SUITE(PhGraphComponentTest, Kinds);
 // given. Ended early, it says "parked" once it has put things in order.
 void makeWork(PhGraphScene &scene, double seconds) {
   auto *input = add<PhGraphInputNode>(scene);
-  input->setInputs({"speed (number) = 2: how fast", "robot (node)"});
+  input->setParameters({"speed (number) = 2: how fast", "robot (node)"});
   auto *work = add<PhDelayNode>(scene);
   work->setDelaySeconds(seconds);
   auto *times = add<PhMathNode>(scene);
@@ -95,7 +95,7 @@ void makeWork(PhGraphScene &scene, double seconds) {
   tidy->setDelaySeconds(0.05);
   auto *parked = add<PhPulseCountNode>(scene);
   auto *output = add<PhGraphOutputNode>(scene);
-  output->setOutputs({"motor (number)", "at (node)", "parked"});
+  output->setResults({"motor (number)", "at (node)", "parked"});
   wire(scene, input, "speed", times, "a");
   wire(scene, times, "out", output, "motor");
   wire(scene, input, "robot", output, "at");
@@ -197,11 +197,11 @@ TYPED_TEST(PhGraphComponentTest, EndedEarlyItCleansUp) {
 TYPED_TEST(PhGraphComponentTest, AContinuousOneIsOnOrOff) {
   PhGraphScene graph;
   auto *input = add<PhGraphInputNode>(graph);
-  input->setInputs({"a (number) = 1"});
+  input->setParameters({"a (number) = 1"});
   auto *sum = add<PhMathNode>(graph);
   sum->findInput("b")->setValue(PhVariant(1.0));
   auto *output = add<PhGraphOutputNode>(graph);
-  output->setOutputs({"sum (number)"});
+  output->setResults({"sum (number)"});
   wire(graph, input, "a", sum, "a");
   wire(graph, sum, "out", output, "sum");
   auto *on = this->put(this->save("Sum", graph));
@@ -224,7 +224,7 @@ TYPED_TEST(PhGraphComponentTest, AContinuousOneIsOnOrOff) {
 TYPED_TEST(PhGraphComponentTest, AGraphThatFinishesAtOnceEndsToo) {
   PhGraphScene graph;
   auto *input = add<PhGraphInputNode>(graph);
-  input->setInputs({"text"});
+  input->setParameters({"text"});
   auto *output = add<PhGraphOutputNode>(graph);
   wire(graph, input, "text", output, "result");
   wire(graph, input, "started", output, "finish");
@@ -282,7 +282,7 @@ TYPED_TEST(PhGraphComponentTest, AChangedFileIsTakenUp) {
   makeWork(other, 0.05);
   for (auto *node : other.graph().nodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
-      input->setInputs({"speed (number) = 7", "robot (node)", "more"});
+      input->setParameters({"speed (number) = 7", "robot (node)", "more"});
   // The time stamp of a file is what tells.
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   this->save("Grasp", other);

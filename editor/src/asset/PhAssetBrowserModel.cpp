@@ -383,7 +383,7 @@ void PhAssetBrowserModel::selectAsset(int row) {
     return;
   }
   const AssetNode &n = *_currentNode->children[childRow];
-  const bool hasAsset = _as && _as->getByPath(n.absolutePath.toStdString());
+  const bool hasAsset = _as && _as->findByPath(n.absolutePath.toStdString());
   if (n.isDirectory && !hasAsset) {
     clearSelection();
     return;
@@ -456,7 +456,7 @@ void PhAssetBrowserModel::applySelection(PhSelectionSet selection) {
   const QString active = QString::fromStdString(_selection.active());
   AssetNode *node = active.isEmpty() ? nullptr : findNode(active);
   const bool hasAsset =
-      node && _as && _as->getByPath(node->absolutePath.toStdString());
+      node && _as && _as->findByPath(node->absolutePath.toStdString());
   emit assetSelected(node && (!node->isDirectory || hasAsset) ? active
                                                               : QString{});
 }
@@ -698,7 +698,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
     if (importable && _as) {
       const QString assetPath =
           QDir(fi.absolutePath()).filePath(fi.completeBaseName() + ".asset");
-      if (const PhAsset *asset = _as->getByPath(assetPath.toStdString())) {
+      if (const PhAsset *asset = _as->findByPath(assetPath.toStdString())) {
         const QString source =
             QString::fromStdString(PhAssetServer::resolveSource(*asset));
         backedByAsset =
@@ -724,7 +724,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
       buildTree(child.get());
     } else {
       const PhAsset *asset =
-          _as ? _as->getByPath(fi.absoluteFilePath().toStdString()) : nullptr;
+          _as ? _as->findByPath(fi.absoluteFilePath().toStdString()) : nullptr;
       if (asset) {
         // originalName is the clean base name (no extension); use it verbatim
         // so dotted names aren't truncated. Fall back to the file's base name.
@@ -822,7 +822,7 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
   }
 
   auto sceneContainer = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
-      _rs->getById(assetId));
+      _rs->findById(assetId));
   if (!sceneContainer || !sceneContainer->isLoaded()) {
     return;
   }
@@ -831,7 +831,7 @@ void PhAssetBrowserModel::buildSceneContainerChildren(
   // folders); the per-item asset type still drives the icon. Thumbnails go
   // through a synthetic sub-asset keyed by the published global id
   // ("<containerId>#<localId>"), backed by the owner's source file.
-  const PhAsset *owner = _as ? _as->getById(assetId) : nullptr;
+  const PhAsset *owner = _as ? _as->findById(assetId) : nullptr;
   auto addItem = [&](const QString &name, const QString &fragment,
                      const char *typeName) {
     auto item = std::make_unique<AssetNode>();
@@ -1116,7 +1116,7 @@ bool PhAssetBrowserModel::openAsset(const QString &assetPath) {
 
   // A type that names an editor surface wants a document opened for it. Which
   // surface exists is the window's business, so this only reports the request.
-  if (const PhAsset *asset = _as->getByPath(assetPath.toStdString())) {
+  if (const PhAsset *asset = _as->findByPath(assetPath.toStdString())) {
     const std::string &surface = PhAssetTypes::describe(*asset).editorSurface;
     if (!surface.empty())
       emit assetEditorRequested(assetPath, QString::fromStdString(surface));
@@ -1963,7 +1963,7 @@ QString PhAssetBrowserModel::pathForRow(int row) const {
 void PhAssetBrowserModel::addAssetActions(QMenu &menu, const QString &path) {
   if (!_as || path.isEmpty())
     return;
-  const PhAsset *asset = _as->getByPath(path.toStdString());
+  const PhAsset *asset = _as->findByPath(path.toStdString());
   if (!asset)
     return;
 

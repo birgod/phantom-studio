@@ -572,7 +572,7 @@ std::vector<std::string> PhEngine::subsystemTypeNames() const {
   // An unreflected one is listed by its C++ name, which resolves to nothing:
   // it cannot be reached by name, and that should show.
   for (const auto &entry : _impl->subsystems) {
-    PhTypeInfo *type = PhTypeRegistry::getType(entry.type);
+    PhTypeInfo *type = PhTypeRegistry::findType(entry.type);
     names.push_back(type ? type->name() : std::string(entry.type->name()));
   }
   std::ranges::sort(names);
@@ -580,7 +580,7 @@ std::vector<std::string> PhEngine::subsystemTypeNames() const {
 }
 
 PhVariant PhEngine::getSubsystem(const std::string &typeName) const {
-  PhTypeInfo *typeInfo = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *typeInfo = PhTypeRegistry::findType(typeName);
   if (!typeInfo || !_impl)
     return {};
   const auto it =

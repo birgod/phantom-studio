@@ -319,7 +319,7 @@ void addUrdfPhysics(const PhUrdfRobot &robot, PhNode3d &root,
           link.collisions[static_cast<size_t>(c)];
       std::shared_ptr<PhCollisionShapeResource> shape;
       if (collision.geometry.type == PhUrdfGeometry::Type::Mesh) {
-        auto mesh = collisions.getMesh(
+        auto mesh = collisions.findMesh(
             PhUrdfContainer3dResource::collisionMeshId(link.name, c));
         if (!mesh)
           continue;

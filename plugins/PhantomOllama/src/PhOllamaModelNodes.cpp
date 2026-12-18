@@ -73,7 +73,7 @@ std::shared_ptr<PhChatModel>
 PhOllamaModelNode::chatModel(std::string &error) const {
   auto *server = PhEngine::instance().findSubsystem<PhAiServer>();
   auto ollama = std::dynamic_pointer_cast<PhOllamaProvider>(
-      server ? server->getProvider(provider()) : nullptr);
+      server ? server->findProvider(provider()) : nullptr);
   if (!ollama) {
     error = name() + ": Ollama is not available here";
     return nullptr;

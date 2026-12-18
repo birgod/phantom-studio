@@ -33,12 +33,12 @@ struct Work {
 Work makeWork(PhGraphScene &scene, double seconds) {
   Work made{add<PhGraphInputNode>(scene), add<PhDelayNode>(scene),
             add<PhGraphOutputNode>(scene)};
-  made.input->setInputs({"speed (number) = 2"});
+  made.input->setParameters({"speed (number) = 2"});
   made.work->setDelaySeconds(seconds);
   auto *times = add<PhMathNode>(scene);
   times->setOperation(PhMathNode::Operation::Multiply);
   times->findInput("b")->setValue(PhVariant(10.0));
-  made.output->setOutputs({"motor (number)"});
+  made.output->setResults({"motor (number)"});
   wire(scene, made.input, "speed", times, "a");
   wire(scene, times, "out", made.output, "motor");
   wire(scene, made.input, "started", made.work, "in");
@@ -289,7 +289,7 @@ TEST_F(PhStartedGraphTest, StartedAgainItMayStartOver) {
 TEST_F(PhStartedGraphTest, WhatOneHasToItselfAnotherDoesNotGet) {
   PhGraphScene inner;
   const Work made = makeWork(inner, 0.1);
-  made.input->setInputs({"speed (number) = 2", "arm (asset) = Left Arm"});
+  made.input->setParameters({"speed (number) = 2", "arm (asset) = Left Arm"});
   made.input->setExclusive({"arm"});
   const std::string path = save("Grasp", inner);
 
@@ -394,8 +394,8 @@ TEST_F(PhStartedGraphTest, WhatGoesOnInItEndsBeforeItDoes) {
 TEST_F(PhStartedGraphTest, PulsesGoInAndComeOut) {
   PhGraphScene inner;
   const Work made = makeWork(inner, 10.0);
-  made.input->setInputs({"go (pulse)"});
-  made.output->setOutputs({"went (pulse)"});
+  made.input->setParameters({"go (pulse)"});
+  made.output->setResults({"went (pulse)"});
   auto *once = add<PhOnceNode>(inner);
   wire(inner, made.input, "go", once, "in");
   wire(inner, once, "out", made.output, "went");
@@ -429,7 +429,7 @@ TEST_F(PhStartedGraphTest, SavedWhileItGoesOnItIsTheNewOneNextTime) {
   const std::string id = inside(part, "Delay")->id();
 
   PhGraphScene changed;
-  makeWork(changed, 0.2).output->setOutputs({"motor (number)", "more"});
+  makeWork(changed, 0.2).output->setResults({"motor (number)", "more"});
   // The time stamp of a file is what tells.
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   save("Work", changed);
@@ -446,7 +446,7 @@ TEST_F(PhStartedGraphTest, SavedWhileItGoesOnItIsTheNewOneNextTime) {
 
   // Another graph chosen meanwhile waits its turn as well.
   PhGraphScene other;
-  makeWork(other, 0.1).output->setOutputs({"other"});
+  makeWork(other, 0.1).output->setResults({"other"});
   const std::string otherPath = save("Other", other);
   pulse(part, "start");
   scene.update(0.01);
@@ -521,7 +521,7 @@ TEST_F(PhStartedGraphTest, ANewOneIsReadyToStart) {
 TEST_F(PhStartedGraphTest, WhatItCannotBeItSays) {
   PhGraphScene inner;
   const Work made = makeWork(inner, 0.1);
-  made.output->setOutputs({"cancelled"});
+  made.output->setResults({"cancelled"});
   PhGraphScene scene;
   EXPECT_NE(addPart(scene, save("Taken", inner))
                 ->status()
@@ -564,9 +564,9 @@ TEST_F(PhStartedGraphTest, TheServerRunsOneForWhoeverIsNotAGraph) {
   // and nobody else gets what it has to itself.
   PhGraphScene slow;
   made = makeWork(slow, 60.0);
-  made.input->setInputs({"speed (number) = 2", "arm (asset) = Left Arm"});
+  made.input->setParameters({"speed (number) = 2", "arm (asset) = Left Arm"});
   made.input->setExclusive({"arm"});
-  made.output->setOutputs({"motor (number)", "parked"});
+  made.output->setResults({"motor (number)", "parked"});
   auto *tidy = add<PhDelayNode>(slow);
   tidy->setDelaySeconds(0.1);
   auto *parked = add<PhPulseCountNode>(slow);

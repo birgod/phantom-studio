@@ -757,7 +757,7 @@ void PhSceneCompositeView::onObjectDirectoryChanged(
   if (!_selectedObjectId.empty()) {
     for (const auto *component : directory.childObjects(
              _selectedObjectId, PhSceneObjectKind::Component)) {
-      PhTypeInfo *type = PhTypeRegistry::getTypeByName(component->typeName);
+      PhTypeInfo *type = PhTypeRegistry::findType(component->typeName);
       editable = editable || !phEditComponentFor(type).empty();
       croppable = croppable || phIsCroppableLayer(type);
     }

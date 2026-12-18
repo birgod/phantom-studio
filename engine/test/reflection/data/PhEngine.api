@@ -747,9 +747,9 @@ type Graph.BoolNode : GraphNode
 type Graph.CameraFromPointsNode : GraphNode
   constructor()
   property allowStrays: bool
-  property height: int
+  property imageHeight: int
+  property imageWidth: int
   property tolerance: float
-  property width: int
 type Graph.CameraSensorNode : SensorNode
   constructor()
 type Graph.ChatModelNode : GraphNode [abstract]
@@ -900,13 +900,13 @@ type Graph.FlowColorizeNode : GraphNode
 type Graph.FlowStatsNode : GraphNode
   constructor()
   property columns: int
+  property movingAt: float
   property regionHeight: float
   property regionWidth: float
   property regionX: float
   property regionY: float
   property rows: int
   property threshold: float
-  property trigger: float
 type Graph.ForEachNode : ContainerNode
   constructor()
   property finished: long [readonly]
@@ -998,7 +998,7 @@ type Graph.GraphInputNode : GraphNode
   constructor()
   property description: string
   property exclusive: List<string>
-  property inputs: List<string>
+  property parameters: List<string>
   property sample: string
   property stopTimeout: double [s]
   property timeout: double [s]
@@ -1037,7 +1037,7 @@ type Graph.GraphNode : Node [scriptable]
   property width: float
 type Graph.GraphOutputNode : GraphNode
   constructor()
-  property outputs: List<string>
+  property results: List<string>
 type Graph.GraphPartNode : StartableNode
   constructor()
   method graphChoices() -> string [reads]
@@ -1153,8 +1153,8 @@ type Graph.ImageConvertNode : GraphNode
   property targetFormat: PixelFormat
 type Graph.ImageCropNode : GraphNode
   constructor()
-  property height: int
-  property width: int
+  property cropHeight: int
+  property cropWidth: int
   property x: int
   property y: int
 type Graph.ImageLoadNode : GraphNode
@@ -1168,8 +1168,8 @@ type Graph.ImagePreviewNode : GraphNode
 type Graph.ImageResizeNode : GraphNode
   constructor()
   property filter: ResizeFilter
-  property height: int
-  property width: int
+  property imageHeight: int
+  property imageWidth: int
 type Graph.ImageSaveNode : GraphNode
   constructor()
   property path: string
@@ -3207,8 +3207,8 @@ type Resource.Resource : Object
   property enableCount: int [readonly]
   property enabled: bool [readonly]
   property loadError: string [readonly]
+  property loadStatus: ResourceStatus [readonly]
   property loaded: bool [readonly]
-  property status: ResourceStatus [readonly]
   property version: unsigned long [readonly]
   signal changed(ResourceChangedEvent)
 type Resource.ResourceChangedEvent
@@ -3233,7 +3233,7 @@ type Resource.ResourceServer : Subsystem
   method destroy(arg0: string) -> void [internal]
   method destroyAll() -> void [internal]
   method finalize() -> void
-  method getById(id: string) -> Resource
+  method findById(id: string) -> Resource
   method initialize() -> bool
   method isCreated(arg0: string) -> bool
   method keepWithinBudget() -> void [internal]
@@ -3853,8 +3853,8 @@ type Scene.SceneResourceReference
   property resourceName: string
 type Scene.SceneServer : Subsystem
   method capture(request: SceneCaptureRequest) -> SceneCaptureResult [reads]
+  method findScene(sceneId: string) -> Scene [reads]
   method getObjectDirectory(sceneId: string) -> SceneObjectDirectory [reads]
-  method getScene(sceneId: string) -> Scene [reads]
   method getSceneId(name: string) -> string [reads]
   method hasSceneId(sceneId: string) -> bool [reads]
   method isSceneModified(assetPath: string) -> bool [reads]
@@ -5174,7 +5174,7 @@ type Scripting.ConsoleServer : Subsystem
   method closeSession(id: string) -> void
   method createSession(id: string) -> ConsoleSession
   method finalize() -> void
-  method getSession(id: string) -> ConsoleSession
+  method findSession(id: string) -> ConsoleSession
   method initialize() -> bool
   method sessionIds() -> List<string>
 type Scripting.ConsoleSession : Object

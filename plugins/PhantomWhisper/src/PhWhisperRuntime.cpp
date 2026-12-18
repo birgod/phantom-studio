@@ -269,7 +269,7 @@ std::string phWhisperModelChoices(const std::vector<std::string> &models) {
     choices += " (" + phAiModelLabel(models.front()) + ")";
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   for (const auto &model : models)
-    if (assets && assets->getById(model))
+    if (assets && assets->findById(model))
       choices += "\n" + model + "\t" + phAiModelLabel(model);
   return choices;
 }

@@ -79,7 +79,7 @@ void phRunWhereOwned(const PhRef<PhObject> &object,
 
 void phRunWhereOwned(void *instance, const PhTypeInfo *type,
                      const std::function<void()> &work) {
-  static const PhTypeInfo *objectType = PhTypeRegistry::getTypeByName("Object");
+  static const PhTypeInfo *objectType = PhTypeRegistry::findType("Object");
   const PhObject *object =
       instance && type && objectType
           ? static_cast<const PhObject *>(type->castTo(instance, objectType))

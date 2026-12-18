@@ -333,8 +333,8 @@ TEST(PhPointerRouting, AnOutputWindowsPressReachesTheNodeUnderIt) {
   Show show;
   ASSERT_TRUE(scenes->registerScene("scenes/show.scene", show.scene));
   ASSERT_TRUE(scenes->loadScene(show.scene->id()));
-  auto boardRuntime = scenes->getRuntimeForSceneId(board.scene->id());
-  auto showRuntime = scenes->getRuntimeForSceneId(show.scene->id());
+  auto boardRuntime = scenes->findRuntimeForSceneId(board.scene->id());
+  auto showRuntime = scenes->findRuntimeForSceneId(show.scene->id());
 
   // The board publishes its camera; the show its route to it.
   boardRuntime->update();

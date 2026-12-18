@@ -61,7 +61,7 @@ PhConsoleServer::createSession(const std::string &id) {
 }
 
 std::shared_ptr<PhConsoleSession>
-PhConsoleServer::getSession(const std::string &id) const {
+PhConsoleServer::findSession(const std::string &id) const {
   std::lock_guard lock(_impl->mutex);
   auto it = _impl->sessions.find(id);
   return it != _impl->sessions.end() ? it->second : nullptr;
@@ -109,7 +109,7 @@ PH_REGISTRATION {
       .method("finalize", &PhConsoleServer::finalize)
       .method("createSession", &PhConsoleServer::createSession)
       .params({"id"})
-      .method("getSession", &PhConsoleServer::getSession)
+      .method("findSession", &PhConsoleServer::findSession)
       .params({"id"})
       .method("closeSession", &PhConsoleServer::closeSession)
       .params({"id"})

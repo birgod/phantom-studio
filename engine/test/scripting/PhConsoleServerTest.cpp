@@ -246,14 +246,14 @@ TEST(PhConsoleServerTest, CreatesAndClosesSessions) {
   ASSERT_TRUE(generated);
   EXPECT_NE(generated->id(), "main");
 
-  EXPECT_EQ(server.getSession("main"), first);
+  EXPECT_EQ(server.findSession("main"), first);
 
   auto ids = server.sessionIds();
   ASSERT_EQ(ids.size(), 2u);
   EXPECT_NE(std::find(ids.begin(), ids.end(), "main"), ids.end());
 
   server.closeSession("main");
-  EXPECT_FALSE(server.getSession("main"));
+  EXPECT_FALSE(server.findSession("main"));
   EXPECT_EQ(server.sessionIds().size(), 1u);
 
   server.closeAllSessions();

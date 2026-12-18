@@ -59,7 +59,7 @@ PhTypeInfo *resolveMemberType(const std::string &name) {
   // is a property of the script, not of the engine's container.
   if (name == "dict")
     return PhTypeRegistry::getType<std::map<std::string, PhVariant>>();
-  return PhTypeRegistry::getTypeByName(name);
+  return PhTypeRegistry::findType(name);
 }
 
 // What the class says the member starts as, in the engine's own value type.

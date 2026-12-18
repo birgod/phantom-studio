@@ -25,8 +25,8 @@ struct Pair {
 // Every setting the two share by name and type, with what each starts at.
 std::vector<std::string> disagreements(const Pair &pair, size_t &compared) {
   std::vector<std::string> found;
-  PhTypeInfo *nodeType = PhTypeRegistry::getTypeByName(pair.node);
-  PhTypeInfo *assetType = PhTypeRegistry::getTypeByName(pair.asset);
+  PhTypeInfo *nodeType = PhTypeRegistry::findType(pair.node);
+  PhTypeInfo *assetType = PhTypeRegistry::findType(pair.asset);
   if (!nodeType || !assetType) {
     found.push_back(std::string("missing type ") +
                     (nodeType ? pair.asset : pair.node));
@@ -41,7 +41,7 @@ std::vector<std::string> disagreements(const Pair &pair, size_t &compared) {
         setting.hasMetadata(PhMeta::RefElement) ||
         setting.metaBool(PhMeta::Transient))
       continue;
-    PhPropertyInfo *other = nodeType->getProperty(setting.name());
+    PhPropertyInfo *other = nodeType->findProperty(setting.name());
     if (!other || other->isReadOnly() || other->type() != setting.type())
       continue;
     ++compared;

@@ -572,7 +572,7 @@ TEST(PhCalibrationCommands, EveryCardCommandCanBeMadeByName) {
 // a device's sensors does not offer them: only one that asks for a tool does.
 TEST(PhCalibrationCommands, ToolsAreOfferedOnlyWhereAToolIsAsked) {
   auto type = [](const char *name) {
-    PhTypeInfo *found = PhTypeRegistry::getTypeByName(name);
+    PhTypeInfo *found = PhTypeRegistry::findType(name);
     EXPECT_NE(found, nullptr) << name;
     return found;
   };
@@ -597,7 +597,7 @@ TEST(PhCalibrationCommands, EveryProcedureCommandCanBeMadeByName) {
   PhNode3d node("Node");
   auto camera = std::make_shared<PhCameraComponent3d>();
   node.addComponent(camera);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("ProcedureResource");
+  PhTypeInfo *base = PhTypeRegistry::findType("ProcedureResource");
   ASSERT_NE(base, nullptr);
   size_t tools = 0;
   size_t commands = 0;

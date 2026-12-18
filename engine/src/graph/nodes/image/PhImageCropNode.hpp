@@ -19,10 +19,10 @@ public:
   void setX(int x);
   int y() const;
   void setY(int y);
-  int width() const;
-  void setWidth(int width);
-  int height() const;
-  void setHeight(int height);
+  int cropWidth() const;
+  void setCropWidth(int cropWidth);
+  int cropHeight() const;
+  void setCropHeight(int cropHeight);
 
   void process() override;
 };

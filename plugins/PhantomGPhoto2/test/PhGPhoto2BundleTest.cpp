@@ -95,7 +95,7 @@ TEST(PhGPhoto2Bundle, FindsItsDriversAndTakesAPicture) {
       std::string::npos);
 
   {
-    auto *type = PhTypeRegistry::getTypeByName("GPhoto2CameraResource");
+    auto *type = PhTypeRegistry::findType("GPhoto2CameraResource");
     ASSERT_NE(type, nullptr);
     auto camera =
         std::dynamic_pointer_cast<PhStillCameraResource>(phNewObjectOf(type));

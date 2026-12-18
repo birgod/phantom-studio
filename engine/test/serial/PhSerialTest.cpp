@@ -19,17 +19,17 @@
 // Reflection is platform-independent; the I/O tests below are POSIX-only (they
 // use a pseudo-terminal as a loopback stand-in for a real serial device).
 TEST(PhSerialReadNode, PathPropertyUsesSerialWidget) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("SerialReadNode");
+  PhTypeInfo *type = PhTypeRegistry::findType("SerialReadNode");
   ASSERT_NE(type, nullptr);
-  PhPropertyInfo *prop = type->getProperty("path");
+  PhPropertyInfo *prop = type->findProperty("path");
   ASSERT_NE(prop, nullptr);
   EXPECT_EQ(prop->getMetadata("widget").toString(), "serialPort");
 }
 
 TEST(PhSerialReadNode, ParityIsEnum) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName("SerialReadNode");
+  PhTypeInfo *type = PhTypeRegistry::findType("SerialReadNode");
   ASSERT_NE(type, nullptr);
-  PhPropertyInfo *prop = type->getProperty("parity");
+  PhPropertyInfo *prop = type->findProperty("parity");
   ASSERT_NE(prop, nullptr);
   // The property stores an int tagged with its enum via metadata (as the editor
   // resolves the dropdown), matching the convention used by other enum nodes.

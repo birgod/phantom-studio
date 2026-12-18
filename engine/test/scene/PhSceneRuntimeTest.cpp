@@ -935,10 +935,10 @@ TEST(PhSceneServerTest, ResolvesRuntimeBySceneId) {
   auto scene = std::make_shared<RecordingScene>();
   ASSERT_TRUE(server.registerScene("main", scene));
 
-  auto runtime = server.getRuntimeForSceneId(scene->id());
+  auto runtime = server.findRuntimeForSceneId(scene->id());
 
   ASSERT_TRUE(runtime);
-  EXPECT_EQ(runtime, server.getRuntimeForSceneId(scene->id()));
+  EXPECT_EQ(runtime, server.findRuntimeForSceneId(scene->id()));
   EXPECT_EQ(server.getSceneId("main"), scene->id());
   EXPECT_EQ(server.getSceneId("missing-scene-name"), "");
   EXPECT_EQ(server.getSceneId({}), "");
@@ -953,30 +953,31 @@ TEST(PhSceneServerTest, ResolvesRuntimeBySceneId) {
   EXPECT_TRUE(server.hasSceneId(scene->id()));
   EXPECT_FALSE(server.hasSceneId("missing-scene-id"));
   EXPECT_FALSE(server.hasSceneId({}));
-  EXPECT_EQ(server.getRuntimeForSceneId("missing-scene-id"), nullptr);
-  EXPECT_EQ(server.getRuntimeForSceneId({}), nullptr);
-  ASSERT_TRUE(server.getSceneTypeForId(scene->id()).has_value());
-  EXPECT_EQ(*server.getSceneTypeForId(scene->id()), PhScene::SceneType::Custom);
-  EXPECT_EQ(server.getSceneTypeForId("missing-scene-id"), std::nullopt);
-  ASSERT_TRUE(server.getSceneStateForId(scene->id()).has_value());
-  EXPECT_EQ(*server.getSceneStateForId(scene->id()),
+  EXPECT_EQ(server.findRuntimeForSceneId("missing-scene-id"), nullptr);
+  EXPECT_EQ(server.findRuntimeForSceneId({}), nullptr);
+  ASSERT_TRUE(server.findSceneTypeForId(scene->id()).has_value());
+  EXPECT_EQ(*server.findSceneTypeForId(scene->id()),
+            PhScene::SceneType::Custom);
+  EXPECT_EQ(server.findSceneTypeForId("missing-scene-id"), std::nullopt);
+  ASSERT_TRUE(server.findSceneStateForId(scene->id()).has_value());
+  EXPECT_EQ(*server.findSceneStateForId(scene->id()),
             PhScene::SceneState::Stopped);
   runtime->load();
   infos = server.sceneInfos();
   ASSERT_EQ(infos.size(), 1u);
   EXPECT_TRUE(infos[0].loaded);
   runtime->start();
-  EXPECT_EQ(*server.getSceneStateForId(scene->id()),
+  EXPECT_EQ(*server.findSceneStateForId(scene->id()),
             PhScene::SceneState::Running);
   runtime->pause();
-  EXPECT_EQ(*server.getSceneStateForId(scene->id()),
+  EXPECT_EQ(*server.findSceneStateForId(scene->id()),
             PhScene::SceneState::Paused);
   runtime->unload();
   infos = server.sceneInfos();
   ASSERT_EQ(infos.size(), 1u);
   EXPECT_FALSE(infos[0].loaded);
   EXPECT_EQ(infos[0].state, PhScene::SceneState::Stopped);
-  EXPECT_EQ(server.getSceneStateForId("missing-scene-id"), std::nullopt);
+  EXPECT_EQ(server.findSceneStateForId("missing-scene-id"), std::nullopt);
 }
 
 TEST(PhSceneServerTest, RunsLifecycleBySceneId) {
@@ -1070,7 +1071,7 @@ TEST(PhSceneServerTest, ShutdownAllRuntimesJoinsThreadedScenes) {
 
   auto scene = std::make_shared<LifecycleScene>();
   ASSERT_TRUE(server.registerScene("threaded", scene));
-  auto runtime = server.getRuntimeForSceneId(scene->id());
+  auto runtime = server.findRuntimeForSceneId(scene->id());
   ASSERT_TRUE(runtime);
   runtime->setThreaded(true);
   scene->setFrameRate(PhFrameRate::Fps_Custom);
@@ -1100,7 +1101,7 @@ TEST(PhSceneServerTest, RenameScenePreservesRuntimeAndLifecycleState) {
   auto scene = std::make_shared<LifecycleScene>();
   const std::string sceneId = scene->id();
   ASSERT_TRUE(server.registerScene("old", scene));
-  auto runtime = server.getRuntimeForSceneId(sceneId);
+  auto runtime = server.findRuntimeForSceneId(sceneId);
   ASSERT_TRUE(runtime);
 
   ASSERT_TRUE(server.loadScene(sceneId));
@@ -1109,7 +1110,7 @@ TEST(PhSceneServerTest, RenameScenePreservesRuntimeAndLifecycleState) {
   EXPECT_TRUE(server.renameScene("old", "new"));
   EXPECT_EQ(server.getSceneId("old"), "");
   EXPECT_EQ(server.getSceneId("new"), sceneId);
-  EXPECT_EQ(server.getRuntimeForSceneId(sceneId), runtime);
+  EXPECT_EQ(server.findRuntimeForSceneId(sceneId), runtime);
   EXPECT_TRUE(scene->isLoaded());
   EXPECT_TRUE(scene->isRunning());
   EXPECT_EQ(scene->unloadCount, 0);
@@ -1138,7 +1139,7 @@ TEST(PhSceneServerTest, FindsRegisteredSceneRuntimeForObjectId) {
     collectThread = scene->collectThread;
   }
 
-  EXPECT_EQ(runtime, server.getRuntimeForSceneId(scene->id()));
+  EXPECT_EQ(runtime, server.findRuntimeForSceneId(scene->id()));
   EXPECT_EQ(collectThread, std::thread::id{});
   EXPECT_EQ(server.findRuntimeForObject("missing-object-id"), nullptr);
 }
@@ -1150,7 +1151,7 @@ TEST(PhSceneServerTest, FindsThreadedSceneRuntimeByDirectoryOnly) {
   auto scene = std::make_shared<DirectoryScene>();
   const std::string objectId = scene->object.id();
   ASSERT_TRUE(server.registerScene("directory", scene));
-  auto runtime = server.getRuntimeForSceneId(scene->id());
+  auto runtime = server.findRuntimeForSceneId(scene->id());
   ASSERT_TRUE(runtime);
   runtime->setThreaded(true);
 
@@ -1407,7 +1408,7 @@ TEST(PhSceneServerOwnership, FindsTheRuntimeOfSomethingJustCreated) {
   ASSERT_TRUE(server.registerScene("scenes/ownership.scene", scene));
   const std::string sceneId = server.getSceneId("scenes/ownership.scene");
   ASSERT_FALSE(sceneId.empty());
-  auto runtime = server.getRuntimeForSceneId(sceneId);
+  auto runtime = server.findRuntimeForSceneId(sceneId);
   ASSERT_NE(runtime, nullptr);
 
   // The scene itself: where "create a node" is called.
@@ -1446,7 +1447,7 @@ TEST(PhSceneServerOwnership, CarriesACallToTheThreadThatOwnsTheObject) {
   scene->setCustomFrameRate(4.0f);
   ASSERT_TRUE(server.registerScene("scenes/affinity.scene", scene));
   auto runtime =
-      server.getRuntimeForSceneId(server.getSceneId("scenes/affinity.scene"));
+      server.findRuntimeForSceneId(server.getSceneId("scenes/affinity.scene"));
   ASSERT_NE(runtime, nullptr);
   runtime->setThreaded(true);
 

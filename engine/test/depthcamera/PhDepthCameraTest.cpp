@@ -176,7 +176,7 @@ TEST(PhDepthCameraImagePool, ReusesABufferNobodyHolds) {
 }
 
 TEST(PhDepthCameraResource, IsNoDeviceOfItsOwn) {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("DepthCameraResource");
+  PhTypeInfo *base = PhTypeRegistry::findType("DepthCameraResource");
   ASSERT_NE(base, nullptr);
   EXPECT_EQ(base->constructorCount(), 0u);
 }

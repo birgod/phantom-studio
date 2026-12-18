@@ -329,7 +329,7 @@ TEST(PhDropServerTest, AFragmentResolvesToThePublishedSubresource) {
   ASSERT_TRUE(as->loadAsset(PhFilePath::toUtf8(assetPath)));
   ASSERT_NE(as->openAssetById(owner.id), nullptr);
   auto container = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
-      rs->getById(owner.id));
+      rs->findById(owner.id));
   ASSERT_TRUE(container && container->meshCount() > 0);
 
   PhDropServer drops;

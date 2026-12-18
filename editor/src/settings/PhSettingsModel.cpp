@@ -75,7 +75,7 @@ QVariantList PhSettingsModel::sections() const {
 PhTypeInfo *PhSettingsModel::currentType() const {
   return _currentSection.isEmpty()
              ? nullptr
-             : PhTypeRegistry::getTypeByName(_currentSection.toStdString());
+             : PhTypeRegistry::findType(_currentSection.toStdString());
 }
 
 void PhSettingsModel::setCurrentSection(const QString &typeName) {
@@ -92,7 +92,7 @@ QVariantList PhSettingsModel::properties() const {
   if (!settings || !type)
     return {};
 
-  void *section = settings->getSection(type);
+  void *section = settings->findSection(type);
   if (!section)
     return {};
 
@@ -106,14 +106,14 @@ QVariantList PhSettingsModel::properties() const {
 void *PhSettingsModel::currentSectionPtr() const {
   auto *settings = server();
   PhTypeInfo *type = currentType();
-  return settings && type ? settings->getSection(type) : nullptr;
+  return settings && type ? settings->findSection(type) : nullptr;
 }
 
 void PhSettingsModel::commit(const QString &property, const QVariant &value) {
   PhTypeInfo *type = currentType();
   void *section = currentSectionPtr();
   PhPropertyInfo *prop =
-      type ? type->getProperty(property.toStdString()) : nullptr;
+      type ? type->findProperty(property.toStdString()) : nullptr;
   if (!section || !prop || prop->isReadOnly())
     return;
 

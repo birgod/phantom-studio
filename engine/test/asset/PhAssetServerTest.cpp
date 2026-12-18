@@ -166,7 +166,7 @@ TEST(PhAssetServerTest, DeleteAssetTrashesSourceEvenWhenNotRegistered) {
 
   PhAssetServer as; // never scans, so getByPath(assetFile) is empty
   as.initialize();
-  ASSERT_EQ(as.getByPath(assetFile.string()), nullptr);
+  ASSERT_EQ(as.findByPath(assetFile.string()), nullptr);
 
   EXPECT_TRUE(as.deleteAsset(assetFile.string()));
   EXPECT_FALSE(fs::exists(assetFile));
@@ -201,7 +201,7 @@ TEST(PhAssetServerTest, ImportFolderCopiesTreeAndRegistersNestedResources) {
   EXPECT_TRUE(fs::exists(dest / "model.asset"));           // root got an asset
   EXPECT_TRUE(fs::exists(dest / "data" / "nested.asset")); // nested too
   EXPECT_FALSE(fs::exists(dest / "data" / "notes.asset")); // non-resource: none
-  EXPECT_NE(as.getByPath((dest / "data" / "nested.asset").string()), nullptr);
+  EXPECT_NE(as.findByPath((dest / "data" / "nested.asset").string()), nullptr);
 }
 
 // Different importable files can share a stem. Give each a descriptor instead
@@ -228,7 +228,7 @@ TEST(PhAssetServerTest, ImportFolderDisambiguatesSameStemResources) {
   for (const char *name :
        {"model.gltf.asset", "model.obj.asset", "model.png.asset"}) {
     EXPECT_TRUE(fs::exists(dest / name)) << name;
-    EXPECT_NE(as.getByPath((dest / name).string()), nullptr) << name;
+    EXPECT_NE(as.findByPath((dest / name).string()), nullptr) << name;
   }
 }
 
@@ -246,7 +246,7 @@ TEST(PhAssetServerTest, DeleteAssetKeepsExternalReferenceSource) {
   const fs::path assetFile = p.assets / "balloons.asset";
   ASSERT_TRUE(fs::exists(assetFile));
 
-  const PhAsset *asset = as.getByPath(assetFile.string());
+  const PhAsset *asset = as.findByPath(assetFile.string());
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->mode, PhAssetMode::Reference);
   EXPECT_FALSE(asset->ownsSource());
@@ -284,7 +284,7 @@ TEST(PhAssetServerTest, AReferenceInTheProjectsRepositoryIsRelative) {
   ASSERT_TRUE(as.importAsset((repo / "server" / "movies" / "gate.xml").string(),
                              assets.string(), PhAssetMode::Reference)
                   .succeeded);
-  const PhAsset *asset = as.getByPath((assets / "gate.asset").string());
+  const PhAsset *asset = as.findByPath((assets / "gate.asset").string());
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->source, "project://../server/movies/gate.xml");
   EXPECT_TRUE(fs::exists(PhAssetServer::resolveSource(*asset)));
@@ -292,7 +292,7 @@ TEST(PhAssetServerTest, AReferenceInTheProjectsRepositoryIsRelative) {
   ASSERT_TRUE(as.importAsset(outside.externalXml.string(), assets.string(),
                              PhAssetMode::Reference)
                   .succeeded);
-  const PhAsset *far = as.getByPath((assets / "balloons.asset").string());
+  const PhAsset *far = as.findByPath((assets / "balloons.asset").string());
   ASSERT_NE(far, nullptr);
   EXPECT_EQ(far->source, fs::absolute(outside.externalXml).string());
 
@@ -318,7 +318,7 @@ TEST(PhAssetServerTest, RenameReferenceAssetLeavesExternalFileAlone) {
   EXPECT_TRUE(fs::exists(renamed));
   EXPECT_TRUE(fs::exists(p.externalXml));
 
-  const PhAsset *asset = as.getByPath(renamed.string());
+  const PhAsset *asset = as.findByPath(renamed.string());
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->originalName, "renamed");
   EXPECT_EQ(PhAssetServer::resolveSource(*asset),
@@ -340,8 +340,8 @@ TEST(PhAssetServerTest, CopyBesideTheOriginalNumbersItAndOwnsItsData) {
   EXPECT_TRUE(fs::equivalent(copied, p.assets / "balloons 1.asset"));
   EXPECT_TRUE(fs::exists(p.assets / "balloons 1.xml"));
 
-  const PhAsset *a = as.getByPath(original.string());
-  const PhAsset *b = as.getByPath(copied);
+  const PhAsset *a = as.findByPath(original.string());
+  const PhAsset *b = as.findByPath(copied);
   ASSERT_NE(a, nullptr);
   ASSERT_NE(b, nullptr);
   EXPECT_NE(a->id, b->id);
@@ -369,7 +369,7 @@ TEST(PhAssetServerTest, CopyIntoAnotherFolderKeepsTheNames) {
   ASSERT_FALSE(copied.empty());
   EXPECT_TRUE(fs::exists(sub / "balloons.asset"));
   EXPECT_TRUE(fs::exists(sub / "balloons.xml"));
-  const PhAsset *b = as.getByPath(copied);
+  const PhAsset *b = as.findByPath(copied);
   ASSERT_NE(b, nullptr);
   EXPECT_EQ(b->originalName, "balloons");
 }
@@ -388,7 +388,7 @@ TEST(PhAssetServerTest, CopyOfAReferencePointsAtTheSameFile) {
       as.copy((p.assets / "balloons.asset").string(), p.assets.string());
   ASSERT_FALSE(copied.empty());
   EXPECT_FALSE(fs::exists(p.assets / "balloons 1.xml"));
-  const PhAsset *b = as.getByPath(copied);
+  const PhAsset *b = as.findByPath(copied);
   ASSERT_NE(b, nullptr);
   EXPECT_EQ(b->mode, PhAssetMode::Reference);
   EXPECT_EQ(PhAssetServer::resolveSource(*b),
@@ -430,8 +430,8 @@ TEST(PhAssetServerTest, CopyFolderCopiesEveryAssetOnce) {
     ++entries;
   EXPECT_EQ(entries, 3u) << "model.asset, model.png and data -- nothing twice";
 
-  const PhAsset *a = as.getByPath((source / "model.asset").string());
-  const PhAsset *b = as.getByPath((dest / "model.asset").string());
+  const PhAsset *a = as.findByPath((source / "model.asset").string());
+  const PhAsset *b = as.findByPath((dest / "model.asset").string());
   ASSERT_NE(a, nullptr);
   ASSERT_NE(b, nullptr);
   EXPECT_NE(a->id, b->id);
@@ -491,7 +491,7 @@ TEST(PhAssetServerTest, MoveAssetKeepsItsIdAndTakesItsData) {
   ASSERT_TRUE(
       as.importAsset(p.externalXml.string(), p.assets.string()).succeeded);
   const fs::path original = p.assets / "balloons.asset";
-  const std::string id = as.getByPath(original.string())->id;
+  const std::string id = as.findByPath(original.string())->id;
   const fs::path sub = p.assets / "sub";
   fs::create_directories(sub);
 
@@ -502,11 +502,11 @@ TEST(PhAssetServerTest, MoveAssetKeepsItsIdAndTakesItsData) {
   EXPECT_FALSE(fs::exists(p.assets / "balloons.xml"));
   EXPECT_TRUE(fs::exists(sub / "balloons.xml"));
 
-  EXPECT_EQ(as.getByPath(original.string()), nullptr);
-  const PhAsset *asset = as.getByPath(moved);
+  EXPECT_EQ(as.findByPath(original.string()), nullptr);
+  const PhAsset *asset = as.findByPath(moved);
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->id, id);
-  EXPECT_EQ(as.getById(id), asset);
+  EXPECT_EQ(as.findById(id), asset);
   EXPECT_TRUE(fs::equivalent(PhAssetServer::resolveSource(*asset),
                              sub / "balloons.xml"));
 }
@@ -526,7 +526,7 @@ TEST(PhAssetServerTest, MoveFolderCarriesItsAssets) {
   as.initialize();
   ASSERT_TRUE(as.importAsset(modelDir.string(), p.assets.string()).succeeded);
   const fs::path oldAsset = p.assets / "model" / "data" / "nested.asset";
-  const std::string id = as.getByPath(oldAsset.string())->id;
+  const std::string id = as.findByPath(oldAsset.string())->id;
   const fs::path sub = p.assets / "sub";
   fs::create_directories(sub);
 
@@ -535,12 +535,12 @@ TEST(PhAssetServerTest, MoveFolderCarriesItsAssets) {
   ASSERT_FALSE(moved.empty());
   EXPECT_FALSE(fs::exists(p.assets / "model"));
   const fs::path newAsset = sub / "model" / "data" / "nested.asset";
-  const PhAsset *asset = as.getByPath(newAsset.string());
+  const PhAsset *asset = as.findByPath(newAsset.string());
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->id, id);
   EXPECT_TRUE(fs::equivalent(PhAssetServer::resolveSource(*asset),
                              sub / "model" / "data" / "nested.png"));
-  EXPECT_EQ(as.getByPath(oldAsset.string()), nullptr);
+  EXPECT_EQ(as.findByPath(oldAsset.string()), nullptr);
 }
 
 // A taken name is not renamed around: that would change what a script is
@@ -559,7 +559,7 @@ TEST(PhAssetServerTest, MoveOntoATakenNameIsRefused) {
       as.move((p.assets / "balloons.asset").string(), sub.string()).empty());
   EXPECT_TRUE(fs::exists(p.assets / "balloons.asset"));
   EXPECT_TRUE(fs::exists(p.assets / "balloons.xml"));
-  EXPECT_NE(as.getByPath((p.assets / "balloons.asset").string()), nullptr);
+  EXPECT_NE(as.findByPath((p.assets / "balloons.asset").string()), nullptr);
 }
 
 // Renaming a folder is moving it in place: a project-owned file is named from
@@ -579,11 +579,12 @@ TEST(PhAssetServerTest, RenameFolderKeepsItsAssetsData) {
   as.initialize();
   ASSERT_TRUE(as.importAsset(modelDir.string(), p.assets.string()).succeeded);
   const std::string id =
-      as.getByPath((p.assets / "model" / "data" / "nested.asset").string())->id;
+      as.findByPath((p.assets / "model" / "data" / "nested.asset").string())
+          ->id;
 
   ASSERT_TRUE(as.renameFolder((p.assets / "model").string(), "renamed"));
   const PhAsset *asset =
-      as.getByPath((p.assets / "renamed" / "data" / "nested.asset").string());
+      as.findByPath((p.assets / "renamed" / "data" / "nested.asset").string());
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->id, id);
   EXPECT_TRUE(fs::exists(PhAssetServer::resolveSource(*asset)))
@@ -591,7 +592,7 @@ TEST(PhAssetServerTest, RenameFolderKeepsItsAssetsData) {
   EXPECT_TRUE(fs::equivalent(PhAssetServer::resolveSource(*asset),
                              p.assets / "renamed" / "data" / "nested.png"));
   EXPECT_EQ(
-      as.getByPath((p.assets / "model" / "data" / "nested.asset").string()),
+      as.findByPath((p.assets / "model" / "data" / "nested.asset").string()),
       nullptr);
 }
 
@@ -732,9 +733,9 @@ TEST(PhAssetImporterTest, MultiAssetImportRegistersEveryAsset) {
   EXPECT_EQ(result.mainAssetId, result.assets.front().asset.id);
   for (const auto &imported : result.assets) {
     EXPECT_TRUE(fs::exists(imported.assetPath));
-    EXPECT_NE(as.getByPath(imported.assetPath), nullptr);
+    EXPECT_NE(as.findByPath(imported.assetPath), nullptr);
     // The producing importer is recorded so reimport can find it again.
-    EXPECT_EQ(as.getByPath(imported.assetPath)->importer, "widget");
+    EXPECT_EQ(as.findByPath(imported.assetPath)->importer, "widget");
   }
 }
 
@@ -755,14 +756,14 @@ TEST(PhAssetImporterTest, ReimportReplaysTheImporterAndKeepsTheId) {
   EXPECT_EQ(importer->lastOptions, "scale = 2");
 
   const fs::path assetFile = p.assets / "dial.asset";
-  const std::string originalId = as.getByPath(assetFile.string())->id;
-  EXPECT_EQ(as.getByPath(assetFile.string())->importOptions, "scale = 2");
+  const std::string originalId = as.findByPath(assetFile.string())->id;
+  EXPECT_EQ(as.findByPath(assetFile.string())->importOptions, "scale = 2");
 
   ASSERT_TRUE(as.reimport(assetFile.string()));
   EXPECT_EQ(importer->runCount, 2);
   EXPECT_EQ(importer->lastOptions, "scale = 2"); // options replayed
 
-  const PhAsset *after = as.getByPath(assetFile.string());
+  const PhAsset *after = as.findByPath(assetFile.string());
   ASSERT_NE(after, nullptr);
   EXPECT_EQ(after->id, originalId); // references stay valid
   EXPECT_EQ(after->importer, "widget");
@@ -784,7 +785,7 @@ TEST(PhAssetImporterTest, ImportingTheSameSourceAgainHandsBackTheKeptId) {
       as.importAsset(source.string(), p.assets.string());
   ASSERT_TRUE(second.succeeded);
   EXPECT_EQ(second.mainAssetId, first.mainAssetId);
-  EXPECT_EQ(as.getByPath((p.assets / "table.asset").string())->id,
+  EXPECT_EQ(as.findByPath((p.assets / "table.asset").string())->id,
             first.mainAssetId);
 }
 
@@ -796,8 +797,8 @@ TEST(PhAssetImporterTest, ReimportRejectsInternalAssets) {
 
   const fs::path assetFile = p.assets / "clip.asset";
   ASSERT_TRUE(as.createAsset("ScriptResource", assetFile.string()));
-  ASSERT_NE(as.getByPath(assetFile.string()), nullptr);
-  EXPECT_TRUE(as.getByPath(assetFile.string())->importer.empty());
+  ASSERT_NE(as.findByPath(assetFile.string()), nullptr);
+  EXPECT_TRUE(as.findByPath(assetFile.string())->importer.empty());
   EXPECT_FALSE(as.reimport(assetFile.string()));
   EXPECT_FALSE(as.reimport((p.assets / "nope.asset").string()));
 }
@@ -812,13 +813,13 @@ TEST(PhAssetImporterTest, CatchAllImportsAreReimportable) {
       as.importAsset(p.externalXml.string(), p.assets.string()).succeeded);
 
   const fs::path assetFile = p.assets / "balloons.asset";
-  const PhAsset *asset = as.getByPath(assetFile.string());
+  const PhAsset *asset = as.findByPath(assetFile.string());
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->importer, "file");
 
   const std::string originalId = asset->id;
   EXPECT_TRUE(as.reimport(assetFile.string()));
-  EXPECT_EQ(as.getByPath(assetFile.string())->id, originalId);
+  EXPECT_EQ(as.findByPath(assetFile.string())->id, originalId);
 }
 
 // --- Plugin assets are read-only ------------------------------------------
@@ -866,7 +867,7 @@ TEST(PhPluginAssetTest, MountingRegistersTheAssetsAndMarksThemReadOnly) {
   as.initialize();
   MountedPlugin plugin(as);
 
-  EXPECT_NE(as.getById("sample-asset-id"), nullptr);
+  EXPECT_NE(as.findById("sample-asset-id"), nullptr);
   ASSERT_EQ(as.mounts().size(), 1u);
   EXPECT_EQ(as.mounts()[0].pluginId, "Sample");
   EXPECT_EQ(as.mounts()[0].prefix, "plugin://Sample/");
@@ -898,7 +899,7 @@ TEST(PhPluginAssetTest, EveryMutatingCallIsRefused) {
   // Nothing moved on disk, and the asset is still registered.
   EXPECT_TRUE(fs::exists(plugin.assetFile));
   EXPECT_FALSE(fs::exists(plugin.assets / "new-folder"));
-  EXPECT_NE(as.getById("sample-asset-id"), nullptr);
+  EXPECT_NE(as.findById("sample-asset-id"), nullptr);
 }
 
 TEST(PhPluginAssetTest, UnmountingDropsOnlyThatPluginsAssets) {
@@ -911,10 +912,10 @@ TEST(PhPluginAssetTest, UnmountingDropsOnlyThatPluginsAssets) {
 
   as.unmountPluginAssets("Sample");
 
-  EXPECT_EQ(as.getById("sample-asset-id"), nullptr);
+  EXPECT_EQ(as.findById("sample-asset-id"), nullptr);
   EXPECT_TRUE(as.mounts().empty());
   // The project's own import survives, and its path is writable again.
-  EXPECT_NE(as.getByPath((plugin.project.assets / "balloons.asset").string()),
+  EXPECT_NE(as.findByPath((plugin.project.assets / "balloons.asset").string()),
             nullptr);
   EXPECT_TRUE(as.isWritable(plugin.assetFile.string()));
 }
@@ -988,7 +989,7 @@ TEST(PhAssetServerTest, RenameScriptAssetRenamesItsSourceFile) {
       << "the script file kept its old name";
   EXPECT_FALSE(fs::exists(p.assets / "Spinner.py"));
 
-  const PhAsset *renamed = as.getByPath((p.assets / "Rotator.asset").string());
+  const PhAsset *renamed = as.findByPath((p.assets / "Rotator.asset").string());
   ASSERT_NE(renamed, nullptr);
   EXPECT_EQ(renamed->originalName, "Rotator");
   EXPECT_EQ(PhAssetServer::resolveSource(*renamed),
@@ -1002,7 +1003,7 @@ TEST(PhAssetServerTest, NoLanguageMeansNoNewScript) {
   PhAssetServer as;
   as.initialize();
 
-  PhTypeInfo *script = PhTypeRegistry::getTypeByName("ScriptResource");
+  PhTypeInfo *script = PhTypeRegistry::findType("ScriptResource");
   ASSERT_NE(script, nullptr);
   const std::string claimed = script->metaString(PhMeta::Extensions);
   script->addMetadata(PhMeta::Extensions, std::string());
@@ -1156,8 +1157,8 @@ TEST(PhAssetServerTest, InstanceAssetsReopenWithWhatWasSaved) {
   ASSERT_TRUE(as.saveInstanceAsset(box));
   ASSERT_TRUE(as.saveInstanceAsset(material));
 
-  const std::string boxId = as.getByPath(box)->id;
-  const std::string materialId = as.getByPath(material)->id;
+  const std::string boxId = as.findByPath(box)->id;
+  const std::string materialId = as.findByPath(material)->id;
   boxRes.reset();
   materialRes.reset();
   rs.destroy(boxId);
@@ -1277,7 +1278,7 @@ TEST(PhAssetOverridesTest, AModelsTexturesReopenWithTheirEdits) {
     auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
         first.as.openAsset(assetFile.string()));
     ASSERT_NE(model, nullptr);
-    ASSERT_NE(model->getTexture("textures/0"), nullptr);
+    ASSERT_NE(model->findTexture("textures/0"), nullptr);
 
     first.as.saveAssets();
     const PhAsset untouched = PhAsset::load(assetFile.string());
@@ -1285,7 +1286,7 @@ TEST(PhAssetOverridesTest, AModelsTexturesReopenWithTheirEdits) {
     EXPECT_TRUE(untouched.subresourceOverrides.isNull())
         << "opening the model recorded an edit nobody made";
 
-    model->getTexture("textures/0")->setWrapU(PhTextureWrap::ClampToEdge);
+    model->findTexture("textures/0")->setWrapU(PhTextureWrap::ClampToEdge);
     first.as.saveAssets();
   }
 
@@ -1300,8 +1301,8 @@ TEST(PhAssetOverridesTest, AModelsTexturesReopenWithTheirEdits) {
   auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
       second.as.openAsset(assetFile.string()));
   ASSERT_NE(model, nullptr);
-  ASSERT_NE(model->getTexture("textures/0"), nullptr);
-  EXPECT_EQ(model->getTexture("textures/0")->wrapU(),
+  ASSERT_NE(model->findTexture("textures/0"), nullptr);
+  EXPECT_EQ(model->findTexture("textures/0")->wrapU(),
             PhTextureWrap::ClampToEdge);
 }
 
@@ -1402,7 +1403,7 @@ TEST(PhAssetSaveStateTest, AnInstanceAssetNeedsSavingUntilItIsSaved) {
   EXPECT_FALSE(as.isAssetModified(box)) << "saved";
 
   // Read back, it is what was written.
-  const std::string id = as.getByPath(box)->id;
+  const std::string id = as.findByPath(box)->id;
   res.reset();
   rs.destroy(id);
   ASSERT_NE(as.openAsset(box), nullptr);
@@ -1435,11 +1436,11 @@ TEST(PhAssetSaveStateTest, TheLastProjectsAssetsAreNotSavedIntoTheNext) {
   as.unloadProjectAssets();
   as.scanDirectory(second.assets.string());
 
-  EXPECT_EQ(as.getByPath(box), nullptr);
+  EXPECT_EQ(as.findByPath(box), nullptr);
   EXPECT_TRUE(as.modifiedAssets().empty());
   as.saveAssets();
   EXPECT_TRUE(fs::is_empty(second.assets)) << "nothing of the first here";
-  EXPECT_NE(as.getById("sample-asset-id"), nullptr) << "a plugin's stay";
+  EXPECT_NE(as.findById("sample-asset-id"), nullptr) << "a plugin's stay";
   res.reset();
   rs.finalize();
 }

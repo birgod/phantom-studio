@@ -149,7 +149,7 @@ TEST(PhantomRFIDTest, EveryReaderKindIsANewAsset) {
   for (const char *name : {"Port100ReaderResource", "Mfrc522ReaderResource",
                            "Rdm6300ReaderResource", "Pn532ReaderResource",
                            "WedgeReaderResource"}) {
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+    PhTypeInfo *type = PhTypeRegistry::findType(name);
     ASSERT_NE(type, nullptr) << name;
     EXPECT_EQ(type->constructorCount(), 1u) << name;
     EXPECT_TRUE(PhTypeChain::derivesFrom(name, "RfidReaderResource")) << name;

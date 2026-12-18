@@ -558,11 +558,13 @@ PH_REGISTRATION {
             "The camera's address on the line, 1 to 7 in a daisy chain.")
       .property("panUnitsPerDegree", &R::panUnitsPerDegree,
                 &R::setPanUnitsPerDegree)
+      .meta(PhMeta::Unit, "1/deg")
       .meta(PhMeta::Description,
             "Pan position units in a degree: 51.2 for a BRC-X400. Negative "
             "if the head counts the other way.")
       .property("tiltUnitsPerDegree", &R::tiltUnitsPerDegree,
                 &R::setTiltUnitsPerDegree)
+      .meta(PhMeta::Unit, "1/deg")
       .meta(PhMeta::Description,
             "Tilt position units in a degree: 51.2 for a BRC-X400. Negative "
             "if the head counts the other way.")

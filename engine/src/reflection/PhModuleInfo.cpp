@@ -53,7 +53,7 @@ void PhModuleInfo::addConstant(PhConstantInfo &&constant) {
       _impl->constants.size() - 1;
 }
 
-PhConstantInfo *PhModuleInfo::getConstant(std::string_view name) const {
+PhConstantInfo *PhModuleInfo::findConstant(std::string_view name) const {
   auto it = _impl->constantMap.find(name);
   return it != _impl->constantMap.end() ? &_impl->constants[it->second]
                                         : nullptr;
@@ -69,7 +69,7 @@ void PhModuleInfo::addFunction(PhMethodInfo &&function) {
       _impl->functions.size() - 1;
 }
 
-PhMethodInfo *PhModuleInfo::getFunction(std::string_view name) const {
+PhMethodInfo *PhModuleInfo::findFunction(std::string_view name) const {
   auto it = _impl->functionMap.find(name);
   return it != _impl->functionMap.end() ? &_impl->functions[it->second]
                                         : nullptr;

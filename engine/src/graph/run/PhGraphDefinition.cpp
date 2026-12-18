@@ -64,12 +64,12 @@ void readNodes(const PhArchive &container, PhGraphDefinition &definition,
     if (type == "GraphInputNode" && topLevel && definition.inputNode.empty()) {
       definition.inputNode = node.value("id", "");
       definition.signature.description = node.value("description", "");
-      definition.signature.inputs = parametersOf(node, "inputs");
+      definition.signature.inputs = parametersOf(node, "parameters");
       definition.signature.timeout =
           node.value("timeout", definition.signature.timeout);
     } else if (type == "GraphOutputNode" && topLevel) {
       definition.hasOutput = true;
-      for (auto &output : parametersOf(node, "outputs"))
+      for (auto &output : parametersOf(node, "results"))
         if (std::ranges::none_of(
                 definition.signature.outputs,
                 [&](const auto &o) { return o.name == output.name; }))

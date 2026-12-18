@@ -133,6 +133,7 @@ PH_REGISTRATION {
       .property(
           "pitch", [](const PhVoicevoxVoiceNode &n) { return n.pitch(); },
           [](PhVoicevoxVoiceNode &n, float v) { n.setPitch(v); })
+      .meta(PhMeta::Unit, "semitones")
       .meta(PhMeta::Min, -12.0)
       .meta(PhMeta::Max, 12.0)
       .meta(PhMeta::Step, 0.5)

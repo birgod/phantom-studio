@@ -206,8 +206,8 @@ private:
         outputLines.push_back(line(name, *source));
         nameOfSource[source->id()] = name;
       }
-    input->setInputs(inputLines);
-    output->setOutputs(outputLines);
+    input->setParameters(inputLines);
+    output->setResults(outputLines);
 
     std::unordered_set<std::string> fed;
     for (auto *c : inbound) {

@@ -57,7 +57,7 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
   // the editor asks whether the name is free.
   const std::string identifier = PhScriptNaming::classIdentifier(className);
 
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
+  PhTypeInfo *base = PhTypeRegistry::findType(baseType);
   if (!base)
     return {};
   const std::string baseName = "Ph" + baseType;
@@ -83,7 +83,7 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
   // and the template is where that shows: a pin is where a value passes
   // through, an export is the node's own state and is saved with the scene. A
   // node with no pins would also do nothing and connect to nothing.
-  PhTypeInfo *graphNodeType = PhTypeRegistry::getTypeByName("GraphNode");
+  PhTypeInfo *graphNodeType = PhTypeRegistry::findType("GraphNode");
   if (graphNodeType && (base == graphNodeType ||
                         PhTypeRegistry::isDerivedFrom(base, graphNodeType)))
     out += "    [Input] public double Value = 0.0;\n"

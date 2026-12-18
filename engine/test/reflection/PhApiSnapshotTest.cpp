@@ -57,7 +57,7 @@ std::string difference(const std::string &expected, const std::string &actual) {
 // read from one of each kind.
 std::string graphPins() {
   PhGraphScene graph;
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
+  PhTypeInfo *base = PhTypeRegistry::findType("GraphNode");
   std::vector<std::string> kinds;
   for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base))
     if (!type->isAbstract() && type->constructorCount() > 0 &&

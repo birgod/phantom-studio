@@ -36,10 +36,10 @@ PhArchiveRefResolver makeResolver(PhAssetServer *as) {
         as ? as : PhEngine::instance().findSubsystem<PhAssetServer>();
     if (!res)
       return {};
-    auto obj = res->getById(id);
+    auto obj = res->findById(id);
     if (!obj && assets) {
       assets->openAssetById(id);
-      obj = res->getById(id);
+      obj = res->findById(id);
     }
     if (!obj)
       return {};

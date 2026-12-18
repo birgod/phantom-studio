@@ -41,7 +41,7 @@ std::shared_ptr<PhImage> PhSubResourcePreviewProvider::generate(
   const std::string ownerId = PhSubAsset::ownerOf(asset.id);
   if (!rs->isCreated(asset.id))
     as->openAssetById(ownerId);
-  auto resource = rs->getById(asset.id);
+  auto resource = rs->findById(asset.id);
   if (!resource)
     return nullptr;
   resource->load();

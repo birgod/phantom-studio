@@ -359,7 +359,7 @@ TEST_F(PhWorkflowTriggerTest, EachMailIsARunWithItsPicture) {
   auto *receive = add<PhMailReceiveNode>(scene);
   receive->setMailbox(mailbox);
   auto *output = add<PhGraphOutputNode>(scene);
-  output->setOutputs({"subject (text)", "picture", "sender (text)"});
+  output->setResults({"subject (text)", "picture", "sender (text)"});
   auto *sender = add<PhFormatTextNode>(scene);
   sender->setFormat("{{from}}");
   wire(scene, receive, "subject", output, "subject");
@@ -427,7 +427,7 @@ TEST_F(PhWorkflowTriggerTest, EachTimeOfAScheduleIsARun) {
   auto *schedule = add<PhScheduleNode>(scene);
   schedule->setInterval(0.05);
   auto *output = add<PhGraphOutputNode>(scene);
-  output->setOutputs({"unix (number)"});
+  output->setResults({"unix (number)"});
   wire(scene, schedule, "unix", output, "unix");
   wire(scene, schedule, "fired", output, "finish");
   scene.load();

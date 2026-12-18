@@ -1171,7 +1171,7 @@ std::string PhMainWindow::sceneIdForPath(const QString &assetPath) const {
 
 std::shared_ptr<PhSceneRuntime>
 PhMainWindow::runtimeForPath(const QString &assetPath) const {
-  return PhEditor::engine().getSubsystem<PhSceneServer>().getRuntimeForSceneId(
+  return PhEditor::engine().getSubsystem<PhSceneServer>().findRuntimeForSceneId(
       sceneIdForPath(assetPath));
   return nullptr;
 }
@@ -1311,7 +1311,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   auto &as = engine.getSubsystem<PhAssetServer>();
   auto &ss = engine.getSubsystem<PhSceneServer>();
 
-  const PhAsset *asset = as.getByPath(assetPath.toStdString());
+  const PhAsset *asset = as.findByPath(assetPath.toStdString());
   if (!asset) {
     PH_LOG_WARN("No scene asset at '{}' to open", assetPath.toStdString());
     return;
@@ -1320,7 +1320,7 @@ void PhMainWindow::openSceneAsset(const QString &assetPath) {
   const std::string sceneId = ss.openSceneAsset(assetPath.toStdString());
   _openingScene = false;
   std::shared_ptr<PhSceneRuntime> sceneRuntime =
-      ss.getRuntimeForSceneId(sceneId);
+      ss.findRuntimeForSceneId(sceneId);
   if (!sceneRuntime)
     return;
   // Runs on the calling thread until the threading policy is applied below,
@@ -1638,8 +1638,8 @@ void PhMainWindow::onAssetRenamed(const QString &oldPath,
   auto &engine = PhEditor::engine();
   auto &as = engine.getSubsystem<PhAssetServer>();
   auto &rs = engine.getSubsystem<PhResourceServer>();
-  if (const PhAsset *asset = as.getByPath(newPath.toStdString()))
-    if (auto res = rs.getById(asset->id))
+  if (const PhAsset *asset = as.findByPath(newPath.toStdString()))
+    if (auto res = rs.findById(asset->id))
       res->setName(asset->originalName);
 
   auto it = _sceneEntries.find(oldPath);
@@ -2720,7 +2720,7 @@ void PhMainWindow::openSourceLocation(const QString &file, int line) {
   // error lands in the same editor the script is written in.
   auto &as = PhEditor::engine().getSubsystem<PhAssetServer>();
   for (const std::string &path : as.assetPaths()) {
-    const PhAsset *asset = as.getByPath(path);
+    const PhAsset *asset = as.findByPath(path);
     if (!asset || asset->source.empty())
       continue;
     const std::string &surface = PhAssetTypes::describe(*asset).editorSurface;
@@ -2815,7 +2815,7 @@ void PhMainWindow::pollScriptReloads() {
     return;
 
   for (const auto &[assetPath, entry] : _sceneEntries) {
-    auto runtime = ss.getRuntimeForSceneId(entry.sceneId);
+    auto runtime = ss.findRuntimeForSceneId(entry.sceneId);
     if (!runtime)
       continue;
     runtime->runTaskSync([&scripting, &changed](PhScene &scene) {
@@ -2986,7 +2986,7 @@ void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
 
   std::map<QString, QString> commands;
   for (PhTypeInfo *type : settings.sectionTypes()) {
-    void *section = settings.getSection(type);
+    void *section = settings.findSection(type);
     if (!section)
       continue;
     for (size_t i = 0; i < type->propertyCount(); ++i) {
@@ -3275,7 +3275,7 @@ void PhMainWindow::controlScenePlayback(const QString &sceneId,
                                         const QString &action) {
   auto &ss = PhEditor::engine().getSubsystem<PhSceneServer>();
   const std::string id = sceneId.toStdString();
-  const auto state = ss.getSceneStateForId(id);
+  const auto state = ss.findSceneStateForId(id);
   if (!state)
     return;
   if (action == "play") {
@@ -3312,7 +3312,7 @@ void PhMainWindow::refreshProjectScenes() {
   QVariantList types;
   for (const QString &name : typeNames) {
     const PhAssetTypeDesc &desc = PhAssetTypes::describe(name.toStdString());
-    const PhTypeInfo *type = PhTypeRegistry::getTypeByName(name.toStdString());
+    const PhTypeInfo *type = PhTypeRegistry::findType(name.toStdString());
     const PhVariant description =
         type ? type->getMetadata(PhMeta::Description) : PhVariant();
     types.push_back(QVariantMap{
@@ -3333,7 +3333,7 @@ void PhMainWindow::refreshProjectScenes() {
     const QDir rootDir(root);
     for (const std::string &path : as.assetPaths()) {
       const QString assetPath = QString::fromStdString(path);
-      const PhAsset *asset = as.getByPath(path);
+      const PhAsset *asset = as.findByPath(path);
       if (!asset || !assetPath.startsWith(root + u'/'))
         continue;
       const PhAssetTypeDesc &desc = PhAssetTypes::describe(*asset);

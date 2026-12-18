@@ -89,7 +89,7 @@ protected:
   std::string addDevice(const std::string &typeName, const std::string &name) {
     const fs::path path = _root / "assets" / (name + ".asset");
     EXPECT_TRUE(_assets->createAsset(typeName, PhFilePath::toUtf8(path)));
-    const PhAsset *asset = _assets->getByPath(PhFilePath::toUtf8(path));
+    const PhAsset *asset = _assets->findByPath(PhFilePath::toUtf8(path));
     return asset ? asset->id : std::string();
   }
 

@@ -270,9 +270,9 @@ TEST(PhLlamaModelNode, NamesItsModelAsAnAsset) {
   EXPECT_EQ(node.modelAssetChoices().rfind("\tDefault", 0), 0u);
 
   auto *type = PhTypeRegistry::getType<PhLlamaModelNode>();
-  EXPECT_TRUE(type->getProperty("modelAsset"));
-  EXPECT_TRUE(type->getProperty("temperature"));
-  EXPECT_FALSE(type->getProperty("model"));
+  EXPECT_TRUE(type->findProperty("modelAsset"));
+  EXPECT_TRUE(type->findProperty("temperature"));
+  EXPECT_FALSE(type->findProperty("model"));
 
   PhLlamaEmbeddingNode embedding;
   EXPECT_TRUE(embedding.embedder(error)) << error;

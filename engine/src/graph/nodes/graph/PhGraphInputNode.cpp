@@ -11,7 +11,7 @@
 
 struct PhGraphInputNode::Impl {
   std::string description;
-  std::vector<std::string> inputs;
+  std::vector<std::string> parameters;
   double timeout = 600.0;
   double stopTimeout = 2.0;
   PhGraphWhenRunning whenRunning = PhGraphWhenRunning::Ignore;
@@ -39,20 +39,21 @@ void PhGraphInputNode::setDescription(const std::string &description) {
   notifyPropertyChanged("description");
 }
 
-const std::vector<std::string> &PhGraphInputNode::inputs() const {
-  return _impl->inputs;
+const std::vector<std::string> &PhGraphInputNode::parameters() const {
+  return _impl->parameters;
 }
-void PhGraphInputNode::setInputs(const std::vector<std::string> &inputs) {
-  if (_impl->inputs == inputs)
+void PhGraphInputNode::setParameters(
+    const std::vector<std::string> &parameters) {
+  if (_impl->parameters == parameters)
     return;
-  _impl->inputs = inputs;
+  _impl->parameters = parameters;
   phSyncParameterPorts(*this, PhGraphPortDirection::Output,
-                       phGraphParameters(inputs),
+                       phGraphParameters(parameters),
                        {"started", "stopping", "input"});
   giveDefaults();
   if (auto *group = parent())
     group->contentsDeclared();
-  notifyPropertyChanged("inputs");
+  notifyPropertyChanged("parameters");
 }
 
 double PhGraphInputNode::timeout() const { return _impl->timeout; }
@@ -115,7 +116,7 @@ void PhGraphInputNode::give(const PhVariant &input) {
   using Values = std::map<std::string, PhVariant>;
   const auto given = input.getAs<Values>();
   auto all = std::make_shared<Values>(given ? *given : Values{});
-  for (const auto &parameter : phGraphParameters(_impl->inputs)) {
+  for (const auto &parameter : phGraphParameters(_impl->parameters)) {
     auto *port = findOutput(parameter.name);
     if (!port || port->isExec() || parameter.name == "input")
       continue;
@@ -153,8 +154,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "What the graph does, for whoever uses it: a person, an AI.")
-      .property("inputs", &PhGraphInputNode::inputs,
-                &PhGraphInputNode::setInputs)
+      .property("parameters", &PhGraphInputNode::parameters,
+                &PhGraphInputNode::setParameters)
       .meta(PhMeta::Description,
             "One per line: \"name\", \"name: what it is\" or \"name (type) = "
             "default: what it is\", a type being text, number, bool, list, "

@@ -41,7 +41,7 @@ fs::file_time_type timeOf(const std::string &file) {
 std::shared_ptr<PhGraphResource> openModel(const std::string &assetId) {
   auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
   auto model = resources ? std::dynamic_pointer_cast<PhGraphResource>(
-                               resources->getById(assetId))
+                               resources->findById(assetId))
                          : nullptr;
   return model && model->isLoaded() ? model : nullptr;
 }
@@ -55,9 +55,9 @@ Entry readGraph(const std::string &graph) {
   Entry entry;
   PhGraphDefinition definition;
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
-  const PhAsset *asset = assets ? assets->getById(graph) : nullptr;
+  const PhAsset *asset = assets ? assets->findById(graph) : nullptr;
   if (assets && !asset)
-    asset = assets->getByPath(graph);
+    asset = assets->findByPath(graph);
   if (!asset || asset->typeName != "GraphResource") {
     definition.name = graph;
     definition.error = "there is no graph \"" + graph + "\"";
@@ -229,7 +229,7 @@ std::string PhGraphLibrary::choices() {
   if (!assets)
     return choices;
   for (const auto &path : assets->assetPathsOfType("GraphResource"))
-    if (const PhAsset *asset = assets->getByPath(path))
+    if (const PhAsset *asset = assets->findByPath(path))
       choices += "\n" + asset->id + "\t" + fs::path(path).stem().string();
   return choices;
 }

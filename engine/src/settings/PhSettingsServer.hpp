@@ -84,7 +84,7 @@ public:
   }
   static void *sectionRaw(PhTypeInfo *type);
 
-  void *getSection(PhTypeInfo *type) const;
+  void *findSection(PhTypeInfo *type) const;
   std::vector<PhTypeInfo *> sectionTypes() const;
 
   // Every section described, without any of their values: what there is to

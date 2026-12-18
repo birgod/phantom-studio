@@ -5,8 +5,8 @@
 #include "reflection/PhReflection.hpp"
 
 struct PhImageResizeNode::Impl {
-  int width = 256;
-  int height = 256;
+  int imageWidth = 256;
+  int imageHeight = 256;
   PhImageOps::ResizeFilter filter = PhImageOps::ResizeFilter::Bilinear;
 };
 
@@ -19,20 +19,20 @@ PhImageResizeNode::PhImageResizeNode() : _impl(std::make_unique<Impl>()) {
 
 PhImageResizeNode::~PhImageResizeNode() = default;
 
-int PhImageResizeNode::width() const { return _impl->width; }
-void PhImageResizeNode::setWidth(int width) {
-  if (_impl->width == width)
+int PhImageResizeNode::imageWidth() const { return _impl->imageWidth; }
+void PhImageResizeNode::setImageWidth(int imageWidth) {
+  if (_impl->imageWidth == imageWidth)
     return;
-  _impl->width = width;
-  notifyPropertyChanged("width");
+  _impl->imageWidth = imageWidth;
+  notifyPropertyChanged("imageWidth");
 }
 
-int PhImageResizeNode::height() const { return _impl->height; }
-void PhImageResizeNode::setHeight(int height) {
-  if (_impl->height == height)
+int PhImageResizeNode::imageHeight() const { return _impl->imageHeight; }
+void PhImageResizeNode::setImageHeight(int imageHeight) {
+  if (_impl->imageHeight == imageHeight)
     return;
-  _impl->height = height;
-  notifyPropertyChanged("height");
+  _impl->imageHeight = imageHeight;
+  notifyPropertyChanged("imageHeight");
 }
 
 PhImageOps::ResizeFilter PhImageResizeNode::filter() const {
@@ -51,7 +51,8 @@ void PhImageResizeNode::process() {
   std::shared_ptr<PhImage> src =
       ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
   std::shared_ptr<PhImage> out =
-      src ? PhImageOps::resize(*src, _impl->width, _impl->height, _impl->filter)
+      src ? PhImageOps::resize(*src, _impl->imageWidth, _impl->imageHeight,
+                               _impl->filter)
           : nullptr;
   if (!outs.empty())
     outs[0]->setValue(out ? PhVariant(out) : PhVariant());
@@ -68,11 +69,13 @@ PH_REGISTRATION {
       .value("Bilinear", PhImageOps::ResizeFilter::Bilinear)
       .end_enum()
       .property(
-          "width", [](const PhImageResizeNode &n) { return n.width(); },
-          [](PhImageResizeNode &n, int v) { n.setWidth(v); })
+          "imageWidth",
+          [](const PhImageResizeNode &n) { return n.imageWidth(); },
+          [](PhImageResizeNode &n, int v) { n.setImageWidth(v); })
       .property(
-          "height", [](const PhImageResizeNode &n) { return n.height(); },
-          [](PhImageResizeNode &n, int v) { n.setHeight(v); })
+          "imageHeight",
+          [](const PhImageResizeNode &n) { return n.imageHeight(); },
+          [](PhImageResizeNode &n, int v) { n.setImageHeight(v); })
       .property(
           "filter",
           [](const PhImageResizeNode &n) {

@@ -19,7 +19,7 @@ namespace {
 void postToScene(const PhRef<PhObject> &scene,
                  std::function<void(PhGraphScene &)> work) {
   if (auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>())
-    if (auto runtime = scenes->getRuntimeForSceneId(scene.id()))
+    if (auto runtime = scenes->findRuntimeForSceneId(scene.id()))
       runtime->postTask([work = std::move(work)](PhScene &it) {
         work(static_cast<PhGraphScene &>(it));
       });

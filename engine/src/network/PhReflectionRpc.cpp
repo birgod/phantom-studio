@@ -61,7 +61,7 @@ std::string requireString(const Json &params, const char *key) {
 
 // Look up a method by name on a type or any of its base classes.
 PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name) {
-  if (auto *method = type->getMethod(name)) {
+  if (auto *method = type->findMethod(name)) {
     return method;
   }
   for (auto *base : PhTypeRegistry::getBaseTypes(type)) {
@@ -76,7 +76,7 @@ PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name) {
 // argument list, so a caller reaches the overload its arguments fit.
 PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name,
                          std::span<const PhVariant> args) {
-  if (auto *method = type->getMethod(name, args)) {
+  if (auto *method = type->findMethod(name, args)) {
     return method;
   }
   for (auto *base : PhTypeRegistry::getBaseTypes(type)) {
@@ -93,7 +93,7 @@ PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name,
 PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name,
                          std::span<const PhVariant> args, void *obj,
                          void **adjusted) {
-  if (auto *method = type->getMethod(name, args)) {
+  if (auto *method = type->findMethod(name, args)) {
     *adjusted = obj;
     return method;
   }
@@ -182,8 +182,9 @@ struct Service {
 Service findService(const std::string &name) {
   const PhVariant subsystem = PhEngine::instance().getSubsystem(name);
   if (subsystem.isValid())
-    return {subsystem.rawPtr(), PhTypeRegistry::getType(&subsystem.typeInfo())};
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+    return {subsystem.rawPtr(),
+            PhTypeRegistry::findType(&subsystem.typeInfo())};
+  PhTypeInfo *type = PhTypeRegistry::findType(name);
   if (!type || !type->isSingleton())
     return {};
   const PhVariant instance = type->instance();
@@ -197,9 +198,9 @@ Target resolveTarget(const Json &params) {
     // A section is not a PhObject and is in no registry: naming it here is the
     // only way in, which is what keeps a credential out of a generic sweep.
     const std::string name = requireString(params, "settings");
-    PhTypeInfo *type = PhTypeRegistry::getTypeByName(name);
+    PhTypeInfo *type = PhTypeRegistry::findType(name);
     auto *server = PhEngine::instance().findSubsystem<PhSettingsServer>();
-    void *section = server && type ? server->getSection(type) : nullptr;
+    void *section = server && type ? server->findSection(type) : nullptr;
     if (!section)
       throw Error{PhJsonRpcPeer::kInvalidParams,
                   "no settings section named " + name +
@@ -247,11 +248,11 @@ Target resolveTarget(const Json &params) {
   return {dynamic_cast<void *>(object), type, object};
 }
 
-PhPropertyInfo *findProperty(const Target &target, const std::string &name,
-                             void *&owner) {
+PhPropertyInfo *resolveProperty(const Target &target, const std::string &name,
+                                void *&owner) {
   owner = target.instance;
   PhPropertyInfo *property =
-      target.type->findProperty(name, target.instance, &owner);
+      target.type->resolveProperty(name, target.instance, &owner);
   if (!property)
     throw Error{PhJsonRpcPeer::kInvalidParams, "no property: " + name, {}};
   return property;
@@ -261,7 +262,7 @@ PhPropertyInfo *findProperty(const Target &target, const std::string &name,
 // container, and made of properties. These travel as JSON objects of their
 // fields, so there is nothing to write per type.
 bool isValueObjectType(PhTypeInfo *type) {
-  static PhTypeInfo *objectBase = PhTypeRegistry::getTypeByName("Object");
+  static PhTypeInfo *objectBase = PhTypeRegistry::findType("Object");
   return type && !type->isEnum() && !type->isContainer() &&
          type->propertyCount() > 0 &&
          !(objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase));
@@ -275,8 +276,8 @@ PhVariant referenceField(const PhVariant &value, PhPropertyInfo &property) {
   if (value.isString()) {
     id = value.toString();
   } else if (void *ptr = heldPointer(value)) {
-    PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
-    static PhTypeInfo *objectBase = PhTypeRegistry::getTypeByName("Object");
+    PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
+    static PhTypeInfo *objectBase = PhTypeRegistry::findType("Object");
     if (type && objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase))
       id = static_cast<PhObject *>(ptr)->id();
   }
@@ -284,9 +285,8 @@ PhVariant referenceField(const PhVariant &value, PhPropertyInfo &property) {
   std::string error;
   PhVariant resolved = PhAssetServer::resolveReference(
       id, property.type(),
-      targetName.isString()
-          ? PhTypeRegistry::getTypeByName(targetName.toString())
-          : nullptr,
+      targetName.isString() ? PhTypeRegistry::findType(targetName.toString())
+                            : nullptr,
       &error);
   if (!resolved.isValid())
     throw Error{
@@ -307,7 +307,7 @@ applyValueObjectFields(PhTypeInfo *type, PhVariant base,
         PhJsonRpcPeer::kInvalidParams, "cannot construct " + type->name(), {}};
   for (const auto &[name, value] : fields) {
     void *owner = ptr;
-    PhPropertyInfo *prop = type->findProperty(name, ptr, &owner);
+    PhPropertyInfo *prop = type->resolveProperty(name, ptr, &owner);
     if (!prop || prop->isReadOnly())
       throw Error{PhJsonRpcPeer::kInvalidParams,
                   type->name() + " has no writable field: " + name,
@@ -343,8 +343,8 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
     // Where an object is expected, a string is the id of one. The same value
     // works as { "$ref": id }; both say "the object that answers to this".
     if (v.isString()) {
-      PhTypeInfo *type = PhTypeRegistry::getType(target);
-      PhTypeInfo *objectBase = PhTypeRegistry::getTypeByName("Object");
+      PhTypeInfo *type = PhTypeRegistry::findType(target);
+      PhTypeInfo *objectBase = PhTypeRegistry::findType("Object");
       if (type && objectBase &&
           (type == objectBase ||
            PhTypeRegistry::isDerivedFrom(type, objectBase)))
@@ -369,7 +369,7 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
         }
     }
     if (auto fields = v.getAs<std::map<std::string, PhVariant>>()) {
-      PhTypeInfo *type = PhTypeRegistry::getType(target);
+      PhTypeInfo *type = PhTypeRegistry::findType(target);
       if (isValueObjectType(type))
         return applyValueObjectFields(type, PhVariant(), *fields);
       // A JSON object into a map: the same refilling a list gets below, keyed.
@@ -389,7 +389,7 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
     // own element type. Filling one here is what keeps a list argument from
     // quietly arriving empty.
     if (auto elements = v.getAs<std::vector<PhVariant>>()) {
-      PhTypeInfo *type = PhTypeRegistry::getType(target);
+      PhTypeInfo *type = PhTypeRegistry::findType(target);
       PhContainerInfo *info = type ? type->containerInfo() : nullptr;
       if (info && info->type() != PhContainerType::Associative) {
         PhVariant container = info->create();
@@ -405,7 +405,7 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
       !v.isValid()) {
     return v;
   }
-  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(target))
+  if (auto *enumInfo = PhTypeRegistry::findEnumInfo(target))
     return coerceEnum(v, enumInfo);
   if (*target == typeid(bool)) {
     return PhVariant(v.toBool());
@@ -585,7 +585,7 @@ Json invokeOrThrow(const PhMethodInfo &info, void *self, const Json &params) {
   // An enum comes back as its number; given by name, as a property's is.
   const std::type_info *returned = info.returnTypeId();
   if (const PhEnumInfo *enumInfo =
-          returned ? PhTypeRegistry::getEnumInfo(returned) : nullptr;
+          returned ? PhTypeRegistry::findEnumInfo(returned) : nullptr;
       enumInfo && result.value.isInteger())
     return enumInfo->toString(result.value.toInteger());
   return PhReflectionRpc::toJson(result.value);
@@ -606,7 +606,7 @@ Json callOnTarget(const Json &params) {
 
 Json callOnType(const Json &params) {
   const std::string typeName = requireString(params, "type");
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *type = PhTypeRegistry::findType(typeName);
   if (!type) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "unknown type: " + typeName, {}};
   }
@@ -658,7 +658,7 @@ const PhEnumInfo *enumInfoFromMetadata(const PhVariant &value) {
   const std::string enumName = value.toString();
   if (enumName.empty())
     return nullptr;
-  return PhTypeRegistry::getEnumInfoByName(enumName);
+  return PhTypeRegistry::findEnumInfo(enumName);
 }
 
 const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo &property) {
@@ -670,7 +670,7 @@ const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo &property) {
 }
 
 const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter) {
-  if (auto *enumInfo = PhTypeRegistry::getEnumInfo(parameter.typeId()))
+  if (auto *enumInfo = PhTypeRegistry::findEnumInfo(parameter.typeId()))
     return enumInfo;
   return enumInfoFromMetadata(parameter.getMetadata(PhMeta::Enum));
 }
@@ -794,7 +794,7 @@ Json baseTypesJson(const PhTypeInfo &type) {
 Json describeProperty(const Target &target, const std::string &name) {
   void *adjusted = target.instance;
   PhPropertyInfo *property =
-      target.type->findProperty(name, target.instance, &adjusted);
+      target.type->resolveProperty(name, target.instance, &adjusted);
   if (!property)
     return Json::object({{"name", name}});
 
@@ -842,7 +842,7 @@ Json describeMethod(PhTypeInfo *type, const std::string &name) {
 PhModuleInfo *requireModule(const Json &params) {
   const std::string name =
       params.has("module") ? requireString(params, "module") : std::string();
-  PhModuleInfo *module = PhTypeRegistry::getModule(name);
+  PhModuleInfo *module = PhTypeRegistry::findModule(name);
   if (!module) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "unknown module: " + name, {}};
   }
@@ -975,7 +975,7 @@ Json PhReflectionRpc::toJson(const PhVariant &value) {
       return result;
     }
 
-    PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
+    PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
     const std::string typeName = type ? type->name() : std::string();
     void *ptr = value.rawPtr();
     if (!ptr) {
@@ -984,7 +984,7 @@ Json PhReflectionRpc::toJson(const PhVariant &value) {
     // An empty reference, which a list can hold a row of.
     if (!ptr)
       return nullptr;
-    PhTypeInfo *objectBase = PhTypeRegistry::getTypeByName("Object");
+    PhTypeInfo *objectBase = PhTypeRegistry::findType("Object");
     if (type && objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase)) {
       return Json::object({{"$ref", reinterpret_cast<PhObject *>(ptr)->id()}});
     }
@@ -1110,12 +1110,12 @@ PhTypeInfo *calledType(const Json &params) {
     if (PhObject *object = PhObjectRegistry::resolve(id))
       return object->typeInfo();
     if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
-      if (const PhAsset *asset = assets->getById(id))
-        return PhTypeRegistry::getTypeByName(asset->typeName);
+      if (const PhAsset *asset = assets->findById(id))
+        return PhTypeRegistry::findType(asset->typeName);
     return nullptr;
   }
   if (params["type"].isString())
-    return PhTypeRegistry::getTypeByName(params["type"].asString());
+    return PhTypeRegistry::findType(params["type"].asString());
   return nullptr;
 }
 
@@ -1151,7 +1151,7 @@ Json PhReflectionRpc::getProperty(const Json &params) {
   const Target target = resolveTarget(params);
   void *owner = nullptr;
   PhPropertyInfo *property =
-      findProperty(target, requireString(params, "property"), owner);
+      resolveProperty(target, requireString(params, "property"), owner);
   return toJson(*property, owner);
 }
 
@@ -1199,8 +1199,7 @@ PhVariant referenceFromJson(const Json &value, PhTypeInfo *holder,
 
 PhTypeInfo *typeNamedBy(const PhPropertyInfo &property, std::string_view meta) {
   const PhVariant name = property.getMetadata(meta);
-  return name.isString() ? PhTypeRegistry::getTypeByName(name.toString())
-                         : nullptr;
+  return name.isString() ? PhTypeRegistry::findType(name.toString()) : nullptr;
 }
 
 } // namespace
@@ -1218,7 +1217,7 @@ PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
     PhVariant current = property.getValue(owner);
     void *container = heldPointer(current);
     PhTypeInfo *containerType =
-        container ? PhTypeRegistry::getType(&current.typeInfo()) : nullptr;
+        container ? PhTypeRegistry::findType(&current.typeInfo()) : nullptr;
     PhContainerInfo *info =
         containerType ? containerType->containerInfo() : nullptr;
     if (!info || info->type() == PhContainerType::Associative)
@@ -1255,7 +1254,7 @@ Json PhReflectionRpc::setProperty(const Json &params) {
   const Target target = resolveTarget(params);
   const std::string name = requireString(params, "property");
   void *owner = nullptr;
-  PhPropertyInfo *property = findProperty(target, name, owner);
+  PhPropertyInfo *property = resolveProperty(target, name, owner);
   // Refused as well as hidden: whoever can set a token can point the engine
   // at a host of their choosing.
   if (property->metaBool(PhMeta::Secret))
@@ -1306,7 +1305,7 @@ Json PhReflectionRpc::getProperties(const Json &params) {
 
   for (const auto &name : propertyNames) {
     void *owner = nullptr;
-    PhPropertyInfo *property = findProperty(target, name, owner);
+    PhPropertyInfo *property = resolveProperty(target, name, owner);
     result[name] = toJson(*property, owner);
   }
   return result;
@@ -1356,7 +1355,7 @@ Json PhReflectionRpc::describeObject(const Json &params) {
 
 Json PhReflectionRpc::describe(const Json &params) {
   const std::string typeName = requireString(params, "type");
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *type = PhTypeRegistry::findType(typeName);
   if (!type) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "unknown type: " + typeName, {}};
   }
@@ -1438,7 +1437,7 @@ PhTypeInfo *baseTypeFromListParams(const Json &params) {
     return nullptr;
 
   const std::string baseName = requireString(params, "base");
-  PhTypeInfo *baseType = PhTypeRegistry::getTypeByName(baseName);
+  PhTypeInfo *baseType = PhTypeRegistry::findType(baseName);
   if (!baseType) {
     throw Error{
         PhJsonRpcPeer::kInvalidParams, "unknown base type: " + baseName, {}};
@@ -1492,7 +1491,7 @@ Json PhReflectionRpc::describeEnum(const Json &params) {
   const std::string enumName = params.has("enum")
                                    ? requireString(params, "enum")
                                    : requireString(params, "name");
-  PhEnumInfo *enumInfo = PhTypeRegistry::getEnumInfoByName(enumName);
+  PhEnumInfo *enumInfo = PhTypeRegistry::findEnumInfo(enumName);
   if (!enumInfo) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "unknown enum: " + enumName, {}};
   }
@@ -1538,7 +1537,7 @@ Json PhReflectionRpc::describeModule(const Json &params) {
 Json PhReflectionRpc::getConstant(const Json &params) {
   PhModuleInfo *module = requireModule(params);
   const std::string name = requireString(params, "name");
-  const PhConstantInfo *constant = module->getConstant(name);
+  const PhConstantInfo *constant = module->findConstant(name);
   if (!constant) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "unknown constant: " + name, {}};
   }
@@ -1550,7 +1549,7 @@ Json PhReflectionRpc::callFunction(const Json &params) {
   const std::string name = params.has("function")
                                ? requireString(params, "function")
                                : requireString(params, "name");
-  PhMethodInfo *function = module->getFunction(name);
+  PhMethodInfo *function = module->findFunction(name);
   if (!function || function->metaBool(PhMeta::Internal)) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "unknown function: " + name, {}};
   }
@@ -1665,7 +1664,7 @@ Json PhReflectionRpc::watchSignal(const Json &params) {
                 {}};
   void *owner = nullptr;
   const PhSignalInfo *signal =
-      target.type->findSignal(name, target.instance, &owner);
+      target.type->resolveSignal(name, target.instance, &owner);
   if (!signal) {
     std::string names;
     const Json signals = allSignalsJson(target.type);

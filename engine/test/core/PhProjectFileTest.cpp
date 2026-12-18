@@ -183,7 +183,7 @@ TEST_F(PhProjectFileTest, UnsavedChangesAreRefusedSavedOrDropped) {
   ASSERT_TRUE(assets.createAsset("Scene3d", path));
   const auto edit = [&] {
     const std::string sceneId = scenes.openSceneAsset(path);
-    scenes.getRuntimeForSceneId(sceneId)->runTaskSync(
+    scenes.findRuntimeForSceneId(sceneId)->runTaskSync(
         [](PhScene &scene) { scene.setFrameRate(PhFrameRate::Fps_30); });
   };
 
@@ -200,7 +200,7 @@ TEST_F(PhProjectFileTest, UnsavedChangesAreRefusedSavedOrDropped) {
   EXPECT_FALSE(engine.hasUnsavedChanges());
   const std::string sceneId = scenes.openSceneAsset(path);
   PhFrameRate saved = PhFrameRate::Fps_60;
-  scenes.getRuntimeForSceneId(sceneId)->runTaskSync(
+  scenes.findRuntimeForSceneId(sceneId)->runTaskSync(
       [&](PhScene &scene) { saved = scene.frameRate(); });
   EXPECT_EQ(saved, PhFrameRate::Fps_30) << "Save wrote the edit";
 }
@@ -268,9 +268,10 @@ TEST_F(PhProjectFileTest, EveryTemplateMakesAProjectThatOpens) {
     for (const auto &entry : fs::recursive_directory_iterator(folder)) {
       if (entry.path().extension() != ".asset")
         continue;
-      const PhAsset *asset = assets.getByPath(PhFilePath::toUtf8(entry.path()));
+      const PhAsset *asset =
+          assets.findByPath(PhFilePath::toUtf8(entry.path()));
       const PhTypeInfo *type =
-          asset ? PhTypeRegistry::getTypeByName(asset->typeName) : nullptr;
+          asset ? PhTypeRegistry::findType(asset->typeName) : nullptr;
       if (!type || !type->isDerivedFrom(PhTypeRegistry::getType<PhScene>()))
         continue;
       EXPECT_FALSE(engine.getSubsystem<PhSceneServer>()
@@ -318,7 +319,7 @@ TEST_F(PhProjectFileTest, AClosedProjectsResourcesDoNotComeBack) {
   ASSERT_NE(engine.openProject(first.string()), nullptr);
   const std::string box = PhFilePath::toUtf8(first / "assets" / "Box.asset");
   ASSERT_TRUE(assets.createAsset("BoxMesh3dResource", box));
-  const std::string id = assets.getByPath(box)->id;
+  const std::string id = assets.findByPath(box)->id;
   const auto resolved = [&] {
     // The resolver hands the resource back as the PhResource it caches. A
     // mesh loads on a worker, and one still loading is not compared with its

@@ -114,7 +114,7 @@ protected:
     // A skip only when the plugin was never built; one that loaded without
     // registering its language is a broken build.
     const bool pluginLoaded =
-        PhTypeRegistry::getTypeByName("RustEditorSettings") != nullptr;
+        PhTypeRegistry::findType("RustEditorSettings") != nullptr;
     if (!scripting || !scripting->hasLanguage("rust")) {
       ASSERT_FALSE(pluginLoaded) << "the Rust plugin loaded without a language";
       GTEST_SKIP() << "Rust scripting is not available in this build";
@@ -375,7 +375,7 @@ void waitForPackages(PhScriptPackageServer &packages) {
 
 void setRustPackages(std::vector<PhScriptPackage> packages) {
   PhEngine::instance().getSubsystem<PhSettingsServer>().setValue(
-      PhTypeRegistry::getTypeByName("RustPackageSettings"), "packages",
+      PhTypeRegistry::findType("RustPackageSettings"), "packages",
       PhVariant(
           std::make_shared<std::vector<PhScriptPackage>>(std::move(packages))));
 }
@@ -486,7 +486,7 @@ std::string readAll(const fs::path &path) {
 TEST_F(PhantomRustTest, ACrateComesFromARegistryThatTakesAToken) {
   auto &packages = PhEngine::instance().getSubsystem<PhScriptPackageServer>();
   auto &settings = PhEngine::instance().getSubsystem<PhSettingsServer>();
-  PhTypeInfo *section = PhTypeRegistry::getTypeByName("RustPackageSettings");
+  PhTypeInfo *section = PhTypeRegistry::findType("RustPackageSettings");
   const fs::path script =
       projectRoot / "assets" / "scripts" / "uses_company.rs";
   const char *home = std::getenv("CARGO_HOME");

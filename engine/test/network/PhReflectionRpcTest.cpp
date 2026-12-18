@@ -742,8 +742,7 @@ TEST(PhReflectionRpcReferences, AListOfReferencesHoldsTheObjects) {
 // An id given where a node is declared names a node: a scene's id handed to a
 // command as its parent node crashed the command when it ran.
 TEST(PhReflectionRpcReferences, AnIdOfTheWrongTypeIsRefused) {
-  PhTypeInfo *command =
-      PhTypeRegistry::getTypeByName("InstantiateAsset3dCommand");
+  PhTypeInfo *command = PhTypeRegistry::findType("InstantiateAsset3dCommand");
   ASSERT_NE(command, nullptr);
   auto node = std::make_shared<PhNode3d>();
   auto mesh = std::make_shared<PhMesh3dResource>();

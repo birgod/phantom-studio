@@ -31,7 +31,7 @@ void walk(PhTypeInfo *type, const std::function<bool(PhTypeInfo *)> &visit) {
 
 void walk(const std::string &typeName,
           const std::function<bool(PhTypeInfo *)> &visit) {
-  walk(PhTypeRegistry::getTypeByName(typeName), visit);
+  walk(PhTypeRegistry::findType(typeName), visit);
 }
 
 PhVariant findMetadata(PhTypeInfo *type, std::string_view key) {
@@ -46,7 +46,7 @@ PhVariant findMetadata(PhTypeInfo *type, std::string_view key) {
 }
 
 PhVariant findMetadata(const std::string &typeName, std::string_view key) {
-  return findMetadata(PhTypeRegistry::getTypeByName(typeName), key);
+  return findMetadata(PhTypeRegistry::findType(typeName), key);
 }
 
 std::string metadataString(PhTypeInfo *type, std::string_view key,
@@ -57,7 +57,7 @@ std::string metadataString(PhTypeInfo *type, std::string_view key,
 
 std::string metadataString(const std::string &typeName, std::string_view key,
                            std::string fallback) {
-  return metadataString(PhTypeRegistry::getTypeByName(typeName), key,
+  return metadataString(PhTypeRegistry::findType(typeName), key,
                         std::move(fallback));
 }
 
@@ -68,7 +68,7 @@ bool metadataBool(PhTypeInfo *type, std::string_view key, bool fallback) {
 
 bool metadataBool(const std::string &typeName, std::string_view key,
                   bool fallback) {
-  return metadataBool(PhTypeRegistry::getTypeByName(typeName), key, fallback);
+  return metadataBool(PhTypeRegistry::findType(typeName), key, fallback);
 }
 
 void *upcast(PhTypeInfo *type, PhTypeInfo *target, void *ptr) {
@@ -87,8 +87,8 @@ void *upcast(PhTypeInfo *type, PhTypeInfo *target, void *ptr) {
 }
 
 bool derivesFrom(const std::string &typeName, std::string_view baseName) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseName);
+  PhTypeInfo *type = PhTypeRegistry::findType(typeName);
+  PhTypeInfo *base = PhTypeRegistry::findType(baseName);
   if (!type || !base)
     return false;
   return type == base || PhTypeRegistry::isDerivedFrom(type, base);

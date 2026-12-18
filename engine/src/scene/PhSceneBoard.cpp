@@ -164,7 +164,7 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
         readTexture(ref.resourceId);
         if (!resources)
           continue;
-        if (auto resource = resources->getById(ref.resourceId))
+        if (auto resource = resources->findById(ref.resourceId))
           for (const auto &inner : referencedResources(*resource))
             readTexture(inner);
       }

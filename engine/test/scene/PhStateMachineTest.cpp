@@ -188,7 +188,7 @@ Arm makeArm(PhGraphScene &scene, double grasping = 0.05) {
   arm.machine = add<PhStateMachineNode>(scene);
   auto *machine = arm.machine;
   const Faces faces = facesOf(machine);
-  faces.input->setInputs({"stop (pulse)"});
+  faces.input->setParameters({"stop (pulse)"});
   arm.waiting = makeState(machine, "Waiting", 0.05);
   arm.search = makeState(machine, "Search", 0.05);
   arm.grasp = makeState(machine, "Grasp", grasping, 0.1);
@@ -214,8 +214,8 @@ TEST_F(PhStateMachineTest, AStateRunsWhatIsInIt) {
   EXPECT_NE(state->findOutput("done"), nullptr);
   EXPECT_EQ(state->findInput("speed"), nullptr);
   // What it is in it declares are its pins.
-  faces.input->setInputs({"speed (number) = 2"});
-  faces.output->setOutputs({"motor (number)"});
+  faces.input->setParameters({"speed (number) = 2"});
+  faces.output->setResults({"motor (number)"});
   ASSERT_NE(state->findInput("speed"), nullptr);
   ASSERT_NE(state->findOutput("motor"), nullptr);
 
@@ -289,8 +289,8 @@ TEST_F(PhStateMachineTest, ItsPinsAreWhatItDeclaresAndAreReadBack) {
   auto *state = startedIn(scene);
   state->setName("Work");
   const Faces faces = facesOf(state);
-  faces.input->setInputs({"speed (number) = 2", "go (pulse)"});
-  faces.output->setOutputs({"went (pulse)"});
+  faces.input->setParameters({"speed (number) = 2", "go (pulse)"});
+  faces.output->setResults({"went (pulse)"});
   auto *once = addIn<PhOnceNode>(state);
   wireIn(state, faces.input, "go", once, "in");
   wireIn(state, once, "out", faces.output, "went");
@@ -298,10 +298,10 @@ TEST_F(PhStateMachineTest, ItsPinsAreWhatItDeclaresAndAreReadBack) {
   wire(scene, speed, "out", state, "speed");
 
   // No longer declared, a wired pin stays for its wire and says so.
-  faces.input->setInputs({"go (pulse)"});
+  faces.input->setParameters({"go (pulse)"});
   ASSERT_NE(state->findInput("speed"), nullptr);
   EXPECT_TRUE(state->status().severity == PhSeverity::Warning);
-  faces.input->setInputs({"speed (number) = 2", "go (pulse)"});
+  faces.input->setParameters({"speed (number) = 2", "go (pulse)"});
   EXPECT_TRUE(state->status().severity == PhSeverity::Ok)
       << state->status().message;
 
@@ -318,7 +318,7 @@ TEST_F(PhStateMachineTest, ItsPinsAreWhatItDeclaresAndAreReadBack) {
   ASSERT_NE(back->findInput("speed"), nullptr);
   ASSERT_NE(back->findInput("go"), nullptr);
   ASSERT_NE(back->findOutput("went"), nullptr);
-  EXPECT_EQ(facesOf(back).input->inputs().size(), 2u);
+  EXPECT_EQ(facesOf(back).input->parameters().size(), 2u);
   bool wired = false;
   for (const auto *connection : read.graph().connections())
     wired |= connection->toPort() == back->findInput("speed");
@@ -447,7 +447,7 @@ TEST_F(PhStateMachineTest, AStopIsNotLostToAStateThatFinishesJustThen) {
 TEST_F(PhStateMachineTest, OfWaysTakenWhileItWaitsTheLastCounts) {
   PhGraphScene scene;
   const Arm arm = makeArm(scene, 10.0);
-  facesOf(arm.machine).input->setInputs({"stop (pulse)", "home (pulse)"});
+  facesOf(arm.machine).input->setParameters({"stop (pulse)", "home (pulse)"});
   wireIn(arm.machine, facesOf(arm.machine).input, "home", arm.carry, "start");
   play(scene);
   pulse(arm.machine, "start");
@@ -475,7 +475,7 @@ TEST_F(PhStateMachineTest, AStateMayLeadToItself) {
   PhGraphScene scene;
   auto *machine = add<PhStateMachineNode>(scene);
   const Faces faces = facesOf(machine);
-  faces.input->setInputs({"again (pulse)"});
+  faces.input->setParameters({"again (pulse)"});
   auto *look = makeState(machine, "Look", 0.05);
   auto *hold = makeState(machine, "Hold", 10.0, 0.05);
   wireIn(machine, faces.input, "started", look, "start");
@@ -610,7 +610,7 @@ TEST_F(PhStateMachineTest, AStateOrAMachineBecomesAGraphOfItsOwn) {
   state->setName("Work");
   {
     const Faces faces = facesOf(state);
-    faces.input->setInputs({"speed (number) = 2"});
+    faces.input->setParameters({"speed (number) = 2"});
     auto *work = addIn<PhDelayNode>(state);
     work->setDelaySeconds(0.1);
     wireIn(state, faces.input, "started", work, "in");
@@ -660,7 +660,7 @@ TEST_F(PhStateMachineTest, AnUnpackedGraphIsAGroupThatPlaysAsItDid) {
   PhGraphScene work;
   {
     auto *input = add<PhGraphInputNode>(work);
-    input->setInputs({"speed (number) = 2"});
+    input->setParameters({"speed (number) = 2"});
     auto *delay = add<PhDelayNode>(work);
     delay->setDelaySeconds(0.1);
     auto *output = add<PhGraphOutputNode>(work);

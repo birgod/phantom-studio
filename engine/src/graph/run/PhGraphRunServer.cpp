@@ -613,7 +613,7 @@ std::vector<PhVariant>
 PhGraphRunServer::getInstances(const std::string &graph) const {
   std::string assetId = graph;
   if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
-    if (const PhAsset *asset = assets->getByPath(graph))
+    if (const PhAsset *asset = assets->findByPath(graph))
       assetId = asset->id;
   std::vector<PhVariant> found;
   std::lock_guard lock(_impl->instancesMutex);

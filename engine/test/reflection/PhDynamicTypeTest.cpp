@@ -55,7 +55,7 @@ void addScriptProperty(PhTypeInfo *type, const std::string &name,
 class PhDynamicTypeTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    base = PhTypeRegistry::getTypeByName("DynamicTestBase");
+    base = PhTypeRegistry::findType("DynamicTestBase");
     ASSERT_NE(base, nullptr);
     type = PhTypeRegistry::registerDynamicType(typeName, base);
     ASSERT_NE(type, nullptr);
@@ -83,7 +83,7 @@ PH_REGISTRATION {
 }
 
 TEST_F(PhDynamicTypeTest, RegistersUnderItsNameAndReportsItsBase) {
-  EXPECT_EQ(PhTypeRegistry::getTypeByName(typeName), type);
+  EXPECT_EQ(PhTypeRegistry::findType(typeName), type);
   EXPECT_TRUE(PhTypeRegistry::isDynamicType(type));
   EXPECT_FALSE(PhTypeRegistry::isDynamicType(base));
   EXPECT_TRUE(PhTypeRegistry::isDerivedFrom(type, base));
@@ -100,7 +100,7 @@ TEST_F(PhDynamicTypeTest, NameMayNotShadowAnExistingType) {
   EXPECT_EQ(PhTypeRegistry::registerDynamicType("DynamicTestBase", base),
             nullptr);
   // Still the one registered by SetUp.
-  EXPECT_EQ(PhTypeRegistry::getTypeByName(typeName), type);
+  EXPECT_EQ(PhTypeRegistry::findType(typeName), type);
 }
 
 // The point of the whole exercise: an instance answers the generic PhObject
@@ -150,7 +150,7 @@ TEST_F(PhDynamicTypeTest, SerializesAndRestoresByName) {
 
   // Restoring goes the way a scene load does: resolve the written name back to
   // a type, then apply the node.
-  PhTypeInfo *resolved = PhTypeRegistry::getTypeByName(typeNode->asString());
+  PhTypeInfo *resolved = PhTypeRegistry::findType(typeNode->asString());
   ASSERT_EQ(resolved, type);
 
   DynamicTestHost loaded;
@@ -165,7 +165,7 @@ TEST_F(PhDynamicTypeTest, SerializesAndRestoresByName) {
 TEST_F(PhDynamicTypeTest, UnregisterRemovesItFromEveryIndex) {
   ASSERT_TRUE(PhTypeRegistry::unregisterDynamicType(typeName));
 
-  EXPECT_EQ(PhTypeRegistry::getTypeByName(typeName), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findType(typeName), nullptr);
   const auto derived = PhTypeRegistry::getAllDerivedTypes(base);
   EXPECT_EQ(std::find(derived.begin(), derived.end(), type), derived.end());
 

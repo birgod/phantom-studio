@@ -91,7 +91,7 @@ TEST(PhComponentRulesTest, ShapeProvidersNameTheirEditor) {
        std::vector<std::pair<std::string, std::string>>{
            {"WarpLayerComponent", "WarpEditLayerComponent"},
            {"VectorShapeLayerComponent", "VectorShapeEditLayerComponent"}}) {
-    auto *providerType = PhTypeRegistry::getTypeByName(provider);
+    auto *providerType = PhTypeRegistry::findType(provider);
     ASSERT_NE(providerType, nullptr) << provider;
     EXPECT_EQ(phEditComponentFor(providerType), editor);
 
@@ -105,7 +105,7 @@ TEST(PhComponentRulesTest, ShapeProvidersNameTheirEditor) {
 
   // A provider with no viewport editing declares none.
   EXPECT_TRUE(
-      phEditComponentFor(PhTypeRegistry::getTypeByName("SpriteLayerComponent"))
+      phEditComponentFor(PhTypeRegistry::findType("SpriteLayerComponent"))
           .empty());
   EXPECT_TRUE(phEditComponentFor(nullptr).empty());
 }
@@ -115,12 +115,12 @@ TEST(PhComponentRulesTest, ShapeProvidersNameTheirEditor) {
 TEST(PhComponentRulesTest, EditorOverlaysAreNotUserAddable) {
   for (const char *name :
        {"WarpEditLayerComponent", "VectorShapeEditLayerComponent"}) {
-    auto *type = PhTypeRegistry::getTypeByName(name);
+    auto *type = PhTypeRegistry::findType(name);
     ASSERT_NE(type, nullptr) << name;
     EXPECT_GT(type->constructorCount(), 0u) << name;
     EXPECT_TRUE(type->metaBool(PhMeta::EditorOnly)) << name;
   }
-  EXPECT_FALSE(PhTypeRegistry::getTypeByName("WarpLayerComponent")
+  EXPECT_FALSE(PhTypeRegistry::findType("WarpLayerComponent")
                    ->metaBool(PhMeta::EditorOnly));
 }
 
@@ -131,8 +131,8 @@ TEST(PhComponentRulesTest, AnEditorOverlayAttachesToItsTarget) {
   node.addComponent(std::make_shared<PhWarpLayerComponent>());
 
   auto editor = std::dynamic_pointer_cast<PhShapeEditLayerComponent>(
-      phCreateComponentInstance<PhLayerComponent>(phEditComponentFor(
-          PhTypeRegistry::getTypeByName("WarpLayerComponent"))));
+      phCreateComponentInstance<PhLayerComponent>(
+          phEditComponentFor(PhTypeRegistry::findType("WarpLayerComponent"))));
   ASSERT_NE(editor, nullptr);
   node.addComponent(editor);
 
@@ -141,8 +141,7 @@ TEST(PhComponentRulesTest, AnEditorOverlayAttachesToItsTarget) {
 }
 
 TEST(PhComponentRulesTest, RolesComeFromTheProviderConstants) {
-  auto *vectorShape =
-      PhTypeRegistry::getTypeByName("VectorShapeLayerComponent");
+  auto *vectorShape = PhTypeRegistry::findType("VectorShapeLayerComponent");
   ASSERT_NE(vectorShape, nullptr);
 
   // A component filling several roles declares them all, and conflicts on any.
@@ -154,7 +153,7 @@ TEST(PhComponentRulesTest, RolesComeFromTheProviderConstants) {
 
   // An unconstrained type declares none.
   EXPECT_TRUE(
-      phComponentRoles(PhTypeRegistry::getTypeByName("RendererLayerComponent"))
+      phComponentRoles(PhTypeRegistry::findType("RendererLayerComponent"))
           .empty());
   EXPECT_TRUE(phComponentRoles(nullptr).empty());
 }

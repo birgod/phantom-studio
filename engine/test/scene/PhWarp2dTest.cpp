@@ -18,18 +18,18 @@ TEST(PhWarp2dTest, ReflectionApplyLikeInspector) {
   auto *ti = PhTypeRegistry::getType<PhWarpLayerComponent>();
   ASSERT_NE(ti, nullptr);
 
-  auto *modeProp = ti->getProperty("warpMode");
+  auto *modeProp = ti->findProperty("warpMode");
   ASSERT_NE(modeProp, nullptr);
   modeProp->setValue(&comp, PhVariant(static_cast<int64_t>(PhWarpMode::Warp)));
   EXPECT_EQ(comp.warpMode(), PhWarpMode::Warp);
 
-  auto *interpProp = ti->getProperty("interpolation");
+  auto *interpProp = ti->findProperty("interpolation");
   ASSERT_NE(interpProp, nullptr);
   interpProp->setValue(
       &comp, PhVariant(static_cast<int64_t>(PhSplineInterpolation::Monotone)));
   EXPECT_EQ(comp.warpInterpolation(), PhSplineInterpolation::Monotone);
 
-  auto *gridProp = ti->getProperty("grid");
+  auto *gridProp = ti->findProperty("grid");
   ASSERT_NE(gridProp, nullptr);
   gridProp->setValue(&comp, PhVariant(std::make_shared<PhVector2i>(5, 4)));
   EXPECT_EQ(comp.grid().x(), 5);

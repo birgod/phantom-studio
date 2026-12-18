@@ -117,7 +117,7 @@ TEST(ReflectionCoverage, SubsystemsAreReflected) {
   const std::vector<std::string> names = engine.subsystemTypeNames();
   EXPECT_FALSE(names.empty());
   for (const std::string &name : names)
-    EXPECT_NE(PhTypeRegistry::getTypeByName(name), nullptr)
+    EXPECT_NE(PhTypeRegistry::findType(name), nullptr)
         << name << " is not reflected";
 
   engine.finalize();
@@ -197,7 +197,7 @@ TEST(ReflectionCoverage, ReferenceMetadataResolves) {
         if (!meta.isValid())
           continue;
         const std::string name = meta.toString();
-        if (name.empty() || !PhTypeRegistry::getTypeByName(name))
+        if (name.empty() || !PhTypeRegistry::findType(name))
           found.insert(std::format("{}::{} {}=\"{}\"", type->name(),
                                    prop->name(), key, name));
       }
@@ -219,7 +219,7 @@ TEST(ReflectionCoverage, NewAssetNamesACreatableType) {
           prop ? prop->getMetadata(PhMeta::NewAsset) : PhVariant();
       if (!meta.isValid())
         continue;
-      PhTypeInfo *made = PhTypeRegistry::getTypeByName(meta.toString());
+      PhTypeInfo *made = PhTypeRegistry::findType(meta.toString());
       if (!made || !made->getMetadata(PhMeta::Creatable).isValid() ||
           !prop->getMetadata("options_method").isValid())
         found.insert(std::format("{}::{}", type->name(), prop->name()));
@@ -291,7 +291,7 @@ TEST(ReflectionCoverage, EngineModulesArePopulated) {
   std::vector<std::string> missing;
   std::vector<std::string> empty;
   for (std::string_view name : kEngineModules) {
-    PhModuleInfo *module = PhTypeRegistry::getModule(name);
+    PhModuleInfo *module = PhTypeRegistry::findModule(name);
     if (!module)
       missing.emplace_back(name);
     // A module of functions alone (ML: which backends there are) is in use.
@@ -366,7 +366,7 @@ TEST(ReflectionCoverage, ConstructorParameterNamesSayWhereValuesLand) {
       for (const PhParameterInfo &parameter : parameters) {
         const PhPropertyInfo *property =
             parameter.name().empty() ? nullptr
-                                     : type->getProperty(parameter.name());
+                                     : type->findProperty(parameter.name());
         PhTypeInfo *held = property ? property->type() : nullptr;
         if (!property || property->isReadOnly() ||
             (held != PhTypeRegistry::getType<float>() &&

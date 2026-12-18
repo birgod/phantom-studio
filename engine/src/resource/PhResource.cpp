@@ -95,7 +95,7 @@ void PhResource::requestLoad() {
   if (isLoaded())
     return;
   auto *server = PhEngine::instance().findSubsystem<PhResourceServer>();
-  if (server && !id().empty() && server->getById(id()).get() == this) {
+  if (server && !id().empty() && server->findById(id()).get() == this) {
     server->loadInBackground(id());
     return;
   }
@@ -160,13 +160,13 @@ std::chrono::steady_clock::time_point PhResource::lastUsed() const {
       std::chrono::steady_clock::duration(_impl->lastUsed.load()));
 }
 
-PhResourceStatus PhResource::status() const {
+PhResourceStatus PhResource::loadStatus() const {
   const std::lock_guard lock(_impl->lifecycleMutex);
   return _impl->status;
 }
 
 bool PhResource::isLoaded() const {
-  return status() == PhResourceStatus::Ready;
+  return loadStatus() == PhResourceStatus::Ready;
 }
 
 std::string PhResource::loadError() const {
@@ -187,7 +187,7 @@ void PhResource::rebuild(bool reread) {
     return;
   if (loadsInBackground())
     if (auto *server = PhEngine::instance().findSubsystem<PhResourceServer>())
-      if (auto self = server->getById(id()); self.get() == this) {
+      if (auto self = server->findById(id()); self.get() == this) {
         if (reread)
           _impl->rebuildRereads = true;
         if (_impl->rebuildQueued.exchange(true))
@@ -333,7 +333,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("dirty", &PhResource::isDirty)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("status", &PhResource::status)
+      .readonly_property("loadStatus", &PhResource::loadStatus)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("loadError", &PhResource::loadError)
       .meta(PhMeta::EditorVisible, false)

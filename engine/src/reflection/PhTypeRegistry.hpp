@@ -52,8 +52,8 @@ public:
 
   static void registerInheritance(PhTypeInfo *derived, PhTypeInfo *base);
 
-  static PhTypeInfo *getType(const std::type_info *typeInfo);
-  static PhTypeInfo *getTypeByName(std::string_view name);
+  static PhTypeInfo *findType(const std::type_info *typeInfo);
+  static PhTypeInfo *findType(std::string_view name);
   static std::vector<PhTypeInfo *> allTypes();
 
   static bool isRegistered(const std::type_info *typeInfo);
@@ -71,8 +71,8 @@ public:
   static PhEnumInfo *registerEnum(const std::type_info *typeInfo,
                                   std::string_view name,
                                   const std::type_info *underlyingType);
-  static PhEnumInfo *getEnumInfo(const std::type_info *typeInfo);
-  static PhEnumInfo *getEnumInfoByName(std::string_view name);
+  static PhEnumInfo *findEnumInfo(const std::type_info *typeInfo);
+  static PhEnumInfo *findEnumInfo(std::string_view name);
   static std::vector<PhEnumInfo *> allEnums();
   static bool isEnumRegistered(const std::type_info *typeInfo);
   static bool isEnumRegistered(std::string_view name);
@@ -85,7 +85,7 @@ public:
   // plugin uses its own name ("Bullet", "Mujoco"). Whether to namespace them
   // further is the binding layer's decision, not the registry's.
   static PhModuleInfo *registerModule(std::string_view name);
-  static PhModuleInfo *getModule(std::string_view name);
+  static PhModuleInfo *findModule(std::string_view name);
   static PhModuleInfo *rootModule();
   static std::vector<PhModuleInfo *> allModules();
 
@@ -140,7 +140,7 @@ public:
   }
 
   template <typename T> static PhTypeInfo *getType() {
-    return getType(&typeid(T));
+    return findType(&typeid(T));
   }
 
   template <typename T> static bool isRegistered() {
@@ -156,7 +156,7 @@ public:
   template <typename E>
     requires std::is_enum_v<E>
   static PhEnumInfo *getEnumInfo() {
-    return getEnumInfo(&typeid(E));
+    return findEnumInfo(&typeid(E));
   }
 
   template <typename E>

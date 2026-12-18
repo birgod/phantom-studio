@@ -26,7 +26,7 @@ const char *componentBaseFor(PhSceneKind kind) {
 // this component" entries (Camera, Light, ...).
 void appendComponentPresets(PhSceneKind kind,
                             std::vector<PhObjectPreset> &out) {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName(componentBaseFor(kind));
+  PhTypeInfo *base = PhTypeRegistry::findType(componentBaseFor(kind));
   if (!base)
     return;
   for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
@@ -46,7 +46,7 @@ void appendComponentPresets(PhSceneKind kind,
 
 // Every constructible graph node type is creatable; "category" groups them.
 void appendGraphPresets(std::vector<PhObjectPreset> &out) {
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("GraphNode");
+  PhTypeInfo *base = PhTypeRegistry::findType("GraphNode");
   if (!base)
     return;
 
@@ -97,7 +97,7 @@ std::vector<std::string> presetCompanions(const PhTypeInfo &type) {
 } // namespace
 
 bool phFillPresetNode(PhSceneNode &node, const std::string &componentType) {
-  const PhTypeInfo *type = PhTypeRegistry::getTypeByName(componentType);
+  const PhTypeInfo *type = PhTypeRegistry::findType(componentType);
   if (!type)
     return false;
   node.setName(presetNodeName(*type));

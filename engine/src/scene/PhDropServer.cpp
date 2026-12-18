@@ -139,12 +139,12 @@ PhDropServer::resolveResource(const PhDropPayload &payload) {
     return nullptr;
 
   if (payload.kind == PhDropPayload::Kind::Object)
-    return rs->getById(payload.objectId);
+    return rs->findById(payload.objectId);
 
   auto *as = assetServer();
   if (!as)
     return nullptr;
-  const PhAsset *asset = as->getByPath(payload.path);
+  const PhAsset *asset = as->findByPath(payload.path);
   if (!asset)
     return nullptr;
   as->openAsset(payload.path);
@@ -156,9 +156,10 @@ PhDropServer::resolveResource(const PhDropPayload &payload) {
   // server is what tells the two apart; a list of prefixes here would be a
   // second place to keep in step with what containers actually publish.
   if (!payload.fragment.empty())
-    if (auto sub = rs->getById(PhSubAsset::makeId(asset->id, payload.fragment)))
+    if (auto sub =
+            rs->findById(PhSubAsset::makeId(asset->id, payload.fragment)))
       return sub;
-  return rs->getById(asset->id);
+  return rs->findById(asset->id);
 }
 
 // ---------------------------------------------------------------------------
@@ -172,10 +173,10 @@ loadContainer(PhDropServer &self, const std::string &assetPath) {
   if (!rs)
     return nullptr;
   if (auto *as = self.assetServer()) {
-    if (const PhAsset *asset = as->getByPath(assetPath)) {
+    if (const PhAsset *asset = as->findByPath(assetPath)) {
       as->openAsset(assetPath);
       return std::dynamic_pointer_cast<PhSceneContainer3dResource>(
-          rs->getById(asset->id));
+          rs->findById(asset->id));
     }
   }
   // Headless fallback: load the file directly into the resource server.
@@ -282,7 +283,7 @@ std::unique_ptr<PhLayer> layerFor(PhDropServer &server,
   if (!resource)
     return nullptr;
   const PhAsset *asset = server.assetServer()
-                             ? server.assetServer()->getByPath(payload.path)
+                             ? server.assetServer()->findByPath(payload.path)
                              : nullptr;
   // An object dragged from elsewhere has no file to be named after.
   const std::string name =
@@ -331,7 +332,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
   case PhDropTarget::SceneGraph: {
     if (payload.typeName == "GraphResource") {
       const PhAsset *asset =
-          assetServer() ? assetServer()->getByPath(payload.path) : nullptr;
+          assetServer() ? assetServer()->findByPath(payload.path) : nullptr;
       if (!asset)
         return outcome;
       auto part = std::make_shared<PhGraphPartNode>();
@@ -425,7 +426,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
   {
     std::string importPath = payload.path;
     if (auto *as = assetServer()) {
-      if (const PhAsset *asset = as->getByPath(payload.path);
+      if (const PhAsset *asset = as->findByPath(payload.path);
           asset && !hasFileImporter3d(extensionOf(importPath)))
         importPath = PhAssetServer::resolveSource(*asset);
     }
@@ -478,11 +479,11 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
       auto node = std::make_unique<PhNode3d>(baseName);
       auto meshComp = std::make_shared<PhMeshComponent3d>();
       meshComp->setMesh(
-          PhRef<PhMesh3dResource>(container->getMesh(prim.meshId)));
+          PhRef<PhMesh3dResource>(container->findMesh(prim.meshId)));
       node->addComponent(std::move(meshComp));
       auto mr = std::make_shared<PhMeshRendererComponent3d>();
       std::vector<std::shared_ptr<PhMaterial3dResource>> mats;
-      if (auto m = container->getMaterial(prim.materialId))
+      if (auto m = container->findMaterial(prim.materialId))
         mats.push_back(std::move(m));
       mr->setMaterials(std::move(mats));
       node->addComponent(std::move(mr));

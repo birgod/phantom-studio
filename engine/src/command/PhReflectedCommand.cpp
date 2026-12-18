@@ -22,7 +22,7 @@ PhCommand *commandOf(const PhTypeInfo &type, void *instance) {
     return nullptr;
   return static_cast<PhCommand *>(
       PhTypeChain::upcast(const_cast<PhTypeInfo *>(&type),
-                          PhTypeRegistry::getTypeByName("Command"), instance));
+                          PhTypeRegistry::findType("Command"), instance));
 }
 
 // Keeps the reflected instance alive for as long as the history holds the step.
@@ -82,8 +82,8 @@ std::unique_ptr<PhCommand> phAdoptCommand(const PhTypeInfo &type,
 std::unique_ptr<PhCommand> phCreateCommand(const std::string &typeName,
                                            const PhArchive &params,
                                            std::string *diagnostic) {
-  PhTypeInfo *type = PhTypeRegistry::getTypeByName(typeName);
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName("Command");
+  PhTypeInfo *type = PhTypeRegistry::findType(typeName);
+  PhTypeInfo *base = PhTypeRegistry::findType("Command");
   if (!type || !base || !PhTypeRegistry::isDerivedFrom(type, base)) {
     if (diagnostic)
       *diagnostic = typeName + " is not an editing command";

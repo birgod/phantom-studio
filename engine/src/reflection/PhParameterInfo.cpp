@@ -47,7 +47,7 @@ void PhParameterInfo::setTypeId(const std::type_info *typeId) {
 
 PhTypeInfo *PhParameterInfo::type() const {
   if (!_impl->type && _impl->typeId)
-    _impl->type = PhTypeRegistry::getType(_impl->typeId);
+    _impl->type = PhTypeRegistry::findType(_impl->typeId);
   return _impl->type;
 }
 

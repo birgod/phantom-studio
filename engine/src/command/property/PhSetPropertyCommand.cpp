@@ -28,7 +28,7 @@ PhSetPropertyCommand::PhSetPropertyCommand(PhObject *target,
     return;
   if (auto *type = target->typeInfo()) {
     void *obj = target;
-    if (auto *prop = type->findProperty(_propertyName, obj, &obj))
+    if (auto *prop = type->resolveProperty(_propertyName, obj, &obj))
       _oldValue = prop->getValue(obj);
   }
 }
@@ -48,7 +48,7 @@ void PhSetPropertyCommand::applyValue(const PhVariant &value) {
   if (!type)
     return;
   void *obj = target;
-  if (auto *prop = type->findProperty(_propertyName, obj, &obj)) {
+  if (auto *prop = type->resolveProperty(_propertyName, obj, &obj)) {
     if (!prop->isReadOnly()) {
       prop->setValue(obj, value);
       phPropertyEdited(target);

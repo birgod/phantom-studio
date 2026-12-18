@@ -100,7 +100,7 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
   // free.
   const std::string identifier = PhScriptNaming::classIdentifier(className);
 
-  PhTypeInfo *base = PhTypeRegistry::getTypeByName(baseType);
+  PhTypeInfo *base = PhTypeRegistry::findType(baseType);
   if (!base)
     return {};
   const std::string baseName = "Ph" + baseType;
@@ -156,7 +156,7 @@ std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
   // say the same thing to the engine, and this way the first script an author
   // opens shows where the panel's bounds and widget come from. A bare `speed:
   // float = 1.0` teaches only that annotating a value exports it.
-  PhTypeInfo *graphNodeType = PhTypeRegistry::getTypeByName("GraphNode");
+  PhTypeInfo *graphNodeType = PhTypeRegistry::findType("GraphNode");
   const bool graphNode =
       graphNodeType && (base == graphNodeType ||
                         PhTypeRegistry::isDerivedFrom(base, graphNodeType));

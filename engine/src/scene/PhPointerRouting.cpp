@@ -149,7 +149,7 @@ struct PhPointerRouter::Impl {
   static void post(const Target &target, PhScenePointer event) {
     auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     auto runtime =
-        scenes ? scenes->getRuntimeForSceneId(target.sceneId) : nullptr;
+        scenes ? scenes->findRuntimeForSceneId(target.sceneId) : nullptr;
     if (!runtime)
       return;
     runtime->postTask(

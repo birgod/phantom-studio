@@ -437,7 +437,7 @@ TEST(PhReflectionArchiveTest, ValueEqualsComparesContainerElements) {
   h3.many = {a, b}; // same elements as h1
 
   auto *ti = PhTypeRegistry::getType<RefHolder>();
-  auto *prop = ti->getProperty("many");
+  auto *prop = ti->findProperty("many");
   auto val = [&](RefHolder &h) { return prop->getValue(&h); };
 
   EXPECT_FALSE(PhReflectionArchive::valueEquals(val(h1), val(h2)));
@@ -532,7 +532,7 @@ TEST(PhAssetTest, LegacyResourceTypeLoadsAsResourceSuffixedType) {
 
   PhAssetServer server;
   ASSERT_TRUE(server.loadAsset(assetPath.string()));
-  const PhAsset *loaded = server.getByPath(assetPath.string());
+  const PhAsset *loaded = server.findByPath(assetPath.string());
   ASSERT_NE(loaded, nullptr);
   EXPECT_EQ(loaded->typeName, "ImageTextureResource");
 
@@ -569,8 +569,8 @@ TEST(PhSceneArchiveTest, ContainerPublishAndInstantiate) {
   container->publishInto(rs);
 
   // Subresources are first-class, resolvable by stable global ids.
-  auto mesh = rs.getById("owner123#mesh:m0");
-  auto mat = rs.getById("owner123#mat:mat0");
+  auto mesh = rs.findById("owner123#mesh:m0");
+  auto mat = rs.findById("owner123#mat:mat0");
   ASSERT_TRUE(mesh);
   ASSERT_TRUE(mat);
   EXPECT_EQ(mesh->id(), "owner123#mesh:m0");

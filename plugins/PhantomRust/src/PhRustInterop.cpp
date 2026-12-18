@@ -46,12 +46,12 @@ char *duplicate(const std::string &text) {
 // registered, in which case the script side gets a bare pointer -- which is all
 // it could have done with it anyway.
 std::string reflectedNameOf(const PhVariant &value) {
-  PhTypeInfo *type = PhTypeRegistry::getType(&value.typeInfo());
+  PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
   return type ? type->name() : std::string();
 }
 
 bool isEngineObject(PhTypeInfo *type) {
-  PhTypeInfo *root = PhTypeRegistry::getTypeByName("Object");
+  PhTypeInfo *root = PhTypeRegistry::findType("Object");
   return type && root &&
          (type == root || PhTypeRegistry::isDerivedFrom(type, root));
 }
@@ -63,7 +63,8 @@ PhContainerInfo *containerOf(const PhVariant &value, void *&ptr) {
   ptr = value.isRawRef()      ? value.rawPtr()
         : value.isObjectRef() ? value.objectRef().get()
                               : nullptr;
-  PhTypeInfo *type = ptr ? PhTypeRegistry::getType(&value.typeInfo()) : nullptr;
+  PhTypeInfo *type =
+      ptr ? PhTypeRegistry::findType(&value.typeInfo()) : nullptr;
   return type && type->isContainer() ? type->containerInfo() : nullptr;
 }
 
@@ -83,7 +84,7 @@ PhContainerInfo *associativeOf(const PhVariant &value, void *&ptr) {
 // properties.
 PhTypeInfo *valueTypeOf(const char *objectType) {
   PhTypeInfo *type = objectType && *objectType
-                         ? PhTypeRegistry::getTypeByName(objectType)
+                         ? PhTypeRegistry::findType(objectType)
                          : nullptr;
   return isEngineObject(type) ? nullptr : type;
 }
@@ -202,8 +203,7 @@ PhRustValue apiCreateObject(const char *typeName, const PhRustValue *args,
                             int32_t argCount) {
   PhRustValue out{};
   out.type = PhRustValue_Null;
-  PhTypeInfo *type =
-      typeName ? PhTypeRegistry::getTypeByName(typeName) : nullptr;
+  PhTypeInfo *type = typeName ? PhTypeRegistry::findType(typeName) : nullptr;
   if (!type || (type->constructorCount() == 0 && !type->isSingleton())) {
     PH_LOG_ERROR("Rust: cannot construct '{}'", typeName ? typeName : "");
     return out;
@@ -278,7 +278,7 @@ const PhSignalInfo *signalOf(void *object, const char *name, void *&owner) {
   PhTypeInfo *type = target ? target->typeInfo() : nullptr;
   if (!type || !name)
     return nullptr;
-  return type->findSignal(name, dynamic_cast<void *>(target), &owner);
+  return type->resolveSignal(name, dynamic_cast<void *>(target), &owner);
 }
 
 uint64_t apiConnectSignal(void *object, const char *name,
@@ -438,9 +438,8 @@ PhVariant phFromRustValue(const PhRustValue &value) {
     // off -- which is what lets a script write back a Vector3f as well as a
     // node. Without it everything would have to be a PhObject, and a value
     // type handed to setProperty would be read as one.
-    PhTypeInfo *type = value.typeName
-                           ? PhTypeRegistry::getTypeByName(value.typeName)
-                           : nullptr;
+    PhTypeInfo *type =
+        value.typeName ? PhTypeRegistry::findType(value.typeName) : nullptr;
     if (type && !isEngineObject(type))
       return PhVariant::fromRawPtr(instance, &type->typeInfo(), false);
     return PhVariant(handle->object());

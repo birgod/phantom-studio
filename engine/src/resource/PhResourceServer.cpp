@@ -61,7 +61,7 @@ struct PhResourceServer::Impl {
 namespace {
 
 PhTypeInfo *resourceTypeByName(const std::string &typeName) {
-  PhTypeInfo *typeInfo = PhTypeRegistry::getTypeByName(typeName);
+  PhTypeInfo *typeInfo = PhTypeRegistry::findType(typeName);
   PhTypeInfo *resourceType = PhTypeRegistry::getType<PhResource>();
   if (!typeInfo || !resourceType || typeInfo->isAbstract() ||
       !typeInfo->isDerivedFrom(resourceType) ||
@@ -207,7 +207,7 @@ void PhResourceServer::loadInBackground(const std::string &id) {
 
 void PhResourceServer::loadInBackground(const std::string &id, bool ifRoom) {
   runInBackground([this, id, ifRoom] {
-    if (auto resource = getById(id)) {
+    if (auto resource = findById(id)) {
       if (ifRoom && !resource->isSelfEnabled() &&
           contentBytes() >= memoryBudget())
         return;
@@ -257,7 +257,7 @@ bool PhResourceServer::waitForLoads(std::chrono::milliseconds timeout) {
 void PhResourceServer::queueReload(const std::string &id) {
   if (id.empty())
     return;
-  if (auto resource = getById(id))
+  if (auto resource = findById(id))
     resource->markDirty();
   {
     std::lock_guard lock(_impl->reloadMutex);
@@ -292,10 +292,10 @@ void PhResourceServer::processQueuedReloads() {
   }
   std::unordered_map<std::string, bool> deferred;
   for (const auto &[id, reread] : queued) {
-    auto resource = getById(id);
+    auto resource = findById(id);
     if (!resource)
       continue;
-    if (resource->status() == PhResourceStatus::Loading) {
+    if (resource->loadStatus() == PhResourceStatus::Loading) {
       deferred.emplace(id, reread);
       continue;
     }
@@ -402,7 +402,7 @@ void PhResourceServer::destroyAll() {
 }
 
 std::shared_ptr<PhResource>
-PhResourceServer::getById(const std::string &id) const {
+PhResourceServer::findById(const std::string &id) const {
   std::shared_lock lock(_impl->cacheMutex);
   auto it = _impl->cache.find(id);
   return (it != _impl->cache.end()) ? it->second : nullptr;
@@ -444,7 +444,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal, true)
       .method("destroyAll", &PhResourceServer::destroyAll)
       .meta(PhMeta::Internal, true)
-      .method("getById", &PhResourceServer::getById)
+      .method("findById", &PhResourceServer::findById)
       .params({"id"})
       .method("createdIds", &PhResourceServer::createdIds)
       .method("cacheSize", &PhResourceServer::cacheSize)

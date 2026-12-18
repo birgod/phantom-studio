@@ -143,13 +143,13 @@ public:
   bool loadSource(const std::string &path) override;
   void prepareGpuResources();
 
-  std::shared_ptr<PhMesh3dResource> getMesh(const std::string &id) const;
+  std::shared_ptr<PhMesh3dResource> findMesh(const std::string &id) const;
   std::shared_ptr<PhMaterial3dResource>
-  getMaterial(const std::string &id) const;
-  std::shared_ptr<PhTextureResource> getTexture(const std::string &id) const;
-  std::shared_ptr<PhSkin3dResource> getSkin(const std::string &id) const;
-  const Primitive *getPrimitive(const std::string &id) const;
-  const Node *getNode(const std::string &id) const;
+  findMaterial(const std::string &id) const;
+  std::shared_ptr<PhTextureResource> findTexture(const std::string &id) const;
+  std::shared_ptr<PhSkin3dResource> findSkin(const std::string &id) const;
+  const Primitive *findPrimitive(const std::string &id) const;
+  const Node *findNode(const std::string &id) const;
   // Where the node stands in a built model, as PhNode3d::findByPath takes it
   // from the model's root: empty for the root itself and for no such node.
   std::string getNodePath(const std::string &id) const;

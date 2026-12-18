@@ -119,8 +119,7 @@ TEST_F(PhLogicalAccessTest, TheDeviceIsAnRfidReaderAsset) {
   for (std::string line; std::getline(lines, line);)
     EXPECT_NE(line.find('\t'), std::string::npos) << line;
 
-  PhTypeInfo *type =
-      PhTypeRegistry::getTypeByName("LogicalAccessReaderResource");
+  PhTypeInfo *type = PhTypeRegistry::findType("LogicalAccessReaderResource");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->constructorCount(), 1u);
   EXPECT_TRUE(PhTypeChain::derivesFrom("LogicalAccessReaderResource",

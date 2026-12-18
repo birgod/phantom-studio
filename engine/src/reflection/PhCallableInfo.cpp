@@ -116,7 +116,7 @@ bool PhCallableInfo::acceptsArgument(const PhVariant &value,
     return true;
   // An enum arrives as the number behind it: PhVariant has no enum of its own,
   // and a caller that wrote a name had it resolved before the call.
-  return value.isNumeric() && PhTypeRegistry::getEnumInfo(&parameter);
+  return value.isNumeric() && PhTypeRegistry::findEnumInfo(&parameter);
 }
 
 std::optional<PhVariant>
@@ -125,8 +125,8 @@ PhCallableInfo::upcastArgument(const PhVariant &value,
   if ((!value.isRawRef() && !value.isObjectRef()) ||
       value.typeInfo() == parameter)
     return std::nullopt;
-  PhTypeInfo *from = PhTypeRegistry::getType(&value.typeInfo());
-  PhTypeInfo *to = PhTypeRegistry::getType(&parameter);
+  PhTypeInfo *from = PhTypeRegistry::findType(&value.typeInfo());
+  PhTypeInfo *to = PhTypeRegistry::findType(&parameter);
   if (!from || !to || from == to || !from->isDerivedFrom(to))
     return std::nullopt;
   if (value.isObjectRef()) {

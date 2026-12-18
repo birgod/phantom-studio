@@ -459,7 +459,7 @@ TEST_F(PhScriptResourceLanguageTest, NewScriptAssetIsBackedByARealFile) {
   ASSERT_TRUE(assetServer.createAsset(
       "ScriptResource", PhFilePath::toUtf8(assetPath), extension));
 
-  const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
+  const PhAsset *asset = assetServer.findByPath(PhFilePath::toUtf8(assetPath));
   ASSERT_NE(asset, nullptr);
   // A file of the language's own kind, not a .res of serialized properties.
   EXPECT_TRUE(asset->source.ends_with(extension)) << asset->source;
@@ -510,13 +510,13 @@ TEST_F(PhScriptResourceLanguageTest, ScriptResourceCanBeCreatedAndPersisted) {
   // Named, because the engine's own languages are loaded too.
   ASSERT_TRUE(assetServer.createAsset(
       "ScriptResource", PhFilePath::toUtf8(assetPath), language->extension()));
-  const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
+  const PhAsset *asset = assetServer.findByPath(PhFilePath::toUtf8(assetPath));
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->typeName, "ScriptResource");
 
   ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
   auto resource = std::dynamic_pointer_cast<PhScriptResource>(
-      resourceServer.getById(asset->id));
+      resourceServer.findById(asset->id));
   ASSERT_TRUE(resource);
   EXPECT_TRUE(resource->text().empty());
   // File-backed: the script is a real file an external editor can open.
@@ -530,7 +530,7 @@ TEST_F(PhScriptResourceLanguageTest, ScriptResourceCanBeCreatedAndPersisted) {
   ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
 
   auto reloaded = std::dynamic_pointer_cast<PhScriptResource>(
-      resourceServer.getById(assetId));
+      resourceServer.findById(assetId));
   ASSERT_TRUE(reloaded);
   EXPECT_EQ(reloaded->text(), "print('persisted')\n");
   EXPECT_FALSE(reloaded->sourcePath().empty());
@@ -957,7 +957,7 @@ TEST(PhResourceServerTest, SyncCreateSetsReadyState) {
   auto r = server.create<TestResource>("sync-state-id");
   ASSERT_NE(r, nullptr);
   EXPECT_TRUE(r->isLoaded());
-  EXPECT_EQ(r->status(), PhResourceStatus::Ready);
+  EXPECT_EQ(r->loadStatus(), PhResourceStatus::Ready);
 
   server.finalize();
 }
@@ -973,7 +973,7 @@ TEST(PhResourceServerTest, CreateByTypeNameConstructsReflectedResource) {
   EXPECT_EQ(text->id(), "typed-text");
   EXPECT_TRUE(text->isLoaded());
   EXPECT_TRUE(text->isLoaded());
-  EXPECT_EQ(server.getById("typed-text"), text);
+  EXPECT_EQ(server.findById("typed-text"), text);
 
   EXPECT_EQ(server.create("__MissingResourceType", "missing"), nullptr);
   EXPECT_EQ(server.create("Object", "not-resource"), nullptr);
@@ -992,7 +992,7 @@ TEST(PhResourceServerTest, CreateAsyncByTypeNameEventuallyCreatesResource) {
   ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
 
   auto text = std::dynamic_pointer_cast<PhTextResource>(
-      server.getById("typed-text-async"));
+      server.findById("typed-text-async"));
   ASSERT_TRUE(text);
   EXPECT_TRUE(text->isLoaded());
 
@@ -1010,15 +1010,15 @@ TEST(PhResourceServerTest, FactoryCanResolveAndCreateResources) {
   EXPECT_NO_THROW(owner = server.createInternal(
                       "owner",
                       [&]() -> std::shared_ptr<PhResource> {
-                        EXPECT_EQ(server.getById("dependency"), dependency);
+                        EXPECT_EQ(server.findById("dependency"), dependency);
                         nested = server.create<TestResource>("nested");
                         return std::make_shared<TestResource>();
                       },
                       PhResourceLoad::InBackground));
 
   ASSERT_NE(owner, nullptr);
-  EXPECT_EQ(server.getById("owner"), owner);
-  EXPECT_EQ(server.getById("nested"), nested);
+  EXPECT_EQ(server.findById("owner"), owner);
+  EXPECT_EQ(server.findById("nested"), nested);
 
   ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
   EXPECT_TRUE(owner->isLoaded());
@@ -1207,7 +1207,7 @@ TEST(PhResourceServerTest, WaitForLoadsBlocksUntilEveryLoadIsOver) {
   ASSERT_TRUE(server.waitForLoads(std::chrono::seconds(5)));
 
   for (const auto &id : server.createdIds())
-    EXPECT_TRUE(server.getById(id)->isLoaded()) << id << " not ready";
+    EXPECT_TRUE(server.findById(id)->isLoaded()) << id << " not ready";
 
   server.finalize();
 }
@@ -1251,7 +1251,7 @@ TEST(PhResourceServerTest, ARequestedLoadIsToldWhenItIsReady) {
         heardSome.notify_all();
       });
   EXPECT_TRUE(resource->waitLoaded(std::chrono::seconds(5)));
-  EXPECT_EQ(resource->status(), PhResourceStatus::Ready);
+  EXPECT_EQ(resource->loadStatus(), PhResourceStatus::Ready);
   {
     // Told just after the waiters wake, from the loading thread: it may still
     // be on its way.
@@ -1289,10 +1289,10 @@ TEST(PhResourceServerTest, ALoadMeetingOneUnderWayWaitsForIt) {
 TEST(PhResourceTest, AFailedLoadSaysWhyAndIsTriedAgain) {
   FlakyResource resource;
   EXPECT_THROW(resource.load(), std::runtime_error);
-  EXPECT_EQ(resource.status(), PhResourceStatus::Failed);
+  EXPECT_EQ(resource.loadStatus(), PhResourceStatus::Failed);
   EXPECT_EQ(resource.loadError(), "the file is not there yet");
   resource.load();
-  EXPECT_EQ(resource.status(), PhResourceStatus::Ready);
+  EXPECT_EQ(resource.loadStatus(), PhResourceStatus::Ready);
   EXPECT_TRUE(resource.loadError().empty());
 }
 
@@ -1391,13 +1391,13 @@ TEST(PhAssetServerTest, TextResourceCanBeCreatedAndPersisted) {
 
   ASSERT_TRUE(
       assetServer.createAsset("TextResource", PhFilePath::toUtf8(assetPath)));
-  const PhAsset *asset = assetServer.getByPath(PhFilePath::toUtf8(assetPath));
+  const PhAsset *asset = assetServer.findByPath(PhFilePath::toUtf8(assetPath));
   ASSERT_NE(asset, nullptr);
   EXPECT_EQ(asset->typeName, "TextResource");
 
   ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
   auto resource = std::dynamic_pointer_cast<PhTextResource>(
-      resourceServer.getById(asset->id));
+      resourceServer.findById(asset->id));
   ASSERT_TRUE(resource);
   EXPECT_TRUE(resource->text().empty());
   EXPECT_FALSE(resource->sourcePath().empty());
@@ -1410,7 +1410,7 @@ TEST(PhAssetServerTest, TextResourceCanBeCreatedAndPersisted) {
   ASSERT_TRUE(assetServer.openAsset(PhFilePath::toUtf8(assetPath)) != nullptr);
 
   auto reloaded = std::dynamic_pointer_cast<PhTextResource>(
-      resourceServer.getById(assetId));
+      resourceServer.findById(assetId));
   ASSERT_TRUE(reloaded);
   EXPECT_EQ(reloaded->text(), "persisted note\n");
   EXPECT_FALSE(reloaded->sourcePath().empty());
@@ -1584,7 +1584,7 @@ TEST(PhResourceReleaseTest, OnlyWhatNothingHoldsIsLetGoAndItIsReadAgain) {
   EXPECT_FALSE(r.releaseIfUnused()) << "held: a scene draws it";
   r.disable();
   EXPECT_TRUE(r.releaseIfUnused());
-  EXPECT_EQ(r.status(), PhResourceStatus::Unloaded);
+  EXPECT_EQ(r.loadStatus(), PhResourceStatus::Unloaded);
   EXPECT_EQ(r.unloadCallCount, 1);
   EXPECT_FALSE(r.releaseIfUnused()) << "nothing left to let go";
 

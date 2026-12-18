@@ -39,11 +39,11 @@ std::string phAiModelFile(const std::string &model) {
   // The resource when it is open; the asset's file when it is not.
   if (auto *resources = engine.findSubsystem<PhResourceServer>())
     if (auto resource = std::dynamic_pointer_cast<PhAiModelResource>(
-            resources->getById(model)))
+            resources->findById(model)))
       return resource->filePath();
   if (auto *assets = engine.findSubsystem<PhAssetServer>())
-    if (const PhAsset *asset = assets->getById(model)) {
-      PhTypeInfo *type = PhTypeRegistry::getTypeByName(asset->typeName);
+    if (const PhAsset *asset = assets->findById(model)) {
+      PhTypeInfo *type = PhTypeRegistry::findType(asset->typeName);
       if (type && PhTypeRegistry::isDerivedFrom(
                       type, PhTypeRegistry::getType<PhAiModelResource>()))
         return PhAssetServer::resolveSource(*asset);
@@ -57,7 +57,7 @@ std::vector<std::string> phAiModelAssets(const std::string &typeName) {
   if (!assets)
     return ids;
   for (const auto &path : assets->assetPathsOfType(typeName))
-    if (const PhAsset *asset = assets->getByPath(path))
+    if (const PhAsset *asset = assets->findByPath(path))
       ids.push_back(asset->id);
   return ids;
 }

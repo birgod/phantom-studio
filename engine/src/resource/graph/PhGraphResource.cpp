@@ -93,7 +93,7 @@ std::string PhGraphResource::newFile(const std::string &variant) {
   auto *work = graph.addNode(std::make_shared<PhTweenNode>());
   work->setPosition({320.0f, 0.0f});
   auto output = std::make_shared<PhGraphOutputNode>();
-  output->setOutputs({"progress (number): 0 to 1"});
+  output->setResults({"progress (number): 0 to 1"});
   output->setPosition({640.0f, 0.0f});
   auto *to = graph.addNode(std::move(output));
   graph.connect(from->findOutput("started"), work->findInput("in"));

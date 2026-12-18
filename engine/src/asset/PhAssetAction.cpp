@@ -82,7 +82,7 @@ bool PhAssetActions::invoke(const PhAssetAction &action, PhResource &target) {
     return false;
 
   void *self = PhTypeChain::upcast(
-      type, PhTypeRegistry::getTypeByName(action.typeName), &target);
+      type, PhTypeRegistry::findType(action.typeName), &target);
   if (!self)
     self = &target;
   return method->tryCall(self, {}).success;

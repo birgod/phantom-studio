@@ -110,7 +110,8 @@ protected:
   }
 
   PhSceneRuntime *runtime() {
-    return _scenes->getRuntimeForSceneId(_scenes->getSceneId(kScenePath)).get();
+    return _scenes->findRuntimeForSceneId(_scenes->getSceneId(kScenePath))
+        .get();
   }
 
   void edit(std::function<void()> change) {
