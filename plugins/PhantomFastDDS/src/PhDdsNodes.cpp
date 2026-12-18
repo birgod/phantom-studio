@@ -322,9 +322,10 @@ std::string PhDdsPublishNode::messageTemplate() const {
   if (topic().empty() && _idl.empty())
     return {};
   std::string error;
-  auto domain = PhDdsDomain::acquire(domainIdOf(_domain), error);
+  auto participant = PhDdsDomain::acquire(domainIdOf(domain()), error);
   DynamicType::_ref_type type;
-  if (!domain || !domain->resolveType({topic(), _type, _idl}, type, error))
+  if (!participant ||
+      !participant->resolveType({topic(), _type, _idl}, type, error))
     return error;
   return PhDdsJson::defaults(type).toJson(2);
 }

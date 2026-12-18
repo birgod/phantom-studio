@@ -19,7 +19,10 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Extensions, "anim")
       .type_meta(PhMeta::AssetIcon, "keyframes")
       .type_meta(PhMeta::AssetColor, "#c586c0")
-      .property("clip", &PhAnimationClipResource::clip,
-                &PhAnimationClipResource::setClip)
+      .property(
+          "clip",
+          static_cast<const PhAnimationClip &(PhAnimationClipResource::*)()
+                          const>(&PhAnimationClipResource::clip),
+          &PhAnimationClipResource::setClip)
       .readonly_property("duration", &PhAnimationClipResource::duration);
 }
