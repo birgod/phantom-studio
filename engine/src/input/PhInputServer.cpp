@@ -1000,7 +1000,7 @@ bool PhInputServer::isGamepadButtonDown(uint32_t pad,
   return found && !found->silent && (found->buttons & phGamepadBit(button));
 }
 
-std::string PhInputServer::gamepadListStr() const {
+std::string PhInputServer::gamepadOptions() const {
   std::string list;
   for (const auto &info : gamepads()) {
     if (list.find(info.name) != std::string::npos)
@@ -1177,7 +1177,7 @@ PH_REGISTRATION {
       .method("isGamepadButtonDown", &PhInputServer::isGamepadButtonDown)
       .params({"pad", "button"})
       .meta(PhMeta::ReadOnly, true)
-      .method("gamepadListStr", &PhInputServer::gamepadListStr)
+      .method("gamepadOptions", &PhInputServer::gamepadOptions)
       .meta(PhMeta::ReadOnly, true)
       .method("connectVirtualGamepad", &PhInputServer::connectVirtualGamepad)
       .params({"name"})

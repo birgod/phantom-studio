@@ -531,7 +531,7 @@ void PhOusterLidarResource::setLidarMode(const std::string &mode) {
     configured("lidarMode");
 }
 
-std::string PhOusterLidarResource::lidarModeChoices() const {
+std::string PhOusterLidarResource::lidarModeOptions() const {
   std::string list = "\tAs the sensor is set";
   for (const char *mode : kLidarModes) {
     const std::string name = mode;
@@ -637,7 +637,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Set the sensor to send to this computer, on these ports, in this "
             "mode. Off: only listen, for a sensor already set up.")
-      .method("lidarModeChoices", &PhOusterLidarResource::lidarModeChoices)
+      .method("lidarModeOptions", &PhOusterLidarResource::lidarModeOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "lidarMode",
@@ -645,7 +645,7 @@ PH_REGISTRATION {
           [](PhOusterLidarResource &r, const std::string &v) {
             r.setLidarMode(v);
           })
-      .meta("options_method", "lidarModeChoices")
+      .meta(PhMeta::OptionsMethod, "lidarModeOptions")
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kNetwork)
       .meta(PhMeta::Description,

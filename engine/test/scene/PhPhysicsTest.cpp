@@ -416,10 +416,10 @@ TEST(PhPhysicsScene3dTest, SceneWithoutAWorldDoesNotSimulate) {
 
 TEST(PhPhysicsScene3dTest, DirectoryCarriesProviderChoicesForThePanel) {
   // The property panel reads the directory, not the live object, so choices
-  // from an options_method have to be resolved into the snapshot -- otherwise
-  // the provider field degrades to a free-text box.
-  // The component asks the engine-wide server, so a local one would not be
-  // seen -- which is the whole point of the field being dynamic.
+  // from a PhMeta::OptionsMethod have to be resolved into the snapshot --
+  // otherwise the provider field degrades to a free-text box. The component
+  // asks the engine-wide server, so a local one would not be seen -- which is
+  // the whole point of the field being dynamic.
   auto providers = std::make_unique<PhProviderServer>();
   providers->add(std::make_shared<TestPhysicsProvider>("test-a"));
   PhEngine::instance().registerSubsystem(std::move(providers));

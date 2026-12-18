@@ -75,8 +75,9 @@ public:
 
   // The pad it is reading now; empty while none matches.
   std::string connectedName() const;
-  // The connected pads' names, one per line (options_method for controller).
-  std::string controllerListStr() const;
+  // The connected pads' names, one per line (PhMeta::OptionsMethod for
+  // controller).
+  std::string controllerOptions() const;
 
   // The latest reading, for a script that polls the pad (a graph reads the
   // "Gamepad" sensor instead): a stick or trigger, and whether a button is

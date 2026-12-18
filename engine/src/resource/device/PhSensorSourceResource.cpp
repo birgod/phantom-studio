@@ -155,7 +155,7 @@ PhSensorSourceResource::findSensor(const std::string &kind,
 }
 
 std::string
-PhSensorSourceResource::getSensorListStr(const std::string &kind) const {
+PhSensorSourceResource::sensorOptionsOf(const std::string &kind) const {
   std::string list;
   for (const auto &sensor : sensors()) {
     if (sensor->kind() != kind)
@@ -189,7 +189,7 @@ PhSensorSourceResource::findActuator(const std::string &name) const {
   return nullptr;
 }
 
-std::string PhSensorSourceResource::actuatorListStr() const {
+std::string PhSensorSourceResource::actuatorOptions() const {
   std::string list;
   for (const auto &actuator : actuators()) {
     if (!list.empty())

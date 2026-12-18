@@ -55,7 +55,7 @@ public:
   void setDepthSource(PhRef<PhSensorSourceResource> source);
   const std::string &depthSensor() const;
   void setDepthSensor(const std::string &name);
-  std::string depthSensorListStr() const;
+  std::string depthSensorOptions() const;
   // How far along the view the depth is taken, metres.
   float range() const;
   void setRange(float metres);

@@ -38,8 +38,9 @@ public:
   void setPorts(const std::string &ports);
   std::string device() const;
   void setDevice(const std::string &device);
-  // The interfaces, "name\tlabel" per line (options_method). Answers at once.
-  std::string deviceChoices() const;
+  // The interfaces, "name\tlabel" per line (PhMeta::OptionsMethod). Answers at
+  // once.
+  std::string deviceOptions() const;
   std::string filter() const;
   void setFilter(const std::string &filter);
   int snapLength() const;

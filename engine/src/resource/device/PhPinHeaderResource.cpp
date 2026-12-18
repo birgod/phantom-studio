@@ -259,8 +259,8 @@ PhPinHeaderResource::PhPinHeaderResource() : _impl(std::make_shared<Impl>()) {
 
 PhPinHeaderResource::~PhPinHeaderResource() { closePins(); }
 
-std::string PhPinHeaderResource::pinListStr() const {
-  return phPinListStr(pinMap());
+std::string PhPinHeaderResource::pinOptions() const {
+  return phPinOptions(pinMap());
 }
 
 void PhPinHeaderResource::closeAll(
@@ -337,5 +337,5 @@ PH_REGISTRATION {
       .module("Resource")
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
-      .method("pinListStr", &PhPinHeaderResource::pinListStr);
+      .method("pinOptions", &PhPinHeaderResource::pinOptions);
 }

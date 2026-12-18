@@ -114,19 +114,19 @@ PH_REGISTRATION {
               &PhDeckLinkOutputResource::pixelFormatOptions)
       .property("deviceName", &PhDeckLinkOutputResource::deviceName,
                 &PhDeckLinkOutputResource::setDeviceName)
-      .meta("options_method", "deviceOptions")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "DeckLink playback device. Auto uses this machine's output "
             "binding or the first available device.")
       .property("outputFormat", &PhDeckLinkOutputResource::outputFormat,
                 &PhDeckLinkOutputResource::setOutputFormat)
-      .meta("options_method", "outputFormatOptions")
+      .meta(PhMeta::OptionsMethod, "outputFormatOptions")
       .meta(PhMeta::Description,
             "Signal mode supported by the selected DeckLink device. The "
             "mode defines output resolution and frame rate.")
       .property("pixelFormat", &PhDeckLinkOutputResource::pixelFormat,
                 &PhDeckLinkOutputResource::setPixelFormat)
-      .meta("options_method", "pixelFormatOptions")
+      .meta(PhMeta::OptionsMethod, "pixelFormatOptions")
       .meta(PhMeta::Description,
             "Pixel layout supported by the selected signal mode. BGRA is "
             "the fastest direct path; YUV uses half the card-buffer bandwidth.")

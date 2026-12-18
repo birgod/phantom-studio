@@ -678,7 +678,7 @@ TEST_F(PhSegmentationFixture, ADepthCamerasThingsAreFoundAndNamed) {
   auto camera = std::make_shared<FakeDepthCamera>();
   auto segmentation = std::make_shared<PhSegmentationResource>();
   segmentation->setSource(PhRef<PhSensorSourceResource>(camera));
-  EXPECT_EQ(segmentation->sensorListStr(), "Depth");
+  EXPECT_EQ(segmentation->sensorOptions(), "Depth");
   segmentation->enable();
   const auto objects = segmentation->find<PhObjectSensor>("Objects");
   const auto points = segmentation->find<PhPointCloudSensor>("Points");

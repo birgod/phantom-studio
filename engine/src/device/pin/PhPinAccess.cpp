@@ -2,7 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 
-std::string phPinListStr(const std::vector<PhPinInfo> &pins, bool pwmOnly) {
+std::string phPinOptions(const std::vector<PhPinInfo> &pins, bool pwmOnly) {
   std::string list;
   for (const PhPinInfo &pin : pins) {
     if (pwmOnly && !pin.supportsPwm)

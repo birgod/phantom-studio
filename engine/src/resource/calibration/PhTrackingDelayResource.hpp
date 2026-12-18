@@ -34,17 +34,17 @@ public:
   void setPicture(PhRef<PhResource> picture);
   const std::string &pictureSensor() const;
   void setPictureSensor(const std::string &name);
-  std::string pictureChoices() const;
-  std::string pictureSensorChoices() const;
+  std::string pictureOptions() const;
+  std::string pictureSensorOptions() const;
 
   PhRef<PhSensorSourceResource> tracker() const;
   void setTracker(PhRef<PhSensorSourceResource> tracker);
   const std::string &poseSensor() const;
   void setPoseSensor(const std::string &name);
-  std::string poseSensorListStr() const;
+  std::string poseSensorOptions() const;
   const std::string &lensSensor() const;
   void setLensSensor(const std::string &name);
-  std::string lensSensorListStr() const;
+  std::string lensSensorOptions() const;
 
   // How long it listens.
   float seconds() const;

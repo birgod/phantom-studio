@@ -75,9 +75,9 @@ void PhZoomSweepCalibratorResource::setEncoderSensor(const std::string &name) {
   PH_LOCKED(_impl->encoderSensor = name);
   notifyPropertyChanged("encoderSensor");
 }
-std::string PhZoomSweepCalibratorResource::encoderSensorListStr() const {
+std::string PhZoomSweepCalibratorResource::encoderSensorOptions() const {
   auto *device = _impl->encoder.get();
-  return device ? device->getSensorListStr(PhLensEncoderFrame::kKind)
+  return device ? device->sensorOptionsOf(PhLensEncoderFrame::kKind)
                 : std::string();
 }
 PhRef<PhLensResource> PhZoomSweepCalibratorResource::lens() const {
@@ -499,8 +499,8 @@ PH_REGISTRATION {
                 &PhZoomSweepCalibratorResource::setEncoder)
       .meta(PhMeta::Description, "What says where the rings are.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("encoderSensorListStr",
-              &PhZoomSweepCalibratorResource::encoderSensorListStr)
+      .method("encoderSensorOptions",
+              &PhZoomSweepCalibratorResource::encoderSensorOptions)
       .property(
           "encoderSensor",
           [](const PhZoomSweepCalibratorResource &c) {
@@ -509,7 +509,7 @@ PH_REGISTRATION {
           [](PhZoomSweepCalibratorResource &c, const std::string &v) {
             c.setEncoderSensor(v);
           })
-      .meta("options_method", "encoderSensorListStr")
+      .meta(PhMeta::OptionsMethod, "encoderSensorOptions")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("lens", &PhZoomSweepCalibratorResource::lens,
                 &PhZoomSweepCalibratorResource::setLens)

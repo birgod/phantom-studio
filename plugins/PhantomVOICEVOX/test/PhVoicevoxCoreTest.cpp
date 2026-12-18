@@ -89,8 +89,8 @@ TEST(PhVoicevoxModelResource, SaysWhenAFileIsNoModel) {
 // names none; a file that is no model has no voices.
 TEST_F(VoicevoxCore, AVoiceNodeNamesItsModelAsAnAsset) {
   PhVoicevoxCoreVoiceNode voice;
-  EXPECT_EQ(voice.modelChoices(), "\tDefault");
-  EXPECT_EQ(voice.voiceChoices(), "\tDefault");
+  EXPECT_EQ(voice.modelOptions(), "\tDefault");
+  EXPECT_EQ(voice.voiceOptions(), "\tDefault");
 
   const fs::path path = fs::temp_directory_path() / "ph-not-a-voice.vvm";
   std::ofstream(path) << "not a zip";
@@ -101,7 +101,7 @@ TEST_F(VoicevoxCore, AVoiceNodeNamesItsModelAsAnAsset) {
   ASSERT_TRUE(model && model->loadSource(path.string()));
   voice.setModel(std::shared_ptr<PhVoicevoxModelResource>(model));
   EXPECT_EQ(voice.speech().model, "voicevox-model-asset");
-  EXPECT_EQ(voice.voiceChoices(), "\tDefault");
+  EXPECT_EQ(voice.voiceOptions(), "\tDefault");
   EXPECT_NE(voice.synthesizer(), nullptr);
 
   resources().destroy("voicevox-model-asset");

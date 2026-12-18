@@ -34,7 +34,7 @@ bool eventually(Predicate predicate, std::chrono::milliseconds timeout) {
 
 bool cameraAttached() {
   PhOrbbecDeviceResource probe;
-  return !probe.deviceListStr().empty();
+  return !probe.deviceOptions().empty();
 }
 
 // The depth a camera or a recording hands over, looked at.
@@ -118,8 +118,8 @@ TEST(PhantomOrbbec, ModesReadBackAsWritten) {
   EXPECT_EQ(device.depthMode(), "");
   // Before a camera has streamed, the default and what is chosen.
   device.setColorMode("1280x720@30");
-  EXPECT_NE(device.colorModeListStr().find("1280x720@30\t"), std::string::npos);
-  EXPECT_EQ(device.colorModeListStr().rfind("\tCamera default", 0), 0u);
+  EXPECT_NE(device.colorModeOptions().find("1280x720@30\t"), std::string::npos);
+  EXPECT_EQ(device.colorModeOptions().rfind("\tCamera default", 0), 0u);
 }
 
 TEST(PhantomOrbbec, WithoutACameraItWaitsQuietly) {
@@ -166,7 +166,7 @@ TEST(PhantomOrbbec, StreamsDepthFromACamera) {
   PhOrbbecDeviceResource device;
   expectDepth(device);
   EXPECT_FALSE(device.deviceName().empty());
-  EXPECT_NE(device.depthModeListStr().find('\n'), std::string::npos);
+  EXPECT_NE(device.depthModeOptions().find('\n'), std::string::npos);
 }
 
 TEST(PhantomOrbbec, PlaysARecording) {

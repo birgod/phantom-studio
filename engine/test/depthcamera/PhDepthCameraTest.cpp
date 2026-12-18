@@ -382,9 +382,9 @@ TEST(PhDepthCameraResource, TwoAssetsCannotDriveOneCamera) {
 TEST(PhDepthCameraResource, ListsCamerasAndKeepsTheAnswerForAMoment) {
   auto rig = std::make_shared<Rig>();
   FakeCameraResource camera(rig);
-  EXPECT_EQ(camera.deviceListStr(), "A1\tFake D435 (A1)");
-  camera.deviceListStr();
-  camera.depthModeListStr();
+  EXPECT_EQ(camera.deviceOptions(), "A1\tFake D435 (A1)");
+  camera.deviceOptions();
+  camera.depthModeOptions();
   EXPECT_EQ(rig->listed, 1);
 }
 
@@ -397,16 +397,16 @@ TEST(PhDepthCameraResource, DepthModesAreThoseInfraredCanRunToo) {
   FakeCameraResource camera(rig);
   const std::string both = "\tCamera default\n848x480@90\t848 x 480  90 fps\n"
                            "848x480@30\t848 x 480  30 fps";
-  EXPECT_EQ(camera.depthModeListStr(), both);
+  EXPECT_EQ(camera.depthModeOptions(), both);
   camera.setInfrared(true);
-  EXPECT_EQ(camera.depthModeListStr(),
+  EXPECT_EQ(camera.depthModeOptions(),
             "\tCamera default\n848x480@30\t848 x 480  30 fps");
-  EXPECT_NE(camera.colorModeListStr().find("640x480@30"), std::string::npos);
+  EXPECT_NE(camera.colorModeOptions().find("640x480@30"), std::string::npos);
 
   // What this camera cannot run stays listed, so the panel shows what is set.
   camera.setColorMode("7x7@1");
   EXPECT_NE(
-      camera.colorModeListStr().find("7x7@1\t7 x 7  1 fps (not available)"),
+      camera.colorModeOptions().find("7x7@1\t7 x 7  1 fps (not available)"),
       std::string::npos);
 }
 
@@ -414,10 +414,10 @@ TEST(PhDepthCameraResource, AnSdkThatOnlySaysOnceOpenListsThemAfter) {
   auto rig = std::make_shared<Rig>();
   rig->modesOnceOpen.depthModes = {{640, 576, 30}};
   FakeCameraResource camera(rig);
-  EXPECT_EQ(camera.depthModeListStr(), "\tCamera default");
+  EXPECT_EQ(camera.depthModeOptions(), "\tCamera default");
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }));
-  EXPECT_NE(camera.depthModeListStr().find("640x576@30"), std::string::npos);
+  EXPECT_NE(camera.depthModeOptions().find("640x576@30"), std::string::npos);
   camera.disable();
 }
 

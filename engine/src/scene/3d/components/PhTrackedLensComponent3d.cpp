@@ -56,9 +56,9 @@ void PhTrackedLensComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhTrackedLensComponent3d::sensorListStr() const {
+std::string PhTrackedLensComponent3d::sensorOptions() const {
   auto *device = _impl->device.get();
-  return device ? device->getSensorListStr(PhLensEncoderFrame::kKind)
+  return device ? device->sensorOptionsOf(PhLensEncoderFrame::kKind)
                 : std::string();
 }
 
@@ -157,14 +157,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The device whose lens encoder turns this camera's rings. The "
             "camera's own Zoom and Focus stay as they are, unread meanwhile.")
-      .method("sensorListStr", &PhTrackedLensComponent3d::sensorListStr)
+      .method("sensorOptions", &PhTrackedLensComponent3d::sensorOptions)
       .property(
           "sensor",
           [](const PhTrackedLensComponent3d &c) { return c.sensor(); },
           [](PhTrackedLensComponent3d &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "The device's LensEncoder sensor. Empty: its first.")
       .property("delay", &PhTrackedLensComponent3d::delay,

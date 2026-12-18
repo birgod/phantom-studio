@@ -44,6 +44,6 @@ public:
   static std::shared_ptr<PhSensor>
   pictureSensor(const PhSensorSourceResource &device, const std::string &name);
   // The names of the device's sensors with a picture, one per line
-  // (options_method).
+  // (PhMeta::OptionsMethod).
   static std::string pictureSensorList(const PhSensorSourceResource &device);
 };

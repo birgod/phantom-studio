@@ -196,10 +196,10 @@ TEST(PhPinHeaderResource, OffersPinAccess) {
 
 TEST(PhPinHeaderResource, ListsItsPinsForAPicker) {
   MockHeader header;
-  const std::string all = header.pinListStr();
+  const std::string all = header.pinOptions();
   EXPECT_NE(all.find("17\tGPIO17"), std::string::npos);
 
-  const std::string pwm = phPinListStr(pinsOf(header)->pins(), true);
+  const std::string pwm = phPinOptions(pinsOf(header)->pins(), true);
   EXPECT_EQ(pwm, "12\tGPIO12\n13\tGPIO13\n18\tGPIO18\n19\tGPIO19");
 }
 
@@ -339,12 +339,12 @@ TEST(PhPinNodes, ThePinPickerOffersTheDevicesPins) {
   auto header = std::make_shared<MockHeader>();
   PhGpioWriteNode gpio;
   PhPwmWriteNode pwm;
-  EXPECT_EQ(gpio.pinListStr(), ""); // no device, nothing to offer
+  EXPECT_EQ(gpio.pinOptions(), ""); // no device, nothing to offer
 
   gpio.setDevice(asDevice(header));
   pwm.setDevice(asDevice(header));
-  EXPECT_EQ(gpio.pinListStr(), header->pinListStr());
-  EXPECT_EQ(pwm.pwmPinListStr(),
+  EXPECT_EQ(gpio.pinOptions(), header->pinOptions());
+  EXPECT_EQ(pwm.pwmPinOptions(),
             "12\tGPIO12\n13\tGPIO13\n18\tGPIO18\n19\tGPIO19");
 
   for (const char *typeName :
@@ -352,7 +352,7 @@ TEST(PhPinNodes, ThePinPickerOffersTheDevicesPins) {
     PhTypeInfo *type = PhTypeRegistry::findType(typeName);
     PhPropertyInfo *pin = type->findProperty("pin");
     ASSERT_NE(pin, nullptr) << typeName;
-    EXPECT_TRUE(pin->hasMetadata("options_method")) << typeName;
+    EXPECT_TRUE(pin->hasMetadata(PhMeta::OptionsMethod)) << typeName;
   }
 }
 

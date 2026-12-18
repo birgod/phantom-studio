@@ -27,9 +27,9 @@ public:
   void setQos(const std::string &qos);
 
   // Topics the domain carries, "topic\ttopic  (type)" per line
-  // (options_method).
-  std::string topicListStr() const;
-  std::string qosListStr() const { return phDdsQosOptions(); }
+  // (PhMeta::OptionsMethod).
+  std::string topicOptions() const;
+  std::string qosOptions() const { return phDdsQosOptions(); }
   std::string status() const;
 
   void onStart() override;
@@ -78,7 +78,7 @@ public:
   bool queue() const { return _queue; }
   void setQueue(bool queue);
 
-  std::string typeListStr() const { return listTypes(_type); }
+  std::string typeOptions() const { return listTypes(_type); }
 
   void process() override;
 
@@ -108,7 +108,7 @@ public:
   const std::vector<std::string> &fields() const { return _fields; }
   void setFields(const std::vector<std::string> &fields);
 
-  std::string typeListStr() const { return listTypes(_type); }
+  std::string typeOptions() const { return listTypes(_type); }
   // A sample of the type with every member at its default, as JSON.
   std::string messageTemplate() const;
 

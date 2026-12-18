@@ -57,4 +57,4 @@ public:
 // A node's model dropdown: Default (naming what it is) first, then the model
 // assets among `models` -- the default may be a path (the settings'), which
 // is not something to pick.
-std::string phWhisperModelChoices(const std::vector<std::string> &models);
+std::string phWhisperModelOptions(const std::vector<std::string> &models);

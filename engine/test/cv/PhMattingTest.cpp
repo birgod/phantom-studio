@@ -442,11 +442,11 @@ bool PhMattingFixture::_ready = false;
 TEST_F(PhMattingFixture, ACameraIsCutOut) {
   auto camera = std::make_shared<FakeCamera>();
   auto matting = std::make_shared<PhMattingResource>();
-  EXPECT_EQ(matting->sensorChoices(), "");
+  EXPECT_EQ(matting->sensorOptions(), "");
   matting->setSource(
       PhRef<PhResource>(std::static_pointer_cast<PhResource>(camera)));
   EXPECT_TRUE(matting->hasDeviceSource());
-  EXPECT_EQ(matting->sensorChoices(), "Color");
+  EXPECT_EQ(matting->sensorOptions(), "Color");
   matting->enable();
   EXPECT_TRUE(waitFor([&] {
     return matting->status().message.find("model") != std::string::npos;

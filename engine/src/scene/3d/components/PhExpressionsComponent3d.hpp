@@ -38,7 +38,7 @@ public:
   // The device's Expressions sensor. Empty: its first.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   // An expression's target, where it is not the one of the same name.
   std::map<std::string, std::string> targets() const;

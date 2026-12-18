@@ -63,7 +63,7 @@ std::string PhSpoutTextureResource::senderName() const {
   return _impl->senderName;
 }
 
-std::string PhSpoutTextureResource::senderListStr() const {
+std::string PhSpoutTextureResource::senderOptions() const {
   // Newline separated: that is what the property panel splits on.
   std::string list;
   for (const auto &name : PhSpoutSenders::available()) {
@@ -121,8 +121,8 @@ PH_REGISTRATION {
       .base_class<PhTextureResource>()
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#c586c0")
-      .method("senderListStr", &PhSpoutTextureResource::senderListStr)
+      .method("senderOptions", &PhSpoutTextureResource::senderOptions)
       .property("senderName", &PhSpoutTextureResource::senderName,
                 &PhSpoutTextureResource::setSenderName)
-      .meta("options_method", "senderListStr");
+      .meta(PhMeta::OptionsMethod, "senderOptions");
 }

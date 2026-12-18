@@ -180,8 +180,8 @@ public:
   bool hasGamepads() const;
   float getGamepadAxis(uint32_t pad, PhGamepadAxis axis) const;
   bool isGamepadButtonDown(uint32_t pad, PhGamepadButton button) const;
-  // Names of the connected pads, one per line (options_method).
-  std::string gamepadListStr() const;
+  // Names of the connected pads, one per line (PhMeta::OptionsMethod).
+  std::string gamepadOptions() const;
 
   // Told, on the update() thread, of every pad that connects or disconnects,
   // its state as it changes, and its motion while someone wants it. A new

@@ -26,7 +26,7 @@ public:
 
   const std::string &method() const;
   void setMethod(const std::string &method);
-  std::string methodListStr() const;
+  std::string methodOptions() const;
   float voxel() const;
   void setVoxel(float metres);
   bool refine() const;

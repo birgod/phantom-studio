@@ -44,7 +44,7 @@ public:
   // The camera sensor of the device to fill, by name; empty is its first.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   // Frames a second.
   float rate() const;

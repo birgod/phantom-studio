@@ -292,11 +292,11 @@ public:
                                  const QString &refTypeName) const;
 
   // A scene object dropped on a reference field whose choices are fixed (an
-  // object ref with an options_method): the choice it stands for, or empty
-  // when it fits none. The object itself when it is one of them; otherwise
-  // the one of them that is its component -- a camera field takes the camera
-  // component, and the outliner drags the node it is on. `dragged` may be a
-  // drag descriptor or an outliner item key; both are read for the id.
+  // object ref with a PhMeta::OptionsMethod): the choice it stands for, or
+  // empty when it fits none. The object itself when it is one of them;
+  // otherwise the one of them that is its component -- a camera field takes the
+  // camera component, and the outliner drags the node it is on. `dragged` may
+  // be a drag descriptor or an outliner item key; both are read for the id.
   Q_INVOKABLE QString objectChoiceForDrop(const QString &dragged,
                                           const QStringList &choices) const;
 

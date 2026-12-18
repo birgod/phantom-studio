@@ -315,6 +315,21 @@ std::vector<PhApiFinding> phApiLint(const std::vector<std::string> &modules) {
         find(at + "." + property.name(),
              "a member does not reuse a name of its base (" + it->second.where +
                  ")");
+    // The panel calls it by name and shows nothing when it is not there.
+    for (const PhPropertyInfo &property : type->properties()) {
+      if (!property.hasMetadata(PhMeta::OptionsMethod))
+        continue;
+      const std::string method =
+          property.getMetadata(PhMeta::OptionsMethod).toString();
+      const auto base = inherited.find(method);
+      if (!type->hasMethod(method) &&
+          (base == inherited.end() || base->second.property))
+        find(at + "." + property.name(),
+             "an options method names a method of the type (" + method + ")");
+      else if (!method.ends_with("Options"))
+        find(at + "." + property.name(),
+             "an options method is named <what>Options (" + method + ")");
+    }
     for (const PhMethodInfo &method : type->methods()) {
       const std::string where = at + "." + method.name() + "()";
       if (propertyNames.contains(method.name()))

@@ -209,7 +209,7 @@ TEST(ReflectionCoverage, ReferenceMetadataResolves) {
 
 // "New ..." makes an asset of the named type and chooses it, so the type has to
 // be one an asset can be made of, and the property one the editor offers
-// choices for: without options_method the entry has no list to sit in.
+// choices for: without PhMeta::OptionsMethod the entry has no list to sit in.
 TEST(ReflectionCoverage, NewAssetNamesACreatableType) {
   std::set<std::string> found;
   for (PhTypeInfo *type : sortedTypes())
@@ -221,7 +221,7 @@ TEST(ReflectionCoverage, NewAssetNamesACreatableType) {
         continue;
       PhTypeInfo *made = PhTypeRegistry::findType(meta.toString());
       if (!made || !made->getMetadata(PhMeta::Creatable).isValid() ||
-          !prop->getMetadata("options_method").isValid())
+          !prop->getMetadata(PhMeta::OptionsMethod).isValid())
         found.insert(std::format("{}::{}", type->name(), prop->name()));
     }
   EXPECT_TRUE(found.empty()) << [&] {

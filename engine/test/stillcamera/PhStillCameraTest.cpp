@@ -470,9 +470,9 @@ TEST(PhStillCameraResource,
   }));
   // The dropdown comes from the body once it is open.
   ASSERT_TRUE(waitFor([&] {
-    return camera.isoListStr().find("\n400\t400") != std::string::npos;
+    return camera.isoOptions().find("\n400\t400") != std::string::npos;
   }));
-  EXPECT_NE(camera.isoListStr().find("(200)"), std::string::npos);
+  EXPECT_NE(camera.isoOptions().find("(200)"), std::string::npos);
   camera.disable();
 }
 
@@ -505,7 +505,7 @@ TEST(PhStillCameraResource, AValueTheDialRefusesWaitsForTheDial) {
   camera.enable();
   ASSERT_TRUE(waitFor([&] { return camera.isStreaming(); }));
   ASSERT_TRUE(waitFor([&] {
-    return camera.apertureListStr().find("not available now") !=
+    return camera.apertureOptions().find("not available now") !=
            std::string::npos;
   }));
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -548,10 +548,10 @@ TEST(PhStillCameraResource, AnyControlCanBeSetOnceAndIsListed) {
 TEST(PhStillCameraResource, AListedCameraIsNamedAndAMissingOneStaysListed) {
   auto body = std::make_shared<Body>();
   FakeCameraResource camera(body);
-  EXPECT_NE(camera.cameraListStr().find("Canon EOS 100D@3-7\tCanon EOS 100D"),
+  EXPECT_NE(camera.cameraOptions().find("Canon EOS 100D@3-7\tCanon EOS 100D"),
             std::string::npos);
   camera.setCamera("Nikon D750@1-1");
-  EXPECT_NE(camera.cameraListStr().find("(not connected)"), std::string::npos);
+  EXPECT_NE(camera.cameraOptions().find("(not connected)"), std::string::npos);
 }
 
 TEST(PhStillCameraResource, StopAllStopsWhatItPicks) {

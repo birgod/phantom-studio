@@ -172,7 +172,7 @@ bool PhMediaPlayback::setSensor(const std::string &name) {
 
 const std::string &PhMediaPlayback::sensor() const { return _impl->sensor; }
 
-std::string PhMediaPlayback::sensorChoices() const {
+std::string PhMediaPlayback::sensorOptions() const {
   auto *device = _impl->device();
   return device && !_impl->mediaService()
              ? PhSensorPictureSource::pictureSensorList(*device)
@@ -196,7 +196,7 @@ bool PhMediaPlayback::isSourceType(const std::string &typeName) {
          PhAssetTypes::describe(typeName).preview == "media";
 }
 
-std::string PhMediaPlayback::sourceChoices() {
+std::string PhMediaPlayback::sourceOptions() {
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     return {};

@@ -42,10 +42,10 @@ public:
   void setFields(const std::vector<std::string> &fields);
 
   // Topics the graph carries, "topic\ttopic  (type)" per line
-  // (options_method).
-  std::string topicListStr() const;
-  // The topic's types first, then every installed one (options_method).
-  std::string typeListStr() const;
+  // (PhMeta::OptionsMethod).
+  std::string topicOptions() const;
+  // The topic's types first, then every installed one (PhMeta::OptionsMethod).
+  std::string typeOptions() const;
   std::string status() const;
 
   void process() override;
@@ -80,9 +80,9 @@ public:
   const std::vector<std::string> &fields() const;
   void setFields(const std::vector<std::string> &fields);
 
-  std::string topicListStr() const;
-  std::string typeListStr() const;
-  std::string qosListStr() const;
+  std::string topicOptions() const;
+  std::string typeOptions() const;
+  std::string qosOptions() const;
   // A message of the type at its defaults, as JSON: the fields there are.
   std::string messageTemplate() const;
   std::string status() const;

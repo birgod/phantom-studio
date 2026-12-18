@@ -73,9 +73,9 @@ public:
   bool allows(const std::string &tool) const;
   // The names, as last listed, for a list to choose from: listed in the
   // background when not known yet.
-  std::string toolChoicesStr();
+  std::string toolOptions();
   // The same, only those allowed: what a node may choose from.
-  std::string allowedToolChoices();
+  std::string allowedToolOptions();
 
   // Connects, lists the tools and says how it went (JSON: ok, server, tools,
   // error): the status button.

@@ -65,7 +65,7 @@ TEST(PhantomAzureKinectBundle, RunsFromWhereverItIsCopied) {
       ASSERT_NE(camera, nullptr);
 
       // Through the module to the SDK and back.
-      const std::string connected = camera->deviceListStr();
+      const std::string connected = camera->deviceOptions();
       camera->enable();
       std::this_thread::sleep_for(300ms);
       if (connected.empty()) {

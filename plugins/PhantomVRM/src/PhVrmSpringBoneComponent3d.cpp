@@ -409,7 +409,7 @@ PH_REGISTRATION {
             c.setSolver(v);
           })
       .meta(PhMeta::ProviderKind, "physics")
-      .meta("options_method", "solverOptions")
+      .meta(PhMeta::OptionsMethod, "solverOptions")
       .meta(PhMeta::Description,
             "What sways the bones: empty for VRM's own verlet, as their author "
             "tuned them; a physics backend's bodies and joints, in its own "

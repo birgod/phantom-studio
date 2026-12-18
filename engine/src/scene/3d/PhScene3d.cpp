@@ -208,12 +208,12 @@ void PhScene3d::setPlateSensor(const std::string &name) {
     notifyPropertyChanged("plateSensor");
 }
 
-std::string PhScene3d::plateChoices() const {
-  return PhMediaPlayback::sourceChoices();
+std::string PhScene3d::plateOptions() const {
+  return PhMediaPlayback::sourceOptions();
 }
 
-std::string PhScene3d::plateSensorChoices() const {
-  return _impl->plate.sensorChoices();
+std::string PhScene3d::plateSensorOptions() const {
+  return _impl->plate.sensorOptions();
 }
 
 bool PhScene3d::hasPlateDevice() const { return _impl->plate.isDeviceSource(); }
@@ -255,7 +255,7 @@ void PhScene3d::setStepSensor(const std::string &sensor) {
   notifyPropertyChanged("stepSensor");
 }
 
-std::string PhScene3d::stepSensorChoices() const {
+std::string PhScene3d::stepSensorOptions() const {
   std::string choices;
   if (const PhSensorSourceResource *device = _impl->stepDevice.get())
     for (const std::string &name : device->sensorNames())
@@ -667,12 +667,12 @@ PH_REGISTRATION {
       .readonly_property("componentTypeCatalog",
                          &PhScene3d::componentTypeCatalog)
       .readonly_property("lights", &PhScene3d::lights)
-      .method("plateChoices", &PhScene3d::plateChoices)
+      .method("plateOptions", &PhScene3d::plateOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("plateSensorChoices", &PhScene3d::plateSensorChoices)
+      .method("plateSensorOptions", &PhScene3d::plateSensorOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("plate", &PhScene3d::plate, &PhScene3d::setPlate)
-      .meta("options_method", "plateChoices")
+      .meta(PhMeta::OptionsMethod, "plateOptions")
       .meta(PhMeta::Description,
             "The live picture this scene is drawn to lie over: the camera's "
             "own video, for CG in it. The scene then takes a step for each of "
@@ -684,7 +684,7 @@ PH_REGISTRATION {
       .property(
           "plateSensor", [](const PhScene3d &s) { return s.plateSensor(); },
           [](PhScene3d &s, const std::string &v) { s.setPlateSensor(v); })
-      .meta("options_method", "plateSensorChoices")
+      .meta(PhMeta::OptionsMethod, "plateSensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasPlateDevice")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "
@@ -695,14 +695,14 @@ PH_REGISTRATION {
             "A device whose sensor steps the scene: one step for each of its "
             "samples, so the picture follows a tracker sample by sample "
             "rather than beating against it. A plate steps it instead.")
-      .method("stepSensorChoices", &PhScene3d::stepSensorChoices)
+      .method("stepSensorOptions", &PhScene3d::stepSensorOptions)
       .meta(PhMeta::ReadOnly, true)
       .readonly_property("hasStepDevice", &PhScene3d::hasStepDevice)
       .meta(PhMeta::EditorVisible, false)
       .property(
           "stepSensor", [](const PhScene3d &s) { return s.stepSensor(); },
           [](PhScene3d &s, const std::string &v) { s.setStepSensor(v); })
-      .meta("options_method", "stepSensorChoices")
+      .meta(PhMeta::OptionsMethod, "stepSensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasStepDevice")
       .meta(PhMeta::Description,
             "Which of the device's sensors, as Kind/Name. Empty is its first.")

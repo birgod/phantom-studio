@@ -1793,7 +1793,7 @@ void PhAssetBrowserModel::addCreateAssetActions(QMenu *parent,
         // Nothing here implies it -- the asset browser is not standing on a
         // node -- so it is asked rather than defaulted, which is what left
         // every script a Component3d whatever the author meant.
-        const auto bases = phScriptBaseChoices();
+        const auto bases = phScriptBaseOptions();
         for (const auto &[label, extension] : languages) {
           if (bases.empty()) {
             sub->addAction(label, this, [this, type, dir, extension] {

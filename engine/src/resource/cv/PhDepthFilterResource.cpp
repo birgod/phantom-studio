@@ -111,10 +111,10 @@ void PhDepthFilterResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhDepthFilterResource::sensorListStr() const {
+std::string PhDepthFilterResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->source.get();
-  return device ? device->getSensorListStr(PhDepthFrame::kKind) : std::string();
+  return device ? device->sensorOptionsOf(PhDepthFrame::kKind) : std::string();
 }
 
 #define PH_DEPTH_FILTER_VALUE(Type, Name, member, property, value)             \
@@ -159,7 +159,7 @@ PH_REGISTRATION {
                  "A depth camera's depth cleaned so its points hold still: "
                  "readings hanging between surfaces dropped, the rest "
                  "smoothed over time, dropouts held for a few frames.")
-      .method("sensorListStr", &PhDepthFilterResource::sensorListStr)
+      .method("sensorOptions", &PhDepthFilterResource::sensorOptions)
       .PH_DEPTH_FILTER_PROPERTY(source, Source)
       .meta(PhMeta::Description, "The depth camera whose depth is cleaned.")
       .property(
@@ -167,7 +167,7 @@ PH_REGISTRATION {
           [](PhDepthFilterResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of the source's depth sensors, by name. Empty is its "
             "first.")

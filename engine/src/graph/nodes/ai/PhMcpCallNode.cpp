@@ -73,9 +73,9 @@ void PhMcpCallNode::setArguments(const std::string &arguments) {
   notifyPropertyChanged("arguments");
 }
 
-std::string PhMcpCallNode::toolChoices() const {
+std::string PhMcpCallNode::toolOptions() const {
   const auto server = _impl->server.shared();
-  return server ? server->allowedToolChoices() : std::string();
+  return server ? server->allowedToolOptions() : std::string();
 }
 
 PhDiagnostic PhMcpCallNode::status() const {
@@ -199,9 +199,9 @@ PH_REGISTRATION {
       .property("server", &PhMcpCallNode::server, &PhMcpCallNode::setServer)
       .meta(PhMeta::Description, "The MCP Server asset to call.")
       .property("tool", &PhMcpCallNode::tool, &PhMcpCallNode::setTool)
-      .meta("options_method", "toolChoices")
+      .meta(PhMeta::OptionsMethod, "toolOptions")
       .meta(PhMeta::Description, "The tool to call, by name.")
-      .method("toolChoices", &PhMcpCallNode::toolChoices)
+      .method("toolOptions", &PhMcpCallNode::toolOptions)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description, "The server's tools, as last listed.")
       .property("arguments", &PhMcpCallNode::arguments,

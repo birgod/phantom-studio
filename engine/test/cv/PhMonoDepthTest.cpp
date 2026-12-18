@@ -246,7 +246,7 @@ TEST_F(PhMonoDepthFixture, ACameraBecomesADepthCamera) {
   auto camera = std::make_shared<FakeCamera>();
   PhMonoDepthResource mono;
   mono.setSource(PhRef<PhSensorSourceResource>(camera));
-  EXPECT_EQ(mono.sensorListStr(), "Color");
+  EXPECT_EQ(mono.sensorOptions(), "Color");
   mono.setNearDepth(1.0f);
   mono.setFarDepth(4.0f);
   mono.enable();

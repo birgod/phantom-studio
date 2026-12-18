@@ -155,7 +155,7 @@ PH_REGISTRATION {
             c.setCameraLayer(v);
           })
       .meta(PhMeta::Ref, "object")
-      .meta("options_method", "cameraLayerOptions")
+      .meta(PhMeta::OptionsMethod, "cameraLayerOptions")
       .meta(
           PhMeta::Description,
           "The Camera Source layer whose picture this goes behind: this shows "

@@ -61,10 +61,10 @@ void PhRosTfComponent3d::setReferenceFrame(const std::string &frame) {
   notifyPropertyChanged("referenceFrame");
 }
 
-std::string PhRosTfComponent3d::frameListStr() const {
+std::string PhRosTfComponent3d::frameOptions() const {
   return listFrames(_impl->frame);
 }
-std::string PhRosTfComponent3d::referenceFrameListStr() const {
+std::string PhRosTfComponent3d::referenceFrameOptions() const {
   return listFrames(_impl->referenceFrame);
 }
 
@@ -116,19 +116,19 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::Category, "ROS")
       .type_meta(PhMeta::Unique, true)
-      .method("frameListStr", &C::frameListStr)
-      .method("referenceFrameListStr", &C::referenceFrameListStr)
+      .method("frameOptions", &C::frameOptions)
+      .method("referenceFrameOptions", &C::referenceFrameOptions)
       .property(
           "frame", [](const C &c) { return c.frame(); },
           [](C &c, const std::string &v) { c.setFrame(v); })
-      .meta("options_method", "frameListStr")
+      .meta(PhMeta::OptionsMethod, "frameOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The TF frame the node follows: \"base_link\" for a robot.")
       .property(
           "referenceFrame", [](const C &c) { return c.referenceFrame(); },
           [](C &c, const std::string &v) { c.setReferenceFrame(v); })
-      .meta("options_method", "referenceFrameListStr")
+      .meta(PhMeta::OptionsMethod, "referenceFrameOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "What the frame's pose is relative to (\"map\", \"odom\", "

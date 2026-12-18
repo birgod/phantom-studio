@@ -231,7 +231,7 @@ TEST(PhSensorSourceResource, FindsSensorsByTypeAndName) {
   EXPECT_EQ(device->find<PhCameraSensor>(), device->color); // first camera
   EXPECT_EQ(device->find<PhCameraSensor>("Infrared 1"), device->infrared);
   EXPECT_EQ(device->find<PhCameraSensor>("Depth"), nullptr); // wrong type
-  EXPECT_EQ(device->getSensorListStr(PhCameraSensor::kKind),
+  EXPECT_EQ(device->sensorOptionsOf(PhCameraSensor::kKind),
             "Color\nInfrared 1");
   EXPECT_EQ(device->sensorNames()[5], "LaserScan/Scanner");
   EXPECT_EQ(device->sensorNames().size(), 6u);
@@ -422,7 +422,7 @@ TEST(PhSensorNode, OffersTheDevicesSensorsOfItsType) {
   auto device = std::make_shared<TestDevice>();
   PhCameraSensorNode node;
   node.setDevice(asDevice(device));
-  EXPECT_EQ(node.sensorListStr(), "Color\nInfrared 1");
+  EXPECT_EQ(node.sensorOptions(), "Color\nInfrared 1");
 
   // Declared once on the base and inherited by every sensor node.
   PhPropertyInfo *prop = nullptr;
@@ -431,7 +431,8 @@ TEST(PhSensorNode, OffersTheDevicesSensorsOfItsType) {
     return prop != nullptr;
   });
   ASSERT_NE(prop, nullptr);
-  EXPECT_EQ(prop->getMetadata("options_method").toString(), "sensorListStr");
+  EXPECT_EQ(prop->getMetadata(PhMeta::OptionsMethod).toString(),
+            "sensorOptions");
 }
 
 TEST(PhSensorNode, JoiningARunningDeviceStartsFromItsNewestSample) {
@@ -663,7 +664,7 @@ TEST(PhMediaPlayback, TakesADevicesMediaServiceBeforeItsSensors) {
   ASSERT_TRUE(playback.setSource(std::static_pointer_cast<PhResource>(input)));
   // Read through its service, so there is no sensor to choose.
   EXPECT_FALSE(playback.isDeviceSource());
-  EXPECT_TRUE(playback.sensorChoices().empty());
+  EXPECT_TRUE(playback.sensorOptions().empty());
   EXPECT_FALSE(playback.isPositioned());
   playback.setActive(true);
   input->feed->push();
@@ -712,7 +713,7 @@ TEST(PhMediaPlayback, TakesADeviceAsItsSource) {
   ASSERT_TRUE(playback.setSource(std::static_pointer_cast<PhResource>(device)));
   EXPECT_TRUE(playback.isDeviceSource());
   EXPECT_FALSE(playback.isPositioned());
-  EXPECT_EQ(playback.sensorChoices(), "Color\nInfrared 1\nDepth");
+  EXPECT_EQ(playback.sensorOptions(), "Color\nInfrared 1\nDepth");
 
   playback.setActive(true);
   EXPECT_TRUE(device->isStreaming()); // showing the picture uses the device
@@ -835,7 +836,7 @@ TEST(PhSensorComponent3d, TurnsEachSensorIntoPoints) {
   component.setSensor("Beam");
   component.updateNodeContent();
   EXPECT_EQ(component.pointCount(), 1u);
-  EXPECT_EQ(component.sensorListStr(),
+  EXPECT_EQ(component.sensorOptions(),
             "Color\nInfrared 1\nDepth\nIMU\nBeam\nScanner");
 
   // A device that changes its sensors is followed.
@@ -878,7 +879,7 @@ TEST(PhPointCloudSensorNode, PutsTheCloudOutInSceneAxes) {
   device->declare({points});
   PhPointCloudSensorNode node;
   node.setDevice(std::static_pointer_cast<PhSensorSourceResource>(device));
-  EXPECT_EQ(node.sensorListStr(), "Points");
+  EXPECT_EQ(node.sensorOptions(), "Points");
 
   auto cloud = std::make_shared<PhPointCloud>();
   PhPointCloud::Point ahead, beyond;

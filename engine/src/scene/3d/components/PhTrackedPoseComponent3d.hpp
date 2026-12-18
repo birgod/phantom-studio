@@ -36,7 +36,7 @@ public:
   // The device's Pose sensor. Empty: its first.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   // How far behind now to read the tracker, in seconds. 0 is the newest sample
   // as it stands; more than a sample's time reads between samples, smoothly. In

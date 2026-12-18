@@ -668,7 +668,7 @@ void PhPointCloudTrackerResource::setSources(
   notifyPropertyChanged("sources");
 }
 
-std::string PhPointCloudTrackerResource::sensorListStr() const {
+std::string PhPointCloudTrackerResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   for (const auto &source : _impl->sources) {
     if (!source)
@@ -814,7 +814,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "radar")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Point Cloud Tracker"))
-      .method("sensorListStr", &PhPointCloudTrackerResource::sensorListStr)
+      .method("sensorOptions", &PhPointCloudTrackerResource::sensorOptions)
       .PH_CLOUD_TRACKER_PROPERTY(sources, Sources)
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
@@ -825,7 +825,7 @@ PH_REGISTRATION {
           [](PhPointCloudTrackerResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of each source's sensors, by name. Empty is its point "
             "cloud, or else its depth.")

@@ -513,7 +513,7 @@ RowLayout {
             onEditEnd: field.doEditEnd()
         } }
 
-    // A number chosen from a list (options_method on an int property): a pin
+    // A number chosen from a list (PhMeta::OptionsMethod on an int property): a pin
     // of a header, say. The options are the numbers as text; what is committed
     // is the number again. A value not in the list shows as itself, so a pin
     // set before its device was there is not silently replaced.
@@ -556,7 +556,7 @@ RowLayout {
         } }
 
     // Choices that are suggestions, not the whole set (widget "editableOptions"
-    // beside an options_method): the text stays editable.
+    // beside a PhMeta::OptionsMethod): the text stays editable.
     Component { id: editableOptionsEditor
         PhEditableOptionsField {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
@@ -873,7 +873,7 @@ RowLayout {
             // to stay followable, which a line of text would not be.
             readOnly: field.pReadonly
             acceptDrops: field.commitRefAsset !== null
-            // Fixed choices when the object says which fit (options_method);
+            // Fixed choices when the object says which fit (PhMeta::OptionsMethod);
             // otherwise everything of the reference's type.
             choiceIds: prop.candidateIds ?? null
             candidatesProvider: () => prop.candidates

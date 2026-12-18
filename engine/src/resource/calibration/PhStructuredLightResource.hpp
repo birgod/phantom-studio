@@ -53,7 +53,7 @@ public:
   void setCamera(PhRef<PhSensorSourceResource> camera);
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
   // More cameras that watch the same scan; each reads what it sees.
   std::vector<std::shared_ptr<PhSensorSourceResource>> otherCameras() const;
   void setOtherCameras(

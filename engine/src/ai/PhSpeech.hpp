@@ -54,8 +54,8 @@ public:
                                   int sampleRate) = 0;
 };
 
-// A dropdown of voices (options_method): "\tDefault (<the first>)" and a line
-// per voice, the current one among them even when the service is not there
+// A dropdown of voices (PhMeta::OptionsMethod): "\tDefault (<the first>)" and a
+// line per voice, the current one among them even when the service is not there
 // to say it has it.
-PH_API std::string phAiVoiceChoices(const std::vector<PhAiVoice> &voices,
+PH_API std::string phAiVoiceOptions(const std::vector<PhAiVoice> &voices,
                                     const std::string &current);

@@ -1,6 +1,6 @@
 #include "PhOpenAISpeechNodes.hpp"
 
-#include <ai/PhAiChoices.hpp>
+#include <ai/PhAiOptions.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhOpenAIApi.hpp"
 
@@ -54,12 +54,12 @@ PH_OPENAI_SETTER(PhOpenAIVoiceNode, _speech, instructions, "instructions",
                  setInstructions, const std::string &)
 PH_OPENAI_SETTER(PhOpenAIVoiceNode, _speech, speed, "speed", setSpeed, float)
 
-std::string PhOpenAIVoiceNode::modelChoices() const {
-  return phAiListChoices(PhOpenAIProtocol::speechModels(), _speech.model);
+std::string PhOpenAIVoiceNode::modelOptions() const {
+  return phAiListOptions(PhOpenAIProtocol::speechModels(), _speech.model);
 }
 
-std::string PhOpenAIVoiceNode::voiceChoices() const {
-  return phAiVoiceChoices(PhOpenAIProtocol::speechVoices(_speech.model),
+std::string PhOpenAIVoiceNode::voiceOptions() const {
+  return phAiVoiceOptions(PhOpenAIProtocol::speechVoices(_speech.model),
                           _speech.voice);
 }
 
@@ -83,8 +83,8 @@ PH_OPENAI_SETTER(PhOpenAITranscriberNode, _transcription, prompt, "hints",
                  setHints, const std::string &)
 #undef PH_OPENAI_SETTER
 
-std::string PhOpenAITranscriberNode::modelChoices() const {
-  return phAiListChoices(PhOpenAIProtocol::transcriptionModels(),
+std::string PhOpenAITranscriberNode::modelOptions() const {
+  return phAiListOptions(PhOpenAIProtocol::transcriptionModels(),
                          _transcription.model);
 }
 
@@ -102,9 +102,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "An OpenAI voice (/v1/audio/speech, or a server of the same "
                  "API): wire `voice` to a Text to Speech node.")
-      .method("modelChoices", &PhOpenAIVoiceNode::modelChoices)
+      .method("modelOptions", &PhOpenAIVoiceNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("voiceChoices", &PhOpenAIVoiceNode::voiceChoices)
+      .method("voiceOptions", &PhOpenAIVoiceNode::voiceOptions)
       .meta(PhMeta::ReadOnly, true)
       .readonly_property("takesInstructions",
                          &PhOpenAIVoiceNode::takesInstructions)
@@ -112,12 +112,12 @@ PH_REGISTRATION {
       .property(
           "model", [](const PhOpenAIVoiceNode &n) { return n.model(); },
           [](PhOpenAIVoiceNode &n, const std::string &v) { n.setModel(v); })
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description, "The model that speaks.")
       .property(
           "voice", [](const PhOpenAIVoiceNode &n) { return n.voice(); },
           [](PhOpenAIVoiceNode &n, const std::string &v) { n.setVoice(v); })
-      .meta("options_method", "voiceChoices")
+      .meta(PhMeta::OptionsMethod, "voiceOptions")
       .meta(PhMeta::Description,
             "Who speaks: one of the model's voices. Another server's are "
             "typed in.")
@@ -148,14 +148,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "OpenAI's transcription (/v1/audio/transcriptions): wire "
                  "`transcriber` to a Speech to Text node.")
-      .method("modelChoices", &PhOpenAITranscriberNode::modelChoices)
+      .method("modelOptions", &PhOpenAITranscriberNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "model", [](const PhOpenAITranscriberNode &n) { return n.model(); },
           [](PhOpenAITranscriberNode &n, const std::string &v) {
             n.setModel(v);
           })
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description, "The model that transcribes.")
       .property(
           "language",

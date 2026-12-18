@@ -43,8 +43,8 @@ void syncFieldPins(PhGraphNode &node, const std::vector<std::string> &fields,
     }
 }
 
-// The topic dropdown (options_method): every topic the graph carries, with
-// its type; the chosen one stays listed when it is not seen.
+// The topic dropdown (PhMeta::OptionsMethod): every topic the graph carries,
+// with its type; the chosen one stays listed when it is not seen.
 std::string listTopics(const std::string &chosen) {
   std::string list = "\t(none)";
   bool listed = chosen.empty();
@@ -203,10 +203,10 @@ void PhRosSubscribeNode::setFields(const std::vector<std::string> &fields) {
   notifyPropertyChanged("fields");
 }
 
-std::string PhRosSubscribeNode::topicListStr() const {
+std::string PhRosSubscribeNode::topicOptions() const {
   return listTopics(_impl->topic);
 }
-std::string PhRosSubscribeNode::typeListStr() const {
+std::string PhRosSubscribeNode::typeOptions() const {
   return listTypes(_impl->topic, _impl->type);
 }
 std::string PhRosSubscribeNode::status() const {
@@ -361,13 +361,13 @@ void PhRosPublishNode::setFields(const std::vector<std::string> &fields) {
   notifyPropertyChanged("fields");
 }
 
-std::string PhRosPublishNode::topicListStr() const {
+std::string PhRosPublishNode::topicOptions() const {
   return listTopics(_impl->topic);
 }
-std::string PhRosPublishNode::typeListStr() const {
+std::string PhRosPublishNode::typeOptions() const {
   return listTypes(_impl->topic, _impl->type);
 }
-std::string PhRosPublishNode::qosListStr() const {
+std::string PhRosPublishNode::qosOptions() const {
   return "default\tReliable (commands, state)\n"
          "sensor\tBest effort (a stream of readings)\n"
          "latched\tLatched (kept for late subscribers)";
@@ -435,18 +435,18 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ROS")
-      .method("topicListStr", &S::topicListStr)
-      .method("typeListStr", &S::typeListStr)
+      .method("topicOptions", &S::topicOptions)
+      .method("typeOptions", &S::typeOptions)
       .property(
           "topic", [](const S &n) { return n.topic(); },
           [](S &n, const std::string &v) { n.setTopic(v); })
-      .meta("options_method", "topicListStr")
+      .meta(PhMeta::OptionsMethod, "topicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, "The topic to read: \"/cmd_vel\".")
       .property(
           "type", [](const S &n) { return n.type(); },
           [](S &n, const std::string &v) { n.setType(v); })
-      .meta("options_method", "typeListStr")
+      .meta(PhMeta::OptionsMethod, "typeOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The message type, \"geometry_msgs/msg/Twist\". Empty takes the "
@@ -466,19 +466,19 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ROS")
-      .method("topicListStr", &P::topicListStr)
-      .method("typeListStr", &P::typeListStr)
-      .method("qosListStr", &P::qosListStr)
+      .method("topicOptions", &P::topicOptions)
+      .method("typeOptions", &P::typeOptions)
+      .method("qosOptions", &P::qosOptions)
       .property(
           "topic", [](const P &n) { return n.topic(); },
           [](P &n, const std::string &v) { n.setTopic(v); })
-      .meta("options_method", "topicListStr")
+      .meta(PhMeta::OptionsMethod, "topicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, "The topic to publish on: \"/cmd_vel\".")
       .property(
           "type", [](const P &n) { return n.type(); },
           [](P &n, const std::string &v) { n.setType(v); })
-      .meta("options_method", "typeListStr")
+      .meta(PhMeta::OptionsMethod, "typeOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The message type, \"geometry_msgs/msg/Twist\". Empty takes the "
@@ -486,7 +486,7 @@ PH_REGISTRATION {
       .property(
           "qos", [](const P &n) { return n.qos(); },
           [](P &n, const std::string &v) { n.setQos(v); })
-      .meta("options_method", "qosListStr")
+      .meta(PhMeta::OptionsMethod, "qosOptions")
       .property(
           "fields", [](const P &n) { return n.fields(); },
           [](P &n, const std::vector<std::string> &v) { n.setFields(v); })

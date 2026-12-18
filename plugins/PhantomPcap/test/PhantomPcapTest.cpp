@@ -2517,8 +2517,8 @@ TEST(PhantomPcapRecorderNode, ThePanelCanAskForTheInterfaces) {
   ASSERT_NE(type, nullptr);
   auto *property = type->findProperty("interface");
   ASSERT_NE(property, nullptr);
-  ASSERT_TRUE(property->hasMetadata("options_method"));
-  const PhVariant method = property->getMetadata("options_method");
+  ASSERT_TRUE(property->hasMetadata(PhMeta::OptionsMethod));
+  const PhVariant method = property->getMetadata(PhMeta::OptionsMethod);
   const PhVariant choices = type->invoke(method.toString(), &node);
   ASSERT_TRUE(choices.isString());
   EXPECT_EQ(choices.toString().substr(0, 1), "\t");
@@ -3326,7 +3326,7 @@ TEST(PhantomPcapNode, UsesASocketUntilToldOtherwise) {
   EXPECT_FALSE(node.armed()); // nothing to arm
 
   // And asks nothing of Npcap for a choice it does not offer.
-  EXPECT_EQ(node.deviceChoices(), "\tChoose an interface");
+  EXPECT_EQ(node.deviceOptions(), "\tChoose an interface");
 }
 
 TEST(PhantomPcapNode, ArmingIsNeverSaved) {
@@ -3363,8 +3363,8 @@ TEST(PhantomPcapNode, ThePanelCanAskForTheInterfacesToSendOn) {
   auto *type = node.typeInfo();
   auto *property = type->findProperty("interface");
   ASSERT_NE(property, nullptr);
-  const PhVariant method = property->getMetadata("options_method");
-  EXPECT_EQ(method.toString(), "deviceChoices");
+  const PhVariant method = property->getMetadata(PhMeta::OptionsMethod);
+  EXPECT_EQ(method.toString(), "deviceOptions");
   EXPECT_TRUE(type->invoke(method.toString(), &node).isString());
 }
 
@@ -4337,7 +4337,7 @@ TEST(PhantomPcapRecorderNode, ItsSourceSurvivesAProject) {
 TEST(PhantomPcapRecorderNode, OnEngineItOffersNoInterfaces) {
   PhPcapRecorderNode node;
   node.setSource(PhPcapRecordSource::Engine);
-  EXPECT_EQ(node.deviceChoices(), "\tChoose an interface");
+  EXPECT_EQ(node.deviceOptions(), "\tChoose an interface");
 }
 
 TEST(PhantomPcapRecorderNode, RecordsWhatTheEngineReceives) {

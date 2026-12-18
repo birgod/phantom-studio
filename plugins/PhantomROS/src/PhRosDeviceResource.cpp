@@ -159,11 +159,11 @@ std::vector<std::string> remappedTopicsOf(const Config &config) {
   return topics;
 }
 
-// A topic dropdown (options_method): none first, then every topic of `type`
-// the graph carries, then what the device's own nodes will publish; the
+// A topic dropdown (PhMeta::OptionsMethod): none first, then every topic of
+// `type` the graph carries, then what the device's own nodes will publish; the
 // chosen one stays listed when it is neither, so the panel still shows what
 // is set. The list is a suggestion -- the field also takes a typed name.
-std::string topicListStr(const char *type, const std::string &chosen,
+std::string topicOptions(const char *type, const std::string &chosen,
                          const std::vector<std::string> &planned) {
   std::string list = "\t(none)";
   std::vector<std::string> listed;
@@ -543,7 +543,7 @@ PhRosDeviceResource::siblingCameraInfo(const std::string &imageTopic) {
   return imageTopic.substr(0, slash + 1) + "camera_info";
 }
 
-std::string PhRosDeviceResource::nodeListStr() const {
+std::string PhRosDeviceResource::nodeOptions() const {
   std::string list = "\t(none)";
   const std::string chosen = node();
   bool listed = chosen.empty();
@@ -573,7 +573,7 @@ PhMatrix4f PhRosDeviceResource::rosToDevice(const PhMatrix4f &sensorToBase) {
   return baseToDevice * sensorToBase;
 }
 
-std::string PhRosDeviceResource::tfFrameListStr() const {
+std::string PhRosDeviceResource::tfFrameOptions() const {
   std::string list = "\t(none)";
   const std::string chosen = deviceFrame();
   bool listed = chosen.empty();
@@ -595,28 +595,28 @@ std::vector<std::string> PhRosDeviceResource::remappedTopics() const {
   return remappedTopicsOf(_impl->config);
 }
 
-std::string PhRosDeviceResource::imageTopicListStr() const {
+std::string PhRosDeviceResource::imageTopicOptions() const {
   // One list serves both pictures: which is colour and which is depth is the
   // encoding's to say, not the type's.
-  return topicListStr(kImageType, cameraTopic(), remappedTopics());
+  return topicOptions(kImageType, cameraTopic(), remappedTopics());
 }
-std::string PhRosDeviceResource::cameraInfoTopicListStr() const {
-  return topicListStr(kCameraInfoType, cameraInfoTopic(), remappedTopics());
+std::string PhRosDeviceResource::cameraInfoTopicOptions() const {
+  return topicOptions(kCameraInfoType, cameraInfoTopic(), remappedTopics());
 }
-std::string PhRosDeviceResource::imuTopicListStr() const {
-  return topicListStr(kImuType, imuTopic(), remappedTopics());
+std::string PhRosDeviceResource::imuTopicOptions() const {
+  return topicOptions(kImuType, imuTopic(), remappedTopics());
 }
-std::string PhRosDeviceResource::rangeTopicListStr() const {
-  return topicListStr(kRangeType, rangeTopic(), remappedTopics());
+std::string PhRosDeviceResource::rangeTopicOptions() const {
+  return topicOptions(kRangeType, rangeTopic(), remappedTopics());
 }
-std::string PhRosDeviceResource::scanTopicListStr() const {
-  return topicListStr(kScanType, scanTopic(), remappedTopics());
+std::string PhRosDeviceResource::scanTopicOptions() const {
+  return topicOptions(kScanType, scanTopic(), remappedTopics());
 }
-std::string PhRosDeviceResource::pointsTopicListStr() const {
-  return topicListStr(kPointsType, pointsTopic(), remappedTopics());
+std::string PhRosDeviceResource::pointsTopicOptions() const {
+  return topicOptions(kPointsType, pointsTopic(), remappedTopics());
 }
-std::string PhRosDeviceResource::odometryTopicListStr() const {
-  return topicListStr(kOdometryType, odometryTopic(), remappedTopics());
+std::string PhRosDeviceResource::odometryTopicOptions() const {
+  return topicOptions(kOdometryType, odometryTopic(), remappedTopics());
 }
 
 #define PH_ROS_DEVICE_FIELD(Name, field, redeclare)                            \
@@ -654,9 +654,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .method("tfFrameListStr", &R::tfFrameListStr)
+      .method("tfFrameOptions", &R::tfFrameOptions)
       .property("deviceFrame", &R::deviceFrame, &R::setDeviceFrame)
-      .meta("options_method", "tfFrameListStr")
+      .meta(PhMeta::OptionsMethod, "tfFrameOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The TF frame the device sits at (base_link). Each sensor is then "
@@ -664,9 +664,9 @@ PH_REGISTRATION {
             "stamped in, as /tf and /tf_static say -- a robot's camera and "
             "LiDAR shown where they are mounted. Empty leaves every sensor "
             "at the device's origin.")
-      .method("nodeListStr", &R::nodeListStr)
+      .method("nodeOptions", &R::nodeOptions)
       .property("node", &R::node, &R::setNode)
-      .meta("options_method", "nodeListStr")
+      .meta(PhMeta::OptionsMethod, "nodeOptions")
       .meta(PhMeta::Description,
             "A composable node to run inside Phantom Studio while the device "
             "is in use, as `ros2 component load` would: a driver, a filter, a "
@@ -690,60 +690,60 @@ PH_REGISTRATION {
             "launch files and anything that is not a composable node. Each "
             "ends -- with everything it started -- when the device stops. "
             "Lines starting with # are skipped.")
-      .method("imageTopicListStr", &R::imageTopicListStr)
-      .method("cameraInfoTopicListStr", &R::cameraInfoTopicListStr)
-      .method("imuTopicListStr", &R::imuTopicListStr)
-      .method("rangeTopicListStr", &R::rangeTopicListStr)
-      .method("scanTopicListStr", &R::scanTopicListStr)
-      .method("pointsTopicListStr", &R::pointsTopicListStr)
-      .method("odometryTopicListStr", &R::odometryTopicListStr)
+      .method("imageTopicOptions", &R::imageTopicOptions)
+      .method("cameraInfoTopicOptions", &R::cameraInfoTopicOptions)
+      .method("imuTopicOptions", &R::imuTopicOptions)
+      .method("rangeTopicOptions", &R::rangeTopicOptions)
+      .method("scanTopicOptions", &R::scanTopicOptions)
+      .method("pointsTopicOptions", &R::pointsTopicOptions)
+      .method("odometryTopicOptions", &R::odometryTopicOptions)
       .property("cameraTopic", &R::cameraTopic, &R::setCameraTopic)
-      .meta("options_method", "imageTopicListStr")
+      .meta(PhMeta::OptionsMethod, "imageTopicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/Image to offer as the Camera sensor (rgb8, bgr8, "
             "rgba8, bgra8, mono8, mono16).")
       .property("cameraInfoTopic", &R::cameraInfoTopic, &R::setCameraInfoTopic)
-      .meta("options_method", "cameraInfoTopicListStr")
+      .meta(PhMeta::OptionsMethod, "cameraInfoTopicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/CameraInfo with the camera's intrinsics. Empty takes "
             "the camera_info beside the image topic.")
       .property("depthTopic", &R::depthTopic, &R::setDepthTopic)
-      .meta("options_method", "imageTopicListStr")
+      .meta(PhMeta::OptionsMethod, "imageTopicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/Image to offer as the Depth sensor: 16UC1 "
             "millimetres or 32FC1 metres.")
       .property("depthInfoTopic", &R::depthInfoTopic, &R::setDepthInfoTopic)
-      .meta("options_method", "cameraInfoTopicListStr")
+      .meta(PhMeta::OptionsMethod, "cameraInfoTopicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/CameraInfo for the depth image. Empty takes the "
             "camera_info beside the depth topic.")
       .property("imuTopic", &R::imuTopic, &R::setImuTopic)
-      .meta("options_method", "imuTopicListStr")
+      .meta(PhMeta::OptionsMethod, "imuTopicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, "sensor_msgs/Imu to offer as the IMU sensor.")
       .property("rangeTopic", &R::rangeTopic, &R::setRangeTopic)
-      .meta("options_method", "rangeTopicListStr")
+      .meta(PhMeta::OptionsMethod, "rangeTopicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/Range to offer as the Range sensor.")
       .property("scanTopic", &R::scanTopic, &R::setScanTopic)
-      .meta("options_method", "scanTopicListStr")
+      .meta(PhMeta::OptionsMethod, "scanTopicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/LaserScan to offer as the Scan sensor (a planar "
             "LiDAR).")
       .property("pointsTopic", &R::pointsTopic, &R::setPointsTopic)
-      .meta("options_method", "pointsTopicListStr")
+      .meta(PhMeta::OptionsMethod, "pointsTopicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "sensor_msgs/PointCloud2 to offer as the Points sensor (a 3D "
             "LiDAR, or any cloud).")
       .property("odometryTopic", &R::odometryTopic, &R::setOdometryTopic)
-      .meta("options_method", "odometryTopicListStr")
+      .meta(PhMeta::OptionsMethod, "odometryTopicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "nav_msgs/Odometry to offer as the Odometry sensor: where the "

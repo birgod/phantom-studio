@@ -34,7 +34,7 @@ public:
   std::string sourceName() const;
 
   // Streams on the network, for the property panel's dropdown.
-  std::string sourceListStr() const;
+  std::string sourceOptions() const;
 
   bool isReceiving() const;
   // Rises once per received frame; consumers compare it to know there is

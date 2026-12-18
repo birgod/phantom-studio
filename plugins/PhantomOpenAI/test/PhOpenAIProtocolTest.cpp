@@ -403,7 +403,7 @@ TEST(PhOpenAISpeech, StreamsWhatTheServerSays) {
   PhOpenAIVoiceNode node;
   node.setVoice("coral");
   node.setInstructions("softly");
-  EXPECT_NE(node.voiceChoices().find("\ncoral\tCoral"), std::string::npos);
+  EXPECT_NE(node.voiceOptions().find("\ncoral\tCoral"), std::string::npos);
   EXPECT_TRUE(node.takesInstructions());
   auto voice = node.synthesizer();
   std::vector<float> heard;

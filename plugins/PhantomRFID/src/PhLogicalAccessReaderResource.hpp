@@ -18,8 +18,8 @@ public:
 
   std::string reader() const;
   void setReader(const std::string &id);
-  // "id\tname" per line, for the property's dropdown (options_method).
-  std::string readerListStr() const;
+  // "id\tname" per line, for the property's dropdown (PhMeta::OptionsMethod).
+  std::string readerOptions() const;
 
 protected:
   std::unique_ptr<PhRfidReader> openReader() override;

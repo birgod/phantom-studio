@@ -1,7 +1,7 @@
 #include "resource/ai/PhAiModelResource.hpp"
 
 #include "PhEngine.hpp"
-#include "ai/PhAiChoices.hpp"
+#include "ai/PhAiOptions.hpp"
 #include "ai/PhAiProvider.hpp"
 #include "ai/PhAiServer.hpp"
 #include "reflection/PhReflection.hpp"
@@ -86,10 +86,10 @@ TEST(PhAiModelResource, LocalModelsAreListedFreshAndByName) {
   auto provider = std::make_shared<LocalProvider>();
   PhTestProviders::server().add(provider);
 
-  EXPECT_EQ(phAiModelChoices("local-test", ""), "\tDefault");
+  EXPECT_EQ(phAiModelOptions("local-test", ""), "\tDefault");
   const fs::path file = scratchFile("ph-small-model.gguf");
   provider->models = {file.string(), "named-elsewhere"};
-  const std::string choices = phAiModelChoices("local-test", "");
+  const std::string choices = phAiModelOptions("local-test", "");
   EXPECT_NE(choices.find("\tDefault (ph-small-model.gguf)"), std::string::npos)
       << choices;
   EXPECT_NE(choices.find("\n" + file.string() + "\tph-small-model.gguf"),

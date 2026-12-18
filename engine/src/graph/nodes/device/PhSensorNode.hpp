@@ -37,8 +37,9 @@ public:
   // first one.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  // The device's sensors of this node's kind, one per line (options_method).
-  std::string sensorListStr() const;
+  // The device's sensors of this node's kind, one per line
+  // (PhMeta::OptionsMethod).
+  std::string sensorOptions() const;
 
 protected:
   // The sensor as things stand: looked up each time, since a device's sensors

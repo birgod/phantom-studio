@@ -53,12 +53,12 @@ void PhVideoFrameNode::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhVideoFrameNode::sourceChoices() const {
-  return PhMediaPlayback::sourceChoices();
+std::string PhVideoFrameNode::sourceOptions() const {
+  return PhMediaPlayback::sourceOptions();
 }
 
-std::string PhVideoFrameNode::sensorChoices() const {
-  return _impl->playback.sensorChoices();
+std::string PhVideoFrameNode::sensorOptions() const {
+  return _impl->playback.sensorOptions();
 }
 
 bool PhVideoFrameNode::hasDeviceSource() const {
@@ -129,14 +129,14 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")
-      .method("sourceChoices", &PhVideoFrameNode::sourceChoices)
+      .method("sourceOptions", &PhVideoFrameNode::sourceOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("sensorChoices", &PhVideoFrameNode::sensorChoices)
+      .method("sensorOptions", &PhVideoFrameNode::sensorOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhVideoFrameNode::source,
                 &PhVideoFrameNode::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "sourceChoices")
+      .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "A movie, a stream, a capture card, or a device with a picture (a "
             "webcam, a depth camera, a processor).")
@@ -145,7 +145,7 @@ PH_REGISTRATION {
       .property(
           "sensor", [](const PhVideoFrameNode &n) { return n.sensor(); },
           [](PhVideoFrameNode &n, const std::string &v) { n.setSensor(v); })
-      .meta("options_method", "sensorChoices")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "

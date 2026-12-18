@@ -47,9 +47,9 @@ void PhActuatorNode::setActuator(const std::string &name) {
   notifyPropertyChanged("actuator");
 }
 
-std::string PhActuatorNode::actuatorListStr() const {
+std::string PhActuatorNode::actuatorOptions() const {
   auto *device = _impl->device.get();
-  return device ? device->actuatorListStr() : std::string{};
+  return device ? device->actuatorOptions() : std::string{};
 }
 
 // The device is driven while a loaded graph uses it, as every device runs for
@@ -96,11 +96,11 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .property("device", &PhActuatorNode::device, &PhActuatorNode::setDevice)
       .meta(PhMeta::Description, "The device asset whose actuator to command.")
-      .method("actuatorListStr", &PhActuatorNode::actuatorListStr)
+      .method("actuatorOptions", &PhActuatorNode::actuatorOptions)
       .property(
           "actuator", [](const PhActuatorNode &n) { return n.actuator(); },
           [](PhActuatorNode &n, const std::string &v) { n.setActuator(v); })
-      .meta("options_method", "actuatorListStr")
+      .meta(PhMeta::OptionsMethod, "actuatorOptions")
       .meta(PhMeta::Description,
             "Which of the device's actuators. Empty is the first one.");
 }

@@ -29,7 +29,7 @@ class RealsenseTest : public ::testing::Test {
 protected:
   void SetUp() override {
     device = std::make_shared<PhRealsenseDeviceResource>();
-    if (device->deviceListStr().empty())
+    if (device->deviceOptions().empty())
       GTEST_SKIP() << "no RealSense camera attached";
   }
 
@@ -140,17 +140,17 @@ TEST_F(RealsenseTest, RegistersColourAsLibrealsenseDoesFaster) {
 
 TEST_F(RealsenseTest, DeclaresItsSensorsFromItsSettings) {
   // Colour and depth by default, before anything streams.
-  EXPECT_EQ(device->getSensorListStr(PhCameraSensor::kKind), "Color");
-  EXPECT_EQ(device->getSensorListStr(PhDepthSensor::kKind), "Depth");
+  EXPECT_EQ(device->sensorOptionsOf(PhCameraSensor::kKind), "Color");
+  EXPECT_EQ(device->sensorOptionsOf(PhDepthSensor::kKind), "Depth");
   device->setInfrared(true);
   device->setImu(true);
-  EXPECT_EQ(device->getSensorListStr(PhCameraSensor::kKind),
+  EXPECT_EQ(device->sensorOptionsOf(PhCameraSensor::kKind),
             "Color\nInfrared 1\nInfrared 2");
   EXPECT_TRUE(device->find<PhImuSensor>("IMU"));
   device->setColor(false);
-  EXPECT_EQ(device->getSensorListStr(PhCameraSensor::kKind),
+  EXPECT_EQ(device->sensorOptionsOf(PhCameraSensor::kKind),
             "Infrared 1\nInfrared 2");
-  std::cout << "cameras: " << device->deviceListStr() << "\n";
+  std::cout << "cameras: " << device->deviceOptions() << "\n";
 }
 
 TEST_F(RealsenseTest, StreamsDepthInMetresWithRegisteredColour) {
@@ -227,8 +227,8 @@ TEST_F(RealsenseTest, AlignsDepthOntoTheColourGrid) {
 }
 
 TEST_F(RealsenseTest, OffersTheModesTheCameraHas) {
-  const std::string depthModes = device->depthModeListStr();
-  const std::string colorModes = device->colorModeListStr();
+  const std::string depthModes = device->depthModeOptions();
+  const std::string colorModes = device->colorModeOptions();
   std::cout << "depth modes:\n"
             << depthModes << "\ncolour modes:\n"
             << colorModes << "\n";
@@ -249,7 +249,7 @@ TEST_F(RealsenseTest, OffersTheModesTheCameraHas) {
 
   // A mode this camera cannot run stays listed, marked, so it is not lost.
   device->setColorMode("7x7@1");
-  EXPECT_NE(device->colorModeListStr().find("\n7x7@1\t7 x 7  1 fps "
+  EXPECT_NE(device->colorModeOptions().find("\n7x7@1\t7 x 7  1 fps "
                                             "(not available)"),
             std::string::npos);
 }
@@ -312,7 +312,7 @@ TEST_F(RealsenseTest, OneCameraIsDrivenByOneAsset) {
 
   auto second = std::make_shared<PhRealsenseDeviceResource>();
   second->setSerial(
-      device->deviceListStr().substr(0, device->deviceListStr().find('\t')));
+      device->deviceOptions().substr(0, device->deviceOptions().find('\t')));
   second->enable();
   std::this_thread::sleep_for(std::chrono::seconds(2));
   EXPECT_FALSE(second->isStreaming());

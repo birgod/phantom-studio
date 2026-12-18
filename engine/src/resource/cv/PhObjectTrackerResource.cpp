@@ -382,11 +382,11 @@ void PhObjectTrackerResource::setSources(
   notifyPropertyChanged("sources");
 }
 
-std::string PhObjectTrackerResource::sensorListStr() const {
+std::string PhObjectTrackerResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   for (const auto &source : _impl->sources)
     if (source)
-      return source->getSensorListStr(PhLaserScanSensor::kKind);
+      return source->sensorOptionsOf(PhLaserScanSensor::kKind);
   return {};
 }
 
@@ -489,7 +489,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "radar")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Object Tracker"))
-      .method("sensorListStr", &PhObjectTrackerResource::sensorListStr)
+      .method("sensorOptions", &PhObjectTrackerResource::sensorOptions)
       .PH_TRACKER_PROPERTY(sources, Sources)
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description, "The scanners on this plane.")
@@ -498,7 +498,7 @@ PH_REGISTRATION {
           [](PhObjectTrackerResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of each scanner's laser scans, by name. Empty is its first.")
       .PH_TRACKER_PROPERTY(placements, Placements)

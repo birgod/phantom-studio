@@ -442,11 +442,10 @@ void PhProjectorColorCalibratorResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhProjectorColorCalibratorResource::sensorListStr() const {
+std::string PhProjectorColorCalibratorResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->camera.get();
-  return device ? device->getSensorListStr(PhCameraFrame::kKind)
-                : std::string();
+  return device ? device->sensorOptionsOf(PhCameraFrame::kKind) : std::string();
 }
 
 PhRef<PhTestPatternResource>
@@ -870,7 +869,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "palette")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Projector Color Calibrator"))
-      .method("sensorListStr", &R::sensorListStr)
+      .method("sensorOptions", &R::sensorOptions)
       .property("camera", &R::camera, &R::setCamera)
       .meta(PhMeta::Description,
             "The camera that sees where the projector lands. Fix its exposure "
@@ -879,7 +878,7 @@ PH_REGISTRATION {
       .property(
           "sensor", [](const R &r) { return r.sensor(); },
           [](R &r, const std::string &v) { r.setSensor(v); })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("pattern", &R::pattern, &R::setPattern)

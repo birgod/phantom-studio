@@ -114,7 +114,7 @@ TEST_F(PhLogicalAccessTest, TheDeviceIsAnRfidReaderAsset) {
 
   // The dropdown lists what the finder lists, as "id\tname".
   std::string list;
-  ASSERT_NO_THROW(list = device.readerListStr());
+  ASSERT_NO_THROW(list = device.readerOptions());
   std::istringstream lines(list);
   for (std::string line; std::getline(lines, line);)
     EXPECT_NE(line.find('\t'), std::string::npos) << line;

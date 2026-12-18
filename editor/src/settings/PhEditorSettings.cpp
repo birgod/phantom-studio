@@ -30,7 +30,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsDomain, "Editor")
       .type_meta(PhMeta::Category, "Appearance")
       .property("theme", &PhEditorSettings::theme)
-      .meta("options_method", "themeOptions")
+      .meta(PhMeta::OptionsMethod, "themeOptions")
       .meta(PhMeta::Description, "Editor colour theme.")
       .method("themeOptions", &PhEditorSettings::themeOptions);
 }

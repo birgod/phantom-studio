@@ -459,14 +459,14 @@ void PhBodyTrackerResource::setSensor(const std::string &name) {
   }
   notifyPropertyChanged("sensor");
 }
-std::string PhBodyTrackerResource::sensorListStr() const {
+std::string PhBodyTrackerResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   auto *camera = _impl->camera.get();
   if (!camera)
     return {};
   // Depth sensors first (what is tracked best), then pictures.
-  std::string list = camera->getSensorListStr(PhDepthFrame::kKind);
-  const std::string pictures = camera->getSensorListStr(PhCameraFrame::kKind);
+  std::string list = camera->sensorOptionsOf(PhDepthFrame::kKind);
+  const std::string pictures = camera->sensorOptionsOf(PhCameraFrame::kKind);
   if (!list.empty() && !pictures.empty())
     list += '\n';
   return list + pictures;
@@ -570,13 +570,13 @@ PH_REGISTRATION {
             "A depth camera handing its colour over on the depth grid (a "
             "RealSense with registerColor on), or a webcam -- which needs a "
             "pose model that gives 3D (BlazePose).")
-      .method("sensorListStr", &PhBodyTrackerResource::sensorListStr)
+      .method("sensorOptions", &PhBodyTrackerResource::sensorOptions)
       .property(
           "sensor", [](const PhBodyTrackerResource &r) { return r.sensor(); },
           [](PhBodyTrackerResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "The camera's sensor: a Depth one, or a picture (a webcam's "
             "Color). Empty: its first Depth sensor, else its first picture.")

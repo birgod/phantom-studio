@@ -35,8 +35,8 @@ public:
   std::string sensor() const;
   void setSensor(const std::string &name);
   bool hasDeviceSource() const;
-  std::string sourceChoices() const;
-  std::string sensorChoices() const;
+  std::string sourceOptions() const;
+  std::string sensorOptions() const;
 
   // A dense way's name (phFlowMethods); empty, the first needing no
   // model.
@@ -45,8 +45,8 @@ public:
   PhRef<PhResource> model() const;
   void setModel(PhRef<PhResource> model);
   bool methodNeedsModel() const;
-  std::string methodChoices() const;
-  std::string modelChoices() const;
+  std::string methodOptions() const;
+  std::string modelOptions() const;
 
   PhFlowQuality quality() const;
   void setQuality(PhFlowQuality quality);
@@ -66,9 +66,9 @@ public:
   // The choices of ways for a property: dense ones, or (`points`) every way
   // (a dense way follows points through its flow). The first is Default,
   // naming the way it stands for.
-  static std::string methodChoicesOf(bool points);
+  static std::string methodOptionsOf(bool points);
   // The model assets the way takes.
-  static std::string modelChoicesOf(const std::string &method);
+  static std::string modelOptionsOf(const std::string &method);
   // A model asset's file.
   static std::string modelFileOf(const PhResource *model);
 

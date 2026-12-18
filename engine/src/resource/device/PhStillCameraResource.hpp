@@ -45,8 +45,9 @@ public:
   // no other asset is using.
   std::string camera() const;
   void setCamera(const std::string &id);
-  // Connected cameras, "id\tname" per line, for the dropdown (options_method).
-  std::string cameraListStr() const;
+  // Connected cameras, "id\tname" per line, for the dropdown
+  // (PhMeta::OptionsMethod).
+  std::string cameraOptions() const;
 
   bool liveView() const;
   void setLiveView(bool on);
@@ -71,12 +72,12 @@ public:
   std::string whiteBalance() const;
   void setWhiteBalance(const std::string &value);
   // "value\tlabel" per line for each of them, as the body offers now
-  // (options_method). Known once the camera has opened.
-  std::string isoListStr() const;
-  std::string apertureListStr() const;
-  std::string shutterSpeedListStr() const;
-  std::string exposureCompensationListStr() const;
-  std::string whiteBalanceListStr() const;
+  // (PhMeta::OptionsMethod). Known once the camera has opened.
+  std::string isoOptions() const;
+  std::string apertureOptions() const;
+  std::string shutterSpeedOptions() const;
+  std::string exposureCompensationOptions() const;
+  std::string whiteBalanceOptions() const;
 
   // Everything the body has, for scripts and the MCP tools, which reach
   // settings no property names. Empty until the camera has opened.

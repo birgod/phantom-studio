@@ -87,7 +87,7 @@ void PhDdsNode::setQos(const std::string &qos) {
   notifyPropertyChanged("qos");
 }
 
-std::string PhDdsNode::topicListStr() const {
+std::string PhDdsNode::topicOptions() const {
   std::string list = "\t(none)";
   bool listed = _topic.empty();
   std::string ignored;
@@ -501,8 +501,8 @@ PH_REGISTRATION {
   PhType<PhDdsNode>("DdsNode")
       .module("FastDDS")
       .base_class<PhGraphNode>()
-      .method("topicListStr", &PhDdsNode::topicListStr)
-      .method("qosListStr", &PhDdsNode::qosListStr)
+      .method("topicOptions", &PhDdsNode::topicOptions)
+      .method("qosOptions", &PhDdsNode::qosOptions)
       .property("domain", &PhDdsNode::domain, &PhDdsNode::setDomain)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 232)
@@ -512,14 +512,14 @@ PH_REGISTRATION {
       .property(
           "topic", [](const PhDdsNode &n) { return n.topic(); },
           [](PhDdsNode &n, const std::string &v) { n.setTopic(v); })
-      .meta("options_method", "topicListStr")
+      .meta(PhMeta::OptionsMethod, "topicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The DDS topic. A ROS 2 topic \"/chatter\" is \"rt/chatter\".")
       .property(
           "qos", [](const PhDdsNode &n) { return n.qos(); },
           [](PhDdsNode &n, const std::string &v) { n.setQos(v); })
-      .meta("options_method", "qosListStr")
+      .meta(PhMeta::OptionsMethod, "qosOptions")
       .meta(PhMeta::Description,
             "How samples are delivered. A best-effort reader takes from any "
             "writer; a reliable one only from reliable writers.")
@@ -542,11 +542,11 @@ PH_REGISTRATION {
       .base_class<PhDdsNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("DDS Subscribe"))
-      .method("typeListStr", &S::typeListStr)
+      .method("typeOptions", &S::typeOptions)
       .property(
           "type", [](const S &n) { return n.type(); },
           [](S &n, const std::string &v) { n.setType(v); })
-      .meta("options_method", "typeListStr")
+      .meta(PhMeta::OptionsMethod, "typeOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, type)
       .property(
@@ -572,11 +572,11 @@ PH_REGISTRATION {
       .base_class<PhDdsNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("DDS Publish"))
-      .method("typeListStr", &P::typeListStr)
+      .method("typeOptions", &P::typeOptions)
       .property(
           "type", [](const P &n) { return n.type(); },
           [](P &n, const std::string &v) { n.setType(v); })
-      .meta("options_method", "typeListStr")
+      .meta(PhMeta::OptionsMethod, "typeOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, type)
       .property(

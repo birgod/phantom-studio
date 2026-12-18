@@ -105,11 +105,11 @@ void PhOpticalFlowNode::setModel(PhRef<PhResource> model) {
 bool PhOpticalFlowNode::methodNeedsModel() const {
   return needsModel(_impl->method);
 }
-std::string PhOpticalFlowNode::methodChoices() const {
-  return PhOpticalFlowResource::methodChoicesOf(false);
+std::string PhOpticalFlowNode::methodOptions() const {
+  return PhOpticalFlowResource::methodOptionsOf(false);
 }
-std::string PhOpticalFlowNode::modelChoices() const {
-  return PhOpticalFlowResource::modelChoicesOf(_impl->method);
+std::string PhOpticalFlowNode::modelOptions() const {
+  return PhOpticalFlowResource::modelOptionsOf(_impl->method);
 }
 
 #define PH_FLOW_NODE_SETTING(Class, Type, Getter, Setter, member, name, ...)   \
@@ -402,11 +402,11 @@ void PhTrackPointsNode::setModel(PhRef<PhResource> model) {
 bool PhTrackPointsNode::methodNeedsModel() const {
   return needsModel(_impl->method);
 }
-std::string PhTrackPointsNode::methodChoices() const {
-  return PhOpticalFlowResource::methodChoicesOf(true);
+std::string PhTrackPointsNode::methodOptions() const {
+  return PhOpticalFlowResource::methodOptionsOf(true);
 }
-std::string PhTrackPointsNode::modelChoices() const {
-  return PhOpticalFlowResource::modelChoicesOf(_impl->method);
+std::string PhTrackPointsNode::modelOptions() const {
+  return PhOpticalFlowResource::modelOptionsOf(_impl->method);
 }
 
 PH_FLOW_NODE_SETTING(PhTrackPointsNode, PhFlowQuality, quality, setQuality,
@@ -580,15 +580,15 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Optical Flow"))
-      .method("methodChoices", &PhOpticalFlowNode::methodChoices)
+      .method("methodOptions", &PhOpticalFlowNode::methodOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("modelChoices", &PhOpticalFlowNode::modelChoices)
+      .method("modelOptions", &PhOpticalFlowNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "method", [](const PhOpticalFlowNode &n) { return n.method(); },
           [](PhOpticalFlowNode &n, const std::string &v) { n.setMethod(v); })
       .meta(PhMeta::ProviderKind, "opticalFlow")
-      .meta("options_method", "methodChoices")
+      .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description, kMethodText)
       .readonly_property("methodNeedsModel",
                          &PhOpticalFlowNode::methodNeedsModel)
@@ -596,7 +596,7 @@ PH_REGISTRATION {
       .property("model", &PhOpticalFlowNode::model,
                 &PhOpticalFlowNode::setModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description, kModelText)
       .property("modelValues", &PhOpticalFlowNode::modelValues,
@@ -699,15 +699,15 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Track Points"))
-      .method("methodChoices", &PhTrackPointsNode::methodChoices)
+      .method("methodOptions", &PhTrackPointsNode::methodOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("modelChoices", &PhTrackPointsNode::modelChoices)
+      .method("modelOptions", &PhTrackPointsNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "method", [](const PhTrackPointsNode &n) { return n.method(); },
           [](PhTrackPointsNode &n, const std::string &v) { n.setMethod(v); })
       .meta(PhMeta::ProviderKind, "opticalFlow")
-      .meta("options_method", "methodChoices")
+      .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,
             "How the points are followed: OpenCV Lucas-Kanade (each point by "
             "the picture around it), or any way that finds a flow (each "
@@ -718,7 +718,7 @@ PH_REGISTRATION {
       .property("model", &PhTrackPointsNode::model,
                 &PhTrackPointsNode::setModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description, kModelText)
       .property("quality", &PhTrackPointsNode::quality,

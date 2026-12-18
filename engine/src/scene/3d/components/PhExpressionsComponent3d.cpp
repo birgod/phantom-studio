@@ -70,9 +70,9 @@ void PhExpressionsComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhExpressionsComponent3d::sensorListStr() const {
+std::string PhExpressionsComponent3d::sensorOptions() const {
   auto *device = _impl->device.get();
-  return device ? device->getSensorListStr(PhExpressionFrame::kKind)
+  return device ? device->sensorOptionsOf(PhExpressionFrame::kKind)
                 : std::string();
 }
 
@@ -189,14 +189,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The device whose expressions move the blend shapes: a face "
             "tracker, a VMC performer app.")
-      .method("sensorListStr", &PhExpressionsComponent3d::sensorListStr)
+      .method("sensorOptions", &PhExpressionsComponent3d::sensorOptions)
       .property(
           "sensor",
           [](const PhExpressionsComponent3d &c) { return c.sensor(); },
           [](PhExpressionsComponent3d &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "The device's Expressions sensor. Empty: its first.")
       .property("targets", &PhExpressionsComponent3d::targets,

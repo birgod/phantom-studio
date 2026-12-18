@@ -322,10 +322,9 @@ void PhFaceTrackerResource::setSensor(const std::string &name) {
   }
   notifyPropertyChanged("sensor");
 }
-std::string PhFaceTrackerResource::sensorListStr() const {
+std::string PhFaceTrackerResource::sensorOptions() const {
   auto *device = _impl->camera.get();
-  return device ? device->getSensorListStr(PhCameraFrame::kKind)
-                : std::string();
+  return device ? device->sensorOptionsOf(PhCameraFrame::kKind) : std::string();
 }
 
 #define PH_FACE_SETTING(Type, Getter, Setter, member, name)                    \
@@ -520,7 +519,7 @@ float PhFaceTrackerResource::rate() const { return _impl->rate; }
 
 uint64_t PhFaceTrackerResource::picturesSeen() const { return _impl->seen; }
 
-std::string PhFaceTrackerResource::methodChoices(PhFaceStage stage,
+std::string PhFaceTrackerResource::methodOptions(PhFaceStage stage,
                                                  bool optional) {
   const auto methods = phFaceMethods(stage);
   std::string choices;
@@ -539,7 +538,7 @@ std::string PhFaceTrackerResource::methodChoices(PhFaceStage stage,
   return choices;
 }
 
-std::string PhFaceTrackerResource::modelChoices(const std::string &method) {
+std::string PhFaceTrackerResource::modelOptions(const std::string &method) {
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   const auto found = phFindFaceMethod(method);
   std::string choices = "\tNone";
@@ -560,28 +559,28 @@ std::string PhFaceTrackerResource::modelFile(const PhResource *model) {
   return {};
 }
 
-std::string PhFaceTrackerResource::detectorChoices() const {
-  return methodChoices(PhFaceStage::Detect, false);
+std::string PhFaceTrackerResource::detectorOptions() const {
+  return methodOptions(PhFaceStage::Detect, false);
 }
 
-std::string PhFaceTrackerResource::detectorModelChoices() const {
-  return modelChoices(detector());
+std::string PhFaceTrackerResource::detectorModelOptions() const {
+  return modelOptions(detector());
 }
 
-std::string PhFaceTrackerResource::landmarkChoices() const {
-  return methodChoices(PhFaceStage::Landmarks, true);
+std::string PhFaceTrackerResource::landmarkOptions() const {
+  return methodOptions(PhFaceStage::Landmarks, true);
 }
 
-std::string PhFaceTrackerResource::landmarkModelChoices() const {
-  return modelChoices(landmarks());
+std::string PhFaceTrackerResource::landmarkModelOptions() const {
+  return modelOptions(landmarks());
 }
 
-std::string PhFaceTrackerResource::recogniserChoices() const {
-  return methodChoices(PhFaceStage::Describe, true);
+std::string PhFaceTrackerResource::recogniserOptions() const {
+  return methodOptions(PhFaceStage::Describe, true);
 }
 
-std::string PhFaceTrackerResource::recogniserModelChoices() const {
-  return modelChoices(recogniser());
+std::string PhFaceTrackerResource::recogniserModelOptions() const {
+  return modelOptions(recogniser());
 }
 
 void PhFaceTrackerResource::onEnable() {
@@ -625,7 +624,7 @@ PH_REGISTRATION {
                  "Faces seen by a camera: where they are, their points, who "
                  "they are, their expressions and how the head is turned. The "
                  "ways of finding them come from plugins (dlib, OpenCV).")
-      .method("sensorListStr", &PhFaceTrackerResource::sensorListStr)
+      .method("sensorOptions", &PhFaceTrackerResource::sensorOptions)
       .property("camera", &PhFaceTrackerResource::camera,
                 &PhFaceTrackerResource::setCamera)
       .meta(PhMeta::Description,
@@ -636,9 +635,9 @@ PH_REGISTRATION {
           [](PhFaceTrackerResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
-      .method("detectorChoices", &PhFaceTrackerResource::detectorChoices)
+      .method("detectorOptions", &PhFaceTrackerResource::detectorOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "detector",
@@ -647,24 +646,24 @@ PH_REGISTRATION {
             r.setDetector(v);
           })
       .meta(PhMeta::ProviderKind, "face")
-      .meta("options_method", "detectorChoices")
+      .meta(PhMeta::OptionsMethod, "detectorOptions")
       .meta(PhMeta::Description,
             "How faces are found: dlib HOG (quick, faces turned to the "
             "camera), dlib CNN (any angle, slow without a GPU), OpenCV Haar "
             "(quickest, least sure), OpenCV YuNet (sure and quick, gives five "
             "points). Default: the first that needs no model.")
-      .method("detectorModelChoices",
-              &PhFaceTrackerResource::detectorModelChoices)
+      .method("detectorModelOptions",
+              &PhFaceTrackerResource::detectorModelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("detectorModel", &PhFaceTrackerResource::detectorModel,
                 &PhFaceTrackerResource::setDetectorModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "detectorModelChoices")
+      .meta(PhMeta::OptionsMethod, "detectorModelOptions")
       .meta(PhMeta::Description,
             "The detector's model, when it needs one: dlib CNN "
             "mmod_human_face_detector.dat, OpenCV YuNet "
             "face_detection_yunet_*.onnx.")
-      .method("landmarkChoices", &PhFaceTrackerResource::landmarkChoices)
+      .method("landmarkOptions", &PhFaceTrackerResource::landmarkOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "landmarks",
@@ -673,22 +672,22 @@ PH_REGISTRATION {
             r.setLandmarks(v);
           })
       .meta(PhMeta::ProviderKind, "face")
-      .meta("options_method", "landmarkChoices")
+      .meta(PhMeta::OptionsMethod, "landmarkOptions")
       .meta(PhMeta::Description,
             "How the points on each face are found. Expressions need 68 "
             "(dlib Landmarks with shape_predictor_68_face_landmarks.dat).")
-      .method("landmarkModelChoices",
-              &PhFaceTrackerResource::landmarkModelChoices)
+      .method("landmarkModelOptions",
+              &PhFaceTrackerResource::landmarkModelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("landmarkModel", &PhFaceTrackerResource::landmarkModel,
                 &PhFaceTrackerResource::setLandmarkModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "landmarkModelChoices")
+      .meta(PhMeta::OptionsMethod, "landmarkModelOptions")
       .meta(PhMeta::Description,
             "dlib's shape_predictor_68_face_landmarks.dat (68 points: "
             "expressions; not for commercial use) or "
             "shape_predictor_5_face_landmarks.dat (5).")
-      .method("recogniserChoices", &PhFaceTrackerResource::recogniserChoices)
+      .method("recogniserOptions", &PhFaceTrackerResource::recogniserOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "recogniser",
@@ -697,17 +696,17 @@ PH_REGISTRATION {
             r.setRecogniser(v);
           })
       .meta(PhMeta::ProviderKind, "face")
-      .meta("options_method", "recogniserChoices")
+      .meta(PhMeta::OptionsMethod, "recogniserOptions")
       .meta(PhMeta::Description,
             "How people are told apart: dlib ResNet (needs dlib Landmarks), "
             "OpenCV SFace (needs five points: YuNet, or 68).")
-      .method("recogniserModelChoices",
-              &PhFaceTrackerResource::recogniserModelChoices)
+      .method("recogniserModelOptions",
+              &PhFaceTrackerResource::recogniserModelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("recogniserModel", &PhFaceTrackerResource::recogniserModel,
                 &PhFaceTrackerResource::setRecogniserModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "recogniserModelChoices")
+      .meta(PhMeta::OptionsMethod, "recogniserModelOptions")
       .meta(PhMeta::Description,
             "dlib_face_recognition_resnet_model_v1.dat, or OpenCV's "
             "face_recognition_sface_*.onnx.")

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 
 // A string chosen from a list or typed in: editable text plus a right-edge
-// dropdown of the choices the object offers (options_method), chosen through
+// dropdown of the choices the object offers (PhMeta::OptionsMethod), chosen through
 // the native choice menu as PhSerialPortField does. For values that may not be
 // on offer yet -- a ROS topic whose publisher starts only once the device is in
 // use -- where a fixed combo would leave nothing to pick.

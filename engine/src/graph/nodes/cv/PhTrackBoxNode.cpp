@@ -155,7 +155,7 @@ bool PhTrackBoxNode::methodScores() const {
   return method && method->scores;
 }
 
-std::string PhTrackBoxNode::methodChoices() const {
+std::string PhTrackBoxNode::methodOptions() const {
   const std::string fallback = phDefaultBoxMethod();
   std::string choices =
       "\tDefault" + (fallback.empty() ? std::string() : " (" + fallback + ")");
@@ -164,7 +164,7 @@ std::string PhTrackBoxNode::methodChoices() const {
   return choices;
 }
 
-std::string PhTrackBoxNode::modelChoices() const {
+std::string PhTrackBoxNode::modelOptions() const {
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   const auto method = methodOf(_impl->method);
   std::string choices = "\tNone";
@@ -328,15 +328,15 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Track Box"))
-      .method("methodChoices", &PhTrackBoxNode::methodChoices)
+      .method("methodOptions", &PhTrackBoxNode::methodOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("modelChoices", &PhTrackBoxNode::modelChoices)
+      .method("modelOptions", &PhTrackBoxNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "method", [](const PhTrackBoxNode &n) { return n.method(); },
           [](PhTrackBoxNode &n, const std::string &v) { n.setMethod(v); })
       .meta(PhMeta::ProviderKind, "boxTracking")
-      .meta("options_method", "methodChoices")
+      .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,
             "How the box is followed: OpenCV CSRT (sure, slower), OpenCV KCF "
             "(quick), OpenCV MOSSE (quickest), OpenCV MedianFlow (says lost "
@@ -357,7 +357,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhTrackBoxNode::model, &PhTrackBoxNode::setModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description,
             "The network (.onnx): ViT's model, Nano's backbone, or "
@@ -365,7 +365,7 @@ PH_REGISTRATION {
       .property("secondModel", &PhTrackBoxNode::secondModel,
                 &PhTrackBoxNode::setSecondModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsSecondModel")
       .meta(PhMeta::Description,
             "Nano's head (nanotrack_head_*.onnx), or DaSiamRPN's "
@@ -373,7 +373,7 @@ PH_REGISTRATION {
       .property("thirdModel", &PhTrackBoxNode::thirdModel,
                 &PhTrackBoxNode::setThirdModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsThirdModel")
       .meta(PhMeta::Description, "DaSiamRPN's kernel_r1.")
       .property("minScore", &PhTrackBoxNode::minScore,

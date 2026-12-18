@@ -51,20 +51,20 @@ public:
   void setMaxTokens(int maxTokens);
 
   // The provider's models, asked off the graph thread (a CLI takes seconds).
-  std::string modelChoices() const;
+  std::string modelOptions() const;
 
   std::shared_ptr<PhChatModel> chatModel(std::string &error) const override;
 };
 
 // The model by name, with its dropdown, on a node type.
 template <typename T> void phRegisterChatModelName(PhType<T> &type) {
-  type.method("modelChoices",
-              static_cast<std::string (T::*)() const>(&T::modelChoices))
+  type.method("modelOptions",
+              static_cast<std::string (T::*)() const>(&T::modelOptions))
       .meta(PhMeta::ReadOnly, true);
   type.property(
           "model", [](const T &n) { return n.model(); },
           [](T &n, const std::string &v) { n.setModel(v); })
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The model to run, as the service names it. Default is the "
             "service's (its setting's).");

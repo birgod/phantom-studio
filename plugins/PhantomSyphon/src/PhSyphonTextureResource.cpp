@@ -63,7 +63,7 @@ std::string PhSyphonTextureResource::serverName() const {
   return _impl->serverName;
 }
 
-std::string PhSyphonTextureResource::serverListStr() const {
+std::string PhSyphonTextureResource::serverOptions() const {
   // Newline separated: that is what the property panel splits on.
   std::string list;
   for (const auto &server : PhSyphonServers::available()) {
@@ -125,8 +125,8 @@ PH_REGISTRATION {
       .base_class<PhTextureResource>()
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#c586c0")
-      .method("serverListStr", &PhSyphonTextureResource::serverListStr)
+      .method("serverOptions", &PhSyphonTextureResource::serverOptions)
       .property("serverName", &PhSyphonTextureResource::serverName,
                 &PhSyphonTextureResource::setServerName)
-      .meta("options_method", "serverListStr");
+      .meta(PhMeta::OptionsMethod, "serverOptions");
 }

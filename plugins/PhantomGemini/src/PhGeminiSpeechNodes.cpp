@@ -1,6 +1,6 @@
 #include "PhGeminiSpeechNodes.hpp"
 
-#include <ai/PhAiChoices.hpp>
+#include <ai/PhAiOptions.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhGeminiApi.hpp"
 
@@ -51,12 +51,12 @@ PH_GEMINI_SETTER(PhGeminiVoiceNode, _speech, voice, "voice", setVoice)
 PH_GEMINI_SETTER(PhGeminiVoiceNode, _speech, instructions, "instructions",
                  setInstructions)
 
-std::string PhGeminiVoiceNode::modelChoices() const {
-  return phAiListChoices(PhGeminiProtocol::speechModels(), _speech.model);
+std::string PhGeminiVoiceNode::modelOptions() const {
+  return phAiListOptions(PhGeminiProtocol::speechModels(), _speech.model);
 }
 
-std::string PhGeminiVoiceNode::voiceChoices() const {
-  return phAiVoiceChoices(PhGeminiProtocol::speechVoices(), _speech.voice);
+std::string PhGeminiVoiceNode::voiceOptions() const {
+  return phAiVoiceOptions(PhGeminiProtocol::speechVoices(), _speech.voice);
 }
 
 std::shared_ptr<PhSpeechSynthesizer> PhGeminiVoiceNode::synthesizer() const {
@@ -75,8 +75,8 @@ PH_GEMINI_SETTER(PhGeminiTranscriberNode, _transcription, prompt, "hints",
                  setHints)
 #undef PH_GEMINI_SETTER
 
-std::string PhGeminiTranscriberNode::modelChoices() const {
-  return phAiListChoices(PhGeminiApi::models(), _transcription.model);
+std::string PhGeminiTranscriberNode::modelOptions() const {
+  return phAiListOptions(PhGeminiApi::models(), _transcription.model);
 }
 
 std::shared_ptr<PhTranscriber> PhGeminiTranscriberNode::transcriber() const {
@@ -93,19 +93,19 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "A Gemini voice (the Interactions API): wire `voice` to a "
                  "Text to Speech node.")
-      .method("modelChoices", &PhGeminiVoiceNode::modelChoices)
+      .method("modelOptions", &PhGeminiVoiceNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("voiceChoices", &PhGeminiVoiceNode::voiceChoices)
+      .method("voiceOptions", &PhGeminiVoiceNode::voiceOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "model", [](const PhGeminiVoiceNode &n) { return n.model(); },
           [](PhGeminiVoiceNode &n, const std::string &v) { n.setModel(v); })
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description, "The model that speaks.")
       .property(
           "voice", [](const PhGeminiVoiceNode &n) { return n.voice(); },
           [](PhGeminiVoiceNode &n, const std::string &v) { n.setVoice(v); })
-      .meta("options_method", "voiceChoices")
+      .meta(PhMeta::OptionsMethod, "voiceOptions")
       .meta(PhMeta::Description,
             "Who speaks: one of the prebuilt voices. Each speaks every "
             "language it is given.")
@@ -129,14 +129,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Gemini listening (generateContent with the recording): wire "
                  "`transcriber` to a Speech to Text node.")
-      .method("modelChoices", &PhGeminiTranscriberNode::modelChoices)
+      .method("modelOptions", &PhGeminiTranscriberNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "model", [](const PhGeminiTranscriberNode &n) { return n.model(); },
           [](PhGeminiTranscriberNode &n, const std::string &v) {
             n.setModel(v);
           })
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The model that listens; Default is the Gemini settings' model.")
       .property(

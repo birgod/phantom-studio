@@ -14,7 +14,7 @@ public:
   std::string theme = "dark";
 
   // Newline-separated theme ids, for the property panel's dynamic option list
-  // (PhMeta "options_method"). Reflected, so the choices come from the themes
+  // (PhMeta::OptionsMethod). Reflected, so the choices come from the themes
   // actually on disk rather than a list repeated here.
   std::string themeOptions() const;
 

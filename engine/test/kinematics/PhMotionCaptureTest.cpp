@@ -672,7 +672,7 @@ TEST(PhRetargetComponent3d, FollowsADevicesSkeleton) {
   PhRetargetComponent3d *retarget = component.get();
   targetRoot->addComponent(component);
   retarget->setDevice(PhRef<PhSensorSourceResource>(device));
-  EXPECT_EQ(retarget->sensorListStr(), "Body");
+  EXPECT_EQ(retarget->sensorOptions(), "Body");
   world.loadNode();
   retarget->updateNodeContent();
   EXPECT_NE(retarget->status().message.find("Following"), std::string::npos)

@@ -166,7 +166,7 @@ TEST(PhantomOuster, OnlyTakesModesTheSensorsHave) {
   EXPECT_EQ(lidar.lidarMode(), "1024x20");
   lidar.setLidarMode("");
   EXPECT_EQ(lidar.lidarMode(), "");
-  EXPECT_NE(lidar.lidarModeChoices().find("2048x10\t2048 columns, 10 Hz"),
+  EXPECT_NE(lidar.lidarModeOptions().find("2048x10\t2048 columns, 10 Hz"),
             std::string::npos);
 }
 

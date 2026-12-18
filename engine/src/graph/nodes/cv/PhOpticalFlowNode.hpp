@@ -30,8 +30,8 @@ public:
   PhRef<PhResource> model() const;
   void setModel(PhRef<PhResource> model);
   bool methodNeedsModel() const;
-  std::string methodChoices() const;
-  std::string modelChoices() const;
+  std::string methodOptions() const;
+  std::string modelOptions() const;
   PhFlowQuality quality() const;
   void setQuality(PhFlowQuality quality);
   PhFlowModelValues modelValues() const;
@@ -120,8 +120,8 @@ public:
   PhRef<PhResource> model() const;
   void setModel(PhRef<PhResource> model);
   bool methodNeedsModel() const;
-  std::string methodChoices() const;
-  std::string modelChoices() const;
+  std::string methodOptions() const;
+  std::string modelOptions() const;
   PhFlowQuality quality() const;
   void setQuality(PhFlowQuality quality);
   int window() const;

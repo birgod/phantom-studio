@@ -54,8 +54,8 @@ public:
   // Which of the device's sensors, when the source is a device.
   void setSensor(const std::string &name);
   const std::string &sensor() const;
-  std::string sourceChoices() const;
-  std::string sensorChoices() const;
+  std::string sourceOptions() const;
+  std::string sensorOptions() const;
   bool hasDeviceSource() const;
 
   // Authoring transport. Applied to the source when one opens and kept here

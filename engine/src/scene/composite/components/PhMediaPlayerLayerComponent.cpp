@@ -43,12 +43,12 @@ const std::string &PhMediaPlayerLayerComponent::sensor() const {
   return _impl->playback.sensor();
 }
 
-std::string PhMediaPlayerLayerComponent::sourceChoices() const {
-  return PhMediaPlayback::sourceChoices();
+std::string PhMediaPlayerLayerComponent::sourceOptions() const {
+  return PhMediaPlayback::sourceOptions();
 }
 
-std::string PhMediaPlayerLayerComponent::sensorChoices() const {
-  return _impl->playback.sensorChoices();
+std::string PhMediaPlayerLayerComponent::sensorOptions() const {
+  return _impl->playback.sensorOptions();
 }
 
 bool PhMediaPlayerLayerComponent::hasDeviceSource() const {
@@ -236,14 +236,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
-      .method("sourceChoices", &PhMediaPlayerLayerComponent::sourceChoices)
+      .method("sourceOptions", &PhMediaPlayerLayerComponent::sourceOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("sensorChoices", &PhMediaPlayerLayerComponent::sensorChoices)
+      .method("sensorOptions", &PhMediaPlayerLayerComponent::sensorOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhMediaPlayerLayerComponent::source,
                 &PhMediaPlayerLayerComponent::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "sourceChoices")
+      .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
             "with a picture (a webcam, a depth camera).")
@@ -256,7 +256,7 @@ PH_REGISTRATION {
           [](PhMediaPlayerLayerComponent &m, const std::string &v) {
             m.setSensor(v);
           })
-      .meta("options_method", "sensorChoices")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "

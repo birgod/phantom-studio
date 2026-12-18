@@ -31,7 +31,7 @@ public:
   void setTool(const std::string &tool);
   const std::string &arguments() const;
   void setArguments(const std::string &arguments);
-  std::string toolChoices() const;
+  std::string toolOptions() const;
   PhDiagnostic status() const;
 
 protected:

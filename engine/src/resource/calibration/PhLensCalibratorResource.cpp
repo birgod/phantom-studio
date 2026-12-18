@@ -561,11 +561,10 @@ void PhLensCalibratorResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhLensCalibratorResource::sensorListStr() const {
+std::string PhLensCalibratorResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->camera.get();
-  return device ? device->getSensorListStr(PhCameraFrame::kKind)
-                : std::string();
+  return device ? device->sensorOptionsOf(PhCameraFrame::kKind) : std::string();
 }
 
 PhRef<PhCalibrationBoardResource> PhLensCalibratorResource::board() const {
@@ -925,14 +924,14 @@ PH_REGISTRATION {
       .property("camera", &PhLensCalibratorResource::camera,
                 &PhLensCalibratorResource::setCamera)
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("sensorListStr", &PhLensCalibratorResource::sensorListStr)
+      .method("sensorOptions", &PhLensCalibratorResource::sensorOptions)
       .property(
           "sensor",
           [](const PhLensCalibratorResource &r) { return r.sensor(); },
           [](PhLensCalibratorResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("board", &PhLensCalibratorResource::board,
                 &PhLensCalibratorResource::setBoard)

@@ -1,7 +1,7 @@
 #include "PhWhisperRuntime.hpp"
 
 #include <PhEngine.hpp>
-#include <ai/PhAiChoices.hpp>
+#include <ai/PhAiOptions.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <audio/PhResample.hpp>
 #include <audio/PhVoiceDetector.hpp>
@@ -263,7 +263,7 @@ PhWhisperRuntime::transcribe(std::span<const float> samples, int sampleRate,
   return out;
 }
 
-std::string phWhisperModelChoices(const std::vector<std::string> &models) {
+std::string phWhisperModelOptions(const std::vector<std::string> &models) {
   std::string choices = "\tDefault";
   if (!models.empty())
     choices += " (" + phAiModelLabel(models.front()) + ")";

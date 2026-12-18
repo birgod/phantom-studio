@@ -25,7 +25,7 @@ struct PhNewScript {
 
 // The languages a new script could be written in, as (label, extension). From
 // the registered backends, so a language a plugin brings appears by itself.
-QList<QPair<QString, QString>> phScriptLanguageChoices();
+QList<QPair<QString, QString>> phScriptLanguageOptions();
 
 // Ask where the file goes and what it is called -- a native save dialog on the
 // asset tree -- and create the asset there, extending `baseTypeName`. Invalid
@@ -45,7 +45,7 @@ PhNewScript phCreateScriptAsset(const QString &languageExtension,
 // `derivedFrom` narrows it to one family -- the graph offers the node kinds and
 // nothing else -- and empty means all of them.
 QList<QPair<QString, QString>>
-phScriptBaseChoices(const QString &derivedFrom = QString());
+phScriptBaseOptions(const QString &derivedFrom = QString());
 
 // Add the entry to `menu`: the languages the build has, and the bases the
 // caller offers. A single language or a single base is not a choice, so it does

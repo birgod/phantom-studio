@@ -23,7 +23,7 @@ void PhLogicalAccessReaderResource::setReader(const std::string &id) {
   notifyPropertyChanged("reader");
 }
 
-std::string PhLogicalAccessReaderResource::readerListStr() const {
+std::string PhLogicalAccessReaderResource::readerOptions() const {
   std::vector<PhRfidReaderInfo> readers;
   {
     std::lock_guard<std::mutex> lock(_finderMutex);
@@ -56,10 +56,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhRfidReaderResource>()
       .type_meta(PhMeta::Category, "Device")
-      .method("readerListStr", &PhLogicalAccessReaderResource::readerListStr)
+      .method("readerOptions", &PhLogicalAccessReaderResource::readerOptions)
       .property("reader", &PhLogicalAccessReaderResource::reader,
                 &PhLogicalAccessReaderResource::setReader)
-      .meta("options_method", "readerListStr")
+      .meta(PhMeta::OptionsMethod, "readerOptions")
       .meta(PhMeta::Description,
             "Which reader, as <backend>/<name>. Empty takes the first one "
             "found.");

@@ -39,8 +39,8 @@ public:
   int pin() const;
   void setPin(int pin);
   // The header's pins this actuator can use, "number\tlabel" per line
-  // (options_method).
-  std::string pinListStr() const;
+  // (PhMeta::OptionsMethod).
+  std::string pinOptions() const;
 
   // The actuator.
   std::shared_ptr<PhActuator> actuator() const;

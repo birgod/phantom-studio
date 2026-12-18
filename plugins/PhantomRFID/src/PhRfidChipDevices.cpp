@@ -97,12 +97,12 @@ template <typename Device> void registerReader(const char *name) {
       .template constructor<>()
       .template base_class<PhRfidReaderResource>()
       .type_meta(PhMeta::Category, "Device")
-      .method("readerListStr", static_cast<std::string (Device::*)() const>(
-                                   &Device::readerListStr))
+      .method("readerOptions", static_cast<std::string (Device::*)() const>(
+                                   &Device::readerOptions))
       .property(
           "reader", [](const Device &device) { return device.reader(); },
           [](Device &device, const std::string &id) { device.setReader(id); })
-      .meta("options_method", "readerListStr")
+      .meta(PhMeta::OptionsMethod, "readerOptions")
       .meta(PhMeta::Description,
             "Which reader. Empty takes the first one found.");
 }

@@ -74,8 +74,8 @@ public:
   }
 
   // Names of the sensors of `kind`, one per line: the choices a "which
-  // sensor" property offers (options_method).
-  std::string getSensorListStr(const std::string &kind) const;
+  // sensor" property offers (PhMeta::OptionsMethod).
+  std::string sensorOptionsOf(const std::string &kind) const;
   // Every sensor as "Kind/Name", for scripts and the MCP tools.
   std::vector<std::string> sensorNames() const;
 
@@ -86,8 +86,8 @@ public:
   // The actuator called `name`; with an empty name, the first one. Null when
   // there is none.
   std::shared_ptr<PhActuator> findActuator(const std::string &name = {}) const;
-  // Names of the actuators, one per line (options_method).
-  std::string actuatorListStr() const;
+  // Names of the actuators, one per line (PhMeta::OptionsMethod).
+  std::string actuatorOptions() const;
   // Every actuator as "Type/Name", for scripts and the MCP tools.
   std::vector<std::string> actuatorNames() const;
   // Command the actuator called `name` (PhActuator::command), for scripts and

@@ -874,7 +874,7 @@ PhDatabaseResource::knownColumns(const std::string &table) {
                                        : known->second.first;
 }
 
-std::string PhDatabaseResource::tableListStr() {
+std::string PhDatabaseResource::tableOptions() {
   std::string names;
   for (const auto &table : knownTables())
     names += table + "\n";
@@ -927,7 +927,7 @@ std::string PhDatabaseResource::columns(const std::string &table) {
   return phSqlColumnsJson(found);
 }
 
-std::string PhDatabaseResource::driverListStr() const {
+std::string PhDatabaseResource::driverOptions() const {
   std::string names;
   for (const PhSqlDriver &driver : phSqlDrivers())
     names += driver.name + "\n";
@@ -1052,11 +1052,11 @@ PH_REGISTRATION {
           "driver", [](const PhDatabaseResource &r) { return r.driver(); },
           [](PhDatabaseResource &r, const std::string &v) { r.setDriver(v); })
       .meta(PhMeta::ProviderKind, "sql")
-      .meta("options_method", "driverListStr")
+      .meta(PhMeta::OptionsMethod, "driverOptions")
       .meta(PhMeta::Description,
             "Which database it is, from the plugins enabled. Empty is the "
             "first.")
-      .method("driverListStr", &PhDatabaseResource::driverListStr)
+      .method("driverOptions", &PhDatabaseResource::driverOptions)
       .meta(PhMeta::Internal, true)
       .property(
           "file", [](const PhDatabaseResource &r) { return r.file(); },

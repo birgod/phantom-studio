@@ -36,7 +36,7 @@ public:
   // System only: the keyboard, by name; empty is any.
   const std::string &device() const;
   void setDevice(const std::string &device);
-  std::string deviceListStr() const;
+  std::string deviceOptions() const;
 
   void process() override;
 
@@ -64,7 +64,7 @@ public:
   void setScope(PhInputScope scope);
   const std::string &device() const;
   void setDevice(const std::string &device);
-  std::string deviceListStr() const;
+  std::string deviceOptions() const;
 
   void process() override;
 

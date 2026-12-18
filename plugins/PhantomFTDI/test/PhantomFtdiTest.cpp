@@ -140,7 +140,7 @@ TEST(PhantomFTDITest, AMachineWithNoDeviceOffersNoPins) {
   const std::vector<PhFtdiDeviceInfo> devices = provider->devices();
   if (devices.empty()) {
     EXPECT_TRUE(pins->pins().empty());
-    EXPECT_EQ(header.deviceListStr(), "");
+    EXPECT_EQ(header.deviceOptions(), "");
     GTEST_SKIP() << "no FTDI device attached";
   }
 

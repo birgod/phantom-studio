@@ -1,4 +1,4 @@
-#include "ai/PhAiChoices.hpp"
+#include "ai/PhAiOptions.hpp"
 
 #include "PhEngine.hpp"
 #include "ai/PhAiProvider.hpp"
@@ -10,7 +10,7 @@
 namespace {
 // "\tDefault (<the default>)" and a line per model, the current one among
 // them however it came to be.
-std::string modelChoices(const std::vector<std::string> &models,
+std::string modelOptions(const std::vector<std::string> &models,
                          const std::string &fallback,
                          const std::string &current) {
   std::string choices = "\tDefault";
@@ -45,24 +45,24 @@ std::string phAiModelLabel(const std::string &model) {
   return model;
 }
 
-std::string phAiListChoices(const std::vector<std::string> &models,
+std::string phAiListOptions(const std::vector<std::string> &models,
                             const std::string &current) {
-  return modelChoices(models, models.empty() ? std::string() : models.front(),
+  return modelOptions(models, models.empty() ? std::string() : models.front(),
                       current);
 }
 
-std::string phAiModelChoices(const std::string &provider,
+std::string phAiModelOptions(const std::string &provider,
                              const std::string &current,
                              std::function<void()> whenKnown) {
   auto *server = PhEngine::instance().findSubsystem<PhAiServer>();
   if (!server)
-    return modelChoices({}, {}, current);
+    return modelOptions({}, {}, current);
   std::string name = provider;
   if (name.empty())
     if (auto fallback = server->findDefaultProvider())
       name = fallback->name();
   auto resolved = server->findProvider(name);
-  return modelChoices(server->knownModelNames(name, std::move(whenKnown)),
+  return modelOptions(server->knownModelNames(name, std::move(whenKnown)),
                       resolved ? resolved->defaultModel() : std::string(),
                       current);
 }

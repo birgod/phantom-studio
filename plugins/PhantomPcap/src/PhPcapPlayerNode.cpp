@@ -97,7 +97,7 @@ void PhPcapPlayerNode::setDevice(const std::string &device) {
 }
 
 // Nothing is asked of Npcap for a node that is not going to use it.
-std::string PhPcapPlayerNode::deviceChoices() const {
+std::string PhPcapPlayerNode::deviceOptions() const {
   return _impl->output == PhPcapOutput::Interface
              ? _impl->devices.choices(_impl->frames->device())
              : std::string("\tChoose an interface");
@@ -262,7 +262,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
-      .method("deviceChoices", &PhPcapPlayerNode::deviceChoices)
+      .method("deviceOptions", &PhPcapPlayerNode::deviceOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "path", [](const PhPcapPlayerNode &n) { return n.path(); },
@@ -283,7 +283,7 @@ PH_REGISTRATION {
       .property(
           "interface", [](const PhPcapPlayerNode &n) { return n.device(); },
           [](PhPcapPlayerNode &n, const std::string &v) { n.setDevice(v); })
-      .meta("options_method", "deviceChoices")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::EditorVisibleWhen, "output")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description, "The network interface to send on.")

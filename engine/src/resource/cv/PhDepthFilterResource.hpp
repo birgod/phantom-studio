@@ -28,7 +28,7 @@ public:
   // The source's depth sensor; empty, its first.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   int minSupport() const;
   void setMinSupport(int neighbours);

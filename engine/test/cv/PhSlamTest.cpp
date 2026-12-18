@@ -676,7 +676,7 @@ TEST(PhSlamResource, AProvidersSurfaceFromTheMapsPoints) {
   slam.setMaxDepth(10.0f);
   slam.setSurface(true);
   slam.setSurfaceMethod("Triangle");
-  EXPECT_EQ(slam.surfaceMethodListStr(), "Triangle");
+  EXPECT_EQ(slam.surfaceMethodOptions(), "Triangle");
   slam.enable();
   auto surface = slam.find<PhMeshSensor>("Surface");
   auto pose = slam.find<PhPoseSensor>();

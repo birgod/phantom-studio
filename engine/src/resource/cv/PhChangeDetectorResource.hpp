@@ -43,19 +43,19 @@ public:
   void setSource(PhRef<PhSensorSourceResource> source);
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   PhRef<PhSensorSourceResource> poseSource() const;
   void setPoseSource(PhRef<PhSensorSourceResource> source);
   const std::string &poseSensor() const;
   void setPoseSensor(const std::string &name);
-  std::string poseSensorListStr() const;
+  std::string poseSensorOptions() const;
 
   PhRef<PhSensorSourceResource> referenceSource() const;
   void setReferenceSource(PhRef<PhSensorSourceResource> source);
   const std::string &referenceSensor() const;
   void setReferenceSensor(const std::string &name);
-  std::string referenceSensorListStr() const;
+  std::string referenceSensorOptions() const;
   // A reference saved before (.ply / .pcd), read when there is no reference
   // source; where Save Reference writes.
   const std::string &referenceFile() const;
@@ -64,11 +64,11 @@ public:
   // a file's reference is looked for.
   const std::string &mapSensor() const;
   void setMapSensor(const std::string &name);
-  std::string mapSensorListStr() const;
+  std::string mapSensorOptions() const;
   // The way of finding it (a registration provider's); empty is the first.
   const std::string &alignMethod() const;
   void setAlignMethod(const std::string &name);
-  std::string alignMethodListStr() const;
+  std::string alignMethodOptions() const;
   // Metres around the camera of today's map held to a reference file's,
   // drawn along as the camera moves; 0 aligns the whole of both.
   float alignRadius() const;

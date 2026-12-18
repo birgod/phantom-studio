@@ -44,9 +44,9 @@ void PhSensorNode::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhSensorNode::sensorListStr() const {
+std::string PhSensorNode::sensorOptions() const {
   auto *device = _impl->device.get();
-  return device ? device->getSensorListStr(_impl->kind) : std::string();
+  return device ? device->sensorOptionsOf(_impl->kind) : std::string();
 }
 
 std::shared_ptr<PhSensor> PhSensorNode::currentSensor() const {
@@ -79,11 +79,11 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Device")
       .property("device", &PhSensorNode::device, &PhSensorNode::setDevice)
-      .method("sensorListStr", &PhSensorNode::sensorListStr)
+      .method("sensorOptions", &PhSensorNode::sensorOptions)
       .property(
           "sensor", [](const PhSensorNode &n) { return n.sensor(); },
           [](PhSensorNode &n, const std::string &v) { n.setSensor(v); })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first one.");
 }

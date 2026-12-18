@@ -13,8 +13,8 @@ void PhSileroDetectorNode::setModel(PhRef<PhWhisperModelResource> model) {
   notifyPropertyChanged("model");
 }
 
-std::string PhSileroDetectorNode::modelChoices() const {
-  return phWhisperModelChoices(
+std::string PhSileroDetectorNode::modelOptions() const {
+  return phWhisperModelOptions(
       PhWhisperRuntime::shared()->voiceDetectorModels());
 }
 
@@ -34,12 +34,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Silero on this machine (whisper.cpp): tells speech from "
                  "noise. Wire `detector` to a Voice Activity node.")
-      .method("modelChoices", &PhSileroDetectorNode::modelChoices)
+      .method("modelOptions", &PhSileroDetectorNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("model", &PhSileroDetectorNode::model,
                 &PhSileroDetectorNode::setModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The Silero model: a ggml model asset of the project "
             "(ggml-silero-v5.1.2.bin). Empty is the Whisper settings' model, "

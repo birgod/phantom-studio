@@ -52,7 +52,7 @@ public:
   void setImu(PhRef<PhSensorSourceResource> imu);
   const std::string &imuSensor() const;
   void setImuSensor(const std::string &name);
-  std::string imuSensorListStr() const;
+  std::string imuSensorOptions() const;
 
   // Where to publish: an Odometry asset (or anything with a Pose sensor).
   PhRef<PhSensorSourceResource> output() const;

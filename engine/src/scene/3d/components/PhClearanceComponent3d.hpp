@@ -53,10 +53,10 @@ public:
   void setSource(PhRef<PhSensorSourceResource> source);
   const std::string &gridSensor() const;
   void setGridSensor(const std::string &name);
-  std::string gridSensorListStr() const;
+  std::string gridSensorOptions() const;
   const std::string &poseSensor() const;
   void setPoseSensor(const std::string &name);
-  std::string poseSensorListStr() const;
+  std::string poseSensorOptions() const;
 
   // What the tracked camera sees now, and which of its depth sensors (empty:
   // the first). Empty: the map alone.
@@ -64,7 +64,7 @@ public:
   void setDepthSource(PhRef<PhSensorSourceResource> source);
   const std::string &depthSensor() const;
   void setDepthSensor(const std::string &name);
-  std::string depthSensorListStr() const;
+  std::string depthSensorOptions() const;
   // Over the floor, metres: what is between is in the way, as the map has it.
   float obstacleLow() const;
   void setObstacleLow(float metres);

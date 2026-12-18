@@ -21,7 +21,7 @@ public:
   std::string device() const;
   void setDevice(const std::string &id);
   // "id\tname" per attached part, for the property's dropdown.
-  std::string deviceListStr() const;
+  std::string deviceOptions() const;
 
 protected:
   std::vector<PhPinInfo> pinMap() const override;

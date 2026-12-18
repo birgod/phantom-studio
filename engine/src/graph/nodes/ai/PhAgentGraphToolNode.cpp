@@ -60,7 +60,7 @@ void PhAgentGraphToolNode::setAsset(const std::string &graph) {
   notifyPropertyChanged("graph");
 }
 
-std::string PhAgentGraphToolNode::graphChoices() const {
+std::string PhAgentGraphToolNode::graphOptions() const {
   return PhGraphLibrary::choices();
 }
 
@@ -137,10 +137,10 @@ PH_REGISTRATION {
                  "a call runs it and is answered with its outputs.")
       .property("graph", &PhAgentGraphToolNode::asset,
                 &PhAgentGraphToolNode::setAsset)
-      .meta("options_method", "graphChoices")
+      .meta(PhMeta::OptionsMethod, "graphOptions")
       .meta(PhMeta::NewAsset, "GraphResource")
       .meta(PhMeta::Description, "The graph the agent can call.")
-      .method("graphChoices", &PhAgentGraphToolNode::graphChoices)
+      .method("graphOptions", &PhAgentGraphToolNode::graphOptions)
       .meta(PhMeta::ReadOnly, true)
       .readonly_property("status", &PhAgentGraphToolNode::status)
       .meta(PhMeta::Transient, true)

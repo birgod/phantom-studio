@@ -36,6 +36,10 @@ inline constexpr std::string_view EditorVisibleEquals = "editorVisibleEquals";
 // EditorVisibleWhen is, so a widget never reaches for a sibling by itself and
 // the panel never has to know what the pair means.
 inline constexpr std::string_view WidgetSource = "widgetSource";
+// Property-level. Names the reflected method, `<what>Options`, that answers a
+// dropdown's choices, one per line as "value" or "value\tlabel". A method, not
+// a property, so the choices are asked for each time and never saved.
+inline constexpr std::string_view OptionsMethod = "optionsMethod";
 
 // --- Numeric ranges ---------------------------------------------------------
 inline constexpr std::string_view Min = "min";

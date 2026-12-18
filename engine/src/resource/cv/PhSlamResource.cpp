@@ -859,30 +859,30 @@ void PhSlamResource::setMinKeyframes(int keyframes) {
   notifyPropertyChanged("minKeyframes");
 }
 
-std::string PhSlamResource::depthSensorListStr() const {
+std::string PhSlamResource::depthSensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->camera.get();
-  return device ? device->getSensorListStr(PhDepthFrame::kKind) : std::string();
+  return device ? device->sensorOptionsOf(PhDepthFrame::kKind) : std::string();
 }
 
-std::string PhSlamResource::imuSensorListStr() const {
+std::string PhSlamResource::imuSensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   auto *device =
       _impl->imuSource.get() ? _impl->imuSource.get() : _impl->camera.get();
-  return device ? device->getSensorListStr(PhImuFrame::kKind) : std::string();
+  return device ? device->sensorOptionsOf(PhImuFrame::kKind) : std::string();
 }
 
-std::string PhSlamResource::odometrySensorListStr() const {
+std::string PhSlamResource::odometrySensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   auto *source = _impl->odometrySource.get();
-  return source ? source->getSensorListStr(PhPoseFrame::kKind) : std::string();
+  return source ? source->sensorOptionsOf(PhPoseFrame::kKind) : std::string();
 }
 
-std::string PhSlamResource::methodListStr() const {
+std::string PhSlamResource::methodOptions() const {
   return joined(phSlamMethodNames());
 }
 
-std::string PhSlamResource::surfaceMethodListStr() const {
+std::string PhSlamResource::surfaceMethodOptions() const {
   return joined(phSurfaceMethodNames());
 }
 
@@ -940,13 +940,13 @@ PH_REGISTRATION {
                  "A moving depth camera mapping where it goes while finding "
                  "where it is in that map: Pose, Map and Path. The way of "
                  "doing it comes from a plugin (RTAB-Map).")
-      .method("depthSensorListStr", &PhSlamResource::depthSensorListStr)
+      .method("depthSensorOptions", &PhSlamResource::depthSensorOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("imuSensorListStr", &PhSlamResource::imuSensorListStr)
+      .method("imuSensorOptions", &PhSlamResource::imuSensorOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("methodListStr", &PhSlamResource::methodListStr)
+      .method("methodOptions", &PhSlamResource::methodOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("odometrySensorListStr", &PhSlamResource::odometrySensorListStr)
+      .method("odometrySensorOptions", &PhSlamResource::odometrySensorOptions)
       .meta(PhMeta::ReadOnly, true)
       .PH_SLAM_PROPERTY("camera", camera, setCamera)
       .meta(PhMeta::Description,
@@ -955,7 +955,7 @@ PH_REGISTRATION {
           "depthSensor",
           [](const PhSlamResource &r) { return r.depthSensor(); },
           [](PhSlamResource &r, const std::string &v) { r.setDepthSensor(v); })
-      .meta("options_method", "depthSensorListStr")
+      .meta(PhMeta::OptionsMethod, "depthSensorOptions")
       .meta(PhMeta::Description,
             "Which of the camera's depth sensors, by name. Empty is its "
             "first.")
@@ -970,7 +970,7 @@ PH_REGISTRATION {
       .property(
           "imuSensor", [](const PhSlamResource &r) { return r.imuSensor(); },
           [](PhSlamResource &r, const std::string &v) { r.setImuSensor(v); })
-      .meta("options_method", "imuSensorListStr")
+      .meta(PhMeta::OptionsMethod, "imuSensorOptions")
       .meta(PhMeta::Description, "Which IMU, by name. Empty is the first.")
       .PH_SLAM_PROPERTY("odometrySource", odometrySource, setOdometrySource)
       .meta(PhMeta::Description,
@@ -985,7 +985,7 @@ PH_REGISTRATION {
           [](PhSlamResource &r, const std::string &v) {
             r.setOdometrySensor(v);
           })
-      .meta("options_method", "odometrySensorListStr")
+      .meta(PhMeta::OptionsMethod, "odometrySensorOptions")
       .meta(PhMeta::Description,
             "Which Pose sensor, by name. Empty is the first.")
       .PH_SLAM_PROPERTY("cameraOnRobot", cameraOnRobot, setCameraOnRobot)
@@ -1001,7 +1001,7 @@ PH_REGISTRATION {
           "method", [](const PhSlamResource &r) { return r.method(); },
           [](PhSlamResource &r, const std::string &v) { r.setMethod(v); })
       .meta(PhMeta::ProviderKind, "slam")
-      .meta("options_method", "methodListStr")
+      .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,
             "The way of mapping, from the plugins there are. Empty is the "
             "first.")
@@ -1049,13 +1049,13 @@ PH_REGISTRATION {
             r.setSurfaceMethod(v);
           })
       .meta(PhMeta::ProviderKind, "surface")
-      .meta("options_method", "surfaceMethodListStr")
+      .meta(PhMeta::OptionsMethod, "surfaceMethodOptions")
       .meta(PhMeta::Description,
             "How the surface is made. Empty: the map's own -- a distance "
             "field meshed, quick, kept up as the map grows, open where "
             "nothing was seen. A plugin's (Open3D Poisson): closed and "
             "smooth, made from the map's points every few seconds.")
-      .method("surfaceMethodListStr", &PhSlamResource::surfaceMethodListStr)
+      .method("surfaceMethodOptions", &PhSlamResource::surfaceMethodOptions)
       .meta(PhMeta::ReadOnly, true)
       .PH_SLAM_PROPERTY("roomPlanes", roomPlanes, setRoomPlanes)
       .meta(PhMeta::Description,

@@ -98,7 +98,7 @@ void PhPcapRecorderNode::setDevice(const std::string &device) {
 }
 
 // Nothing is asked of Npcap for a node that is not going to use it.
-std::string PhPcapRecorderNode::deviceChoices() const {
+std::string PhPcapRecorderNode::deviceOptions() const {
   return _impl->source == PhPcapRecordSource::Interface
              ? _impl->devices.choices(_impl->settings.device)
              : std::string("\tChoose an interface");
@@ -243,7 +243,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
-      .method("deviceChoices", &PhPcapRecorderNode::deviceChoices)
+      .method("deviceOptions", &PhPcapRecorderNode::deviceOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "path", [](const PhPcapRecorderNode &n) { return n.path(); },
@@ -275,7 +275,7 @@ PH_REGISTRATION {
       .property(
           "interface", [](const PhPcapRecorderNode &n) { return n.device(); },
           [](PhPcapRecorderNode &n, const std::string &v) { n.setDevice(v); })
-      .meta("options_method", "deviceChoices")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,

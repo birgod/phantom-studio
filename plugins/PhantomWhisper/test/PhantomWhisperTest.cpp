@@ -70,7 +70,7 @@ std::string lower(std::string text) {
 // it cannot.
 TEST(PhSileroDetectorNode, OffersTheModelsAndSaysWhatIsMissing) {
   PhSileroDetectorNode node;
-  EXPECT_EQ(node.modelChoices().rfind("\tDefault", 0), 0u);
+  EXPECT_EQ(node.modelOptions().rfind("\tDefault", 0), 0u);
   const uint64_t before = node.version();
   node.setThreshold(0.7f);
   EXPECT_EQ(node.version(), before); // the segmenter's, not the detector's
@@ -84,7 +84,7 @@ TEST(PhSileroDetectorNode, OffersTheModelsAndSaysWhatIsMissing) {
 // The Whisper Transcriber node hands a Speech to Text node what it is set to.
 TEST(PhWhisperTranscriberNode, OffersTheModelsAndTranscribes) {
   PhWhisperTranscriberNode node;
-  EXPECT_EQ(node.modelChoices().rfind("\tDefault", 0), 0u);
+  EXPECT_EQ(node.modelOptions().rfind("\tDefault", 0), 0u);
   node.setLanguage("ja");
   auto ears = node.transcriber();
   ASSERT_NE(ears, nullptr);

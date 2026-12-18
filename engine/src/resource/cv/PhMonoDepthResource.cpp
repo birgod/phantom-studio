@@ -179,11 +179,10 @@ void PhMonoDepthResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhMonoDepthResource::sensorListStr() const {
+std::string PhMonoDepthResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->source.get();
-  return device ? device->getSensorListStr(PhCameraFrame::kKind)
-                : std::string();
+  return device ? device->sensorOptionsOf(PhCameraFrame::kKind) : std::string();
 }
 
 PhRef<PhModelResource> PhMonoDepthResource::model() const {
@@ -245,13 +244,13 @@ PH_REGISTRATION {
                  "An ordinary camera as a depth camera: depth from each "
                  "picture by a model (Depth Anything V2), published as a "
                  "depth camera's.")
-      .method("sensorListStr", &PhMonoDepthResource::sensorListStr)
+      .method("sensorOptions", &PhMonoDepthResource::sensorOptions)
       .PH_MONO_PROPERTY(source, Source)
       .meta(PhMeta::Description, "The camera whose pictures are looked at.")
       .property(
           "sensor", [](const PhMonoDepthResource &r) { return r.sensor(); },
           [](PhMonoDepthResource &r, const std::string &v) { r.setSensor(v); })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of the source's cameras, by name. Empty is its first.")
       .PH_MONO_PROPERTY(model, Model)

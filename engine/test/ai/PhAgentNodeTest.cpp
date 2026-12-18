@@ -707,7 +707,7 @@ TEST_F(AgentGraph, ItThinksWithTheModelWiredIn) {
   model->setModel("scripted-large");
   model->setTemperature(0.25f);
   model->setMaxTokens(512);
-  EXPECT_NE(model->modelChoices().find("\nscripted-large"), std::string::npos);
+  EXPECT_NE(model->modelOptions().find("\nscripted-large"), std::string::npos);
   startGraph();
   fire();
   ASSERT_TRUE(runUntil([&] { return pulses(agent, "done") == 1; }));

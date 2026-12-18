@@ -392,9 +392,9 @@ void PhRetargetComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhRetargetComponent3d::sensorListStr() const {
+std::string PhRetargetComponent3d::sensorOptions() const {
   auto *device = _impl->device.get();
-  return device ? device->getSensorListStr(PhSkeletonFrame::kKind)
+  return device ? device->sensorOptionsOf(PhSkeletonFrame::kKind)
                 : std::string();
 }
 
@@ -1118,13 +1118,13 @@ PH_REGISTRATION {
                 &PhRetargetComponent3d::setDevice)
       .meta(PhMeta::Description,
             "A motion capture device to follow instead of a figure.")
-      .method("sensorListStr", &PhRetargetComponent3d::sensorListStr)
+      .method("sensorOptions", &PhRetargetComponent3d::sensorOptions)
       .property(
           "sensor", [](const PhRetargetComponent3d &c) { return c.sensor(); },
           [](PhRetargetComponent3d &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "The device's Skeleton sensor. Empty: its first.")
       .property("weight", &PhRetargetComponent3d::weight,

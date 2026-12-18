@@ -32,8 +32,8 @@ public:
   // Which of the device's actuators, by name; empty is the first one.
   const std::string &actuator() const;
   void setActuator(const std::string &name);
-  // The device's actuators, one per line (options_method).
-  std::string actuatorListStr() const;
+  // The device's actuators, one per line (PhMeta::OptionsMethod).
+  std::string actuatorOptions() const;
 
   void process() override;
 

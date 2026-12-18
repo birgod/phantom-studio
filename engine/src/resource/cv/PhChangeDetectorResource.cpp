@@ -509,7 +509,7 @@ void PhChangeDetectorResource::setAlignMethod(const std::string &name) {
   notifyPropertyChanged("alignMethod");
 }
 
-std::string PhChangeDetectorResource::alignMethodListStr() const {
+std::string PhChangeDetectorResource::alignMethodOptions() const {
   std::string out;
   for (const std::string &name : phRegistrationMethodNames())
     out += (out.empty() ? "" : "\n") + name;
@@ -571,10 +571,10 @@ PH_CHANGE_REF(ReferenceSource, referenceSource, "referenceSource")
     }                                                                          \
     notifyPropertyChanged(property);                                           \
   }                                                                            \
-  std::string PhChangeDetectorResource::member##ListStr() const {              \
+  std::string PhChangeDetectorResource::member##Options() const {              \
     std::lock_guard lock(_impl->mutex);                                        \
     auto *device = _impl->from.get();                                          \
-    return device ? device->getSensorListStr(kind) : std::string();            \
+    return device ? device->sensorOptionsOf(kind) : std::string();             \
   }
 PH_CHANGE_TEXT(Sensor, sensor, "sensor", PhDepthFrame::kKind, source)
 PH_CHANGE_TEXT(PoseSensor, poseSensor, "poseSensor", PhPoseFrame::kKind,
@@ -635,10 +635,10 @@ PH_REGISTRATION {
                  "What changed in a place since it was mapped: what a depth "
                  "camera sees now held up to a reference map, as added and "
                  "removed points and things.")
-      .method("sensorListStr", &PhChangeDetectorResource::sensorListStr)
-      .method("poseSensorListStr", &PhChangeDetectorResource::poseSensorListStr)
-      .method("referenceSensorListStr",
-              &PhChangeDetectorResource::referenceSensorListStr)
+      .method("sensorOptions", &PhChangeDetectorResource::sensorOptions)
+      .method("poseSensorOptions", &PhChangeDetectorResource::poseSensorOptions)
+      .method("referenceSensorOptions",
+              &PhChangeDetectorResource::referenceSensorOptions)
       .method("takeReference", &PhChangeDetectorResource::takeReference)
       .meta(PhMeta::AssetAction, "Take Reference")
       .meta(PhMeta::Description,
@@ -648,7 +648,7 @@ PH_REGISTRATION {
       .PH_CHANGE_PROPERTY(source, Source)
       .meta(PhMeta::Description, "The depth camera that looks.")
       .PH_CHANGE_TEXT_PROPERTY(sensor, Sensor)
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of the source's depth sensors, by name. Empty is its first.")
       .PH_CHANGE_PROPERTY(poseSource, PoseSource)
@@ -657,7 +657,7 @@ PH_REGISTRATION {
             "Where the camera is: a device with a Pose sensor in the map's "
             "frame, such as a SLAM. Empty: the camera stands still.")
       .PH_CHANGE_TEXT_PROPERTY(poseSensor, PoseSensor)
-      .meta("options_method", "poseSensorListStr")
+      .meta(PhMeta::OptionsMethod, "poseSensorOptions")
       .meta(PhMeta::Description,
             "Which of its Pose sensors, by name. Empty is its first.")
       .PH_CHANGE_PROPERTY(referenceSource, ReferenceSource)
@@ -667,7 +667,7 @@ PH_REGISTRATION {
             "cloud of the map, such as a SLAM's Map. Empty: learnt from the "
             "camera for the first seconds.")
       .PH_CHANGE_TEXT_PROPERTY(referenceSensor, ReferenceSensor)
-      .meta("options_method", "referenceSensorListStr")
+      .meta(PhMeta::OptionsMethod, "referenceSensorOptions")
       .meta(PhMeta::Description,
             "Which of its point cloud sensors, by name. Empty is its first.")
       .PH_CHANGE_TEXT_PROPERTY(referenceFile, ReferenceFile)
@@ -685,20 +685,20 @@ PH_REGISTRATION {
             "Write the reference as it is now to the reference file, to "
             "compare with on another day.")
       .PH_CHANGE_TEXT_PROPERTY(mapSensor, MapSensor)
-      .meta("options_method", "mapSensorListStr")
+      .meta(PhMeta::OptionsMethod, "mapSensorOptions")
       .meta(PhMeta::Description,
             "Which of the pose source's point cloud sensors is today's map, "
             "in which a reference file is found. Empty is its first; with "
             "none, today's is learnt from the camera.")
-      .method("mapSensorListStr", &PhChangeDetectorResource::mapSensorListStr)
+      .method("mapSensorOptions", &PhChangeDetectorResource::mapSensorOptions)
       .PH_CHANGE_TEXT_PROPERTY(alignMethod, AlignMethod)
       .meta(PhMeta::ProviderKind, "registration")
-      .meta("options_method", "alignMethodListStr")
+      .meta(PhMeta::OptionsMethod, "alignMethodOptions")
       .meta(PhMeta::Description,
             "The way a reference file is found in today's map. Empty is the "
             "first there is.")
-      .method("alignMethodListStr",
-              &PhChangeDetectorResource::alignMethodListStr)
+      .method("alignMethodOptions",
+              &PhChangeDetectorResource::alignMethodOptions)
       .meta(PhMeta::ReadOnly, true)
       .PH_CHANGE_PROPERTY(alignRadius, AlignRadius)
       .meta(PhMeta::Min, 0.0f)

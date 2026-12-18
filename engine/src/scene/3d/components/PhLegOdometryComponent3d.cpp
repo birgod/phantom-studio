@@ -117,9 +117,9 @@ void PhLegOdometryComponent3d::setImuSensor(const std::string &name) {
   notifyPropertyChanged("imuSensor");
 }
 
-std::string PhLegOdometryComponent3d::imuSensorListStr() const {
+std::string PhLegOdometryComponent3d::imuSensorOptions() const {
   auto *imu = _impl->imu.get();
-  return imu ? imu->getSensorListStr(PhImuSensor::kKind) : std::string();
+  return imu ? imu->sensorOptionsOf(PhImuSensor::kKind) : std::string();
 }
 
 const std::string &PhLegOdometryComponent3d::baseLink() const {
@@ -337,7 +337,7 @@ PH_REGISTRATION {
                  "Odometry asset's pose, for SLAM.")
       .method("reset", &PhLegOdometryComponent3d::reset)
       .meta(PhMeta::Description, "Starts again: the pose back to zero.")
-      .method("imuSensorListStr", &PhLegOdometryComponent3d::imuSensorListStr)
+      .method("imuSensorOptions", &PhLegOdometryComponent3d::imuSensorOptions)
       .property("device", &PhLegOdometryComponent3d::device,
                 &PhLegOdometryComponent3d::setDevice)
       .meta(PhMeta::NoClaim, true)
@@ -352,7 +352,7 @@ PH_REGISTRATION {
             "its axes as a ROS frame's.")
       .property("imuSensor", &PhLegOdometryComponent3d::imuSensor,
                 &PhLegOdometryComponent3d::setImuSensor)
-      .meta("options_method", "imuSensorListStr")
+      .meta(PhMeta::OptionsMethod, "imuSensorOptions")
       .meta(PhMeta::Description,
             "Which of its IMU sensors; empty is the first.")
       .property("output", &PhLegOdometryComponent3d::output,

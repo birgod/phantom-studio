@@ -186,7 +186,7 @@ TEST_F(VirtualCamera, TakesAPictureAndTheAssetSavesAndDecodesIt) {
   EXPECT_TRUE(access->capture().ok);
 
   // The menu of settings reached the panel's lists.
-  EXPECT_NE(camera.apertureListStr().find('\n'), std::string::npos);
+  EXPECT_NE(camera.apertureOptions().find('\n'), std::string::npos);
   camera.disable();
 }
 
@@ -228,8 +228,8 @@ TEST_F(RealCamera, ReadsItsSettings) {
     if (!control.readOnly && !control.choices.empty())
       std::cout << control.name << " = " << control.value << " ("
                 << control.choices.size() << " choices)\n";
-  std::cout << camera.isoListStr() << "\n";
-  std::cout << camera.exposureCompensationListStr() << "\n";
+  std::cout << camera.isoOptions() << "\n";
+  std::cout << camera.exposureCompensationOptions() << "\n";
   camera.disable();
 }
 

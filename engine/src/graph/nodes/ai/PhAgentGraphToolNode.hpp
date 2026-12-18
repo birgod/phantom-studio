@@ -27,7 +27,7 @@ public:
   // By its asset's id, or its path.
   const std::string &asset() const;
   void setAsset(const std::string &graph);
-  std::string graphChoices() const;
+  std::string graphOptions() const;
   PhDiagnostic status() const;
 
   // The tool for one run of the agent, whose calls end with `stop`; none when

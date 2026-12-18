@@ -24,16 +24,16 @@ void PhPinNode::setDevice(PhRef<PhSensorSourceResource> device) {
   notifyPropertyChanged("device");
 }
 
-std::string PhPinNode::pinListStr() const {
+std::string PhPinNode::pinOptions() const {
   auto *device = _impl->device.get();
   auto access = device ? device->findService<PhPinAccess>() : nullptr;
-  return access ? phPinListStr(access->pins()) : std::string{};
+  return access ? phPinOptions(access->pins()) : std::string{};
 }
 
-std::string PhPinNode::pwmPinListStr() const {
+std::string PhPinNode::pwmPinOptions() const {
   auto *device = _impl->device.get();
   auto access = device ? device->findService<PhPinAccess>() : nullptr;
-  return access ? phPinListStr(access->pins(), true) : std::string{};
+  return access ? phPinOptions(access->pins(), true) : std::string{};
 }
 
 std::shared_ptr<PhPinAccess> PhPinNode::findAccess() const {

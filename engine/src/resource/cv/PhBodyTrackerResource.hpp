@@ -41,7 +41,7 @@ public:
   // The camera's Depth sensor; empty, its first.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   PhRef<PhModelResource> detector() const;
   void setDetector(PhRef<PhModelResource> model);

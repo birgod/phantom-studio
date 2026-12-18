@@ -54,12 +54,12 @@ const std::string &PhMediaPlayerComponent3d::sensor() const {
   return _impl->playback.sensor();
 }
 
-std::string PhMediaPlayerComponent3d::sourceChoices() const {
-  return PhMediaPlayback::sourceChoices();
+std::string PhMediaPlayerComponent3d::sourceOptions() const {
+  return PhMediaPlayback::sourceOptions();
 }
 
-std::string PhMediaPlayerComponent3d::sensorChoices() const {
-  return _impl->playback.sensorChoices();
+std::string PhMediaPlayerComponent3d::sensorOptions() const {
+  return _impl->playback.sensorOptions();
 }
 
 bool PhMediaPlayerComponent3d::hasDeviceSource() const {
@@ -237,14 +237,14 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Media Player")
       .type_meta(PhMeta::PresetCategory, "3D")
-      .method("sourceChoices", &PhMediaPlayerComponent3d::sourceChoices)
+      .method("sourceOptions", &PhMediaPlayerComponent3d::sourceOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("sensorChoices", &PhMediaPlayerComponent3d::sensorChoices)
+      .method("sensorOptions", &PhMediaPlayerComponent3d::sensorOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhMediaPlayerComponent3d::source,
                 &PhMediaPlayerComponent3d::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "sourceChoices")
+      .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
             "with a picture (a webcam, a depth camera).")
@@ -257,7 +257,7 @@ PH_REGISTRATION {
           [](PhMediaPlayerComponent3d &m, const std::string &v) {
             m.setSensor(v);
           })
-      .meta("options_method", "sensorChoices")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "

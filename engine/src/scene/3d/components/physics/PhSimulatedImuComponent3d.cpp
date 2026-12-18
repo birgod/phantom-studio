@@ -93,9 +93,9 @@ void PhSimulatedImuComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhSimulatedImuComponent3d::sensorListStr() const {
+std::string PhSimulatedImuComponent3d::sensorOptions() const {
   auto *device = _impl->device.get();
-  return device ? device->getSensorListStr(PhImuSensor::kKind) : std::string();
+  return device ? device->sensorOptionsOf(PhImuSensor::kKind) : std::string();
 }
 
 PhVector3f PhSimulatedImuComponent3d::gyro() const { return _impl->gyro; }
@@ -191,7 +191,7 @@ PH_REGISTRATION {
                  "Publishes the angular velocity and specific force of the "
                  "body this node rides on as a simulated IMU's samples: the "
                  "robot's IMU in simulation.")
-      .method("sensorListStr", &PhSimulatedImuComponent3d::sensorListStr)
+      .method("sensorOptions", &PhSimulatedImuComponent3d::sensorOptions)
       .property("device", &PhSimulatedImuComponent3d::device,
                 &PhSimulatedImuComponent3d::setDevice)
       .meta(PhMeta::NoClaim, true)
@@ -199,7 +199,7 @@ PH_REGISTRATION {
             "The simulated IMU to fill (a Simulated IMU asset).")
       .property("sensor", &PhSimulatedImuComponent3d::sensor,
                 &PhSimulatedImuComponent3d::setSensor)
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of its IMU sensors; empty is the first.")
       .readonly_property("gyro", &PhSimulatedImuComponent3d::gyro)

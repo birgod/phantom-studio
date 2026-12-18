@@ -36,9 +36,9 @@ public:
   // What its pose is relative to ("map", "odom", "world").
   const std::string &referenceFrame() const;
   void setReferenceFrame(const std::string &frame);
-  // The frames TF has named, "frame\tframe" per line (options_method).
-  std::string frameListStr() const;
-  std::string referenceFrameListStr() const;
+  // The frames TF has named, "frame\tframe" per line (PhMeta::OptionsMethod).
+  std::string frameOptions() const;
+  std::string referenceFrameOptions() const;
 
   // Whether it is following, or why not.
   PhDiagnostic status() const;

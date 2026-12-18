@@ -64,9 +64,9 @@ void PhSimulatedCameraComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhSimulatedCameraComponent3d::sensorListStr() const {
+std::string PhSimulatedCameraComponent3d::sensorOptions() const {
   auto *device = _impl->device.get();
-  return device ? device->getSensorListStr(PhCameraSensor::kKind)
+  return device ? device->sensorOptionsOf(PhCameraSensor::kKind)
                 : std::string();
 }
 
@@ -216,7 +216,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Publishes what this node's camera sees as a simulated "
                  "camera's frames: the robot's camera in simulation.")
-      .method("sensorListStr", &PhSimulatedCameraComponent3d::sensorListStr)
+      .method("sensorOptions", &PhSimulatedCameraComponent3d::sensorOptions)
       .property("device", &PhSimulatedCameraComponent3d::device,
                 &PhSimulatedCameraComponent3d::setDevice)
       .meta(PhMeta::NoClaim, true)
@@ -225,7 +225,7 @@ PH_REGISTRATION {
             "filmed while something reads it.")
       .property("sensor", &PhSimulatedCameraComponent3d::sensor,
                 &PhSimulatedCameraComponent3d::setSensor)
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of its camera sensors; empty is the first.")
       .property("rate", &PhSimulatedCameraComponent3d::rate,

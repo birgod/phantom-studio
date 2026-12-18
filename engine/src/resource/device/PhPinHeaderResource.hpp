@@ -41,8 +41,8 @@ public:
   ~PhPinHeaderResource() override;
 
   // The header's pins, one "number\tlabel" per line, for a pin property's
-  // choices (options_method) -- the nodes ask through here.
-  std::string pinListStr() const;
+  // choices (PhMeta::OptionsMethod) -- the nodes ask through here.
+  std::string pinOptions() const;
 
   // Drop the handles of every live header `which` picks. A plugin calls this
   // from finalize() for its own types: the handles are the plugin's objects,

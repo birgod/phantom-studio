@@ -243,10 +243,10 @@ bool PhMattingResource::hasDeviceSource() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->playback.isDeviceSource();
 }
-std::string PhMattingResource::sourceChoices() const {
+std::string PhMattingResource::sourceOptions() const {
   // Every source but this one (setSource refuses it).
   std::string choices;
-  const std::string all = PhMediaPlayback::sourceChoices();
+  const std::string all = PhMediaPlayback::sourceOptions();
   const std::string own = id() + '\t';
   size_t start = 0;
   while (start < all.size()) {
@@ -260,9 +260,9 @@ std::string PhMattingResource::sourceChoices() const {
   }
   return choices;
 }
-std::string PhMattingResource::sensorChoices() const {
+std::string PhMattingResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
-  return _impl->playback.sensorChoices();
+  return _impl->playback.sensorOptions();
 }
 
 PhRef<PhModelResource> PhMattingResource::model() const {
@@ -333,14 +333,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "scissors")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Matting"))
-      .method("sourceChoices", &PhMattingResource::sourceChoices)
+      .method("sourceOptions", &PhMattingResource::sourceOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("sensorChoices", &PhMattingResource::sensorChoices)
+      .method("sensorOptions", &PhMattingResource::sensorOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhMattingResource::source,
                 &PhMattingResource::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "sourceChoices")
+      .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What is cut out: a device with a picture (a webcam, a still "
             "camera's Live View, a depth camera's Color), a movie (played "
@@ -350,7 +350,7 @@ PH_REGISTRATION {
       .property(
           "sensor", [](const PhMattingResource &r) { return r.sensor(); },
           [](PhMattingResource &r, const std::string &v) { r.setSensor(v); })
-      .meta("options_method", "sensorChoices")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "

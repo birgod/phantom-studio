@@ -275,7 +275,7 @@ TEST_F(VoicevoxApi, AVoiceNodeSpeaksThroughTheEngine) {
   const auto asked = std::chrono::steady_clock::now();
   while (choices.find("\n8\t") == std::string::npos &&
          std::chrono::steady_clock::now() - asked < std::chrono::seconds(5)) {
-    choices = voice->voiceChoices();
+    choices = voice->voiceOptions();
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   EXPECT_NE(choices.find("\tDefault (ずんだもん (ノーマル))"),

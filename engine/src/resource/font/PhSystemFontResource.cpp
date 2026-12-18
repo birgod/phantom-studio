@@ -58,8 +58,8 @@ PH_REGISTRATION {
       .method("styleOptions", &PhSystemFontResource::styleOptions)
       .property("family", &PhSystemFontResource::family,
                 &PhSystemFontResource::setFamily)
-      .meta("options_method", "familyOptions")
+      .meta(PhMeta::OptionsMethod, "familyOptions")
       .property("style", &PhSystemFontResource::style,
                 &PhSystemFontResource::setStyle)
-      .meta("options_method", "styleOptions");
+      .meta(PhMeta::OptionsMethod, "styleOptions");
 }

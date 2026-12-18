@@ -44,7 +44,7 @@ public:
   void setEncoder(PhRef<PhSensorSourceResource> device);
   const std::string &encoderSensor() const;
   void setEncoderSensor(const std::string &name);
-  std::string encoderSensorListStr() const;
+  std::string encoderSensorOptions() const;
   // The Lens asset the answers go into.
   PhRef<PhLensResource> lens() const;
   void setLens(PhRef<PhLensResource> lens);

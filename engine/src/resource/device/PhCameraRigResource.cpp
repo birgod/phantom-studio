@@ -570,11 +570,11 @@ void PhCameraRigResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhCameraRigResource::sensorListStr() const {
+std::string PhCameraRigResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   for (const auto &camera : _impl->cameras)
     if (camera)
-      return camera->getSensorListStr(PhCameraFrame::kKind);
+      return camera->sensorOptionsOf(PhCameraFrame::kKind);
   return {};
 }
 
@@ -708,7 +708,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "view-360")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Camera Rig"))
-      .method("sensorListStr", &PhCameraRigResource::sensorListStr)
+      .method("sensorOptions", &PhCameraRigResource::sensorOptions)
       .property("cameras", &PhCameraRigResource::cameras,
                 &PhCameraRigResource::setCameras)
       .meta(PhMeta::RefElement, "SensorSourceResource")
@@ -725,7 +725,7 @@ PH_REGISTRATION {
       .property(
           "sensor", [](const PhCameraRigResource &r) { return r.sensor(); },
           [](PhCameraRigResource &r, const std::string &v) { r.setSensor(v); })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of each camera's pictures. Empty is its first.")
       .property("board", &PhCameraRigResource::board,

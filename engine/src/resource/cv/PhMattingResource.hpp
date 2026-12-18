@@ -41,8 +41,8 @@ public:
   std::string sensor() const;
   void setSensor(const std::string &name);
   bool hasDeviceSource() const;
-  std::string sourceChoices() const;
-  std::string sensorChoices() const;
+  std::string sourceOptions() const;
+  std::string sensorOptions() const;
 
   PhRef<PhModelResource> model() const;
   void setModel(PhRef<PhModelResource> model);

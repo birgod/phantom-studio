@@ -56,9 +56,9 @@ void PhTrackedPoseComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhTrackedPoseComponent3d::sensorListStr() const {
+std::string PhTrackedPoseComponent3d::sensorOptions() const {
   auto *device = _impl->device.get();
-  return device ? device->getSensorListStr(PhPoseFrame::kKind) : std::string();
+  return device ? device->sensorOptionsOf(PhPoseFrame::kKind) : std::string();
 }
 
 double PhTrackedPoseComponent3d::delay() const { return _impl->delay; }
@@ -149,14 +149,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The tracker whose pose this node follows. The pose is the node's "
             "local one: its parent stands for the tracker's origin.")
-      .method("sensorListStr", &PhTrackedPoseComponent3d::sensorListStr)
+      .method("sensorOptions", &PhTrackedPoseComponent3d::sensorOptions)
       .property(
           "sensor",
           [](const PhTrackedPoseComponent3d &c) { return c.sensor(); },
           [](PhTrackedPoseComponent3d &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The device's Pose sensor. Empty: its first.")
       .property("delay", &PhTrackedPoseComponent3d::delay,
                 &PhTrackedPoseComponent3d::setDelay)

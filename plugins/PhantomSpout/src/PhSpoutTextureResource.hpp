@@ -29,7 +29,7 @@ public:
   std::string senderName() const;
 
   // Senders on this computer, for the property panel's dropdown.
-  std::string senderListStr() const;
+  std::string senderOptions() const;
 
   bool isReceiving() const;
 

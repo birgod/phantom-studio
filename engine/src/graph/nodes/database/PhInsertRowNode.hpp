@@ -33,7 +33,7 @@ public:
   void setColumns(const std::vector<std::string> &columns);
 
   // The database's tables, for `table` to choose from.
-  std::string tableListStr() const;
+  std::string tableOptions() const;
   // The table's columns as the database has them (all of them, in order),
   // when it has been seen: what `columns` can start from.
   std::vector<std::string> tableColumns() const;

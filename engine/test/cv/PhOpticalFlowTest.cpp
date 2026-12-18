@@ -516,12 +516,12 @@ TEST_F(PhOpticalFlowFixture, TheEngineHasANetworksWayAndThePluginsAreAdded) {
   EXPECT_FALSE(phCreateDenseFlow("Nothing", "", {}, error));
   EXPECT_NE(error.find("OpenCV"), std::string::npos) << error;
   // The choices name the default.
-  EXPECT_NE(PhOpticalFlowResource::methodChoicesOf(false).find(
+  EXPECT_NE(PhOpticalFlowResource::methodOptionsOf(false).find(
                 "Default (Fake Shift)"),
             std::string::npos);
-  EXPECT_EQ(PhOpticalFlowResource::methodChoicesOf(false).find("Fake Points"),
+  EXPECT_EQ(PhOpticalFlowResource::methodOptionsOf(false).find("Fake Points"),
             std::string::npos);
-  EXPECT_NE(PhOpticalFlowResource::methodChoicesOf(true).find(
+  EXPECT_NE(PhOpticalFlowResource::methodOptionsOf(true).find(
                 "Default (Fake Points)"),
             std::string::npos);
 }

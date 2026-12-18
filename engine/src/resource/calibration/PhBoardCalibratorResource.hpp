@@ -34,7 +34,7 @@ public:
   void setCamera(PhRef<PhSensorSourceResource> camera);
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
   // Where the camera's lens comes from: what this solved. With none, what its
   // sensor says of itself.
   PhRef<PhLensCalibratorResource> lensCalibrator() const;

@@ -41,9 +41,9 @@ struct PH_API PhSceneObjectDirectoryEntry {
   std::string tag;
   std::vector<std::string> editableProperties;
   std::unordered_map<std::string, PhVariant> propertyValues;
-  // Dropdown choices for properties that declare an "options_method", resolved
-  // here because only the runtime thread may call into the live object. Values
-  // are newline-separated, as the method returns them.
+  // Dropdown choices for properties that declare a PhMeta::OptionsMethod,
+  // resolved here because only the runtime thread may call into the live
+  // object. Values are newline-separated, as the method returns them.
   std::unordered_map<std::string, std::string> propertyOptions;
   // Why this object is broken, in the author's words rather than the engine's:
   // a script that does not compile, a class whose file was deleted. Empty when

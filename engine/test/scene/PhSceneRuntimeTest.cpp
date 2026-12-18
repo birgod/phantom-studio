@@ -1592,7 +1592,7 @@ TEST(PhSceneRuntimeStepTest, TheStepSensorChoosesAmongTheDevicesSensors) {
   auto other = std::make_shared<PhPoseSensor>("Other", 8);
   tracker->offer({tracker->pose, other});
   scene->setStepDevice(PhRef<PhSensorSourceResource>(tracker));
-  EXPECT_EQ(scene->stepSensorChoices(), "Pose/Pose\nPose/Other");
+  EXPECT_EQ(scene->stepSensorOptions(), "Pose/Pose\nPose/Other");
   tracker->sample();
   EXPECT_EQ(scene->stepSourceCount(), 1u);
   scene->setStepSensor("Pose/Other");

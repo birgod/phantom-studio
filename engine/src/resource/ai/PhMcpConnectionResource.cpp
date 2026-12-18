@@ -293,7 +293,7 @@ std::vector<PhMcpTool> PhMcpConnectionResource::tools(std::string &error) {
   return _impl->listTools(error);
 }
 
-std::string PhMcpConnectionResource::toolChoicesStr() {
+std::string PhMcpConnectionResource::toolOptions() {
   std::vector<std::string> names;
   {
     std::lock_guard lock(_impl->mutex);
@@ -320,8 +320,8 @@ std::string PhMcpConnectionResource::toolChoicesStr() {
   return text;
 }
 
-std::string PhMcpConnectionResource::allowedToolChoices() {
-  const std::string all = toolChoicesStr();
+std::string PhMcpConnectionResource::allowedToolOptions() {
+  const std::string all = toolOptions();
   std::string allowed;
   for (size_t start = 0; start < all.size();) {
     const size_t end = std::min(all.find(',', start), all.size());
@@ -457,11 +457,11 @@ PH_REGISTRATION {
             "token.")
       .property("allowedTools", &PhMcpConnectionResource::allowedTools,
                 &PhMcpConnectionResource::setAllowedTools)
-      .meta("options_method", "toolChoicesStr")
+      .meta(PhMeta::OptionsMethod, "toolOptions")
       .meta(PhMeta::Description,
             "The tools that may be used, by name. Empty: all the server has, "
             "now and later.")
-      .method("toolChoicesStr", &PhMcpConnectionResource::toolChoicesStr)
+      .method("toolOptions", &PhMcpConnectionResource::toolOptions)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description, "The server's tools, as last listed.")
       .property("timeout", &PhMcpConnectionResource::timeout,

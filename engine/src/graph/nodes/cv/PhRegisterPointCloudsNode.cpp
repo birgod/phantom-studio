@@ -80,7 +80,7 @@ void PhRegisterPointCloudsNode::setMethod(const std::string &method) {
   notifyPropertyChanged("method");
 }
 
-std::string PhRegisterPointCloudsNode::methodListStr() const {
+std::string PhRegisterPointCloudsNode::methodOptions() const {
   std::string out;
   for (const std::string &name : phRegistrationMethodNames())
     out += (out.empty() ? "" : "\n") + name;
@@ -199,10 +199,10 @@ PH_REGISTRATION {
           "method", [](const N &n) { return n.method(); },
           [](N &n, const std::string &v) { n.setMethod(v); })
       .meta(PhMeta::ProviderKind, "registration")
-      .meta("options_method", "methodListStr")
+      .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,
             "The way of finding it. Empty is the first there is.")
-      .method("methodListStr", &N::methodListStr)
+      .method("methodOptions", &N::methodOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("voxel", &N::voxel, &N::setVoxel)
       .meta(PhMeta::Unit, "m")

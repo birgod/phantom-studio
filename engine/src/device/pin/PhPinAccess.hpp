@@ -66,7 +66,7 @@ public:
                            std::string &rx) = 0;
 };
 
-// A pin map as a pin property's choices (options_method): "number\tlabel" per
-// line. `pwmOnly` keeps the pins with a PWM generator.
-PH_API std::string phPinListStr(const std::vector<PhPinInfo> &pins,
+// A pin map as a pin property's choices (PhMeta::OptionsMethod):
+// "number\tlabel" per line. `pwmOnly` keeps the pins with a PWM generator.
+PH_API std::string phPinOptions(const std::vector<PhPinInfo> &pins,
                                 bool pwmOnly = false);

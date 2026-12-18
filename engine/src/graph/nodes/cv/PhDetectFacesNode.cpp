@@ -91,23 +91,23 @@ PH_FACE_NODE_MODEL(recogniserModel, setRecogniserModel, recogniserModel,
                    "recogniserModel")
 #undef PH_FACE_NODE_MODEL
 
-std::string PhDetectFacesNode::detectorChoices() const {
-  return PhFaceTrackerResource::methodChoices(PhFaceStage::Detect, false);
+std::string PhDetectFacesNode::detectorOptions() const {
+  return PhFaceTrackerResource::methodOptions(PhFaceStage::Detect, false);
 }
-std::string PhDetectFacesNode::detectorModelChoices() const {
-  return PhFaceTrackerResource::modelChoices(_impl->detector);
+std::string PhDetectFacesNode::detectorModelOptions() const {
+  return PhFaceTrackerResource::modelOptions(_impl->detector);
 }
-std::string PhDetectFacesNode::landmarkChoices() const {
-  return PhFaceTrackerResource::methodChoices(PhFaceStage::Landmarks, true);
+std::string PhDetectFacesNode::landmarkOptions() const {
+  return PhFaceTrackerResource::methodOptions(PhFaceStage::Landmarks, true);
 }
-std::string PhDetectFacesNode::landmarkModelChoices() const {
-  return PhFaceTrackerResource::modelChoices(_impl->landmarks);
+std::string PhDetectFacesNode::landmarkModelOptions() const {
+  return PhFaceTrackerResource::modelOptions(_impl->landmarks);
 }
-std::string PhDetectFacesNode::recogniserChoices() const {
-  return PhFaceTrackerResource::methodChoices(PhFaceStage::Describe, true);
+std::string PhDetectFacesNode::recogniserOptions() const {
+  return PhFaceTrackerResource::methodOptions(PhFaceStage::Describe, true);
 }
-std::string PhDetectFacesNode::recogniserModelChoices() const {
-  return PhFaceTrackerResource::modelChoices(_impl->recogniser);
+std::string PhDetectFacesNode::recogniserModelOptions() const {
+  return PhFaceTrackerResource::modelOptions(_impl->recogniser);
 }
 
 bool PhDetectFacesNode::prepareJob() {
@@ -215,38 +215,38 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Detect Faces"))
-      .method("detectorChoices", &PhDetectFacesNode::detectorChoices)
+      .method("detectorOptions", &PhDetectFacesNode::detectorOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("detectorModelChoices", &PhDetectFacesNode::detectorModelChoices)
+      .method("detectorModelOptions", &PhDetectFacesNode::detectorModelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("landmarkChoices", &PhDetectFacesNode::landmarkChoices)
+      .method("landmarkOptions", &PhDetectFacesNode::landmarkOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("landmarkModelChoices", &PhDetectFacesNode::landmarkModelChoices)
+      .method("landmarkModelOptions", &PhDetectFacesNode::landmarkModelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("recogniserChoices", &PhDetectFacesNode::recogniserChoices)
+      .method("recogniserOptions", &PhDetectFacesNode::recogniserOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("recogniserModelChoices",
-              &PhDetectFacesNode::recogniserModelChoices)
+      .method("recogniserModelOptions",
+              &PhDetectFacesNode::recogniserModelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "detector", [](const PhDetectFacesNode &n) { return n.detector(); },
           [](PhDetectFacesNode &n, const std::string &v) { n.setDetector(v); })
       .meta(PhMeta::ProviderKind, "face")
-      .meta("options_method", "detectorChoices")
+      .meta(PhMeta::OptionsMethod, "detectorOptions")
       .meta(PhMeta::Description, "How faces are found (as a Face Tracker's).")
       .property("detectorModel", &PhDetectFacesNode::detectorModel,
                 &PhDetectFacesNode::setDetectorModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "detectorModelChoices")
+      .meta(PhMeta::OptionsMethod, "detectorModelOptions")
       .property(
           "landmarks", [](const PhDetectFacesNode &n) { return n.landmarks(); },
           [](PhDetectFacesNode &n, const std::string &v) { n.setLandmarks(v); })
       .meta(PhMeta::ProviderKind, "face")
-      .meta("options_method", "landmarkChoices")
+      .meta(PhMeta::OptionsMethod, "landmarkOptions")
       .property("landmarkModel", &PhDetectFacesNode::landmarkModel,
                 &PhDetectFacesNode::setLandmarkModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "landmarkModelChoices")
+      .meta(PhMeta::OptionsMethod, "landmarkModelOptions")
       .property(
           "recogniser",
           [](const PhDetectFacesNode &n) { return n.recogniser(); },
@@ -254,14 +254,14 @@ PH_REGISTRATION {
             n.setRecogniser(v);
           })
       .meta(PhMeta::ProviderKind, "face")
-      .meta("options_method", "recogniserChoices")
+      .meta(PhMeta::OptionsMethod, "recogniserOptions")
       .meta(PhMeta::Description,
             "With one, the largest face's descriptor comes out on "
             "`descriptor`.")
       .property("recogniserModel", &PhDetectFacesNode::recogniserModel,
                 &PhDetectFacesNode::setRecogniserModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "recogniserModelChoices")
+      .meta(PhMeta::OptionsMethod, "recogniserModelOptions")
       .property("minScore", &PhDetectFacesNode::minScore,
                 &PhDetectFacesNode::setMinScore)
       .property("maxFaces", &PhDetectFacesNode::maxFaces,

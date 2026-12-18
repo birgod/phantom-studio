@@ -64,8 +64,9 @@ public:
   // On an interface.
   std::string device() const;
   void setDevice(const std::string &device);
-  // The interfaces, "name\tlabel" per line (options_method). Answers at once.
-  std::string deviceChoices() const;
+  // The interfaces, "name\tlabel" per line (PhMeta::OptionsMethod). Answers at
+  // once.
+  std::string deviceOptions() const;
   bool armed() const;
   void setArmed(bool armed);
   std::string destinationMac() const;

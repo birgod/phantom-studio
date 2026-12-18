@@ -22,7 +22,7 @@ public:
     _player.setGraph(graph);
     this->notifyPropertyChanged("graph");
   }
-  std::string graphChoices() const { return PhGraphPlayer::choices(); }
+  std::string graphOptions() const { return PhGraphPlayer::choices(); }
   const PhVariant &inputs() const { return _player.inputs(); }
   void setInputs(const PhVariant &inputs) {
     _player.setInputs(inputs);
@@ -122,7 +122,7 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
       .property(
           "graph", [](const T &c) { return c.graph(); },
           [](T &c, const std::string &v) { c.setGraph(v); })
-      .meta("options_method", "graphChoices")
+      .meta(PhMeta::OptionsMethod, "graphOptions")
       .meta(PhMeta::NewAsset, "GraphResource")
       .meta(PhMeta::Description, "The Graph this component is.")
       .property(
@@ -170,7 +170,7 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Whether the graph is there, and whole.")
       .signal("finished", &T::finished)
-      .method("graphChoices", &T::graphChoices)
+      .method("graphOptions", &T::graphOptions)
       .meta(PhMeta::ReadOnly, true)
       .method("start", &T::start)
       .meta(PhMeta::ComponentAction, "Start")

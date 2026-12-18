@@ -4,7 +4,7 @@
 #include "agent/PhAgentSettings.hpp"
 #include "agent/PhAgentSignIn.hpp"
 #include "agent/PhAgentTranscriptModel.hpp"
-#include "ai/PhAiChoices.hpp"
+#include "ai/PhAiOptions.hpp"
 #include "common/PhDragItem.hpp"
 #include "common/PhSelectionModel.hpp"
 #include <PhEngine.hpp>

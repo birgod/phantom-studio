@@ -26,7 +26,7 @@ public:
   bool fitContext() const { return _transcription.fitContext; }
   void setFitContext(bool fit);
 
-  std::string modelChoices() const;
+  std::string modelOptions() const;
 
   std::shared_ptr<PhTranscriber> transcriber() const override;
 };

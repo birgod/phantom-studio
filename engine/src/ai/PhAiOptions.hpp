@@ -15,12 +15,12 @@
 // and `whenKnown` is called once it has (PhAiServer::knownModelNames). The
 // current value is always among them, so a model typed in by hand -- or one a
 // provider does not list -- stays what it is.
-PH_API std::string phAiModelChoices(const std::string &provider,
+PH_API std::string phAiModelOptions(const std::string &provider,
                                     const std::string &current,
                                     std::function<void()> whenKnown = {});
 // The same for a list a node has itself (a plugin's own models), the first
 // being the default.
-PH_API std::string phAiListChoices(const std::vector<std::string> &models,
+PH_API std::string phAiListOptions(const std::vector<std::string> &models,
                                    const std::string &current);
 
 // How a model reads to a person: a model asset by its name, a file by its

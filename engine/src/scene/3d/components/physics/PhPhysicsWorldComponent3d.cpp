@@ -165,7 +165,7 @@ PH_REGISTRATION {
       .property("providerName", &PhPhysicsWorldComponent3d::providerName,
                 &PhPhysicsWorldComponent3d::setProviderName)
       .meta(PhMeta::ProviderKind, "physics")
-      .meta("options_method", "providerOptions")
+      .meta(PhMeta::OptionsMethod, "providerOptions")
       .property("settings", &PhPhysicsWorldComponent3d::settings,
                 &PhPhysicsWorldComponent3d::setSettings)
       .meta(PhMeta::NoClaim, true)

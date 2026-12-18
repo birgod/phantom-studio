@@ -85,7 +85,7 @@ void PhKeyboardNode::setDevice(const std::string &device) {
   notifyPropertyChanged("device");
 }
 
-std::string PhKeyboardNode::deviceListStr() const { return globalDeviceList(); }
+std::string PhKeyboardNode::deviceOptions() const { return globalDeviceList(); }
 
 void PhKeyboardNode::onStart() {
   PhGraphNode::onStart();
@@ -201,7 +201,7 @@ void PhMouseNode::setDevice(const std::string &device) {
   notifyPropertyChanged("device");
 }
 
-std::string PhMouseNode::deviceListStr() const { return globalDeviceList(); }
+std::string PhMouseNode::deviceOptions() const { return globalDeviceList(); }
 
 void PhMouseNode::onStart() {
   PhGraphNode::onStart();
@@ -388,7 +388,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Input")
       .type_meta(PhMeta::LiveOnly, true)
-      .method("deviceListStr", &PhKeyboardNode::deviceListStr)
+      .method("deviceOptions", &PhKeyboardNode::deviceOptions)
       .property("key", &PhKeyboardNode::key, &PhKeyboardNode::setKey)
       .meta(PhMeta::Description,
             "The key it listens to, by where it is on the keyboard. None is "
@@ -403,7 +403,7 @@ PH_REGISTRATION {
       .property(
           "device", [](const PhKeyboardNode &n) { return n.device(); },
           [](PhKeyboardNode &n, const std::string &v) { n.setDevice(v); })
-      .meta("options_method", "deviceListStr")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "System scope only: the keyboard, by name. Empty is any.");
 
@@ -413,7 +413,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Input")
       .type_meta(PhMeta::LiveOnly, true)
-      .method("deviceListStr", &PhMouseNode::deviceListStr)
+      .method("deviceOptions", &PhMouseNode::deviceOptions)
       .property("button", &PhMouseNode::button, &PhMouseNode::setButton)
       .property("scope", &PhMouseNode::scope, &PhMouseNode::setScope)
       .meta(PhMeta::Description,
@@ -424,7 +424,7 @@ PH_REGISTRATION {
       .property(
           "device", [](const PhMouseNode &n) { return n.device(); },
           [](PhMouseNode &n, const std::string &v) { n.setDevice(v); })
-      .meta("options_method", "deviceListStr")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "System scope only: the pointing device, by name. Empty is any.");
 

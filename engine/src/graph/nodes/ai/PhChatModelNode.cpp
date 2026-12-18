@@ -1,7 +1,7 @@
 #include "graph/nodes/ai/PhChatModelNode.hpp"
 
 #include "PhEngine.hpp"
-#include "ai/PhAiChoices.hpp"
+#include "ai/PhAiOptions.hpp"
 #include "ai/PhAiServer.hpp"
 #include "graph/PhGraphRepublisher.hpp"
 
@@ -55,8 +55,8 @@ void PhProviderChatModelNode::setMaxTokens(int maxTokens) {
   notifyPropertyChanged("maxTokens");
 }
 
-std::string PhProviderChatModelNode::modelChoices() const {
-  return phAiModelChoices(_provider, _settings.model,
+std::string PhProviderChatModelNode::modelOptions() const {
+  return phAiModelOptions(_provider, _settings.model,
                           phGraphRepublisher(*this));
 }
 

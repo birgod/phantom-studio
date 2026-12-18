@@ -39,7 +39,7 @@ public:
   void setTracker(PhRef<PhSensorSourceResource> tracker);
   const std::string &poseSensor() const;
   void setPoseSensor(const std::string &name);
-  std::string poseSensorListStr() const;
+  std::string poseSensorOptions() const;
   int minCorners() const;
   void setMinCorners(int corners);
 

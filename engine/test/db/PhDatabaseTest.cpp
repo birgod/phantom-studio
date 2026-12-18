@@ -645,7 +645,7 @@ TEST_F(DatabaseFixture, StoppingAQueryNodeStopsItsStatement) {
 TEST_F(DatabaseFixture, TheTablesAreKnownWithoutWaiting) {
   EXPECT_TRUE(db->knownTables().empty()); // looked up meanwhile
   EXPECT_TRUE(eventually([&] { return db->knownTables().size() == 2; }));
-  EXPECT_EQ(db->tableListStr(), "visitors\nzones\n");
+  EXPECT_EQ(db->tableOptions(), "visitors\nzones\n");
   EXPECT_TRUE(
       eventually([&] { return db->knownColumns("visitors").size() == 2; }));
   EXPECT_EQ(db->knownColumns("visitors")[1].name, "name");

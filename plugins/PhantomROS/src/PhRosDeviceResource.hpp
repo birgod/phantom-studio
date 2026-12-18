@@ -66,8 +66,8 @@ public:
   std::string processes() const;
   void setProcesses(const std::string &lines);
   // Installed composable nodes, "class\tclass (package)" per line, none first
-  // (options_method). Starts ROS to ask.
-  std::string nodeListStr() const;
+  // (PhMeta::OptionsMethod). Starts ROS to ask.
+  std::string nodeOptions() const;
 
   // ── Topics ─────────────────────────────────────────────────────────────
   std::string cameraTopic() const;
@@ -93,25 +93,25 @@ public:
   // fully qualified: what they will publish once the device runs.
   std::vector<std::string> remappedTopics() const;
 
-  // Topics of each type, "topic\ttopic" per line, none first (options_method):
-  // what the graph carries, then remappedTopics(). Start ROS to ask; a topic
-  // set but not (yet) seen stays listed. Suggestions -- the field also takes a
-  // typed name.
-  std::string imageTopicListStr() const;
-  std::string cameraInfoTopicListStr() const;
-  std::string imuTopicListStr() const;
-  std::string rangeTopicListStr() const;
-  std::string scanTopicListStr() const;
-  std::string pointsTopicListStr() const;
-  std::string odometryTopicListStr() const;
+  // Topics of each type, "topic\ttopic" per line, none first
+  // (PhMeta::OptionsMethod): what the graph carries, then remappedTopics().
+  // Start ROS to ask; a topic set but not (yet) seen stays listed. Suggestions
+  // -- the field also takes a typed name.
+  std::string imageTopicOptions() const;
+  std::string cameraInfoTopicOptions() const;
+  std::string imuTopicOptions() const;
+  std::string rangeTopicOptions() const;
+  std::string scanTopicOptions() const;
+  std::string pointsTopicOptions() const;
+  std::string odometryTopicOptions() const;
 
   // ── Placement ──────────────────────────────────────────────────────────
   // The TF frame the device sits at ("base_link"); empty places nothing.
   std::string deviceFrame() const;
   void setDeviceFrame(const std::string &frame);
   // The frames TF has named, "frame\tframe" per line, none first
-  // (options_method).
-  std::string tfFrameListStr() const;
+  // (PhMeta::OptionsMethod).
+  std::string tfFrameOptions() const;
 
   // A sensor's pose as the engine holds it (PhSensor::toDevice), from where
   // TF puts the frame it is stamped in relative to the device's frame. The

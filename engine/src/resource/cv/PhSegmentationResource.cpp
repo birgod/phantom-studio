@@ -397,13 +397,13 @@ void PhSegmentationResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhSegmentationResource::sensorListStr() const {
+std::string PhSegmentationResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->source.get();
   if (!device)
     return {};
-  std::string list = device->getSensorListStr(PhDepthFrame::kKind);
-  const std::string cameras = device->getSensorListStr(PhCameraFrame::kKind);
+  std::string list = device->sensorOptionsOf(PhDepthFrame::kKind);
+  const std::string cameras = device->sensorOptionsOf(PhCameraFrame::kKind);
   if (!list.empty() && !cameras.empty())
     list += '\n';
   return list + cameras;
@@ -499,7 +499,7 @@ PH_REGISTRATION {
                  "What a camera sees, pixel by pixel (a segmentation model), "
                  "and from a depth camera the things standing there: each "
                  "with its class, its upright box and an id.")
-      .method("sensorListStr", &PhSegmentationResource::sensorListStr)
+      .method("sensorOptions", &PhSegmentationResource::sensorOptions)
       .PH_SEGMENTATION_PROPERTY(source, Source)
       .meta(PhMeta::Description,
             "The camera, or the depth camera (its depth with the colour "
@@ -509,7 +509,7 @@ PH_REGISTRATION {
           [](PhSegmentationResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of the source's depth or camera sensors, by name. Empty is "
             "its first depth sensor, else its first camera.")

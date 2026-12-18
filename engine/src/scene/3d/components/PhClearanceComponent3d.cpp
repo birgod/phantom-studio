@@ -140,20 +140,20 @@ PH_CLEARANCE_TEXT(depthSensor, setDepthSensor, depthSensor, "depthSensor")
 
 #undef PH_CLEARANCE_TEXT
 
-std::string PhClearanceComponent3d::gridSensorListStr() const {
+std::string PhClearanceComponent3d::gridSensorOptions() const {
   auto *source = _impl->source.get();
-  return source ? source->getSensorListStr(PhOccupancyGridFrame::kKind)
+  return source ? source->sensorOptionsOf(PhOccupancyGridFrame::kKind)
                 : std::string();
 }
 
-std::string PhClearanceComponent3d::poseSensorListStr() const {
+std::string PhClearanceComponent3d::poseSensorOptions() const {
   auto *source = _impl->source.get();
-  return source ? source->getSensorListStr(PhPoseFrame::kKind) : std::string();
+  return source ? source->sensorOptionsOf(PhPoseFrame::kKind) : std::string();
 }
 
-std::string PhClearanceComponent3d::depthSensorListStr() const {
+std::string PhClearanceComponent3d::depthSensorOptions() const {
   auto *source = _impl->depthSource.get();
-  return source ? source->getSensorListStr(PhDepthFrame::kKind) : std::string();
+  return source ? source->sensorOptionsOf(PhDepthFrame::kKind) : std::string();
 }
 
 #define PH_CLEARANCE_VALUE(Type, Get, Set, field, name, clamp)                 \
@@ -369,8 +369,9 @@ PH_REGISTRATION {
                  "How much room a robot has on the floor each way, from a "
                  "map's occupancy grid and where the map has it: what an "
                  "obstacle stop slows and stops by.")
-      .method("gridSensorListStr", &PhClearanceComponent3d::gridSensorListStr)
-      .method("poseSensorListStr", &PhClearanceComponent3d::poseSensorListStr)
+      .method("gridSensorOptions", &PhClearanceComponent3d::gridSensorOptions)
+      .method("poseSensorOptions", &PhClearanceComponent3d::poseSensorOptions)
+      .method("depthSensorOptions", &PhClearanceComponent3d::depthSensorOptions)
       .property("source", &PhClearanceComponent3d::source,
                 &PhClearanceComponent3d::setSource)
       .meta(PhMeta::NoClaim, true)
@@ -379,12 +380,12 @@ PH_REGISTRATION {
             "OccupancyGrid and a Pose sensor.")
       .property("gridSensor", &PhClearanceComponent3d::gridSensor,
                 &PhClearanceComponent3d::setGridSensor)
-      .meta("options_method", "gridSensorListStr")
+      .meta(PhMeta::OptionsMethod, "gridSensorOptions")
       .meta(PhMeta::Description,
             "Which occupancy grid, by name; empty is the first.")
       .property("poseSensor", &PhClearanceComponent3d::poseSensor,
                 &PhClearanceComponent3d::setPoseSensor)
-      .meta("options_method", "poseSensorListStr")
+      .meta(PhMeta::OptionsMethod, "poseSensorOptions")
       .meta(PhMeta::Description, "Which pose, by name; empty is the first.")
       .property("depthSource", &PhClearanceComponent3d::depthSource,
                 &PhClearanceComponent3d::setDepthSource)
@@ -396,7 +397,7 @@ PH_REGISTRATION {
             "the map alone.")
       .property("depthSensor", &PhClearanceComponent3d::depthSensor,
                 &PhClearanceComponent3d::setDepthSensor)
-      .meta("options_method", "depthSensorListStr")
+      .meta(PhMeta::OptionsMethod, "depthSensorOptions")
       .meta(PhMeta::Description, "Which depth, by name; empty is the first.")
       .property("obstacleLow", &PhClearanceComponent3d::obstacleLow,
                 &PhClearanceComponent3d::setObstacleLow)

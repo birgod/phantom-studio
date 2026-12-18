@@ -35,7 +35,7 @@ public:
   // frames carry no timecode says so).
   PhRef<PhResource> source() const;
   void setSource(PhRef<PhResource> source);
-  std::string sourceChoices() const;
+  std::string sourceOptions() const;
 
   bool detectRate() const;
   void setDetectRate(bool detect);

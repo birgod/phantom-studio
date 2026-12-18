@@ -57,7 +57,7 @@ public:
   // Show only this sensor of the device, by name; empty shows them all.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   bool showPoints() const;
   void setShowPoints(bool show);

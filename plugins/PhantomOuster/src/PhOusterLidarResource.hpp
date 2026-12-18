@@ -38,8 +38,9 @@ public:
   // what the sensor is set to.
   const std::string &lidarMode() const;
   void setLidarMode(const std::string &mode);
-  // The modes, "mode\tlabel" per line, keep-as-is first (options_method).
-  std::string lidarModeChoices() const;
+  // The modes, "mode\tlabel" per line, keep-as-is first
+  // (PhMeta::OptionsMethod).
+  std::string lidarModeOptions() const;
   int lidarPort() const;
   void setLidarPort(int port);
   int imuPort() const;

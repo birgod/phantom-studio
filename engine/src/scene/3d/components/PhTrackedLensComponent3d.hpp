@@ -33,7 +33,7 @@ public:
   // The device's LensEncoder sensor. Empty: its first.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   // How far behind now to read the encoder, in seconds. A lens has its own
   // delay, apart from the head's: see PhTrackedPoseComponent3d::delay.

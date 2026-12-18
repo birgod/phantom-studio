@@ -43,7 +43,7 @@ public:
   void setCamera(PhRef<PhSensorSourceResource> camera);
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
   PhRef<PhTestPatternResource> pattern() const;
   void setPattern(PhRef<PhTestPatternResource> pattern);
 

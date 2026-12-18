@@ -85,9 +85,9 @@ void PhInsertRowNode::setColumns(const std::vector<std::string> &columns) {
   notifyPropertyChanged("columns");
 }
 
-std::string PhInsertRowNode::tableListStr() const {
+std::string PhInsertRowNode::tableOptions() const {
   const auto database = _impl->database.shared();
-  return database ? database->tableListStr() : std::string();
+  return database ? database->tableOptions() : std::string();
 }
 
 std::vector<std::string> PhInsertRowNode::tableColumns() const {
@@ -167,13 +167,13 @@ PH_REGISTRATION {
       .property(
           "table", [](const PhInsertRowNode &n) { return n.table(); },
           [](PhInsertRowNode &n, const std::string &v) { n.setTable(v); })
-      .meta("options_method", "tableListStr")
+      .meta(PhMeta::OptionsMethod, "tableOptions")
       // The list is what was last seen: a table made since is typed.
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The table to write to (schema.table where the database has "
             "schemas).")
-      .method("tableListStr", &PhInsertRowNode::tableListStr)
+      .method("tableOptions", &PhInsertRowNode::tableOptions)
       .meta(PhMeta::Internal, true)
       .property(
           "columns", [](const PhInsertRowNode &n) { return n.columns(); },

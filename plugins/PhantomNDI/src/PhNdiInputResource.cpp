@@ -54,7 +54,7 @@ void PhNdiInputResource::setSourceName(const std::string &name) {
 
 std::string PhNdiInputResource::sourceName() const { return _impl->sourceName; }
 
-std::string PhNdiInputResource::sourceListStr() const {
+std::string PhNdiInputResource::sourceOptions() const {
   // Newline separated: that is what the property panel splits on. A comma
   // makes the whole list one option, which then gets set as the value.
   std::string list;
@@ -115,8 +115,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "share-2")
       .type_meta(PhMeta::AssetColor, "#4fc1ff")
-      .method("sourceListStr", &PhNdiInputResource::sourceListStr)
+      .method("sourceOptions", &PhNdiInputResource::sourceOptions)
       .property("sourceName", &PhNdiInputResource::sourceName,
                 &PhNdiInputResource::setSourceName)
-      .meta("options_method", "sourceListStr");
+      .meta(PhMeta::OptionsMethod, "sourceOptions");
 }

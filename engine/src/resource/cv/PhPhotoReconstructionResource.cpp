@@ -618,7 +618,7 @@ void PhPhotoReconstructionResource::setMethod(const std::string &method) {
   notifyPropertyChanged("method");
 }
 
-std::string PhPhotoReconstructionResource::methodListStr() const {
+std::string PhPhotoReconstructionResource::methodOptions() const {
   return joined(phSfmMethodNames());
 }
 
@@ -747,7 +747,7 @@ void PhPhotoReconstructionResource::setSurfaceMethod(
   notifyPropertyChanged("surfaceMethod");
 }
 
-std::string PhPhotoReconstructionResource::surfaceMethodListStr() const {
+std::string PhPhotoReconstructionResource::surfaceMethodOptions() const {
   return joined(phSurfaceMethodNames());
 }
 
@@ -1057,11 +1057,11 @@ PH_REGISTRATION {
           "method", [](const R &r) { return r.method(); },
           [](R &r, const std::string &v) { r.setMethod(v); })
       .meta(PhMeta::ProviderKind, "sfm")
-      .meta("options_method", "methodListStr")
+      .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,
             "The way of working it out. Empty is the first there is.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .method("methodListStr", &R::methodListStr)
+      .method("methodOptions", &R::methodOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("lensModel", &R::lensModel, &R::setLensModel)
       .meta(PhMeta::Description,
@@ -1157,11 +1157,11 @@ PH_REGISTRATION {
           "surfaceMethod", [](const R &r) { return r.surfaceMethod(); },
           [](R &r, const std::string &v) { r.setSurfaceMethod(v); })
       .meta(PhMeta::ProviderKind, "surface")
-      .meta("options_method", "surfaceMethodListStr")
+      .meta(PhMeta::OptionsMethod, "surfaceMethodOptions")
       .meta(PhMeta::Description,
             "The way of making the surface. Empty is the first there is.")
       .meta(PhMeta::ProcedureStep, "surface")
-      .method("surfaceMethodListStr", &R::surfaceMethodListStr)
+      .method("surfaceMethodOptions", &R::surfaceMethodOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("surfaceDepth", &R::surfaceDepth, &R::setSurfaceDepth)
       .meta(PhMeta::Min, 4)

@@ -31,7 +31,7 @@ public:
   void setFit(PhUndistortFit fit);
 
   // The assets that can be chosen, one "id<TAB>name" a line.
-  std::string lensChoices() const;
+  std::string lensOptions() const;
   // Whether the lens chosen has rings to read it at.
   bool readsRings() const;
 

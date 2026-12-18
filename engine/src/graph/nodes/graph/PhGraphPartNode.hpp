@@ -38,7 +38,7 @@ public:
   void setAsset(const std::string &graph);
   PhGraphMode mode() const;
   void setMode(PhGraphMode mode);
-  std::string graphChoices() const;
+  std::string graphOptions() const;
   // The graph as this node has it; null before it is in one.
   const std::shared_ptr<const PhGraphDefinition> &definition() const;
   // What its graph says of an input; null for a pin it does not declare.

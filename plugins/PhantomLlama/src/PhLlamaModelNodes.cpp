@@ -1,7 +1,7 @@
 #include "PhLlamaModelNodes.hpp"
 
 #include <PhEngine.hpp>
-#include <ai/PhAiChoices.hpp>
+#include <ai/PhAiOptions.hpp>
 #include <ai/PhAiServer.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <reflection/PhReflection.hpp>
@@ -18,7 +18,7 @@ void PhLlamaModelNode::setModelAsset(PhRef<PhLlamaModelResource> asset) {
   notifyPropertyChanged("modelAsset");
 }
 
-std::string PhLlamaModelNode::modelAssetChoices() const {
+std::string PhLlamaModelNode::modelAssetOptions() const {
   auto *server = PhEngine::instance().findSubsystem<PhAiServer>();
   auto provider = server ? server->findProvider(this->provider()) : nullptr;
   if (!provider)
@@ -48,12 +48,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "A GGUF model run here (llama.cpp): wire `model` to an LLM "
                  "or Agent node.")
-      .method("modelAssetChoices", &PhLlamaModelNode::modelAssetChoices)
+      .method("modelAssetOptions", &PhLlamaModelNode::modelAssetOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("modelAsset", &PhLlamaModelNode::modelAsset,
                 &PhLlamaModelNode::setModelAsset)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "modelAssetChoices")
+      .meta(PhMeta::OptionsMethod, "modelAssetOptions")
       .meta("label", std::string("model"))
       .meta(PhMeta::Description,
             "The model: a GGUF asset of the project, picked or dropped from "

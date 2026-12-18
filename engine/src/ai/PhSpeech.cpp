@@ -1,6 +1,6 @@
 #include "ai/PhSpeech.hpp"
 
-std::string phAiVoiceChoices(const std::vector<PhAiVoice> &voices,
+std::string phAiVoiceOptions(const std::vector<PhAiVoice> &voices,
                              const std::string &current) {
   std::string choices = "\tDefault";
   if (!voices.empty())

@@ -109,7 +109,7 @@ PH_REGISTRATION {
       // file (inferLanguageForPath); this is for the rest.
       .property("language", &PhScriptResource::language,
                 &PhScriptResource::setLanguage)
-      .meta("options_method", "languageOptions")
+      .meta(PhMeta::OptionsMethod, "languageOptions")
       .method("languageOptions", &PhScriptResource::languageOptions)
       .method("run", &PhScriptResource::run)
       .method("runWithContext", &PhScriptResource::runWithContext)

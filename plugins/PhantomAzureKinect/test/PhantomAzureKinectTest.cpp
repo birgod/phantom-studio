@@ -359,7 +359,7 @@ TEST(PhantomAzureKinect, WithoutACameraItWaitsQuietly) {
   fs::current_path(scratch.path);
   {
     PhAzureKinectDeviceResource device;
-    EXPECT_TRUE(device.deviceListStr().empty());
+    EXPECT_TRUE(device.deviceOptions().empty());
     device.enable();
     std::this_thread::sleep_for(300ms);
     EXPECT_FALSE(device.isStreaming());
@@ -622,7 +622,7 @@ TEST(PhantomAzureKinect, StreamsFromACamera) {
   if (!cameraAttached())
     GTEST_SKIP() << "no Azure Kinect attached";
   PhAzureKinectDeviceResource device;
-  EXPECT_NE(device.depthModeListStr().find("640x576@30"), std::string::npos);
+  EXPECT_NE(device.depthModeOptions().find("640x576@30"), std::string::npos);
   device.setInfrared(true);
   device.setImu(true);
   auto depth = device.find<PhDepthSensor>("Depth");
@@ -640,7 +640,7 @@ TEST(PhantomAzureKinect, StreamsFromACamera) {
   EXPECT_TRUE(device.isStreaming());
   EXPECT_FALSE(device.deviceName().empty());
   // Streaming, it is still listed, and listing it does not disturb it.
-  EXPECT_FALSE(device.deviceListStr().empty());
+  EXPECT_FALSE(device.deviceOptions().empty());
   const uint64_t before = depth->frameCount();
   EXPECT_TRUE(eventually([&] { return depth->frameCount() > before; }, 2s));
   device.disable();

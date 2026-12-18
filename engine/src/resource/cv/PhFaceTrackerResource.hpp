@@ -42,7 +42,7 @@ public:
   // The camera's picture; empty, its first.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   // The ways (phFaceMethods names) and their models.
   const std::string &detector() const;
@@ -103,20 +103,20 @@ public:
   // Pictures looked at so far: for whoever waits for one.
   uint64_t picturesSeen() const;
 
-  // options_method answers for the properties above.
-  std::string detectorChoices() const;
-  std::string detectorModelChoices() const;
-  std::string landmarkChoices() const;
-  std::string landmarkModelChoices() const;
-  std::string recogniserChoices() const;
-  std::string recogniserModelChoices() const;
+  // PhMeta::OptionsMethod answers for the properties above.
+  std::string detectorOptions() const;
+  std::string detectorModelOptions() const;
+  std::string landmarkOptions() const;
+  std::string landmarkModelOptions() const;
+  std::string recogniserOptions() const;
+  std::string recogniserModelOptions() const;
 
   // ── For whatever else names the ways (the Detect Faces node) ───────────
-  // The choices of a way: options_method lines, the empty one first when
+  // The choices of a way: PhMeta::OptionsMethod lines, the empty one first when
   // `optional` ("None"), else "Default".
-  static std::string methodChoices(PhFaceStage stage, bool optional);
-  // The model assets a way takes, as options_method lines.
-  static std::string modelChoices(const std::string &method);
+  static std::string methodOptions(PhFaceStage stage, bool optional);
+  // The model assets a way takes, as PhMeta::OptionsMethod lines.
+  static std::string modelOptions(const std::string &method);
   // A model asset's file: what a provider is given.
   static std::string modelFile(const PhResource *model);
 

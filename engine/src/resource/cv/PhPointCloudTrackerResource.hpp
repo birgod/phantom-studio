@@ -44,7 +44,7 @@ public:
   void setSources(
       const std::vector<std::shared_ptr<PhSensorSourceResource>> &sources);
   const std::string &sensor() const;
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
   void setSensor(const std::string &name);
   // Every stride-th pixel of a depth picture each way.
   int stride() const;

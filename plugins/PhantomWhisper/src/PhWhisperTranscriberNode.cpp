@@ -54,8 +54,8 @@ void PhWhisperTranscriberNode::setFitContext(bool fit) {
   notifyPropertyChanged("fitContext");
 }
 
-std::string PhWhisperTranscriberNode::modelChoices() const {
-  return phWhisperModelChoices(
+std::string PhWhisperTranscriberNode::modelOptions() const {
+  return phWhisperModelOptions(
       PhWhisperRuntime::shared()->transcriptionModels());
 }
 
@@ -73,12 +73,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Whisper on this machine (whisper.cpp, the CPU): wire "
                  "`transcriber` to a Speech to Text node.")
-      .method("modelChoices", &PhWhisperTranscriberNode::modelChoices)
+      .method("modelOptions", &PhWhisperTranscriberNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("model", &PhWhisperTranscriberNode::model,
                 &PhWhisperTranscriberNode::setModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The Whisper model: a ggml model asset of the project. Empty is "
             "the Whisper settings' model, then the project's first.")

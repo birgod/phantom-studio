@@ -57,12 +57,12 @@ const std::string &PhMediaTextureResource::sensor() const {
   return _impl->playback.sensor();
 }
 
-std::string PhMediaTextureResource::sourceChoices() const {
-  return PhMediaPlayback::sourceChoices();
+std::string PhMediaTextureResource::sourceOptions() const {
+  return PhMediaPlayback::sourceOptions();
 }
 
-std::string PhMediaTextureResource::sensorChoices() const {
-  return _impl->playback.sensorChoices();
+std::string PhMediaTextureResource::sensorOptions() const {
+  return _impl->playback.sensorOptions();
 }
 
 bool PhMediaTextureResource::hasDeviceSource() const {
@@ -189,14 +189,14 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhTextureResource>()
-      .method("sourceChoices", &PhMediaTextureResource::sourceChoices)
+      .method("sourceOptions", &PhMediaTextureResource::sourceOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("sensorChoices", &PhMediaTextureResource::sensorChoices)
+      .method("sensorOptions", &PhMediaTextureResource::sensorOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhMediaTextureResource::source,
                 &PhMediaTextureResource::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "sourceChoices")
+      .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
             "with a picture (a webcam, a depth camera).")
@@ -208,7 +208,7 @@ PH_REGISTRATION {
           [](PhMediaTextureResource &t, const std::string &v) {
             t.setSensor(v);
           })
-      .meta("options_method", "sensorChoices")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "

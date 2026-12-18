@@ -356,11 +356,10 @@ void PhStructuredLightResource::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhStructuredLightResource::sensorListStr() const {
+std::string PhStructuredLightResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
   auto *device = _impl->camera.get();
-  return device ? device->getSensorListStr(PhCameraFrame::kKind)
-                : std::string();
+  return device ? device->sensorOptionsOf(PhCameraFrame::kKind) : std::string();
 }
 
 PhRef<PhTestPatternResource> PhStructuredLightResource::pattern() const {
@@ -666,7 +665,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "scan")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Structured Light"))
-      .method("sensorListStr", &PhStructuredLightResource::sensorListStr)
+      .method("sensorOptions", &PhStructuredLightResource::sensorOptions)
       .property("camera", &PhStructuredLightResource::camera,
                 &PhStructuredLightResource::setCamera)
       .meta(PhMeta::Description,
@@ -679,7 +678,7 @@ PH_REGISTRATION {
           [](PhStructuredLightResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("otherCameras", &PhStructuredLightResource::otherCameras,

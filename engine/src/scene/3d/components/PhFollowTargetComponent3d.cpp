@@ -154,9 +154,9 @@ void PhFollowTargetComponent3d::setDepthSensor(const std::string &name) {
   notifyPropertyChanged("depthSensor");
 }
 
-std::string PhFollowTargetComponent3d::depthSensorListStr() const {
+std::string PhFollowTargetComponent3d::depthSensorOptions() const {
   auto *source = _impl->depthSource.get();
-  return source ? source->getSensorListStr(PhDepthFrame::kKind) : std::string();
+  return source ? source->sensorOptionsOf(PhDepthFrame::kKind) : std::string();
 }
 
 #define PH_FOLLOW_VALUE(Get, Set, field, name, clamp)                          \
@@ -489,8 +489,8 @@ PH_REGISTRATION {
                  "Something for a robot to follow, found by its depth camera "
                  "alone: the nearest thing ahead (or person, by their legs), "
                  "kept by its id, and a goal short of it for a navigator.")
-      .method("depthSensorListStr",
-              &PhFollowTargetComponent3d::depthSensorListStr)
+      .method("depthSensorOptions",
+              &PhFollowTargetComponent3d::depthSensorOptions)
       .property("active", &PhFollowTargetComponent3d::isActive,
                 &PhFollowTargetComponent3d::setActive)
       .meta(PhMeta::Transient, true)
@@ -504,7 +504,7 @@ PH_REGISTRATION {
             "The depth camera; empty, the Clearance component's.")
       .property("depthSensor", &PhFollowTargetComponent3d::depthSensor,
                 &PhFollowTargetComponent3d::setDepthSensor)
-      .meta("options_method", "depthSensorListStr")
+      .meta(PhMeta::OptionsMethod, "depthSensorOptions")
       .meta(PhMeta::Description, "Which depth, by name; empty is the first.")
       .property("range", &PhFollowTargetComponent3d::range,
                 &PhFollowTargetComponent3d::setRange)

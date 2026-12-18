@@ -58,9 +58,9 @@ public:
   // Ignored for a media asset.
   bool setSensor(const std::string &name);
   const std::string &sensor() const;
-  // The device's sensors with a picture, one per line (options_method); empty
-  // for a media asset.
-  std::string sensorChoices() const;
+  // The device's sensors with a picture, one per line (PhMeta::OptionsMethod);
+  // empty for a media asset.
+  std::string sensorOptions() const;
 
   // Whether the source is a device read through its sensors (what shows the
   // sensor row; a device with a PhMediaService is not) and whether it has a
@@ -73,8 +73,9 @@ public:
   // whose preview is a live picture (PhMeta::AssetPreview "media").
   static bool isSourceType(const std::string &typeName);
   // The project's assets that can be a source -- media inputs and devices that
-  // show a picture -- as "id\tname" lines (options_method for the reference).
-  static std::string sourceChoices();
+  // show a picture -- as "id\tname" lines (PhMeta::OptionsMethod for the
+  // reference).
+  static std::string sourceOptions();
 
   // Follows the owner's lifecycle: takes the resource's enable claim (which is
   // what starts a live input) and opens what this owns (a movie's playhead).

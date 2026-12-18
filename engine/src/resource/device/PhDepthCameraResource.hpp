@@ -42,8 +42,9 @@ public:
 
   std::string serial() const;
   void setSerial(const std::string &serial);
-  // Connected cameras, "serial\tname (serial)" per line (options_method).
-  std::string deviceListStr() const;
+  // Connected cameras, "serial\tname (serial)" per line
+  // (PhMeta::OptionsMethod).
+  std::string deviceOptions() const;
   // What the camera says it is, once it has been seen.
   std::string deviceName() const;
 
@@ -64,9 +65,10 @@ public:
   std::string colorMode() const;
   void setColorMode(const std::string &mode);
   // The modes the camera offers, "mode\tlabel" per line, default first
-  // (options_method). With infrared on, depth lists only modes both can run.
-  std::string depthModeListStr() const;
-  std::string colorModeListStr() const;
+  // (PhMeta::OptionsMethod). With infrared on, depth lists only modes both can
+  // run.
+  std::string depthModeOptions() const;
+  std::string colorModeOptions() const;
 
   // Resample colour onto the depth grid and hand it over with each depth frame:
   // what colours a point cloud. The Color sensor keeps the original.

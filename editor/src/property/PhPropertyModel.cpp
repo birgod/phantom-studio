@@ -3382,10 +3382,10 @@ QVariantList PhPropertyModel::transformRows() const {
 
 namespace {
 
-// One line of an options_method list. A line is either a bare value, shown as
-// itself, or "value\tlabel": what is stored apart from what is shown -- an id
-// under a name, so two things of one name stay two choices and a rename does
-// not change what was chosen.
+// One line of a PhMeta::OptionsMethod list. A line is either a bare value,
+// shown as itself, or "value\tlabel": what is stored apart from what is shown
+// -- an id under a name, so two things of one name stay two choices and a
+// rename does not change what was chosen.
 void appendOption(const QString &line, QVariantList &options,
                   QVariantList &labels) {
   const qsizetype tab = line.indexOf('\t');
@@ -3399,8 +3399,8 @@ void appendOption(const QString &line, QVariantList &options,
 }
 
 // The choices a resource reference offers when its object says which fit
-// (options_method): the candidates the picker lists and drops are checked
-// against, and what the empty reference means -- the line with no id
+// (PhMeta::OptionsMethod): the candidates the picker lists and drops are
+// checked against, and what the empty reference means -- the line with no id
 // ("\tDefault (...)") -- shown in place of "None".
 void applyRefOptions(QVariantMap &pm, const std::string &listed) {
   QVariantList candidates;
@@ -3926,9 +3926,9 @@ bool isObjectRefProperty(const QVariantList &components, int index,
 // An object ref becomes a scene-object picker; a property ref becomes a name
 // picker over the chosen target's settable properties (objectRefId).
 //
-// An object ref that also declares an options_method takes its choices from
-// it rather than from every object of every scene: the object knows which ones
-// fit (a camera, a canvas that would not loop). `options` is that method's
+// An object ref that also declares a PhMeta::OptionsMethod takes its choices
+// from it rather than from every object of every scene: the object knows which
+// ones fit (a camera, a canvas that would not loop). `options` is that method's
 // result, "id\tlabel" per line, or null when there is none.
 void fillGraphRefProperty(QVariantMap &pm, const PhPropertyInfo *prop,
                           const std::string &value,
@@ -4302,9 +4302,9 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
         pm["value"] = QString();
         pm["valueName"] = QString("None");
       }
-      if (prop->hasMetadata("options_method"))
+      if (prop->hasMetadata(PhMeta::OptionsMethod))
         if (auto listed = typeInfo->invoke(
-                prop->getMetadata("options_method").toString(), object);
+                prop->getMetadata(PhMeta::OptionsMethod).toString(), object);
             listed.isString())
           applyRefOptions(pm, listed.toString());
       props.append(pm);
@@ -4315,9 +4315,9 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     // string. Presented as a picker so the inspector matches the node editor.
     if (isGraphRef(prop)) {
       std::optional<std::string> options;
-      if (prop->hasMetadata("options_method"))
+      if (prop->hasMetadata(PhMeta::OptionsMethod))
         if (auto listed = typeInfo->invoke(
-                prop->getMetadata("options_method").toString(), object);
+                prop->getMetadata(PhMeta::OptionsMethod).toString(), object);
             listed.isString())
           options = listed.toString();
       fillGraphRefProperty(pm, prop, val.isString() ? val.toString() : "",
@@ -4401,14 +4401,13 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
         val.isValid() ? phVariantTypeName(val) : phDeclaredTypeName(prop);
     pm["value"] = phVariantToQVariant(val);
 
-    // If the property declares options_method, call it to get a dynamic
+    // If the property declares PhMeta::OptionsMethod, call it to get a dynamic
     // list: a string becomes "stringOptions", an int keeps its type and
     // carries the choices (its numbers as text) for the editor to offer.
-    auto meta = pm["meta"].toMap();
     const bool isInt = pm["typeName"] == "int";
-    if (meta.contains("options_method") &&
+    if (prop->hasMetadata(PhMeta::OptionsMethod) &&
         (pm["typeName"] == "string" || isInt)) {
-      auto methodName = meta["options_method"].toString().toStdString();
+      auto methodName = prop->getMetadata(PhMeta::OptionsMethod).toString();
       auto listResult = typeInfo->invoke(methodName, object);
       if (listResult.isString()) {
         auto parts = QString::fromStdString(listResult.toString())
@@ -4725,9 +4724,9 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
         val.isValid() ? phVariantTypeName(val) : phDeclaredTypeName(prop);
     pm["value"] = phVariantToQVariant(val);
 
-    // Dropdown choices the runtime resolved for us (options_method). The live
-    // object is not reachable from here, so the directory carries them. An int
-    // keeps its type and carries them, as on the live path.
+    // Dropdown choices the runtime resolved for us (PhMeta::OptionsMethod). The
+    // live object is not reachable from here, so the directory carries them. An
+    // int keeps its type and carries them, as on the live path.
     if (pm["typeName"] == "string") {
       auto optionsIt = entry.propertyOptions.find(prop->name());
       if (optionsIt != entry.propertyOptions.end()) {
@@ -5373,7 +5372,7 @@ void PhPropertyModel::showAddComponentMenu() {
   phFillAddComponentMenu(menu, componentTypes(), _componentsSnapshot,
                          [this](const QString &type) { addComponent(type); });
   phAddNewScriptEntry(
-      menu, tr("New Script"), phScriptBaseChoices(base),
+      menu, tr("New Script"), phScriptBaseOptions(base),
       [this](const PhNewScript &script) {
         if (attachScriptAsset(script.assetPath))
           phOpenMadeAsset(script.assetPath);

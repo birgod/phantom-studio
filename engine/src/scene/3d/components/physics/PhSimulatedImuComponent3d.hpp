@@ -48,7 +48,7 @@ public:
   // The IMU sensor of the device to fill, by name; empty is its first.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   // The last sample, as published (x forward, y left, z up).
   PhVector3f gyro() const;

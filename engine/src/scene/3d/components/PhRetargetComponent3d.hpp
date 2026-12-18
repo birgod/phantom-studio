@@ -94,7 +94,7 @@ public:
   void setDevice(PhRef<PhSensorSourceResource> device);
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
 
   double weight() const;
   void setWeight(double weight);

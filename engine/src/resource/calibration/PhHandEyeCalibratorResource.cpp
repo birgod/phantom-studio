@@ -74,9 +74,9 @@ void PhHandEyeCalibratorResource::setPoseSensor(const std::string &name) {
   _impl->poseSensor = name;
   notifyPropertyChanged("poseSensor");
 }
-std::string PhHandEyeCalibratorResource::poseSensorListStr() const {
+std::string PhHandEyeCalibratorResource::poseSensorOptions() const {
   auto *device = _impl->tracker.get();
-  return device ? device->getSensorListStr(PhPoseFrame::kKind) : std::string();
+  return device ? device->sensorOptionsOf(PhPoseFrame::kKind) : std::string();
 }
 
 int PhHandEyeCalibratorResource::minCorners() const {
@@ -327,15 +327,15 @@ PH_REGISTRATION {
             "The device that says where the carrier is: a tracked head. A "
             "script or a robot can hand poses in instead (captureAt).")
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("poseSensorListStr",
-              &PhHandEyeCalibratorResource::poseSensorListStr)
+      .method("poseSensorOptions",
+              &PhHandEyeCalibratorResource::poseSensorOptions)
       .property(
           "poseSensor",
           [](const PhHandEyeCalibratorResource &c) { return c.poseSensor(); },
           [](PhHandEyeCalibratorResource &c, const std::string &v) {
             c.setPoseSensor(v);
           })
-      .meta("options_method", "poseSensorListStr")
+      .meta(PhMeta::OptionsMethod, "poseSensorOptions")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("minCorners", &PhHandEyeCalibratorResource::minCorners,
                 &PhHandEyeCalibratorResource::setMinCorners)

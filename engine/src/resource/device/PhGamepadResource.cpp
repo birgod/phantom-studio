@@ -344,9 +344,9 @@ std::string PhGamepadResource::connectedName() const {
   return _impl->connectedName;
 }
 
-std::string PhGamepadResource::controllerListStr() const {
+std::string PhGamepadResource::controllerOptions() const {
   auto *server = inputServer();
-  return server ? server->gamepadListStr() : std::string();
+  return server ? server->gamepadOptions() : std::string();
 }
 
 void PhGamepadResource::onEnable() { _impl->start(); }
@@ -376,7 +376,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "device-gamepad-2")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .method("controllerListStr", &PhGamepadResource::controllerListStr)
+      .method("controllerOptions", &PhGamepadResource::controllerOptions)
       .method("getAxis", &PhGamepadResource::getAxis)
       .meta(PhMeta::Description,
             "The latest reading of a stick (-1..1, +x right, +y up) or "
@@ -391,7 +391,7 @@ PH_REGISTRATION {
           [](PhGamepadResource &r, const std::string &v) {
             r.setController(v);
           })
-      .meta("options_method", "controllerListStr")
+      .meta(PhMeta::OptionsMethod, "controllerOptions")
       .meta(PhMeta::Description,
             "Which connected pads it may be: those whose name contains this. "
             "Empty is any pad.")

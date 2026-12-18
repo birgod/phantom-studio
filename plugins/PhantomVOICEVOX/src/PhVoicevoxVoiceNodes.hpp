@@ -32,7 +32,7 @@ public:
   void setPostPhonemeLength(float seconds);
 
   // The voices there are to choose from.
-  virtual std::string voiceChoices() const = 0;
+  virtual std::string voiceOptions() const = 0;
 };
 
 // VOICEVOX CORE in this process, speaking a .vvm asset's styles.
@@ -47,8 +47,8 @@ public:
   PhRef<PhVoicevoxModelResource> model() const { return _model; }
   void setModel(PhRef<PhVoicevoxModelResource> model);
 
-  std::string modelChoices() const;
-  std::string voiceChoices() const override;
+  std::string modelOptions() const;
+  std::string voiceOptions() const override;
 
   std::shared_ptr<PhSpeechSynthesizer> synthesizer() const override;
 };
@@ -59,7 +59,7 @@ class PhVoicevoxApiVoiceNode : public PhVoicevoxVoiceNode {
 public:
   PhVoicevoxApiVoiceNode();
 
-  std::string voiceChoices() const override;
+  std::string voiceOptions() const override;
 
   std::shared_ptr<PhSpeechSynthesizer> synthesizer() const override;
 };

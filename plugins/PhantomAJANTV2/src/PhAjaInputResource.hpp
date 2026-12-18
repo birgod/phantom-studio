@@ -18,7 +18,7 @@ public:
 
   void setDeviceReference(const std::string &reference);
   std::string deviceReference() const;
-  std::string deviceListStr() const;
+  std::string deviceOptions() const;
 
   void setChannel(int channel);
   int channel() const;

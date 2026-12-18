@@ -462,7 +462,7 @@ TEST(PhRfidReadNode, IsATagSensorNode) {
   PhRfidReadNode node;
   node.setDevice(asDevice(device));
   EXPECT_EQ(node.sensorKind(), PhTagSensor::kKind);
-  EXPECT_EQ(node.sensorListStr(), "Tag");
+  EXPECT_EQ(node.sensorOptions(), "Tag");
   EXPECT_TRUE(PhTypeChain::derivesFrom("RfidReadNode", "SensorNode"));
 }
 

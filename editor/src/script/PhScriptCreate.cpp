@@ -16,7 +16,7 @@
 #include <QFileInfo>
 #include <QMenu>
 
-QList<QPair<QString, QString>> phScriptLanguageChoices() {
+QList<QPair<QString, QString>> phScriptLanguageOptions() {
   QList<QPair<QString, QString>> choices;
   auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
   for (const PhScriptLanguageInfo &info : scripting.registeredLanguageInfos()) {
@@ -92,7 +92,7 @@ PhNewScript phCreateScriptAsset(const QString &languageExtension,
   return created;
 }
 
-QList<QPair<QString, QString>> phScriptBaseChoices(const QString &derivedFrom) {
+QList<QPair<QString, QString>> phScriptBaseOptions(const QString &derivedFrom) {
   PhTypeInfo *family =
       derivedFrom.isEmpty()
           ? nullptr
@@ -134,7 +134,7 @@ void phAddNewScriptEntry(QMenu &menu, const QString &title,
                          const QList<QPair<QString, QString>> &bases,
                          std::function<void(const PhNewScript &)> made,
                          std::function<void()> notify) {
-  const auto languages = phScriptLanguageChoices();
+  const auto languages = phScriptLanguageOptions();
   if (languages.isEmpty() || bases.isEmpty())
     return;
   // Set apart from whatever is already there, and nothing to set apart when it

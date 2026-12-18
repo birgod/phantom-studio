@@ -226,14 +226,14 @@ TEST(PhGeminiProtocolTest, AsksForSpeechInAVoice) {
 // The nodes offer what the service has, the default first.
 TEST(PhGeminiSpeechNodes, OfferTheModelsAndVoices) {
   PhGeminiVoiceNode voice;
-  EXPECT_EQ(voice.voiceChoices().rfind("\tDefault (Kore)", 0), 0u);
-  EXPECT_NE(voice.modelChoices().find("\ngemini-3.8-flash-tts"),
+  EXPECT_EQ(voice.voiceOptions().rfind("\tDefault (Kore)", 0), 0u);
+  EXPECT_NE(voice.modelOptions().find("\ngemini-3.8-flash-tts"),
             std::string::npos);
   voice.setVoice("Puck");
   EXPECT_NE(voice.synthesizer(), nullptr);
   PhGeminiTranscriberNode ears;
   ears.setLanguage("ja");
-  EXPECT_NE(ears.modelChoices().find("\tDefault (gemini-"), std::string::npos);
+  EXPECT_NE(ears.modelOptions().find("\tDefault (gemini-"), std::string::npos);
   EXPECT_NE(ears.transcriber(), nullptr);
 }
 

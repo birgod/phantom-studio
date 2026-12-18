@@ -67,7 +67,7 @@ void PhUndistortNode::setFit(PhUndistortFit fit) {
   notifyPropertyChanged("fit");
 }
 
-std::string PhUndistortNode::lensChoices() const {
+std::string PhUndistortNode::lensOptions() const {
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     return {};
@@ -128,11 +128,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .method("lensChoices", &PhUndistortNode::lensChoices)
+      .method("lensOptions", &PhUndistortNode::lensOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("lens", &PhUndistortNode::lens, &PhUndistortNode::setLens)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "lensChoices")
+      .meta(PhMeta::OptionsMethod, "lensOptions")
       .meta(PhMeta::Description,
             "A Lens Calibrator's answer, or a Lens read at its rings.")
       .property("zoom", &PhUndistortNode::zoom, &PhUndistortNode::setZoom)

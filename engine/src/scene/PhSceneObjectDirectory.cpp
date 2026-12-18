@@ -98,9 +98,9 @@ mirroredPropertyValues(const PhObject &object) {
   return out;
 }
 
-// Choices for properties whose type declares an options_method (a backend list,
-// a device list, ...). Evaluated while the object is reachable, since the panel
-// only ever sees this snapshot.
+// Choices for properties whose type declares a PhMeta::OptionsMethod (a backend
+// list, a device list, ...). Evaluated while the object is reachable, since the
+// panel only ever sees this snapshot.
 std::unordered_map<std::string, std::string>
 mirroredPropertyOptions(const PhObject &object) {
   std::unordered_map<std::string, std::string> out;
@@ -110,9 +110,9 @@ mirroredPropertyOptions(const PhObject &object) {
 
   for (size_t i = 0; i < type->propertyCount(); ++i) {
     auto *property = type->getPropertyAt(i);
-    if (!property->hasMetadata("options_method"))
+    if (!property->hasMetadata(PhMeta::OptionsMethod))
       continue;
-    const PhVariant method = property->getMetadata("options_method");
+    const PhVariant method = property->getMetadata(PhMeta::OptionsMethod);
     if (!method.isValid())
       continue;
     PhVariant options =

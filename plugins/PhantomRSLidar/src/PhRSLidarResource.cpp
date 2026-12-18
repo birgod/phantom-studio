@@ -427,7 +427,7 @@ void PhRSLidarResource::setModel(const std::string &model) {
     configured("model");
 }
 
-std::string PhRSLidarResource::modelChoices() const {
+std::string PhRSLidarResource::modelOptions() const {
   std::string list;
   for (const Model &model : kModels) {
     if (!list.empty())
@@ -513,12 +513,12 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhLidarResource>()
       .type_meta(PhMeta::Category, "Device")
-      .method("modelChoices", &PhRSLidarResource::modelChoices)
+      .method("modelOptions", &PhRSLidarResource::modelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "model", [](const PhRSLidarResource &r) { return r.model(); },
           [](PhRSLidarResource &r, const std::string &v) { r.setModel(v); })
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "Which scanner it is. The packets do not say, and each model's "
             "are laid out differently.")

@@ -19,7 +19,7 @@ public:
   PhRef<PhLlamaModelResource> modelAsset() const { return _asset; }
   void setModelAsset(PhRef<PhLlamaModelResource> asset);
 
-  std::string modelAssetChoices() const;
+  std::string modelAssetOptions() const;
 };
 
 // llama.cpp's embeddings, of the model it has loaded, for an Embed or Retrieve

@@ -100,9 +100,9 @@ TEST(PhGPhoto2Bundle, FindsItsDriversAndTakesAPicture) {
     auto camera =
         std::dynamic_pointer_cast<PhStillCameraResource>(phNewObjectOf(type));
     ASSERT_TRUE(camera);
-    EXPECT_NE(camera->cameraListStr().find(real ? "Canon" : "D750"),
+    EXPECT_NE(camera->cameraOptions().find(real ? "Canon" : "D750"),
               std::string::npos)
-        << camera->cameraListStr();
+        << camera->cameraOptions();
 
     camera->setSaveDirectory(pictures.string());
     camera->setLiveView(real);

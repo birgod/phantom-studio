@@ -72,9 +72,9 @@ void PhLidarCameraCalibratorResource::setPointSensor(const std::string &name) {
   _impl->pointSensor = name;
   notifyPropertyChanged("pointSensor");
 }
-std::string PhLidarCameraCalibratorResource::pointSensorListStr() const {
+std::string PhLidarCameraCalibratorResource::pointSensorOptions() const {
   auto *device = _impl->scanner.get();
-  return device ? device->getSensorListStr(PhPointCloudFrame::kKind)
+  return device ? device->sensorOptionsOf(PhPointCloudFrame::kKind)
                 : std::string();
 }
 
@@ -357,8 +357,8 @@ PH_REGISTRATION {
                 &PhLidarCameraCalibratorResource::setScanner)
       .meta(PhMeta::Description, "The 3D scanner, or any device with points.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .method("pointSensorListStr",
-              &PhLidarCameraCalibratorResource::pointSensorListStr)
+      .method("pointSensorOptions",
+              &PhLidarCameraCalibratorResource::pointSensorOptions)
       .property(
           "pointSensor",
           [](const PhLidarCameraCalibratorResource &c) {
@@ -367,7 +367,7 @@ PH_REGISTRATION {
           [](PhLidarCameraCalibratorResource &c, const std::string &v) {
             c.setPointSensor(v);
           })
-      .meta("options_method", "pointSensorListStr")
+      .meta(PhMeta::OptionsMethod, "pointSensorOptions")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("regionMin", &PhLidarCameraCalibratorResource::regionMin,
                 &PhLidarCameraCalibratorResource::setRegionMin)

@@ -138,24 +138,24 @@ PH_REGISTRATION {
       .method("pixelFormatOptions", &PhAjaOutputResource::pixelFormatOptions)
       .property("deviceReference", &PhAjaOutputResource::deviceReference,
                 &PhAjaOutputResource::setDeviceReference)
-      .meta("options_method", "deviceOptions")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "AJA playback device. Auto uses this machine's output binding or "
             "the first available device.")
       .property("outputDestination", &PhAjaOutputResource::outputDestination,
                 &PhAjaOutputResource::setOutputDestination)
-      .meta("options_method", "outputDestinationOptions")
+      .meta(PhMeta::OptionsMethod, "outputDestinationOptions")
       .meta(PhMeta::Description,
             "Physical SDI or HDMI connector on the selected device.")
       .property("videoFormat", &PhAjaOutputResource::videoFormat,
                 &PhAjaOutputResource::setVideoFormat)
-      .meta("options_method", "videoFormatOptions")
+      .meta(PhMeta::OptionsMethod, "videoFormatOptions")
       .meta(PhMeta::Description,
             "Signal mode supported by the selected AJA device. Its raster "
             "size defines the output resolution.")
       .property("pixelFormat", &PhAjaOutputResource::pixelFormat,
                 &PhAjaOutputResource::setPixelFormat)
-      .meta("options_method", "pixelFormatOptions")
+      .meta(PhMeta::OptionsMethod, "pixelFormatOptions")
       .meta(PhMeta::Description,
             "Frame-buffer pixel format supported by the selected device and "
             "output channel.")

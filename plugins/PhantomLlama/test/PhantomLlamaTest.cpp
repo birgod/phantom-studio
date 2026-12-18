@@ -267,7 +267,7 @@ TEST(PhLlamaModelNode, NamesItsModelAsAnAsset) {
   ASSERT_TRUE(model) << error;
   EXPECT_EQ(model->name(), "llama");
   EXPECT_EQ(model->model(), "llama-node-asset");
-  EXPECT_EQ(node.modelAssetChoices().rfind("\tDefault", 0), 0u);
+  EXPECT_EQ(node.modelAssetOptions().rfind("\tDefault", 0), 0u);
 
   auto *type = PhTypeRegistry::getType<PhLlamaModelNode>();
   EXPECT_TRUE(type->findProperty("modelAsset"));

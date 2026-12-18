@@ -1240,7 +1240,7 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
       // node is written the same way and there was no way to make one.
       phAddNewScriptEntry(
           *sub, tr("New Script Node"),
-          phScriptBaseChoices(QStringLiteral("GraphNode")),
+          phScriptBaseOptions(QStringLiteral("GraphNode")),
           [this, worldX, worldY](const PhNewScript &script) {
             // The class the file declared is the node kind. Nothing to add when
             // the template did not compile: the asset is there with the error

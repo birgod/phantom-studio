@@ -148,11 +148,11 @@ void PhWebCameraResource::setFormatKey(const std::string &key) {
 
 std::string PhWebCameraResource::formatKey() const { return _impl->formatKey; }
 
-std::string PhWebCameraResource::deviceListStr() const {
+std::string PhWebCameraResource::deviceOptions() const {
   return PhWebCamera::listDevices();
 }
 
-std::string PhWebCameraResource::formatListStr() const {
+std::string PhWebCameraResource::formatOptions() const {
   return PhWebCamera::listFormats(_impl->deviceName);
 }
 
@@ -209,17 +209,17 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .method("deviceListStr", &PhWebCameraResource::deviceListStr)
-      .method("formatListStr", &PhWebCameraResource::formatListStr)
+      .method("deviceOptions", &PhWebCameraResource::deviceOptions)
+      .method("formatOptions", &PhWebCameraResource::formatOptions)
       .property("deviceName", &PhWebCameraResource::deviceName,
                 &PhWebCameraResource::setDeviceName)
-      .meta("options_method", "deviceListStr")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "The camera, by the name the OS gives it. Empty is the first "
             "one connected.")
       .property("formatKey", &PhWebCameraResource::formatKey,
                 &PhWebCameraResource::setFormatKey)
-      .meta("options_method", "formatListStr")
+      .meta(PhMeta::OptionsMethod, "formatOptions")
       .readonly_property("hasPermission", &PhWebCameraResource::hasPermission)
       .property("horizontalFov", &PhWebCameraResource::horizontalFov,
                 &PhWebCameraResource::setHorizontalFov)

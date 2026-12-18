@@ -41,7 +41,7 @@ public:
   // Its depth sensor; empty, its first.
   const std::string &depthSensor() const;
   void setDepthSensor(const std::string &name);
-  std::string depthSensorListStr() const;
+  std::string depthSensorOptions() const;
   // Where the IMU is: a device of its own, or empty for the camera's (or,
   // behind a Depth Filter, the camera the filter reads).
   PhRef<PhSensorSourceResource> imuSource() const;
@@ -49,7 +49,7 @@ public:
   // Its IMU sensor; empty, its first.
   const std::string &imuSensor() const;
   void setImuSensor(const std::string &name);
-  std::string imuSensorListStr() const;
+  std::string imuSensorOptions() const;
   bool useImu() const;
   void setUseImu(bool use);
 
@@ -61,7 +61,7 @@ public:
   void setOdometrySource(PhRef<PhSensorSourceResource> source);
   const std::string &odometrySensor() const;
   void setOdometrySensor(const std::string &name);
-  std::string odometrySensorListStr() const;
+  std::string odometrySensorOptions() const;
   // Where the camera sits on the robot's base: metres, and degrees as the
   // editor shows a node's rotation, in the base's scene axes (its forward
   // +z, its up +y).
@@ -74,7 +74,7 @@ public:
   // first.
   const std::string &method() const;
   void setMethod(const std::string &method);
-  std::string methodListStr() const;
+  std::string methodOptions() const;
   // A map saved before, to start from; empty starts a new one.
   const std::string &mapFile() const;
   void setMapFile(const std::string &path);
@@ -102,7 +102,7 @@ public:
   // "Open3D Poisson": closed and smooth, made again every few seconds).
   const std::string &surfaceMethod() const;
   void setSurfaceMethod(const std::string &name);
-  std::string surfaceMethodListStr() const;
+  std::string surfaceMethodOptions() const;
   // Also the room's flat parts: the "Room" sensor (phFindRoomPlanes).
   bool roomPlanes() const;
   void setRoomPlanes(bool on);

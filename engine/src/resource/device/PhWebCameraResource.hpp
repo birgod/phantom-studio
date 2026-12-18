@@ -40,8 +40,8 @@ public:
   void setFormatKey(const std::string &key);
   std::string formatKey() const;
 
-  std::string deviceListStr() const;
-  std::string formatListStr() const;
+  std::string deviceOptions() const;
+  std::string formatOptions() const;
 
   // Whether the OS let the camera be read. False until the first frame.
   bool hasPermission() const;

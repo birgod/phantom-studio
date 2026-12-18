@@ -87,9 +87,9 @@ void PhMcpToolsNode::setTools(const std::vector<std::string> &tools) {
   notifyPropertyChanged("tools");
 }
 
-std::string PhMcpToolsNode::toolChoices() const {
+std::string PhMcpToolsNode::toolOptions() const {
   const auto server = _impl->server.shared();
-  return server ? server->allowedToolChoices() : std::string();
+  return server ? server->allowedToolOptions() : std::string();
 }
 
 PhDiagnostic PhMcpToolsNode::status() const {
@@ -117,11 +117,11 @@ PH_REGISTRATION {
       .property("server", &PhMcpToolsNode::server, &PhMcpToolsNode::setServer)
       .meta(PhMeta::Description, "The MCP Server asset whose tools it gives.")
       .property("tools", &PhMcpToolsNode::tools, &PhMcpToolsNode::setTools)
-      .meta("options_method", "toolChoices")
+      .meta(PhMeta::OptionsMethod, "toolOptions")
       .meta(PhMeta::Description,
             "The ones this agent may use, by name. Empty: all the asset "
             "allows.")
-      .method("toolChoices", &PhMcpToolsNode::toolChoices)
+      .method("toolOptions", &PhMcpToolsNode::toolOptions)
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description, "The server's tools, as last listed.")
       .readonly_property("status", &PhMcpToolsNode::status)

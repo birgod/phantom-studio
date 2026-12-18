@@ -90,13 +90,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Device")
-      .method("pwmPinListStr",
+      .method("pwmPinOptions",
               static_cast<std::string (PhPwmWriteNode::*)() const>(
-                  &PhPwmWriteNode::pwmPinListStr))
+                  &PhPwmWriteNode::pwmPinOptions))
       .property(
           "pin", [](const PhPwmWriteNode &n) { return n.pin(); },
           [](PhPwmWriteNode &n, int v) { n.setPin(v); })
-      .meta("options_method", "pwmPinListStr")
+      .meta(PhMeta::OptionsMethod, "pwmPinOptions")
       .property(
           "frequency", [](const PhPwmWriteNode &n) { return n.frequency(); },
           [](PhPwmWriteNode &n, int v) { n.setFrequency(v); });

@@ -30,7 +30,7 @@ public:
   std::string serverName() const;
 
   // Servers on this computer, for the property panel's dropdown.
-  std::string serverListStr() const;
+  std::string serverOptions() const;
 
   bool isReceiving() const;
 

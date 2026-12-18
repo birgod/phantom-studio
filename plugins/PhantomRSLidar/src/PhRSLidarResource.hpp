@@ -22,8 +22,8 @@ public:
   // that is not one is refused.
   const std::string &model() const;
   void setModel(const std::string &model);
-  // The models, "name\tlabel" per line (options_method).
-  std::string modelChoices() const;
+  // The models, "name\tlabel" per line (PhMeta::OptionsMethod).
+  std::string modelOptions() const;
 
   // Network. The local address to listen on (0.0.0.0: every interface), and a
   // multicast group to join when the scanner sends to one.

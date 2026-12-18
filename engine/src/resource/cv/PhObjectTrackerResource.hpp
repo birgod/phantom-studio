@@ -36,7 +36,7 @@ public:
   void setSources(
       const std::vector<std::shared_ptr<PhSensorSourceResource>> &sources);
   const std::string &sensor() const;
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
   void setSensor(const std::string &name);
   // x, z in metres and yaw in degrees, for each source. One without is at the
   // origin, looking along +z.

@@ -85,7 +85,7 @@ public:
   int queueLimit() const;
   void setQueueLimit(int rows);
 
-  std::string driverListStr() const;
+  std::string driverOptions() const;
 
   struct Outcome {
     bool ok = false;
@@ -126,7 +126,7 @@ public:
 
   std::vector<std::string> knownTables();
   std::vector<PhSqlColumn> knownColumns(const std::string &table);
-  std::string tableListStr();
+  std::string tableOptions();
 
   // For scripts and the MCP tools: JSON in (an object of argument by name)
   // and JSON out (phSqlResultJson, or {"error"}).

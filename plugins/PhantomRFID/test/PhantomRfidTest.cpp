@@ -135,7 +135,7 @@ TEST(PhantomRFIDTest, PollingComesBackWhenItSaidItWould) {
 TEST(PhantomRFIDTest, TheDeviceOffersTheChipsItCanOpen) {
   PhPort100ReaderResource device;
   // One line per chip, "id\tname": what the reader dropdown lists.
-  const std::string list = device.readerListStr();
+  const std::string list = device.readerOptions();
   const size_t lines =
       list.empty() ? 0 : std::count(list.begin(), list.end(), '\n') + 1;
   EXPECT_EQ(lines, attached().size());
@@ -228,7 +228,7 @@ TEST(PhantomRFIDTest, DISABLED_TapACardIntoAGraph) {
 
   // The asset a project would hold, on the first chip found.
   auto device = std::make_shared<PhPort100ReaderResource>();
-  std::printf("\n  readers   %s\n", device->readerListStr().c_str());
+  std::printf("\n  readers   %s\n", device->readerOptions().c_str());
   auto access = device->findService<PhRfidAccess>();
 
   PhGraphScene scene;

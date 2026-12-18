@@ -44,7 +44,7 @@ public:
   void setServer(PhRef<PhMcpConnectionResource> server);
   const std::vector<std::string> &tools() const;
   void setTools(const std::vector<std::string> &tools);
-  std::string toolChoices() const;
+  std::string toolOptions() const;
   PhDiagnostic status() const;
 
   // What a run of the agent takes; null server when none is chosen.

@@ -90,10 +90,6 @@ std::string PhDeckLinkInputResource::deviceName() const {
   return _impl->deviceName;
 }
 
-std::string PhDeckLinkInputResource::deviceListStr() const {
-  return deviceOptions();
-}
-
 std::string PhDeckLinkInputResource::deviceOptions() const {
   return phDeckLinkInputDeviceOptions();
 }
@@ -219,7 +215,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#ff9d5c")
       .method("deviceOptions", &PhDeckLinkInputResource::deviceOptions)
-      .method("deviceListStr", &PhDeckLinkInputResource::deviceListStr)
       .method("inputConnectionOptions",
               &PhDeckLinkInputResource::inputConnectionOptions)
       .method("inputFormatOptions",
@@ -228,24 +223,24 @@ PH_REGISTRATION {
               &PhDeckLinkInputResource::pixelFormatOptions)
       .property("deviceName", &PhDeckLinkInputResource::deviceName,
                 &PhDeckLinkInputResource::setDeviceName)
-      .meta("options_method", "deviceOptions")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "DeckLink capture device. Auto uses the first available input.")
       .property("inputConnection", &PhDeckLinkInputResource::inputConnection,
                 &PhDeckLinkInputResource::setInputConnection)
-      .meta("options_method", "inputConnectionOptions")
+      .meta(PhMeta::OptionsMethod, "inputConnectionOptions")
       .meta(PhMeta::Description,
             "Physical video input connector. Select HDMI, SDI, or the actual "
             "connector carrying the signal.")
       .property("inputFormat", &PhDeckLinkInputResource::inputFormat,
                 &PhDeckLinkInputResource::setInputFormat)
-      .meta("options_method", "inputFormatOptions")
+      .meta(PhMeta::OptionsMethod, "inputFormatOptions")
       .meta(PhMeta::Description,
             "Input signal mode. Auto follows format changes when supported by "
             "the selected DeckLink device.")
       .property("pixelFormat", &PhDeckLinkInputResource::pixelFormat,
                 &PhDeckLinkInputResource::setPixelFormat)
-      .meta("options_method", "pixelFormatOptions")
+      .meta(PhMeta::OptionsMethod, "pixelFormatOptions")
       .meta(PhMeta::Description,
             "Capture pixel layout supported by the selected input mode. YUV "
             "is converted to the engine's BGRA format using SIMD.");

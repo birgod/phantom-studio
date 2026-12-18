@@ -123,7 +123,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description, "A screen the show puts a picture on.")
       .property("screen", &PhWindowOutputResource::screen,
                 &PhWindowOutputResource::setScreen)
-      .meta("options_method", "screenOptions")
+      .meta(PhMeta::OptionsMethod, "screenOptions")
       // Stored as screenName and screenPort; this is the choice over them.
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,

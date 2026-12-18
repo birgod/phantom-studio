@@ -193,8 +193,8 @@ public:
   // Which of a device's sensors. Empty: the first with a picture.
   const std::string &plateSensor() const;
   void setPlateSensor(const std::string &name);
-  std::string plateChoices() const;
-  std::string plateSensorChoices() const;
+  std::string plateOptions() const;
+  std::string plateSensorOptions() const;
   bool hasPlateDevice() const;
   // The frame this step is drawn for, and when it was taken. Null and 0 with no
   // plate, or before its first frame.
@@ -213,7 +213,7 @@ public:
   // Which of its sensors, as "Kind/Name". Empty: its first.
   const std::string &stepSensor() const;
   void setStepSensor(const std::string &sensor);
-  std::string stepSensorChoices() const;
+  std::string stepSensorOptions() const;
   bool hasStepDevice() const;
   bool hasStepSource() const override;
   uint64_t stepSourceCount() const override;

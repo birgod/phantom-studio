@@ -46,8 +46,8 @@ public:
   bool methodNeedsSecondModel() const;
   bool methodNeedsThirdModel() const;
   bool methodScores() const;
-  std::string methodChoices() const;
-  std::string modelChoices() const;
+  std::string methodOptions() const;
+  std::string modelOptions() const;
 
   bool prepareJob() override;
   void runJob() override;

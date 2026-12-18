@@ -240,9 +240,9 @@ QVariantMap rowNamed(const QVariantList &rows, const QString &name) {
 }
 
 // ⚠️ A reference to a scene object whose object says which ones fit (an
-// options_method) is drawn as a reference field -- search, drop, reveal --
-// over exactly those, not over every object of every scene. Live and threaded
-// inspection have to agree, so both are asked.
+// PhMeta::OptionsMethod) is drawn as a reference field -- search, drop, reveal
+// -- over exactly those, not over every object of every scene. Live and
+// threaded inspection have to agree, so both are asked.
 TEST_F(PhPropertyEditsTest,
        AnObjectChoiceIsAReferenceRowOverTheChoicesThatFit) {
   PhSceneComposite scene;
@@ -1231,13 +1231,13 @@ int main(int argc, char **argv) {
 
 namespace {
 // A node with a model asset row the way a plugin's model node has one: its
-// choices from options_method, its own label.
+// choices from PhMeta::OptionsMethod, its own label.
 class ModelRowsNode : public PhGraphNode {
 public:
   PhRef<PhAiModelResource> asset;
   PhRef<PhAiModelResource> modelAsset() const { return asset; }
   void setModelAsset(PhRef<PhAiModelResource> value) { asset = value; }
-  std::string modelAssetChoices() const { return "\tDefault (the setting)"; }
+  std::string modelAssetOptions() const { return "\tDefault (the setting)"; }
 };
 } // namespace
 
@@ -1251,11 +1251,11 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .method("modelAssetChoices", &ModelRowsNode::modelAssetChoices)
+      .method("modelAssetOptions", &ModelRowsNode::modelAssetOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("modelAsset", &ModelRowsNode::modelAsset,
                 &ModelRowsNode::setModelAsset)
-      .meta("options_method", "modelAssetChoices")
+      .meta(PhMeta::OptionsMethod, "modelAssetOptions")
       .meta("label", std::string("model"));
 }
 

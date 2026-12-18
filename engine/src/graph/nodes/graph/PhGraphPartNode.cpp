@@ -114,7 +114,7 @@ PhGraphPartNode::definition() const {
   return _impl->definition;
 }
 
-std::string PhGraphPartNode::graphChoices() const {
+std::string PhGraphPartNode::graphOptions() const {
   return PhGraphLibrary::choices();
 }
 
@@ -314,10 +314,10 @@ PH_REGISTRATION {
                  "A Graph of the project as one node: what its Graph Input and "
                  "Outputs declare are the pins. Every node that is that Graph "
                  "follows it as it is saved.")
-      .method("graphChoices", &PhGraphPartNode::graphChoices)
+      .method("graphOptions", &PhGraphPartNode::graphOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("graph", &PhGraphPartNode::asset, &PhGraphPartNode::setAsset)
-      .meta("options_method", "graphChoices")
+      .meta(PhMeta::OptionsMethod, "graphOptions")
       .meta(PhMeta::NewAsset, "GraphResource")
       .meta(PhMeta::Description, "The Graph this node is.")
       .property("mode", &PhGraphPartNode::mode, &PhGraphPartNode::setMode)

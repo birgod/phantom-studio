@@ -878,7 +878,7 @@ TEST(PhPointCloudTrackerAsset, AScannersPointsComeThroughItsPose) {
   EXPECT_NEAR(object.position.x(), 0.9f, 0.06f);
   EXPECT_NEAR(object.position.z(), 1.2f, 0.06f);
   EXPECT_NEAR(object.height, 0.3f, 0.02f);
-  EXPECT_EQ(tracker.sensorListStr(), "Points");
+  EXPECT_EQ(tracker.sensorOptions(), "Points");
   tracker.disable();
 }
 

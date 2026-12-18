@@ -46,8 +46,8 @@ public:
     notifyPropertyChanged("reader");
   }
 
-  // "id\tname" per line, for the property's dropdown (options_method).
-  std::string readerListStr() const {
+  // "id\tname" per line, for the property's dropdown (PhMeta::OptionsMethod).
+  std::string readerOptions() const {
     std::string list;
     for (const PhRfidReaderInfo &info : readers()) {
       if (!list.empty())

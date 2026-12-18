@@ -242,9 +242,9 @@ bool PhOpticalFlowResource::hasDeviceSource() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->playback.isDeviceSource();
 }
-std::string PhOpticalFlowResource::sourceChoices() const {
+std::string PhOpticalFlowResource::sourceOptions() const {
   std::string choices;
-  const std::string all = PhMediaPlayback::sourceChoices();
+  const std::string all = PhMediaPlayback::sourceOptions();
   const std::string own = id() + '\t';
   size_t start = 0;
   while (start < all.size()) {
@@ -258,9 +258,9 @@ std::string PhOpticalFlowResource::sourceChoices() const {
   }
   return choices;
 }
-std::string PhOpticalFlowResource::sensorChoices() const {
+std::string PhOpticalFlowResource::sensorOptions() const {
   std::lock_guard lock(_impl->mutex);
-  return _impl->playback.sensorChoices();
+  return _impl->playback.sensorOptions();
 }
 
 std::string PhOpticalFlowResource::method() const {
@@ -293,11 +293,11 @@ bool PhOpticalFlowResource::methodNeedsModel() const {
   const auto found = phFindFlowMethod(method());
   return found && found->needsModel;
 }
-std::string PhOpticalFlowResource::methodChoices() const {
-  return methodChoicesOf(false);
+std::string PhOpticalFlowResource::methodOptions() const {
+  return methodOptionsOf(false);
 }
-std::string PhOpticalFlowResource::modelChoices() const {
-  return modelChoicesOf(method());
+std::string PhOpticalFlowResource::modelOptions() const {
+  return modelOptionsOf(method());
 }
 
 #define PH_FLOW_SETTING(Type, Getter, Setter, member, name, ...)               \
@@ -328,7 +328,7 @@ PH_FLOW_SETTING(PhFlowColours, colours, setColours, colours, "colours", )
 
 float PhOpticalFlowResource::rate() const { return _impl->rate; }
 
-std::string PhOpticalFlowResource::methodChoicesOf(bool points) {
+std::string PhOpticalFlowResource::methodOptionsOf(bool points) {
   const auto methods = phFlowMethods();
   std::string fallback;
   if (points)
@@ -343,7 +343,7 @@ std::string PhOpticalFlowResource::methodChoicesOf(bool points) {
   return choices;
 }
 
-std::string PhOpticalFlowResource::modelChoicesOf(const std::string &method) {
+std::string PhOpticalFlowResource::modelOptionsOf(const std::string &method) {
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   const auto found = phFindFlowMethod(method);
   std::string choices = "\tNone";
@@ -389,18 +389,18 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "arrows-move")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Optical Flow"))
-      .method("sourceChoices", &PhOpticalFlowResource::sourceChoices)
+      .method("sourceOptions", &PhOpticalFlowResource::sourceOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("sensorChoices", &PhOpticalFlowResource::sensorChoices)
+      .method("sensorOptions", &PhOpticalFlowResource::sensorOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("methodChoices", &PhOpticalFlowResource::methodChoices)
+      .method("methodOptions", &PhOpticalFlowResource::methodOptions)
       .meta(PhMeta::ReadOnly, true)
-      .method("modelChoices", &PhOpticalFlowResource::modelChoices)
+      .method("modelOptions", &PhOpticalFlowResource::modelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhOpticalFlowResource::source,
                 &PhOpticalFlowResource::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "sourceChoices")
+      .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What moves: a device with a picture (a webcam, a depth camera's "
             "Color), a movie (played looped and silent), a stream or a "
@@ -413,7 +413,7 @@ PH_REGISTRATION {
           [](PhOpticalFlowResource &r, const std::string &v) {
             r.setSensor(v);
           })
-      .meta("options_method", "sensorChoices")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "
@@ -424,7 +424,7 @@ PH_REGISTRATION {
             r.setMethod(v);
           })
       .meta(PhMeta::ProviderKind, "opticalFlow")
-      .meta("options_method", "methodChoices")
+      .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,
             "How the flow is found: OpenCV DIS (quick, for live video), OpenCV "
             "Farneback (smoother, slower), ONNX Model (a network such as "
@@ -436,7 +436,7 @@ PH_REGISTRATION {
       .property("model", &PhOpticalFlowResource::model,
                 &PhOpticalFlowResource::setModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description,
             "The network (.onnx) for ONNX Model: two pictures in, the flow "

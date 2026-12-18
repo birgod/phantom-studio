@@ -39,7 +39,7 @@ public:
   void setScanner(PhRef<PhSensorSourceResource> scanner);
   const std::string &pointSensor() const;
   void setPointSensor(const std::string &name);
-  std::string pointSensorListStr() const;
+  std::string pointSensorOptions() const;
   // The box to look for the board in, in the scanner's frame, in metres.
   PhVector3f regionMin() const;
   void setRegionMin(const PhVector3f &corner);

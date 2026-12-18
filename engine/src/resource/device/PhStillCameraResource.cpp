@@ -353,7 +353,7 @@ struct PhStillCameraResource::Impl {
     });
   }
 
-  std::string controlListStr(const char *name,
+  std::string controlOptions(const char *name,
                              const std::string &chosen) const {
     std::vector<PhStillCameraControl> known;
     {
@@ -604,7 +604,7 @@ void PhStillCameraResource::setCamera(const std::string &id) {
   notifyPropertyChanged("camera");
 }
 
-std::string PhStillCameraResource::cameraListStr() const {
+std::string PhStillCameraResource::cameraOptions() const {
   std::vector<PhStillCameraInfo> cameras;
   {
     std::lock_guard<std::mutex> lock(_impl->listMutex);
@@ -679,8 +679,8 @@ std::string PhStillCameraResource::iso() const {
 void PhStillCameraResource::setIso(const std::string &value) {
   _impl->setAuthored(PhStillControl::kIso, value);
 }
-std::string PhStillCameraResource::isoListStr() const {
-  return _impl->controlListStr(PhStillControl::kIso, iso());
+std::string PhStillCameraResource::isoOptions() const {
+  return _impl->controlOptions(PhStillControl::kIso, iso());
 }
 
 std::string PhStillCameraResource::aperture() const {
@@ -689,8 +689,8 @@ std::string PhStillCameraResource::aperture() const {
 void PhStillCameraResource::setAperture(const std::string &value) {
   _impl->setAuthored(PhStillControl::kAperture, value);
 }
-std::string PhStillCameraResource::apertureListStr() const {
-  return _impl->controlListStr(PhStillControl::kAperture, aperture());
+std::string PhStillCameraResource::apertureOptions() const {
+  return _impl->controlOptions(PhStillControl::kAperture, aperture());
 }
 
 std::string PhStillCameraResource::shutterSpeed() const {
@@ -699,8 +699,8 @@ std::string PhStillCameraResource::shutterSpeed() const {
 void PhStillCameraResource::setShutterSpeed(const std::string &value) {
   _impl->setAuthored(PhStillControl::kShutterSpeed, value);
 }
-std::string PhStillCameraResource::shutterSpeedListStr() const {
-  return _impl->controlListStr(PhStillControl::kShutterSpeed, shutterSpeed());
+std::string PhStillCameraResource::shutterSpeedOptions() const {
+  return _impl->controlOptions(PhStillControl::kShutterSpeed, shutterSpeed());
 }
 
 std::string PhStillCameraResource::exposureCompensation() const {
@@ -709,8 +709,8 @@ std::string PhStillCameraResource::exposureCompensation() const {
 void PhStillCameraResource::setExposureCompensation(const std::string &value) {
   _impl->setAuthored(PhStillControl::kExposureCompensation, value);
 }
-std::string PhStillCameraResource::exposureCompensationListStr() const {
-  return _impl->controlListStr(PhStillControl::kExposureCompensation,
+std::string PhStillCameraResource::exposureCompensationOptions() const {
+  return _impl->controlOptions(PhStillControl::kExposureCompensation,
                                exposureCompensation());
 }
 
@@ -720,8 +720,8 @@ std::string PhStillCameraResource::whiteBalance() const {
 void PhStillCameraResource::setWhiteBalance(const std::string &value) {
   _impl->setAuthored(PhStillControl::kWhiteBalance, value);
 }
-std::string PhStillCameraResource::whiteBalanceListStr() const {
-  return _impl->controlListStr(PhStillControl::kWhiteBalance, whiteBalance());
+std::string PhStillCameraResource::whiteBalanceOptions() const {
+  return _impl->controlOptions(PhStillControl::kWhiteBalance, whiteBalance());
 }
 
 std::vector<PhStillCameraControl> PhStillCameraResource::controls() const {
@@ -765,11 +765,11 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
-      .method("cameraListStr", &PhStillCameraResource::cameraListStr)
+      .method("cameraOptions", &PhStillCameraResource::cameraOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("camera", &PhStillCameraResource::camera,
                 &PhStillCameraResource::setCamera)
-      .meta("options_method", "cameraListStr")
+      .meta(PhMeta::OptionsMethod, "cameraOptions")
       .meta(PhMeta::Description,
             "Which camera. Empty takes the first one that no other asset is "
             "using.")
@@ -788,42 +788,42 @@ PH_REGISTRATION {
       .property("keepOnCamera", &PhStillCameraResource::keepOnCamera,
                 &PhStillCameraResource::setKeepOnCamera)
       .meta(PhMeta::Description, "Write to the card as well.")
-      .method("isoListStr", &PhStillCameraResource::isoListStr)
+      .method("isoOptions", &PhStillCameraResource::isoOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("iso", &PhStillCameraResource::iso,
                 &PhStillCameraResource::setIso)
-      .meta("options_method", "isoListStr")
+      .meta(PhMeta::OptionsMethod, "isoOptions")
       .meta(PhMeta::Description, "Sensitivity. Empty leaves it to the body.")
-      .method("apertureListStr", &PhStillCameraResource::apertureListStr)
+      .method("apertureOptions", &PhStillCameraResource::apertureOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("aperture", &PhStillCameraResource::aperture,
                 &PhStillCameraResource::setAperture)
-      .meta("options_method", "apertureListStr")
+      .meta(PhMeta::OptionsMethod, "apertureOptions")
       .meta(PhMeta::Description, "F-number. Only Av and M let it be set: the "
                                  "body's mode dial decides.")
-      .method("shutterSpeedListStr",
-              &PhStillCameraResource::shutterSpeedListStr)
+      .method("shutterSpeedOptions",
+              &PhStillCameraResource::shutterSpeedOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("shutterSpeed", &PhStillCameraResource::shutterSpeed,
                 &PhStillCameraResource::setShutterSpeed)
-      .meta("options_method", "shutterSpeedListStr")
+      .meta(PhMeta::OptionsMethod, "shutterSpeedOptions")
       .meta(PhMeta::Description, "Exposure time. Only Tv and M let it be set: "
                                  "the body's mode dial decides.")
-      .method("exposureCompensationListStr",
-              &PhStillCameraResource::exposureCompensationListStr)
+      .method("exposureCompensationOptions",
+              &PhStillCameraResource::exposureCompensationOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("exposureCompensation",
                 &PhStillCameraResource::exposureCompensation,
                 &PhStillCameraResource::setExposureCompensation)
-      .meta("options_method", "exposureCompensationListStr")
+      .meta(PhMeta::OptionsMethod, "exposureCompensationOptions")
       .meta(PhMeta::Description,
             "Exposure compensation, in stops. Has no effect in M.")
-      .method("whiteBalanceListStr",
-              &PhStillCameraResource::whiteBalanceListStr)
+      .method("whiteBalanceOptions",
+              &PhStillCameraResource::whiteBalanceOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("whiteBalance", &PhStillCameraResource::whiteBalance,
                 &PhStillCameraResource::setWhiteBalance)
-      .meta("options_method", "whiteBalanceListStr")
+      .meta(PhMeta::OptionsMethod, "whiteBalanceOptions")
       .meta(PhMeta::Description, "White balance. Empty leaves it to the body.")
       .method("controls", &PhStillCameraResource::controls)
       .meta(PhMeta::ReadOnly, true)

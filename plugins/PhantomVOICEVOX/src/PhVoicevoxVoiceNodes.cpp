@@ -1,6 +1,6 @@
 #include "PhVoicevoxVoiceNodes.hpp"
 
-#include <ai/PhAiChoices.hpp>
+#include <ai/PhAiOptions.hpp>
 #include <graph/PhGraphRepublisher.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
@@ -74,7 +74,7 @@ void PhVoicevoxCoreVoiceNode::setModel(PhRef<PhVoicevoxModelResource> model) {
   notifyPropertyChanged("model");
 }
 
-std::string PhVoicevoxCoreVoiceNode::modelChoices() const {
+std::string PhVoicevoxCoreVoiceNode::modelOptions() const {
   const auto models = phAiModelAssets("VoicevoxModelResource");
   std::string choices = "\tDefault";
   if (!models.empty())
@@ -84,8 +84,8 @@ std::string PhVoicevoxCoreVoiceNode::modelChoices() const {
   return choices;
 }
 
-std::string PhVoicevoxCoreVoiceNode::voiceChoices() const {
-  return phAiVoiceChoices(
+std::string PhVoicevoxCoreVoiceNode::voiceOptions() const {
+  return phAiVoiceOptions(
       PhVoicevoxCoreRuntime::shared()->voices(_speech.model), _speech.voice);
 }
 
@@ -98,8 +98,8 @@ PhVoicevoxApiVoiceNode::PhVoicevoxApiVoiceNode() {
   setName("VOICEVOX API Voice");
 }
 
-std::string PhVoicevoxApiVoiceNode::voiceChoices() const {
-  return phAiVoiceChoices(PhVoicevoxSpeakers::known(PhVoicevoxApi().engineUrl(),
+std::string PhVoicevoxApiVoiceNode::voiceOptions() const {
+  return phAiVoiceOptions(PhVoicevoxSpeakers::known(PhVoicevoxApi().engineUrl(),
                                                     phGraphRepublisher(*this)),
                           _speech.voice);
 }
@@ -113,12 +113,12 @@ PH_REGISTRATION {
   PhType<PhVoicevoxVoiceNode>("VoicevoxVoiceNode")
       .module("VOICEVOX")
       .base_class<PhVoiceNode>()
-      .method("voiceChoices", &PhVoicevoxVoiceNode::voiceChoices)
+      .method("voiceOptions", &PhVoicevoxVoiceNode::voiceOptions)
       .meta(PhMeta::ReadOnly, true)
       .property(
           "voice", [](const PhVoicevoxVoiceNode &n) { return n.voice(); },
           [](PhVoicevoxVoiceNode &n, const std::string &v) { n.setVoice(v); })
-      .meta("options_method", "voiceChoices")
+      .meta(PhMeta::OptionsMethod, "voiceOptions")
       .meta(PhMeta::Description,
             "Who speaks: a character's style. Default is the first. Each "
             "character has its own terms; credit it as \"VOICEVOX: "
@@ -180,12 +180,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "A VOICEVOX voice made in this process (VOICEVOX CORE), "
                  "from a .vvm asset: wire `voice` to a Text to Speech node.")
-      .method("modelChoices", &PhVoicevoxCoreVoiceNode::modelChoices)
+      .method("modelOptions", &PhVoicevoxCoreVoiceNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("model", &PhVoicevoxCoreVoiceNode::model,
                 &PhVoicevoxCoreVoiceNode::setModel)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "modelChoices")
+      .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The voice model: a .vvm asset of the project. Empty is the "
             "project's first.");

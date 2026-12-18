@@ -123,10 +123,10 @@ void PhPinActuatorResource::setPin(int pin) {
   notifyPropertyChanged("pin");
 }
 
-std::string PhPinActuatorResource::pinListStr() const {
+std::string PhPinActuatorResource::pinOptions() const {
   auto *header = _impl->header.get();
   auto pins = header ? header->findService<PhPinAccess>() : nullptr;
-  return pins ? phPinListStr(pins->pins(), needsPwm()) : std::string{};
+  return pins ? phPinOptions(pins->pins(), needsPwm()) : std::string{};
 }
 
 std::shared_ptr<PhActuator> PhPinActuatorResource::actuator() const {
@@ -344,8 +344,8 @@ PhType<Device> registerPinActuator(const char *name) {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .method("pinListStr",
-              static_cast<std::string (Device::*)() const>(&Device::pinListStr))
+      .method("pinOptions",
+              static_cast<std::string (Device::*)() const>(&Device::pinOptions))
       .property("header",
                 static_cast<PhRef<PhSensorSourceResource> (Device::*)() const>(
                     &Device::header),
@@ -355,7 +355,7 @@ PhType<Device> registerPinActuator(const char *name) {
             "The pin header it is wired to: a device that offers pins.")
       .property("pin", static_cast<int (Device::*)() const>(&Device::pin),
                 static_cast<void (Device::*)(int)>(&Device::setPin))
-      .meta("options_method", "pinListStr");
+      .meta(PhMeta::OptionsMethod, "pinOptions");
 }
 
 } // namespace

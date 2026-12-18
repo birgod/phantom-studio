@@ -24,7 +24,7 @@ constexpr auto kListCacheTime = std::chrono::seconds(2);
 // A mode dropdown: the camera's default first, then every mode in `modes`. The
 // chosen one stays listed when this camera cannot run it (another camera, or
 // none plugged in), so the panel still shows what is set.
-std::string modeListStr(const std::vector<PhDepthCameraMode> &modes,
+std::string modeOptions(const std::vector<PhDepthCameraMode> &modes,
                         const PhDepthCameraMode &chosen) {
   std::string list = "\tCamera default";
   for (const PhDepthCameraMode &mode : modes)
@@ -224,7 +224,7 @@ void PhDepthCameraResource::setSerial(const std::string &serial) {
     notifyPropertyChanged("serial");
 }
 
-std::string PhDepthCameraResource::deviceListStr() const {
+std::string PhDepthCameraResource::deviceOptions() const {
   std::string list;
   for (const PhDepthCameraInfo &camera : _impl->cameras()) {
     if (!list.empty())
@@ -297,7 +297,7 @@ void PhDepthCameraResource::setColorMode(const std::string &mode) {
     notifyPropertyChanged("colorMode");
 }
 
-std::string PhDepthCameraResource::depthModeListStr() const {
+std::string PhDepthCameraResource::depthModeOptions() const {
   const PhDepthCameraConfig config = _impl->snapshot();
   const PhDepthCameraInfo info = _impl->modesFor(config.serial);
   // With infrared on, only what both can run: they share the imagers.
@@ -307,12 +307,12 @@ std::string PhDepthCameraResource::depthModeListStr() const {
       return std::ranges::find(info.infraredModes, mode) ==
              info.infraredModes.end();
     });
-  return modeListStr(modes, config.depthMode);
+  return modeOptions(modes, config.depthMode);
 }
 
-std::string PhDepthCameraResource::colorModeListStr() const {
+std::string PhDepthCameraResource::colorModeOptions() const {
   const PhDepthCameraConfig config = _impl->snapshot();
-  return modeListStr(_impl->modesFor(config.serial).colorModes,
+  return modeOptions(_impl->modesFor(config.serial).colorModes,
                      config.colorMode);
 }
 
@@ -338,11 +338,11 @@ PH_REGISTRATION {
       .module("Resource")
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
-      .method("deviceListStr", &PhDepthCameraResource::deviceListStr)
+      .method("deviceOptions", &PhDepthCameraResource::deviceOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("serial", &PhDepthCameraResource::serial,
                 &PhDepthCameraResource::setSerial)
-      .meta("options_method", "deviceListStr")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "The camera's serial number. Empty takes the first one connected.")
       .readonly_property("deviceName", &PhDepthCameraResource::deviceName)
@@ -355,19 +355,19 @@ PH_REGISTRATION {
                 &PhDepthCameraResource::setInfrared)
       .property("imu", &PhDepthCameraResource::imu,
                 &PhDepthCameraResource::setImu)
-      .method("depthModeListStr", &PhDepthCameraResource::depthModeListStr)
+      .method("depthModeOptions", &PhDepthCameraResource::depthModeOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("depthMode", &PhDepthCameraResource::depthMode,
                 &PhDepthCameraResource::setDepthMode)
-      .meta("options_method", "depthModeListStr")
+      .meta(PhMeta::OptionsMethod, "depthModeOptions")
       .meta(PhMeta::Description,
             "Depth (and infrared) resolution and frame rate, as the camera "
             "offers them.")
-      .method("colorModeListStr", &PhDepthCameraResource::colorModeListStr)
+      .method("colorModeOptions", &PhDepthCameraResource::colorModeOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("colorMode", &PhDepthCameraResource::colorMode,
                 &PhDepthCameraResource::setColorMode)
-      .meta("options_method", "colorModeListStr")
+      .meta(PhMeta::OptionsMethod, "colorModeOptions")
       .meta(PhMeta::Description,
             "Colour resolution and frame rate, as the camera offers them.")
       .property("registerColor", &PhDepthCameraResource::registerColor,

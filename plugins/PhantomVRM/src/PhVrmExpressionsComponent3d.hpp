@@ -47,7 +47,7 @@ public:
   // The device's Expressions sensor. Empty: its first.
   const std::string &sensor() const;
   void setSensor(const std::string &name);
-  std::string sensorListStr() const;
+  std::string sensorOptions() const;
   // A device's expression -> the avatar's, where the names do not say; an
   // empty one leaves the device's out.
   std::map<std::string, std::string> targets() const;

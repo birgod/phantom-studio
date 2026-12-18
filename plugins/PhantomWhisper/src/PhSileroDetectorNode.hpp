@@ -18,7 +18,7 @@ public:
   PhRef<PhWhisperModelResource> model() const { return _model; }
   void setModel(PhRef<PhWhisperModelResource> model);
 
-  std::string modelChoices() const;
+  std::string modelOptions() const;
 
   std::unique_ptr<PhVoiceDetector>
   createDetector(std::string &error) const override;

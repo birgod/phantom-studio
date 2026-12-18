@@ -288,7 +288,7 @@ TEST(PhPinActuators, AreDevicesWithOneActuator) {
   PhServoResource servo;
   ASSERT_TRUE(servo.findActuator());
   EXPECT_EQ(servo.findActuator("Servo"), servo.findActuator());
-  EXPECT_EQ(servo.actuatorListStr(), "Servo");
+  EXPECT_EQ(servo.actuatorOptions(), "Servo");
   EXPECT_EQ(servo.actuatorNames(), std::vector<std::string>{"Position/Servo"});
   EXPECT_EQ(servo.findActuator("Nope"), nullptr);
 
@@ -311,14 +311,14 @@ TEST(PhPinActuators, AreDevicesWithOneActuator) {
 TEST(PhServoResource, OffersOnlyThePwmPinsOfItsHeader) {
   auto header = std::make_shared<RecordingHeader>();
   PhServoResource servo;
-  EXPECT_EQ(servo.pinListStr(), "");
+  EXPECT_EQ(servo.pinOptions(), "");
   servo.setHeader(asDevice(header));
-  EXPECT_EQ(servo.pinListStr(),
+  EXPECT_EQ(servo.pinOptions(),
             "12\tGPIO12\n13\tGPIO13\n18\tGPIO18\n19\tGPIO19");
 
   PhDigitalOutputResource relay;
   relay.setHeader(asDevice(header));
-  EXPECT_NE(relay.pinListStr().find("17\tGPIO17"), std::string::npos);
+  EXPECT_NE(relay.pinOptions().find("17\tGPIO17"), std::string::npos);
 }
 
 TEST(PhServoResource, TurnsAnAngleIntoAPulse) {
@@ -437,7 +437,7 @@ TEST(PhActuatorNode, CommandsTheActuatorWhileLoaded) {
 
   PhActuatorNode node;
   node.setDevice(asDevice(servo));
-  EXPECT_EQ(node.actuatorListStr(), "Servo");
+  EXPECT_EQ(node.actuatorOptions(), "Servo");
   node.loadNode();
   EXPECT_TRUE(servo->isStreaming());
   node.startNode();

@@ -525,7 +525,7 @@ PH_REGISTRATION {
       .method("scanModeList", &PhRPLidarResource::scanModeList)
       .property("scanMode", &PhRPLidarResource::scanMode,
                 &PhRPLidarResource::setScanMode)
-      .meta("options_method", "scanModeList")
+      .meta(PhMeta::OptionsMethod, "scanModeList")
       .meta(PhMeta::Description,
             "Which of its scan modes. Empty is its own choice; the list fills "
             "in once it has been opened.")

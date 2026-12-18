@@ -42,12 +42,12 @@ public:
   int smallestFace() const;
   void setSmallestFace(int pixels);
 
-  std::string detectorChoices() const;
-  std::string detectorModelChoices() const;
-  std::string landmarkChoices() const;
-  std::string landmarkModelChoices() const;
-  std::string recogniserChoices() const;
-  std::string recogniserModelChoices() const;
+  std::string detectorOptions() const;
+  std::string detectorModelOptions() const;
+  std::string landmarkOptions() const;
+  std::string landmarkModelOptions() const;
+  std::string recogniserOptions() const;
+  std::string recogniserModelOptions() const;
 
   bool prepareJob() override;
   void runJob() override;

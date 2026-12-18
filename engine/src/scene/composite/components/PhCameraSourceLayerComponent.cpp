@@ -253,7 +253,7 @@ PH_REGISTRATION {
       // An object reference, picked from the cameras the options method
       // lists; a camera node dropped from another scene's outliner fits too.
       .meta(PhMeta::Ref, "object")
-      .meta("options_method", "sourceCameraOptions")
+      .meta(PhMeta::OptionsMethod, "sourceCameraOptions")
       .begin_enum<PhCameraSourceLayerComponent::FitMode>("CameraSourceFitMode")
       .value("Fill", PhCameraSourceLayerComponent::FitMode::Fill)
       .value("Fit", PhCameraSourceLayerComponent::FitMode::Fit)

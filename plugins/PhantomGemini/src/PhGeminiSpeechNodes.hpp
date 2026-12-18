@@ -22,8 +22,8 @@ public:
   const std::string &instructions() const { return _speech.instructions; }
   void setInstructions(const std::string &instructions);
 
-  std::string modelChoices() const;
-  std::string voiceChoices() const;
+  std::string modelOptions() const;
+  std::string voiceOptions() const;
 
   std::shared_ptr<PhSpeechSynthesizer> synthesizer() const override;
 };
@@ -43,7 +43,7 @@ public:
   const std::string &hints() const { return _transcription.prompt; }
   void setHints(const std::string &hints);
 
-  std::string modelChoices() const;
+  std::string modelOptions() const;
 
   std::shared_ptr<PhTranscriber> transcriber() const override;
 };

@@ -24,8 +24,6 @@ public:
   void setDeviceName(const std::string &name);
   std::string deviceName() const;
   std::string deviceOptions() const;
-  // Compatibility name used by existing scripts/stubs.
-  std::string deviceListStr() const;
 
   void setInputConnection(const std::string &connection);
   std::string inputConnection() const;

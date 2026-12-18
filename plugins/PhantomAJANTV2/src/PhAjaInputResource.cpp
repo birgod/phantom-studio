@@ -86,7 +86,7 @@ std::string PhAjaInputResource::deviceReference() const {
   return _impl->deviceReference;
 }
 
-std::string PhAjaInputResource::deviceListStr() const {
+std::string PhAjaInputResource::deviceOptions() const {
   std::string list;
   for (const auto &device : phAjaInputDevices()) {
     if (!list.empty())
@@ -207,27 +207,27 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "player-play")
       .type_meta(PhMeta::AssetColor, "#d52b1e")
-      .method("deviceListStr", &PhAjaInputResource::deviceListStr)
+      .method("deviceOptions", &PhAjaInputResource::deviceOptions)
       .method("inputSourceOptions", &PhAjaInputResource::inputSourceOptions)
       .method("videoFormatOptions", &PhAjaInputResource::videoFormatOptions)
       .method("pixelFormatOptions", &PhAjaInputResource::pixelFormatOptions)
       .property("deviceReference", &PhAjaInputResource::deviceReference,
                 &PhAjaInputResource::setDeviceReference)
-      .meta("options_method", "deviceListStr")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .property("inputSource", &PhAjaInputResource::inputSource,
                 &PhAjaInputResource::setInputSource)
-      .meta("options_method", "inputSourceOptions")
+      .meta(PhMeta::OptionsMethod, "inputSourceOptions")
       .meta(PhMeta::Description,
             "Physical SDI or HDMI connector on the selected device.")
       .property("videoFormat", &PhAjaInputResource::videoFormat,
                 &PhAjaInputResource::setVideoFormat)
-      .meta("options_method", "videoFormatOptions")
+      .meta(PhMeta::OptionsMethod, "videoFormatOptions")
       .meta(PhMeta::Description,
             "Expected input signal mode. Auto follows the format detected on "
             "the selected connector.")
       .property("pixelFormat", &PhAjaInputResource::pixelFormat,
                 &PhAjaInputResource::setPixelFormat)
-      .meta("options_method", "pixelFormatOptions")
+      .meta(PhMeta::OptionsMethod, "pixelFormatOptions")
       .meta(PhMeta::Description,
             "Frame-buffer pixel format used for capture and host transfer.")
       .property("channel", &PhAjaInputResource::channel,

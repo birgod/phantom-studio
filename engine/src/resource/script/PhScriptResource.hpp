@@ -37,7 +37,7 @@ public:
   static std::string inferLanguageForPath(const std::string &path);
 
   // The languages this build can run, newline-joined, for the panel's dropdown
-  // (PhMeta "options_method"). From the registered backends, so a language a
+  // (PhMeta::OptionsMethod). From the registered backends, so a language a
   // plugin brings appears without this file changing -- and so the row cannot
   // offer one nothing would run.
   std::string languageOptions() const;

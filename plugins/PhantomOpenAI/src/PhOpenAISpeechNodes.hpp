@@ -23,8 +23,8 @@ public:
   float speed() const { return _speech.speed; }
   void setSpeed(float speed);
 
-  std::string modelChoices() const;
-  std::string voiceChoices() const;
+  std::string modelOptions() const;
+  std::string voiceOptions() const;
   // The tts-1 models take no instructions.
   bool takesInstructions() const;
 
@@ -46,7 +46,7 @@ public:
   const std::string &hints() const { return _transcription.prompt; }
   void setHints(const std::string &hints);
 
-  std::string modelChoices() const;
+  std::string modelOptions() const;
 
   std::shared_ptr<PhTranscriber> transcriber() const override;
 };

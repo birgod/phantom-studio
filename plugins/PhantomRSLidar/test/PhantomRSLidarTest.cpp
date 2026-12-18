@@ -284,7 +284,7 @@ TEST(PhantomRSLidar, OnlyTakesModelsRsDriverDecodes) {
   lidar.setModel("RSHELIOS");
   EXPECT_EQ(lidar.model(), "RSHELIOS");
 
-  const std::string choices = lidar.modelChoices();
+  const std::string choices = lidar.modelOptions();
   EXPECT_NE(choices.find("RSAIRY\tAiry"), std::string::npos);
   EXPECT_NE(choices.find("RSM1\tM1"), std::string::npos);
 }

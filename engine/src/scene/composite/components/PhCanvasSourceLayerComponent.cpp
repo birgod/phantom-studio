@@ -161,5 +161,5 @@ PH_REGISTRATION {
       // An object reference, picked from (and dropped from) the canvases that
       // fit -- the options method says which.
       .meta(PhMeta::Ref, "object")
-      .meta("options_method", "sourceCanvasOptions");
+      .meta(PhMeta::OptionsMethod, "sourceCanvasOptions");
 }

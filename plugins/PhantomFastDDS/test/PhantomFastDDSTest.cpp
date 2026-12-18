@@ -383,9 +383,9 @@ TEST(PhDdsNodes, ASubscriberLearnsTheTypeFromAnotherProgram) {
   EXPECT_EQ(text(subscriber, "frame"), "map");
 
   // The topic is listed with its type.
-  EXPECT_NE(subscriber.topicListStr().find("phtest/pose  (phtest::Pose"),
+  EXPECT_NE(subscriber.topicOptions().find("phtest/pose  (phtest::Pose"),
             std::string::npos)
-      << subscriber.topicListStr();
+      << subscriber.topicOptions();
   subscriber.onStop();
 }
 

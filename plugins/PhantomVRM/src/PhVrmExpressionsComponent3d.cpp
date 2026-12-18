@@ -363,9 +363,9 @@ void PhVrmExpressionsComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhVrmExpressionsComponent3d::sensorListStr() const {
+std::string PhVrmExpressionsComponent3d::sensorOptions() const {
   auto *device = _impl->device.get();
-  return device ? device->getSensorListStr(PhExpressionFrame::kKind)
+  return device ? device->sensorOptionsOf(PhExpressionFrame::kKind)
                 : std::string();
 }
 
@@ -554,14 +554,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The device whose expressions the avatar makes: a face tracker, a "
             "VMC performer app.")
-      .method("sensorListStr", &PhVrmExpressionsComponent3d::sensorListStr)
+      .method("sensorOptions", &PhVrmExpressionsComponent3d::sensorOptions)
       .property(
           "sensor",
           [](const PhVrmExpressionsComponent3d &c) { return c.sensor(); },
           [](PhVrmExpressionsComponent3d &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "The device's Expressions sensor. Empty: its first.")
       .property("targets", &PhVrmExpressionsComponent3d::targets,

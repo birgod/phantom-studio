@@ -300,10 +300,10 @@ void PhVideoTimecodeResource::setSource(PhRef<PhResource> source) {
     notifyPropertyChanged("source");
 }
 
-std::string PhVideoTimecodeResource::sourceChoices() const {
+std::string PhVideoTimecodeResource::sourceOptions() const {
   // Every source but this one.
   std::string choices;
-  const std::string all = PhMediaPlayback::sourceChoices();
+  const std::string all = PhMediaPlayback::sourceOptions();
   const std::string own = id() + '\t';
   size_t start = 0;
   while (start < all.size()) {
@@ -373,12 +373,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "clock")
       .type_meta("label", std::string("Video Timecode"))
-      .method("sourceChoices", &PhVideoTimecodeResource::sourceChoices)
+      .method("sourceOptions", &PhVideoTimecodeResource::sourceOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhVideoTimecodeResource::source,
                 &PhVideoTimecodeResource::setSource)
       .meta(PhMeta::NoClaim, true)
-      .meta("options_method", "sourceChoices")
+      .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "The input whose frames carry the timecode: a capture card's (RP "
             "188, VITC) or an NDI stream's.")

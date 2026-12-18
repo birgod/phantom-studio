@@ -44,7 +44,7 @@ public:
 
   const std::string &method() const;
   void setMethod(const std::string &method);
-  std::string methodListStr() const;
+  std::string methodOptions() const;
   PhSfmLensModel lensModel() const;
   void setLensModel(PhSfmLensModel model);
   // Whether every photo was taken with one lens at one zoom.
@@ -104,7 +104,7 @@ public:
   // towards the photos that saw them, written as a .glb.
   const std::string &surfaceMethod() const;
   void setSurfaceMethod(const std::string &method);
-  std::string surfaceMethodListStr() const;
+  std::string surfaceMethodOptions() const;
   int surfaceDepth() const;
   void setSurfaceDepth(int depth);
   float surfaceTrim() const;

@@ -26,7 +26,7 @@ void PhFtdiHeaderResource::setDevice(const std::string &id) {
   notifyPropertyChanged("device");
 }
 
-std::string PhFtdiHeaderResource::deviceListStr() const {
+std::string PhFtdiHeaderResource::deviceOptions() const {
   std::string list;
   for (const PhFtdiDeviceInfo &device : _provider->devices()) {
     if (!list.empty())
@@ -86,13 +86,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinHeaderResource>()
       .type_meta(PhMeta::Category, "Device")
-      .method("deviceListStr", &PhFtdiHeaderResource::deviceListStr)
-      .method("pinListStr",
+      .method("deviceOptions", &PhFtdiHeaderResource::deviceOptions)
+      .method("pinOptions",
               static_cast<std::string (PhFtdiHeaderResource::*)() const>(
-                  &PhFtdiHeaderResource::pinListStr))
+                  &PhFtdiHeaderResource::pinOptions))
       .property("device", &PhFtdiHeaderResource::device,
                 &PhFtdiHeaderResource::setDevice)
-      .meta("options_method", "deviceListStr")
+      .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "Which FTDI part. Empty takes the first one attached.");
 }

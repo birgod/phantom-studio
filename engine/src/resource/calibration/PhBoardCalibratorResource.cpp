@@ -135,10 +135,9 @@ void PhBoardCalibratorResource::setSensor(const std::string &name) {
   }
   notifyPropertyChanged("sensor");
 }
-std::string PhBoardCalibratorResource::sensorListStr() const {
+std::string PhBoardCalibratorResource::sensorOptions() const {
   auto *device = _impl->camera.get();
-  return device ? device->getSensorListStr(PhCameraFrame::kKind)
-                : std::string();
+  return device ? device->sensorOptionsOf(PhCameraFrame::kKind) : std::string();
 }
 
 PhRef<PhLensCalibratorResource>
@@ -190,7 +189,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .base_class<PhProcedureResource>()
-      .method("sensorListStr", &PhBoardCalibratorResource::sensorListStr)
+      .method("sensorOptions", &PhBoardCalibratorResource::sensorOptions)
       .property("camera", &PhBoardCalibratorResource::camera,
                 &PhBoardCalibratorResource::setCamera)
       .meta(PhMeta::Description, "The camera that sees the board.")
@@ -201,7 +200,7 @@ PH_REGISTRATION {
           [](PhBoardCalibratorResource &c, const std::string &v) {
             c.setSensor(v);
           })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("lensCalibrator", &PhBoardCalibratorResource::lensCalibrator,

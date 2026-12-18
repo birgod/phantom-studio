@@ -166,7 +166,7 @@ void PhSensorComponent3d::setSensor(const std::string &name) {
   notifyPropertyChanged("sensor");
 }
 
-std::string PhSensorComponent3d::sensorListStr() const {
+std::string PhSensorComponent3d::sensorOptions() const {
   std::string list;
   if (auto *device = _impl->device.get())
     for (const auto &sensor : device->sensors()) {
@@ -470,11 +470,11 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Sensor")
       .property("device", &PhSensorComponent3d::device,
                 &PhSensorComponent3d::setDevice)
-      .method("sensorListStr", &PhSensorComponent3d::sensorListStr)
+      .method("sensorOptions", &PhSensorComponent3d::sensorOptions)
       .property(
           "sensor", [](const PhSensorComponent3d &c) { return c.sensor(); },
           [](PhSensorComponent3d &c, const std::string &v) { c.setSensor(v); })
-      .meta("options_method", "sensorListStr")
+      .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "Show only this sensor. Empty shows all.")
       .property("showPoints", &PhSensorComponent3d::showPoints,
                 &PhSensorComponent3d::setShowPoints)
