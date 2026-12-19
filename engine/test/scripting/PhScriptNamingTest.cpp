@@ -70,22 +70,22 @@ TEST(PhScriptNamingTest, AnAssetNameBecomesAClassName) {
 // A property and a method of one name collide too: C# and Rust keep the first.
 TEST(PhScriptNamingTest, NoTwoReflectedNamesCollide) {
   // Names the Python binding adds to every class itself. They are the generic
-  // escape hatches, and they took these spellings before reflected members had
-  // them -- `propertyNames` now converts to `property_names`, which is one of
-  // these. A collision means whichever is written last wins and the other
-  // becomes unreachable, so they are checked alongside the reflected ones.
+  // escape hatches. A collision means whichever is written last wins and the
+  // other becomes unreachable, so they are checked alongside the reflected
+  // ones.
   //
-  // The four that do collide are deliberate: the helper takes the name a
-  // script wrote (`type_name`) where the reflected member looks up the
-  // engine's own, and the helper is bound in the same shape as the member it
-  // stands in for. Listed so that a fifth cannot appear unnoticed.
+  // The two that do collide are deliberate: the helper takes the name a script
+  // wrote (`type_name`) where the reflected member looks up the engine's own,
+  // and the helper is bound in the same shape as the member it stands in for.
+  // Listed so that a third cannot appear unnoticed.
   static const std::set<std::string> bindingHelpers = {
-      "call",         "get_property",   "has_method",   "has_property",
-      "method_names", "property_names", "set_property",
+      "call",
+      "get_property",
+      "set_property",
   };
   static const std::set<std::string> knownShadowed = {
-      "getProperty", "setProperty", "propertyNames",
-      "methodNames", "hasProperty", "hasMethod",
+      "getProperty",
+      "setProperty",
   };
 
   std::map<std::string, std::vector<std::string>> byPythonName;

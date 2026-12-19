@@ -10,6 +10,7 @@
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhSignalInfo.hpp>
 #include <reflection/PhType.hpp>
+#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhTypeTraits.hpp>
@@ -633,6 +634,22 @@ bool callableAcceptsArguments(const std::vector<PhParameterInfo> &parameters,
   return true;
 }
 
+// The arguments as they are, before any signature says what it expects.
+std::vector<PhVariant> rawArguments(const py::args &args) {
+  std::vector<PhVariant> raw;
+  raw.reserve(args.size());
+  for (const auto &arg : args)
+    raw.push_back(PhPythonBindings::toPhVariant(arg.cast<py::object>()));
+  return raw;
+}
+
+// What an overload is chosen by: the positional arguments. A keyword call
+// cannot be matched this way, so it takes the first.
+std::vector<PhVariant> overloadArguments(const py::args &args,
+                                         const py::kwargs &kwargs) {
+  return kwargs.empty() ? rawArguments(args) : std::vector<PhVariant>{};
+}
+
 std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
                                                  py::args args,
                                                  py::kwargs kwargs) {
@@ -668,11 +685,7 @@ std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
     if (arityMatched && !firstError.empty())
       throw std::runtime_error(firstError);
 
-    std::vector<PhVariant> raw;
-    raw.reserve(args.size());
-    for (const auto &arg : args)
-      raw.push_back(PhPythonBindings::toPhVariant(arg.cast<py::object>()));
-    return raw;
+    return rawArguments(args);
   }
 
   std::string firstError;
@@ -1524,82 +1537,6 @@ PhTypeInfo *typeInfoFromPythonSpecifier(const py::object &object) {
   }
 }
 
-const PhPropertyInfo *findPropertyInfo(PhTypeInfo *typeInfo,
-                                       const std::string &name,
-                                       PhTypeInfo **declaringType = nullptr) {
-  if (!typeInfo)
-    return nullptr;
-
-  for (size_t i = 0; i < typeInfo->propertyCount(); ++i) {
-    const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
-    if (propertyInfo && matchesMemberName(propertyInfo->name(), name)) {
-      if (declaringType)
-        *declaringType = typeInfo;
-      return propertyInfo;
-    }
-  }
-
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (baseInfo) {
-      if (auto *propertyInfo =
-              findPropertyInfo(baseInfo->type(), name, declaringType))
-        return propertyInfo;
-    }
-  }
-  return nullptr;
-}
-
-const PhMethodInfo *findMethodInfo(PhTypeInfo *typeInfo,
-                                   const std::string &name,
-                                   PhTypeInfo **declaringType = nullptr) {
-  if (!typeInfo)
-    return nullptr;
-
-  for (size_t i = 0; i < typeInfo->methodCount(); ++i) {
-    const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
-    if (methodInfo && matchesMemberName(methodInfo->name(), name)) {
-      if (declaringType)
-        *declaringType = typeInfo;
-      return methodInfo;
-    }
-  }
-
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (baseInfo) {
-      if (auto *methodInfo =
-              findMethodInfo(baseInfo->type(), name, declaringType))
-        return methodInfo;
-    }
-  }
-  return nullptr;
-}
-
-const PhMethodInfo *findMethodInfo(PhTypeInfo *typeInfo,
-                                   const std::string &name, void *object,
-                                   void **adjustedObject) {
-  if (!typeInfo)
-    return nullptr;
-
-  if (auto *methodInfo = typeInfo->findMethod(name)) {
-    if (adjustedObject)
-      *adjustedObject = object;
-    return methodInfo;
-  }
-
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (!baseInfo || !baseInfo->type())
-      continue;
-    void *baseObject = object ? baseInfo->cast(object) : nullptr;
-    if (auto *methodInfo =
-            findMethodInfo(baseInfo->type(), name, baseObject, adjustedObject))
-      return methodInfo;
-  }
-  return nullptr;
-}
-
 PhTypeInfo *reflectedObjectType(PhTypeInfo *fallbackTypeInfo,
                                 const py::object &object) {
   if (auto *typeInfo = pythonObjectType(object))
@@ -1708,10 +1645,8 @@ bool hasReflectedProperty(PhTypeInfo *fallbackTypeInfo, py::object object,
   if (!typeInfo || !py::hasattr(object, "_cpp_ptr"))
     return false;
 
-  void *ptr = cppObjectPointer(object, typeInfo);
-  void *adjustedPtr = nullptr;
-  return typeInfo->resolveProperty(engineMemberName(typeInfo, name), ptr,
-                                   &adjustedPtr) != nullptr;
+  return typeInfo->resolveProperty(engineMemberName(typeInfo, name), nullptr,
+                                   nullptr) != nullptr;
 }
 
 py::object callReflectedObjectMethod(PhTypeInfo *fallbackTypeInfo,
@@ -1724,8 +1659,9 @@ py::object callReflectedObjectMethod(PhTypeInfo *fallbackTypeInfo,
 
   void *ptr = cppObjectPointer(object, typeInfo);
   void *adjustedPtr = nullptr;
-  const PhMethodInfo *methodInfo = findMethodInfo(
-      typeInfo, engineMemberName(typeInfo, name), ptr, &adjustedPtr);
+  const PhMethodInfo *methodInfo = typeInfo->resolveMethod(
+      engineMemberName(typeInfo, name), overloadArguments(args, kwargs), ptr,
+      &adjustedPtr);
   if (!methodInfo) {
     throw std::runtime_error("Type '" + typeInfo->name() + "' has no method '" +
                              name + "'");
@@ -1745,10 +1681,8 @@ bool hasReflectedMethod(PhTypeInfo *fallbackTypeInfo, py::object object,
   if (!typeInfo || !py::hasattr(object, "_cpp_ptr"))
     return false;
 
-  void *ptr = cppObjectPointer(object, typeInfo);
-  void *adjustedPtr = nullptr;
-  return findMethodInfo(typeInfo, engineMemberName(typeInfo, name), ptr,
-                        &adjustedPtr) != nullptr;
+  return typeInfo->resolveMethod(engineMemberName(typeInfo, name), nullptr,
+                                 nullptr) != nullptr;
 }
 
 py::object createReflectedObject(const std::string &name, py::args args,
@@ -1822,10 +1756,6 @@ py::list reflectedObjectDir(PhTypeInfo *fallbackTypeInfo,
   names.insert("__str__");
   names.insert("call");
   names.insert("get_property");
-  names.insert("has_method");
-  names.insert("has_property");
-  names.insert("method_names");
-  names.insert("property_names");
   names.insert("set_property");
 
   py::list result;
@@ -1989,8 +1919,9 @@ reflectedCompletionMember(const std::string &expression,
       return result;
 
     result.ownerType = ownerType;
-    result.methodInfo = findMethodInfo(ownerType, memberName);
-    result.propertyInfo = findPropertyInfo(ownerType, memberName);
+    const std::string member = engineMemberName(ownerType, memberName);
+    result.methodInfo = ownerType->resolveMethod(member, nullptr, nullptr);
+    result.propertyInfo = ownerType->resolveProperty(member, nullptr, nullptr);
   } catch (const py::error_already_set &) {
     return result;
   } catch (const std::exception &) {
@@ -2889,72 +2820,45 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
       [typeInfo](py::object self, const std::string &name, py::object value) {
         setReflectedProperty(typeInfo, self, name, value);
       });
-  genericReflectionGlobals["__phantom_has_property_invoke"] = py::cpp_function(
-      [typeInfo](py::object self, const std::string &name) -> bool {
-        return hasReflectedProperty(typeInfo, self, name);
-      });
   genericReflectionGlobals["__phantom_call_invoke"] = py::cpp_function(
       [typeInfo](py::object self, const std::string &name, py::args args,
                  py::kwargs kwargs) -> py::object {
         return callReflectedObjectMethod(typeInfo, self, name, args, kwargs);
       });
-  genericReflectionGlobals["__phantom_has_method_invoke"] = py::cpp_function(
-      [typeInfo](py::object self, const std::string &name) -> bool {
-        return hasReflectedMethod(typeInfo, self, name);
-      });
-  genericReflectionGlobals["__phantom_property_names_invoke"] =
-      py::cpp_function([typeInfo](py::object self) -> py::list {
-        return reflectedPropertyNames(reflectedObjectType(typeInfo, self));
-      });
-  genericReflectionGlobals["__phantom_method_names_invoke"] =
-      py::cpp_function([typeInfo](py::object self) -> py::list {
-        return reflectedMethodNames(reflectedObjectType(typeInfo, self));
-      });
   py::exec("def __phantom_get_property(self, name):\n"
            "    return __phantom_get_property_invoke(self, name)\n"
            "def __phantom_set_property(self, name, value):\n"
            "    return __phantom_set_property_invoke(self, name, value)\n"
-           "def __phantom_has_property(self, name):\n"
-           "    return __phantom_has_property_invoke(self, name)\n"
            "def __phantom_call(self, name, *args, **kwargs):\n"
-           "    return __phantom_call_invoke(self, name, *args, **kwargs)\n"
-           "def __phantom_has_method(self, name):\n"
-           "    return __phantom_has_method_invoke(self, name)\n"
-           "def __phantom_property_names(self):\n"
-           "    return __phantom_property_names_invoke(self)\n"
-           "def __phantom_method_names(self):\n"
-           "    return __phantom_method_names_invoke(self)\n",
+           "    return __phantom_call_invoke(self, name, *args, **kwargs)\n",
            genericReflectionGlobals);
   class_dict["get_property"] =
       genericReflectionGlobals["__phantom_get_property"];
   class_dict["set_property"] =
       genericReflectionGlobals["__phantom_set_property"];
-  class_dict["has_property"] =
-      genericReflectionGlobals["__phantom_has_property"];
   class_dict["call"] = genericReflectionGlobals["__phantom_call"];
-  class_dict["has_method"] = genericReflectionGlobals["__phantom_has_method"];
-  // Properties, not methods: these shadow the reflected `propertyNames` and
-  // `methodNames`, which are declared with readonly_property, and a member
-  // that answers to the same name has to answer in the same shape. They exist
-  // at all because they take the name a script wrote -- `type_name` -- where
-  // the reflected pair look up the engine's own spelling.
-  py::object property_func = py::module_::import("builtins").attr("property");
-  class_dict["property_names"] =
-      property_func(genericReflectionGlobals["__phantom_property_names"]);
-  class_dict["method_names"] =
-      property_func(genericReflectionGlobals["__phantom_method_names"]);
 
   for (size_t i = 0; i < typeInfo->methodCount(); ++i) {
     const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
-    if (!methodInfo)
+    // Overloads are one attribute, bound where the first is declared.
+    if (!methodInfo || typeInfo->findMethod(methodInfo->name()) != methodInfo)
       continue;
+    const bool overloaded =
+        typeInfo->getMethodOverloads(methodInfo->name()).size() > 1;
+    const auto choose = [typeInfo, methodInfo, overloaded](
+                            const py::args &args, const py::kwargs &kwargs) {
+      return overloaded ? typeInfo->findMethod(methodInfo->name(),
+                                               overloadArguments(args, kwargs))
+                        : methodInfo;
+    };
 
     if (methodInfo->isStatic()) {
       auto method = py::cpp_function(
-          [methodInfo](py::args args, py::kwargs kwargs) -> py::object {
+          [choose](py::args args, py::kwargs kwargs) -> py::object {
+            const PhMethodInfo *chosen = choose(args, kwargs);
             std::vector<PhVariant> variants =
-                buildMethodArguments(methodInfo, args, kwargs);
-            return callReflectedMethod(methodInfo, nullptr, variants);
+                buildMethodArguments(chosen, args, kwargs);
+            return callReflectedMethod(chosen, nullptr, variants);
           });
       try {
         method.attr("__doc__") = methodDoc(methodInfo, false);
@@ -2970,18 +2874,19 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     } else {
       py::dict methodGlobals;
       methodGlobals["__phantom_invoke"] = py::cpp_function(
-          [typeInfo, methodInfo](py::object self, py::args args,
-                                 py::kwargs kwargs) -> py::object {
+          [typeInfo, methodInfo, choose](py::object self, py::args args,
+                                         py::kwargs kwargs) -> py::object {
             if (!py::hasattr(self, "_cpp_ptr")) {
               throw std::runtime_error("Missing C++ instance for method '" +
                                        methodInfo->name() + "'");
             }
             void *ptr = cppObjectPointer(self, typeInfo);
 
+            const PhMethodInfo *chosen = choose(args, kwargs);
             std::vector<PhVariant> variants =
-                buildMethodArguments(methodInfo, args, kwargs);
+                buildMethodArguments(chosen, args, kwargs);
 
-            return callReflectedMethod(methodInfo, ptr, variants, ptr, typeInfo,
+            return callReflectedMethod(chosen, ptr, variants, ptr, typeInfo,
                                        scriptHandleOf(self).get());
           });
       py::exec("def __phantom_method(self, *args, **kwargs):\n"
@@ -3401,26 +3306,34 @@ static void definePhantomEngineModule(py::module_ &m) {
     auto *typeInfo = typeInfoFromPythonSpecifier(target);
     if (!typeInfo)
       throw std::runtime_error("Target is not a reflected Phantom type");
+    const std::string member = engineMemberName(typeInfo, name);
     PhTypeInfo *declaringType = nullptr;
-    const PhPropertyInfo *propertyInfo =
-        findPropertyInfo(typeInfo, name, &declaringType);
-    if (!propertyInfo)
+    PhTypeChain::walk(typeInfo, [&](PhTypeInfo *type) {
+      if (type->findProperty(member))
+        declaringType = type;
+      return declaringType != nullptr;
+    });
+    if (!declaringType)
       throw std::runtime_error("Type '" + typeInfo->name() +
                                "' has no property '" + name + "'");
-    return describeProperty(propertyInfo, declaringType);
+    return describeProperty(declaringType->findProperty(member), declaringType);
   });
 
   m.def("describe_method", [](py::object target, const std::string &name) {
     auto *typeInfo = typeInfoFromPythonSpecifier(target);
     if (!typeInfo)
       throw std::runtime_error("Target is not a reflected Phantom type");
+    const std::string member = engineMemberName(typeInfo, name);
     PhTypeInfo *declaringType = nullptr;
-    const PhMethodInfo *methodInfo =
-        findMethodInfo(typeInfo, name, &declaringType);
-    if (!methodInfo)
+    PhTypeChain::walk(typeInfo, [&](PhTypeInfo *type) {
+      if (type->hasMethod(member))
+        declaringType = type;
+      return declaringType != nullptr;
+    });
+    if (!declaringType)
       throw std::runtime_error("Type '" + typeInfo->name() +
                                "' has no method '" + name + "'");
-    return describeMethod(methodInfo, declaringType);
+    return describeMethod(declaringType->findMethod(member), declaringType);
   });
 
   m.def("list_enums", []() { return sortedEnumNames(); });

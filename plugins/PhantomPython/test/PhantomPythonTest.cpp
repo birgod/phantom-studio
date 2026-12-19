@@ -1524,12 +1524,10 @@ session_dir = dir(session)
 assert "language" in session_dir
 assert "submit" in session_dir
 assert "is_a" in session_dir
-assert "property_names" in session_dir
-assert "method_names" in session_dir
-assert "language" in session.property_names
-assert "id" in session.property_names
-assert "submit" in session.method_names
-assert "is_a" in session.method_names
+assert "language" in PhantomEngine.property_names(session)
+assert "id" in PhantomEngine.property_names(session)
+assert "submit" in PhantomEngine.method_names(session)
+assert "is_a" in PhantomEngine.method_names(session)
 assert "language" in PhantomEngine.property_names(session)
 assert "submit" in PhantomEngine.method_names("ConsoleSession")
 object_desc = PhantomEngine.describe_object(session)
@@ -1804,6 +1802,36 @@ server.close_session(id="python-keyword-args-test")
 )PY",
                                                      "python");
 
+  ASSERT_TRUE(result.success) << result.diagnostic;
+}
+
+// Overloads share one name, so which of them is called is the arguments' to
+// say -- as a method and through call() and invoke().
+TEST_F(PhantomPythonTest, AnOverloadIsChosenByItsArguments) {
+  PhScriptResult result = scriptingServer->runString(R"PY(
+import PhantomEngine
+from PhantomEngine import Core
+
+def red(image):
+    return round(image.get_pixel(0, 0).r, 2)
+
+image = Core.PhImage(2, 2, Core.PhPixelFormat.RGBA8)
+image.fill(255, 0, 0, 255)
+assert red(image) == 1.0, red(image)
+image.fill(Core.PhColor(0.0, 1.0, 0.0, 1.0))
+assert red(image) == 0.0, red(image)
+image.call("fill", 255, 0, 0, 255)
+assert red(image) == 1.0, red(image)
+image.call("fill", Core.PhColor(0.0, 1.0, 0.0, 1.0))
+assert red(image) == 0.0, red(image)
+
+try:
+    image.fill(1, 2)
+    raise AssertionError("expected an argument count error")
+except RuntimeError as e:
+    assert "fill" in str(e), str(e)
+)PY",
+                                                     "python");
   ASSERT_TRUE(result.success) << result.diagnostic;
 }
 
@@ -2792,9 +2820,9 @@ assert scene.scene_state == PhantomEngine.Scene.PhSceneState.Stopped
 scene.unload()
 assert scene.loaded is False
 
-assert "start" in scene.method_names
-assert "running" not in scene.property_names
-assert "process_node" in scene.graph.method_names
+assert "start" in PhantomEngine.method_names(scene)
+assert "running" not in PhantomEngine.property_names(scene)
+assert "process_node" in PhantomEngine.method_names(scene.graph)
 )PY",
                                                      "python");
 
@@ -2867,16 +2895,16 @@ assert sceneComposite.create_layer_with_component_properties(
 assert scene3d.create_node_with_component_properties(
     "Component3d", {"__missing_property__": True}, "Bad 3D"
 ) is None
-assert "create_layer" in sceneComposite.method_names
-assert "create_node" in scene3d.method_names
-assert "create_layer_with_component" in sceneComposite.method_names
-assert "create_node_with_component" in scene3d.method_names
-assert "create_layer_with_component_properties" in sceneComposite.method_names
-assert "create_node_with_component_properties" in scene3d.method_names
-assert "create_component" in node2d.method_names
-assert "create_component" in node3d.method_names
-assert "create_component_with_properties" in node2d.method_names
-assert "create_component_with_properties" in node3d.method_names
+assert "create_layer" in PhantomEngine.method_names(sceneComposite)
+assert "create_node" in PhantomEngine.method_names(scene3d)
+assert "create_layer_with_component" in PhantomEngine.method_names(sceneComposite)
+assert "create_node_with_component" in PhantomEngine.method_names(scene3d)
+assert "create_layer_with_component_properties" in PhantomEngine.method_names(sceneComposite)
+assert "create_node_with_component_properties" in PhantomEngine.method_names(scene3d)
+assert "create_component" in PhantomEngine.method_names(node2d)
+assert "create_component" in PhantomEngine.method_names(node3d)
+assert "create_component_with_properties" in PhantomEngine.method_names(node2d)
+assert "create_component_with_properties" in PhantomEngine.method_names(node3d)
 )PY",
                                                      "python");
 
@@ -3625,49 +3653,34 @@ class Walker(PhLayerComponent):
         check("get_property" in node_dir, "node dir get_property")
         check("set_property" in node_dir, "node dir set_property")
         check("call" in node_dir, "node dir call")
-        check("property_names" in node_dir, "node dir property_names")
-        check("method_names" in node_dir, "node dir method_names")
         check(node.is_a("Layer"), "node.is_a PhLayer")
         check(node.is_a("Node"), "node.is_a PhNode")
         check(node.is_a("Object"), "node.is_a Object")
         check(not node.is_a("LayerComponent"), "node.is_a not LayerComponent")
         check(not node.is_a("MissingType"), "node.is_a not MissingType")
-        check(node.has_property("name"), "node.has_property name")
-        check(node.has_property("type_name"), "node.has_property type_name")
-        check(node.has_property("parent"), "node.has_property parent")
-        check(not node.has_property("missingProperty"), "node.has_property missing")
+        check(PhantomEngine.has_property(node, "name"), "node.has_property name")
+        check(PhantomEngine.has_property(node, "type_name"), "node.has_property type_name")
+        check(PhantomEngine.has_property(node, "parent"), "node.has_property parent")
+        check(not PhantomEngine.has_property(node, "missingProperty"), "node.has_property missing")
         check("name" in node, "node __contains__ name")
         check("parent" in node, "node __contains__ parent")
         check("missingProperty" not in node, "node __contains__ missing")
-        check("name" in node.property_names, "node.property_names name")
-        check("type_name" in node.property_names, "node.property_names type_name")
-        check("parent" in node.property_names, "node.property_names parent")
-        check("name" in node.property_names, "node property_names name")
-        check("parent" in node.property_names, "node property_names parent")
-        check("id" in node.property_names, "node property_names inherited id")
-        check(node.has_method("is_a"), "node.has_method is_a")
-        check(node.has_method("find_component"), "node.has_method find_component")
-        check(not node.has_method("missingMethod"), "node.has_method missing")
-        check(node.has_property("name"), "node.has_property name")
-        check(not node.has_property("missingProperty"), "node.has_property missing")
-        check(node.has_method("find_child"), "node.has_method find_child")
-        check(not node.has_method("missingMethod"), "node.has_method missing")
-        check(PhantomEngine.has_property(node, "name"), "module has_property name")
-        check(not PhantomEngine.has_property(node, "missingProperty"), "module has_property missing")
-        check(PhantomEngine.has_method(node, "find_child"), "module has_method find_child")
-        check(not PhantomEngine.has_method(node, "missingMethod"), "module has_method missing")
-        check("is_a" in node.method_names, "node.method_names is_a")
-        check("find_component" in node.method_names, "node.method_names find_component")
-        check("is_a" in node.method_names, "node method_names inherited is_a")
-        check("find_component" in node.method_names, "node method_names find_component")
-        check("parent" in PhantomEngine.property_names(node), "module property_names node parent")
+        check("name" in PhantomEngine.property_names(node), "PhantomEngine.property_names(node) name")
+        check("type_name" in PhantomEngine.property_names(node), "PhantomEngine.property_names(node) type_name")
+        check("parent" in PhantomEngine.property_names(node), "PhantomEngine.property_names(node) parent")
+        check("id" in PhantomEngine.property_names(node), "node property_names inherited id")
+        check(PhantomEngine.has_method(node, "is_a"), "node.has_method is_a")
+        check(PhantomEngine.has_method(node, "find_component"), "node.has_method find_component")
+        check(not PhantomEngine.has_method(node, "missingMethod"), "node.has_method missing")
+        check(PhantomEngine.has_method(node, "find_child"), "node.has_method find_child")
+        check("is_a" in PhantomEngine.method_names(node), "PhantomEngine.method_names(node) is_a")
+        check("find_component" in PhantomEngine.method_names(node), "PhantomEngine.method_names(node) find_component")
         check("find_child" in PhantomEngine.method_names("Layer"), "module method_names type find_child")
-        check(node.get_property_type_name("parent") == "Layer", "node.propertyType parent")
-        check(parent.get_method_parameter_names("findChild") == ["name", "recursive"], "method parameters find_child")
-        find_child_parameter_types = parent.get_method_parameter_type_names("findChild")
-        check(len(find_child_parameter_types) == 2, "method parameter type count find_child")
-        check(all(len(t) > 0 for t in find_child_parameter_types), "method parameter type names find_child")
-        check(len(parent.get_method_return_type_name("findChild")) > 0, "method return find_child")
+        check(PhantomEngine.describe_property(node, "parent")["type"] == "Layer", "property type parent")
+        find_child = PhantomEngine.describe_method(parent, "find_child")
+        check([p["name"] for p in find_child["parameters"]] == ["name", "recursive"], "method parameters find_child")
+        check(all(len(p["type"]) > 0 for p in find_child["parameters"]), "method parameter type names find_child")
+        check(len(find_child["returnType"]) > 0, "method return find_child")
         check(node.get_property("name") == "Child", "node.get_property name=" + repr(node.get_property("name")))
         check(node["name"] == "Child", "node __getitem__ name")
         check(node.get_property("name") == "Child", "node get_property name")
@@ -3729,18 +3742,19 @@ class Walker(PhLayerComponent):
         assert script_component.is_a("Node")
         assert script_component.is_a("Object")
         assert not script_component.is_a("Layer")
-        assert script_component.has_property("script")
-        assert script_component.has_property("layer")
-        assert "script" in script_component.property_names
-        assert "layer" in script_component.property_names
-        assert script_component.has_method("reload_script")
-        assert script_component.has_method("is_a")
+        assert PhantomEngine.has_property(script_component, "script")
+        assert PhantomEngine.has_property(script_component, "layer")
+        assert "script" in PhantomEngine.property_names(script_component)
+        assert "layer" in PhantomEngine.property_names(script_component)
+        assert PhantomEngine.has_method(script_component, "reload_script")
+        assert PhantomEngine.has_method(script_component, "is_a")
         assert "reload_script" in dir(script_component)
         assert "layer" in dir(script_component)
         assert "is_a" in dir(script_component)
-        assert "reload_script" in script_component.method_names
-        assert script_component.get_property_type_name("layer") == "Layer"
-        assert script_component.get_method_parameter_names("setProperty") == ["name", "value"]
+        assert "reload_script" in PhantomEngine.method_names(script_component)
+        assert PhantomEngine.describe_property(script_component, "layer")["type"] == "Layer"
+        set_property = PhantomEngine.describe_method(script_component, "set_property")
+        assert [p["name"] for p in set_property["parameters"]] == ["name", "value"]
         node_description = PhantomEngine.describe_object(node)
         assert node_description["name"] == "Layer"
         node_description_properties = {p["name"] for p in node_description["properties"]}
@@ -3757,7 +3771,7 @@ class Walker(PhLayerComponent):
         assert PhantomEngine.describe_method(script_component, "reload_script")["name"] == "reload_script"
         # Where the script came from is one property of every object now,
         # rather than five loose fields on a class made to carry them.
-        assert "script" in script_component.property_names
+        assert "script" in PhantomEngine.property_names(script_component)
         assert node.find_component("LayerComponent").name == "Hierarchy Script"
         assert node.find_component("MissingComponent") is None
         matches = node.find_components("LayerComponent")
@@ -3997,7 +4011,7 @@ TEST_F(PhantomPythonTest, TheScriptSourceIsReadableFromPython) {
 import PhantomEngine
 
 component = PhantomEngine.Scene3d.PhComponent3d()
-assert "script" in component.property_names
+assert "script" in PhantomEngine.property_names(component)
 source = component.script
 assert source is not None, "an object could not say where its script came from"
 assert source.class_name == "", source.class_name

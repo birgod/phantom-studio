@@ -68,22 +68,9 @@ bool PhAssetActions::invoke(const PhAssetAction &action, PhResource &target) {
   if (!type)
     return false;
 
-  const PhMethodInfo *method = nullptr;
-  PhTypeChain::walk(type, [&](PhTypeInfo *candidate) {
-    for (size_t i = 0; i < candidate->methodCount(); ++i)
-      if (const PhMethodInfo *m = candidate->getMethodAt(i);
-          m && m->name() == action.methodName) {
-        method = m;
-        return true;
-      }
-    return false;
-  });
-  if (!method || method->parameterCount() != 0)
-    return false;
-
-  void *self = PhTypeChain::upcast(
-      type, PhTypeRegistry::findType(action.typeName), &target);
-  if (!self)
-    self = &target;
-  return method->tryCall(self, {}).success;
+  void *self = nullptr;
+  const PhMethodInfo *method = type->resolveMethod(
+      action.methodName, dynamic_cast<void *>(&target), &self);
+  return method && method->parameterCount() == 0 &&
+         method->tryCall(self, {}).success;
 }

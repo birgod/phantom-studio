@@ -24,6 +24,27 @@ namespace {
 std::string typeName(const std::type_info *type) {
   return type ? type->name() : "<unknown>";
 }
+
+// What `find` answers on this type or the nearest base that has one, with `obj`
+// adjusted to that type.
+template <typename Type, typename Find>
+auto resolveMember(Type &type, void *obj, void **adjustedObj, const Find &find)
+    -> decltype(find(type)) {
+  if (auto *member = find(type)) {
+    if (adjustedObj)
+      *adjustedObj = obj;
+    return member;
+  }
+  for (const PhBaseClassInfo &base : type.baseClasses()) {
+    Type *baseType = base.type();
+    if (!baseType)
+      continue;
+    void *basePtr = obj ? base.cast(obj) : nullptr;
+    if (auto *member = resolveMember(*baseType, basePtr, adjustedObj, find))
+      return member;
+  }
+  return nullptr;
+}
 } // namespace
 
 PhCreateResult PhCreateResult::ok(PhVariant value) {
@@ -399,20 +420,9 @@ PhPropertyInfo *PhTypeInfo::findProperty(std::string_view name) {
 
 PhPropertyInfo *PhTypeInfo::resolveProperty(std::string_view name, void *obj,
                                             void **adjustedObj) {
-  if (auto *prop = findProperty(name)) {
-    if (adjustedObj)
-      *adjustedObj = obj;
-    return prop;
-  }
-  for (auto &base : _impl->baseClasses) {
-    PhTypeInfo *baseType = base.type();
-    if (!baseType)
-      continue;
-    void *basePtr = obj ? base.cast(obj) : nullptr;
-    if (auto *prop = baseType->resolveProperty(name, basePtr, adjustedObj))
-      return prop;
-  }
-  return nullptr;
+  return resolveMember(*this, obj, adjustedObj, [name](PhTypeInfo &type) {
+    return type.findProperty(name);
+  });
 }
 
 size_t PhTypeInfo::propertyCount() const { return _impl->properties.size(); }
@@ -523,6 +533,21 @@ const std::vector<PhMethodInfo> &PhTypeInfo::methods() const {
 
 bool PhTypeInfo::hasMethod(std::string_view name) const {
   return _impl->methodMap.contains(name);
+}
+
+PhMethodInfo *PhTypeInfo::resolveMethod(std::string_view name, void *obj,
+                                        void **adjustedObj) {
+  return resolveMember(*this, obj, adjustedObj, [name](PhTypeInfo &type) {
+    return type.findMethod(name);
+  });
+}
+
+PhMethodInfo *PhTypeInfo::resolveMethod(std::string_view name,
+                                        std::span<const PhVariant> args,
+                                        void *obj, void **adjustedObj) {
+  return resolveMember(*this, obj, adjustedObj, [name, args](PhTypeInfo &type) {
+    return type.findMethod(name, args);
+  });
 }
 
 PhInvokeResult PhTypeInfo::tryInvoke(std::string_view methodName, void *obj,
@@ -664,21 +689,9 @@ const PhSignalInfo *PhTypeInfo::findSignal(std::string_view name) const {
 
 const PhSignalInfo *PhTypeInfo::resolveSignal(std::string_view name, void *obj,
                                               void **adjustedObj) const {
-  if (const PhSignalInfo *signal = findSignal(name)) {
-    if (adjustedObj)
-      *adjustedObj = obj;
-    return signal;
-  }
-  for (const auto &base : _impl->baseClasses) {
-    PhTypeInfo *baseType = base.type();
-    if (!baseType)
-      continue;
-    void *basePtr = obj ? base.cast(obj) : nullptr;
-    if (const PhSignalInfo *signal =
-            baseType->resolveSignal(name, basePtr, adjustedObj))
-      return signal;
-  }
-  return nullptr;
+  return resolveMember(*this, obj, adjustedObj, [name](const PhTypeInfo &type) {
+    return type.findSignal(name);
+  });
 }
 
 size_t PhTypeInfo::signalCount() const { return _impl->signals.size(); }

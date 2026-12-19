@@ -83,16 +83,6 @@ public:
 
   std::string typeName() const;
   bool isA(const std::string &typeName) const;
-  std::vector<std::string> propertyNames() const;
-  std::vector<std::string> methodNames() const;
-  bool hasProperty(const std::string &name) const;
-  bool hasMethod(const std::string &name) const;
-  std::string getPropertyTypeName(const std::string &name) const;
-  std::string getMethodReturnTypeName(const std::string &name) const;
-  std::vector<std::string>
-  getMethodParameterNames(const std::string &name) const;
-  std::vector<std::string>
-  getMethodParameterTypeNames(const std::string &name) const;
   PhVariant getProperty(const std::string &name) const;
   bool setProperty(const std::string &name, const PhVariant &value);
   PhVariant invoke(const std::string &name,

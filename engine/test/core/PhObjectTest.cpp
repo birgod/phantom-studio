@@ -1,11 +1,14 @@
 #include <core/PhObject.hpp>
 #include <core/PhObjectRegistry.hpp>
+#include <reflection/PhReflection.hpp>
 #include <reflection/PhSignalInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhTypeTraits.hpp>
 
 #include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 
@@ -179,6 +182,66 @@ TEST(PhObjectRegistryTest, WhatItFindsIsWatchedAndSaysWhoseItIs) {
     EXPECT_FALSE(PhObjectRegistry::find("watched")) << "it is going";
   }
   EXPECT_FALSE(found);
+}
+
+// Its PhObject is not at its own address, as a server's is not when it is one
+// beside its subsystem base.
+struct CallableBefore {
+  virtual ~CallableBefore() = default;
+  int before = 5;
+};
+class CallableObject : public CallableBefore, public PhObject {
+public:
+  int held() const { return before; }
+  int sum(int a, int b) { return before + a + b; }
+  int sum(int a, int b, int c) { return before + a + b + c; }
+  std::string describe(int v) { return "int:" + std::to_string(v); }
+  std::string describe(const std::string &v) { return "text:" + v; }
+};
+class CallableChild : public CallableObject {};
+
+static void registerCallable() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    PhType<CallableObject>("CallableObject")
+        .base_class<PhObject>()
+        .constructor<>()
+        .readonly_property("held", &CallableObject::held)
+        .method("sum", PhOverload<int(int, int)>::of(&CallableObject::sum))
+        .method("sum", PhOverload<int(int, int, int)>::of(&CallableObject::sum))
+        .method("describe",
+                PhOverload<std::string(int)>::of(&CallableObject::describe))
+        .method("describe", PhOverload<std::string(const std::string &)>::of(
+                                &CallableObject::describe));
+    PhType<CallableChild>("CallableChild")
+        .base_class<CallableObject>()
+        .constructor<>();
+  });
+}
+
+TEST(PhObjectTest, InvokePicksTheOverloadTheArgumentsFit) {
+  registerCallable();
+  CallableObject object;
+  EXPECT_EQ(object.invoke("sum", {1, 2}).toInt32(), 8);
+  EXPECT_EQ(object.invoke("sum", {1, 2, 3}).toInt32(), 11);
+  EXPECT_EQ(object.invoke("describe", {4}).toString(), "int:4");
+  EXPECT_EQ(object.invoke("describe", {std::string("x")}).toString(), "text:x");
+  EXPECT_THROW(object.invoke("sum", {1}), std::runtime_error);
+  EXPECT_THROW(object.invoke("missing"), std::runtime_error);
+
+  CallableChild child;
+  EXPECT_EQ(child.invoke("sum", {1, 2, 3}).toInt32(), 11);
+}
+
+TEST(PhObjectTest, AMemberIsReachedOnWhicheverBaseDeclaresIt) {
+  registerCallable();
+  CallableChild object;
+  object.setName("before");
+  EXPECT_EQ(object.getProperty("name").toString(), "before");
+  EXPECT_EQ(object.getProperty("held").toInt32(), 5);
+  EXPECT_TRUE(object.setProperty("name", std::string("after")));
+  EXPECT_EQ(object.name(), "after");
+  EXPECT_TRUE(object.invoke("isA", {std::string("CallableObject")}).toBool());
 }
 
 TEST(PhObjectTest, EmitsPropertyChangedSignalForName) {

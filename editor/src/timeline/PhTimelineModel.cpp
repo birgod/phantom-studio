@@ -68,8 +68,18 @@ bool isTimeline(PhObject *obj) {
          dynamic_cast<PhTimelineLayerComponent *>(obj);
 }
 
+// A property of `obj`, its type's own or a base's; null when it has none.
+const PhPropertyInfo *propertyOf(const PhObject &obj, const std::string &name) {
+  PhTypeInfo *type = obj.typeInfo();
+  return type ? type->resolveProperty(name, nullptr, nullptr) : nullptr;
+}
+
+std::string typeNameOf(const PhPropertyInfo &property) {
+  return property.type() ? property.type()->name() : std::string();
+}
+
 std::shared_ptr<PhAnimationClip> clipOf(PhObject *obj) {
-  if (!obj || !obj->hasProperty("clip"))
+  if (!obj || !propertyOf(*obj, "clip"))
     return nullptr;
   return obj->getProperty("clip").getAs<PhAnimationClip>();
 }
@@ -194,7 +204,7 @@ bool loopOf(PhObject *owner) {
     return c3->loop();
   if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
     return c2->loop();
-  if (owner && owner->hasProperty("loop"))
+  if (owner && propertyOf(*owner, "loop"))
     return owner->getProperty("loop").toBool();
   auto clip = clipOf(owner);
   return clip && clip->loop();
@@ -277,7 +287,7 @@ double playerLength(PhObject *obj) {
   if (PhTransport *t = phFindTransport(obj))
     if (const double d = t->duration(); d > 0.0)
       return d;
-  if (obj->hasProperty("duration")) {
+  if (propertyOf(*obj, "duration")) {
     const PhVariant v = obj->getProperty("duration");
     if (v.isValid())
       return std::max(v.toReal(), 0.0);
@@ -355,16 +365,14 @@ QVariantList animatableOf(PhObject *obj) {
       "id",        "typeName",        "name",   "locked", "flags", "layer",
       "eulerHint", "transformLocked", "loaded", "started"};
   QVariantList out;
-  if (!obj)
+  const PhTypeInfo *type = obj ? obj->typeInfo() : nullptr;
+  if (!type)
     return out;
-  PhTypeInfo *type = obj->typeInfo();
-  for (const std::string &name : obj->propertyNames()) {
-    if (skipped.contains(name))
+  for (const PhPropertyInfo &property : type->properties()) {
+    const std::string &name = property.name();
+    if (skipped.contains(name) || property.isReadOnly())
       continue;
-    PhPropertyInfo *info = type ? type->findProperty(name) : nullptr;
-    if (!info || info->isReadOnly())
-      continue;
-    const std::string typeName = obj->getPropertyTypeName(name);
+    const std::string typeName = typeNameOf(property);
     if (!PhAnimationAdapterRegistry::find(typeName) &&
         !numbers.contains(typeName))
       continue;
@@ -602,7 +610,7 @@ void PhTimelineModel::runAndSnapshot(
       snapshot.name = displayName(owner);
       snapshot.single = !isTimeline(owner);
       snapshot.readOnly = playsAnAsset(owner);
-      snapshot.targetable = isTimeline(owner) || owner->hasProperty("targetId");
+      snapshot.targetable = isTimeline(owner) || propertyOf(*owner, "targetId");
       const PhTimeline tl = timelineOf(owner);
       snapshot.tracks = buildTracks(scene, tl);
       snapshot.duration = tl.effectiveDuration();
@@ -695,7 +703,7 @@ void PhTimelineModel::postTimelineEdit(
           return std::nullopt;
         const PhTimelineTrack &track = edited.tracks()[0];
         if (track.target != before.tracks()[0].target)
-          return owner->hasProperty("targetId")
+          return propertyOf(*owner, "targetId")
                      ? std::optional<PhScenePropertyEdit>(PhScenePropertyEdit{
                            PhRef<PhObject>(owner), "targetId",
                            PhVariant(track.target)})
@@ -903,10 +911,11 @@ void PhTimelineModel::addKey(int track, const QString &path) {
       return false;
     const std::string &target = tl.tracks()[static_cast<size_t>(track)].target;
     PhObject *obj = target.empty() ? nullptr : scene.findObjectById(target);
-    if (!obj || !obj->hasProperty(p))
+    const PhPropertyInfo *property = obj ? propertyOf(*obj, p) : nullptr;
+    if (!property)
       return false;
-    return PhTimelineEdits::addKey(
-        tl, track, time, p, obj->getPropertyTypeName(p), obj->getProperty(p));
+    return PhTimelineEdits::addKey(tl, track, time, p, typeNameOf(*property),
+                                   obj->getProperty(p));
   });
   emit trackExpandRequested(track);
 }
@@ -956,7 +965,7 @@ void PhTimelineModel::setLoop(bool loop) {
         PhObject *owner = findOwner(scene, objectId);
         if (!owner || loopOf(owner) == loop)
           return std::nullopt;
-        if (owner->hasProperty("loop"))
+        if (propertyOf(*owner, "loop"))
           return PhScenePropertyEdit{PhRef<PhObject>(owner), "loop",
                                      PhVariant(loop)};
         // An Animation component loops as its clip says.

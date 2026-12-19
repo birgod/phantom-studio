@@ -224,6 +224,16 @@ public:
   std::vector<PhMethodInfo *> getMethodOverloads(std::string_view name);
   bool hasMethod(std::string_view name) const;
 
+  // A method by name, here or on a base, with `obj` adjusted to the type that
+  // declares it (as resolveProperty does). The nearest type to declare the name
+  // hides its bases' overloads of it, as in C++.
+  PhMethodInfo *resolveMethod(std::string_view name, void *obj,
+                              void **adjustedObj);
+  // The overload `args` fit.
+  PhMethodInfo *resolveMethod(std::string_view name,
+                              std::span<const PhVariant> args, void *obj,
+                              void **adjustedObj);
+
   size_t methodCount() const;
   const PhMethodInfo *getMethodAt(size_t index) const;
   PhMethodInfo *getMethodAt(size_t index);

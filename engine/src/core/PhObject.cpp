@@ -13,46 +13,10 @@
 #include <vector>
 
 namespace {
-bool typeHasMethod(const PhTypeInfo *type, const std::string &name) {
-  if (!type)
-    return false;
-  if (type->hasMethod(name))
-    return true;
-  for (size_t i = 0; i < type->baseClassCount(); ++i) {
-    if (auto *base = type->getBaseClassAt(i)) {
-      if (typeHasMethod(base->type(), name))
-        return true;
-    }
-  }
-  return false;
-}
-
-PhMethodInfo *resolveMethod(PhTypeInfo *type, const std::string &name,
-                            void *obj, void **adjustedObj) {
-  if (!type)
-    return nullptr;
-  if (auto *method = type->findMethod(name)) {
-    if (adjustedObj)
-      *adjustedObj = obj;
-    return method;
-  }
-  for (size_t i = 0; i < type->baseClassCount(); ++i) {
-    auto *base = type->getBaseClassAt(i);
-    if (!base || !base->type())
-      continue;
-    void *basePtr = obj ? base->cast(obj) : nullptr;
-    if (auto *method = resolveMethod(base->type(), name, basePtr, adjustedObj))
-      return method;
-  }
-  return nullptr;
-}
-
-// Reflected name of a declared type. The Info classes resolve the PhTypeInfo
-// themselves, so this only has to handle a type nobody registered.
-std::string reflectedTypeName(PhTypeInfo *type, const std::type_info *typeId) {
-  if (type)
-    return type->name();
-  return typeId ? typeId->name() : "void";
+// The object's own address, which is what its type's base casts start from:
+// `this` is elsewhere when PhObject is not the first base.
+void *mostDerived(const PhObject *object) {
+  return const_cast<void *>(dynamic_cast<const void *>(object));
 }
 } // namespace
 
@@ -159,95 +123,12 @@ bool PhObject::isA(const std::string &typeName) const {
   return type && targetType && type->isDerivedFrom(targetType);
 }
 
-std::vector<std::string> PhObject::propertyNames() const {
-  const PhTypeInfo *type = typeInfo();
-  return type ? type->allPropertyNames() : std::vector<std::string>{};
-}
-
-std::vector<std::string> PhObject::methodNames() const {
-  const PhTypeInfo *type = typeInfo();
-  return type ? type->allMethodNames() : std::vector<std::string>{};
-}
-
-bool PhObject::hasProperty(const std::string &name) const {
-  void *adjustedObj = nullptr;
-  if (auto *type = typeInfo())
-    return type->resolveProperty(name, const_cast<PhObject *>(this),
-                                 &adjustedObj);
-  return false;
-}
-
-bool PhObject::hasMethod(const std::string &name) const {
-  return typeHasMethod(typeInfo(), name);
-}
-
-std::string PhObject::getPropertyTypeName(const std::string &name) const {
-  void *adjustedObj = nullptr;
-  auto *type = typeInfo();
-  auto *property = type ? type->resolveProperty(
-                              name, const_cast<PhObject *>(this), &adjustedObj)
-                        : nullptr;
-  if (!property)
-    throw std::runtime_error(
-        std::format("Type '{}' has no property '{}'", typeName(), name));
-  return property->type() ? property->type()->name() : "<unknown>";
-}
-
-std::string PhObject::getMethodReturnTypeName(const std::string &name) const {
-  void *adjustedObj = nullptr;
-  auto *type = typeInfo();
-  auto *method =
-      resolveMethod(type, name, const_cast<PhObject *>(this), &adjustedObj);
-  if (!method)
-    throw std::runtime_error(
-        std::format("Type '{}' has no method '{}'", typeName(), name));
-  return reflectedTypeName(method->returnType(), method->returnTypeId());
-}
-
-std::vector<std::string>
-PhObject::getMethodParameterNames(const std::string &name) const {
-  void *adjustedObj = nullptr;
-  auto *type = typeInfo();
-  auto *method =
-      resolveMethod(type, name, const_cast<PhObject *>(this), &adjustedObj);
-  if (!method)
-    throw std::runtime_error(
-        std::format("Type '{}' has no method '{}'", typeName(), name));
-
-  std::vector<std::string> names;
-  names.reserve(method->parameterCount());
-  for (const auto &parameter : method->parameters())
-    names.push_back(parameter.name());
-  return names;
-}
-
-std::vector<std::string>
-PhObject::getMethodParameterTypeNames(const std::string &name) const {
-  void *adjustedObj = nullptr;
-  auto *type = typeInfo();
-  auto *method =
-      resolveMethod(type, name, const_cast<PhObject *>(this), &adjustedObj);
-  if (!method)
-    throw std::runtime_error(
-        std::format("Type '{}' has no method '{}'", typeName(), name));
-
-  // Parameters carry both representations, so this reads them directly instead
-  // of re-resolving the typeid list.
-  std::vector<std::string> typeNames;
-  const auto &parameters = method->parameters();
-  typeNames.reserve(parameters.size());
-  for (const auto &parameter : parameters)
-    typeNames.push_back(
-        reflectedTypeName(parameter.type(), parameter.typeId()));
-  return typeNames;
-}
-
 PhVariant PhObject::getProperty(const std::string &name) const {
   void *adjustedObj = nullptr;
   auto *type = typeInfo();
-  auto *property = type ? type->resolveProperty(
-                              name, const_cast<PhObject *>(this), &adjustedObj)
-                        : nullptr;
+  auto *property =
+      type ? type->resolveProperty(name, mostDerived(this), &adjustedObj)
+           : nullptr;
   if (!property)
     throw std::runtime_error(
         std::format("Type '{}' has no property '{}'", typeName(), name));
@@ -262,7 +143,8 @@ bool PhObject::setProperty(const std::string &name, const PhVariant &value) {
   void *adjustedObj = nullptr;
   auto *type = typeInfo();
   auto *property =
-      type ? type->resolveProperty(name, this, &adjustedObj) : nullptr;
+      type ? type->resolveProperty(name, mostDerived(this), &adjustedObj)
+           : nullptr;
   if (!property)
     throw std::runtime_error(
         std::format("Type '{}' has no property '{}'", typeName(), name));
@@ -277,7 +159,9 @@ PhVariant PhObject::invoke(const std::string &name,
                            const std::vector<PhVariant> &args) {
   void *adjustedObj = nullptr;
   auto *type = typeInfo();
-  auto *method = resolveMethod(type, name, this, &adjustedObj);
+  auto *method =
+      type ? type->resolveMethod(name, args, mostDerived(this), &adjustedObj)
+           : nullptr;
   if (!method)
     throw std::runtime_error(
         std::format("Type '{}' has no method '{}'", typeName(), name));
@@ -341,10 +225,6 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("typeName", &PhObject::typeName)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("propertyNames", &PhObject::propertyNames)
-      .meta(PhMeta::EditorVisible, false)
-      .readonly_property("methodNames", &PhObject::methodNames)
-      .meta(PhMeta::EditorVisible, false)
       .property("name", &PhObject::name, &PhObject::setName)
       // Where this object's script comes from, if it has one. On PhObject
       // because any object can run a script -- the alternative was a class per
@@ -373,19 +253,6 @@ PH_REGISTRATION {
       .method("reloadScript", &PhObject::reloadScript)
       .method("isA", &PhObject::isA)
       .params({"typeName"})
-      .method("hasProperty", &PhObject::hasProperty)
-      .params({"name"})
-      .method("hasMethod", &PhObject::hasMethod)
-      .params({"name"})
-      .method("getPropertyTypeName", &PhObject::getPropertyTypeName)
-      .params({"name"})
-      .method("getMethodReturnTypeName", &PhObject::getMethodReturnTypeName)
-      .params({"name"})
-      .method("getMethodParameterNames", &PhObject::getMethodParameterNames)
-      .params({"name"})
-      .method("getMethodParameterTypeNames",
-              &PhObject::getMethodParameterTypeNames)
-      .params({"name"})
       .method("getProperty", &PhObject::getProperty)
       .params({"name"})
       .method("setProperty", &PhObject::setProperty)

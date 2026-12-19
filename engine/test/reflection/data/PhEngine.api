@@ -508,21 +508,13 @@ type Core.Node : Object
 type Core.Object
   constructor()
   constructor(arg0: string)
-  method getMethodParameterNames(name: string) -> List<string>
-  method getMethodParameterTypeNames(name: string) -> List<string>
-  method getMethodReturnTypeName(name: string) -> string
   method getProperty(name: string) -> Variant
-  method getPropertyTypeName(name: string) -> string
-  method hasMethod(name: string) -> bool
-  method hasProperty(name: string) -> bool
   method invoke(name: string, args: List<Variant> = default) -> Variant
   method isA(typeName: string) -> bool
   method reloadScript() -> bool
   method setProperty(name: string, value: Variant) -> bool
   property id: string
-  property methodNames: List<string> [readonly]
   property name: string
-  property propertyNames: List<string> [readonly]
   property script: ScriptSource
   property scriptDiagnostic: string [readonly]
   property typeName: string [readonly]

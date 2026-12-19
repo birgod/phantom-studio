@@ -59,55 +59,6 @@ std::string requireString(const Json &params, const char *key) {
   return value.asString();
 }
 
-// Look up a method by name on a type or any of its base classes.
-PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name) {
-  if (auto *method = type->findMethod(name)) {
-    return method;
-  }
-  for (auto *base : PhTypeRegistry::getBaseTypes(type)) {
-    if (auto *method = findMethod(base, name)) {
-      return method;
-    }
-  }
-  return nullptr;
-}
-
-// Overload-aware lookup: the declaring type picks among same-named methods by
-// argument list, so a caller reaches the overload its arguments fit.
-PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name,
-                         std::span<const PhVariant> args) {
-  if (auto *method = type->findMethod(name, args)) {
-    return method;
-  }
-  for (auto *base : PhTypeRegistry::getBaseTypes(type)) {
-    if (auto *method = findMethod(base, name, args)) {
-      return method;
-    }
-  }
-  return nullptr;
-}
-
-// The same, also answering the address of the base the method is declared on:
-// a method of a second base is not at the address of the object it is called
-// on.
-PhMethodInfo *findMethod(PhTypeInfo *type, const std::string &name,
-                         std::span<const PhVariant> args, void *obj,
-                         void **adjusted) {
-  if (auto *method = type->findMethod(name, args)) {
-    *adjusted = obj;
-    return method;
-  }
-  for (size_t i = 0; i < type->baseClassCount(); ++i) {
-    const PhBaseClassInfo *base = type->getBaseClassAt(i);
-    if (!base || !base->type())
-      continue;
-    if (auto *method = findMethod(base->type(), name, args,
-                                  obj ? base->cast(obj) : nullptr, adjusted))
-      return method;
-  }
-  return nullptr;
-}
-
 // Whether any declaration of a method carries a flag, here or on a base it
 // overrides: re-registering an override does not drop what the base declared.
 bool methodMetaBool(PhTypeInfo *type, const std::string &name,
@@ -596,8 +547,8 @@ Json callOnTarget(const Json &params) {
   const std::string method = requireString(params, "method");
   refuseInternal(target.type, method);
   void *self = target.instance;
-  PhMethodInfo *info = findMethod(
-      target.type, method, rawPositionalArgs(params), target.instance, &self);
+  PhMethodInfo *info = target.type->resolveMethod(
+      method, rawPositionalArgs(params), target.instance, &self);
   if (!info) {
     throw Error{PhJsonRpcPeer::kMethodNotFound, "no method: " + method, {}};
   }
@@ -612,7 +563,8 @@ Json callOnType(const Json &params) {
   }
   const std::string method = requireString(params, "method");
   refuseInternal(type, method);
-  PhMethodInfo *info = findMethod(type, method, rawPositionalArgs(params));
+  PhMethodInfo *info =
+      type->resolveMethod(method, rawPositionalArgs(params), nullptr, nullptr);
   if (!info) {
     throw Error{PhJsonRpcPeer::kMethodNotFound, "no method: " + method, {}};
   }
@@ -833,7 +785,7 @@ Json methodJson(const PhMethodInfo &method) {
 }
 
 Json describeMethod(PhTypeInfo *type, const std::string &name) {
-  PhMethodInfo *method = findMethod(type, name);
+  PhMethodInfo *method = type->resolveMethod(name, nullptr, nullptr);
   if (!method)
     return Json::object({{"name", name}});
   return methodJson(*method);
