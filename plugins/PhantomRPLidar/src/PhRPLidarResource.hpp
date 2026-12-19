@@ -58,7 +58,7 @@ public:
   std::string serialNumber() const;
   std::string firmware() const;
   // The scan modes it offers, as a dropdown's choices (PhMeta::OptionsMethod).
-  std::string scanModeList() const;
+  std::string scanModeOptions() const;
   // Turns a second, measured from the scans.
   float frequency() const;
 

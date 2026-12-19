@@ -97,7 +97,7 @@ struct PhRPLidarResource::Impl {
   std::string product;
   std::string serialNumber;
   std::string firmware;
-  std::string scanModeList;
+  std::string scanModeOptions;
   float frequency = 0.0f;
   // The rate a scanner answered at when asked to find it, until the settings
   // change.
@@ -385,7 +385,7 @@ PhRPLidarResource::Impl::start(std::string &why) {
       choices += " (" + nameOf(mode) + ")";
   for (const auto &mode : modes)
     choices += "\n" + nameOf(mode);
-  report(&Impl::scanModeList, choices, "scanMode");
+  report(&Impl::scanModeOptions, choices, "scanMode");
 
   sl::LidarScanMode used{};
   std::string note;
@@ -444,7 +444,7 @@ PH_RPLIDAR_GET(std::string, ScanMode, scanMode)
 PH_RPLIDAR_GET(std::string, Product, product)
 PH_RPLIDAR_GET(std::string, SerialNumber, serialNumber)
 PH_RPLIDAR_GET(std::string, Firmware, firmware)
-PH_RPLIDAR_GET(std::string, ScanModeList, scanModeList)
+PH_RPLIDAR_GET(std::string, ScanModeOptions, scanModeOptions)
 PH_RPLIDAR_GET(float, Frequency, frequency)
 #undef PH_RPLIDAR_GET
 
@@ -522,10 +522,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "8089 for the Ethernet models; a bridge's own over TCP (Slamtec's "
             "uses 20108).")
-      .method("scanModeList", &PhRPLidarResource::scanModeList)
+      .method("scanModeOptions", &PhRPLidarResource::scanModeOptions)
       .property("scanMode", &PhRPLidarResource::scanMode,
                 &PhRPLidarResource::setScanMode)
-      .meta(PhMeta::OptionsMethod, "scanModeList")
+      .meta(PhMeta::OptionsMethod, "scanModeOptions")
       .meta(PhMeta::Description,
             "Which of its scan modes. Empty is its own choice; the list fills "
             "in once it has been opened.")

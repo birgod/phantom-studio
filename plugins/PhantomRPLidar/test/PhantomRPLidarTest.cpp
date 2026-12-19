@@ -389,7 +389,8 @@ TEST(PhantomRPLidar, ItsScanModesAreOfferedAndOneCanBeChosen) {
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return scanOf(lidar)->frameCount() >= 1; }))
       << lidar.status().message;
-  EXPECT_EQ(lidar.scanModeList(), "\tIts own choice (Boost)\nStandard\nBoost");
+  EXPECT_EQ(lidar.scanModeOptions(),
+            "\tIts own choice (Boost)\nStandard\nBoost");
   EXPECT_TRUE(waitFor([&] {
     return contains(lidar.status().message, "Boost");
   })) << lidar.status().message;
