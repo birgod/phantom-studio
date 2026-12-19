@@ -52,7 +52,7 @@ protected:
   // A node running a class with these members, from a script asset only in
   // memory.
   void bind(PhGraphNode &node, const std::string &members) {
-    PhScriptHost &host = node.ensureScriptHost();
+    PhScriptHost &host = PhScriptHost::ensure(node);
     host.setScriptClass("Pins");
     host.setScriptAsset(phTestScriptRef(
         "class Pins : GraphNode\nmethod process\n" + members, "fake"));
@@ -88,10 +88,10 @@ TEST_F(PhScriptPortTest, AClassDeclaresTheNodesPins) {
 TEST_F(PhScriptPortTest, ValuesArriveOnTheMembersAndLeaveOnThePins) {
   PhGraphNode node;
   bind(node, "in value double\nout result double\n");
-  ASSERT_TRUE(node.ensureScriptHost().attachScript())
-      << node.ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(PhScriptHost::ensure(node).attachScript())
+      << PhScriptHost::ensure(node).scriptDiagnostic();
   auto *instance =
-      static_cast<FakeInstance *>(node.ensureScriptHost().scriptInstance());
+      static_cast<FakeInstance *>(PhScriptHost::ensure(node).scriptInstance());
   ASSERT_NE(instance, nullptr);
 
   node.findInput("value")->setValue(2.5);
@@ -108,9 +108,9 @@ TEST_F(PhScriptPortTest, ValuesArriveOnTheMembersAndLeaveOnThePins) {
 TEST_F(PhScriptPortTest, AnUnconnectedInputKeepsTheDeclaredValue) {
   PhGraphNode node;
   bind(node, "in value double 4.0\n");
-  ASSERT_TRUE(node.ensureScriptHost().attachScript());
+  ASSERT_TRUE(PhScriptHost::ensure(node).attachScript());
   auto *instance =
-      static_cast<FakeInstance *>(node.ensureScriptHost().scriptInstance());
+      static_cast<FakeInstance *>(PhScriptHost::ensure(node).scriptInstance());
 
   node.process();
   EXPECT_DOUBLE_EQ(instance->get("value").toDouble(), 4.0);
@@ -138,7 +138,7 @@ TEST_F(PhScriptPortTest, AReloadKeepsThePinsThatSurviveItAndTheirWires) {
   const std::string keptId = node->findInput("kept")->id();
 
   // The same class, with one member gone and another added.
-  phEditTestScript(node->ensureScriptHost(),
+  phEditTestScript(PhScriptHost::ensure(*node),
                    "class Pins : GraphNode\nmethod process\nin kept double\n"
                    "in added double\n");
   ASSERT_TRUE(node->reloadScript());
@@ -209,14 +209,14 @@ TEST_F(PhScriptPortTest, AMissingScriptKeepsThePinsSoItCanComeBack) {
 
   // What losing the class looks like: the object still says it should be
   // running a script, and has none.
-  node.ensureScriptHost().detachScript();
-  EXPECT_TRUE(node.ensureScriptHost().scriptMissing());
+  PhScriptHost::ensure(node).unload();
+  EXPECT_TRUE(PhScriptHost::ensure(node).scriptMissing());
   EXPECT_EQ(node.portCount(), 2u) << "the wires went with the pins";
 
   // And the way back leaves the wires where they were, because the pins were
   // never rebuilt.
   ASSERT_TRUE(node.reloadScript());
-  EXPECT_FALSE(node.ensureScriptHost().scriptMissing());
+  EXPECT_FALSE(PhScriptHost::ensure(node).scriptMissing());
   ASSERT_NE(node.findInput("value"), nullptr);
   EXPECT_EQ(node.findInput("value")->id(), valueId);
 }
@@ -254,9 +254,9 @@ TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
   auto owned = std::make_shared<PhGraphNode>();
   PhGraphNode *node = scene.graph().addNode(owned);
   ASSERT_NE(node, nullptr);
-  node->ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(*node).setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(node->reloadScript())
-      << node->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*node).scriptDiagnostic();
   ASSERT_NE(node->findInput("value"), nullptr);
   ASSERT_NE(scene.graph().connect(out, node->findInput("value")), nullptr);
   const std::string pinId = node->findInput("value")->id();
@@ -266,8 +266,8 @@ TEST_F(PhScriptPortTest, DeletingTheAssetLeavesAMarkedNodeAndItsWires) {
 
   // The node is still there, says what is wrong, and has kept everything the
   // graph was drawn with.
-  EXPECT_TRUE(node->ensureScriptHost().scriptMissing());
-  EXPECT_FALSE(node->ensureScriptHost().scriptDiagnostic().empty());
+  EXPECT_TRUE(PhScriptHost::ensure(*node).scriptMissing());
+  EXPECT_FALSE(PhScriptHost::ensure(*node).scriptDiagnostic().empty());
   EXPECT_EQ(node->portCount(), 1u);
   EXPECT_EQ(scene.graph().connectionCount(), 1u);
   EXPECT_EQ(node->findInput("value")->id(), pinId);
@@ -284,9 +284,9 @@ TEST_F(PhScriptPortTest, RemovingTheScriptRemovesThePins) {
   bind(node, "in value double\nout result double\n");
   ASSERT_EQ(node.portCount(), 2u);
 
-  node.ensureScriptHost().setScriptSource({});
-  node.ensureScriptHost().detachScript();
-  EXPECT_FALSE(node.ensureScriptHost().scriptMissing());
+  PhScriptHost::ensure(node).setScriptSource({});
+  PhScriptHost::ensure(node).unload();
+  EXPECT_FALSE(PhScriptHost::ensure(node).scriptMissing());
   EXPECT_EQ(node.portCount(), 0u);
 }
 

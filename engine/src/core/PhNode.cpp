@@ -1,8 +1,8 @@
 #include "core/PhNode.hpp"
 
+#include "core/PhObjectScript.hpp"
 #include "core/PhObjectUses.hpp"
 #include "reflection/PhReflection.hpp"
-#include "scripting/PhScriptHook.hpp"
 
 #include <atomic>
 
@@ -64,22 +64,12 @@ bool PhNode::isLoaded() const { return _impl->loaded; }
 
 bool PhNode::isStarted() const { return _impl->started; }
 
-// When a script exists and when it runs.
-//
-// Loading binds the class and nothing more: an object being edited needs its
-// type, its exported members and its saved values, and none of that requires
-// running anything. Starting is where the script first executes, and stopping
-// throws the instance away -- the authored values stay on the object, so
-// whatever the script did to them while playing is discarded. That is what
-// makes playing a scene non-destructive.
-// It is the host's lifecycle, so it belongs to the node, not to each kind of
-// scriptable object.
 void PhNode::loadNode() {
   if (_impl->loaded)
     return;
   _impl->loaded = true;
-  if (PhScriptHost *host = scriptHost(); host && !host->scriptSource().empty())
-    host->resolveScriptClass();
+  if (PhObjectScript *own = script())
+    own->load();
   // After the class is bound (a script's exported references count), before
   // onLoad (which may use them).
   if (!_impl->uses)
@@ -100,8 +90,8 @@ void PhNode::unloadNode() {
   onUnload();
   if (_impl->uses)
     _impl->uses->setActive(false);
-  if (PhScriptHost *host = scriptHost())
-    host->detachScript();
+  if (PhObjectScript *own = script())
+    own->unload();
   _impl->loaded = false;
 }
 
@@ -109,8 +99,8 @@ void PhNode::startNode() {
   if (_impl->started)
     return;
   _impl->started = true;
-  if (PhScriptHost *host = scriptHost(); host && !host->scriptSource().empty())
-    host->attachScript();
+  if (PhObjectScript *own = script())
+    own->start();
   onStart();
   if (isEnabled())
     onEnable();
@@ -127,8 +117,8 @@ void PhNode::stopNode() {
   if (isEnabled())
     onDisable();
   onStop();
-  if (PhScriptHost *host = scriptHost())
-    host->releaseScriptInstance();
+  if (PhObjectScript *own = script())
+    own->stop();
   _impl->started = false;
 }
 

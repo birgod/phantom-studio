@@ -72,7 +72,8 @@ protected:
   // pre-loaded: attaching is what compiles the module, which is the path a
   // real scene takes.
   void configureScript(PhComponent3d &component, const char *code) {
-    component.ensureScriptHost().setScriptAsset(phTestScriptRef(code, "fake"));
+    PhScriptHost::ensure(component).setScriptAsset(
+        phTestScriptRef(code, "fake"));
   }
 
   PhScriptModuleSource sourceOf(const char *code) {
@@ -162,13 +163,15 @@ TEST_F(PhScriptClassTest,
   EXPECT_EQ(server->classFollowingAsset(script, "Something Else"), "Spinner");
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(component).setScriptAsset(
+      PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
-  ASSERT_TRUE(component.ensureScriptHost().attachScript());
+      << PhScriptHost::ensure(component).scriptDiagnostic();
+  ASSERT_TRUE(PhScriptHost::ensure(component).attachScript());
   EXPECT_EQ(component.typeName(), "Spinner");
   // What the object had made of itself while running.
-  component.ensureScriptHost().scriptInstance()->set("speed", PhVariant(42.0));
+  PhScriptHost::ensure(component).scriptInstance()->set("speed",
+                                                        PhVariant(42.0));
 
   // A name the engine already holds is refused, and the file is left alone --
   // a rename that half happened is worse than one that did not.
@@ -185,12 +188,12 @@ TEST_F(PhScriptClassTest,
   // The object was re-pointed rather than left holding a name nothing answers
   // to, which is what an open scene full of scripts depends on.
   EXPECT_EQ(component.typeName(), "Twirler");
-  EXPECT_FALSE(component.ensureScriptHost().scriptMissing());
-  ASSERT_NE(component.ensureScriptHost().scriptInstance(), nullptr);
+  EXPECT_FALSE(PhScriptHost::ensure(component).scriptMissing());
+  ASSERT_NE(PhScriptHost::ensure(component).scriptInstance(), nullptr);
   // Still running, and still itself: the class was recompiled, the object was
   // not, so its state comes across the way a hot reload carries it.
   EXPECT_DOUBLE_EQ(
-      component.ensureScriptHost().scriptInstance()->get("speed").toDouble(),
+      PhScriptHost::ensure(component).scriptInstance()->get("speed").toDouble(),
       42.0);
 
   PhScriptType::undefine("Twirler");
@@ -463,7 +466,7 @@ TEST_F(PhScriptClassTest, ComponentReportsTheScriptTypeAndItsProperties) {
   PhComponent3d component;
   configureScript(component, kSpinner);
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
 
   EXPECT_EQ(component.typeName(), "Spinner");
   EXPECT_TRUE(component.isA("Spinner"));
@@ -495,7 +498,7 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
   configureScript(*component, "class Follower : Component3d\n"
                               "objprop target Node3d\n");
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   PhTypeInfo *type = PhTypeRegistry::findType("Follower");
   ASSERT_NE(type, nullptr);
@@ -514,7 +517,7 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
   // target may not exist yet.
   component->startNode();
   auto *instance = static_cast<FakeInstance *>(
-      component->ensureScriptHost().scriptInstance());
+      PhScriptHost::ensure(*component).scriptInstance());
   ASSERT_NE(instance, nullptr);
   const PhVariant &handed = instance->members["target"];
   ASSERT_TRUE(handed.isRawRef()) << "the script was handed the id itself";
@@ -545,7 +548,7 @@ TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
   configureScript(component, "class Follower : Component3d\n"
                              "objprop clip ScriptResource\n");
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
 
   PhTypeInfo *type = PhTypeRegistry::findType("Follower");
   ASSERT_NE(type, nullptr);
@@ -565,7 +568,7 @@ TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
   // ...and it is the resource the script is handed, not an id.
   component.startNode();
   auto *instance = static_cast<FakeInstance *>(
-      component.ensureScriptHost().scriptInstance());
+      PhScriptHost::ensure(component).scriptInstance());
   ASSERT_NE(instance, nullptr);
   EXPECT_EQ(instance->members["clip"].objectRef().get(), script.get());
   component.stopNode();
@@ -582,7 +585,7 @@ TEST_F(PhScriptClassTest, AListPropertyIsSavedAndRestored) {
   configureScript(component, "class Follower : Component3d\n"
                              "listprop marks double\n");
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
 
   // Nothing authored yet, and still a list rather than nothing: the panel and
   // the archive both fill a container in place, so one has to be there.
@@ -631,7 +634,7 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
   configureScript(*component, "class Follower : Component3d\n"
                               "listprop targets Node3d\n");
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   PhTypeInfo *type = PhTypeRegistry::findType("Follower");
   ASSERT_NE(type, nullptr);
@@ -657,7 +660,7 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
   // Handed over as the objects, in the same positions.
   component->startNode();
   auto *instance = static_cast<FakeInstance *>(
-      component->ensureScriptHost().scriptInstance());
+      PhScriptHost::ensure(*component).scriptInstance());
   ASSERT_NE(instance, nullptr);
   auto handed = instance->members["targets"].getAs<std::vector<PhVariant>>();
   ASSERT_NE(handed, nullptr);
@@ -683,7 +686,7 @@ TEST_F(PhScriptClassTest, ADictionaryPropertyIsSavedAndRestored) {
   configureScript(component, "class Follower : Component3d\n"
                              "dictprop marks double\n");
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
 
   // Empty rather than nothing, for the same reason a list is: both the panel
   // and the archive fill a container in place.
@@ -741,9 +744,10 @@ TEST_F(PhScriptClassTest, AScriptedComponentKeepsItsValuesAcrossASceneFile) {
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   component->setProperty("speed", 33.0);
   auto marks = std::make_shared<std::vector<PhVariant>>();
@@ -819,14 +823,14 @@ TEST_F(PhScriptClassTest, LifecycleHooksReachTheScript) {
   ASSERT_NE(component, nullptr);
   configureScript(*component, kSpinner);
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   // Nothing runs until the scene does, so there is no object yet.
-  EXPECT_EQ(component->ensureScriptHost().scriptInstance(), nullptr);
+  EXPECT_EQ(PhScriptHost::ensure(*component).scriptInstance(), nullptr);
 
   component->startNode();
   auto *instance = static_cast<FakeInstance *>(
-      component->ensureScriptHost().scriptInstance());
+      PhScriptHost::ensure(*component).scriptInstance());
   ASSERT_NE(instance, nullptr) << "starting has to build the object";
 
   component->updateNode(0.25);
@@ -942,12 +946,12 @@ TEST_F(PhScriptClassTest, ReattachCarriesExportedStateAcrossANewInstance) {
   component.setProperty("speed", 33.0);
   // A reload only rebuilds what was already running, so this is about a
   // component mid-play.
-  ASSERT_TRUE(component.ensureScriptHost().attachScript());
+  ASSERT_TRUE(PhScriptHost::ensure(component).attachScript());
 
   ASSERT_NE(language->lastDomain, nullptr);
   const size_t built = language->lastDomain->instances.size();
 
-  ASSERT_TRUE(component.ensureScriptHost().reattachScript());
+  ASSERT_TRUE(PhScriptHost::ensure(component).reattachScript());
 
   // A second instance really was constructed -- comparing pointers would not
   // prove it, since freeing the first frees its address for reuse.
@@ -959,7 +963,7 @@ TEST_F(PhScriptClassTest, ReattachCarriesExportedStateAcrossANewInstance) {
 TEST_F(PhScriptClassTest, AnUnscriptedComponentIsStillItself) {
   PhComponent3d component;
   EXPECT_EQ(component.typeName(), "Component3d");
-  EXPECT_EQ(component.ensureScriptHost().scriptInstance(), nullptr);
+  EXPECT_EQ(PhScriptHost::ensure(component).scriptInstance(), nullptr);
   // Nothing to run, and nothing breaks.
   component.startNode();
   component.updateNode(0.1);
@@ -995,7 +999,7 @@ TEST_F(PhScriptClassTest, DroppingASingleClassScriptMakesThatComponent) {
   EXPECT_EQ(outcome.component->name(), "Spinner");
 
   // An ordinary component carrying a script, not a class made for the purpose.
-  PhScriptHost *host = outcome.component->scriptHost();
+  PhScriptHost *host = PhScriptHost::find(*outcome.component);
   ASSERT_NE(host, nullptr);
   EXPECT_EQ(host->scriptClass(), "Spinner");
   EXPECT_EQ(host->scriptAsset().get(), script.get());
@@ -1093,9 +1097,10 @@ TEST_F(PhScriptClassTest, ReloadingAModuleRebuildsItsLiveObjects) {
   script->setText(kSpinner);
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(component).setScriptAsset(
+      PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
   ASSERT_TRUE(component.setProperty("speed", 55.0));
 
   const std::string assetModule = "asset:" + script->id();
@@ -1130,9 +1135,10 @@ TEST_F(PhScriptClassTest, LoadingAnAssetScriptPutsItUnderTheWatcher) {
   script->setText(kSpinner);
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(component).setScriptAsset(
+      PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
 
   // Editing the file is enough: nothing had to ask for the watch.
   writeScriptFile("phantom-watched-spinner.fake",
@@ -1166,7 +1172,8 @@ TEST_F(PhScriptClassTest, ABrokenReloadKeepsTheRunningObjects) {
   script->setText(kSpinner);
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(component).setScriptAsset(
+      PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript());
   ASSERT_TRUE(component.setProperty("speed", 77.0));
 
@@ -1228,7 +1235,7 @@ TEST_F(PhScriptClassTest, LoadingAComponentBindsTheClassWithoutRunningIt) {
   // The class is bound -- the object knows what it is and shows its members --
   // but no instance was built, so none of the script ran.
   EXPECT_EQ(component->typeName(), "Spinner");
-  EXPECT_EQ(component->ensureScriptHost().scriptInstance(), nullptr);
+  EXPECT_EQ(PhScriptHost::ensure(*component).scriptInstance(), nullptr);
   ASSERT_NE(language->lastDomain, nullptr) << "the class was never resolved";
   EXPECT_TRUE(language->lastDomain->instances.empty());
   EXPECT_DOUBLE_EQ(component->getProperty("speed").toDouble(), 90.0);
@@ -1241,14 +1248,14 @@ TEST_F(PhScriptClassTest,
   PhComponent3d component;
   configureScript(component, kSpinner);
   ASSERT_TRUE(component.reloadScript());
-  ASSERT_EQ(component.ensureScriptHost().scriptInstance(), nullptr);
+  ASSERT_EQ(PhScriptHost::ensure(component).scriptInstance(), nullptr);
 
   // Edited while nothing is running, which is the normal case.
   EXPECT_TRUE(component.setProperty("speed", 12.5));
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 12.5);
 
   component.startNode();
-  auto *instance = component.ensureScriptHost().scriptInstance();
+  auto *instance = PhScriptHost::ensure(component).scriptInstance();
   ASSERT_NE(instance, nullptr);
   EXPECT_DOUBLE_EQ(instance->get("speed").toDouble(), 12.5)
       << "the object did not start from the authored value";
@@ -1260,7 +1267,7 @@ TEST_F(PhScriptClassTest,
   // ...and stopping puts the authored value back, so playing a scene leaves it
   // as it was found.
   component.stopNode();
-  EXPECT_EQ(component.ensureScriptHost().scriptInstance(), nullptr);
+  EXPECT_EQ(PhScriptHost::ensure(component).scriptInstance(), nullptr);
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 12.5);
 }
 
@@ -1275,9 +1282,9 @@ TEST_F(PhScriptClassTest, ReloadingDoesNotStartAnIdleComponent) {
   ASSERT_NE(language->lastDomain, nullptr);
   const size_t before = language->lastDomain->instances.size();
 
-  EXPECT_TRUE(component.ensureScriptHost().reattachScript());
+  EXPECT_TRUE(PhScriptHost::ensure(component).reattachScript());
 
-  EXPECT_EQ(component.ensureScriptHost().scriptInstance(), nullptr);
+  EXPECT_EQ(PhScriptHost::ensure(component).scriptInstance(), nullptr);
   EXPECT_EQ(language->lastDomain->instances.size(), before)
       << "a reload built an object for a component that was not running";
 }
@@ -1311,8 +1318,8 @@ TEST_F(PhScriptClassTest, AScriptClassCanBeCreatedByName) {
   // It is the script's type, with the script's members, and still nothing has
   // run.
   EXPECT_EQ(component->typeName(), "Spinner");
-  EXPECT_EQ(component->ensureScriptHost().scriptClass(), "Spinner");
-  EXPECT_EQ(component->ensureScriptHost().scriptInstance(), nullptr);
+  EXPECT_EQ(PhScriptHost::ensure(*component).scriptClass(), "Spinner");
+  EXPECT_EQ(PhScriptHost::ensure(*component).scriptInstance(), nullptr);
   EXPECT_DOUBLE_EQ(component->getProperty("speed").toDouble(), 90.0);
 
   resources->destroy("addable-spinner");
@@ -1332,9 +1339,10 @@ TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
   ASSERT_FALSE(server->classesOfScript(script).empty());
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(component).setScriptAsset(
+      PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
 
   PhTypeInfo *type = component.typeInfo();
   ASSERT_NE(type, nullptr);
@@ -1403,9 +1411,10 @@ TEST_F(PhScriptClassTest, DeletingAScriptAssetTakesItsClassWithIt) {
   ASSERT_NE(PhTypeRegistry::findType("Spinner"), nullptr);
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(component).setScriptAsset(
+      PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
   ASSERT_EQ(component.typeName(), "Spinner");
 
   ASSERT_TRUE(assets->deleteAsset(assetFile.string()));
@@ -1416,8 +1425,8 @@ TEST_F(PhScriptClassTest, DeletingAScriptAssetTakesItsClassWithIt) {
   // the host type again is the point: the script's PhTypeInfo is gone, so a
   // component still handing it out would be handing out freed memory.
   EXPECT_EQ(component.typeName(), "Component3d");
-  EXPECT_TRUE(component.ensureScriptHost().scriptMissing());
-  EXPECT_FALSE(component.ensureScriptHost().scriptDiagnostic().empty());
+  EXPECT_TRUE(PhScriptHost::ensure(component).scriptMissing());
+  EXPECT_FALSE(PhScriptHost::ensure(component).scriptDiagnostic().empty());
 
   // And it cannot quietly come back: the resource object outlives the file, so
   // a component still holding it would redefine the class from the deleted
@@ -1445,10 +1454,11 @@ TEST_F(PhScriptClassTest, AClassDroppedByAnEditIsLetGoOfByItsObjects) {
   ASSERT_EQ(server->classesOfScript(script).size(), 2u);
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
-  component.ensureScriptHost().setScriptClass("Follower");
+  PhScriptHost::ensure(component).setScriptAsset(
+      PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(component).setScriptClass("Follower");
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
   ASSERT_EQ(component.typeName(), "Follower");
 
   // The file is saved with Follower gone. Spinner is untouched and must stay.
@@ -1457,11 +1467,11 @@ TEST_F(PhScriptClassTest, AClassDroppedByAnEditIsLetGoOfByItsObjects) {
   EXPECT_EQ(PhTypeRegistry::findType("Follower"), nullptr);
   EXPECT_NE(PhTypeRegistry::findType("Spinner"), nullptr);
 
-  EXPECT_EQ(component.ensureScriptHost().scriptType(), nullptr)
+  EXPECT_EQ(PhScriptHost::ensure(component).type(), nullptr)
       << "the freed type was kept";
   EXPECT_EQ(component.typeName(), "Component3d");
-  EXPECT_TRUE(component.ensureScriptHost().scriptMissing());
-  EXPECT_FALSE(component.ensureScriptHost().scriptDiagnostic().empty());
+  EXPECT_TRUE(PhScriptHost::ensure(component).scriptMissing());
+  EXPECT_FALSE(PhScriptHost::ensure(component).scriptDiagnostic().empty());
 
   resources->destroy("two-class-spinner");
 }
@@ -1492,10 +1502,10 @@ TEST_F(PhScriptClassTest, AScriptThatDoesNotCompileStillAttaches) {
 
   auto *component = dynamic_cast<PhComponent3d *>(outcome.component.get());
   ASSERT_NE(component, nullptr);
-  EXPECT_EQ(component->ensureScriptHost().scriptAsset().shared(), script);
-  EXPECT_TRUE(component->ensureScriptHost().scriptMissing());
+  EXPECT_EQ(PhScriptHost::ensure(*component).scriptAsset().shared(), script);
+  EXPECT_TRUE(PhScriptHost::ensure(*component).scriptMissing());
   EXPECT_FALSE(component->reloadScript());
-  EXPECT_FALSE(component->ensureScriptHost().scriptDiagnostic().empty())
+  EXPECT_FALSE(PhScriptHost::ensure(*component).scriptDiagnostic().empty())
       << "nothing tells the author why";
 
   resources->destroy("broken-spinner");
@@ -1516,9 +1526,10 @@ TEST_F(PhScriptClassTest, AMissingScriptResolvesAgainOnceItCompiles) {
   script->setText("error\n");
 
   PhComponent3d component;
-  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(component).setScriptAsset(
+      PhRef<PhScriptResource>(script));
   EXPECT_FALSE(component.reloadScript());
-  ASSERT_TRUE(component.ensureScriptHost().scriptMissing());
+  ASSERT_TRUE(PhScriptHost::ensure(component).scriptMissing());
 
   // Fixed on disk, and reloaded the way a save reloads it. A module that never
   // compiled has to be tracked all the same, or this queue entry would be
@@ -1527,9 +1538,9 @@ TEST_F(PhScriptClassTest, AMissingScriptResolvesAgainOnceItCompiles) {
   server->queueReload("asset:" + script->id());
   EXPECT_EQ(server->processReloads(), 1u);
 
-  EXPECT_FALSE(component.ensureScriptHost().scriptMissing());
+  EXPECT_FALSE(PhScriptHost::ensure(component).scriptMissing());
   EXPECT_EQ(component.typeName(), "Spinner");
-  EXPECT_TRUE(component.ensureScriptHost().scriptDiagnostic().empty());
+  EXPECT_TRUE(PhScriptHost::ensure(component).scriptDiagnostic().empty());
 
   resources->destroy("fixable-spinner");
   std::filesystem::remove(path);

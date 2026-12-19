@@ -3251,7 +3251,7 @@ void PhPropertyModel::reassignObjectScript(const QString &objectId) {
         PhObject *object = PhObjectRegistry::find(id).get();
         if (!object)
           return;
-        PhScriptHost &host = object->ensureScriptHost();
+        PhScriptHost &host = PhScriptHost::ensure(*object);
         host.setScriptAsset(PhRef<PhScriptResource>(script));
         host.setScriptClass(className);
         object->reloadScript();
@@ -3276,8 +3276,9 @@ void PhPropertyModel::removeObjectScript(const QString &objectId) {
           return;
         // The source, not just the instance: the object goes back to being an
         // ordinary component of its own type, and its class is nobody's now.
-        object->ensureScriptHost().setScriptSource({});
-        object->ensureScriptHost().detachScript();
+        PhScriptHost &host = PhScriptHost::ensure(*object);
+        host.setScriptSource({});
+        host.unload();
       },
       [guard] {
         if (guard)
@@ -4977,11 +4978,8 @@ PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
 // What is wrong with this object's script, if anything, for the non-threaded
 // path. Mirrors what describeSceneObject puts on a directory entry, so the
 // panel reads one field whichever way it got its snapshot.
-//
-// Through scriptHost(), not a cast: a host is something an object *has*, not
-// something it is, so a cast to it never matches.
 QString phObjectError(const PhObject *object) {
-  const PhScriptHost *host = object ? object->scriptHost() : nullptr;
+  const PhScriptHost *host = object ? PhScriptHost::find(*object) : nullptr;
   if (!host)
     return {};
   const QString diagnostic = QString::fromStdString(host->scriptDiagnostic());
@@ -5007,7 +5005,7 @@ void phFillScriptSlot(QVariantMap &m,
 }
 
 void phFillScriptSlot(QVariantMap &m, const PhObject *object) {
-  const PhScriptHost *host = object ? object->scriptHost() : nullptr;
+  const PhScriptHost *host = object ? PhScriptHost::find(*object) : nullptr;
   if (!host || host->scriptSource().empty()) {
     m["scriptClass"] = QString();
     return;

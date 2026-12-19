@@ -1122,7 +1122,7 @@ void PhGraphModel::assignNodeScript(const std::string &id,
       return;
     // The values authored against the old class stay: they are the object's
     // data, not the class's, so a class with the same members finds them.
-    PhScriptHost &host = object->ensureScriptHost();
+    PhScriptHost &host = PhScriptHost::ensure(*object);
     host.setScriptAsset(PhRef<PhScriptResource>(script));
     host.setScriptClass(className);
     object->reloadScript();
@@ -1180,8 +1180,9 @@ void PhGraphModel::removeNodeScript(const QString &nodeId) {
       return;
     // The source, not just the instance: the node goes back to being an
     // ordinary one of its own kind, and its pins go with the class.
-    object->ensureScriptHost().setScriptSource({});
-    object->ensureScriptHost().detachScript();
+    PhScriptHost &host = PhScriptHost::ensure(*object);
+    host.setScriptSource({});
+    host.unload();
   });
 }
 
@@ -1424,7 +1425,7 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     // stopped compiling. It keeps its place and its wires so that undoing the
     // delete brings it back whole, which only works if the canvas says the node
     // is broken rather than drawing it as an ordinary empty one.
-    const PhScriptHost *host = n->scriptHost();
+    const PhScriptHost *host = PhScriptHost::find(*n);
     m["scriptMissing"] = host && host->scriptMissing();
     // What the node runs, and the asset its menu opens.
     m["scriptClass"] =

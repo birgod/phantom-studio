@@ -361,7 +361,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     // An ordinary component with a script in its slot. There is no scripted
     // component class to make: any object can hold one.
     const auto attach = [&](PhObject &object) {
-      PhScriptHost &host = object.ensureScriptHost();
+      PhScriptHost &host = PhScriptHost::ensure(object);
       host.setScriptAsset(PhRef<PhScriptResource>(script));
       host.setScriptClass(*className);
       object.setName(name);

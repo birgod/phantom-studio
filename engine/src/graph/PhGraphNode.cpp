@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
+#include "core/PhObjectScript.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
@@ -14,7 +15,6 @@
 #include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "scripting/PhScriptClass.hpp"
-#include "scripting/PhScriptHook.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptInstance.hpp"
 #include "scripting/PhScriptType.hpp"
@@ -398,7 +398,7 @@ std::string PhGraphNode::textOr(const std::string &input, std::string_view text,
 // and writes anything else, and the graph is what moves the values.
 void PhGraphNode::syncScriptInputs() {
   const PhScriptClass *cls = scriptClassOf(*this);
-  PhScriptHost *host = scriptHost();
+  PhScriptHost *host = PhScriptHost::find(*this);
   PhScriptInstance *instance = host ? host->scriptInstance() : nullptr;
   if (!cls || !instance)
     return;
@@ -419,7 +419,7 @@ void PhGraphNode::syncScriptInputs() {
 
 void PhGraphNode::syncScriptOutputs() {
   const PhScriptClass *cls = scriptClassOf(*this);
-  PhScriptHost *host = scriptHost();
+  PhScriptHost *host = PhScriptHost::find(*this);
   PhScriptInstance *instance = host ? host->scriptInstance() : nullptr;
   if (!cls || !instance)
     return;
@@ -449,7 +449,7 @@ void PhGraphNode::onScriptClassChanged() {
   //
   // Told apart from a script that was *removed*: that host has no source left
   // to run, so nothing is missing and the pins were the class's to take.
-  if (const PhScriptHost *host = scriptHost();
+  if (const PhScriptHost *host = PhScriptHost::find(*this);
       host && host->scriptMissing() && !_impl->scriptPortIds.empty())
     return;
 

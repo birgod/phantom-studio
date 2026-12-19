@@ -2,15 +2,16 @@
 
 #include "PhEngine.hpp"
 #include "core/PhObject.hpp"
-#include "reflection/PhPropertyInfo.hpp"
-#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhReflection.hpp"
 #include "scripting/PhScriptInstance.hpp"
 #include "scripting/PhScriptType.hpp"
 #include "scripting/PhScriptingServer.hpp"
 
 #include <map>
 #include <mutex>
+#include <string_view>
 #include <unordered_set>
+#include <vector>
 
 namespace {
 
@@ -20,9 +21,18 @@ namespace {
 std::mutex g_hostsMutex;
 std::unordered_set<PhScriptHost *> g_hosts;
 
+// The hooks being run, per thread: a script's super() re-enters on the stack of
+// the virtual that called it. As deep as super() calls go, one or two.
+struct RunningHook {
+  const PhScriptHost *host;
+  std::string_view hook;
+};
+thread_local std::vector<RunningHook> t_runningHooks;
+
 } // namespace
 
 struct PhScriptHost::Impl {
+  PhObject *owner = nullptr;
   PhScriptSource source;
   std::unique_ptr<PhScriptInstance> instance;
   PhTypeInfo *type = nullptr;
@@ -32,8 +42,8 @@ struct PhScriptHost::Impl {
   std::map<std::string, PhVariant, std::less<>> values;
 };
 
-PhScriptHost::PhScriptHost(PhObject &owner)
-    : _owner(&owner), _impl(std::make_unique<Impl>()) {
+PhScriptHost::PhScriptHost(PhObject &owner) : _impl(std::make_unique<Impl>()) {
+  _impl->owner = &owner;
   std::lock_guard lock(g_hostsMutex);
   g_hosts.insert(this);
 }
@@ -42,6 +52,21 @@ PhScriptHost::~PhScriptHost() {
   std::lock_guard lock(g_hostsMutex);
   g_hosts.erase(this);
 }
+
+PhScriptHost *PhScriptHost::find(const PhObject &object) {
+  return dynamic_cast<PhScriptHost *>(object.script());
+}
+
+PhScriptHost &PhScriptHost::ensure(PhObject &object) {
+  if (PhScriptHost *host = find(object))
+    return *host;
+  auto made = std::make_unique<PhScriptHost>(object);
+  PhScriptHost &host = *made;
+  object.setScript(std::move(made));
+  return host;
+}
+
+PhObject &PhScriptHost::owner() const { return *_impl->owner; }
 
 std::vector<PhScriptHost *> PhScriptHost::liveHosts() {
   std::lock_guard lock(g_hostsMutex);
@@ -76,7 +101,7 @@ PhScriptInstance *PhScriptHost::scriptInstance() const {
   return _impl->instance.get();
 }
 
-PhTypeInfo *PhScriptHost::scriptType() const { return _impl->type; }
+PhTypeInfo *PhScriptHost::type() const { return _impl->type; }
 
 const std::string &PhScriptHost::scriptClassName() const {
   return _impl->className;
@@ -133,9 +158,6 @@ size_t PhScriptHost::forgetAsset(const std::string &assetId,
 }
 
 bool PhScriptHost::resolveScriptClass() {
-  PhObject *owner = scriptOwner();
-  if (!owner)
-    return false;
   if (_impl->source.empty()) {
     // "Nothing was ever set here" and "what was set is gone" look the same from
     // inside, and only the second is a problem worth naming.
@@ -161,16 +183,13 @@ bool PhScriptHost::resolveScriptClass() {
 
   _impl->className = result.className;
   _impl->type = result.type;
-  owner->onScriptClassChanged();
+  _impl->owner->onScriptClassChanged();
   return true;
 }
 
 bool PhScriptHost::attachScript() {
-  releaseScriptInstance();
+  stop();
 
-  PhObject *owner = scriptOwner();
-  if (!owner)
-    return false;
   if (_impl->source.empty()) {
     _impl->diagnostic = "No script source";
     return false;
@@ -182,7 +201,7 @@ bool PhScriptHost::attachScript() {
     return false;
   }
 
-  PhScriptAttachResult result = server->attach(_impl->source, owner);
+  PhScriptAttachResult result = server->attach(_impl->source, _impl->owner);
   _impl->diagnostic = result.diagnostic;
   if (!result.instance)
     return false;
@@ -190,7 +209,7 @@ bool PhScriptHost::attachScript() {
   _impl->instance = std::move(result.instance);
   _impl->className = result.className;
   _impl->type = result.type;
-  owner->onScriptClassChanged();
+  _impl->owner->onScriptClassChanged();
 
   // The object starts from what the user authored, not from whatever the class
   // body happens to declare: the scene's values are the ones that were saved.
@@ -208,16 +227,30 @@ bool PhScriptHost::attachScript() {
   return true;
 }
 
-void PhScriptHost::releaseScriptInstance() { _impl->instance.reset(); }
+void PhScriptHost::load() {
+  if (!_impl->source.empty())
+    resolveScriptClass();
+}
 
-void PhScriptHost::detachScript() {
+void PhScriptHost::start() {
+  if (!_impl->source.empty())
+    attachScript();
+}
+
+void PhScriptHost::stop() { _impl->instance.reset(); }
+
+void PhScriptHost::unload() {
   const bool wasBound = _impl->type != nullptr;
   _impl->instance.reset();
   _impl->type = nullptr;
   _impl->className.clear();
   _impl->diagnostic.clear();
-  if (PhObject *owner = wasBound ? scriptOwner() : nullptr)
-    owner->onScriptClassChanged();
+  if (wasBound)
+    _impl->owner->onScriptClassChanged();
+}
+
+bool PhScriptHost::reload() {
+  return _impl->instance ? attachScript() : resolveScriptClass();
 }
 
 const PhVariant *PhScriptHost::scriptValue(std::string_view name) const {
@@ -250,22 +283,42 @@ bool PhScriptHost::reattachScript() {
   return true;
 }
 
-PhVariant PhScriptHost::callScript(std::string_view method,
-                                   std::span<const PhVariant> args) {
-  if (!_impl->instance || !_impl->instance->hasMember(method))
-    return {};
-  return _impl->instance->call(method, args);
+std::optional<PhVariant>
+PhScriptHost::callHook(std::string_view hook, std::span<const PhVariant> args) {
+  if (!_impl->instance || !_impl->instance->hasMember(hook))
+    return std::nullopt;
+  for (const RunningHook &running : t_runningHooks)
+    if (running.host == this && running.hook == hook)
+      return std::nullopt;
+
+  struct Running {
+    Running(const PhScriptHost *host, std::string_view hook) {
+      t_runningHooks.push_back({host, hook});
+    }
+    ~Running() { t_runningHooks.pop_back(); }
+  } running(this, hook);
+  return _impl->instance->call(hook, args);
 }
 
-PhScriptHost *phScriptHostOf(void *object) {
-  // The reflection layer moves objects as void*, and this is the PhObject
-  // subobject.
-  auto *owner = static_cast<PhObject *>(object);
-  if (!owner)
-    return nullptr;
-  // The object's own host, which any object may have.
-  if (PhScriptHost *host = owner->scriptHost())
-    return host;
-  // The classes that still inherit a host instead of holding one.
-  return dynamic_cast<PhScriptHost *>(owner);
+void phDeclareScriptMembers(PhType<PhObject> &type) {
+  // Not a row in the panel: it shows a Script section when there is one, which
+  // is a different shape from a value object's rows.
+  type.property(
+          "script",
+          [](const PhObject &object) {
+            const PhScriptHost *host = PhScriptHost::find(object);
+            return host ? host->scriptSource() : PhScriptSource{};
+          },
+          [](PhObject &object, const PhScriptSource &source) {
+            PhScriptHost::ensure(object).setScriptSource(source);
+          })
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::OmitWhen, "empty")
+      .readonly_property(
+          "scriptDiagnostic",
+          [](const PhObject &object) {
+            const PhScriptHost *host = PhScriptHost::find(object);
+            return host ? host->scriptDiagnostic() : std::string();
+          })
+      .meta(PhMeta::EditorVisible, false);
 }

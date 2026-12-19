@@ -1,34 +1,37 @@
 #pragma once
 
+#include "core/PhObjectScript.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scripting/PhScriptSource.hpp"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-class PhObject;
 class PhScriptInstance;
-class PhTypeInfo;
 
 // The script side of an object: it owns the script instance, the class binding
 // and the authored values, and forwards lifecycle hooks to the script.
 //
-// Held by the PhObject it belongs to, not inherited from -- which is what lets
-// any object be scripted rather than only the few that were given a host class
-// of their own. Created on demand: an object that never gets a script never
-// pays for one.
-class PH_API PhScriptHost {
+// Held by the PhObject it belongs to, which is what lets any object be
+// scripted, and made on demand: one that never gets a script never pays for it.
+class PH_API PhScriptHost : public PhObjectScript {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
   explicit PhScriptHost(PhObject &owner);
-  virtual ~PhScriptHost();
+  ~PhScriptHost() override;
+
+  // The object's host: null when it never had a script, or made for one that
+  // is about to.
+  static PhScriptHost *find(const PhObject &object);
+  static PhScriptHost &ensure(PhObject &object);
 
   PhScriptHost(const PhScriptHost &) = delete;
   PhScriptHost &operator=(const PhScriptHost &) = delete;
@@ -45,7 +48,7 @@ public:
 
   // Null until a class is attached.
   PhScriptInstance *scriptInstance() const;
-  PhTypeInfo *scriptType() const;
+  PhTypeInfo *type() const override;
   const std::string &scriptClassName() const;
   const std::string &scriptDiagnostic() const;
 
@@ -74,12 +77,17 @@ public:
   // This is where the script first runs, so callers hold it until they mean it.
   bool attachScript();
 
+  // Binds the class, or runs it, when there is a source to take one from.
+  void load() override;
+  void start() override;
   // Drop the instance, keeping the class binding and the authored values. What
   // stopping a scene does: the object goes back to being editable.
-  void releaseScriptInstance();
-
+  void stop() override;
   // Drop everything, class binding included.
-  void detachScript();
+  void unload() override;
+  bool reload() override;
+  std::optional<PhVariant> callHook(std::string_view hook,
+                                    std::span<const PhVariant> args) override;
 
   // --- Authored values ----------------------------------------------------
   //
@@ -94,9 +102,9 @@ public:
   // the hot-reload path; it keeps the host and its place in the scene.
   bool reattachScript();
 
-  // The object this host is part of. Public so a caller can place it -- which
-  // scene owns it, and therefore which thread may rebuild it.
-  PhObject *scriptOwnerObject() { return scriptOwner(); }
+  // The object this host is part of, for a caller to place it: which scene owns
+  // it, and therefore which thread may rebuild it.
+  PhObject &owner() const;
 
   // Every live host, so a reload can find the objects it has to rebuild.
   // Registration happens in the constructor: a host is discoverable from the
@@ -123,22 +131,4 @@ public:
   // class from it the next time anything asked.
   static size_t forgetAsset(const std::string &assetId,
                             const std::string &diagnostic);
-
-protected:
-  // Forward a lifecycle hook. Absent methods are not an error.
-  PhVariant callScript(std::string_view method,
-                       std::span<const PhVariant> args = {});
-
-private:
-  // The object this host belongs to, given at construction rather than
-  // recovered by a cast: a host is something an object *has*, and any PhObject
-  // may have one, so there is no base class to cast back to.
-  PhObject *_owner = nullptr;
-
-protected:
-  PhObject *scriptOwner() { return _owner; }
 };
-
-// Recover the host from an object pointer handed around by the reflection
-// layer. Null for anything that is not scripted.
-PH_API PhScriptHost *phScriptHostOf(void *object);

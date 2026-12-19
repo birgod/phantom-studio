@@ -2822,8 +2822,8 @@ void PhMainWindow::pollScriptReloads() {
       scripting.rebuildHosts(changed, [&scene](PhScriptHost *host) {
         // Only the objects this scene owns: everyone else's belong to another
         // runtime thread.
-        PhObject *owner = host ? host->scriptOwnerObject() : nullptr;
-        return owner && scene.findObjectByIdString(owner->id()) == owner;
+        PhObject &owner = host->owner();
+        return scene.findObjectByIdString(owner.id()) == &owner;
       });
     });
   }

@@ -168,7 +168,7 @@ TEST(PhSourceLayoutTest, DeclaredHooksAreTheHooksSomethingCalls) {
   // nothing, and phCallScriptHookFor<T>, which is what a hook the script
   // *answers* goes through.
   static const std::regex re(
-      R"RX((?:callScript|phCallScriptHook(?:For<[^>]*>)?)\(\s*(?:this,\s*)?"([^"]+)")RX");
+      R"RX(phCallScriptHook(?:For<[^>]*>)?\(\s*(?:this,\s*)?"([^"]+)")RX");
   std::set<std::string> called;
   for (const auto &entry : fs::recursive_directory_iterator(engineSrc)) {
     if (!entry.is_regular_file() || entry.path().extension() != ".cpp")
@@ -623,6 +623,18 @@ TEST(PhSourceLayoutTest, TheEditorReachesTheEngineThroughWhatItWasGiven) {
   EXPECT_TRUE(found.empty())
       << "editor sources calling PhEngine::instance() instead of "
          "PhEditor::engine():\n  "
+      << joined(found);
+}
+
+// An object knows that it may run a script, not what one is: core holds the
+// interface (PhObjectScript) and scripting implements it. Scripting reaches
+// into assets, plugins and the engine, and core including it would put every
+// object downstream of all of them.
+TEST(PhSourceLayoutTest, CoreKnowsNoScripting) {
+  const auto found = crossings("core", "scripting");
+  EXPECT_TRUE(found.empty())
+      << "core/ includes scripting headers (what an object needs of its script "
+         "belongs in core/PhObjectScript.hpp):\n  "
       << joined(found);
 }
 

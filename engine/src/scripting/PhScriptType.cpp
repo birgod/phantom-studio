@@ -162,9 +162,14 @@ PhVariant copyScriptDefault(const PhVariant &value) {
   return copy;
 }
 
-// Accessors route through the host's instance. `object` is the pointer the
-// reflection layer carries; hosts list their engine base first, so it is the
-// PhObject subobject and phScriptHostOf can recover the host from it.
+// The host of what reflection passes around as a bare pointer: an object of the
+// class's native base, which lists PhObject first.
+PhScriptHost *hostOf(void *object) {
+  return object ? PhScriptHost::find(*static_cast<PhObject *>(object))
+                : nullptr;
+}
+
+// Accessors route through the host's instance.
 void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   PhPropertyInfo info;
   info.setName(property.name);
@@ -223,7 +228,7 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   // reads as the reference having been lost.
   info.setGetter([name, authoredIsTruth, isReference, isList, isMap,
                   fallback = property.defaultValue](void *object) -> PhVariant {
-    auto *host = phScriptHostOf(object);
+    auto *host = hostOf(object);
     if (authoredIsTruth) {
       const PhVariant *authored = host ? host->scriptValue(name) : nullptr;
       if (authored)
@@ -258,7 +263,7 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   if (!property.readOnly) {
     info.setSetter([name, authoredIsTruth](void *object,
                                            const PhVariant &value) {
-      auto *host = phScriptHostOf(object);
+      auto *host = hostOf(object);
       if (!host)
         return;
       // Recorded first, always: this is what serialization writes and what the
@@ -284,7 +289,7 @@ void addScriptMethod(PhTypeInfo *type, const PhScriptMethod &method) {
   const std::string name = method.name;
   info.setInvoke(
       [name](void *object, PhVariant *args, size_t count) -> PhVariant {
-        auto *host = phScriptHostOf(object);
+        auto *host = hostOf(object);
         auto *instance = host ? host->scriptInstance() : nullptr;
         if (!instance)
           return {};
@@ -325,7 +330,7 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
     auto *object = static_cast<PhObject *>(created.objectRef().get());
     if (!object)
       return created;
-    PhScriptHost *scriptHost = &object->ensureScriptHost();
+    PhScriptHost &host = PhScriptHost::ensure(*object);
 
     PhScriptSource source;
     source.className = className;
@@ -347,10 +352,10 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
       }
       source.asset.set(script);
     }
-    scriptHost->setScriptSource(std::move(source));
+    host.setScriptSource(std::move(source));
     // The class, not an instance: creating a component must not run
     // anything.
-    scriptHost->resolveScriptClass();
+    host.resolveScriptClass();
     return created;
   });
   type->addConstructor(std::move(ctor));
@@ -372,7 +377,7 @@ void addScriptAssetProperty(PhTypeInfo *type) {
   info.addMetadata(PhMeta::RefType, PhVariant(std::string("ScriptResource")));
 
   info.setGetter([](void *object) -> PhVariant {
-    auto *host = phScriptHostOf(object);
+    auto *host = hostOf(object);
     return host ? PhVariant(host->scriptAsset().shared()) : PhVariant();
   });
 

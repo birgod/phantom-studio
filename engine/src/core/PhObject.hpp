@@ -13,7 +13,7 @@
 #include <vector>
 
 class PhObject;
-class PhScriptHost;
+class PhObjectScript;
 class PhTypeInfo;
 
 struct PH_API PhPropertyChangeEvent {
@@ -47,22 +47,20 @@ public:
 
   // --- Script ---------------------------------------------------------------
   //
-  // Any object can run a script. The host is created the first time one is
-  // asked for and holds everything about it -- the source, the class binding,
-  // the instance, the authored values -- so an object that is never scripted
-  // carries one pointer and nothing else.
+  // Any object can run a script. Null for one that never had any, which is
+  // nearly all of them: what a script is, and putting one here, is the
+  // scripting layer's (PhScriptHost).
   //
   // This is what makes `typeInfo()` below able to answer with a type that
   // has no C++ class: the script's.
-  PhScriptHost *scriptHost() const;
-  PhScriptHost &ensureScriptHost();
-  bool hasScript() const;
+  PhObjectScript *script() const;
+  void setScript(std::unique_ptr<PhObjectScript> script);
 
   // Rebind the script after its source changed.
   //
   // Only the class binding, unless something is already running: pointing an
   // object at a different script must not start executing it. False when there
-  // is no script, or when the class is unknown -- scriptDiagnostic says why.
+  // is no script, or when the class is unknown.
   bool reloadScript();
 
   // The script class this object is bound to changed: bound, reloaded with a
@@ -71,7 +69,7 @@ public:
   // reload that renames one has to reach the node.
   //
   // Not a script hook: this is the engine telling itself, and no script sees
-  // it. Called by PhScriptHost, which is the one place a binding changes.
+  // it. Called by the script, which is the one place a binding changes.
   virtual void onScriptClassChanged();
 
   // The reflected type of this instance. Every reflection-driven path --

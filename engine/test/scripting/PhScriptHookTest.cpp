@@ -123,7 +123,7 @@ TEST_F(PhScriptHookTest, AnObjectRunsAScriptWithNoHostClass) {
   auto node = std::make_unique<PhComponent3d>();
   // What "attaching a script" is now: the object holds a host, and nothing
   // about PhComponent3d had to be written for this.
-  PhScriptHost &host = node->ensureScriptHost();
+  PhScriptHost &host = PhScriptHost::ensure(*node);
   host.setScriptAsset(phTestScriptRef(
       "class Spinner : Component3d\nmethod onUpdate\n", "fake"));
   host.setScriptClass("Spinner");
@@ -152,7 +152,7 @@ TEST_F(PhScriptHookTest, AScriptOnANodeReceivesTheLifecycle) {
   declare("NodeSpinner", "Node3d", "method onUpdate\nmethod onUpdateContent\n");
 
   auto node = std::make_unique<PhNode3d>();
-  PhScriptHost &host = node->ensureScriptHost();
+  PhScriptHost &host = PhScriptHost::ensure(*node);
   host.setScriptAsset(phTestScriptRef(
       "class NodeSpinner : Node3d\nmethod onUpdate\nmethod onUpdateContent\n",
       "fake"));
@@ -177,8 +177,7 @@ TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {
   // The branch every engine virtual now carries has to cost nothing and change
   // nothing for the objects that are not scripted, which is nearly all of them.
   auto node = std::make_unique<PhComponent3d>();
-  EXPECT_EQ(node->scriptHost(), nullptr);
-  EXPECT_FALSE(node->hasScript());
+  EXPECT_EQ(PhScriptHost::find(*node), nullptr);
   EXPECT_EQ(node->typeName(), "Component3d");
 
   node->loadNode();
@@ -189,7 +188,7 @@ TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {
 
 TEST_F(PhScriptHookTest, AHookTheScriptDoesNotImplementFallsThrough) {
   auto node = std::make_unique<PhComponent3d>();
-  PhScriptHost &host = node->ensureScriptHost();
+  PhScriptHost &host = PhScriptHost::ensure(*node);
   // Declares onUpdate and nothing else.
   host.setScriptAsset(
       phTestScriptRef("class Quiet : Component3d\nmethod onUpdate\n", "fake"));
@@ -220,7 +219,7 @@ TEST_F(PhScriptHookTest, AnUnscriptedObjectWritesNoScript) {
       << bare.dump(PhArchive::Format::TOML);
 
   PhComponent3d scripted;
-  PhScriptHost &host = scripted.ensureScriptHost();
+  PhScriptHost &host = PhScriptHost::ensure(scripted);
   host.setScriptAsset(
       phTestScriptRef("class Kept : Component3d\nmethod onUpdate\n", "fake"));
   host.setScriptClass("Kept");
@@ -233,8 +232,8 @@ TEST_F(PhScriptHookTest, AnUnscriptedObjectWritesNoScript) {
   // And it comes back as one value, not five loose fields.
   PhComponent3d restored;
   ASSERT_TRUE(PhReflectionArchive::load(&restored, type, written));
-  ASSERT_NE(restored.scriptHost(), nullptr);
-  EXPECT_EQ(restored.scriptHost()->scriptClass(), "Kept");
+  ASSERT_NE(PhScriptHost::find(restored), nullptr);
+  EXPECT_EQ(PhScriptHost::find(restored)->scriptClass(), "Kept");
 }
 
 } // namespace

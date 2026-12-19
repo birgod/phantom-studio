@@ -1,8 +1,8 @@
 #include "scene/2d/PhComponent2d.hpp"
 
+#include "core/PhObjectScript.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/2d/PhNode2d.hpp"
-#include "scripting/PhScriptHook.hpp"
 
 #include <memory>
 

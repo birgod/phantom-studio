@@ -3434,7 +3434,7 @@ result = [1, "two", 3.5, None, {"nested": ("x", 2)}]
 TEST_F(PhantomPythonTest, ScriptClassBecomesTheComponentType) {
   PhLayerComponent component;
   component.setName("Before Python");
-  component.ensureScriptHost().setScriptAsset(phTestScriptRef(R"PY(
+  PhScriptHost::ensure(component).setScriptAsset(phTestScriptRef(R"PY(
 from PhantomEngine.SceneComposite import PhLayerComponent
 
 class Probe(PhLayerComponent):
@@ -3446,14 +3446,14 @@ class Probe(PhLayerComponent):
         self.name = "Updated By Python"
         return self.name
 )PY",
-                                                              "python"));
+                                                                 "python"));
 
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
   // Calling into a script means the script has to be running, which is what
   // starting the object does; loading one no longer executes anything.
-  ASSERT_TRUE(component.ensureScriptHost().attachScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(PhScriptHost::ensure(component).attachScript())
+      << PhScriptHost::ensure(component).scriptDiagnostic();
 
   // The user's class *is* the component type, all the way through the generic
   // object API.
@@ -3479,7 +3479,7 @@ class Probe(PhLayerComponent):
 // own member, not the integer the engine stores.
 TEST_F(PhantomPythonTest, ScriptEnumsBecomeChoices) {
   PhLayerComponent component;
-  component.ensureScriptHost().setScriptAsset(phTestScriptRef(R"PY(
+  PhScriptHost::ensure(component).setScriptAsset(phTestScriptRef(R"PY(
 from enum import Enum
 from PhantomEngine.SceneComposite import PhLayerComponent
 
@@ -3497,10 +3497,10 @@ class Calendar(PhLayerComponent):
     def named(self):
         return self.season.name
 )PY",
-                                                              "python"));
+                                                                 "python"));
 
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
 
   PhEnumInfo *declared = PhTypeRegistry::findEnumInfo("Season");
   ASSERT_NE(declared, nullptr)
@@ -3516,8 +3516,8 @@ class Calendar(PhLayerComponent):
   EXPECT_EQ(property->getMetadata("enum").toString(), "Season");
   EXPECT_EQ(component.getProperty("season").toInt64(), 3);
 
-  ASSERT_TRUE(component.ensureScriptHost().attachScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(PhScriptHost::ensure(component).attachScript())
+      << PhScriptHost::ensure(component).scriptDiagnostic();
   // The engine stores a number; the script is handed its own member back.
   EXPECT_EQ(component.invoke("named").toString(), "AUTUMN");
   EXPECT_TRUE(component.setProperty("season", int64_t(1)));
@@ -3530,7 +3530,8 @@ TEST_F(PhantomPythonTest, ScriptClassCanReachItsOwningNode) {
   node.setName("Node Before Python");
 
   auto component = std::make_shared<PhLayerComponent>();
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(R"PY(
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(R"PY(
 from PhantomEngine.SceneComposite import PhLayerComponent
 
 class NodeToucher(PhLayerComponent):
@@ -3541,16 +3542,16 @@ class NodeToucher(PhLayerComponent):
         node.name = "Node Updated By Python"
         return node.name
 )PY",
-                                                               "python"));
+                                      "python"));
 
   node.addComponent(component);
   ASSERT_EQ(component->layer(), &node);
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
   // Calling into a script means the script has to be running, which is what
   // starting the object does; loading one no longer executes anything.
-  ASSERT_TRUE(component->ensureScriptHost().attachScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(PhScriptHost::ensure(*component).attachScript())
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   EXPECT_EQ(component->invoke("touch").toString(), "Node Updated By Python");
   EXPECT_EQ(node.name(), "Node Updated By Python");
@@ -3558,7 +3559,7 @@ class NodeToucher(PhLayerComponent):
 
 TEST_F(PhantomPythonTest, ScriptClassLifecycleHooksRun) {
   PhLayerComponent component;
-  component.ensureScriptHost().setScriptAsset(phTestScriptRef(R"PY(
+  PhScriptHost::ensure(component).setScriptAsset(phTestScriptRef(R"PY(
 from PhantomEngine.SceneComposite import PhLayerComponent
 
 class Ticker(PhLayerComponent):
@@ -3571,10 +3572,10 @@ class Ticker(PhLayerComponent):
     def on_update(self, delta):
         self.elapsed = self.elapsed + delta
 )PY",
-                                                              "python"));
+                                                                 "python"));
 
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
 
   component.startNode();
   component.updateNode(0.25);
@@ -3588,30 +3589,30 @@ class Ticker(PhLayerComponent):
 
 TEST_F(PhantomPythonTest, ScriptClassSurvivesAReloadWithItsState) {
   PhLayerComponent component;
-  component.ensureScriptHost().setScriptAsset(phTestScriptRef(R"PY(
+  PhScriptHost::ensure(component).setScriptAsset(phTestScriptRef(R"PY(
 from PhantomEngine.SceneComposite import PhLayerComponent
 
 class Keeper(PhLayerComponent):
     value = 1.0
 )PY",
-                                                              "python"));
+                                                                 "python"));
 
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
   ASSERT_TRUE(component.setProperty("value", 42.0));
 
-  ASSERT_TRUE(component.ensureScriptHost().reattachScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(PhScriptHost::ensure(component).reattachScript())
+      << PhScriptHost::ensure(component).scriptDiagnostic();
   EXPECT_DOUBLE_EQ(component.getProperty("value").toDouble(), 42.0);
 }
 
 TEST_F(PhantomPythonTest, ABrokenScriptLeavesTheComponentUsable) {
   PhLayerComponent component;
-  component.ensureScriptHost().setScriptAsset(
+  PhScriptHost::ensure(component).setScriptAsset(
       phTestScriptRef("this is not python\n", "python"));
 
   EXPECT_FALSE(component.reloadScript());
-  EXPECT_FALSE(component.ensureScriptHost().scriptDiagnostic().empty());
+  EXPECT_FALSE(PhScriptHost::ensure(component).scriptDiagnostic().empty());
   // Still a component, still in the scene, just unscripted.
   EXPECT_EQ(component.typeName(), "LayerComponent");
   component.startNode();
@@ -3627,7 +3628,8 @@ TEST_F(PhantomPythonTest, ScriptClassCanTraverseTheNodeHierarchy) {
 
   auto component = std::make_shared<PhLayerComponent>();
   component->setName("Hierarchy Script");
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(R"PY(
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(R"PY(
 import PhantomEngine
 from PhantomEngine.SceneComposite import PhLayerComponent
 
@@ -3782,15 +3784,15 @@ class Walker(PhLayerComponent):
         assert parent.find_component_in_parent("Walker") is None
         return parent.name + "/" + children[0].name + "/" + components[0].name
 )PY",
-                                                               "python"));
+                                      "python"));
 
   child->addComponent(component);
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
   // Calling into a script means the script has to be running, which is what
   // starting the object does; loading one no longer executes anything.
-  ASSERT_TRUE(component->ensureScriptHost().attachScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(PhScriptHost::ensure(*component).attachScript())
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
   EXPECT_EQ(component->invoke("walk").toString(),
             "Root/Child/Hierarchy Script");
 }
@@ -3845,14 +3847,14 @@ class Importer(PhLayerComponent):
 )PY");
 
   PhLayerComponent component;
-  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(user));
+  PhScriptHost::ensure(component).setScriptAsset(PhRef<PhScriptResource>(user));
 
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
   // Calling into a script means the script has to be running, which is what
   // starting the object does; loading one no longer executes anything.
-  ASSERT_TRUE(component.ensureScriptHost().attachScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(PhScriptHost::ensure(component).attachScript())
+      << PhScriptHost::ensure(component).scriptDiagnostic();
   EXPECT_EQ(component.typeName(), "Importer");
 
   EXPECT_DOUBLE_EQ(component.invoke("add", {PhVariant(int64_t(10))}).toDouble(),
@@ -3892,9 +3894,10 @@ class Reloadable(PhLayerComponent):
   ASSERT_FALSE(script->text().empty());
 
   PhLayerComponent component;
-  component.ensureScriptHost().setScriptAsset(PhRef<PhScriptResource>(script));
+  PhScriptHost::ensure(component).setScriptAsset(
+      PhRef<PhScriptResource>(script));
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
   EXPECT_EQ(component.typeName(), "Reloadable");
   ASSERT_TRUE(component.setProperty("speed", 12.0));
 
@@ -3978,7 +3981,7 @@ _phantom_cleanup(
 // it, and a lookup that stopped early would answer None rather than fail.
 TEST_F(PhantomPythonTest, AScriptCanReadTheSourceItCameFrom) {
   PhLayerComponent component;
-  component.ensureScriptHost().setScriptAsset(phTestScriptRef(R"PY(
+  PhScriptHost::ensure(component).setScriptAsset(phTestScriptRef(R"PY(
 from PhantomEngine.SceneComposite import PhLayerComponent
 
 class Prober(PhLayerComponent):
@@ -3994,16 +3997,16 @@ class Prober(PhLayerComponent):
         assert source.class_name == "", source.class_name
         return "read"
 )PY",
-                                                              "python"));
+                                                                 "python"));
   ASSERT_TRUE(component.reloadScript())
-      << component.ensureScriptHost().scriptDiagnostic();
-  ASSERT_TRUE(component.ensureScriptHost().attachScript())
-      << component.ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(component).scriptDiagnostic();
+  ASSERT_TRUE(PhScriptHost::ensure(component).attachScript())
+      << PhScriptHost::ensure(component).scriptDiagnostic();
 
   EXPECT_EQ(component.invoke("probe").toString(), "read");
   // And the class it did resolve to is on the host, which is where the
   // difference between "what was authored" and "what is running" lives.
-  EXPECT_EQ(component.ensureScriptHost().scriptClassName(), "Prober");
+  EXPECT_EQ(PhScriptHost::ensure(component).scriptClassName(), "Prober");
 }
 
 TEST_F(PhantomPythonTest, TheScriptSourceIsReadableFromPython) {

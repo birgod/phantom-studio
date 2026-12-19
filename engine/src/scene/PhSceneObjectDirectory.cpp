@@ -315,9 +315,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   entry.editableProperties = editablePropertyNames(object);
   entry.propertyValues = mirroredPropertyValues(object);
   entry.propertyOptions = mirroredPropertyOptions(object);
-  // Through scriptHost(), not a cast: a host is something an object *has*, not
-  // something it is, so a cast to it never matches.
-  if (const PhScriptHost *host = object.scriptHost()) {
+  if (const PhScriptHost *host = PhScriptHost::find(object)) {
     entry.error = host->scriptDiagnostic();
     if (host->scriptMissing() && entry.error.empty())
       entry.error = "The script is missing";

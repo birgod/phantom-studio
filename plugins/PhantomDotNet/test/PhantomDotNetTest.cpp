@@ -783,8 +783,8 @@ public class Suffix : PhGraphNode
   EXPECT_EQ(node->findInput("Text")->dataType(), "string");
   EXPECT_EQ(node->portCount(), 2u);
 
-  ASSERT_TRUE(node->ensureScriptHost().attachScript())
-      << node->ensureScriptHost().scriptDiagnostic();
+  ASSERT_TRUE(PhScriptHost::ensure(*node).attachScript())
+      << PhScriptHost::ensure(*node).scriptDiagnostic();
   node->findInput("Text")->setValue(std::string("go"));
   node->process();
   EXPECT_EQ(node->findOutput("Out")->value().toString(), "go-done");
@@ -1581,9 +1581,10 @@ public class Finder : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   component->startNode();
   EXPECT_EQ(component->invoke("Found", {}).toString(), "ResourceServer");
@@ -1629,9 +1630,10 @@ public class Listener : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   component->startNode();
   EXPECT_EQ(component->invoke("Listen", {}).toString(), "typed 0 0,untyped 0");
@@ -1661,9 +1663,10 @@ public class Calendar : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   PhEnumInfo *declared = PhTypeRegistry::findEnumInfo("Season");
   ASSERT_NE(declared, nullptr)
@@ -1711,9 +1714,10 @@ public class Watcher : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   PhTypeInfo *type = component->typeInfo();
   ASSERT_NE(type, nullptr);
@@ -1759,9 +1763,10 @@ public class Keeper : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
   ASSERT_TRUE(component->setProperty("Target", target->id()));
 
   component->startNode();
@@ -1804,9 +1809,10 @@ public class Keeper : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   PhTypeInfo *type = component->typeInfo();
   ASSERT_NE(type, nullptr);
@@ -1942,9 +1948,10 @@ public class Listed : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   PhTypeInfo *type = component->typeInfo();
   ASSERT_NE(type, nullptr);
@@ -2028,9 +2035,10 @@ public class Gathered : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   const PhPropertyInfo *property = component->typeInfo()->findProperty("_objs");
   ASSERT_NE(property, nullptr);
@@ -2085,9 +2093,10 @@ public class Mapped : PhComponent3d
   auto *component =
       dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
   ASSERT_NE(component, nullptr);
-  component->ensureScriptHost().setScriptAsset(phTestScriptRef(code, "csharp"));
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(code, "csharp"));
   ASSERT_TRUE(component->reloadScript())
-      << component->ensureScriptHost().scriptDiagnostic();
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
 
   PhTypeInfo *type = component->typeInfo();
   ASSERT_NE(type, nullptr);

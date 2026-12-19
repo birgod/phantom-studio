@@ -1,9 +1,9 @@
 #include "core/PhObject.hpp"
 
 #include "core/PhObjectRegistry.hpp"
+#include "core/PhObjectScript.hpp"
 #include "math/PhRandom.hpp"
 #include "reflection/PhReflection.hpp"
-#include "scripting/PhScriptHost.hpp"
 
 #include <atomic>
 #include <format>
@@ -28,7 +28,7 @@ struct PhObject::Impl {
   // outlives the object and reads null after it.
   std::shared_ptr<PhObjectCell> self;
   // Null until something scripts this object, which is nearly always.
-  std::unique_ptr<PhScriptHost> script;
+  std::unique_ptr<PhObjectScript> script;
 };
 
 PhObject::PhObject() : PhObject(PhRandom::randId()) {}
@@ -71,30 +71,20 @@ void PhObject::setId(std::string id) {
   notifyPropertyChanged("id");
 }
 
-// The C++ type is the answer for every ordinary object. Instances whose type is
-// defined outside C++ (a script class) override this to name that type instead.
-PhScriptHost *PhObject::scriptHost() const { return _impl->script.get(); }
+PhObjectScript *PhObject::script() const { return _impl->script.get(); }
 
-PhScriptHost &PhObject::ensureScriptHost() {
-  if (!_impl->script)
-    _impl->script = std::make_unique<PhScriptHost>(*this);
-  return *_impl->script;
-}
-
-bool PhObject::hasScript() const {
-  return _impl->script && _impl->script->scriptType() != nullptr;
+void PhObject::setScript(std::unique_ptr<PhObjectScript> script) {
+  _impl->script = std::move(script);
 }
 
 bool PhObject::reloadScript() {
-  PhScriptHost *host = _impl->script.get();
-  if (!host)
+  if (!_impl->script)
     return false;
-  const bool attached = host->scriptInstance() ? host->attachScript()
-                                               : host->resolveScriptClass();
+  const bool bound = _impl->script->reload();
   // The type may have changed, so anything showing this object has to look
   // again.
   notifyPropertyChanged();
-  return attached;
+  return bound;
 }
 
 void PhObject::onScriptClassChanged() {}
@@ -105,7 +95,7 @@ PhTypeInfo *PhObject::typeInfo() const {
   // panel, the AI tools, the bindings -- follows from here without knowing that
   // scripts exist.
   if (_impl->script)
-    if (PhTypeInfo *scripted = _impl->script->scriptType())
+    if (PhTypeInfo *scripted = _impl->script->type())
       return scripted;
   return PhTypeRegistry::findType(&typeid(*this));
 }
@@ -217,40 +207,17 @@ PH_REGISTRATION {
                            return e.revision;
                          });
 
-  PhType<PhObject>("Object")
-      .module("Core")
+  PhType<PhObject> type("Object");
+  type.module("Core")
       .constructor<>()
       .constructor<std::string>()
       .property("id", &PhObject::id, &PhObject::setId)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("typeName", &PhObject::typeName)
       .meta(PhMeta::EditorVisible, false)
-      .property("name", &PhObject::name, &PhObject::setName)
-      // Where this object's script comes from, if it has one. On PhObject
-      // because any object can run a script -- the alternative was a class per
-      // kind of scriptable thing, each republishing the same five fields.
-      //
-      // Not a row in the panel: it shows a Script section when there is one,
-      // which is a different shape from a value object's rows.
-      .property(
-          "script",
-          [](const PhObject &o) {
-            PhScriptHost *host = o.scriptHost();
-            return host ? host->scriptSource() : PhScriptSource{};
-          },
-          [](PhObject &o, const PhScriptSource &source) {
-            o.ensureScriptHost().setScriptSource(source);
-          })
-      .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::OmitWhen, "empty")
-      .readonly_property("scriptDiagnostic",
-                         [](const PhObject &o) {
-                           PhScriptHost *host = o.scriptHost();
-                           return host ? host->scriptDiagnostic()
-                                       : std::string();
-                         })
-      .meta(PhMeta::EditorVisible, false)
-      .method("reloadScript", &PhObject::reloadScript)
+      .property("name", &PhObject::name, &PhObject::setName);
+  phDeclareScriptMembers(type);
+  type.method("reloadScript", &PhObject::reloadScript)
       .method("isA", &PhObject::isA)
       .params({"typeName"})
       .method("getProperty", &PhObject::getProperty)

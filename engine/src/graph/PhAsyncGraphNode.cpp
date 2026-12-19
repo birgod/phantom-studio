@@ -1,11 +1,11 @@
 #include "graph/PhAsyncGraphNode.hpp"
 
+#include "core/PhObjectScript.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
-#include "scripting/PhScriptHook.hpp"
 
 #include <chrono>
 

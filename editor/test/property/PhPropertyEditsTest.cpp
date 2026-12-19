@@ -190,10 +190,11 @@ protected:
   // language is the shortest way to a reflected type with a container on it.
   void declare(const char *members) {
     component = std::make_unique<PhComponent3d>();
-    component->ensureScriptHost().setScriptAsset(phTestScriptRef(
-        std::string("class Holder : Component3d\n") + members, "fake"));
+    PhScriptHost::ensure(*component)
+        .setScriptAsset(phTestScriptRef(
+            std::string("class Holder : Component3d\n") + members, "fake"));
     ASSERT_TRUE(component->reloadScript())
-        << component->ensureScriptHost().scriptDiagnostic();
+        << PhScriptHost::ensure(*component).scriptDiagnostic();
   }
 
   // What the panel would draw the rows from.

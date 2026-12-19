@@ -1,5 +1,7 @@
+#include <core/PhNode.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhObjectRegistry.hpp>
+#include <core/PhObjectScript.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhSignalInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -8,9 +10,13 @@
 
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -375,4 +381,88 @@ TEST(PhObjectSignalReflectionTest, EventDataMatchesDirectCallback) {
   EXPECT_EQ(directEvent.object, reflectedEvent.object);
 
   sig->disconnect(&object, id);
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// PhObjectScript
+// ──────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// Writes down what its object asks of it. Implements onUpdate only.
+class RecordingScript : public PhObjectScript {
+public:
+  explicit RecordingScript(std::vector<std::string> &log) : _log(log) {}
+
+  PhTypeInfo *type() const override { return reported; }
+  void load() override { _log.push_back("load"); }
+  void start() override { _log.push_back("start"); }
+  void stop() override { _log.push_back("stop"); }
+  void unload() override { _log.push_back("unload"); }
+  bool reload() override {
+    _log.push_back("reload");
+    return true;
+  }
+  std::optional<PhVariant> callHook(std::string_view hook,
+                                    std::span<const PhVariant> args) override {
+    if (hook != "onUpdate")
+      return std::nullopt;
+    _log.push_back("onUpdate " + args[0].toString());
+    return PhVariant(7);
+  }
+
+  PhTypeInfo *reported = nullptr;
+
+private:
+  std::vector<std::string> &_log;
+};
+
+} // namespace
+
+TEST(PhObjectScriptTest, ANodeDrivesItsScriptAlongWithItself) {
+  std::vector<std::string> log;
+  PhNode node;
+  node.setScript(std::make_unique<RecordingScript>(log));
+  node.loadNode();
+  node.startNode();
+  node.updateNode(0.5);
+  node.stopNode();
+  node.unloadNode();
+  EXPECT_EQ(log, (std::vector<std::string>{
+                     "load", "start", "onUpdate " + PhVariant(0.5).toString(),
+                     "stop", "unload"}));
+}
+
+TEST(PhObjectScriptTest, AnObjectIsOfItsScriptsTypeOnceThereIsOne) {
+  std::vector<std::string> log;
+  PhNode node;
+  auto script = std::make_unique<RecordingScript>(log);
+  RecordingScript *made = script.get();
+  node.setScript(std::move(script));
+  EXPECT_EQ(node.typeName(), "Node") << "a script with no class bound";
+  made->reported = PhTypeRegistry::findType("Object");
+  EXPECT_EQ(node.typeName(), "Object");
+}
+
+TEST(PhObjectScriptTest, AHookAnswersOnlyWhenTheScriptDoes) {
+  std::vector<std::string> log;
+  PhObject object;
+  EXPECT_FALSE(phCallScriptHook(&object, "onUpdate", 1.0));
+  EXPECT_FALSE(object.reloadScript());
+
+  object.setScript(std::make_unique<RecordingScript>(log));
+  EXPECT_TRUE(phCallScriptHook(&object, "onUpdate", 1.0));
+  EXPECT_EQ(phCallScriptHookFor<int>(&object, "onUpdate", 1.0), 7);
+  EXPECT_FALSE(phCallScriptHook(&object, "onStart"));
+  EXPECT_EQ(phCallScriptHookFor<int>(&object, "onStart"), std::nullopt);
+}
+
+TEST(PhObjectScriptTest, ReloadingTellsWhoeverShowsTheObject) {
+  std::vector<std::string> log;
+  PhObject object;
+  object.setScript(std::make_unique<RecordingScript>(log));
+  int told = 0;
+  object.onPropertyChanged([&](const PhPropertyChangeEvent &) { ++told; });
+  EXPECT_TRUE(object.reloadScript());
+  EXPECT_EQ(told, 1);
 }
