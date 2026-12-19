@@ -117,6 +117,9 @@ public:
   PhVariant compose(std::span<const double> i) const override {
     return PhVariant(i[0] >= 0.5);
   }
+  // Led smoothly into the next key, it would switch halfway between the two
+  // instead of on the second.
+  PhKeyInterp recordedInterp() const override { return PhKeyInterp::Constant; }
 };
 
 // Rotations interpolate by slerp between adjacent key quaternions, not per

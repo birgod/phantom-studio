@@ -38,11 +38,10 @@ void PhSetKeyframeCommand::execute() { writeClip(_newClip); }
 
 void PhSetKeyframeCommand::undo() { writeClip(_oldClip); }
 
-std::unique_ptr<PhSetKeyframeCommand>
-PhSetKeyframeCommand::record(PhObject *target, const std::string &path,
-                             const std::string &typeName, double time,
-                             const PhVariant &value, PhKeyInterp interp,
-                             std::string clipProperty) {
+std::unique_ptr<PhSetKeyframeCommand> PhSetKeyframeCommand::record(
+    PhObject *target, const std::string &path, const std::string &typeName,
+    double time, const PhVariant &value, std::optional<PhKeyInterp> interp,
+    std::string clipProperty) {
   return std::make_unique<PhSetKeyframeCommand>(
       target, "Record Keyframe",
       [=](PhAnimationClip &clip) {

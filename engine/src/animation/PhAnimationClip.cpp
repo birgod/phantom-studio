@@ -59,7 +59,7 @@ bool PhAnimationClip::removeKeyframe(const std::string &path, size_t channel,
 void PhAnimationClip::recordValue(const std::string &path,
                                   const std::string &typeName, double time,
                                   const PhVariant &currentValue,
-                                  PhKeyInterp interp) {
+                                  std::optional<PhKeyInterp> interp) {
   PhAnimationTrack &tr = track(path, typeName);
   PhAnimationValueAdapter *adapter = PhAnimationAdapterRegistry::find(typeName);
   if (!adapter)
@@ -70,9 +70,10 @@ void PhAnimationClip::recordValue(const std::string &path,
   std::array<double, 8> comps{};
   adapter->decompose(currentValue,
                      std::span<double>(comps.data(), static_cast<size_t>(n)));
+  const PhKeyInterp leads = interp.value_or(adapter->recordedInterp());
   for (int c = 0; c < n; ++c)
     tr.channel(static_cast<size_t>(c))
-        .insertKey(PhKeyframe(time, comps[static_cast<size_t>(c)], interp));
+        .insertKey(PhKeyframe(time, comps[static_cast<size_t>(c)], leads));
 }
 
 double PhAnimationClip::effectiveDuration() const {

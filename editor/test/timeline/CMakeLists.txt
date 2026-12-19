@@ -19,6 +19,10 @@ ph_gtest_discover_tests(PhTimelineEditsTest)
 add_executable(PhTimelineModelTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhTimelineModelTest.cpp)
 
+# The engine's stand-in script language (PhFakeScriptLanguage.hpp).
+target_include_directories(PhTimelineModelTest PRIVATE
+    ${CMAKE_SOURCE_DIR}/engine/test/scripting)
+
 target_link_libraries(PhTimelineModelTest PRIVATE
     PhEditor PhEngine Qt6::Core GTest::gtest)
 

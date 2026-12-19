@@ -28,6 +28,9 @@ public:
   // Per-channel scalars -> a PhVariant writable to the property.
   virtual PhVariant compose(std::span<const double> in) const = 0;
 
+  // How a key recorded without saying leads into the next one.
+  virtual PhKeyInterp recordedInterp() const { return PhKeyInterp::Auto; }
+
   // Sample every channel and recombine. The default evaluates each channel
   // independently then composes; adapters whose interpolation is not
   // component-wise (quaternion slerp) override this.

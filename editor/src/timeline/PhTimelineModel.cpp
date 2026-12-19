@@ -13,7 +13,9 @@
 #include <core/PhRef.hpp>
 #include <core/PhTransport.hpp>
 #include <graph/nodes/animation/PhAnimationNode.hpp>
+#include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
@@ -353,34 +355,39 @@ QVariantMap candidatesOf(PhScene &scene) {
   return out;
 }
 
-// The properties of `obj` a key can be set on: writable, and of a type an
-// animation adapter takes (a vector, a colour, a rotation, a flag) or a plain
-// number. Bookkeeping rows a person would never animate are left out.
+// The properties of `obj` a key can be set on, its type's own first and then
+// each base's: writable, a row the panel shows, and of a type an animation
+// adapter takes (a vector, a colour, a rotation, a flag) or a plain number.
 QVariantList animatableOf(PhObject *obj) {
   // 32- and 64-bit integers by the names reflection gives them
   // (PhTypeTraits::integerName): int64_t is "long" on every platform.
   static const std::set<std::string> numbers = {
       "float", "double", "int", "unsigned int", "long", "unsigned long"};
-  static const std::set<std::string> skipped = {
-      "id",        "typeName",        "name",   "locked", "flags", "layer",
-      "eulerHint", "transformLocked", "loaded", "started"};
+  // Numbers whose bits are the value: nothing lies between two of them.
+  static const std::set<std::string> masks = {"flags", "layer"};
   QVariantList out;
-  const PhTypeInfo *type = obj ? obj->typeInfo() : nullptr;
-  if (!type)
-    return out;
-  for (const PhPropertyInfo &property : type->properties()) {
-    const std::string &name = property.name();
-    if (skipped.contains(name) || property.isReadOnly())
-      continue;
-    const std::string typeName = typeNameOf(property);
-    if (!PhAnimationAdapterRegistry::find(typeName) &&
-        !numbers.contains(typeName))
-      continue;
-    QVariantMap m;
-    m["path"] = QString::fromStdString(name);
-    m["typeName"] = QString::fromStdString(typeName);
-    out.push_back(m);
-  }
+  std::set<std::string> seen;
+  PhTypeChain::walk(obj ? obj->typeInfo() : nullptr, [&](PhTypeInfo *type) {
+    for (const PhPropertyInfo &property : type->properties()) {
+      const std::string &name = property.name();
+      // A type that declares a base's property again answers for it, also when
+      // its answer is that there is nothing to key.
+      if (!seen.insert(name).second || masks.contains(name) ||
+          property.isReadOnly() ||
+          !property.metaBool(PhMeta::EditorVisible, true))
+        continue;
+      const std::string typeName = typeNameOf(property);
+      if (!PhAnimationAdapterRegistry::find(typeName) &&
+          !numbers.contains(typeName))
+        continue;
+      QVariantMap m;
+      m["path"] = QString::fromStdString(name);
+      m["typeName"] = QString::fromStdString(typeName);
+      m["declaredBy"] = QString::fromStdString(type->name());
+      out.push_back(m);
+    }
+    return false;
+  });
   return out;
 }
 
@@ -1140,9 +1147,15 @@ void PhTimelineModel::showTrackMenu(int track) {
     else if (animatable.isEmpty())
       add->addAction(tr("Nothing on the target can be animated"))
           ->setEnabled(false);
+    QString declaredBy;
     for (const QVariant &p : animatable) {
       const QVariantMap m = p.toMap();
       const QString path = m["path"].toString();
+      if (const QString by = m["declaredBy"].toString(); by != declaredBy) {
+        if (!declaredBy.isEmpty())
+          add->addSeparator();
+        declaredBy = by;
+      }
       add->addAction(tr("%1  (%2)").arg(path, m["typeName"].toString()), this,
                      [this, track, path] { addKey(track, path); })
           ->setEnabled(!keyed.contains(path));

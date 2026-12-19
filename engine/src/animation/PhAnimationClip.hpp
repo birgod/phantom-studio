@@ -5,6 +5,7 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,10 +38,10 @@ public:
   bool removeKeyframe(const std::string &path, size_t channel, double time);
   // Auto-key: decompose a property's current value through its adapter and set
   // a key on every channel at `time`. This is the primitive the editor records
-  // on a property edit.
+  // on a property edit. Without `interp`, the adapter's (recordedInterp).
   void recordValue(const std::string &path, const std::string &typeName,
                    double time, const PhVariant &currentValue,
-                   PhKeyInterp interp = PhKeyInterp::Auto);
+                   std::optional<PhKeyInterp> interp = {});
 
   bool loop() const { return _loop; }
   void setLoop(bool loop) { _loop = loop; }

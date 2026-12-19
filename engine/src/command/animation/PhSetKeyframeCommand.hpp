@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 class PhObject;
@@ -33,7 +34,7 @@ public:
   static std::unique_ptr<PhSetKeyframeCommand>
   record(PhObject *target, const std::string &path, const std::string &typeName,
          double time, const PhVariant &value,
-         PhKeyInterp interp = PhKeyInterp::Auto,
+         std::optional<PhKeyInterp> interp = {},
          std::string clipProperty = "clip");
 
   // Delete the key at `time` on one channel of a track.

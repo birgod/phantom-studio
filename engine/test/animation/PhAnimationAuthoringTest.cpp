@@ -38,6 +38,28 @@ TEST(PhAnimationAuthoringTest, RecordScalarUsesFallback) {
   EXPECT_NEAR(track->channels()[0].evaluate(0.0), 0.25, 1e-6);
 }
 
+// A flag switches on its key, not halfway to it.
+TEST(PhAnimationAuthoringTest, ARecordedFlagHoldsUntilTheNextKey) {
+  PhAnimationClip clip;
+  clip.recordValue("active", "bool", 0.0, PhVariant(false));
+  clip.recordValue("active", "bool", 1.0, PhVariant(true));
+  const auto shownAt = [&](double time) {
+    return clip.sampleAll(time).front().value.toBool();
+  };
+  EXPECT_FALSE(shownAt(0.5));
+  EXPECT_FALSE(shownAt(0.99));
+  EXPECT_TRUE(shownAt(1.0));
+
+  // Said, it is what was said.
+  clip.recordValue("gain", "float", 0.0, PhVariant(0.0));
+  clip.recordValue("shadow", "bool", 0.0, PhVariant(false),
+                   PhKeyInterp::Linear);
+  EXPECT_EQ(clip.findTrack("gain")->channels()[0].keys()[0].interp,
+            PhKeyInterp::Auto);
+  EXPECT_EQ(clip.findTrack("shadow")->channels()[0].keys()[0].interp,
+            PhKeyInterp::Linear);
+}
+
 TEST(PhAnimationAuthoringTest, SetAndRemoveKeyframe) {
   PhAnimationClip clip;
   clip.setKeyframe("x", "double", 0, PhKeyframe(0.0, 1.0));

@@ -14,8 +14,14 @@
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scripting/PhScriptHost.hpp>
+#include <scripting/PhScriptType.hpp>
+#include <scripting/PhScriptingServer.hpp>
+#include "PhFakeScriptLanguage.hpp"
+#include "PhTestScripts.hpp"
 
 #include <QCoreApplication>
+#include <QStringList>
 #include <QVariantMap>
 #include <memory>
 #include <string>
@@ -61,6 +67,14 @@ QVariantList keysOf(const PhTimelineModel &model, int track,
   return {};
 }
 
+// What "Add Property" offers for a track, in its order.
+QStringList keyablePaths(const PhTimelineModel &model, int track) {
+  QStringList paths;
+  for (const QVariant &p : trackAt(model, track)["animatable"].toList())
+    paths << p.toMap()["path"].toString();
+  return paths;
+}
+
 bool listsId(const QVariantList &candidates, const std::string &id) {
   for (const QVariant &c : candidates)
     if (c.toMap()["id"].toString().toStdString() == id)
@@ -98,6 +112,21 @@ protected:
     runtime = scenes->findRuntimeForSceneId(scene->id());
     ASSERT_NE(runtime, nullptr);
     model.setCommandServer(commands);
+  }
+
+  // A Timeline on a node of its own, with an empty Animation clip on a track
+  // for each target.
+  PhTimelineComponent3d *addTimeline(const std::vector<std::string> &targets) {
+    auto *timeline = static_cast<PhTimelineComponent3d *>(
+        scene->createNode("Timeline")->createComponent("TimelineComponent3d"));
+    timeline->setAutoPlay(false);
+    PhTimeline tl;
+    for (const std::string &id : targets) {
+      auto &track = tl.addTrack(PhTimelineTrackKind::Animation, "Track");
+      track.target = id;
+    }
+    timeline->setTimeline(tl);
+    return timeline;
   }
 
   void select(PhNode3d *node) {
@@ -158,10 +187,7 @@ TEST_F(PhTimelineModelTest, ATimelineTrackShowsItsTargetPropertiesAndKeys) {
   // One diamond per time, however many channels are keyed there.
   EXPECT_EQ(keysOf(model, 0, "position").size(), 2);
 
-  bool animatable = false;
-  for (const QVariant &p : t["animatable"].toList())
-    animatable |= p.toMap()["path"].toString() == QStringLiteral("scale");
-  EXPECT_TRUE(animatable);
+  EXPECT_TRUE(keyablePaths(model, 0).contains("scale"));
   EXPECT_TRUE(listsId(model.candidates()["objects"].toList(), other->id()));
 }
 
@@ -200,6 +226,76 @@ TEST_F(PhTimelineModelTest, AKeyRecordsTheTargetsValueAndAnUndoIsShown) {
   commands->undo();
   settle();
   EXPECT_EQ(keysOf(model, 0, "position").size(), 2);
+}
+
+// What a base declares is offered too: switching a node or a component off and
+// on is keyed like anything else, and the key plays.
+TEST_F(PhTimelineModelTest, WhatTheBasesDeclareCanBeKeyed) {
+  auto *light = cube->createComponent("LightComponent3d");
+  ASSERT_NE(light, nullptr);
+  auto *timeline = addTimeline({cube->id(), light->id()});
+  open();
+  select(timeline->node());
+
+  const QStringList node = keyablePaths(model, 0);
+  const QStringList component = keyablePaths(model, 1);
+  for (const char *path :
+       {"position", "rotation", "scale", "active", "enabled"})
+    EXPECT_EQ(node.count(path), 1) << path;
+  EXPECT_LT(node.indexOf("position"), node.indexOf("active"))
+      << "the type's own come first";
+  EXPECT_LT(node.indexOf("active"), node.indexOf("enabled"));
+  EXPECT_EQ(component.count("enabled"), 1);
+  EXPECT_LT(component.indexOf("intensity"), component.indexOf("enabled"));
+  EXPECT_TRUE(component.contains("intensity"));
+  // Nothing the panel does not show, and no bit masks.
+  for (const char *path : {"locked", "transformLocked", "eulerHint", "flags",
+                           "layer", "loaded", "name", "id"})
+    EXPECT_FALSE(node.contains(path)) << path;
+
+  // Off at 0, on at 1.
+  cube->setActive(false);
+  model.addKey(0, "active");
+  settle();
+  model.setPlayhead(1.0);
+  settle();
+  cube->setActive(true); // after the playhead, which shows what is keyed
+  model.addKey(0, "active");
+  settle();
+  ASSERT_EQ(keysOf(model, 0, "active").size(), 2);
+  model.setPlayhead(0.5);
+  settle();
+  EXPECT_FALSE(cube->isActive());
+  model.setPlayhead(1.0);
+  settle();
+  EXPECT_TRUE(cube->isActive());
+}
+
+// A scripted object's type is its script's class. What it extends is still
+// there to animate, after what the script exports.
+TEST_F(PhTimelineModelTest, AScriptedNodeKeepsWhatItExtends) {
+  auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
+  ASSERT_NE(scripting, nullptr);
+  auto language = std::make_shared<FakeLanguage>();
+  scripting->registerLanguage(language);
+  PhScriptHost::ensure(*cube).setScriptAsset(phTestScriptRef(
+      "class TimelineSpinner : Node3d\nprop speed 90\n", "fake"));
+  ASSERT_TRUE(cube->reloadScript())
+      << PhScriptHost::ensure(*cube).scriptDiagnostic();
+  ASSERT_EQ(cube->typeName(), "TimelineSpinner");
+  auto *timeline = addTimeline({cube->id()});
+  open();
+  select(timeline->node());
+
+  const QStringList paths = keyablePaths(model, 0);
+  ASSERT_FALSE(paths.isEmpty());
+  EXPECT_EQ(paths.front(), QStringLiteral("speed"));
+  for (const char *path : {"position", "rotation", "scale", "active"})
+    EXPECT_EQ(paths.count(path), 1) << path;
+
+  cube->setScript(nullptr);
+  PhScriptType::undefine("TimelineSpinner");
+  scripting->unregisterLanguage(language->name());
 }
 
 // An Animation component is one track holding its clip: its keys, its target
