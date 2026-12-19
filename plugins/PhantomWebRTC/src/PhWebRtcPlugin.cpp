@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <output/PhOutputServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhWebRtcPeer.hpp"
 
 #include <chrono>
@@ -25,16 +24,6 @@ void PhWebRtcPlugin::finalize() {
   // Live targets are objects of this module's classes: they go before it does.
   if (auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>())
     outputs->removeOutputsOfTargetType("WebRtcOutputResource");
-}
-
-PH_REGISTRATION {
-  PhType<PhWebRtcPlugin>("WebRtcPlugin")
-      .module("WebRTC")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhWebRtcPlugin::initialize)
-      .method("finalize", &PhWebRtcPlugin::finalize);
 }
 
 PH_REGISTER_PLUGIN(PhWebRtcPlugin)

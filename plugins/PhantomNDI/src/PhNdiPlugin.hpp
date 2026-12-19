@@ -1,6 +1,5 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // PhantomNDI: send a canvas -- picture and one audio bus -- onto the network.
@@ -9,7 +8,7 @@
 // wherever outputs are chosen. Everything else about an output (which canvas,
 // how it is cropped and placed, which mix it carries) is the engine's, so this
 // module holds nothing but the SDK.
-class PhNdiPlugin : public PhPlugin, public PhObject {
+class PhNdiPlugin : public PhPlugin {
 public:
   // ⚠️ Runs at plugin.instance.reset(), which PhPluginServer does immediately
   // before unmapping the module -- later than finalize(), and later than every

@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // Intel RealSense cameras as sensor devices (PhRealsenseDeviceResource).
-class PhRealsensePlugin : public PhPlugin, public PhObject {
+class PhRealsensePlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

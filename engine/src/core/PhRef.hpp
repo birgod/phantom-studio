@@ -16,30 +16,34 @@
 // Owning:                   std::unique_ptr / std::shared_ptr. Never wrapped.
 // A reference to a          PhRef<T>. One spelling for a node, a component,
 //   PhObject:               a graph node, a texture, a device. What it does is
-//                           up to the object (PhObject::isHeldByReferences):
-//                           an asset (a resource) is kept alive, anything else
-//                           is watched and reads null once it is gone. Either
-//                           way it is saved as the object's id and picked in
-//                           the panel.
+//                           up to the object: a shared one (PhSharedObject: a
+//                           resource) is kept alive, anything else is watched
+//                           and reads null once it is gone. Either way it is
+//                           saved as the object's id and picked in the panel.
+// Using a shared object     PhLease<T>. A player's clip while it plays, a
+//   for a while:            scan's camera while it runs. A PhRef points and
+//                           keeps alive; only a lease makes it run.
 // Borrowing for a call:     T* / T& parameters. Not stored.
 //
-// A resource held in a writable PhRef property (or a list of them) is also
-// *used*: enabled while its owner is loaded or enabled, by the owner's base
-// class (PhObjectUses). Nothing to write for it; a reference that only names
-// its resource says PhMeta::NoClaim.
+// A resource in a writable PhRef property (or a list of them) is leased by the
+// owner's base class while the owner is loaded or enabled (PhObjectLeases).
+// Nothing to write for it; a reference that only names its resource says
+// PhMeta::NoLease.
 //
 // A reflected property refers to a PhObject only through PhRef. PhType refuses
 // a writable T*, and a std::shared_ptr or std::weak_ptr to one: those would be
 // saved by inlining the object, or not at all.
-//
-// Not a pointer despite living nearby: PhResourceClaim (an enable claim held by
-// something that is not a property).
 //
 // A reference does not make an object safe to use from another thread than the
 // one that owns it: it says where the object is, and the owner may destroy it
 // right after. Resolve and use one on the thread that owns the object.
 
 class PhObject;
+
+// Whether references keep the object alive (it is a PhSharedObject): a resource
+// lives as long as one of its users does, while a node or a component belongs
+// to one owner.
+PH_API bool phIsShared(const PhObject &object);
 
 // PhObject, spelled so that naming it depends on T: a PhRef member that
 // touches the object is checked when it is instantiated, where PhObject is
@@ -79,8 +83,8 @@ private:
 
 // A reference to a PhObject, saved by its id.
 //
-// Given shared ownership of an object that references keep alive (a resource),
-// it holds that ownership. Otherwise it watches: a node is owned by its scene,
+// Given shared ownership of a shared object (a resource), it holds that
+// ownership. Otherwise it watches: a node is owned by its scene,
 // and a reference must neither keep a deleted node around nor dangle once it
 // goes. A raw pointer is always watched -- it carries no ownership to share --
 // so a resource is assigned as the std::shared_ptr it is handed out as.
@@ -132,7 +136,7 @@ public:
     requires std::convertible_to<U *, T *>
   PhRef &operator=(std::shared_ptr<U> object) {
     *this = static_cast<T *>(object.get());
-    if (object && object->isHeldByReferences())
+    if (object && phIsShared(*object))
       _held = std::move(object);
     return *this;
   }

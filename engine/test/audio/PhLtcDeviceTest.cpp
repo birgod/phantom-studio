@@ -8,10 +8,10 @@
 #include <audio/device/PhAudioOutputLink.hpp>
 #include <audio/device/PhAudioServer.hpp>
 #include <core/PhFrameStamp.hpp>
+#include <core/PhLease.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <network/PhArtNet.hpp>
-#include <resource/PhResourceClaim.hpp>
 #include <resource/audio/PhMicrophoneResource.hpp>
 #include <resource/device/PhArtNetTimecodeResource.hpp>
 #include <resource/device/PhLtcReaderResource.hpp>
@@ -59,7 +59,7 @@ protected:
   }
 
   void TearDown() override {
-    use.setActive(false);
+    use.reset();
     reader.reset();
     mic.reset();
     server->setInputDevices({});
@@ -69,8 +69,7 @@ protected:
   }
 
   void listen() {
-    use.set(reader);
-    use.setActive(true);
+    use = PhLease(reader);
     // It opens its input on its own thread.
     for (int i = 0; i < 400 && !rack->last; ++i)
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -115,7 +114,7 @@ protected:
   int rate = 48000;
   std::shared_ptr<PhMicrophoneResource> mic;
   std::shared_ptr<PhLtcReaderResource> reader;
-  PhResourceClaim<PhLtcReaderResource> use;
+  PhLease<PhLtcReaderResource> use;
   int64_t played = 0;
 };
 
@@ -333,9 +332,7 @@ TEST(PhArtNetTimecode, PacketsAreTheBytesTheSpecificationSays) {
 
 TEST_F(PhLtcDeviceTest, AGeneratorsArtNetIsHeardByAReceiver) {
   auto receiver = std::make_shared<PhArtNetTimecodeResource>();
-  PhResourceClaim<PhArtNetTimecodeResource> hold;
-  hold.set(receiver);
-  hold.setActive(true);
+  const PhLease hold(receiver);
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   if (receiver->status().message.find("Cannot listen") != std::string::npos)
     GTEST_SKIP() << "port 6454 is held by another program";

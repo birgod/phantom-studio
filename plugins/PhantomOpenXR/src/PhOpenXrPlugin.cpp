@@ -1,6 +1,5 @@
 #include "PhOpenXrPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhOpenXrDeviceResource.hpp"
 
 bool PhOpenXrPlugin::initialize() {
@@ -16,14 +15,4 @@ void PhOpenXrPlugin::finalize() {
   if (!_initialized)
     return;
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhOpenXrPlugin>("OpenXRPlugin")
-      .module("OpenXR")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhOpenXrPlugin::initialize)
-      .method("finalize", &PhOpenXrPlugin::finalize);
 }

@@ -229,7 +229,7 @@ PH_REGISTRATION {
                 &PhJointComponent3d::setFrictionLoss)
       .property("settings", &PhJointComponent3d::settings,
                 &PhJointComponent3d::setSettings)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .property("initialPosition", &PhJointComponent3d::initialPosition,
                 &PhJointComponent3d::setInitialPosition)
       .property("jointType", &PhJointComponent3d::jointType,

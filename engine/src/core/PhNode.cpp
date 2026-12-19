@@ -1,7 +1,7 @@
 #include "core/PhNode.hpp"
 
+#include "core/PhObjectLeases.hpp"
 #include "core/PhObjectScript.hpp"
-#include "core/PhObjectUses.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <atomic>
@@ -12,7 +12,7 @@ struct PhNode::Impl {
   bool loaded = false;
   bool started = false;
   // The shared objects its properties hold, in use while it is loaded.
-  std::unique_ptr<PhObjectUses> uses;
+  std::unique_ptr<PhObjectLeases> leases;
 };
 
 PhNode::PhNode() : _impl(std::make_unique<Impl>()) {}
@@ -72,9 +72,9 @@ void PhNode::loadNode() {
     own->load();
   // After the class is bound (a script's exported references count), before
   // onLoad (which may use them).
-  if (!_impl->uses)
-    _impl->uses = std::make_unique<PhObjectUses>(*this);
-  _impl->uses->setActive(true);
+  if (!_impl->leases)
+    _impl->leases = std::make_unique<PhObjectLeases>(*this);
+  _impl->leases->setActive(true);
   onLoad();
   for (size_t i = 0; i < drivenCount(); ++i)
     if (PhNode *driven = drivenAt(i))
@@ -88,8 +88,8 @@ void PhNode::unloadNode() {
     if (PhNode *driven = i < drivenCount() ? drivenAt(i) : nullptr)
       driven->unloadNode();
   onUnload();
-  if (_impl->uses)
-    _impl->uses->setActive(false);
+  if (_impl->leases)
+    _impl->leases->setActive(false);
   if (PhObjectScript *own = script())
     own->unload();
   _impl->loaded = false;

@@ -1,6 +1,5 @@
 #include "PhAzureKinectPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhAzureKinectDeviceResource.hpp"
 
 bool PhAzureKinectPlugin::initialize() {
@@ -20,14 +19,4 @@ void PhAzureKinectPlugin::finalize() {
   // returns. The cameras the engine has stopped already.
   PhAzureKinectDeviceResource::shutdown();
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhAzureKinectPlugin>("AzureKinectPlugin")
-      .module("AzureKinect")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhAzureKinectPlugin::initialize)
-      .method("finalize", &PhAzureKinectPlugin::finalize);
 }

@@ -339,7 +339,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhMattingResource::source,
                 &PhMattingResource::setSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What is cut out: a device with a picture (a webcam, a still "
@@ -357,7 +357,7 @@ PH_REGISTRATION {
             "picture.")
       .property("model", &PhMattingResource::model,
                 &PhMattingResource::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The matting model (.onnx): Robust Video Matting "
             "(rvm_mobilenetv3_fp32.onnx; for live video), MODNet, BiRefNet "

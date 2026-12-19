@@ -1,11 +1,10 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
 
-class PhPythonPlugin : public PhPlugin, public PhObject {
+class PhPythonPlugin : public PhPlugin {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhOpenMvgSfm.hpp"
 
 bool PhOpenMVGPlugin::initialize() {
@@ -14,13 +13,3 @@ bool PhOpenMVGPlugin::initialize() {
 }
 
 void PhOpenMVGPlugin::finalize() {}
-
-PH_REGISTRATION {
-  PhType<PhOpenMVGPlugin>("OpenMVGPlugin")
-      .module("OpenMVG")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhOpenMVGPlugin::initialize)
-      .method("finalize", &PhOpenMVGPlugin::finalize);
-}

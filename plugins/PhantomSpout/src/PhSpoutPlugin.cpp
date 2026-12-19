@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <output/PhOutputServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhSpoutBridge.hpp"
 
 bool PhSpoutPlugin::initialize() {
@@ -22,16 +21,6 @@ void PhSpoutPlugin::finalize() {
   // destroyed before the module is unmapped.
   if (auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>())
     outputs->removeOutputsOfTargetType("SpoutOutputResource");
-}
-
-PH_REGISTRATION {
-  PhType<PhSpoutPlugin>("SpoutPlugin")
-      .module("Spout")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhSpoutPlugin::initialize)
-      .method("finalize", &PhSpoutPlugin::finalize);
 }
 
 PH_REGISTER_PLUGIN(PhSpoutPlugin)

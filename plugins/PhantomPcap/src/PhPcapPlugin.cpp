@@ -1,6 +1,5 @@
 #include "PhPcapPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhPcapDeviceList.hpp"
 #include "PhPcapPlayer.hpp"
 #include "PhPcapRecorder.hpp"
@@ -22,14 +21,4 @@ void PhPcapPlugin::finalize() {
   PhPcapRecorder::stopAll();
   PhPcapDeviceList::stopAll();
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhPcapPlugin>("PcapPlugin")
-      .module("Pcap")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhPcapPlugin::initialize)
-      .method("finalize", &PhPcapPlugin::finalize);
 }

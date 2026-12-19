@@ -15,7 +15,6 @@
 #include <resource/3d/PhShaderMaterial3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/PhResource.hpp>
-#include <resource/PhResourceClaim.hpp>
 #include <resource/PhResourceContainer.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/audio/PhAudioClipResource.hpp>
@@ -187,7 +186,7 @@ TEST(PhRenderTextureTest, MipmapsAreOffByDefault) {
 TEST(PhTextureResourceTest, AnisotropicFilteringIsOffByDefaultAndNotifies) {
   PhRenderTextureResource texture;
   std::vector<std::string> changed;
-  texture.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+  texture.propertyChanged().connect([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
   });
 
@@ -721,44 +720,10 @@ TEST(PhTextResourceTest, SaveSourceWritesTextAndClearsDirty) {
   std::filesystem::remove(path);
 }
 
-TEST(PhResourceClaimTest, ActiveSwapTransfersEnableClaim) {
-  auto a = std::make_shared<TestResource>();
-  auto b = std::make_shared<TestResource>();
-  PhResourceClaim<TestResource> ref(a);
-
-  ref.setActive(true);
-  EXPECT_EQ(a->enableCount(), 1);
-  EXPECT_EQ(a->enableCallCount, 1);
-
-  ref.set(b);
-  EXPECT_EQ(a->enableCount(), 0);
-  EXPECT_EQ(a->disableCallCount, 1);
-  EXPECT_EQ(b->enableCount(), 1);
-  EXPECT_EQ(b->enableCallCount, 1);
-
-  ref.setActive(false);
-  EXPECT_EQ(b->enableCount(), 0);
-  EXPECT_EQ(b->disableCallCount, 1);
-}
-
-TEST(PhResourceClaimTest, InactiveSwapDoesNotEnableUntilActivated) {
-  auto a = std::make_shared<TestResource>();
-  auto b = std::make_shared<TestResource>();
-  PhResourceClaim<TestResource> ref(a);
-
-  ref.set(b);
-  EXPECT_EQ(a->enableCount(), 0);
-  EXPECT_EQ(b->enableCount(), 0);
-
-  ref.setActive(true);
-  EXPECT_EQ(a->enableCount(), 0);
-  EXPECT_EQ(b->enableCount(), 1);
-}
-
 TEST(PhMediaTextureTest, AuthoringAndPlayingSettersNotify) {
   PhMediaTextureResource texture;
   std::vector<std::string> changed;
-  texture.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+  texture.propertyChanged().connect([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
   });
 
@@ -780,7 +745,7 @@ TEST(PhMediaTextureTest, AuthoringAndPlayingSettersNotify) {
 TEST(PhMaterial3dTest, ResourceDefinitionSettersNotify) {
   PhPbrMaterial3dResource pbr;
   std::vector<std::string> changed;
-  pbr.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+  pbr.propertyChanged().connect([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
   });
 
@@ -807,7 +772,7 @@ TEST(PhMaterial3dTest, ResourceDefinitionSettersNotify) {
 TEST(PhMaterial3dTest, UnlitResourceDefinitionSettersNotify) {
   PhUnlitMaterial3dResource material;
   std::vector<std::string> changed;
-  material.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+  material.propertyChanged().connect([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
   });
 
@@ -825,7 +790,7 @@ TEST(PhMaterial3dTest, UnlitResourceDefinitionSettersNotify) {
 TEST(PhImageTextureTest, DefinitionSettersNotify) {
   PhImageTextureResource texture;
   std::vector<std::string> changed;
-  texture.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+  texture.propertyChanged().connect([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
   });
 

@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhOnnxBackend.hpp"
 
 #include <onnxruntime_c_api.h>
@@ -39,14 +38,4 @@ void PhOnnxRuntimePlugin::finalize() {
   if (!_impl->initialized)
     return;
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhOnnxRuntimePlugin>("OnnxRuntimePlugin")
-      .module("ONNXRuntime")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhOnnxRuntimePlugin::initialize)
-      .method("finalize", &PhOnnxRuntimePlugin::finalize);
 }

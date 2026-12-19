@@ -20,7 +20,7 @@ class PhSensor;
 // itself stays on the device for the consumers that want it.
 //
 // Live: only "now", nothing to position. The device streams while whoever
-// holds this holds the device's enable claim.
+// holds this leases the device.
 class PH_API PhSensorPictureSource : public PhMediaSource {
 private:
   struct Impl;

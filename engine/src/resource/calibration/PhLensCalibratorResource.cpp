@@ -935,11 +935,11 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("board", &PhLensCalibratorResource::board,
                 &PhLensCalibratorResource::setBoard)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::ProcedureStep, "setup")
       .property("lens", &PhLensCalibratorResource::lens,
                 &PhLensCalibratorResource::setLens)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The Lens asset Add To Lens adds this solution to, as what the "
             "lens does at the position below.")

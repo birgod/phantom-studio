@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // ZeroMQ sockets as graph nodes (PhZmqNodes.hpp).
-class PhZmqPlugin : public PhPlugin, public PhObject {
+class PhZmqPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

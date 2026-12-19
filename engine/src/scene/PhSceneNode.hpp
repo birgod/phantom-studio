@@ -134,6 +134,11 @@ public:
   // ("Armature/Hips/Spine"); empty is this node. Where siblings share a name,
   // the first. Null when there is no such node.
   PhSceneNode *findNodeByPath(const std::string &path) const;
+  // Every reference into this tree -- the nodes and their components -- reads
+  // null from here on. A scene calls it before it destroys what was taken
+  // out, so a destructor that reaches another part of the tree gets nothing
+  // instead of an object whose derived part is already gone.
+  void invalidateTreeRefs();
 
   // --- Components ---------------------------------------------------------
 

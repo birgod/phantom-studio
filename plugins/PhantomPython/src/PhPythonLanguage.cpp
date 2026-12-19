@@ -30,8 +30,7 @@ struct PhPythonLanguage::Impl {
   }
 };
 
-PhPythonLanguage::PhPythonLanguage()
-    : PhObject(), _impl(std::make_unique<Impl>()) {}
+PhPythonLanguage::PhPythonLanguage() : _impl(std::make_unique<Impl>()) {}
 
 PhPythonLanguage::~PhPythonLanguage() = default;
 
@@ -194,25 +193,4 @@ PhScriptLanguageCaps PhPythonLanguage::caps() const {
 
 std::shared_ptr<PhScriptDomain> PhPythonLanguage::createDomain() {
   return std::make_shared<PhPythonDomain>();
-}
-
-PH_REGISTRATION {
-  PhType<PhPythonLanguage>("PythonLanguage")
-      .module("Python")
-      .constructor<>()
-      .base_class<PhScriptingLanguage>()
-      .base_class<PhObject>()
-      .method("name", &PhPythonLanguage::name)
-      .method("extension", &PhPythonLanguage::extension)
-      .method("runString", &PhPythonLanguage::runString)
-      .params({"code"})
-      .method("runStringWithContext", &PhPythonLanguage::runStringWithContext)
-      .params({"code", "context"})
-      .method("runFile", &PhPythonLanguage::runFile)
-      .params({"path"})
-      .method("complete", &PhPythonLanguage::complete)
-      .params({"code", "cursor"})
-      .defaults({-1})
-      .method("completeWithContext", &PhPythonLanguage::completeWithContext)
-      .params({"code", "cursor", "context"});
 }

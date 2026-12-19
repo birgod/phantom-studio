@@ -1,12 +1,12 @@
 #include "PhRosPublisherResource.hpp"
 
 #include "core/PhFrameStamp.hpp"
+#include "core/PhLease.hpp"
 #include "cv/PhOccupancyGrid.hpp"
 #include "device/range/PhRange.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
-#include "resource/PhResourceClaim.hpp"
 #include "PhRosBackend.hpp"
 #include "PhRosEncode.hpp"
 #include "PhRosRuntime.hpp"
@@ -88,7 +88,7 @@ struct PhRosPublisherResource::Impl {
   PhStatus status;
 
   // Touched only where the resource is edited.
-  PhResourceClaim<PhSensorSourceResource> claim;
+  PhLease<PhSensorSourceResource> use; // while publishing
   std::jthread worker;
   std::condition_variable_any wake;
 
@@ -291,7 +291,8 @@ void PhRosPublisherResource::setSource(PhRef<PhSensorSourceResource> source) {
     ++_impl->configVersion;
   }
   _impl->wake.notify_all();
-  _impl->claim.set(source.shared());
+  if (isPublishing())
+    _impl->use = PhLease(source.shared());
   notifyPropertyChanged("source");
 }
 
@@ -311,8 +312,7 @@ void PhRosPublisherResource::startPublishing() {
       return;
     _impl->publishing = true;
   }
-  _impl->claim = PhResourceClaim<PhSensorSourceResource>(source().shared());
-  _impl->claim.setActive(true);
+  _impl->use = PhLease(source().shared());
   _impl->worker = std::jthread(
       [impl = _impl](std::stop_token stop) { impl->run(std::move(stop)); });
   notifyPropertyChanged("publishing");
@@ -326,8 +326,7 @@ void PhRosPublisherResource::stopPublishing() {
     _impl->publishing = false;
   }
   _impl->worker = {}; // asks it to stop and joins
-  _impl->claim.setActive(false);
-  _impl->claim = {};
+  _impl->use.reset();
   _impl->status.info("Not publishing.");
   notifyPropertyChanged("publishing");
 }
@@ -430,7 +429,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "broadcast")
       .type_meta("label", std::string("ROS Publisher"))
       .property("source", &R::source, &R::setSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The asset whose sensors go to ROS: a SLAM, a depth camera, a "
             "tracker, a change detector. Occupancy grids, point clouds, poses "

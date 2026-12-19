@@ -1,12 +1,11 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <scripting/PhScriptingLanguage.hpp>
 
 #include <memory>
 #include <string>
 
-class PhPythonLanguage : public PhScriptingLanguage, public PhObject {
+class PhPythonLanguage : public PhScriptingLanguage {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

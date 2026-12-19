@@ -1,6 +1,5 @@
 #include "PhUrgPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhUrgResource.hpp"
 
 bool PhUrgPlugin::initialize() {
@@ -17,14 +16,4 @@ void PhUrgPlugin::finalize() {
   if (!_initialized)
     return;
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhUrgPlugin>("URGPlugin")
-      .module("URG")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhUrgPlugin::initialize)
-      .method("finalize", &PhUrgPlugin::finalize);
 }

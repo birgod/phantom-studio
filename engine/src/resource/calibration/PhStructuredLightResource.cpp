@@ -2,12 +2,12 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
+#include "core/PhLease.hpp"
 #include "device/sensor/PhCameraCapture.hpp"
 #include "device/sensor/PhSensor.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
-#include "resource/PhResourceClaim.hpp"
 #include "resource/calibration/PhTestPatternResource.hpp"
 
 #include <algorithm>
@@ -88,7 +88,8 @@ struct PhStructuredLightResource::Impl {
 
   // One camera watching the scan, and what it took.
   struct Watcher {
-    PhResourceClaim<PhSensorSourceResource> holding;
+    std::shared_ptr<PhSensorSourceResource> device;
+    PhLease<PhSensorSourceResource> use; // while it scans
     std::shared_ptr<PhCameraSensor> picture;
     std::vector<std::shared_ptr<const PhImage>> pictures;
   };
@@ -103,7 +104,7 @@ struct PhStructuredLightResource::Impl {
     std::vector<std::shared_ptr<PhSensorSourceResource>> more;
     {
       std::lock_guard lock(mutex);
-      watchers[0].holding.set(camera.shared());
+      watchers[0].device = camera.shared();
       more = others;
       patternRef = pattern;
       frames = framesPerStep;
@@ -112,17 +113,15 @@ struct PhStructuredLightResource::Impl {
       options.window = window;
       spacing = sampleSpacing;
     }
-    for (auto &device : more) {
-      watchers.emplace_back();
-      watchers.back().holding.set(device);
-    }
+    for (auto &device : more)
+      watchers.emplace_back().device = std::move(device);
     auto *shown = patternRef.get();
-    if (!watchers[0].holding.get()) {
+    if (!watchers[0].device) {
       say(PhDiagnostic::info("Choose a camera."));
       return false;
     }
     for (size_t c = 1; c < watchers.size(); ++c)
-      if (!watchers[c].holding.get()) {
+      if (!watchers[c].device) {
         say(PhDiagnostic::warning(std::format(
             "Other camera {} is empty: choose one, or take it out.", c)));
         return false;
@@ -133,17 +132,12 @@ struct PhStructuredLightResource::Impl {
       return false;
     }
     for (Watcher &watcher : watchers)
-      watcher.holding.setActive(true);
-    const auto letGo = [&] {
-      for (Watcher &watcher : watchers)
-        watcher.holding.setActive(false);
-    };
+      watcher.use = PhLease(watcher.device);
     watchers[0].picture = findPicture();
     for (size_t c = 1; c < watchers.size(); ++c)
-      watchers[c].picture = watchers[c].holding.get()->find<PhCameraSensor>("");
+      watchers[c].picture = watchers[c].device->find<PhCameraSensor>("");
     for (size_t c = 0; c < watchers.size(); ++c)
       if (!watchers[c].picture) {
-        letGo();
         say(PhDiagnostic::error(
             c == 0 ? std::string("This camera has no such picture.")
                    : std::format("Other camera {} has no picture.", c)));
@@ -155,7 +149,9 @@ struct PhStructuredLightResource::Impl {
     const auto putBack = [&] {
       shown->setStep(wasStep);
       shown->setPattern(wasKind);
-      letGo();
+      // Reading the pictures takes a while, and needs no camera.
+      for (Watcher &watcher : watchers)
+        watcher.use.reset();
     };
     shown->setPattern(PhTestPatternKind::GrayCode);
     const PhGrayCodeLayout layout = shown->layout();
@@ -692,7 +688,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("pattern", &PhStructuredLightResource::pattern,
                 &PhStructuredLightResource::setPattern)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The Test Pattern shown through the projector's output, which this "
             "goes through by itself.")

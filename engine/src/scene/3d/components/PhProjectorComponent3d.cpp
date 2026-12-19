@@ -741,7 +741,7 @@ PH_REGISTRATION {
                 &PhProjectorComponent3d::setProjectionType)
       .property("lens", &PhProjectorComponent3d::lens,
                 &PhProjectorComponent3d::setLens)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "A measured lens to throw through at the zoom and focus below.")
       .property("zoom", &PhProjectorComponent3d::zoom,

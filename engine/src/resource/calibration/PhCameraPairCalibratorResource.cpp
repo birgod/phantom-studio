@@ -257,7 +257,7 @@ PH_REGISTRATION {
       .property("structuredLight",
                 &PhCameraPairCalibratorResource::structuredLight,
                 &PhCameraPairCalibratorResource::setStructuredLight)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The scan both cameras watched: its camera is the first.")
       .meta(PhMeta::ProcedureStep, "setup")
@@ -269,12 +269,12 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("firstLens", &PhCameraPairCalibratorResource::firstLens,
                 &PhCameraPairCalibratorResource::setFirstLens)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description, "The first camera's solved lens.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("secondLens", &PhCameraPairCalibratorResource::secondLens,
                 &PhCameraPairCalibratorResource::setSecondLens)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description, "The second camera's solved lens.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("baseline", &PhCameraPairCalibratorResource::baseline,

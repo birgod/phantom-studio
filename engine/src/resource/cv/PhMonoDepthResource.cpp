@@ -254,7 +254,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of the source's cameras, by name. Empty is its first.")
       .PH_MONO_PROPERTY(model, Model)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The depth model (.onnx): Depth Anything V2, relative or metric, "
             "as Hugging Face exports it.")

@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <output/PhOutputServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhNdiOutputResource.hpp"
 #include "PhNdiOutputTarget.hpp"
 #include "PhNdiRuntime.hpp"
@@ -37,16 +36,6 @@ void PhNdiPlugin::finalize() {
   // refreshed on unload.
   if (auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>())
     outputs->removeOutputsOfTargetType("NdiOutputResource");
-}
-
-PH_REGISTRATION {
-  PhType<PhNdiPlugin>("NdiPlugin")
-      .module("NDI")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhNdiPlugin::initialize)
-      .method("finalize", &PhNdiPlugin::finalize);
 }
 
 PH_REGISTER_PLUGIN(PhNdiPlugin)

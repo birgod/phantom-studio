@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhMariaDbProvider.hpp"
 
 #include <mysql.h>
@@ -20,13 +19,3 @@ bool PhMariaDbPlugin::initialize() {
 }
 
 void PhMariaDbPlugin::finalize() { mysql_library_end(); }
-
-PH_REGISTRATION {
-  PhType<PhMariaDbPlugin>("MariaDbPlugin")
-      .module("MariaDB")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhMariaDbPlugin::initialize)
-      .method("finalize", &PhMariaDbPlugin::finalize);
-}

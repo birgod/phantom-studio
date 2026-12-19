@@ -1,12 +1,11 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
 
 // Registers the Ollama provider with the AI server.
-class PhOllamaPlugin : public PhPlugin, public PhObject {
+class PhOllamaPlugin : public PhPlugin {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

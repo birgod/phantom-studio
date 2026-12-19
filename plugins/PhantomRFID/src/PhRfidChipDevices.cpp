@@ -17,7 +17,7 @@ PhRef<PhSensorSourceResource> PhMfrc522ReaderResource::header() const {
 void PhMfrc522ReaderResource::setHeader(PhRef<PhSensorSourceResource> header) {
   if (_header.shared() == header.shared())
     return;
-  _header = header.shared(); // the claim moves with it while in use
+  _header = header.shared(); // the lease moves with it while in use
   {
     std::lock_guard<std::mutex> lock(_mutex);
     _pins = _header ? _header->findService<PhPinAccess>() : nullptr;

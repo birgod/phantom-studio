@@ -257,7 +257,7 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Point Align"))
       .property("pattern", &PhPointAlignResource::pattern,
                 &PhPointAlignResource::setPattern)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The Test Pattern on the projector's output that shows the "
             "crosshair: it is set to Crosshair and follows the cursor. Empty "

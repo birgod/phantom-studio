@@ -194,7 +194,7 @@ PH_REGISTRATION {
       .method("sensorOptions", &PhSimulatedImuComponent3d::sensorOptions)
       .property("device", &PhSimulatedImuComponent3d::device,
                 &PhSimulatedImuComponent3d::setDevice)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The simulated IMU to fill (a Simulated IMU asset).")
       .property("sensor", &PhSimulatedImuComponent3d::sensor,

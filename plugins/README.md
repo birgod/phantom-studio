@@ -127,10 +127,9 @@ class PhantomFooConan(ConanFile):
 ```cpp
 #pragma once
 
-#include "core/PhObject.hpp"
 #include "plugin/PhPlugin.hpp"
 
-class PhFooPlugin : public PhPlugin, public PhObject {
+class PhFooPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;
@@ -142,24 +141,13 @@ PH_REGISTER_PLUGIN(PhFooPlugin)
 ```cpp
 #include "PhFooPlugin.hpp"
 
-#include "reflection/PhReflection.hpp"
-
 bool PhFooPlugin::initialize() { return true; }
 
 void PhFooPlugin::finalize() {}
-
-PH_REGISTRATION {
-  PhType<PhFooPlugin>("FooPlugin")
-      .module("Foo")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhFooPlugin::initialize)
-      .method("finalize", &PhFooPlugin::finalize);
-}
 ```
 
-Reflected types (resources, components, graph nodes) register with `.module("Foo")`
+Reflected types (resources, components, graph nodes) register in a
+`PH_REGISTRATION` block of their own source file with `.module("Foo")`
 and are available as soon as the module is loaded. Providers (physics, ML, AI, ...)
 are added in `initialize()`. Everything the plugin registered or started (types,
 callbacks, threads) must be returned in `finalize()`, before the module is unloaded.

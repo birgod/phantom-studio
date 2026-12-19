@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // Canon EOS cameras through Canon's EDSDK (PhEdsdkCameraResource).
-class PhEdsdkPlugin : public PhPlugin, public PhObject {
+class PhEdsdkPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

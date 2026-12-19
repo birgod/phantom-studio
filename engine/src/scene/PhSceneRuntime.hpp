@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "core/PhFrameRate.hpp"
 #include "core/PhFrameStamp.hpp"
 #include "core/PhRef.hpp"
 #include "event/PhEvent.hpp"
@@ -8,7 +9,6 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 #include "render/PhShadingMode.hpp"
-#include "scene/PhFrameRate.hpp"
 #include "scene/PhScene.hpp"
 
 #include <cstdint>

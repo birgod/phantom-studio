@@ -514,7 +514,7 @@ PH_REGISTRATION {
             "Which of the source's depth or camera sensors, by name. Empty is "
             "its first depth sensor, else its first camera.")
       .PH_SEGMENTATION_PROPERTY(model, Model)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The segmentation model (.onnx): an instance one as torchvision "
             "exports Mask R-CNN, or a semantic one (LRASPP, DeepLabV3, "

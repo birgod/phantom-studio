@@ -215,7 +215,7 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Detect People"))
       .property("model", &PhDetectPeopleNode::model,
                 &PhDetectPeopleNode::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The person detector (.onnx): YOLOX as mmdeploy exports it -- "
             "the one the Body Tracker uses (rtmlib's yolox_tiny / yolox_m "

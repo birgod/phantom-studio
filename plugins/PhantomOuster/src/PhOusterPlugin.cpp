@@ -1,6 +1,5 @@
 #include "PhOusterPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhOusterLidarResource.hpp"
 
 bool PhOusterPlugin::initialize() {
@@ -17,14 +16,4 @@ void PhOusterPlugin::finalize() {
   if (!_initialized)
     return;
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhOusterPlugin>("OusterPlugin")
-      .module("Ouster")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhOusterPlugin::initialize)
-      .method("finalize", &PhOusterPlugin::finalize);
 }

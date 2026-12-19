@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <ai/PhAiServer.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhOpenAIProvider.hpp"
 
 struct PhOpenAIPlugin::Impl {
@@ -30,14 +29,4 @@ void PhOpenAIPlugin::finalize() {
   if (!_impl->initialized)
     return;
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhOpenAIPlugin>("OpenAIPlugin")
-      .module("OpenAI")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhOpenAIPlugin::initialize)
-      .method("finalize", &PhOpenAIPlugin::finalize);
 }

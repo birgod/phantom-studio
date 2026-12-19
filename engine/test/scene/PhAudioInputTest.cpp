@@ -8,7 +8,7 @@
 #include <audio/device/PhAudioMixSettings.hpp>
 #include <audio/device/PhAudioOutputLink.hpp>
 #include <audio/device/PhAudioServer.hpp>
-#include <resource/PhResourceClaim.hpp>
+#include <core/PhLease.hpp>
 #include <resource/audio/PhMicrophoneResource.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
@@ -77,9 +77,7 @@ TEST_F(PhAudioInputTest, AMicrophoneAssetIsTheChannelsItNames) {
   EXPECT_FALSE(mic->isCapturing()) << "nothing uses it yet";
   EXPECT_EQ(rack->opens, 0) << "and so its device is not held";
 
-  PhResourceClaim<PhMicrophoneResource> use;
-  use.set(mic);
-  use.setActive(true);
+  PhLease use(mic);
   EXPECT_TRUE(mic->isCapturing());
   EXPECT_EQ(mic->deviceName(), "iface");
   EXPECT_EQ(mic->deviceChannels(), kInputs);
@@ -102,7 +100,7 @@ TEST_F(PhAudioInputTest, AMicrophoneAssetIsTheChannelsItNames) {
   ASSERT_EQ(block->channels(), 1);
   EXPECT_NEAR(block->samples()[0], 0.4f, 1e-5f);
 
-  use.setActive(false);
+  use.reset();
   EXPECT_FALSE(mic->isCapturing());
 }
 

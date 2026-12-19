@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhDlibFaces.hpp"
 
 bool PhDlibPlugin::initialize() {
@@ -20,14 +19,4 @@ void PhDlibPlugin::finalize() {
   // The steps the server holds are this module's code: they go with the
   // provider, before the module does.
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhDlibPlugin>("DlibPlugin")
-      .module("Dlib")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhDlibPlugin::initialize)
-      .method("finalize", &PhDlibPlugin::finalize);
 }

@@ -1,11 +1,11 @@
 #include "resource/database/PhSensorLoggerResource.hpp"
 
 #include "core/PhFrameStamp.hpp"
+#include "core/PhLease.hpp"
 #include "db/PhSqlBind.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
-#include "resource/PhResourceClaim.hpp"
 #include "resource/database/PhDatabaseResource.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 
@@ -64,8 +64,8 @@ struct PhSensorLoggerResource::Impl {
   PhStatus status;
 
   // Touched only where the resource is edited.
-  PhResourceClaim<PhSensorSourceResource> deviceClaim;
-  PhResourceClaim<PhDatabaseResource> databaseClaim;
+  PhLease<PhSensorSourceResource> deviceUse;
+  PhLease<PhDatabaseResource> databaseUse;
   std::jthread worker;
 
   void say(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
@@ -279,10 +279,8 @@ void PhSensorLoggerResource::startLogging() {
     _impl->say(PhDiagnostic::info("Name the table to log to."));
     return;
   }
-  _impl->deviceClaim = PhResourceClaim<PhSensorSourceResource>(device);
-  _impl->deviceClaim.setActive(true);
-  _impl->databaseClaim = PhResourceClaim<PhDatabaseResource>(database);
-  _impl->databaseClaim.setActive(true);
+  _impl->deviceUse = PhLease(device);
+  _impl->databaseUse = PhLease(database);
   _impl->say(PhDiagnostic::ok("Logging: starting."));
   _impl->worker = std::jthread(
       [impl = _impl, device, database, table, sensors](std::stop_token stop) {
@@ -297,12 +295,10 @@ void PhSensorLoggerResource::stopLogging() {
   _impl->worker.request_stop();
   _impl->worker.join();
   _impl->worker = {};
-  _impl->deviceClaim.setActive(false);
-  _impl->deviceClaim = {};
+  _impl->deviceUse.reset();
   // Released last: rows still waiting are written as the database stops
   // being used, when it is connected.
-  _impl->databaseClaim.setActive(false);
-  _impl->databaseClaim = {};
+  _impl->databaseUse.reset();
   notifyPropertyChanged("logging");
 }
 
@@ -324,13 +320,13 @@ PH_REGISTRATION {
                  "JSON.")
       .property("device", &PhSensorLoggerResource::device,
                 &PhSensorLoggerResource::setDevice)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The device to log. It runs while logging, whether or not "
             "anything else uses it.")
       .property("database", &PhSensorLoggerResource::database,
                 &PhSensorLoggerResource::setDatabase)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The Database asset to write to; connected while logging.")
       .property("table", &PhSensorLoggerResource::table,

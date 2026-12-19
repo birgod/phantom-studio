@@ -524,7 +524,7 @@ TEST(PhSpriteLayerComponentTest, SourceAndRendererEditsNotifyNode) {
   node.addComponent(renderer);
 
   std::vector<std::string> changed;
-  node.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+  node.propertyChanged().connect([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
   });
 
@@ -552,7 +552,7 @@ TEST(PhSpriteLayerComponentTest, CropEditsNotifyNode) {
   node.addComponent(sprite);
 
   std::vector<std::string> changed;
-  node.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+  node.propertyChanged().connect([&](const PhPropertyChangeEvent &event) {
     changed.push_back(event.propertyPath);
   });
 

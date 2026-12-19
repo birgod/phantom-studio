@@ -131,7 +131,7 @@ PH_REGISTRATION {
       .method("lensOptions", &PhUndistortNode::lensOptions)
       .meta(PhMeta::ReadOnly, true)
       .property("lens", &PhUndistortNode::lens, &PhUndistortNode::setLens)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "lensOptions")
       .meta(PhMeta::Description,
             "A Lens Calibrator's answer, or a Lens read at its rings.")

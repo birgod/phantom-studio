@@ -513,7 +513,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("lens", &PhZoomSweepCalibratorResource::lens,
                 &PhZoomSweepCalibratorResource::setLens)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description, "The Lens asset the answers go into.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("autoCapture", &PhZoomSweepCalibratorResource::autoCapture,

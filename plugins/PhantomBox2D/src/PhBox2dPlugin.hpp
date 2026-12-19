@@ -1,11 +1,10 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
 
-class PhBox2dPlugin : public PhPlugin, public PhObject {
+class PhBox2dPlugin : public PhPlugin {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

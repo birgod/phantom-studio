@@ -1,6 +1,5 @@
 #include "PhFtdiPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhFtdiHeaderResource.hpp"
 
 struct PhFtdiPlugin::Impl {
@@ -32,14 +31,4 @@ void PhFtdiPlugin::finalize() {
     return dynamic_cast<PhFtdiHeaderResource *>(&header) != nullptr;
   });
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhFtdiPlugin>("FtdiPlugin")
-      .module("FTDI")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhFtdiPlugin::initialize)
-      .method("finalize", &PhFtdiPlugin::finalize);
 }

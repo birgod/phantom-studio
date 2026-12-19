@@ -1,4 +1,4 @@
-#include "scene/PhFrameRate.hpp"
+#include "core/PhFrameRate.hpp"
 
 #include "reflection/PhReflection.hpp"
 
@@ -67,7 +67,7 @@ PhFrameRate phFrameRateFromRatio(int64_t numerator, int64_t denominator,
 
 PH_REGISTRATION {
   PhEnum<PhFrameRate>("FrameRate")
-      .module("Scene")
+      .module("Core")
       .value("Fps_2398", PhFrameRate::Fps_2398)
       .value("Fps_24", PhFrameRate::Fps_24)
       .value("Fps_25", PhFrameRate::Fps_25)

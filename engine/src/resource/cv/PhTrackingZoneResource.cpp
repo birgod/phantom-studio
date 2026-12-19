@@ -171,7 +171,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "isRing")
       .meta(PhMeta::Description, "Where round it ends, in degrees.")
       .property("mask", &R::mask, &R::setMask)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "A Paint Mask laid over it, its top at the far end: only where it "
             "is painted white holds. A shape drawn by hand.")

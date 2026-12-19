@@ -29,7 +29,7 @@ struct PhTextLayerComponent::Impl {
   PhShape2d shape; // glyph triangles normalized to the node [0,1] frame
   uint64_t revision = 0;
 
-  PhObject::PropertyChangeConnectionId nodeSizeConnection = 0;
+  PhSignal<PhPropertyChangeEvent>::ConnectionId nodeSizeConnection = 0;
   bool syncingLayerSize = false;
   bool layoutDirty = true;
   bool dirty = true;
@@ -42,7 +42,7 @@ PhTextLayerComponent::~PhTextLayerComponent() = default;
 void PhTextLayerComponent::onOwnerChanged() {
   if (auto *oldNode = _impl->connectedLayer;
       oldNode && _impl->nodeSizeConnection != 0)
-    oldNode->disconnectPropertyChanged(_impl->nodeSizeConnection);
+    oldNode->propertyChanged().disconnect(_impl->nodeSizeConnection);
   _impl->nodeSizeConnection = 0;
   _impl->connectedLayer = layer();
   auto *node = _impl->connectedLayer;
@@ -50,8 +50,8 @@ void PhTextLayerComponent::onOwnerChanged() {
     return;
 
   // An external resize (gizmo) refits fontSize so the text scales to the box.
-  _impl->nodeSizeConnection =
-      node->onPropertyChanged([this](const PhPropertyChangeEvent &event) {
+  _impl->nodeSizeConnection = node->propertyChanged().connect(
+      [this](const PhPropertyChangeEvent &event) {
         if (event.propertyPath != "size" || _impl->syncingLayerSize)
           return;
         syncFontSizeToLayer();

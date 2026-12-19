@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <core/PhFrameRate.hpp>
 #include <core/PhImage.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
@@ -8,7 +9,6 @@
 #include <resource/PhResourceServer.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
-#include <scene/PhFrameRate.hpp>
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneRuntime.hpp>

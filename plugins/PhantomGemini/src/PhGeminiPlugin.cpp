@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <ai/PhAiServer.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhGeminiProvider.hpp"
 
 struct PhGeminiPlugin::Impl {
@@ -30,14 +29,4 @@ void PhGeminiPlugin::finalize() {
   if (!_impl->initialized)
     return;
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhGeminiPlugin>("GeminiPlugin")
-      .module("Gemini")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhGeminiPlugin::initialize)
-      .method("finalize", &PhGeminiPlugin::finalize);
 }

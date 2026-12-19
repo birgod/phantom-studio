@@ -1,5 +1,6 @@
 #include "scene/composite/components/PhCanvasSourceLayerComponent.hpp"
 
+#include "core/PhLease.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhCanvasTextureResource.hpp"
 #include "scene/PhComponentRules.hpp"
@@ -15,7 +16,7 @@ struct PhCanvasSourceLayerComponent::Impl {
 
   // The canvas's frame arrives here. Not an asset: it exists only to give the
   // renderer something of the type it expects.
-  std::shared_ptr<PhCanvasTextureResource> canvasTexture;
+  PhLease<PhCanvasTextureResource> canvasTexture;
 };
 
 PhCanvasSourceLayerComponent::PhCanvasSourceLayerComponent()
@@ -128,10 +129,8 @@ void PhCanvasSourceLayerComponent::onUpdateContent() {
       own && (source == own || scene->canvasShows(source, own)))
     return clear();
 
-  if (!_impl->canvasTexture) {
-    _impl->canvasTexture = std::make_shared<PhCanvasTextureResource>();
-    _impl->canvasTexture->enable();
-  }
+  if (!_impl->canvasTexture)
+    _impl->canvasTexture = PhLease(std::make_shared<PhCanvasTextureResource>());
   _impl->canvasTexture->publish(canvas->sharedGpuTexture());
 }
 

@@ -32,7 +32,7 @@ enum class PhRosPublishAxes {
 // Messages are stamped in `frameId` at ROS's time (the system clock) of when
 // the sample was taken.
 //
-// While publishing, the source runs (the publisher claims it) whether or not
+// While publishing, the source runs (the publisher leases it) whether or not
 // anything else uses it. `publishing` is kept with the asset, so a project
 // opened on the robot publishes without anyone pressing anything.
 class PhRosPublisherResource : public PhResource {

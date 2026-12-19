@@ -1,5 +1,6 @@
 #include "resource/network/PhWebhookSenderResource.hpp"
 
+#include "core/PhLease.hpp"
 #include "core/PhLog.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhRetry.hpp"
@@ -480,7 +481,7 @@ std::string PhWebhookSenderResource::send(const std::string &body) {
     longest +=
         s.timeout +
         (i > 0 ? std::chrono::duration<double>(kLongestWait).count() : 0.0);
-  enable();
+  const auto use = PhLease<PhWebhookSenderResource>::borrow(*this);
   auto future = submit(body);
   PhWebhookOutcome outcome;
   if (future.wait_for(std::chrono::duration<double>(longest)) ==
@@ -488,7 +489,6 @@ std::string PhWebhookSenderResource::send(const std::string &body) {
     outcome = future.get();
   else
     outcome = failure(std::format("No outcome in {:g} s.", longest));
-  disable();
   return toJson(outcome);
 }
 

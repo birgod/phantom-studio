@@ -1,6 +1,5 @@
 #include "PhRealsensePlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhRealsenseDeviceResource.hpp"
 
 bool PhRealsensePlugin::initialize() {
@@ -17,14 +16,4 @@ void PhRealsensePlugin::finalize() {
   if (!_initialized)
     return;
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhRealsensePlugin>("RealsensePlugin")
-      .module("Realsense")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhRealsensePlugin::initialize)
-      .method("finalize", &PhRealsensePlugin::finalize);
 }

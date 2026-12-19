@@ -3,18 +3,20 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
+#include "core/PhLease.hpp"
 #include "core/PhTransport.hpp"
 #include "media/PhMediaService.hpp"
 #include "media/PhMediaSource.hpp"
 #include "media/PhSensorPictureSource.hpp"
 #include "reflection/PhTypeChain.hpp"
-#include "resource/PhResourceClaim.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "resource/media/PhMediaResource.hpp"
 #include "video/PhVideoFrame.hpp"
 
 struct PhMediaPlayback::Impl {
-  PhResourceClaim<PhResource> source;
+  PhRef<PhResource> source;
+  PhLease<PhResource> use; // while active
+  bool active = false;
   std::string sensor;
   std::shared_ptr<PhMediaSource> opened;
   // What `opened` reads when the source is a device, so a frame does not
@@ -42,7 +44,7 @@ struct PhMediaPlayback::Impl {
 
   // We run the lifecycle of what we own, and transport() already says what we
   // own: a playhead was built for us, a capture belongs to the resource and is
-  // held open by the enable claim -- closing that here would close it for every
+  // held open by the lease -- closing that here would close it for every
   // other consumer of the same device.
   void release() {
     if (opened && !opened->isLive())
@@ -108,7 +110,7 @@ struct PhMediaPlayback::Impl {
   }
 
   void ensureSource() {
-    if (!source.isActive()) {
+    if (!active) {
       release();
       return;
     }
@@ -153,14 +155,14 @@ bool PhMediaPlayback::setSource(PhRef<PhResource> source) {
   if (_impl->source.shared() == resource)
     return false;
   _impl->release();
-  _impl->source.set(std::move(resource));
+  _impl->source = resource;
+  if (_impl->active)
+    _impl->use = PhLease(std::move(resource));
   _impl->ensureSource();
   return true;
 }
 
-PhRef<PhResource> PhMediaPlayback::source() const {
-  return _impl->source.shared();
-}
+PhRef<PhResource> PhMediaPlayback::source() const { return _impl->source; }
 
 bool PhMediaPlayback::setSensor(const std::string &name) {
   if (_impl->sensor == name)
@@ -213,16 +215,20 @@ std::string PhMediaPlayback::sourceOptions() {
 }
 
 void PhMediaPlayback::setActive(bool active) {
-  if (_impl->source.isActive() == active)
+  if (_impl->active == active)
     return;
-  if (!active)
-    _impl->release(); // before the claim goes, while the source is still ours
-  _impl->source.setActive(active);
-  if (active)
-    _impl->ensureSource();
+  if (!active) {
+    _impl->release(); // before the lease goes, while the source is still up
+    _impl->use.reset();
+    _impl->active = false;
+    return;
+  }
+  _impl->use = PhLease(_impl->source.shared());
+  _impl->active = true;
+  _impl->ensureSource();
 }
 
-bool PhMediaPlayback::isActive() const { return _impl->source.isActive(); }
+bool PhMediaPlayback::isActive() const { return _impl->active; }
 
 PhVideoFrame PhMediaPlayback::acquire() {
   _impl->ensureSource();

@@ -58,11 +58,11 @@ inline constexpr std::string_view RefType = "refType";
 // Names the referenced type for the elements of a container property.
 inline constexpr std::string_view RefElement = "refElement";
 // Property-level, on a reference to a resource: the object names the resource
-// or reads what it has, and does not use it. Without this, a resource held in a
-// writable reference property is enabled while its owner is active
-// (PhObjectUses) -- which for a device means opening it. A camera reading a
+// or reads what it has, and does not use it. Without this, a resource in a
+// writable reference property is leased while its owner is active
+// (PhObjectLeases) -- which for a device means opening it. A camera reading a
 // calibrator's result must not start the calibrator's own camera.
-inline constexpr std::string_view NoClaim = "noClaim";
+inline constexpr std::string_view NoLease = "noLease";
 // Marks a reference the declaring object owns, so it serializes inline.
 inline constexpr std::string_view Owned = "owned";
 inline constexpr std::string_view Ref = "ref";

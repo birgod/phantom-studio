@@ -52,7 +52,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("modelAsset", &PhLlamaModelNode::modelAsset,
                 &PhLlamaModelNode::setModelAsset)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "modelAssetOptions")
       .meta("label", std::string("model"))
       .meta(PhMeta::Description,

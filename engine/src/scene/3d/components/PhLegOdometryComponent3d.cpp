@@ -340,13 +340,13 @@ PH_REGISTRATION {
       .method("imuSensorOptions", &PhLegOdometryComponent3d::imuSensorOptions)
       .property("device", &PhLegOdometryComponent3d::device,
                 &PhLegOdometryComponent3d::setDevice)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "Whose actuators report the joints, by the joints' names: the "
             "robot's device (the Robot Supervisor, or the simulated one).")
       .property("imu", &PhLegOdometryComponent3d::imu,
                 &PhLegOdometryComponent3d::setImu)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The body IMU, on the base link: gyro and specific force along "
             "its axes as a ROS frame's.")
@@ -357,7 +357,7 @@ PH_REGISTRATION {
             "Which of its IMU sensors; empty is the first.")
       .property("output", &PhLegOdometryComponent3d::output,
                 &PhLegOdometryComponent3d::setOutput)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "Where the pose goes: an Odometry asset, its Pose sensor.")
       .property("baseLink", &PhLegOdometryComponent3d::baseLink,

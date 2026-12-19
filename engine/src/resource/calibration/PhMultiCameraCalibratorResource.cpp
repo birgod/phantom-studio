@@ -678,7 +678,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("lenses", &R::lenses, &R::setLenses)
       .meta(PhMeta::RefElement, "LensCalibratorResource")
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "Each camera's solved Lens Calibrator, in the same order. A "
             "camera in the scene is matched to its place here by the Lens "
@@ -689,7 +689,7 @@ PH_REGISTRATION {
           [](R &r, const std::string &v) { r.setSensor(v); })
       .meta(PhMeta::Description, "Each camera's picture. Empty is its first.")
       .property("board", &R::board, &R::setBoard)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::ProcedureStep, "setup")
       .property("minCorners", &R::minCorners, &R::setMinCorners)
       .meta(PhMeta::Min, 4)

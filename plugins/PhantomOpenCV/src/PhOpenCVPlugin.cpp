@@ -1,6 +1,5 @@
 #include "PhOpenCVPlugin.hpp"
 
-#include "reflection/PhReflection.hpp"
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
 #include <plugin/PhPluginBundle.hpp>
@@ -43,14 +42,4 @@ void PhOpenCVPlugin::finalize() {
   if (!_impl->initialized)
     return;
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhOpenCVPlugin>("OpenCVPlugin")
-      .module("OpenCV")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhOpenCVPlugin::initialize)
-      .method("finalize", &PhOpenCVPlugin::finalize);
 }

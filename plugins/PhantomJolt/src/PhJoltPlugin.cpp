@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhJoltProvider.hpp"
 
 struct PhJoltPlugin::Impl {
@@ -26,14 +25,4 @@ void PhJoltPlugin::finalize() {
   if (!_impl->initialized)
     return;
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhJoltPlugin>("JoltPlugin")
-      .module("Jolt")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhJoltPlugin::initialize)
-      .method("finalize", &PhJoltPlugin::finalize);
 }

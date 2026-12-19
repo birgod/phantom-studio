@@ -265,18 +265,18 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Scan Surface"))
       .property("structuredLight", &PhScanSurfaceResource::structuredLight,
                 &PhScanSurfaceResource::setStructuredLight)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description, "The scan of the surface.")
       .property("projectorCalibrator",
                 &PhScanSurfaceResource::projectorCalibrator,
                 &PhScanSurfaceResource::setProjectorCalibrator)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "What relates the scan's camera and the projector: solved with "
             "boards, or from the scan itself (Solve From Scan).")
       .property("cameraPair", &PhScanSurfaceResource::cameraPair,
                 &PhScanSurfaceResource::setCameraPair)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "Or two cameras that watched the scan, related by their pair: "
             "the surface is triangulated between them, and the projector "

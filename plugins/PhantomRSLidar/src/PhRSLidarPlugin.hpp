@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // RoboSense LiDARs as sensor devices (PhRSLidarResource).
-class PhRSLidarPlugin : public PhPlugin, public PhObject {
+class PhRSLidarPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

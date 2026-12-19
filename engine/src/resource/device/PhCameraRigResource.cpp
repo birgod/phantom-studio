@@ -5,6 +5,7 @@
 #include "calibration/PhCameraRig.hpp"
 #include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhLease.hpp"
 #include "cv/PhPanoramaStitcher.hpp"
 #include "device/sensor/PhCameraCapture.hpp"
 #include "device/sensor/PhSensor.hpp"
@@ -341,23 +342,20 @@ struct PhCameraRigResource::Impl {
     return true;
   }
 
-  // Running what it needs for as long as it takes.
   bool
   runHoldingCameras(const std::function<bool(const std::stop_token &)> &work,
                     const std::stop_token &stop) {
-    std::vector<std::shared_ptr<PhSensorSourceResource>> held;
+    std::vector<std::shared_ptr<PhSensorSourceResource>> needed;
     {
       std::lock_guard lock(mutex);
       for (const auto &camera : cameras)
         if (camera)
-          held.push_back(camera);
+          needed.push_back(camera);
     }
-    for (const auto &camera : held)
-      camera->enable();
-    const bool worked = work(stop);
-    for (const auto &camera : held)
-      camera->disable();
-    return worked;
+    std::vector<PhLease<PhSensorSourceResource>> uses;
+    for (const auto &camera : needed)
+      uses.emplace_back(camera);
+    return work(stop);
   }
 
   void run(std::stop_token stop) {
@@ -717,7 +715,7 @@ PH_REGISTRATION {
             "placed from.")
       .property("lenses", &PhCameraRigResource::lenses,
                 &PhCameraRigResource::setLenses)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::RefElement, "LensCalibratorResource")
       .meta(PhMeta::Description,
             "Each camera's lens, in the same order. Where there is none, what "
@@ -730,7 +728,7 @@ PH_REGISTRATION {
             "Which of each camera's pictures. Empty is its first.")
       .property("board", &PhCameraRigResource::board,
                 &PhCameraRigResource::setBoard)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "Compare a board's corners rather than what the pictures show, for "
             "overlaps with little in them. Move it through each one.")

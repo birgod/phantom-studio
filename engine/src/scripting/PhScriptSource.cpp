@@ -25,26 +25,7 @@ const std::string &PhScriptSource::sourceLanguage() const {
   return kEmpty;
 }
 
-PhScriptSource::PhScriptSource(const PhScriptSource &other)
-    : asset(other.asset.shared()), className(other.className) {}
-
-PhScriptSource &PhScriptSource::operator=(const PhScriptSource &other) {
-  if (this != &other) {
-    asset.set(other.asset.shared());
-    className = other.className;
-  }
-  return *this;
-}
-
 bool PhScriptSource::empty() const { return sourceCode().empty(); }
-
-PhRef<PhScriptResource> PhScriptSource::assetRef() const {
-  return asset.shared();
-}
-
-void PhScriptSource::setAsset(PhRef<PhScriptResource> resource) {
-  asset.set(resource.shared());
-}
 
 // Where a scripted object's script comes from, as one value.
 //
@@ -55,7 +36,7 @@ PH_REGISTRATION {
   PhType<PhScriptSource>("ScriptSource")
       .module("Scripting")
       .constructor<>()
-      .property("asset", &PhScriptSource::assetRef, &PhScriptSource::setAsset)
+      .property("asset", &PhScriptSource::asset)
       .meta(PhMeta::Description, "The script asset the object runs.")
       .property(
           "className", [](const PhScriptSource &s) { return s.className; },

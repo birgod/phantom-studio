@@ -4,8 +4,8 @@
 #include "audio/PhAudioClip.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "audio/device/PhAudioSource.hpp"
+#include "core/PhLease.hpp"
 #include "core/PhSignal.hpp"
-#include "resource/PhResourceClaim.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
 
 #include <algorithm>
@@ -168,7 +168,8 @@ private:
 } // namespace
 
 struct PhAudioPlayer::Impl {
-  PhResourceClaim<PhAudioClipResource> clip;
+  PhRef<PhAudioClipResource> clip;
+  PhLease<PhAudioClipResource> use; // while active
   bool active = false;
   bool autoPlay = false;
   bool loop = false;
@@ -205,22 +206,20 @@ void PhAudioPlayer::setClip(PhRef<PhAudioClipResource> clip) {
   const bool active = _impl->active;
   if (active)
     close();
-  _impl->clip.set(clip.shared());
+  _impl->clip = clip;
   if (active)
     open();
 }
 
-PhRef<PhAudioClipResource> PhAudioPlayer::clip() const {
-  return _impl->clip.shared();
-}
+PhRef<PhAudioClipResource> PhAudioPlayer::clip() const { return _impl->clip; }
 
 void PhAudioPlayer::open() {
   if (_impl->active)
     return;
-  _impl->active = true;
   // Has it loaded, on a loading thread when it has a file to decode: the voice
   // takes the clip when it is there, and plays from then.
-  _impl->clip.setActive(true);
+  _impl->use = PhLease(_impl->clip.shared());
+  _impl->active = true;
 
   const std::shared_ptr<PhAudioClipResource> res = _impl->clip.shared();
   if (!res)
@@ -256,7 +255,7 @@ void PhAudioPlayer::close() {
     _impl->server->removeSource(_impl->voice.get());
   _impl->voice.reset();
   _impl->server = nullptr;
-  _impl->clip.setActive(false);
+  _impl->use.reset();
   _impl->active = false;
 }
 

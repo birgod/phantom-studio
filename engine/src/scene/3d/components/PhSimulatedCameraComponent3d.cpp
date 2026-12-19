@@ -219,7 +219,7 @@ PH_REGISTRATION {
       .method("sensorOptions", &PhSimulatedCameraComponent3d::sensorOptions)
       .property("device", &PhSimulatedCameraComponent3d::device,
                 &PhSimulatedCameraComponent3d::setDevice)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The simulated camera to fill (a Simulated Camera asset). It is "
             "filmed while something reads it.")

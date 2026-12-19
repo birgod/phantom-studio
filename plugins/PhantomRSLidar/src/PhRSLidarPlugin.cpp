@@ -1,6 +1,5 @@
 #include "PhRSLidarPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhRSLidarResource.hpp"
 
 bool PhRSLidarPlugin::initialize() {
@@ -17,14 +16,4 @@ void PhRSLidarPlugin::finalize() {
   if (!_initialized)
     return;
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhRSLidarPlugin>("RSLidarPlugin")
-      .module("RSLidar")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhRSLidarPlugin::initialize)
-      .method("finalize", &PhRSLidarPlugin::finalize);
 }

@@ -1,5 +1,6 @@
 #include "scene/PhCameraFeed.hpp"
 
+#include "core/PhLease.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 
 #include <algorithm>
@@ -42,7 +43,7 @@ struct PhCameraFeed::Impl {
   std::string cameraId;
   int width = 0;
   int height = 0;
-  std::shared_ptr<PhRenderTextureResource> texture;
+  PhLease<PhRenderTextureResource> texture;
   std::atomic<uint64_t> frames{0};
 };
 
@@ -53,14 +54,14 @@ PhCameraFeed::PhCameraFeed(std::string sceneId, std::string cameraId, int width,
   _impl->cameraId = std::move(cameraId);
   _impl->width = width;
   _impl->height = height;
-  _impl->texture = std::make_shared<PhRenderTextureResource>();
-  _impl->texture->setSize(width, height);
-  _impl->texture->enable();
+  auto texture = std::make_shared<PhRenderTextureResource>();
+  texture->setSize(width, height);
+  _impl->texture = PhLease(std::move(texture));
 }
 
 // Last out, whichever thread that is: the scene holds its feeds only for the
 // pass that draws them, so nothing is drawing into the texture by now.
-PhCameraFeed::~PhCameraFeed() { _impl->texture->disable(); }
+PhCameraFeed::~PhCameraFeed() = default;
 
 const std::string &PhCameraFeed::sceneId() const { return _impl->sceneId; }
 const std::string &PhCameraFeed::cameraId() const { return _impl->cameraId; }

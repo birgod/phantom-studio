@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <ai/PhAiServer.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhClaudeProvider.hpp"
 
 struct PhClaudePlugin::Impl {
@@ -30,14 +29,4 @@ void PhClaudePlugin::finalize() {
   if (!_impl->initialized)
     return;
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhClaudePlugin>("ClaudePlugin")
-      .module("Claude")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhClaudePlugin::initialize)
-      .method("finalize", &PhClaudePlugin::finalize);
 }

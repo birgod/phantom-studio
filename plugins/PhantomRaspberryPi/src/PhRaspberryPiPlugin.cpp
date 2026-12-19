@@ -1,6 +1,5 @@
 #include "PhRaspberryPiPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhRaspberryPiHeaderResource.hpp"
 
 struct PhRaspberryPiPlugin::Impl {
@@ -28,14 +27,4 @@ void PhRaspberryPiPlugin::finalize() {
     return dynamic_cast<PhRaspberryPiHeaderResource *>(&header) != nullptr;
   });
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhRaspberryPiPlugin>("RaspberryPiPlugin")
-      .module("RaspberryPi")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhRaspberryPiPlugin::initialize)
-      .method("finalize", &PhRaspberryPiPlugin::finalize);
 }

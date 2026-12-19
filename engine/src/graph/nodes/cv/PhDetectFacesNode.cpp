@@ -236,7 +236,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "How faces are found (as a Face Tracker's).")
       .property("detectorModel", &PhDetectFacesNode::detectorModel,
                 &PhDetectFacesNode::setDetectorModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "detectorModelOptions")
       .property(
           "landmarks", [](const PhDetectFacesNode &n) { return n.landmarks(); },
@@ -245,7 +245,7 @@ PH_REGISTRATION {
       .meta(PhMeta::OptionsMethod, "landmarkOptions")
       .property("landmarkModel", &PhDetectFacesNode::landmarkModel,
                 &PhDetectFacesNode::setLandmarkModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "landmarkModelOptions")
       .property(
           "recogniser",
@@ -260,7 +260,7 @@ PH_REGISTRATION {
             "`descriptor`.")
       .property("recogniserModel", &PhDetectFacesNode::recogniserModel,
                 &PhDetectFacesNode::setRecogniserModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "recogniserModelOptions")
       .property("minScore", &PhDetectFacesNode::minScore,
                 &PhDetectFacesNode::setMinScore)

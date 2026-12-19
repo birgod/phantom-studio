@@ -1,9 +1,13 @@
+#include <core/PhLease.hpp>
 #include <core/PhNode.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/PhResource.hpp>
 
 #include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -70,21 +74,21 @@ std::shared_ptr<UsedResource> resource() {
 } // namespace
 
 PH_REGISTRATION {
-  PhType<UsedResource>("UsesTestUsedResource").base_class<PhResource>();
-  PhType<User>("UsesTestUser")
+  PhType<UsedResource>("LeasesTestUsedResource").base_class<PhResource>();
+  PhType<User>("LeasesTestUser")
       .base_class<PhNode>()
       .property("used", &User::used, &User::setUsed)
       .property("named", &User::named, &User::setNamed)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .property("list", &User::list, &User::setList)
-      .meta(PhMeta::RefElement, "UsesTestUsedResource")
+      .meta(PhMeta::RefElement, "LeasesTestUsedResource")
       .readonly_property("peek", &User::peek);
-  PhType<UsingResource>("UsesTestUsingResource")
+  PhType<UsingResource>("LeasesTestUsingResource")
       .base_class<PhResource>()
       .property("inner", &UsingResource::inner, &UsingResource::setInner);
 }
 
-TEST(PhObjectUses, ANodeUsesWhatItHoldsWhileLoaded) {
+TEST(PhObjectLeases, ANodeUsesWhatItHoldsWhileLoaded) {
   auto a = resource();
   User user;
   user.setUsed(a);
@@ -92,7 +96,7 @@ TEST(PhObjectUses, ANodeUsesWhatItHoldsWhileLoaded) {
 
   user.loadNode();
   EXPECT_EQ(a->enableCount(), 1);
-  EXPECT_TRUE(user.usedWasEnabledInOnLoad) << "claimed before onLoad";
+  EXPECT_TRUE(user.usedWasEnabledInOnLoad) << "leased before onLoad";
 
   user.unloadNode();
   EXPECT_FALSE(a->isEnabled());
@@ -100,7 +104,7 @@ TEST(PhObjectUses, ANodeUsesWhatItHoldsWhileLoaded) {
   EXPECT_EQ(a->disables, 1);
 }
 
-TEST(PhObjectUses, ANamedResourceIsNotUsed) {
+TEST(PhObjectLeases, ANamedResourceIsNotUsed) {
   auto a = resource();
   User user;
   user.setNamed(a);
@@ -108,16 +112,16 @@ TEST(PhObjectUses, ANamedResourceIsNotUsed) {
   EXPECT_FALSE(a->isEnabled());
 }
 
-TEST(PhObjectUses, AReadOnlyViewIsNotAUse) {
+TEST(PhObjectLeases, AReadOnlyViewIsNotAUse) {
   auto a = resource();
   User user;
   user._used = a; // behind the setter's back: only peek and used see it
   user.loadNode();
-  // `used` reads it on load; peek (read-only) is not a second claim.
+  // `used` reads it on load; peek (read-only) is not a second lease.
   EXPECT_EQ(a->enableCount(), 1);
 }
 
-TEST(PhObjectUses, ChangingItWhileLoadedMovesTheClaim) {
+TEST(PhObjectLeases, ChangingItWhileLoadedMovesTheLease) {
   auto a = resource();
   auto b = resource();
   User user;
@@ -139,7 +143,7 @@ TEST(PhObjectUses, ChangingItWhileLoadedMovesTheClaim) {
   EXPECT_EQ(b->disables, 1);
 }
 
-TEST(PhObjectUses, EachElementOfAListIsUsed) {
+TEST(PhObjectLeases, EachElementOfAListIsUsed) {
   auto a = resource();
   auto b = resource();
   User user;
@@ -154,7 +158,7 @@ TEST(PhObjectUses, EachElementOfAListIsUsed) {
   EXPECT_EQ(b->disables, 0);
 }
 
-TEST(PhObjectUses, AChangeThatNamesNothingRereadsEverything) {
+TEST(PhObjectLeases, AChangeThatNamesNothingRereadsEverything) {
   auto a = resource();
   User user;
   user.loadNode();
@@ -165,7 +169,7 @@ TEST(PhObjectUses, AChangeThatNamesNothingRereadsEverything) {
   EXPECT_TRUE(a->isEnabled());
 }
 
-TEST(PhObjectUses, DestroyingALoadedObjectLetsGo) {
+TEST(PhObjectLeases, DestroyingALoadedObjectLetsGo) {
   auto a = resource();
   {
     User user;
@@ -176,7 +180,7 @@ TEST(PhObjectUses, DestroyingALoadedObjectLetsGo) {
   EXPECT_FALSE(a->isEnabled());
 }
 
-TEST(PhObjectUses, AResourceUsesWhatItHoldsWhileEnabled) {
+TEST(PhObjectLeases, AResourceUsesWhatItHoldsWhileEnabled) {
   auto inner = resource();
   auto outer = std::make_shared<UsingResource>();
   outer->setInner(inner);
@@ -198,7 +202,7 @@ namespace {
 class UnreflectedResource : public UsedResource {};
 } // namespace
 
-TEST(PhObjectUses, AResourceOfAnUnreflectedClassIsUsedAsWhatItIsHeldAs) {
+TEST(PhObjectLeases, AResourceOfAnUnreflectedClassIsUsedAsWhatItIsHeldAs) {
   std::shared_ptr<UsedResource> a = std::make_shared<UnreflectedResource>();
   User user;
   user.setUsed(a);
@@ -207,4 +211,94 @@ TEST(PhObjectUses, AResourceOfAnUnreflectedClassIsUsedAsWhatItIsHeldAs) {
   EXPECT_EQ(a->enableCount(), 2);
   user.unloadNode();
   EXPECT_FALSE(a->isEnabled());
+}
+
+namespace {
+// Says when it is used and let go, and can refuse to come up.
+class Logged : public PhSharedObject {
+public:
+  Logged(std::string id, std::vector<std::string> &log)
+      : PhSharedObject(std::move(id)), _log(log) {}
+  bool broken = false;
+  int uses = 0;
+  void beginUse() override {
+    if (broken)
+      throw std::runtime_error("broken");
+    ++uses;
+    _log.push_back("+" + id());
+  }
+  void endUse() override {
+    --uses;
+    _log.push_back("-" + id());
+  }
+
+private:
+  std::vector<std::string> &_log;
+};
+} // namespace
+
+TEST(PhLease, IsOneUseForAsLongAsItLives) {
+  std::vector<std::string> log;
+  auto a = std::make_shared<Logged>("a", log);
+  std::weak_ptr<Logged> alive = a;
+  {
+    PhLease lease(a);
+    EXPECT_EQ(lease->uses, 1);
+    a.reset();
+    EXPECT_FALSE(alive.expired()) << "it keeps what it uses";
+  }
+  EXPECT_TRUE(alive.expired());
+  EXPECT_EQ(log, (std::vector<std::string>{"+a", "-a"}));
+}
+
+TEST(PhLease, TheNewOneIsUpBeforeTheOldIsLetGo) {
+  std::vector<std::string> log;
+  auto a = std::make_shared<Logged>("a", log);
+  auto b = std::make_shared<Logged>("b", log);
+  PhLease lease(a);
+  lease = PhLease(b);
+  EXPECT_EQ(log, (std::vector<std::string>{"+a", "+b", "-a"}));
+  lease.reset();
+  lease.reset(); // empty: nothing more to let go
+  EXPECT_EQ(b->uses, 0);
+  EXPECT_FALSE(lease);
+}
+
+TEST(PhLease, MovingItIsNotASecondUse) {
+  std::vector<std::string> log;
+  auto a = std::make_shared<Logged>("a", log);
+  PhLease first(a);
+  PhLease second(std::move(first));
+  EXPECT_FALSE(first);
+  EXPECT_EQ(second.shared(), a);
+  first = std::move(second);
+  EXPECT_EQ(log, (std::vector<std::string>{"+a"}));
+}
+
+TEST(PhLease, WhatDoesNotComeUpIsNotUsed) {
+  std::vector<std::string> log;
+  auto a = std::make_shared<Logged>("a", log);
+  auto broken = std::make_shared<Logged>("broken", log);
+  broken->broken = true;
+  PhLease lease(a);
+  EXPECT_THROW(lease = PhLease(broken), std::runtime_error);
+  EXPECT_EQ(lease.shared(), a) << "what it had is still in use";
+  EXPECT_EQ(broken->uses, 0);
+  lease.reset();
+  EXPECT_EQ(log, (std::vector<std::string>{"+a", "-a"}));
+}
+
+TEST(PhLease, AnObjectCanUseItselfWithoutOwningItself) {
+  std::vector<std::string> log;
+  Logged a("a", log);
+  {
+    const auto use = PhLease<Logged>::borrow(a);
+    EXPECT_EQ(a.uses, 1);
+  }
+  EXPECT_EQ(a.uses, 0);
+}
+
+TEST(PhLease, OfNothingIsEmpty) {
+  PhLease lease(std::shared_ptr<UsedResource>{});
+  EXPECT_FALSE(lease);
 }

@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <ai/PhAiServer.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhLlamaProvider.hpp"
 
 struct PhLlamaPlugin::Impl {
@@ -27,14 +26,4 @@ void PhLlamaPlugin::finalize() {
   if (!_impl->initialized)
     return;
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhLlamaPlugin>("LlamaPlugin")
-      .module("Llama")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhLlamaPlugin::initialize)
-      .method("finalize", &PhLlamaPlugin::finalize);
 }

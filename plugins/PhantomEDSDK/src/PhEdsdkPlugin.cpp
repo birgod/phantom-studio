@@ -1,6 +1,5 @@
 #include "PhEdsdkPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhEdsdkCameraResource.hpp"
 #include "PhEdsdkHost.hpp"
 
@@ -20,14 +19,4 @@ void PhEdsdkPlugin::finalize() {
   // engine has stopped already.
   PhEdsdkHost::instance().shutdown();
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhEdsdkPlugin>("EdsdkPlugin")
-      .module("EDSDK")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhEdsdkPlugin::initialize)
-      .method("finalize", &PhEdsdkPlugin::finalize);
 }

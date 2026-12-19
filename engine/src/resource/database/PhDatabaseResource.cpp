@@ -1,6 +1,7 @@
 #include "resource/database/PhDatabaseResource.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhLease.hpp"
 #include "core/PhLog.hpp"
 #include "db/PhSqlBind.hpp"
 #include "db/PhSqlJson.hpp"
@@ -669,7 +670,7 @@ Outcome waitFor(PhDatabaseResource &resource, PhDatabaseResource::Impl &impl,
                 double timeout, std::stop_token stop, Make &&make) {
   if (impl.driverThread.load() == std::this_thread::get_id())
     return failure("Asked from the database's own thread.");
-  resource.enable();
+  const auto use = PhLease<PhDatabaseResource>::borrow(resource);
   auto job = std::make_shared<Job>();
   make(*job);
   auto future = job->promise.get_future();
@@ -704,7 +705,6 @@ Outcome waitFor(PhDatabaseResource &resource, PhDatabaseResource::Impl &impl,
                           "whether it is connected.",
                           timeout));
   }
-  resource.disable();
   return outcome;
 }
 

@@ -1,9 +1,8 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
-class PhAjaPlugin : public PhPlugin, public PhObject {
+class PhAjaPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

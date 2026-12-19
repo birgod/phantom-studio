@@ -1,6 +1,5 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
@@ -10,7 +9,7 @@
 // which the board plugins (PhantomRaspberryPi, PhantomJetson) link against so
 // the device implementation is compiled once. Being a valid plugin lets the
 // engine's loader accept the .so; initialize()/finalize() are no-ops.
-class PhCPeripheryPlugin : public PhPlugin, public PhObject {
+class PhCPeripheryPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

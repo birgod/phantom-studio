@@ -223,7 +223,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Segment"))
       .property("model", &PhSegmentNode::model, &PhSegmentNode::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The segmentation model (.onnx): an instance one as torchvision "
             "exports Mask R-CNN, or a semantic one (LRASPP, DeepLabV3, "

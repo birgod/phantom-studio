@@ -1,6 +1,5 @@
 #include "PhFreeDPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhFreeDReceiverResource.hpp"
 #include "PhFreeDSenderComponent3d.hpp"
 
@@ -20,14 +19,4 @@ void PhFreeDPlugin::finalize() {
   // receivers the engine stops: they are devices.)
   PhFreeDSenderComponent3d::stopAll();
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhFreeDPlugin>("FreeDPlugin")
-      .module("FreeD")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhFreeDPlugin::initialize)
-      .method("finalize", &PhFreeDPlugin::finalize);
 }

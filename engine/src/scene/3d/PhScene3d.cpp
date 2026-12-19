@@ -131,7 +131,7 @@ PhScene3d::describeComponentType(const std::string &typeName) const {
 
 void PhScene3d::onSceneLoad() {
   _impl->plate.setActive(true);
-  _impl->stepDevice.setActive(true);
+  _impl->stepDeviceUse = PhLease(_impl->stepDevice.shared());
   if (_impl->rootNode)
     _impl->rootNode->loadNode();
 }
@@ -139,7 +139,7 @@ void PhScene3d::onSceneUnload() {
   if (_impl->rootNode)
     _impl->rootNode->unloadNode();
   _impl->plate.setActive(false);
-  _impl->stepDevice.setActive(false);
+  _impl->stepDeviceUse.reset();
   _impl->plateFrame.reset();
   _impl->plateCount = 0;
 }
@@ -235,14 +235,16 @@ uint64_t PhScene3d::plateFrameCount() const {
 }
 
 PhRef<PhSensorSourceResource> PhScene3d::stepDevice() const {
-  return _impl->stepDevice.shared();
+  return _impl->stepDevice;
 }
 
 void PhScene3d::setStepDevice(PhRef<PhSensorSourceResource> device) {
   std::shared_ptr<PhSensorSourceResource> held = device.shared();
   if (_impl->stepDevice.shared() == held)
     return;
-  _impl->stepDevice.set(std::move(held));
+  _impl->stepDevice = held;
+  if (isLoaded())
+    _impl->stepDeviceUse = PhLease(std::move(held));
   notifyPropertyChanged("stepDevice");
 }
 
@@ -597,18 +599,8 @@ void PhScene3d::removeNodeSafe(PhNode3d *node) {
 }
 
 void PhScene3d::flushPendingDeletions() {
-  // References into the removed subtrees go null before any of it is
-  // destroyed, so a destructor that reaches one gets nothing instead of a
-  // node whose derived part is already gone (PhObject::invalidateRefs).
-  std::function<void(PhNode3d *)> invalidate = [&](PhNode3d *node) {
-    node->invalidateRefs();
-    for (auto *c : node->allComponents())
-      c->invalidateRefs();
-    for (auto *child : node->children())
-      invalidate(child);
-  };
   for (auto &node : _impl->pendingDestroyNodes)
-    invalidate(node.get());
+    node->invalidateTreeRefs();
   _impl->pendingDestroyNodes.clear();
 }
 
@@ -690,7 +682,7 @@ PH_REGISTRATION {
             "Which of the device's sensors. Empty is the first with a "
             "picture.")
       .property("stepDevice", &PhScene3d::stepDevice, &PhScene3d::setStepDevice)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "A device whose sensor steps the scene: one step for each of its "
             "samples, so the picture follows a tracker sample by sample "

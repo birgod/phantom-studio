@@ -499,7 +499,7 @@ PH_REGISTRATION {
             "again, it takes a new one.")
       .property("depthSource", &PhFollowTargetComponent3d::depthSource,
                 &PhFollowTargetComponent3d::setDepthSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The depth camera; empty, the Clearance component's.")
       .property("depthSensor", &PhFollowTargetComponent3d::depthSensor,

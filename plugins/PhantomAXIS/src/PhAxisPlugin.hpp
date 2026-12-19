@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // AXIS network cameras, as devices (PhAxisCameraResource.hpp).
-class PhAxisPlugin : public PhPlugin, public PhObject {
+class PhAxisPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

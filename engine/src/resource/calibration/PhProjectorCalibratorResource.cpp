@@ -765,7 +765,7 @@ PH_REGISTRATION {
       .property("structuredLight",
                 &PhProjectorCalibratorResource::structuredLight,
                 &PhProjectorCalibratorResource::setStructuredLight)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "Scans what the projector puts on the printed board, instead of "
             "showing a projected board: thousands of points in place of some "

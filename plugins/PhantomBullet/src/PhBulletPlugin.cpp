@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhBulletProvider.hpp"
 
 struct PhBulletPlugin::Impl {
@@ -26,14 +25,4 @@ void PhBulletPlugin::finalize() {
   if (!_impl->initialized)
     return;
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhBulletPlugin>("BulletPlugin")
-      .module("Bullet")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhBulletPlugin::initialize)
-      .method("finalize", &PhBulletPlugin::finalize);
 }

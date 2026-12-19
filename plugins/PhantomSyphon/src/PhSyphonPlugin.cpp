@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <output/PhOutputServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhSyphonSurface.hpp"
 
 bool PhSyphonPlugin::initialize() {
@@ -22,16 +21,6 @@ void PhSyphonPlugin::finalize() {
   // destroyed before the module is unmapped.
   if (auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>())
     outputs->removeOutputsOfTargetType("SyphonOutputResource");
-}
-
-PH_REGISTRATION {
-  PhType<PhSyphonPlugin>("SyphonPlugin")
-      .module("Syphon")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhSyphonPlugin::initialize)
-      .method("finalize", &PhSyphonPlugin::finalize);
 }
 
 PH_REGISTER_PLUGIN(PhSyphonPlugin)

@@ -88,5 +88,5 @@ PH_REGISTRATION {
           })
       .property("settings", &PhJointCouplingComponent3d::settings,
                 &PhJointCouplingComponent3d::setSettings)
-      .meta(PhMeta::NoClaim, true);
+      .meta(PhMeta::NoLease, true);
 }

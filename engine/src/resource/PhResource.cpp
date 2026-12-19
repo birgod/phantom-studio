@@ -1,7 +1,7 @@
 #include "resource/PhResource.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhObjectUses.hpp"
+#include "core/PhObjectLeases.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceServer.hpp"
 
@@ -34,11 +34,11 @@ struct PhResource::Impl {
   std::atomic<bool> rebuildQueued{false};
   std::atomic<bool> rebuildRereads{false};
   // What this resource uses (a material's textures), online while it is.
-  std::unique_ptr<PhObjectUses> uses;
+  std::unique_ptr<PhObjectLeases> leases;
   PhSignal<PhResourceChangedEvent> changed;
 };
 
-PhResource::PhResource() : PhObject(), _impl(std::make_unique<Impl>()) {}
+PhResource::PhResource() : PhSharedObject(), _impl(std::make_unique<Impl>()) {}
 PhResource::~PhResource() = default;
 
 bool PhResource::isSelfEnabled() const { return false; }
@@ -235,13 +235,13 @@ void PhResource::enable() {
   if (!callOnEnable)
     return;
 
-  if (!_impl->uses)
-    _impl->uses = std::make_unique<PhObjectUses>(*this);
-  _impl->uses->setActive(true);
+  if (!_impl->leases)
+    _impl->leases = std::make_unique<PhObjectLeases>(*this);
+  _impl->leases->setActive(true);
   try {
     onEnable();
   } catch (...) {
-    _impl->uses->setActive(false);
+    _impl->leases->setActive(false);
     std::lock_guard lock(_impl->lifecycleMutex);
     if (_impl->enableCount > 0)
       --_impl->enableCount;
@@ -262,8 +262,8 @@ void PhResource::disable() {
   if (callOnDisable) {
     _impl->touch();
     onDisable();
-    if (_impl->uses)
-      _impl->uses->setActive(false);
+    if (_impl->leases)
+      _impl->leases->setActive(false);
   }
 }
 

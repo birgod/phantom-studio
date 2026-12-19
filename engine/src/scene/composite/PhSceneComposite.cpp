@@ -694,16 +694,8 @@ void PhSceneComposite::removeLayerSafe(PhLayer *node) {
 }
 
 void PhSceneComposite::flushPendingDeletions() {
-  // See PhScene3d::flushPendingDeletions.
-  std::function<void(PhLayer *)> invalidate = [&](PhLayer *node) {
-    node->invalidateRefs();
-    for (auto *c : node->allComponents())
-      c->invalidateRefs();
-    for (auto *child : node->children())
-      invalidate(child);
-  };
   for (auto &node : _impl->pendingDestroyLayers)
-    invalidate(node.get());
+    node->invalidateTreeRefs();
   _impl->pendingDestroyLayers.clear();
 }
 

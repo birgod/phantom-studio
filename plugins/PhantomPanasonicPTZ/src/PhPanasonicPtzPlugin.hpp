@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // Panasonic PTZ cameras, as devices (PhPanasonicPtzResource.hpp).
-class PhPanasonicPtzPlugin : public PhPlugin, public PhObject {
+class PhPanasonicPtzPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

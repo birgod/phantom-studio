@@ -1,6 +1,5 @@
 #include "PhPythonPlugin.hpp"
 
-#include "reflection/PhReflection.hpp"
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <plugin/PhPluginServer.hpp>
@@ -137,14 +136,4 @@ void PhPythonPlugin::finalize() {
   PhPythonBindings::finalize();
 
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhPythonPlugin>("PythonPlugin")
-      .module("Python")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhPythonPlugin::initialize)
-      .method("finalize", &PhPythonPlugin::finalize);
 }

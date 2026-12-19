@@ -1,6 +1,5 @@
 #include "PhPanasonicPtzPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhPanasonicPtzResource.hpp"
 
 bool PhPanasonicPtzPlugin::initialize() {
@@ -16,14 +15,4 @@ void PhPanasonicPtzPlugin::finalize() {
   if (!_initialized)
     return;
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhPanasonicPtzPlugin>("PanasonicPtzPlugin")
-      .module("PanasonicPTZ")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhPanasonicPtzPlugin::initialize)
-      .method("finalize", &PhPanasonicPtzPlugin::finalize);
 }

@@ -1,11 +1,10 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
 
-class PhRaspberryPiPlugin : public PhPlugin, public PhObject {
+class PhRaspberryPiPlugin : public PhPlugin {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

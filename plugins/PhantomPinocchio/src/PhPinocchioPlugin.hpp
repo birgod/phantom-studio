@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // Registers Pinocchio's kinematics with PhProviderServer as "pinocchio".
-class PhPinocchioPlugin : public PhPlugin, public PhObject {
+class PhPinocchioPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

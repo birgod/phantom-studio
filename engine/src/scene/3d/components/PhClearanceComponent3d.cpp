@@ -374,7 +374,7 @@ PH_REGISTRATION {
       .method("depthSensorOptions", &PhClearanceComponent3d::depthSensorOptions)
       .property("source", &PhClearanceComponent3d::source,
                 &PhClearanceComponent3d::setSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The map and the pose: a SLAM asset, or anything with an "
             "OccupancyGrid and a Pose sensor.")
@@ -389,7 +389,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Which pose, by name; empty is the first.")
       .property("depthSource", &PhClearanceComponent3d::depthSource,
                 &PhClearanceComponent3d::setDepthSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "What the tracked camera sees now (for a SLAM asset, its "
             "camera), laid over the map near the robot: someone who just "

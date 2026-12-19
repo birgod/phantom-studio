@@ -1,6 +1,5 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
@@ -9,7 +8,7 @@
 // PhProviderServer so graph inference nodes and model resources can run .onnx
 // models. The onnxruntime SDK is confined to this plugin (no vendor dep in
 // Core).
-class PhOnnxRuntimePlugin : public PhPlugin, public PhObject {
+class PhOnnxRuntimePlugin : public PhPlugin {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

@@ -652,7 +652,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of the source's depth sensors, by name. Empty is its first.")
       .PH_CHANGE_PROPERTY(poseSource, PoseSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "Where the camera is: a device with a Pose sensor in the map's "
             "frame, such as a SLAM. Empty: the camera stands still.")
@@ -661,7 +661,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of its Pose sensors, by name. Empty is its first.")
       .PH_CHANGE_PROPERTY(referenceSource, ReferenceSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "What the camera's view is held up to: a device with a point "
             "cloud of the map, such as a SLAM's Map. Empty: learnt from the "

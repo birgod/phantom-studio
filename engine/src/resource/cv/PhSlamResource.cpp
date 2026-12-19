@@ -1063,7 +1063,7 @@ PH_REGISTRATION {
             "the floor, the walls, the ceiling and tables, found in the map "
             "every few seconds.")
       .PH_SLAM_PROPERTY("classModel", classModel, setClassModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "A segmentation model (.onnx: Mask R-CNN, LRASPP, DeepLabV3, "
             "SegFormer) for what is in the map: each keyframe's picture is "

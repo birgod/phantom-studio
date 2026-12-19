@@ -1,6 +1,5 @@
 #include "PhJetsonPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhJetsonHeaderResource.hpp"
 
 struct PhJetsonPlugin::Impl {
@@ -28,14 +27,4 @@ void PhJetsonPlugin::finalize() {
     return dynamic_cast<PhJetsonHeaderResource *>(&header) != nullptr;
   });
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhJetsonPlugin>("JetsonPlugin")
-      .module("Jetson")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhJetsonPlugin::initialize)
-      .method("finalize", &PhJetsonPlugin::finalize);
 }

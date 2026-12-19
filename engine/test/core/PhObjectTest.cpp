@@ -2,6 +2,7 @@
 #include <core/PhObject.hpp>
 #include <core/PhObjectRegistry.hpp>
 #include <core/PhObjectScript.hpp>
+#include <core/PhSharedObject.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhSignalInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -88,10 +89,11 @@ static_assert(!PhTypeTraits::PhRefPointer<std::shared_ptr<PhObject>>);
 
 namespace {
 // Stands for an asset: shared by its users, kept alive by a reference.
-class AssetLike : public PhObject {
+class AssetLike : public PhSharedObject {
 public:
-  using PhObject::PhObject;
-  bool isHeldByReferences() const override { return true; }
+  using PhSharedObject::PhSharedObject;
+  void beginUse() override {}
+  void endUse() override {}
 };
 class DerivedAsset : public AssetLike {
 public:
@@ -257,7 +259,7 @@ TEST(PhObjectTest, EmitsPropertyChangedSignalForName) {
   std::string receivedProperty;
   PhObject *receivedObject = nullptr;
 
-  object.onPropertyChanged([&](const PhPropertyChangeEvent &event) {
+  object.propertyChanged().connect([&](const PhPropertyChangeEvent &event) {
     receivedObject = event.object;
     receivedProperty = event.propertyPath;
     receivedRevision = event.revision;
@@ -274,11 +276,11 @@ TEST(PhObjectTest, DisconnectPropertyChangedStopsCallbacks) {
   PhObject object("object-id");
 
   int callCount = 0;
-  auto connection = object.onPropertyChanged(
+  auto connection = object.propertyChanged().connect(
       [&](const PhPropertyChangeEvent &) { ++callCount; });
 
   object.setName("A");
-  object.disconnectPropertyChanged(connection);
+  object.propertyChanged().disconnect(connection);
   object.setName("B");
 
   EXPECT_EQ(callCount, 1);
@@ -366,7 +368,7 @@ TEST(PhObjectSignalReflectionTest, EventDataMatchesDirectCallback) {
   PhObject object("test-id");
 
   PhPropertyChangeEvent directEvent;
-  object.onPropertyChanged(
+  object.propertyChanged().connect(
       [&](const PhPropertyChangeEvent &e) { directEvent = e; });
 
   PhPropertyChangeEvent reflectedEvent;
@@ -462,7 +464,8 @@ TEST(PhObjectScriptTest, ReloadingTellsWhoeverShowsTheObject) {
   PhObject object;
   object.setScript(std::make_unique<RecordingScript>(log));
   int told = 0;
-  object.onPropertyChanged([&](const PhPropertyChangeEvent &) { ++told; });
+  object.propertyChanged().connect(
+      [&](const PhPropertyChangeEvent &) { ++told; });
   EXPECT_TRUE(object.reloadScript());
   EXPECT_EQ(told, 1);
 }

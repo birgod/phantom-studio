@@ -399,7 +399,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhOpticalFlowResource::source,
                 &PhOpticalFlowResource::setSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What moves: a device with a picture (a webcam, a depth camera's "
@@ -435,7 +435,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhOpticalFlowResource::model,
                 &PhOpticalFlowResource::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description,

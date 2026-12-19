@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <output/PhOutputServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhDeckLinkApi.hpp"
 #include "PhDeckLinkOutputResource.hpp"
 #include "PhDeckLinkOutputTarget.hpp"
@@ -24,16 +23,6 @@ void PhDeckLinkPlugin::finalize() {
   // Any live target is this module's code, so it goes before it is unmapped.
   if (auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>())
     outputs->removeOutputsOfTargetType("DeckLinkOutputResource");
-}
-
-PH_REGISTRATION {
-  PhType<PhDeckLinkPlugin>("DeckLinkPlugin")
-      .module("DeckLink")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhDeckLinkPlugin::initialize)
-      .method("finalize", &PhDeckLinkPlugin::finalize);
 }
 
 PH_REGISTER_PLUGIN(PhDeckLinkPlugin)

@@ -77,7 +77,7 @@ public:
   // reference).
   static std::string sourceOptions();
 
-  // Follows the owner's lifecycle: takes the resource's enable claim (which is
+  // Follows the owner's lifecycle: leases the resource (which is
   // what starts a live input) and opens what this owns (a movie's playhead).
   void setActive(bool active);
   bool isActive() const;

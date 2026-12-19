@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhOpen3DProviders.hpp"
 
 bool PhOpen3DPlugin::initialize() {
@@ -17,13 +16,3 @@ bool PhOpen3DPlugin::initialize() {
 }
 
 void PhOpen3DPlugin::finalize() {}
-
-PH_REGISTRATION {
-  PhType<PhOpen3DPlugin>("Open3DPlugin")
-      .module("Open3D")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhOpen3DPlugin::initialize)
-      .method("finalize", &PhOpen3DPlugin::finalize);
-}

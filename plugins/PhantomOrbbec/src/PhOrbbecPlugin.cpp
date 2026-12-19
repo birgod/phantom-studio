@@ -1,6 +1,5 @@
 #include "PhOrbbecPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhOrbbecDeviceResource.hpp"
 
 bool PhOrbbecPlugin::initialize() {
@@ -20,14 +19,4 @@ void PhOrbbecPlugin::finalize() {
   // unmapped right after. The cameras the engine has stopped already.
   PhOrbbecDeviceResource::shutdown();
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhOrbbecPlugin>("OrbbecPlugin")
-      .module("Orbbec")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhOrbbecPlugin::initialize)
-      .method("finalize", &PhOrbbecPlugin::finalize);
 }

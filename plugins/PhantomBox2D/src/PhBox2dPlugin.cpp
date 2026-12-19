@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhBox2dWorld.hpp"
 
 struct PhBox2dPlugin::Impl {
@@ -29,14 +28,4 @@ void PhBox2dPlugin::finalize() {
   if (!_impl->initialized)
     return;
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhBox2dPlugin>("Box2dPlugin")
-      .module("Box2D")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhBox2dPlugin::initialize)
-      .method("finalize", &PhBox2dPlugin::finalize);
 }

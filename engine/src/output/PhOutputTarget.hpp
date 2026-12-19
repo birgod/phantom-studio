@@ -1,9 +1,9 @@
 #pragma once
 
+#include "core/PhFrameRate.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhOutputColor.hpp"
 #include "render/PhOutputCompositor.hpp"
-#include "scene/PhFrameRate.hpp"
 
 #include <cstdint>
 #include <memory>

@@ -350,7 +350,7 @@ void addScriptConstructor(PhTypeInfo *type, const PhScriptClass &cls) {
                     className, assetId);
         return created;
       }
-      source.asset.set(script);
+      source.asset = script;
     }
     host.setScriptSource(std::move(source));
     // The class, not an instance: creating a component must not run

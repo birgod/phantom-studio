@@ -215,8 +215,8 @@ PH_REGISTRATION {
                 &PhTendonComponent3d::setTensionReference)
       .property("settings", &PhTendonComponent3d::settings,
                 &PhTendonComponent3d::setSettings)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .property("frictionSettings", &PhTendonComponent3d::frictionSettings,
                 &PhTendonComponent3d::setFrictionSettings)
-      .meta(PhMeta::NoClaim, true);
+      .meta(PhMeta::NoLease, true);
 }

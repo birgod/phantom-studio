@@ -1,6 +1,5 @@
 #include "PhDdsPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhDdsDomain.hpp"
 
 bool PhDdsPlugin::initialize() {
@@ -19,14 +18,4 @@ void PhDdsPlugin::finalize() {
   // participant goes, and the factory's threads with them.
   PhDdsDomain::shutdown();
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhDdsPlugin>("DdsPlugin")
-      .module("FastDDS")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhDdsPlugin::initialize)
-      .method("finalize", &PhDdsPlugin::finalize);
 }

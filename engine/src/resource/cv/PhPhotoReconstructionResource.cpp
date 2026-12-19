@@ -1188,7 +1188,7 @@ PH_REGISTRATION {
             "surface.glb beside the model.")
       .meta(PhMeta::ProcedureStep, "surface")
       .property("scaleBoard", &R::scaleBoard, &R::setScaleBoard)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The calibration board in the photos, as printed: its size is "
             "what the reconstruction is scaled to. A ChArUco board can be "

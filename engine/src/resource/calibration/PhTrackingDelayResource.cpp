@@ -2,6 +2,7 @@
 
 #include "calibration/PhDelayMeasure.hpp"
 #include "core/PhFrameStamp.hpp"
+#include "core/PhLease.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "os/PhThread.hpp"
@@ -70,7 +71,7 @@ struct PhTrackingDelayResource::Impl {
     playback.setSource(source);
     playback.setSensor(sensorName);
     playback.setActive(true);
-    device->enable();
+    PhLease use(device.shared());
 
     PhPictureMotionMeter meter;
     std::vector<PhPictureStep> steps;
@@ -115,7 +116,7 @@ struct PhTrackingDelayResource::Impl {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     playback.setActive(false);
-    device->disable();
+    use.reset();
     if (stop.stop_requested()) {
       say(PhDiagnostic::info("Cancelled."));
       measuring = false;
@@ -363,7 +364,7 @@ PH_REGISTRATION {
       .method("pictureOptions", &PhTrackingDelayResource::pictureOptions)
       .property("picture", &PhTrackingDelayResource::picture,
                 &PhTrackingDelayResource::setPicture)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "pictureOptions")
       .meta(PhMeta::Description,
             "The camera's picture, as the scene's plate is.")
@@ -380,7 +381,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("tracker", &PhTrackingDelayResource::tracker,
                 &PhTrackingDelayResource::setTracker)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description, "The device that tracks this camera.")
       .meta(PhMeta::ProcedureStep, "setup")
       .method("poseSensorOptions", &PhTrackingDelayResource::poseSensorOptions)

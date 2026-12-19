@@ -1,12 +1,11 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
 
 // Registers the Gemini API provider with PhAiServer.
-class PhGeminiPlugin : public PhPlugin, public PhObject {
+class PhGeminiPlugin : public PhPlugin {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

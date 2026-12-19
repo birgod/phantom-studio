@@ -23,11 +23,6 @@ struct PH_API PhPropertyChangeEvent {
 };
 
 class PH_API PhObject {
-public:
-  using PropertyChangeCallback = PhSignal<PhPropertyChangeEvent>::Callback;
-  using PropertyChangeConnectionId =
-      PhSignal<PhPropertyChangeEvent>::ConnectionId;
-
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -89,18 +84,7 @@ public:
   void setName(const std::string &name);
 
   uint64_t propertyRevision() const;
-  PropertyChangeConnectionId onPropertyChanged(PropertyChangeCallback callback);
-  void disconnectPropertyChanged(PropertyChangeConnectionId id);
-
-  // Whether a PhRef to this object keeps it alive. An asset is shared by
-  // whoever uses it and lives as long as one of them does; anything else (a
-  // node, a component) belongs to one owner, and a reference only watches it.
-  virtual bool isHeldByReferences() const { return false; }
-  // One more, or one fewer, of those that hold it in a property is active
-  // (PhObjectUses). Only a shared object counts them: a resource is enabled
-  // while any one is.
-  virtual void beginUse() {}
-  virtual void endUse() {}
+  PhSignal<PhPropertyChangeEvent> &propertyChanged();
 
   // What answers for this object where a `type` is wanted and it is not one:
   // a Graph Scene for its graph. Whoever names an object by id (an assistant,

@@ -244,7 +244,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhMediaPlayerComponent3d::source,
                 &PhMediaPlayerComponent3d::setSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "

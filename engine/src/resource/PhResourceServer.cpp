@@ -185,7 +185,7 @@ std::shared_ptr<PhResource> PhResourceServer::createInternal(
     return resource;
   }
   // Only self-enabled resources are brought online (holder-driven ones come
-  // online when an active holder claims them).
+  // online when something uses them).
   resource->load();
   if (resource->isSelfEnabled())
     resource->enable();

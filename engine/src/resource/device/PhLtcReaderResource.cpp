@@ -379,7 +379,7 @@ PH_REGISTRATION {
       .type_meta("label", std::string("LTC Reader"))
       .property("input", &PhLtcReaderResource::input,
                 &PhLtcReaderResource::setInput)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The audio input the timecode arrives on (its first channel). "
             "Listened to directly, so a Microphone node on the same input "

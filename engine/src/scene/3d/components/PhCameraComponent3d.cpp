@@ -657,7 +657,7 @@ PH_REGISTRATION {
                 &PhCameraComponent3d::setProjectionType)
       .property("lens", &PhCameraComponent3d::lens,
                 &PhCameraComponent3d::setLens)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "A measured lens to look through at the zoom and focus below. The "
             "field of view, lens shift and distortion come from it.")
@@ -778,5 +778,5 @@ PH_REGISTRATION {
             "1920x1200 camera takes about 110 MB more.")
       .property("targetTexture", &PhCameraComponent3d::targetTexture,
                 &PhCameraComponent3d::setTargetTexture)
-      .meta(PhMeta::NoClaim, true);
+      .meta(PhMeta::NoLease, true);
 }

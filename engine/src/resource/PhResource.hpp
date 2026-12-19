@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/PhObject.hpp"
+#include "core/PhSharedObject.hpp"
 #include "core/PhSignal.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -30,11 +30,11 @@ struct PhResourceChangedEvent {
 //   loaded  - CPU-side data is resident (file decoded, face opened); the heavy
 //             IO/decode work lives in onLoad and is background-friendly.
 //   online  - GPU/active residency, reference counted; the last release frees
-//             it (onDisable). Enabling implies loading. Driven by whoever
-//             holds it in a reference property while active (PhObjectUses:
-//             a loaded node, an enabled resource), except for
-//             self-enabled resources which stay online for their whole life.
-class PH_API PhResource : public PhObject {
+//             it (onDisable). Enabling implies loading. Each use is one
+//             (PhLease): a reference property's while its owner is active
+//             (PhObjectLeases), a player's while it plays. A self-enabled
+//             resource stays online for its whole life.
+class PH_API PhResource : public PhSharedObject {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -46,8 +46,6 @@ public:
   PhResource(const PhResource &) = delete;
   PhResource &operator=(const PhResource &) = delete;
 
-  // Shared by whoever uses it: a reference keeps it alive.
-  bool isHeldByReferences() const override { return true; }
   void beginUse() override { enable(); }
   void endUse() override { disable(); }
 
@@ -81,7 +79,7 @@ public:
   PhSignal<PhResourceChangedEvent> &changed();
 
   // Refresh CPU residency in place (re-read the source), preserving
-  // online/enable claims, then bump version and mark dirty so dependent GPU
+  // whoever holds it online, then bump version and mark dirty so dependent GPU
   // handles re-prepare lazily. No-op when not loaded.
   void reload();
   // A property was edited -- by a person or a script: the users follow (the
@@ -117,7 +115,7 @@ public:
   // (a picture painted in code, a text typed into). Default false.
   virtual bool canReleaseContent() const { return false; }
   // Let the content go (unload) when nothing holds it online and it can be
-  // read again: one step with enable(), so a claim made meanwhile reads it
+  // read again: one step with enable(), so a use begun meanwhile reads it
   // again rather than finding it gone. True when it was let go.
   bool releaseIfUnused();
   // When it was last in use: loaded, or let go by its last holder.

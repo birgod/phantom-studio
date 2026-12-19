@@ -90,7 +90,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Audio")
       .type_meta(PhMeta::LiveOnly, true)
       .property("clip", &PhAudioPlayerNode::clip, &PhAudioPlayerNode::setClip)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .property(
           "bus", [](const PhAudioPlayerNode &n) { return n.bus(); },
           [](PhAudioPlayerNode &n, const std::string &v) { n.setBus(v); })

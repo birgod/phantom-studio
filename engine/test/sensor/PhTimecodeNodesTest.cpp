@@ -1,11 +1,11 @@
 #include <core/PhFrameStamp.hpp>
+#include <core/PhLease.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/device/PhSensorNodes.hpp>
 #include <graph/nodes/time/PhTimecodeNodes.hpp>
 #include <media/PhMediaService.hpp>
 #include <media/PhMediaSource.hpp>
-#include <resource/PhResourceClaim.hpp>
 #include <resource/device/PhDeviceResource.hpp>
 #include <resource/device/PhSensorSourceResource.hpp>
 #include <resource/device/PhVideoTimecodeResource.hpp>
@@ -238,15 +238,14 @@ struct VideoTimecode : public ::testing::Test {
   std::shared_ptr<Card> card = std::make_shared<Card>();
   std::shared_ptr<PhVideoTimecodeResource> reader =
       std::make_shared<PhVideoTimecodeResource>();
-  PhResourceClaim<PhVideoTimecodeResource> use;
+  PhLease<PhVideoTimecodeResource> use;
   int64_t clock = 1000 * kSecond;
 
   void SetUp() override {
     reader->setSource(PhRef<PhResource>(card));
-    use.set(reader);
-    use.setActive(true);
+    use = PhLease(reader);
   }
-  void TearDown() override { use.setActive(false); }
+  void TearDown() override { use.reset(); }
 
   // One frame a `fps`-th of a second after the last, returning once the
   // reader has read it.

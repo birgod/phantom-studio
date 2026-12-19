@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhRtabmapSlam.hpp"
 
 bool PhRTABMapPlugin::initialize() {
@@ -14,13 +13,3 @@ bool PhRTABMapPlugin::initialize() {
 }
 
 void PhRTABMapPlugin::finalize() {}
-
-PH_REGISTRATION {
-  PhType<PhRTABMapPlugin>("RTABMapPlugin")
-      .module("RTABMap")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhRTABMapPlugin::initialize)
-      .method("finalize", &PhRTABMapPlugin::finalize);
-}

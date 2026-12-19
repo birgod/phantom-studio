@@ -1,6 +1,5 @@
 #include "PhAxisPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhAxisCameraResource.hpp"
 
 bool PhAxisPlugin::initialize() {
@@ -17,14 +16,4 @@ void PhAxisPlugin::finalize() {
     return;
   // The cameras' threads are stopped by the plugin server before this.
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhAxisPlugin>("AxisPlugin")
-      .module("AXIS")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhAxisPlugin::initialize)
-      .method("finalize", &PhAxisPlugin::finalize);
 }

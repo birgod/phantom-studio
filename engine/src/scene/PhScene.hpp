@@ -1,9 +1,9 @@
 #pragma once
 
+#include "core/PhFrameRate.hpp"
 #include "core/PhObject.hpp"
 #include "event/PhEvent.hpp"
 #include "reflection/PhApi.hpp"
-#include "scene/PhFrameRate.hpp"
 #include "scene/PhSceneColorMode.hpp"
 #include "serialization/PhArchive.hpp"
 

@@ -18,7 +18,7 @@ struct PhPinActuatorResource::Impl {
   PhPinActuatorResource *owner = nullptr; // null once the derived part is gone
   std::shared_ptr<PhActuator> actuator;
 
-  // The editing thread's: the asset and its enable claim.
+  // The editing thread's.
   PhRef<PhSensorSourceResource> header;
   // Shared with whoever commands the actuator.
   std::mutex mutex;
@@ -86,7 +86,7 @@ PhRef<PhSensorSourceResource> PhPinActuatorResource::header() const {
 void PhPinActuatorResource::setHeader(PhRef<PhSensorSourceResource> header) {
   if (_impl->header.shared() == header.shared())
     return;
-  // The pin goes back to the old header before the claim on it does.
+  // The pin goes back to the old header before the lease on it does.
   {
     std::lock_guard<std::mutex> lock(_impl->mutex);
     _impl->releaseLocked();

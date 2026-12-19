@@ -377,7 +377,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhVideoTimecodeResource::source,
                 &PhVideoTimecodeResource::setSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "The input whose frames carry the timecode: a capture card's (RP "

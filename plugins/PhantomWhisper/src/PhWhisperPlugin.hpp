@@ -1,6 +1,5 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
@@ -8,7 +7,7 @@
 // PhantomWhisper: whisper.cpp on this machine, as graph nodes -- the Whisper
 // Transcriber (for Speech to Text) and the Silero Detector (for Voice
 // Activity). whisper.cpp stays inside this plugin.
-class PhWhisperPlugin : public PhPlugin, public PhObject {
+class PhWhisperPlugin : public PhPlugin {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

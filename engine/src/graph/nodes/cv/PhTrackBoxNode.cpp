@@ -356,7 +356,7 @@ PH_REGISTRATION {
       .readonly_property("methodScores", &PhTrackBoxNode::methodScores)
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhTrackBoxNode::model, &PhTrackBoxNode::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description,
@@ -364,7 +364,7 @@ PH_REGISTRATION {
             "DaSiamRPN's model.")
       .property("secondModel", &PhTrackBoxNode::secondModel,
                 &PhTrackBoxNode::setSecondModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsSecondModel")
       .meta(PhMeta::Description,
@@ -372,7 +372,7 @@ PH_REGISTRATION {
             "kernel_cls1.")
       .property("thirdModel", &PhTrackBoxNode::thirdModel,
                 &PhTrackBoxNode::setThirdModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsThirdModel")
       .meta(PhMeta::Description, "DaSiamRPN's kernel_r1.")

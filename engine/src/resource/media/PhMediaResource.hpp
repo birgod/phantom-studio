@@ -11,7 +11,7 @@ class PhMediaSource;
  * @brief A media file as an asset: something with a playhead
  *
  * A movie is referenced the way this engine references everything: as a
- * resource, through PhResourceClaim, the property panel's picker and asset
+ * resource, through PhRef, the property panel's picker and asset
  * serialization. openSource() builds a playhead for each caller: two textures
  * may legitimately sit at different times in the same movie.
  *

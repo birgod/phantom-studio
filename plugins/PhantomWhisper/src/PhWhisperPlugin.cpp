@@ -1,7 +1,6 @@
 #include "PhWhisperPlugin.hpp"
 
 #include <core/PhLog.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhWhisperRuntime.hpp"
 
 #include <string>
@@ -50,14 +49,4 @@ void PhWhisperPlugin::finalize() {
   // The loaded model, before the unmap.
   PhWhisperRuntime::release();
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhWhisperPlugin>("WhisperPlugin")
-      .module("Whisper")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhWhisperPlugin::initialize)
-      .method("finalize", &PhWhisperPlugin::finalize);
 }

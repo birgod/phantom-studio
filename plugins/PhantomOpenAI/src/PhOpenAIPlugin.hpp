@@ -1,12 +1,11 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
 
 // Registers OpenAI API and Codex provider names with PhAiServer.
-class PhOpenAIPlugin : public PhPlugin, public PhObject {
+class PhOpenAIPlugin : public PhPlugin {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

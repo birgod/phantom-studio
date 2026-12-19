@@ -1,9 +1,9 @@
 #pragma once
 
 #include "animation/PhAnimationTrack.hpp"
+#include "core/PhFrameRate.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
-#include "scene/PhFrameRate.hpp"
 
 #include <string>
 #include <vector>

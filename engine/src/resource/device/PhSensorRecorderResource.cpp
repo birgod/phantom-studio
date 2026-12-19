@@ -1,11 +1,11 @@
 #include "resource/device/PhSensorRecorderResource.hpp"
 
 #include "core/PhDateTime.hpp"
+#include "core/PhLease.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
-#include "resource/PhResourceClaim.hpp"
 
 #include <chrono>
 #include <format>
@@ -46,7 +46,7 @@ struct PhSensorRecorderResource::Impl {
   PhStatus status;
 
   // Touched only where the resource is edited.
-  PhResourceClaim<PhSensorSourceResource> claim;
+  PhLease<PhSensorSourceResource> use;
   std::jthread worker;
 
   void say(PhDiagnostic diagnostic) { status.report(std::move(diagnostic)); }
@@ -186,8 +186,7 @@ void PhSensorRecorderResource::startRecording() {
     _impl->say(PhDiagnostic::error(error));
     return;
   }
-  _impl->claim = PhResourceClaim<PhSensorSourceResource>(device);
-  _impl->claim.setActive(true);
+  _impl->use = PhLease(device);
   // The take starts now, not when its thread first looks: what the sensors
   // publish from here on is in it.
   for (const auto &sensor : device->sensors())
@@ -207,8 +206,7 @@ void PhSensorRecorderResource::stopRecording() {
   _impl->worker.request_stop();
   _impl->worker.join();
   _impl->worker = {};
-  _impl->claim.setActive(false);
-  _impl->claim = {};
+  _impl->use.reset();
   notifyPropertyChanged("recording");
 }
 
@@ -231,7 +229,7 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Sensor Recorder"))
       .property("device", &PhSensorRecorderResource::device,
                 &PhSensorRecorderResource::setDevice)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The device to record. It runs while recording, whether or not "
             "anything else uses it.")

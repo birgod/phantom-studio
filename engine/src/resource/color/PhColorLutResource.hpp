@@ -1,10 +1,10 @@
 #pragma once
 
+#include "core/PhLease.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhColorLut.hpp"
 #include "resource/PhResource.hpp"
 
-#include <atomic>
 #include <memory>
 #include <string>
 
@@ -17,10 +17,11 @@ struct PH_API PhColorLutTable {
   PhColorLut lut;
   // Laid out as PhColorLut::layout() says; null for an invalid table.
   std::shared_ptr<PhTextureResource> texture;
-  // Whether this table holds the texture enabled (its GPU copy); let go with
-  // the last holder of the table.
-  mutable std::atomic<bool> textureEnabled{false};
-  ~PhColorLutTable();
+  // The texture's GPU copy, while the resource is enabled; let go with the last
+  // holder of the table. Not part of what the table is, and changed under the
+  // resource's lock.
+  mutable PhLease<PhTextureResource> textureUse;
+  ~PhColorLutTable(); // where the texture's type is complete
 };
 
 /**

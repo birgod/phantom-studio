@@ -657,7 +657,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("detectorModel", &PhFaceTrackerResource::detectorModel,
                 &PhFaceTrackerResource::setDetectorModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "detectorModelOptions")
       .meta(PhMeta::Description,
             "The detector's model, when it needs one: dlib CNN "
@@ -681,7 +681,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("landmarkModel", &PhFaceTrackerResource::landmarkModel,
                 &PhFaceTrackerResource::setLandmarkModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "landmarkModelOptions")
       .meta(PhMeta::Description,
             "dlib's shape_predictor_68_face_landmarks.dat (68 points: "
@@ -705,7 +705,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("recogniserModel", &PhFaceTrackerResource::recogniserModel,
                 &PhFaceTrackerResource::setRecogniserModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "recogniserModelOptions")
       .meta(PhMeta::Description,
             "dlib_face_recognition_resnet_model_v1.dat, or OpenCV's "

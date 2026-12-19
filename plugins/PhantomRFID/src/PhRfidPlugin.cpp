@@ -4,7 +4,6 @@
 #include <core/PhLog.hpp>
 #include <plugin/PhPluginManifest.hpp>
 #include <plugin/PhPluginServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhLogicalAccessReaderResource.hpp"
 #include "PhRfidChipDevices.hpp"
 
@@ -53,14 +52,4 @@ void PhRfidPlugin::finalize() {
   if (!_initialized)
     return;
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhRfidPlugin>("RfidPlugin")
-      .module("RFID")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhRfidPlugin::initialize)
-      .method("finalize", &PhRfidPlugin::finalize);
 }

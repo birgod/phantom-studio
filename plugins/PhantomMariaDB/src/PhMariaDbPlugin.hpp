@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // MariaDB and MySQL as a SQL driver (PhMariaDbProvider.hpp).
-class PhMariaDbPlugin : public PhPlugin, public PhObject {
+class PhMariaDbPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

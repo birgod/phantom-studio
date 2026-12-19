@@ -176,13 +176,8 @@ uint64_t PhObject::propertyRevision() const {
   return _impl->revision.load(std::memory_order_acquire);
 }
 
-PhObject::PropertyChangeConnectionId
-PhObject::onPropertyChanged(PropertyChangeCallback callback) {
-  return _impl->propertyChanged.connect(std::move(callback));
-}
-
-void PhObject::disconnectPropertyChanged(PropertyChangeConnectionId id) {
-  _impl->propertyChanged.disconnect(id);
+PhSignal<PhPropertyChangeEvent> &PhObject::propertyChanged() {
+  return _impl->propertyChanged;
 }
 
 void PhObject::notifyPropertyChanged(std::string_view property) {
@@ -227,7 +222,5 @@ PH_REGISTRATION {
       .method("invoke", &PhObject::invoke)
       .params({"name", "args"})
       .defaults({PhVariant(std::make_shared<std::vector<PhVariant>>())})
-      .signal<PhPropertyChangeEvent>("propertyChanged",
-                                     &PhObject::onPropertyChanged,
-                                     &PhObject::disconnectPropertyChanged);
+      .signal("propertyChanged", &PhObject::propertyChanged);
 }

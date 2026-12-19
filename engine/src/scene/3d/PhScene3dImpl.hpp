@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "core/PhLease.hpp"
 #include "core/PhRef.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
@@ -9,7 +10,6 @@
 #include "render/PhLightMapBaker.hpp"
 #include "render/PhPanoramaRenderer.hpp"
 #include "render/PhSkyboxRenderer.hpp"
-#include "resource/PhResourceClaim.hpp"
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
 #include "scene/3d/PhScene3d.hpp"
 
@@ -66,8 +66,9 @@ struct PhScene3d::Impl {
   std::shared_ptr<const PhVideoFrame> plateFrame;
   uint64_t plateCount = 0;
   bool plateLoaded = false;
-  // Held open while the scene is loaded: it steps the scene.
-  PhResourceClaim<PhSensorSourceResource> stepDevice;
+  PhRef<PhSensorSourceResource> stepDevice;
+  // While the scene is loaded: the device steps it.
+  PhLease<PhSensorSourceResource> stepDeviceUse;
   std::string stepSensor;
 
   PhEditorOverlayRenderer overlayRenderer;

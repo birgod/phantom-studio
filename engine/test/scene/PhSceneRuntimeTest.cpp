@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <command/PhCommand.hpp>
 #include <command/PhCommandServer.hpp>
+#include <core/PhFrameRate.hpp>
 #include <core/PhFrameStamp.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhObjectAffinity.hpp>
@@ -12,7 +13,6 @@
 #include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
-#include <scene/PhFrameRate.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneBoard.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>

@@ -148,7 +148,7 @@ PH_REGISTRATION {
                 &PhColliderComponent3d::setContactMargin)
       .property("settings", &PhColliderComponent3d::settings,
                 &PhColliderComponent3d::setSettings)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .property("surfaceLinearVelocity",
                 &PhColliderComponent3d::surfaceLinearVelocity,
                 &PhColliderComponent3d::setSurfaceLinearVelocity)

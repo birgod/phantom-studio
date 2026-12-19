@@ -168,6 +168,6 @@ PH_REGISTRATION {
       .meta(PhMeta::OptionsMethod, "providerOptions")
       .property("settings", &PhPhysicsWorldComponent3d::settings,
                 &PhPhysicsWorldComponent3d::setSettings)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Owned, PhVariant(true));
 }

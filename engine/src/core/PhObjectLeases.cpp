@@ -1,8 +1,10 @@
-#include "core/PhObjectUses.hpp"
+#include "core/PhObjectLeases.hpp"
 
+#include "core/PhLease.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
 #include "core/PhRef.hpp"
+#include "core/PhSharedObject.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhContainerInfo.hpp"
 #include "reflection/PhMeta.hpp"
@@ -16,17 +18,19 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 
 namespace {
 
-using Held = std::vector<std::shared_ptr<PhObject>>;
+using Shared = std::vector<std::shared_ptr<PhSharedObject>>;
+using Leases = std::vector<PhLease<PhSharedObject>>;
 
 // A property this object uses shared objects through: writable, a reference or
 // a container of them, and not one that only names its resource.
 bool usesThrough(const PhPropertyInfo &property) {
   if (property.name().empty() || property.isReadOnly())
     return false;
-  if (property.hasMetadata(PhMeta::NoClaim))
+  if (property.hasMetadata(PhMeta::NoLease))
     return false;
   return property.hasMetadata(PhMeta::RefType) ||
          property.hasMetadata(PhMeta::RefElement);
@@ -61,12 +65,10 @@ PhTypeInfo *declaredTarget(const PhObject &owner, const std::string &name) {
       property->getMetadata(PhMeta::RefElement).toString());
 }
 
-void addShared(const PhVariant &value, PhTypeInfo *declared, Held &out) {
-  // A node reference arrives as a borrowed pointer and is not shared; nor is
-  // anything that is not held by references.
+void addShared(const PhVariant &value, PhTypeInfo *declared, Shared &out) {
   if (auto object = PhVariantCast::to<PhObject>(value)) {
-    if (object->isHeldByReferences())
-      out.push_back(std::move(object));
+    if (auto shared = std::dynamic_pointer_cast<PhSharedObject>(object))
+      out.push_back(std::move(shared));
     return;
   }
   // The object's own class need not be reflected (a subclass made for one
@@ -76,16 +78,15 @@ void addShared(const PhVariant &value, PhTypeInfo *declared, Held &out) {
   std::shared_ptr<void> held = value.objectRef();
   if (!held || !declared || !objectType || !declared->isDerivedFrom(objectType))
     return;
-  if (void *adjusted = declared->castTo(held.get(), objectType)) {
-    auto *object = static_cast<PhObject *>(adjusted);
-    if (object->isHeldByReferences())
-      out.push_back(std::shared_ptr<PhObject>(held, object));
-  }
+  if (void *adjusted = declared->castTo(held.get(), objectType))
+    if (auto *shared =
+            dynamic_cast<PhSharedObject *>(static_cast<PhObject *>(adjusted)))
+      out.push_back(std::shared_ptr<PhSharedObject>(held, shared));
 }
 
 // The shared objects a property holds now: one, or each element of a container.
-Held read(const PhObject &owner, const std::string &name) {
-  Held out;
+Shared read(const PhObject &owner, const std::string &name) {
+  Shared out;
   PhTypeInfo *declared = declaredTarget(owner, name);
   PhVariant value;
   try {
@@ -116,26 +117,26 @@ Held read(const PhObject &owner, const std::string &name) {
   return out;
 }
 
-// Using a resource runs its own onEnable (and loads it), which can fail. One
-// that would not come up is not held, so it is not let go either.
-Held useAll(Held objects, const PhObject &owner) {
-  Held used;
-  used.reserve(objects.size());
-  for (auto &object : objects) {
+// Using a resource runs its own onEnable (and loads it), which can fail; the
+// others are used all the same.
+Leases leaseAll(const Shared &objects, const PhObject &owner) {
+  Leases leases;
+  leases.reserve(objects.size());
+  for (const auto &object : objects) {
     try {
-      object->beginUse();
-      used.push_back(std::move(object));
+      leases.emplace_back(object);
     } catch (const std::exception &e) {
       PH_LOG_ERROR("{}: '{}' did not come up: {}", owner.typeName(),
                    object->name(), e.what());
     }
   }
-  return used;
+  return leases;
 }
 
-void endAll(const Held &objects) {
-  for (auto it = objects.rbegin(); it != objects.rend(); ++it)
-    (*it)->endUse();
+// The last one taken first.
+void letGo(Leases leases) {
+  while (!leases.empty())
+    leases.pop_back();
 }
 
 // "materials[2]" and "materials.x" are still changes to "materials".
@@ -145,13 +146,13 @@ std::string propertyOf(const std::string &path) {
 
 } // namespace
 
-struct PhObjectUses::Impl {
+struct PhObjectLeases::Impl {
   // Watched (made from a raw pointer, so a shared owner is not kept alive by
   // its own uses), and followed when the object is moved.
   PhRef<PhObject> owner;
   bool active = false;
-  PhObject::PropertyChangeConnectionId connection = 0;
-  std::map<std::string, Held> held;
+  PhSignal<PhPropertyChangeEvent>::ConnectionId connection = 0;
+  std::map<std::string, Leases> held;
 
   explicit Impl(PhObject &owner) : owner(&owner) {}
 
@@ -159,10 +160,8 @@ struct PhObjectUses::Impl {
     PhObject *object = owner.get();
     if (!object)
       return;
-    Held next = useAll(read(*object, name), *object);
-    Held previous = std::move(held[name]);
-    held[name] = std::move(next);
-    endAll(previous);
+    Leases next = leaseAll(read(*object, name), *object);
+    letGo(std::exchange(held[name], std::move(next)));
   }
 
   // Every property again: which ones there are can change with the class
@@ -178,9 +177,9 @@ struct PhObjectUses::Impl {
         ++it;
         continue;
       }
-      Held gone = std::move(it->second);
+      Leases gone = std::move(it->second);
       it = held.erase(it);
-      endAll(gone);
+      letGo(std::move(gone));
     }
     for (const std::string &name : names)
       refresh(name);
@@ -198,22 +197,22 @@ struct PhObjectUses::Impl {
   }
 
   void release() {
-    for (auto &[_, objects] : held)
-      endAll(objects);
+    for (auto &[_, leases] : held)
+      letGo(std::move(leases));
     held.clear();
   }
 };
 
-PhObjectUses::PhObjectUses(PhObject &owner)
+PhObjectLeases::PhObjectLeases(PhObject &owner)
     : _impl(std::make_shared<Impl>(owner)) {}
 
-PhObjectUses::~PhObjectUses() {
+PhObjectLeases::~PhObjectLeases() {
   if (PhObject *object = _impl->owner.get(); object && _impl->connection)
-    object->disconnectPropertyChanged(_impl->connection);
+    object->propertyChanged().disconnect(_impl->connection);
   _impl->release();
 }
 
-void PhObjectUses::setActive(bool active) {
+void PhObjectLeases::setActive(bool active) {
   if (_impl->active == active)
     return;
   _impl->active = active;
@@ -222,26 +221,27 @@ void PhObjectUses::setActive(bool active) {
     // Weak: a callback the object outlives (its references were cut before it
     // went) finds nothing and does nothing.
     if (object)
-      _impl->connection =
-          object->onPropertyChanged([weak = std::weak_ptr<Impl>(_impl)](
-                                        const PhPropertyChangeEvent &event) {
+      _impl->connection = object->propertyChanged().connect(
+          [weak =
+               std::weak_ptr<Impl>(_impl)](const PhPropertyChangeEvent &event) {
             if (auto impl = weak.lock())
               impl->changed(event);
           });
     _impl->refreshAll();
   } else {
     if (object)
-      object->disconnectPropertyChanged(_impl->connection);
+      object->propertyChanged().disconnect(_impl->connection);
     _impl->connection = 0;
     _impl->release();
   }
 }
 
-bool PhObjectUses::isActive() const { return _impl->active; }
+bool PhObjectLeases::isActive() const { return _impl->active; }
 
-std::vector<std::shared_ptr<PhObject>> PhObjectUses::claimed() const {
-  std::vector<std::shared_ptr<PhObject>> out;
-  for (const auto &[_, objects] : _impl->held)
-    out.insert(out.end(), objects.begin(), objects.end());
+std::vector<std::shared_ptr<PhSharedObject>> PhObjectLeases::leased() const {
+  std::vector<std::shared_ptr<PhSharedObject>> out;
+  for (const auto &[_, leases] : _impl->held)
+    for (const auto &lease : leases)
+      out.push_back(lease.shared());
   return out;
 }

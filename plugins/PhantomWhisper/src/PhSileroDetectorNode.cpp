@@ -38,7 +38,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("model", &PhSileroDetectorNode::model,
                 &PhSileroDetectorNode::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The Silero model: a ggml model asset of the project "

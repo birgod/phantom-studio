@@ -2,6 +2,7 @@
 
 #include "common/PhEditorApi.hpp"
 #include "common/PhSelectionModel.hpp"
+#include "core/PhLease.hpp"
 #include <command/property/PhPropertyEditSession.hpp>
 #include <core/PhRef.hpp>
 #include <math/PhQuaternion.hpp>
@@ -662,7 +663,7 @@ private:
   // Recompute the preview footer for the current selection; async thumbnail
   // results are applied via applyPreviewSource when they land.
   void updatePreview();
-  // Tear down orbit session / video playback / texture claim when the
+  // Tear down orbit session / video playback / texture lease when the
   // selection moves on.
   void resetInteractivePreview();
   // Render the inspected material into the live preview image; false when it
@@ -812,9 +813,9 @@ private:
   QElapsedTimer _animationClock;
   bool _animationPlaying = false;
   double _animationPosition = 0.0;
-  // Live texture preview: holds an enable claim while selected; frames are
+  // Live texture preview: leased while selected; frames are
   // polled and published only when the shared image identity changes.
-  std::shared_ptr<PhTextureResource> _previewTexture;
+  PhLease<PhTextureResource> _previewTexture;
   // The same texture, shown without reading it back wherever that can be
   // done; the frames below are what is shown where it cannot.
   PhLiveTextureFeed *_textureFeed = nullptr;

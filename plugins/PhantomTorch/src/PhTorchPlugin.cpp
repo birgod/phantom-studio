@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhTorchBackend.hpp"
 
 struct PhTorchPlugin::Impl {
@@ -26,14 +25,4 @@ void PhTorchPlugin::finalize() {
   if (!_impl->initialized)
     return;
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhTorchPlugin>("TorchPlugin")
-      .module("Torch")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhTorchPlugin::initialize)
-      .method("finalize", &PhTorchPlugin::finalize);
 }

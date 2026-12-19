@@ -1,7 +1,6 @@
 #include "PhGPhoto2Plugin.hpp"
 
 #include <core/PhLog.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhGPhoto2CameraResource.hpp"
 #include "PhGPhoto2Library.hpp"
 
@@ -21,14 +20,4 @@ void PhGPhoto2Plugin::finalize() {
   if (!_initialized)
     return;
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhGPhoto2Plugin>("GPhoto2Plugin")
-      .module("GPhoto2")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhGPhoto2Plugin::initialize)
-      .method("finalize", &PhGPhoto2Plugin::finalize);
 }

@@ -741,7 +741,7 @@ PH_REGISTRATION {
                  "in what its camera sees), with a YOLOX or DETR model")
       .property("model", &PhObjectDetectorComponent2d::model,
                 &PhObjectDetectorComponent2d::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "A detector (.onnx): YOLOX as Megvii's repository exports it "
             "(the raw [1, N, 85] head), the RT-DETR family (RT-DETRv2 / v4, "
@@ -749,7 +749,7 @@ PH_REGISTRATION {
             "scores), or a bare DETR head (logits, pred_boxes)")
       .property("extraModel", &PhObjectDetectorComponent2d::extraModel,
                 &PhObjectDetectorComponent2d::setExtraModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "A second detector on the same pictures, its boxes merged with "
             "the first's: an ensemble (WBF is the merge for it). Empty for "

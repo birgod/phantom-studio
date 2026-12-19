@@ -189,7 +189,7 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Estimate Depth"))
       .property("model", &PhEstimateDepthNode::model,
                 &PhEstimateDepthNode::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The depth model (.onnx): Depth Anything V2, relative or metric, "
             "as Hugging Face exports it.")

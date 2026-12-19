@@ -142,7 +142,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Matting"))
       .property("model", &PhMattingNode::model, &PhMattingNode::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The matting model (.onnx): Robust Video Matting, MODNet, "
             "BiRefNet or MediaPipe's selfie segmenter.")

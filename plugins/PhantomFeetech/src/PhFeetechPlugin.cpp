@@ -1,6 +1,5 @@
 #include "PhFeetechPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhFeetechBusResource.hpp"
 
 bool PhFeetechPlugin::initialize() {
@@ -16,14 +15,4 @@ void PhFeetechPlugin::finalize() {
   if (!_initialized)
     return;
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhFeetechPlugin>("FeetechPlugin")
-      .module("Feetech")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhFeetechPlugin::initialize)
-      .method("finalize", &PhFeetechPlugin::finalize);
 }

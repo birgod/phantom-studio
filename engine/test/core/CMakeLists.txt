@@ -310,14 +310,14 @@ set_target_properties(PhDocumentTextTest PROPERTIES
 )
 ph_gtest_discover_tests(PhDocumentTextTest)
 
-add_executable(PhObjectUsesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhObjectUsesTest.cpp)
+add_executable(PhObjectLeasesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhObjectLeasesTest.cpp)
 
-target_link_libraries(PhObjectUsesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhObjectLeasesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
-set_target_properties(PhObjectUsesTest PROPERTIES
+set_target_properties(PhObjectLeasesTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhObjectUsesTest)
+ph_gtest_discover_tests(PhObjectLeasesTest)

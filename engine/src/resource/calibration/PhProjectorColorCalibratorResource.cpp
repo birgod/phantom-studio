@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhLease.hpp"
 #include "device/sensor/PhCameraCapture.hpp"
 #include "device/sensor/PhSensor.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -10,7 +11,6 @@
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
-#include "resource/PhResourceClaim.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/calibration/PhTestPatternResource.hpp"
 #include "resource/color/PhColorLutResource.hpp"
@@ -184,7 +184,7 @@ struct PhProjectorColorCalibratorResource::Impl {
   }
 
   bool runMeasure(const std::stop_token &stop) {
-    PhResourceClaim<PhSensorSourceResource> holding;
+    std::shared_ptr<PhSensorSourceResource> device;
     PhRef<PhTestPatternResource> patternRef;
     int frames;
     float wait;
@@ -194,7 +194,7 @@ struct PhProjectorColorCalibratorResource::Impl {
     float gamma;
     {
       std::lock_guard lock(mutex);
-      holding.set(camera.shared());
+      device = camera.shared();
       patternRef = pattern;
       frames = framesPerStep;
       wait = settle;
@@ -204,7 +204,7 @@ struct PhProjectorColorCalibratorResource::Impl {
       gamma = cameraGamma;
     }
     auto *shown = patternRef.get();
-    if (!holding.get()) {
+    if (!device) {
       say(PhDiagnostic::info("Choose a camera."));
       return false;
     }
@@ -213,10 +213,9 @@ struct PhProjectorColorCalibratorResource::Impl {
                              "projector's output."));
       return false;
     }
-    holding.setActive(true);
+    PhLease use(device);
     const auto picture = findPicture();
     if (!picture) {
-      holding.setActive(false);
       say(PhDiagnostic::error("This camera has no such picture."));
       return false;
     }
@@ -225,7 +224,7 @@ struct PhProjectorColorCalibratorResource::Impl {
     const auto putBack = [&] {
       shown->setColor(wasColor);
       shown->setPattern(wasKind);
-      holding.setActive(false);
+      use.reset();
     };
     shown->setPattern(PhTestPatternKind::Color);
 
@@ -882,7 +881,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("pattern", &R::pattern, &R::setPattern)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The Test Pattern shown through the projector's output, which "
             "this goes through the colours of by itself.")
@@ -942,7 +941,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "bake")
       .property("matchWith", &R::matchWith, &R::setMatchWith)
       .meta(PhMeta::RefElement, "ProjectorColorCalibratorResource")
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "Other projectors' calibrators, measured by the same camera: Bake "
             "LUT then writes all of their tables, to one white.")

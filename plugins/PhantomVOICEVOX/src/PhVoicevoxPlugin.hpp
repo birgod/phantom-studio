@@ -1,6 +1,5 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
@@ -8,7 +7,7 @@
 // VOICEVOX's voices for Text to Speech nodes: the VOICEVOX CORE Voice node
 // (the core, in this process) and the VOICEVOX API Voice node (a running
 // engine's HTTP API).
-class PhVoicevoxPlugin : public PhPlugin, public PhObject {
+class PhVoicevoxPlugin : public PhPlugin {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

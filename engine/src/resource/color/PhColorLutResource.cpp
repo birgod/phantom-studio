@@ -11,10 +11,7 @@
 #include <atomic>
 #include <mutex>
 
-PhColorLutTable::~PhColorLutTable() {
-  if (texture && textureEnabled)
-    texture->disable();
-}
+PhColorLutTable::~PhColorLutTable() = default;
 
 struct PhColorLutResource::Impl {
   // Written on the engine's thread; a loading thread reads a copy.
@@ -53,8 +50,8 @@ struct PhColorLutResource::Impl {
   }
 
   static void enableTexture(const PhColorLutTable &table) {
-    if (table.texture && !table.textureEnabled.exchange(true))
-      table.texture->enable();
+    if (!table.textureUse)
+      table.textureUse = PhLease(table.texture);
   }
 };
 
@@ -169,9 +166,7 @@ void PhColorLutResource::onEnable() {
 void PhColorLutResource::onDisable() {
   std::lock_guard lock(_impl->enableMutex);
   _impl->enabled = false;
-  const auto table = _impl->table.get();
-  if (table->texture && table->textureEnabled.exchange(false))
-    table->texture->disable();
+  _impl->table.get()->textureUse.reset();
 }
 
 PH_REGISTRATION {

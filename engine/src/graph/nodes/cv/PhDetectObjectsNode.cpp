@@ -338,14 +338,14 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Detect Objects"))
       .property("model", &PhDetectObjectsNode::model,
                 &PhDetectObjectsNode::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The detector (.onnx): YOLOX as Megvii's export_onnx.py exports "
             "it, or the RT-DETR family (RT-DETRv2 / v4, D-FINE, DEIM) with "
             "the postprocessor in the graph.")
       .property("extraModel", &PhDetectObjectsNode::extraModel,
                 &PhDetectObjectsNode::setExtraModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "A second detector on the same pictures, its boxes merged with "
             "the first's: an ensemble (WBF is the merge for it). Empty for "

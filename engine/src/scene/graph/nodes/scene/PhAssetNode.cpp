@@ -5,8 +5,8 @@
 #include "resource/PhResource.hpp"
 
 struct PhAssetNode::Impl {
-  // Held, not claimed: naming a camera must not open it. Whoever the id is
-  // written into claims it the way it claims any reference.
+  // Held, not leased: naming a camera must not open it. Whoever the id is
+  // written into leases it the way it does any reference.
   PhRef<PhResource> asset;
 };
 
@@ -41,5 +41,5 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Scene")
       .property("asset", &PhAssetNode::asset, &PhAssetNode::setAsset)
-      .meta(PhMeta::NoClaim, true);
+      .meta(PhMeta::NoLease, true);
 }

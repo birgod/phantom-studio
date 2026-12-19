@@ -6,8 +6,8 @@
 struct PhOutputLayerComponent::Impl {
   PhOutputSignal signal = PhOutputSignal::Picture;
   bool outputEnabled = false;
-  // Holds the enable claim while this component is loaded, so a device is
-  // online exactly while something is pointed at it.
+  // Leased while this component is loaded, so a device is online exactly while
+  // something is pointed at it.
   PhRef<PhOutputResource> target;
 };
 

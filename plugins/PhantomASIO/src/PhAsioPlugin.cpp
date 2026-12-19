@@ -3,7 +3,6 @@
 #include <PhEngine.hpp>
 #include <audio/device/PhAudioServer.hpp>
 #include <core/PhLog.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhAsioBackend.hpp"
 #include "PhAsioHost.hpp"
 
@@ -41,16 +40,6 @@ PhAsioPlugin::~PhAsioPlugin() {
          std::chrono::steady_clock::now() < patience)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   _backend.reset();
-}
-
-PH_REGISTRATION {
-  PhType<PhAsioPlugin>("AsioPlugin")
-      .module("ASIO")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhAsioPlugin::initialize)
-      .method("finalize", &PhAsioPlugin::finalize);
 }
 
 PH_REGISTER_PLUGIN(PhAsioPlugin)

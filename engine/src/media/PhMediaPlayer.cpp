@@ -5,10 +5,10 @@
 #include "audio/device/PhAudioServer.hpp"
 #include "audio/device/PhAudioSource.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhLease.hpp"
 #include "core/PhTransport.hpp"
 #include "media/PhMediaDecoder.hpp"
 #include "reflection/PhReflection.hpp"
-#include "resource/PhResourceClaim.hpp"
 #include "resource/media/PhMovieResource.hpp"
 
 #include <algorithm>
@@ -283,7 +283,8 @@ private:
 };
 
 struct PhMediaPlayer::Impl {
-  PhResourceClaim<PhMovieResource> source;
+  PhRef<PhMovieResource> source;
+  PhLease<PhMovieResource> use; // while active
   std::string sourcePath; // fallback when no source ref
   bool active = false;
   bool loop = false;
@@ -588,14 +589,14 @@ void PhMediaPlayer::setSource(PhRef<PhMovieResource> source) {
   const bool active = _impl->active;
   if (active)
     closeMedia();
-  _impl->source.set(source.shared());
-  if (active)
+  _impl->source = source;
+  if (active) {
+    _impl->use = PhLease(source.shared());
     openMedia();
+  }
 }
 
-PhRef<PhMovieResource> PhMediaPlayer::source() const {
-  return _impl->source.shared();
-}
+PhRef<PhMovieResource> PhMediaPlayer::source() const { return _impl->source; }
 
 void PhMediaPlayer::setSourcePath(const std::string &path) {
   if (_impl->sourcePath == path)
@@ -615,8 +616,8 @@ const std::string &PhMediaPlayer::sourcePath() const {
 bool PhMediaPlayer::open() {
   if (_impl->active)
     return isOpen();
+  _impl->use = PhLease(_impl->source.shared());
   _impl->active = true;
-  _impl->source.setActive(true);
   openMedia();
   return isOpen();
 }
@@ -625,7 +626,7 @@ void PhMediaPlayer::close() {
   if (!_impl->active)
     return;
   closeMedia();
-  _impl->source.setActive(false);
+  _impl->use.reset();
   _impl->active = false;
 }
 

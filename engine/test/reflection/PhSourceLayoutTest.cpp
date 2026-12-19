@@ -638,6 +638,16 @@ TEST(PhSourceLayoutTest, CoreKnowsNoScripting) {
       << joined(found);
 }
 
+// Nor does it know what a scene is: whose thread an object is on is an opaque
+// owner to it (PhObject::affinity), and what both need is core's.
+TEST(PhSourceLayoutTest, CoreKnowsNoScenes) {
+  const auto found = crossings("core", "scene");
+  EXPECT_TRUE(found.empty())
+      << "core/ includes scene headers (a value both need belongs in "
+         "core/):\n  "
+      << joined(found);
+}
+
 // Reflection is the lowest layer: everything else describes itself through it,
 // and it can be taken on its own. It includes reflection and nothing else of
 // the engine's.

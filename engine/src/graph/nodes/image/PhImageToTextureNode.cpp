@@ -51,5 +51,5 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Image")
       .property("texture", &PhImageToTextureNode::texture,
                 &PhImageToTextureNode::setTexture)
-      .meta(PhMeta::NoClaim, true);
+      .meta(PhMeta::NoLease, true);
 }

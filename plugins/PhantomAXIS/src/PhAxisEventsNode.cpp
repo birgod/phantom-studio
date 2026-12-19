@@ -124,7 +124,7 @@ PH_REGISTRATION {
                  "one a step, oldest first.")
       .property("camera", &PhAxisEventsNode::camera,
                 &PhAxisEventsNode::setCamera)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "The AXIS camera asset: its address, user and password. Its "
             "picture is not opened for this.")

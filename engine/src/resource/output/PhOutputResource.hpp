@@ -20,7 +20,7 @@ template <typename Frame> class PhSensorOf;
  * @brief An asset that a picture leaves the machine through
  *
  * The mirror of PhMediaResource. Both are how this engine references a device:
- * through PhResourceClaim, the property panel's picker and asset serialization.
+ * through PhRef, the property panel's picker and asset serialization.
  * PhMediaResource opens to something that *produces* frames; this opens to
  * something that *takes* them, and PhOutputLayerComponent points at one the way
  * a media player points at a movie.

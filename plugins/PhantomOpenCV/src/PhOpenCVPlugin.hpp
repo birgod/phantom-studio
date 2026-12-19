@@ -1,6 +1,5 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 #include <memory>
@@ -8,7 +7,7 @@
 // PhantomOpenCV: brings OpenCV image processing into the node graph. Provides
 // graph nodes (blur, edge detection, threshold, ...) that consume and produce
 // the engine's shared CPU image (PhImage) via a cv::Mat adapter.
-class PhOpenCVPlugin : public PhPlugin, public PhObject {
+class PhOpenCVPlugin : public PhPlugin {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;

@@ -24,7 +24,7 @@ class PhResource;
  * - **Who owns the source.** A movie's playhead is built for this texture by
  *   openSource(), so this runs its lifecycle. A camera or a stream is the
  *   resource's shared capture -- every consumer wants the same "now" -- so the
- *   enable claim starts and stops it and this only reads from it.
+ *   lease on it starts and stops it and this only reads from it.
  * - **What transport means.** loop / volume / playing reach a movie and are
  *   inert on a live input, because a live input has nothing to position.
  *

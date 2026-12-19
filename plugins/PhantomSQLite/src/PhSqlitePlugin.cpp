@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhSqliteProvider.hpp"
 
 bool PhSqlitePlugin::initialize() {
@@ -14,13 +13,3 @@ bool PhSqlitePlugin::initialize() {
 }
 
 void PhSqlitePlugin::finalize() {}
-
-PH_REGISTRATION {
-  PhType<PhSqlitePlugin>("SqlitePlugin")
-      .module("SQLite")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhSqlitePlugin::initialize)
-      .method("finalize", &PhSqlitePlugin::finalize);
-}

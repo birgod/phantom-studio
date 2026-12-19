@@ -2,7 +2,6 @@
 
 #include <PhEngine.hpp>
 #include <core/PhProviderServer.hpp>
-#include <reflection/PhReflection.hpp>
 #include "PhOllamaProvider.hpp"
 
 struct PhOllamaPlugin::Impl {
@@ -23,13 +22,3 @@ bool PhOllamaPlugin::initialize() {
 }
 
 void PhOllamaPlugin::finalize() { _impl->initialized = false; }
-
-PH_REGISTRATION {
-  PhType<PhOllamaPlugin>("OllamaPlugin")
-      .module("Ollama")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhOllamaPlugin::initialize)
-      .method("finalize", &PhOllamaPlugin::finalize);
-}

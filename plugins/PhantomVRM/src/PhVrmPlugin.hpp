@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // VRM avatars as assets (PhVrmContainer3dResource.hpp).
-class PhVrmPlugin : public PhPlugin, public PhObject {
+class PhVrmPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

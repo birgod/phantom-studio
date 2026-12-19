@@ -184,7 +184,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("model", &PhVoicevoxCoreVoiceNode::model,
                 &PhVoicevoxCoreVoiceNode::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The voice model: a .vvm asset of the project. Empty is the "

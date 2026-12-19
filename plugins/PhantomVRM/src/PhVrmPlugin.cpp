@@ -1,6 +1,5 @@
 #include "PhVrmPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 
 bool PhVrmPlugin::initialize() {
   if (_initialized)
@@ -12,13 +11,3 @@ bool PhVrmPlugin::initialize() {
 }
 
 void PhVrmPlugin::finalize() { _initialized = false; }
-
-PH_REGISTRATION {
-  PhType<PhVrmPlugin>("VrmPlugin")
-      .module("VRM")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhVrmPlugin::initialize)
-      .method("finalize", &PhVrmPlugin::finalize);
-}

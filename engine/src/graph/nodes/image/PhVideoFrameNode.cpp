@@ -135,7 +135,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .property("source", &PhVideoFrameNode::source,
                 &PhVideoFrameNode::setSource)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "A movie, a stream, a capture card, or a device with a picture (a "

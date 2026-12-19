@@ -57,12 +57,4 @@ PH_REGISTRATION {
       .base_class<PhFileImporter3dInterface>()
       .type_meta(PhMeta::Description,
                  "Makes a dropped URDF robot a scene subtree");
-
-  PhType<PhRosPlugin>("RosPlugin")
-      .module("ROS")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhRosPlugin::initialize)
-      .method("finalize", &PhRosPlugin::finalize);
 }

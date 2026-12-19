@@ -17,7 +17,8 @@ struct PhSceneNode::Impl {
   std::vector<std::shared_ptr<PhComponent>> components;
   std::unordered_map<std::type_index, std::vector<PhComponent *>>
       componentsByType;
-  std::unordered_map<PhComponent *, PhObject::PropertyChangeConnectionId>
+  std::unordered_map<PhComponent *,
+                     PhSignal<PhPropertyChangeEvent>::ConnectionId>
       componentPropertyChangeConnections;
 
   bool active = true;
@@ -107,7 +108,7 @@ PhSceneNode::~PhSceneNode() {
       continue;
     if (auto it = _impl->componentPropertyChangeConnections.find(c.get());
         it != _impl->componentPropertyChangeConnections.end())
-      c->disconnectPropertyChanged(it->second);
+      c->propertyChanged().disconnect(it->second);
     c->setOwnerNode(nullptr);
   }
   _impl->components.clear();
@@ -282,6 +283,14 @@ PhSceneNode *PhSceneNode::findNodeByPath(const std::string &fullPath) const {
   return const_cast<PhSceneNode *>(node);
 }
 
+void PhSceneNode::invalidateTreeRefs() {
+  invalidateRefs();
+  for (const auto &component : _impl->components)
+    component->invalidateRefs();
+  for (const auto &child : _impl->children)
+    child->invalidateTreeRefs();
+}
+
 // --- Components -------------------------------------------------------------
 
 std::string PhSceneNode::componentConflict(const std::string &typeName) const {
@@ -322,9 +331,11 @@ void PhSceneNode::insertNodeComponent(std::shared_ptr<PhComponent> component,
   const PhComponent &added = *component;
   _impl->reindex(typeid(added));
   _impl->componentPropertyChangeConnections[component.get()] =
-      component->onPropertyChanged([this](const PhPropertyChangeEvent &event) {
-        notifyPropertyChanged(std::string("component.") + event.propertyPath);
-      });
+      component->propertyChanged().connect(
+          [this](const PhPropertyChangeEvent &event) {
+            notifyPropertyChanged(std::string("component.") +
+                                  event.propertyPath);
+          });
   onComponentAdded(*component);
   syncDriven(*component);
   component->noteActivity(_impl->activeInHierarchy);
@@ -403,7 +414,7 @@ PhSceneNode::detachNodeComponent(PhComponent *component) {
   if (auto connection =
           _impl->componentPropertyChangeConnections.find(component);
       connection != _impl->componentPropertyChangeConnections.end()) {
-    component->disconnectPropertyChanged(connection->second);
+    component->propertyChanged().disconnect(connection->second);
     _impl->componentPropertyChangeConnections.erase(connection);
   }
   if (component->isStarted())

@@ -135,7 +135,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Composite")
       .property("clip", &PhAudioPlayerLayerComponent::clip,
                 &PhAudioPlayerLayerComponent::setClip)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .property("loop", &PhAudioPlayerLayerComponent::loop,
                 &PhAudioPlayerLayerComponent::setLoop)
       .property("volume", &PhAudioPlayerLayerComponent::volume,

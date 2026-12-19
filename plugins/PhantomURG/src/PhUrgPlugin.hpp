@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // Hokuyo 2D LiDARs as sensor devices (PhUrgResource).
-class PhUrgPlugin : public PhPlugin, public PhObject {
+class PhUrgPlugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;

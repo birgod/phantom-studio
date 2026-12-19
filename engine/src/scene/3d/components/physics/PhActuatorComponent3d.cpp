@@ -376,7 +376,7 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setTorqueGear)
       .property("settings", &PhActuatorComponent3d::settings,
                 &PhActuatorComponent3d::setSettings)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .property("control", &PhActuatorComponent3d::control,
                 &PhActuatorComponent3d::setControl);
 }

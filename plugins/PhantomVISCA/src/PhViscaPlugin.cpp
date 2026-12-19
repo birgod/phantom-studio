@@ -1,6 +1,5 @@
 #include "PhViscaPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhViscaCameraResource.hpp"
 
 bool PhViscaPlugin::initialize() {
@@ -16,14 +15,4 @@ void PhViscaPlugin::finalize() {
   if (!_initialized)
     return;
   _initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhViscaPlugin>("ViscaPlugin")
-      .module("VISCA")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhViscaPlugin::initialize)
-      .method("finalize", &PhViscaPlugin::finalize);
 }

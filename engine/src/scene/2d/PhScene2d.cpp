@@ -539,15 +539,8 @@ void PhScene2d::removeNodeSafe(PhNode2d *node) {
 }
 
 void PhScene2d::flushPendingDeletions() {
-  std::function<void(PhNode2d *)> invalidate = [&](PhNode2d *node) {
-    node->invalidateRefs();
-    for (auto *c : node->allComponents())
-      c->invalidateRefs();
-    for (auto *child : node->children())
-      invalidate(child);
-  };
   for (auto &node : _impl->pendingDestroy)
-    invalidate(node.get());
+    node->invalidateTreeRefs();
   _impl->pendingDestroy.clear();
 }
 

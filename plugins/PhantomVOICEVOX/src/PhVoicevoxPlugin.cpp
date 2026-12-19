@@ -1,6 +1,5 @@
 #include "PhVoicevoxPlugin.hpp"
 
-#include <reflection/PhReflection.hpp>
 #include "PhVoicevoxCore.hpp"
 #include "PhVoicevoxCoreRuntime.hpp"
 #include "PhVoicevoxSpeakers.hpp"
@@ -34,14 +33,4 @@ void PhVoicevoxPlugin::finalize() {
   PhVoicevoxSpeakers::release();
   PhVoicevoxCoreRuntime::release();
   _impl->initialized = false;
-}
-
-PH_REGISTRATION {
-  PhType<PhVoicevoxPlugin>("VoicevoxPlugin")
-      .module("VOICEVOX")
-      .constructor<>()
-      .base_class<PhPlugin>()
-      .base_class<PhObject>()
-      .method("initialize", &PhVoicevoxPlugin::initialize)
-      .method("finalize", &PhVoicevoxPlugin::finalize);
 }

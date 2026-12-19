@@ -94,5 +94,5 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Unique, true)
       .property("board", &PhCalibrationBoardComponent3d::board,
                 &PhCalibrationBoardComponent3d::setBoard)
-      .meta(PhMeta::NoClaim, true);
+      .meta(PhMeta::NoLease, true);
 }

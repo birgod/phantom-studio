@@ -86,7 +86,7 @@ PhRef<PhScriptResource> PhScriptHost::scriptAsset() const {
 }
 
 void PhScriptHost::setScriptAsset(PhRef<PhScriptResource> asset) {
-  _impl->source.asset.set(asset.shared());
+  _impl->source.asset = asset;
 }
 
 const std::string &PhScriptHost::scriptClass() const {
@@ -150,7 +150,7 @@ size_t PhScriptHost::forgetAsset(const std::string &assetId,
       continue;
     host->_impl->instance.reset();
     host->_impl->type = nullptr;
-    host->_impl->source.asset.set(nullptr);
+    host->_impl->source.asset.reset();
     host->_impl->diagnostic = diagnostic;
     ++forgotten;
   }

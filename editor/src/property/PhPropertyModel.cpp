@@ -1288,7 +1288,8 @@ quintptr PhPropertyModel::nodeKey() const { return objectIdKey(_nodeId); }
 
 void PhPropertyModel::clearResourcePropertyChangeConnection() {
   if (_resource && _resourcePropertyChangeConnectionId != 0) {
-    _resource->disconnectPropertyChanged(_resourcePropertyChangeConnectionId);
+    _resource->propertyChanged().disconnect(
+        _resourcePropertyChangeConnectionId);
   }
   _resourcePropertyChangeConnectionId = 0;
 }
@@ -1300,8 +1301,8 @@ void PhPropertyModel::attachResourcePropertyChangeConnection() {
 
   QPointer<PhPropertyModel> guard(this);
   PhResource *resource = _resource.get();
-  _resourcePropertyChangeConnectionId =
-      resource->onPropertyChanged([guard](const PhPropertyChangeEvent &event) {
+  _resourcePropertyChangeConnectionId = resource->propertyChanged().connect(
+      [guard](const PhPropertyChangeEvent &event) {
         if (!guard) {
           return;
         }
@@ -1510,16 +1511,15 @@ void PhPropertyModel::updatePreview() {
       return;
     }
     if (kind == QStringLiteral("texture")) {
-      // Live texture (video / webcam / render target): hold an enable claim
-      // while selected and poll for new frames; static thumbnails would only
+      // Live texture (video / webcam / render target): leased while
+      // selected and polled for new frames; static thumbnails would only
       // ever show a stale first frame.
       if (auto texture =
               std::dynamic_pointer_cast<PhTextureResource>(_resource)) {
-        if (_previewTexture != texture) {
+        if (_previewTexture.shared() != texture) {
           resetInteractivePreview();
-          _previewTexture = texture;
+          _previewTexture = PhLease(texture);
           _lastTextureFrame = nullptr;
-          texture->enable();
           _textureFeed->setTexture(texture);
           if (!_textureTimer) {
             _textureTimer = new QTimer(this);
@@ -1682,13 +1682,12 @@ void PhPropertyModel::resetInteractivePreview() {
   _previewDuration = 0.0;
   if (_previewTexture) {
     _textureFeed->setTexture(nullptr);
-    _previewTexture->disable();
     _previewTexture.reset();
   }
   _lastTextureFrame = nullptr;
   if (_textureTimer)
     _textureTimer->stop();
-  // Closes what it opened and lets go of the resource's claim.
+  // Closes what it opened and lets go of the resource.
   _previewMedia.reset();
   _mediaThumbnailStored = false;
   if (_mediaTimer)

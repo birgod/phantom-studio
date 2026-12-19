@@ -12,7 +12,7 @@
 // Records a device's sensors to an MCAP file (PhSensorRecording): a take to
 // play back later through a Sensor Playback, in place of the device.
 //
-// The device runs while it records (the recorder claims it), whether or not
+// The device runs while it records (the recorder leases it), whether or not
 // anything else uses it. What is written is what its sensors publish, before
 // anything downstream filters it, so a take can be tried again with other
 // settings. Sensors of a kind with no codec are left out, and said so.

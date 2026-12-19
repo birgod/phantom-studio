@@ -595,7 +595,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhOpticalFlowNode::model,
                 &PhOpticalFlowNode::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description, kModelText)
@@ -717,7 +717,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhTrackPointsNode::model,
                 &PhTrackPointsNode::setModel)
-      .meta(PhMeta::NoClaim, true)
+      .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description, kModelText)

@@ -1,6 +1,7 @@
 #include "resource/network/PhMailSenderResource.hpp"
 
 #include "core/PhBase64.hpp"
+#include "core/PhLease.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhString.hpp"
 #include "network/PhIpAddress.hpp"
@@ -791,7 +792,7 @@ std::string PhMailSenderResource::sendMessage(const std::string &json) {
     }
   }
 
-  enable();
+  const auto use = PhLease<PhMailSenderResource>::borrow(*this);
   auto future = submit(std::move(message));
   PhMailOutcome outcome;
   if (future.wait_for(std::chrono::duration<double>(kLongestCallWait)) ==
@@ -799,7 +800,6 @@ std::string PhMailSenderResource::sendMessage(const std::string &json) {
     outcome = future.get();
   else
     outcome = failure(std::format("No outcome in {:g} s.", kLongestCallWait));
-  disable();
   return toJson(outcome);
 }
 

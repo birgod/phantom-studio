@@ -1,10 +1,9 @@
 #pragma once
 
-#include <core/PhObject.hpp>
 #include <plugin/PhPlugin.hpp>
 
 // DSLR and mirrorless cameras through libgphoto2 (PhGPhoto2CameraResource).
-class PhGPhoto2Plugin : public PhPlugin, public PhObject {
+class PhGPhoto2Plugin : public PhPlugin {
 public:
   bool initialize() override;
   void finalize() override;
