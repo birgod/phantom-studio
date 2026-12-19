@@ -176,22 +176,6 @@ TEST(PhObjectUses, DestroyingALoadedObjectLetsGo) {
   EXPECT_FALSE(a->isEnabled());
 }
 
-TEST(PhObjectUses, MovingALoadedObjectKeepsFollowingIt) {
-  auto a = resource();
-  auto b = resource();
-  User moved;
-  {
-    User user;
-    user.setUsed(a);
-    user.loadNode();
-    moved = std::move(user);
-  }
-  EXPECT_TRUE(a->isEnabled()) << "the move took the claim along";
-  moved.setUsed(b);
-  EXPECT_FALSE(a->isEnabled());
-  EXPECT_TRUE(b->isEnabled());
-}
-
 TEST(PhObjectUses, AResourceUsesWhatItHoldsWhileEnabled) {
   auto inner = resource();
   auto outer = std::make_shared<UsingResource>();

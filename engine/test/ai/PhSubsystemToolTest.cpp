@@ -330,7 +330,8 @@ TEST(PhSubsystemTool, ReadsWhatFlowsThroughAPort) {
       if (portId.empty())
         portId = port["id"].asString();
   ASSERT_FALSE(portId.empty());
-  auto *port = dynamic_cast<PhGraphPort *>(PhObjectRegistry::resolve(portId));
+  auto *port =
+      dynamic_cast<PhGraphPort *>(PhObjectRegistry::find(portId).get());
   ASSERT_TRUE(port);
 
   port->setValue(

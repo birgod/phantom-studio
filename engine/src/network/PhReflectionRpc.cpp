@@ -230,13 +230,13 @@ Target resolveTarget(const Json &params) {
         PhJsonRpcPeer::kInvalidParams, "missing 'object' or 'subsystem'", {}};
 
   const std::string id = requireString(params, "object");
-  PhObject *object = PhObjectRegistry::resolve(id);
+  PhObject *object = PhObjectRegistry::find(id).get();
   if (!object &&
       PhAssetServer::referenceResolver().resolve(id, nullptr).isValid()) {
     // An asset nobody has opened is still addressed by its id: open it as
     // reading a reference to it would, and load it so what it holds can be
     // read.
-    object = PhObjectRegistry::resolve(id);
+    object = PhObjectRegistry::find(id).get();
     if (auto *resource = dynamic_cast<PhResource *>(object))
       resource->load();
   }
@@ -348,7 +348,7 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
       if (type && objectBase &&
           (type == objectBase ||
            PhTypeRegistry::isDerivedFrom(type, objectBase)))
-        if (PhObject *object = PhObjectRegistry::resolve(v.toString())) {
+        if (PhObject *object = PhObjectRegistry::find(v.toString()).get()) {
           // Only an object of the declared type, and as that type: handing
           // a scene over where a node is declared crashed in the callee.
           PhTypeInfo *actual = object->typeInfo();
@@ -1051,7 +1051,7 @@ PhVariant PhReflectionRpc::fromJson(const Json &value) {
   }
   case Json::Type::Object: {
     if (value.has("$ref")) {
-      PhObject *object = PhObjectRegistry::resolve(value["$ref"].asString());
+      PhObject *object = PhObjectRegistry::find(value["$ref"].asString()).get();
       return object ? PhVariant(object) : PhVariant(nullptr);
     }
     auto values = std::make_shared<std::map<std::string, PhVariant>>();
@@ -1107,7 +1107,7 @@ PhTypeInfo *calledType(const Json &params) {
     return findService(params["subsystem"].asString()).type;
   if (params["object"].isString()) {
     const std::string id = params["object"].asString();
-    if (PhObject *object = PhObjectRegistry::resolve(id))
+    if (PhObject *object = PhObjectRegistry::find(id).get())
       return object->typeInfo();
     if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
       if (const PhAsset *asset = assets->findById(id))
@@ -1605,7 +1605,7 @@ constexpr int64_t kLongestWaitMs = 30000;
 bool stillThere(const Watch &watch) {
   if (!watch.subsystem.empty())
     return findService(watch.subsystem).instance == watch.target;
-  return PhObjectRegistry::resolve(watch.objectId) == watch.target;
+  return PhObjectRegistry::find(watch.objectId).get() == watch.target;
 }
 
 void closeWatch(Watch &watch) {

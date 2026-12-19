@@ -35,14 +35,6 @@ TEST(PhScriptHandleTest, AWatchedObjectThatIsGoneSaysWhatItWas) {
   }
 }
 
-TEST(PhScriptHandleTest, AMovedObjectIsFollowed) {
-  PhObject first;
-  const auto handle = PhScriptHandle::watching(&first);
-  PhObject second(std::move(first));
-  EXPECT_EQ(handle->object(), &second);
-  EXPECT_EQ(handle->get(), &second);
-}
-
 // The scene's object, not the script's: a handle let go of on a collector's
 // thread must not be what destroys it.
 TEST(PhScriptHandleTest, AnEngineObjectHandedOverSharedIsOnlyWatched) {

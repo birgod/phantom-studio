@@ -60,10 +60,9 @@ PhScriptHandle::PhScriptHandle(void *instance, const PhTypeInfo *type,
     : _instance(instance), _type(type), _owned(std::move(owned)) {
   if (PhObject *object = asObject(instance, type)) {
     _watch = PhRef<PhObject>(object);
-    _base = object;
     _watched = true;
     // Not the name: a handle is made on the script's thread, and the name is
-    // the owner's to change. The id is fixed.
+    // the owner's to change.
     _description = object->typeName() + " " + object->id();
   } else {
     _description = type ? type->name() : std::string("object");
@@ -71,17 +70,7 @@ PhScriptHandle::PhScriptHandle(void *instance, const PhTypeInfo *type,
 }
 
 void *PhScriptHandle::get() const {
-  if (!_watched)
-    return _instance;
-  const PhObject *now = _watch.get();
-  if (!now)
-    return nullptr;
-  if (now == _base)
-    return _instance;
-  // Moved: the instance is where it was relative to the object.
-  return const_cast<char *>(reinterpret_cast<const char *>(now)) +
-         (static_cast<char *>(_instance) -
-          reinterpret_cast<const char *>(_base));
+  return !_watched || _watch.isValid() ? _instance : nullptr;
 }
 
 void *PhScriptHandle::resolve() const {

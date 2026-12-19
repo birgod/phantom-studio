@@ -1,7 +1,10 @@
 #include "core/PhObjectRegistry.hpp"
 
 #include <mutex>
+#include <ranges>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace {
 // Function-local statics settle initialization order; these are additionally
@@ -11,7 +14,8 @@ namespace {
 // first touched when the first object is created, so it is constructed after
 // the PhEngine singleton and therefore destroyed before it. PhEngine's own
 // destructor then finalizes its subsystems, each ~PhObject calls
-// unregisterObject(), and the map and mutex it reaches are already gone.
+// PhObjectRegistry::remove(), and the map and mutex it reaches are already
+// gone.
 //
 // Leaking them is the fix, not a concession: they are process-lifetime state,
 // and the memory returns to the OS at exit either way.
@@ -19,42 +23,52 @@ std::mutex &registryMutex() {
   static auto *m = new std::mutex();
   return *m;
 }
-std::unordered_map<std::string, PhObject *> &registryMap() {
-  static auto *m = new std::unordered_map<std::string, PhObject *>();
+// Oldest first under one id.
+using Cells = std::vector<std::shared_ptr<const PhObjectCell>>;
+std::unordered_map<std::string, Cells> &registryMap() {
+  static auto *m = new std::unordered_map<std::string, Cells>();
   return *m;
 }
 } // namespace
 
 namespace PhObjectRegistry {
 
-PhObject *resolve(const std::string &id) {
+PhRef<PhObject> find(const std::string &id) {
+  PhRef<PhObject> found;
   if (id.empty())
-    return nullptr;
-  std::lock_guard<std::mutex> lock(registryMutex());
-  auto &map = registryMap();
-  auto it = map.find(id);
-  return it != map.end() ? it->second : nullptr;
+    return found;
+  std::lock_guard lock(registryMutex());
+  const auto &map = registryMap();
+  const auto it = map.find(id);
+  if (it == map.end())
+    return found;
+  for (const auto &cell : it->second | std::views::reverse)
+    if (cell->where.load(std::memory_order_acquire)) {
+      found._cell = cell;
+      break;
+    }
+  return found;
 }
 
-std::size_t count() {
-  std::lock_guard<std::mutex> lock(registryMutex());
-  return registryMap().size();
-}
-
-void registerObject(const std::string &id, PhObject *object) {
-  if (id.empty() || !object)
-    return;
-  std::lock_guard<std::mutex> lock(registryMutex());
-  registryMap()[id] = object;
-}
-
-void unregisterObject(const std::string &id, PhObject *object) {
+void add(std::shared_ptr<const PhObjectCell> cell) {
+  const std::string &id = cell->id();
   if (id.empty())
     return;
-  std::lock_guard<std::mutex> lock(registryMutex());
+  std::lock_guard lock(registryMutex());
+  registryMap()[id].push_back(std::move(cell));
+}
+
+void remove(const PhObjectCell &cell) {
+  const std::string &id = cell.id();
+  if (id.empty())
+    return;
+  std::lock_guard lock(registryMutex());
   auto &map = registryMap();
-  auto it = map.find(id);
-  if (it != map.end() && it->second == object)
+  const auto it = map.find(id);
+  if (it == map.end())
+    return;
+  std::erase_if(it->second, [&](const auto &c) { return c.get() == &cell; });
+  if (it->second.empty())
     map.erase(it);
 }
 

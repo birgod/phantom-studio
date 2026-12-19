@@ -69,7 +69,7 @@ void PhTransportNode::process() {
     // In no scene: a resource -- a media texture on a material. Its player
     // takes commands from any thread.
     if (PhTransport *transport =
-            phFindTransport(PhObjectRegistry::resolve(id))) {
+            phFindTransport(PhObjectRegistry::find(id).get())) {
       commands.applyTo(*transport);
       _impl->control.report(*this, transport->playbackState(),
                             transport->position());

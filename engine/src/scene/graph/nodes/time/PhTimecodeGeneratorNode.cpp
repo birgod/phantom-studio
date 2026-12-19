@@ -223,7 +223,7 @@ struct PhTimecodeGeneratorNode::Impl {
         });
       }
     } else if (PhTransport *transport =
-                   phFindTransport(PhObjectRegistry::resolve(target))) {
+                   phFindTransport(PhObjectRegistry::find(target).get())) {
       report(*transport); // a resource: any thread
     }
     if (!followed->known)

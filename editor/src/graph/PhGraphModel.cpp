@@ -1117,7 +1117,7 @@ void PhGraphModel::assignNodeScript(const std::string &id,
                                     std::shared_ptr<PhScriptResource> script,
                                     const std::string &className) {
   runSceneTask([id, script, className](PhGraph &) {
-    PhObject *object = PhObjectRegistry::resolve(id);
+    PhObject *object = PhObjectRegistry::find(id).get();
     if (!object)
       return;
     // The values authored against the old class stay: they are the object's
@@ -1175,7 +1175,7 @@ void PhGraphModel::removeNodeScript(const QString &nodeId) {
   if (id.empty())
     return;
   runSceneTask([id](PhGraph &) {
-    PhObject *object = PhObjectRegistry::resolve(id);
+    PhObject *object = PhObjectRegistry::find(id).get();
     if (!object)
       return;
     // The source, not just the instance: the node goes back to being an
@@ -1934,7 +1934,7 @@ void PhGraphModel::makeGraphOf(
           folder.path().toStdString(), name.simplified().toStdString());
   const PhDiagnostic made = make(
       engine.getSubsystem<PhGraphRunServer>(),
-      PhObjectRegistry::resolve(id.toStdString()),
+      PhObjectRegistry::find(id.toStdString()).get(),
       folder.filePath(QString::fromStdString(file) + QStringLiteral(".asset"))
           .toStdString());
   if (made.severity == PhSeverity::Error)

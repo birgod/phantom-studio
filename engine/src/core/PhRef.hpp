@@ -1,10 +1,14 @@
 #pragma once
 
+#include "reflection/PhApi.hpp"
+
 #include <atomic>
 #include <concepts>
 #include <cstddef>
+#include <forward_list>
 #include <memory>
 #include <string>
+#include <utility>
 
 // Which pointer to hold
 // ---------------------
@@ -44,14 +48,33 @@ template <typename> struct PhRefObject {
   using type = PhObject;
 };
 
-// What a PhRef watches an object by. The object keeps it and every reference
-// shares it, so it outlives the object and can be read without touching it.
-struct PhObjectCell {
-  // Where the object is now: moved along with it, null once it is gone.
+// Who an object is, where it is and whose. The object keeps it and every
+// reference shares it, so it outlives the object and can be read from any
+// thread without touching it. Only the object writes it.
+class PhObjectCell {
+public:
+  // The object, null once it is gone. It never moves.
   std::atomic<PhObject *> where{nullptr};
   // Whose thread it is touched on (PhObject::affinity): the scene it belongs
   // to, or null.
   std::atomic<const void *> affinity{nullptr};
+
+  explicit PhObjectCell(std::string id) { setId(std::move(id)); }
+
+  // The object's id now, or the last it had. What was handed out stays valid
+  // as long as the cell does, also when the id changes.
+  const std::string &id() const { return *_id.load(std::memory_order_acquire); }
+  // An object may get its id after something refers to it: a model's texture is
+  // named once the model is published, a graph once its file is read.
+  void setId(std::string id) {
+    _ids.push_front(std::move(id));
+    _id.store(&_ids.front(), std::memory_order_release);
+  }
+
+private:
+  // Every id it has had, newest first: one, or rarely two.
+  std::forward_list<std::string> _ids;
+  std::atomic<const std::string *> _id{nullptr};
 };
 
 // A reference to a PhObject, saved by its id.
@@ -62,19 +85,24 @@ struct PhObjectCell {
 // goes. A raw pointer is always watched -- it carries no ownership to share --
 // so a resource is assigned as the std::shared_ptr it is handed out as.
 //
-// Watching goes through the object's own cell (PhObject keeps it): where the
-// object is now, moved along when it is moved, null once it is gone or its
-// references were cut (PhObject::invalidateRefs). Only the object writes it.
+// Watching goes through the object's own cell (PhObject keeps it), null once it
+// is gone or its references were cut (PhObject::invalidateRefs).
 //
 // Its layout does not depend on T, so a header may hold one to a type it only
 // declares.
+template <typename T> class PhRef;
+
+namespace PhObjectRegistry {
+PH_API PhRef<PhObject> find(const std::string &id);
+}
+
 template <typename T> class PhRef {
   template <typename> friend class PhRef;
+  friend PhRef<PhObject> PhObjectRegistry::find(const std::string &id);
   using Cell = std::shared_ptr<const PhObjectCell>;
 
   std::shared_ptr<T> _held;
   Cell _cell;
-  std::string _id;
 
 public:
   using element_type = T;
@@ -89,16 +117,13 @@ public:
   }
   template <typename U>
     requires std::convertible_to<U *, T *>
-  PhRef(const PhRef<U> &other)
-      : _held(other._held), _cell(other._cell), _id(other._id) {}
+  PhRef(const PhRef<U> &other) : _held(other._held), _cell(other._cell) {}
 
   PhRef &operator=(T *object) {
     reset();
     if (object) {
       const typename PhRefObject<T>::type *base = object;
-      // A moved-from object has neither a place nor an id.
-      if ((_cell = base->_selfCell()))
-        _id = base->id();
+      _cell = base->_selfCell();
     }
     return *this;
   }
@@ -130,8 +155,11 @@ public:
   // The ownership this reference holds: the asset, or null for an object it
   // only watches.
   std::shared_ptr<T> shared() const { return _held; }
-  // The id it was given, also once a watched object is gone.
-  const std::string &id() const { return _id; }
+  // The object's id, also once a watched object is gone; empty for none.
+  const std::string &id() const {
+    static const std::string none;
+    return _cell ? _cell->id() : none;
+  }
   // Whose thread the object is touched on, read without touching it: what
   // lets a call be sent there while the object may be going on that thread.
   const void *affinity() const {
@@ -141,6 +169,5 @@ public:
   void reset() {
     _held.reset();
     _cell.reset();
-    _id.clear();
   }
 };

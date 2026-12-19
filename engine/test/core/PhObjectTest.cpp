@@ -1,4 +1,5 @@
 #include <core/PhObject.hpp>
+#include <core/PhObjectRegistry.hpp>
 #include <reflection/PhSignalInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
@@ -6,7 +7,7 @@
 
 #include <memory>
 #include <string>
-#include <utility>
+#include <type_traits>
 
 #include <gtest/gtest.h>
 
@@ -25,23 +26,6 @@ TEST(PhRefTest, ReadsNullOnceObjectIsDestroyed) {
   EXPECT_FALSE(ref);
 }
 
-TEST(PhRefTest, MoveAssignCutsTheObjectItReplaces) {
-  PhObject a("a");
-  PhObject b("b");
-  PhRef<PhObject> toA(&a);
-  PhRef<PhObject> toB(&b);
-  a = std::move(b);
-  EXPECT_EQ(toA.get(), nullptr) << "a's own object is gone";
-  EXPECT_EQ(toB.get(), &a) << "b's object now lives in a";
-}
-
-TEST(PhRefTest, AMovedFromObjectHandsOutNothing) {
-  PhObject source("source");
-  PhObject moved(std::move(source));
-  EXPECT_FALSE(PhRef<PhObject>(&source).isValid());
-  EXPECT_TRUE(PhRef<PhObject>(&moved).isValid());
-}
-
 TEST(PhRefTest, RefKeepsIdAfterTargetIsGone) {
   PhRef<PhObject> ref;
   {
@@ -53,13 +37,19 @@ TEST(PhRefTest, RefKeepsIdAfterTargetIsGone) {
   EXPECT_EQ(ref.id(), "ref-id");
 }
 
-TEST(PhRefTest, RefFollowsAMovedObject) {
-  auto source = std::make_unique<PhObject>("moved");
-  PhRef<PhObject> ref(source.get());
-  PhObject moved(std::move(*source));
-  EXPECT_EQ(ref.get(), &moved);
-  source.reset();
-  EXPECT_EQ(ref.get(), &moved);
+// A model's texture is named once the model is published, after its materials
+// refer to it.
+TEST(PhRefTest, AnIdGivenLaterReachesTheReferencesThereAre) {
+  PhRef<PhObject> ref;
+  {
+    PhObject object("before");
+    ref = &object;
+    const std::string &held = ref.id();
+    object.setId("after");
+    EXPECT_EQ(ref.id(), "after");
+    EXPECT_EQ(held, "before") << "what was handed out stays readable";
+  }
+  EXPECT_EQ(ref.id(), "after");
 }
 
 TEST(PhRefTest, InvalidateRefsCutsEveryRef) {
@@ -69,6 +59,11 @@ TEST(PhRefTest, InvalidateRefsCutsEveryRef) {
   EXPECT_FALSE(ref.isValid());
   EXPECT_FALSE(PhRef<PhObject>(&object).isValid()) << "nor any made after";
 }
+
+// An object's address is who it is: a script host, a reference or an owner
+// points back at it.
+static_assert(!std::is_move_constructible_v<PhObject>);
+static_assert(!std::is_move_assignable_v<PhObject>);
 
 // Matched by name, not by shape: a type with the same members is no reference.
 struct LooksLikeARef {
@@ -141,6 +136,49 @@ TEST(PhRefTest, AReferenceToADerivedAssetConverts) {
   PhRef<PhObject> base = ref;
   EXPECT_EQ(base.get(), ref.get());
   EXPECT_NE(base.shared(), nullptr);
+}
+
+TEST(PhObjectRegistryTest, FindsALiveObjectByItsId) {
+  {
+    PhObject object("registered");
+    EXPECT_EQ(PhObjectRegistry::find("registered").get(), &object);
+    object.setId("renamed");
+    EXPECT_FALSE(PhObjectRegistry::find("registered"));
+    EXPECT_EQ(PhObjectRegistry::find("renamed").get(), &object);
+  }
+  EXPECT_FALSE(PhObjectRegistry::find("renamed"));
+  EXPECT_FALSE(PhObjectRegistry::find(""));
+}
+
+TEST(PhObjectRegistryTest, TheOlderOfTwoAnswersAgainOnceTheNewerIsGone) {
+  PhObject older("twice");
+  {
+    PhObject newer("twice");
+    EXPECT_EQ(PhObjectRegistry::find("twice").get(), &newer);
+  }
+  EXPECT_EQ(PhObjectRegistry::find("twice").get(), &older);
+}
+
+TEST(PhObjectRegistryTest, TheOlderGoingLeavesTheNewer) {
+  auto older = std::make_unique<PhObject>("twice");
+  PhObject newer("twice");
+  older.reset();
+  EXPECT_EQ(PhObjectRegistry::find("twice").get(), &newer);
+}
+
+TEST(PhObjectRegistryTest, WhatItFindsIsWatchedAndSaysWhoseItIs) {
+  const int owner = 0;
+  PhRef<PhObject> found;
+  {
+    PhObject object("watched");
+    object.setAffinity(&owner);
+    found = PhObjectRegistry::find("watched");
+    EXPECT_EQ(found.id(), "watched");
+    EXPECT_EQ(found.affinity(), &owner);
+    object.invalidateRefs();
+    EXPECT_FALSE(PhObjectRegistry::find("watched")) << "it is going";
+  }
+  EXPECT_FALSE(found);
 }
 
 TEST(PhObjectTest, EmitsPropertyChangedSignalForName) {

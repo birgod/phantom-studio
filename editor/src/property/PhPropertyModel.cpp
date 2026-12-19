@@ -3248,7 +3248,7 @@ void PhPropertyModel::reassignObjectScript(const QString &objectId) {
   postSceneMutationTask(
       _sceneId,
       [id, script, className](PhScene &) {
-        PhObject *object = PhObjectRegistry::resolve(id);
+        PhObject *object = PhObjectRegistry::find(id).get();
         if (!object)
           return;
         PhScriptHost &host = object->ensureScriptHost();
@@ -3271,7 +3271,7 @@ void PhPropertyModel::removeObjectScript(const QString &objectId) {
   postSceneMutationTask(
       _sceneId,
       [id](PhScene &) {
-        PhObject *object = PhObjectRegistry::resolve(id);
+        PhObject *object = PhObjectRegistry::find(id).get();
         if (!object)
           return;
         // The source, not just the instance: the object goes back to being an

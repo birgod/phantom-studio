@@ -19,9 +19,6 @@ PhNode::PhNode() : _impl(std::make_unique<Impl>()) {}
 
 PhNode::~PhNode() = default;
 
-PhNode::PhNode(PhNode &&) noexcept = default;
-PhNode &PhNode::operator=(PhNode &&) noexcept = default;
-
 bool PhNode::isEnabled() const {
   return _impl->enabled.load(std::memory_order_acquire);
 }

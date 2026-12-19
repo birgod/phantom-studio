@@ -43,8 +43,6 @@ public:
   PhResource();
   ~PhResource() override;
 
-  PhResource(PhResource &&) noexcept;
-  PhResource &operator=(PhResource &&) noexcept;
   PhResource(const PhResource &) = delete;
   PhResource &operator=(const PhResource &) = delete;
 

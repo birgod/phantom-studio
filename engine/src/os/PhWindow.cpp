@@ -21,9 +21,6 @@ PhWindow::PhWindow(int width, int height, const std::string &title, bool hidden)
 
 PhWindow::~PhWindow() { destroy(); }
 
-PhWindow::PhWindow(PhWindow &&) noexcept = default;
-PhWindow &PhWindow::operator=(PhWindow &&) noexcept = default;
-
 void PhWindow::create(int width, int height, const std::string &title,
                       bool hidden) {
   create(width, height, title, hidden, false);

@@ -51,7 +51,7 @@ struct PhPlateSourceLayerComponent::Impl {
   PhCameraSourceLayerComponent *layerFor(PhLayer *node) const {
     if (cameraLayer.empty())
       return firstCameraLayer(PhSceneComposite::enclosingCanvas(node));
-    auto *object = PhObjectRegistry::resolve(cameraLayer);
+    auto *object = PhObjectRegistry::find(cameraLayer).get();
     if (auto *layer = dynamic_cast<PhCameraSourceLayerComponent *>(object))
       return layer;
     auto *named = dynamic_cast<PhLayer *>(object);

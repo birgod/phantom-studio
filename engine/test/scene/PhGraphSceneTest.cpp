@@ -1447,16 +1447,17 @@ TEST(PhGraphDataflowTest, RestartAfterStop) {
 
 TEST(PhObjectRegistryTest, ResolveById) {
   auto obj = std::make_shared<PhLayer>("Target");
-  EXPECT_EQ(PhObjectRegistry::resolve(obj->id()), obj.get());
+  EXPECT_EQ(PhObjectRegistry::find(obj->id()).get(), obj.get());
 
   const std::string oldId = obj->id();
   obj->setId("custom-id");
-  EXPECT_EQ(PhObjectRegistry::resolve("custom-id"), obj.get());
-  EXPECT_EQ(PhObjectRegistry::resolve(oldId), nullptr); // re-keyed
+  EXPECT_EQ(PhObjectRegistry::find("custom-id").get(), obj.get());
+  EXPECT_EQ(PhObjectRegistry::find(oldId).get(), nullptr); // re-keyed
 
   const std::string id = obj->id();
   obj.reset();
-  EXPECT_EQ(PhObjectRegistry::resolve(id), nullptr); // unregistered on destroy
+  EXPECT_EQ(PhObjectRegistry::find(id).get(),
+            nullptr); // unregistered on destroy
 }
 
 TEST(PhGraphDataflowTest, SetPropertyOnExternalObject) {

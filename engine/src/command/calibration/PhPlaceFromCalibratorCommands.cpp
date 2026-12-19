@@ -58,7 +58,7 @@ PhMatrix4f cameraEye(const PhNode3d &node, const PhLensCalibratorResource *lens,
 // The node standing where a scan's camera stood, in the scene.
 const PhNode3d *scanCameraOf(const PhStructuredLightResource &scanner) {
   return dynamic_cast<const PhNode3d *>(
-      PhObjectRegistry::resolve(scanner.scanCamera()));
+      PhObjectRegistry::find(scanner.scanCamera()).get());
 }
 
 } // namespace

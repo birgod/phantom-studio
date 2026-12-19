@@ -352,8 +352,8 @@ QVariantList animatableOf(PhObject *obj) {
   static const std::set<std::string> numbers = {
       "float", "double", "int", "unsigned int", "long", "unsigned long"};
   static const std::set<std::string> skipped = {
-      "id",    "runtimeId", "typeName",        "name",   "locked", "flags",
-      "layer", "eulerHint", "transformLocked", "loaded", "started"};
+      "id",        "typeName",        "name",   "locked", "flags", "layer",
+      "eulerHint", "transformLocked", "loaded", "started"};
   QVariantList out;
   if (!obj)
     return out;

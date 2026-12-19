@@ -266,7 +266,7 @@ TEST_F(PhGraphRunTest, ACallRunsTheGraphToItsOutput) {
   EXPECT_EQ(resultOf(run), "Hello Ada");
   // The graph it was made from is untouched, and still the one its ids find.
   for (const auto *node : scene.graph().nodes())
-    EXPECT_EQ(PhObjectRegistry::resolve(node->id()), node);
+    EXPECT_EQ(PhObjectRegistry::find(node->id()).get(), node);
 }
 
 TEST_F(PhGraphRunTest, AnOpenGraphListensAndRunsNothingItself) {

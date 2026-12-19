@@ -75,7 +75,7 @@ std::vector<std::string> editablePropertyNames(const PhObject &object) {
   std::vector<std::string> out;
   forEachRowProperty(object, [&](const PhPropertyInfo &property, void *) {
     const std::string name = property.name();
-    if (property.isReadOnly() || name == "id" || name == "runtimeId" ||
+    if (property.isReadOnly() || name == "id" ||
         std::ranges::find(out, name) != out.end())
       return;
     out.push_back(name);
@@ -88,8 +88,7 @@ mirroredPropertyValues(const PhObject &object) {
   std::unordered_map<std::string, PhVariant> out;
   forEachRowProperty(object, [&](const PhPropertyInfo &property, void *at) {
     const std::string name = property.name();
-    if (name.empty() || name == "id" || name == "runtimeId" ||
-        out.contains(name))
+    if (name.empty() || name == "id" || out.contains(name))
       return;
     PhVariant value = property.getValue(at);
     if (value.isValid())

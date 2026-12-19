@@ -5,23 +5,16 @@
 #include "core/PhLog.hpp"
 #include "core/PhObjectAffinity.hpp"
 #include "core/PhObjectRegistry.hpp"
-#include "graph/PhGraph.hpp"
-#include "graph/PhGraphNode.hpp"
-#include "graph/PhGraphPort.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceContainer.hpp"
 #include "resource/PhResourceServer.hpp"
-#include "scene/3d/PhComponent3d.hpp"
-#include "scene/3d/PhNode3d.hpp"
 #include "scene/PhLaunchSettings.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneRuntime.hpp"
-#include "scene/composite/PhLayer.hpp"
-#include "scene/composite/PhLayerComponent.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "settings/PhSettingsServer.hpp"
 
@@ -38,29 +31,6 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
-
-// Which scene an object belongs to, by its address, whatever kind of object it
-// is. A component belongs to its node's scene; a graph node to whoever plays
-// its graph (the graph's affinity), and a port to its node's.
-const void *sceneOf(const PhObject &object) {
-  if (auto *scene = dynamic_cast<const PhScene *>(&object))
-    return scene;
-  if (auto *node = dynamic_cast<const PhNode3d *>(&object))
-    return node->scene();
-  if (auto *node = dynamic_cast<const PhLayer *>(&object))
-    return node->scene();
-  if (auto *component = dynamic_cast<const PhComponent3d *>(&object))
-    return component->node() ? component->node()->scene() : nullptr;
-  if (auto *component = dynamic_cast<const PhLayerComponent *>(&object))
-    return component->layer() ? component->layer()->scene() : nullptr;
-  if (auto *node = dynamic_cast<const PhGraphNode *>(&object))
-    return node->graph() ? node->graph()->affinity() : nullptr;
-  if (auto *port = dynamic_cast<const PhGraphPort *>(&object))
-    return port->node() && port->node()->graph()
-               ? port->node()->graph()->affinity()
-               : nullptr;
-  return nullptr;
-}
 
 namespace {
 // How long a launch waits for what its scenes use before starting anyway.
@@ -288,16 +258,14 @@ PhSceneServer::findRuntimeForObject(const std::string &objectId) const {
         runtimes.push_back(entry.runtime);
   }
 
-  // Ask the object itself which scene it belongs to. The published directory
-  // is a snapshot: an object created a moment ago is not in it yet, and
-  // resolving it there would run the next call on the caller's thread --
-  // straight into the scene the runtime is stepping.
-  if (PhObject *object = PhObjectRegistry::resolve(objectId)) {
-    if (const void *owner = sceneOf(*object))
-      for (const auto &runtime : runtimes)
-        if (runtime->scene() == owner)
-          return runtime;
-  }
+  // Whose the object is, without touching it: it may be going on its own thread
+  // right now. The published directory is a snapshot: an object created a
+  // moment ago is not in it yet, and resolving it there would run the next call
+  // on the caller's thread -- straight into the scene the runtime is stepping.
+  if (const void *owner = PhObjectRegistry::find(objectId).affinity())
+    for (const auto &runtime : runtimes)
+      if (runtime->scene() == owner)
+        return runtime;
 
   for (const auto &runtime : runtimes) {
     auto directory = runtime->latestObjectDirectory();

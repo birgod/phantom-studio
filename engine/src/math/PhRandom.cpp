@@ -1,6 +1,6 @@
 #include "math/PhRandom.hpp"
 
-#include <array>
+#include <cstdint>
 #include <format>
 #include <random>
 
@@ -34,18 +34,20 @@ bool PhRandom::randBool() {
 }
 
 std::string PhRandom::randId() {
-  std::array<uint8_t, 16> bytes{};
-  for (auto &byte : bytes) {
-    byte = static_cast<uint8_t>(randUint32() & 0xFF);
-  }
-  bytes[6] = static_cast<uint8_t>((bytes[6] & 0x0f) | 0x40);
-  bytes[8] = static_cast<uint8_t>((bytes[8] & 0x3f) | 0x80);
-
-  return std::format("{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-"
-                     "{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-                     bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
-                     bytes[6], bytes[7], bytes[8], bytes[9], bytes[10],
-                     bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
+  // Not the engine above: a seed set to repeat a sequence would repeat the ids
+  // too, and its 32 bits of seed are too few to keep ids apart across runs.
+  thread_local std::mt19937_64 ids = [] {
+    std::random_device device;
+    std::seed_seq seed{device(), device(), device(), device(),
+                       device(), device(), device(), device()};
+    return std::mt19937_64(seed);
+  }();
+  // A version 4 UUID.
+  const uint64_t high = (ids() & ~0xf000ull) | 0x4000ull;
+  const uint64_t low = (ids() & ~(0xc0ull << 56)) | (0x80ull << 56);
+  return std::format("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}", high >> 32,
+                     (high >> 16) & 0xffff, high & 0xffff, low >> 48,
+                     low & 0xffffffffffffull);
 }
 
 void PhRandom::setSeed(uint32_t seed) { engine.seed(seed); }

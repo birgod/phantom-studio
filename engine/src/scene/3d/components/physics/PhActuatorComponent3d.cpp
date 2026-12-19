@@ -283,7 +283,7 @@ void PhActuatorComponent3d::setSliderCrank(
 
 namespace {
 PhNode3d *actuatorBodyNode(const std::string &id) {
-  if (auto *object = PhObjectRegistry::resolve(id))
+  if (auto *object = PhObjectRegistry::find(id).get())
     if (auto *body = dynamic_cast<PhRigidBodyComponent3d *>(object))
       return body->node();
   return nullptr;

@@ -13,8 +13,6 @@
 #include <vector>
 
 namespace {
-std::atomic<int64_t> nextRuntimeId{1};
-
 bool typeHasMethod(const PhTypeInfo *type, const std::string &name) {
   if (!type)
     return false;
@@ -59,8 +57,6 @@ std::string reflectedTypeName(PhTypeInfo *type, const std::type_info *typeId) {
 } // namespace
 
 struct PhObject::Impl {
-  std::string id;
-  int64_t runtimeId = 0;
   std::string name;
   std::atomic<uint64_t> revision{0};
   PhSignal<PhPropertyChangeEvent> propertyChanged;
@@ -74,75 +70,42 @@ struct PhObject::Impl {
 PhObject::PhObject() : PhObject(PhRandom::randId()) {}
 
 PhObject::PhObject(std::string id) : _impl(std::make_unique<Impl>()) {
-  _impl->id = std::move(id);
-  _impl->runtimeId = nextRuntimeId.fetch_add(1, std::memory_order_relaxed);
-  _impl->self = std::make_shared<PhObjectCell>();
+  _impl->self = std::make_shared<PhObjectCell>(std::move(id));
   _impl->self->where.store(this, std::memory_order_release);
-  PhObjectRegistry::registerObject(_impl->id, this);
+  PhObjectRegistry::add(_impl->self);
 }
 
 PhObject::~PhObject() {
-  if (_impl) {
-    PhObjectRegistry::unregisterObject(_impl->id, this);
-    _impl->self->where.store(nullptr, std::memory_order_release);
-  }
-}
-
-PhObject::PhObject(PhObject &&other) noexcept : _impl(std::move(other._impl)) {
-  if (_impl) {
-    _impl->self->where.store(this, std::memory_order_release);
-    PhObjectRegistry::registerObject(_impl->id, this); // re-point id -> this
-  }
-}
-
-PhObject &PhObject::operator=(PhObject &&other) noexcept {
-  if (this != &other) {
-    if (_impl) {
-      PhObjectRegistry::unregisterObject(_impl->id, this);
-      _impl->self->where.store(nullptr, std::memory_order_release);
-    }
-    _impl = std::move(other._impl);
-    if (_impl) {
-      _impl->self->where.store(this, std::memory_order_release);
-      PhObjectRegistry::registerObject(_impl->id, this);
-    }
-  }
-  return *this;
+  PhObjectRegistry::remove(*_impl->self);
+  _impl->self->where.store(nullptr, std::memory_order_release);
 }
 
 std::shared_ptr<const PhObjectCell> PhObject::_selfCell() const {
-  // A moved-from object has no Impl and nothing to point at.
-  return _impl ? _impl->self : nullptr;
+  return _impl->self;
 }
 
 void PhObject::setAffinity(const void *owner) {
-  if (_impl)
-    _impl->self->affinity.store(owner, std::memory_order_release);
+  _impl->self->affinity.store(owner, std::memory_order_release);
 }
 
 const void *PhObject::affinity() const {
-  return _impl ? _impl->self->affinity.load(std::memory_order_acquire)
-               : nullptr;
+  return _impl->self->affinity.load(std::memory_order_acquire);
 }
 
 void PhObject::invalidateRefs() {
-  if (_impl)
-    _impl->self->where.store(nullptr, std::memory_order_release);
+  _impl->self->where.store(nullptr, std::memory_order_release);
 }
 
-const std::string &PhObject::id() const { return _impl->id; }
+const std::string &PhObject::id() const { return _impl->self->id(); }
 
 void PhObject::setId(std::string id) {
-  if (_impl->id == id) {
+  if (_impl->self->id() == id)
     return;
-  }
-  PhObjectRegistry::unregisterObject(_impl->id, this);
-  _impl->id = std::move(id);
-  PhObjectRegistry::registerObject(_impl->id, this);
+  PhObjectRegistry::remove(*_impl->self);
+  _impl->self->setId(std::move(id));
+  PhObjectRegistry::add(_impl->self);
   notifyPropertyChanged("id");
 }
-
-int64_t PhObject::runtimeId() const { return _impl->runtimeId; }
 
 // The C++ type is the answer for every ordinary object. Instances whose type is
 // defined outside C++ (a script class) override this to name that type instead.
@@ -375,8 +338,6 @@ PH_REGISTRATION {
       .constructor<>()
       .constructor<std::string>()
       .property("id", &PhObject::id, &PhObject::setId)
-      .meta(PhMeta::EditorVisible, false)
-      .readonly_property("runtimeId", &PhObject::runtimeId)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("typeName", &PhObject::typeName)
       .meta(PhMeta::EditorVisible, false)

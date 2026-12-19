@@ -78,7 +78,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
   if (request.isFreeView()) {
     source = "free";
   } else if (!request.viewId.empty()) {
-    PhObject *object = PhObjectRegistry::resolve(request.viewId);
+    PhObject *object = PhObjectRegistry::find(request.viewId).get();
     camera = dynamic_cast<PhCameraComponent3d *>(object);
     panoramic = dynamic_cast<PhPanoramicCameraComponent3d *>(object);
     projector = dynamic_cast<PhProjectorComponent3d *>(object);
@@ -103,7 +103,7 @@ PhSceneCaptureResult capture3d(PhScene3d &scene,
       if (!view.editorView || !view.canvasId.empty() || view.cameraId.empty())
         continue;
       camera = dynamic_cast<PhCameraComponent3d *>(
-          PhObjectRegistry::resolve(view.cameraId));
+          PhObjectRegistry::find(view.cameraId).get());
       if (camera) {
         aspect = view.height > 0 ? static_cast<float>(view.width) / view.height
                                  : 0.0f;
@@ -254,7 +254,7 @@ PhSceneCaptureResult capture2d(PhSceneComposite &scene,
   scene.beginRenderEpoch();
   if (!request.viewId.empty()) {
     auto *node =
-        dynamic_cast<PhLayer *>(PhObjectRegistry::resolve(request.viewId));
+        dynamic_cast<PhLayer *>(PhObjectRegistry::find(request.viewId).get());
     if (!node) {
       PhSceneCaptureResult result;
       result.error = request.viewId + " is not a node of a 2D scene";
@@ -321,7 +321,7 @@ PhSceneCaptureResult captureScene2d(PhScene2d &scene,
   renderer.setPipelinedReadback(false);
 
   if (!request.viewId.empty()) {
-    PhObject *object = PhObjectRegistry::resolve(request.viewId);
+    PhObject *object = PhObjectRegistry::find(request.viewId).get();
     auto *camera = dynamic_cast<PhCameraComponent2d *>(object);
     if (auto *node = dynamic_cast<PhNode2d *>(object))
       camera = node->getComponent<PhCameraComponent2d>();

@@ -2066,16 +2066,16 @@ TEST(PhScene3dArchiveTest, ThrowawaySceneCopyDoesNotStealLiveObjectIds) {
   auto *node = live.createNode("Body");
   node->setId("live-body");
   const auto archive = PhScene3dArchive::saveScene(live);
-  ASSERT_EQ(PhObjectRegistry::resolve("live-body"), node);
+  ASSERT_EQ(PhObjectRegistry::find("live-body").get(), node);
 
   {
     PhScene3d preview;
     ASSERT_TRUE(PhScene3dArchive::instantiateScene(preview, archive));
     // The copy is its own set of objects, not a second claim on these ids.
-    EXPECT_EQ(PhObjectRegistry::resolve("live-body"), node);
+    EXPECT_EQ(PhObjectRegistry::find("live-body").get(), node);
   }
 
-  EXPECT_EQ(PhObjectRegistry::resolve("live-body"), node)
+  EXPECT_EQ(PhObjectRegistry::find("live-body").get(), node)
       << "the live object lost its registry entry when the copy went away";
 }
 

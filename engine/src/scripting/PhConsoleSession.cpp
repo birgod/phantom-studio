@@ -5,23 +5,28 @@
 #include "scripting/PhScriptTypes.hpp"
 #include "scripting/PhScriptingServer.hpp"
 
+#include <atomic>
+#include <cstdint>
 #include <utility>
 
 namespace {
 
 PhScriptContext scopedConsoleContext(const std::string &sessionId,
-                                     int64_t runtimeId,
+                                     uint64_t serial,
                                      const PhScriptContext *context = nullptr) {
   PhScriptContext result;
   if (context)
     result = *context;
   result.setValue(PhScriptContext::ScopeName,
-                  "console:" + sessionId + ":" + std::to_string(runtimeId));
+                  "console:" + sessionId + ":" + std::to_string(serial));
   return result;
 }
 } // namespace
 
 struct PhConsoleSession::Impl {
+  // Tells its scope from that of an earlier session of the same id.
+  static inline std::atomic<uint64_t> nextSerial{1};
+  const uint64_t serial = nextSerial.fetch_add(1, std::memory_order_relaxed);
   std::string language = "python";
   std::string prompt = ">>> ";
   std::string prelude;
@@ -151,7 +156,7 @@ void PhConsoleSession::setPrelude(const std::string &prelude) {
 }
 
 PhScriptResult PhConsoleSession::runPrelude() {
-  PhScriptContext context = scopedConsoleContext(id(), runtimeId());
+  PhScriptContext context = scopedConsoleContext(id(), _impl->serial);
   PhScriptResult result = _impl->ensurePrelude(context);
   if (!result.success)
     return result;
@@ -181,7 +186,7 @@ void PhConsoleSession::setScriptingServer(PhScriptingServer *server) {
 }
 
 PhConsoleEntry PhConsoleSession::submit(const std::string &code) {
-  PhScriptContext context = scopedConsoleContext(id(), runtimeId());
+  PhScriptContext context = scopedConsoleContext(id(), _impl->serial);
   PhConsoleEntry entry = _impl->submit(code, &context);
   notifyPropertyChanged("entries");
   return entry;
@@ -191,7 +196,7 @@ PhConsoleEntry
 PhConsoleSession::submitWithContext(const std::string &code,
                                     const PhScriptContext &context) {
   PhScriptContext scopedContext =
-      scopedConsoleContext(id(), runtimeId(), &context);
+      scopedConsoleContext(id(), _impl->serial, &context);
   PhConsoleEntry entry = _impl->submit(code, &scopedContext);
   notifyPropertyChanged("entries");
   return entry;
@@ -199,7 +204,7 @@ PhConsoleSession::submitWithContext(const std::string &code,
 
 PhScriptCompletionResult PhConsoleSession::complete(const std::string &code,
                                                     int64_t cursor) const {
-  PhScriptContext context = scopedConsoleContext(id(), runtimeId());
+  PhScriptContext context = scopedConsoleContext(id(), _impl->serial);
   PhScriptResult preludeResult = _impl->ensurePrelude(context);
   if (!preludeResult.success)
     return PhScriptCompletionResult::fail("Console prelude failed: " +

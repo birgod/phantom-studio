@@ -236,10 +236,10 @@ PhVariant valueFor(PhObject &target, const std::string &name,
 PhResource *resourceFor(const std::string &id) {
   if (id.empty())
     return nullptr;
-  PhObject *object = PhObjectRegistry::resolve(id);
+  PhObject *object = PhObjectRegistry::find(id).get();
   if (!object &&
       PhAssetServer::referenceResolver().resolve(id, nullptr).isValid()) {
-    object = PhObjectRegistry::resolve(id);
+    object = PhObjectRegistry::find(id).get();
     if (auto *resource = dynamic_cast<PhResource *>(object))
       resource->load();
   }
@@ -284,7 +284,7 @@ PhToolCatalog::Json setProperty(const PhToolCatalog::Json &args) {
   std::exception_ptr error;
   runtime->runTaskSync([&](PhScene &) {
     try {
-      PhObject *target = PhObjectRegistry::resolve(objectId);
+      PhObject *target = PhObjectRegistry::find(objectId).get();
       if (!target)
         return;
       if (auto *so = dynamic_cast<PhNode *>(target);
@@ -336,7 +336,7 @@ PhToolCatalog::Json setProperties(const PhToolCatalog::Json &args) {
   std::exception_ptr error;
   runtime->runTaskSync([&](PhScene &) {
     try {
-      PhObject *target = PhObjectRegistry::resolve(objectId);
+      PhObject *target = PhObjectRegistry::find(objectId).get();
       if (!target)
         return;
       if (auto *so = dynamic_cast<PhNode *>(target))

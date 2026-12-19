@@ -146,7 +146,7 @@ constexpr float tendonAttachmentRadius = 0.01f;
 PhNode3d *nodeForBodyId(const std::string &id) {
   if (id.empty())
     return nullptr;
-  if (auto *obj = PhObjectRegistry::resolve(id))
+  if (auto *obj = PhObjectRegistry::find(id).get())
     if (auto *body = dynamic_cast<PhRigidBodyComponent3d *>(obj))
       return body->node();
   return nullptr;

@@ -1,23 +1,28 @@
 #pragma once
 
+#include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
 
-#include <cstddef>
+#include <memory>
 #include <string>
 
-class PhObject;
-
-// Global id -> live PhObject lookup, populated automatically by PhObject as
-// instances are created/destroyed. Enables addressing any object by id across
-// scenes (graph node targets) and is the foundation for future MCP / RPC /
-// network sync and archive reference resolution.
+// Every live PhObject by its id, kept by PhObject as instances come and go.
+//
+// It holds the cell a PhRef watches by, not the object, so an id and a
+// reference are two ways to the same answer: where the object is and whose
+// thread it is touched on (PhRef::affinity), read without touching it.
 namespace PhObjectRegistry {
 
-PH_API PhObject *resolve(const std::string &id);
-PH_API std::size_t count();
+// A reference watching the live object with this id, null when there is none.
+// Asked from any thread; what it finds is used on the thread that owns it.
+//
+// Two objects briefly share an id when one is rebuilt while the other is still
+// held: the newer answers, and the older again once the newer is gone.
+PH_API PhRef<PhObject> find(const std::string &id);
 
 // Maintained by PhObject; not intended for general use.
-void registerObject(const std::string &id, PhObject *object);
-void unregisterObject(const std::string &id, PhObject *object);
+// Under the id the cell has now.
+void add(std::shared_ptr<const PhObjectCell> cell);
+void remove(const PhObjectCell &cell);
 
 } // namespace PhObjectRegistry

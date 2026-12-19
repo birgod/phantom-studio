@@ -25,5 +25,5 @@ PhTransport *phFindTransport(PhScene *scene, const std::string &id) {
   if (scene)
     if (PhTransport *transport = phFindTransport(scene->findObjectById(id)))
       return transport;
-  return phFindTransport(PhObjectRegistry::resolve(id));
+  return phFindTransport(PhObjectRegistry::find(id).get());
 }

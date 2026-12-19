@@ -40,8 +40,6 @@ struct PhResource::Impl {
 
 PhResource::PhResource() : PhObject(), _impl(std::make_unique<Impl>()) {}
 PhResource::~PhResource() = default;
-PhResource::PhResource(PhResource &&) noexcept = default;
-PhResource &PhResource::operator=(PhResource &&) noexcept = default;
 
 bool PhResource::isSelfEnabled() const { return false; }
 bool PhResource::loadSource(const std::string &) { return false; }

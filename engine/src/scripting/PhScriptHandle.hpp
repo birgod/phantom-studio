@@ -69,10 +69,7 @@ private:
   void *_instance = nullptr;
   const PhTypeInfo *_type = nullptr;
   std::shared_ptr<void> _owned;
-  // Where the object was when handed over: a moved object is followed, and
-  // the instance keeps its offset from it.
   PhRef<PhObject> _watch;
-  const PhObject *_base = nullptr;
   bool _watched = false;
   std::string _description;
 };

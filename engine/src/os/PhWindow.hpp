@@ -16,8 +16,6 @@ public:
 
   PhWindow(const PhWindow &) = delete;
   PhWindow &operator=(const PhWindow &) = delete;
-  PhWindow(PhWindow &&) noexcept;
-  PhWindow &operator=(PhWindow &&) noexcept;
 
   void create(int width, int height, const std::string &title = "PhantomStudio",
               bool hidden = false);

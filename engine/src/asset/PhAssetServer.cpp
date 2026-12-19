@@ -187,7 +187,7 @@ PhVariant PhAssetServer::resolveReference(const std::string &id,
   PhObject *object = nullptr;
   if (resolved.isValid())
     object = static_cast<PhObject *>(resolved.objectRef().get());
-  else if ((object = PhObjectRegistry::resolve(id)))
+  else if ((object = PhObjectRegistry::find(id).get()))
     // A live object that is not a resource: not owned by the reference.
     resolved = PhVariant::fromSharedPtr(
         std::shared_ptr<void>(std::shared_ptr<void>{}, object), wrapper);

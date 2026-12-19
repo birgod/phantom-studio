@@ -523,7 +523,6 @@ type Core.Object
   property methodNames: List<string> [readonly]
   property name: string
   property propertyNames: List<string> [readonly]
-  property runtimeId: long [readonly]
   property script: ScriptSource
   property scriptDiagnostic: string [readonly]
   property typeName: string [readonly]

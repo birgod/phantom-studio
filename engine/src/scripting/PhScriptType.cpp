@@ -65,7 +65,7 @@ PhVariant phResolveScriptReference(const PhVariant &authored) {
   }
   if (!authored.isString())
     return {};
-  PhObject *target = PhObjectRegistry::resolve(authored.toString());
+  PhObject *target = PhObjectRegistry::find(authored.toString()).get();
   if (!target)
     return {};
   // The object's own type, not PhObject: it is what tells the .NET bridge which

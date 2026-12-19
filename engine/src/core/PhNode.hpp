@@ -22,8 +22,6 @@ public:
 
   PhNode(const PhNode &) = delete;
   PhNode &operator=(const PhNode &) = delete;
-  PhNode(PhNode &&) noexcept;
-  PhNode &operator=(PhNode &&) noexcept;
 
   bool isEnabled() const;
   void setEnabled(bool enabled);

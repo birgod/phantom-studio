@@ -37,8 +37,8 @@ public:
   explicit PhObject(std::string id);
   virtual ~PhObject();
 
-  PhObject(PhObject &&) noexcept;
-  PhObject &operator=(PhObject &&) noexcept;
+  // Its address is who it is: what watches it, scripts it or is owned by it
+  // points back at it. Hand the ownership (a smart pointer) over instead.
   PhObject(const PhObject &) = delete;
   PhObject &operator=(const PhObject &) = delete;
 
@@ -73,8 +73,6 @@ public:
   // Not a script hook: this is the engine telling itself, and no script sees
   // it. Called by PhScriptHost, which is the one place a binding changes.
   virtual void onScriptClassChanged();
-
-  int64_t runtimeId() const;
 
   // The reflected type of this instance. Every reflection-driven path --
   // serialization, the property panel, the AI tools, the bindings -- resolves a
@@ -148,7 +146,7 @@ private:
   template <typename> friend class PhRef;
   // A status tells the listeners of the object it belongs to.
   friend class PhStatus;
-  // Where this object is, for a PhRef to read: moved along with it, null once
-  // it is gone. Only the object writes it.
+  // Where this object is, for a PhRef to read: null once it is gone. Only the
+  // object writes it.
   std::shared_ptr<const PhObjectCell> _selfCell() const;
 };

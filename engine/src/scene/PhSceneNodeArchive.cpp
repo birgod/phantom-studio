@@ -88,7 +88,7 @@ PhSceneNodeArchive::resolver(PhResourceServer *rs, PhAssetServer *as,
                                         want);
     // An intra-scene reference (a coupling -> joint, a joint -> body) targets a
     // live scene object, not a resource: registered by id, owned by the scene.
-    if (PhObject *live = PhObjectRegistry::resolve(id))
+    if (PhObject *live = PhObjectRegistry::find(id).get())
       return PhVariant::fromSharedPtr(
           std::shared_ptr<void>(std::shared_ptr<void>{}, live), want);
     if (!res)

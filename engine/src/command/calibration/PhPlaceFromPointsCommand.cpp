@@ -22,7 +22,7 @@ namespace {
 
 // A node's place, or one typed in: the anchor wins while it is there.
 PhVector3f placeOf(const PhAlignPoint &point) {
-  auto *object = PhObjectRegistry::resolve(point.anchor);
+  auto *object = PhObjectRegistry::find(point.anchor).get();
   auto *node = dynamic_cast<PhNode3d *>(object);
   if (auto *component = dynamic_cast<PhComponent3d *>(object))
     node = component->node();

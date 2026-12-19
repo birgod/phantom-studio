@@ -1,5 +1,8 @@
 #include "math/PhRandom.hpp"
 
+#include <regex>
+#include <string>
+
 #include <gtest/gtest.h>
 
 TEST(PhRandomTest, FloatInRange) {
@@ -50,6 +53,22 @@ TEST(PhRandomTest, SeedProducesDeterministicResults) {
   PhRandom::setSeed(42);
   EXPECT_EQ(PhRandom::randFloat(), a);
   EXPECT_EQ(PhRandom::randFloat(), b);
+}
+
+TEST(PhRandomTest, AnIdIsAVersion4Uuid) {
+  const std::regex uuid(
+      "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
+  for (int i = 0; i < 1000; ++i)
+    EXPECT_TRUE(std::regex_match(PhRandom::randId(), uuid));
+}
+
+// Seeding is for repeating a sequence of numbers; objects made meanwhile must
+// not get the ids of the last time.
+TEST(PhRandomTest, ASeedDoesNotRepeatTheIds) {
+  PhRandom::setSeed(42);
+  const std::string first = PhRandom::randId();
+  PhRandom::setSeed(42);
+  EXPECT_NE(PhRandom::randId(), first);
 }
 
 TEST(PhRandomTest, BoolDistribution) {

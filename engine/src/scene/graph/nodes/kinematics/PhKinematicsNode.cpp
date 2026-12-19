@@ -118,7 +118,7 @@ struct PhKinematicsNode::Impl {
       });
     else
       // Owned by no running scene, so no thread is its own: here, now.
-      pending->build(id, PhObjectRegistry::resolve(id));
+      pending->build(id, PhObjectRegistry::find(id).get());
   }
 };
 
