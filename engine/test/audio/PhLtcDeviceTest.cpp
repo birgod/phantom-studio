@@ -76,25 +76,36 @@ protected:
     ASSERT_TRUE(rack->last);
   }
 
-  // `samples` of code at `rate`, from frame `from`, through the interface.
+  // The next block of code, through the interface.
+  void playBlock(PhLtcEncoder &encoder, double from, double step) {
+    std::vector<float> code(kBlock);
+    encoder.render(code.data(), kBlock, from + played * step, step);
+    played += kBlock;
+    auto &buffer = rack->last->buffer();
+    buffer.assign(static_cast<size_t>(kBlock) * kInputs, 0.0f);
+    for (int f = 0; f < kBlock; ++f)
+      buffer[static_cast<size_t>(f) * kInputs + 1] = code[f];
+    rack->last->pump(kBlock);
+  }
+
+  // `samples` of code at `rate`, from frame `from`, as fast as it goes.
   void play(PhFrameRate timecodeRate, bool drop, double from, int samples,
-            bool realTime = false, double speed = 1.0) {
+            double speed = 1.0) {
     PhLtcEncoder encoder(rate);
     encoder.setRate(timecodeRate, drop);
-    const double step = speed / encoder.samplesPerFrame();
-    std::vector<float> code(kBlock);
-    for (int done = 0; done < samples; done += kBlock) {
-      encoder.render(code.data(), kBlock, from + played * step, step);
-      played += kBlock;
-      auto &buffer = rack->last->buffer();
-      buffer.assign(static_cast<size_t>(kBlock) * kInputs, 0.0f);
-      for (int f = 0; f < kBlock; ++f)
-        buffer[static_cast<size_t>(f) * kInputs + 1] = code[f];
-      rack->last->pump(kBlock);
-      if (realTime)
-        std::this_thread::sleep_for(std::chrono::microseconds(
-            static_cast<int64_t>(kBlock * 1e6 / rate)));
-    }
+    for (int done = 0; done < samples; done += kBlock)
+      playBlock(encoder, from, speed / encoder.samplesPerFrame());
+  }
+
+  // When a device that handed over its first block at `startNs` hands over
+  // block `block`. Waited for by the clock: sleeping a block's length each
+  // time adds up every late wake-up.
+  int64_t blockTimeNs(int64_t startNs, int block) const {
+    return startNs + static_cast<int64_t>(block * (kBlock * 1e9 / rate));
+  }
+  static void waitUntil(int64_t timeNs) {
+    std::this_thread::sleep_for(
+        std::chrono::nanoseconds(timeNs - PhFrameStamp::now()));
   }
 
   // The newest sample, once the reader has published one past `count`.
@@ -155,7 +166,7 @@ TEST_F(PhLtcDeviceTest, ARateCanBeSaidWhenTheCodeIsNotAtRealTime) {
   listen();
   // 24 fps wound 20 % fast: it sounds like 29 -- and the labels say nothing
   // until a second rolls over. Told the rate, the speed is right at once.
-  play(PhFrameRate::Fps_24, false, 1000.0, rate / 2, false, 1.2);
+  play(PhFrameRate::Fps_24, false, 1000.0, rate / 2, 1.2);
   const auto frame = newest();
   ASSERT_TRUE(frame);
   EXPECT_EQ(frame->timecode.rate(), PhFrameRate::Fps_24);
@@ -176,19 +187,29 @@ TEST_F(PhLtcDeviceTest, TheCodeStoppingIsASample) {
       << reader->status().message;
 }
 
-// Heard in real time, the code read now is the code arriving now: a frame's
-// time is the sample it began on, not when a thread got to it.
+// A frame's time is the sample it began on, not when a thread got to it: the
+// blocks that complete a frame (the first of each four) come 9 ms late here.
 TEST_F(PhLtcDeviceTest, AFramesTimeIsWhenItWasHeard) {
+  reader->setFreewheel(10.0); // no stop published while the test is held up
   listen();
   const double from = 90000.0;
-  play(PhFrameRate::Fps_25, false, from, rate, true);
+  PhLtcEncoder encoder(rate);
+  encoder.setRate(PhFrameRate::Fps_25, false);
+  const double step = 1.0 / encoder.samplesPerFrame();
+  constexpr int kBlocks = 100;
+  const int64_t start = PhFrameStamp::now();
+  for (int i = 0; i < kBlocks; ++i) {
+    waitUntil(blockTimeNs(start, i) + (i % 4 == 0 ? 9'000'000 : 0));
+    playBlock(encoder, from, step);
+  }
   ASSERT_TRUE(newest());
-  const auto at =
-      phTimecodeAt(*reader->find<PhTimecodeSensor>(), PhFrameStamp::now());
+  // A block is handed over as its last sample is captured. Asked about that
+  // moment rather than now, so it does not matter how long ago it was.
+  const auto at = phTimecodeAt(*reader->find<PhTimecodeSensor>(),
+                               blockTimeNs(start, kBlocks - 1));
   ASSERT_TRUE(at);
-  // Where the last sample written was, counted on to now (20 ms of waiting).
-  const double expected = from + played / (rate / 25.0) + 0.02 * 25.0;
-  EXPECT_NEAR(at->frames, expected, 1.5);
+  EXPECT_TRUE(at->frame.running);
+  EXPECT_NEAR(at->frames, from + played * step, 0.1); // 4 ms
 }
 
 // ── Generator ──────────────────────────────────────────────────────────────
@@ -269,26 +290,19 @@ TEST_F(PhLtcDeviceTest, AGeneratorFollowsATimecodeDevice) {
   scene.start();
 
   // In real time, so the two clocks agree.
+  const int64_t start = PhFrameStamp::now();
   Listener ear(rate);
   const double from =
       PhTimecode(2, 0, 0, 0, PhFrameRate::Fps_25).toFrameNumber();
   PhLtcEncoder encoder(rate);
   encoder.setRate(PhFrameRate::Fps_25, false);
   const double step = 1.0 / encoder.samplesPerFrame();
-  std::vector<float> code(kBlock);
   for (int i = 0; i < 150; ++i) {
-    encoder.render(code.data(), kBlock, from + played * step, step);
-    played += kBlock;
-    auto &buffer = rack->last->buffer();
-    buffer.assign(static_cast<size_t>(kBlock) * kInputs, 0.0f);
-    for (int f = 0; f < kBlock; ++f)
-      buffer[static_cast<size_t>(f) * kInputs + 1] = code[f];
-    rack->last->pump(kBlock);
+    waitUntil(blockTimeNs(start, i));
+    playBlock(encoder, from, step);
     ltc->process();
     output->pump(kBlock);
     ear.hear(output->buffer());
-    std::this_thread::sleep_for(
-        std::chrono::microseconds(static_cast<int64_t>(kBlock * 1e6 / rate)));
   }
   ASSERT_GE(ear.frames.size(), 10u);
   // The last frame sent is the one arriving, give or take the time it took
