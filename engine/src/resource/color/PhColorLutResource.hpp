@@ -21,7 +21,11 @@ struct PH_API PhColorLutTable {
   // holder of the table. Not part of what the table is, and changed under the
   // resource's lock.
   mutable PhLease<PhTextureResource> textureUse;
-  ~PhColorLutTable(); // where the texture's type is complete
+  // Both where the texture's type is complete: MSVC defines an exported
+  // class's implicit constructor in every file that sees it, and its unwinding
+  // destroys the lease.
+  PhColorLutTable();
+  ~PhColorLutTable();
 };
 
 /**

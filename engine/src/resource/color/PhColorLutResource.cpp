@@ -11,6 +11,7 @@
 #include <atomic>
 #include <mutex>
 
+PhColorLutTable::PhColorLutTable() = default;
 PhColorLutTable::~PhColorLutTable() = default;
 
 struct PhColorLutResource::Impl {
