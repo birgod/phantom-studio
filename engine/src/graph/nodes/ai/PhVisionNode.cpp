@@ -1,5 +1,6 @@
 #include "graph/nodes/ai/PhVisionNode.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
@@ -114,7 +115,8 @@ PhRequestOutcome PhVisionNode::runRequest() {
         *_impl->jobImage, jpeg ? PhPixelFormat::RGB8 : PhPixelFormat::RGBA8);
   const PhImage &source = converted ? *converted : *_impl->jobImage;
   PhByteArray encoded;
-  if (!source.encode(extFor(_impl->jobFormat), encoded) || encoded.empty()) {
+  if (!PhEncodeImage(source, extFor(_impl->jobFormat), encoded) ||
+      encoded.empty()) {
     _impl->resultError = "failed to encode image";
     return PhRequestOutcome::Failed;
   }

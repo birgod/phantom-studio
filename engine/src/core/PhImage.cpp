@@ -1,11 +1,10 @@
 #include "core/PhImage.hpp"
 
-#include "codec/PhCodecs.hpp"
 #include "core/PhByteArray.hpp"
-#include "os/PhFile.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <cstring>
+#include <utility>
 
 int phChannelCount(PhPixelFormat format) {
   switch (format) {
@@ -216,13 +215,16 @@ PhImage::PhImage(int width, int height, Format format)
   _impl->pixelData.fill(0);
 }
 
-PhImage::PhImage(const char *filepath) : _impl(std::make_unique<Impl>()) {
-  load(filepath);
-}
-
-PhImage::PhImage(const uint8_t *data, size_t size)
+PhImage::PhImage(PhByteArray &&pixels, int width, int height, Format format)
     : _impl(std::make_unique<Impl>()) {
-  load(data, size);
+  const size_t size = phImageByteSize(width, height, format);
+  if (size == 0 || pixels.size() < size)
+    return;
+
+  _impl->width = width;
+  _impl->height = height;
+  _impl->format = format;
+  _impl->pixelData = std::move(pixels);
 }
 
 PhImage::~PhImage() = default;
@@ -256,152 +258,6 @@ void PhImage::setYuvEncoding(const PhYuvEncoding &encoding) {
 PhColorSpace PhImage::colorSpace() const { return _impl->color; }
 
 void PhImage::setColorSpace(const PhColorSpace &space) { _impl->color = space; }
-
-namespace {
-
-std::string extractExtension(const char *filepath) {
-  if (!filepath) {
-    return {};
-  }
-  const char *dot = strrchr(filepath, '.');
-  if (!dot) {
-    return {};
-  }
-  std::string ext = dot + 1;
-  for (char &c : ext) {
-    c = static_cast<char>(tolower(c));
-  }
-  return ext;
-}
-
-} // namespace
-
-bool PhImage::load(const char *filepath, const PhImageDecodeParams &params) {
-  if (!filepath) {
-    return false;
-  }
-
-  PhFile file(filepath);
-  if (!file.open(PhFile::ReadOnly))
-    return false;
-
-  auto bytes = file.readAllBytes();
-  if (bytes.empty())
-    return false;
-  PhByteArray fileData(bytes.data(), bytes.size());
-  const size_t fileSize = fileData.size();
-
-  const std::string ext = extractExtension(filepath);
-  constexpr size_t headerBytes = 16;
-  const char *extArg = ext.empty() ? nullptr : ext.c_str();
-  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
-    return c.canDecode(fileData.data(), std::min(fileSize, headerBytes),
-                       extArg);
-  });
-  if (!codec)
-    return false;
-
-  PhImageDecodeResult result;
-  if (!codec->decode(fileData.data(), fileSize, result, params)) {
-    return false;
-  }
-
-  return applyResult(std::move(result));
-}
-
-bool PhImage::load(const uint8_t *data, size_t size,
-                   const PhImageDecodeParams &params) {
-  if (!data || size == 0) {
-    return false;
-  }
-
-  constexpr size_t headerBytes = 16;
-  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
-    return c.canDecode(data, std::min(size, headerBytes), nullptr);
-  });
-  if (!codec)
-    return false;
-
-  PhImageDecodeResult result;
-  if (!codec->decode(data, size, result, params)) {
-    return false;
-  }
-
-  return applyResult(std::move(result));
-}
-
-bool PhImage::applyResult(PhImageDecodeResult &&result) {
-  Format newFormat = Format::Unknown;
-  switch (result.channels) {
-  case 1:
-    newFormat = Format::R8;
-    break;
-  case 3:
-    newFormat = Format::RGB8;
-    break;
-  case 4:
-    newFormat = Format::RGBA8;
-    break;
-  default:
-    return false;
-  }
-  _impl->pixelData = std::move(result.data);
-  _impl->width = result.width;
-  _impl->height = result.height;
-  _impl->format = newFormat;
-  return true;
-}
-
-bool PhImage::encode(const char *ext, PhByteArray &out,
-                     const PhImageEncodeParams &params) const {
-  if (!ext || !isValid()) {
-    return false;
-  }
-
-  // Encoders consume 8-bit RGB-ordered channels; reject float/swapped formats.
-  const int channels = phChannelCount(_impl->format);
-  if (phBytesPerChannel(_impl->format) != 1 ||
-      (channels != 1 && channels != 3 && channels != 4)) {
-    return false;
-  }
-
-  std::string lower = ext;
-  for (char &c : lower) {
-    c = static_cast<char>(tolower(c));
-  }
-
-  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
-    return c.canEncode(lower.c_str());
-  });
-  if (!codec) {
-    return false;
-  }
-
-  PhImageEncodeInput in;
-  in.data = _impl->pixelData.data();
-  in.width = _impl->width;
-  in.height = _impl->height;
-  in.channels = channels;
-  return codec->encode(in, out, params);
-}
-
-bool PhImage::save(const char *filepath,
-                   const PhImageEncodeParams &params) const {
-  if (!filepath) {
-    return false;
-  }
-
-  PhByteArray encoded;
-  if (!encode(extractExtension(filepath).c_str(), encoded, params)) {
-    return false;
-  }
-
-  PhFile file(filepath);
-  if (!file.open(PhFile::WriteOnly)) {
-    return false;
-  }
-  return file.write(encoded.data(), encoded.size());
-}
 
 void PhImage::resize(int width, int height, Format format) {
   if (width <= 0 || height <= 0 || format == Format::Unknown) {
@@ -552,7 +408,6 @@ PH_REGISTRATION {
       .module("Core")
       .constructor<>()
       .constructor<int, int, PhImage::Format>()
-      .constructor<const char *>()
       .begin_enum<PhImage::Format>("PixelFormat")
       .value("Unknown", PhPixelFormat::Unknown)
       .value("R8", PhPixelFormat::R8)
@@ -585,16 +440,12 @@ PH_REGISTRATION {
       .readonly_property("bytesPerPixel", &PhImage::bytesPerPixel)
       .readonly_property("totalBytes", &PhImage::totalBytes)
       .readonly_property("valid", &PhImage::isValid)
-      .method("load",
-              PhOverload<bool(const char *, const PhImageDecodeParams &)>::of(
-                  &PhImage::load))
       .method("resize", &PhImage::resize)
       .method("fill", PhOverload<void(const PhColor &)>::of(&PhImage::fill))
       .method("fill", PhOverload<void(uint8_t, uint8_t, uint8_t, uint8_t)>::of(
                           &PhImage::fill))
       .method("getPixel", &PhImage::getPixel)
       .method("setPixel", &PhImage::setPixel)
-      .method("save", &PhImage::save)
       .method("clear", &PhImage::clear)
       .static_method("createSolid", &PhImage::createSolid);
 }

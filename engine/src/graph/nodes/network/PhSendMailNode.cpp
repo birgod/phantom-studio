@@ -1,5 +1,6 @@
 #include "graph/nodes/network/PhSendMailNode.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhString.hpp"
@@ -159,7 +160,8 @@ void PhSendMailNode::process() {
       if (const auto image = port->value().getAs<PhImage>()) {
         const bool png = _impl->imageFormat == ImageFormat::Png;
         PhByteArray encoded;
-        if (image->encode(png ? "png" : "jpg", encoded) && !encoded.empty()) {
+        if (PhEncodeImage(*image, png ? "png" : "jpg", encoded) &&
+            !encoded.empty()) {
           PhMailAttachment attachment;
           attachment.name = (_impl->imageName.empty() ? std::string("image")
                                                       : _impl->imageName) +

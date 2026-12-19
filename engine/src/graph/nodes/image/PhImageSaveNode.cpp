@@ -1,5 +1,6 @@
 #include "graph/nodes/image/PhImageSaveNode.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "os/PhFilePath.hpp"
@@ -44,7 +45,7 @@ void PhImageSaveNode::process() {
   _impl->success = false;
   if (!_impl->path.empty() && ins.size() > 1) {
     if (auto img = ins[1]->value().getAs<PhImage>())
-      _impl->success = img->save(_impl->path.c_str());
+      _impl->success = PhWriteImage(_impl->path, *img);
   }
   if (!_impl->success)
     ++_impl->failedPulse;

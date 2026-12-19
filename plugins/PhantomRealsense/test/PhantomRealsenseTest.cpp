@@ -1,3 +1,4 @@
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <media/PhMediaPlayback.hpp>
@@ -60,7 +61,7 @@ protected:
     if (!dir || !image)
       return;
     const auto path = std::filesystem::path(dir) / name;
-    EXPECT_TRUE(image->save(path.string().c_str())) << path;
+    EXPECT_TRUE(PhWriteImage(path.string(), *image)) << path;
   }
 
   std::shared_ptr<PhRealsenseDeviceResource> device;

@@ -1,5 +1,6 @@
 #include "ai/PhAgentAttachment.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
@@ -90,7 +91,7 @@ PhAgentAttachment::fromImage(const PhImage &image, const std::string &name,
   }
   const PhImage &source = scaled ? *scaled : opaque;
   PhByteArray jpeg;
-  if (!source.encode("jpg", jpeg) || jpeg.empty()) {
+  if (!PhEncodeImage(source, "jpg", jpeg) || jpeg.empty()) {
     error = "could not encode " + name;
     return std::nullopt;
   }
@@ -128,7 +129,7 @@ PhAgentAttachment::fromFile(const std::string &path, std::string &error) {
   if (const char *mime = imageMimeFor(extension)) {
     attachment.kind = Kind::Image;
     PhImage image;
-    const bool decoded = image.load(bytes.data(), bytes.size());
+    const bool decoded = PhDecodeImage(bytes.data(), bytes.size(), image);
     const int longest = decoded ? std::max(image.width(), image.height()) : 0;
     // Send the file as it is when it is already small enough; only a picture
     // too large to be read whole is re-encoded.
@@ -142,7 +143,7 @@ PhAgentAttachment::fromFile(const std::string &path, std::string &error) {
       }
       const PhImage &source = scaled ? *scaled : image;
       PhByteArray png;
-      if (!source.encode("png", png)) {
+      if (!PhEncodeImage(source, "png", png)) {
         error = "could not re-encode " + attachment.name;
         return std::nullopt;
       }

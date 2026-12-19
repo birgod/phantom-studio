@@ -54,7 +54,7 @@ public:
     const fs::path path = _dir / PhFilePath::fromUtf8(name);
     fs::create_directories(path.parent_path());
     auto image = PhImage::createSolid(2, 2, color);
-    return image && image->save(PhFilePath::toUtf8(path).c_str());
+    return image && PhWriteImage(PhFilePath::toUtf8(path), *image);
   }
 
   std::string readBack(const std::string &name) {

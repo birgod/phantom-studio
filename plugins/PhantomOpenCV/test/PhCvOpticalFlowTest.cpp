@@ -1,6 +1,7 @@
 #include "PhCvOpticalFlow.hpp"
 
 #include <PhEngine.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <core/PhProviderServer.hpp>
@@ -272,7 +273,8 @@ framesIn(const std::filesystem::path &folder) {
   std::sort(paths.begin(), paths.end());
   std::vector<std::shared_ptr<const PhImage>> frames;
   for (const auto &path : paths) {
-    PhImage loaded(path.string().c_str());
+    PhImage loaded;
+    PhReadImage(path.string(), loaded);
     frames.push_back(PhImageOps::convert(loaded, PhPixelFormat::RGB8));
   }
   return frames;
@@ -374,14 +376,14 @@ TEST(PhCvOpticalFlowFootage, TheFlowIsOpenCVsAndExplainsThePicture) {
         EXPECT_LT(worst, 0.05) << folder << " " << method << q;
         if (const char *dump = std::getenv("PHANTOM_FLOW_DUMP"))
           for (const auto colours : {PhFlowColours::Wheel, PhFlowColours::Dark})
-            phColorizeFlow(*flow, 0.0f, colours)
-                ->save((std::filesystem::path(dump) /
-                        (folder.filename().string() + "_" + method +
-                         std::to_string(q) +
-                         (colours == PhFlowColours::Dark ? "_dark" : "_wheel") +
-                         ".png"))
-                           .string()
-                           .c_str());
+            PhWriteImage(
+                (std::filesystem::path(dump) /
+                 (folder.filename().string() + "_" + method +
+                  std::to_string(q) +
+                  (colours == PhFlowColours::Dark ? "_dark" : "_wheel") +
+                  ".png"))
+                    .string(),
+                *phColorizeFlow(*flow, 0.0f, colours));
         // Along the flow, the second frame is far nearer the first.
         EXPECT_LT(moved, still * 0.5) << folder << " " << method << q;
       }
@@ -483,7 +485,7 @@ TEST_F(PhCvOpticalFlowFixture, AMovieFlowsAsItPlays) {
               flow->status().message.c_str(), frames / 4.0,
               100.0f * activity / read);
   if (const char *dump = std::getenv("PHANTOM_FLOW_DUMP"))
-    shown->latest()->image->save(
-        (std::filesystem::path(dump) / "movie_flow.png").string().c_str());
+    PhWriteImage((std::filesystem::path(dump) / "movie_flow.png").string(),
+                 *shown->latest()->image);
   flow->disable();
 }

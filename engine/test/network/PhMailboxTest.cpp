@@ -1,3 +1,4 @@
+#include "codec/PhCodecs.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
 #include "graph/PhGraphPort.hpp"
@@ -583,7 +584,7 @@ TEST_F(MailboxFixture, TheNodeGivesOneAFrameWithItsImage) {
   picture.resize(4, 2, PhPixelFormat::RGBA8);
   picture.fill(255, 0, 0);
   PhByteArray png;
-  ASSERT_TRUE(picture.encode("png", png));
+  ASSERT_TRUE(PhEncodeImage(picture, "png", png));
   server.deliver(mail(
       "a@example.com", "Photo", "Here",
       {{"photo.png", "image/png",

@@ -1,6 +1,7 @@
 #include "cv/PhPoseEstimation.hpp"
 
 #include "PhEngine.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "kinematics/PhHumanoid.hpp"
@@ -487,7 +488,8 @@ TEST(PhPoseEstimation, TheModelsFindTheKeypointsTheReferenceFound) {
       << "no ML backend reads .onnx (turn on PH_ENABLE_ONNXRUNTIME)";
   ASSERT_EQ(detector->inputSpecs()[0].shape.size(), 4u);
 
-  PhImage picture(imagePath.string().c_str());
+  PhImage picture;
+  PhReadImage(imagePath.string(), picture);
   ASSERT_TRUE(picture.isValid());
   float scale = 0.0f;
   const int size = static_cast<int>(detector->inputSpecs()[0].shape[2]);
@@ -540,7 +542,8 @@ TEST(PhPoseEstimation, BlazePoseFindsTheLandmarksTheReferenceFound) {
   desc.path = posePath.string();
   auto pose = phCreateMlSession(desc);
   ASSERT_TRUE(pose && !pose->inputSpecs().empty());
-  PhImage picture(imagePath.string().c_str());
+  PhImage picture;
+  PhReadImage(imagePath.string(), picture);
   ASSERT_TRUE(picture.isValid());
   const auto reference = PhArchive::fromJson(std::string(
       std::istreambuf_iterator<char>(std::ifstream(referencePath).rdbuf()),
@@ -624,7 +627,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithAWebcam) {
       !snapshot.empty())
     if (auto colour = camera->find<PhCameraSensor>())
       if (auto last = colour->latest(); last && last->image)
-        last->image->save(snapshot.string().c_str());
+        PhWriteImage(snapshot.string(), *last->image);
   ASSERT_NE(frame, nullptr) << tracker->status().message;
   ASSERT_FALSE(frame->confidence.empty());
   ASSERT_GT(frame->confidence[0], 0.0f) << "no one was seen";
@@ -690,7 +693,7 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
       !snapshot.empty())
     if (auto depth = realsense->find<PhDepthSensor>())
       if (auto last = depth->latest(); last && last->color)
-        last->color->save(snapshot.string().c_str());
+        PhWriteImage(snapshot.string(), *last->color);
   ASSERT_NE(frame, nullptr) << tracker->status().message;
   ASSERT_FALSE(frame->confidence.empty());
   ASSERT_GT(frame->confidence[0], 0.0f) << "no one was seen";

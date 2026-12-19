@@ -17,6 +17,7 @@
 #include "asset/preview/PhSceneCompositePreviewProvider.hpp"
 #include "asset/preview/PhScenePreviewProvider.hpp"
 #include "asset/preview/PhSubResourcePreviewProvider.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "os/PhFilePath.hpp"
@@ -89,7 +90,7 @@ std::string writeCache(const std::string &assetId, int size, uint32_t version,
   const fs::path path = cacheFile(assetId, size, version);
   std::error_code ec;
   fs::create_directories(path.parent_path(), ec);
-  if (!fitted->save(PhFilePath::toUtf8(path).c_str()))
+  if (!PhWriteImage(PhFilePath::toUtf8(path), *fitted))
     return {};
   return PhFilePath::toUtf8(path);
 }
@@ -319,7 +320,7 @@ std::shared_ptr<PhImage> PhPreviewServer::thumbnail(const std::string &ref,
     throw std::runtime_error("no preview for " + ref);
   const std::string path = generateThumbnail(asset, std::clamp(size, 16, 1024));
   auto image = std::make_shared<PhImage>();
-  if (path.empty() || !image->load(path.c_str()))
+  if (path.empty() || !PhReadImage(path, *image))
     throw std::runtime_error("the preview of " + ref + " could not be made");
   return image;
 }

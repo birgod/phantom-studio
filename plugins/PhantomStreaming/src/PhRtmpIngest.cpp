@@ -1,7 +1,7 @@
 #include "PhRtmpIngest.hpp"
 
 #include <core/PhArrivalClock.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
 #include <media/PhMediaStreamDecoder.hpp>
@@ -55,7 +55,7 @@ struct PhRtmpIngest::Impl {
       return;
     std::lock_guard lock(frameMutex);
     frame.sequence = frameCount + 1;
-    frame.captureTimeNs = arrivals.note(PhFrameStamp::now());
+    frame.captureTimeNs = arrivals.note(PhHostClock::now());
     latest = std::move(frame);
     ++frameCount;
   }

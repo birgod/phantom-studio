@@ -1,6 +1,6 @@
 #include "resource/device/PhPtzCameraResource.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "device/actuator/PhActuator.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -76,7 +76,7 @@ struct PhPtzCameraResource::Impl {
       pending.panSpeed = panDegrees;
       pending.tiltSpeed = tiltDegrees;
       turning = panDegrees != 0.0 || tiltDegrees != 0.0;
-      speedCommandedNs = PhFrameStamp::now();
+      speedCommandedNs = PhHostClock::now();
     }
     wake.notify_all();
   }
@@ -108,7 +108,7 @@ struct PhPtzCameraResource::Impl {
   // not commanded again.
   PhPtzCommand take() {
     std::lock_guard lock(mutex);
-    if (turning && PhFrameStamp::now() - speedCommandedNs > kSpeedLapseNs) {
+    if (turning && PhHostClock::now() - speedCommandedNs > kSpeedLapseNs) {
       pending.panSpeed = 0.0;
       pending.tiltSpeed = 0.0;
       turning = false;
@@ -136,7 +136,7 @@ struct PhPtzCameraResource::Impl {
       known.autoFocus = reading.autoFocus;
 
     PhSensorStamp stamp;
-    stamp.hostTimeNs = PhFrameStamp::now();
+    stamp.hostTimeNs = PhHostClock::now();
     if ((reading.pan || reading.tilt) && known.pan && known.tilt) {
       PhPoseFrame where;
       where.stamp = stamp;

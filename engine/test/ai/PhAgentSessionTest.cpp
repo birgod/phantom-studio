@@ -9,6 +9,7 @@
 #include "ai/PhChatModel.hpp"
 #include "ai/PhMcpServer.hpp"
 #include "ai/PhToolCatalog.hpp"
+#include "codec/PhCodecs.hpp"
 #include "command/PhCommand.hpp"
 #include "command/PhCommandServer.hpp"
 #include "core/PhByteArray.hpp"
@@ -413,7 +414,7 @@ TEST(PhAgentAttachment, ReadsPicturesAndTextAndRefusesTheRest) {
   PhImage picture(4, 4, PhPixelFormat::RGBA8);
   std::memset(picture.data(), 0x40, picture.totalBytes());
   PhByteArray png;
-  ASSERT_TRUE(picture.encode("png", png));
+  ASSERT_TRUE(PhEncodeImage(picture, "png", png));
   const auto imagePath = writeFile(
       "ph-attachment.png",
       std::string(reinterpret_cast<const char *>(png.data()), png.size()));

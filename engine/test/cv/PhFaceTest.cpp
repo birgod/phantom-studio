@@ -1,5 +1,4 @@
 #include "PhEngine.hpp"
-#include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhProviderServer.hpp"
 #include "cv/PhFaceAnalysis.hpp"

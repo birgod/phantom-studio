@@ -1,6 +1,6 @@
 #include "resource/cv/PhDummyObjectsResource.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "cv/PhObjectTracking.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
@@ -110,7 +110,7 @@ struct PhDummyObjectsResource::Impl {
 
       PhObjectFrame frame;
       frame.stamp.sequence = ++sequence;
-      frame.stamp.hostTimeNs = PhFrameStamp::now();
+      frame.stamp.hostTimeNs = PhHostClock::now();
       for (Wanderer &w : walking) {
         w.age += dt;
         if (life > 0.0f && w.age > life) {

@@ -1,6 +1,6 @@
 #include "cv/PhMatting.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "ml/PhMlBackend.hpp"
@@ -584,9 +584,9 @@ bool PhMatting::run(const PhImage &picture, const PhMattingSettings &settings,
     inputs["downsample_ratio"] = PhTensor::fromFloats({1}, &downsample);
   }
 
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   PhTensorMap outputs = _impl->session->run(inputs);
-  _impl->milliseconds = static_cast<float>(PhFrameStamp::now() - start) * 1e-6f;
+  _impl->milliseconds = static_cast<float>(PhHostClock::now() - start) * 1e-6f;
   const auto found = outputs.find(model.alpha);
   if (found == outputs.end() || !found->second) {
     // A memory the model refused is not one to keep.

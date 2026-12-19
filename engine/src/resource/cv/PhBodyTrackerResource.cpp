@@ -1,7 +1,7 @@
 #include "resource/cv/PhBodyTrackerResource.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "cv/PhPoseEstimation.hpp"
@@ -104,7 +104,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
   PhBodyParts restParts;
   uint64_t seen = 0;
   int64_t lastNs = 0;
-  int64_t windowStart = PhFrameStamp::now();
+  int64_t windowStart = PhHostClock::now();
   int tracked = 0;
   float detectMs = 0.0f, poseMs = 0.0f;
   // Where the person was last frame, and how many frames since the detector
@@ -194,8 +194,8 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       // behind (the frame went out alone); only a run of them is a setting.
       if (!depthFrame->color) {
         if (!colorlessSince)
-          colorlessSince = PhFrameStamp::now();
-        if (PhFrameStamp::now() - colorlessSince > 2'000'000'000)
+          colorlessSince = PhHostClock::now();
+        if (PhHostClock::now() - colorlessSince > 2'000'000'000)
           idle(PhDiagnostic::warning(
               "The camera's depth frames carry no colour: turn on its "
               "registerColor."));
@@ -214,8 +214,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
     // they were lost or every so often (someone else may have come nearer)
     // -- then their keypoints.
     const auto smoothMs = [](float &ms, int64_t start) {
-      const float took =
-          static_cast<float>(PhFrameStamp::now() - start) * 1e-6f;
+      const float took = static_cast<float>(PhHostClock::now() - start) * 1e-6f;
       ms = ms > 0.0f ? ms + 0.1f * (took - ms) : took;
     };
     const bool following =
@@ -229,14 +228,14 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       auto input = phDetectorInput(*image, detectorSession.width, scale);
       if (!input)
         continue;
-      const int64_t detectStart = PhFrameStamp::now();
+      const int64_t detectStart = PhHostClock::now();
       const auto found = detectorSession.session->run(
           {{detectorSession.session->inputSpecs()[0].name, input}});
       smoothMs(detectMs, detectStart);
       people = phDetectorPeople(found, scale);
       sinceDetected = 0;
     }
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     ++tracked;
     if (now - windowStart >= 1'000'000'000) {
       rate = static_cast<float>(tracked) * 1e9f /
@@ -280,7 +279,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
       auto input = phLandmarkInput(*image, roi, poseSession.width);
       if (!input)
         continue;
-      const int64_t poseStart = PhFrameStamp::now();
+      const int64_t poseStart = PhHostClock::now();
       const auto out = poseSession.session->run(
           {{poseSession.session->inputSpecs()[0].name, input}});
       smoothMs(poseMs, poseStart);
@@ -321,7 +320,7 @@ void PhBodyTrackerResource::Impl::run(std::stop_token stop) {
           phPoseInput(*image, crop, poseSession.width, poseSession.height);
       if (!poseInput)
         continue;
-      const int64_t poseStart = PhFrameStamp::now();
+      const int64_t poseStart = PhHostClock::now();
       const auto out = poseSession.session->run(
           {{poseSession.session->inputSpecs()[0].name, poseInput}});
       smoothMs(poseMs, poseStart);

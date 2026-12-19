@@ -12,7 +12,7 @@
 #endif
 
 #if PH_DRM_VBLANK
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 
 #include <cerrno>
 #include <chrono>
@@ -138,7 +138,7 @@ void appendOutputs(const std::string &card, std::vector<PhDrmOutput> &outputs) {
 struct PhDrmVBlank::Impl {
   int fd = -1;
   uint32_t pipe = 0;
-  // The blank's time is in the clock PhFrameStamp counts in. It is on every
+  // The blank's time is in the clock PhHostClock counts in. It is on every
   // kernel in use; without it the time is taken on waking up instead.
   bool monotonic = false;
   // A blank has been asked for and not yet come.
@@ -273,7 +273,7 @@ int64_t PhDrmVBlank::wait(int timeoutMs) {
       d.requested = false;
       blankNs = d.monotonic ? int64_t(event.tv_sec) * 1'000'000'000 +
                                   int64_t(event.tv_usec) * 1'000
-                            : PhFrameStamp::now();
+                            : PhHostClock::now();
     }
     offset += header.length;
   }

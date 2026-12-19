@@ -1,5 +1,5 @@
 #include <PhEngine.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <device/sensor/PhSensors.hpp>
@@ -322,7 +322,7 @@ bool PhPlateMatchRender::_ready = false;
 // A plate frame and the tracker's reading for it go out together, step by step.
 TEST_F(PhPlateMatchRender, TheCgOverAFrameIsTheCgForThatFrame) {
   _tracked->setDelay(0.0);
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   int compared = 0;
   for (uint64_t n = 1; n <= 40; ++n) {
     arrive(n, start, 0);
@@ -345,7 +345,7 @@ TEST_F(PhPlateMatchRender, TheCgOverAFrameIsTheCgForThatFrame) {
 // in the next test would catch.
 TEST_F(PhPlateMatchRender, WithoutTheDelayTheCgIsForAnotherMoment) {
   const int64_t delay = kFrameNs * 5 / 2;
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   int wrong = 0;
   for (uint64_t n = 1; n <= 12; ++n) {
     _tracker->publish(n + 2, start + static_cast<int64_t>(n + 2) * kFrameNs);
@@ -365,7 +365,7 @@ TEST_F(PhPlateMatchRender, ADelayMeetsATrackerThatIsAhead) {
   ASSERT_TRUE(studio()->runTaskSync([&](PhScene &) {
     _tracked->setDelay(static_cast<double>(delay) * 1e-9);
   }));
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   for (uint64_t n = 1; n <= 20; ++n) {
     _tracker->publish(n, start + static_cast<int64_t>(n) * kFrameNs);
   }
@@ -387,7 +387,7 @@ TEST_F(PhPlateMatchRender, ADelayMeetsATrackerThatIsAhead) {
 
 // A CG scene that misses a frame: the composite stays on the pair it has.
 TEST_F(PhPlateMatchRender, ALateSceneBringsItsFrameLateWithIt) {
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   uint64_t n = 1;
   for (; n <= 5; ++n) {
     arrive(n, start, 0);
@@ -427,7 +427,7 @@ TEST_F(PhPlateMatchRender, APlainPlayerLetsThePairSlip) {
     player->setSource(PhRef<PhResource>(_plate));
     node->addComponent(std::move(player));
   }));
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   uint64_t n = 1;
   for (; n <= 5; ++n) {
     arrive(n, start, 0);
@@ -444,7 +444,7 @@ TEST_F(PhPlateMatchRender, APlainPlayerLetsThePairSlip) {
 
 // A show that is behind the studio: it skips the pictures, never splits a pair.
 TEST_F(PhPlateMatchRender, ASlowCompositeTakesWholePairs) {
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   int compared = 0;
   for (uint64_t n = 1; n <= 30; ++n) {
     arrive(n, start, 0);
@@ -486,7 +486,7 @@ TEST_F(PhPlateMatchRender, TheyStayTogetherUnderRealTiming) {
   std::atomic<bool> running{true};
   std::atomic<uint64_t> sent{0};
   // Far enough apart in time that a late arrival still lands in order.
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   std::thread wire([&] {
     std::mt19937 random(11);
     std::uniform_int_distribution<int> jitterUs(0, 5000);
@@ -587,7 +587,7 @@ TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
   }));
 
   // Frame 15: the camera in the middle, and a colour with room to darken.
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   constexpr uint64_t kFrame = 75; // 75 % 30 == 15: the column at the centre
   for (uint64_t n = kFrame - 3; n <= kFrame; ++n) {
     arrive(n, start, 0);
@@ -622,7 +622,7 @@ TEST_F(PhPlateMatchRender, AShadowOnACatcherDarkensTheFrameByTheLightLost) {
 
 // A plate that stops does not stop the scene.
 TEST_F(PhPlateMatchRender, AScenesRateSurvivesAPlateThatStops) {
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   arrive(1, start, 0);
   studio()->setThreaded(true);
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -641,7 +641,7 @@ TEST_F(PhPlateMatchRender, ASceneTakesAStepForEachFrame) {
       [&](PhScene &scene) { scene.setFrameRate(PhFrameRate::Fps_30); }));
   studio()->setThreaded(true);
   const auto id = _scenes->getSceneId(kStudioPath);
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   for (uint64_t n = 1; n <= 10; ++n)
     arrive(n, start, 0);
   std::this_thread::sleep_for(std::chrono::milliseconds(50));

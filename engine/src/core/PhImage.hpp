@@ -1,8 +1,12 @@
 #pragma once
 
-#include "codec/image/PhImageCodec.hpp"
+#include "core/PhByteArray.hpp"
 #include "core/PhColor.hpp"
 #include "reflection/PhApi.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
 
 // CPU-side pixel format. Channel count and byte sizes are derived through the
 // helper functions below rather than encoded in the enum value, so float and
@@ -130,7 +134,8 @@ PH_API size_t phImagePlaneOffset(int width, int height, PhPixelFormat format,
 
 // CPU image: a shared, format-tagged pixel buffer. Passed between graph nodes
 // and plugins as shared_ptr<const PhImage>; immutability there is by
-// convention.
+// convention. Read from and written to files by codec/ (PhReadImage,
+// PhWriteImage).
 class PH_API PhImage {
 public:
   // Alias kept for existing call sites; the canonical name is PhPixelFormat.
@@ -143,8 +148,9 @@ private:
 public:
   PhImage();
   PhImage(int width, int height, PhPixelFormat format);
-  explicit PhImage(const char *filepath);
-  PhImage(const uint8_t *data, size_t size);
+  // Takes `pixels`, laid out as phImageByteSize() counts them. Invalid when
+  // there are too few.
+  PhImage(PhByteArray &&pixels, int width, int height, PhPixelFormat format);
   ~PhImage();
 
   PhImage(PhImage &&) noexcept;
@@ -176,16 +182,6 @@ public:
   PhColorSpace colorSpace() const;
   void setColorSpace(const PhColorSpace &space);
 
-  // Loading
-  bool load(const char *filepath, const PhImageDecodeParams &params = {});
-  bool load(const uint8_t *data, size_t size,
-            const PhImageDecodeParams &params = {});
-
-  // Encoding (format inferred from extension, e.g. "png" / "jpg").
-  bool encode(const char *ext, PhByteArray &out,
-              const PhImageEncodeParams &params = {}) const;
-  bool save(const char *filepath, const PhImageEncodeParams &params = {}) const;
-
   // Modification
   void resize(int width, int height, PhPixelFormat format);
   void fill(const PhColor &color);
@@ -199,7 +195,4 @@ public:
   // Static factory
   static std::shared_ptr<PhImage> createSolid(int width, int height,
                                               const PhColor &color);
-
-private:
-  bool applyResult(PhImageDecodeResult &&result);
 };

@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPointCloud.hpp>
 #include <resource/3d/PhPointCloudResource.hpp>
@@ -66,8 +67,8 @@ std::shared_ptr<PhImage> lookFrom(PhScene3d &scene, float distance,
   EXPECT_TRUE(result.image) << result.error;
   if (result.image)
     if (const char *dir = std::getenv("PH_POINT_SNAPSHOT_DIR"))
-      result.image->save(
-          (std::filesystem::path(dir) / snapshot).string().c_str());
+      PhWriteImage((std::filesystem::path(dir) / snapshot).string(),
+                   *result.image);
   return result.image;
 }
 
@@ -181,7 +182,7 @@ TEST_F(PhPointCloudRender, ACubeIsLitFromAbove) {
   ASSERT_TRUE(result.image) << result.error;
   const PhImage &image = *result.image;
   if (const char *dir = std::getenv("PH_POINT_SNAPSHOT_DIR"))
-    image.save((std::filesystem::path(dir) / "cube.png").string().c_str());
+    PhWriteImage((std::filesystem::path(dir) / "cube.png").string(), image);
 
   const int cx = image.width() / 2, cy = image.height() / 2;
   const int top = brightness(image, cx, cy - 12);

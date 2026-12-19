@@ -1,6 +1,6 @@
 #include "resource/cv/PhObjectTrackerResource.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "cv/PhObjectMap.hpp"
 #include "cv/PhObjectTracking.hpp"
@@ -132,7 +132,7 @@ struct PhObjectTrackerResource::Impl {
       seenClock.resize(sensors.size(), 0);
       placed.resize(sensors.size(), PhVector3f(0.0f, 0.0f, 0.0f));
 
-      const int64_t now = PhFrameStamp::now();
+      const int64_t now = PhHostClock::now();
       std::vector<PhLaserScanSensor::FramePtr> scans(sensors.size());
       int clock = -1;
       int alive = 0;

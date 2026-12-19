@@ -1,6 +1,6 @@
 #include "resource/device/PhVideoTimecodeResource.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "os/PhThread.hpp"
@@ -204,7 +204,7 @@ struct PhVideoTimecodeResource::Impl {
           name = from->name();
         }
       }
-      const int64_t now = PhFrameStamp::now();
+      const int64_t now = PhHostClock::now();
       if (!from) {
         report(PhDiagnostic::info(
             "Choose the input: a capture card's or an NDI stream's."));
@@ -267,7 +267,7 @@ struct PhVideoTimecodeResource::Impl {
   void stop() {
     owner->stopWorker();
     if (running)
-      stopped(PhFrameStamp::now());
+      stopped(PhHostClock::now());
   }
 };
 

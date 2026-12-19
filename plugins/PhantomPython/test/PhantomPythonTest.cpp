@@ -1835,6 +1835,28 @@ except RuntimeError as e:
   ASSERT_TRUE(result.success) << result.diagnostic;
 }
 
+// An image holds pixels; the Codec module reads and writes files of them.
+TEST_F(PhantomPythonTest, AnImageIsWrittenAndReadBack) {
+  const auto file = std::filesystem::temp_directory_path() /
+                    "phantom_python_image_round_trip.png";
+  const std::string code = R"PY(
+from PhantomEngine import Codec, Core
+
+path = r")PY" + PhFilePath::toUtf8(file) +
+                           R"PY("
+image = Core.PhImage(3, 2, Core.PhPixelFormat.RGBA8)
+image.fill(255, 0, 0, 255)
+assert Codec.write_image(path, image)
+back = Codec.read_image(path)
+assert (back.width, back.height) == (3, 2), (back.width, back.height)
+assert round(back.get_pixel(2, 1).r, 2) == 1.0
+assert Codec.read_image(path + ".missing") is None
+)PY";
+  const PhScriptResult result = scriptingServer->runString(code, "python");
+  std::filesystem::remove(file);
+  ASSERT_TRUE(result.success) << result.diagnostic;
+}
+
 TEST_F(PhantomPythonTest, CheckRegisteredServers) {
   scriptingServer->runString(R"(
 import PhantomEngine

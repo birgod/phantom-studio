@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhProvided.hpp>
 #include <graph/nodes/network/PhWebhookReceiveNode.hpp>
@@ -320,8 +321,9 @@ TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
   // A picture that lives outside the project, only pointed at.
   fs::create_directories(root / "outside");
   const fs::path picture = root / "outside" / "picture.png";
-  ASSERT_TRUE(PhImage::createSolid(4, 4, PhColor(1.0f, 0.0f, 0.0f, 1.0f))
-                  ->save(PhFilePath::toUtf8(picture).c_str()));
+  ASSERT_TRUE(PhWriteImage(
+      PhFilePath::toUtf8(picture),
+      *PhImage::createSolid(4, 4, PhColor(1.0f, 0.0f, 0.0f, 1.0f))));
   ASSERT_TRUE(assets
                   ->importAsset(PhFilePath::toUtf8(picture),
                                 PhFilePath::toUtf8(root / "project" / "assets"),

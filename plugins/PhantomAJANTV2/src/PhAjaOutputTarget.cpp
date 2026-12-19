@@ -4,7 +4,7 @@
 #include <audio/PhLtc.hpp>
 #include <audio/device/PhAudioBus.hpp>
 #include <audio/device/PhAudioServer.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhLog.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
@@ -139,7 +139,7 @@ struct PhAjaOutputTarget::Impl {
       return;
     const int64_t ahead =
         static_cast<int64_t>(waiting * GetFrameTime(frameRate) * 1e9);
-    const auto at = phTimecodeAt(*source, PhFrameStamp::now() + ahead);
+    const auto at = phTimecodeAt(*source, PhHostClock::now() + ahead);
     if (!at)
       return;
     const uint64_t bits = phLtcPack(at->frame.timecode);

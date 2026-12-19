@@ -2,7 +2,7 @@
 #include <command/PhCommand.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhFrameRate.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhObjectAffinity.hpp>
 #include <device/sensor/PhSensors.hpp>
@@ -1504,7 +1504,7 @@ public:
   }
   void sample() {
     PhPoseFrame frame;
-    frame.stamp.hostTimeNs = PhFrameStamp::now();
+    frame.stamp.hostTimeNs = PhHostClock::now();
     pose->publish(frame);
   }
 };

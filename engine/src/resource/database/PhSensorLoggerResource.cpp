@@ -1,6 +1,6 @@
 #include "resource/database/PhSensorLoggerResource.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLease.hpp"
 #include "db/PhSqlBind.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -124,7 +124,7 @@ struct PhSensorLoggerResource::Impl {
 
     while (!stop.stop_requested()) {
       // Samples are stamped on the steady clock; the table wants the wall's.
-      const int64_t toUnix = unixNowNs() - PhFrameStamp::now();
+      const int64_t toUnix = unixNowNs() - PhHostClock::now();
       std::map<std::shared_ptr<PhSensor>, uint64_t> seen;
       for (const auto &sensor : logged->sensors()) {
         if (!names.empty() &&

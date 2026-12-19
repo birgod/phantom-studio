@@ -8,6 +8,7 @@
 #include "audio/device/PhMiniaudioBackend.hpp"
 #include "audio/dsp/PhAudioChain.hpp"
 #include "audio/dsp/PhAudioHandover.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
@@ -373,9 +374,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   void advanceClock(int frames, int rate) {
     const int64_t start = clockBlockStart.load(std::memory_order_relaxed) +
                           clockBlockFrames.load(std::memory_order_relaxed);
-    const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                            std::chrono::steady_clock::now().time_since_epoch())
-                            .count();
+    const int64_t now = PhHostClock::now();
     clockSequence.fetch_add(1, std::memory_order_acq_rel);
     clockBlockStart.store(start, std::memory_order_relaxed);
     clockBlockFrames.store(frames, std::memory_order_relaxed);
@@ -2108,9 +2107,7 @@ double PhAudioServer::mixTime() const {
   const Impl::ClockReading clock = _impl->readClock();
   if (clock.rate <= 0)
     return 0.0;
-  const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                       std::chrono::steady_clock::now().time_since_epoch())
-                       .count();
+  const auto now = PhHostClock::now();
   const double elapsed = static_cast<double>(now - clock.blockNs) * 1e-9;
   const double played = std::clamp(elapsed * clock.rate, 0.0,
                                    static_cast<double>(clock.blockFrames));

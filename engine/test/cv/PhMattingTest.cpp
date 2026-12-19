@@ -1,6 +1,7 @@
 #include "cv/PhMatting.hpp"
 
 #include "PhEngine.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -534,7 +535,8 @@ TEST(PhMattingModels, TheModelsMatteAsTheReferenceDid) {
   if (models.empty() || imagePath.empty() || reference.empty())
     GTEST_SKIP() << "PHANTOM_MATTING_* are not set";
   ASSERT_TRUE(PhEngine::instance().initialize());
-  PhImage picture(imagePath.string().c_str());
+  PhImage picture;
+  PhReadImage(imagePath.string(), picture);
   ASSERT_TRUE(picture.isValid());
 
   int tried = 0;
@@ -563,7 +565,8 @@ TEST(PhMattingModels, TheModelsMatteAsTheReferenceDid) {
         name == std::string("rvm_mobilenetv3_fp32")
             ? "rvm"
             : (name == std::string("birefnet_lite") ? "birefnet" : name);
-    PhImage expected((reference / (stem + ".png")).string().c_str());
+    PhImage expected;
+    PhReadImage((reference / (stem + ".png")).string(), expected);
     ASSERT_TRUE(expected.isValid()) << stem;
     auto expectedAlpha = PhImageOps::convert(expected, PhPixelFormat::R8);
     ASSERT_EQ(expectedAlpha->width(), matte.alpha->width());
@@ -582,8 +585,8 @@ TEST(PhMattingModels, TheModelsMatteAsTheReferenceDid) {
     EXPECT_GT(overlap, 0.95) << stem;
     // PHANTOM_MATTING_DUMP: the cutouts, to look at.
     if (const auto dump = env("PHANTOM_MATTING_DUMP"); !dump.empty())
-      phCutout(picture, matte)
-          ->save((dump / (stem + "_cutout.png")).string().c_str());
+      PhWriteImage((dump / (stem + "_cutout.png")).string(),
+                   *phCutout(picture, matte));
     std::printf("%s: %s, mean difference %.4f, overlap %.4f, model %.0f ms\n",
                 stem.c_str(), matting.model().describe().c_str(), mean, overlap,
                 matting.modelMilliseconds());
@@ -633,7 +636,7 @@ TEST(PhMattingModels, AMovieIsCutOutAsItPlays) {
     std::printf("%s; %.1f frames a second, %.1f%% person\n",
                 matting->status().message.c_str(), frames / 4.0, share * 100.0);
     if (const auto dump = env("PHANTOM_MATTING_DUMP"); !dump.empty())
-      picture->save((dump / "movie_cutout.png").string().c_str());
+      PhWriteImage((dump / "movie_cutout.png").string(), *picture);
     matting->disable();
   }
   PhEngine::instance().finalize();

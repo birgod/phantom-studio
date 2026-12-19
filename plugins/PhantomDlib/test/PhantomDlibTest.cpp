@@ -1,3 +1,4 @@
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <cv/PhFaceAnalysis.hpp>
@@ -35,7 +36,8 @@ std::shared_ptr<PhImage> picture(const std::string &name) {
   const std::string path = fromEnv("PHANTOM_FACE_IMAGES", name.c_str());
   if (path.empty())
     return nullptr;
-  PhImage loaded(path.c_str());
+  PhImage loaded;
+  PhReadImage(path, loaded);
   return loaded.isValid() ? PhImageOps::convert(loaded, PhPixelFormat::RGB8)
                           : nullptr;
 }

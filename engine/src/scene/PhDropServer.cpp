@@ -4,6 +4,7 @@
 #include "asset/PhAsset.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhRef.hpp"
 #include "core/PhString.hpp"
@@ -250,7 +251,7 @@ std::optional<PhVector2f> textureSize(const PhTextureResource &texture,
       return sizeOf(pixels->width(), pixels->height());
     // Not decoded yet: the file the asset points at has the answer.
     PhImage file;
-    if (asset && file.load(PhAssetServer::resolveSource(*asset).c_str()) &&
+    if (asset && PhReadImage(PhAssetServer::resolveSource(*asset), file) &&
         file.isValid())
       return sizeOf(file.width(), file.height());
     return std::nullopt;

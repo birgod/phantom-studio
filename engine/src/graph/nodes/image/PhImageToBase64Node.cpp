@@ -1,5 +1,6 @@
 #include "graph/nodes/image/PhImageToBase64Node.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
@@ -60,7 +61,7 @@ void PhImageToBase64Node::process() {
     _impl->dataUri.clear();
 
     PhByteArray encoded;
-    if (image && image->encode(extFor(_impl->format), encoded) &&
+    if (image && PhEncodeImage(*image, extFor(_impl->format), encoded) &&
         !encoded.empty()) {
       _impl->base64 = phBase64Encode(encoded.data(), encoded.size());
       _impl->mediaType = mediaTypeFor(_impl->format);

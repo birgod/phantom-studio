@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhFrameRate.hpp>
 #include <core/PhImage.hpp>
 #include <os/PhFile.hpp>
@@ -404,7 +405,7 @@ TEST_F(PhSceneAssetTest, TheLaunchScenesRunAsTheyWereSaved) {
 TEST_F(PhSceneAssetTest, WhatASceneNamesIsReadAheadOfOpeningIt) {
   const fs::path png = root / "picture.png";
   auto picture = PhImage::createSolid(4, 4, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
-  ASSERT_TRUE(picture && picture->save(PhFilePath::toUtf8(png).c_str()));
+  ASSERT_TRUE(picture && PhWriteImage(PhFilePath::toUtf8(png), *picture));
   const PhImportResult imported = assets->importAsset(
       PhFilePath::toUtf8(png), PhFilePath::toUtf8(root / "assets"));
   ASSERT_TRUE(imported.succeeded);

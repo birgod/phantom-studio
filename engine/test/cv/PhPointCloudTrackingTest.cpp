@@ -1,4 +1,3 @@
-#include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
 #include "cv/PhObjectTracking.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"

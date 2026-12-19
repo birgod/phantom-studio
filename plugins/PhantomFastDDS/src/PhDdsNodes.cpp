@@ -1,6 +1,6 @@
 #include "PhDdsNodes.hpp"
 
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhDdsJson.hpp"
@@ -160,7 +160,7 @@ void PhDdsNode::onUnload() {
 bool PhDdsNode::ready() {
   if (_open && !_stale)
     return true;
-  const int64_t now = PhFrameStamp::now();
+  const int64_t now = PhHostClock::now();
   if (_lastTryNs && now - _lastTryNs < kRetryNs)
     return false;
   _lastTryNs = now;
@@ -272,7 +272,7 @@ void PhDdsSubscribeNode::process() {
   }
   findOutput("message")->setValue(PhVariant(json.toJson()));
   findOutput("timestamp")
-      ->setValue(PhVariant(static_cast<double>(PhFrameStamp::now()) * 1e-9));
+      ->setValue(PhVariant(static_cast<double>(PhHostClock::now()) * 1e-9));
   for (const auto &path : _fields)
     if (auto *pin = findOutput(path)) {
       const PhArchive *field = PhDdsJson::find(json, path);

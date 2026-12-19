@@ -1,6 +1,6 @@
 #include "resource/device/PhRobotSupervisorResource.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "device/actuator/PhActuator.hpp"
 #include "device/actuator/PhJointStates.hpp"
@@ -155,7 +155,7 @@ struct PhRobotSupervisorResource::Impl {
 
   // A command from whoever drives the robot, on their thread.
   void command(const std::string &name, float value) {
-    lastCommandNs = PhFrameStamp::now();
+    lastCommandNs = PhHostClock::now();
     std::shared_ptr<PhActuator> target;
     {
       std::lock_guard<std::mutex> lock(mutex);
@@ -216,7 +216,7 @@ private:
       devices = impl.devices;
       imuRef = impl.imu;
     }
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
 
     // ── What the devices report ─────────────────────────────────────────
     PhJointStateFrame merged;
@@ -594,7 +594,7 @@ void PhRobotSupervisorResource::setMode(PhRobotSupervisorMode mode) {
     _impl->mode = mode;
     _impl->entered = false;
     // The watchdog counts from now, not from whenever the last command was.
-    _impl->lastCommandNs = PhFrameStamp::now();
+    _impl->lastCommandNs = PhHostClock::now();
   }
   notifyPropertyChanged("mode");
 }

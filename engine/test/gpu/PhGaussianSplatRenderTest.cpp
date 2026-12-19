@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhGaussianSplats.hpp>
 #include <core/PhImage.hpp>
 #include <resource/3d/PhGaussianSplatResource.hpp>
@@ -82,10 +83,9 @@ struct Shown {
     EXPECT_TRUE(result.image) << result.error;
     if (result.image)
       if (const char *dir = std::getenv("PH_SPLAT_SNAPSHOT_DIR"))
-        result.image->save(
-            (std::filesystem::path(dir) / (std::string(name) + ".png"))
-                .string()
-                .c_str());
+        PhWriteImage((std::filesystem::path(dir) / (std::string(name) + ".png"))
+                         .string(),
+                     *result.image);
     return result.image;
   }
 };
@@ -287,11 +287,10 @@ TEST_F(PhGaussianSplatRender, RealFilesAreDrawn) {
                 100.0 * lit / (result.image->width() * result.image->height()));
     EXPECT_GT(lit, 0u) << name;
     if (const char *dir = std::getenv("PH_SPLAT_SNAPSHOT_DIR"))
-      result.image->save(
-          (std::filesystem::path(dir) /
-           (std::filesystem::path(name).stem().string() + ".png"))
-              .string()
-              .c_str());
+      PhWriteImage((std::filesystem::path(dir) /
+                    (std::filesystem::path(name).stem().string() + ".png"))
+                       .string(),
+                   *result.image);
     renderer->unloadNode();
   }
 }

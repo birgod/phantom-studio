@@ -1,4 +1,5 @@
 #include <calibration/PhCalibrationProvider.hpp>
+#include <codec/PhCodecs.hpp>
 #include <command/cv/PhPlacePhotoCamerasCommand.hpp>
 #include <core/PhImage.hpp>
 #include <cv/PhColmapModel.hpp>
@@ -253,7 +254,7 @@ TEST(PhPhotoReconstruction, ReconstructsKeepsAndExports) {
   for (const char *name : {"b.png", "a.png", "c.png"}) {
     PhImage photo(640, 480, PhPixelFormat::RGB8);
     std::fill_n(photo.data(), size_t(640) * 480 * 3, uint8_t(120));
-    ASSERT_TRUE(photo.save((folder / "photos" / name).string().c_str()));
+    ASSERT_TRUE(PhWriteImage((folder / "photos" / name).string(), photo));
   }
   std::ofstream((folder / "photos" / "notes.txt")) << "not a photo";
 
@@ -334,7 +335,7 @@ TEST(PhPhotoReconstruction, CancelStops) {
   const fs::path folder = scratch("cancel");
   for (const char *name : {"a.png", "b.png"}) {
     PhImage photo(64, 48, PhPixelFormat::RGB8);
-    ASSERT_TRUE(photo.save((folder / name).string().c_str()));
+    ASSERT_TRUE(PhWriteImage((folder / name).string(), photo));
   }
   PhPhotoReconstructionResource tool;
   tool.setPhotos(folder.string());
@@ -353,7 +354,7 @@ TEST(PhPhotoReconstruction, WithoutAWaySaysWhichPluginHasOne) {
   const fs::path folder = scratch("none");
   for (const char *name : {"a.png", "b.png"}) {
     PhImage photo(64, 48, PhPixelFormat::RGB8);
-    ASSERT_TRUE(photo.save((folder / name).string().c_str()));
+    ASSERT_TRUE(PhWriteImage((folder / name).string(), photo));
   }
   PhTestProviders providers;
   PhPhotoReconstructionResource tool;
@@ -501,10 +502,9 @@ TEST(PhPhotoReconstruction, ScalesToTheBoardInThePhotos) {
     PhImage photo(640, 480, PhPixelFormat::RGB8);
     std::fill_n(photo.data(), size_t(640) * 480 * 3, uint8_t(120));
     photo.data()[0] = uint8_t(i + 1);
-    ASSERT_TRUE(photo.save(
-        (folder / "photos" / (std::string(1, char('a' + i)) + ".png"))
-            .string()
-            .c_str()));
+    ASSERT_TRUE(PhWriteImage(
+        (folder / "photos" / (std::string(1, char('a' + i)) + ".png")).string(),
+        photo));
   }
   auto board = std::make_shared<PhCalibrationBoardResource>();
   board->setBoard(aBoard());
@@ -555,7 +555,7 @@ TEST(PhPhotoReconstruction, PlacesItsCamerasInAScene) {
   for (const char *name : {"a.png", "b.png", "c.png"}) {
     PhImage photo(640, 480, PhPixelFormat::RGB8);
     std::fill_n(photo.data(), size_t(640) * 480 * 3, uint8_t(120));
-    ASSERT_TRUE(photo.save((folder / "photos" / name).string().c_str()));
+    ASSERT_TRUE(PhWriteImage((folder / "photos" / name).string(), photo));
   }
   // An asset as a project has one: from the resource server.
   auto &engine = PhEngine::instance();

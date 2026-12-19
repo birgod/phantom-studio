@@ -1,4 +1,4 @@
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "device/actuator/PhActuator.hpp"
 #include "device/actuator/PhJointStates.hpp"
 #include "resource/device/PhRobotSupervisorResource.hpp"
@@ -39,7 +39,7 @@ public:
       while (!stop.stop_requested()) {
         if (alive) {
           PhJointStateFrame frame;
-          frame.stamp.hostTimeNs = PhFrameStamp::now();
+          frame.stamp.hostTimeNs = PhHostClock::now();
           // A frame short of its last joint while `shortFrames` counts down: a
           // servo that did not answer.
           const bool dropLast = shortFrames > 0;

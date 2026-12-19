@@ -1,3 +1,4 @@
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhMesh3d.hpp>
 #include <core/PhPointCloud.hpp>
@@ -298,7 +299,7 @@ TEST(PhPhotoReconstruction, BuildsASurfaceBesideTheModel) {
   fs::create_directories(folder / "photos");
   for (const char *name : {"a.png", "b.png"}) {
     PhImage photo(64, 48, PhPixelFormat::RGB8);
-    ASSERT_TRUE(photo.save((folder / "photos" / name).string().c_str()));
+    ASSERT_TRUE(PhWriteImage((folder / "photos" / name).string(), photo));
   }
   PhPhotoReconstructionResource tool;
   tool.setPhotos((folder / "photos").string());
@@ -332,7 +333,7 @@ TEST(PhPhotoReconstruction, ASurfaceBesideAProjectModelStaysInTheProject) {
   fs::create_directories(folder / "photos");
   for (const char *name : {"a.png", "b.png"}) {
     PhImage photo(64, 48, PhPixelFormat::RGB8);
-    ASSERT_TRUE(photo.save((folder / "photos" / name).string().c_str()));
+    ASSERT_TRUE(PhWriteImage((folder / "photos" / name).string(), photo));
   }
   const fs::path before = PhFilePath::projectRoot();
   PhFilePath::setProjectRoot(folder);

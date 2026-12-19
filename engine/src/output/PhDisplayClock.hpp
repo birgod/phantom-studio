@@ -29,7 +29,7 @@
  * frame is ready for it, by as much as the chain of scenes and the present
  * actually take.
  *
- * Times are PhFrameStamp::now() nanoseconds.
+ * Times are PhHostClock::now() nanoseconds.
  */
 class PH_API PhDisplayClock {
 public:

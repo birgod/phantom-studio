@@ -1,3 +1,4 @@
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/image/PhImageConvertNode.hpp>
@@ -31,7 +32,7 @@ std::string writeTempImage(int w, int h) {
   const auto path = (std::filesystem::temp_directory_path() /
                      ("ph_image_graph_" + test + ".png"))
                         .string();
-  EXPECT_TRUE(img.save(path.c_str()));
+  EXPECT_TRUE(PhWriteImage(path, img));
   return path;
 }
 
@@ -219,7 +220,8 @@ TEST(PhImageGraphTest, SaveWritesFileOnTrigger) {
   EXPECT_TRUE(std::filesystem::exists(outPath));
 
   // The written file is a valid, reloadable image.
-  PhImage reloaded(outPath.c_str());
+  PhImage reloaded;
+  PhReadImage(outPath, reloaded);
   EXPECT_TRUE(reloaded.isValid());
   EXPECT_EQ(reloaded.width(), 6);
 

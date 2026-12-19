@@ -1,6 +1,6 @@
 #include <PhEngine.hpp>
 #include <audio/device/PhAudioBus.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhImage.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
@@ -282,7 +282,7 @@ TEST_F(PhantomNDITest, TheTimecodeRidesTheStream) {
 
   auto clock = std::make_shared<PhTimecodeSensor>("Timecode", 8);
   PhTimecodeFrame start;
-  start.stamp.hostTimeNs = PhFrameStamp::now();
+  start.stamp.hostTimeNs = PhHostClock::now();
   start.timecode = PhTimecode(10, 0, 0, 0, PhFrameRate::Fps_2997, true);
   clock->publish(start);
 

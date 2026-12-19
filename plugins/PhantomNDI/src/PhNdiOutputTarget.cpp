@@ -1,6 +1,6 @@
 #include "PhNdiOutputTarget.hpp"
 
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhLog.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include "PhNdiIdentity.hpp"
@@ -35,7 +35,7 @@ struct PhNdiOutputTarget::Impl {
       source = timecode;
     }
     const auto at =
-        source ? phTimecodeAt(*source, PhFrameStamp::now()) : std::nullopt;
+        source ? phTimecodeAt(*source, PhHostClock::now()) : std::nullopt;
     if (!at)
       return NDIlib_send_timecode_synthesize;
     return std::llround(at->frame.timecode.toSeconds() * 1e7);

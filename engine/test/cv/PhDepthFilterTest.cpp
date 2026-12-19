@@ -1,4 +1,3 @@
-#include <core/PhFrameStamp.hpp>
 #include <cv/PhDepthFilter.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <resource/cv/PhDepthFilterResource.hpp>

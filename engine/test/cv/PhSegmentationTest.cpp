@@ -1,6 +1,7 @@
 #include "cv/PhSegmentation.hpp"
 
 #include "PhEngine.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "cv/PhObjects3d.hpp"
@@ -505,7 +506,8 @@ TEST(PhSegmentationModels, TheModelsSegmentAsTheReferenceDid) {
   if (models.empty() || imagePath.empty() || reference.empty())
     GTEST_SKIP() << "PHANTOM_SEGMENTATION_* are not set";
   ASSERT_TRUE(PhEngine::instance().initialize());
-  PhImage picture(imagePath.string().c_str());
+  PhImage picture;
+  PhReadImage(imagePath.string(), picture);
   ASSERT_TRUE(picture.isValid());
   int tried = 0;
   for (const char *name : {"maskrcnn", "lraspp", "deeplab"}) {
@@ -530,8 +532,8 @@ TEST(PhSegmentationModels, TheModelsSegmentAsTheReferenceDid) {
                                    : s;
     const auto labels = phSegmentLabels(all);
     ASSERT_TRUE(labels);
-    PhImage expected(
-        (reference / (std::string(name) + ".png")).string().c_str());
+    PhImage expected;
+    PhReadImage((reference / (std::string(name) + ".png")).string(), expected);
     ASSERT_TRUE(expected.isValid()) << name;
     const auto grey = PhImageOps::convert(expected, PhPixelFormat::R8);
     ASSERT_EQ(grey->width(), labels->width());
@@ -830,8 +832,8 @@ TEST_F(PhSegmentationFixture, ARecordedWalkIsLookedAt) {
                         o.position.y(), o.position.z(), o.height);
       std::printf("%3d s:%s\n", now, said.c_str());
       if (!out.empty() && picture->latest() && picture->latest()->image) {
-        picture->latest()->image->save(
-            (out / std::format("{:03}.png", now)).string().c_str());
+        PhWriteImage((out / std::format("{:03}.png", now)).string(),
+                     *picture->latest()->image);
         // The things' points over the depth, as the asset coloured them.
         const auto depthFrame = camera->depth->latest();
         const auto cloud = segmentation->find<PhPointCloudSensor>("Points");
@@ -865,8 +867,8 @@ TEST_F(PhSegmentationFixture, ARecordedWalkIsLookedAt) {
                 }
           }
         }
-        shown.save(
-            (out / std::format("{:03}_things.png", now)).string().c_str());
+        PhWriteImage((out / std::format("{:03}_things.png", now)).string(),
+                     shown);
       }
     }
     return true;

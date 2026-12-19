@@ -1,5 +1,6 @@
 #include "resource/texture/PhPaintMaskResource.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
@@ -26,7 +27,7 @@ std::shared_ptr<PhImage> blank(int width, int height, uint8_t value) {
 
 std::string encoded(const PhImage &image) {
   PhByteArray png;
-  if (!image.encode("png", png) || png.empty())
+  if (!PhEncodeImage(image, "png", png) || png.empty())
     return {};
   return phBase64Encode(png.data(), png.size());
 }
@@ -39,8 +40,8 @@ std::shared_ptr<PhImage> decoded(const std::string &text) {
   if (!bytes)
     return nullptr;
   PhImage image;
-  if (!image.load(reinterpret_cast<const uint8_t *>(bytes->data()),
-                  bytes->size()))
+  if (!PhDecodeImage(reinterpret_cast<const uint8_t *>(bytes->data()),
+                     bytes->size(), image))
     return nullptr;
   return PhImageOps::convert(image, PhPixelFormat::RGBA8);
 }

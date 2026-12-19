@@ -1,7 +1,7 @@
 #include "PhDeckLinkCapture.hpp"
 
 #include <core/PhArrivalClock.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhYuvConversion.hpp>
@@ -492,7 +492,7 @@ struct PhDeckLinkCapture::Impl {
     }
     std::lock_guard lock(frameMutex);
     published.sequence = frameCount + 1;
-    published.captureTimeNs = arrivals.note(PhFrameStamp::now());
+    published.captureTimeNs = arrivals.note(PhHostClock::now());
     latest = std::move(published);
     ++frameCount;
     if (firstFrame)

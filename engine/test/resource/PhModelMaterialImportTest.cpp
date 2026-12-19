@@ -60,7 +60,7 @@ public:
   std::string writePng(const std::string &name) {
     auto image = PhImage::createSolid(2, 2, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
     const fs::path path = _dir / name;
-    if (!image || !image->save(path.string().c_str()))
+    if (!image || !PhWriteImage(path.string(), *image))
       return {};
     return path.string();
   }

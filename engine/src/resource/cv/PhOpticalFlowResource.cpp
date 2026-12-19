@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "cv/PhOpticalFlow.hpp"
@@ -82,7 +82,7 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
   int lastResolution = -1;
   const PhResource *lastSource = nullptr;
   uint64_t seen = 0;
-  int64_t windowStart = PhFrameStamp::now();
+  int64_t windowStart = PhHostClock::now();
   int found = 0;
   bool streaming = false;
 
@@ -153,7 +153,7 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
     }
     seen = count;
 
-    const int64_t start = PhFrameStamp::now();
+    const int64_t start = PhHostClock::now();
     std::shared_ptr<PhImage> result;
     std::string error;
     if (!sequence->push(frame.image, frameResolution, result, error)) {
@@ -172,7 +172,7 @@ void PhOpticalFlowResource::Impl::run(std::stop_token stop) {
     flow->publish(std::move(flowFrame));
     picture->publish(std::move(shown));
 
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     ++found;
     if (now - windowStart >= 1'000'000'000) {
       rate = static_cast<float>(found) * 1e9f /

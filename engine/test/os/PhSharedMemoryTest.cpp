@@ -1,6 +1,6 @@
 #include "os/PhSharedMemory.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/nodes/os/PhSharedMemoryNodes.hpp"
 
@@ -20,7 +20,7 @@ namespace {
 // A name no other run uses at the same time.
 std::string uniqueName(const char *what) {
   return std::string("phtest-") + what + "-" +
-         std::to_string(PhFrameStamp::now() % 1'000'000'007);
+         std::to_string(PhHostClock::now() % 1'000'000'007);
 }
 
 } // namespace
@@ -106,8 +106,8 @@ TEST(PhSharedMemory, AReaderNeverGetsHalfAMessage) {
   constexpr int kEnough = 20;
   int read = 0, torn = 0;
   uint64_t last = 0;
-  const int64_t until = PhFrameStamp::now() + 10'000'000'000;
-  while (read < kEnough && PhFrameStamp::now() < until) {
+  const int64_t until = PhHostClock::now() + 10'000'000'000;
+  while (read < kEnough && PhHostClock::now() < until) {
     if (const auto message = reader->readMessage(last)) {
       last = message->sequence;
       ++read;
@@ -140,9 +140,9 @@ TEST(PhSharedMemoryNodes, WhatOneWritesTheOtherReads) {
       << writer.findOutput("error")->value().toString();
 
   // The reader looks again a second later.
-  const int64_t until = PhFrameStamp::now() + 2'000'000'000;
+  const int64_t until = PhHostClock::now() + 2'000'000'000;
   while (!reader.findOutput("open")->value().toBool() &&
-         PhFrameStamp::now() < until) {
+         PhHostClock::now() < until) {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     reader.process();
   }

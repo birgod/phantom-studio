@@ -7,7 +7,7 @@
 #include <audio/device/PhAudioMixSettings.hpp>
 #include <audio/device/PhAudioOutputLink.hpp>
 #include <audio/device/PhAudioServer.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhLease.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <graph/PhGraphPort.hpp>
@@ -105,7 +105,7 @@ protected:
   }
   static void waitUntil(int64_t timeNs) {
     std::this_thread::sleep_for(
-        std::chrono::nanoseconds(timeNs - PhFrameStamp::now()));
+        std::chrono::nanoseconds(timeNs - PhHostClock::now()));
   }
 
   // The newest sample, once the reader has published one past `count`.
@@ -197,7 +197,7 @@ TEST_F(PhLtcDeviceTest, AFramesTimeIsWhenItWasHeard) {
   encoder.setRate(PhFrameRate::Fps_25, false);
   const double step = 1.0 / encoder.samplesPerFrame();
   constexpr int kBlocks = 100;
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   for (int i = 0; i < kBlocks; ++i) {
     waitUntil(blockTimeNs(start, i) + (i % 4 == 0 ? 9'000'000 : 0));
     playBlock(encoder, from, step);
@@ -290,7 +290,7 @@ TEST_F(PhLtcDeviceTest, AGeneratorFollowsATimecodeDevice) {
   scene.start();
 
   // In real time, so the two clocks agree.
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   Listener ear(rate);
   const double from =
       PhTimecode(2, 0, 0, 0, PhFrameRate::Fps_25).toFrameNumber();

@@ -1,7 +1,7 @@
 #include "cv/PhObjectTracking.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/nodes/cv/PhObjectsFilterNode.hpp"
@@ -861,7 +861,7 @@ protected:
   // A frame as the sensor has it.
   void publish(std::vector<int> ids) {
     PhObjectFrame frame;
-    frame.stamp.hostTimeNs = PhFrameStamp::now();
+    frame.stamp.hostTimeNs = PhHostClock::now();
     for (const int id : ids) {
       PhTrackedObject object;
       object.id = id;
@@ -1237,7 +1237,7 @@ TEST_F(PhObjectNodes, AnObjectSensorSaysWhoBeganToDwell) {
   node.setDevice(PhRef<PhSensorSourceResource>(tracker));
   const auto send = [&](bool dwelling) {
     PhObjectFrame frame;
-    frame.stamp.hostTimeNs = PhFrameStamp::now();
+    frame.stamp.hostTimeNs = PhHostClock::now();
     PhTrackedObject object;
     object.id = 5;
     object.zone = 2;

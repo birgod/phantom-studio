@@ -1,6 +1,6 @@
 #include "PhRosTopicNodes.hpp"
 
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhRosLink.hpp"
@@ -149,7 +149,7 @@ struct PhRosSubscribeNode::Impl {
           std::lock_guard<std::mutex> lock(inbox->mutex);
           inbox->latest = std::move(value);
           ++inbox->count;
-          inbox->hostTimeNs = PhFrameStamp::now();
+          inbox->hostTimeNs = PhHostClock::now();
         },
         error);
     if (!handle) {

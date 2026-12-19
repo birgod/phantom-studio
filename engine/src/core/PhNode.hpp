@@ -1,7 +1,6 @@
 #pragma once
 
 #include "core/PhObject.hpp"
-#include "event/PhEvent.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -77,8 +76,6 @@ public:
   // Whether anything updateNodeContent() reaches has live content: the
   // same walk, so what says it is live is what gets updated.
   bool nodeHasLiveContent() const;
-
-  virtual bool onEvent(const PhEvent &event);
 
   // --- Extension points -----------------------------------------------------
   //

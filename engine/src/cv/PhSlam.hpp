@@ -32,7 +32,7 @@
 // What a camera saw at one instant, as a SLAM step takes it.
 struct PhSlamFrame {
   // When it was seen: on the device's clock when it has one, else
-  // PhFrameStamp::now()'s. The IMU's samples are on the same.
+  // PhHostClock::now()'s. The IMU's samples are on the same.
   int64_t timeNs = 0;
   // R32F, metres along the optical axis; 0 = no reading.
   std::shared_ptr<const PhImage> depth;

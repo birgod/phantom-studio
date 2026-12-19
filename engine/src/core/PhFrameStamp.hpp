@@ -1,6 +1,7 @@
 #pragma once
 
-#include <chrono>
+#include "core/PhHostClock.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -17,8 +18,7 @@ struct PhVideoFrame;
 // statistics are made of: the delay from origin to screen, and an origin frame
 // shown twice or never.
 struct PhFrameStamp {
-  // The scene that drew this, the step it drew it in, and when (steady clock,
-  // nanoseconds).
+  // The scene that drew this, the step it drew it in, and when (PhHostClock).
   std::string sceneId;
   uint64_t step = 0;
   int64_t timeNs = 0;
@@ -37,18 +37,12 @@ struct PhFrameStamp {
 
   bool isValid() const { return timeNs != 0; }
 
-  static int64_t now() {
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(
-               std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-  }
-
   // A picture drawn now in `sceneId`'s `step` from nothing older.
   static PhFrameStamp drawn(const std::string &sceneId, uint64_t step) {
     PhFrameStamp stamp;
     stamp.sceneId = sceneId;
     stamp.step = step;
-    stamp.timeNs = now();
+    stamp.timeNs = PhHostClock::now();
     stamp.originSceneId = sceneId;
     stamp.originStep = step;
     stamp.originTimeNs = stamp.timeNs;

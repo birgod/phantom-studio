@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -82,7 +83,7 @@ void expectSceneIsVisibleWithoutWashout(const std::filesystem::path &path,
   EXPECT_LT(luminance / visible, 0.85);
 
   if (const char *output = std::getenv(outputVariable))
-    EXPECT_TRUE(image->save(output));
+    EXPECT_TRUE(PhWriteImage(output, *image));
 }
 
 } // namespace
@@ -136,5 +137,5 @@ TEST_F(PhantomMujocoRenderTest, ThePreviewBuildsAnMjcfThroughItsImporter) {
   EXPECT_GT(visible, 0u);
 
   if (const char *output = std::getenv("PHANTOM_TEST_PREVIEW_RENDER_OUTPUT"))
-    EXPECT_TRUE(image->save(output));
+    EXPECT_TRUE(PhWriteImage(output, *image));
 }

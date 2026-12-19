@@ -1,6 +1,6 @@
 #include "cv/PhBoxTracking.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 
@@ -85,10 +85,10 @@ bool PhBoxFollower::start(const std::shared_ptr<const PhImage> &picture,
     error = "The box is not in the picture.";
     return false;
   }
-  const int64_t begin = PhFrameStamp::now();
+  const int64_t begin = PhHostClock::now();
   if (!_impl->step->start(*rgb, within, error))
     return false;
-  _impl->milliseconds = static_cast<float>(PhFrameStamp::now() - begin) * 1e-6f;
+  _impl->milliseconds = static_cast<float>(PhHostClock::now() - begin) * 1e-6f;
   _impl->started = _impl->found = true;
   _impl->box = within;
   _impl->score = -1.0f;
@@ -107,10 +107,10 @@ bool PhBoxFollower::follow(const std::shared_ptr<const PhImage> &picture,
   PhRectf box = _impl->box;
   float score = -1.0f;
   bool found = false;
-  const int64_t begin = PhFrameStamp::now();
+  const int64_t begin = PhHostClock::now();
   if (!_impl->step->follow(*rgb, box, score, found, error))
     return false;
-  _impl->milliseconds = static_cast<float>(PhFrameStamp::now() - begin) * 1e-6f;
+  _impl->milliseconds = static_cast<float>(PhHostClock::now() - begin) * 1e-6f;
   _impl->score = score;
   // A way that scores is lost when it is not sure; and a box gone out of
   // the picture is nothing to follow.

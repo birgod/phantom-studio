@@ -14,6 +14,8 @@
 #include <string_view>
 #include <vector>
 
+class PhImage;
+
 // Process-wide codec registries, one per domain. Codecs are discovered through
 // reflection (see PhCodecRegistry), so these have no registration list to
 // maintain: writing a reflected codec class is the whole job.
@@ -46,6 +48,23 @@ PH_API bool PhDecodeAudio(const uint8_t *data, size_t size,
 // writes it.
 PH_API bool PhEncodeAudio(const PhAudioEncodeInput &in,
                           std::string_view extension, PhByteArray &out);
+
+// Decodes an image with the codec its first bytes or the extension (with or
+// without the dot, any case) pick. False, `out` as it was, when none reads it.
+PH_API bool PhDecodeImage(const uint8_t *data, size_t size, PhImage &out,
+                          std::string_view extension = {},
+                          const PhImageDecodeParams &params = {});
+// Encodes into the format the extension names ("png", "jpg"). False when no
+// codec writes it, or not from pixels like these (other than 8 bits a channel;
+// alpha, for a JPEG).
+PH_API bool PhEncodeImage(const PhImage &image, std::string_view extension,
+                          PhByteArray &out,
+                          const PhImageEncodeParams &params = {});
+// The same from and to a file; project:// paths work.
+PH_API bool PhReadImage(const std::string &path, PhImage &out,
+                        const PhImageDecodeParams &params = {});
+PH_API bool PhWriteImage(const std::string &path, const PhImage &image,
+                         const PhImageEncodeParams &params = {});
 
 // Reads or writes a point cloud with the codec its extension names (.ply,
 // .pcd); project:// paths work. False with the reason in `error`.

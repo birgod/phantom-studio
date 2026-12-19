@@ -1,3 +1,4 @@
+#include <codec/PhCodecs.hpp>
 #include <core/PhByteArray.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
@@ -42,7 +43,7 @@ std::vector<uint8_t> makeJpeg(int width, int height) {
       PhImage::createSolid(width, height, PhColor(0.8f, 0.4f, 0.2f, 1.f));
   auto rgb = PhImageOps::convert(*image, PhPixelFormat::RGB8);
   PhByteArray bytes;
-  EXPECT_TRUE(rgb->encode("jpg", bytes));
+  EXPECT_TRUE(PhEncodeImage(*rgb, "jpg", bytes));
   return {bytes.data(), bytes.data() + bytes.size()};
 }
 

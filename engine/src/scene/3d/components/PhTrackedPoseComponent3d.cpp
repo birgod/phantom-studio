@@ -1,6 +1,6 @@
 #include "scene/3d/components/PhTrackedPoseComponent3d.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
@@ -94,7 +94,7 @@ void PhTrackedPoseComponent3d::onUpdateContent() {
     impl.pose.release();
     return impl.report(PhDiagnostic::error("The device has no Pose sensor."));
   }
-  const int64_t now = PhFrameStamp::now();
+  const int64_t now = PhHostClock::now();
   const auto newest = sensor->latest();
   if (!newest)
     return impl.report(PhDiagnostic::info("Waiting for the device's pose."));

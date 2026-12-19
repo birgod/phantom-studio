@@ -1,6 +1,5 @@
 #include "device/sensor/PhSensorRecording.hpp"
 
-#include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
 #include "device/actuator/PhJointStates.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"

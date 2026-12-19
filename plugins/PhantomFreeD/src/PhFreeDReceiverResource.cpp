@@ -2,7 +2,7 @@
 
 #include <PhEngine.hpp>
 #include <core/PhArrivalClock.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhLog.hpp>
 #include <network/PhNetworkServer.hpp>
 #include <reflection/PhReflection.hpp>
@@ -105,7 +105,7 @@ struct PhFreeDReceiverResource::Impl {
   }
 
   void receive(const std::string &data) {
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     std::lock_guard lock(mutex);
     int bad = 0;
     std::vector<PhFreeDPacket> packets;
@@ -169,7 +169,7 @@ struct PhFreeDReceiverResource::Impl {
     std::string text;
     if (last == 0)
       text = std::format("Listening on {}; nothing heard yet.", where());
-    else if (PhFrameStamp::now() - last >= kQuietNs)
+    else if (PhHostClock::now() - last >= kQuietNs)
       text =
           std::format("Listening on {}; the camera has gone quiet.", where());
     else if (following < 0)
@@ -277,7 +277,7 @@ public:
   bool pump(std::chrono::milliseconds) override {
     std::this_thread::sleep_for(std::chrono::milliseconds(250));
     const int64_t last = _impl.lastPacketNs;
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     const bool heard = last != 0 && now - last < kQuietNs;
     if (heard)
       _status.ok(_impl.describe());
@@ -304,7 +304,7 @@ private:
   PhFreeDReceiverResource::Impl &_impl;
   PhStatus &_status;
   bool _wasHeard = false;
-  int64_t _lastCleared = PhFrameStamp::now();
+  int64_t _lastCleared = PhHostClock::now();
 };
 
 } // namespace

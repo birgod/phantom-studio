@@ -4,6 +4,7 @@
 #include <asset/PhAssetServer.hpp>
 #include <asset/preview/PhPreviewProvider.hpp>
 #include <asset/preview/PhPreviewServer.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
@@ -69,7 +70,7 @@ protected:
   PhAsset makeImageAsset(int width, int height) {
     const fs::path source = _dir / "source.png";
     auto image = PhImage::createSolid(width, height, PhColor(1.0f, 0.0f, 0.0f));
-    EXPECT_TRUE(image->save(PhFilePath::toUtf8(source).c_str()));
+    EXPECT_TRUE(PhWriteImage(PhFilePath::toUtf8(source), *image));
     PhAsset asset;
     asset.id = "thumbnail-test-asset";
     asset.typeName = "ImageTextureResource";
@@ -101,7 +102,8 @@ TEST_F(PhPreviewTest, GeneratesAspectFitImageThumbnail) {
   const std::string written = generate(asset, 128);
   ASSERT_FALSE(written.empty());
 
-  PhImage thumbnail(written.c_str());
+  PhImage thumbnail;
+  PhReadImage(written, thumbnail);
   ASSERT_TRUE(thumbnail.isValid());
   EXPECT_EQ(thumbnail.width(), 128);
   EXPECT_EQ(thumbnail.height(), 200 * 128 / 300);
@@ -196,7 +198,8 @@ TEST_F(PhPreviewTest, MainThreadJobsDrainInUpdate) {
   EXPECT_TRUE(written.empty());
   _server.update();
   ASSERT_FALSE(written.empty());
-  PhImage thumbnail(written.c_str());
+  PhImage thumbnail;
+  PhReadImage(written, thumbnail);
   EXPECT_TRUE(thumbnail.isValid());
   EXPECT_EQ(_server.cachedPath(asset, 64), written);
 }
@@ -243,7 +246,8 @@ TEST(PhPreviewScene3d, RendersObjCube) {
     GTEST_SKIP() << "offscreen render unavailable";
   }
 
-  PhImage thumbnail(written.c_str());
+  PhImage thumbnail;
+  PhReadImage(written, thumbnail);
   EXPECT_TRUE(thumbnail.isValid());
   EXPECT_EQ(thumbnail.width(), 128);
   // The cube must cover the image center with opaque pixels.
@@ -328,7 +332,8 @@ TEST(PhPreviewSubResource, RendersContainerMesh) {
     GTEST_SKIP() << "offscreen render unavailable";
   }
 
-  PhImage thumbnail(written.c_str());
+  PhImage thumbnail;
+  PhReadImage(written, thumbnail);
   EXPECT_TRUE(thumbnail.isValid());
   EXPECT_GT(thumbnail.getPixel(64, 64).a, 0.5f);
 
@@ -475,7 +480,8 @@ TEST(PhPreviewScene, RendersSavedScene) {
     GTEST_SKIP() << "offscreen render unavailable";
   }
 
-  PhImage thumbnail(written.c_str());
+  PhImage thumbnail;
+  PhReadImage(written, thumbnail);
   EXPECT_TRUE(thumbnail.isValid());
   EXPECT_EQ(thumbnail.width(), 128);
 
@@ -526,7 +532,8 @@ TEST(PhPreviewSceneComposite, RendersSavedScene) {
     GTEST_SKIP() << "offscreen render unavailable";
   }
 
-  PhImage thumbnail(written.c_str());
+  PhImage thumbnail;
+  PhReadImage(written, thumbnail);
   EXPECT_TRUE(thumbnail.isValid());
   EXPECT_EQ(thumbnail.width(), 128);
 
@@ -592,8 +599,8 @@ TEST(PhAssetThumbnailTool, ReturnsImageContent) {
   PhFilePath::setCacheRoot(dir / "cache");
 
   const fs::path pngPath = dir / "tex.png";
-  PhImage::createSolid(48, 48, PhColor(1.0f, 0.0f, 0.0f))
-      ->save(PhFilePath::toUtf8(pngPath).c_str());
+  PhWriteImage(PhFilePath::toUtf8(pngPath),
+               *PhImage::createSolid(48, 48, PhColor(1.0f, 0.0f, 0.0f)));
 
   PhAsset asset;
   asset.id = "asset-tool-test";
@@ -716,7 +723,8 @@ TEST_F(PhPreviewTest, ProviderAnswersSurfaceAndStaticRender) {
 
   const std::string written = generate(asset, 64);
   ASSERT_FALSE(written.empty());
-  PhImage thumbnail(written.c_str());
+  PhImage thumbnail;
+  PhReadImage(written, thumbnail);
   EXPECT_TRUE(thumbnail.isValid());
 }
 

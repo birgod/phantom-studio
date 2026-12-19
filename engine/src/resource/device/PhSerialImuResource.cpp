@@ -1,6 +1,6 @@
 #include "resource/device/PhSerialImuResource.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "reflection/PhReflection.hpp"
 #include "serial/PhSerialPort.hpp"
@@ -180,7 +180,7 @@ struct PhSerialImuResource::Impl {
     const PhVector3f accel(static_cast<float>(numbers[first + 3]),
                            static_cast<float>(numbers[first + 4]),
                            static_cast<float>(numbers[first + 5]));
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     PhImuFrame frame;
     {
       std::lock_guard<std::mutex> lock(mutex);

@@ -1,7 +1,7 @@
 #include "resource/calibration/PhTrackingDelayResource.hpp"
 
 #include "calibration/PhDelayMeasure.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLease.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "media/PhMediaPlayback.hpp"
@@ -80,16 +80,16 @@ struct PhTrackingDelayResource::Impl {
     uint64_t posesSeen = 0;
     uint64_t ringsSeen = 0;
     uint64_t framesSeen = 0;
-    const int64_t startNs = PhFrameStamp::now();
+    const int64_t startNs = PhHostClock::now();
     const int64_t untilNs = startNs + static_cast<int64_t>(listenFor * 1e9);
     int64_t saidNs = 0;
-    while (!stop.stop_requested() && PhFrameStamp::now() < untilNs) {
+    while (!stop.stop_requested() && PhHostClock::now() < untilNs) {
       const PhVideoFrame frame = playback.acquire();
       const uint64_t count = playback.frameCount();
       if (count != framesSeen && frame.isValid() && frame.image) {
         framesSeen = count;
         const int64_t timeNs =
-            frame.captureTimeNs ? frame.captureTimeNs : PhFrameStamp::now();
+            frame.captureTimeNs ? frame.captureTimeNs : PhHostClock::now();
         PhPictureStep step;
         if (meter.add(*frame.image, timeNs, step))
           steps.push_back(step);
@@ -104,7 +104,7 @@ struct PhTrackingDelayResource::Impl {
           rings.push_back({sample->stamp.hostTimeNs, sample->zoom});
         ringsSeen = lens->frameCount();
       }
-      const int64_t nowNs = PhFrameStamp::now();
+      const int64_t nowNs = PhHostClock::now();
       if (nowNs - saidNs > 500'000'000) {
         saidNs = nowNs;
         say(PhDiagnostic::info(

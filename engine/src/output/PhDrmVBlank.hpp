@@ -50,7 +50,7 @@ struct PhDrmDisplayHint {
  * the display need not know. So it is the same under Wayland, under X11, and
  * with no window system at all (SDL's KMSDRM).
  *
- * The kernel also says when each blank was, in the time PhFrameStamp::now()
+ * The kernel also says when each blank was, in the time PhHostClock::now()
  * counts: how late this thread woke up for it does not enter into it.
  *
  * ⚠️ Which output a display is has to be known, not guessed. Two projectors
@@ -83,7 +83,7 @@ public:
   PhDrmVBlank &operator=(const PhDrmVBlank &) = delete;
 
   // Waits for the next blank, `timeoutMs` at the longest, and returns when it
-  // was in PhFrameStamp::now() nanoseconds. Zero when none came: the display
+  // was in PhHostClock::now() nanoseconds. Zero when none came: the display
   // is off or gone. One thread's.
   int64_t wait(int timeoutMs);
 

@@ -3,7 +3,7 @@
 #include "PhEngine.hpp"
 #include "audio/PhLtc.hpp"
 #include "audio/device/PhAudioServer.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "core/PhTransport.hpp"
@@ -465,7 +465,7 @@ void PhTimecodeGeneratorNode::process() {
     auto *device = impl.device.get();
     auto sensor = device ? device->find<PhTimecodeSensor>() : nullptr;
     const auto at =
-        sensor ? phTimecodeAt(*sensor, PhFrameStamp::now()) : std::nullopt;
+        sensor ? phTimecodeAt(*sensor, PhHostClock::now()) : std::nullopt;
     if (at) {
       const double seconds =
           at->frames / std::max(at->frame.timecode.ratio().toFps(), 1.0);

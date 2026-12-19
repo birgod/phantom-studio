@@ -1,4 +1,4 @@
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhLease.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <graph/PhGraphPort.hpp>
@@ -41,7 +41,7 @@ public:
     sensor->publish(frame);
   }
   // On `label` now.
-  void now(int64_t label) { at(label, PhFrameStamp::now()); }
+  void now(int64_t label) { at(label, PhHostClock::now()); }
 };
 
 int64_t hour() {
@@ -97,7 +97,7 @@ TEST(PhTimecodeNodes, ASensorNodeShowsTheClock) {
   EXPECT_GT(pulses(node, "frame"), frames);
 
   const uint64_t stops = pulses(node, "stopped");
-  clock->at(hour() + 31, PhFrameStamp::now(), 0.0, false);
+  clock->at(hour() + 31, PhHostClock::now(), 0.0, false);
   node.process();
   EXPECT_GT(pulses(node, "stopped"), stops);
   EXPECT_FALSE(node.findOutput("running")->value().toBool());

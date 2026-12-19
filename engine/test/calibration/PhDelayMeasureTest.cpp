@@ -1,7 +1,7 @@
 #include <PhEngine.hpp>
 #include <calibration/PhDelayMeasure.hpp>
 #include <command/calibration/PhApplyTrackingDelayCommand.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhImage.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <resource/calibration/PhTrackingDelayResource.hpp>
@@ -328,11 +328,11 @@ TEST(PhTrackingDelayResource, MeasuresARigAndGivesTheAnswersToWhatFollowsIt) {
   const double poseTruth = 0.066;
   const double lensTruth = 0.116;
   std::jthread sender([&](std::stop_token stop) {
-    const int64_t startNs = PhFrameStamp::now();
+    const int64_t startNs = PhHostClock::now();
     int64_t nextPicture = startNs;
     int64_t nextReading = startNs;
     while (!stop.stop_requested()) {
-      const int64_t nowNs = PhFrameStamp::now();
+      const int64_t nowNs = PhHostClock::now();
       const double now = static_cast<double>(nowNs - startNs) * 1e-9;
       if (nowNs >= nextPicture) {
         nextPicture += 25'000'000; // 40 fps

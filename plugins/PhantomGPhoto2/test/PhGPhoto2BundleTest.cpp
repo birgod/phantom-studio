@@ -1,3 +1,4 @@
+#include <codec/PhCodecs.hpp>
 #include <core/PhByteArray.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
@@ -78,8 +79,8 @@ TEST(PhGPhoto2Bundle, FindsItsDriversAndTakesAPicture) {
     fs::create_directories(shots);
     auto image = PhImage::createSolid(40, 30, PhColor(0.5f, 0.5f, 0.5f, 1.f));
     PhByteArray bytes;
-    ASSERT_TRUE(
-        PhImageOps::convert(*image, PhPixelFormat::RGB8)->encode("jpg", bytes));
+    ASSERT_TRUE(PhEncodeImage(*PhImageOps::convert(*image, PhPixelFormat::RGB8),
+                              "jpg", bytes));
     std::ofstream(shots / "DSC_0001.JPG", std::ios::binary)
         .write(reinterpret_cast<const char *>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));

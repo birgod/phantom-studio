@@ -1,5 +1,6 @@
 #include "cv/PhColmapModel.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "cv/PhUndistort.hpp"
 
 #include <algorithm>
@@ -428,7 +429,7 @@ bool phWriteColmapForSplats(
     }
     written[view.photo] =
         fs::path(names[view.photo]).replace_extension(".png").string();
-    if (!out->save((root / "images" / written[view.photo]).string().c_str())) {
+    if (!PhWriteImage((root / "images" / written[view.photo]).string(), *out)) {
       error = "Could not write " + written[view.photo] + ".";
       return false;
     }

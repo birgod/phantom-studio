@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <cv/PhObjectDetection.hpp>
 #include <ml/PhMlBackend.hpp>
@@ -181,7 +182,8 @@ TEST(PhObjectDetection, TheModelFindsWhatTheDemoFound) {
   PhObjectDetector detector(phCreateMlSession(desc));
   ASSERT_TRUE(detector.isValid()) << detector.problem();
 
-  PhImage picture(imagePath.string().c_str());
+  PhImage picture;
+  PhReadImage(imagePath.string(), picture);
   ASSERT_TRUE(picture.isValid());
   const auto found = detector.detect(picture, 0.3f, 0.45f);
   const auto reference = PhArchive::fromJson(std::string(
@@ -595,7 +597,8 @@ TEST(PhObjectDetection, ADetrFindsWhatPythonFound) {
   ASSERT_TRUE(detector.isValid()) << detector.problem();
   EXPECT_EQ(detector.kind(), PhDetectorKind::Detr);
 
-  PhImage picture(imagePath.string().c_str());
+  PhImage picture;
+  PhReadImage(imagePath.string(), picture);
   ASSERT_TRUE(picture.isValid());
   const auto found = detector.detect(picture, 0.3f);
   const auto reference = PhArchive::fromJson(std::string(

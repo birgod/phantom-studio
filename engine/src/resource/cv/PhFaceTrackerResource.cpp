@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "cv/PhFaceProvider.hpp"
 #include "os/PhThread.hpp"
@@ -86,7 +86,7 @@ void PhFaceTrackerResource::Impl::run(std::stop_token stop) {
   PhFacePipeline pipeline;
   PhFaceTracker tracker;
   uint64_t looked = 0;
-  int64_t windowStart = PhFrameStamp::now();
+  int64_t windowStart = PhHostClock::now();
   int inWindow = 0;
   bool streaming = false;
 
@@ -146,7 +146,7 @@ void PhFaceTrackerResource::Impl::run(std::stop_token stop) {
     if (!image)
       continue;
     const int64_t timeNs =
-        frame->stamp.hostTimeNs ? frame->stamp.hostTimeNs : PhFrameStamp::now();
+        frame->stamp.hostTimeNs ? frame->stamp.hostTimeNs : PhHostClock::now();
 
     std::vector<PhFace> found;
     if (!pipeline.detect(*image, found, error)) {
@@ -272,7 +272,7 @@ void PhFaceTrackerResource::Impl::run(std::stop_token stop) {
     }
 
     ++inWindow;
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     if (now - windowStart >= 1'000'000'000) {
       rate = static_cast<float>(inWindow * 1e9 / (now - windowStart));
       windowStart = now;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhNode.hpp"
+#include "event/PhEvent.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/PhComponent.hpp"
@@ -172,7 +173,9 @@ public:
   PhComponent *findNodeComponentInChildren(const std::string &typeName) const;
   PhComponent *findNodeComponentInParent(const std::string &typeName) const;
 
-  bool onEvent(const PhEvent &event) override;
+  // What the view this is shown in hands it, offered to its components and then
+  // its children. True when one of them took it.
+  bool onEvent(const PhEvent &event);
 
   // --- Activity -----------------------------------------------------------
 

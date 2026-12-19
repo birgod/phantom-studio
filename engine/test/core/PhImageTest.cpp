@@ -1,5 +1,8 @@
 #include "core/PhImage.hpp"
 
+#include "codec/PhCodecs.hpp"
+#include "core/PhImageOps.hpp"
+
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -43,10 +46,11 @@ TEST(PhImageTest, PngEncodeDecodeRoundTrip) {
   img.setPixel(3, 2, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
 
   PhByteArray encoded;
-  ASSERT_TRUE(img.encode("png", encoded));
+  ASSERT_TRUE(PhEncodeImage(img, "png", encoded));
   ASSERT_FALSE(encoded.empty());
 
-  PhImage decoded(encoded.data(), encoded.size());
+  PhImage decoded;
+  PhDecodeImage(encoded.data(), encoded.size(), decoded);
   ASSERT_TRUE(decoded.isValid());
   EXPECT_EQ(decoded.width(), 8);
   EXPECT_EQ(decoded.height(), 6);
@@ -62,7 +66,7 @@ TEST(PhImageTest, JpegEncodeProducesData) {
   img.fill(120, 60, 200);
 
   PhByteArray encoded;
-  ASSERT_TRUE(img.encode("jpg", encoded));
+  ASSERT_TRUE(PhEncodeImage(img, "jpg", encoded));
   ASSERT_GE(encoded.size(), 2u);
   // JPEG SOI marker.
   EXPECT_EQ(encoded[0], 0xFF);
@@ -73,24 +77,45 @@ TEST(PhImageTest, JpegEncodeProducesData) {
 TEST(PhImageTest, ACorruptJpegFailsRatherThanEndingTheProcess) {
   const uint8_t noImage[] = {0xff, 0xd8, 0x01, 0xff, 0xd9};
   PhImage image;
-  EXPECT_FALSE(image.load(noImage, sizeof noImage));
+  EXPECT_FALSE(PhDecodeImage(noImage, sizeof noImage, image));
 
   PhImage source(32, 32, PhPixelFormat::RGB8);
   source.fill(10, 20, 30, 255);
   PhByteArray encoded;
-  ASSERT_TRUE(source.encode("jpg", encoded));
+  ASSERT_TRUE(PhEncodeImage(source, "jpg", encoded));
   // Only the start of the header, as a cut-off transfer leaves it.
-  EXPECT_FALSE(image.load(encoded.data(), 8));
+  EXPECT_FALSE(PhDecodeImage(encoded.data(), 8, image));
   // And it still reads what is whole, after those.
-  EXPECT_TRUE(image.load(encoded.data(), encoded.size()));
+  EXPECT_TRUE(PhDecodeImage(encoded.data(), encoded.size(), image));
   EXPECT_EQ(image.width(), 32);
+}
+
+// A camera's or a screen's pixels, blue first, come back the colours they were.
+TEST(PhImageTest, BlueFirstPixelsAreWrittenInOrder) {
+  const auto red = PhImage::createSolid(4, 4, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  const auto bgra = PhImageOps::convert(*red, PhPixelFormat::BGRA8);
+  ASSERT_TRUE(bgra);
+  ASSERT_EQ(bgra->data()[0], 0); // blue
+  PhByteArray encoded;
+  ASSERT_TRUE(PhEncodeImage(*bgra, "png", encoded));
+  PhImage decoded;
+  ASSERT_TRUE(PhDecodeImage(encoded.data(), encoded.size(), decoded));
+  EXPECT_NEAR(decoded.getPixel(1, 1).r, 1.0f, 0.01f);
+  EXPECT_NEAR(decoded.getPixel(1, 1).b, 0.0f, 0.01f);
+}
+
+TEST(PhImageTest, TakesPixelsThatFillIt) {
+  EXPECT_TRUE(
+      PhImage(PhByteArray(2 * 3 * 3), 2, 3, PhPixelFormat::RGB8).isValid());
+  EXPECT_FALSE(
+      PhImage(PhByteArray(2 * 3 * 3 - 1), 2, 3, PhPixelFormat::RGB8).isValid());
 }
 
 TEST(PhImageTest, JpegRejectsAlpha) {
   PhImage img(4, 4, PhPixelFormat::RGBA8);
   img.fill(1, 2, 3, 4);
   PhByteArray encoded;
-  EXPECT_FALSE(img.encode("jpg", encoded));
+  EXPECT_FALSE(PhEncodeImage(img, "jpg", encoded));
 }
 
 namespace {
@@ -106,7 +131,7 @@ PhByteArray quadrantsJpeg(int orientation, bool littleEndian) {
                              : (x < 16 ? PhColor(0.0f, 0.0f, 1.0f)
                                        : PhColor(1.0f, 1.0f, 1.0f)));
   PhByteArray jpeg;
-  EXPECT_TRUE(picture.encode("jpg", jpeg));
+  EXPECT_TRUE(PhEncodeImage(picture, "jpg", jpeg));
   if (orientation == 0)
     return jpeg;
   // An APP1 with one IFD0 entry, Orientation, right after the SOI.
@@ -155,8 +180,8 @@ std::string quadrantsOf(const PhImage &image) {
 // turn it; it is read turned, as a photo viewer shows it.
 TEST(PhImageTest, AJpegIsTurnedAsItsExifSays) {
   PhImage image;
-  ASSERT_TRUE(image.load(quadrantsJpeg(0, false).data(),
-                         quadrantsJpeg(0, false).size()));
+  ASSERT_TRUE(PhDecodeImage(quadrantsJpeg(0, false).data(),
+                            quadrantsJpeg(0, false).size(), image));
   EXPECT_EQ(quadrantsOf(image), "RGBW");
   struct Case {
     int orientation;
@@ -170,15 +195,16 @@ TEST(PhImageTest, AJpegIsTurnedAsItsExifSays) {
         Case{5, false, 16, "RBGW"}, Case{6, true, 16, "BRWG"},
         Case{7, false, 16, "WGBR"}, Case{8, true, 16, "GWRB"}}) {
     const PhByteArray jpeg = quadrantsJpeg(c.orientation, c.little);
-    ASSERT_TRUE(image.load(jpeg.data(), jpeg.size())) << c.orientation;
+    ASSERT_TRUE(PhDecodeImage(jpeg.data(), jpeg.size(), image))
+        << c.orientation;
     EXPECT_EQ(image.width(), c.width) << c.orientation;
     EXPECT_EQ(image.height(), c.width == 32 ? 16 : 32) << c.orientation;
     EXPECT_EQ(quadrantsOf(image), c.seen) << c.orientation;
   }
   // Asked not to: as stored.
   const PhByteArray jpeg = quadrantsJpeg(6, false);
-  ASSERT_TRUE(image.load(jpeg.data(), jpeg.size(),
-                         {{"exifOrientation", PhVariant(false)}}));
+  ASSERT_TRUE(PhDecodeImage(jpeg.data(), jpeg.size(), image, {},
+                            {{"exifOrientation", PhVariant(false)}}));
   EXPECT_EQ(image.width(), 32);
   EXPECT_EQ(quadrantsOf(image), "RGBW");
 }

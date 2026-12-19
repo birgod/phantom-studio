@@ -1,6 +1,6 @@
 #include "graph/nodes/cv/PhTrackDetectionsNode.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
@@ -163,7 +163,7 @@ void PhTrackDetectionsNode::process() {
 
   float dt = _impl->fixedStep;
   if (dt <= 0.0f) {
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     dt = _impl->lastNs
              ? std::min(static_cast<float>(now - _impl->lastNs) / 1e9f,
                         kLongestStep)

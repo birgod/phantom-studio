@@ -1,6 +1,5 @@
 #include "scene/3d/components/PhFollowTargetComponent3d.hpp"
 
-#include "core/PhFrameStamp.hpp"
 #include "cv/PhLiveDepth.hpp"
 #include "cv/PhObjectTracking.hpp"
 #include "cv/PhOccupancyGrid.hpp"

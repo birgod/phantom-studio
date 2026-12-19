@@ -2,6 +2,7 @@
 
 #include "calibration/PhCalibrationProvider.hpp"
 #include "codec/3d/PhGltfWriter.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhPointCloud.hpp"
@@ -49,7 +50,7 @@ std::vector<std::string> photosIn(const std::string &folder) {
 // A photo, RGB8 or RGBA8, no longer than `maxSize` on its long side.
 std::shared_ptr<const PhImage> readPhoto(const fs::path &file, int maxSize) {
   auto image = std::make_shared<PhImage>();
-  if (!image->load(file.string().c_str()) || image->width() <= 0)
+  if (!PhReadImage(file.string(), *image) || image->width() <= 0)
     return nullptr;
   std::shared_ptr<PhImage> out = image;
   if (out->format() != PhPixelFormat::RGB8 &&

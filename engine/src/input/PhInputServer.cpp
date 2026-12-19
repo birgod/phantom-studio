@@ -1,7 +1,7 @@
 #include "input/PhInputServer.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "input/PhGlobalInput.hpp"
 #include "output/PhOutputServer.hpp"
@@ -181,7 +181,7 @@ struct PhInputServer::Impl {
     record.action = action;
     record.scopes = scopes;
     record.device = device;
-    record.timeNs = PhFrameStamp::now();
+    record.timeNs = PhHostClock::now();
     keyRecords.push_back(record);
     while (keyRecords.size() > kKeyHistory)
       keyRecords.pop_front();
@@ -204,7 +204,7 @@ struct PhInputServer::Impl {
   void recordPointer(PhPointerRecord record) {
     record.sequence = ++pointerSequence;
     if (record.timeNs == 0)
-      record.timeNs = PhFrameStamp::now();
+      record.timeNs = PhHostClock::now();
     pointerRecords.push_back(record);
     while (pointerRecords.size() > kPointerHistory)
       pointerRecords.pop_front();
@@ -249,7 +249,7 @@ struct PhInputServer::Impl {
     PhGamepadEvent event;
     event.kind = kind;
     event.pad = pad.info.id;
-    event.timeNs = PhFrameStamp::now();
+    event.timeNs = PhHostClock::now();
     if (!pad.silent) {
       event.axes = pad.axes;
       event.buttons = pad.buttons;
@@ -261,7 +261,7 @@ struct PhInputServer::Impl {
   // nothing while nothing changes, which is not silence.
   void heard(Pad &pad, bool motion) {
     if (motion || pad.heardNs != 0)
-      pad.heardNs = PhFrameStamp::now();
+      pad.heardNs = PhHostClock::now();
     if (!pad.silent)
       return;
     pad.silent = false;
@@ -339,7 +339,7 @@ struct PhInputServer::Impl {
     PhGamepadEvent event;
     event.kind = PhGamepadEvent::Kind::Disconnected;
     event.pad = id;
-    event.timeNs = PhFrameStamp::now();
+    event.timeNs = PhHostClock::now();
     pads.erase(it);
     outbox.push_back(event);
   }
@@ -388,7 +388,7 @@ struct PhInputServer::Impl {
   // light. SDL pads only -- a virtual pad has none of them.
   void applyOutputs() {
     std::lock_guard lock(mutex);
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     for (auto &pad : pads) {
       if (!pad.handle)
         continue;
@@ -488,7 +488,7 @@ struct PhInputServer::Impl {
         PhGamepadEvent event;
         event.kind = PhGamepadEvent::Kind::Motion;
         event.pad = command.pad;
-        event.timeNs = PhFrameStamp::now();
+        event.timeNs = PhHostClock::now();
         event.accel = command.accel;
         event.gyro = command.gyro;
         event.hasAccel = event.hasGyro = true;
@@ -582,7 +582,7 @@ void PhInputServer::update() {
   _impl->runVirtualCommands();
   {
     std::lock_guard lock(_impl->mutex);
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     for (auto &pad : _impl->pads) {
       _impl->watchForSilence(pad, now);
       _impl->flushState(pad);
@@ -680,7 +680,7 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
     PhGamepadEvent event;
     event.kind = PhGamepadEvent::Kind::Motion;
     event.pad = e.gsensor.which;
-    event.timeNs = PhFrameStamp::now();
+    event.timeNs = PhHostClock::now();
     const PhVector3f v(e.gsensor.data[0], e.gsensor.data[1], e.gsensor.data[2]);
     if (e.gsensor.sensor == SDL_SENSOR_ACCEL) {
       event.accel = v;

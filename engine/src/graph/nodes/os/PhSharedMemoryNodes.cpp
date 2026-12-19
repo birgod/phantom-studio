@@ -1,6 +1,6 @@
 #include "graph/nodes/os/PhSharedMemoryNodes.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "os/PhSharedMemory.hpp"
@@ -85,7 +85,7 @@ void PhSharedMemoryWriteNode::process() {
   };
   if (_impl->stale) {
     // Not again and again within a second, for a name that cannot be made.
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     if (!_impl->memory && _impl->lastTryNs && now - _impl->lastTryNs < kRetryNs)
       return;
     _impl->lastTryNs = now;
@@ -103,7 +103,7 @@ void PhSharedMemoryWriteNode::process() {
   const std::string bytes = findInput("data")->value().toString();
   bool ok;
   if (_impl->header) {
-    ok = _impl->memory->writeMessage(bytes, PhFrameStamp::now());
+    ok = _impl->memory->writeMessage(bytes, PhHostClock::now());
   } else {
     ok = bytes.size() <= _impl->memory->size();
     if (ok)
@@ -161,7 +161,7 @@ void PhSharedMemoryReadNode::onStart() {
 void PhSharedMemoryReadNode::onStop() { _impl->memory.reset(); }
 
 void PhSharedMemoryReadNode::process() {
-  const int64_t now = PhFrameStamp::now();
+  const int64_t now = PhHostClock::now();
   if (_impl->memory && _impl->lastNewNs && now - _impl->lastNewNs > kStaleNs &&
       now - _impl->lastTryNs > kStaleNs) {
     // Quiet for a while: the name may be another block by now.

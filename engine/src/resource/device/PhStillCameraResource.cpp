@@ -1,5 +1,6 @@
 #include "resource/device/PhStillCameraResource.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhFilePath.hpp"
@@ -85,7 +86,7 @@ resolveCamera(const std::vector<PhStillCameraInfo> &cameras,
 
 std::shared_ptr<const PhImage> decodeJpeg(const std::vector<uint8_t> &bytes) {
   auto image = std::make_shared<PhImage>();
-  if (bytes.empty() || !image->load(bytes.data(), bytes.size()))
+  if (bytes.empty() || !PhDecodeImage(bytes.data(), bytes.size(), *image))
     return nullptr;
   return image;
 }

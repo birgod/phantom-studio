@@ -2,7 +2,7 @@
 
 #include <audio/PhLtc.hpp>
 #include <core/PhArrivalClock.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhYuvConversion.hpp>
 #include <os/PhThread.hpp>
@@ -259,7 +259,7 @@ struct PhAjaCapture::Impl {
     frame.ptsSec =
         frameRate > 0.0 ? static_cast<double>(frames) / frameRate : 0.0;
     frame.sequence = frames + 1;
-    frame.captureTimeNs = arrivals.note(PhFrameStamp::now());
+    frame.captureTimeNs = arrivals.note(PhHostClock::now());
     latest = std::move(frame);
     ++frames;
   }

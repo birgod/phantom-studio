@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "audio/device/PhAudioBus.hpp"
 #include "audio/device/PhAudioServer.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -903,7 +904,7 @@ bool PhOutputServer::presentTargets(bool workerThread) {
   bool owed = false;
   const auto settle = [this, &owed](const std::vector<Advance> &advances,
                                     bool delivered, PhDisplayClock *clock) {
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     if (delivered && clock && !advances.empty())
       clock->presented(now);
     if (delivered && !advances.empty())

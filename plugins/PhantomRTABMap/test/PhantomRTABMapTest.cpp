@@ -345,7 +345,7 @@ void drawMap(const PhPointCloud &points, const std::vector<PhVector3f> &path,
   const uint8_t red[3] = {255, 40, 40};
   for (const PhVector3f &p : path)
     put(p, red, true);
-  image.save(file.string().c_str());
+  PhWriteImage(file.string(), image);
 }
 
 } // namespace
@@ -477,10 +477,10 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
           const std::filesystem::path folder(std::getenv("PHANTOM_SLAM_OUT"));
           std::filesystem::create_directories(folder);
           const std::string stem = std::format("{:.1f}", wanted);
-          sample->color->save(
-              (folder / (stem + "_color.png")).string().c_str());
-          PhDepthOps::colorizeDepth(*sample->depth, 0.3f, 4.0f)
-              ->save((folder / (stem + "_depth.png")).string().c_str());
+          PhWriteImage((folder / (stem + "_color.png")).string(),
+                       *sample->color);
+          PhWriteImage((folder / (stem + "_depth.png")).string(),
+                       *PhDepthOps::colorizeDepth(*sample->depth, 0.3f, 4.0f));
           const PhVector3f gyro = imuPlayed.latest() ? imuPlayed.latest()->gyro
                                                      : PhVector3f::Zero();
           std::printf("at %.1f s: turning %.0f deg/s\n", seconds,
@@ -570,7 +570,7 @@ TEST(PhantomRTABMapTake, RunsOverARecordedWalk) {
         for (int c = 0; c < 3; ++c)
           shown.data()[i * 3 + c] = p[3] ? p[c] : 110;
       }
-      shown.save((folder / "occupancy.png").string().c_str());
+      PhWriteImage((folder / "occupancy.png").string(), shown);
       std::printf("floor at %.2f m\n", occupancy.floorY);
     }
     // The surface, made from the same keyframes.

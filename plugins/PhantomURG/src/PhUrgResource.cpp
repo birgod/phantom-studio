@@ -1,6 +1,6 @@
 #include "PhUrgResource.hpp"
 
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <reflection/PhReflection.hpp>
@@ -139,7 +139,7 @@ public:
     PhLaserScanFrame frame;
     frame.stamp.sequence = _sequence++;
     frame.stamp.deviceTimeNs = static_cast<int64_t>(timestamp) * 1'000'000;
-    frame.stamp.hostTimeNs = PhFrameStamp::now();
+    frame.stamp.hostTimeNs = PhHostClock::now();
     frame.angleMin = static_cast<float>(urg_index2rad(&_urg, 0));
     frame.angleIncrement = count > 1
                                ? static_cast<float>(urg_index2rad(&_urg, 1) -

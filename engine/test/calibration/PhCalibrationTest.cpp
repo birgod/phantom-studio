@@ -5,7 +5,6 @@
 #include <command/PhCommandServer.hpp>
 #include <command/PhReflectedCommand.hpp>
 #include <command/calibration/PhApplyCalibrationCommand.hpp>
-#include <core/PhFrameStamp.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhProviderServer.hpp>
 #include <device/sensor/PhSensors.hpp>

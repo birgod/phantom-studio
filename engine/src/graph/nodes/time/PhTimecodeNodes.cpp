@@ -1,6 +1,6 @@
 #include "graph/nodes/time/PhTimecodeNodes.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -23,7 +23,7 @@ struct Movement {
 class Follower {
 public:
   std::optional<Movement> step(const PhTimecodeSensor *sensor) {
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     const auto at = sensor ? phTimecodeAt(*sensor, now) : std::nullopt;
     if (!at) {
       _has = false;

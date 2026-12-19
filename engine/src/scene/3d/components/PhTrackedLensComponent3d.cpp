@@ -1,6 +1,6 @@
 #include "scene/3d/components/PhTrackedLensComponent3d.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
@@ -102,7 +102,7 @@ void PhTrackedLensComponent3d::onUpdateContent() {
   if (!newest)
     return impl.report(PhDiagnostic::info("Waiting for the device's lens."));
 
-  const int64_t now = PhFrameStamp::now();
+  const int64_t now = PhHostClock::now();
   // With a plate, its frame's time; without, the newest there is unless told to
   // hang back.
   const auto *scene = dynamic_cast<const PhScene3d *>(owner->scene());

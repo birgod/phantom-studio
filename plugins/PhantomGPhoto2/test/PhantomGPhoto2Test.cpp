@@ -1,3 +1,4 @@
+#include <codec/PhCodecs.hpp>
 #include <core/PhByteArray.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
@@ -66,8 +67,8 @@ protected:
     fs::create_directories(_dir / "camera");
     auto image = PhImage::createSolid(120, 80, PhColor(0.2f, 0.6f, 0.9f, 1.f));
     PhByteArray bytes;
-    ASSERT_TRUE(
-        PhImageOps::convert(*image, PhPixelFormat::RGB8)->encode("jpg", bytes));
+    ASSERT_TRUE(PhEncodeImage(*PhImageOps::convert(*image, PhPixelFormat::RGB8),
+                              "jpg", bytes));
     std::ofstream(_dir / "camera" / "DSC_0001.JPG", std::ios::binary)
         .write(reinterpret_cast<const char *>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));

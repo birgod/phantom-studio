@@ -1,7 +1,7 @@
 #include "resource/device/PhGamepadResource.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "input/PhInputServer.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -212,7 +212,7 @@ struct PhGamepadResource::Impl {
       connectedName.clear();
     }
     PhGamepadEvent rest;
-    rest.timeNs = PhFrameStamp::now();
+    rest.timeNs = PhHostClock::now();
     publish(rest, false);
     owner->setStreaming(false);
   }

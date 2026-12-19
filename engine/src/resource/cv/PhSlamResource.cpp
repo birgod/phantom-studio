@@ -2,7 +2,7 @@
 
 #include "codec/3d/PhGltfWriter.hpp"
 #include "core/PhDateTime.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhString.hpp"
 #include "cv/PhClassNames.hpp"
@@ -321,7 +321,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
   // The map, the path and the occupancy grid, when the map changed and the
   // last went out long enough ago: each is the whole map.
   const auto sendMap = [&](const PhSensorStamp &stamp) {
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     if (built.version() == mapSent || now - lastMapNs < kMapEveryNs)
       return;
     mapSent = built.version();
@@ -373,7 +373,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       std::lock_guard lock(skin->mutex);
       if (skin->done) {
         skinning = {};
-        lastSkinNs = PhFrameStamp::now();
+        lastSkinNs = PhHostClock::now();
         if (skin->mesh) {
           provided = skin->mesh;
           PhMeshFrame shown;
@@ -395,7 +395,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
       lastSkinNs = 0;
       provided.reset();
     }
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     if (!fromProvider || skin || built.keyframeCount() == 0 ||
         built.version() == skinnedVersion ||
         now - lastSkinNs < kProvidedSurfaceEveryNs)
@@ -437,7 +437,7 @@ void PhSlamResource::Impl::run(std::stop_token stop) {
   // The room's planes, on a slower clock of their own: the map's last change
   // may have gone out before they were due.
   const auto sendRoom = [&](const PhSensorStamp &stamp) {
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     bool planes = false;
     {
       std::lock_guard lock(mutex);

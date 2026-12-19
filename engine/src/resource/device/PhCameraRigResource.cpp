@@ -3,7 +3,7 @@
 #include "PhEngine.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCameraRig.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLease.hpp"
 #include "cv/PhPanoramaStitcher.hpp"
@@ -407,7 +407,7 @@ struct PhCameraRigResource::Impl {
       // One picture out for each of one camera's: they all run freely, and a
       // picture for each would be as many panoramas as there are cameras. That
       // camera is the first that is still sending.
-      const int64_t now = PhFrameStamp::now();
+      const int64_t now = PhHostClock::now();
       bool due = false;
       clockCamera = -1;
       std::vector<std::shared_ptr<const PhCameraFrame>> frames(sensors.size());

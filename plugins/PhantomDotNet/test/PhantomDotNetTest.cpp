@@ -1352,8 +1352,8 @@ TEST_F(PhantomDotNetTest, AnEngineObjectIsNotConstructibleFromAScript) {
   EXPECT_NE(scene3d.find("public PhNode3d() { }"), std::string::npos);
 
   // A value builds one, and does so through a type of its own rather than a
-  // bare string: PhImage has a constructor taking a string, and the two forms
-  // would otherwise be the same signature.
+  // bare string: with a constructor of the value's that takes a string, the two
+  // forms would otherwise be the same signature.
   const std::string math = PhScriptStubGenerator::generateCSharpModule("Math");
   EXPECT_NE(
       math.find("public PhVector2f() : base(new "

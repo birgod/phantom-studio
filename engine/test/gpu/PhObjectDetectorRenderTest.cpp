@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <gpu/PhGpuServer.hpp>
@@ -306,7 +307,8 @@ TEST_F(PhObjectDetectorRender, TheModelFindsInTheCameraWhatTheDemoFound) {
   const char *referencePath = std::getenv("PHANTOM_YOLOX_REFERENCE");
   if (!model || !picturePath || !referencePath)
     GTEST_SKIP() << "PHANTOM_YOLOX_* are not set";
-  PhImage picture(picturePath);
+  PhImage picture;
+  PhReadImage(picturePath, picture);
   ASSERT_TRUE(picture.isValid());
   auto texture = std::make_shared<PhImageTextureResource>();
   texture->setMinFilter(PhTextureFilter::Nearest);

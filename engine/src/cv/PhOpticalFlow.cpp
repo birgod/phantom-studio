@@ -1,6 +1,6 @@
 #include "cv/PhOpticalFlow.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "reflection/PhReflection.hpp"
@@ -347,10 +347,10 @@ bool PhFlowSequence::push(const std::shared_ptr<const PhImage> &picture,
     return false;
   }
   auto made = std::make_shared<PhImage>();
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   const bool ran =
       _impl->step->run(*previous, *next, _impl->continues, *made, error);
-  _impl->milliseconds = static_cast<float>(PhFrameStamp::now() - start) * 1e-6f;
+  _impl->milliseconds = static_cast<float>(PhHostClock::now() - start) * 1e-6f;
   _impl->continues = ran;
   if (!ran)
     return false;
@@ -492,14 +492,14 @@ bool PhPointTracker::track(const std::shared_ptr<const PhImage> &picture,
   if (from.empty())
     return true;
 
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   std::vector<PhVector2f> moved, back;
   std::vector<uint8_t> found, foundBack;
   bool ran = _impl->step->run(*previous, *next, from, moved, found, error);
   const bool check = ran && _impl->maxError > 0.0f;
   if (check)
     ran = _impl->step->run(*next, *previous, moved, back, foundBack, error);
-  _impl->milliseconds = static_cast<float>(PhFrameStamp::now() - start) * 1e-6f;
+  _impl->milliseconds = static_cast<float>(PhHostClock::now() - start) * 1e-6f;
   if (!ran)
     return false;
   if (moved.size() != from.size() || found.size() != from.size() ||

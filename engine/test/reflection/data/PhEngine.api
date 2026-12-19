@@ -474,15 +474,12 @@ type Core.EngineConfig
 type Core.Image
   constructor()
   constructor(arg0: int, arg1: int, arg2: PixelFormat)
-  constructor(arg0: string)
   method clear() -> void
   method createSolid(arg0: int, arg1: int, arg2: Color) -> Image [static]
   method fill(arg0: Color) -> void
   method fill(arg0: unsigned char, arg1: unsigned char, arg2: unsigned char, arg3: unsigned char) -> void
   method getPixel(arg0: int, arg1: int) -> Color
-  method load(arg0: string, arg1: Map<string, Variant>) -> bool
   method resize(arg0: int, arg1: int, arg2: PixelFormat) -> void
-  method save(arg0: string, arg1: Map<string, Variant>) -> bool
   method setPixel(arg0: int, arg1: int, arg2: Color) -> void
   property bytesPerPixel: int [readonly]
   property channels: int [readonly]
@@ -5554,6 +5551,9 @@ module CV
   function sfmMethodNames() -> List<string>
   function slamMethodNames() -> List<string>
   function surfaceMethodNames() -> List<string>
+module Codec
+  function readImage(path: string) -> Image
+  function writeImage(path: string, image: Image) -> bool
 module Database
   function sqlDriverNames() -> List<string>
 module ML

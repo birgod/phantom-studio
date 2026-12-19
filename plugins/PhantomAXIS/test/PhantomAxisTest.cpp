@@ -1,3 +1,4 @@
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <device/actuator/PhActuator.hpp>
 #include <device/sensor/PhSensors.hpp>
@@ -158,7 +159,7 @@ std::string jpegOf(int w, int h, PhColor colour) {
       picture.setPixel(x, y, colour);
   const auto path = std::filesystem::temp_directory_path() /
                     ("phantom-axis-test-" + std::to_string(w) + ".jpg");
-  EXPECT_TRUE(picture.save(path.string().c_str()));
+  EXPECT_TRUE(PhWriteImage(path.string(), picture));
   std::ifstream in(path, std::ios::binary);
   std::string bytes((std::istreambuf_iterator<char>(in)),
                     std::istreambuf_iterator<char>());

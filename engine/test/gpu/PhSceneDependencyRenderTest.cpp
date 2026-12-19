@@ -1,6 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhColor.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <os/PhThread.hpp>
 #include <output/PhDisplayClock.hpp>
@@ -459,7 +459,7 @@ TEST_F(PhSceneDependencyRender, AThreadedSceneKeepsItsPlaceInTheRefresh) {
   constexpr int64_t kPeriod = 16'580'000; // 60.3Hz: 0.5% off the scene's 60
   auto clock = PhDisplayClock::manual();
   PhSceneBoard::setOutputScenes({{showId(), clock}});
-  const int64_t start = PhFrameStamp::now();
+  const int64_t start = PhHostClock::now();
   std::atomic<bool> stop{false};
   std::thread display([&] {
     // A display's blanks do not wander: the thread standing in for one asks
@@ -472,7 +472,7 @@ TEST_F(PhSceneDependencyRender, AThreadedSceneKeepsItsPlaceInTheRefresh) {
     for (int64_t k = 1; !stop; ++k) {
       std::this_thread::sleep_until(origin +
                                     std::chrono::nanoseconds(k * kPeriod));
-      clock->blanked(PhFrameStamp::now());
+      clock->blanked(PhHostClock::now());
     }
   });
   show()->setThreaded(true);

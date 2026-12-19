@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "audio/device/PhAudioServer.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 
 std::optional<PhTimelinePlayer::Chase>
@@ -14,7 +14,7 @@ phTimecodeChase(PhSensorSourceResource *device, const std::string &offset) {
   // timeline's the mix's.
   auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>();
   const double clock = audio ? audio->mixTime() : 0.0;
-  const auto at = phTimecodeAt(*sensor, PhFrameStamp::now());
+  const auto at = phTimecodeAt(*sensor, PhHostClock::now());
   if (!at)
     return std::nullopt;
   const PhTimecode &rate = at->frame.timecode;

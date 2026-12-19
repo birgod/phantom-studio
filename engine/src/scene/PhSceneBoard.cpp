@@ -1,7 +1,7 @@
 #include "scene/PhSceneBoard.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -244,7 +244,7 @@ void PhSceneBoard::stepped(const std::string &sceneId) {
   {
     std::lock_guard lock(b.mutex);
     ++b.steps[sceneId];
-    b.stepTimes[sceneId] = PhFrameStamp::now();
+    b.stepTimes[sceneId] = PhHostClock::now();
   }
   b.stepped.notify_all();
 }

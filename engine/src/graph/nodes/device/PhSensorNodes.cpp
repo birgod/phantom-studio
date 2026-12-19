@@ -1,6 +1,6 @@
 #include "graph/nodes/device/PhSensorNodes.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhPointCloud.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
@@ -239,7 +239,7 @@ PhTimecodeSensorNode::~PhTimecodeSensorNode() = default;
 void PhTimecodeSensorNode::process() {
   auto sensor = current<PhTimecodeSensor>();
   const auto at =
-      sensor ? phTimecodeAt(*sensor, PhFrameStamp::now()) : std::nullopt;
+      sensor ? phTimecodeAt(*sensor, PhHostClock::now()) : std::nullopt;
   auto set = [this](const char *name, PhVariant value) {
     if (auto *port = findOutput(name))
       port->setValue(std::move(value));

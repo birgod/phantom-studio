@@ -1,6 +1,6 @@
 #include "PhRosPublisherResource.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLease.hpp"
 #include "cv/PhOccupancyGrid.hpp"
 #include "device/range/PhRange.hpp"
@@ -96,7 +96,7 @@ struct PhRosPublisherResource::Impl {
 
   void run(std::stop_token stop) {
     PhThread::setCurrentThreadName("RosPublisher");
-    const int64_t epochOffset = epochNow() - PhFrameStamp::now();
+    const int64_t epochOffset = epochNow() - PhHostClock::now();
     std::map<std::string, Channel> channels;
     uint64_t version = 0;
     auto lastReport = Clock::now() - kBetweenReports;

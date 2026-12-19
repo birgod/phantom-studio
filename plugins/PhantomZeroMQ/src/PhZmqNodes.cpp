@@ -1,6 +1,6 @@
 #include "PhZmqNodes.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
@@ -61,7 +61,7 @@ void PhZmqNode::say(const std::string &error) {
 bool PhZmqNode::ready() {
   if (!_stale && _socket.isOpen())
     return true;
-  const int64_t now = PhFrameStamp::now();
+  const int64_t now = PhHostClock::now();
   if (_lastTryNs && now - _lastTryNs < kRetryNs)
     return false;
   _lastTryNs = now;
@@ -226,7 +226,7 @@ void PhZmqRequestNode::onStart() {
 void PhZmqRequestNode::process() {
   if (!ready())
     return;
-  const int64_t now = PhFrameStamp::now();
+  const int64_t now = PhHostClock::now();
   const uint64_t send = findInput("send")->revision();
   if (send != _seenSend) {
     _seenSend = send;
@@ -290,7 +290,7 @@ void PhZmqReplyNode::answer() {
 void PhZmqReplyNode::process() {
   if (!ready())
     return;
-  const int64_t now = PhFrameStamp::now();
+  const int64_t now = PhHostClock::now();
   const uint64_t respond = findInput("respond")->revision();
   const bool fired = respond != _seenRespond;
   _seenRespond = respond;

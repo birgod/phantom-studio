@@ -130,7 +130,7 @@ public sealed class EngineTypeAttribute : Attribute
 ///
 /// A type of its own rather than a plain string, so the constructing
 /// constructor can never collide with a reflected one that happens to take a
-/// string -- PhImage has exactly that shape.
+/// string.
 /// </summary>
 public readonly struct EngineTypeName
 {

@@ -1,7 +1,7 @@
 #include "PhOpenXrDeviceResource.hpp"
 
 #include <PhEngine.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhLog.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <gpu/PhGpuDevice.hpp>
@@ -743,7 +743,7 @@ void Session::frame() {
   XrFrameState state{XR_TYPE_FRAME_STATE};
   if (XR_FAILED(xrWaitFrame(session, &waitInfo, &state)))
     return;
-  const int64_t wokeNs = PhFrameStamp::now();
+  const int64_t wokeNs = PhHostClock::now();
   XrFrameBeginInfo beginInfo{XR_TYPE_FRAME_BEGIN_INFO};
   if (XR_FAILED(xrBeginFrame(session, &beginInfo)))
     return;
@@ -817,7 +817,7 @@ void Session::frame() {
         eye.shownTag = picture.frameIndex;
         all = all && picture.index >= 0 && picture.frameIndex == wantTag;
       }
-      if (all || PhFrameStamp::now() >= deadlineNs)
+      if (all || PhHostClock::now() >= deadlineNs)
         break;
       std::this_thread::sleep_for(std::chrono::microseconds(200));
     }

@@ -1,3 +1,4 @@
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <cv/PhStructureFromMotion.hpp>
@@ -284,7 +285,7 @@ TEST(PhOpenMvgRealPhotos, BothWaysPlaceEveryPhotoAlike) {
     photo.path = file.string();
     photo.picture = [file]() -> std::shared_ptr<const PhImage> {
       PhImage read;
-      if (!read.load(file.string().c_str()))
+      if (!PhReadImage(file.string(), read))
         return nullptr;
       const double scale = 1600.0 / std::max(read.width(), read.height());
       return PhImageOps::resize(read, int(std::lround(read.width() * scale)),

@@ -3,7 +3,7 @@
 #include "PhEngine.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/calibration/PhCalibrationBoardResource.hpp"
@@ -180,7 +180,7 @@ void PhZoomSweepCalibratorResource::pictureSeen() {
   const auto rings = sensor ? sensor->latest() : nullptr;
   if (!rings || !automatic)
     return;
-  const int64_t nowNs = PhFrameStamp::now();
+  const int64_t nowNs = PhHostClock::now();
   bool rested = false;
   {
     std::lock_guard lock(_impl->mutex);

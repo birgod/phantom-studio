@@ -1,5 +1,6 @@
 #include "graph/nodes/network/PhMailReceiveNode.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
@@ -38,8 +39,8 @@ std::shared_ptr<PhImage> firstImage(const PhReceivedMail &mail) {
     if (!attachment.contentType.starts_with("image/"))
       continue;
     auto decoded = std::make_shared<PhImage>();
-    if (decoded->load(reinterpret_cast<const uint8_t *>(attachment.data.data()),
-                      attachment.data.size()))
+    if (PhDecodeImage(reinterpret_cast<const uint8_t *>(attachment.data.data()),
+                      attachment.data.size(), *decoded))
       return decoded;
   }
   return nullptr;

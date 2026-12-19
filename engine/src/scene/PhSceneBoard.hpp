@@ -81,7 +81,7 @@ public:
   static void stepped(const std::string &sceneId);
 
   static uint64_t stepCount(const std::string &sceneId);
-  // When the scene last finished a step (PhFrameStamp::now), 0 if never.
+  // When the scene last finished a step (PhHostClock::now), 0 if never.
   static int64_t lastStepTimeNs(const std::string &sceneId);
   // Wait until the scene has finished a step beyond `seen`, or `deadline`.
   // True when it has. A scene that is not on the board at all is not waited

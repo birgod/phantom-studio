@@ -5,7 +5,7 @@
 #include "audio/device/PhAudioBackend.hpp"
 #include "audio/device/PhAudioOutputLink.hpp"
 #include "audio/device/PhAudioServer.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/audio/PhMicrophoneResource.hpp"
@@ -81,7 +81,7 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
     // and a block far later than that (a device that stalled and came back)
     // starts it over.
     const double origin =
-        static_cast<double>(PhFrameStamp::now()) -
+        static_cast<double>(PhHostClock::now()) -
         static_cast<double>(decoder->samplesWritten()) * nsPerSample;
     const double creep = 2e-4 * block.frames * nsPerSample;
     if (!originSet || origin < originNs || origin - originNs > 2e8) {
@@ -199,7 +199,7 @@ struct PhLtcReaderResource::Impl : public PhAudioCallback {
     }
     if (running != wasRunning)
       lastLook = 0; // a code that starts is said at once
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     if (running && now - lastEndNs > static_cast<int64_t>(freewheel * 1e9)) {
       stopped();
       lastLook = 0; // say so now

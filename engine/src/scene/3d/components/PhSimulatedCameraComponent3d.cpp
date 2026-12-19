@@ -1,6 +1,6 @@
 #include "scene/3d/components/PhSimulatedCameraComponent3d.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -180,7 +180,7 @@ void PhSimulatedCameraComponent3d::onUpdateContent() {
     }
 
   PhCameraFrame frame;
-  frame.stamp.hostTimeNs = PhFrameStamp::now();
+  frame.stamp.hostTimeNs = PhHostClock::now();
   frame.image = image;
   frame.intrinsics = camera->intrinsics().resized(size.x(), size.y());
   if (!camera->bendsPicture())

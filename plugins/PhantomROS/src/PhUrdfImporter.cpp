@@ -331,7 +331,7 @@ bool PhUrdfContainer3dResource::loadSource(const std::string &path) {
     if (!source.texture.empty()) {
       const std::string file = paths.resolve(source.texture);
       auto image = std::make_shared<PhImage>();
-      if (!file.empty() && image->load(file.c_str())) {
+      if (!file.empty() && PhReadImage(file, *image)) {
         auto texture = std::make_shared<PhImageTextureResource>();
         texture->setImage(std::move(image));
         addTexture("material/" + name + "/texture", name, texture);

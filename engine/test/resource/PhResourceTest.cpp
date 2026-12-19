@@ -3,6 +3,7 @@
 #include <asset/PhAssetServer.hpp>
 #include <audio/PhAudioClip.hpp>
 #include <audio/PhAudioPlayer.hpp>
+#include <codec/PhCodecs.hpp>
 #include <command/PhCommandServer.hpp>
 #include <command/property/PhSetPropertyCommand.hpp>
 #include <core/PhImage.hpp>
@@ -808,16 +809,16 @@ TEST(PhImageTextureTest, DefinitionSettersNotify) {
 // never meets none in between.
 TEST(PhImageTextureTest, ReloadReReadsSourceBackedImage) {
   const auto path = uniqueTempPath(".png");
-  ASSERT_TRUE(PhImage(4, 4, PhImage::Format::RGBA8)
-                  .save(PhFilePath::toUtf8(path).c_str()));
+  ASSERT_TRUE(PhWriteImage(PhFilePath::toUtf8(path),
+                           PhImage(4, 4, PhImage::Format::RGBA8)));
   PhImageTextureResource tex;
   tex.setSourcePath(PhFilePath::toUtf8(path));
   tex.load();
   ASSERT_NE(tex.image(), nullptr);
   EXPECT_EQ(tex.image()->width(), 4);
 
-  ASSERT_TRUE(PhImage(8, 2, PhImage::Format::RGBA8)
-                  .save(PhFilePath::toUtf8(path).c_str()));
+  ASSERT_TRUE(PhWriteImage(PhFilePath::toUtf8(path),
+                           PhImage(8, 2, PhImage::Format::RGBA8)));
   tex.reload();
   ASSERT_NE(tex.image(), nullptr);
   EXPECT_EQ(tex.image()->width(), 8);
@@ -1634,7 +1635,7 @@ TEST(PhResourceReleaseTest, APictureFromItsFileIsLetGoAndReadAgain) {
   std::filesystem::create_directories(dir);
   const auto file = dir / "picture.png";
   auto pixels = PhImage::createSolid(8, 8, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
-  ASSERT_TRUE(pixels && pixels->save(PhFilePath::toUtf8(file).c_str()));
+  ASSERT_TRUE(pixels && PhWriteImage(PhFilePath::toUtf8(file), *pixels));
 
   PhImageTextureResource texture;
   texture.loadSource(PhFilePath::toUtf8(file));

@@ -1,4 +1,4 @@
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <output/PhDisplayClock.hpp>
 #include <output/PhDrmVBlank.hpp>
 
@@ -274,8 +274,8 @@ TEST(PhDrmVBlank, ADisplaysBlanksLockTheClock) {
 
   auto clock = PhDisplayClock::manual();
   std::vector<int64_t> times;
-  const int64_t begun = PhFrameStamp::now();
-  while (times.size() < 60 && PhFrameStamp::now() - begun < 3'000'000'000) {
+  const int64_t begun = PhHostClock::now();
+  while (times.size() < 60 && PhHostClock::now() - begun < 3'000'000'000) {
     if (const int64_t blankNs = blanks->wait(100)) {
       // In the time everything else is counted in, and a blank of just
       // now: not a number from another clock. Just ahead of now at times --
@@ -283,7 +283,7 @@ TEST(PhDrmVBlank, ADisplaysBlanksLockTheClock) {
       // out, and may say so a little before it does.
       // Read late when the machine is busy; another clock would be off by
       // hours.
-      const int64_t age = PhFrameStamp::now() - blankNs;
+      const int64_t age = PhHostClock::now() - blankNs;
       ASSERT_GT(age, -5'000'000);
       ASSERT_LT(age, 1'000'000'000);
       if (!times.empty())
@@ -303,7 +303,7 @@ TEST(PhDrmVBlank, ADisplaysBlanksLockTheClock) {
   // thread is kept from running is never asked for.
   const int64_t predicted = clock->nextBlank(times.back());
   int64_t next = 0;
-  while (!next && PhFrameStamp::now() - begun < 4'000'000'000)
+  while (!next && PhHostClock::now() - begun < 4'000'000'000)
     next = blanks->wait(100);
   ASSERT_NE(next, 0);
   const double period = static_cast<double>(clock->periodNs());

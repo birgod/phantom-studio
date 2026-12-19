@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <core/PhProviderServer.hpp>
@@ -70,7 +71,8 @@ std::shared_ptr<const PhImage> picture(const char *name, bool mirror = false) {
   const std::string path = fromEnv("PHANTOM_FACE_IMAGES", name);
   if (path.empty())
     return nullptr;
-  PhImage loaded(path.c_str());
+  PhImage loaded;
+  PhReadImage(path, loaded);
   auto rgb = PhImageOps::convert(loaded, PhPixelFormat::RGB8);
   if (rgb && mirror) {
     const int w = rgb->width();

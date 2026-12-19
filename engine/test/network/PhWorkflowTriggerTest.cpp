@@ -1,4 +1,5 @@
 #include "PhEngine.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhCron.hpp"
 #include "core/PhDateTime.hpp"
 #include "core/PhImage.hpp"
@@ -338,7 +339,7 @@ TEST_F(PhWorkflowTriggerTest, EachMailIsARunWithItsPicture) {
   picture.resize(4, 2, PhPixelFormat::RGBA8);
   picture.fill(255, 0, 0);
   PhByteArray png;
-  ASSERT_TRUE(picture.encode("png", png));
+  ASSERT_TRUE(PhEncodeImage(picture, "png", png));
   for (int i = 1; i <= 3; ++i) {
     PhMailMessage message;
     message.from = {"", std::format("visitor{}@example.com", i)};

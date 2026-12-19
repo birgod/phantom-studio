@@ -1,3 +1,4 @@
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/nodes/network/PhHttpRequestNode.hpp"
@@ -403,8 +404,8 @@ TEST(PhMjpegServerNode, SendsEachNewPictureToItsClients) {
     EXPECT_EQ(static_cast<uint8_t>(jpeg[1]), 0xd8);
     PhImage decoded;
     const size_t length = got.find("\r\n--frame", part);
-    ASSERT_TRUE(decoded.load(reinterpret_cast<const uint8_t *>(jpeg.data()),
-                             length - part - 4));
+    ASSERT_TRUE(PhDecodeImage(reinterpret_cast<const uint8_t *>(jpeg.data()),
+                              length - part - 4, decoded));
     EXPECT_EQ(decoded.width(), 32);
     EXPECT_EQ(decoded.height(), 24);
   }

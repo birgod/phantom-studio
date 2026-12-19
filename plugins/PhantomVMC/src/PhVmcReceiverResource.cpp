@@ -1,7 +1,6 @@
 #include "PhVmcReceiverResource.hpp"
 
 #include <PhEngine.hpp>
-#include <core/PhFrameStamp.hpp>
 #include <core/PhLog.hpp>
 #include <network/PhNetworkServer.hpp>
 #include <network/PhOsc.hpp>

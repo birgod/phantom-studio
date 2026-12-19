@@ -178,8 +178,6 @@ void PhNode::drivenRuns() {
       driven->startNode();
 }
 
-bool PhNode::onEvent(const PhEvent &) { return false; }
-
 // The engine's own behaviour is nothing, so a script's override is the whole
 // body. Types that do something here call phCallScriptHook first and return if
 // it handled the call.

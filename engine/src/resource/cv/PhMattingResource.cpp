@@ -1,6 +1,6 @@
 #include "resource/cv/PhMattingResource.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
@@ -60,7 +60,7 @@ void PhMattingResource::Impl::run(std::stop_token stop) {
   std::string modelError;
   const PhResource *lastSource = nullptr;
   uint64_t seen = 0;
-  int64_t windowStart = PhFrameStamp::now();
+  int64_t windowStart = PhHostClock::now();
   int matted = 0;
   float frameMs = 0.0f;
   bool streaming = false;
@@ -135,7 +135,7 @@ void PhMattingResource::Impl::run(std::stop_token stop) {
       continue;
     }
 
-    const int64_t start = PhFrameStamp::now();
+    const int64_t start = PhHostClock::now();
     PhMatte result;
     std::string error;
     if (!matting->run(*image, frameSettings, result, error)) {
@@ -156,7 +156,7 @@ void PhMattingResource::Impl::run(std::stop_token stop) {
     cutout->publish(std::move(cut));
     matte->publish(std::move(alpha));
 
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     const float took = static_cast<float>(now - start) * 1e-6f;
     frameMs = frameMs > 0.0f ? frameMs + 0.1f * (took - frameMs) : took;
     ++matted;

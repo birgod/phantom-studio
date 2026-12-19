@@ -1,6 +1,6 @@
 #include "PhRPLidarResource.hpp"
 
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <os/PhThread.hpp>
@@ -220,7 +220,7 @@ public:
     // The SDK's estimate of when the turn began, on the host's monotonic
     // clock: none of these scanners stamps its own.
     frame.stamp.deviceTimeNs = static_cast<int64_t>(began) * 1000;
-    frame.stamp.hostTimeNs = PhFrameStamp::now();
+    frame.stamp.hostTimeNs = PhHostClock::now();
     frame.angleMin = 0.0f;
     frame.angleIncrement = 2.0f * std::numbers::pi_v<float> / rays;
     frame.maxRange = _maxDistance;

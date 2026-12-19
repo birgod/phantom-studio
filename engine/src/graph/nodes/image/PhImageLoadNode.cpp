@@ -1,5 +1,6 @@
 #include "graph/nodes/image/PhImageLoadNode.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "os/PhFilePath.hpp"
@@ -49,7 +50,7 @@ void PhImageLoadNode::process() {
       _impl->image.reset();
     } else {
       auto image = std::make_shared<PhImage>();
-      _impl->image = image->load(_impl->path.c_str()) ? image : nullptr;
+      _impl->image = PhReadImage(_impl->path, *image) ? image : nullptr;
     }
   }
 

@@ -1,7 +1,7 @@
 #include "PhFreeDSenderComponent3d.hpp"
 
 #include <PhEngine.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhLog.hpp>
 #include <network/PhIpAddress.hpp>
 #include <network/PhUdpSocket.hpp>
@@ -111,7 +111,7 @@ struct PhFreeDSenderComponent3d::Impl {
     open.where = wanted.where();
     open.rateHz = 0.0;
     open.inWindow = 0;
-    open.windowStart = PhFrameStamp::now();
+    open.windowStart = PhHostClock::now();
     open.failing = false;
     if (wanted.transport == PhFreeDTransport::Serial) {
       if (wanted.serialPort.empty()) {
@@ -180,7 +180,7 @@ struct PhFreeDSenderComponent3d::Impl {
     }
     open.failing = false;
     ++open.inWindow;
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     if (now - open.windowStart >= 1'000'000'000) {
       open.rateHz = static_cast<double>(open.inWindow) * 1e9 /
                     static_cast<double>(now - open.windowStart);

@@ -1,7 +1,7 @@
 #include "scene/3d/components/PhMotionRecorderComponent3d.hpp"
 
 #include "codec/3d/PhBvh.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -202,7 +202,7 @@ void PhMotionRecorderComponent3d::lateUpdateContent() {
   if (!impl.recording || !root || impl.joints.empty())
     return;
   Sample sample;
-  sample.timeNs = PhFrameStamp::now();
+  sample.timeNs = PhHostClock::now();
   sample.positions.resize(impl.joints.size());
   sample.rotations.resize(impl.joints.size());
   for (size_t j = 0; j < impl.joints.size(); ++j)

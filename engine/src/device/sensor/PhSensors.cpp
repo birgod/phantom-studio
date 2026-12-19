@@ -1,6 +1,6 @@
 #include "device/sensor/PhSensors.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "reflection/PhReflection.hpp"
@@ -30,7 +30,7 @@ uint64_t PhSensor::frameCount() const {
 
 uint64_t PhSensor::admit(PhSensorStamp &stamp) {
   if (stamp.hostTimeNs == 0)
-    stamp.hostTimeNs = PhFrameStamp::now();
+    stamp.hostTimeNs = PhHostClock::now();
   return ++_frameCount;
 }
 

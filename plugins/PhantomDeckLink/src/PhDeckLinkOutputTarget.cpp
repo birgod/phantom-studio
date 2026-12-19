@@ -3,7 +3,7 @@
 #include <PhEngine.hpp>
 #include <audio/device/PhAudioBus.hpp>
 #include <audio/device/PhAudioServer.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhYuvConversion.hpp>
 #include <device/sensor/PhSensors.hpp>
@@ -330,8 +330,8 @@ struct PhDeckLinkOutputTarget::Impl {
             S_OK &&
         timeScale > 0)
       ahead = (nextDisplayTime - streamTime) * 1'000'000'000 / timeScale;
-    const auto at = phTimecodeAt(*source, PhFrameStamp::now() +
-                                              std::max<int64_t>(0, ahead));
+    const auto at =
+        phTimecodeAt(*source, PhHostClock::now() + std::max<int64_t>(0, ahead));
     if (!at)
       return;
     const PhTimecode &tc = at->frame.timecode;

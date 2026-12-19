@@ -2,6 +2,7 @@
 
 #include "asset/PhAssetTypeDesc.hpp"
 #include "asset/PhFileAssetImporter.hpp"
+#include "core/PhHostClock.hpp"
 #include <PhEngine.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhLog.hpp>
@@ -1248,10 +1249,7 @@ void PhAssetServer::update() {
             PhEngine::instance().wake();
           });
 
-  const auto nowNs = static_cast<uint64_t>(
-      std::chrono::duration_cast<std::chrono::nanoseconds>(
-          std::chrono::steady_clock::now().time_since_epoch())
-          .count());
+  const auto nowNs = static_cast<uint64_t>(PhHostClock::now());
   constexpr uint64_t kSweepNs = 1'000'000'000;
   const bool owed = _modifiedCheckOwed.exchange(false);
   if (!owed && nowNs - _lastModifiedCheckNs < kSweepNs)

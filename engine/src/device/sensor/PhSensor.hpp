@@ -88,7 +88,7 @@ struct PhSensorStamp {
   // on a hardware-synchronised rig, between devices). 0 when there is none.
   int64_t deviceTimeNs = 0;
   // Steady clock when the sample reached the host -- the clock
-  // PhFrameStamp::now() reads, so it compares with everything else the engine
+  // PhHostClock::now() reads, so it compares with everything else the engine
   // timestamps. Filled in on publishing when the producer leaves it 0.
   int64_t hostTimeNs = 0;
 };
@@ -259,7 +259,7 @@ struct PhSensorField {
 };
 using PhSensorFields = std::vector<PhSensorField>;
 
-// A sample as fields, and when it was taken on PhFrameStamp::now()'s clock.
+// A sample as fields, and when it was taken on PhHostClock::now()'s clock.
 struct PhSensorRow {
   int64_t timeNs = 0;
   PhSensorFields fields;

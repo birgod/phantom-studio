@@ -1,6 +1,7 @@
 #include "device/sensor/PhSensorRecording.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "codec/PhCodecs.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "device/actuator/PhJointStates.hpp"
@@ -281,8 +282,8 @@ protected:
     }
     cdr.writeSequence(std::span<const uint16_t>(millimetres));
     PhByteArray jpeg;
-    const bool hasColor =
-        frame.color && frame.color->encode("jpg", jpeg, {{"quality", 90}});
+    const bool hasColor = frame.color && PhEncodeImage(*frame.color, "jpg",
+                                                       jpeg, {{"quality", 90}});
     cdr.writeString(hasColor ? "jpeg" : "");
     cdr.writeSequence(std::span<const uint8_t>(hasColor ? jpeg.data() : nullptr,
                                                hasColor ? jpeg.size() : 0));
@@ -319,7 +320,7 @@ protected:
     frame.depth = depth;
     if (format == "jpeg" && !color.empty()) {
       auto picture = std::make_shared<PhImage>();
-      if (picture->load(color.data(), color.size()))
+      if (PhDecodeImage(color.data(), color.size(), *picture))
         frame.color = picture;
     }
     return true;
@@ -614,7 +615,7 @@ bool PhSensorRecordingWriter::open(const std::filesystem::path &file,
   (void)_impl->writer.write(mcap::Metadata{
       "phantom", {{"deviceType", deviceType}, {"deviceName", deviceName}}});
   _impl->deviceType = deviceType;
-  _impl->epochOffset = epochNow() - PhFrameStamp::now();
+  _impl->epochOffset = epochNow() - PhHostClock::now();
   _impl->schemas.clear();
   _impl->channels.clear();
   _impl->topics.clear();

@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "command/PhCommandServer.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhProviderServer.hpp"
@@ -452,7 +453,7 @@ struct PhSceneRuntime::Impl {
   // When the step before this one began, for a scene stepped by its source
   // (followSource): what its wait for the source is counted from.
   std::chrono::steady_clock::time_point followedAt{};
-  // When the last step was due to begin (PhFrameStamp nanoseconds) -- the
+  // When the last step was due to begin (PhHostClock) -- the
   // refresh it was given when a display paced it, when it began otherwise:
   // what the display's next one is counted from (PhDisplayClock::nextStep).
   int64_t displayStepNs = 0;
@@ -1060,7 +1061,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
     // two steps in one refresh. A display measured close to the edge of the
     // scene's rate crossed it a few times a second.
     if (!displayScheduled)
-      _impl->displayStepNs = PhFrameStamp::now();
+      _impl->displayStepNs = PhHostClock::now();
     displayScheduled = false;
     double frameTime =
         static_cast<double>(now - lastTime) / static_cast<double>(frequency);
@@ -1095,7 +1096,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       bool asked = false;
       for (;;) {
         const uint64_t count = _impl->stepRequests.load();
-        const int64_t nowNs = PhFrameStamp::now();
+        const int64_t nowNs = PhHostClock::now();
         if (count != requestsSeen) {
           requestsSeen = count;
           requestSeenNs = nowNs;
@@ -1118,7 +1119,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       constexpr int64_t kArrivalsStalledNs = 250'000'000;
       for (;;) {
         const uint64_t count = _impl->scene->stepSourceCount();
-        const int64_t nowNs = PhFrameStamp::now();
+        const int64_t nowNs = PhHostClock::now();
         if (count != arrivalsSeen) {
           arrivalsSeen = count;
           arrivalSeenNs = nowNs;
@@ -1156,7 +1157,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
     if (target > 0.0f) {
       int refreshes = 0;
       if (auto clock = displayPacing(target, refreshes)) {
-        const int64_t nowNs = PhFrameStamp::now();
+        const int64_t nowNs = PhHostClock::now();
         _impl->displayStepNs =
             clock->nextStep(_impl->displayStepNs, nowNs, refreshes);
         displayScheduled = true;
@@ -1203,7 +1204,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // by definition -- which is the only thread allowed to ask the scene.
   RunningCommandHost commandHost(_impl->commandHost, _impl->commandDispatch);
   // When this step began: what the room left for its views is counted from.
-  const int64_t stepStartNs = PhFrameStamp::now();
+  const int64_t stepStartNs = PhHostClock::now();
   _impl->publishTargetRatio();
   std::vector<PhEventEnvelope> events;
   {
@@ -1432,7 +1433,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // A millisecond short of the next step: the room the views have.
   const int64_t viewsEndNs = stepStartNs + framePeriodNs - 1'000'000;
   const auto viewFits = [&](int64_t costNs) {
-    return !feedsOutput || PhFrameStamp::now() + costNs < viewsEndNs;
+    return !feedsOutput || PhHostClock::now() + costNs < viewsEndNs;
   };
   bool yielded = false;
   const auto yieldToOutputs = [&](int64_t costNs) {
@@ -1440,8 +1441,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       return;
     yielded = true;
     const int64_t untilNs =
-        std::min(PhFrameStamp::now() + framePeriodNs / 2, viewsEndNs - costNs);
-    const int64_t waitNs = untilNs - PhFrameStamp::now();
+        std::min(PhHostClock::now() + framePeriodNs / 2, viewsEndNs - costNs);
+    const int64_t waitNs = untilNs - PhHostClock::now();
     if (waitNs > 0)
       PhSceneBoard::waitForPresent(presentsBefore,
                                    std::chrono::steady_clock::now() +
@@ -1501,12 +1502,12 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // renders nothing -- and without this, that change would never be shown.
     // Never waits: not done yet means not done yet, and the next step asks
     // again.
-    const int64_t collectStartNs = PhFrameStamp::now();
+    const int64_t collectStartNs = PhHostClock::now();
     const bool readbackCollected =
         !canvasOutput && (state.rendererComposite.collectReadback() ||
                           state.renderer2d.collectReadback() ||
                           state.renderer3d.collectReadback());
-    const int64_t collectNs = PhFrameStamp::now() - collectStartNs;
+    const int64_t collectNs = PhHostClock::now() - collectStartNs;
     if (readbackCollected) {
       const PhImage *collected = state.rendererComposite.image();
       if (dynamic_cast<PhScene3d *>(_impl->scene.get()))
@@ -1635,7 +1636,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
     if (!canvasOutput && !request.eye.enabled)
       yieldToOutputs(state.costNs);
-    const int64_t viewRenderNs = PhFrameStamp::now();
+    const int64_t viewRenderNs = PhHostClock::now();
 
     // Hold the shared GPU lock only around the GPU work; the CPU frame copy
     // below runs outside it so other runtimes are not blocked by the memcpy.
@@ -1840,7 +1841,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     if (!canvasOutput) {
       // Its read-back's pick-up, made at the top of this step, and the render
       // and copy since: a peak, decaying a tenth a step it is not reached.
-      const int64_t cost = collectNs + (PhFrameStamp::now() - viewRenderNs);
+      const int64_t cost = collectNs + (PhHostClock::now() - viewRenderNs);
       state.costNs = std::max(cost, state.costNs - state.costNs / 10);
     }
   }
@@ -2010,7 +2011,7 @@ void PhSceneRuntime::waitForSources() {
     if (seen.timedOut && count == seen.step)
       continue;
     const bool fresh =
-        PhFrameStamp::now() - PhSceneBoard::lastStepTimeNs(source) < freshNs;
+        PhHostClock::now() - PhSceneBoard::lastStepTimeNs(source) < freshNs;
     if (count > seen.step && fresh) {
       seen.step = count; // a picture of this moment is already there
       seen.timedOut = false;

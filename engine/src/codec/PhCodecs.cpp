@@ -1,5 +1,8 @@
 #include "codec/PhCodecs.hpp"
 
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
+#include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 
 #include <algorithm>
@@ -150,6 +153,89 @@ std::string pathExtension(const std::string &path) {
   return extensionKey(std::string_view(path).substr(dot));
 }
 } // namespace
+
+bool PhDecodeImage(const uint8_t *data, size_t size, PhImage &out,
+                   std::string_view extension,
+                   const PhImageDecodeParams &params) {
+  if (!data || size == 0)
+    return false;
+  const std::string ext = extensionKey(extension);
+  auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
+    return c.canDecode(data, std::min<size_t>(size, 16),
+                       ext.empty() ? nullptr : ext.c_str());
+  });
+  PhImageDecodeResult result;
+  if (!codec || !codec->decode(data, size, result, params))
+    return false;
+
+  PhPixelFormat format = PhPixelFormat::Unknown;
+  switch (result.channels) {
+  case 1:
+    format = PhPixelFormat::R8;
+    break;
+  case 3:
+    format = PhPixelFormat::RGB8;
+    break;
+  case 4:
+    format = PhPixelFormat::RGBA8;
+    break;
+  default:
+    return false;
+  }
+  PhImage image(std::move(result.data), result.width, result.height, format);
+  if (!image.isValid())
+    return false;
+  out = std::move(image);
+  return true;
+}
+
+bool PhEncodeImage(const PhImage &image, std::string_view extension,
+                   PhByteArray &out, const PhImageEncodeParams &params) {
+  // Encoders take 8-bit channels in RGB order.
+  const PhPixelFormat format = image.format();
+  if (format == PhPixelFormat::BGR8 || format == PhPixelFormat::BGRA8) {
+    const auto ordered = PhImageOps::convert(
+        image, format == PhPixelFormat::BGR8 ? PhPixelFormat::RGB8
+                                             : PhPixelFormat::RGBA8);
+    return ordered && PhEncodeImage(*ordered, extension, out, params);
+  }
+  const int channels = phChannelCount(format);
+  if (!image.isValid() || phBytesPerChannel(format) != 1 ||
+      (channels != 1 && channels != 3 && channels != 4))
+    return false;
+
+  const std::string ext = extensionKey(extension);
+  auto *codec = PhImageCodecs().findIf(
+      [&](const PhImageCodecInterface &c) { return c.canEncode(ext.c_str()); });
+  if (!codec)
+    return false;
+  PhImageEncodeInput in;
+  in.data = image.data();
+  in.width = image.width();
+  in.height = image.height();
+  in.channels = channels;
+  return codec->encode(in, out, params);
+}
+
+bool PhReadImage(const std::string &path, PhImage &out,
+                 const PhImageDecodeParams &params) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly))
+    return false;
+  const auto bytes = file.readAllBytes();
+  return PhDecodeImage(bytes.data(), bytes.size(), out, pathExtension(path),
+                       params);
+}
+
+bool PhWriteImage(const std::string &path, const PhImage &image,
+                  const PhImageEncodeParams &params) {
+  PhByteArray encoded;
+  if (!PhEncodeImage(image, pathExtension(path), encoded, params))
+    return false;
+  PhFile file(path);
+  return file.open(PhFile::WriteOnly) &&
+         file.write(encoded.data(), encoded.size());
+}
 
 bool PhReadPointCloud(const std::string &path, PhPointCloud &out,
                       std::string *error) {

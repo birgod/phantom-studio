@@ -626,26 +626,32 @@ TEST(PhSourceLayoutTest, TheEditorReachesTheEngineThroughWhatItWasGiven) {
       << joined(found);
 }
 
-// An object knows that it may run a script, not what one is: core holds the
-// interface (PhObjectScript) and scripting implements it. Scripting reaches
-// into assets, plugins and the engine, and core including it would put every
-// object downstream of all of them.
-TEST(PhSourceLayoutTest, CoreKnowsNoScripting) {
-  const auto found = crossings("core", "scripting");
+// What every other folder stands on: the object model and the values passed
+// between them. An object knows that it may run a script, not what one is
+// (core/PhObjectScript.hpp is the interface, scripting/ implements it), and
+// that a thread owns it, not that a scene does (PhObject::affinity); an image
+// knows its pixels, not the files codec/ reads them from. Including any of
+// those would put everything downstream of all of them.
+TEST(PhSourceLayoutTest, CoreStandsOnReflectionMathAndSimd) {
+  const std::set<std::string> below = {"core", "reflection", "math", "simd"};
+  const fs::path engine(PH_ENGINE_SOURCE_DIR);
+  const std::regex include(R"RX(#include\s+["<]([a-z0-9_]+)/)RX");
+  std::vector<std::string> found;
+  for (const auto &entry : fs::recursive_directory_iterator(engine / "core")) {
+    if (!entry.is_regular_file())
+      continue;
+    std::ifstream in(entry.path());
+    std::string line;
+    while (std::getline(in, line)) {
+      std::smatch match;
+      if (std::regex_search(line, match, include) &&
+          !below.count(match[1].str()) &&
+          fs::is_directory(engine / match[1].str()))
+        found.push_back(entry.path().filename().string() + ": " + line);
+    }
+  }
   EXPECT_TRUE(found.empty())
-      << "core/ includes scripting headers (what an object needs of its script "
-         "belongs in core/PhObjectScript.hpp):\n  "
-      << joined(found);
-}
-
-// Nor does it know what a scene is: whose thread an object is on is an opaque
-// owner to it (PhObject::affinity), and what both need is core's.
-TEST(PhSourceLayoutTest, CoreKnowsNoScenes) {
-  const auto found = crossings("core", "scene");
-  EXPECT_TRUE(found.empty())
-      << "core/ includes scene headers (a value both need belongs in "
-         "core/):\n  "
-      << joined(found);
+      << "core/ including what stands on it:\n  " << joined(found);
 }
 
 // Reflection is the lowest layer: everything else describes itself through it,

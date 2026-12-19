@@ -1,6 +1,5 @@
 #include <codec/3d/Ph3dCodec.hpp>
 #include <codec/PhCodecs.hpp>
-#include <core/PhFrameStamp.hpp>
 #include <cv/PhOccupancyGrid.hpp>
 #include <cv/PhPointCloudSurface.hpp>
 #include <cv/PhSegmentation.hpp>

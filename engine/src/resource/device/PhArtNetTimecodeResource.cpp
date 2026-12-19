@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhArrivalClock.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "network/PhArtNet.hpp"
 #include "network/PhNetworkServer.hpp"
@@ -47,7 +47,7 @@ struct PhArtNetTimecodeResource::Impl {
     const int wanted = stream;
     if (wanted >= 0 && packet->stream != wanted)
       return;
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     std::lock_guard lock(mutex);
     const PhTimecode &tc = packet->timecode;
     const int64_t moved =
@@ -151,7 +151,7 @@ public:
   }
   bool pump(std::chrono::milliseconds) override {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     {
       std::lock_guard lock(_impl.mutex);
       if (_impl.running && now - _impl.lastPacketNs >

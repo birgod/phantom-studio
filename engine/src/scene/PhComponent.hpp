@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhNode.hpp"
+#include "event/PhEvent.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
@@ -45,6 +46,10 @@ public:
 
   void setFlag(PhComponentFlag flag, bool enabled = true);
   bool hasFlag(PhComponentFlag flag) const;
+
+  // What the view this is shown in hands it. True when it took it, and nobody
+  // after it is asked.
+  virtual bool onEvent(const PhEvent & /*event*/) { return false; }
 
   // --- Children -------------------------------------------------------------
 

@@ -2,6 +2,7 @@
 #include <asset/PhAssetImporter.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetTypeDesc.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
@@ -1092,7 +1093,7 @@ TEST(PhAssetServerTest, RenameUpdatesTheOpenTexturesSourcePath) {
 
   const fs::path png = p.root / "chart.png";
   auto image = PhImage::createSolid(2, 2, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
-  ASSERT_TRUE(image && image->save(png.string().c_str()));
+  ASSERT_TRUE(image && PhWriteImage(png.string(), *image));
   ASSERT_TRUE(as.importAsset(png.string(), p.assets.string()).succeeded);
   const fs::path assetFile = p.assets / "chart.asset";
 
@@ -1180,7 +1181,7 @@ namespace {
 // A red 2x2 PNG at `path`.
 bool writePng(const fs::path &path) {
   auto image = PhImage::createSolid(2, 2, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
-  return image && image->save(path.string().c_str());
+  return image && PhWriteImage(path.string(), *image);
 }
 
 // An asset server and resource server as a fresh run of the editor has them:

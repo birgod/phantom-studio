@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImagePainter.hpp"
 #include "cv/PhUndistort.hpp"
@@ -244,11 +244,11 @@ struct PhLensCalibratorResource::Impl {
     note = std::move(diagnostic.message);
     noteSeverity = diagnostic.severity;
     noteUntilNs = forNs == kNoteUntilCleared ? kNoteUntilCleared
-                                             : PhFrameStamp::now() + forNs;
+                                             : PhHostClock::now() + forNs;
   }
   // Whether a note has just run out. Called with `mutex` held.
   bool noteRanOut() {
-    if (noteUntilNs == 0 || PhFrameStamp::now() < noteUntilNs)
+    if (noteUntilNs == 0 || PhHostClock::now() < noteUntilNs)
       return false;
     note.clear();
     noteUntilNs = 0;
@@ -392,7 +392,7 @@ void PhLensCalibratorResource::Impl::run(std::stop_token stop) {
 
     // Still means the same corners, barely moved, for long enough: a board on
     // its way somewhere is blurred and between two good views.
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     const float moved =
         previous.ids.empty() ? -1.0f : phBoardViewDistance(view, previous);
     if (moved < 0.0f || moved > kStillPixels)
@@ -706,7 +706,7 @@ bool PhLensCalibratorResource::capture() {
     if (why.empty()) {
       _impl->views.push_back(phBoardViewOf(_impl->latest));
       _impl->setStatus(_impl->viewsStatus());
-      _impl->flashUntilNs = PhFrameStamp::now() + kFlashNs;
+      _impl->flashUntilNs = PhHostClock::now() + kFlashNs;
       taken = true;
     } else {
       _impl->say(PhDiagnostic::warning(why));

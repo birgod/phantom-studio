@@ -1,6 +1,6 @@
 #include "resource/cv/PhPointCloudTrackerResource.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "cv/PhObjectMap.hpp"
 #include "cv/PhObjectTracking.hpp"
@@ -278,7 +278,7 @@ struct PhPointCloudTrackerResource::Impl {
       }
       seenClock.resize(sensors.size(), 0);
 
-      const int64_t now = PhFrameStamp::now();
+      const int64_t now = PhHostClock::now();
       int clock = -1;
       int alive = 0;
       std::vector<char> fresh(sensors.size(), 0);

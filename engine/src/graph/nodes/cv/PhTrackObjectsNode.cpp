@@ -1,6 +1,6 @@
 #include "graph/nodes/cv/PhTrackObjectsNode.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "cv/PhObjectTracking.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhTensor.hpp"
@@ -94,7 +94,7 @@ void PhTrackObjectsNode::process() {
     }
   }
 
-  const int64_t now = PhFrameStamp::now();
+  const int64_t now = PhHostClock::now();
   const float dt =
       _impl->lastNs ? std::min(static_cast<float>(now - _impl->lastNs) / 1e9f,
                                kLongestStep)

@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
@@ -872,7 +873,7 @@ Json PhReflectionRpc::encodeImage(const PhImage &source, int longestSide) {
     image = converted.get();
   }
   PhByteArray png;
-  if (!image->encode("png", png))
+  if (!PhEncodeImage(*image, "png", png))
     throw Error{
         PhJsonRpcPeer::kInternalError, "could not encode the image", {}};
   return Json::object({{"mimeType", "image/png"},

@@ -1,6 +1,7 @@
 #include "PhAxisCameraResource.hpp"
 
-#include <core/PhFrameStamp.hpp>
+#include <codec/PhCodecs.hpp>
+#include <core/PhHostClock.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <core/PhLog.hpp>
@@ -206,7 +207,7 @@ struct PhAxisCameraResource::Impl {
         span > 0.0f ? std::clamp((now.magnification - 1.0f) / span, 0.0f, 1.0f)
                     : 0.0f;
     PhLensEncoderFrame rings;
-    rings.stamp.hostTimeNs = PhFrameStamp::now();
+    rings.stamp.hostTimeNs = PhHostClock::now();
     rings.zoom = level;
     rings.focus = now.focusPosition;
     lens->publish(std::move(rings));
@@ -320,8 +321,8 @@ struct PhAxisCameraResource::Impl {
 
   void publish(std::string_view jpeg, float fov) {
     auto image = std::make_shared<PhImage>();
-    if (!image->load(reinterpret_cast<const uint8_t *>(jpeg.data()),
-                     jpeg.size()))
+    if (!PhDecodeImage(reinterpret_cast<const uint8_t *>(jpeg.data()),
+                       jpeg.size(), *image))
       return;
     publish(std::move(image), fov);
   }

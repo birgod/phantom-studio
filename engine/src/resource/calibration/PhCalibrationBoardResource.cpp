@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhFile.hpp"
@@ -334,7 +335,7 @@ bool PhCalibrationBoardResource::exportImage() {
     PH_LOG_WARN("Calibration board: {}", status().message);
     return false;
   }
-  if (!image->save(path.c_str())) {
+  if (!PhWriteImage(path, *image)) {
     PH_LOG_WARN("Calibration board: could not write {}", path);
     return false;
   }

@@ -1,5 +1,5 @@
 #include <core/PhArrivalClock.hpp>
-#include <core/PhFrameStamp.hpp>
+#include <core/PhHostClock.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/device/PhSensorNodes.hpp>
@@ -226,7 +226,7 @@ TEST(PhTrackedPoseComponent3d, ADelayReadsTheTrackerBehindNow) {
   tracked->setDevice(PhRef<PhSensorSourceResource>(tracker));
   world.loadNode();
 
-  const int64_t now = PhFrameStamp::now();
+  const int64_t now = PhHostClock::now();
   tracker->at(PhVector3f(0.0f, 0.0f, 0.0f), panned(0.0f), now - kSecond);
   tracker->at(PhVector3f(10.0f, 0.0f, 0.0f), panned(0.0f), now + kSecond);
   tracked->updateNodeContent();
@@ -250,7 +250,7 @@ TEST(PhTrackedPoseComponent3d, HoldsTheLastPoseWhenTheDeviceGoesQuiet) {
   tracked->setDevice(PhRef<PhSensorSourceResource>(tracker));
   world.loadNode();
   tracker->at(PhVector3f(3.0f, 0.0f, 0.0f), panned(0.0f),
-              PhFrameStamp::now() - 5 * kSecond);
+              PhHostClock::now() - 5 * kSecond);
   tracked->updateNodeContent();
   EXPECT_FLOAT_EQ(node->transform().position().x(), 3.0f);
   EXPECT_NE(tracked->status().message.find("quiet"), std::string::npos);

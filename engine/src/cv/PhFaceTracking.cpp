@@ -1,7 +1,7 @@
 #include "cv/PhFaceTracking.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "cv/PhFaceProvider.hpp"
@@ -81,7 +81,7 @@ struct PhFacePipeline::Impl {
   bool build(const PhFaceSettings &wanted) {
     settings = wanted;
     tried = true;
-    triedAt = PhFrameStamp::now();
+    triedAt = PhHostClock::now();
     ready = false;
     error.clear();
     detector.reset();
@@ -137,7 +137,7 @@ bool PhFacePipeline::configure(const PhFaceSettings &settings,
   constexpr int64_t kRetryNs = 1'000'000'000;
   const bool same = _impl->tried && settings == _impl->settings;
   if (!same ||
-      (!_impl->ready && PhFrameStamp::now() - _impl->triedAt > kRetryNs))
+      (!_impl->ready && PhHostClock::now() - _impl->triedAt > kRetryNs))
     _impl->build(settings);
   error = _impl->error;
   return _impl->ready;

@@ -1,6 +1,6 @@
 #include "output/PhDisplayClock.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "os/PhThread.hpp"
 
 #include <algorithm>
@@ -284,7 +284,7 @@ std::shared_ptr<PhDisplayClock> PhDisplayClock::forWindow(void *sdlWindow) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             continue;
           }
-          raw->blanked(PhFrameStamp::now());
+          raw->blanked(PhHostClock::now());
         }
       });
   registry.clocks[monitor] = clock;
@@ -353,7 +353,7 @@ std::shared_ptr<PhDisplayClock> PhDisplayClock::forWindow(void *sdlWindow) {
   // sleeps where the steady clock goes on -- so it is carried over as how far
   // ahead of now it is.
   const double ahead = link.targetTimestamp - CACurrentMediaTime();
-  _clock->blanked(PhFrameStamp::now() + static_cast<int64_t>(ahead * 1e9));
+  _clock->blanked(PhHostClock::now() + static_cast<int64_t>(ahead * 1e9));
 }
 @end
 

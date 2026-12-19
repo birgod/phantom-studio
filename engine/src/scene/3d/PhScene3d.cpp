@@ -1,6 +1,6 @@
 #include "scene/3d/PhScene3d.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "event/PhEvent.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
@@ -329,7 +329,7 @@ void PhScene3d::updateContent() {
       if (held->sequence == 0)
         held->sequence = count;
       if (held->captureTimeNs == 0)
-        held->captureTimeNs = PhFrameStamp::now();
+        held->captureTimeNs = PhHostClock::now();
       _impl->plateFrame = std::move(held);
       _impl->plateCount = count;
     }

@@ -1,6 +1,7 @@
 #include "cv/PhMonoDepth.hpp"
 
 #include "PhEngine.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
@@ -440,7 +441,8 @@ TEST(PhMonoDepthModels, TheModelsGiveWhatPythonGives) {
   if (models.empty() || image.empty() || reference.empty())
     GTEST_SKIP() << "PHANTOM_DEPTH_MODELS / _IMAGE / _REFERENCE are not set";
   ASSERT_TRUE(PhEngine::instance().initialize());
-  PhImage picture(image.string().c_str());
+  PhImage picture;
+  PhReadImage(image.string(), picture);
   ASSERT_TRUE(picture.isValid());
   int tried = 0;
   for (const char *name : {"da2-small", "da2-metric-indoor-small"}) {

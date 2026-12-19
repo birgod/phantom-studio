@@ -1,6 +1,7 @@
 #include "PhCvBoxTracking.hpp"
 
 #include <PhEngine.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <core/PhProviderServer.hpp>
@@ -293,7 +294,8 @@ TEST(PhCvBoxTrackingFootage, EachWayFollowsAsPythonsOpenCVDoes) {
     std::sort(paths.begin(), paths.end());
     std::vector<std::shared_ptr<PhImage>> frames;
     for (const auto &path : paths) {
-      PhImage loaded(path.string().c_str());
+      PhImage loaded;
+      PhReadImage(path.string(), loaded);
       frames.push_back(PhImageOps::convert(loaded, PhPixelFormat::RGB8));
     }
     float x, y, w, h;
@@ -427,7 +429,8 @@ TEST_F(PhCvBoxTrackingFixture, PeopleFoundTheirCornersAndOneFollowed) {
   const char *imagePath = std::getenv("PHANTOM_PEOPLE_IMAGE");
   if (!modelPath || !imagePath)
     GTEST_SKIP() << "PHANTOM_PEOPLE_MODEL / PHANTOM_PEOPLE_IMAGE not set";
-  PhImage loaded(imagePath);
+  PhImage loaded;
+  PhReadImage(imagePath, loaded);
   ASSERT_TRUE(loaded.isValid());
   auto picture = PhImageOps::convert(loaded, PhPixelFormat::RGB8);
 
@@ -447,8 +450,8 @@ TEST_F(PhCvBoxTrackingFixture, PeopleFoundTheirCornersAndOneFollowed) {
               static_cast<int>(people.findOutput("count")->value().toDouble()));
   EXPECT_GE(rows->dim(0), 5);
   if (const char *dump = std::getenv("PHANTOM_BOX_DUMP"))
-    people.findOutput("image")->value().getAs<PhImage>()->save(
-        (std::filesystem::path(dump) / "people.png").string().c_str());
+    PhWriteImage((std::filesystem::path(dump) / "people.png").string(),
+                 *people.findOutput("image")->value().getAs<PhImage>());
 
   // The corners on the people only.
   PhCvCornersNode corners;

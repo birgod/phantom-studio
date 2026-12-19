@@ -77,7 +77,7 @@ public:
   virtual std::optional<float> latestBeam() const { return std::nullopt; }
   virtual bool hasMesh() const { return false; }
   virtual std::shared_ptr<const PhMesh3d> latestMesh() const { return nullptr; }
-  // When the newest sample was taken, on PhFrameStamp::now()'s clock; 0 before
+  // When the newest sample was taken, on PhHostClock::now()'s clock; 0 before
   // the first.
   virtual int64_t latestTimeNs() const { return 0; }
   // Every kept sample published after `frameCount` as fields, oldest first
@@ -249,7 +249,7 @@ using PhMeshSensor = PhSensorOf<PhMeshFrame>;
 using PhLensEncoderSensor = PhSensorOf<PhLensEncoderFrame>;
 using PhTimecodeSensor = PhSensorOf<PhTimecodeFrame>;
 
-// The sensor as it read at `timeNs` (PhFrameStamp::now()'s clock, against each
+// The sensor as it read at `timeNs` (PhHostClock::now()'s clock, against each
 // sample's host time), between the two kept samples around it: a pose turns the
 // short way, so a pan through +-180 degrees does not swing back through zero.
 // Before the oldest kept sample, that sample; after the newest, the newest --

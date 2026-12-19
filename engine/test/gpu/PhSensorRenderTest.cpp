@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhTsdfVolume.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
@@ -134,8 +135,8 @@ TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
   const PhImage &image = *result.image;
 
   if (const char *dir = std::getenv("PH_SENSOR_SNAPSHOT_DIR"))
-    image.save(
-        (std::filesystem::path(dir) / "sensor_render.png").string().c_str());
+    PhWriteImage((std::filesystem::path(dir) / "sensor_render.png").string(),
+                 image);
 
   const int w = image.width(), h = image.height();
   const int r = std::max(2, h / 20);
@@ -207,8 +208,8 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   auto result = PhSceneCapture::capture(scene, request, {});
   ASSERT_TRUE(result.image) << result.error;
   if (const char *dir = std::getenv("PH_SENSOR_SNAPSHOT_DIR"))
-    result.image->save(
-        (std::filesystem::path(dir) / "surface_front.png").string().c_str());
+    PhWriteImage((std::filesystem::path(dir) / "surface_front.png").string(),
+                 *result.image);
   const PhImage &seen = *result.image;
   const auto at = [](const PhImage &image, int x, int y) {
     return image.data() + (y * image.width() + x) * 4;
@@ -229,8 +230,8 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   result = PhSceneCapture::capture(scene, request, {});
   ASSERT_TRUE(result.image) << result.error;
   if (const char *dir = std::getenv("PH_SENSOR_SNAPSHOT_DIR"))
-    result.image->save(
-        (std::filesystem::path(dir) / "surface_back.png").string().c_str());
+    PhWriteImage((std::filesystem::path(dir) / "surface_back.png").string(),
+                 *result.image);
   const uint8_t *back = at(*result.image, cx, cy);
   EXPECT_LT(back[0] + back[1] + back[2], front[0] + front[1] + front[2])
       << int(back[0]) << " vs " << int(front[0]);
@@ -283,8 +284,8 @@ TEST_F(PhSensorRender, AnObjectIsTheEdgesOfItsBox) {
   auto result = PhSceneCapture::capture(scene, request, {});
   ASSERT_TRUE(result.image) << result.error;
   if (const char *dir = std::getenv("PH_SENSOR_SNAPSHOT_DIR"))
-    result.image->save(
-        (std::filesystem::path(dir) / "object_box.png").string().c_str());
+    PhWriteImage((std::filesystem::path(dir) / "object_box.png").string(),
+                 *result.image);
   const PhImage &seen = *result.image;
   const auto at = [&](int x, int y) {
     return seen.data() + (y * seen.width() + x) * 4;

@@ -1,6 +1,7 @@
 #include "resource/texture/PhImageTextureResource.hpp"
 
 #include "PhEngine.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "gpu/PhGpuTexture.hpp"
@@ -115,7 +116,7 @@ void PhImageTextureResource::readSource() {
   if (path.empty())
     return;
   auto image = std::make_shared<PhImage>();
-  if (!image->load(path.c_str()) || !image->isValid())
+  if (!PhReadImage(path, *image) || !image->isValid())
     return;
   {
     const std::lock_guard lock(_impl->imageMutex);

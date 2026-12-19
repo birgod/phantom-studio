@@ -1,7 +1,8 @@
 #include "graph/nodes/network/PhMjpegServerNode.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhByteArray.hpp"
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "graph/PhGraphPort.hpp"
@@ -164,7 +165,7 @@ void PhMjpegServerNode::process() {
   // No one watching: nothing to encode.
   if (_impl->clients == 0)
     return;
-  const int64_t now = PhFrameStamp::now();
+  const int64_t now = PhHostClock::now();
   if (_impl->maxRate > 0.0f && _impl->lastEncodeNs != 0 &&
       now - _impl->lastEncodeNs < static_cast<int64_t>(1e9 / _impl->maxRate))
     return;
@@ -184,7 +185,8 @@ void PhMjpegServerNode::process() {
       shown = PhImageOps::convert(*shown, PhPixelFormat::RGB8);
   }
   PhByteArray bytes;
-  if (!shown || !shown->encode("jpg", bytes, {{"quality", _impl->quality}}))
+  if (!shown ||
+      !PhEncodeImage(*shown, "jpg", bytes, {{"quality", _impl->quality}}))
     return;
   auto encoded = std::make_shared<const std::string>(
       reinterpret_cast<const char *>(bytes.data()), bytes.size());

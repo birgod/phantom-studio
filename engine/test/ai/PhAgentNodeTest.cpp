@@ -8,6 +8,7 @@
 #include "ai/PhToolCatalog.hpp"
 #include "audio/PhAudioBuffer.hpp"
 #include "audio/PhVoiceDetector.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhImage.hpp"
 #include "graph/PhGraphPort.hpp"
@@ -125,8 +126,8 @@ std::pair<int, int> sentSize(const PhAiImage &picture) {
   if (!bytes)
     return {0, 0};
   PhImage decoded;
-  if (!decoded.load(reinterpret_cast<const uint8_t *>(bytes->data()),
-                    bytes->size()))
+  if (!PhDecodeImage(reinterpret_cast<const uint8_t *>(bytes->data()),
+                     bytes->size(), decoded))
     return {0, 0};
   return {decoded.width(), decoded.height()};
 }

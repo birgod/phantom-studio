@@ -4,6 +4,7 @@
 #include <calibration/PhCalibrationProvider.hpp>
 #include <calibration/PhCalibrationSolve.hpp>
 #include <calibration/PhLensTable.hpp>
+#include <codec/PhCodecs.hpp>
 #include <command/calibration/PhApplyCalibrationCommand.hpp>
 #include <command/calibration/PhFitWarpToScanCommand.hpp>
 #include <command/calibration/PhPlaceFromCalibratorCommands.hpp>
@@ -569,7 +570,8 @@ TEST_F(PhCvCalibrationRender, AnExportedPdfIsTheSizeItSays) {
                               "\" \"" + out.string() + "\"";
   ASSERT_EQ(std::system(command.c_str()), 0);
 
-  PhImage page((out.string() + ".png").c_str());
+  PhImage page;
+  PhReadImage(out.string() + ".png", page);
   ASSERT_TRUE(page.isValid());
   // A4 landscape at 200 dpi.
   EXPECT_NEAR(page.width(), 297.0 / 25.4 * kDpi, 1.5);
@@ -750,8 +752,8 @@ TEST_F(PhCvCalibrationRender, DISABLED_DumpTheAnnotatedPicture) {
       std::this_thread::sleep_for(std::chrono::milliseconds(15));
     }
     ASSERT_NE(output->latest(), nullptr);
-    output->latest()->image->save(
-        (std::string(folder) + "/" + name + ".png").c_str());
+    PhWriteImage(std::string(folder) + "/" + name + ".png",
+                 *output->latest()->image);
   };
   const PhMatrix4f left = makePose(0.3f, -0.3f, 0.1f, -0.12f, 0.03f, 0.75f);
   showFor(left, 200, "1-new-holding");
@@ -2153,7 +2155,8 @@ TEST_F(PhCvCalibrationRender, EveryPatternPrintsTheSizeItSays) {
         std::format("pdftoppm -png -singlefile -r {} \"{}\" \"{}\"", kDpi,
                     pdf.string(), out.string());
     ASSERT_EQ(std::system(command.c_str()), 0) << c.name;
-    PhImage page((out.string() + ".png").c_str());
+    PhImage page;
+    PhReadImage(out.string() + ".png", page);
     ASSERT_TRUE(page.isValid()) << c.name;
 
     const PhBoardDetection found = phDetectBoard(page, board);

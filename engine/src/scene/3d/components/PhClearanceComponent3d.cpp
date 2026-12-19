@@ -1,6 +1,6 @@
 #include "scene/3d/components/PhClearanceComponent3d.hpp"
 
-#include "core/PhFrameStamp.hpp"
+#include "core/PhHostClock.hpp"
 #include "cv/PhLiveDepth.hpp"
 #include "cv/PhOccupancyGrid.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
@@ -269,7 +269,7 @@ void PhClearanceComponent3d::onUpdate(double) {
   const auto pose = poseSensor->latest();
   if (!pose)
     return impl.lost(PhDiagnostic::info("Waiting for the pose."));
-  const float age = (PhFrameStamp::now() - pose->stamp.hostTimeNs) * 1e-9f;
+  const float age = (PhHostClock::now() - pose->stamp.hostTimeNs) * 1e-9f;
   if (age > impl.poseTimeout)
     return impl.lost(
         PhDiagnostic::warning(std::format("The pose is {:.1f} s old.", age)));
@@ -292,7 +292,7 @@ void PhClearanceComponent3d::onUpdate(double) {
   impl.liveCells = PhLiveCells{};
   std::string liveText;
   if (auto *depthSource = impl.depthSource.get()) {
-    const int64_t now = PhFrameStamp::now();
+    const int64_t now = PhHostClock::now();
     const auto depthSensor = depthSource->find<PhDepthSensor>(impl.depthSensor);
     const auto depth = depthSensor ? depthSensor->latest() : nullptr;
     const float depthAge =
