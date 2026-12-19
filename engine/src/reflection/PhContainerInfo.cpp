@@ -22,12 +22,12 @@ struct PhContainerInfo::Impl {
   std::function<void(void *)> clear;
 
   std::function<PhVariant(void *, size_t)> getAt;
-  std::function<void(void *, size_t, const PhVariant &)> setAt;
-  std::function<void(void *, const PhVariant &)> pushBack;
+  std::function<bool(void *, size_t, const PhVariant &)> setAt;
+  std::function<bool(void *, const PhVariant &)> pushBack;
   std::function<void(void *, size_t)> eraseAt;
 
   std::function<PhVariant(void *, const PhVariant &)> getValue;
-  std::function<void(void *, const PhVariant &, const PhVariant &)> setValue;
+  std::function<bool(void *, const PhVariant &, const PhVariant &)> setValue;
   std::function<bool(void *, const PhVariant &)> hasKey;
   std::function<void(void *, const PhVariant &)> eraseKey;
 
@@ -88,15 +88,13 @@ PhVariant PhContainerInfo::getAt(void *ptr, size_t index) const {
   return _impl->getAt ? _impl->getAt(ptr, index) : PhVariant();
 }
 
-void PhContainerInfo::setAt(void *ptr, size_t index,
+bool PhContainerInfo::setAt(void *ptr, size_t index,
                             const PhVariant &value) const {
-  if (_impl->setAt)
-    _impl->setAt(ptr, index, value);
+  return _impl->setAt && _impl->setAt(ptr, index, value);
 }
 
-void PhContainerInfo::pushBack(void *ptr, const PhVariant &value) const {
-  if (_impl->pushBack)
-    _impl->pushBack(ptr, value);
+bool PhContainerInfo::pushBack(void *ptr, const PhVariant &value) const {
+  return _impl->pushBack && _impl->pushBack(ptr, value);
 }
 
 void PhContainerInfo::eraseAt(void *ptr, size_t index) const {
@@ -108,10 +106,9 @@ PhVariant PhContainerInfo::getValue(void *ptr, const PhVariant &key) const {
   return _impl->getValue ? _impl->getValue(ptr, key) : PhVariant();
 }
 
-void PhContainerInfo::setValue(void *ptr, const PhVariant &key,
+bool PhContainerInfo::setValue(void *ptr, const PhVariant &key,
                                const PhVariant &value) const {
-  if (_impl->setValue)
-    _impl->setValue(ptr, key, value);
+  return _impl->setValue && _impl->setValue(ptr, key, value);
 }
 
 bool PhContainerInfo::hasKey(void *ptr, const PhVariant &key) const {
@@ -169,12 +166,12 @@ void PhContainerInfo::setGetAt(std::function<PhVariant(void *, size_t)> func) {
 }
 
 void PhContainerInfo::setSetAt(
-    std::function<void(void *, size_t, const PhVariant &)> func) {
+    std::function<bool(void *, size_t, const PhVariant &)> func) {
   _impl->setAt = std::move(func);
 }
 
 void PhContainerInfo::setPushBack(
-    std::function<void(void *, const PhVariant &)> func) {
+    std::function<bool(void *, const PhVariant &)> func) {
   _impl->pushBack = std::move(func);
 }
 
@@ -188,7 +185,7 @@ void PhContainerInfo::setGetValue(
 }
 
 void PhContainerInfo::setSetValue(
-    std::function<void(void *, const PhVariant &, const PhVariant &)> func) {
+    std::function<bool(void *, const PhVariant &, const PhVariant &)> func) {
   _impl->setValue = std::move(func);
 }
 

@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhTypeTraits.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 
 #include <concepts>
 #include <functional>
@@ -14,48 +15,6 @@ class PhVariant;
 class PhTypeInfo;
 
 enum class PhContainerType : uint8_t { Sequential, Associative, Set };
-
-// A reflected value object stored directly in a container (e.g. PhVector2f,
-// PhSplineKnot2f). PhVariant only holds objects by pointer, so these elements
-// are boxed into a shared_ptr on read and copied back out on write.
-template <typename T>
-concept PhContainerValueObject =
-    std::is_class_v<T> && !std::is_same_v<T, std::string> &&
-    !std::is_same_v<T, PhVariant> && !PhTypeTraits::AnyPointer<T> &&
-    !PhTypeTraits::SharedPointer<T>;
-
-template <typename T>
-concept SequentialContainer = requires(T t) {
-  { t.begin() } -> std::input_or_output_iterator;
-  { t.end() } -> std::input_or_output_iterator;
-  { t.size() } -> std::convertible_to<size_t>;
-  typename T::value_type;
-  requires !requires { typename T::key_type; };
-  requires !std::is_same_v<T, std::string>;
-  requires !std::is_same_v<T, std::wstring>;
-  requires !std::is_same_v<T, std::u8string>;
-  requires !std::is_same_v<T, std::u16string>;
-  requires !std::is_same_v<T, std::u32string>;
-};
-
-template <typename T>
-concept AssociativeContainer = requires(T t) {
-  { t.begin() } -> std::input_or_output_iterator;
-  { t.end() } -> std::input_or_output_iterator;
-  { t.size() } -> std::convertible_to<size_t>;
-  typename T::key_type;
-  typename T::mapped_type;
-  requires !std::is_same_v<T, std::string>;
-};
-
-template <typename T>
-concept SetContainer = requires(T t) {
-  { t.begin() } -> std::input_or_output_iterator;
-  { t.end() } -> std::input_or_output_iterator;
-  { t.size() } -> std::convertible_to<size_t>;
-  typename T::key_type;
-  requires !requires { typename T::mapped_type; };
-};
 
 class PH_API PhContainerInfo {
 private:
@@ -104,12 +63,12 @@ public:
   void setIsEmpty(std::function<bool(void *)> func);
   void setClear(std::function<void(void *)> func);
   void setGetAt(std::function<PhVariant(void *, size_t)> func);
-  void setSetAt(std::function<void(void *, size_t, const PhVariant &)> func);
-  void setPushBack(std::function<void(void *, const PhVariant &)> func);
+  void setSetAt(std::function<bool(void *, size_t, const PhVariant &)> func);
+  void setPushBack(std::function<bool(void *, const PhVariant &)> func);
   void setEraseAt(std::function<void(void *, size_t)> func);
   void setGetValue(std::function<PhVariant(void *, const PhVariant &)> func);
   void setSetValue(
-      std::function<void(void *, const PhVariant &, const PhVariant &)> func);
+      std::function<bool(void *, const PhVariant &, const PhVariant &)> func);
   void setHasKey(std::function<bool(void *, const PhVariant &)> func);
   void setEraseKey(std::function<void(void *, const PhVariant &)> func);
   void setToVector(std::function<std::vector<PhVariant>(void *)> func);
@@ -121,13 +80,15 @@ public:
   bool isEmpty(void *ptr) const;
   void clear(void *ptr) const;
 
+  // Writing an element converts the value to what the container holds
+  // (PhVariantCast). False when it is not that, and the container is as it was.
   PhVariant getAt(void *ptr, size_t index) const;
-  void setAt(void *ptr, size_t index, const PhVariant &value) const;
-  void pushBack(void *ptr, const PhVariant &value) const;
+  bool setAt(void *ptr, size_t index, const PhVariant &value) const;
+  bool pushBack(void *ptr, const PhVariant &value) const;
   void eraseAt(void *ptr, size_t index) const;
 
   PhVariant getValue(void *ptr, const PhVariant &key) const;
-  void setValue(void *ptr, const PhVariant &key, const PhVariant &value) const;
+  bool setValue(void *ptr, const PhVariant &key, const PhVariant &value) const;
   bool hasKey(void *ptr, const PhVariant &key) const;
   void eraseKey(void *ptr, const PhVariant &key) const;
 
@@ -193,52 +154,25 @@ PhContainerInfo PhContainerInfo::createSequential() {
     }
   });
 
-  info.setSetAt([](void *ptr, size_t index, const PhVariant &value) {
+  info.setSetAt([](void *ptr, size_t index, const PhVariant &value) -> bool {
     auto &container = *static_cast<Container *>(ptr);
     if (index >= container.size())
-      return;
-
-    if constexpr (std::is_same_v<ValueType, PhVariant>) {
-      if (auto it = container.begin(); index < container.size()) {
-        std::ranges::advance(it, index);
-        *it = value;
-      }
-    } else if constexpr (PhTypeTraits::SharedPointer<ValueType>) {
-      using E = PhTypeTraits::pointer_element_type_t<ValueType>;
-      auto element = value.getAs<E>();
-      if (auto it = container.begin(); index < container.size()) {
-        std::ranges::advance(it, index);
-        *it = std::move(element);
-      }
-    } else if constexpr (PhContainerValueObject<ValueType>) {
-      if (auto element = value.getAs<ValueType>())
-        container[index] = *element;
-    } else if constexpr (requires {
-                           container[index] = value.getValue<ValueType>();
-                         }) {
-      container[index] = value.getValue<ValueType>();
-    } else {
-      auto it = container.begin();
-      std::ranges::advance(it, index);
-      *it = value.getValue<ValueType>();
-    }
+      return false;
+    const auto element = PhVariantCast::convert<ValueType>(value);
+    if (!element)
+      return false;
+    auto it = container.begin();
+    std::ranges::advance(it, index);
+    *it = *element;
+    return true;
   });
 
-  info.setPushBack([](void *ptr, const PhVariant &value) {
-    auto &container = *static_cast<Container *>(ptr);
-    if constexpr (std::is_same_v<ValueType, PhVariant>) {
-      container.push_back(value);
-    } else if constexpr (PhTypeTraits::SharedPointer<ValueType>) {
-      using E = PhTypeTraits::pointer_element_type_t<ValueType>;
-      container.push_back(value.getAs<E>());
-    } else if constexpr (PhContainerValueObject<ValueType>) {
-      if (auto element = value.getAs<ValueType>())
-        container.push_back(*element);
-    } else if constexpr (requires {
-                           container.push_back(value.getValue<ValueType>());
-                         }) {
-      container.push_back(value.getValue<ValueType>());
-    }
+  info.setPushBack([](void *ptr, const PhVariant &value) -> bool {
+    const auto element = PhVariantCast::convert<ValueType>(value);
+    if (!element)
+      return false;
+    static_cast<Container *>(ptr)->push_back(*element);
+    return true;
   });
 
   info.setEraseAt([](void *ptr, size_t index) {
@@ -299,7 +233,8 @@ PhContainerInfo PhContainerInfo::createAssociative() {
 
   info.setGetValue([](void *ptr, const PhVariant &key) -> PhVariant {
     auto &container = *static_cast<Container *>(ptr);
-    auto it = container.find(key.getValue<KeyType>());
+    const auto wanted = PhVariantCast::convert<KeyType>(key);
+    const auto it = wanted ? container.find(*wanted) : container.end();
     if (it == container.end())
       return PhVariant();
     if constexpr (PhContainerValueObject<MappedType>)
@@ -308,32 +243,24 @@ PhContainerInfo PhContainerInfo::createAssociative() {
       return PhVariant(it->second);
   });
 
-  info.setSetValue([](void *ptr, const PhVariant &key, const PhVariant &value) {
-    auto &container = *static_cast<Container *>(ptr);
-    // Mirror sequential push_back: a variant mapped type takes the value whole
-    // (it is already what a variant holds -- asking it to convert to itself
-    // throws), and shared_ptr values come back as object refs.
-    if constexpr (std::is_same_v<MappedType, PhVariant>) {
-      container[key.getValue<KeyType>()] = value;
-    } else if constexpr (PhTypeTraits::SharedPointer<MappedType>) {
-      using E = PhTypeTraits::pointer_element_type_t<MappedType>;
-      container[key.getValue<KeyType>()] = value.getAs<E>();
-    } else if constexpr (PhContainerValueObject<MappedType>) {
-      if (auto element = value.getAs<MappedType>())
-        container[key.getValue<KeyType>()] = *element;
-    } else if constexpr (requires { value.getValue<MappedType>(); }) {
-      container[key.getValue<KeyType>()] = value.getValue<MappedType>();
-    }
-  });
+  info.setSetValue(
+      [](void *ptr, const PhVariant &key, const PhVariant &value) -> bool {
+        const auto name = PhVariantCast::convert<KeyType>(key);
+        const auto mapped = PhVariantCast::convert<MappedType>(value);
+        if (!name || !mapped)
+          return false;
+        (*static_cast<Container *>(ptr))[*name] = *mapped;
+        return true;
+      });
 
   info.setHasKey([](void *ptr, const PhVariant &key) -> bool {
-    auto &container = *static_cast<Container *>(ptr);
-    return container.contains(key.getValue<KeyType>());
+    const auto wanted = PhVariantCast::convert<KeyType>(key);
+    return wanted && static_cast<Container *>(ptr)->contains(*wanted);
   });
 
   info.setEraseKey([](void *ptr, const PhVariant &key) {
-    auto &container = *static_cast<Container *>(ptr);
-    container.erase(key.getValue<KeyType>());
+    if (const auto wanted = PhVariantCast::convert<KeyType>(key))
+      static_cast<Container *>(ptr)->erase(*wanted);
   });
 
   info.setGetKeys([](void *ptr) -> std::vector<PhVariant> {

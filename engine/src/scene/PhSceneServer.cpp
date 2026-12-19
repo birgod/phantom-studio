@@ -8,6 +8,7 @@
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeChain.hpp"
 #include "resource/PhResourceContainer.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "scene/PhLaunchSettings.hpp"

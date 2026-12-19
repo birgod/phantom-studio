@@ -564,7 +564,9 @@ TEST(PhScene2dTest, AValueIsWrittenFromItsFields) {
   EXPECT_FLOAT_EQ(collider->size().x(), 8.0f);
   EXPECT_FLOAT_EQ(collider->size().y(), 0.5f);
 
-  // A field the type does not have is no value: nothing is written.
-  node->setProperty("position", fields({{"z", 3.0}}));
+  // A field the type does not have is no value: it is said, and nothing is
+  // written.
+  EXPECT_THROW(node->setProperty("position", fields({{"z", 3.0}})),
+               std::runtime_error);
   EXPECT_FLOAT_EQ(node->position().x(), 1.5f);
 }

@@ -1,6 +1,7 @@
 #include "command/property/PhSetPropertyCommand.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -50,7 +51,11 @@ void PhSetPropertyCommand::applyValue(const PhVariant &value) {
   void *obj = target;
   if (auto *prop = type->resolveProperty(_propertyName, obj, &obj)) {
     if (!prop->isReadOnly()) {
-      prop->setValue(obj, value);
+      if (const PhPropertyResult result = prop->trySetValue(obj, value);
+          !result.success) {
+        PH_LOG_WARN("{}: {}", target->name(), result.diagnostic);
+        return;
+      }
       phPropertyEdited(target);
       if (_afterApply)
         _afterApply(target);

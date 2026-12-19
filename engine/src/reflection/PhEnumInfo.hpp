@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <typeinfo>
@@ -49,7 +50,9 @@ public:
   void clearValues();
 
   std::string toString(int64_t value) const;
-  int64_t fromString(std::string_view str) const;
+  // The value a name stands for ("Read | Write" for flags; a number as text
+  // stands for itself). None when nothing here is called that.
+  std::optional<int64_t> fromString(std::string_view str) const;
 
   bool isValid(int64_t value) const;
 
@@ -65,7 +68,7 @@ public:
   const std::type_info &underlyingTypeInfo() const;
 
   PhVariant toVariant(int64_t value) const;
-  int64_t fromVariant(const PhVariant &var) const;
+  std::optional<int64_t> fromVariant(const PhVariant &var) const;
 
   const std::vector<PhEnumValueInfo> &values() const;
 };

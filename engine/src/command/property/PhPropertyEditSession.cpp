@@ -108,8 +108,13 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
   // Text is how a value arrives from a wire, a table or a message, so each
   // kind of property says what its text means: an enum's name, a number, a
   // colour's #rrggbb.
-  if (auto *enumInfo = enumInfoForProperty(property))
-    return enumInfo->toVariant(enumInfo->fromString(value.toString()));
+  if (auto *enumInfo = enumInfoForProperty(property)) {
+    if (const auto number = enumInfo->fromString(value.toString()))
+      return enumInfo->toVariant(*number);
+    PH_LOG_WARN("cannot set {}.{}: no {} is called '{}'", target->name(), name,
+                enumInfo->name(), value.toString());
+    return PhVariant();
+  }
   if (auto scalar = scalarFromText(*property, value.toString())) {
     if (!scalar->isValid())
       PH_LOG_WARN("cannot set {}.{}: '{}' is not a {}", target->name(), name,
@@ -124,18 +129,16 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
 }
 } // namespace
 
-void PhPropertyEditSession::applyDirect(PhObject *target,
+bool PhPropertyEditSession::applyDirect(PhObject *target,
                                         const std::string &name,
                                         const PhVariant &value) {
-  if (!target)
-    return;
-  if (auto *t = target->typeInfo()) {
-    void *o = target;
-    if (auto *p = t->resolveProperty(name, o, &o); p && !p->isReadOnly())
-      if (PhVariant coerced = coercePropertyValue(target, name, value);
-          coerced.isValid())
-        p->setValue(o, coerced);
-  }
+  auto *type = target ? target->typeInfo() : nullptr;
+  void *owner = target;
+  auto *property = type ? type->resolveProperty(name, owner, &owner) : nullptr;
+  if (!property)
+    return false;
+  const PhVariant coerced = coercePropertyValue(target, name, value);
+  return coerced.isValid() && property->setValue(owner, coerced);
 }
 
 PhVariant PhPropertyEditSession::read(PhObject *target,

@@ -1369,6 +1369,7 @@ TEST(PhEnumTest, StringToEnum) {
   EXPECT_EQ(enumInfo->fromString("Paused"), 2);
   EXPECT_EQ(enumInfo->fromString("Stopped"), 3);
   EXPECT_EQ(enumInfo->fromString("42"), 42);
+  EXPECT_EQ(enumInfo->fromString("Sprinting"), std::nullopt);
 }
 
 TEST(PhEnumTest, EnumValidation) {
@@ -1409,6 +1410,7 @@ TEST(PhEnumTest, FlagsFromString) {
 
   EXPECT_EQ(enumInfo->fromString("Read | Write"), 3);
   EXPECT_EQ(enumInfo->fromString("Read | Execute"), 5);
+  EXPECT_EQ(enumInfo->fromString("Read | Fly"), std::nullopt);
 }
 
 TEST(PhEnumTest, FlagsValidation) {
@@ -1489,7 +1491,7 @@ TEST(PhEnumTest, EnumWithPhVariant) {
       enumInfo->toVariant(static_cast<int64_t>(TestStatus::Running));
   EXPECT_TRUE(var.isInteger());
 
-  int64_t value = enumInfo->fromVariant(var);
+  std::optional<int64_t> value = enumInfo->fromVariant(var);
   EXPECT_EQ(value, 1);
 
   PhVariant strVar("Paused");
@@ -2002,7 +2004,7 @@ TEST(PhEnumInfoTest, ParsesAValueWrittenWithDifferentCase) {
   PhEnumInfo *mode = PhTypeRegistry::findEnumInfo("AssetMode");
   ASSERT_NE(mode, nullptr);
 
-  const int64_t internalValue = mode->fromString("Internal");
+  const auto internalValue = mode->fromString("Internal");
   EXPECT_NE(internalValue, mode->fromString("Copy"));
 
   // The spelling an older project file uses.

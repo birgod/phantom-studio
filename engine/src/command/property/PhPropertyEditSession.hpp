@@ -29,8 +29,9 @@ public:
              PhVariant value, ApplyCallback afterApply = {});
   bool active() const { return _active; }
 
-  // Reflection-driven direct access (resolves nested properties).
-  static void applyDirect(PhObject *target, const std::string &name,
+  // Reflection-driven direct access (resolves nested properties). False when
+  // the property does not take the value, and the object is as it was.
+  static bool applyDirect(PhObject *target, const std::string &name,
                           const PhVariant &value);
   static PhVariant read(PhObject *target, const std::string &name);
 

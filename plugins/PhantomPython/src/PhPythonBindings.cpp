@@ -386,12 +386,17 @@ py::object callReflectedMethod(const PhMethodInfo *methodInfo, void *object,
   return PhPythonBindings::toPyObject(result.value);
 }
 
+PhVariant enumValueNamed(const PhEnumInfo &enumInfo, const std::string &name) {
+  if (const auto number = enumInfo.fromString(name))
+    return enumInfo.toVariant(*number);
+  throw py::value_error("'" + name + "' is not a " + enumInfo.name());
+}
+
 PhVariant toPhVariantForExpectedType(py::object object,
                                      const std::type_info *expectedType) {
   if (expectedType && py::isinstance<py::str>(object)) {
     if (auto *enumInfo = PhTypeRegistry::findEnumInfo(expectedType)) {
-      return enumInfo->toVariant(
-          enumInfo->fromString(object.cast<std::string>()));
+      return enumValueNamed(*enumInfo, object.cast<std::string>());
     }
   }
 
@@ -1152,7 +1157,7 @@ PhVariant toPhVariantForParameter(const PhParameterInfo *parameterInfo,
                                   const std::type_info *expectedType) {
   if (const PhEnumInfo *enumInfo = enumInfoForParameter(parameterInfo);
       enumInfo && py::isinstance<py::str>(value)) {
-    return enumInfo->toVariant(enumInfo->fromString(value.cast<std::string>()));
+    return enumValueNamed(*enumInfo, value.cast<std::string>());
   }
 
   return toPhVariantForExpectedType(value, expectedType);
@@ -1162,7 +1167,7 @@ PhVariant toPhVariantForProperty(const PhPropertyInfo *propertyInfo,
                                  py::object value) {
   if (const PhEnumInfo *enumInfo = enumInfoForProperty(propertyInfo);
       enumInfo && py::isinstance<py::str>(value)) {
-    return enumInfo->toVariant(enumInfo->fromString(value.cast<std::string>()));
+    return enumValueNamed(*enumInfo, value.cast<std::string>());
   }
 
   return toPhVariantForExpectedType(value,
@@ -2585,8 +2590,12 @@ void PhPythonBindings::bindEnum(PhEnumInfo *enumInfo, py::module_ &m) {
   enum_class.attr("to_string") = py::cpp_function(
       [enumInfo](int64_t value) { return enumInfo->toString(value); });
 
-  enum_class.attr("from_string") = py::cpp_function(
-      [enumInfo](const std::string &str) { return enumInfo->fromString(str); });
+  enum_class.attr("from_string") =
+      py::cpp_function([enumInfo](const std::string &str) {
+        if (const auto number = enumInfo->fromString(str))
+          return *number;
+        throw py::value_error("'" + str + "' is not a " + enumInfo->name());
+      });
 
   // What the engine calls it, for anything going the other way.
   enum_class.attr("_cpp_type") = py::str(enumInfo->name());

@@ -10,6 +10,7 @@
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhSignalInfo.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 
 #include <exception>
 #include <format>
@@ -21,10 +22,6 @@
 #include <vector>
 
 namespace {
-std::string typeName(const std::type_info *type) {
-  return type ? type->name() : "<unknown>";
-}
-
 // What `find` answers on this type or the nearest base that has one, with `obj`
 // adjusted to that type.
 template <typename Type, typename Find>
@@ -315,8 +312,8 @@ PhCreateResult PhTypeInfo::tryCreateImpl(std::span<const PhVariant> args) {
           mismatchDiagnostic = std::format(
               "Type '{}' constructor argument {} type mismatch: expected {}, "
               "got {}",
-              name(), i, typeName(parameterTypes[i]),
-              args[i].typeInfo().name());
+              name(), i, PhVariantCast::describe(*parameterTypes[i]),
+              PhVariantCast::describe(args[i]));
         }
         matches = false;
         break;
@@ -338,8 +335,7 @@ PhCreateResult PhTypeInfo::tryCreateImpl(std::span<const PhVariant> args) {
                     name(), args.size()));
   }
 
-  std::vector<PhVariant> finalArgs =
-      PhCallableInfo::adaptArguments(args, ctor->parameterTypes());
+  std::vector<PhVariant> finalArgs(args.begin(), args.end());
   if (args.size() < ctor->parameterCount()) {
     size_t missingArgs = ctor->parameterCount() - args.size();
     finalArgs.insert(finalArgs.end(),
@@ -385,12 +381,10 @@ void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
       _impl->properties.size() - 1;
 }
 
-PhPropertyInfo *
-PhTypeInfo::addProperty(std::string_view name, PhTypeInfo *type,
-                        const std::type_info *typeId,
-                        std::function<PhVariant(void *)> &&getter,
-                        std::function<void(void *, const PhVariant &)> &&setter,
-                        std::string_view refType) {
+PhPropertyInfo *PhTypeInfo::addProperty(
+    std::string_view name, PhTypeInfo *type, const std::type_info *typeId,
+    std::function<PhVariant(void *)> &&getter, PhPropertyInfo::Setter &&setter,
+    std::string_view refType) {
   PhPropertyInfo info;
   info.setName(std::string(name));
   info.setType(type);

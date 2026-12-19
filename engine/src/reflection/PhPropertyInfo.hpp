@@ -58,8 +58,11 @@ public:
   const std::function<PhVariant(void *)> &getter() const;
   void setGetter(std::function<PhVariant(void *)> func);
 
-  const std::function<void(void *, const PhVariant &)> &setter() const;
-  void setSetter(std::function<void(void *, const PhVariant &)> func);
+  // Writes a value to an object. False when the value is not one the property
+  // takes, and the object is as it was.
+  using Setter = std::function<bool(void *, const PhVariant &)>;
+  const Setter &setter() const;
+  void setSetter(Setter func);
 
   bool isReadOnly() const;
 };

@@ -397,7 +397,11 @@ bool PhSettingsServer::setValue(PhTypeInfo *type, const std::string &property,
   if (!prop || prop->isReadOnly())
     return false;
 
-  prop->setValue(section->ptr, value);
+  if (const PhPropertyResult result = prop->trySetValue(section->ptr, value);
+      !result.success) {
+    PH_LOG_WARN("{}: {}", type->name(), result.diagnostic);
+    return false;
+  }
   notifyChanged(type, property);
   return true;
 }

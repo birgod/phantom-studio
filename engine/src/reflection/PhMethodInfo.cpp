@@ -3,17 +3,12 @@
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 
 #include <exception>
 #include <format>
 #include <unordered_map>
 #include <utility>
-
-namespace {
-std::string typeName(const std::type_info *type) {
-  return type ? type->name() : "<unknown>";
-}
-} // namespace
 
 struct PhMethodInfo::Impl {
   const std::type_info *returnTypeId = nullptr;
@@ -88,13 +83,10 @@ PhInvokeResult PhMethodInfo::tryCall(void *object,
     if (types[i] && !acceptsArgument(args[i], *types[i])) {
       return PhInvokeResult::fail(std::format(
           "Method '{}' argument {} type mismatch: expected {}, got {}",
-          methodName, i, typeName(types[i]), args[i].typeInfo().name()));
+          methodName, i, PhVariantCast::describe(*types[i]),
+          PhVariantCast::describe(args[i])));
     }
   }
-
-  // Derived objects passed as their base: the pointer the method expects.
-  const std::vector<PhVariant> adapted = adaptArguments(args, types);
-  args = adapted;
 
   try {
     if (args.size() < parameterCount) {

@@ -5,8 +5,20 @@
 #include <algorithm>
 #include <bit>
 #include <cctype>
+#include <charconv>
 #include <ranges>
 #include <unordered_map>
+
+namespace {
+std::optional<int64_t> numberFrom(std::string_view text) {
+  int64_t number = 0;
+  const char *end = text.data() + text.size();
+  const auto [last, error] = std::from_chars(text.data(), end, number);
+  if (error != std::errc() || last != end)
+    return std::nullopt;
+  return number;
+}
+} // namespace
 
 struct PhEnumInfo::Impl {
   std::string name;
@@ -20,7 +32,7 @@ struct PhEnumInfo::Impl {
   PhStringMap<int64_t> nameToValue;
 
   std::string toFlagsString(int64_t flags) const;
-  int64_t parseFlagsString(std::string_view str) const;
+  std::optional<int64_t> parseFlagsString(std::string_view str) const;
 };
 
 PhEnumInfo::PhEnumInfo(std::string_view name, const std::type_info *typeInfo,
@@ -68,7 +80,7 @@ std::string PhEnumInfo::toString(int64_t value) const {
   return std::to_string(value);
 }
 
-int64_t PhEnumInfo::fromString(std::string_view str) const {
+std::optional<int64_t> PhEnumInfo::fromString(std::string_view str) const {
   if (_impl->isFlags) {
     return _impl->parseFlagsString(str);
   }
@@ -78,12 +90,8 @@ int64_t PhEnumInfo::fromString(std::string_view str) const {
     return it->second;
   }
 
-  // Case-insensitive second pass. Files written by an older build can spell a
-  // value differently ("internal" for Internal), and silently reading that as
-  // the first enumerator is worse than any ambiguity a case clash could cause
-  // -- an asset whose mode is misread stops being saved at all. Exact matches
-  // still win, so a deliberate pair of same-spelling-different-case values is
-  // unaffected.
+  // Then whatever the case. An exact match wins, so a deliberate pair that
+  // differs only in case is unaffected.
   const auto equalsIgnoringCase = [](std::string_view a, std::string_view b) {
     return a.size() == b.size() &&
            std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
@@ -96,11 +104,7 @@ int64_t PhEnumInfo::fromString(std::string_view str) const {
       return value;
   }
 
-  try {
-    return std::stoll(std::string(str));
-  } catch (...) {
-    return 0;
-  }
+  return numberFrom(str);
 }
 
 bool PhEnumInfo::isValid(int64_t value) const {
@@ -138,10 +142,12 @@ PhVariant PhEnumInfo::toVariant(int64_t value) const {
   return PhVariant(value);
 }
 
-int64_t PhEnumInfo::fromVariant(const PhVariant &var) const {
+std::optional<int64_t> PhEnumInfo::fromVariant(const PhVariant &var) const {
   if (var.isString()) {
     return fromString(var.toString());
   }
+  if (!var.isNumeric())
+    return std::nullopt;
   return var.toInteger();
 }
 
@@ -202,7 +208,8 @@ std::string PhEnumInfo::Impl::toFlagsString(int64_t flags) const {
   return result;
 }
 
-int64_t PhEnumInfo::Impl::parseFlagsString(std::string_view str) const {
+std::optional<int64_t>
+PhEnumInfo::Impl::parseFlagsString(std::string_view str) const {
   int64_t result = 0;
   while (!str.empty()) {
     auto sep = str.find('|');
@@ -220,11 +227,10 @@ int64_t PhEnumInfo::Impl::parseFlagsString(std::string_view str) const {
 
     if (auto it = nameToValue.find(token); it != nameToValue.end()) {
       result |= it->second;
+    } else if (const auto number = numberFrom(token)) {
+      result |= *number;
     } else {
-      try {
-        result |= std::stoll(std::string(token));
-      } catch (...) {
-      }
+      return std::nullopt;
     }
   }
   return result;

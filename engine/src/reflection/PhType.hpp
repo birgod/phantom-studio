@@ -38,13 +38,6 @@ public:
   const PhVariant &variant() const { return _variant; }
 };
 
-// A smart pointer or reference a lambda property would hold as a plain value
-// (a pointer to the pointer): neither typed as a reference (RefType) nor
-// resolved by id, and saved as nothing. Raw pointers are carried correctly.
-template <typename P>
-concept LambdaHeldReference =
-    PhTypeTraits::AnyPointer<P> && !PhTypeTraits::RawPointer<P>;
-
 template <typename T> class PhType {
 private:
   PhTypeInfo *_typeInfo;
@@ -153,95 +146,24 @@ private:
     }
   }
 
-  // Build a setter function from a raw mutator callable (void*, PropType) ->
-  // void.
+  // Build a setter from a raw mutator callable (void*, const PropType &) ->
+  // void. It answers whether the value was one the property takes; when it was
+  // not, the mutator is not called.
   template <typename PropType>
-  static std::function<void(void *, const PhVariant &)>
-  makeSetter(auto rawSet) {
-    using D = std::decay_t<PropType>;
-    if constexpr (PhTypeTraits::AnyPointer<D>) {
-      using E = PhTypeTraits::pointer_element_type_t<D>;
-      if constexpr (PhTypeTraits::PhRefPointer<D>) {
-        // Shared ownership is handed on (the reference keeps it if the object
-        // is an asset); a borrowed pointer is watched.
-        return [rawSet](void *obj, const PhVariant &v) {
-          auto [pointer, owner] = PhVariantCast::toObject(
-              v, PhTypeRegistry::getType<E>(), typeid(E));
-          auto *object = static_cast<E *>(pointer);
-          if (owner)
-            rawSet(obj, D(std::shared_ptr<E>(std::move(owner), object)));
-          else
-            rawSet(obj, D(object));
-        };
-      } else if constexpr (PhTypeTraits::SharedPointer<D>) {
-        return [rawSet](void *obj, const PhVariant &v) {
-          rawSet(obj, PhVariantCast::to<E>(v));
-        };
-      } else {
-        return [rawSet](void *obj, const PhVariant &v) {
-          rawSet(obj, v.getValue<D>());
-        };
-      }
-    } else if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-      return [rawSet](void *obj, const PhVariant &v) {
-        if (auto ptr = v.getAs<D>())
-          rawSet(obj, *ptr);
-        // A script's dict or a JSON object holds loose elements. Refilled here,
-        // once, for every binding; skipping it leaves the setter uncalled while
-        // the write still reports success.
-        else if (auto converted = PhVariantCast::container<D>(v))
-          rawSet(obj, *converted);
-      };
-    } else if constexpr (std::is_enum_v<D>) {
-      // Archived enums round-trip through TOML/JSON as integers whose variant
-      // width need not match int64 (the getter stores the underlying type, e.g.
-      // int). Coerce instead of demanding an exact int64 alternative.
-      return [rawSet](void *obj, const PhVariant &v) {
-        rawSet(obj, static_cast<D>(v.toInteger()));
-      };
-    } else if constexpr (std::is_same_v<D, PhVariant>) {
-      return [rawSet](void *obj, const PhVariant &v) { rawSet(obj, v); };
-    } else if constexpr (std::is_class_v<D> &&
-                         !std::is_same_v<D, std::string>) {
-      return [rawSet](void *obj, const PhVariant &v) {
-        if (const auto *rawPtr = static_cast<const D *>(v.rawPtr())) {
-          rawSet(obj, *rawPtr);
-        } else if (auto sharedPtr = v.getAs<D>()) {
-          rawSet(obj, *sharedPtr);
-        } else if constexpr (std::is_default_constructible_v<D>) {
-          // A script's dict or a JSON object, field by field ({"x": 1, "y": 2}
-          // for a vector). ⚠️ Without it the setter is not called and the write
-          // still reports success.
-          if (auto fields = v.getAs<std::map<std::string, PhVariant>>()) {
-            D built{};
-            if (PhVariantCast::fillFields(PhTypeRegistry::getType<D>(), &built,
-                                          *fields))
-              rawSet(obj, built);
-          }
-        }
-      };
-    } else if constexpr (std::is_arithmetic_v<D> && !std::is_same_v<D, bool>) {
-      // Coerce numerics: archived values round-trip through TOML/JSON as
-      // int64/double and must convert back into narrower or unsigned
-      // properties instead of demanding an exact variant match.
-      return [rawSet](void *obj, const PhVariant &v) {
-        if constexpr (std::is_floating_point_v<D>)
-          rawSet(obj, static_cast<D>(v.toReal()));
-        else
-          rawSet(obj, static_cast<D>(v.toInteger()));
-      };
-    } else {
-      return [rawSet](void *obj, const PhVariant &v) {
-        rawSet(obj, v.getValue<D>());
-      };
-    }
+  static PhPropertyInfo::Setter makeSetter(auto rawSet) {
+    return [rawSet](void *obj, const PhVariant &value) {
+      const auto converted = PhVariantCast::convert<PropType>(value);
+      if (converted)
+        rawSet(obj, *converted);
+      return static_cast<bool>(converted);
+    };
   }
 
   template <typename... Args, size_t... Is>
   static PhVariant constructHelper(PhVariant *args,
                                    std::index_sequence<Is...>) {
-    return PhVariant(std::make_shared<T>(
-        PhReflectionDetail::getArgumentFromVariant<Args>(args[Is])...));
+    return PhVariant(std::make_shared<T>(static_cast<Args>(
+        *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...));
   }
 
   // Unified invoke helper — IsConst selects const T* vs T*.
@@ -250,13 +172,13 @@ private:
                                 std::index_sequence<Is...>) {
     using ObjPtr = std::conditional_t<IsConst, const T *, T *>;
     if constexpr (std::is_void_v<RetType>) {
-      (static_cast<ObjPtr>(obj)->*method)(
-          PhReflectionDetail::getArgumentFromVariant<Args>(args[Is])...);
+      (static_cast<ObjPtr>(obj)->*method)(static_cast<Args>(
+          *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...);
       return PhVariant();
     } else {
       return PhReflectionDetail::resultToVariant(
-          (static_cast<ObjPtr>(obj)->*method)(
-              PhReflectionDetail::getArgumentFromVariant<Args>(args[Is])...));
+          (static_cast<ObjPtr>(obj)->*method)(static_cast<Args>(
+              *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...));
     }
   }
 
@@ -438,10 +360,9 @@ private:
   // The declared typeid goes along with the resolved type, so a type
   // registered after this property still resolves on first access.
   template <typename D>
-  PropertyScope
-  declareProperty(std::string_view name,
-                  std::function<PhVariant(void *)> &&getter,
-                  std::function<void(void *, const PhVariant &)> &&setter) {
+  PropertyScope declareProperty(std::string_view name,
+                                std::function<PhVariant(void *)> &&getter,
+                                PhPropertyInfo::Setter &&setter) {
     auto add = [&](std::string_view refType) {
       return PropertyScope(*this,
                            _typeInfo->addProperty(
@@ -585,57 +506,16 @@ public:
                          SetFn &&setter_fn) {
     using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
     checkPropertyType<PropType, true>();
-    static_assert(!LambdaHeldReference<PropType>,
-                  "a reference property must be registered through member "
-                  "functions (a PhRef getter and setter)");
-
-    std::function<PhVariant(void *)> getter =
-        [gfn = std::forward<GetFn>(getter_fn)](void *obj) -> PhVariant {
-      const T *instance = static_cast<const T *>(obj);
-      if constexpr (std::is_same_v<PropType, PhVariant>) {
-        return gfn(*instance);
-      } else if constexpr (std::is_class_v<PropType> &&
-                           !std::is_same_v<PropType, std::string>) {
-        return PhVariant(std::make_shared<PropType>(gfn(*instance)));
-      } else {
-        return PhVariant(gfn(*instance));
-      }
-    };
-
     return declareProperty<PropType>(
-        name, std::move(getter),
-        [sfn = std::forward<SetFn>(setter_fn)](void *obj,
-                                               const PhVariant &value) {
-          T *instance = static_cast<T *>(obj);
-          if constexpr (std::is_same_v<PropType, PhVariant>) {
-            sfn(*instance, value);
-          } else if constexpr (std::is_class_v<PropType> &&
-                               !std::is_same_v<PropType, std::string>) {
-            if (auto ptr = value.getAs<PropType>()) {
-              sfn(*instance, *ptr);
-            } else if (const auto *rawPtr =
-                           static_cast<const PropType *>(value.rawPtr())) {
-              sfn(*instance, *rawPtr);
-            } else if constexpr (SequentialContainer<PropType> ||
-                                 AssociativeContainer<PropType>) {
-              // The same refilling as makeSetter: a script's dict or a JSON
-              // object arrives with loose elements.
-              if (auto converted = PhVariantCast::container<PropType>(value))
-                sfn(*instance, *converted);
-            } else if constexpr (std::is_default_constructible_v<PropType>) {
-              // And a value given as its fields, as makeSetter fills one.
-              if (auto fields =
-                      value.getAs<std::map<std::string, PhVariant>>()) {
-                PropType built{};
-                if (PhVariantCast::fillFields(
-                        PhTypeRegistry::getType<PropType>(), &built, *fields))
-                  sfn(*instance, built);
-              }
-            }
-          } else {
-            sfn(*instance, value.getValue<PropType>());
-          }
-        });
+        name,
+        makeGetter<PropType>(
+            [getter = std::forward<GetFn>(getter_fn)](void *obj) {
+              return getter(*static_cast<const T *>(obj));
+            }),
+        makeSetter<PropType>([setter = std::forward<SetFn>(setter_fn)](
+                                 void *obj, const PropType &value) {
+          setter(*static_cast<T *>(obj), value);
+        }));
   }
 
   // readonly_property(getter_fn) — lambda-based getter only
@@ -645,23 +525,13 @@ public:
   PropertyScope readonly_property(std::string_view name, GetFn &&getter_fn) {
     using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
     checkPropertyType<PropType, false>();
-    static_assert(!LambdaHeldReference<PropType>,
-                  "a reference property must be registered through member "
-                  "functions (a PhRef getter and setter)");
-
-    std::function<PhVariant(void *)> getter =
-        [gfn = std::forward<GetFn>(getter_fn)](void *obj) -> PhVariant {
-      const T *instance = static_cast<const T *>(obj);
-      if constexpr (std::is_same_v<PropType, PhVariant>) {
-        return gfn(*instance);
-      } else if constexpr (std::is_class_v<PropType> &&
-                           !std::is_same_v<PropType, std::string>) {
-        return PhVariant(std::make_shared<PropType>(gfn(*instance)));
-      } else {
-        return PhVariant(gfn(*instance));
-      }
-    };
-    return declareProperty<PropType>(name, std::move(getter), nullptr);
+    return declareProperty<PropType>(
+        name,
+        makeGetter<PropType>(
+            [getter = std::forward<GetFn>(getter_fn)](void *obj) {
+              return getter(*static_cast<const T *>(obj));
+            }),
+        nullptr);
   }
 
   // virtual_method() — a method a script may override.
@@ -796,12 +666,13 @@ public:
       } else {
         return [&]<size_t... Is>(std::index_sequence<Is...>) {
           if constexpr (std::is_void_v<RetType>) {
-            funcPtr(
-                PhReflectionDetail::getArgumentFromVariant<Args>(args[Is])...);
+            funcPtr(static_cast<Args>(
+                *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...);
             return PhVariant();
           } else {
-            return PhReflectionDetail::resultToVariant(funcPtr(
-                PhReflectionDetail::getArgumentFromVariant<Args>(args[Is])...));
+            return PhReflectionDetail::resultToVariant(
+                funcPtr(static_cast<Args>(
+                    *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...));
           }
         }(std::index_sequence_for<Args...>{});
       }

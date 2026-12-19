@@ -251,6 +251,28 @@ TEST(PhSerializerTest, TomlEnumRoundtrip) {
 // Tests: __type field
 // ============================================================================
 
+// A file that says what a property no longer takes leaves it as it was, and
+// the rest is read. Read as the first enumerator it would look like a choice.
+TEST(PhSerializerTest, AValueThePropertyCannotHoldIsLeftOut) {
+  auto *type = PhTypeRegistry::getType<WithEnum>();
+  WithEnum object;
+  object.color = Color::Blue;
+  PhArchive node = PhArchive::object();
+  node["color"] = "Mauve";
+  ASSERT_TRUE(PhReflectionArchive::load(&object, type, node));
+  EXPECT_EQ(object.color, Color::Blue);
+  node["color"] = "Green";
+  ASSERT_TRUE(PhReflectionArchive::load(&object, type, node));
+  EXPECT_EQ(object.color, Color::Green);
+
+  auto *listType = PhTypeRegistry::getType<WithContainers>();
+  WithContainers lists;
+  PhArchive values = PhArchive::object();
+  values["values"] = PhArchive::array({1, "two", 3});
+  ASSERT_TRUE(PhReflectionArchive::load(&lists, listType, values));
+  EXPECT_EQ(lists.values.size(), 2u);
+}
+
 TEST(PhSerializerTest, TypeFieldPresent) {
   Vec3 v{};
   const std::string toml = toToml(v);

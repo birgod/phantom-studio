@@ -1,147 +1,194 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
-#include "reflection/PhTypeChain.hpp"
-#include "reflection/PhTypeInfo.hpp"
-#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhTypeTraits.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <typeinfo>
+#include <utility>
 #include <vector>
 
-// Inheritance-aware extraction from a PhVariant.
+class PhTypeInfo;
+
+// What a PhVariant holds, as a C++ type. A property's setter, a method's
+// argument and a container's element all ask here, so a value means the same
+// however the member taking it was declared:
 //
-// PhVariant::getAs<T>() strict-compares the stored typeid against T, so it
-// yields null whenever the live object's actual type is a *subclass* of T --
-// true for any polymorphic sub-object held as its abstract base (a physics
-// backend's settings resource declared as PhPhysicsSettingsResource, say).
-// PhVariant cannot fix this itself: it sits below PhTypeRegistry in the include
-// graph and has no way to ask whether one typeid derives from another. This
-// lives one layer up, where that answer is available.
+//   PhVariant          anything
+//   bool               a bool or a number
+//   a number           a number, a bool, or text that is a number and nothing
+//                      else. A fraction given to an integer is dropped; a
+//                      number the type cannot hold is refused
+//   an enum            a number, or the name of one of its values
+//   text               text
+//   a reflected class  an object of it or of a class derived from it, or a map
+//                      of its fields
+//   a container        one of the same type, or a loose list or map (elements
+//                      held as PhVariant) whose elements all convert
+//   a reference        an object of the type or of one derived from it, or
+//                      nothing (null, an unset value)
 //
-// Every binding layer needs exactly this, so it is public rather than an
-// implementation detail of the type builder.
+// Anything else is refused. ⚠️ A caller that goes on with a default instead
+// hides a wrong write behind a plausible value.
 namespace PhVariantCast {
 
-// Casts to E, following inheritance. The shared_ptr aliasing constructor keeps
-// E pointing at the (possibly base-offset-adjusted) subobject while sharing the
-// original's control block, so the object's lifetime is unaffected.
-template <typename E> std::shared_ptr<E> to(const PhVariant &value) {
-  auto object = value.objectRef();
-  if (!object)
-    return nullptr;
-  PhTypeInfo *actualType = PhTypeRegistry::findType(&value.typeInfo());
-  PhTypeInfo *declaredType = PhTypeRegistry::getType<E>();
-  if (!actualType || !declaredType || !actualType->isDerivedFrom(declaredType))
-    return nullptr;
-  void *adjusted = actualType->castTo(object.get(), declaredType);
-  if (!adjusted)
-    return nullptr;
-  return std::shared_ptr<E>(object, static_cast<E *>(adjusted));
-}
+// How a converted T is held: a class by a pointer that keeps what the variant
+// shares (no copy is made of what it already holds), the rest by value. Both
+// are empty when the value is not a T, and read with `*`.
+template <typename T>
+inline constexpr bool HeldByPointer =
+    std::is_class_v<T> && !std::is_same_v<T, std::string> &&
+    !std::is_same_v<T, PhVariant> && !PhTypeTraits::AnyPointer<T>;
+template <typename T>
+using Converted =
+    std::conditional_t<HeldByPointer<T>, std::shared_ptr<T>, std::optional<T>>;
 
-// Raw-pointer form, for variants holding a borrowed pointer rather than shared
-// ownership. Returns null when the variant is not convertible to `target`.
-inline void *toRaw(const PhVariant &value, PhTypeInfo *target) {
-  if (!target)
-    return nullptr;
-  void *pointer = value.isRawRef() ? value.rawPtr() : value.objectRef().get();
-  if (!pointer)
-    return nullptr;
-  PhTypeInfo *actualType = PhTypeRegistry::findType(&value.typeInfo());
-  if (!actualType)
-    return nullptr;
-  return PhTypeChain::upcast(actualType, target, pointer);
-}
-
-// The object a variant holds, as `target` (following inheritance), and what
-// owns it: the variant's shared ownership when it holds the object that way,
-// nothing for a borrowed pointer. An object of a class reflection does not
-// know is taken when it is held as exactly `exact`. What a reference property
-// is set from, worked out here once rather than in every property's setter.
-struct PhObjectCast {
+// An object a variant holds, as the type asked for, and what owns it: nothing
+// when the variant only borrows it.
+struct ObjectView {
   void *pointer = nullptr;
   std::shared_ptr<void> owner;
 };
-PH_API PhObjectCast toObject(const PhVariant &value, PhTypeInfo *target,
-                             const std::type_info &exact);
+// Follows inheritance, adjusting the pointer. An object of a class reflection
+// does not know is taken when it is exactly the type asked for.
+PH_API ObjectView toObject(const PhVariant &value,
+                           const std::type_info &wanted);
 
-// An element, from a variant that holds it loosely: text for a string, any
-// number for a number. What a container arriving from outside is made of.
-template <typename T> std::optional<T> element(const PhVariant &value) {
-  if constexpr (std::is_same_v<T, PhVariant>) {
-    return value;
-  } else if constexpr (std::is_same_v<T, std::string>) {
-    if (!value.isString())
-      return std::nullopt;
-    return value.toString();
-  } else if constexpr (std::is_same_v<T, bool>) {
-    if (!value.isBool() && !value.isNumeric())
-      return std::nullopt;
-    return value.toBool();
-  } else if constexpr (std::is_integral_v<T>) {
-    if (!value.isNumeric() && !value.isBool())
-      return std::nullopt;
-    return static_cast<T>(value.toInteger());
-  } else if constexpr (std::is_floating_point_v<T>) {
-    if (!value.isNumeric())
-      return std::nullopt;
-    return static_cast<T>(value.toReal());
+// No object at all, as against one of another type: null, unset, or a pointer
+// to nothing.
+PH_API bool isNothing(const PhVariant &value);
+
+// The scalars, worked out once here rather than in every setter.
+PH_API std::optional<int64_t> toSigned(const PhVariant &value);
+PH_API std::optional<uint64_t> toUnsigned(const PhVariant &value);
+PH_API std::optional<double> toReal(const PhVariant &value);
+PH_API std::optional<int64_t> toEnum(const PhVariant &value,
+                                     const std::type_info &type);
+
+// Fills the fields of a reflected value (a vector, a colour, a record) from the
+// loose map a binding hands over -- a script's dict, a JSON object. A field
+// the map does not name keeps what `object` holds. False when the type is not
+// reflected, a name is not one of its writable fields, or a field refuses its
+// value.
+PH_API bool fillFields(const std::type_info &type, void *object,
+                       const std::map<std::string, PhVariant> &fields);
+
+// What a value is, as reflection names it: for saying why one was refused.
+PH_API std::string describe(const PhVariant &value);
+PH_API std::string describe(const std::type_info &type);
+[[noreturn]] PH_API void refuse(const PhVariant &value,
+                                const std::type_info &wanted);
+
+template <typename T> Converted<T> convert(const PhVariant &value);
+
+// A container of C's own type from the loose one a binding hands over. None
+// when an element is not what C holds: half a map is not a map.
+template <typename C> std::shared_ptr<C> refill(const PhVariant &value) {
+  if constexpr (AssociativeContainer<C>) {
+    const auto loose = value.getAs<std::map<std::string, PhVariant>>();
+    if (!loose)
+      return nullptr;
+    auto out = std::make_shared<C>();
+    for (const auto &[name, entry] : *loose) {
+      const auto key = convert<typename C::key_type>(PhVariant(name));
+      const auto mapped = convert<typename C::mapped_type>(entry);
+      if (!key || !mapped)
+        return nullptr;
+      out->emplace(*key, *mapped);
+    }
+    return out;
   } else {
-    if (auto held = value.getAs<T>())
-      return *held;
-    return std::nullopt;
+    const auto loose = value.getAs<std::vector<PhVariant>>();
+    if (!loose)
+      return nullptr;
+    auto out = std::make_shared<C>();
+    for (const PhVariant &entry : *loose) {
+      const auto element = convert<typename C::value_type>(entry);
+      if (!element)
+        return nullptr;
+      out->push_back(*element);
+    }
+    return out;
   }
 }
 
-// A value of a reflected type (a vector, a colour, a record) filled from the
-// loose map a binding hands over -- a script's dict, a JSON object -- field by
-// field through the type's own properties, so a field that is itself a value
-// is filled the same way. The map is the whole value: a field it does not name
-// keeps what `object` already holds. False when the type is not reflected or a
-// name is not one of its writable fields.
-PH_API bool fillFields(PhTypeInfo *type, void *object,
-                       const std::map<std::string, PhVariant> &fields);
-
-// A container of C's own type, from the loose one a binding hands over: a
-// script's dict or list, a JSON object or array, all of which arrive as
-// PhVariant elements. Nullopt when an element is not what C holds -- half a
-// map is not a map.
-template <typename C> std::optional<C> container(const PhVariant &value) {
-  if constexpr (requires { typename C::mapped_type; }) {
-    auto loose = value.getAs<std::map<std::string, PhVariant>>();
-    if (!loose)
+template <typename T> Converted<T> convert(const PhVariant &value) {
+  if constexpr (std::is_same_v<T, PhVariant>) {
+    return value;
+  } else if constexpr (std::is_same_v<T, std::string>) {
+    return value.isString() ? Converted<T>(value.toString()) : std::nullopt;
+  } else if constexpr (std::is_same_v<T, bool>) {
+    return value.isBool() || value.isNumeric() ? Converted<T>(value.toBool())
+                                               : std::nullopt;
+  } else if constexpr (std::is_enum_v<T>) {
+    const auto number = toEnum(value, typeid(T));
+    if (!number || static_cast<int64_t>(static_cast<std::underlying_type_t<T>>(
+                       *number)) != *number)
       return std::nullopt;
-    C out;
-    for (const auto &[key, looseValue] : *loose) {
-      auto k = element<typename C::key_type>(PhVariant(key));
-      auto v = element<typename C::mapped_type>(looseValue);
-      if (!k || !v)
-        return std::nullopt;
-      out.emplace(std::move(*k), std::move(*v));
-    }
-    return out;
-  } else if constexpr (requires(C c, typename C::value_type e) {
-                         c.push_back(e);
-                       }) {
-    auto loose = value.getAs<std::vector<PhVariant>>();
-    if (!loose)
+    return static_cast<T>(*number);
+  } else if constexpr (std::is_floating_point_v<T>) {
+    const auto number = toReal(value);
+    return number ? Converted<T>(static_cast<T>(*number)) : std::nullopt;
+  } else if constexpr (std::is_integral_v<T>) {
+    const auto number = [&] {
+      if constexpr (std::is_signed_v<T>)
+        return toSigned(value);
+      else
+        return toUnsigned(value);
+    }();
+    if (!number || *number < std::numeric_limits<T>::min() ||
+        *number > std::numeric_limits<T>::max())
       return std::nullopt;
-    C out;
-    for (const auto &looseElement : *loose) {
-      auto e = element<typename C::value_type>(looseElement);
-      if (!e)
-        return std::nullopt;
-      out.push_back(std::move(*e));
-    }
-    return out;
+    return static_cast<T>(*number);
+  } else if constexpr (PhTypeTraits::AnyPointer<T>) {
+    using E = PhTypeTraits::pointer_element_type_t<T>;
+    if (isNothing(value))
+      return T(nullptr);
+    auto [pointer, owner] = toObject(value, typeid(E));
+    auto *object = static_cast<E *>(pointer);
+    if (!object)
+      return std::nullopt;
+    if constexpr (PhTypeTraits::RawPointer<T>)
+      return T(object);
+    else if (owner)
+      return T(std::shared_ptr<E>(std::move(owner), object));
+    // A PhRef watches what is only lent to it; a shared_ptr cannot.
+    else if constexpr (PhTypeTraits::PhRefPointer<T>)
+      return T(object);
+    else
+      return std::nullopt;
   } else {
-    return std::nullopt;
+    static_assert(std::is_class_v<T>, "not a type a PhVariant can hold");
+    if (auto [pointer, owner] = toObject(value, typeid(T)); pointer)
+      return std::shared_ptr<T>(std::move(owner), static_cast<T *>(pointer));
+    if constexpr (SequentialContainer<T> || AssociativeContainer<T>) {
+      return refill<T>(value);
+    } else if constexpr (std::is_default_constructible_v<T>) {
+      if (const auto fields = value.getAs<std::map<std::string, PhVariant>>()) {
+        auto built = std::make_shared<T>();
+        if (fillFields(typeid(T), built.get(), *fields))
+          return built;
+      }
+      return nullptr;
+    } else {
+      return nullptr;
+    }
   }
+}
+
+// The same for a caller with nowhere to go without the value: throws, saying
+// what was wanted and what came.
+template <typename T> Converted<T> require(const PhVariant &value) {
+  auto converted = convert<T>(value);
+  if (!converted)
+    refuse(value, typeid(PhTypeTraits::get_reflected_type_t<T>));
+  return converted;
 }
 
 } // namespace PhVariantCast

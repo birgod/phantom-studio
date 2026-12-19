@@ -88,9 +88,8 @@ void PhSetPropertyNode::process() {
   if (auto *target = resolveGraphLocalTarget(*this, _impl->targetId)) {
     if (auto edit =
             makePropertyEdit(target, _impl->property, PhVariant(value))) {
-      PhPropertyEditSession::applyDirect(edit->target.get(), edit->name,
-                                         std::move(edit->value));
-      _impl->success = true;
+      _impl->success = PhPropertyEditSession::applyDirect(
+          edit->target.get(), edit->name, edit->value);
     }
     publishResult();
     return;

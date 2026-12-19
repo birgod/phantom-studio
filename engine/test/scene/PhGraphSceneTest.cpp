@@ -1970,7 +1970,8 @@ TEST(PhGraphDataflowTest, ALooseMapFillsTheLookupTable) {
   // Half a map is not a map: an element of the wrong kind leaves it alone.
   auto wrong = std::make_shared<std::map<std::string, PhVariant>>(
       std::map<std::string, PhVariant>{{"X", PhVariant(1.5)}});
-  lookup.setProperty("table", PhVariant(wrong));
+  EXPECT_THROW(lookup.setProperty("table", PhVariant(wrong)),
+               std::runtime_error);
   EXPECT_EQ(lookup.table(), expected);
 }
 

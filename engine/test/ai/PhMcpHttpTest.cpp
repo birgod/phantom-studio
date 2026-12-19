@@ -38,6 +38,7 @@ void registerHttpWidget() {
     });
     value.setSetter([](void *obj, const PhVariant &v) {
       static_cast<HttpWidget *>(obj)->value = v.toInt32();
+      return true;
     });
     type->addProperty(std::move(value));
   });

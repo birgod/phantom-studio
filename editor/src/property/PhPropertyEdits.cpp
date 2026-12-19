@@ -166,13 +166,9 @@ bool phSetContainerElementAt(PhContainerInfo *ci, void *ptr, int row,
                              const PhVariant &value) {
   if (row < 0 || row >= static_cast<int>(ci->getSize(ptr)))
     return false;
-  if (ci->type() != PhContainerType::Associative) {
-    ci->setAt(ptr, static_cast<size_t>(row), value);
-    return true;
-  }
-  const std::vector<PhVariant> keys = ci->getKeys(ptr);
-  ci->setValue(ptr, keys[static_cast<size_t>(row)], value);
-  return true;
+  if (ci->type() != PhContainerType::Associative)
+    return ci->setAt(ptr, static_cast<size_t>(row), value);
+  return ci->setValue(ptr, ci->getKeys(ptr)[static_cast<size_t>(row)], value);
 }
 
 // A key no entry is under yet. Adding to a map has to invent one -- there is
@@ -209,13 +205,10 @@ std::optional<PhVariant> phListResized(void *object, PhTypeInfo *type,
         phIsObjectRefElement(prop)
             ? PhVariant(std::string())
             : phDefaultElementVariant(kind, phContainerRowTypeId(ci));
-    // A map has no end to append to, so a new row has to be given a name --
-    // and pushBack is not even wired up on one, which is why this looked like
-    // the button did nothing at all.
-    if (keyed)
-      ci->setValue(ptr, phFreshMapKey(ci, ptr), fresh);
-    else
-      ci->pushBack(ptr, fresh);
+    // A map has no end to append to, so a new row has to be given a name.
+    if (!(keyed ? ci->setValue(ptr, phFreshMapKey(ci, ptr), fresh)
+                : ci->pushBack(ptr, fresh)))
+      return std::nullopt;
   } else {
     if (eraseIndex < 0 || eraseIndex >= static_cast<int>(ci->getSize(ptr)))
       return std::nullopt;

@@ -148,6 +148,7 @@ void registerRpcCalc() {
         [](void *obj) { return PhVariant(static_cast<RpcCalc *>(obj)->sum); });
     sum.setSetter([](void *obj, const PhVariant &v) {
       static_cast<RpcCalc *>(obj)->sum = v.toInt32();
+      return true;
     });
     type->addProperty(std::move(sum));
 
@@ -159,6 +160,7 @@ void registerRpcCalc() {
         [](void *obj) { return PhVariant(static_cast<RpcCalc *>(obj)->mode); });
     mode.setSetter([](void *obj, const PhVariant &v) {
       static_cast<RpcCalc *>(obj)->mode = v.toInt32();
+      return true;
     });
     type->addProperty(std::move(mode));
 
@@ -170,6 +172,7 @@ void registerRpcCalc() {
     });
     label.setSetter([](void *obj, const PhVariant &v) {
       static_cast<RpcCalc *>(obj)->label = v.toString();
+      return true;
     });
     type->addProperty(std::move(label));
   });
@@ -280,6 +283,31 @@ TEST_F(RpcFixture, SetPropertyWithoutAValueIsRefused) {
                                                        {"property", "sum"}}));
   EXPECT_FALSE(res.ok);
   EXPECT_EQ(res.errorCode, PhJsonRpcPeer::kInvalidParams);
+}
+
+// What the property cannot hold is an error that says so, and nothing is
+// written: an agent that is told "true" goes on as if it had been.
+TEST_F(RpcFixture, AValueThePropertyCannotHoldIsRefused) {
+  object->sum = 17;
+  object->mode = static_cast<int>(RpcCalcMode::Manual);
+  const auto refusal = [&](const char *property, Json value) {
+    const auto res = client->call("reflect.set",
+                                  Json::object({{"object", object->id()},
+                                                {"property", property},
+                                                {"value", std::move(value)}}));
+    EXPECT_FALSE(res.ok) << property;
+    return res.errorMessage;
+  };
+  EXPECT_NE(refusal("sum", nullptr).find("expected int, got null"),
+            std::string::npos);
+  EXPECT_NE(refusal("sum", "many").find("expected int, got string"),
+            std::string::npos);
+  EXPECT_NE(refusal("sum", Json::object({{"x", 1}})).find("got a map"),
+            std::string::npos);
+  // With the names it could have been.
+  EXPECT_NE(refusal("mode", "Sideways").find("Manual"), std::string::npos);
+  EXPECT_EQ(object->sum, 17);
+  EXPECT_EQ(object->mode, static_cast<int>(RpcCalcMode::Manual));
 }
 
 // A name that is not text is bad params; nlohmann threw on it, and the peer

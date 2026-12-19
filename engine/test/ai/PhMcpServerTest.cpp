@@ -100,6 +100,7 @@ void registerMcpWidget() {
     });
     value.setSetter([](void *obj, const PhVariant &v) {
       static_cast<McpWidget *>(obj)->value = v.toInt32();
+      return true;
     });
     type->addProperty(std::move(value));
 
@@ -112,6 +113,7 @@ void registerMcpWidget() {
     });
     mode.setSetter([](void *obj, const PhVariant &v) {
       static_cast<McpWidget *>(obj)->mode = v.toInt32();
+      return true;
     });
     type->addProperty(std::move(mode));
 
@@ -123,6 +125,7 @@ void registerMcpWidget() {
     });
     label.setSetter([](void *obj, const PhVariant &v) {
       static_cast<McpWidget *>(obj)->label = v.toString();
+      return true;
     });
     type->addProperty(std::move(label));
   });

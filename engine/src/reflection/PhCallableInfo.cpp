@@ -1,9 +1,8 @@
 #include "reflection/PhCallableInfo.hpp"
 
-#include "reflection/PhTypeChain.hpp"
-#include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 
 #include <utility>
 
@@ -112,44 +111,10 @@ void PhCallableInfo::setDefaultArguments(const std::vector<PhVariant> &args) {
 
 bool PhCallableInfo::acceptsArgument(const PhVariant &value,
                                      const std::type_info &parameter) {
-  if (value.canConvertTo(parameter) || upcastArgument(value, parameter))
+  if (value.canConvertTo(parameter) ||
+      PhVariantCast::toObject(value, parameter).pointer)
     return true;
   // An enum arrives as the number behind it: PhVariant has no enum of its own,
   // and a caller that wrote a name had it resolved before the call.
   return value.isNumeric() && PhTypeRegistry::findEnumInfo(&parameter);
-}
-
-std::optional<PhVariant>
-PhCallableInfo::upcastArgument(const PhVariant &value,
-                               const std::type_info &parameter) {
-  if ((!value.isRawRef() && !value.isObjectRef()) ||
-      value.typeInfo() == parameter)
-    return std::nullopt;
-  PhTypeInfo *from = PhTypeRegistry::findType(&value.typeInfo());
-  PhTypeInfo *to = PhTypeRegistry::findType(&parameter);
-  if (!from || !to || from == to || !from->isDerivedFrom(to))
-    return std::nullopt;
-  if (value.isObjectRef()) {
-    auto shared = value.objectRef();
-    void *base = PhTypeChain::upcast(from, to, shared.get());
-    if (!base)
-      return std::nullopt;
-    return PhVariant::fromSharedPtr(std::shared_ptr<void>(shared, base),
-                                    &parameter);
-  }
-  void *base = PhTypeChain::upcast(from, to, value.rawPtr());
-  if (!base)
-    return std::nullopt;
-  return PhVariant::fromRawPtr(base, &parameter, false);
-}
-
-std::vector<PhVariant> PhCallableInfo::adaptArguments(
-    std::span<const PhVariant> args,
-    const std::vector<const std::type_info *> &parameters) {
-  std::vector<PhVariant> adapted(args.begin(), args.end());
-  for (size_t i = 0; i < adapted.size() && i < parameters.size(); ++i)
-    if (parameters[i] && !adapted[i].canConvertTo(*parameters[i]))
-      if (auto up = upcastArgument(adapted[i], *parameters[i]))
-        adapted[i] = std::move(*up);
-  return adapted;
 }

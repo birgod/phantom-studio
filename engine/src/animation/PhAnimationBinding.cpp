@@ -95,8 +95,9 @@ void PhAnimationBinding::apply(const PhVariant &value) const {
   if (!type || !type->isContainer() ||
       type->containerInfo()->type() != PhContainerType::Associative)
     return;
-  type->containerInfo()->setValue(ptr, PhVariant(std::string(entry)), value);
-  PhPropertyEditSession::applyDirect(obj, name, map);
+  if (type->containerInfo()->setValue(ptr, PhVariant(std::string(entry)),
+                                      value))
+    PhPropertyEditSession::applyDirect(obj, name, map);
 }
 
 PH_REGISTRATION {

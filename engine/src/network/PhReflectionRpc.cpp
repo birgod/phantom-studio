@@ -26,6 +26,7 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhTypeTraits.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 #include "resource/PhResource.hpp"
 #include "settings/PhSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -283,9 +284,31 @@ applyValueObjectFields(PhTypeInfo *type, PhVariant base,
       else
         converted = coerce(value, &fieldType->typeInfo());
     }
-    prop->setValue(owner, converted);
+    if (const PhPropertyResult result = prop->trySetValue(owner, converted);
+        !result.success)
+      throw Error{PhJsonRpcPeer::kInvalidParams, result.diagnostic, {}};
   }
   return base;
+}
+
+[[noreturn]] void refuseElement(const PhTypeInfo &container,
+                                const PhVariant &element) {
+  throw Error{PhJsonRpcPeer::kInvalidParams,
+              "an element that is " + PhVariantCast::describe(element) +
+                  " is not one a " + container.name() + " holds",
+              {}};
+}
+
+// The value as the one of Types that `target` names; none when it names none of
+// them. Throws when it does and the value is not one.
+template <typename... Types>
+std::optional<PhVariant> scalarAs(const PhVariant &value,
+                                  const std::type_info &target) {
+  std::optional<PhVariant> out;
+  ((target == typeid(Types) &&
+    (out = PhVariant(*PhVariantCast::require<Types>(value)), true)) ||
+   ...);
+  return out;
 }
 
 // Coerce a JSON-derived value to a method's declared parameter type, since
@@ -331,8 +354,10 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
         PhVariant container = info->create();
         if (void *ptr = heldPointer(container)) {
           for (const auto &[key, element] : *fields)
-            info->setValue(ptr, coerce(PhVariant(key), info->keyTypeId()),
-                           coerce(element, info->valueTypeId()));
+            if (const PhVariant mapped = coerce(element, info->valueTypeId());
+                !info->setValue(ptr, coerce(PhVariant(key), info->keyTypeId()),
+                                mapped))
+              refuseElement(*type, mapped);
           return container;
         }
       }
@@ -347,7 +372,9 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
         PhVariant container = info->create();
         if (void *ptr = heldPointer(container)) {
           for (const auto &element : *elements)
-            info->pushBack(ptr, coerce(element, info->elementTypeId()));
+            if (const PhVariant held = coerce(element, info->elementTypeId());
+                !info->pushBack(ptr, held))
+              refuseElement(*type, held);
           return container;
         }
       }
@@ -359,39 +386,10 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
   }
   if (auto *enumInfo = PhTypeRegistry::findEnumInfo(target))
     return coerceEnum(v, enumInfo);
-  if (*target == typeid(bool)) {
-    return PhVariant(v.toBool());
-  }
-  if (*target == typeid(int8_t)) {
-    return PhVariant(v.toInt8());
-  }
-  if (*target == typeid(int16_t)) {
-    return PhVariant(v.toInt16());
-  }
-  if (*target == typeid(int32_t)) {
-    return PhVariant(v.toInt32());
-  }
-  if (*target == typeid(int64_t)) {
-    return PhVariant(v.toInt64());
-  }
-  if (*target == typeid(uint8_t)) {
-    return PhVariant(v.toUInt8());
-  }
-  if (*target == typeid(uint16_t)) {
-    return PhVariant(v.toUInt16());
-  }
-  if (*target == typeid(uint32_t)) {
-    return PhVariant(v.toUInt32());
-  }
-  if (*target == typeid(uint64_t)) {
-    return PhVariant(v.toUInt64());
-  }
-  if (*target == typeid(float)) {
-    return PhVariant(v.toFloat());
-  }
-  if (*target == typeid(double)) {
-    return PhVariant(v.toDouble());
-  }
+  if (const auto scalar =
+          scalarAs<bool, int8_t, int16_t, int32_t, int64_t, uint8_t, uint16_t,
+                   uint32_t, uint64_t, float, double>(v, *target))
+    return *scalar;
   if (*target == typeid(std::string)) {
     return PhVariant(v.toString());
   }
@@ -628,10 +626,22 @@ const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter) {
   return enumInfoFromMetadata(parameter.getMetadata(PhMeta::Enum));
 }
 
+int64_t valueNamed(const PhEnumInfo &enumInfo, const std::string &name) {
+  if (const auto number = enumInfo.fromString(name))
+    return *number;
+  std::string names;
+  for (const PhEnumValueInfo &each : enumInfo.values())
+    names += (names.empty() ? "" : ", ") + each.name();
+  throw Error{PhJsonRpcPeer::kInvalidParams,
+              "'" + name + "' is not a " + enumInfo.name() +
+                  " (one of: " + names + ")",
+              {}};
+}
+
 PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo) {
   if (!enumInfo || !value.isString())
     return value;
-  return enumInfo->toVariant(enumInfo->fromString(value.toString()));
+  return enumInfo->toVariant(valueNamed(*enumInfo, value.toString()));
 }
 
 // A property with an enum's metadata reads as the value's name (toJson) and
@@ -642,7 +652,7 @@ PhVariant enumValueFor(const PhVariant &value, const PhEnumInfo &enumInfo,
                        const PhTypeInfo *held) {
   if (!value.isString())
     return value;
-  const int64_t number = enumInfo.fromString(value.toString());
+  const int64_t number = valueNamed(enumInfo, value.toString());
   if (held && held->isEnum())
     return enumInfo.toVariant(number);
   return PhVariant(number);
@@ -1184,23 +1194,34 @@ PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
     PhTypeInfo *element = typeNamedBy(property, PhMeta::RefElement);
     info->clear(container);
     for (const auto &item : value.elements())
-      info->pushBack(container, referenceFromJson(item, element, element));
+      if (const PhVariant held = referenceFromJson(item, element, element);
+          !info->pushBack(container, held))
+        refuseElement(*containerType, held);
     return current;
   }
 
   PhVariant converted = fromJson(value);
   PhTypeInfo *type = property.type();
-  if (const PhEnumInfo *enumInfo = enumInfoForProperty(property)) {
+  if (const PhEnumInfo *enumInfo = enumInfoForProperty(property))
     converted = enumValueFor(converted, *enumInfo, type);
-    return type ? coerce(converted, &type->typeInfo()) : converted;
-  }
   if (!type)
     return converted;
   if (auto fields = converted.getAs<std::map<std::string, PhVariant>>();
       fields && isValueObjectType(type))
     return applyValueObjectFields(
         type, owner ? property.getValue(owner) : PhVariant(), *fields);
-  return coerce(converted, &type->typeInfo());
+  converted = coerce(converted, &type->typeInfo());
+  // Said here, to the one who asked: what is written through an edit (a
+  // command, another thread) has nobody left to tell.
+  const bool clears = PhVariantCast::isNothing(converted) &&
+                      property.hasMetadata(PhMeta::RefType);
+  if (!clears && !property.holdsAnything() &&
+      !PhCallableInfo::acceptsArgument(converted, type->typeInfo()))
+    throw Error{PhJsonRpcPeer::kInvalidParams,
+                property.name() + ": expected " + type->name() + ", got " +
+                    PhVariantCast::describe(converted),
+                {}};
+  return converted;
 }
 
 Json PhReflectionRpc::setProperty(const Json &params) {
@@ -1233,7 +1254,10 @@ Json PhReflectionRpc::setProperty(const Json &params) {
     server->saveScope(PhSettingsServer::scopeOf(target.settings));
     return true;
   }
-  return property->setValue(owner, value);
+  if (const PhPropertyResult result = property->trySetValue(owner, value);
+      !result.success)
+    throw Error{PhJsonRpcPeer::kInvalidParams, result.diagnostic, {}};
+  return true;
 }
 
 Json PhReflectionRpc::getProperties(const Json &params) {

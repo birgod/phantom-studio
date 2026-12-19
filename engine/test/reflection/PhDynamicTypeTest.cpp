@@ -48,6 +48,7 @@ void addScriptProperty(PhTypeInfo *type, const std::string &name,
   });
   prop.setSetter([name](void *obj, const PhVariant &value) {
     static_cast<DynamicTestHost *>(obj)->members[name] = value;
+    return true;
   });
   type->addProperty(std::move(prop));
 }

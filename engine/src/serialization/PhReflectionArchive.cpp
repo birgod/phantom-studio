@@ -1,5 +1,6 @@
 #include "serialization/PhReflectionArchive.hpp"
 
+#include "core/PhLog.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhContainerInfo.hpp"
 #include "reflection/PhEnumInfo.hpp"
@@ -8,6 +9,7 @@
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 
 #include <map>
 #include <string>
@@ -194,6 +196,21 @@ PhVariant scalarToVariant(const PhArchive &node) {
   }
 }
 
+// A file says what a property no longer takes: it keeps what it has, and the
+// log says so. Saving the object writes over what the file had.
+void write(void *obj, const PhPropertyInfo &prop, const PhVariant &value) {
+  if (const PhPropertyResult result = prop.trySetValue(obj, value);
+      !result.success)
+    PH_LOG_WARN("{}", result.diagnostic);
+}
+
+void warnUnless(bool taken, const PhPropertyInfo &prop,
+                const PhVariant &element) {
+  if (!taken)
+    PH_LOG_WARN("{}: an element that is {} is not one it holds", prop.name(),
+                PhVariantCast::describe(element));
+}
+
 bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
                     const PhArchive &value, const PhArchiveRefResolver *refs) {
   PhPropertyInfo *prop = typeInfo->findProperty(key);
@@ -204,7 +221,11 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
   PhTypeInfo *pt = prop->type();
   if (pt && pt->isEnum() && value.isString()) {
     if (auto *ei = pt->enumInfo()) {
-      prop->setValue(obj, PhVariant(ei->fromString(value.asString())));
+      if (const auto number = ei->fromString(value.asString()))
+        write(obj, *prop, PhVariant(*number));
+      else
+        PH_LOG_WARN("{}.{}: no {} is called '{}'", typeInfo->name(), key,
+                    ei->name(), value.asString());
       return true;
     }
   }
@@ -217,7 +238,7 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
     if (!id.empty() && refs && *refs) {
       PhVariant resolved = refs->resolve(id, prop->type());
       if (resolved.isValid())
-        prop->setValue(obj, resolved);
+        write(obj, *prop, resolved);
       else if (refs->deferReference)
         // The target may not be built yet; retry after the whole graph loads.
         refs->deferReference(obj, prop, id, prop->type());
@@ -268,7 +289,8 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
           continue;
         PhVariant resolved = resolveId(v.asString());
         if (resolved.isValid())
-          ci->setValue(subPtr, PhVariant(k), resolved);
+          warnUnless(ci->setValue(subPtr, PhVariant(k), resolved), *prop,
+                     resolved);
       }
     } else if (value.isArray()) {
       for (const auto &elem : value.elements()) {
@@ -278,17 +300,18 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
         // has gone: what comes after it is numbered, and may run parallel to
         // another list. Closing up the gap gives the next camera the wrong
         // lens.
-        ci->pushBack(subPtr, resolveId(elem.asString()));
+        const PhVariant resolved = resolveId(elem.asString());
+        warnUnless(ci->pushBack(subPtr, resolved), *prop, resolved);
       }
     }
     if (cur.isObjectRef())
-      prop->setValue(obj, cur);
+      write(obj, *prop, cur);
     return true;
   }
 
   if (holdsList(*prop) && !value.find("__type") &&
       (value.isObject() || value.isArray())) {
-    prop->setValue(obj, value.toVariant());
+    write(obj, *prop, value.toVariant());
     return true;
   }
 
@@ -307,14 +330,14 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
         PhVariant inst = declType->create();
         if (auto sp = inst.objectRef()) {
           PhReflectionArchive::load(sp.get(), declType, value, refs);
-          prop->setValue(obj, inst);
+          write(obj, *prop, inst);
           return true;
         }
       }
       // Polymorphic inline object carrying its own "__type".
       PhVariant created = PhReflectionArchive::create(value, refs);
       if (created.isValid()) {
-        prop->setValue(obj, created);
+        write(obj, *prop, created);
         return true;
       }
       return false;
@@ -332,16 +355,16 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
           PhVariant vv = v.isObject() ? PhReflectionArchive::create(v, refs)
                                       : scalarToVariant(v);
           if (vv.isValid())
-            ci->setValue(subPtr, PhVariant(k), vv);
+            warnUnless(ci->setValue(subPtr, PhVariant(k), vv), *prop, vv);
         }
         if (cur.isObjectRef())
-          prop->setValue(obj, cur);
+          write(obj, *prop, cur);
       }
       return true;
     }
     PhReflectionArchive::load(subPtr, subType, value, refs);
     if (cur.isObjectRef())
-      prop->setValue(obj, cur);
+      write(obj, *prop, cur);
     return true;
   }
 
@@ -362,10 +385,10 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
                              ? PhReflectionArchive::create(elem, refs)
                              : scalarToVariant(elem);
           if (ev.isValid())
-            ci->pushBack(subPtr, ev);
+            warnUnless(ci->pushBack(subPtr, ev), *prop, ev);
         }
         if (cur.isObjectRef())
-          prop->setValue(obj, cur);
+          write(obj, *prop, cur);
         return true;
       }
     }
@@ -374,7 +397,7 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
 
   PhVariant pv = scalarToVariant(value);
   if (pv.isValid()) {
-    prop->setValue(obj, pv);
+    write(obj, *prop, pv);
     return true;
   }
   return false;

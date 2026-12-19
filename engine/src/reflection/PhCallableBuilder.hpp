@@ -7,10 +7,10 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhTypeTraits.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 
 #include <format>
 #include <list>
-#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -79,43 +79,6 @@ inline std::vector<PhParameterInfo> makeParameterInfos() {
   return parameters;
 }
 
-template <typename TargetType>
-inline decltype(auto) getArgumentFromVariant(const PhVariant &v) {
-  using DecayedType = std::decay_t<TargetType>;
-
-  if constexpr (std::is_same_v<DecayedType, PhVariant>) {
-    return (const PhVariant &)v;
-  } else if constexpr (std::is_enum_v<DecayedType>) {
-    // Enums travel as their underlying number; see
-    // PhCallableInfo::acceptsArgument.
-    return static_cast<DecayedType>(v.toInteger());
-  } else if constexpr (PhTypeTraits::SmartPointer<DecayedType>) {
-    using ContainedType = typename DecayedType::element_type;
-    return v.template getAs<ContainedType>();
-  } else if constexpr (std::is_pointer_v<DecayedType>) {
-    return v.template getValue<TargetType>();
-  } else if constexpr (SequentialContainer<DecayedType> ||
-                       AssociativeContainer<DecayedType>) {
-    auto ptr = v.getAs<DecayedType>();
-    if (!ptr) {
-      static DecayedType empty;
-      return (const DecayedType &)empty;
-    }
-    return (const DecayedType &)*ptr;
-  } else if constexpr (!PhVariantBasicType<DecayedType> &&
-                       std::is_class_v<DecayedType>) {
-    auto ptr = v.getAs<DecayedType>();
-    if (!ptr) {
-      throw std::runtime_error(
-          std::format("Failed to get object of type '{}' from PhVariant.",
-                      PhTypeTraits::typeNameOf<DecayedType>()));
-    }
-    return *ptr;
-  } else {
-    return v.template getValue<DecayedType>();
-  }
-}
-
 template <typename ResultType>
 inline PhVariant resultToVariant(ResultType &&result) {
   using D = std::decay_t<ResultType>;
@@ -124,8 +87,8 @@ inline PhVariant resultToVariant(ResultType &&result) {
   } else if constexpr (std::is_same_v<D, PhVariant>) {
     return std::forward<ResultType>(result);
   } else if constexpr (std::is_enum_v<D>) {
-    // As its underlying number, the way an argument comes in
-    // (getArgumentFromVariant): wrapped as an object, no binding could read it.
+    // As its underlying number, the way an argument comes in (PhVariantCast):
+    // wrapped as an object, no binding could read it.
     return PhVariant(static_cast<int64_t>(result));
   } else if constexpr (std::is_pointer_v<D>) {
     return PhVariant(std::forward<ResultType>(result));
@@ -165,11 +128,12 @@ inline PhMethodInfo makeFunctionInfo(std::string_view name,
   info.setInvoke([funcPtr](void *, PhVariant *args, size_t) -> PhVariant {
     return [&]<size_t... Is>(std::index_sequence<Is...>) {
       if constexpr (std::is_void_v<RetType>) {
-        funcPtr(getArgumentFromVariant<Args>(args[Is])...);
+        funcPtr(static_cast<Args>(
+            *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...);
         return PhVariant();
       } else {
-        return resultToVariant(
-            funcPtr(getArgumentFromVariant<Args>(args[Is])...));
+        return resultToVariant(funcPtr(static_cast<Args>(
+            *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...));
       }
     }(std::index_sequence_for<Args...>{});
   });

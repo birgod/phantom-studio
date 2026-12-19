@@ -66,9 +66,12 @@ PhTypeInfo *declaredTarget(const PhObject &owner, const std::string &name) {
 }
 
 void addShared(const PhVariant &value, PhTypeInfo *declared, Shared &out) {
-  if (auto object = PhVariantCast::to<PhObject>(value)) {
-    if (auto shared = std::dynamic_pointer_cast<PhSharedObject>(object))
-      out.push_back(std::move(shared));
+  if (const auto [pointer, owner] =
+          PhVariantCast::toObject(value, typeid(PhObject));
+      owner) {
+    if (auto *shared =
+            dynamic_cast<PhSharedObject *>(static_cast<PhObject *>(pointer)))
+      out.push_back(std::shared_ptr<PhSharedObject>(owner, shared));
     return;
   }
   // The object's own class need not be reflected (a subclass made for one

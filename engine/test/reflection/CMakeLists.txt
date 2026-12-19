@@ -57,3 +57,12 @@ set_target_properties(PhApiSnapshotTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhApiSnapshotTest)
+
+add_executable(PhVariantCastTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVariantCastTest.cpp)
+target_link_libraries(PhVariantCastTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhVariantCastTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhVariantCastTest)

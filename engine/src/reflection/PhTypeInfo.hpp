@@ -166,12 +166,11 @@ public:
   // the template so that each declaration does not repeat it. refType names
   // the type a reference property refers to (PhMeta::RefType); a property
   // without a setter is read-only.
-  PhPropertyInfo *
-  addProperty(std::string_view name, PhTypeInfo *type,
-              const std::type_info *typeId,
-              std::function<PhVariant(void *)> &&getter,
-              std::function<void(void *, const PhVariant &)> &&setter,
-              std::string_view refType = {});
+  PhPropertyInfo *addProperty(std::string_view name, PhTypeInfo *type,
+                              const std::type_info *typeId,
+                              std::function<PhVariant(void *)> &&getter,
+                              PhPropertyInfo::Setter &&setter,
+                              std::string_view refType = {});
   PhPropertyInfo *findProperty(std::string_view name);
 
   // Drop every member declared directly on this type. Only a type whose

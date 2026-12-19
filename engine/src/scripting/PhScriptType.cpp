@@ -265,13 +265,14 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
                                            const PhVariant &value) {
       auto *host = hostOf(object);
       if (!host)
-        return;
+        return false;
       // Recorded first, always: this is what serialization writes and what the
       // next instance is built from.
       host->setScriptValue(name, value);
       if (auto *instance = host->scriptInstance())
         instance->set(name, authoredIsTruth ? phResolveScriptReference(value)
                                             : value);
+      return true;
     });
   }
 

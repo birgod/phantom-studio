@@ -4,6 +4,7 @@
 
 #include <cctype>
 #include <cstddef>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -18,6 +19,7 @@
 // included so reflection does not depend on core.
 template <typename T> class PhRef;
 class PhObject;
+class PhVariant;
 
 namespace PhTypeTraits {
 
@@ -209,3 +211,45 @@ template <typename T>
 using get_reflected_type_t = typename get_reflected_type<T>::type;
 
 } // namespace PhTypeTraits
+
+// A reflected value object stored directly in a container (e.g. PhVector2f,
+// PhSplineKnot2f). PhVariant only holds objects by pointer, so these elements
+// are boxed into a shared_ptr on read and copied back out on write.
+template <typename T>
+concept PhContainerValueObject =
+    std::is_class_v<T> && !std::is_same_v<T, std::string> &&
+    !std::is_same_v<T, ::PhVariant> && !PhTypeTraits::AnyPointer<T> &&
+    !PhTypeTraits::SharedPointer<T>;
+
+template <typename T>
+concept SequentialContainer = requires(T t) {
+  { t.begin() } -> std::input_or_output_iterator;
+  { t.end() } -> std::input_or_output_iterator;
+  { t.size() } -> std::convertible_to<size_t>;
+  typename T::value_type;
+  requires !requires { typename T::key_type; };
+  requires !std::is_same_v<T, std::string>;
+  requires !std::is_same_v<T, std::wstring>;
+  requires !std::is_same_v<T, std::u8string>;
+  requires !std::is_same_v<T, std::u16string>;
+  requires !std::is_same_v<T, std::u32string>;
+};
+
+template <typename T>
+concept AssociativeContainer = requires(T t) {
+  { t.begin() } -> std::input_or_output_iterator;
+  { t.end() } -> std::input_or_output_iterator;
+  { t.size() } -> std::convertible_to<size_t>;
+  typename T::key_type;
+  typename T::mapped_type;
+  requires !std::is_same_v<T, std::string>;
+};
+
+template <typename T>
+concept SetContainer = requires(T t) {
+  { t.begin() } -> std::input_or_output_iterator;
+  { t.end() } -> std::input_or_output_iterator;
+  { t.size() } -> std::convertible_to<size_t>;
+  typename T::key_type;
+  requires !requires { typename T::mapped_type; };
+};

@@ -4,6 +4,7 @@
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 
 #include <exception>
 #include <format>
@@ -13,10 +14,6 @@ namespace {
 std::string propertyName(const std::string &name) {
   return name.empty() ? "<unnamed>" : name;
 }
-
-std::string propertyTypeName(const PhTypeInfo *type) {
-  return type ? type->name() : "<unknown>";
-}
 } // namespace
 
 struct PhPropertyInfo::Impl {
@@ -24,7 +21,7 @@ struct PhPropertyInfo::Impl {
   PhTypeInfo *type = nullptr;
   const std::type_info *typeId = nullptr;
   std::function<PhVariant(void *)> getter;
-  std::function<void(void *, const PhVariant &)> setter;
+  Setter setter;
 };
 
 PhPropertyResult PhPropertyResult::ok(PhVariant value) {
@@ -107,13 +104,13 @@ PhPropertyResult PhPropertyInfo::trySetValue(void *object,
   }
 
   try {
-    _impl->setter(object, value);
-    return PhPropertyResult::ok();
-  } catch (const std::bad_variant_access &) {
-    return PhPropertyResult::fail(
-        std::format("Property '{}' type mismatch: expected {}, got {}",
-                    propertyName(_impl->name), propertyTypeName(_impl->type),
-                    value.typeInfo().name()));
+    if (_impl->setter(object, value))
+      return PhPropertyResult::ok();
+    return PhPropertyResult::fail(std::format(
+        "Property '{}' type mismatch: expected {}, got {}",
+        propertyName(_impl->name),
+        type() ? PhVariantCast::describe(type()->typeInfo()) : "<unknown>",
+        PhVariantCast::describe(value)));
   } catch (const std::exception &e) {
     return PhPropertyResult::fail(std::format(
         "Property '{}' setter threw: {}", propertyName(_impl->name), e.what()));
@@ -147,14 +144,10 @@ void PhPropertyInfo::setGetter(std::function<PhVariant(void *)> func) {
   _impl->getter = std::move(func);
 }
 
-const std::function<void(void *, const PhVariant &)> &
-PhPropertyInfo::setter() const {
+const PhPropertyInfo::Setter &PhPropertyInfo::setter() const {
   return _impl->setter;
 }
-void PhPropertyInfo::setSetter(
-    std::function<void(void *, const PhVariant &)> func) {
-  _impl->setter = std::move(func);
-}
+void PhPropertyInfo::setSetter(Setter func) { _impl->setter = std::move(func); }
 
 bool PhPropertyInfo::isReadOnly() const { return !_impl->setter; }
 
