@@ -1,9 +1,9 @@
 #include "graph/nodes/ml/PhTrainNode.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhTensor.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "os/PhFilePath.hpp"
 #include "PhTestDirectories.hpp"
 #include "PhTestProviders.hpp"

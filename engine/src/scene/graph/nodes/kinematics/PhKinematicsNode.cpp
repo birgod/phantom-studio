@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhObjectRegistry.hpp"
-#include "core/PhTensor.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhKinematics3d.hpp"
 #include "scene/3d/PhNode3d.hpp"

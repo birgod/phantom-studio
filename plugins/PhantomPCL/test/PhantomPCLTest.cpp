@@ -1,7 +1,7 @@
 #include <codec/PhCodecs.hpp>
 #include <core/PhPointCloud.hpp>
-#include <core/PhTensor.hpp>
 #include <graph/PhGraphPort.hpp>
+#include <ml/PhTensor.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeRegistry.hpp>

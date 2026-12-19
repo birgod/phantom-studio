@@ -1,8 +1,8 @@
 #include "graph/nodes/ml/PhModelInferNode.hpp"
 
-#include "core/PhTensor.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/ml/PhModelResource.hpp"
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/PhImage.hpp"
-#include "core/PhTensor.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <array>

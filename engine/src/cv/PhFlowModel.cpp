@@ -2,10 +2,10 @@
 
 #include "PhEngine.hpp"
 #include "core/PhImage.hpp"
-#include "core/PhTensor.hpp"
 #include "cv/PhMatting.hpp"
 #include "cv/PhOpticalFlow.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "os/PhThread.hpp"
 
 #include <algorithm>

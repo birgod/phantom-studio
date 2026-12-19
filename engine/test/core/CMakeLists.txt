@@ -8,7 +8,6 @@ add_executable(PhImageOpsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhImageOpsTest.cpp)
 add_executable(PhYuvConversionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhYuvConversionTest.cpp)
 add_executable(PhColorSpaceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhColorSpaceTest.cpp)
 add_executable(PhBlockCompressionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhBlockCompressionTest.cpp)
-add_executable(PhTensorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTensorTest.cpp)
 add_executable(PhBase64Test ${CMAKE_CURRENT_SOURCE_DIR}/PhBase64Test.cpp)
 add_executable(PhStringTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStringTest.cpp)
 add_executable(PhLogTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLogTest.cpp)
@@ -24,7 +23,6 @@ target_link_libraries(PhImageOpsTest PRIVATE PhEngine GTest::gtest GTest::gtest_
 target_link_libraries(PhYuvConversionTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhColorSpaceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhBlockCompressionTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
-target_link_libraries(PhTensorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhBase64Test PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhStringTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhLogTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -92,12 +90,6 @@ set_target_properties(PhBlockCompressionTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-set_target_properties(PhTensorTest PROPERTIES
-    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
-)
-
 set_target_properties(PhBase64Test PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -131,7 +123,6 @@ ph_gtest_discover_tests(PhImageOpsTest)
 ph_gtest_discover_tests(PhYuvConversionTest)
 ph_gtest_discover_tests(PhColorSpaceTest)
 ph_gtest_discover_tests(PhBlockCompressionTest)
-ph_gtest_discover_tests(PhTensorTest)
 ph_gtest_discover_tests(PhBase64Test)
 ph_gtest_discover_tests(PhStringTest)
 ph_gtest_discover_tests(PhLogTest)

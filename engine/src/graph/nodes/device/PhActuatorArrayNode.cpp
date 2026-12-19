@@ -1,7 +1,7 @@
 #include "graph/nodes/device/PhActuatorArrayNode.hpp"
 
-#include "core/PhTensor.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 

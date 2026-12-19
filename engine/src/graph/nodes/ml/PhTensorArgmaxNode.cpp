@@ -1,8 +1,8 @@
 #include "graph/nodes/ml/PhTensorArgmaxNode.hpp"
 
-#include "core/PhTensor.hpp"
-#include "core/PhTensorOps.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "ml/PhTensor.hpp"
+#include "ml/PhTensorOps.hpp"
 #include "reflection/PhReflection.hpp"
 
 struct PhTensorArgmaxNode::Impl {

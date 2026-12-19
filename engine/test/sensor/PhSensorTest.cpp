@@ -1,6 +1,4 @@
 #include <core/PhImage.hpp>
-#include <core/PhTensor.hpp>
-#include <core/PhTensorOps.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhSensors.hpp>
@@ -13,6 +11,8 @@
 #include <media/PhMediaService.hpp>
 #include <media/PhMediaSource.hpp>
 #include <media/PhSensorPictureSource.hpp>
+#include <ml/PhTensor.hpp>
+#include <ml/PhTensorOps.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>

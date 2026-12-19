@@ -1,6 +1,6 @@
 #include "ml/PhMlBackend.hpp"
 
-#include "core/PhTensor.hpp"
+#include "ml/PhTensor.hpp"
 #include "PhTestProviders.hpp"
 
 #include <gtest/gtest.h>

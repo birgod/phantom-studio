@@ -1,8 +1,8 @@
 #include "graph/nodes/ml/PhImageToTensorNode.hpp"
 
 #include "core/PhImage.hpp"
-#include "core/PhTensorOps.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "ml/PhTensorOps.hpp"
 #include "reflection/PhReflection.hpp"
 
 struct PhImageToTensorNode::Impl {

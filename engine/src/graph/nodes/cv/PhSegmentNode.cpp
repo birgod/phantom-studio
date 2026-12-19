@@ -2,11 +2,11 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhString.hpp"
-#include "core/PhTensor.hpp"
 #include "cv/PhClassNames.hpp"
 #include "cv/PhSegmentation.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/ml/PhModelResource.hpp"
 

@@ -2,12 +2,12 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
-#include "core/PhTensor.hpp"
 #include "cv/PhClassNames.hpp"
 #include "cv/PhMatting.hpp"
 #include "cv/PhObjectDetection.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 
 #include <algorithm>
 #include <array>

@@ -1,9 +1,9 @@
 #include "graph/nodes/cv/PhTrackObjectsNode.hpp"
 
 #include "core/PhFrameStamp.hpp"
-#include "core/PhTensor.hpp"
 #include "cv/PhObjectTracking.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>

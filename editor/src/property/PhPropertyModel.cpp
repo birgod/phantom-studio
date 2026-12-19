@@ -37,7 +37,6 @@
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhObjectRegistry.hpp>
-#include <core/PhTensor.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphContainer.hpp>
@@ -55,6 +54,7 @@
 #include <math/PhVector.hpp>
 #include <media/PhMediaDecoder.hpp>
 #include <media/PhMediaPlayback.hpp>
+#include <ml/PhTensor.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhContainerInfo.hpp>
 #include <reflection/PhEnumInfo.hpp>

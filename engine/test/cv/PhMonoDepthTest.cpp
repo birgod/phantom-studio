@@ -2,12 +2,12 @@
 
 #include "PhEngine.hpp"
 #include "core/PhImage.hpp"
-#include "core/PhTensor.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/nodes/cv/PhEstimateDepthNode.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "resource/cv/PhMonoDepthResource.hpp"
 #include "resource/ml/PhModelResource.hpp"
 #include "PhTestProviders.hpp"

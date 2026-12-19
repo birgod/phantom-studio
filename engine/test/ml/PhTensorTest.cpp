@@ -1,7 +1,7 @@
-#include "core/PhTensor.hpp"
+#include "ml/PhTensor.hpp"
 
 #include "core/PhImage.hpp"
-#include "core/PhTensorOps.hpp"
+#include "ml/PhTensorOps.hpp"
 
 #include <gtest/gtest.h>
 

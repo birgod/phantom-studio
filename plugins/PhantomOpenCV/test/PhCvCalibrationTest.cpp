@@ -12,7 +12,6 @@
 #include <core/PhPointCloud.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhProviderServer.hpp>
-#include <core/PhTensor.hpp>
 #include <cv/PhUndistort.hpp>
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhSensor.hpp>
@@ -21,6 +20,7 @@
 #include <graph/nodes/cv/PhFundamentalMatrixNode.hpp>
 #include <graph/nodes/cv/PhMatchFeaturesNode.hpp>
 #include <math/PhTransform.hpp>
+#include <ml/PhTensor.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>

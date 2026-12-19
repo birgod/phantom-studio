@@ -37,3 +37,12 @@ set_target_properties(PhLocomotionPolicyTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhLocomotionPolicyTest)
+
+add_executable(PhTensorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTensorTest.cpp)
+target_link_libraries(PhTensorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhTensorTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhTensorTest)

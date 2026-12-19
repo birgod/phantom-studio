@@ -1,9 +1,9 @@
 #include "graph/nodes/device/PhOmniBaseNode.hpp"
 
 #include "core/PhLog.hpp"
-#include "core/PhTensor.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphTriggerState.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>

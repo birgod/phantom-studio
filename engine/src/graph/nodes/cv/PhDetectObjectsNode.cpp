@@ -4,11 +4,11 @@
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
 #include "core/PhString.hpp"
-#include "core/PhTensor.hpp"
 #include "cv/PhClassNames.hpp"
 #include "cv/PhObjectDetection.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/ml/PhModelResource.hpp"
 

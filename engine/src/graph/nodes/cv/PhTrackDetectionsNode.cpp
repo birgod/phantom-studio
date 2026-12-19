@@ -4,8 +4,8 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
-#include "core/PhTensor.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>

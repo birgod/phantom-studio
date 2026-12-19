@@ -3,12 +3,12 @@
 #include "PhEngine.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhProviderServer.hpp"
-#include "core/PhTensor.hpp"
 #include "cv/PhBoxTrackingProvider.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/nodes/cv/PhDetectPeopleNode.hpp"
 #include "graph/nodes/cv/PhTrackBoxNode.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "resource/ml/PhModelResource.hpp"
 #include "PhTestProviders.hpp"
 

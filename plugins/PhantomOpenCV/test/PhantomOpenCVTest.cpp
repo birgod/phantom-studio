@@ -1,8 +1,8 @@
 #include <core/PhImage.hpp>
-#include <core/PhTensor.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/cv/PhTrackObjectsNode.hpp>
 #include <math/PhVector.hpp>
+#include <ml/PhTensor.hpp>
 #include "PhCvBlobsNode.hpp"
 #include "PhCvCannyNode.hpp"
 #include "PhCvColorMaskNode.hpp"

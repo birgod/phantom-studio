@@ -2,10 +2,10 @@
 
 #include "PhEngine.hpp"
 #include "core/PhImage.hpp"
-#include "core/PhTensor.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "kinematics/PhHumanoid.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"

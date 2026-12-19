@@ -1,10 +1,10 @@
 #include "ml/PhLocomotionPolicy.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhTensor.hpp"
 #include "device/actuator/PhActuator.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "resource/ml/PhLocomotionPolicyResource.hpp"
 #include "resource/ml/PhModelResource.hpp"
 #include "PhTestProviders.hpp"

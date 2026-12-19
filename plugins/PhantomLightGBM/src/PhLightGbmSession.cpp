@@ -1,7 +1,7 @@
 #include "PhLightGbmSession.hpp"
 
 #include <core/PhLog.hpp>
-#include <core/PhTensor.hpp>
+#include <ml/PhTensor.hpp>
 
 #include <LightGBM/c_api.h>
 

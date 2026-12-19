@@ -1,9 +1,9 @@
 #include "PhPclAlignNode.hpp"
 
 #include <core/PhColor.hpp>
-#include <core/PhTensor.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <math/PhQuaternion.hpp>
+#include <ml/PhTensor.hpp>
 #include <reflection/PhReflection.hpp>
 
 #include <algorithm>

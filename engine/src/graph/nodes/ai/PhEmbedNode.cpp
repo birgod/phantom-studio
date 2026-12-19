@@ -1,9 +1,9 @@
 #include "graph/nodes/ai/PhEmbedNode.hpp"
 
-#include "core/PhTensor.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "graph/nodes/ai/PhEmbedderNode.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <cstdint>

@@ -1,6 +1,5 @@
 #include "device/actuator/PhActuator.hpp"
 
-#include "core/PhTensor.hpp"
 #include "device/actuator/PhActuatorGlyph.hpp"
 #include "device/pin/PhPinAccess.hpp"
 #include "device/pin/PhPinHandles.hpp"
@@ -10,6 +9,7 @@
 #include "graph/nodes/device/PhOmniBaseNode.hpp"
 #include "graph/nodes/math/PhSplitVec2Node.hpp"
 #include "math/PhVector.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"

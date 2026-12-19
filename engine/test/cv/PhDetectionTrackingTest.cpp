@@ -1,7 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhString.hpp>
-#include <core/PhTensor.hpp>
 #include <cv/PhDetectionTracking.hpp>
 #include <cv/PhLineCounting.hpp>
 #include <cv/PhObjectDetection.hpp>
@@ -10,6 +9,7 @@
 #include <graph/nodes/cv/PhTrackDetectionsNode.hpp>
 #include <media/PhMediaDecoder.hpp>
 #include <ml/PhMlBackend.hpp>
+#include <ml/PhTensor.hpp>
 #include <serialization/PhArchive.hpp>
 
 #include <algorithm>

@@ -7,7 +7,7 @@
 #include "core/PhImageOps.hpp"
 #include "core/PhObject.hpp"
 #include "core/PhObjectRegistry.hpp"
-#include "core/PhTensor.hpp"
+#include "ml/PhTensor.hpp"
 #include "network/PhJsonRpcPeer.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhCallableInfo.hpp"

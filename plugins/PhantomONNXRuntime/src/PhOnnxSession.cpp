@@ -1,7 +1,7 @@
 #include "PhOnnxSession.hpp"
 
 #include <core/PhLog.hpp>
-#include <core/PhTensor.hpp>
+#include <ml/PhTensor.hpp>
 #include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
 

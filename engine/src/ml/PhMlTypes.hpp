@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/PhTensor.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <map>

@@ -4,10 +4,10 @@
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhString.hpp"
-#include "core/PhTensor.hpp"
 #include "cv/PhClassNames.hpp"
 #include "cv/PhMatting.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>

@@ -1,6 +1,5 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
-#include <core/PhTensor.hpp>
 #include <cv/PhClassNames.hpp>
 #include <cv/PhDetectionTracking.hpp>
 #include <cv/PhLineCounting.hpp>
@@ -8,6 +7,7 @@
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/cv/PhCountCrossingsNode.hpp>
 #include <ml/PhMlBackend.hpp>
+#include <ml/PhTensor.hpp>
 
 #include <cmath>
 #include <filesystem>

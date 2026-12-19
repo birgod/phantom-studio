@@ -1,7 +1,7 @@
 #include "PhTorchSession.hpp"
 
 #include <core/PhLog.hpp>
-#include <core/PhTensor.hpp>
+#include <ml/PhTensor.hpp>
 
 #include <cstring>
 #include <optional>

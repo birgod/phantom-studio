@@ -1,6 +1,6 @@
-#include <core/PhTensor.hpp>
 #include <ml/PhMlBackend.hpp>
 #include <ml/PhMlTrainer.hpp>
+#include <ml/PhTensor.hpp>
 #include "PhLightGbmBackend.hpp"
 
 #include <filesystem>

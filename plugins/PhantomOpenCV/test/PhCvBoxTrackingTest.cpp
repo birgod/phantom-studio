@@ -4,12 +4,12 @@
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
 #include <core/PhProviderServer.hpp>
-#include <core/PhTensor.hpp>
 #include <cv/PhBoxTracking.hpp>
 #include <cv/PhBoxTrackingProvider.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/cv/PhDetectPeopleNode.hpp>
 #include <graph/nodes/cv/PhTrackBoxNode.hpp>
+#include <ml/PhTensor.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/ml/PhModelResource.hpp>
 #include "PhCvCornersNode.hpp"

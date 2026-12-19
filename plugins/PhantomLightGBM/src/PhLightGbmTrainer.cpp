@@ -1,7 +1,7 @@
 #include "PhLightGbmTrainer.hpp"
 
 #include <core/PhLog.hpp>
-#include <core/PhTensor.hpp>
+#include <ml/PhTensor.hpp>
 
 #include <string>
 #include <vector>

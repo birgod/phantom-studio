@@ -1,8 +1,8 @@
 #include "PhEngine.hpp"
-#include "core/PhTensor.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/nodes/ml/PhModelInferNode.hpp"
 #include "ml/PhMlBackend.hpp"
+#include "ml/PhTensor.hpp"
 #include "resource/ml/PhModelResource.hpp"
 #include "PhTestProviders.hpp"
 

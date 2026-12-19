@@ -1,10 +1,10 @@
 #include <audio/PhAudioBuffer.hpp>
-#include <core/PhTensor.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/audio/PhAudioGainNode.hpp>
 #include <graph/nodes/audio/PhAudioLevelNode.hpp>
 #include <graph/nodes/audio/PhMicrophoneNode.hpp>
 #include <graph/nodes/ml/PhAudioToTensorNode.hpp>
+#include <ml/PhTensor.hpp>
 #include <resource/audio/PhMicrophoneResource.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 

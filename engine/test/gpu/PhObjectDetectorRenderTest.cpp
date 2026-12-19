@@ -1,10 +1,10 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
-#include <core/PhTensor.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <ml/PhMlBackend.hpp>
+#include <ml/PhTensor.hpp>
 #include <resource/ml/PhModelResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/2d/PhNode2d.hpp>

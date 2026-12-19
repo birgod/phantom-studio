@@ -3,10 +3,10 @@
 #include "core/PhFrameStamp.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhPointCloud.hpp"
-#include "core/PhTensor.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <cmath>

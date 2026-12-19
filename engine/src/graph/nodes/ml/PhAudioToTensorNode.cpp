@@ -1,8 +1,8 @@
 #include "graph/nodes/ml/PhAudioToTensorNode.hpp"
 
 #include "audio/PhAudioBuffer.hpp"
-#include "core/PhTensor.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <vector>

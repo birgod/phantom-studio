@@ -1,8 +1,8 @@
 #include "cv/PhPoseEstimation.hpp"
 
 #include "core/PhImage.hpp"
-#include "core/PhTensor.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
+#include "ml/PhTensor.hpp"
 
 #include <algorithm>
 #include <cmath>

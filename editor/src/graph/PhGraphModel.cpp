@@ -28,7 +28,6 @@
 #include <core/PhObject.hpp>
 #include <core/PhObjectRegistry.hpp>
 #include <core/PhRef.hpp>
-#include <core/PhTensor.hpp>
 #include <graph/PhAsyncGraphNode.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphAudioPreview.hpp>
@@ -45,6 +44,7 @@
 #include <graph/run/PhGraphLibrary.hpp>
 #include <graph/run/PhGraphRunServer.hpp>
 #include <math/PhVector.hpp>
+#include <ml/PhTensor.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhBaseClassInfo.hpp>
 #include <reflection/PhEnumInfo.hpp>
