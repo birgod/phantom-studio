@@ -252,18 +252,12 @@ private:
   PropertyMember declareProperty(std::string_view name,
                                  std::function<PhVariant(void *)> &&getter,
                                  PhPropertyInfo::Setter &&setter) {
-    auto add = [&](std::string_view refType) {
-      return PropertyMember(*this,
-                            _typeInfo->addProperty(
-                                name, resolvePropType<D>(),
-                                &typeid(PhTypeTraits::get_reflected_type_t<D>),
-                                std::move(getter), std::move(setter), refType));
-    };
-    if constexpr (PhTypeTraits::PhRefPointer<D>)
-      return add(
-          PhTypeTraits::typeNameOf<PhTypeTraits::pointer_element_type_t<D>>());
-    else
-      return add({});
+    return PropertyMember(
+        *this,
+        _typeInfo->addProperty(name, resolvePropType<D>(),
+                               &typeid(PhTypeTraits::get_reflected_type_t<D>),
+                               std::move(getter), std::move(setter),
+                               PhTypeTraits::PhRefPointer<D>));
   }
 
 public:

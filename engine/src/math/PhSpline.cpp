@@ -35,7 +35,6 @@ PH_REGISTRATION {
       .constructor<>()
       .property("interpolation", &PhSpline2f::interpolation,
                 &PhSpline2f::setInterpolation)
-      .meta(PhMeta::Enum, "SplineInterpolation")
       .property("closed", &PhSpline2f::closed, &PhSpline2f::setClosed)
       .property("knots", &PhSpline2f::knots, &PhSpline2f::setKnots);
 }
@@ -46,7 +45,6 @@ PH_REGISTRATION {
       .constructor<>()
       .property("interpolation", &PhSpline3f::interpolation,
                 &PhSpline3f::setInterpolation)
-      .meta(PhMeta::Enum, "SplineInterpolation")
       .property("closed", &PhSpline3f::closed, &PhSpline3f::setClosed)
       .property("knots", &PhSpline3f::knots, &PhSpline3f::setKnots);
 }

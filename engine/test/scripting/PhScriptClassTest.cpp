@@ -555,10 +555,10 @@ TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
   const PhPropertyInfo *property = type->findProperty("clip");
   ASSERT_NE(property, nullptr);
 
-  // The resource's own type, marked the way a native resource reference is.
-  // That pair is what serializes as an id and offers assets in the picker.
+  // The resource's own type, a reference the way a native one is. That is what
+  // serializes as an id and offers assets in the picker.
   EXPECT_EQ(property->type(), PhTypeRegistry::findType("ScriptResource"));
-  EXPECT_EQ(property->getMetadata("refType").toString(), "ScriptResource");
+  EXPECT_EQ(property->refType(), property->type());
   EXPECT_FALSE(property->hasMetadata("ref"))
       << "a resource is not looked up by id";
 
@@ -642,7 +642,7 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
   ASSERT_NE(property, nullptr);
   // Marked as a list of references, which is what gives the rows a picker and
   // the row itself a + button. Not marked as a single one.
-  EXPECT_EQ(property->getMetadata("refElement").toString(), "Node3d");
+  EXPECT_EQ(property->elementRefType(), PhTypeRegistry::findType("Node3d"));
   EXPECT_FALSE(property->hasMetadata("ref"));
 
   auto ids = std::make_shared<std::vector<PhVariant>>();
@@ -1352,8 +1352,7 @@ TEST_F(PhScriptClassTest, AScriptedComponentShowsWhichAssetItCameFrom) {
   ASSERT_NE(reference, nullptr) << "no way back to the asset";
   // Declared as a reference, which is what makes the panel draw a field that
   // can be followed rather than a line of text.
-  EXPECT_EQ(reference->getMetadata(PhMeta::RefType).toString(),
-            "ScriptResource");
+  EXPECT_EQ(reference->refType(), PhTypeRegistry::findType("ScriptResource"));
 
   // Read-only on purpose: pointing it elsewhere would change what the
   // component is, not what one of its fields holds.

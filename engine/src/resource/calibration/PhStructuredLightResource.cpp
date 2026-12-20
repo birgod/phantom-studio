@@ -675,7 +675,6 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("otherCameras", &PhStructuredLightResource::otherCameras,
                 &PhStructuredLightResource::setOtherCameras)
-      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "More cameras that watch the same scan, each reading what it sees "
             "of the projector at once. Two cameras that saw the same projector "

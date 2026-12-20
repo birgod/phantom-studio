@@ -172,7 +172,6 @@ PH_REGISTRATION {
             "key is the same conversation, in any graph that uses it.")
       .property("store", &PhConversationMemoryNode::store,
                 &PhConversationMemoryNode::setStore)
-      .meta(PhMeta::Enum, "ConversationStoreKind")
       .meta(PhMeta::Description,
             "Where it is kept. Memory: until the engine stops. File: in the "
             "project's .phantom folder, on this machine. Database: a table "

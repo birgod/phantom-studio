@@ -403,8 +403,7 @@ PhScriptingServer::loadModule(const std::string &languageName,
       PhScriptType::undefine(name);
   }
 
-  // Enums first: a member names one, and the panel asks the registry for the
-  // choices by that name.
+  // Enums first: a member that names one gets it as its type.
   for (const std::string &name : PhScriptType::enumsOfModule(result.moduleId)) {
     const bool stillDeclared =
         std::ranges::any_of(result.enums, [&name](const PhScriptEnum &e) {
@@ -436,20 +435,17 @@ PhScriptingServer::loadModule(const std::string &languageName,
   }
 
   for (PhScriptClass &cls : result.classes) {
-    // A member whose enum was refused must not keep naming it: the panel looks
-    // an enum up by name, and the name belongs to somebody else's now -- so the
-    // row would quietly offer another script's choices. A plain number is the
-    // honest answer, and the error above says why.
+    // A member whose enum was refused must not keep naming it: the name belongs
+    // to somebody else's now, so the row would quietly offer another script's
+    // choices. A plain number is the honest answer, and the error above says
+    // why.
     for (PhScriptProperty &property : cls.properties) {
-      const size_t removed =
-          std::erase_if(property.metadata, [&refused](const auto &entry) {
-            return entry.first == "enum" &&
-                   refused.contains(entry.second.toString());
-          });
-      if (removed > 0)
-        PH_LOG_WARN("Script class {}: '{}' shows a number rather than a list, "
-                    "because the enum it names is another script's",
-                    cls.name, property.name);
+      if (!refused.contains(property.enumName))
+        continue;
+      property.enumName.clear();
+      PH_LOG_WARN("Script class {}: '{}' shows a number rather than a list, "
+                  "because the enum it names is another script's",
+                  cls.name, property.name);
     }
     PhScriptType::define(cls);
   }

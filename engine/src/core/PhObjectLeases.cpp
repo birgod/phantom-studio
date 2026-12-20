@@ -32,8 +32,7 @@ bool usesThrough(const PhPropertyInfo &property) {
     return false;
   if (property.hasMetadata(PhMeta::NoLease))
     return false;
-  return property.hasMetadata(PhMeta::RefType) ||
-         property.hasMetadata(PhMeta::RefElement);
+  return property.refType() || property.elementRefType();
 }
 
 void collect(PhTypeInfo *type, std::set<std::string> &names) {
@@ -59,10 +58,9 @@ PhTypeInfo *declaredTarget(const PhObject &owner, const std::string &name) {
            : nullptr;
   if (!property)
     return nullptr;
-  if (property->hasMetadata(PhMeta::RefType))
-    return property->type();
-  return PhTypeRegistry::findType(
-      property->getMetadata(PhMeta::RefElement).toString());
+  if (PhTypeInfo *referred = property->refType())
+    return referred;
+  return property->elementRefType();
 }
 
 void addShared(const PhVariant &value, PhTypeInfo *declared, Shared &out) {

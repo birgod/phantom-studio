@@ -141,7 +141,6 @@ PH_REGISTRATION {
       .property("durationSeconds", &PhTweenNode::durationSeconds,
                 &PhTweenNode::setDurationSeconds)
       .property("easing", &PhTweenNode::easing, &PhTweenNode::setEasing)
-      .meta(PhMeta::Enum, "TweenEasing")
       .readonly_property("running", &PhTweenNode::running)
       .readonly_property("progress", &PhTweenNode::progress)
       .readonly_property("lastValue", &PhTweenNode::lastValue)

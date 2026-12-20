@@ -29,7 +29,6 @@ PH_REGISTRATION {
           "made (voicevox_core) for the GPU, or the library itself. Read "
           "once per run.")
       .property("acceleration", &PhVoicevoxSettings::acceleration)
-      .meta(PhMeta::Enum, "VoicevoxAcceleration")
       .meta(PhMeta::Description,
             "VOICEVOX CORE: where the voices run. GPU needs the downloader's "
             "CUDA "

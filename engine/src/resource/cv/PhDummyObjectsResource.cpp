@@ -264,7 +264,6 @@ PH_REGISTRATION {
             "More that are where they are told (x, z each), id 1, 2 ... in "
             "this order: what a graph moves from a mouse or a touch.")
       .PH_DUMMY_PROPERTY(zones, Zones)
-      .meta(PhMeta::RefElement, "TrackingZoneResource")
       .meta(PhMeta::Description,
             "Tracking zones, as a tracker's: which each is in, and for how "
             "long.")

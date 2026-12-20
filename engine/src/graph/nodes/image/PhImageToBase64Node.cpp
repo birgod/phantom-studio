@@ -88,6 +88,5 @@ PH_REGISTRATION {
       .value("JPEG", PhImageToBase64Node::Format::Jpeg)
       .end_enum()
       .property("format", &PhImageToBase64Node::format,
-                &PhImageToBase64Node::setFormat)
-      .meta(PhMeta::Enum, "Base64Format");
+                &PhImageToBase64Node::setFormat);
 }

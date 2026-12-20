@@ -14,10 +14,10 @@ class PhVariant;
 class PhPropertyInfo;
 
 // Resolves object references (resource handles, prefab links) to/from stable
-// id strings. Properties tagged with "refType" metadata are never inlined;
-// they store only an id and are reconnected through this resolver on load.
-// The reflection layer stays decoupled: callers (e.g. the scene archive) supply
-// the resolver backed by the resource/asset servers.
+// id strings. References (PhPropertyInfo::refType) are never inlined; they
+// store only an id and are reconnected through this resolver on load. The
+// reflection layer stays decoupled: callers (e.g. the scene archive) supply the
+// resolver backed by the resource/asset servers.
 struct PH_API PhArchiveRefResolver {
   std::function<std::string(const PhVariant &)> idOf;
   std::function<PhVariant(const std::string &, PhTypeInfo *)> resolve;

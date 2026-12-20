@@ -119,6 +119,5 @@ PH_REGISTRATION {
                 &PhAnimationClip::setDuration)
       .property("frameRate", &PhAnimationClip::frameRate,
                 &PhAnimationClip::setFrameRate)
-      .meta(PhMeta::Enum, "FrameRate")
       .property("loop", &PhAnimationClip::loop, &PhAnimationClip::setLoop);
 }

@@ -491,7 +491,6 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Object Tracker"))
       .method("sensorOptions", &PhObjectTrackerResource::sensorOptions)
       .PH_TRACKER_PROPERTY(sources, Sources)
-      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description, "The scanners on this plane.")
       .property("sensor", &PhObjectTrackerResource::sensor,
                 &PhObjectTrackerResource::setSensor)
@@ -513,7 +512,6 @@ PH_REGISTRATION {
       .PH_TRACKER_PROPERTY(areaMax, AreaMax)
       .meta(PhMeta::Description, "x and z of the other corner.")
       .PH_TRACKER_PROPERTY(zones, Zones)
-      .meta(PhMeta::RefElement, "TrackingZoneResource")
       .meta(PhMeta::Description,
             "Boxes and rings within the area, on the plane: where to look and "
             "where not to, and the places an object is said to be in (its "

@@ -317,7 +317,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Rendering")
       .property("layout", &PhPanoramicProjectorComponent3d::layout,
                 &PhPanoramicProjectorComponent3d::setLayout)
-      .meta(PhMeta::Enum, "EnvironmentLayout")
       .property("texture", &PhPanoramicProjectorComponent3d::texture,
                 &PhPanoramicProjectorComponent3d::setTexture)
       .property("color", &PhPanoramicProjectorComponent3d::color,
@@ -333,7 +332,6 @@ PH_REGISTRATION {
       .end_enum()
       .property("shadingMode", &PhPanoramicProjectorComponent3d::shadingMode,
                 &PhPanoramicProjectorComponent3d::setShadingMode)
-      .meta(PhMeta::Enum, "PanoramicProjectorShadingMode")
       .begin_enum<PhPanoramicProjectorComponent3d::BlendMode>(
           "PanoramicProjectorBlendMode")
       .value("Normal", PhPanoramicProjectorComponent3d::BlendMode::Normal)
@@ -342,7 +340,6 @@ PH_REGISTRATION {
       .end_enum()
       .property("blendMode", &PhPanoramicProjectorComponent3d::blendMode,
                 &PhPanoramicProjectorComponent3d::setBlendMode)
-      .meta(PhMeta::Enum, "PanoramicProjectorBlendMode")
       .property("opacity", &PhPanoramicProjectorComponent3d::opacity,
                 &PhPanoramicProjectorComponent3d::setOpacity)
       .property("occlusionBias",

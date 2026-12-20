@@ -906,8 +906,7 @@ PH_REGISTRATION {
       // ids, so these edit as an ordinary object reference list in the
       // inspector. The mesh lives on the sibling PhMeshComponent3d.
       .property("materials", &PhMeshRendererComponent3d::materials,
-                &PhMeshRendererComponent3d::setMaterials)
-      .meta(PhMeta::RefElement, "Material3dResource");
+                &PhMeshRendererComponent3d::setMaterials);
 }
 
 void PhMeshRendererComponent3d::onStart() {}

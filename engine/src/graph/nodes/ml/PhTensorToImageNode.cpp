@@ -71,7 +71,6 @@ PH_REGISTRATION {
       // repeating the values here appended them to that same enum.
       .property("layout", &PhTensorToImageNode::layout,
                 &PhTensorToImageNode::setLayout)
-      .meta(PhMeta::Enum, "TensorLayout")
       .property("mean", &PhTensorToImageNode::mean,
                 &PhTensorToImageNode::setMean)
       .property("std", &PhTensorToImageNode::std, &PhTensorToImageNode::setStd);

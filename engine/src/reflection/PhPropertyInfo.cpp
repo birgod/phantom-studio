@@ -1,5 +1,7 @@
 #include "reflection/PhPropertyInfo.hpp"
 
+#include "reflection/PhContainerInfo.hpp"
+#include "reflection/PhEnumInfo.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -20,6 +22,8 @@ struct PhPropertyInfo::Impl {
   std::string name;
   PhTypeInfo *type = nullptr;
   const std::type_info *typeId = nullptr;
+  PhTypeInfo *elementRefType = nullptr;
+  bool reference = false;
   std::function<PhVariant(void *)> getter;
   Setter setter;
 };
@@ -135,6 +139,28 @@ void PhPropertyInfo::setTypeId(const std::type_info *typeId) {
 }
 bool PhPropertyInfo::holdsAnything() const {
   return _impl->typeId && *_impl->typeId == typeid(PhVariant);
+}
+
+PhTypeInfo *PhPropertyInfo::refType() const {
+  return _impl->reference ? type() : nullptr;
+}
+PhTypeInfo *PhPropertyInfo::elementRefType() const {
+  if (_impl->elementRefType)
+    return _impl->elementRefType;
+  PhTypeInfo *container = type();
+  return container && container->isContainer()
+             ? container->containerInfo()->refType()
+             : nullptr;
+}
+PhEnumInfo *PhPropertyInfo::enumInfo() const {
+  PhTypeInfo *declared = type();
+  return declared ? declared->enumInfo() : nullptr;
+}
+void PhPropertyInfo::setReference(bool reference) {
+  _impl->reference = reference;
+}
+void PhPropertyInfo::setElementRefType(PhTypeInfo *type) {
+  _impl->elementRefType = type;
 }
 
 const std::function<PhVariant(void *)> &PhPropertyInfo::getter() const {

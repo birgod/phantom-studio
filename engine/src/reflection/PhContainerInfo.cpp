@@ -16,6 +16,7 @@ struct PhContainerInfo::Impl {
   PhTypeInfo *valueType = nullptr;
   const std::type_info *elementObjectTypeId = nullptr;
   const std::type_info *valueObjectTypeId = nullptr;
+  bool holdsReferences = false;
 
   std::function<size_t(void *)> getSize;
   std::function<bool(void *)> isEmpty;
@@ -126,6 +127,16 @@ std::vector<PhVariant> PhContainerInfo::toVector(void *ptr) const {
 
 std::vector<PhVariant> PhContainerInfo::getKeys(void *ptr) const {
   return _impl->getKeys ? _impl->getKeys(ptr) : std::vector<PhVariant>{};
+}
+
+PhTypeInfo *PhContainerInfo::refType() const {
+  if (!_impl->holdsReferences)
+    return nullptr;
+  return _impl->type == PhContainerType::Associative ? valueObjectType()
+                                                     : elementObjectType();
+}
+void PhContainerInfo::setHoldsReferences(bool holds) {
+  _impl->holdsReferences = holds;
 }
 
 void PhContainerInfo::setType(PhContainerType type) { _impl->type = type; }

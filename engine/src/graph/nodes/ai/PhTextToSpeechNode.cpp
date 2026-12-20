@@ -304,7 +304,6 @@ PH_REGISTRATION {
       .end_enum()
       .property("whenBusy", &PhTextToSpeechNode::whenBusy,
                 &PhTextToSpeechNode::setWhenBusy)
-      .meta(PhMeta::Enum, "SpeechWhenBusy")
       .meta(PhMeta::Description,
             "Queue: what arrives while speaking is said next. Interrupt: it "
             "cuts what is being said.");

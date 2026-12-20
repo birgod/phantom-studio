@@ -31,9 +31,8 @@ TEST(PhSerialReadNode, ParityIsEnum) {
   ASSERT_NE(type, nullptr);
   PhPropertyInfo *prop = type->findProperty("parity");
   ASSERT_NE(prop, nullptr);
-  // The property stores an int tagged with its enum via metadata (as the editor
-  // resolves the dropdown), matching the convention used by other enum nodes.
-  EXPECT_EQ(prop->getMetadata("enum").toString(), "SerialParity");
+  ASSERT_NE(prop->enumInfo(), nullptr);
+  EXPECT_EQ(prop->enumInfo()->name(), "SerialParity");
 }
 
 #if !defined(_WIN32)

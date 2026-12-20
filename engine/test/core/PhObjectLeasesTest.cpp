@@ -81,7 +81,6 @@ PH_REGISTRATION {
       .property("named", &User::named, &User::setNamed)
       .meta(PhMeta::NoLease, true)
       .property("list", &User::list, &User::setList)
-      .meta(PhMeta::RefElement, "LeasesTestUsedResource")
       .readonly_property("peek", &User::peek);
   PhType<UsingResource>("LeasesTestUsingResource")
       .base_class<PhResource>()

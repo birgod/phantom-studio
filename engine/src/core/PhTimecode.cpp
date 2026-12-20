@@ -291,7 +291,6 @@ PH_REGISTRATION {
       .property("seconds", &PhTimecode::seconds, &PhTimecode::setSeconds)
       .property("frames", &PhTimecode::frames, &PhTimecode::setFrames)
       .property("rate", &PhTimecode::rate, &PhTimecode::setRate)
-      .meta(PhMeta::Enum, "FrameRate")
       .property("customFps", &PhTimecode::customFps, &PhTimecode::setCustomFps)
       .property("dropFrame", &PhTimecode::dropFrame, &PhTimecode::setDropFrame)
       .property(

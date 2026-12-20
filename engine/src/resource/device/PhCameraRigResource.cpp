@@ -709,14 +709,12 @@ PH_REGISTRATION {
       .method("sensorOptions", &PhCameraRigResource::sensorOptions)
       .property("cameras", &PhCameraRigResource::cameras,
                 &PhCameraRigResource::setCameras)
-      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The cameras of the rig. The first is the one the others are "
             "placed from.")
       .property("lenses", &PhCameraRigResource::lenses,
                 &PhCameraRigResource::setLenses)
       .meta(PhMeta::NoLease, true)
-      .meta(PhMeta::RefElement, "LensCalibratorResource")
       .meta(PhMeta::Description,
             "Each camera's lens, in the same order. Where there is none, what "
             "the camera says of itself.")

@@ -13,9 +13,9 @@ class PhSharedObject;
 //
 // Nobody writing a component or a resource manages uses. Every writable
 // property that holds a resource -- a PhRef<T>, or a container of them
-// (PhMeta::RefElement) -- has it leased while its owner is active, unless the
-// property says PhMeta::NoLease. Script classes are covered the same way: their
-// exported references are reflected properties too.
+// (PhPropertyInfo::elementRefType) -- has it leased while its owner is active,
+// unless the property says PhMeta::NoLease. Script classes are covered the same
+// way: their exported references are reflected properties too.
 //
 // The owner's base class drives it, so its own hooks see the resources ready:
 //

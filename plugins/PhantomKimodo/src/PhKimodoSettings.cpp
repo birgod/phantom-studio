@@ -45,7 +45,6 @@ PH_REGISTRATION {
             "tokenizer.gguf beside it. Built with Meta Llama 3; its licence "
             "applies.")
       .property("device", &PhKimodoSettings::device)
-      .meta(PhMeta::Enum, "KimodoDevice")
       .meta(PhMeta::Description,
             "Where generation runs: Vulkan (any GPU) or the CPU. Auto: Vulkan "
             "when there is a device. Read when the model loads.")
@@ -70,7 +69,6 @@ PH_REGISTRATION {
             "weights, about 6-9 GB. Empty: this computer's cache. The motion "
             "model and text encoder above are set to what it downloads.")
       .property("textQuantization", &PhKimodoSettings::textQuantization)
-      .meta(PhMeta::Enum, "KimodoTextQuantization")
       .meta(
           PhMeta::Description,
           "The text encoder Download Models fetches: Q8_0 (8.1 GB) is Kimodo's "

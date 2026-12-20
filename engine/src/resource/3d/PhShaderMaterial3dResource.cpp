@@ -420,7 +420,6 @@ PH_REGISTRATION {
             "everything.")
       .property("textures", &PhShaderMaterial3dResource::textures,
                 &PhShaderMaterial3dResource::setTextures)
-      .meta(PhMeta::RefElement, "TextureResource")
       .property("textureOrder", &PhShaderMaterial3dResource::textureOrder,
                 &PhShaderMaterial3dResource::setTextureOrder);
 }

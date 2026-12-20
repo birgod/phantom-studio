@@ -133,6 +133,5 @@ PH_REGISTRATION {
       .end_enum()
       .property("operation", &PhCompareNode::operation,
                 &PhCompareNode::setOperation)
-      .meta(PhMeta::Enum, "CompareOperation")
       .property("epsilon", &PhCompareNode::epsilon, &PhCompareNode::setEpsilon);
 }

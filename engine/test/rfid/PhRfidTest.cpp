@@ -808,7 +808,8 @@ TEST(PhRfidAccessNode, MemoryNodesInheritTheDeviceAndKeyProperties) {
   EXPECT_NE(keyName, nullptr);
   PhPropertyInfo *keyKind = type->resolveProperty("keyKind", &node, &adjusted);
   ASSERT_NE(keyKind, nullptr);
-  EXPECT_EQ(keyKind->getMetadata("enum").toString(), "RfidKeyKind");
+  ASSERT_NE(keyKind->enumInfo(), nullptr);
+  EXPECT_EQ(keyKind->enumInfo()->name(), "RfidKeyKind");
 
   // The base is not a node kind: it must not show up in the creation menu.
   PhTypeInfo *base = PhTypeRegistry::findType("RfidAccessNode");

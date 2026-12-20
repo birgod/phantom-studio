@@ -143,24 +143,16 @@ TEST(PhLighting3dTest, EditorOnlyLightsStayOutOfRuntime) {
 // Editor surface
 // ============================================================================
 
-// The property panel shows a dropdown when a property names a registered enum.
-// lightType is stored as an int -- which is what scenes already contain -- so
-// the metadata is the only thing that makes the panel offer the three names
-// instead of a number field.
+// The property panel shows a dropdown for a property that holds an enum.
 TEST(PhLighting3dTest, LightTypeIsExposedAsAnEnum) {
   auto *type = PhTypeRegistry::findType("LightComponent3d");
   ASSERT_NE(type, nullptr);
   auto *property = type->findProperty("lightType");
   ASSERT_NE(property, nullptr);
 
-  ASSERT_TRUE(property->hasMetadata(std::string(PhMeta::Enum)))
-      << "without this the panel renders lightType as a plain integer";
-  const std::string enumName =
-      property->getMetadata(std::string(PhMeta::Enum)).toString();
-
-  auto *enumInfo = PhTypeRegistry::findEnumInfo(enumName);
+  auto *enumInfo = property->enumInfo();
   ASSERT_NE(enumInfo, nullptr)
-      << "the metadata names an enum nothing registered: " << enumName;
+      << "without this the panel renders lightType as a plain integer";
 
   // The names the dropdown will list, and the values they map to.
   EXPECT_EQ(enumInfo->fromString("Directional"),

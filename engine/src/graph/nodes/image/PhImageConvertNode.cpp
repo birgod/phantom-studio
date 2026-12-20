@@ -46,6 +46,5 @@ PH_REGISTRATION {
       // here appended these values to that same enum -- one enum type has one
       // PhEnumInfo -- so the image's own format listed R8 twice.
       .property("targetFormat", &PhImageConvertNode::targetFormat,
-                &PhImageConvertNode::setTargetFormat)
-      .meta(PhMeta::Enum, "PixelFormat");
+                &PhImageConvertNode::setTargetFormat);
 }

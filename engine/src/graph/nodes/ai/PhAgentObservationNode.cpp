@@ -113,7 +113,6 @@ PH_REGISTRATION {
             "What the value is, for the agent: units, range, what it means.")
       .property("shown", &PhAgentObservationNode::shown,
                 &PhAgentObservationNode::setShown)
-      .meta(PhMeta::Enum, "AgentObservationShown")
       .meta(PhMeta::Description,
             "EveryRun: in every run's message. OnRequest: only named there; "
             "the agent reads it with read_observations when it needs it -- "

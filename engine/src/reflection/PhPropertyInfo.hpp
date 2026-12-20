@@ -10,6 +10,7 @@
 #include <typeinfo>
 #include <vector>
 
+class PhEnumInfo;
 class PhTypeInfo;
 
 struct PH_API PhPropertyResult {
@@ -54,6 +55,20 @@ public:
   // Declared as PhVariant: whatever value it is given is its value, a list or
   // an object too.
   bool holdsAnything() const;
+
+  // What the property refers to, when it is a reference to a PhObject (PhRef):
+  // saved by id, picked in the panel. Null when it is not one, which a
+  // read-only T* is not either: it lends the object.
+  PhTypeInfo *refType() const;
+  // The same for a list or a map of references: what each element refers to.
+  PhTypeInfo *elementRefType() const;
+  // The enum it holds a value of, or null.
+  PhEnumInfo *enumInfo() const;
+
+  void setReference(bool reference);
+  // For a container that does not say what it holds: a script's is one type
+  // whatever its elements are.
+  void setElementRefType(PhTypeInfo *type);
 
   const std::function<PhVariant(void *)> &getter() const;
   void setGetter(std::function<PhVariant(void *)> func);

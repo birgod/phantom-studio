@@ -1680,7 +1680,8 @@ public class Calendar : PhComponent3d
   const PhPropertyInfo *property =
       component->typeInfo()->findProperty("Current");
   ASSERT_NE(property, nullptr);
-  EXPECT_EQ(property->getMetadata("enum").toString(), "Season");
+  ASSERT_NE(property->enumInfo(), nullptr);
+  EXPECT_EQ(property->enumInfo()->name(), "Season");
   EXPECT_EQ(component->getProperty("Current").toInt64(), 3);
 
   component->startNode();
@@ -1818,7 +1819,7 @@ public class Keeper : PhComponent3d
   ASSERT_NE(type, nullptr);
   const PhPropertyInfo *property = type->findProperty("Clip");
   ASSERT_NE(property, nullptr) << "the exported resource was not described";
-  EXPECT_EQ(property->getMetadata("refType").toString(), "Resource");
+  EXPECT_EQ(property->refType(), PhTypeRegistry::findType("Resource"));
   EXPECT_FALSE(property->hasMetadata("ref"));
 
   // What a script cannot write, and why the member above has no initialiser.
@@ -2044,7 +2045,7 @@ public class Gathered : PhComponent3d
   ASSERT_NE(property, nullptr);
   // A list of references, which is what the panel draws pickers and a + button
   // from. Without it the row was read-only and could not grow.
-  EXPECT_EQ(property->getMetadata("refElement").toString(), "Object");
+  EXPECT_EQ(property->elementRefType(), PhTypeRegistry::findType("Object"));
 
   auto ids = std::make_shared<std::vector<PhVariant>>();
   ids->push_back(PhVariant(first->id()));
@@ -2108,8 +2109,8 @@ public class Mapped : PhComponent3d
   EXPECT_EQ(scores->getMetadata("keyType").toString(), "string");
   // A dictionary of references is one: the values are ids, like every other
   // object reference.
-  EXPECT_EQ(type->findProperty("_dict")->getMetadata("refElement").toString(),
-            "Object");
+  EXPECT_EQ(type->findProperty("_dict")->elementRefType(),
+            PhTypeRegistry::findType("Object"));
 
   // Coming out: the declared entries.
   auto declared = component->getProperty("_scores")

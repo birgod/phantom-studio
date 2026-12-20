@@ -1,4 +1,5 @@
 #include <core/PhObject.hpp>
+#include <network/PhReflectionRpc.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
@@ -172,4 +173,63 @@ TEST_F(PhDynamicTypeTest, UnregisterRemovesItFromEveryIndex) {
   // Re-register so TearDown's expectation still describes the normal path.
   type = PhTypeRegistry::registerDynamicType(typeName, base);
   ASSERT_NE(type, nullptr);
+}
+
+// A script's member holds a script's enum by its type. Both are declared again
+// when their files reload, in either order, so the type is the same one before
+// and after.
+TEST_F(PhDynamicTypeTest, AnEnumDeclaredAgainIsTheSameType) {
+  PhEnumInfo *season = PhTypeRegistry::registerDynamicEnum("DynamicSeason");
+  ASSERT_NE(season, nullptr);
+  season->addValue("Spring", 1);
+  season->addValue("Summer", 2);
+  PhTypeInfo *seasonType = PhTypeRegistry::findType("DynamicSeason");
+  addScriptProperty(type, "season", seasonType);
+  const PhPropertyInfo *property = type->findProperty("season");
+  ASSERT_NE(property, nullptr);
+  ASSERT_EQ(property->enumInfo(), season);
+
+  ASSERT_TRUE(PhTypeRegistry::unregisterDynamicType("DynamicSeason"));
+  EXPECT_EQ(PhTypeRegistry::findEnumInfo("DynamicSeason"), nullptr);
+  EXPECT_EQ(property->type(), seasonType) << "what it held is still readable";
+  EXPECT_EQ(property->enumInfo(), nullptr);
+
+  PhEnumInfo *again = PhTypeRegistry::registerDynamicEnum("DynamicSeason");
+  ASSERT_NE(again, nullptr);
+  EXPECT_TRUE(again->values().empty());
+  EXPECT_EQ(PhTypeRegistry::findType("DynamicSeason"), seasonType);
+  EXPECT_EQ(property->enumInfo(), again);
+  EXPECT_TRUE(PhTypeRegistry::unregisterDynamicType("DynamicSeason"));
+}
+
+// Its value is a number, whatever the one who writes it calls it, and the file
+// says the name.
+TEST_F(PhDynamicTypeTest, AScriptEnumIsWrittenByNameAndHeldAsItsNumber) {
+  PhEnumInfo *season = PhTypeRegistry::registerDynamicEnum("DynamicSeason");
+  ASSERT_NE(season, nullptr);
+  season->addValue("Spring", 1);
+  season->addValue("Summer", 2);
+  addScriptProperty(type, "season", PhTypeRegistry::findType("DynamicSeason"));
+  PhPropertyInfo *property = type->findProperty("season");
+  ASSERT_NE(property, nullptr);
+
+  DynamicTestHost host;
+  host.scriptType = type;
+  using Json = PhReflectionRpc::Json;
+  EXPECT_TRUE(property->setValue(
+      &host, PhReflectionRpc::fromJson(Json("Summer"), *property, &host)));
+  EXPECT_EQ(host.getProperty("season").toInt64(), 2);
+  EXPECT_EQ(PhReflectionRpc::toJson(*property, &host), Json("Summer"));
+  EXPECT_TRUE(property->setValue(
+      &host, PhReflectionRpc::fromJson(Json(1), *property, &host)));
+  EXPECT_EQ(host.getProperty("season").toInt64(), 1);
+
+  const PhArchive saved = PhReflectionArchive::save(&host, type);
+  ASSERT_NE(saved.find("season"), nullptr);
+  EXPECT_EQ(saved.find("season")->asString(), "Spring");
+  DynamicTestHost loaded;
+  loaded.scriptType = type;
+  ASSERT_TRUE(PhReflectionArchive::load(&loaded, type, saved));
+  EXPECT_EQ(loaded.getProperty("season").toInt64(), 1);
+  EXPECT_TRUE(PhTypeRegistry::unregisterDynamicType("DynamicSeason"));
 }

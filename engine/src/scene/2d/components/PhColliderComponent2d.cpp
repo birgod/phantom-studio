@@ -240,7 +240,6 @@ PH_REGISTRATION {
       .end_enum()
       .property("shape", &PhColliderComponent2d::shape,
                 &PhColliderComponent2d::setShape)
-      .meta(PhMeta::Enum, "Shape2dType")
       .readonly_property("hasRadius",
                          [](const PhColliderComponent2d &c) {
                            return c.shape() == PhShape2dType::Circle ||

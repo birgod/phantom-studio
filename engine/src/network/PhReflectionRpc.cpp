@@ -101,10 +101,7 @@ std::vector<PhVariant> rawPositionalArgs(const Json &params) {
   return args;
 }
 
-const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter);
 PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo);
-PhVariant enumValueFor(const PhVariant &value, const PhEnumInfo &enumInfo,
-                       const PhTypeInfo *held);
 
 PhVariant coerce(const PhVariant &v, const std::type_info *target);
 
@@ -112,7 +109,6 @@ void *heldPointer(const PhVariant &v) {
   return v.isRawRef() ? v.rawPtr() : v.objectRef().get();
 }
 
-const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo &property);
 
 // What a call addresses. `instance` is the most-derived address: accessors and
 // methods cast from it down the base chain, and a type that derives from two
@@ -234,13 +230,9 @@ PhVariant referenceField(const PhVariant &value, PhPropertyInfo &property) {
     if (type && objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase))
       id = static_cast<PhObject *>(ptr)->id();
   }
-  const PhVariant targetName = property.getMetadata(PhMeta::RefType);
   std::string error;
-  PhVariant resolved = PhAssetServer::resolveReference(
-      id, property.type(),
-      targetName.isString() ? PhTypeRegistry::findType(targetName.toString())
-                            : nullptr,
-      &error);
+  PhVariant resolved =
+      PhAssetServer::resolveReference(id, property.refType(), &error);
   if (!resolved.isValid())
     throw Error{
         PhJsonRpcPeer::kInvalidParams, property.name() + ": " + error, {}};
@@ -271,16 +263,14 @@ applyValueObjectFields(PhTypeInfo *type, PhVariant base,
           nested && isValueObjectType(fieldType))
         converted =
             applyValueObjectFields(fieldType, prop->getValue(owner), *nested);
-      else if (prop->hasMetadata(PhMeta::RefType) &&
-               !prop->hasMetadata(PhMeta::Owned))
+      else if (prop->refType() && !prop->hasMetadata(PhMeta::Owned))
         // A reference inside a value (a script source's asset) is given the
         // way a top-level one is: an id, or { "$ref": id }. Without this the
         // id reached the field as a string and the field stayed empty.
         converted = referenceField(value, *prop);
-      else if (const PhEnumInfo *enumInfo = enumInfoForProperty(*prop))
+      else if (const PhEnumInfo *enumInfo = prop->enumInfo())
         // A field that reads as an enum's name takes the name back.
-        converted = coerce(enumValueFor(value, *enumInfo, fieldType),
-                           &fieldType->typeInfo());
+        converted = coerceEnum(value, enumInfo);
       else
         converted = coerce(value, &fieldType->typeInfo());
     }
@@ -407,7 +397,7 @@ std::vector<PhVariant> argsFromJson(const Json &params,
       args.push_back(PhReflectionRpc::fromJson(arg));
     for (size_t i = 0; i < args.size() && i < types.size(); ++i) {
       if (i < parameters.size()) {
-        if (const PhEnumInfo *enumInfo = enumInfoForParameter(parameters[i])) {
+        if (const PhEnumInfo *enumInfo = parameters[i].enumInfo()) {
           args[i] = coerceEnum(args[i], enumInfo);
           continue;
         }
@@ -430,8 +420,7 @@ std::vector<PhVariant> argsFromJson(const Json &params,
 
   auto markSupplied = [&](size_t index, PhVariant value) {
     if (index < parameters.size()) {
-      if (const PhEnumInfo *enumInfo =
-              enumInfoForParameter(parameters[index])) {
+      if (const PhEnumInfo *enumInfo = parameters[index].enumInfo()) {
         values[index] = coerceEnum(value, enumInfo);
       } else {
         values[index] =
@@ -603,29 +592,6 @@ Json enumJson(const PhEnumInfo &enumInfo) {
        {"valueList", std::move(valueList)}});
 }
 
-const PhEnumInfo *enumInfoFromMetadata(const PhVariant &value) {
-  if (!value.isValid())
-    return nullptr;
-  const std::string enumName = value.toString();
-  if (enumName.empty())
-    return nullptr;
-  return PhTypeRegistry::findEnumInfo(enumName);
-}
-
-const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo &property) {
-  if (auto *type = property.type()) {
-    if (auto *enumInfo = type->enumInfo())
-      return enumInfo;
-  }
-  return enumInfoFromMetadata(property.getMetadata(PhMeta::Enum));
-}
-
-const PhEnumInfo *enumInfoForParameter(const PhParameterInfo &parameter) {
-  if (auto *enumInfo = PhTypeRegistry::findEnumInfo(parameter.typeId()))
-    return enumInfo;
-  return enumInfoFromMetadata(parameter.getMetadata(PhMeta::Enum));
-}
-
 int64_t valueNamed(const PhEnumInfo &enumInfo, const std::string &name) {
   if (const auto number = enumInfo.fromString(name))
     return *number;
@@ -644,27 +610,13 @@ PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo) {
   return enumInfo->toVariant(valueNamed(*enumInfo, value.toString()));
 }
 
-// A property with an enum's metadata reads as the value's name (toJson) and
-// takes the name back: as the enum when it holds one, and as the number when
-// it holds an int that only says which enum it means (a timeline track's
-// kind). A number passes as it is.
-PhVariant enumValueFor(const PhVariant &value, const PhEnumInfo &enumInfo,
-                       const PhTypeInfo *held) {
-  if (!value.isString())
-    return value;
-  const int64_t number = valueNamed(enumInfo, value.toString());
-  if (held && held->isEnum())
-    return enumInfo.toVariant(number);
-  return PhVariant(number);
-}
-
 Json parametersJson(const std::vector<PhParameterInfo> &parameters) {
   Json result = Json::array();
   for (const auto &parameter : parameters) {
     Json item = Json::object(
         {{"name", parameter.name()},
          {"type", reflectedTypeName(parameter.type(), parameter.typeId())}});
-    if (const PhEnumInfo *enumInfo = enumInfoForParameter(parameter)) {
+    if (const PhEnumInfo *enumInfo = parameter.enumInfo()) {
       const Json enumInfoJson = enumJson(*enumInfo);
       item["enumName"] = enumInfo->name();
       item["enumFlags"] = enumInfo->isFlags();
@@ -754,6 +706,15 @@ Json baseTypesJson(const PhTypeInfo &type) {
   return bases;
 }
 
+// What a property that holds references refers to: the type an id given to it
+// has to be of.
+void addReferences(const PhPropertyInfo &property, Json &item) {
+  if (const PhTypeInfo *referred = property.refType())
+    item["refType"] = referred->name();
+  if (const PhTypeInfo *element = property.elementRefType())
+    item["elementRefType"] = element->name();
+}
+
 Json describeProperty(const Target &target, const std::string &name) {
   void *adjusted = target.instance;
   PhPropertyInfo *property =
@@ -766,7 +727,7 @@ Json describeProperty(const Target &target, const std::string &name) {
        {"type", property->type() ? property->type()->name() : std::string()},
        {"readOnly", property->isReadOnly()},
        {"value", PhReflectionRpc::toJson(*property, adjusted)}});
-  if (const PhEnumInfo *enumInfo = enumInfoForProperty(*property)) {
+  if (const PhEnumInfo *enumInfo = property->enumInfo()) {
     const Json enumInfoJson = enumJson(*enumInfo);
     result["enumName"] = enumInfo->name();
     result["enumFlags"] = enumInfo->isFlags();
@@ -777,6 +738,7 @@ Json describeProperty(const Target &target, const std::string &name) {
   Json metadata = propertyMetadataJson(*property);
   if (!metadata.empty())
     result["metadata"] = std::move(metadata);
+  addReferences(*property, result);
   return result;
 }
 
@@ -1126,7 +1088,7 @@ Json PhReflectionRpc::toJson(const PhPropertyInfo &property, void *owner) {
     return value.isString() && !value.toString().empty() ? "<set>" : "<unset>";
   }
   const PhVariant value = property.getValue(owner);
-  if (const PhEnumInfo *enumInfo = enumInfoForProperty(property);
+  if (const PhEnumInfo *enumInfo = property.enumInfo();
       enumInfo && value.isInteger())
     for (const auto &each : enumInfo->values())
       if (each.value() == value.toInteger())
@@ -1140,10 +1102,9 @@ namespace {
 // live object, typed as the property holds it. Anything that does not resolve,
 // or is not the type the property takes, is an error: assigning an unresolved
 // id stores an empty reference and the call still reports success.
-PhVariant referenceFromJson(const Json &value, PhTypeInfo *holder,
-                            PhTypeInfo *target) {
+PhVariant referenceFromJson(const Json &value, PhTypeInfo *type) {
   if (value.isNull())
-    return PhAssetServer::resolveReference({}, holder, target);
+    return PhAssetServer::resolveReference({}, type);
   const std::string id = value.isString()           ? value.asString()
                          : value["$ref"].isString() ? value["$ref"].asString()
                                                     : std::string();
@@ -1153,30 +1114,23 @@ PhVariant referenceFromJson(const Json &value, PhTypeInfo *holder,
                 {}};
 
   std::string error;
-  PhVariant resolved =
-      PhAssetServer::resolveReference(id, holder, target, &error);
+  PhVariant resolved = PhAssetServer::resolveReference(id, type, &error);
   if (!resolved.isValid())
     throw Error{PhJsonRpcPeer::kInvalidParams, error, {}};
   return resolved;
-}
-
-PhTypeInfo *typeNamedBy(const PhPropertyInfo &property, std::string_view meta) {
-  const PhVariant name = property.getMetadata(meta);
-  return name.isString() ? PhTypeRegistry::findType(name.toString()) : nullptr;
 }
 
 } // namespace
 
 PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
                                     void *owner) {
-  if (property.hasMetadata(PhMeta::RefType) &&
-      !property.hasMetadata(PhMeta::Owned))
-    return referenceFromJson(value, property.type(),
-                             typeNamedBy(property, PhMeta::RefType));
+  if (property.refType() && !property.hasMetadata(PhMeta::Owned))
+    return referenceFromJson(value, property.refType());
 
   // A list of references: every id resolved, in order, into the container the
   // property already holds.
-  if (property.hasMetadata(PhMeta::RefElement) && value.isArray() && owner) {
+  if (PhTypeInfo *element = property.elementRefType();
+      element && value.isArray() && owner) {
     PhVariant current = property.getValue(owner);
     void *container = heldPointer(current);
     PhTypeInfo *containerType =
@@ -1191,10 +1145,9 @@ PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
     // container takes an element only by that type, and wrapped as anything
     // else (the resource's own, most derived type) it takes a null in its
     // place -- the list kept its length and every material came back empty.
-    PhTypeInfo *element = typeNamedBy(property, PhMeta::RefElement);
     info->clear(container);
     for (const auto &item : value.elements())
-      if (const PhVariant held = referenceFromJson(item, element, element);
+      if (const PhVariant held = referenceFromJson(item, element);
           !info->pushBack(container, held))
         refuseElement(*containerType, held);
     return current;
@@ -1202,8 +1155,11 @@ PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
 
   PhVariant converted = fromJson(value);
   PhTypeInfo *type = property.type();
-  if (const PhEnumInfo *enumInfo = enumInfoForProperty(property))
-    converted = enumValueFor(converted, *enumInfo, type);
+  if (const PhEnumInfo *enumInfo = property.enumInfo()) {
+    converted = coerceEnum(converted, enumInfo);
+    if (converted.isInteger())
+      return converted;
+  }
   if (!type)
     return converted;
   if (auto fields = converted.getAs<std::map<std::string, PhVariant>>();
@@ -1213,8 +1169,7 @@ PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
   converted = coerce(converted, &type->typeInfo());
   // Said here, to the one who asked: what is written through an edit (a
   // command, another thread) has nobody left to tell.
-  const bool clears = PhVariantCast::isNothing(converted) &&
-                      property.hasMetadata(PhMeta::RefType);
+  const bool clears = PhVariantCast::isNothing(converted) && property.refType();
   if (!clears && !property.holdsAnything() &&
       !PhCallableInfo::acceptsArgument(converted, type->typeInfo()))
     throw Error{PhJsonRpcPeer::kInvalidParams,
@@ -1357,7 +1312,7 @@ Json PhReflectionRpc::describe(const Json &params) {
         {{"name", prop->name()},
          {"type", prop->type() ? prop->type()->name() : std::string()},
          {"readOnly", prop->isReadOnly()}});
-    if (const PhEnumInfo *enumInfo = enumInfoForProperty(*prop)) {
+    if (const PhEnumInfo *enumInfo = prop->enumInfo()) {
       const Json enumInfoJson = enumJson(*enumInfo);
       item["enumName"] = enumInfo->name();
       item["enumFlags"] = enumInfo->isFlags();
@@ -1368,6 +1323,7 @@ Json PhReflectionRpc::describe(const Json &params) {
     Json metadata = propertyMetadataJson(*prop);
     if (!metadata.empty())
       item["metadata"] = std::move(metadata);
+    addReferences(*prop, item);
     properties.push(std::move(item));
   }
   Json result = Json::object({{"name", type->name()},

@@ -557,8 +557,7 @@ PhGraphPort *PhGraphNode::exposeProperty(const std::string &property) {
     return nullptr;
   // A reference arrives as an id and an enum as its name, so their pins take
   // anything; the rest are what their type says.
-  const bool byText =
-      info->hasMetadata(PhMeta::RefType) || info->hasMetadata(PhMeta::Enum);
+  const bool byText = info->refType() || info->enumInfo();
   PhGraphPort *pin =
       addInput(property, byText ? "any" : portDataTypeOf(info->type()));
   pin->setDrivesProperty(property);

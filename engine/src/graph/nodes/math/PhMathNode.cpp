@@ -80,6 +80,5 @@ PH_REGISTRATION {
       .value("Min", PhMathNode::Operation::Min)
       .value("Max", PhMathNode::Operation::Max)
       .end_enum()
-      .property("operation", &PhMathNode::operation, &PhMathNode::setOperation)
-      .meta(PhMeta::Enum, "MathOperation");
+      .property("operation", &PhMathNode::operation, &PhMathNode::setOperation);
 }

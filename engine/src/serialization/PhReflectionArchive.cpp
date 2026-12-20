@@ -17,11 +17,11 @@
 
 namespace {
 
-// A "refType" property serializes as an id string, except when marked "owned":
+// A reference serializes as an id string, except when marked "owned":
 // an owned sub-resource (e.g. a collider's collision shape) has no independent
 // identity in the resource graph, so it is serialized inline like a value.
 bool isReference(PhPropertyInfo *prop) {
-  return prop && prop->hasMetadata("refType") && !prop->hasMetadata("owned");
+  return prop && prop->refType() && !prop->hasMetadata(PhMeta::Owned);
 }
 
 // A list or an object of plain values: what JSON is as a value.
@@ -33,8 +33,7 @@ bool isStructured(const PhVariant &v) {
 // Whether a list in this property is the value it was given, and not a
 // container of the object's own to fill in.
 bool holdsList(const PhPropertyInfo &prop) {
-  return prop.holdsAnything() && !prop.hasMetadata("refType") &&
-         !prop.hasMetadata("refElement");
+  return prop.holdsAnything() && !prop.elementRefType();
 }
 
 PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
@@ -76,7 +75,7 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
     }
     // A container of references -> sequential: array of id strings;
     // associative: object mapping key -> id string.
-    if (prop->hasMetadata("refElement")) {
+    if (prop->elementRefType()) {
       void *ptr = v.isRawRef() ? v.rawPtr() : v.objectRef().get();
       PhTypeInfo *subType =
           ptr ? PhTypeRegistry::findType(&v.typeInfo()) : nullptr;
@@ -248,7 +247,7 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
 
   // Container of references: resolve each id and refill the container.
   // Sequential consumes an id array; associative consumes a {key: id} object.
-  if (prop->hasMetadata("refElement")) {
+  if (PhTypeInfo *elemType = prop->elementRefType()) {
     PhVariant cur = prop->getValue(obj);
     void *subPtr = cur.isRawRef()      ? cur.rawPtr()
                    : cur.isObjectRef() ? cur.objectRef().get()
@@ -258,10 +257,6 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
     if (!subType || !subType->isContainer())
       return true;
     auto *ci = subType->containerInfo();
-    PhVariant elemMeta = prop->getMetadata("refElement");
-    PhTypeInfo *elemType = elemMeta.isValid()
-                               ? PhTypeRegistry::findType(elemMeta.toString())
-                               : nullptr;
     // Whether the container can hold an id as it stands. A script's is
     // type-erased -- one container type for every element type -- and keeps its
     // object references as ids, which is what survives the target being rebuilt

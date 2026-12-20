@@ -18,19 +18,6 @@
 #include <typeinfo>
 
 namespace {
-const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo *property) {
-  if (!property)
-    return nullptr;
-  if (auto *type = property->type()) {
-    if (auto *enumInfo = type->enumInfo())
-      return enumInfo;
-  }
-  const PhVariant metadataEnum = property->getMetadata("enum");
-  if (!metadataEnum.isValid())
-    return nullptr;
-  return PhTypeRegistry::findEnumInfo(metadataEnum.toString());
-}
-
 bool isNumberType(const std::type_info &t) {
   return t == typeid(int) || t == typeid(unsigned) || t == typeid(int64_t) ||
          t == typeid(uint64_t) || t == typeid(int16_t) ||
@@ -85,19 +72,14 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
   if (!property)
     return value;
 
-  if (property->hasMetadata(PhMeta::RefType) &&
-      !property->hasMetadata(PhMeta::Owned)) {
+  if (property->refType() && !property->hasMetadata(PhMeta::Owned)) {
     // A reference is written by id -- what a graph wire, a script or a text
     // field carries. Anything else is assumed to be the reference itself.
     if (!value.isString())
       return value;
-    const PhVariant targetName = property->getMetadata(PhMeta::RefType);
     std::string error;
     PhVariant resolved = PhAssetServer::resolveReference(
-        value.toString(), property->type(),
-        targetName.isString() ? PhTypeRegistry::findType(targetName.toString())
-                              : nullptr,
-        &error);
+        value.toString(), property->refType(), &error);
     if (!resolved.isValid())
       PH_LOG_WARN("cannot set {}.{}: {}", target->name(), name, error);
     return resolved;
@@ -108,7 +90,7 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
   // Text is how a value arrives from a wire, a table or a message, so each
   // kind of property says what its text means: an enum's name, a number, a
   // colour's #rrggbb.
-  if (auto *enumInfo = enumInfoForProperty(property)) {
+  if (auto *enumInfo = property->enumInfo()) {
     if (const auto number = enumInfo->fromString(value.toString()))
       return enumInfo->toVariant(*number);
     PH_LOG_WARN("cannot set {}.{}: no {} is called '{}'", target->name(), name,

@@ -58,18 +58,12 @@ std::string typeOf(const std::type_info *id) {
   return phApiTypeName(PhTypeRegistry::findType(id));
 }
 
-// A property's type as a script sees it: a reference or an enum stored as its
-// integer says what it refers to.
+// A property's type as a script sees it: a reference says what it refers to.
 std::string propertyType(const PhPropertyInfo &property) {
-  if (const std::string ref = property.metaString(PhMeta::RefType);
-      !ref.empty())
-    return "Ref<" + ref + ">";
-  if (const std::string element = property.metaString(PhMeta::RefElement);
-      !element.empty())
-    return "List<Ref<" + element + ">>";
-  if (const std::string enumName = property.metaString(PhMeta::Enum);
-      !enumName.empty())
-    return enumName;
+  if (const PhTypeInfo *referred = property.refType())
+    return "Ref<" + referred->name() + ">";
+  if (const PhTypeInfo *element = property.elementRefType())
+    return "List<Ref<" + element->name() + ">>";
   return phApiTypeName(property.type());
 }
 

@@ -80,13 +80,10 @@ bool phIsScriptReferenceProperty(const PhPropertyInfo *property) {
     return false;
   if (property->hasMetadata("ref"))
     return true;
-  // A list of them. Not every ref list is one: a list of resources is marked
-  // the same way and holds the resources themselves, which nothing has to look
-  // up -- and resolving those would replace every element with nothing.
-  if (!property->hasMetadata("refElement"))
-    return false;
-  return phIsScriptReferenceType(
-      PhTypeRegistry::findType(property->getMetadata("refElement").toString()));
+  // A list of them. Not every ref list is one: a list of resources holds the
+  // resources themselves, which nothing has to look up -- and resolving those
+  // would replace every element with nothing.
+  return phIsScriptReferenceType(property->elementRefType());
 }
 
 namespace {
@@ -186,9 +183,8 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   const bool isMap =
       isList && property.type->containerInfo() &&
       property.type->containerInfo()->type() == PhContainerType::Associative;
-  // What a list holds, when that is one of the engine's own things. Both kinds
-  // are marked the same way -- the row is a picker either way -- and which
-  // picker it is follows from the type.
+  // What a list holds, when that is one of the engine's own things. The row is
+  // a picker for both kinds, and which picker follows from the type.
   PhTypeInfo *elementType = isList ? elementTypeOf(property) : nullptr;
   const bool isReferenceList = phIsScriptReferenceType(elementType);
   const bool isResourceList = phIsScriptResourceType(elementType);
@@ -202,19 +198,23 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   // same reasons: a pointer does not survive a save, and it does not survive
   // the object being rebuilt on the next load either. The panel picker, the
   // drop target and the serialized form all come from saying so here.
+  PhTypeInfo *enumType = property.enumName.empty()
+                             ? nullptr
+                             : PhTypeRegistry::findType(property.enumName);
   info.setType(isReference ? PhTypeRegistry::getType<std::string>()
-                           : property.type);
+               : enumType && enumType->isEnum() ? enumType
+                                                : property.type);
   if (isReference)
     info.addMetadata("ref", PhVariant(std::string("object")));
   // A resource is a reference too, but the engine already has a shape for that
-  // one: refType. It keeps the object itself rather than an id, because a
-  // resource is held by a shared pointer that outlives the scene graph -- and
-  // that is what gives the row an asset picker and a drop target from the asset
-  // browser rather than a list of scene objects.
+  // one: PhPropertyInfo::refType. It keeps the object itself rather than an id,
+  // because a resource is held by a shared pointer that outlives the scene
+  // graph -- and that is what gives the row an asset picker and a drop target
+  // from the asset browser rather than a list of scene objects.
   else if (phIsScriptResourceType(property.type))
-    info.addMetadata(PhMeta::RefType, PhVariant(property.type->name()));
+    info.setReference(true);
   if (isReferenceList || isResourceList)
-    info.addMetadata("refElement", PhVariant(elementType->name()));
+    info.setElementRefType(elementType);
 
   // A running object answers for itself; the rest of the time the value comes
   // from what the user authored, and failing that from the class's own default.
@@ -375,7 +375,7 @@ void addScriptAssetProperty(PhTypeInfo *type) {
   info.setType(PhTypeRegistry::findType("ScriptResource"));
   // What makes the panel draw a reference field, and with it the way to reveal
   // the asset it points at.
-  info.addMetadata(PhMeta::RefType, PhVariant(std::string("ScriptResource")));
+  info.setReference(true);
 
   info.setGetter([](void *object) -> PhVariant {
     auto *host = hostOf(object);
@@ -403,7 +403,8 @@ bool sameMembers(const PhScriptClass &a, const PhScriptClass &b) {
   };
   const auto sameProperty = [&](const PhScriptProperty &x,
                                 const PhScriptProperty &y) {
-    return x.name == y.name && x.type == y.type && x.readOnly == y.readOnly &&
+    return x.name == y.name && x.type == y.type && x.enumName == y.enumName &&
+           x.readOnly == y.readOnly &&
            PhReflectionArchive::valueEquals(x.defaultValue, y.defaultValue) &&
            std::ranges::equal(x.metadata, y.metadata, sameMetadata);
   };

@@ -127,8 +127,7 @@ PH_REGISTRATION {
       .property("value", &PhKeyframe::value)
       .property("inTangent", &PhKeyframe::inTangent)
       .property("outTangent", &PhKeyframe::outTangent)
-      .property("interp", &PhKeyframe::interp)
-      .meta(PhMeta::Enum, "KeyInterp");
+      .property("interp", &PhKeyframe::interp);
 }
 
 PH_REGISTRATION {

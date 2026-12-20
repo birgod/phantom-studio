@@ -226,7 +226,6 @@ PH_REGISTRATION {
             "What setting it does, for the agent: units, range, when to.")
       .property("valueType", &PhAgentActionNode::valueType,
                 &PhAgentActionNode::setValueType)
-      .meta(PhMeta::Enum, "AgentValueType")
       .property("defaultValue", &PhAgentActionNode::defaultValue,
                 &PhAgentActionNode::setDefaultValue)
       .meta(PhMeta::Description,

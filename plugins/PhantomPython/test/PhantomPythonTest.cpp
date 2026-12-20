@@ -57,12 +57,12 @@ enum class PhPythonBindingProbeMode { Auto = 0, Manual = 1 };
 
 class PhPythonBindingProbe : public PhObject {
 public:
-  int mode = static_cast<int>(PhPythonBindingProbeMode::Auto);
+  PhPythonBindingProbeMode mode = PhPythonBindingProbeMode::Auto;
 
   PhPythonBindingProbe() = default;
-  explicit PhPythonBindingProbe(int value) : mode(value) {}
+  explicit PhPythonBindingProbe(PhPythonBindingProbeMode value) : mode(value) {}
 
-  int setMode(int value) {
+  PhPythonBindingProbeMode setMode(PhPythonBindingProbeMode value) {
     mode = value;
     return mode;
   }
@@ -101,15 +101,12 @@ void registerPythonBindingProbe() {
 
     PhType<PhPythonBindingProbe>("PythonBindingProbe")
         .constructor<>()
-        .constructor<int>()
+        .constructor<PhPythonBindingProbeMode>()
         .params({"mode"})
-        .param_meta("mode", "enum", "PythonBindingProbeMode")
         .base_class<PhObject>()
         .property("mode", &PhPythonBindingProbe::mode)
-        .meta("enum", "PythonBindingProbeMode")
         .method("setMode", &PhPythonBindingProbe::setMode)
-        .params({"mode"})
-        .param_meta("mode", "enum", "PythonBindingProbeMode");
+        .params({"mode"});
   });
 }
 
@@ -624,12 +621,7 @@ TEST_F(PhantomPythonTest, ScriptEnumsAreReadTheWayPythonReadsThem) {
 
   const auto enumOf = [&described](const char *name) {
     const PhScriptProperty *property = described.findProperty(name);
-    if (!property)
-      return std::string("<missing>");
-    for (const auto &[key, value] : property->metadata)
-      if (key == "enum")
-        return value.toString();
-    return std::string();
+    return property ? property->enumName : std::string("<missing>");
   };
   EXPECT_EQ(enumOf("step"), "Step");
   EXPECT_EQ(described.findProperty("step")->defaultValue.toInt64(), 10);
@@ -683,7 +675,7 @@ TEST_F(PhantomPythonTest, AnEnumNameCanOnlyMeanOneThing) {
   PhTypeInfo *forecast = PhTypeRegistry::findType("Forecast");
   ASSERT_NE(forecast, nullptr);
   ASSERT_NE(forecast->findProperty("today"), nullptr);
-  EXPECT_TRUE(forecast->findProperty("today")->hasMetadata("enum"));
+  EXPECT_EQ(forecast->findProperty("today")->enumInfo(), declared);
 
   // ...and the second one's member is a plain number rather than a dropdown
   // showing somebody else's names.
@@ -691,7 +683,7 @@ TEST_F(PhantomPythonTest, AnEnumNameCanOnlyMeanOneThing) {
   ASSERT_NE(almanac, nullptr);
   const PhPropertyInfo *clashing = almanac->findProperty("today");
   ASSERT_NE(clashing, nullptr);
-  EXPECT_FALSE(clashing->hasMetadata("enum"));
+  EXPECT_EQ(clashing->enumInfo(), nullptr);
 
   scriptingServer->unloadModule("python", "enum_clash");
   scriptingServer->unloadModule("python", "enum_owner");
@@ -736,7 +728,7 @@ TEST_F(PhantomPythonTest, ANoneAnnotatedWithAnEngineTypeIsAReference) {
   // itself, picked from the assets.
   const PhPropertyInfo *resource = type->findProperty("resource");
   ASSERT_NE(resource, nullptr);
-  EXPECT_EQ(resource->getMetadata("refType").toString(), "Resource");
+  EXPECT_EQ(resource->refType(), PhTypeRegistry::findType("Resource"));
   EXPECT_FALSE(resource->hasMetadata("ref"));
 
   // ...and a None that names no type is ordinary script state.
@@ -808,8 +800,8 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
   // A list of references is one, which is what gives the rows a picker. Its
   // elements are ids: a row with nothing picked yet is an empty one, not a
   // null of some other shape the picker could not fill in.
-  EXPECT_EQ(type->findProperty("targets")->getMetadata("refElement").toString(),
-            "Object");
+  EXPECT_EQ(type->findProperty("targets")->elementRefType(),
+            PhTypeRegistry::findType("Object"));
   const auto references = loaded.classes.front()
                               .findProperty("targets")
                               ->defaultValue.getAs<std::vector<PhVariant>>();
@@ -3535,7 +3527,8 @@ class Calendar(PhLayerComponent):
   // is the whole point: it is what the panel reads to build the dropdown.
   const PhPropertyInfo *property = component.typeInfo()->findProperty("season");
   ASSERT_NE(property, nullptr);
-  EXPECT_EQ(property->getMetadata("enum").toString(), "Season");
+  ASSERT_NE(property->enumInfo(), nullptr);
+  EXPECT_EQ(property->enumInfo()->name(), "Season");
   EXPECT_EQ(component.getProperty("season").toInt64(), 3);
 
   ASSERT_TRUE(PhScriptHost::ensure(component).attachScript())

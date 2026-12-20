@@ -65,7 +65,7 @@ std::vector<std::string> referencedResources(const PhObject &object) {
                                                        PhTypeInfo *t) {
     for (size_t i = 0; i < t->propertyCount(); ++i) {
       const PhPropertyInfo *property = t->getPropertyAt(i);
-      if (!property || !property->hasMetadata(PhMeta::RefType))
+      if (!property || !property->refType())
         continue;
       const PhVariant value = property->getValue(instance);
       const PhObject *target = nullptr;

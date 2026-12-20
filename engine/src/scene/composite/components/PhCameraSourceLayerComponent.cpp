@@ -261,13 +261,11 @@ PH_REGISTRATION {
       .end_enum()
       .property("fitMode", &PhCameraSourceLayerComponent::fitMode,
                 &PhCameraSourceLayerComponent::setFitMode)
-      .meta(PhMeta::Enum, "CameraSourceFitMode")
       .begin_enum<PhCameraSourceLayerComponent::ResolutionMode>(
           "CameraSourceResolutionMode")
       .value("Camera", PhCameraSourceLayerComponent::ResolutionMode::Camera)
       .value("Layer", PhCameraSourceLayerComponent::ResolutionMode::Layer)
       .end_enum()
       .property("resolutionMode", &PhCameraSourceLayerComponent::resolutionMode,
-                &PhCameraSourceLayerComponent::setResolutionMode)
-      .meta(PhMeta::Enum, "CameraSourceResolutionMode");
+                &PhCameraSourceLayerComponent::setResolutionMode);
 }

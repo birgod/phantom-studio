@@ -1,8 +1,10 @@
 #include <core/PhObject.hpp>
+#include <core/PhRef.hpp>
 #include <reflection/PhReflection.hpp>
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -49,6 +51,12 @@ public:
   std::array<int, 2> pair = {1, 2};
   const int fixed = 9;
 
+  PhRef<PhObject> one;
+  std::vector<std::shared_ptr<PhObject>> several;
+  std::map<std::string, std::shared_ptr<PhObject>> named;
+  PhObject *lent() const { return nullptr; }
+  std::vector<PhObject *> lentList() const { return {}; }
+
 private:
   std::string _label = "label";
   std::array<float, 3> _weights = {1.0f, 2.0f, 3.0f};
@@ -75,6 +83,11 @@ PH_REGISTRATION {
       .readonly_property("fixed", &RegisteredHost::fixed)
       .readonly_property("shownField", &RegisteredHost::baseField)
       .readonly_property("quiet", &RegisteredHost::quiet)
+      .property("one", &RegisteredHost::one)
+      .property("several", &RegisteredHost::several)
+      .property("named", &RegisteredHost::named)
+      .readonly_property("lent", &RegisteredHost::lent)
+      .readonly_property("lentList", &RegisteredHost::lentList)
       .method("addTo", &RegisteredHost::addTo)
       .params({"other"})
       .method<std::string() const>("describe", &RegisteredHost::describe)
@@ -137,4 +150,19 @@ TEST(PhRegistrationTest, AFixedArrayIsAListThatMayBeShorter) {
 
   host.setProperty("pair", listOf({7.0, 8.0}));
   EXPECT_EQ(host.pair, (std::array<int, 2>{7, 8}));
+}
+
+// Said by the type alone: saved by id and picked in the panel, where a pointer
+// only lends what the owner holds.
+TEST(PhRegistrationTest, AReferenceSaysWhatItRefersTo) {
+  PhTypeInfo *type = PhTypeRegistry::getType<RegisteredHost>();
+  PhTypeInfo *object = PhTypeRegistry::getType<PhObject>();
+  EXPECT_EQ(type->findProperty("one")->refType(), object);
+  EXPECT_EQ(type->findProperty("one")->elementRefType(), nullptr);
+  EXPECT_EQ(type->findProperty("several")->refType(), nullptr);
+  EXPECT_EQ(type->findProperty("several")->elementRefType(), object);
+  EXPECT_EQ(type->findProperty("named")->elementRefType(), object);
+  EXPECT_EQ(type->findProperty("lent")->refType(), nullptr);
+  EXPECT_EQ(type->findProperty("lentList")->elementRefType(), nullptr);
+  EXPECT_EQ(type->findProperty("pair")->elementRefType(), nullptr);
 }

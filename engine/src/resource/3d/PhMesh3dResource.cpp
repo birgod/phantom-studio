@@ -311,7 +311,6 @@ PH_REGISTRATION {
                            return mesh ? mesh->topology()
                                        : PhMesh3d::Topology::Triangles;
                          })
-      .meta(PhMeta::Enum, "MeshTopology")
       .meta(PhMeta::Transient, true)
       .readonly_property(
           "primitiveCount",

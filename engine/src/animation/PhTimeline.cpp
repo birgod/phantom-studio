@@ -96,7 +96,6 @@ PH_REGISTRATION {
       .value("Marker", PhTimelineTrackKind::Marker)
       .end_enum()
       .property("kind", &PhTimelineTrack::kind)
-      .meta(PhMeta::Enum, "TimelineTrackKind")
       .property("name", &PhTimelineTrack::name)
       .property("muted", &PhTimelineTrack::muted)
       .property("target", &PhTimelineTrack::target)
@@ -109,6 +108,5 @@ PH_REGISTRATION {
       .constructor<>()
       .property("tracks", &PhTimeline::tracks, &PhTimeline::setTracks)
       .property("duration", &PhTimeline::duration, &PhTimeline::setDuration)
-      .property("frameRate", &PhTimeline::frameRate, &PhTimeline::setFrameRate)
-      .meta(PhMeta::Enum, "FrameRate");
+      .property("frameRate", &PhTimeline::frameRate, &PhTimeline::setFrameRate);
 }

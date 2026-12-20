@@ -73,6 +73,5 @@ PH_REGISTRATION {
       .property("imageHeight", &PhImageResizeNode::imageHeight,
                 &PhImageResizeNode::setImageHeight)
       .property("filter", &PhImageResizeNode::filter,
-                &PhImageResizeNode::setFilter)
-      .meta(PhMeta::Enum, "ResizeFilter");
+                &PhImageResizeNode::setFilter);
 }

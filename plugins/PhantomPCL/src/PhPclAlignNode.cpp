@@ -196,14 +196,11 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Align Point Clouds"))
       .property(
-          "method",
-          [](const N &n) { return static_cast<int>(n.settings.method); },
-          [](N &n, int v) {
-            n.settings.method = static_cast<PhPcl::AlignMethod>(std::clamp(
-                v, 0, static_cast<int>(PhPcl::AlignMethod::Generalized)));
+          "method", [](const N &n) { return n.settings.method; },
+          [](N &n, PhPcl::AlignMethod v) {
+            n.settings.method = v;
             n.noteSetting("method");
           })
-      .meta(PhMeta::Enum, "PclAlignMethod")
       .meta(PhMeta::Description,
             "Point to point (plain ICP), point to plane (fewer steps on flat "
             "surfaces) or plane to plane (Generalized ICP).")

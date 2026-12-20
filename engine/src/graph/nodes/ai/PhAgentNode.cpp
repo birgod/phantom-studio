@@ -909,7 +909,6 @@ PH_REGISTRATION {
             "do. It comes first; what the node adds after it only says how "
             "it is run (its observations, outputs and tools).")
       .property("mode", &PhAgentNode::mode, &PhAgentNode::setMode)
-      .meta(PhMeta::Enum, "AgentRunMode")
       .meta(PhMeta::Description,
             "Trigger: when `trigger` fires. Interval: every `interval` "
             "seconds. OnChange: when an observation changes, at most every "
@@ -920,14 +919,12 @@ PH_REGISTRATION {
             "Seconds between runs (Interval), or the least between them "
             "(OnChange).")
       .property("memory", &PhAgentNode::memory, &PhAgentNode::setMemory)
-      .meta(PhMeta::Enum, "AgentMemory")
       .meta(PhMeta::Description,
             "Whether a run continues the conversation of the one before. "
             "Auto: Trigger does, Interval and OnChange start afresh so a loop "
             "does not grow without end.")
       .property("toolAccess", &PhAgentNode::toolAccess,
                 &PhAgentNode::setToolAccess)
-      .meta(PhMeta::Enum, "AgentToolAccess")
       .meta(PhMeta::Description,
             "What it may do with the engine's tools. None: only what is "
             "wired to it. ReadOnly: also look at the scenes. Full: also edit "
@@ -950,7 +947,6 @@ PH_REGISTRATION {
             "limit.")
       .property("onFailure", &PhAgentNode::onFailure,
                 &PhAgentNode::setOnFailure)
-      .meta(PhMeta::Enum, "AgentFailureAction")
       .meta(PhMeta::Description,
             "When a run fails or is stopped: Hold keeps the actions as they "
             "are, Reset puts them back to their defaults.")

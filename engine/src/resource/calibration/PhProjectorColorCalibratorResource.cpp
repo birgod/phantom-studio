@@ -938,7 +938,6 @@ PH_REGISTRATION {
             "display.")
       .meta(PhMeta::ProcedureStep, "bake")
       .property("matchWith", &R::matchWith, &R::setMatchWith)
-      .meta(PhMeta::RefElement, "ProjectorColorCalibratorResource")
       .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "Other projectors' calibrators, measured by the same camera: Bake "

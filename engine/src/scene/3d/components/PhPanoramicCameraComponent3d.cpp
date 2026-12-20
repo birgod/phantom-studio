@@ -173,7 +173,6 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Rendering")
       .property("layout", &PhPanoramicCameraComponent3d::layout,
                 &PhPanoramicCameraComponent3d::setLayout)
-      .meta(PhMeta::Enum, "EnvironmentLayout")
       .property("faceSize", &PhPanoramicCameraComponent3d::faceSize,
                 &PhPanoramicCameraComponent3d::setFaceSize)
       .property("nearPlane", &PhPanoramicCameraComponent3d::nearPlane,

@@ -98,14 +98,10 @@ QString phScalarElementKind(const std::type_info *t) {
   return {};
 }
 
-// Whether a list property holds object ids rather than resources. Both are
-// marked with refElement -- the row is a picker either way -- and which picker
-// it is follows from what the element type turns out to be.
+// Whether a list property holds object ids rather than resources. The row is a
+// picker either way, and which picker follows from what the elements refer to.
 bool phIsObjectRefElement(const PhPropertyInfo *prop) {
-  if (!prop || !prop->hasMetadata("refElement"))
-    return false;
-  return phIsScriptReferenceType(
-      PhTypeRegistry::findType(prop->getMetadata("refElement").toString()));
+  return prop && phIsScriptReferenceType(prop->elementRefType());
 }
 
 // A container's entries in the order the panel draws them. A list numbers its
@@ -197,7 +193,7 @@ std::optional<PhVariant> phListResized(void *object, PhTypeInfo *type,
     // a new element has to be the kind the rows already are, or the list grows
     // a slot nothing can edit.
     const QString kind =
-        prop->hasMetadata("refElement") ? QString("ref")
+        prop->elementRefType() ? QString("ref")
         : prop->hasMetadata("elementType")
             ? phElementKindByName(prop->getMetadata("elementType"))
             : phScalarElementKind(phContainerRowTypeId(ci));

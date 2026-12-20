@@ -11,6 +11,7 @@
 // The lists only shrink.
 
 #include <PhEngine.hpp>
+#include <core/PhObject.hpp>
 #include <reflection/PhEnumInfo.hpp>
 #include <reflection/PhModuleInfo.hpp>
 #include <reflection/PhReflection.hpp>
@@ -33,9 +34,6 @@ const std::set<std::string> kUnresolvedPropertyTypes = {};
 // Enum-typed properties whose enum has no declared values, so bindings can only
 // show the raw integer.
 const std::set<std::string> kEnumsWithoutValues = {};
-
-// refType / refElement metadata naming a type that is not registered.
-const std::set<std::string> kDanglingReferenceMetadata = {};
 
 // Members made unreachable by an identical later registration.
 const std::set<std::string> kShadowedMembers = {};
@@ -101,9 +99,6 @@ constexpr std::string_view kEngineModules[] = {
 // `from PhantomEngine import PhEngine` -- the one name that needs no module to
 // say where it came from.
 const std::set<std::string> kModulelessTypes = {"Engine"};
-
-// Metadata keys whose value names another reflected type.
-constexpr std::string_view kReferenceMetadataKeys[] = {"refType", "refElement"};
 
 } // namespace
 
@@ -183,28 +178,23 @@ TEST(ReflectionCoverage, EnumParametersHaveValues) {
                          "enum parameters without declared values");
 }
 
-// refType / refElement drive reference serialization and the object picker. A
-// name that resolves to nothing silently disables both.
-TEST(ReflectionCoverage, ReferenceMetadataResolves) {
+// What a reference refers to decides what the picker offers and what an id may
+// resolve to, so it has to be a declared class: one only named by a property
+// has no bases, and matches nothing.
+TEST(ReflectionCoverage, ReferredTypesAreDeclared) {
+  PhTypeInfo *object = PhTypeRegistry::getType<PhObject>();
   std::set<std::string> found;
-  for (PhTypeInfo *type : sortedTypes()) {
+  for (PhTypeInfo *type : sortedTypes())
     for (size_t i = 0; i < type->propertyCount(); ++i) {
       const PhPropertyInfo *prop = type->getPropertyAt(i);
       if (!prop)
         continue;
-      for (std::string_view key : kReferenceMetadataKeys) {
-        const PhVariant meta = prop->getMetadata(key);
-        if (!meta.isValid())
-          continue;
-        const std::string name = meta.toString();
-        if (name.empty() || !PhTypeRegistry::findType(name))
-          found.insert(std::format("{}::{} {}=\"{}\"", type->name(),
-                                   prop->name(), key, name));
-      }
+      for (PhTypeInfo *referred : {prop->refType(), prop->elementRefType()})
+        if (referred && referred != object && !referred->isDerivedFrom(object))
+          found.insert(std::format("{}::{} ({})", type->name(), prop->name(),
+                                   referred->name()));
     }
-  }
-  expectMatchesKnownGaps(found, kDanglingReferenceMetadata,
-                         "properties with unresolvable reference metadata");
+  expectMatchesKnownGaps(found, {}, "references to an undeclared type");
 }
 
 // "New ..." makes an asset of the named type and chooses it, so the type has to

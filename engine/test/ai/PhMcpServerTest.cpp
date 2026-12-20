@@ -106,8 +106,7 @@ void registerMcpWidget() {
 
     PhPropertyInfo mode;
     mode.setName("mode");
-    mode.setType(PhTypeRegistry::getType<int>());
-    mode.addMetadata("enum", "McpWidgetMode");
+    mode.setType(PhTypeRegistry::getType<McpWidgetMode>());
     mode.setGetter([](void *obj) {
       return PhVariant(static_cast<McpWidget *>(obj)->mode);
     });

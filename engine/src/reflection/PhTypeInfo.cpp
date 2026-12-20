@@ -117,6 +117,14 @@ const std::string &PhTypeInfo::name() const { return _impl->name; }
 
 void PhTypeInfo::setName(std::string_view name) { _impl->name = name; }
 
+void PhTypeInfo::reset() {
+  auto fresh = std::make_unique<Impl>();
+  fresh->name = _impl->name;
+  fresh->typeInfo = _impl->typeInfo;
+  _impl = std::move(fresh);
+  PhMetadataHolder::operator=(PhMetadataHolder());
+}
+
 const std::type_info &PhTypeInfo::typeInfo() const { return *_impl->typeInfo; }
 
 std::type_index PhTypeInfo::typeIndex() const {
@@ -381,16 +389,16 @@ void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
       _impl->properties.size() - 1;
 }
 
-PhPropertyInfo *PhTypeInfo::addProperty(
-    std::string_view name, PhTypeInfo *type, const std::type_info *typeId,
-    std::function<PhVariant(void *)> &&getter, PhPropertyInfo::Setter &&setter,
-    std::string_view refType) {
+PhPropertyInfo *
+PhTypeInfo::addProperty(std::string_view name, PhTypeInfo *type,
+                        const std::type_info *typeId,
+                        std::function<PhVariant(void *)> &&getter,
+                        PhPropertyInfo::Setter &&setter, bool reference) {
   PhPropertyInfo info;
   info.setName(std::string(name));
   info.setType(type);
   info.setTypeId(typeId);
-  if (!refType.empty())
-    info.addMetadata(PhMeta::RefType, std::string(refType));
+  info.setReference(reference);
   info.setGetter(std::move(getter));
   if (setter)
     info.setSetter(std::move(setter));

@@ -672,12 +672,10 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Multi-Camera Calibrator"))
       .property("cameras", &R::cameras, &R::setCameras)
-      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The cameras, the first of which the others are placed from.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("lenses", &R::lenses, &R::setLenses)
-      .meta(PhMeta::RefElement, "LensCalibratorResource")
       .meta(PhMeta::NoLease, true)
       .meta(PhMeta::Description,
             "Each camera's solved Lens Calibrator, in the same order. A "

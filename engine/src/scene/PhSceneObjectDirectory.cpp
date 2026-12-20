@@ -223,14 +223,13 @@ resourceReferences(const PhObject &object) {
     const std::string name = property->name();
     PhVariant value = property->getValue(const_cast<PhObject *>(&object));
 
-    if (property->hasMetadata("refType")) {
-      appendResourceReference(out, name,
-                              property->getMetadata("refType").toString(),
-                              value.objectRef());
+    if (const PhTypeInfo *referred = property->refType()) {
+      appendResourceReference(out, name, referred->name(), value.objectRef());
       continue;
     }
 
-    if (!property->hasMetadata("refElement"))
+    const PhTypeInfo *element = property->elementRefType();
+    if (!element)
       continue;
 
     void *containerPtr =
@@ -244,12 +243,10 @@ resourceReferences(const PhObject &object) {
     if (!containerInfo)
       continue;
 
-    const std::string refTypeName =
-        property->getMetadata("refElement").toString();
     const size_t count = containerInfo->getSize(containerPtr);
     for (size_t index = 0; index < count; ++index) {
       appendResourceReference(
-          out, name, refTypeName,
+          out, name, element->name(),
           containerInfo->getAt(containerPtr, index).objectRef(),
           static_cast<int>(index));
     }

@@ -53,10 +53,6 @@ inline constexpr std::string_view Decimals = "decimals";
 inline constexpr std::string_view Unit = "unit";
 
 // --- References and containers ---------------------------------------------
-// Marks a property as a reference and names the referenced type.
-inline constexpr std::string_view RefType = "refType";
-// Names the referenced type for the elements of a container property.
-inline constexpr std::string_view RefElement = "refElement";
 // Property-level, on a reference to a resource: the object names the resource
 // or reads what it has, and does not use it. Without this, a resource in a
 // writable reference property is leased while its owner is active
@@ -68,8 +64,6 @@ inline constexpr std::string_view Owned = "owned";
 inline constexpr std::string_view Ref = "ref";
 
 // --- Types ------------------------------------------------------------------
-// Names the enum for a property stored as its underlying integer.
-inline constexpr std::string_view Enum = "enum";
 // Excluded from serialization; runtime state only.
 inline constexpr std::string_view Transient = "transient";
 // Method-level. The engine calls this itself, at a point it chooses: lifecycle,

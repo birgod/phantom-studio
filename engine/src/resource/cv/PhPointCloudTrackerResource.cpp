@@ -816,7 +816,6 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Point Cloud Tracker"))
       .method("sensorOptions", &PhPointCloudTrackerResource::sensorOptions)
       .PH_CLOUD_TRACKER_PROPERTY(sources, Sources)
-      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The depth cameras and 3D LiDARs looking at this floor.")
       .property("sensor", &PhPointCloudTrackerResource::sensor,
@@ -858,7 +857,6 @@ PH_REGISTRATION {
       .PH_CLOUD_TRACKER_PROPERTY(areaMax, AreaMax)
       .meta(PhMeta::Description, "x and z of the other corner.")
       .PH_CLOUD_TRACKER_PROPERTY(zones, Zones)
-      .meta(PhMeta::RefElement, "TrackingZoneResource")
       .meta(PhMeta::Description,
             "Boxes and rings within the area: where to look and where not to, "
             "and the places an object is said to be in (its zone, how long it "

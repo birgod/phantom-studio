@@ -269,12 +269,10 @@ PH_REGISTRATION {
       .end_enum()
       .property("transition", &PhSwitcherLayerComponent::transition,
                 &PhSwitcherLayerComponent::setTransition)
-      .meta(PhMeta::Enum, "Transition")
       .property("duration", &PhSwitcherLayerComponent::duration,
                 &PhSwitcherLayerComponent::setDuration)
       .property("easing", &PhSwitcherLayerComponent::easing,
                 &PhSwitcherLayerComponent::setEasing)
-      .meta(PhMeta::Enum, "TweenEasing")
       .property("restartOnSelect", &PhSwitcherLayerComponent::restartOnSelect,
                 &PhSwitcherLayerComponent::setRestartOnSelect)
       .readonly_property("transitioning",

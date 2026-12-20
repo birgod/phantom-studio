@@ -710,14 +710,12 @@ PH_REGISTRATION {
       .end_enum()
       .property("blendMode", &PhProjectorComponent3d::blendMode,
                 &PhProjectorComponent3d::setBlendMode)
-      .meta(PhMeta::Enum, "ProjectorBlendMode")
       .begin_enum<PhProjectorComponent3d::ShadingMode>("ProjectorShadingMode")
       .value("Light", PhProjectorComponent3d::ShadingMode::Light)
       .value("Decal", PhProjectorComponent3d::ShadingMode::Decal)
       .end_enum()
       .property("shadingMode", &PhProjectorComponent3d::shadingMode,
                 &PhProjectorComponent3d::setShadingMode)
-      .meta(PhMeta::Enum, "ProjectorShadingMode")
       .begin_enum<PhProjectorComponent3d::ProjectionType>(
           "ProjectorProjectionType")
       .value("Perspective", PhProjectorComponent3d::ProjectionType::Perspective)

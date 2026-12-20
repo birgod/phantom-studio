@@ -235,7 +235,6 @@ PH_REGISTRATION {
                 &PhModelResource::setBackend)
       .meta(PhMeta::ProviderKind, "ml")
       .property("device", &PhModelResource::device, &PhModelResource::setDevice)
-      .meta(PhMeta::Enum, "MlDevice")
       .readonly_property("inputs", &PhModelResource::inputInfo)
       .readonly_property("outputs", &PhModelResource::outputInfo)
       .property("classNames", &PhModelResource::classNames,

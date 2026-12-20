@@ -258,9 +258,7 @@ PH_REGISTRATION {
       .end_enum()
       .readonly_property("loaded", &PhScene::isLoaded)
       .readonly_property("sceneType", &PhScene::sceneType)
-      .meta(PhMeta::Enum, "SceneType")
       .readonly_property("sceneState", &PhScene::sceneState)
-      .meta(PhMeta::Enum, "SceneState")
       .readonly_property("renderTargetWidth",
                          [](const PhScene &s) {
                            return static_cast<int64_t>(s.renderTargetWidth());

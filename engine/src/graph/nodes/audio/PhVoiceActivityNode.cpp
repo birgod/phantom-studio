@@ -259,7 +259,6 @@ PH_REGISTRATION {
       .end_enum();
   type.property("mode", &PhVoiceActivityNode::mode,
                 &PhVoiceActivityNode::setMode)
-      .meta(PhMeta::Enum, "VoiceActivityMode")
       .meta(PhMeta::Description,
             "Voice: the detector wired into `detector` decides, while "
             "`listen` is not false (wire an Audio Out's `playing` through a "

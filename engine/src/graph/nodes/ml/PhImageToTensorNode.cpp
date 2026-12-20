@@ -86,7 +86,6 @@ PH_REGISTRATION {
                 &PhImageToTensorNode::setChannels)
       .property("layout", &PhImageToTensorNode::layout,
                 &PhImageToTensorNode::setLayout)
-      .meta(PhMeta::Enum, "TensorLayout")
       .property("mean", &PhImageToTensorNode::mean,
                 &PhImageToTensorNode::setMean)
       .property("std", &PhImageToTensorNode::std, &PhImageToTensorNode::setStd);

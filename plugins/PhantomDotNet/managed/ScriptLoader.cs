@@ -439,6 +439,7 @@ public static class ScriptLoader
             {
                 name = field.Name,
                 type = TypeName(field.FieldType),
+                enumName = EnumNameOf(field.FieldType),
                 @default = JsonDefault(defaults is null
                     ? null
                     : field.GetValue(defaults)),
@@ -456,6 +457,7 @@ public static class ScriptLoader
             {
                 name = property.Name,
                 type = TypeName(property.PropertyType),
+                enumName = EnumNameOf(property.PropertyType),
                 @default = JsonDefault(defaults is null || !property.CanRead
                     ? null
                     : property.GetValue(defaults)),
@@ -550,6 +552,11 @@ public static class ScriptLoader
         }
     }
 
+    // Which enum a member holds a value of: the engine's name for one of the
+    // engine's, a script's own for one of its own, empty for anything else.
+    private static string EnumNameOf(Type declared) =>
+        declared.IsEnum ? Wrappers.EngineNameOf(declared) ?? declared.Name : "";
+
     // The editor hints an [Export] carries. Only what was actually set is sent:
     // an unset Min is not "no minimum expressed as a number", it is nothing to
     // say, and the panel's own default should stand.
@@ -565,12 +572,6 @@ public static class ScriptLoader
             meta["elementType"] = TypeName(element);
         if (DictionaryTypesOf(declared) is { } pair)
             meta["keyType"] = TypeName(pair.Key);
-        // Which enum a number is. The value travels as an integer either way --
-        // this is what turns the row into the list of names it stands for, and
-        // it is the shape a graph node's enum port already has. An engine enum
-        // answers with the engine's name, a script's with its own.
-        if (declared.IsEnum)
-            meta["enum"] = Wrappers.EngineNameOf(declared) ?? declared.Name;
         if (export is null)
             return meta;
         if (!double.IsNaN(export.Min)) meta["min"] = export.Min;
@@ -695,7 +696,7 @@ public static class ScriptLoader
         _ when DictionaryTypesOf(type) is not null => "dict",
         _ when ElementTypeOf(type) is not null => "list",
         // An enum is stored as the number behind its member; which enum it is
-        // rides along as metadata, the way it does for a graph node's port.
+        // is said beside it (EnumNameOf).
         _ when type.IsEnum => "int",
         _ when type == typeof(bool) => "bool",
         _ when type == typeof(int) || type == typeof(long) => "int",

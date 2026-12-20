@@ -66,7 +66,6 @@ PH_REGISTRATION {
       .value("Screen", PhImageOps::BlendMode::Screen)
       .end_enum()
       .property("mode", &PhImageBlendNode::mode, &PhImageBlendNode::setMode)
-      .meta(PhMeta::Enum, "ImageBlendMode")
       .property("opacity", &PhImageBlendNode::opacity,
                 &PhImageBlendNode::setOpacity);
 }

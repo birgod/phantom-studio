@@ -16,6 +16,7 @@ enum class PhParameterDirection {
   InOut,
 };
 
+class PhEnumInfo;
 class PhTypeInfo;
 
 class PH_API PhParameterInfo : public PhMetadataHolder {
@@ -42,6 +43,8 @@ public:
   const std::type_info *typeId() const;
   void setTypeId(const std::type_info *typeId);
   PhTypeInfo *type() const;
+  // The enum it takes a value of, or null.
+  PhEnumInfo *enumInfo() const;
 
   PhParameterDirection direction() const;
   void setDirection(PhParameterDirection direction);

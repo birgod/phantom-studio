@@ -400,6 +400,7 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
       property.type = resolveMemberType(member.value("type", ""));
       if (property.name.empty() || !property.type)
         continue;
+      property.enumName = member.value("enumName", "");
       // A value default (a Vector2f) is a handle, not something JSON can
       // carry, so it is read from the throwaway object the same way any member
       // is read -- and copied, because that object is about to be dropped.

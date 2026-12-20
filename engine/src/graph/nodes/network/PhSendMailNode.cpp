@@ -236,7 +236,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The Mail Sender asset to send with.")
       .property("imageFormat", &PhSendMailNode::imageFormat,
                 &PhSendMailNode::setImageFormat)
-      .meta(PhMeta::Enum, "MailImageFormat")
       .meta(PhMeta::Description,
             "How the image input is attached: Jpeg (small, for photos) or "
             "Png (exact, for screens and diagrams).")

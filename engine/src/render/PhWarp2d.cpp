@@ -198,10 +198,8 @@ PH_REGISTRATION {
       .module("Render")
       .constructor<>()
       .property("mode", &PhWarp2d::mode, &PhWarp2d::setMode)
-      .meta(PhMeta::Enum, "WarpMode")
       .property("interpolation", &PhWarp2d::interpolation,
                 &PhWarp2d::setInterpolation)
-      .meta(PhMeta::Enum, "SplineInterpolation")
       .property("tessellation", &PhWarp2d::tessellation,
                 &PhWarp2d::setTessellation)
       .property("grid", &PhWarp2d::grid, &PhWarp2d::setGridRaw)

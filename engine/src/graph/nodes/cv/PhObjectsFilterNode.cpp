@@ -155,7 +155,6 @@ PH_REGISTRATION {
       .property("areaMax", &N::areaMax, &N::setAreaMax)
       .meta(PhMeta::Description, "x and z of the other corner.")
       .property("zones", &N::zones, &N::setZones)
-      .meta(PhMeta::RefElement, "TrackingZoneResource")
       .meta(PhMeta::Description,
             "Tracking zones: only what is in an Include one stays, nothing in "
             "an Exclude one, and each says which it is in and for how long.")

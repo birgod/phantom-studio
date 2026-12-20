@@ -110,6 +110,5 @@ PH_REGISTRATION {
       .property("maxDepth", &PhDepthToPointCloudNode::maxDepth,
                 &PhDepthToPointCloudNode::setMaxDepth)
       .property("axes", &PhDepthToPointCloudNode::axes,
-                &PhDepthToPointCloudNode::setAxes)
-      .meta(PhMeta::Enum, "SensorAxes");
+                &PhDepthToPointCloudNode::setAxes);
 }

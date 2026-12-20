@@ -79,8 +79,8 @@ PH_REGISTRATION {
 };
 
 // Referenceable target + a holder with a container-of-references property.
-struct RefTarget {
-  std::string id;
+struct RefTarget : PhObject {
+  std::string key;
 };
 
 struct RefHolder {
@@ -92,13 +92,10 @@ struct RefMapHolder {
 };
 
 PH_REGISTRATION {
-  PhType<RefTarget>("RefTarget").constructor<>().property("id", &RefTarget::id);
-  PhType<RefHolder>("RefHolder")
-      .property("many", &RefHolder::many)
-      .meta("refElement", "RefTarget");
+  PhType<RefTarget>("RefTarget").constructor<>().base_class<PhObject>();
+  PhType<RefHolder>("RefHolder").property("many", &RefHolder::many);
   PhType<RefMapHolder>("RefMapHolder")
-      .property("byName", &RefMapHolder::byName)
-      .meta("refElement", "RefTarget");
+      .property("byName", &RefMapHolder::byName);
 }
 
 enum class Color : int32_t { Red = 0, Green = 1, Blue = 2 };
@@ -368,16 +365,16 @@ TEST(PhSerializerTest, NodeKeepsItsEulerHint) {
 // through the resolver — the primitive behind MeshRenderer.materials etc.
 TEST(PhReflectionArchiveTest, ReferenceContainerRoundtrip) {
   auto a = std::make_shared<RefTarget>();
-  a->id = "matA";
+  a->key = "matA";
   auto b = std::make_shared<RefTarget>();
-  b->id = "matB";
+  b->key = "matB";
 
   std::map<std::string, std::shared_ptr<RefTarget>> registry = {{"matA", a},
                                                                 {"matB", b}};
   PhArchiveRefResolver refs;
   refs.idOf = [](const PhVariant &v) -> std::string {
     auto sp = std::static_pointer_cast<RefTarget>(v.objectRef());
-    return sp ? sp->id : std::string{};
+    return sp ? sp->key : std::string{};
   };
   refs.resolve = [&registry](const std::string &id, PhTypeInfo *) -> PhVariant {
     auto it = registry.find(id);
@@ -398,8 +395,8 @@ TEST(PhReflectionArchiveTest, ReferenceContainerRoundtrip) {
   RefHolder dst;
   ASSERT_TRUE(PhReflectionArchive::load(&dst, ti, node, &refs));
   ASSERT_EQ(dst.many.size(), 2u);
-  EXPECT_EQ(dst.many[0]->id, "matA");
-  EXPECT_EQ(dst.many[1]->id, "matB");
+  EXPECT_EQ(dst.many[0]->key, "matA");
+  EXPECT_EQ(dst.many[1]->key, "matB");
 }
 
 // valueEquals must look inside containers (they carry no reflected
@@ -408,15 +405,15 @@ TEST(PhReflectionArchiveTest, ReferenceContainerRoundtrip) {
 // skipped as "unchanged".
 TEST(PhReflectionArchiveTest, AnEmptyRowOfAReferenceListKeepsItsPlace) {
   auto a = std::make_shared<RefTarget>();
-  a->id = "first";
+  a->key = "first";
   auto b = std::make_shared<RefTarget>();
-  b->id = "last";
+  b->key = "last";
   std::map<std::string, std::shared_ptr<RefTarget>> registry = {{"first", a},
                                                                 {"last", b}};
   PhArchiveRefResolver refs;
   refs.idOf = [](const PhVariant &v) -> std::string {
     auto sp = std::static_pointer_cast<RefTarget>(v.objectRef());
-    return sp ? sp->id : std::string{};
+    return sp ? sp->key : std::string{};
   };
   refs.resolve = [&](const std::string &id, PhTypeInfo *) -> PhVariant {
     auto it = registry.find(id);
@@ -447,9 +444,9 @@ TEST(PhReflectionArchiveTest, AnEmptyRowOfAReferenceListKeepsItsPlace) {
 
 TEST(PhReflectionArchiveTest, ValueEqualsComparesContainerElements) {
   auto a = std::make_shared<RefTarget>();
-  a->id = "A";
+  a->key = "A";
   auto b = std::make_shared<RefTarget>();
-  b->id = "B";
+  b->key = "B";
 
   RefHolder h1;
   h1.many = {a, b};
@@ -471,16 +468,16 @@ TEST(PhReflectionArchiveTest, ValueEqualsComparesContainerElements) {
 // like PhShaderMaterial3dResource.textures.
 TEST(PhReflectionArchiveTest, ReferenceAssociativeContainerRoundtrip) {
   auto a = std::make_shared<RefTarget>();
-  a->id = "texA";
+  a->key = "texA";
   auto b = std::make_shared<RefTarget>();
-  b->id = "texB";
+  b->key = "texB";
 
   std::map<std::string, std::shared_ptr<RefTarget>> registry = {{"texA", a},
                                                                 {"texB", b}};
   PhArchiveRefResolver refs;
   refs.idOf = [](const PhVariant &v) -> std::string {
     auto sp = std::static_pointer_cast<RefTarget>(v.objectRef());
-    return sp ? sp->id : std::string{};
+    return sp ? sp->key : std::string{};
   };
   refs.resolve = [&registry](const std::string &id, PhTypeInfo *) -> PhVariant {
     auto it = registry.find(id);
@@ -504,8 +501,8 @@ TEST(PhReflectionArchiveTest, ReferenceAssociativeContainerRoundtrip) {
   ASSERT_EQ(dst.byName.size(), 2u);
   ASSERT_EQ(dst.byName.count("albedo"), 1u);
   ASSERT_EQ(dst.byName.count("normal"), 1u);
-  EXPECT_EQ(dst.byName["albedo"]->id, "texA");
-  EXPECT_EQ(dst.byName["normal"]->id, "texB");
+  EXPECT_EQ(dst.byName["albedo"]->key, "texA");
+  EXPECT_EQ(dst.byName["normal"]->key, "texB");
 }
 
 // PhAsset metadata now flows through the unified serializer (reflection-based).

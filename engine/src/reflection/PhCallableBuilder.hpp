@@ -35,11 +35,27 @@ template <typename Container> inline std::string containerTypeName() {
   return PhTypeTraits::typeNameOf<Container>();
 }
 
+template <typename Element> inline void ensureReferredRegistered() {
+  if constexpr (PhTypeTraits::ObjectReference<Element>) {
+    using Referred = PhTypeTraits::pointer_element_type_t<Element>;
+    if (!PhTypeRegistry::isRegistered<Referred>())
+      PhTypeRegistry::registerProvisionalType<Referred>(
+          PhTypeTraits::typeNameOf<Referred>());
+  }
+}
+
 template <typename Container> inline PhTypeInfo *ensureContainerRegistered() {
   auto *containerType = PhTypeRegistry::getType<Container>();
   if (!containerType) {
     containerType =
         PhTypeRegistry::registerType<Container>(containerTypeName<Container>());
+
+    // An element that is a reference says what it refers to, whether that is
+    // declared yet or not.
+    if constexpr (requires { typename Container::mapped_type; })
+      ensureReferredRegistered<typename Container::mapped_type>();
+    else
+      ensureReferredRegistered<typename Container::value_type>();
 
     if constexpr (SequentialContainer<Container>) {
       containerType->setContainerInfo(

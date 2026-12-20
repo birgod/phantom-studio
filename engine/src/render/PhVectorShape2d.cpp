@@ -561,7 +561,6 @@ PH_REGISTRATION {
       .constructor<>()
       .property("interpolation", &PhVectorShape2d::interpolation,
                 &PhVectorShape2d::setInterpolation)
-      .meta(PhMeta::Enum, "SplineInterpolation")
       .property("fadeWidth", &PhVectorShape2d::fadeWidth,
                 &PhVectorShape2d::setFadeWidth)
       .property("fadeGamma", &PhVectorShape2d::fadeGamma,

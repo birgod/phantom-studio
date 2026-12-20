@@ -16,6 +16,9 @@ struct PH_API PhScriptProperty {
   // Resolved reflected type of the value. Null means the language could not
   // resolve the declared type, and the member is skipped rather than guessed.
   PhTypeInfo *type = nullptr;
+  // The enum the number stands for a value of, the engine's or a script's. By
+  // name: a module declares its enums together with the classes that use them.
+  std::string enumName;
   PhVariant defaultValue;
   bool readOnly = false;
   // Editor hints, the same ones a native property declares through .meta():

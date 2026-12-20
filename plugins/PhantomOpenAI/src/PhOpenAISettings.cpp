@@ -33,7 +33,6 @@ PH_REGISTRATION {
             "Where the API is: OpenAI's, or a server with the same API (a "
             "local one needs no key).")
       .property("api", &PhOpenAISettings::api)
-      .meta(PhMeta::Enum, "OpenAIApiKind")
       .meta(PhMeta::Description,
             "How a conversation is sent. Auto: the Responses API to OpenAI, "
             "Chat Completions to another server (LM Studio, vLLM, llama.cpp), "

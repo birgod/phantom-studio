@@ -94,6 +94,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Names a key in the RFID settings. Empty uses the factory default.")
       .property("keyKind", &PhRfidAccessNode::keyKind,
-                &PhRfidAccessNode::setKeyKind)
-      .meta(PhMeta::Enum, "RfidKeyKind");
+                &PhRfidAccessNode::setKeyKind);
 }

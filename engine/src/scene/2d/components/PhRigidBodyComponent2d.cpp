@@ -203,7 +203,6 @@ PH_REGISTRATION {
       .end_enum()
       .property("motion", &PhRigidBodyComponent2d::motion,
                 &PhRigidBodyComponent2d::setMotion)
-      .meta(PhMeta::Enum, "Body2dMotion")
       .meta(PhMeta::Description,
             "Dynamic: the physics moves it. Kinematic: moving the node moves "
             "it, and it pushes what it meets. Static: it does not move")

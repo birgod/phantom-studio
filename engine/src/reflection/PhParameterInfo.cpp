@@ -1,5 +1,7 @@
 #include "reflection/PhParameterInfo.hpp"
 
+#include "reflection/PhEnumInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 
 #include <unordered_map>
@@ -49,6 +51,11 @@ PhTypeInfo *PhParameterInfo::type() const {
   if (!_impl->type && _impl->typeId)
     _impl->type = PhTypeRegistry::findType(_impl->typeId);
   return _impl->type;
+}
+
+PhEnumInfo *PhParameterInfo::enumInfo() const {
+  PhTypeInfo *declared = type();
+  return declared ? declared->enumInfo() : nullptr;
 }
 
 PhParameterDirection PhParameterInfo::direction() const {

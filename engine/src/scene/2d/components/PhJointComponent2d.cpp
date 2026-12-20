@@ -142,7 +142,6 @@ PH_REGISTRATION {
       .value("Wheel", PhJoint2dType::Wheel)
       .end_enum()
       .property("type", &PhJointComponent2d::type, &PhJointComponent2d::setType)
-      .meta(PhMeta::Enum, "Joint2dType")
       .property("connected", &PhJointComponent2d::connected,
                 &PhJointComponent2d::setConnected)
       .meta(PhMeta::Description,

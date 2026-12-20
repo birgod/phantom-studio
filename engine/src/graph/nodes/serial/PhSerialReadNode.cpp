@@ -182,11 +182,8 @@ PH_REGISTRATION {
                 &PhSerialReadNode::setDataBits)
       .property("parity", &PhSerialReadNode::parity,
                 &PhSerialReadNode::setParity)
-      .meta(PhMeta::Enum, "SerialParity")
       .property("stopBits", &PhSerialReadNode::stopBits,
                 &PhSerialReadNode::setStopBits)
-      .meta(PhMeta::Enum, "SerialStopBits")
       .property("flowControl", &PhSerialReadNode::flowControl,
-                &PhSerialReadNode::setFlowControl)
-      .meta(PhMeta::Enum, "SerialFlowControl");
+                &PhSerialReadNode::setFlowControl);
 }

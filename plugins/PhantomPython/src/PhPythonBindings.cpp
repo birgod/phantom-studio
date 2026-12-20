@@ -602,7 +602,7 @@ buildPositionalArguments(const std::vector<PhParameterInfo> &parameters,
 bool argumentsMatchTypes(const std::vector<PhVariant> &args,
                          const std::vector<const std::type_info *> &types) {
   for (size_t i = 0; i < args.size() && i < types.size(); ++i) {
-    if (types[i] && !args[i].canConvertTo(*types[i]))
+    if (types[i] && !PhCallableInfo::acceptsArgument(args[i], *types[i]))
       return false;
   }
   return true;
@@ -1062,7 +1062,6 @@ std::string typeDoc(const PhTypeInfo *typeInfo) {
 }
 
 py::dict describeEnumInfo(const PhEnumInfo *enumInfo);
-const PhEnumInfo *enumInfoForParameter(const PhParameterInfo *parameterInfo);
 
 py::dict describeParameter(const PhParameterInfo &parameter) {
   py::dict result;
@@ -1075,7 +1074,7 @@ py::dict describeParameter(const PhParameterInfo &parameter) {
       parameter.hasDefaultValue()
           ? PhPythonBindings::toPyObject(parameter.defaultValue())
           : py::none();
-  if (const PhEnumInfo *enumInfo = enumInfoForParameter(&parameter)) {
+  if (const PhEnumInfo *enumInfo = parameter.enumInfo()) {
     result["enumName"] = enumInfo->name();
     result["enumFlags"] = enumInfo->isFlags();
     result["enumValues"] = describeEnumInfo(enumInfo)["values"];
@@ -1121,41 +1120,11 @@ py::dict describeConstructor(const PhTypeInfo *typeInfo,
 py::dict describeEnumInfo(const PhEnumInfo *enumInfo);
 PhTypeInfo *typeInfoFromPythonSpecifier(const py::object &object);
 
-const PhEnumInfo *enumInfoFromMetadata(const PhVariant &value) {
-  if (!value.isValid())
-    return nullptr;
-  const std::string enumName = value.toString();
-  if (enumName.empty())
-    return nullptr;
-  return PhTypeRegistry::findEnumInfo(enumName);
-}
-
-const PhEnumInfo *enumInfoForProperty(const PhPropertyInfo *propertyInfo) {
-  if (!propertyInfo)
-    return nullptr;
-
-  if (auto *type = propertyInfo->type()) {
-    if (auto *enumInfo = type->enumInfo())
-      return enumInfo;
-  }
-
-  return enumInfoFromMetadata(propertyInfo->getMetadata("enum"));
-}
-
-const PhEnumInfo *enumInfoForParameter(const PhParameterInfo *parameterInfo) {
-  if (!parameterInfo)
-    return nullptr;
-
-  if (auto *enumInfo = PhTypeRegistry::findEnumInfo(parameterInfo->typeId()))
-    return enumInfo;
-
-  return enumInfoFromMetadata(parameterInfo->getMetadata("enum"));
-}
-
 PhVariant toPhVariantForParameter(const PhParameterInfo *parameterInfo,
                                   py::object value,
                                   const std::type_info *expectedType) {
-  if (const PhEnumInfo *enumInfo = enumInfoForParameter(parameterInfo);
+  if (const PhEnumInfo *enumInfo =
+          parameterInfo ? parameterInfo->enumInfo() : nullptr;
       enumInfo && py::isinstance<py::str>(value)) {
     return enumValueNamed(*enumInfo, value.cast<std::string>());
   }
@@ -1165,7 +1134,8 @@ PhVariant toPhVariantForParameter(const PhParameterInfo *parameterInfo,
 
 PhVariant toPhVariantForProperty(const PhPropertyInfo *propertyInfo,
                                  py::object value) {
-  if (const PhEnumInfo *enumInfo = enumInfoForProperty(propertyInfo);
+  if (const PhEnumInfo *enumInfo =
+          propertyInfo ? propertyInfo->enumInfo() : nullptr;
       enumInfo && py::isinstance<py::str>(value)) {
     return enumValueNamed(*enumInfo, value.cast<std::string>());
   }
@@ -1186,10 +1156,12 @@ py::dict describeProperty(const PhPropertyInfo *propertyInfo,
   result["declaringType"] = declaringType ? declaringType->name() : "";
   result["type"] =
       propertyInfo->type() ? propertyInfo->type()->name() : "<unknown>";
-  result["pythonType"] = propertyInfo->type()
-                             ? pythonTypeName(&propertyInfo->type()->typeInfo())
-                             : "<unknown>";
-  if (const PhEnumInfo *enumInfo = enumInfoForProperty(propertyInfo)) {
+  const PhTypeInfo *held = propertyInfo->type();
+  // By name: every enum a script declares has the same C++ type.
+  result["pythonType"] = !held            ? "<unknown>"
+                         : held->isEnum() ? held->name()
+                                          : pythonTypeName(&held->typeInfo());
+  if (const PhEnumInfo *enumInfo = propertyInfo->enumInfo()) {
     result["enumName"] = enumInfo->name();
     result["enumFlags"] = enumInfo->isFlags();
     result["enumValues"] = describeEnumInfo(enumInfo)["values"];
@@ -1201,6 +1173,13 @@ py::dict describeProperty(const PhPropertyInfo *propertyInfo,
     result["enum"] = py::none();
   }
   result["readOnly"] = propertyInfo->isReadOnly();
+  // What an id given to it has to be of, when it holds a reference or a list
+  // of them.
+  const auto referred = [](const PhTypeInfo *type) -> py::object {
+    return type ? py::object(py::str(type->name())) : py::none();
+  };
+  result["refType"] = referred(propertyInfo->refType());
+  result["elementRefType"] = referred(propertyInfo->elementRefType());
   result["doc"] = propertyDoc(propertyInfo);
   py::dict metadata;
   for (const auto &key : propertyInfo->metadataKeys())

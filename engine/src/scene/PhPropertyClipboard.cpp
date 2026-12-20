@@ -31,15 +31,6 @@ PhPropertyInfo *propertyOf(PhObject &object, const std::string &name,
   return type ? type->resolveProperty(name, *owner, owner) : nullptr;
 }
 
-const PhEnumInfo *enumOf(const PhPropertyInfo &property) {
-  if (auto *type = property.type())
-    if (auto *info = type->enumInfo())
-      return info;
-  const PhVariant named = property.getMetadata(PhMeta::Enum);
-  return named.isString() ? PhTypeRegistry::findEnumInfo(named.toString())
-                          : nullptr;
-}
-
 std::string numberText(double value) {
   char buffer[64];
   auto [end, ec] = std::to_chars(buffer, buffer + sizeof buffer, value);
@@ -176,7 +167,7 @@ std::string phCopyPropertyValue(PhObject &object, const std::string &name) {
     const PhArchive saved =
         PhReflectionArchive::save(&object, object.typeInfo(), &ids);
     if (const PhArchive *value = saved.find(name)) {
-      if (auto text = scalarText(*value, enumOf(*property)))
+      if (auto text = scalarText(*value, property->enumInfo()))
         return *text;
       PhArchive values = PhArchive::object();
       values[name] = *value;
@@ -190,7 +181,7 @@ std::string phCopyPropertyValue(PhObject &object, const std::string &name) {
   if (value.isString())
     return value.toString();
   if (value.isNumeric()) {
-    if (const PhEnumInfo *enumInfo = enumOf(*property))
+    if (const PhEnumInfo *enumInfo = property->enumInfo())
       return enumInfo->toString(value.toInteger());
     return numberText(value.toReal());
   }
@@ -215,7 +206,7 @@ PhVariant phPastedPropertyValue(PhObject &object, const std::string &name,
     return {};
   const PhVariant current = property->getValue(owner);
   if (!current.isBool() && !current.isNumeric() && !current.isString() &&
-      !property->hasMetadata(PhMeta::RefType))
+      !property->refType())
     return {};
   return PhVariant(std::string(text));
 }

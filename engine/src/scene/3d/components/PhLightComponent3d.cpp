@@ -456,7 +456,6 @@ PH_REGISTRATION {
       // The property stays an int so scenes keep storing the number they
       // already store; the metadata is what tells the panel which enum the
       // number names.
-      .meta(PhMeta::Enum, "LightType")
       .property("color", &PhLightComponent3d::color,
                 &PhLightComponent3d::setColor)
       .property("intensity", &PhLightComponent3d::intensity,

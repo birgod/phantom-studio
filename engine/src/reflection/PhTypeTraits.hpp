@@ -160,8 +160,8 @@ inline constexpr bool isSpecializationOf = false;
 template <typename U, template <typename> class Template>
 inline constexpr bool isSpecializationOf<Template<U>, Template> = true;
 
-// A reference to a PhObject, saved by id (PhMeta::RefType). The only way a
-// property refers to one.
+// A reference to a PhObject, saved by id (PhPropertyInfo::refType). The only
+// way a property refers to one.
 template <typename T>
 concept PhRefPointer = isSpecializationOf<T, ::PhRef>;
 
@@ -174,6 +174,14 @@ concept AnyPointer = RawPointer<T> || SharedPointer<T> || PhRefPointer<T>;
 // property is registered, by which point both types are complete.
 template <typename T>
 concept ObjectPointee = std::is_base_of_v<::PhObject, std::remove_cv_t<T>>;
+
+// A reference to a PhObject as an element of a container: containers do not
+// take PhRef, so a list of references shares the ownership of each.
+template <typename T> inline constexpr bool isObjectReference = false;
+template <typename T>
+inline constexpr bool isObjectReference<std::shared_ptr<T>> = ObjectPointee<T>;
+template <typename T>
+concept ObjectReference = isObjectReference<T>;
 
 // Extract element type from pointer types
 template <typename T> struct pointer_element_type {

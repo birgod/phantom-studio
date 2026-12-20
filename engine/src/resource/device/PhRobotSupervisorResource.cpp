@@ -716,7 +716,6 @@ PH_REGISTRATION {
       .type_meta("label", std::string("Robot Supervisor"))
       .property("devices", &PhRobotSupervisorResource::devices,
                 &PhRobotSupervisorResource::setDevices)
-      .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The devices that move the robot (a servo bus each, or its "
             "simulation). Their actuators are offered here, passed on while "

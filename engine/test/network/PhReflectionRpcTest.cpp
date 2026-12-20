@@ -154,8 +154,7 @@ void registerRpcCalc() {
 
     PhPropertyInfo mode;
     mode.setName("mode");
-    mode.setType(PhTypeRegistry::getType<int>());
-    mode.addMetadata("enum", "RpcCalcMode");
+    mode.setType(PhTypeRegistry::getType<RpcCalcMode>());
     mode.setGetter(
         [](void *obj) { return PhVariant(static_cast<RpcCalc *>(obj)->mode); });
     mode.setSetter([](void *obj, const PhVariant &v) {

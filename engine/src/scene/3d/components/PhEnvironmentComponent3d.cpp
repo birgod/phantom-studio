@@ -204,7 +204,6 @@ PH_REGISTRATION {
       .end_enum()
       .property("toneMapping", &PhEnvironmentComponent3d::toneMapping,
                 &PhEnvironmentComponent3d::setToneMapping)
-      .meta(PhMeta::Enum, "ToneMapping")
       .property("exposure", &PhEnvironmentComponent3d::exposure,
                 &PhEnvironmentComponent3d::setExposure)
       .property("showBackground", &PhEnvironmentComponent3d::showBackground,

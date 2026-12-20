@@ -118,7 +118,6 @@ PH_REGISTRATION {
       .property("pin", &PhGpioReadNode::pin, &PhGpioReadNode::setPin)
       .meta(PhMeta::OptionsMethod, "pinOptions")
       .property("pull", &PhGpioReadNode::pull, &PhGpioReadNode::setPull)
-      .meta(PhMeta::Enum, "PinPull")
       .property("activeLow", &PhGpioReadNode::activeLow,
                 &PhGpioReadNode::setActiveLow);
 }

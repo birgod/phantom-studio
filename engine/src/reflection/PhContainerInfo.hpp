@@ -48,6 +48,10 @@ public:
   // a list of nodes reads as a list of unknowns to bindings and to the API.
   PhTypeInfo *elementObjectType() const;
   PhTypeInfo *valueObjectType() const;
+  // What the elements (or mapped values) refer to when they are references to
+  // PhObjects (shared ownership of one), which are saved by id.
+  // Null otherwise: a list of T* lends its objects.
+  PhTypeInfo *refType() const;
 
   // Setters for template implementation
   void setType(PhContainerType type);
@@ -57,6 +61,7 @@ public:
   void setValueTypeId(const std::type_info *typeId);
   void setElementObjectTypeId(const std::type_info *typeId);
   void setValueObjectTypeId(const std::type_info *typeId);
+  void setHoldsReferences(bool holds);
 
   // Operation setters
   void setGetSize(std::function<size_t(void *)> func);
@@ -120,6 +125,7 @@ PhContainerInfo PhContainerInfo::createSequential() {
   if constexpr (PhTypeTraits::AnyPointer<ValueType>)
     info.setElementObjectTypeId(
         &typeid(PhTypeTraits::pointer_element_type_t<ValueType>));
+  info.setHoldsReferences(PhTypeTraits::ObjectReference<ValueType>);
 
   info.setGetSize([](void *ptr) -> size_t {
     return static_cast<Container *>(ptr)->size();
@@ -221,6 +227,7 @@ PhContainerInfo PhContainerInfo::createAssociative() {
   if constexpr (PhTypeTraits::AnyPointer<MappedType>)
     info.setValueObjectTypeId(
         &typeid(PhTypeTraits::pointer_element_type_t<MappedType>));
+  info.setHoldsReferences(PhTypeTraits::ObjectReference<MappedType>);
 
   info.setGetSize([](void *ptr) -> size_t {
     return static_cast<Container *>(ptr)->size();

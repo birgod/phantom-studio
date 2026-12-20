@@ -173,6 +173,5 @@ PH_REGISTRATION {
       .value("Multiply", PhRendererLayerComponent::BlendMode::Multiply)
       .end_enum()
       .property("blendMode", &PhRendererLayerComponent::blendMode,
-                &PhRendererLayerComponent::setBlendMode)
-      .meta(PhMeta::Enum, "Renderer2dBlendMode");
+                &PhRendererLayerComponent::setBlendMode);
 }

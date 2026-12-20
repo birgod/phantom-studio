@@ -68,6 +68,9 @@ private:
   void setModuleInternal(PhModuleInfo *module);
   // By PhTypeRegistry only, which keeps its name index in step.
   void setName(std::string_view name);
+  // By PhTypeRegistry only: a dynamic type as it was before anything was
+  // declared on it, at the address it has.
+  void reset();
 
   PhVariant createImpl(std::span<const PhVariant> args);
   PhCreateResult tryCreateImpl(std::span<const PhVariant> args);
@@ -163,14 +166,13 @@ public:
 
   void addProperty(PhPropertyInfo &&prop);
   // A property in one call: what PhType<T>::property() is made of, kept out of
-  // the template so that each declaration does not repeat it. refType names
-  // the type a reference property refers to (PhMeta::RefType); a property
-  // without a setter is read-only.
+  // the template so that each declaration does not repeat it. A property
+  // without a setter is read-only; for `reference` see PhPropertyInfo::refType.
   PhPropertyInfo *addProperty(std::string_view name, PhTypeInfo *type,
                               const std::type_info *typeId,
                               std::function<PhVariant(void *)> &&getter,
                               PhPropertyInfo::Setter &&setter,
-                              std::string_view refType = {});
+                              bool reference = false);
   PhPropertyInfo *findProperty(std::string_view name);
 
   // Drop every member declared directly on this type. Only a type whose

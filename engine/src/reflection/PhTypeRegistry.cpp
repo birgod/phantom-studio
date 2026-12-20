@@ -17,6 +17,10 @@ struct PhTypeRegistry::Impl {
   // Types with no C++ class of their own. Owned separately because they cannot
   // be keyed by type_index -- they all share one typeid.
   std::unordered_map<std::string, std::unique_ptr<PhTypeInfo>> dynamicTypes;
+  // The ones unregistered, emptied. Kept, because other scripts' classes hold
+  // them as the type of a member: what they point at stays readable, and is
+  // the type again once the name is registered again.
+  std::unordered_map<std::string, std::unique_ptr<PhTypeInfo>> retiredTypes;
   std::unordered_map<std::string, PhTypeInfo *> typesByName;
   // Entered before their declaration, under a name it replaces.
   std::unordered_set<PhTypeInfo *> provisional;
@@ -24,6 +28,16 @@ struct PhTypeRegistry::Impl {
   std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> baseTypes;
   std::unordered_map<std::string, std::unique_ptr<PhModuleInfo>> modules;
   mutable std::shared_mutex mutex;
+
+  std::unique_ptr<PhTypeInfo> takeDynamic(const std::string &name) {
+    if (auto retired = retiredTypes.extract(name))
+      return std::move(retired.mapped());
+    return std::make_unique<PhTypeInfo>(name, typeid(PhDynamicType));
+  }
+  void retireDynamic(decltype(dynamicTypes)::iterator it) {
+    it->second->reset();
+    retiredTypes.insert(dynamicTypes.extract(it));
+  }
 };
 
 namespace {
@@ -361,7 +375,7 @@ PhTypeInfo *PhTypeRegistry::registerDynamicType(std::string_view name,
     if (registry._impl->typesByName.contains(std::string(name)))
       return nullptr;
 
-    auto type = std::make_unique<PhTypeInfo>(name, typeid(PhDynamicType));
+    auto type = registry._impl->takeDynamic(std::string(name));
     type->setKind(PhTypeKind::Class);
 
     // The instance is an object of the base type carrying a script, so it is
@@ -394,7 +408,7 @@ PhEnumInfo *PhTypeRegistry::registerDynamicEnum(std::string_view name) {
     // owning that name is a collision the caller has to hear about.
     return isDynamicType(it->second) ? it->second->enumInfo() : nullptr;
 
-  auto type = std::make_unique<PhTypeInfo>(name, typeid(PhDynamicType));
+  auto type = registry._impl->takeDynamic(std::string(name));
   type->setKind(PhTypeKind::Enum);
   type->setEnumInfo(PhEnumInfo(name, &typeid(PhDynamicType), &typeid(int64_t)));
 
@@ -424,7 +438,7 @@ bool PhTypeRegistry::unregisterDynamicType(std::string_view name) {
   registry._impl->baseTypes.erase(type);
   registry._impl->derivedTypes.erase(type);
 
-  registry._impl->dynamicTypes.erase(it);
+  registry._impl->retireDynamic(it);
   return true;
 }
 
@@ -457,7 +471,7 @@ bool PhTypeRegistry::unregisterType(std::string_view name) {
   // mapped.
   if (auto dynamic = registry._impl->dynamicTypes.find(key);
       dynamic != registry._impl->dynamicTypes.end()) {
-    registry._impl->dynamicTypes.erase(dynamic);
+    registry._impl->retireDynamic(dynamic);
     return true;
   }
   for (auto it = registry._impl->typesByIndex.begin();
@@ -478,6 +492,7 @@ void PhTypeRegistry::clear() {
   auto &registry = instance();
   std::unique_lock lock(registry._impl->mutex);
   registry._impl->dynamicTypes.clear();
+  registry._impl->retiredTypes.clear();
   registry._impl->typesByIndex.clear();
   registry._impl->derivedTypes.clear();
   registry._impl->baseTypes.clear();

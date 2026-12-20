@@ -177,14 +177,13 @@ PhArchiveRefResolver PhAssetServer::referenceResolver() {
 }
 
 PhVariant PhAssetServer::resolveReference(const std::string &id,
-                                          PhTypeInfo *holder,
-                                          PhTypeInfo *target,
+                                          PhTypeInfo *type,
                                           std::string *error) {
-  const std::type_info *wrapper = holder ? &holder->typeInfo() : &typeid(void);
+  const std::type_info *wrapper = type ? &type->typeInfo() : &typeid(void);
   if (id.empty())
     return PhVariant::fromSharedPtr(std::shared_ptr<void>(), wrapper);
 
-  PhVariant resolved = referenceResolver().resolve(id, holder);
+  PhVariant resolved = referenceResolver().resolve(id, type);
   PhObject *object = nullptr;
   if (resolved.isValid())
     object = static_cast<PhObject *>(resolved.objectRef().get());
@@ -199,13 +198,13 @@ PhVariant PhAssetServer::resolveReference(const std::string &id,
   }
 
   PhTypeInfo *actual = object->typeInfo();
-  if (target && actual && actual != target &&
-      !PhTypeRegistry::isDerivedFrom(actual, target)) {
-    if (PhObject *standIn = object->standInFor(*target))
+  if (type && actual && actual != type &&
+      !PhTypeRegistry::isDerivedFrom(actual, type)) {
+    if (PhObject *standIn = object->standInFor(*type))
       return PhVariant::fromSharedPtr(
           std::shared_ptr<void>(std::shared_ptr<void>{}, standIn), wrapper);
     if (error)
-      *error = id + " is a " + actual->name() + ", not a " + target->name();
+      *error = id + " is a " + actual->name() + ", not a " + type->name();
     return {};
   }
   return resolved;

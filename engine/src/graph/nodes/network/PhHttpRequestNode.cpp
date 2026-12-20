@@ -303,7 +303,6 @@ PH_REGISTRATION {
             "name, percent-encoded (as it is when the URL starts with it).")
       .property("method", &PhHttpRequestNode::method,
                 &PhHttpRequestNode::setMethod)
-      .meta(PhMeta::Enum, "HttpMethod")
       .property("contentType", &PhHttpRequestNode::contentType,
                 &PhHttpRequestNode::setContentType)
       .property("headers", &PhHttpRequestNode::headers,

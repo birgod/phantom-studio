@@ -804,11 +804,10 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source,
       // from C#. Which is also why the annotation is the only thing that can
       // say what a container holds: [] is [], and [1.0] could be anything.
       const bool isMap = declaredType == "dict";
+      std::string enumName;
       if (enumNames.contains(declaredType)) {
-        // Stored as the number the member stands for, marked with the enum it
-        // belongs to. That is the shape a graph node's enum port already has,
-        // so the dropdown, the archive and the AI tools all come for free.
-        declaredMetadata.emplace_back("enum", PhVariant(declaredType));
+        // The value is the number the member stands for.
+        enumName = declaredType;
       } else if (declaredType == "list" || isMap) {
         type = isMap
                    ? PhTypeRegistry::getType<std::map<std::string, PhVariant>>()
@@ -836,6 +835,7 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source,
       PhScriptProperty property;
       property.name = member["name"].cast<std::string>();
       property.type = type;
+      property.enumName = std::move(enumName);
       property.defaultValue = std::move(defaultValue);
       property.metadata = std::move(declaredMetadata);
       if (member.contains("meta"))

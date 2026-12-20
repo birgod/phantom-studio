@@ -124,7 +124,6 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
       .meta(PhMeta::NewAsset, "GraphResource")
       .meta(PhMeta::Description, "The Graph this component is.")
       .property("mode", &T::mode, &T::setMode)
-      .meta(PhMeta::Enum, "GraphMode")
       .meta(PhMeta::Description,
             "Started: `start` runs the Graph until its Graph Output "
             "finishes, and `cancel` ends it. Always: it runs from `start` "

@@ -190,7 +190,6 @@ PH_REGISTRATION {
       .end_enum()
       .property("type", &PhNoiseLayerComponent::type,
                 &PhNoiseLayerComponent::setType)
-      .meta(PhMeta::Enum, "NoiseType")
       .property("scale", &PhNoiseLayerComponent::scale,
                 &PhNoiseLayerComponent::setScale)
       .meta(PhMeta::Min, 0.01f)

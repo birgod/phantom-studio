@@ -3559,21 +3559,6 @@ QVariantList phEnumValues(const PhEnumInfo *enumInfo) {
   return values;
 }
 
-// A reflected property can expose an enum either as its declared C++ type or
-// as an integer tagged with enum metadata. Graph nodes use the latter form.
-PhEnumInfo *phPropertyEnumInfo(const PhPropertyInfo *property) {
-  if (!property)
-    return nullptr;
-
-  auto *propertyType = property->type();
-  if (propertyType && propertyType->isEnum())
-    return propertyType->enumInfo();
-
-  if (!property->hasMetadata("enum"))
-    return nullptr;
-  return PhTypeRegistry::findEnumInfo(property->getMetadata("enum").toString());
-}
-
 QVariant phVariantToQVariant(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.valueType()) {
@@ -3861,9 +3846,9 @@ PhObject *objectFromRefVariant(const PhVariant &v);
 // The type the picker enumerates for a reference list. A list of scene objects
 // asks for them under the root's name, the way a graph node's target does.
 QString refListTypeName(const PhPropertyInfo *prop) {
-  const std::string named = prop->getMetadata("refElement").toString();
-  return phIsObjectRefElement(prop) ? QString("Object")
-                                    : QString::fromStdString(named);
+  return phIsObjectRefElement(prop)
+             ? QString("Object")
+             : QString::fromStdString(prop->elementRefType()->name());
 }
 
 // One row of a reference list. A resource list holds the resources; an object
@@ -4274,7 +4259,7 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     if (!phPropertyEditorVisible(prop, siblingValue))
       continue;
     auto val = prop->getValue(object);
-    auto *enumInfo = phPropertyEnumInfo(prop);
+    auto *enumInfo = prop->enumInfo();
 
     QVariantMap pm;
     pm["name"] = QString::fromStdString(prop->name());
@@ -4289,10 +4274,9 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     pm["widgetSource"] = phWidgetSourceValue(prop, siblingValue);
 
     // Resource reference: serialized as an object id with a friendly name.
-    if (prop->hasMetadata("refType")) {
+    if (const PhTypeInfo *referred = prop->refType()) {
       pm["typeName"] = QString("ref");
-      pm["refTypeName"] =
-          QString::fromStdString(prop->getMetadata("refType").toString());
+      pm["refTypeName"] = QString::fromStdString(referred->name());
       if (auto *obj = objectFromRefVariant(val)) {
         const std::string &id = obj->id();
         const std::string &name = obj->name();
@@ -4327,7 +4311,7 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     }
 
     // Sequential container -> unified "list" descriptor. Elements are either
-    // object references (declared via the refElement metadata) or editable
+    // object references (PhPropertyInfo::elementRefType) or editable
     // scalar values. The list is resizable when the property is writable: each
     // add/remove/edit commits the whole container back through the command
     // system (the getter hands out a copy, so in-place edits are local).
@@ -4337,7 +4321,7 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
           cptr ? PhTypeRegistry::findType(&val.typeInfo()) : nullptr;
       auto *ci = subType && subType->isContainer() ? subType->containerInfo()
                                                    : nullptr;
-      const bool isRefList = prop->hasMetadata("refElement");
+      const bool isRefList = prop->elementRefType() != nullptr;
       if (ci && (isRefList || ci->type() == PhContainerType::Sequential ||
                  ci->type() == PhContainerType::Associative)) {
         pm["typeName"] = QString("list");
@@ -4591,7 +4575,7 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
     auto valueIt = entry.propertyValues.find(prop->name());
     PhVariant val =
         valueIt != entry.propertyValues.end() ? valueIt->second : PhVariant();
-    auto *enumInfo = phPropertyEnumInfo(prop);
+    auto *enumInfo = prop->enumInfo();
 
     QVariantMap pm;
     pm["name"] = QString::fromStdString(prop->name());
@@ -4620,10 +4604,9 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
           QObject::tr("Not supported by this physics backend (%1)")
               .arg(QString::fromStdString(unsupportedProperty->second));
 
-    if (prop->hasMetadata("refType")) {
+    if (const PhTypeInfo *referred = prop->refType()) {
       pm["typeName"] = QString("ref");
-      pm["refTypeName"] =
-          QString::fromStdString(prop->getMetadata("refType").toString());
+      pm["refTypeName"] = QString::fromStdString(referred->name());
       if (const auto *ref = resourceReferenceFor(entry, prop->name())) {
         pm["value"] = QString::fromStdString(ref->resourceId);
         pm["valueName"] = QString::fromStdString(ref->resourceName);
@@ -4660,7 +4643,7 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
           cptr ? PhTypeRegistry::findType(&val.typeInfo()) : nullptr;
       auto *ci = subType && subType->isContainer() ? subType->containerInfo()
                                                    : nullptr;
-      const bool isRefList = prop->hasMetadata("refElement");
+      const bool isRefList = prop->elementRefType() != nullptr;
       if (ci && (isRefList || ci->type() == PhContainerType::Sequential ||
                  ci->type() == PhContainerType::Associative)) {
         pm["typeName"] = QString("list");
@@ -5545,7 +5528,7 @@ QVariantList PhPropertyModel::getRefCandidates(const QString &typeName) const {
 
 static std::optional<PhScenePropertyEdit>
 makeRefPropertyEdit(PhObject *comp, std::string propName,
-                    std::shared_ptr<PhResource> resource, const char *meta);
+                    std::shared_ptr<PhResource> resource);
 static std::optional<PhScenePropertyEdit>
 makeRefListElementEdit(PhObject *comp, std::string propName, int index,
                        std::shared_ptr<PhResource> resource);
@@ -5597,20 +5580,14 @@ PhPropertyModel::resolveAssetResource(const QString &assetPath) {
   return phResolveAssetResource(assetPath);
 }
 
-// True when `resource`'s type matches the reference type named in `meta`
-// (refType / refElement); permissive when the metadata is absent.
-static bool resourceMatchesRefType(PhPropertyInfo *prop, const char *meta,
-                                   const PhResource &resource) {
-  if (!prop->hasMetadata(meta))
-    return true;
-  auto *target = PhTypeRegistry::findType(prop->getMetadata(meta).toString());
-  auto *actual = resource.typeInfo();
-  return PhTypeChain::offeredFor(actual, target);
+// Permissive where the property does not say what it refers to.
+static bool resourceMatches(PhTypeInfo *referred, const PhResource &resource) {
+  return !referred || PhTypeChain::offeredFor(resource.typeInfo(), referred);
 }
 
 static std::optional<PhScenePropertyEdit>
 makeRefPropertyEdit(PhObject *comp, std::string propName,
-                    std::shared_ptr<PhResource> resource, const char *meta) {
+                    std::shared_ptr<PhResource> resource) {
   if (!comp)
     return std::nullopt;
 
@@ -5621,7 +5598,7 @@ makeRefPropertyEdit(PhObject *comp, std::string propName,
   auto *prop = typeInfo->findProperty(propName);
   if (!prop || prop->isReadOnly())
     return std::nullopt;
-  if (resource && !resourceMatchesRefType(prop, meta, *resource))
+  if (resource && !resourceMatches(prop->refType(), *resource))
     return std::nullopt;
 
   auto *propType = prop->type();
@@ -5648,15 +5625,10 @@ makeRefListElementEdit(PhObject *comp, std::string propName, int index,
     return std::nullopt;
   void *owner = comp;
   auto *prop = typeInfo->resolveProperty(propName, comp, &owner);
-  if (!prop || prop->isReadOnly() || !prop->hasMetadata("refElement"))
+  if (!prop || prop->isReadOnly() || !prop->elementRefType())
     return std::nullopt;
-  if (resource && !resourceMatchesRefType(prop, "refElement", *resource))
+  if (resource && !resourceMatches(prop->elementRefType(), *resource))
     return std::nullopt;
-
-  auto *elemType =
-      PhTypeRegistry::findType(prop->getMetadata("refElement").toString());
-  const std::type_info *elemTi =
-      elemType ? &elemType->typeInfo() : &typeid(PhResource);
 
   PhVariant cur = prop->getValue(owner);
   void *ptr = cur.isRawRef()      ? cur.rawPtr()
@@ -5671,7 +5643,7 @@ makeRefListElementEdit(PhObject *comp, std::string propName, int index,
   if (!phSetContainerElementAt(
           ci, ptr, index,
           PhVariant::fromSharedPtr(std::static_pointer_cast<void>(resource),
-                                   elemTi)))
+                                   &prop->elementRefType()->typeInfo())))
     return std::nullopt;
   return PhScenePropertyEdit{PhRef<PhObject>(comp), std::move(propName),
                              std::move(cur)};
@@ -5751,7 +5723,7 @@ phMakeRefEdit(PhObject *object, std::string propName, const std::string &id,
                                PhVariant(id)};
   if (!id.empty() && !resource)
     return std::nullopt;
-  if (resource && !resourceMatchesRefType(prop, "refType", *resource))
+  if (resource && !resourceMatches(prop->refType(), *resource))
     return std::nullopt;
   auto *propType = prop->type();
   const std::type_info *valueType = nullptr;
@@ -5789,8 +5761,7 @@ bool PhPropertyModel::assignRefProperty(PhObject *comp, const QString &propName,
   if (!objectId.isEmpty() && !resource)
     return false;
 
-  auto edit =
-      makeRefPropertyEdit(comp, propName.toStdString(), resource, "refType");
+  auto edit = makeRefPropertyEdit(comp, propName.toStdString(), resource);
   if (!edit)
     return false;
   applyResourceProperty(edit->target.get(), std::move(edit->name),
@@ -5805,8 +5776,7 @@ bool PhPropertyModel::assignRefPropertyFromAsset(PhObject *comp,
   if (!resource)
     return false;
 
-  auto edit =
-      makeRefPropertyEdit(comp, propName.toStdString(), resource, "refType");
+  auto edit = makeRefPropertyEdit(comp, propName.toStdString(), resource);
   if (!edit)
     return false;
   applyResourceProperty(edit->target.get(), std::move(edit->name),
@@ -6000,8 +5970,7 @@ void PhPropertyModel::setRefProperty(int componentIndex,
                                componentIndex);
           },
           [propertyName = propName.toStdString(), resource](PhObject *object) {
-            return makeRefPropertyEdit(object, propertyName, resource,
-                                       "refType");
+            return makeRefPropertyEdit(object, propertyName, resource);
           });
       refreshAfterRuntimePropertyEdit(runtime,
                                       [this] { refreshFromLocalEdit(); });
@@ -6029,8 +5998,7 @@ void PhPropertyModel::setRefPropertyFromAsset(int componentIndex,
                                componentIndex);
           },
           [propertyName = propName.toStdString(), resource](PhObject *object) {
-            return makeRefPropertyEdit(object, propertyName, resource,
-                                       "refType");
+            return makeRefPropertyEdit(object, propertyName, resource);
           });
       refreshAfterRuntimePropertyEdit(runtime,
                                       [this] { refreshFromLocalEdit(); });
