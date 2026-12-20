@@ -89,5 +89,5 @@ PH_REGISTRATION {
   PhType<PhBvhCodec>("BvhCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<Ph3dCodecInterface>();
+      .base<Ph3dCodecInterface>();
 }

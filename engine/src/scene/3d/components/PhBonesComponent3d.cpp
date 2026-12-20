@@ -171,10 +171,10 @@ PH_REGISTRATION {
   PhType<PhBonesComponent3d>("BonesComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "Shows the skeleton under this node in the editor, and makes "
-                 "it something to click.");
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "Shows the skeleton under this node in the editor, and makes "
+                "it something to click.");
 }

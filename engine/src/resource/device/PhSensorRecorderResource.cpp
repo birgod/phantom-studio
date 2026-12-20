@@ -225,10 +225,10 @@ PH_REGISTRATION {
   PhType<PhSensorRecorderResource>("SensorRecorderResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "player-record")
-      .type_meta(PhMeta::Label, "Sensor Recorder")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "player-record")
+      .typeMeta(PhMeta::Label, "Sensor Recorder")
       .property("device", &PhSensorRecorderResource::device,
                 &PhSensorRecorderResource::setDevice)
       .meta(PhMeta::NoLease)
@@ -251,10 +251,10 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Record")
       .method("stopRecording", &PhSensorRecorderResource::stopRecording)
       .meta(PhMeta::AssetAction, "Stop Recording")
-      .readonly_property("lastTake", &PhSensorRecorderResource::lastTake)
+      .readOnlyProperty("lastTake", &PhSensorRecorderResource::lastTake)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The take last written: what a Sensor Playback plays.")
-      .readonly_property("status", &PhSensorRecorderResource::status)
+      .readOnlyProperty("status", &PhSensorRecorderResource::status)
       .meta(PhMeta::Transient);
 }

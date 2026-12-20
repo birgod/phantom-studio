@@ -449,15 +449,15 @@ PH_REGISTRATION {
   PhType<PhOAuth2Resource>("OAuth2Resource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::AssetIcon, "key")
-      .type_meta(PhMeta::Label, "OAuth2")
-      .type_meta(PhMeta::Description,
-                 "An account at an OAuth2 provider (Google, Microsoft, any "
-                 "other): a Mail Sender, a Mailbox, a Webhook Sender or an "
-                 "HTTP Request names it and gets its access tokens from here. "
-                 "A person signs in once in the browser (Authorize).")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::AssetIcon, "key")
+      .typeMeta(PhMeta::Label, "OAuth2")
+      .typeMeta(PhMeta::Description,
+                "An account at an OAuth2 provider (Google, Microsoft, any "
+                "other): a Mail Sender, a Mailbox, a Webhook Sender or an "
+                "HTTP Request names it and gets its access tokens from here. "
+                "A person signs in once in the browser (Authorize).")
       .property("provider", &PhOAuth2Resource::provider,
                 &PhOAuth2Resource::setProvider)
       .meta(PhMeta::Description,
@@ -514,7 +514,7 @@ PH_REGISTRATION {
             "The name of the secret the sign-in is kept in (its refresh "
             "token): Authorize writes it to this machine's settings; a "
             "runtime gets it with --secret name=....")
-      .readonly_property("status", &PhOAuth2Resource::status)
+      .readOnlyProperty("status", &PhOAuth2Resource::status)
       .meta(PhMeta::Transient)
       .method("authorize", &PhOAuth2Resource::authorize)
       .meta(PhMeta::AssetAction, "Authorize")

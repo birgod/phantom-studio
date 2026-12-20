@@ -273,21 +273,21 @@ PH_REGISTRATION {
   PhType<PhBoxMesh3dResource>("BoxMesh3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhPrimitiveMesh3dResource>()
+      .base<PhPrimitiveMesh3dResource>()
       .property("size", &PhBoxMesh3dResource::size,
                 &PhBoxMesh3dResource::setSize);
 
   PhType<PhPlaneMesh3dResource>("PlaneMesh3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhPrimitiveMesh3dResource>()
+      .base<PhPrimitiveMesh3dResource>()
       .property("size", &PhPlaneMesh3dResource::size,
                 &PhPlaneMesh3dResource::setSize);
 
   PhType<PhSphereMesh3dResource>("SphereMesh3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhPrimitiveMesh3dResource>()
+      .base<PhPrimitiveMesh3dResource>()
       .property("radius", &PhSphereMesh3dResource::radius,
                 &PhSphereMesh3dResource::setRadius)
       .property("segments", &PhSphereMesh3dResource::segments,
@@ -298,7 +298,7 @@ PH_REGISTRATION {
   PhType<PhCylinderMesh3dResource>("CylinderMesh3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhPrimitiveMesh3dResource>()
+      .base<PhPrimitiveMesh3dResource>()
       .property("radius", &PhCylinderMesh3dResource::radius,
                 &PhCylinderMesh3dResource::setRadius)
       .property("height", &PhCylinderMesh3dResource::height,
@@ -309,7 +309,7 @@ PH_REGISTRATION {
   PhType<PhConeMesh3dResource>("ConeMesh3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhPrimitiveMesh3dResource>()
+      .base<PhPrimitiveMesh3dResource>()
       .property("radius", &PhConeMesh3dResource::radius,
                 &PhConeMesh3dResource::setRadius)
       .property("height", &PhConeMesh3dResource::height,
@@ -320,7 +320,7 @@ PH_REGISTRATION {
   PhType<PhTorusMesh3dResource>("TorusMesh3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhPrimitiveMesh3dResource>()
+      .base<PhPrimitiveMesh3dResource>()
       .property("radius", &PhTorusMesh3dResource::radius,
                 &PhTorusMesh3dResource::setRadius)
       .property("tubeRadius", &PhTorusMesh3dResource::tubeRadius,
@@ -333,7 +333,7 @@ PH_REGISTRATION {
   PhType<PhCapsuleMesh3dResource>("CapsuleMesh3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhPrimitiveMesh3dResource>()
+      .base<PhPrimitiveMesh3dResource>()
       .property("radius", &PhCapsuleMesh3dResource::radius,
                 &PhCapsuleMesh3dResource::setRadius)
       .property("height", &PhCapsuleMesh3dResource::height,
@@ -346,7 +346,7 @@ PH_REGISTRATION {
   PhType<PhEllipsoidMesh3dResource>("EllipsoidMesh3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhPrimitiveMesh3dResource>()
+      .base<PhPrimitiveMesh3dResource>()
       .property("size", &PhEllipsoidMesh3dResource::size,
                 &PhEllipsoidMesh3dResource::setSize)
       .property("segments", &PhEllipsoidMesh3dResource::segments,

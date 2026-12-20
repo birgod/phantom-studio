@@ -34,11 +34,11 @@ PhReplaceWithGraphCommand::replacementFor(PhGraphNode &node) {
 PH_REGISTRATION {
   PhType<PhReplaceWithGraphCommand>("ReplaceWithGraphCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Graph")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Graph")
+      .base<PhCommand>()
       .constructor<PhGraphNode *, std::string>()
       .params({"node", "graph"})
-      .type_meta(PhMeta::Description,
-                 "Puts a node that is the graph `graph` (an asset's id or "
-                 "path) in a node's place, on its wires by the pins' names.");
+      .typeMeta(PhMeta::Description,
+                "Puts a node that is the graph `graph` (an asset's id or "
+                "path) in a node's place, on its wires by the pins' names.");
 }

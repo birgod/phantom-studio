@@ -127,10 +127,10 @@ PH_REGISTRATION {
   PhType<PhVrmContainer3dResource>("VrmContainer3dResource")
       .module("VRM")
       .constructor<>()
-      .base_class<PhSceneContainer3dResource>()
-      .type_meta(PhMeta::Extensions, "vrm")
-      .type_meta(PhMeta::Preload, false)
-      .type_meta(PhMeta::Description,
-                 "A VRM avatar: its meshes, materials and skeleton, with the "
-                 "humanoid bones and terms of use the file gives.");
+      .base<PhSceneContainer3dResource>()
+      .typeMeta(PhMeta::Extensions, "vrm")
+      .typeMeta(PhMeta::Preload, false)
+      .typeMeta(PhMeta::Description,
+                "A VRM avatar: its meshes, materials and skeleton, with the "
+                "humanoid bones and terms of use the file gives.");
 }

@@ -57,8 +57,8 @@ PH_REGISTRATION {
   PhType<PhAudioToTensorNode>("AudioToTensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "ML")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "ML")
       .property("planar", &PhAudioToTensorNode::planar,
                 &PhAudioToTensorNode::setPlanar);
 }

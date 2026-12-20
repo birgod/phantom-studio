@@ -72,7 +72,7 @@ PH_REGISTRATION {
   PhType<PhAnimationLayerComponent>("AnimationLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
+      .base<PhLayerComponent>()
       .property("clipResource", &PhAnimationLayerComponent::clipResource,
                 &PhAnimationLayerComponent::setClipResource)
       .property("clip", &PhAnimationLayerComponent::clip,
@@ -85,7 +85,7 @@ PH_REGISTRATION {
                 &PhAnimationLayerComponent::setAutoPlay)
       .property("speed", &PhAnimationLayerComponent::speed,
                 &PhAnimationLayerComponent::setSpeed)
-      .readonly_property("playing", &PhAnimationLayerComponent::playing)
+      .readOnlyProperty("playing", &PhAnimationLayerComponent::playing)
       .method("play", &PhAnimationLayerComponent::play)
       .method("pause", &PhAnimationLayerComponent::pause)
       .method("stop", &PhAnimationLayerComponent::stop);

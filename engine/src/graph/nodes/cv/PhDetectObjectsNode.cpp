@@ -334,9 +334,9 @@ PH_REGISTRATION {
   PhType<PhDetectObjectsNode>("DetectObjectsNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Detect Objects")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Detect Objects")
       .property("model", &PhDetectObjectsNode::model,
                 &PhDetectObjectsNode::setModel)
       .meta(PhMeta::NoLease)

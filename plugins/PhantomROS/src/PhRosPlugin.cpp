@@ -54,7 +54,7 @@ PH_REGISTRATION {
   PhType<PhUrdfFileImporter>("UrdfFileImporter")
       .module("ROS")
       .constructor<>()
-      .base_class<PhFileImporter3dInterface>()
-      .type_meta(PhMeta::Description,
-                 "Makes a dropped URDF robot a scene subtree");
+      .base<PhFileImporter3dInterface>()
+      .typeMeta(PhMeta::Description,
+                "Makes a dropped URDF robot a scene subtree");
 }

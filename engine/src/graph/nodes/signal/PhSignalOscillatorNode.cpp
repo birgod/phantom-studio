@@ -151,9 +151,9 @@ PH_REGISTRATION {
   PhType<PhSignalOscillatorNode>("SignalOscillatorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Signal")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Signal")
+      .typeMeta(PhMeta::LiveOnly)
       .property("waveform", &PhSignalOscillatorNode::waveform,
                 &PhSignalOscillatorNode::setWaveform)
       .property("frequency", &PhSignalOscillatorNode::frequency,

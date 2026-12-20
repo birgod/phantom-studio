@@ -4,7 +4,6 @@
 #include <codec/PhCodecs.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhMethodInfo.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 
@@ -52,15 +51,11 @@ std::vector<std::string> ownExtensions(const PhTypeInfo *type) {
 // Nearest declaration of either key wins as a whole. A subclass that names its
 // own formats (an MJCF container) must not also inherit every format its base
 // decodes, or two types would claim one extension.
-std::vector<std::string> resolvedExtensions(PhTypeInfo *type) {
-  std::vector<std::string> extensions;
-  PhTypeChain::walk(type, [&](PhTypeInfo *t) {
-    if (!declaresExtensions(t))
-      return false;
-    extensions = ownExtensions(t);
-    return true;
-  });
-  return extensions;
+std::vector<std::string> resolvedExtensions(const PhTypeInfo *type) {
+  for (const PhTypeInfo *each : type->lineage())
+    if (declaresExtensions(each))
+      return ownExtensions(each);
+  return {};
 }
 
 PhAssetTypeDesc build(const std::string &typeName) {
@@ -73,9 +68,10 @@ PhAssetTypeDesc build(const std::string &typeName) {
     return desc;
 
   desc.reflected = true;
-  desc.isResource = PhTypeChain::derivesFrom(typeName, "Resource");
-  desc.isScene = PhTypeChain::derivesFrom(typeName, "Scene");
-  desc.isContainer = PhTypeChain::derivesFrom(typeName, "ResourceContainer");
+  desc.isResource = PhTypeRegistry::isDerivedFrom(typeName, "Resource");
+  desc.isScene = PhTypeRegistry::isDerivedFrom(typeName, "Scene");
+  desc.isContainer =
+      PhTypeRegistry::isDerivedFrom(typeName, "ResourceContainer");
 
   if (std::string kind = type->inheritedMeta(PhMeta::AssetKind); !kind.empty())
     desc.kind = std::move(kind);

@@ -483,13 +483,13 @@ PH_REGISTRATION {
   PhType<PhFollowTargetComponent3d>("FollowTargetComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Sensor")
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "Something for a robot to follow, found by its depth camera "
-                 "alone: the nearest thing ahead (or person, by their legs), "
-                 "kept by its id, and a goal short of it for a navigator.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Sensor")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "Something for a robot to follow, found by its depth camera "
+                "alone: the nearest thing ahead (or person, by their legs), "
+                "kept by its id, and a goal short of it for a navigator.")
       .method("depthSensorOptions",
               &PhFollowTargetComponent3d::depthSensorOptions)
       .property("active", &PhFollowTargetComponent3d::isActive,
@@ -608,51 +608,51 @@ PH_REGISTRATION {
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "A leg is at most this wide.")
-      .readonly_property("tracking", &PhFollowTargetComponent3d::isTracking)
+      .readOnlyProperty("tracking", &PhFollowTargetComponent3d::isTracking)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "A target is kept now.")
-      .readonly_property("targetId", &PhFollowTargetComponent3d::targetId)
+      .readOnlyProperty("targetId", &PhFollowTargetComponent3d::targetId)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The target's id; 0 before one is taken.")
-      .readonly_property("target", &PhFollowTargetComponent3d::target)
+      .readOnlyProperty("target", &PhFollowTargetComponent3d::target)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Where it is on the map's floor; lost, where it would be now.")
-      .readonly_property("targetSpeed", &PhFollowTargetComponent3d::targetSpeed)
+      .readOnlyProperty("targetSpeed", &PhFollowTargetComponent3d::targetSpeed)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Description, "How fast it goes.")
-      .readonly_property("distance", &PhFollowTargetComponent3d::distance)
+      .readOnlyProperty("distance", &PhFollowTargetComponent3d::distance)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "From the base to it.")
-      .readonly_property("bearing", &PhFollowTargetComponent3d::bearing)
+      .readOnlyProperty("bearing", &PhFollowTargetComponent3d::bearing)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "rad")
       .meta(PhMeta::Description, "How far to the left of the robot's heading.")
-      .readonly_property("lostFor", &PhFollowTargetComponent3d::lostFor)
+      .readOnlyProperty("lostFor", &PhFollowTargetComponent3d::lostFor)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "For how long the target has not been seen; 0 seen now.")
-      .readonly_property("targetIsPerson",
-                         &PhFollowTargetComponent3d::isTargetPerson)
+      .readOnlyProperty("targetIsPerson",
+                        &PhFollowTargetComponent3d::isTargetPerson)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The target has looked like a person.")
-      .readonly_property("peopleSeen", &PhFollowTargetComponent3d::peopleSeen)
+      .readOnlyProperty("peopleSeen", &PhFollowTargetComponent3d::peopleSeen)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Things seen in the last frame that have looked like people.")
-      .readonly_property("viewAngle", &PhFollowTargetComponent3d::viewAngle)
+      .readOnlyProperty("viewAngle", &PhFollowTargetComponent3d::viewAngle)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "rad")
       .meta(PhMeta::Description,
             "Half the depth camera's view across, at its narrower side.")
-      .readonly_property("objects", &PhFollowTargetComponent3d::objects)
+      .readOnlyProperty("objects", &PhFollowTargetComponent3d::objects)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Things found in the last frame.")
-      .readonly_property("status", &PhFollowTargetComponent3d::status)
+      .readOnlyProperty("status", &PhFollowTargetComponent3d::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "What it follows, or why nothing.");
 }

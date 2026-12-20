@@ -9,10 +9,10 @@
 #include "core/PhRef.hpp"
 #include "math/PhTransform.hpp"
 #include "os/PhFile.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
@@ -243,17 +243,8 @@ PhScene3dArchive::instantiateComponent(const PhArchive &component) {
   PhArchiveRefResolver refs = makeResolver(nullptr, nullptr);
   PhVariant created = PhReflectionArchive::create(fresh, &refs);
   refs.runDeferred();
-  auto object = created.objectRef();
-  PhTypeInfo *type = PhTypeRegistry::findType(&created.typeInfo());
-  void *base =
-      object && type
-          ? PhTypeChain::upcast(type, PhTypeRegistry::getType<PhComponent3d>(),
-                                object.get())
-          : nullptr;
-  if (!base)
-    return nullptr;
-  return std::shared_ptr<PhComponent3d>(object,
-                                        static_cast<PhComponent3d *>(base));
+  return PhVariantCast::convert<std::shared_ptr<PhComponent3d>>(created)
+      .value_or(nullptr);
 }
 
 PhArchive PhScene3dArchive::saveScene(const PhScene3d &scene,

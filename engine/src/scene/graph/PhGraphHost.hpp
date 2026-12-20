@@ -115,12 +115,12 @@ private:
 
 // What it has in common, on the type of one kind.
 template <typename T> void phRegisterGraphHost(PhType<T> &type) {
-  type.type_meta(PhMeta::NodePreset, "Graph")
-      .type_meta(PhMeta::PresetCategory, "Logic")
-      .type_meta(PhMeta::Description,
-                 "A Graph of the project on this node. Started, it runs to "
-                 "the end of its Graph Output each time it is started; "
-                 "Always, it runs while the scene plays.")
+  type.typeMeta(PhMeta::NodePreset, "Graph")
+      .typeMeta(PhMeta::PresetCategory, "Logic")
+      .typeMeta(PhMeta::Description,
+                "A Graph of the project on this node. Started, it runs to "
+                "the end of its Graph Output each time it is started; "
+                "Always, it runs while the scene plays.")
       .property("graph", &T::graph, &T::setGraph)
       .meta(PhMeta::OptionsMethod, "graphOptions")
       .meta(PhMeta::NewAsset, "GraphResource")
@@ -140,25 +140,25 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
             "What the graph is given: an object by the names of its inputs. "
             "One left out has the graph's own default, and a `node` input is "
             "this component's node.")
-      .readonly_property("parameters", &T::parameters)
+      .readOnlyProperty("parameters", &T::parameters)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "What the graph takes: a list of {name, type, description, "
             "default}.")
-      .readonly_property("running", &T::running)
+      .readOnlyProperty("running", &T::running)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Whether it runs, a started one's clean-up included.")
-      .readonly_property("outputs", &T::outputs)
+      .readOnlyProperty("outputs", &T::outputs)
       .meta(PhMeta::Widget, "parameters")
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "What the graph gives now, by the names of its outputs.")
-      .readonly_property("error", &T::error)
+      .readOnlyProperty("error", &T::error)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Why it failed, until it is started again.")
-      .readonly_property("status", &T::status)
+      .readOnlyProperty("status", &T::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether the graph is there, and whole.")
       .signal("finished", &T::finished)

@@ -13,15 +13,15 @@ void PhAnimationClipResource::setClip(PhAnimationClip clip) {
 PH_REGISTRATION {
   PhType<PhAnimationClipResource>("AnimationClipResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Animation")
+      .typeMeta(PhMeta::Category, "Animation")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Creatable)
-      .type_meta(PhMeta::Extensions, "anim")
-      .type_meta(PhMeta::AssetIcon, "keyframes")
-      .type_meta(PhMeta::AssetColor, "#c586c0")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Creatable)
+      .typeMeta(PhMeta::Extensions, "anim")
+      .typeMeta(PhMeta::AssetIcon, "keyframes")
+      .typeMeta(PhMeta::AssetColor, "#c586c0")
       .property<const PhAnimationClip &() const>(
           "clip", &PhAnimationClipResource::clip,
           &PhAnimationClipResource::setClip)
-      .readonly_property("duration", &PhAnimationClipResource::duration);
+      .readOnlyProperty("duration", &PhAnimationClipResource::duration);
 }

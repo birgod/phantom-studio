@@ -26,24 +26,6 @@ namespace {
 // stand a server up on its own.
 PhSettingsServer *g_activeServer = nullptr;
 
-// Pointer to a base subobject, following the inheritance chain (a section may
-// reach PhSettings through an intermediate base).
-void *castToBase(void *obj, PhTypeInfo *type, PhTypeInfo *target) {
-  if (!obj || !type)
-    return nullptr;
-  if (type == target)
-    return obj;
-  for (size_t i = 0; i < type->baseClassCount(); ++i) {
-    const PhBaseClassInfo *base = type->getBaseClassAt(i);
-    if (!base || !base->type())
-      continue;
-    if (void *basePtr = base->cast(obj))
-      if (void *found = castToBase(basePtr, base->type(), target))
-        return found;
-  }
-  return nullptr;
-}
-
 bool archiveEquals(const PhArchive &a, const PhArchive &b) {
   if (a.type() != b.type())
     return false;
@@ -169,9 +151,9 @@ void PhSettingsServer::discoverSections() {
       continue;
     }
 
-    auto *settings = static_cast<PhSettings *>(castToBase(ptr, type, base));
+    auto *settings = static_cast<PhSettings *>(type->castTo(ptr, base));
     if (!settings) {
-      PH_LOG_ERROR("settings section '{}' does not declare base_class "
+      PH_LOG_ERROR("settings section '{}' does not declare its base "
                    "<PhSettings>",
                    type->name());
       continue;
@@ -488,7 +470,7 @@ PH_REGISTRATION {
 
   PhType<PhSettingsServer>("SettingsServer")
       .module("Settings")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .signal("changed", &PhSettingsServer::changed)
       .method("discoverSections", &PhSettingsServer::discoverSections)
       .meta(PhMeta::Internal)

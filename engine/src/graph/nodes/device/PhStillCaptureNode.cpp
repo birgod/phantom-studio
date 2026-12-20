@@ -134,8 +134,8 @@ PH_REGISTRATION {
   PhType<PhStillCaptureNode>("StillCaptureNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "Device")
       .property("device", &PhStillCaptureNode::device,
                 &PhStillCaptureNode::setDevice)
       .meta(PhMeta::Description, "The camera: a still camera device asset.");

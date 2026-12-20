@@ -239,36 +239,36 @@ PH_REGISTRATION {
   // carried by "autoStart" (set to isRunning() on save, honored on open).
   PhType<PhScene>("Scene")
       .module("Scene")
-      .base_class<PhObject>()
-      .type_meta(PhMeta::AssetKind, "scene")
-      .type_meta(PhMeta::AssetColor, "#dcdcaa")
+      .base<PhObject>()
+      .typeMeta(PhMeta::AssetKind, "scene")
+      .typeMeta(PhMeta::AssetColor, "#dcdcaa")
       // Every kind of scene -- a plugin's included -- under one "New Asset"
       // group, inherited down the type chain like the kind and colour above.
-      .type_meta(PhMeta::Category, "Scene")
-      .begin_enum<PhScene::SceneType>("SceneType")
+      .typeMeta(PhMeta::Category, "Scene")
+      .beginEnum<PhScene::SceneType>("SceneType")
       .value("Scene3D", PhScene::SceneType::Scene3D)
       .value("Scene2D", PhScene::SceneType::Scene2D)
       .value("SceneComposite", PhScene::SceneType::SceneComposite)
       .value("SceneGraph", PhScene::SceneType::SceneGraph)
       .value("Custom", PhScene::SceneType::Custom)
-      .end_enum()
-      .begin_enum<PhScene::SceneState>("SceneState")
+      .endEnum()
+      .beginEnum<PhScene::SceneState>("SceneState")
       .value("Stopped", PhScene::SceneState::Stopped)
       .value("Running", PhScene::SceneState::Running)
       .value("Paused", PhScene::SceneState::Paused)
-      .end_enum()
-      .readonly_property("loaded", &PhScene::isLoaded)
-      .readonly_property("sceneType", &PhScene::sceneType)
-      .readonly_property("sceneState", &PhScene::sceneState)
-      .readonly_property("renderTargetWidth",
-                         [](const PhScene &s) {
-                           return static_cast<int64_t>(s.renderTargetWidth());
-                         })
-      .readonly_property("renderTargetHeight",
-                         [](const PhScene &s) {
-                           return static_cast<int64_t>(s.renderTargetHeight());
-                         })
-      .readonly_property("resolvedFps", &PhScene::resolvedFps)
+      .endEnum()
+      .readOnlyProperty("loaded", &PhScene::isLoaded)
+      .readOnlyProperty("sceneType", &PhScene::sceneType)
+      .readOnlyProperty("sceneState", &PhScene::sceneState)
+      .readOnlyProperty("renderTargetWidth",
+                        [](const PhScene &s) {
+                          return static_cast<int64_t>(s.renderTargetWidth());
+                        })
+      .readOnlyProperty("renderTargetHeight",
+                        [](const PhScene &s) {
+                          return static_cast<int64_t>(s.renderTargetHeight());
+                        })
+      .readOnlyProperty("resolvedFps", &PhScene::resolvedFps)
       .property("autoStart", &PhScene::autoStart, &PhScene::setAutoStart)
       .meta(PhMeta::EditorVisible, false)
       .property("frameRate", &PhScene::frameRate, &PhScene::setFrameRate)

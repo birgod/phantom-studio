@@ -297,13 +297,13 @@ PH_REGISTRATION {
   PhType<PhCountingLineComponent2d>("CountingLineComponent2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhComponent2d>()
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::NodePreset, "Counting Line")
-      .type_meta(PhMeta::PresetCategory, "2D")
-      .type_meta(PhMeta::Description,
-                 "Counts the tracks of the Detection Tracker on this node or "
-                 "above it that cross its node's x axis, each way, by class")
+      .base<PhComponent2d>()
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::NodePreset, "Counting Line")
+      .typeMeta(PhMeta::PresetCategory, "2D")
+      .typeMeta(PhMeta::Description,
+                "Counts the tracks of the Detection Tracker on this node or "
+                "above it that cross its node's x axis, each way, by class")
       .property("length", &PhCountingLineComponent2d::length,
                 &PhCountingLineComponent2d::setLength)
       .meta(PhMeta::Min, 0.0)
@@ -352,29 +352,29 @@ PH_REGISTRATION {
                 &PhCountingLineComponent2d::setBackwardName)
       .meta(PhMeta::Description,
             "What Last Event says for a crossing against the arrow")
-      .readonly_property("forwardCount",
-                         &PhCountingLineComponent2d::forwardCount)
+      .readOnlyProperty("forwardCount",
+                        &PhCountingLineComponent2d::forwardCount)
       .meta(PhMeta::Transient)
-      .readonly_property("backwardCount",
-                         &PhCountingLineComponent2d::backwardCount)
+      .readOnlyProperty("backwardCount",
+                        &PhCountingLineComponent2d::backwardCount)
       .meta(PhMeta::Transient)
-      .readonly_property("net", &PhCountingLineComponent2d::net)
+      .readOnlyProperty("net", &PhCountingLineComponent2d::net)
       .meta(PhMeta::Transient)
-      .readonly_property("crossings", &PhCountingLineComponent2d::crossings)
+      .readOnlyProperty("crossings", &PhCountingLineComponent2d::crossings)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Counted crossings either way: one more for each, with Last Id, "
             "Last Label and Last Event saying what it was")
-      .readonly_property("lastId", &PhCountingLineComponent2d::lastId)
+      .readOnlyProperty("lastId", &PhCountingLineComponent2d::lastId)
       .meta(PhMeta::Transient)
-      .readonly_property("lastLabel", &PhCountingLineComponent2d::lastLabel)
+      .readOnlyProperty("lastLabel", &PhCountingLineComponent2d::lastLabel)
       .meta(PhMeta::Transient)
-      .readonly_property("lastEvent", &PhCountingLineComponent2d::lastEvent)
+      .readOnlyProperty("lastEvent", &PhCountingLineComponent2d::lastEvent)
       .meta(PhMeta::Transient)
-      .readonly_property("summary", &PhCountingLineComponent2d::summary)
+      .readOnlyProperty("summary", &PhCountingLineComponent2d::summary)
       .meta(PhMeta::Transient)
-      .readonly_property("recentCrossings",
-                         &PhCountingLineComponent2d::recentCrossings)
+      .readOnlyProperty("recentCrossings",
+                        &PhCountingLineComponent2d::recentCrossings)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,

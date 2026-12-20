@@ -271,10 +271,10 @@ PH_REGISTRATION {
   PhType<PhUrgResource>("UrgResource")
       .module("URG")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "radar-2")
-      .type_meta(PhMeta::Label, "Hokuyo URG")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "radar-2")
+      .typeMeta(PhMeta::Label, "Hokuyo URG")
       .property("connection", &PhUrgResource::connection,
                 &PhUrgResource::setConnection)
       .property("serialPort", &PhUrgResource::serialPort,
@@ -313,8 +313,8 @@ PH_REGISTRATION {
       .property("maxAngle", &PhUrgResource::maxAngle,
                 &PhUrgResource::setMaxAngle)
       .meta(PhMeta::Unit, "deg")
-      .readonly_property("product", &PhUrgResource::product)
+      .readOnlyProperty("product", &PhUrgResource::product)
       .meta(PhMeta::Transient)
-      .readonly_property("serialNumber", &PhUrgResource::serialNumber)
+      .readOnlyProperty("serialNumber", &PhUrgResource::serialNumber)
       .meta(PhMeta::Transient);
 }

@@ -25,7 +25,7 @@ class PhResource;
 // from the reflected parameters before invoking.
 struct PH_API PhAssetAction {
   std::string methodName; // reflected method to invoke
-  std::string label;      // type_meta value, shown in menus
+  std::string label;      // typeMeta value, shown in menus
   std::string typeName;   // type declaring it (for grouping/debugging)
   size_t parameterCount = 0;
   // PhMeta::AssetActionWhen: "sourceBacked" | "container" | "internal".

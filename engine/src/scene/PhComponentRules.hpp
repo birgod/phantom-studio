@@ -16,8 +16,8 @@ class PhTypeInfo;
 // the node would look edited but draw the other one. Two reflection
 // declarations turn that into a rejected add instead:
 //
-//   .type_meta(PhMeta::Unique, true)                          one per type
-//   .type_meta(PhMeta::ExclusiveRoles, PhShapeProvider2d::Role) one per role
+//   .typeMeta(PhMeta::Unique, true)                          one per type
+//   .typeMeta(PhMeta::ExclusiveRoles, PhShapeProvider2d::Role) one per role
 //
 // Roles are space separated when a component fills several. The names live as
 // `Role` constants on the provider interfaces, so a declaration cannot drift
@@ -25,7 +25,7 @@ class PhTypeInfo;
 //
 // A third declaration says what a component needs beside it:
 //
-//   .type_meta(PhMeta::RequiresComponents, "CanvasLayerComponent")
+//   .typeMeta(PhMeta::RequiresComponents, "CanvasLayerComponent")
 //
 // That one is advisory -- the editor does not offer the component elsewhere --
 // and deliberately not enforced by addComponent: components load in the order

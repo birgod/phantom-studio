@@ -108,11 +108,11 @@ PH_REGISTRATION {
   PhType<PhTimerNode>("TimerNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Time")
+      .typeMeta(PhMeta::LiveOnly)
       .property("intervalSeconds", &PhTimerNode::intervalSeconds,
                 &PhTimerNode::setIntervalSeconds)
       .property("repeat", &PhTimerNode::repeat, &PhTimerNode::setRepeat)
-      .readonly_property("tickCount", &PhTimerNode::tickCount);
+      .readOnlyProperty("tickCount", &PhTimerNode::tickCount);
 }

@@ -33,6 +33,9 @@ public:
   std::string describe() const { return "nothing"; }
   std::string describe(int value) const { return std::to_string(value); }
   std::string describe(const std::string &value) { return value; }
+  std::string describe(PhObject *value) const {
+    return value ? "an object" : "no object";
+  }
   template <typename T> std::string describe() const { return "a template"; }
 
   const std::string &label() const { return _label; }
@@ -70,7 +73,7 @@ PhVariant listOf(std::vector<PhVariant> values) {
 
 PH_REGISTRATION {
   PhType<RegisteredHost>("RegisteredHost")
-      .base_class<PhObject>()
+      .base<PhObject>()
       .constructor<>()
       .property("amount", &RegisteredHost::amount, &RegisteredHost::setAmount)
       .property("baseField", &RegisteredHost::baseField)
@@ -80,14 +83,14 @@ PH_REGISTRATION {
       .property("weights", &RegisteredHost::weights,
                 &RegisteredHost::setWeights)
       .property("pair", &RegisteredHost::pair)
-      .readonly_property("fixed", &RegisteredHost::fixed)
-      .readonly_property("shownField", &RegisteredHost::baseField)
-      .readonly_property("quiet", &RegisteredHost::quiet)
+      .readOnlyProperty("fixed", &RegisteredHost::fixed)
+      .readOnlyProperty("shownField", &RegisteredHost::baseField)
+      .readOnlyProperty("quiet", &RegisteredHost::quiet)
       .property("one", &RegisteredHost::one)
       .property("several", &RegisteredHost::several)
       .property("named", &RegisteredHost::named)
-      .readonly_property("lent", &RegisteredHost::lent)
-      .readonly_property("lentList", &RegisteredHost::lentList)
+      .readOnlyProperty("lent", &RegisteredHost::lent)
+      .readOnlyProperty("lentList", &RegisteredHost::lentList)
       .method("addTo", &RegisteredHost::addTo)
       .params({"other"})
       .method<std::string() const>("describe", &RegisteredHost::describe)
@@ -96,7 +99,10 @@ PH_REGISTRATION {
       .method<std::string(const std::string &)>("describe",
                                                 &RegisteredHost::describe)
       .params({"value"})
-      .static_method<int(int)>("twice", &RegisteredHost::twice)
+      .method<std::string(PhObject *) const>("describe",
+                                             &RegisteredHost::describe)
+      .params({"value"})
+      .staticMethod<int(int)>("twice", &RegisteredHost::twice)
       .params({"value"});
 }
 
@@ -117,6 +123,11 @@ TEST(PhRegistrationTest, AnOverloadIsNamedByItsSignature) {
   EXPECT_EQ(
       host.invoke("describe", {PhVariant(std::string("text"))}).toString(),
       "text");
+  // What is derived from the parameter's type fits it, as in C++.
+  EXPECT_EQ(
+      host.invoke("describe", {PhVariant(std::make_shared<RegisteredHost>())})
+          .toString(),
+      "an object");
   host.setProperty("label", PhVariant(std::string("named")));
   EXPECT_EQ(host.getProperty("label").toString(), "named");
 

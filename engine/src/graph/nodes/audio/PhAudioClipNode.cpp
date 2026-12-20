@@ -62,7 +62,7 @@ PH_REGISTRATION {
   PhType<PhAudioClipNode>("AudioClipNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Audio")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Audio")
       .property("clip", &PhAudioClipNode::clip, &PhAudioClipNode::setClip);
 }

@@ -6,8 +6,8 @@
 PH_REGISTRATION {
   PhType<PhLlamaModelResource>("LlamaModelResource")
       .module("Llama")
-      .type_meta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Category, "AI")
       .constructor<>()
-      .base_class<PhAiModelResource>()
-      .type_meta(PhMeta::Extensions, "gguf");
+      .base<PhAiModelResource>()
+      .typeMeta(PhMeta::Extensions, "gguf");
 }

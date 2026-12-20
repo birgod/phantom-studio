@@ -375,10 +375,10 @@ PH_REGISTRATION {
   PhType<PhLtcReaderResource>("LtcReaderResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "clock")
-      .type_meta(PhMeta::Label, "LTC Reader")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "clock")
+      .typeMeta(PhMeta::Label, "LTC Reader")
       .property("input", &PhLtcReaderResource::input,
                 &PhLtcReaderResource::setInput)
       .meta(PhMeta::NoLease)
@@ -412,8 +412,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds the input's sound reaches the computer late by: every "
             "frame is taken to have begun this much earlier.")
-      .readonly_property("timecode", &PhLtcReaderResource::timecode)
+      .readOnlyProperty("timecode", &PhLtcReaderResource::timecode)
       .meta(PhMeta::Transient)
-      .readonly_property("speed", &PhLtcReaderResource::speed)
+      .readOnlyProperty("speed", &PhLtcReaderResource::speed)
       .meta(PhMeta::Transient);
 }

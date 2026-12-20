@@ -506,7 +506,7 @@ PH_REGISTRATION {
   PhType<PhRenderTextureResource>("RenderTextureResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhTextureResource>()
+      .base<PhTextureResource>()
       .property("width", &PhRenderTextureResource::width,
                 &PhRenderTextureResource::setWidth)
       .property("height", &PhRenderTextureResource::height,

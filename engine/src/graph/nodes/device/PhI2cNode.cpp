@@ -112,8 +112,8 @@ PH_REGISTRATION {
   PhType<PhI2cNode>("I2cNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhPinNode>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhPinNode>()
+      .typeMeta(PhMeta::Category, "Device")
       .property("bus", &PhI2cNode::bus, &PhI2cNode::setBus)
       .property("address", &PhI2cNode::address, &PhI2cNode::setAddress)
       .property("readLength", &PhI2cNode::readLength,

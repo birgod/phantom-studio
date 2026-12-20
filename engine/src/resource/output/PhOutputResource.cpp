@@ -123,10 +123,10 @@ PH_REGISTRATION {
 
   PhType<PhOutputResource>("OutputResource")
       .module("Resource")
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Category, "Output")
-      .type_meta(PhMeta::AssetIcon, "device-tv")
-      .type_meta(PhMeta::AssetColor, "#c586c0")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Output")
+      .typeMeta(PhMeta::AssetIcon, "device-tv")
+      .typeMeta(PhMeta::AssetColor, "#c586c0")
       .property("audioBus", &PhOutputResource::audioBus,
                 &PhOutputResource::setAudioBus)
       .meta(PhMeta::Widget, "audioBus")
@@ -147,7 +147,7 @@ PH_REGISTRATION {
             "output window needs the display in HDR mode, an AJA or DeckLink "
             "output sends 10-bit YCbCr with the signal's metadata. Other "
             "devices send SDR.")
-      .readonly_property("outputIsHdr", &PhOutputResource::outputIsHdr)
+      .readOnlyProperty("outputIsHdr", &PhOutputResource::outputIsHdr)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("hdrMasteringDisplay", &PhOutputResource::hdrMasteringDisplay,
@@ -204,7 +204,7 @@ PH_REGISTRATION {
       // the class: the settings page shows a screen picker for one and a
       // device-name field for the other, and reflection is how it tells them
       // apart without a list of type names to keep in step.
-      .readonly_property("occupiesDisplay", &PhOutputResource::occupiesDisplay)
+      .readOnlyProperty("occupiesDisplay", &PhOutputResource::occupiesDisplay)
       .meta(PhMeta::Description, "Whether this device takes over a screen.")
       .meta(PhMeta::EditorVisible, false);
 }

@@ -610,8 +610,7 @@ size_t PhScriptingServer::discoverProjectScripts() {
     if (!asset || !asset->isValid())
       continue;
     PhTypeInfo *type = PhTypeRegistry::findType(asset->typeName);
-    if (!type || (type != scriptType &&
-                  !PhTypeRegistry::isDerivedFrom(type, scriptType)))
+    if (!type || !type->isDerivedFrom(scriptType))
       continue;
 
     auto script = std::dynamic_pointer_cast<PhScriptResource>(
@@ -1232,7 +1231,7 @@ PH_REGISTRATION {
   PhType<PhScriptingServer>("ScriptingServer")
       .module("Scripting")
       .constructor<>()
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("initialize", &PhScriptingServer::initialize)
       .method("finalize", &PhScriptingServer::finalize)
       .method("registerLanguage", &PhScriptingServer::registerLanguage)

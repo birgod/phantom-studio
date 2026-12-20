@@ -43,12 +43,12 @@ PH_REGISTRATION {
   PhType<PhLlamaModelNode> llama("LlamaModelNode");
   llama.module("Llama")
       .constructor<>()
-      .base_class<PhProviderChatModelNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Llama Model")
-      .type_meta(PhMeta::Description,
-                 "A GGUF model run here (llama.cpp): wire `model` to an LLM "
-                 "or Agent node.")
+      .base<PhProviderChatModelNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Llama Model")
+      .typeMeta(PhMeta::Description,
+                "A GGUF model run here (llama.cpp): wire `model` to an LLM "
+                "or Agent node.")
       .method("modelAssetOptions", &PhLlamaModelNode::modelAssetOptions)
       .meta(PhMeta::ReadOnly)
       .property("modelAsset", &PhLlamaModelNode::modelAsset,
@@ -65,10 +65,10 @@ PH_REGISTRATION {
   PhType<PhLlamaEmbeddingNode>("LlamaEmbeddingNode")
       .module("Llama")
       .constructor<>()
-      .base_class<PhProviderEmbedderNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Llama Embedding")
-      .type_meta(PhMeta::Description,
-                 "llama.cpp's embeddings, of the model it has loaded: wire "
-                 "`embedder` to an Embed or Retrieve node.");
+      .base<PhProviderEmbedderNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Llama Embedding")
+      .typeMeta(PhMeta::Description,
+                "llama.cpp's embeddings, of the model it has loaded: wire "
+                "`embedder` to an Embed or Retrieve node.");
 }

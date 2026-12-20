@@ -58,8 +58,8 @@ PH_REGISTRATION {
   PhType<PhOutputLayerComponent>("OutputLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::RequiresComponents, "CanvasLayerComponent")
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::RequiresComponents, "CanvasLayerComponent")
       .property("outputEnabled", &PhOutputLayerComponent::isOutputEnabled,
                 &PhOutputLayerComponent::setOutputEnabled)
       .property("target", &PhOutputLayerComponent::target,

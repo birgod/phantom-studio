@@ -29,7 +29,7 @@ PH_REGISTRATION {
   // Abstract: no constructor, so discovery skips the base itself.
   PhType<PhFileImporter3dInterface>("FileImporter3dInterface")
       .module("Scene3d")
-      .type_meta(PhMeta::Description,
-                 "Makes a whole file a scene subtree when it is dropped into "
-                 "a 3D scene (MJCF, URDF), chosen by its extension");
+      .typeMeta(PhMeta::Description,
+                "Makes a whole file a scene subtree when it is dropped into "
+                "a 3D scene (MJCF, URDF), chosen by its extension");
 }

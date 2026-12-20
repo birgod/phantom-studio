@@ -143,9 +143,9 @@ PH_REGISTRATION {
   PhType<PhLookAtComponent3d>("LookAtComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::ComponentCommands, "CreateIkTargetCommand")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::ComponentCommands, "CreateIkTargetCommand")
       .property("bone", &PhLookAtComponent3d::bone,
                 &PhLookAtComponent3d::setBone)
       .meta(PhMeta::Description,
@@ -174,6 +174,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The furthest it turns from the pose under it, in degrees: a head "
             "does not look straight behind.")
-      .readonly_property("status", &PhLookAtComponent3d::status)
+      .readOnlyProperty("status", &PhLookAtComponent3d::status)
       .meta(PhMeta::Transient);
 }

@@ -48,8 +48,8 @@ PH_REGISTRATION {
   PhType<PhImageToTextureNode>("ImageToTextureNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Image")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Image")
       .property("texture", &PhImageToTextureNode::texture,
                 &PhImageToTextureNode::setTexture)
       .meta(PhMeta::NoLease);

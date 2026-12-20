@@ -131,10 +131,10 @@ PH_REGISTRATION {
   PhType<PhTimelineMarkerNode>("TimelineMarkerNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Scene")
-      .type_meta(PhMeta::Description,
-                 "Fires when a timeline plays through a marker.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Scene")
+      .typeMeta(PhMeta::Description,
+                "Fires when a timeline plays through a marker.")
       .property("targetId", &PhTimelineMarkerNode::targetId,
                 &PhTimelineMarkerNode::setTargetId)
       .meta(PhMeta::Ref, "object")

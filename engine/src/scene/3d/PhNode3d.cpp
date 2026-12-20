@@ -231,10 +231,10 @@ PH_REGISTRATION {
       .module("Scene3d")
       .constructor<>()
       .constructor<const std::string &>()
-      .base_class<PhSceneNode>()
+      .base<PhSceneNode>()
       .scriptable()
-      .type_meta(PhMeta::ComponentBase, "Component3d")
-      .type_meta(PhMeta::TransformProperties, "position eulerAngles scale")
+      .typeMeta(PhMeta::ComponentBase, "Component3d")
+      .typeMeta(PhMeta::TransformProperties, "position eulerAngles scale")
       .property(
           "position",
           [](const PhNode3d &n) { return n.transform().position(); },
@@ -269,9 +269,9 @@ PH_REGISTRATION {
           "layer",
           [](const PhNode3d &n) { return static_cast<int32_t>(n.layer()); },
           [](PhNode3d &n, int32_t v) { n.setLayer(static_cast<uint32_t>(v)); })
-      .readonly_property("parent", &PhNode3d::parent)
-      .readonly_property("children", &PhNode3d::children)
-      .readonly_property("components", &PhNode3d::allComponents<>)
+      .readOnlyProperty("parent", &PhNode3d::parent)
+      .readOnlyProperty("children", &PhNode3d::children)
+      .readOnlyProperty("components", &PhNode3d::allComponents<>)
       .method("createChild", &PhNode3d::createChild)
       .params({"name"})
       .defaults({"Node"})

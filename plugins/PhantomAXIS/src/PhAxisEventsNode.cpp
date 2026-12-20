@@ -116,14 +116,14 @@ PH_REGISTRATION {
   PhType<PhAxisEventsNode>("AxisEventsNode")
       .module("AXIS")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::Label, "AXIS Events")
-      .type_meta(PhMeta::Description,
-                 "An AXIS camera's events as they happen (tampering, a "
-                 "digital input, day and night, an application's alarm), "
-                 "one a step, oldest first.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Label, "AXIS Events")
+      .typeMeta(PhMeta::Description,
+                "An AXIS camera's events as they happen (tampering, a "
+                "digital input, day and night, an application's alarm), "
+                "one a step, oldest first.")
       .property("camera", &PhAxisEventsNode::camera,
                 &PhAxisEventsNode::setCamera)
       .meta(PhMeta::NoLease)

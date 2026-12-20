@@ -7,11 +7,11 @@
 PH_REGISTRATION {
   PhType<PhRfidSettings>("RfidSettings")
       .module("RFID")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Hardware")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Hardware")
       .property("keys", &PhRfidSettings::keys)
       .meta(PhMeta::Secret)
       .meta(PhMeta::Description,

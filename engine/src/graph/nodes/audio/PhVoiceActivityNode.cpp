@@ -247,17 +247,17 @@ PH_REGISTRATION {
   PhType<PhVoiceActivityNode> type("VoiceActivityNode");
   type.module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Audio")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::Description,
-                 "Cuts speech out of `audio` an utterance at a time, for "
-                 "Speech to Text, with the voice detector wired into "
-                 "`detector`.")
-      .begin_enum<PhVoiceActivityMode>("VoiceActivityMode")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "Cuts speech out of `audio` an utterance at a time, for "
+                "Speech to Text, with the voice detector wired into "
+                "`detector`.")
+      .beginEnum<PhVoiceActivityMode>("VoiceActivityMode")
       .value("Voice", PhVoiceActivityMode::Voice)
       .value("Hold", PhVoiceActivityMode::Hold)
-      .end_enum();
+      .endEnum();
   type.property("mode", &PhVoiceActivityNode::mode,
                 &PhVoiceActivityNode::setMode)
       .meta(PhMeta::Description,

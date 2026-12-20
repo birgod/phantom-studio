@@ -110,12 +110,8 @@ public:
 };
 
 PH_REGISTRATION {
-  PhType<PhTidiedNode>("TestTidiedNode")
-      .constructor<>()
-      .base_class<PhGraphNode>();
-  PhType<PhTotalNode>("TestTotalNode")
-      .constructor<>()
-      .base_class<PhGraphNode>();
+  PhType<PhTidiedNode>("TestTidiedNode").constructor<>().base<PhGraphNode>();
+  PhType<PhTotalNode>("TestTotalNode").constructor<>().base<PhGraphNode>();
 }
 
 PhVariant json(const std::string &text) {

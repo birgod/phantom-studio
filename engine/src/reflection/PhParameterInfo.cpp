@@ -11,7 +11,6 @@ struct PhParameterInfo::Impl {
   std::string name;
   const std::type_info *typeId = nullptr;
   PhTypeInfo *type = nullptr;
-  PhParameterDirection direction = PhParameterDirection::In;
   bool hasDefault = false;
   PhVariant defaultValue;
 };
@@ -56,14 +55,6 @@ PhTypeInfo *PhParameterInfo::type() const {
 PhEnumInfo *PhParameterInfo::enumInfo() const {
   PhTypeInfo *declared = type();
   return declared ? declared->enumInfo() : nullptr;
-}
-
-PhParameterDirection PhParameterInfo::direction() const {
-  return _impl->direction;
-}
-
-void PhParameterInfo::setDirection(PhParameterDirection direction) {
-  _impl->direction = direction;
 }
 
 bool PhParameterInfo::hasDefaultValue() const { return _impl->hasDefault; }

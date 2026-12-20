@@ -143,13 +143,13 @@ PH_REGISTRATION {
   PhType<PhGraphInputNode>("GraphInputNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Graph")
-      .type_meta(PhMeta::StartsRuns)
-      .type_meta(PhMeta::Label, "Graph Input")
-      .type_meta(PhMeta::Description,
-                 "What the graph takes from whoever uses it: the graph it is "
-                 "a node of, or a call. Its button tries it with the sample.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::StartsRuns)
+      .typeMeta(PhMeta::Label, "Graph Input")
+      .typeMeta(PhMeta::Description,
+                "What the graph takes from whoever uses it: the graph it is "
+                "a node of, or a call. Its button tries it with the sample.")
       .property("description", &PhGraphInputNode::description,
                 &PhGraphInputNode::setDescription)
       .meta(PhMeta::Widget, "multiline")

@@ -369,10 +369,10 @@ PH_REGISTRATION {
   PhType<PhLocomotionPolicyResource>("LocomotionPolicyResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "robot")
-      .type_meta(PhMeta::Label, "Locomotion Policy")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "robot")
+      .typeMeta(PhMeta::Label, "Locomotion Policy")
       .property("model", &PhLocomotionPolicyResource::model,
                 &PhLocomotionPolicyResource::setModel)
       .meta(PhMeta::Description,

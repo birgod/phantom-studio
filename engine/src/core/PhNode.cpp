@@ -196,13 +196,13 @@ PH_REGISTRATION {
   PhType<PhNode>("Node")
       .module("Core")
       .constructor<>()
-      .base_class<PhObject>()
+      .base<PhObject>()
       .property("enabled", &PhNode::isEnabled, &PhNode::setEnabled)
       .property("locked", &PhNode::isLocked, &PhNode::setLocked)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("loaded", &PhNode::isLoaded)
+      .readOnlyProperty("loaded", &PhNode::isLoaded)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("started", &PhNode::isStarted)
+      .readOnlyProperty("started", &PhNode::isStarted)
       .meta(PhMeta::EditorVisible, false)
       .method("loadNode", &PhNode::loadNode)
       .method("unloadNode", &PhNode::unloadNode)
@@ -214,11 +214,11 @@ PH_REGISTRATION {
       // script is called as well. An extension point that answers a question
       // rather than being told something -- pick(), drawsInPass() -- is the
       // other kind, and replaces the engine's answer when the script has one.
-      .virtual_method("onLoad", &PhNode::onLoad)
-      .virtual_method("onUnload", &PhNode::onUnload)
-      .virtual_method("onStart", &PhNode::onStart)
-      .virtual_method("onStop", &PhNode::onStop)
-      .virtual_method("onUpdate", &PhNode::onUpdate)
+      .virtualMethod("onLoad", &PhNode::onLoad)
+      .virtualMethod("onUnload", &PhNode::onUnload)
+      .virtualMethod("onStart", &PhNode::onStart)
+      .virtualMethod("onStop", &PhNode::onStop)
+      .virtualMethod("onUpdate", &PhNode::onUpdate)
       .params({"deltaTime"})
-      .virtual_method("onUpdateContent", &PhNode::onUpdateContent);
+      .virtualMethod("onUpdateContent", &PhNode::onUpdateContent);
 }

@@ -67,10 +67,10 @@ PH_REGISTRATION {
   PhType<PhFlipFlopNode>("FlipFlopNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .readonly_property("nextIsA", &PhFlipFlopNode::nextIsA)
-      .readonly_property("aCount", &PhFlipFlopNode::aCount)
-      .readonly_property("bCount", &PhFlipFlopNode::bCount)
-      .readonly_property("resetCount", &PhFlipFlopNode::resetCount);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .readOnlyProperty("nextIsA", &PhFlipFlopNode::nextIsA)
+      .readOnlyProperty("aCount", &PhFlipFlopNode::aCount)
+      .readOnlyProperty("bCount", &PhFlipFlopNode::bCount)
+      .readOnlyProperty("resetCount", &PhFlipFlopNode::resetCount);
 }

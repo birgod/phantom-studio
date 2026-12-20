@@ -384,19 +384,18 @@ PH_REGISTRATION {
   PhType<PhShaderMaterial3dResource>("ShaderMaterial3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhMaterial3dResource>()
-      .begin_enum<PhShaderMaterial3dResource::BlendMode>(
+      .base<PhMaterial3dResource>()
+      .beginEnum<PhShaderMaterial3dResource::BlendMode>(
           "ShaderMaterialBlendMode")
       .value("Opaque", PhShaderMaterial3dResource::BlendMode::Opaque)
       .value("Transparent", PhShaderMaterial3dResource::BlendMode::Transparent)
       .value("Additive", PhShaderMaterial3dResource::BlendMode::Additive)
-      .end_enum()
-      .begin_enum<PhShaderMaterial3dResource::CullMode>(
-          "ShaderMaterialCullMode")
+      .endEnum()
+      .beginEnum<PhShaderMaterial3dResource::CullMode>("ShaderMaterialCullMode")
       .value("Back", PhShaderMaterial3dResource::CullMode::Back)
       .value("Front", PhShaderMaterial3dResource::CullMode::Front)
       .value("None", PhShaderMaterial3dResource::CullMode::None)
-      .end_enum()
+      .endEnum()
       .property("blendMode", &PhShaderMaterial3dResource::blendMode,
                 &PhShaderMaterial3dResource::setBlendMode)
       .meta(PhMeta::Description,

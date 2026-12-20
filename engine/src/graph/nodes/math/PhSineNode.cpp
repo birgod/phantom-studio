@@ -42,8 +42,8 @@ PH_REGISTRATION {
   PhType<PhSineNode>("SineNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Math")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Math")
       .property("amplitude", &PhSineNode::amplitude, &PhSineNode::setAmplitude)
       .property("frequency", &PhSineNode::frequency, &PhSineNode::setFrequency);
 }

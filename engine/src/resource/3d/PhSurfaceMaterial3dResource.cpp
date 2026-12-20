@@ -538,7 +538,7 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
 PH_REGISTRATION {
   PhType<PhSurfaceMaterial3dResource>("SurfaceMaterial3dResource")
       .module("Resource")
-      .base_class<PhMaterial3dResource>()
+      .base<PhMaterial3dResource>()
       .property("doubleSided", &PhSurfaceMaterial3dResource::doubleSided,
                 &PhSurfaceMaterial3dResource::setDoubleSided)
       .property("transparent", &PhSurfaceMaterial3dResource::transparent,

@@ -8,19 +8,19 @@
 #include <vector>
 
 // Everything the UI needs to know about an asset type, resolved once from the
-// reflected type's metadata through PhTypeChain (nearest declaration in the
+// reflected type's metadata along its lineage (nearest declaration in the
 // base-class chain wins).
 //
 // Adding an asset type -- including from a plugin -- is a matter of declaring
 // metadata on its reflected type; no editor code changes.
 //
 //   PhType<PhMyResource>("MyResource")
-//       .base_class<PhResource>()
-//       .type_meta(PhMeta::Extensions, "mypx")
-//       .type_meta(PhMeta::AssetKind, "myKind")     // browser category / icon
-//       key .type_meta(PhMeta::AssetPreview, "image")   // preview + thumbnail
-//       surface .type_meta(PhMeta::AssetIcon, "photo")      // tabler icon name
-//       .type_meta(PhMeta::AssetColor, "#ce9178");  // swatch colour
+//       .base<PhResource>()
+//       .typeMeta(PhMeta::Extensions, "mypx")
+//       .typeMeta(PhMeta::AssetKind, "myKind")    // browser category, icon key
+//       .typeMeta(PhMeta::AssetPreview, "image")  // preview, thumbnail surface
+//       .typeMeta(PhMeta::AssetIcon, "photo")     // tabler icon name
+//       .typeMeta(PhMeta::AssetColor, "#ce9178"); // swatch colour
 struct PH_API PhAssetTypeDesc {
   std::string typeName;
   // Coarse UI kind ("texture", "font", "material", ...). Defaults to the type

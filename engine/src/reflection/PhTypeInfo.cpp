@@ -1,6 +1,5 @@
 #include "reflection/PhTypeInfo.hpp"
 
-#include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhConstructorInfo.hpp"
 #include "reflection/PhContainerInfo.hpp"
 #include "reflection/PhEnumInfo.hpp"
@@ -9,10 +8,10 @@
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhSignalInfo.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhVariant.hpp"
 #include "reflection/PhVariantCast.hpp"
 
+#include <algorithm>
 #include <exception>
 #include <format>
 #include <functional>
@@ -34,11 +33,9 @@ auto resolveMember(Type &type, void *obj, void **adjustedObj, const Find &find)
     return member;
   }
   for (const PhBaseClassInfo &base : type.baseClasses()) {
-    Type *baseType = base.type();
-    if (!baseType)
-      continue;
-    void *basePtr = obj ? base.cast(obj) : nullptr;
-    if (auto *member = resolveMember(*baseType, basePtr, adjustedObj, find))
+    Type &baseType = *base.type();
+    if (auto *member =
+            resolveMember(baseType, base.cast(obj), adjustedObj, find))
       return member;
   }
   return nullptr;
@@ -62,16 +59,12 @@ PhCreateResult PhCreateResult::fail(std::string diagnostic) {
 struct PhTypeInfo::Impl {
   std::string name;
   const std::type_info *typeInfo = &typeid(std::nullptr_t);
-  size_t size = 0;
-  size_t alignment = 0;
 
   std::vector<PhConstructorInfo> constructors;
   std::vector<PhPropertyInfo> properties;
   std::vector<PhMethodInfo> methods;
   std::vector<PhSignalInfo> signals;
   std::vector<PhBaseClassInfo> baseClasses;
-  std::vector<PhConstantInfo> constants;
-  PhStringMap<size_t> constantMap;
   // Name -> position, not name -> pointer: appending to the vectors
   // invalidates pointers, and rebuilding the map on every add makes
   // registration quadratic. Indices stay valid.
@@ -89,8 +82,6 @@ struct PhTypeInfo::Impl {
   PhTypeKind kind = PhTypeKind::Class;
   PhModuleInfo *module = nullptr;
 
-  bool isCopyConstructible = false;
-  bool isMoveConstructible = false;
   bool isAbstract = false;
 
   bool scriptable = false;
@@ -127,14 +118,10 @@ void PhTypeInfo::reset() {
 }
 
 const PhTypeInfo &PhTypeInfo::statingType(std::string_view metadataName) const {
-  const PhTypeInfo *stating = this;
-  PhTypeChain::walk(const_cast<PhTypeInfo *>(this), [&](PhTypeInfo *type) {
-    if (!type->metadata().contains(metadataName))
-      return false;
-    stating = type;
-    return true;
-  });
-  return *stating;
+  for (const PhTypeInfo *type : lineage())
+    if (type->metadata().contains(metadataName))
+      return *type;
+  return *this;
 }
 
 const std::type_info &PhTypeInfo::typeInfo() const { return *_impl->typeInfo; }
@@ -158,29 +145,8 @@ std::string PhTypeInfo::qualifiedName() const {
     return _impl->name;
   return _impl->module->name() + "." + _impl->name;
 }
-size_t PhTypeInfo::size() const { return _impl->size; }
 
-size_t PhTypeInfo::alignment() const { return _impl->alignment; }
-
-void PhTypeInfo::setSize(size_t size) { _impl->size = size; }
-
-void PhTypeInfo::setAlignment(size_t alignment) {
-  _impl->alignment = alignment;
-}
-
-bool PhTypeInfo::isCopyConstructible() const {
-  return _impl->isCopyConstructible;
-}
-bool PhTypeInfo::isMoveConstructible() const {
-  return _impl->isMoveConstructible;
-}
 bool PhTypeInfo::isAbstract() const { return _impl->isAbstract; }
-void PhTypeInfo::setCopyConstructible(bool value) {
-  _impl->isCopyConstructible = value;
-}
-void PhTypeInfo::setMoveConstructible(bool value) {
-  _impl->isMoveConstructible = value;
-}
 void PhTypeInfo::setAbstract(bool value) { _impl->isAbstract = value; }
 
 void PhTypeInfo::setContainerInfo(PhContainerInfo &&info) {
@@ -222,31 +188,6 @@ const std::vector<PhConstructorInfo> &PhTypeInfo::constructors() const {
   return _impl->constructors;
 }
 
-PhConstructorInfo *
-PhTypeInfo::findConstructor(std::span<const PhVariant> args) {
-  for (auto &ctor : _impl->constructors) {
-    if (args.size() < ctor.requiredParameterCount() ||
-        args.size() > ctor.parameterCount())
-      continue;
-
-    bool matches = true;
-    size_t i = 0;
-    for (const auto &arg : args) {
-      if (ctor.parameterTypes()[i] &&
-          !arg.canConvertTo(*ctor.parameterTypes()[i])) {
-        matches = false;
-        break;
-      }
-      ++i;
-    }
-
-    if (matches) {
-      return &ctor;
-    }
-  }
-  return nullptr;
-}
-
 void PhTypeInfo::setSingletonInstanceGetter(std::function<PhVariant()> func) {
   _impl->singletonInstanceGetter = std::move(func);
 }
@@ -269,10 +210,6 @@ bool PhTypeInfo::isEnum() const { return _impl->kind == PhTypeKind::Enum; }
 void PhTypeInfo::addInnerEnum(std::string_view name, PhEnumInfo *enumInfo) {
   _impl->innerEnums[std::string(name)] = enumInfo;
   enumInfo->setParentType(this);
-}
-PhEnumInfo *PhTypeInfo::findInnerEnum(std::string_view name) const {
-  auto it = _impl->innerEnums.find(name);
-  return it != _impl->innerEnums.end() ? it->second : nullptr;
 }
 std::vector<PhEnumInfo *> PhTypeInfo::innerEnums() const {
   std::vector<PhEnumInfo *> result;
@@ -377,22 +314,6 @@ PhCreateResult PhTypeInfo::tryCreateImpl(std::span<const PhVariant> args) {
     return PhCreateResult::fail(std::format(
         "Type '{}' constructor threw an unknown exception", name()));
   }
-}
-
-void PhTypeInfo::addConstant(PhConstantInfo &&constant) {
-  _impl->constants.push_back(std::move(constant));
-  _impl->constantMap[_impl->constants.back().name()] =
-      _impl->constants.size() - 1;
-}
-
-PhConstantInfo *PhTypeInfo::findConstant(std::string_view name) const {
-  auto it = _impl->constantMap.find(name);
-  return it != _impl->constantMap.end() ? &_impl->constants[it->second]
-                                        : nullptr;
-}
-
-const std::vector<PhConstantInfo> &PhTypeInfo::constants() const {
-  return _impl->constants;
 }
 
 void PhTypeInfo::addProperty(PhPropertyInfo &&prop) {
@@ -506,7 +427,8 @@ PhMethodInfo *PhTypeInfo::findMethod(std::string_view name,
     const auto &types = method.parameterTypes();
     bool converts = true;
     for (size_t i = 0; i < args.size() && converts; ++i)
-      converts = !types[i] || args[i].canConvertTo(*types[i]);
+      converts =
+          !types[i] || PhCallableInfo::acceptsArgument(args[i], *types[i]);
     if (converts)
       return &method;
   }
@@ -572,64 +494,57 @@ PhInvokeResult PhTypeInfo::tryInvoke(std::string_view methodName, void *obj,
       std::format("Type '{}' has no method '{}'", _impl->name, methodName));
 }
 
-void PhTypeInfo::addBaseClass(PhBaseClassInfo &&base) {
-  _impl->baseClasses.push_back(std::move(base));
+void PhTypeInfo::addBaseClass(PhBaseClassInfo base) {
+  _impl->baseClasses.push_back(base);
+}
+
+void PhTypeInfo::removeBaseClass(const PhTypeInfo *type) {
+  std::erase_if(_impl->baseClasses, [type](const PhBaseClassInfo &base) {
+    return base.type() == type;
+  });
 }
 
 namespace {
 
-template <typename Names>
-void collectNames(const PhTypeInfo *type, std::unordered_set<std::string> &seen,
-                  std::vector<std::string> &names, Names own) {
-  if (!type)
-    return;
-  for (size_t i = 0; i < type->baseClassCount(); ++i)
-    if (auto *base = type->getBaseClassAt(i))
-      collectNames(base->type(), seen, names, own);
-  own(*type, [&](const std::string &name) {
-    if (seen.insert(name).second)
-      names.push_back(name);
-  });
+// What each type in the chain adds, the furthest base first, each once.
+template <typename Members>
+std::vector<std::string> collectNames(const PhTypeInfo &type,
+                                      const Members &members) {
+  std::vector<std::string> names;
+  std::unordered_set<std::string> seen;
+  const auto collect = [&](const auto &self, const PhTypeInfo &at) -> void {
+    for (const PhBaseClassInfo &base : at.baseClasses())
+      self(self, *base.type());
+    for (const auto &member : members(at))
+      if (seen.insert(member.name()).second)
+        names.push_back(member.name());
+  };
+  collect(collect, type);
+  return names;
+}
+
+// Breadth first, so a base named directly comes before one further up.
+template <typename Type> std::vector<Type *> lineageOf(Type *type) {
+  std::vector<Type *> types{type};
+  for (size_t i = 0; i < types.size(); ++i)
+    for (const PhBaseClassInfo &base : types[i]->baseClasses())
+      if (std::ranges::find(types, base.type()) == types.end())
+        types.push_back(base.type());
+  return types;
 }
 
 } // namespace
 
 std::vector<std::string> PhTypeInfo::allPropertyNames() const {
-  std::vector<std::string> names;
-  std::unordered_set<std::string> seen;
-  collectNames(this, seen, names, [](const PhTypeInfo &type, auto add) {
-    for (size_t i = 0; i < type.propertyCount(); ++i)
-      if (auto *property = type.getPropertyAt(i))
-        add(property->name());
+  return collectNames(*this, [](const PhTypeInfo &type) -> const auto & {
+    return type.properties();
   });
-  return names;
 }
 
 std::vector<std::string> PhTypeInfo::allMethodNames() const {
-  std::vector<std::string> names;
-  std::unordered_set<std::string> seen;
-  collectNames(this, seen, names, [](const PhTypeInfo &type, auto add) {
-    for (size_t i = 0; i < type.methodCount(); ++i)
-      if (auto *method = type.getMethodAt(i))
-        add(method->name());
+  return collectNames(*this, [](const PhTypeInfo &type) -> const auto & {
+    return type.methods();
   });
-  return names;
-}
-
-size_t PhTypeInfo::baseClassCount() const { return _impl->baseClasses.size(); }
-
-const PhBaseClassInfo *PhTypeInfo::getBaseClassAt(size_t index) const {
-  if (index >= _impl->baseClasses.size()) {
-    return nullptr;
-  }
-  return &_impl->baseClasses[index];
-}
-
-PhBaseClassInfo *PhTypeInfo::getBaseClassAt(size_t index) {
-  if (index >= _impl->baseClasses.size()) {
-    return nullptr;
-  }
-  return &_impl->baseClasses[index];
 }
 
 const std::vector<PhBaseClassInfo> &PhTypeInfo::baseClasses() const {
@@ -637,32 +552,39 @@ const std::vector<PhBaseClassInfo> &PhTypeInfo::baseClasses() const {
 }
 
 bool PhTypeInfo::isDerivedFrom(const PhTypeInfo *base) const {
-  if (this == base)
-    return true;
-  for (const auto &baseInfo : _impl->baseClasses) {
-    if (baseInfo.type() == base ||
-        (baseInfo.type() && baseInfo.type()->isDerivedFrom(base))) {
-      return true;
-    }
-  }
-  return false;
+  if (!base)
+    return false;
+  return this == base ||
+         std::ranges::any_of(_impl->baseClasses,
+                             [base](const PhBaseClassInfo &each) {
+                               return each.type()->isDerivedFrom(base);
+                             });
 }
 
-void *PhTypeInfo::castTo(void *obj, const PhTypeInfo *targetType) const {
-  if (this == targetType)
-    return obj;
-  for (const auto &baseInfo : _impl->baseClasses) {
-    if (baseInfo.type() == targetType && baseInfo.castFunction()) {
-      return baseInfo.cast(obj);
-    }
-    if (baseInfo.type()) {
-      void *basePart = baseInfo.castFunction() ? baseInfo.cast(obj) : obj;
-      if (void *result = baseInfo.type()->castTo(basePart, targetType)) {
-        return result;
-      }
-    }
-  }
+std::vector<PhTypeInfo *> PhTypeInfo::lineage() { return lineageOf(this); }
+
+std::vector<const PhTypeInfo *> PhTypeInfo::lineage() const {
+  return lineageOf(this);
+}
+
+void *PhTypeInfo::castTo(void *object, const PhTypeInfo *target) const {
+  if (!object || this == target)
+    return object;
+  for (const PhBaseClassInfo &base : _impl->baseClasses)
+    if (void *adjusted = base.type()->castTo(base.cast(object), target))
+      return adjusted;
   return nullptr;
+}
+
+bool PhTypeInfo::isOfferedFor(const PhTypeInfo *asked) const {
+  if (!isDerivedFrom(asked))
+    return false;
+  // A type on the way that asks to be named: asking for a base of it is not
+  // asking for it.
+  return std::ranges::none_of(lineage(), [asked](const PhTypeInfo *each) {
+    return each != asked && each->meta(PhMeta::OfferedByName) &&
+           each->isDerivedFrom(asked);
+  });
 }
 
 void PhTypeInfo::setScriptable(bool scriptable) {

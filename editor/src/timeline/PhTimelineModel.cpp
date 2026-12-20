@@ -15,7 +15,6 @@
 #include <graph/nodes/animation/PhAnimationNode.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
@@ -367,7 +366,9 @@ QVariantList animatableOf(PhObject *obj) {
   static const std::set<std::string> masks = {"flags", "layer"};
   QVariantList out;
   std::set<std::string> seen;
-  PhTypeChain::walk(obj ? obj->typeInfo() : nullptr, [&](PhTypeInfo *type) {
+  if (!obj || !obj->typeInfo())
+    return out;
+  for (const PhTypeInfo *type : obj->typeInfo()->lineage()) {
     for (const PhPropertyInfo &property : type->properties()) {
       const std::string &name = property.name();
       // A type that declares a base's property again answers for it, also when
@@ -385,8 +386,7 @@ QVariantList animatableOf(PhObject *obj) {
       m["declaredBy"] = QString::fromStdString(type->name());
       out.push_back(m);
     }
-    return false;
-  });
+  }
   return out;
 }
 

@@ -425,7 +425,7 @@ uint16_t PhMcpServer::httpPort() const {
 PH_REGISTRATION {
   PhType<PhMcpServer>("McpServer")
       .module("AI")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("setAuthToken", &PhMcpServer::setAuthToken)
       .params({"token"})
       .meta(PhMeta::Internal)

@@ -1041,15 +1041,15 @@ PH_REGISTRATION {
   PhType<PhDatabaseResource>("DatabaseResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Database")
-      .type_meta(PhMeta::AssetIcon, "database")
-      .type_meta(PhMeta::Label, "Database")
-      .type_meta(PhMeta::Description,
-                 "A SQL database: a file (SQLite) or a server (PostgreSQL, "
-                 "MariaDB, MySQL), through the plugin that knows it. It "
-                 "connects while something uses it -- a SQL Query node, a "
-                 "script -- and again when the connection drops.")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Database")
+      .typeMeta(PhMeta::AssetIcon, "database")
+      .typeMeta(PhMeta::Label, "Database")
+      .typeMeta(PhMeta::Description,
+                "A SQL database: a file (SQLite) or a server (PostgreSQL, "
+                "MariaDB, MySQL), through the plugin that knows it. It "
+                "connects while something uses it -- a SQL Query node, a "
+                "script -- and again when the connection drops.")
       .property("driver", &PhDatabaseResource::driver,
                 &PhDatabaseResource::setDriver)
       .meta(PhMeta::ProviderKind, "sql")

@@ -57,14 +57,14 @@ PH_REGISTRATION {
   PhType<PhImageBlendNode>("ImageBlendNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Image")
-      .begin_enum<PhImageOps::BlendMode>("ImageBlendMode")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Image")
+      .beginEnum<PhImageOps::BlendMode>("ImageBlendMode")
       .value("Normal", PhImageOps::BlendMode::Normal)
       .value("Add", PhImageOps::BlendMode::Add)
       .value("Multiply", PhImageOps::BlendMode::Multiply)
       .value("Screen", PhImageOps::BlendMode::Screen)
-      .end_enum()
+      .endEnum()
       .property("mode", &PhImageBlendNode::mode, &PhImageBlendNode::setMode)
       .property("opacity", &PhImageBlendNode::opacity,
                 &PhImageBlendNode::setOpacity);

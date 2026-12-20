@@ -32,7 +32,7 @@ PH_REGISTRATION {
   PhType<PhSequenceNode>("SequenceNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .readonly_property("pulseCount", &PhSequenceNode::pulseCount);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .readOnlyProperty("pulseCount", &PhSequenceNode::pulseCount);
 }

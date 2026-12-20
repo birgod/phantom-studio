@@ -105,9 +105,9 @@ PH_REGISTRATION {
   PhType<PhDeckLinkOutputResource>("DeckLinkOutputResource")
       .module("DeckLink")
       .constructor<>()
-      .base_class<PhOutputResource>()
-      .type_meta(PhMeta::AssetIcon, "device-tv-old")
-      .type_meta(PhMeta::AssetColor, "#e0a020")
+      .base<PhOutputResource>()
+      .typeMeta(PhMeta::AssetIcon, "device-tv-old")
+      .typeMeta(PhMeta::AssetColor, "#e0a020")
       .method("deviceOptions", &PhDeckLinkOutputResource::deviceOptions)
       .method("outputFormatOptions",
               &PhDeckLinkOutputResource::outputFormatOptions)

@@ -59,11 +59,6 @@ PhPropertyInfo &PhPropertyInfo::operator=(const PhPropertyInfo &other) {
 PhPropertyInfo::PhPropertyInfo(PhPropertyInfo &&) noexcept = default;
 PhPropertyInfo &PhPropertyInfo::operator=(PhPropertyInfo &&) noexcept = default;
 
-bool PhPropertyInfo::isValid() const noexcept {
-  return _impl && !_impl->name.empty() && _impl->type != nullptr &&
-         _impl->getter != nullptr;
-}
-
 PhVariant PhPropertyInfo::getValue(void *object) const {
   return tryGetValue(object).value;
 }
@@ -163,16 +158,10 @@ void PhPropertyInfo::setElementRefType(PhTypeInfo *type) {
   _impl->elementRefType = type;
 }
 
-const std::function<PhVariant(void *)> &PhPropertyInfo::getter() const {
-  return _impl->getter;
-}
 void PhPropertyInfo::setGetter(std::function<PhVariant(void *)> func) {
   _impl->getter = std::move(func);
 }
 
-const PhPropertyInfo::Setter &PhPropertyInfo::setter() const {
-  return _impl->setter;
-}
 void PhPropertyInfo::setSetter(Setter func) { _impl->setter = std::move(func); }
 
 bool PhPropertyInfo::isReadOnly() const { return !_impl->setter; }

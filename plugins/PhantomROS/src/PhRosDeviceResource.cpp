@@ -651,10 +651,10 @@ PH_REGISTRATION {
   PhType<R>("RosDeviceResource")
       .module("ROS")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
       // A picture to preview live, and so a source for a Media Player.
-      .type_meta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::AssetPreview, "media")
       .method("tfFrameOptions", &R::tfFrameOptions)
       .property("deviceFrame", &R::deviceFrame, &R::setDeviceFrame)
       .meta(PhMeta::OptionsMethod, "tfFrameOptions")

@@ -5,7 +5,6 @@
 #include "network/PhJsonRpcPeer.hpp"
 #include "network/PhReflectionRpc.hpp"
 #include "reflection/PhReflection.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "scene/PhScene.hpp"
@@ -18,11 +17,8 @@ namespace {
 // the concrete type back into the one the history understands, however many
 // bases it goes through.
 PhCommand *commandOf(const PhTypeInfo &type, void *instance) {
-  if (!instance)
-    return nullptr;
   return static_cast<PhCommand *>(
-      PhTypeChain::upcast(const_cast<PhTypeInfo *>(&type),
-                          PhTypeRegistry::findType("Command"), instance));
+      type.castTo(instance, PhTypeRegistry::findType("Command")));
 }
 
 // Keeps the reflected instance alive for as long as the history holds the step.
@@ -84,7 +80,7 @@ std::unique_ptr<PhCommand> phCreateCommand(const std::string &typeName,
                                            std::string *diagnostic) {
   PhTypeInfo *type = PhTypeRegistry::findType(typeName);
   PhTypeInfo *base = PhTypeRegistry::findType("Command");
-  if (!type || !base || !PhTypeRegistry::isDerivedFrom(type, base)) {
+  if (!type || !type->isDerivedFrom(base)) {
     if (diagnostic)
       *diagnostic = typeName + " is not an editing command";
     return nullptr;

@@ -314,11 +314,11 @@ void phDeclareScriptMembers(PhType<PhObject> &type) {
           })
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::OmitWhen, "empty")
-      .readonly_property(
-          "scriptDiagnostic",
-          [](const PhObject &object) {
-            const PhScriptHost *host = PhScriptHost::find(object);
-            return host ? host->scriptDiagnostic() : std::string();
-          })
+      .readOnlyProperty("scriptDiagnostic",
+                        [](const PhObject &object) {
+                          const PhScriptHost *host = PhScriptHost::find(object);
+                          return host ? host->scriptDiagnostic()
+                                      : std::string();
+                        })
       .meta(PhMeta::EditorVisible, false);
 }

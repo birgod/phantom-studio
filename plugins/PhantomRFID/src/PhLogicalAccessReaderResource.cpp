@@ -54,8 +54,8 @@ PH_REGISTRATION {
   PhType<PhLogicalAccessReaderResource>("LogicalAccessReaderResource")
       .module("RFID")
       .constructor<>()
-      .base_class<PhRfidReaderResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhRfidReaderResource>()
+      .typeMeta(PhMeta::Category, "Device")
       .method("readerOptions", &PhLogicalAccessReaderResource::readerOptions)
       .property("reader", &PhLogicalAccessReaderResource::reader,
                 &PhLogicalAccessReaderResource::setReader)

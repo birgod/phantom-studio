@@ -5,6 +5,6 @@ PhGraphLayerComponent::~PhGraphLayerComponent() = default;
 
 PH_REGISTRATION {
   PhType<PhGraphLayerComponent> type("GraphLayerComponent");
-  type.module("SceneComposite").constructor<>().base_class<PhLayerComponent>();
+  type.module("SceneComposite").constructor<>().base<PhLayerComponent>();
   phRegisterGraphHost(type);
 }

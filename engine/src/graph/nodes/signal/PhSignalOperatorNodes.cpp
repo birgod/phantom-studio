@@ -40,9 +40,9 @@ PhSignalDelayNode::PhSignalDelayNode() {
   PhType<Class>(Name)                                                          \
       .module("Graph")                                                         \
       .constructor<>()                                                         \
-      .base_class<PhGraphNode>()                                               \
-      .type_meta(PhMeta::Category, "Signal")                                   \
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()                                                     \
+      .typeMeta(PhMeta::Category, "Signal")                                    \
+      .typeMeta(PhMeta::LiveOnly)
 
 PH_REGISTRATION {
   PH_REGISTER_SIGNAL_OPERATOR(PhSignalAddNode, "SignalAddNode");
@@ -61,9 +61,9 @@ PH_REGISTRATION {
   PhType<PhSignalConstantNode>("SignalConstantNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Signal")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Signal")
+      .typeMeta(PhMeta::LiveOnly)
       .property("value", &PhSignalConstantNode::value,
                 &PhSignalConstantNode::setValue);
 }

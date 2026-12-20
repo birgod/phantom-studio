@@ -30,14 +30,14 @@ std::optional<std::string> phSecret(const std::string &name) {
 PH_REGISTRATION {
   PhType<PhCredentialSettings>("CredentialSettings")
       .module("Settings")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Credentials")
-      .type_meta(PhMeta::Description,
-                 "Passwords and keys of this machine, by the name an asset "
-                 "gives (a Database's credential, a Webhook's).")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Credentials")
+      .typeMeta(PhMeta::Description,
+                "Passwords and keys of this machine, by the name an asset "
+                "gives (a Database's credential, a Webhook's).")
       .property("secrets", &PhCredentialSettings::secrets)
       .meta(PhMeta::Secret)
       .meta(PhMeta::Description,

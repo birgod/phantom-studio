@@ -86,7 +86,7 @@ PH_REGISTRATION {
   PhType<PhShadowCatcherMaterial3dResource>("ShadowCatcherMaterial3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhSurfaceMaterial3dResource>()
+      .base<PhSurfaceMaterial3dResource>()
       .property("shadowStrength",
                 &PhShadowCatcherMaterial3dResource::shadowStrength,
                 &PhShadowCatcherMaterial3dResource::setShadowStrength)

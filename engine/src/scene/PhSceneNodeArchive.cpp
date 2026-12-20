@@ -6,10 +6,10 @@
 #include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
 #include "core/PhObjectRegistry.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhScene.hpp"
@@ -135,17 +135,12 @@ std::string archivedId(const PhArchive &node) {
 // share; null when it is not a component, or one only the editor puts on (it
 // was never meant to be saved, and the editor adds its own).
 std::shared_ptr<PhComponent> asComponent(const PhVariant &created) {
-  auto object = created.objectRef();
-  PhTypeInfo *type = PhTypeRegistry::findType(&created.typeInfo());
-  void *base =
-      object && type
-          ? PhTypeChain::upcast(type, PhTypeRegistry::getType<PhComponent>(),
-                                object.get())
-          : nullptr;
-  if (!base ||
-      static_cast<PhComponent *>(base)->hasFlag(PhComponentFlag::EditorOnly))
+  auto component =
+      PhVariantCast::convert<std::shared_ptr<PhComponent>>(created).value_or(
+          nullptr);
+  if (!component || component->hasFlag(PhComponentFlag::EditorOnly))
     return nullptr;
-  return std::shared_ptr<PhComponent>(object, static_cast<PhComponent *>(base));
+  return component;
 }
 
 void restoreNode(PhSceneNode &node, const PhArchive &archive,

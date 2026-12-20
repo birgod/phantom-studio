@@ -43,30 +43,14 @@ template <class Fn> void forEachRowProperty(const PhObject &object, Fn &&fn) {
 
   static PhTypeInfo *const shared[] = {PhTypeRegistry::getType<PhSceneNode>(),
                                        PhTypeRegistry::getType<PhComponent>()};
-  // The kinds in between (Node3d for a scripted node) and the shared base,
-  // nearest first, each once.
-  std::vector<PhTypeInfo *> bases;
-  std::vector<PhTypeInfo *> pending{type};
-  while (!pending.empty()) {
-    PhTypeInfo *at = pending.back();
-    pending.pop_back();
-    for (const auto &base : at->baseClasses()) {
-      PhTypeInfo *baseType = base.type();
-      if (!baseType || std::ranges::find(bases, baseType) != bases.end())
-        continue;
-      const bool sharedKind = std::ranges::any_of(shared, [&](PhTypeInfo *s) {
-        return s && (baseType == s || baseType->isDerivedFrom(s));
-      });
-      if (!sharedKind)
-        continue;
-      bases.push_back(baseType);
-      pending.push_back(baseType);
-    }
-  }
-  for (PhTypeInfo *base : bases) {
-    void *basePtr = type->castTo(self, base);
-    if (!basePtr)
+  // The kinds in between (Node3d for a scripted node) and the shared base.
+  for (PhTypeInfo *base : type->lineage()) {
+    if (base == type ||
+        std::ranges::none_of(shared, [base](const PhTypeInfo *kind) {
+          return base->isDerivedFrom(kind);
+        }))
       continue;
+    void *basePtr = type->castTo(self, base);
     for (size_t i = 0; i < base->propertyCount(); ++i)
       fn(*base->getPropertyAt(i), basePtr);
   }

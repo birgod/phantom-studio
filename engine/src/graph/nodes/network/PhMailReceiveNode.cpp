@@ -200,18 +200,18 @@ PH_REGISTRATION {
   PhType<PhMailReceiveNode>("MailReceiveNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::StartsRuns)
-      .type_meta(PhMeta::Label, "Mail Receive")
-      .type_meta(PhMeta::Description,
-                 "Fires for each message a Mailbox takes -- an order, a "
-                 "photo sent in, an alert -- with who it is from, its "
-                 "subject and text, the first image attached, and the whole "
-                 "as JSON (read it with JSON Get). Anyone can write any "
-                 "From: look at authenticated before acting on one. In a "
-                 "OneShot Graph Scene each message is a run of its own.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::StartsRuns)
+      .typeMeta(PhMeta::Label, "Mail Receive")
+      .typeMeta(PhMeta::Description,
+                "Fires for each message a Mailbox takes -- an order, a "
+                "photo sent in, an alert -- with who it is from, its "
+                "subject and text, the first image attached, and the whole "
+                "as JSON (read it with JSON Get). Anyone can write any "
+                "From: look at authenticated before acting on one. In a "
+                "OneShot Graph Scene each message is a run of its own.")
       .property("mailbox", &PhMailReceiveNode::mailbox,
                 &PhMailReceiveNode::setMailbox)
       .meta(PhMeta::Description, "The Mailbox asset to take from.")

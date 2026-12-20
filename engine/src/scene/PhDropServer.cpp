@@ -14,7 +14,6 @@
 #include "media/PhMediaPlayback.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeHandlerRegistry.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -330,7 +329,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
     if (!slot.acceptedTypeName.empty()) {
       PhTypeInfo *type = resource->typeInfo();
       if (!type ||
-          !PhTypeChain::derivesFrom(type->name(), slot.acceptedTypeName))
+          !PhTypeRegistry::isDerivedFrom(type->name(), slot.acceptedTypeName))
         return outcome;
     }
     outcome.resource = std::move(resource);
@@ -518,7 +517,8 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
     // The payload's declared type is enough to answer before loading anything;
     // resolve() re-checks the resolved resource.
     return payload.typeName.empty() ||
-           PhTypeChain::derivesFrom(payload.typeName, slot.acceptedTypeName);
+           PhTypeRegistry::isDerivedFrom(payload.typeName,
+                                         slot.acceptedTypeName);
 
   case PhDropTarget::SceneGraph:
     return payload.typeName == "GraphResource" ||
@@ -527,16 +527,16 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
   case PhDropTarget::Component:
     // Answered from the declared type alone: compiling the script to count its
     // classes is resolve()'s job, not the hover feedback's.
-    return PhTypeChain::derivesFrom(payload.typeName, "ScriptResource");
+    return PhTypeRegistry::isDerivedFrom(payload.typeName, "ScriptResource");
 
   case PhDropTarget::SceneComposite:
     return endsWith(payload.path, ".prefab") ||
            _impl->factories2d.find(payload.typeName) != nullptr ||
-           PhTypeChain::derivesFrom(payload.typeName, "TextureResource") ||
+           PhTypeRegistry::isDerivedFrom(payload.typeName, "TextureResource") ||
            PhMediaPlayback::isSourceType(payload.typeName);
 
   case PhDropTarget::Scene2d:
-    return PhTypeChain::derivesFrom(payload.typeName, "TextureResource");
+    return PhTypeRegistry::isDerivedFrom(payload.typeName, "TextureResource");
 
   case PhDropTarget::Scene3d:
     return endsWith(payload.path, ".prefab") ||
@@ -551,7 +551,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
 PH_REGISTRATION {
   PhType<PhDropServer>("DropServer")
       .module("Scene")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("hasFileImporter3d", &PhDropServer::hasFileImporter3d)
       .params({"extension"})
       .meta(PhMeta::ReadOnly);

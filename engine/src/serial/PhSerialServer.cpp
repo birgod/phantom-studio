@@ -144,7 +144,7 @@ PH_REGISTRATION {
 PH_REGISTRATION {
   PhType<PhSerialServer>("SerialServer")
       .module("Serial")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("send", &PhSerialServer::send)
       .params({"path", "data"});
 }

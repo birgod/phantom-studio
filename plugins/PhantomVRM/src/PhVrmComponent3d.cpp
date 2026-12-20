@@ -68,39 +68,39 @@ PH_REGISTRATION {
   PhType<PhVrmComponent3d>("VrmComponent3d")
       .module("VRM")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "The root of a VRM avatar: which VRM it is, and who made it "
-                 "on what terms.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "The root of a VRM avatar: which VRM it is, and who made it "
+                "on what terms.")
       .property("model", &PhVrmComponent3d::model, &PhVrmComponent3d::setModel)
       .meta(PhMeta::Description, "The .vrm asset the avatar is built from.")
-      .readonly_property("specVersion", &PhVrmComponent3d::specVersion)
+      .readOnlyProperty("specVersion", &PhVrmComponent3d::specVersion)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The VRM version the file was written in (0.0, 1.0).")
-      .readonly_property("name", &PhVrmComponent3d::name)
+      .readOnlyProperty("name", &PhVrmComponent3d::name)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The avatar's name.")
-      .readonly_property("version", &PhVrmComponent3d::version)
+      .readOnlyProperty("version", &PhVrmComponent3d::version)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The avatar's own version.")
-      .readonly_property("authors", &PhVrmComponent3d::authors)
+      .readOnlyProperty("authors", &PhVrmComponent3d::authors)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Who made the avatar.")
-      .readonly_property("contactInformation",
-                         &PhVrmComponent3d::contactInformation)
+      .readOnlyProperty("contactInformation",
+                        &PhVrmComponent3d::contactInformation)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How to reach the authors.")
-      .readonly_property("references", &PhVrmComponent3d::references)
+      .readOnlyProperty("references", &PhVrmComponent3d::references)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "What the avatar is based on.")
-      .readonly_property("terms", &PhVrmComponent3d::terms)
+      .readOnlyProperty("terms", &PhVrmComponent3d::terms)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The terms of use, in the words of the VRM version the file was "
             "written in.")
-      .readonly_property("status", &PhVrmComponent3d::status)
+      .readOnlyProperty("status", &PhVrmComponent3d::status)
       .meta(PhMeta::Transient);
 }

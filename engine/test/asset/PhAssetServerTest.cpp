@@ -1498,7 +1498,7 @@ private:
 
 PH_REGISTRATION {
   PhType<SweepCountedResource>("SweepCountedResource")
-      .base_class<PhResource>()
+      .base<PhResource>()
       .constructor<>()
       .property("value", &SweepCountedResource::value,
                 &SweepCountedResource::setValue);

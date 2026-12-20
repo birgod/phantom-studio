@@ -466,9 +466,9 @@ PH_REGISTRATION {
   PhType<PhSensorComponent3d>("SensorComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Sensor")
-      .type_meta(PhMeta::PresetCategory, "Sensor")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Sensor")
+      .typeMeta(PhMeta::PresetCategory, "Sensor")
       .property("device", &PhSensorComponent3d::device,
                 &PhSensorComponent3d::setDevice)
       .method("sensorOptions", &PhSensorComponent3d::sensorOptions)
@@ -527,6 +527,6 @@ PH_REGISTRATION {
                 &PhSensorComponent3d::setActuatorSize)
       .meta(PhMeta::Description,
             "How big an actuator is drawn: a servo's arc radius, in metres.")
-      .readonly_property("pointCount", &PhSensorComponent3d::pointCount)
+      .readOnlyProperty("pointCount", &PhSensorComponent3d::pointCount)
       .meta(PhMeta::Transient);
 }

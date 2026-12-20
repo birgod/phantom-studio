@@ -32,10 +32,10 @@ PH_REGISTRATION {
   PhType<PhGPhoto2CameraResource>("GPhoto2CameraResource")
       .module("GPhoto2")
       .constructor<>()
-      .base_class<PhStillCameraResource>()
-      .type_meta(PhMeta::Label, "gPhoto2 Camera")
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "camera")
-      .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .type_meta(PhMeta::AssetPreview, "media");
+      .base<PhStillCameraResource>()
+      .typeMeta(PhMeta::Label, "gPhoto2 Camera")
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "camera")
+      .typeMeta(PhMeta::AssetColor, "#3ec7a6")
+      .typeMeta(PhMeta::AssetPreview, "media");
 }

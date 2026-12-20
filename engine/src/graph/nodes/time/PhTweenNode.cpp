@@ -136,14 +136,14 @@ PH_REGISTRATION {
   PhType<PhTweenNode>("TweenNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Time")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Time")
       .property("durationSeconds", &PhTweenNode::durationSeconds,
                 &PhTweenNode::setDurationSeconds)
       .property("easing", &PhTweenNode::easing, &PhTweenNode::setEasing)
-      .readonly_property("running", &PhTweenNode::running)
-      .readonly_property("progress", &PhTweenNode::progress)
-      .readonly_property("lastValue", &PhTweenNode::lastValue)
-      .readonly_property("pulseCount", &PhTweenNode::pulseCount)
-      .readonly_property("finishedCount", &PhTweenNode::finishedCount);
+      .readOnlyProperty("running", &PhTweenNode::running)
+      .readOnlyProperty("progress", &PhTweenNode::progress)
+      .readOnlyProperty("lastValue", &PhTweenNode::lastValue)
+      .readOnlyProperty("pulseCount", &PhTweenNode::pulseCount)
+      .readOnlyProperty("finishedCount", &PhTweenNode::finishedCount);
 }

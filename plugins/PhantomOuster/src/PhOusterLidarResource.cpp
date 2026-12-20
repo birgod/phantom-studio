@@ -616,8 +616,8 @@ PH_REGISTRATION {
   PhType<PhOusterLidarResource>("OusterLidarResource")
       .module("Ouster")
       .constructor<>()
-      .base_class<PhLidarResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhLidarResource>()
+      .typeMeta(PhMeta::Category, "Device")
       .property("hostname", &PhOusterLidarResource::hostname,
                 &PhOusterLidarResource::setHostname)
       .meta(PhMeta::EditorVisibleWhen, "input")
@@ -670,8 +670,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What a point's intensity carries: calibrated reflectivity, the "
             "return's signal, or the ambient near-infrared.")
-      .readonly_property("productLine", &PhOusterLidarResource::productLine)
+      .readOnlyProperty("productLine", &PhOusterLidarResource::productLine)
       .meta(PhMeta::Transient)
-      .readonly_property("firmware", &PhOusterLidarResource::firmware)
+      .readOnlyProperty("firmware", &PhOusterLidarResource::firmware)
       .meta(PhMeta::Transient);
 }

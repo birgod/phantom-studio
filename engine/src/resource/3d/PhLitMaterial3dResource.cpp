@@ -221,7 +221,7 @@ PH_REGISTRATION {
   PhType<PhLitMaterial3dResource>("LitMaterial3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhSurfaceMaterial3dResource>()
+      .base<PhSurfaceMaterial3dResource>()
       .property("baseColor", &PhLitMaterial3dResource::baseColor,
                 &PhLitMaterial3dResource::setBaseColor)
       .property("specular", &PhLitMaterial3dResource::specular,

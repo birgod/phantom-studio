@@ -1012,10 +1012,10 @@ PH_REGISTRATION {
   PhType<PhOpenXrDeviceResource>("OpenXrDeviceResource")
       .module("OpenXR")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta(PhMeta::Label, "OpenXR Headset")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "target")
+      .typeMeta(PhMeta::Label, "OpenXR Headset")
       .property("renderScale", &PhOpenXrDeviceResource::renderScale,
                 &PhOpenXrDeviceResource::setRenderScale)
       .meta(PhMeta::Min, 0.25)
@@ -1023,10 +1023,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The size of the pictures, against what the runtime recommends for "
             "its headset.")
-      .readonly_property("runtimeName", &PhOpenXrDeviceResource::runtimeName)
+      .readOnlyProperty("runtimeName", &PhOpenXrDeviceResource::runtimeName)
       .meta(PhMeta::Transient)
-      .readonly_property("eyeWidth", &PhOpenXrDeviceResource::eyeWidth)
+      .readOnlyProperty("eyeWidth", &PhOpenXrDeviceResource::eyeWidth)
       .meta(PhMeta::Transient)
-      .readonly_property("eyeHeight", &PhOpenXrDeviceResource::eyeHeight)
+      .readOnlyProperty("eyeHeight", &PhOpenXrDeviceResource::eyeHeight)
       .meta(PhMeta::Transient);
 }

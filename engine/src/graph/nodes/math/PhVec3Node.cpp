@@ -32,6 +32,6 @@ PH_REGISTRATION {
   PhType<PhVec3Node>("Vec3Node")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Math");
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Math");
 }

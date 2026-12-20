@@ -312,14 +312,14 @@ PH_REGISTRATION {
   PhType<PhSensorLoggerResource>("SensorLoggerResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Category, "Database")
-      .type_meta(PhMeta::AssetIcon, "database")
-      .type_meta(PhMeta::Label, "Sensor Logger")
-      .type_meta(PhMeta::Description,
-                 "Writes every sample of a device's sensors to a database "
-                 "table as it comes: when, which sensor, and its values as "
-                 "JSON.")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Database")
+      .typeMeta(PhMeta::AssetIcon, "database")
+      .typeMeta(PhMeta::Label, "Sensor Logger")
+      .typeMeta(PhMeta::Description,
+                "Writes every sample of a device's sensors to a database "
+                "table as it comes: when, which sensor, and its values as "
+                "JSON.")
       .property("device", &PhSensorLoggerResource::device,
                 &PhSensorLoggerResource::setDevice)
       .meta(PhMeta::NoLease)
@@ -349,6 +349,6 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Log")
       .method("stopLogging", &PhSensorLoggerResource::stopLogging)
       .meta(PhMeta::AssetAction, "Stop Logging")
-      .readonly_property("status", &PhSensorLoggerResource::status)
+      .readOnlyProperty("status", &PhSensorLoggerResource::status)
       .meta(PhMeta::Transient);
 }

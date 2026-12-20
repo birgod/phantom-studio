@@ -41,9 +41,9 @@ PH_REGISTRATION {
   PhType<PhNdiOutputResource>("NdiOutputResource")
       .module("NDI")
       .constructor<>()
-      .base_class<PhOutputResource>()
-      .type_meta(PhMeta::AssetIcon, "share-2")
-      .type_meta(PhMeta::AssetColor, "#4fc1ff")
+      .base<PhOutputResource>()
+      .typeMeta(PhMeta::AssetIcon, "share-2")
+      .typeMeta(PhMeta::AssetColor, "#4fc1ff")
       .property("streamName", &PhNdiOutputResource::streamName,
                 &PhNdiOutputResource::setStreamName)
       .property("resolution", &PhNdiOutputResource::resolution,

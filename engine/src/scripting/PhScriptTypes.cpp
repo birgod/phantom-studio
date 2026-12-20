@@ -101,8 +101,8 @@ PH_REGISTRATION {
       .method("removeValue", &PhScriptContext::removeValue)
       .params({"name"})
       .method("clear", &PhScriptContext::clear)
-      .readonly_property("empty", &PhScriptContext::empty)
-      .readonly_property("size", &PhScriptContext::size)
+      .readOnlyProperty("empty", &PhScriptContext::empty)
+      .readOnlyProperty("size", &PhScriptContext::size)
       .method("names", &PhScriptContext::names);
 
   PhType<PhScriptResult>("ScriptResult")

@@ -326,9 +326,9 @@ PH_REGISTRATION {
   PhType<PhTrackBoxNode>("TrackBoxNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Track Box")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Track Box")
       .method("methodOptions", &PhTrackBoxNode::methodOptions)
       .meta(PhMeta::ReadOnly)
       .method("modelOptions", &PhTrackBoxNode::modelOptions)
@@ -344,15 +344,15 @@ PH_REGISTRATION {
             "object_tracking_vittrack_*.onnx), OpenCV Nano (two: "
             "nanotrack_backbone and nanotrack_head) or OpenCV DaSiamRPN "
             "(three). Default: the first that needs no model.")
-      .readonly_property("methodNeedsModel", &PhTrackBoxNode::methodNeedsModel)
+      .readOnlyProperty("methodNeedsModel", &PhTrackBoxNode::methodNeedsModel)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("methodNeedsSecondModel",
-                         &PhTrackBoxNode::methodNeedsSecondModel)
+      .readOnlyProperty("methodNeedsSecondModel",
+                        &PhTrackBoxNode::methodNeedsSecondModel)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("methodNeedsThirdModel",
-                         &PhTrackBoxNode::methodNeedsThirdModel)
+      .readOnlyProperty("methodNeedsThirdModel",
+                        &PhTrackBoxNode::methodNeedsThirdModel)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("methodScores", &PhTrackBoxNode::methodScores)
+      .readOnlyProperty("methodScores", &PhTrackBoxNode::methodScores)
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhTrackBoxNode::model, &PhTrackBoxNode::setModel)
       .meta(PhMeta::NoLease)

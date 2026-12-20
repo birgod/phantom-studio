@@ -10,5 +10,5 @@ void PhPrimitiveMesh3dResource::onLoad() { regenerate(); }
 PH_REGISTRATION {
   PhType<PhPrimitiveMesh3dResource>("PrimitiveMesh3dResource")
       .module("Resource")
-      .base_class<PhMesh3dResource>();
+      .base<PhMesh3dResource>();
 }

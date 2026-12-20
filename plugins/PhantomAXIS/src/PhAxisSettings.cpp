@@ -19,11 +19,11 @@ std::string phAxisPassword(const std::string &user, const std::string &host) {
 PH_REGISTRATION {
   PhType<PhAxisSettings>("AxisSettings")
       .module("AXIS")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Hardware")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Hardware")
       .property("passwords", &PhAxisSettings::passwords)
       .meta(PhMeta::Secret)
       .meta(PhMeta::Description,

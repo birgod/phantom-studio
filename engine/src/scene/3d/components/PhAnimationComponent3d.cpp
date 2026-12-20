@@ -86,7 +86,7 @@ PH_REGISTRATION {
   PhType<PhAnimationComponent3d>("AnimationComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
+      .base<PhComponent3d>()
       .property("clipResource", &PhAnimationComponent3d::clipResource,
                 &PhAnimationComponent3d::setClipResource)
       .property("clip", &PhAnimationComponent3d::clip,
@@ -99,7 +99,7 @@ PH_REGISTRATION {
                 &PhAnimationComponent3d::setAutoPlay)
       .property("speed", &PhAnimationComponent3d::speed,
                 &PhAnimationComponent3d::setSpeed)
-      .readonly_property("playing", &PhAnimationComponent3d::playing)
+      .readOnlyProperty("playing", &PhAnimationComponent3d::playing)
       .method("play", &PhAnimationComponent3d::play)
       .method("pause", &PhAnimationComponent3d::pause)
       .method("stop", &PhAnimationComponent3d::stop);

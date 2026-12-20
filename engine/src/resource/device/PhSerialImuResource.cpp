@@ -400,15 +400,15 @@ PH_REGISTRATION {
   PhType<PhSerialImuResource>("SerialImuResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "rotate-clockwise")
-      .type_meta(PhMeta::Label, "Serial IMU")
-      .type_meta(PhMeta::Description,
-                 "An IMU on a microcontroller printing a sample a line over "
-                 "serial (gyro rad/s, accel m/s^2, the board's microseconds "
-                 "first if it likes), in the body's axes with the gyro's bias "
-                 "taken off.")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "rotate-clockwise")
+      .typeMeta(PhMeta::Label, "Serial IMU")
+      .typeMeta(PhMeta::Description,
+                "An IMU on a microcontroller printing a sample a line over "
+                "serial (gyro rad/s, accel m/s^2, the board's microseconds "
+                "first if it likes), in the body's axes with the gyro's bias "
+                "taken off.")
       .method("captureGyroBias", &PhSerialImuResource::captureGyroBias)
       .meta(PhMeta::Description,
             "Take the mean gyro of the last second as the bias: hold the body "

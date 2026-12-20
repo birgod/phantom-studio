@@ -84,12 +84,12 @@ PH_REGISTRATION {
   PhType<PhPixelToPlaneNode>("PixelToPlaneNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Description,
-                 "Where a pixel of a camera's picture lies on a level surface "
-                 "of known height: the camera's ray, through its lens, to the "
-                 "plane.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Description,
+                "Where a pixel of a camera's picture lies on a level surface "
+                "of known height: the camera's ray, through its lens, to the "
+                "plane.")
       .property("height", &PhPixelToPlaneNode::height,
                 &PhPixelToPlaneNode::setHeight)
       .meta(PhMeta::Description,

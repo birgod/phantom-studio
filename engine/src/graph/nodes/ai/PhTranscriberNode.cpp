@@ -17,9 +17,9 @@ PhTranscriberNode *phWiredTranscriber(const PhGraphNode &node,
 PH_REGISTRATION {
   PhType<PhTranscriberNode>("TranscriberNode")
       .module("Graph")
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "What writes out speech, for a Speech to Text node's "
-                 "`transcriber`.");
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "What writes out speech, for a Speech to Text node's "
+                "`transcriber`.");
 }

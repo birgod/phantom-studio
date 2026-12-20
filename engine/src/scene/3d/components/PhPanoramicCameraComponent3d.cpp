@@ -169,9 +169,9 @@ PH_REGISTRATION {
   PhType<PhPanoramicCameraComponent3d>("PanoramicCameraComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Panoramic Camera")
-      .type_meta(PhMeta::PresetCategory, "Rendering")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Panoramic Camera")
+      .typeMeta(PhMeta::PresetCategory, "Rendering")
       .property("layout", &PhPanoramicCameraComponent3d::layout,
                 &PhPanoramicCameraComponent3d::setLayout)
       .property("faceSize", &PhPanoramicCameraComponent3d::faceSize,

@@ -389,6 +389,6 @@ PH_REGISTRATION {
   PhType<PhVectorShapeEditLayerComponent>("VectorShapeEditLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::EditorOnly);
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::EditorOnly);
 }

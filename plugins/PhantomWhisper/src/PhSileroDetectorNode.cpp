@@ -29,12 +29,12 @@ PH_REGISTRATION {
   PhType<PhSileroDetectorNode>("SileroDetectorNode")
       .module("Whisper")
       .constructor<>()
-      .base_class<PhVoiceDetectorNode>()
-      .type_meta(PhMeta::Category, "Audio")
-      .type_meta(PhMeta::Label, "Silero Detector")
-      .type_meta(PhMeta::Description,
-                 "Silero on this machine (whisper.cpp): tells speech from "
-                 "noise. Wire `detector` to a Voice Activity node.")
+      .base<PhVoiceDetectorNode>()
+      .typeMeta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::Label, "Silero Detector")
+      .typeMeta(PhMeta::Description,
+                "Silero on this machine (whisper.cpp): tells speech from "
+                "noise. Wire `detector` to a Voice Activity node.")
       .method("modelOptions", &PhSileroDetectorNode::modelOptions)
       .meta(PhMeta::ReadOnly)
       .property("model", &PhSileroDetectorNode::model,

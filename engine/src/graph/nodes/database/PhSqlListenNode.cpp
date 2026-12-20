@@ -98,14 +98,14 @@ PH_REGISTRATION {
   PhType<PhSqlListenNode>("SqlListenNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Database")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::Label, "SQL Listen")
-      .type_meta(PhMeta::Description,
-                 "Fires when the database sends a notification on a channel "
-                 "(PostgreSQL's NOTIFY, or SELECT pg_notify(channel, "
-                 "payload)), with its payload.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Database")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Label, "SQL Listen")
+      .typeMeta(PhMeta::Description,
+                "Fires when the database sends a notification on a channel "
+                "(PostgreSQL's NOTIFY, or SELECT pg_notify(channel, "
+                "payload)), with its payload.")
       .property("database", &PhSqlListenNode::database,
                 &PhSqlListenNode::setDatabase)
       .meta(PhMeta::Description, "The Database asset to listen on.")

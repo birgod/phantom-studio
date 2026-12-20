@@ -106,9 +106,9 @@ void PhPhysicsMaterialResource::setSettings(
 PH_REGISTRATION {
   PhType<PhPhysicsMaterialResource>("PhysicsMaterialResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Physics")
+      .typeMeta(PhMeta::Category, "Physics")
       .constructor<>()
-      .base_class<PhResource>()
+      .base<PhResource>()
       .property("friction", &PhPhysicsMaterialResource::friction,
                 &PhPhysicsMaterialResource::setFriction)
       .property("contactDimensions",

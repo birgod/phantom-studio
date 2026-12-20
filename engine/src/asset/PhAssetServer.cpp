@@ -12,7 +12,6 @@
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
@@ -119,7 +118,7 @@ std::string sourceFileTemplate(const std::string &typeName,
 bool isSceneType(const std::string &typeName) {
   PhTypeInfo *ti = PhTypeRegistry::findType(typeName);
   PhTypeInfo *base = PhTypeRegistry::findType("Scene");
-  return ti && base && PhTypeRegistry::isDerivedFrom(ti, base);
+  return ti && ti->isDerivedFrom(base);
 }
 
 std::string canonicalAssetTypeName(const std::string &typeName) {
@@ -131,9 +130,7 @@ std::string canonicalAssetTypeName(const std::string &typeName) {
   const std::string candidate = typeName + "Resource";
   PhTypeInfo *type = PhTypeRegistry::findType(candidate);
   PhTypeInfo *resourceBase = PhTypeRegistry::findType("Resource");
-  if (type && resourceBase &&
-      (type == resourceBase ||
-       PhTypeRegistry::isDerivedFrom(type, resourceBase)))
+  if (type && type->isDerivedFrom(resourceBase))
     return candidate;
 
   return typeName;
@@ -197,8 +194,7 @@ PhVariant PhAssetServer::resolveReference(const std::string &id,
   }
 
   PhTypeInfo *actual = object->typeInfo();
-  if (type && actual && actual != type &&
-      !PhTypeRegistry::isDerivedFrom(actual, type)) {
+  if (type && actual && !actual->isDerivedFrom(type)) {
     if (PhObject *standIn = object->standInFor(*type))
       return PhVariant::fromSharedPtr(
           std::shared_ptr<void>(std::shared_ptr<void>{}, standIn), wrapper);
@@ -232,8 +228,8 @@ void loadInstanceData(PhResource &resource, const std::string &resPath) {
 // hand it its source path. Shared by openAsset / preloadAll — no per-type code.
 bool isSourceBackedResource(PhTypeInfo *ti) {
   PhTypeInfo *base = PhTypeRegistry::findType("Resource");
-  return ti && base && PhTypeRegistry::isDerivedFrom(ti, base) &&
-         !ti->isAbstract() && ti->constructorCount() > 0;
+  return ti && ti->isDerivedFrom(base) && !ti->isAbstract() &&
+         ti->constructorCount() > 0;
 }
 
 std::shared_ptr<PhResource> makeResource(PhTypeInfo *ti,
@@ -1510,7 +1506,7 @@ std::string PhAssetServer::copyAsset(const std::string &assetPath,
   auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
   std::string oldClass;
   if (ownsData && scripting &&
-      PhTypeChain::derivesFrom(original.typeName, "ScriptResource"))
+      PhTypeRegistry::isDerivedFrom(original.typeName, "ScriptResource"))
     oldClass = scripting->classFollowingAsset(
         std::dynamic_pointer_cast<PhScriptResource>(openAsset(assetPath)),
         original.originalName.empty() ? stem : original.originalName);
@@ -1798,7 +1794,7 @@ PH_REGISTRATION {
 
   PhType<PhAssetServer>("AssetServer")
       .module("Asset")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .signal("modifiedChanged", &PhAssetServer::modifiedChanged)
       .signal("changed", &PhAssetServer::changed)
       .method("allAssets", &PhAssetServer::allAssets)
@@ -1879,6 +1875,6 @@ PH_REGISTRATION {
       .params({"dirPath"})
       .method("renameFolder", &PhAssetServer::renameFolder)
       .params({"dirPath", "newName"})
-      .type_meta(PhMeta::Description,
-                 "Asset import and file management operations");
+      .typeMeta(PhMeta::Description,
+                "Asset import and file management operations");
 }

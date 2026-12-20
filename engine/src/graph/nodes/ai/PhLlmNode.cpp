@@ -213,10 +213,10 @@ PH_REGISTRATION {
   PhType<PhLlmNode>("LlmNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhRequestGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "Runs `prompt` through the model wired into `model`.")
+      .base<PhRequestGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "Runs `prompt` through the model wired into `model`.")
       .property("prompt", &PhLlmNode::prompt, &PhLlmNode::setPrompt)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::TextTemplate)
@@ -237,7 +237,7 @@ PH_REGISTRATION {
             "\"properties\": {...}, \"required\": [...]}). The reply is "
             "checked against it, asked again when it does not fit, and is on "
             "`data`. Empty: a reply in words.")
-      .readonly_property("status", &PhLlmNode::status)
+      .readOnlyProperty("status", &PhLlmNode::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether the schema can be used.");
 }

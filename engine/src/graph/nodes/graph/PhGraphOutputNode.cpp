@@ -56,13 +56,13 @@ PH_REGISTRATION {
   PhType<PhGraphOutputNode>("GraphOutputNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Graph")
-      .type_meta(PhMeta::Label, "Graph Output")
-      .type_meta(PhMeta::Description,
-                 "What the graph gives whoever uses it: all the while, or of a "
-                 "run, when finish fires. A run that comes to rest without "
-                 "reaching one ends as NoOutput.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::Label, "Graph Output")
+      .typeMeta(PhMeta::Description,
+                "What the graph gives whoever uses it: all the while, or of a "
+                "run, when finish fires. A run that comes to rest without "
+                "reaching one ends as NoOutput.")
       .property("results", &PhGraphOutputNode::results,
                 &PhGraphOutputNode::setResults)
       .meta(PhMeta::Description,

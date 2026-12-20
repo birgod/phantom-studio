@@ -14,11 +14,11 @@ PH_REGISTRATION {
   PhType<PhEnergyDetectorNode>("EnergyDetectorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhVoiceDetectorNode>()
-      .type_meta(PhMeta::Category, "Audio")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::Description,
-                 "Speech as loudness above the room, for a Voice Activity "
-                 "node's `detector`. Needs no model; a door slam is speech to "
-                 "it (Silero, in Whisper, is not fooled).");
+      .base<PhVoiceDetectorNode>()
+      .typeMeta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "Speech as loudness above the room, for a Voice Activity "
+                "node's `detector`. Needs no model; a door slam is speech to "
+                "it (Silero, in Whisper, is not fooled).");
 }

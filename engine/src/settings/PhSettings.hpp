@@ -33,10 +33,10 @@ enum class PhSettingsDomain {
 //   PH_REGISTRATION {
 //     PhType<PhSceneSettings>("SceneSettings")
 //         .module("Scene")
-//         .base_class<PhSettings>()
+//         .base<PhSettings>()
 //         .constructor<>()
-//         .type_meta(PhMeta::SettingsScope, "Project")
-//         .type_meta(PhMeta::SettingsDomain, "Runtime")
+//         .typeMeta(PhMeta::SettingsScope, "Project")
+//         .typeMeta(PhMeta::SettingsDomain, "Runtime")
 //         .property("fixedTimeStep", &PhSceneSettings::fixedTimeStep);
 //   }
 //

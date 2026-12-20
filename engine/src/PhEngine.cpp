@@ -738,7 +738,7 @@ PH_REGISTRATION {
   // them, so a script reaches it as PhEngine.PhEngine -- the one name that
   // needs no module to say where it came from.
   PhType<PhEngine>("Engine")
-      .singleton_instance(&PhEngine::instance)
+      .singletonInstance(&PhEngine::instance)
       .method("initialize", &PhEngine::initialize)
       .params({"config"})
       .meta(PhMeta::Internal)
@@ -815,5 +815,5 @@ PH_REGISTRATION {
       // can only say PhVariant, so without this a script author gets no
       // completion on the result and no idea which names are valid.
       .meta(PhMeta::ReturnsTypeNamedBy, "Subsystem")
-      .type_meta(PhMeta::Description, "Core engine singleton");
+      .typeMeta(PhMeta::Description, "Core engine singleton");
 }

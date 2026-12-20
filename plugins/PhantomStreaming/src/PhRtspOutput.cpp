@@ -109,9 +109,9 @@ PH_REGISTRATION {
   PhType<PhRtspOutputResource>("RtspOutputResource")
       .module("Streaming")
       .constructor<>()
-      .base_class<PhOutputResource>()
-      .type_meta(PhMeta::AssetIcon, "broadcast")
-      .type_meta(PhMeta::AssetColor, "#e5a50a")
+      .base<PhOutputResource>()
+      .typeMeta(PhMeta::AssetIcon, "broadcast")
+      .typeMeta(PhMeta::AssetColor, "#e5a50a")
       .property("streamName", &PhRtspOutputResource::streamName,
                 &PhRtspOutputResource::setStreamName)
       .property("resolution", &PhRtspOutputResource::resolution,
@@ -120,5 +120,5 @@ PH_REGISTRATION {
                 &PhRtspOutputResource::setBitrate)
       .property("port", &PhRtspOutputResource::port,
                 &PhRtspOutputResource::setPort)
-      .readonly_property("url", &PhRtspOutputResource::url);
+      .readOnlyProperty("url", &PhRtspOutputResource::url);
 }

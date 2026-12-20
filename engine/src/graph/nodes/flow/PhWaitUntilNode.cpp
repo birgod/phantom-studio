@@ -75,12 +75,12 @@ PH_REGISTRATION {
   PhType<PhWaitUntilNode>("WaitUntilNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .type_meta(PhMeta::Label, "Wait Until")
-      .type_meta(PhMeta::Description,
-                 "Started, waits for its condition to hold, then goes on: the "
-                 "arm is there, the door is open.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .typeMeta(PhMeta::Label, "Wait Until")
+      .typeMeta(PhMeta::Description,
+                "Started, waits for its condition to hold, then goes on: the "
+                "arm is there, the door is open.")
       .property("timeout", &PhWaitUntilNode::timeout,
                 &PhWaitUntilNode::setTimeout)
       .meta(PhMeta::Min, 0.0)
@@ -88,5 +88,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How long it waits before it fails; 0 waits for as long as it "
             "takes.")
-      .readonly_property("waiting", &PhWaitUntilNode::waiting);
+      .readOnlyProperty("waiting", &PhWaitUntilNode::waiting);
 }

@@ -169,13 +169,8 @@ public:
   template <typename T> static PhVariant fromReference(T &ref);
 
   PH_API bool toBool() const;
-  PH_API int8_t toInt8() const;
-  PH_API int16_t toInt16() const;
   PH_API int32_t toInt32() const;
   PH_API int64_t toInt64() const;
-  PH_API uint8_t toUInt8() const;
-  PH_API uint16_t toUInt16() const;
-  PH_API uint32_t toUInt32() const;
   PH_API uint64_t toUInt64() const;
   PH_API float toFloat() const;
   PH_API double toDouble() const;
@@ -218,15 +213,6 @@ public:
 
   template <typename T> bool operator==(const T &other) const;
   bool operator==(std::nullptr_t) const;
-
-  PH_API PhVariant &operator+=(const PhVariant &other);
-  PH_API PhVariant &operator-=(const PhVariant &other);
-  PH_API PhVariant &operator*=(const PhVariant &other);
-  PH_API PhVariant &operator/=(const PhVariant &other);
-  PH_API PhVariant &operator++();
-  PH_API PhVariant operator++(int);
-  PH_API PhVariant &operator--();
-  PH_API PhVariant operator--(int);
 
   friend PH_API PhVariant operator+(const PhVariant &lhs, const PhVariant &rhs);
   friend PH_API PhVariant operator-(const PhVariant &lhs, const PhVariant &rhs);

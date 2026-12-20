@@ -7,13 +7,13 @@
 PH_REGISTRATION {
   PhType<PhPythonEditorSettings>("PythonEditorSettings")
       .module("Python")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Editor")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Editor")
       // Alongside the engine's own scripting settings: to the person
       // configuring it, this is one more script language.
-      .type_meta(PhMeta::Category, "Scripting")
+      .typeMeta(PhMeta::Category, "Scripting")
       .property("languageServer", &PhPythonEditorSettings::languageServer)
       .meta(PhMeta::ScriptLanguageServer, "python")
       .meta(PhMeta::Description,

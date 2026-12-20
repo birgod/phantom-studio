@@ -270,12 +270,12 @@ PH_REGISTRATION {
 
   PhType<PhProviderServer>("ProviderServer")
       .module("Core")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .signal("removed", &PhProviderServer::removed)
-      .type_meta(PhMeta::Description,
-                 "The providers there are -- physics and ML backends, AI "
-                 "providers, ways of finding faces or flow -- by kind, in the "
-                 "order they came. Most come with plugins.")
+      .typeMeta(PhMeta::Description,
+                "The providers there are -- physics and ML backends, AI "
+                "providers, ways of finding faces or flow -- by kind, in the "
+                "order they came. Most come with plugins.")
       .method("kinds", &PhProviderServer::kinds)
       .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,

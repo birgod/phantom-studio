@@ -114,9 +114,9 @@ PH_REGISTRATION {
   PhType<C>("RosTfComponent3d")
       .module("ROS")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::Category, "ROS")
-      .type_meta(PhMeta::Unique)
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::Category, "ROS")
+      .typeMeta(PhMeta::Unique)
       .method("frameOptions", &C::frameOptions)
       .method("referenceFrameOptions", &C::referenceFrameOptions)
       .property("frame", &C::frame, &C::setFrame)
@@ -130,6 +130,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What the frame's pose is relative to (\"map\", \"odom\", "
             "\"world\"): the node's parent stands for it.")
-      .readonly_property("status", &C::status)
+      .readOnlyProperty("status", &C::status)
       .meta(PhMeta::Transient);
 }

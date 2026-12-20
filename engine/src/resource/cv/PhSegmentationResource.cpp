@@ -492,15 +492,15 @@ PH_REGISTRATION {
   PhType<PhSegmentationResource>("SegmentationResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "mask")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Segmentation")
-      .type_meta(PhMeta::Description,
-                 "What a camera sees, pixel by pixel (a segmentation model), "
-                 "and from a depth camera the things standing there: each "
-                 "with its class, its upright box and an id.")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "mask")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Segmentation")
+      .typeMeta(PhMeta::Description,
+                "What a camera sees, pixel by pixel (a segmentation model), "
+                "and from a depth camera the things standing there: each "
+                "with its class, its upright box and an id.")
       .method("sensorOptions", &PhSegmentationResource::sensorOptions)
       .PH_SEGMENTATION_PROPERTY(source, Source)
       .meta(PhMeta::Description,
@@ -594,6 +594,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 90.0)
       .meta(PhMeta::Description,
             "Without an IMU: how many degrees the camera looks down.")
-      .readonly_property("rate", &PhSegmentationResource::rate)
+      .readOnlyProperty("rate", &PhSegmentationResource::rate)
       .meta(PhMeta::Description, "Pictures looked at a second.");
 }

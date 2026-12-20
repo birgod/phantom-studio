@@ -50,13 +50,13 @@ public:
 PH_REGISTRATION {
   PhType<PresetTestComponent3d>("PresetTestComponent3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Preset Test")
-      .type_meta(PhMeta::PresetCategory, "Testing");
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Preset Test")
+      .typeMeta(PhMeta::PresetCategory, "Testing");
 
   PhType<ActionTestResource>("ActionTestResource")
       .constructor<>()
-      .base_class<PhResource>()
+      .base<PhResource>()
       .method("bake", &ActionTestResource::bake)
       .meta(PhMeta::AssetAction, "Bake")
       .method("tweak", &ActionTestResource::tweak)

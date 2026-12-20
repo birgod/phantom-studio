@@ -149,12 +149,12 @@ PH_REGISTRATION {
   PhType<PhCanvasSourceLayerComponent>("CanvasSourceLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Canvas Source")
-      .type_meta(PhMeta::PresetCategory, "Output")
-      .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
-      .type_meta(PhMeta::ExclusiveRoles,
-                 phExclusiveRoles(PhTextureProvider2d::Role))
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Canvas Source")
+      .typeMeta(PhMeta::PresetCategory, "Output")
+      .typeMeta(PhMeta::PresetCompanions, "RendererLayerComponent")
+      .typeMeta(PhMeta::ExclusiveRoles,
+                phExclusiveRoles(PhTextureProvider2d::Role))
       .method("sourceCanvasOptions",
               &PhCanvasSourceLayerComponent::sourceCanvasOptions)
       .property("sourceCanvas", &PhCanvasSourceLayerComponent::sourceCanvas,

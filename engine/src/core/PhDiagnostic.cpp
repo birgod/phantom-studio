@@ -91,9 +91,9 @@ PH_REGISTRATION {
   PhType<PhDiagnostic>("Diagnostic")
       .module("Core")
       .constructor<>()
-      .type_meta(PhMeta::Description,
-                 "How a thing is doing: how bad it is, a sentence, and the "
-                 "actions (methods of the thing) that put it right.")
+      .typeMeta(PhMeta::Description,
+                "How a thing is doing: how bad it is, a sentence, and the "
+                "actions (methods of the thing) that put it right.")
       .property("severity", &PhDiagnostic::severity)
       .property("message", &PhDiagnostic::message)
       .property("actions", &PhDiagnostic::actions);

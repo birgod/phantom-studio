@@ -647,14 +647,14 @@ PH_REGISTRATION {
   PhType<PhCameraComponent3d>("CameraComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Camera")
-      .type_meta(PhMeta::PresetCategory, "Rendering")
-      .type_meta(PhMeta::Unique)
-      .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Camera")
+      .typeMeta(PhMeta::PresetCategory, "Rendering")
+      .typeMeta(PhMeta::Unique)
+      .beginEnum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)
-      .end_enum()
+      .endEnum()
       .property("projectionType", &PhCameraComponent3d::projectionType,
                 &PhCameraComponent3d::setProjectionType)
       .property("lens", &PhCameraComponent3d::lens,
@@ -684,18 +684,18 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
-      .readonly_property("focusDistance", &PhCameraComponent3d::focusDistance)
+      .readOnlyProperty("focusDistance", &PhCameraComponent3d::focusDistance)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
-      .readonly_property("aperture", &PhCameraComponent3d::aperture)
+      .readOnlyProperty("aperture", &PhCameraComponent3d::aperture)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
-      .readonly_property(
+      .readOnlyProperty(
           "hasLens",
           [](const PhCameraComponent3d &c) { return !c.isWithoutLens(); })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("withoutLens", &PhCameraComponent3d::isWithoutLens)
+      .readOnlyProperty("withoutLens", &PhCameraComponent3d::isWithoutLens)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("fieldOfView", &PhCameraComponent3d::typedFieldOfView,
@@ -746,16 +746,16 @@ PH_REGISTRATION {
                 &PhCameraComponent3d::setIntrinsics)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("aspectRatio", &PhCameraComponent3d::aspectRatio)
+      .readOnlyProperty("aspectRatio", &PhCameraComponent3d::aspectRatio)
       .property("cullingEnabled", &PhCameraComponent3d::isCullingEnabled,
                 &PhCameraComponent3d::setCullingEnabled)
-      .begin_enum<PhCameraComponent3d::AntiAliasing>("CameraAntiAliasing")
+      .beginEnum<PhCameraComponent3d::AntiAliasing>("CameraAntiAliasing")
       .value("None", PhCameraComponent3d::AntiAliasing::None)
       .value("FXAA", PhCameraComponent3d::AntiAliasing::FXAA)
       .value("MSAA2x", PhCameraComponent3d::AntiAliasing::MSAA2x)
       .value("MSAA4x", PhCameraComponent3d::AntiAliasing::MSAA4x)
       .value("MSAA8x", PhCameraComponent3d::AntiAliasing::MSAA8x)
-      .end_enum()
+      .endEnum()
       .property("antiAliasing", &PhCameraComponent3d::antiAliasing,
                 &PhCameraComponent3d::setAntiAliasing)
       .meta(PhMeta::Description,

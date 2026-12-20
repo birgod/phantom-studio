@@ -223,12 +223,12 @@ PH_REGISTRATION {
   PhType<PhAgentToolNode>("AgentToolNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "A tool made of graph for an Agent: wire `agent` to an "
-                 "Agent's `agent` output, and `call` to the Tool Result that "
-                 "answers it.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "A tool made of graph for an Agent: wire `agent` to an "
+                "Agent's `agent` output, and `call` to the Tool Result that "
+                "answers it.")
       .property("description", &PhAgentToolNode::description,
                 &PhAgentToolNode::setDescription)
       .meta(PhMeta::Description, "What the tool does, for the agent.")
@@ -246,9 +246,9 @@ PH_REGISTRATION {
   PhType<PhAgentToolResultNode>("AgentToolResultNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "Answers the Agent Tool wired to `call` with `result` when "
-                 "`return` fires.");
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "Answers the Agent Tool wired to `call` with `result` when "
+                "`return` fires.");
 }

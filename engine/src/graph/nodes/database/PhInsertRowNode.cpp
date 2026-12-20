@@ -153,14 +153,14 @@ PH_REGISTRATION {
   PhType<PhInsertRowNode>("InsertRowNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Database")
-      .type_meta(PhMeta::Label, "Insert Row")
-      .type_meta(PhMeta::Description,
-                 "Writes a row to a table of a Database asset when triggered, "
-                 "a value per column from its inputs. It does not wait: rows "
-                 "asked for together go in one transaction, and wait while "
-                 "the database is not connected.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Database")
+      .typeMeta(PhMeta::Label, "Insert Row")
+      .typeMeta(PhMeta::Description,
+                "Writes a row to a table of a Database asset when triggered, "
+                "a value per column from its inputs. It does not wait: rows "
+                "asked for together go in one transaction, and wait while "
+                "the database is not connected.")
       .property("database", &PhInsertRowNode::database,
                 &PhInsertRowNode::setDatabase)
       .meta(PhMeta::Description, "The Database asset to write to.")

@@ -7,11 +7,11 @@
 PH_REGISTRATION {
   PhType<PhGeminiSettings>("GeminiSettings")
       .module("Gemini")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "AI")
       .property("apiKey", &PhGeminiSettings::apiKey)
       .meta(PhMeta::Secret)
       .meta(PhMeta::Description,

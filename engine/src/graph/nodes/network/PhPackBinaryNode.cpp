@@ -189,9 +189,9 @@ PH_REGISTRATION {
   PhType<PhPackBinaryNode>("PackBinaryNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "Pack Binary")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "Pack Binary")
       .property("format", &PhPackBinaryNode::format,
                 &PhPackBinaryNode::setFormat)
       .meta(PhMeta::Description,

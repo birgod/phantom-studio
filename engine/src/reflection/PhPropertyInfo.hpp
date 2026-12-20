@@ -36,7 +36,6 @@ public:
   PhPropertyInfo(PhPropertyInfo &&) noexcept;
   PhPropertyInfo &operator=(PhPropertyInfo &&) noexcept;
 
-  bool isValid() const noexcept;
   PhVariant getValue(void *object) const;
   bool setValue(void *object, const PhVariant &value);
   PhPropertyResult tryGetValue(void *object) const;
@@ -70,13 +69,11 @@ public:
   // whatever its elements are.
   void setElementRefType(PhTypeInfo *type);
 
-  const std::function<PhVariant(void *)> &getter() const;
   void setGetter(std::function<PhVariant(void *)> func);
 
   // Writes a value to an object. False when the value is not one the property
   // takes, and the object is as it was.
   using Setter = std::function<bool(void *, const PhVariant &)>;
-  const Setter &setter() const;
   void setSetter(Setter func);
 
   bool isReadOnly() const;

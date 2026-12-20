@@ -19,12 +19,12 @@ void PhPythonPackageSettings::applied() {
 PH_REGISTRATION {
   PhType<PhPythonSettings>("PythonSettings")
       .module("Python")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Scripting")
-      .type_meta(PhMeta::Description, "The Python scripts run in.")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Scripting")
+      .typeMeta(PhMeta::Description, "The Python scripts run in.")
       .property("installation", &PhPythonSettings::installation)
       .meta(PhMeta::Label, "Python Installation")
       .meta(PhMeta::Description,
@@ -36,13 +36,13 @@ PH_REGISTRATION {
 
   PhType<PhPythonPackageSettings>("PythonPackageSettings")
       .module("Python")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Scripting")
-      .type_meta(PhMeta::Description,
-                 "The Python packages the project's scripts import.")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Scripting")
+      .typeMeta(PhMeta::Description,
+                "The Python packages the project's scripts import.")
       .property("packages", &PhPythonPackageSettings::packages)
       .meta(PhMeta::Label, "Python Packages")
       .meta(PhMeta::Description,

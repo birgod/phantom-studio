@@ -393,46 +393,46 @@ PH_REGISTRATION {
   PhType<PhCameraSensorNode>("CameraSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device");
   PhType<PhDepthSensorNode>("DepthSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device");
   PhType<PhImuSensorNode>("ImuSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device");
   PhType<PhPoseSensorNode>("PoseSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device");
   PhType<PhLensEncoderSensorNode>("LensEncoderSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device");
   PhType<PhTimecodeSensorNode>("TimecodeSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device");
   PhType<PhRangeSensorNode>("RangeSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device");
   PhType<PhLaserScanSensorNode>("LaserScanSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device");
   PhType<PhPointCloudSensorNode>("PointCloudSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device");
 }

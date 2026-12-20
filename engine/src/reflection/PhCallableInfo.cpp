@@ -91,15 +91,6 @@ PhCallableInfo::parameterTypes() const {
   return _impl->parameterTypes;
 }
 
-void PhCallableInfo::setParameterTypes(
-    const std::vector<const std::type_info *> &types) {
-  _impl->parameterTypes = types;
-  _impl->parameters.resize(types.size());
-  for (size_t i = 0; i < types.size(); ++i)
-    _impl->parameters[i].setTypeId(types[i]);
-  _impl->applyDefaultArguments();
-}
-
 const std::vector<PhVariant> &PhCallableInfo::defaultArguments() const {
   return _impl->defaultArguments;
 }

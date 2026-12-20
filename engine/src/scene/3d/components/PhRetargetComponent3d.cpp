@@ -1108,8 +1108,8 @@ PH_REGISTRATION {
   PhType<PhRetargetComponent3d>("RetargetComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
       .property("source", &PhRetargetComponent3d::source,
                 &PhRetargetComponent3d::setSource)
       .meta(PhMeta::Description,
@@ -1221,13 +1221,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds a bone the source has lost takes to go back to the pose "
             "under; it comes back once seen for a moment.")
-      .readonly_property("tracking", &PhRetargetComponent3d::isTracking)
+      .readOnlyProperty("tracking", &PhRetargetComponent3d::isTracking)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Whether the source shows anyone: their trunk (the hips, or the "
             "spine by both shoulders) is followed, or was less than lostHold "
             "ago. For a graph (Get Property) to hide the "
             "figure or show something else.")
-      .readonly_property("status", &PhRetargetComponent3d::status)
+      .readOnlyProperty("status", &PhRetargetComponent3d::status)
       .meta(PhMeta::Transient);
 }

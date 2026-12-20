@@ -4,7 +4,6 @@
 #include "reflection/PhEnumInfo.hpp"
 #include "reflection/PhNumberText.hpp"
 #include "reflection/PhPropertyInfo.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 
@@ -75,9 +74,11 @@ ObjectView toObject(const PhVariant &value, const std::type_info &wanted) {
   void *pointer = heldPointer(value);
   if (!pointer)
     return {};
-  if (value.typeInfo() != wanted)
-    pointer = PhTypeChain::upcast(PhTypeRegistry::findType(&value.typeInfo()),
-                                  PhTypeRegistry::findType(&wanted), pointer);
+  if (value.typeInfo() != wanted) {
+    const PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
+    const PhTypeInfo *target = PhTypeRegistry::findType(&wanted);
+    pointer = type && target ? type->castTo(pointer, target) : nullptr;
+  }
   return {pointer, pointer ? value.objectRef() : nullptr};
 }
 

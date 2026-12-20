@@ -6,11 +6,11 @@
 PH_REGISTRATION {
   PhType<PhLogSettings>("LogSettings")
       .module("Editor")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Editor")
-      .type_meta(PhMeta::Category, "Log")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Editor")
+      .typeMeta(PhMeta::Category, "Log")
       .property("historyLimit", &PhLogSettings::historyLimit)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,

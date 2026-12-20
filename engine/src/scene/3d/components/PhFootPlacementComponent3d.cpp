@@ -319,8 +319,8 @@ PH_REGISTRATION {
   PhType<PhFootPlacementComponent3d>("FootPlacementComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
       .property("weight", &PhFootPlacementComponent3d::weight,
                 &PhFootPlacementComponent3d::setWeight)
       .meta(PhMeta::Min, 0.0)
@@ -369,6 +369,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds the feet and hips take to follow the ground most of the "
             "way: more is steadier on rough ground. 0: at once.")
-      .readonly_property("status", &PhFootPlacementComponent3d::status)
+      .readOnlyProperty("status", &PhFootPlacementComponent3d::status)
       .meta(PhMeta::Transient);
 }

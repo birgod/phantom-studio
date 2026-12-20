@@ -119,9 +119,9 @@ PH_REGISTRATION {
   PhType<PhWindowOutputResource>("WindowOutputResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhOutputResource>()
-      .type_meta(PhMeta::AssetIcon, "window")
-      .type_meta(PhMeta::Description, "A screen the show puts a picture on.")
+      .base<PhOutputResource>()
+      .typeMeta(PhMeta::AssetIcon, "window")
+      .typeMeta(PhMeta::Description, "A screen the show puts a picture on.")
       .property("screen", &PhWindowOutputResource::screen,
                 &PhWindowOutputResource::setScreen)
       .meta(PhMeta::OptionsMethod, "screenOptions")

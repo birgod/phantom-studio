@@ -146,9 +146,9 @@ PH_REGISTRATION {
 
   PhType<PhCollisionShapeResource>("CollisionShapeResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Physics")
+      .typeMeta(PhMeta::Category, "Physics")
       .constructor<>()
-      .base_class<PhResource>()
+      .base<PhResource>()
       .property("shapeType", &PhCollisionShapeResource::shapeType,
                 &PhCollisionShapeResource::setShapeType)
       .property("halfExtents", &PhCollisionShapeResource::halfExtents,

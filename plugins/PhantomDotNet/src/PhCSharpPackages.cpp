@@ -453,13 +453,13 @@ PhCSharpPackages::versions(const std::string &name,
 PH_REGISTRATION {
   PhType<PhCSharpPackageSettings>("CSharpPackageSettings")
       .module("DotNet")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Scripting")
-      .type_meta(PhMeta::Description,
-                 "The NuGet packages the project's C# scripts use.")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Scripting")
+      .typeMeta(PhMeta::Description,
+                "The NuGet packages the project's C# scripts use.")
       .property("packages", &PhCSharpPackageSettings::packages)
       .meta(PhMeta::Label, "C# Packages")
       .meta(PhMeta::Description,

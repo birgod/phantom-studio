@@ -283,17 +283,17 @@ bool PhGaussianSplatResource::canReleaseContent() const {
 PH_REGISTRATION {
   PhType<PhGaussianSplatResource>("GaussianSplatResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Geometry")
+      .typeMeta(PhMeta::Category, "Geometry")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Extensions, "splat ply")
-      .type_meta(PhMeta::ClaimsFile, "claimsFile")
-      .type_meta(PhMeta::AssetIcon, "sparkles")
-      .type_meta(PhMeta::ShownBy, "GaussianSplatRendererComponent3d splats")
-      .type_meta(PhMeta::Description,
-                 "A Gaussian splatted scene: from a 3DGS .ply or a .splat, "
-                 "drawn by the Gaussian Splat renderer.")
-      .static_method("claimsFile", &PhGaussianSplatResource::claimsFile)
+      .base<PhResource>()
+      .typeMeta(PhMeta::Extensions, "splat ply")
+      .typeMeta(PhMeta::ClaimsFile, "claimsFile")
+      .typeMeta(PhMeta::AssetIcon, "sparkles")
+      .typeMeta(PhMeta::ShownBy, "GaussianSplatRendererComponent3d splats")
+      .typeMeta(PhMeta::Description,
+                "A Gaussian splatted scene: from a 3DGS .ply or a .splat, "
+                "drawn by the Gaussian Splat renderer.")
+      .staticMethod("claimsFile", &PhGaussianSplatResource::claimsFile)
       .meta(PhMeta::Internal)
       .meta(PhMeta::Description,
             "Whether the file at a path is one of Gaussian splats.")
@@ -303,13 +303,13 @@ PH_REGISTRATION {
       .meta(PhMeta::PathFilter, "Gaussian Splats (*.ply *.splat)")
       .meta(PhMeta::Description,
             "The file the splats are read from: a 3DGS .ply or a .splat.")
-      .readonly_property("splatCount", &PhGaussianSplatResource::splatCount)
+      .readOnlyProperty("splatCount", &PhGaussianSplatResource::splatCount)
       .meta(PhMeta::Description, "How many splats there are.")
-      .readonly_property("shDegree", &PhGaussianSplatResource::shDegree)
+      .readOnlyProperty("shDegree", &PhGaussianSplatResource::shDegree)
       .meta(PhMeta::Description,
             "The degree of the splats' spherical harmonics: 0 is one colour "
             "from anywhere, up to 3.")
-      .readonly_property("problem", &PhGaussianSplatResource::problem)
+      .readOnlyProperty("problem", &PhGaussianSplatResource::problem)
       .meta(PhMeta::Description, "Why the file did not read, when it did not.")
       .method("saveSource", &PhGaussianSplatResource::saveSource)
       .meta(PhMeta::Description,

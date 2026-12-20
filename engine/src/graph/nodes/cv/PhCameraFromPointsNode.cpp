@@ -120,9 +120,9 @@ PH_REGISTRATION {
   PhType<PhCameraFromPointsNode>("CameraFromPointsNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Camera From Points")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Camera From Points")
       .property("imageWidth", &PhCameraFromPointsNode::imageWidth,
                 &PhCameraFromPointsNode::setImageWidth)
       .meta(PhMeta::Min, 1)

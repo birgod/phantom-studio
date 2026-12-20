@@ -47,14 +47,14 @@ PH_REGISTRATION {
 
   PhType<PhAudioMixSettings>("AudioMixSettings")
       .module("Audio")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Audio")
       // Its own page: a bus is a row with four fields, and the property grid
       // draws lists of single values only.
-      .type_meta(PhMeta::SettingsPage, "AudioMixPage.qml")
+      .typeMeta(PhMeta::SettingsPage, "AudioMixPage.qml")
       .property("masterGain", &PhAudioMixSettings::masterGain)
       .meta(PhMeta::Description, "Gain of the master mix.")
       .property("buses", &PhAudioMixSettings::buses)

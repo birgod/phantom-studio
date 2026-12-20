@@ -75,16 +75,16 @@ PhProviderChatModelNode::chatModel(std::string &error) const {
 PH_REGISTRATION {
   PhType<PhChatModelNode>("ChatModelNode")
       .module("Graph")
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "A conversation model, for an LLM, Vision or Agent node's "
-                 "`model`.");
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "A conversation model, for an LLM, Vision or Agent node's "
+                "`model`.");
   PhType<PhProviderChatModelNode>("ProviderChatModelNode")
       .module("Graph")
-      .base_class<PhChatModelNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "A registered AI provider's model, for an LLM, Vision or "
-                 "Agent node's `model`.");
+      .base<PhChatModelNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "A registered AI provider's model, for an LLM, Vision or "
+                "Agent node's `model`.");
 }

@@ -10,12 +10,6 @@
 #include <typeinfo>
 #include <vector>
 
-enum class PhParameterDirection {
-  In,
-  Out,
-  InOut,
-};
-
 class PhEnumInfo;
 class PhTypeInfo;
 
@@ -45,9 +39,6 @@ public:
   PhTypeInfo *type() const;
   // The enum it takes a value of, or null.
   PhEnumInfo *enumInfo() const;
-
-  PhParameterDirection direction() const;
-  void setDirection(PhParameterDirection direction);
 
   bool hasDefaultValue() const;
   const PhVariant &defaultValue() const;

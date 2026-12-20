@@ -87,11 +87,11 @@ PH_REGISTRATION {
   PhType<PhVoxelizeNode>("VoxelizeNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Description,
-                 "A point cloud thinned to one point per voxel: the mean of "
-                 "the points in it, coloured by their mean.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Description,
+                "A point cloud thinned to one point per voxel: the mean of "
+                "the points in it, coloured by their mean.")
       .property("voxelSize", &PhVoxelizeNode::voxelSize,
                 &PhVoxelizeNode::setVoxelSize)
       .meta(PhMeta::Min, 0.001)

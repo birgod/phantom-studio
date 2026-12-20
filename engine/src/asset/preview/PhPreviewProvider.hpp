@@ -30,7 +30,7 @@ inline constexpr uint32_t kPh3dPreviewVersion = 2;
 // shared engine state) unless they opt into needsMainThread().
 //
 // A provider is bound to a reflected type (PhPreviewServer::registerProvider)
-// and resolved through PhTypeChain, so binding a base type covers its
+// and resolved along its lineage, so binding a base type covers its
 // subclasses and a plugin's binding for a derived type wins.
 class PH_API PhPreviewProvider {
 public:

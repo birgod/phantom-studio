@@ -237,15 +237,15 @@ PH_REGISTRATION {
   PhType<PhMonoDepthResource>("MonoDepthResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "camera")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Monocular Depth")
-      .type_meta(PhMeta::Description,
-                 "An ordinary camera as a depth camera: depth from each "
-                 "picture by a model (Depth Anything V2), published as a "
-                 "depth camera's.")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "camera")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Monocular Depth")
+      .typeMeta(PhMeta::Description,
+                "An ordinary camera as a depth camera: depth from each "
+                "picture by a model (Depth Anything V2), published as a "
+                "depth camera's.")
       .method("sensorOptions", &PhMonoDepthResource::sensorOptions)
       .PH_MONO_PROPERTY(source, Source)
       .meta(PhMeta::Description, "The camera whose pictures are looked at.")
@@ -298,6 +298,6 @@ PH_REGISTRATION {
             "saw (about 60 for the indoor models), so its depth is scaled "
             "for this camera: a wider lens otherwise reads as farther. 0 "
             "takes the depth as it is.")
-      .readonly_property("rate", &PhMonoDepthResource::rate)
+      .readOnlyProperty("rate", &PhMonoDepthResource::rate)
       .meta(PhMeta::Description, "Pictures made depth a second.");
 }

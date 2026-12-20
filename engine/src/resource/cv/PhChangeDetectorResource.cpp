@@ -628,15 +628,15 @@ PH_REGISTRATION {
   PhType<PhChangeDetectorResource>("ChangeDetectorResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "replace")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Change Detector")
-      .type_meta(PhMeta::Description,
-                 "What changed in a place since it was mapped: what a depth "
-                 "camera sees now held up to a reference map, as added and "
-                 "removed points and things.")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "replace")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Change Detector")
+      .typeMeta(PhMeta::Description,
+                "What changed in a place since it was mapped: what a depth "
+                "camera sees now held up to a reference map, as added and "
+                "removed points and things.")
       .method("sensorOptions", &PhChangeDetectorResource::sensorOptions)
       .method("poseSensorOptions", &PhChangeDetectorResource::poseSensorOptions)
       .method("referenceSensorOptions",
@@ -761,21 +761,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
             "An added or removed thing of fewer voxels is noise.")
-      .readonly_property("referencePoints",
-                         &PhChangeDetectorResource::referencePoints)
+      .readOnlyProperty("referencePoints",
+                        &PhChangeDetectorResource::referencePoints)
       .meta(PhMeta::Description,
             "Points in the reference; 0 while there is none.")
-      .readonly_property("aligned", &PhChangeDetectorResource::isAligned)
+      .readOnlyProperty("aligned", &PhChangeDetectorResource::isAligned)
       .meta(PhMeta::Description,
             "Whether the reference file has been found in today's map "
             "(always true for a reference of today's).")
-      .readonly_property("alignFitness",
-                         &PhChangeDetectorResource::alignFitness)
+      .readOnlyProperty("alignFitness", &PhChangeDetectorResource::alignFitness)
       .meta(PhMeta::Description,
             "How well it was found: the share of today's map that lies on "
             "it, 0..1.")
-      .readonly_property("mapToReference",
-                         &PhChangeDetectorResource::mapToReference)
+      .readOnlyProperty("mapToReference",
+                        &PhChangeDetectorResource::mapToReference)
       .meta(PhMeta::Description,
             "Today's map -> the reference file's: where it was found.");
 }

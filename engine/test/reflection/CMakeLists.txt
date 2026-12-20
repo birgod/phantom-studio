@@ -46,7 +46,9 @@ set_target_properties(PhDynamicTypeTest PROPERTIES
 )
 ph_gtest_discover_tests(PhDynamicTypeTest)
 
-add_executable(PhApiSnapshotTest ${CMAKE_CURRENT_SOURCE_DIR}/PhApiSnapshotTest.cpp)
+add_executable(PhApiSnapshotTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhApiSnapshotTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhApiSnapshot.cpp)
 target_link_libraries(PhApiSnapshotTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 # The committed snapshot is compared with what this build registers.
 target_compile_definitions(PhApiSnapshotTest PRIVATE

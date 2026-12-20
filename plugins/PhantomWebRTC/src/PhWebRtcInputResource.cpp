@@ -142,15 +142,15 @@ PH_REGISTRATION {
   PhType<PhWebRtcInputResource>("WebRtcInputResource")
       .module("WebRTC")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::AssetIcon, "broadcast")
-      .type_meta(PhMeta::AssetColor, "#4fc1ff")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::AssetIcon, "broadcast")
+      .typeMeta(PhMeta::AssetColor, "#4fc1ff")
       .property("streamName", &PhWebRtcInputResource::streamName,
                 &PhWebRtcInputResource::setStreamName)
       .property("port", &PhWebRtcInputResource::port,
                 &PhWebRtcInputResource::setPort)
       .property("iceServers", &PhWebRtcInputResource::iceServers,
                 &PhWebRtcInputResource::setIceServers)
-      .readonly_property("url", &PhWebRtcInputResource::url);
+      .readOnlyProperty("url", &PhWebRtcInputResource::url);
 }

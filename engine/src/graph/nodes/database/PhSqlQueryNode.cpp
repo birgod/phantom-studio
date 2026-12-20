@@ -183,12 +183,12 @@ PH_REGISTRATION {
   PhType<PhSqlQueryNode>("SqlQueryNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhRequestGraphNode>()
-      .type_meta(PhMeta::Category, "Database")
-      .type_meta(PhMeta::Description,
-                 "Runs SQL on a Database asset when triggered. Each :name in "
-                 "the SQL becomes an input whose value is passed as a "
-                 "parameter. rows is a list with an object per row.")
+      .base<PhRequestGraphNode>()
+      .typeMeta(PhMeta::Category, "Database")
+      .typeMeta(PhMeta::Description,
+                "Runs SQL on a Database asset when triggered. Each :name in "
+                "the SQL becomes an input whose value is passed as a "
+                "parameter. rows is a list with an object per row.")
       .property("database", &PhSqlQueryNode::database,
                 &PhSqlQueryNode::setDatabase)
       .meta(PhMeta::Description, "The Database asset to run it on.")

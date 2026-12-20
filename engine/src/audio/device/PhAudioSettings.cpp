@@ -78,11 +78,11 @@ PH_REGISTRATION {
 
   PhType<PhAudioSettings>("AudioSettings")
       .module("Audio")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Audio")
       .property("outputDevice", &PhAudioSettings::outputDevice)
       .meta(PhMeta::Widget, "audioOutputDevice")
       .meta(PhMeta::Description,

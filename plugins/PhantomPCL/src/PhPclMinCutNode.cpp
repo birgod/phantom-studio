@@ -96,9 +96,9 @@ PH_REGISTRATION {
   PhType<N>("PclMinCutNode")
       .module("PCL")
       .constructor<>()
-      .base_class<PhPclAsyncNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Min-Cut")
+      .base<PhPclAsyncNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Min-Cut")
       .property(
           "seed", [](const N &n) { return n.settings.seed; },
           [](N &n, const PhVector3f &v) {

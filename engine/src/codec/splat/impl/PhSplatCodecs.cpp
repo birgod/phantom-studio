@@ -304,9 +304,9 @@ PH_REGISTRATION {
   PhType<PhSplatPlyCodec>("SplatPlyCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<PhSplatCodecInterface>();
+      .base<PhSplatCodecInterface>();
   PhType<PhSplatFileCodec>("SplatFileCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<PhSplatCodecInterface>();
+      .base<PhSplatCodecInterface>();
 }

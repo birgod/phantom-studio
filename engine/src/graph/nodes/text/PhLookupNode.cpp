@@ -58,8 +58,8 @@ PH_REGISTRATION {
   PhType<PhLookupNode>("LookupNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Text")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Text")
       .property("table", &PhLookupNode::table, &PhLookupNode::setTable)
       .meta(PhMeta::Description,
             "Keys and the value each one gives, one row per key.")

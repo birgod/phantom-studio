@@ -265,7 +265,7 @@ PH_REGISTRATION {
   PhType<PhGridRendererComponent3d>("GridRendererComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
+      .base<PhComponent3d>()
       .property("nearFade", &PhGridRendererComponent3d::nearFade,
                 &PhGridRendererComponent3d::setNearFade)
       .property("farFade", &PhGridRendererComponent3d::farFade,

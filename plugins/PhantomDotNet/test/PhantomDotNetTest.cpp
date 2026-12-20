@@ -255,9 +255,7 @@ TEST_F(PhantomDotNetTest, ANewScriptCompilesForEveryScriptableBase) {
     // node, and its script declares its pins the same way.
     PhTypeInfo *graphNode = PhTypeRegistry::findType("GraphNode");
     PhTypeInfo *baseType = PhTypeRegistry::findType(base);
-    if (graphNode && baseType &&
-        (baseType == graphNode ||
-         PhTypeRegistry::isDerivedFrom(baseType, graphNode))) {
+    if (baseType && baseType->isDerivedFrom(graphNode)) {
       ASSERT_EQ(result.classes.front().ports.size(), 2u) << text;
       EXPECT_FALSE(result.classes.front().ports.front().output) << text;
       EXPECT_TRUE(result.classes.front().ports.back().output) << text;
@@ -609,7 +607,7 @@ TEST_F(PhantomDotNetTest, RegistersACSharpClassAsAReflectedType) {
   // there is no separate class for a component that carries a script.
   PhTypeInfo *base = PhTypeRegistry::findType("Component3d");
   ASSERT_NE(base, nullptr);
-  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom(type, base));
+  EXPECT_TRUE(type->isDerivedFrom(base));
 
   // The exported members are what the property panel and serialization see.
   EXPECT_NE(type->findProperty("Speed"), nullptr);

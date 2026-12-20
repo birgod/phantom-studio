@@ -499,11 +499,11 @@ PH_REGISTRATION {
   PhType<PhTimecodeGeneratorNode>("TimecodeGeneratorNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::Description,
-                 "Sends a timecode: LTC on an audio bus, Art-Net, or both.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Time")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "Sends a timecode: LTC on an audio bus, Art-Net, or both.")
       .property("sendLtc", &PhTimecodeGeneratorNode::sendLtc,
                 &PhTimecodeGeneratorNode::setSendLtc)
       .meta(PhMeta::Description, "Send linear timecode on an audio bus.")

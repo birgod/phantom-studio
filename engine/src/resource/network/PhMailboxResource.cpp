@@ -774,36 +774,36 @@ PH_REGISTRATION {
   PhType<PhReceivedMail>("ReceivedMail")
       .module("Resource")
       .constructor<>()
-      .type_meta(PhMeta::Description,
-                 "One message a Mailbox took: who it is from, its subject "
-                 "and text, and the whole as JSON (data).")
-      .readonly_property(
+      .typeMeta(PhMeta::Description,
+                "One message a Mailbox took: who it is from, its subject "
+                "and text, and the whole as JSON (data).")
+      .readOnlyProperty(
           "from",
           [](const PhReceivedMail &m) { return m.message.from.toString(); })
-      .readonly_property(
+      .readOnlyProperty(
           "subject", [](const PhReceivedMail &m) { return m.message.subject; })
-      .readonly_property("text",
-                         [](const PhReceivedMail &m) { return m.message.text; })
-      .readonly_property(
+      .readOnlyProperty("text",
+                        [](const PhReceivedMail &m) { return m.message.text; })
+      .readOnlyProperty(
           "messageId",
           [](const PhReceivedMail &m) { return m.message.messageId; })
-      .readonly_property("authenticated", &PhReceivedMail::authenticated)
-      .readonly_property("data",
-                         [](const PhReceivedMail &m) { return m.json(); });
+      .readOnlyProperty("authenticated", &PhReceivedMail::authenticated)
+      .readOnlyProperty("data",
+                        [](const PhReceivedMail &m) { return m.json(); });
 
   PhType<PhMailboxResource>("MailboxResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::AssetIcon, "mailbox")
-      .type_meta(PhMeta::Label, "Mailbox")
-      .type_meta(PhMeta::Description,
-                 "A mailbox to take mail from over IMAP -- Gmail, any server: "
-                 "while something uses it (a Mail Receive node) it watches a "
-                 "folder and hands each message on. By default it takes "
-                 "unread ones and marks them read: give it an account of its "
-                 "own, not one a person reads.")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::AssetIcon, "mailbox")
+      .typeMeta(PhMeta::Label, "Mailbox")
+      .typeMeta(PhMeta::Description,
+                "A mailbox to take mail from over IMAP -- Gmail, any server: "
+                "while something uses it (a Mail Receive node) it watches a "
+                "folder and hands each message on. By default it takes "
+                "unread ones and marks them read: give it an account of its "
+                "own, not one a person reads.")
       .property("preset", &PhMailboxResource::preset,
                 &PhMailboxResource::setPreset)
       .meta(PhMeta::Description,

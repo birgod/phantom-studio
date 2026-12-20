@@ -78,13 +78,11 @@ void registerRpcCalc() {
     type->setMeta(PhMeta::Category, "Test");
     PhTypeInfo *objectType = PhTypeRegistry::getType<PhObject>();
     ASSERT_NE(objectType, nullptr);
-    PhTypeRegistry::registerInheritance(type, objectType);
-    PhBaseClassInfo baseInfo;
-    baseInfo.setType(objectType);
-    baseInfo.setCastFunction([](void *derived) -> void * {
-      return static_cast<PhObject *>(static_cast<RpcCalc *>(derived));
-    });
-    type->addBaseClass(std::move(baseInfo));
+    PhTypeRegistry::registerInheritance(
+        type,
+        {objectType, [](void *derived) -> void * {
+           return static_cast<PhObject *>(static_cast<RpcCalc *>(derived));
+         }});
 
     PhMethodInfo add;
     add.setName("add");

@@ -8,9 +8,9 @@
 #include "ml/PhMlBackend.hpp"
 #include "ml/PhTensor.hpp"
 #include "reflection/PhPropertyInfo.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariantCast.hpp"
 #include "resource/cv/PhBodyTrackerResource.hpp"
 #include "resource/device/PhWebCameraResource.hpp"
 #include "resource/ml/PhModelResource.hpp"
@@ -650,12 +650,12 @@ TEST(PhBodyTrackerResource, TracksABodyWithARealsense) {
   PhTypeInfo *type = PhTypeRegistry::findType("RealsenseDeviceResource");
   ASSERT_NE(type, nullptr) << "the RealSense plugin is not loaded";
   const PhVariant made = type->create();
-  auto object = made.objectRef();
-  auto *base = static_cast<PhSensorSourceResource *>(PhTypeChain::upcast(
-      type, PhTypeRegistry::getType<PhSensorSourceResource>(), object.get()));
-  ASSERT_NE(base, nullptr);
-  std::shared_ptr<PhSensorSourceResource> realsense(object, base);
-  type->findProperty("registerColor")->setValue(object.get(), PhVariant(true));
+  const auto realsense =
+      PhVariantCast::convert<std::shared_ptr<PhSensorSourceResource>>(made)
+          .value_or(nullptr);
+  ASSERT_NE(realsense, nullptr);
+  type->findProperty("registerColor")
+      ->setValue(made.objectRef().get(), PhVariant(true));
 
   auto detector = std::make_shared<PhModelResource>();
   detector->loadSource(detectorPath.string());

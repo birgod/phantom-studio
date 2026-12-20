@@ -386,11 +386,11 @@ PH_REGISTRATION {
   PhType<PhOpticalFlowResource>("OpticalFlowResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "arrows-move")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Optical Flow")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "arrows-move")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Optical Flow")
       .method("sourceOptions", &PhOpticalFlowResource::sourceOptions)
       .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhOpticalFlowResource::sensorOptions)
@@ -407,8 +407,8 @@ PH_REGISTRATION {
             "What moves: a device with a picture (a webcam, a depth camera's "
             "Color), a movie (played looped and silent), a stream or a "
             "capture card.")
-      .readonly_property("hasDeviceSource",
-                         &PhOpticalFlowResource::hasDeviceSource)
+      .readOnlyProperty("hasDeviceSource",
+                        &PhOpticalFlowResource::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
       .property("sensor", &PhOpticalFlowResource::sensor,
                 &PhOpticalFlowResource::setSensor)
@@ -426,8 +426,8 @@ PH_REGISTRATION {
             "Farneback (smoother, slower), ONNX Model (a network such as "
             "RAFT: the finest, a GPU's work). Default: the first that needs "
             "no model.")
-      .readonly_property("methodNeedsModel",
-                         &PhOpticalFlowResource::methodNeedsModel)
+      .readOnlyProperty("methodNeedsModel",
+                        &PhOpticalFlowResource::methodNeedsModel)
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhOpticalFlowResource::model,
                 &PhOpticalFlowResource::setModel)
@@ -468,7 +468,7 @@ PH_REGISTRATION {
             "still is white) or Dark (hue the direction, brightness the "
             "speed, still is black -- nothing where nothing moves, as on a "
             "projector).")
-      .readonly_property("rate", &PhOpticalFlowResource::rate)
+      .readOnlyProperty("rate", &PhOpticalFlowResource::rate)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Flows found per second.");
 }

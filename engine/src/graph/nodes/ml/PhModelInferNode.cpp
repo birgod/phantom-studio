@@ -134,7 +134,7 @@ PH_REGISTRATION {
   PhType<PhModelInferNode>("ModelInferNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "ML")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "ML")
       .property("model", &PhModelInferNode::model, &PhModelInferNode::setModel);
 }

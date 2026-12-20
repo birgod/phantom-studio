@@ -977,5 +977,5 @@ PH_REGISTRATION {
   PhType<PhGltfCodec>("GltfCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<Ph3dCodecInterface>();
+      .base<Ph3dCodecInterface>();
 }

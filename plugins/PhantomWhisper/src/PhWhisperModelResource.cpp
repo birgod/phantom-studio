@@ -89,11 +89,11 @@ void PhWhisperModelResource::sourceChanged() {
 PH_REGISTRATION {
   PhType<PhWhisperModelResource>("WhisperModelResource")
       .module("Whisper")
-      .type_meta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Category, "AI")
       .constructor<>()
-      .base_class<PhAiModelResource>()
-      .type_meta(PhMeta::Extensions, "bin")
-      .readonly_property("kind", &PhWhisperModelResource::kind)
+      .base<PhAiModelResource>()
+      .typeMeta(PhMeta::Extensions, "bin")
+      .readOnlyProperty("kind", &PhWhisperModelResource::kind)
       .meta(PhMeta::Description,
             "What the file is: a Whisper model for a Whisper Transcriber "
             "node, a Silero model for a Silero Detector node -- or neither, "

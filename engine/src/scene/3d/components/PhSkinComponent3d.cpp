@@ -504,10 +504,10 @@ PH_REGISTRATION {
   PhType<PhSkinComponent3d>("SkinComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Geometry")
-      .type_meta(PhMeta::RequiresComponents, "MeshComponent3d")
-      .type_meta(PhMeta::Unique)
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::RequiresComponents, "MeshComponent3d")
+      .typeMeta(PhMeta::Unique)
       .property("skin", &PhSkinComponent3d::skin, &PhSkinComponent3d::setSkin)
       .meta(PhMeta::Description,
             "The joints that bend the mesh and where each was when it was "
@@ -529,6 +529,6 @@ PH_REGISTRATION {
             "Bend on the GPU (a compute shader) where there is one; off, or "
             "with none, on the CPU. What reads the mesh on the CPU (picking) "
             "gets it bent there either way, when it asks.")
-      .readonly_property("status", &PhSkinComponent3d::status)
+      .readOnlyProperty("status", &PhSkinComponent3d::status)
       .meta(PhMeta::Transient);
 }

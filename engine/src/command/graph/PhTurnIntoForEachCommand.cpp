@@ -34,12 +34,12 @@ PhTurnIntoForEachCommand::counterpart(const PhGraphNode &next,
 PH_REGISTRATION {
   PhType<PhTurnIntoForEachCommand>("TurnIntoForEachCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Graph")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Graph")
+      .base<PhCommand>()
       .constructor<PhGraphNode *>()
       .params({"group"})
-      .type_meta(PhMeta::Description,
-                 "Makes a group a For Each: what is in it runs once for each "
-                 "element of the list on its input. An output becomes the "
-                 "list of what each gave.");
+      .typeMeta(PhMeta::Description,
+                "Makes a group a For Each: what is in it runs once for each "
+                "element of the list on its input. An output becomes the "
+                "list of what each gave.");
 }

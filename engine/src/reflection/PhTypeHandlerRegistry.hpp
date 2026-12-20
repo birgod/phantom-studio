@@ -1,15 +1,13 @@
 #pragma once
 
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 
 #include <string>
 #include <unordered_map>
-#include <vector>
 
-// Binds behaviour to a reflected type, resolved through PhTypeChain: the
-// binding on the nearest type in the base-class chain wins. Registering for a
+// Binds behaviour to a reflected type, resolved along its lineage: the binding
+// on the nearest type in the base-class chain wins. Registering for a
 // base type therefore covers every subclass, and a plugin binding a derived
 // type overrides the engine's base binding regardless of load order.
 //
@@ -24,20 +22,9 @@ public:
       _bindings[std::move(typeName)] = std::move(value);
   }
 
-  // Bind by C++ type, using its registered reflection name.
-  template <typename T> void bindType(Value value) {
-    if (PhTypeInfo *type = PhTypeRegistry::getType<T>())
-      bind(type->name(), std::move(value));
-  }
-
   void unbind(const std::string &typeName) { _bindings.erase(typeName); }
   void clear() { _bindings.clear(); }
   bool empty() const { return _bindings.empty(); }
-
-  // True when `typeName` itself is bound (no chain walk).
-  bool isBound(const std::string &typeName) const {
-    return _bindings.contains(typeName);
-  }
 
   // Nearest binding for `typeName`, or null when nothing in its chain is bound.
   const Value *find(const std::string &typeName) const {
@@ -51,23 +38,11 @@ public:
   }
 
   const Value *find(PhTypeInfo *type) const {
-    const Value *found = nullptr;
-    PhTypeChain::walk(type, [&](PhTypeInfo *t) {
-      auto it = _bindings.find(t->name());
-      if (it == _bindings.end())
-        return false;
-      found = &it->second;
-      return true;
-    });
-    return found;
-  }
-
-  std::vector<std::string> boundTypes() const {
-    std::vector<std::string> names;
-    names.reserve(_bindings.size());
-    for (const auto &[name, _] : _bindings)
-      names.push_back(name);
-    return names;
+    if (type)
+      for (PhTypeInfo *each : type->lineage())
+        if (auto it = _bindings.find(each->name()); it != _bindings.end())
+          return &it->second;
+    return nullptr;
   }
 
 private:

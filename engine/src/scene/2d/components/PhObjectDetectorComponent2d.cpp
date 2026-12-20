@@ -736,11 +736,11 @@ PH_REGISTRATION {
   PhType<PhObjectDetectorComponent2d>("ObjectDetectorComponent2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhComponent2d>()
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "Finds things in the picture of the sprite on this node (or "
-                 "in what its camera sees), with a YOLOX or DETR model")
+      .base<PhComponent2d>()
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "Finds things in the picture of the sprite on this node (or "
+                "in what its camera sees), with a YOLOX or DETR model")
       .property("model", &PhObjectDetectorComponent2d::model,
                 &PhObjectDetectorComponent2d::setModel)
       .meta(PhMeta::NoLease)
@@ -832,20 +832,19 @@ PH_REGISTRATION {
                 &PhObjectDetectorComponent2d::setShowLabels)
       .meta(PhMeta::Description,
             "Write each box's class and score over it (\"car 0.82\")")
-      .readonly_property("count", &PhObjectDetectorComponent2d::count)
+      .readOnlyProperty("count", &PhObjectDetectorComponent2d::count)
       .meta(PhMeta::Transient)
-      .readonly_property("summary", &PhObjectDetectorComponent2d::summary)
+      .readOnlyProperty("summary", &PhObjectDetectorComponent2d::summary)
       .meta(PhMeta::Transient)
-      .readonly_property("classNames",
-                         &PhObjectDetectorComponent2d::classesInfo)
+      .readOnlyProperty("classNames", &PhObjectDetectorComponent2d::classesInfo)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The model's classes, by index: its Class Names, a file beside "
             "it, its metadata, or COCO's 80")
-      .readonly_property("status", &PhObjectDetectorComponent2d::status)
+      .readOnlyProperty("status", &PhObjectDetectorComponent2d::status)
       .meta(PhMeta::Transient)
-      .readonly_property("framesDetected",
-                         &PhObjectDetectorComponent2d::framesDetected)
+      .readOnlyProperty("framesDetected",
+                        &PhObjectDetectorComponent2d::framesDetected)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("detections", &PhObjectDetectorComponent2d::detections)

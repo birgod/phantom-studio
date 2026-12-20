@@ -234,9 +234,9 @@ PH_REGISTRATION {
   PhType<N>("EncodePointCloudNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "Encode Point Cloud")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "Encode Point Cloud")
       .property("encoding", &N::encoding, &N::setEncoding)
       .meta(PhMeta::Description,
             "Raw: uint32 count, uint32 bytes a point, then the points. "

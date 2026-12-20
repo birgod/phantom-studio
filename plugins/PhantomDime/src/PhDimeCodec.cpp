@@ -344,5 +344,5 @@ PH_REGISTRATION {
   PhType<PhDimeCodec>("DimeCodec")
       .module("Dime")
       .constructor<>()
-      .base_class<Ph3dCodecInterface>();
+      .base<Ph3dCodecInterface>();
 }

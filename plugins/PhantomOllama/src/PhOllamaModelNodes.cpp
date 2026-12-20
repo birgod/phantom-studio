@@ -92,12 +92,12 @@ PH_REGISTRATION {
   PhType<PhOllamaModelNode> model("OllamaModelNode");
   model.module("Ollama")
       .constructor<>()
-      .base_class<PhProviderChatModelNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Ollama Model")
-      .type_meta(PhMeta::Description,
-                 "A model Ollama runs (Settings > AI > Ollama says where): "
-                 "wire `model` to an LLM, Vision or Agent node.");
+      .base<PhProviderChatModelNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Ollama Model")
+      .typeMeta(PhMeta::Description,
+                "A model Ollama runs (Settings > AI > Ollama says where): "
+                "wire `model` to an LLM, Vision or Agent node.");
   phRegisterChatModelName(model);
   phRegisterChatSampling(model);
   model
@@ -122,10 +122,10 @@ PH_REGISTRATION {
   PhType<PhOllamaEmbeddingNode>("OllamaEmbeddingNode")
       .module("Ollama")
       .constructor<>()
-      .base_class<PhProviderEmbedderNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Ollama Embedding")
-      .type_meta(PhMeta::Description,
-                 "Ollama's embeddings (its embedding model in settings): wire "
-                 "`embedder` to an Embed or Retrieve node.");
+      .base<PhProviderEmbedderNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Ollama Embedding")
+      .typeMeta(PhMeta::Description,
+                "Ollama's embeddings (its embedding model in settings): wire "
+                "`embedder` to an Embed or Retrieve node.");
 }

@@ -3,7 +3,6 @@
 #include <command/PhReflectedCommand.hpp>
 #include <command/calibration/PhPlaceFromPointsCommand.hpp>
 #include <core/PhImage.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/calibration/PhHandEyeCalibratorResource.hpp>
@@ -577,18 +576,16 @@ TEST(PhCalibrationCommands, ToolsAreOfferedOnlyWhereAToolIsAsked) {
     return found;
   };
   PhTypeInfo *lensCalibrator = type("LensCalibratorResource");
-  EXPECT_FALSE(
-      PhTypeChain::offeredFor(lensCalibrator, type("SensorSourceResource")));
-  EXPECT_FALSE(PhTypeChain::offeredFor(lensCalibrator, type("Resource")));
+  EXPECT_FALSE(lensCalibrator->isOfferedFor(type("SensorSourceResource")));
+  EXPECT_FALSE(lensCalibrator->isOfferedFor(type("Resource")));
+  EXPECT_TRUE(lensCalibrator->isOfferedFor(type("ProcedureResource")));
+  EXPECT_TRUE(lensCalibrator->isOfferedFor(lensCalibrator));
   EXPECT_TRUE(
-      PhTypeChain::offeredFor(lensCalibrator, type("ProcedureResource")));
-  EXPECT_TRUE(PhTypeChain::offeredFor(lensCalibrator, lensCalibrator));
-  EXPECT_TRUE(PhTypeChain::offeredFor(type("WebCameraResource"),
-                                      type("SensorSourceResource")));
-  EXPECT_TRUE(PhTypeChain::offeredFor(type("BodyTrackerResource"),
-                                      type("SensorSourceResource")));
-  EXPECT_FALSE(PhTypeChain::offeredFor(type("WebCameraResource"),
-                                       type("ProcedureResource")));
+      type("WebCameraResource")->isOfferedFor(type("SensorSourceResource")));
+  EXPECT_TRUE(
+      type("BodyTrackerResource")->isOfferedFor(type("SensorSourceResource")));
+  EXPECT_FALSE(
+      type("WebCameraResource")->isOfferedFor(type("ProcedureResource")));
 }
 
 // A tool's steps name commands made from {procedure, target}: each must exist
@@ -606,7 +603,7 @@ TEST(PhCalibrationCommands, EveryProcedureCommandCanBeMadeByName) {
       continue;
     PhVariant made = type->create();
     auto *tool = static_cast<PhProcedureResource *>(
-        PhTypeChain::upcast(type, base, made.objectRef().get()));
+        type->castTo(made.objectRef().get(), base));
     ASSERT_NE(tool, nullptr) << type->name();
     ++tools;
     const auto steps = tool->steps();

@@ -877,30 +877,30 @@ PH_REGISTRATION {
   PhType<PhAgentNode> type("AgentNode");
   type.module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "An agent that runs on its own: wire Observations, Actions, "
-                 "Agent Tools and Graph Tools to `agent`.")
-      .begin_enum<PhAgentRunMode>("AgentRunMode")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "An agent that runs on its own: wire Observations, Actions, "
+                "Agent Tools and Graph Tools to `agent`.")
+      .beginEnum<PhAgentRunMode>("AgentRunMode")
       .value("Trigger", PhAgentRunMode::Trigger)
       .value("Interval", PhAgentRunMode::Interval)
       .value("OnChange", PhAgentRunMode::OnChange)
-      .end_enum()
-      .begin_enum<PhAgentMemory>("AgentMemory")
+      .endEnum()
+      .beginEnum<PhAgentMemory>("AgentMemory")
       .value("Auto", PhAgentMemory::Auto)
       .value("Conversation", PhAgentMemory::Conversation)
       .value("PerRun", PhAgentMemory::PerRun)
-      .end_enum()
-      .begin_enum<PhAgentToolAccess>("AgentToolAccess")
+      .endEnum()
+      .beginEnum<PhAgentToolAccess>("AgentToolAccess")
       .value("None", PhAgentToolAccess::None)
       .value("ReadOnly", PhAgentToolAccess::ReadOnly)
       .value("Full", PhAgentToolAccess::Full)
-      .end_enum()
-      .begin_enum<PhAgentFailureAction>("AgentFailureAction")
+      .endEnum()
+      .beginEnum<PhAgentFailureAction>("AgentFailureAction")
       .value("Hold", PhAgentFailureAction::Hold)
       .value("Reset", PhAgentFailureAction::Reset)
-      .end_enum();
+      .endEnum();
   type.property("instructions", &PhAgentNode::instructions,
                 &PhAgentNode::setInstructions)
       .meta(PhMeta::Widget, "multiline")
@@ -956,7 +956,7 @@ PH_REGISTRATION {
             "The shape of its final answer, a JSON Schema: checked, mended "
             "by the model when it does not fit, and on `data`. Empty: an "
             "answer in words.")
-      .readonly_property("status", &PhAgentNode::status)
+      .readOnlyProperty("status", &PhAgentNode::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether the schema can be used.");
 }

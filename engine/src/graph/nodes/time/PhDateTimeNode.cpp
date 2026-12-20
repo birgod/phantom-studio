@@ -26,6 +26,6 @@ PH_REGISTRATION {
   PhType<PhDateTimeNode>("DateTimeNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Time");
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Time");
 }

@@ -893,8 +893,8 @@ PH_REGISTRATION {
   PhType<PhMeshRendererComponent3d>("MeshRendererComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::Unique)
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::Unique)
       .property("castShadows", &PhMeshRendererComponent3d::castShadows,
                 &PhMeshRendererComponent3d::setCastShadows)
       .property("receiveShadows", &PhMeshRendererComponent3d::receiveShadows,

@@ -195,9 +195,9 @@ PH_REGISTRATION {
   PhType<W>("SharedMemoryWriteNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "OS")
-      .type_meta(PhMeta::Label, "Shared Memory Write")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "OS")
+      .typeMeta(PhMeta::Label, "Shared Memory Write")
       .property("memoryName", &W::memoryName, &W::setMemoryName)
       .meta(PhMeta::Description,
             "The block's name, as another program opens it: /name with "
@@ -216,9 +216,9 @@ PH_REGISTRATION {
   PhType<R>("SharedMemoryReadNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "OS")
-      .type_meta(PhMeta::Label, "Shared Memory Read")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "OS")
+      .typeMeta(PhMeta::Label, "Shared Memory Read")
       .property("memoryName", &R::memoryName, &R::setMemoryName)
       .meta(PhMeta::Description,
             "The block's name. It reads messages written with a header.");

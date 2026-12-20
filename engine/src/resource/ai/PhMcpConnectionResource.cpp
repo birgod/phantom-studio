@@ -380,14 +380,14 @@ PH_REGISTRATION {
   PhType<PhMcpConnectionResource>("McpConnectionResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::AssetIcon, "plug")
-      .type_meta(PhMeta::Label, "MCP Server")
-      .type_meta(PhMeta::Description,
-                 "Another program's tools, by MCP: a program this machine "
-                 "runs (npx, uvx, a binary) or an address. An MCP Tools node "
-                 "gives them to an Agent, an MCP Call node calls one.")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::AssetIcon, "plug")
+      .typeMeta(PhMeta::Label, "MCP Server")
+      .typeMeta(PhMeta::Description,
+                "Another program's tools, by MCP: a program this machine "
+                "runs (npx, uvx, a binary) or an address. An MCP Tools node "
+                "gives them to an Agent, an MCP Call node calls one.")
       .property("transport", &PhMcpConnectionResource::transport,
                 &PhMcpConnectionResource::setTransport)
       .meta(PhMeta::Description,
@@ -467,7 +467,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description,
             "Seconds a request waits for its answer before it fails.")
-      .readonly_property("status", &PhMcpConnectionResource::status)
+      .readOnlyProperty("status", &PhMcpConnectionResource::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How the connection is.")
       .method("test", &PhMcpConnectionResource::test)

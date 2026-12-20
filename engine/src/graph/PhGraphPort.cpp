@@ -131,7 +131,7 @@ PH_REGISTRATION {
   PhType<PhGraphPort>("GraphPort")
       .module("Graph")
       .constructor<>()
-      .base_class<PhObject>()
+      .base<PhObject>()
       .property("direction", &PhGraphPort::direction,
                 &PhGraphPort::setDirection)
       .property("dataType", &PhGraphPort::dataType, &PhGraphPort::setDataType)
@@ -140,12 +140,12 @@ PH_REGISTRATION {
                 &PhGraphPort::setAllowsMultipleConnections)
       .property("drivesProperty", &PhGraphPort::drivesProperty,
                 &PhGraphPort::setDrivesProperty)
-      .readonly_property("node", &PhGraphPort::node)
+      .readOnlyProperty("node", &PhGraphPort::node)
       .property("value", &PhGraphPort::value, &PhGraphPort::setValue)
-      .readonly_property("revision",
-                         [](const PhGraphPort &p) {
-                           return static_cast<int64_t>(p.revision());
-                         })
+      .readOnlyProperty("revision",
+                        [](const PhGraphPort &p) {
+                          return static_cast<int64_t>(p.revision());
+                        })
       .method("isInput", &PhGraphPort::isInput)
       .method("isOutput", &PhGraphPort::isOutput)
       .method("isData", &PhGraphPort::isData)

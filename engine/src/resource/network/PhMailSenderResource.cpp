@@ -904,15 +904,15 @@ PH_REGISTRATION {
   PhType<PhMailSenderResource>("MailSenderResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::AssetIcon, "mail")
-      .type_meta(PhMeta::Label, "Mail Sender")
-      .type_meta(PhMeta::Description,
-                 "An SMTP server to send mail through: Gmail, a sending "
-                 "service, any server. What is sent goes in order, is sent "
-                 "again while the server is away, and never faster than "
-                 "maxPerMinute and maxPerHour.")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::AssetIcon, "mail")
+      .typeMeta(PhMeta::Label, "Mail Sender")
+      .typeMeta(PhMeta::Description,
+                "An SMTP server to send mail through: Gmail, a sending "
+                "service, any server. What is sent goes in order, is sent "
+                "again while the server is away, and never faster than "
+                "maxPerMinute and maxPerHour.")
       .property("preset", &PhMailSenderResource::preset,
                 &PhMailSenderResource::setPreset)
       .meta(PhMeta::Description,

@@ -227,25 +227,25 @@ PH_REGISTRATION {
   PhType<PhColliderComponent2d>("ColliderComponent2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhPhysicsComponent2d>()
-      .type_meta(PhMeta::NodePreset, "Collider")
-      .type_meta(PhMeta::PresetCategory, "2D Physics")
-      .type_meta(PhMeta::Description,
-                 "A shape the 2D physics sees: part of the body on its node or "
-                 "above it, or of the world when there is none")
-      .begin_enum<PhShape2dType>("Shape2dType")
+      .base<PhPhysicsComponent2d>()
+      .typeMeta(PhMeta::NodePreset, "Collider")
+      .typeMeta(PhMeta::PresetCategory, "2D Physics")
+      .typeMeta(PhMeta::Description,
+                "A shape the 2D physics sees: part of the body on its node or "
+                "above it, or of the world when there is none")
+      .beginEnum<PhShape2dType>("Shape2dType")
       .value("Circle", PhShape2dType::Circle)
       .value("Box", PhShape2dType::Box)
       .value("Capsule", PhShape2dType::Capsule)
       .value("Polygon", PhShape2dType::Polygon)
-      .end_enum()
+      .endEnum()
       .property("shape", &PhColliderComponent2d::shape,
                 &PhColliderComponent2d::setShape)
-      .readonly_property("hasRadius",
-                         [](const PhColliderComponent2d &c) {
-                           return c.shape() == PhShape2dType::Circle ||
-                                  c.shape() == PhShape2dType::Capsule;
-                         })
+      .readOnlyProperty("hasRadius",
+                        [](const PhColliderComponent2d &c) {
+                          return c.shape() == PhShape2dType::Circle ||
+                                 c.shape() == PhShape2dType::Capsule;
+                        })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("size", &PhColliderComponent2d::size,

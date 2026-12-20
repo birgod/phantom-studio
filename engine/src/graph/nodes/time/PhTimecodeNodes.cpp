@@ -239,11 +239,11 @@ PH_REGISTRATION {
   PhType<PhAtTimecodeNode>("AtTimecodeNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::Description,
-                 "Fires when a timecode plays through a frame.")
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Time")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "Fires when a timecode plays through a frame.")
       .property("at", &PhAtTimecodeNode::at, &PhAtTimecodeNode::setAt)
       .meta(PhMeta::Description,
             "The frame, \"01:00:10:00\" (';' before the frames for "
@@ -257,11 +257,11 @@ PH_REGISTRATION {
   PhType<PhTimecodeCuesNode>("TimecodeCuesNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::Description,
-                 "A cue list on a timecode: which cue the clock is in.")
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Time")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "A cue list on a timecode: which cue the clock is in.")
       .property("cues", &PhTimecodeCuesNode::cues, &PhTimecodeCuesNode::setCues)
       .meta(PhMeta::Description,
             "One row per cue: the timecode it starts at, and its name.");

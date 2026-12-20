@@ -29,8 +29,8 @@ void PhRemoveComponentCommand::undo() {
 PH_REGISTRATION {
   PhType<PhRemoveComponentCommand>("RemoveComponentCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Component")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Component")
+      .base<PhCommand>()
       .constructor<PhSceneNode *, size_t>()
       .params({"node", "componentIndex"});
 }

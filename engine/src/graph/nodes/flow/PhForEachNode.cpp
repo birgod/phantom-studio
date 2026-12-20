@@ -428,14 +428,14 @@ PH_REGISTRATION {
   PhType<PhForEachNode>("ForEachNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhContainerNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .type_meta(PhMeta::Label, "For Each")
-      .type_meta(PhMeta::Description,
-                 "Runs what is in it once for each element of a list, and "
-                 "gathers what each gives. Open it to wire what is done with "
-                 "an item; wire `keep` to have only the items that reach it "
-                 "in the results.")
+      .base<PhContainerNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .typeMeta(PhMeta::Label, "For Each")
+      .typeMeta(PhMeta::Description,
+                "Runs what is in it once for each element of a list, and "
+                "gathers what each gives. Open it to wire what is done with "
+                "an item; wire `keep` to have only the items that reach it "
+                "in the results.")
       .property("parallel", &PhForEachNode::parallel,
                 &PhForEachNode::setParallel)
       .meta(PhMeta::Min, 1)
@@ -447,10 +447,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "An item that fails: Stop ends all of it as failed, KeepError "
             "puts {\"error\": why} in its place, Drop leaves it out.")
-      .readonly_property("finished", &PhForEachNode::finished)
+      .readOnlyProperty("finished", &PhForEachNode::finished)
       .meta(PhMeta::Description, "How many items are over.")
-      .readonly_property("total", &PhForEachNode::total)
+      .readOnlyProperty("total", &PhForEachNode::total)
       .meta(PhMeta::Description, "How many items there are.")
-      .readonly_property("status", &PhForEachNode::status)
+      .readOnlyProperty("status", &PhForEachNode::status)
       .meta(PhMeta::Description, "Whether it can run as it is.");
 }

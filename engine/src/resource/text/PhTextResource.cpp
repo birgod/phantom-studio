@@ -142,18 +142,18 @@ void PhTextResource::onEdited() {
 PH_REGISTRATION {
   PhType<PhTextResource>("TextResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Text")
+      .typeMeta(PhMeta::Category, "Text")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Extensions, "txt text md markdown log ini cfg csv")
-      .type_meta(PhMeta::Creatable)
+      .base<PhResource>()
+      .typeMeta(PhMeta::Extensions, "txt text md markdown log ini cfg csv")
+      .typeMeta(PhMeta::Creatable)
       // New Text Asset writes a real .txt, not a .res: text is meant to be
       // edited, and inherited by PhScriptResource so scripts get a real .py.
-      .type_meta(PhMeta::CreatesSourceFile)
-      .type_meta(PhMeta::AssetEditor, "text")
-      .type_meta(PhMeta::AssetKind, "text")
-      .type_meta(PhMeta::AssetIcon, "file-text")
-      .type_meta(PhMeta::AssetColor, "#cccccc")
+      .typeMeta(PhMeta::CreatesSourceFile)
+      .typeMeta(PhMeta::AssetEditor, "text")
+      .typeMeta(PhMeta::AssetKind, "text")
+      .typeMeta(PhMeta::AssetIcon, "file-text")
+      .typeMeta(PhMeta::AssetColor, "#cccccc")
       .property("sourcePath", &PhTextResource::sourcePath,
                 &PhTextResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
@@ -162,8 +162,8 @@ PH_REGISTRATION {
             "*.csv)")
       .property("text", &PhTextResource::text, &PhTextResource::setText)
       .meta(PhMeta::Widget, "code")
-      .readonly_property("empty", &PhTextResource::empty)
-      .readonly_property("lineCount", &PhTextResource::lineCount)
+      .readOnlyProperty("empty", &PhTextResource::empty)
+      .readOnlyProperty("lineCount", &PhTextResource::lineCount)
       .method("saveSource", &PhTextResource::saveSource)
       .params({"path"})
       .defaults({std::string()});

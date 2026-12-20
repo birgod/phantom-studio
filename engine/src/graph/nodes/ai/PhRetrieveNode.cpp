@@ -224,13 +224,13 @@ PH_REGISTRATION {
   PhType<PhRetrieveNode>("RetrieveNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhRequestGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "Finds the pieces nearest `query`, in a knowledge base or in "
-                 "`documents` embedded with the wired `embedder`: context is "
-                 "their text for a prompt, matches each with its source and "
-                 "score.")
+      .base<PhRequestGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "Finds the pieces nearest `query`, in a knowledge base or in "
+                "`documents` embedded with the wired `embedder`: context is "
+                "their text for a prompt, matches each with its source and "
+                "score.")
       .property("knowledgeBase", &PhRetrieveNode::knowledgeBase,
                 &PhRetrieveNode::setKnowledgeBase)
       .property("topK", &PhRetrieveNode::topK, &PhRetrieveNode::setTopK)

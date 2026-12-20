@@ -309,5 +309,5 @@ PH_REGISTRATION {
   PhType<PhPlyCodec>("PlyCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<PhPointCloudCodecInterface>();
+      .base<PhPointCloudCodecInterface>();
 }

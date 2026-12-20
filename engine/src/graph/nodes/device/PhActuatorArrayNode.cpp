@@ -207,8 +207,8 @@ PH_REGISTRATION {
   PhType<PhActuatorArrayNode>("ActuatorArrayNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Device")
       .property("device", &PhActuatorArrayNode::device,
                 &PhActuatorArrayNode::setDevice)
       .meta(PhMeta::Description,
@@ -224,6 +224,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Speak [-1, 1]: -1 is each actuator's range minimum, +1 its "
             "maximum.")
-      .readonly_property("count", &PhActuatorArrayNode::count)
+      .readOnlyProperty("count", &PhActuatorArrayNode::count)
       .meta(PhMeta::Transient);
 }

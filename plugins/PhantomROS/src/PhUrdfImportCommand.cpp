@@ -72,7 +72,7 @@ PhNode3d *PhUrdfImportCommand::importedNode() const { return _nodeRef.get(); }
 PH_REGISTRATION {
   PhType<PhUrdfImportCommand>("ImportUrdfCommand")
       .module("ROS")
-      .base_class<PhCommand>()
+      .base<PhCommand>()
       .constructor<PhNode3d *, std::string, bool>()
       .params({"parent", "path", "fixedBase"})
       .defaults({true});

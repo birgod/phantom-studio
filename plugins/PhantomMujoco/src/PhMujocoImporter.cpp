@@ -1952,9 +1952,9 @@ PH_REGISTRATION {
   PhType<PhMujocoContainer3dResource>("MujocoContainer3dResource")
       .module("Mujoco")
       .constructor<>()
-      .base_class<PhSceneContainer3dResource>()
-      .type_meta(PhMeta::Extensions, "xml mjcf")
-      .type_meta(PhMeta::Preload, false);
+      .base<PhSceneContainer3dResource>()
+      .typeMeta(PhMeta::Extensions, "xml mjcf")
+      .typeMeta(PhMeta::Preload, false);
 }
 
 void loadMujocoPlugins() {

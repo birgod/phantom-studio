@@ -617,15 +617,15 @@ PH_REGISTRATION {
   PhType<PhFaceTrackerResource>("FaceTrackerResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "mood-smile")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Face Tracker")
-      .type_meta(PhMeta::Description,
-                 "Faces seen by a camera: where they are, their points, who "
-                 "they are, their expressions and how the head is turned. The "
-                 "ways of finding them come from plugins (dlib, OpenCV).")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "mood-smile")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Face Tracker")
+      .typeMeta(PhMeta::Description,
+                "Faces seen by a camera: where they are, their points, who "
+                "they are, their expressions and how the head is turned. The "
+                "ways of finding them come from plugins (dlib, OpenCV).")
       .method("sensorOptions", &PhFaceTrackerResource::sensorOptions)
       .property("camera", &PhFaceTrackerResource::camera,
                 &PhFaceTrackerResource::setCamera)
@@ -737,7 +737,7 @@ PH_REGISTRATION {
                 &PhFaceTrackerResource::setPersonName)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The name Enroll and Forget act on.")
-      .readonly_property("known", &PhFaceTrackerResource::known)
+      .readOnlyProperty("known", &PhFaceTrackerResource::known)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The people it knows, with how many looks at each.")
@@ -767,9 +767,9 @@ PH_REGISTRATION {
             "mouth closed, brows down. Its expressions read from there.")
       .method("resetNeutralFace", &PhFaceTrackerResource::resetNeutralFace)
       .meta(PhMeta::AssetAction, "Reset Face At Rest")
-      .readonly_property("rate", &PhFaceTrackerResource::rate)
+      .readOnlyProperty("rate", &PhFaceTrackerResource::rate)
       .meta(PhMeta::Transient)
-      .readonly_property("picturesSeen", &PhFaceTrackerResource::picturesSeen)
+      .readOnlyProperty("picturesSeen", &PhFaceTrackerResource::picturesSeen)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false);
 }

@@ -22,7 +22,6 @@
 #include "reflection/PhParameterInfo.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhSignalInfo.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhTypeTraits.hpp"
@@ -68,14 +67,11 @@ bool methodIs(PhTypeInfo *type, const std::string &name,
               const PhMetaFlag &key) {
   if (!type)
     return false;
-  for (size_t i = 0; i < type->methodCount(); ++i)
-    if (const PhMethodInfo *method = type->getMethodAt(i);
-        method->name() == name && method->meta(key))
-      return true;
-  for (auto *base : PhTypeRegistry::getBaseTypes(type))
-    if (methodIs(base, name, key))
-      return true;
-  return false;
+  return std::ranges::any_of(type->lineage(), [&](const PhTypeInfo *each) {
+    return std::ranges::any_of(each->methods(), [&](const PhMethodInfo &m) {
+      return m.name() == name && m.meta(key);
+    });
+  });
 }
 
 // Whether a method is the engine's own to call (PhMeta::Internal).
@@ -214,8 +210,7 @@ PhPropertyInfo *resolveProperty(const Target &target, const std::string &name,
 bool isValueObjectType(PhTypeInfo *type) {
   static PhTypeInfo *objectBase = PhTypeRegistry::findType("Object");
   return type && !type->isEnum() && !type->isContainer() &&
-         type->propertyCount() > 0 &&
-         !(objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase));
+         type->propertyCount() > 0 && !type->isDerivedFrom(objectBase);
 }
 
 // A reference field's value as the field holds it: resolved by id the way
@@ -228,7 +223,7 @@ PhVariant referenceField(const PhVariant &value, PhPropertyInfo &property) {
   } else if (void *ptr = heldPointer(value)) {
     PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
     static PhTypeInfo *objectBase = PhTypeRegistry::findType("Object");
-    if (type && objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase))
+    if (type && type->isDerivedFrom(objectBase))
       id = static_cast<PhObject *>(ptr)->id();
   }
   std::string error;
@@ -311,19 +306,18 @@ PhVariant coerce(const PhVariant &v, const std::type_info *target) {
     if (v.isString()) {
       PhTypeInfo *type = PhTypeRegistry::findType(target);
       PhTypeInfo *objectBase = PhTypeRegistry::findType("Object");
-      if (type && objectBase &&
-          (type == objectBase ||
-           PhTypeRegistry::isDerivedFrom(type, objectBase)))
+      if (type && type->isDerivedFrom(objectBase))
         if (PhObject *object = PhObjectRegistry::find(v.toString()).get()) {
           // Only an object of the declared type, and as that type: handing
           // a scene over where a node is declared crashed in the callee.
           PhTypeInfo *actual = object->typeInfo();
           void *adjusted =
-              PhTypeChain::upcast(actual, type, dynamic_cast<void *>(object));
+              actual ? actual->castTo(dynamic_cast<void *>(object), type)
+                     : nullptr;
           if (PhObject *standIn =
                   adjusted ? nullptr : object->standInFor(*type))
-            adjusted = PhTypeChain::upcast(standIn->typeInfo(), type,
-                                           dynamic_cast<void *>(standIn));
+            adjusted = standIn->typeInfo()->castTo(
+                dynamic_cast<void *>(standIn), type);
           if (!adjusted)
             throw Error{PhJsonRpcPeer::kInvalidParams,
                         v.toString() + " is a " +
@@ -659,34 +653,22 @@ Json directSignalsJson(const PhTypeInfo &type) {
   return result;
 }
 
-void appendAllSignalsJson(PhTypeInfo *type, Json &result,
-                          std::set<std::string> &seen) {
-  if (!type)
-    return;
-
-  for (size_t i = 0; i < type->signalCount(); ++i) {
-    const PhSignalInfo *signalInfo = type->getSignalAt(i);
-    if (signalInfo && seen.insert(signalInfo->name()).second)
-      result.push(signalJson(*signalInfo, type));
-  }
-
-  for (auto *base : PhTypeRegistry::getBaseTypes(type))
-    appendAllSignalsJson(base, result, seen);
-}
-
 Json allSignalsJson(PhTypeInfo *type) {
   Json result = Json::array();
+  if (!type)
+    return result;
   std::set<std::string> seen;
-  appendAllSignalsJson(type, result, seen);
+  for (PhTypeInfo *each : type->lineage())
+    for (const PhSignalInfo &signalInfo : each->signalInfos())
+      if (seen.insert(signalInfo.name()).second)
+        result.push(signalJson(signalInfo, each));
   return result;
 }
 
 Json baseTypesJson(const PhTypeInfo &type) {
   Json bases = Json::array();
-  for (size_t i = 0; i < type.baseClassCount(); ++i) {
-    if (const auto *base = type.getBaseClassAt(i); base && base->type())
-      bases.push(base->type()->name());
-  }
+  for (const PhBaseClassInfo &base : type.baseClasses())
+    bases.push(base.type()->name());
   return bases;
 }
 
@@ -894,7 +876,7 @@ Json PhReflectionRpc::toJson(const PhVariant &value) {
     if (!ptr)
       return nullptr;
     PhTypeInfo *objectBase = PhTypeRegistry::findType("Object");
-    if (type && objectBase && PhTypeRegistry::isDerivedFrom(type, objectBase)) {
+    if (type && type->isDerivedFrom(objectBase)) {
       return Json::object({{"$ref", reinterpret_cast<PhObject *>(ptr)->id()}});
     }
     // Deep enough for any real value; a guard against a type that contains
@@ -1379,7 +1361,7 @@ Json PhReflectionRpc::listTypes(const Json &params) {
     // not types a caller can list, describe or construct.
     if (type->kind() == PhTypeKind::Primitive)
       continue;
-    if (baseType && type != baseType && !type->isDerivedFrom(baseType))
+    if (baseType && !type->isDerivedFrom(baseType))
       continue;
     if (!includeEnums && type->isEnum())
       continue;

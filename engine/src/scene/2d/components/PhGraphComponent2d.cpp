@@ -5,6 +5,6 @@ PhGraphComponent2d::~PhGraphComponent2d() = default;
 
 PH_REGISTRATION {
   PhType<PhGraphComponent2d> type("GraphComponent2d");
-  type.module("Scene2d").constructor<>().base_class<PhComponent2d>();
+  type.module("Scene2d").constructor<>().base<PhComponent2d>();
   phRegisterGraphHost(type);
 }

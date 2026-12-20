@@ -35,16 +35,13 @@ bool usesThrough(const PhPropertyInfo &property) {
   return property.refType() || property.elementRefType();
 }
 
-void collect(PhTypeInfo *type, std::set<std::string> &names) {
+void collect(const PhTypeInfo *type, std::set<std::string> &names) {
   if (!type)
     return;
-  for (size_t i = 0; i < type->propertyCount(); ++i)
-    if (const PhPropertyInfo *property = type->getPropertyAt(i);
-        property && usesThrough(*property))
-      names.insert(property->name());
-  for (size_t i = 0; i < type->baseClassCount(); ++i)
-    if (const PhBaseClassInfo *base = type->getBaseClassAt(i))
-      collect(base->type(), names);
+  for (const PhTypeInfo *each : type->lineage())
+    for (const PhPropertyInfo &property : each->properties())
+      if (usesThrough(property))
+        names.insert(property.name());
 }
 
 // What a reference property says it holds: the target of a reference, the
@@ -77,7 +74,7 @@ void addShared(const PhVariant &value, PhTypeInfo *declared, Shared &out) {
   // type it declares, so that is what the cast starts from.
   static PhTypeInfo *const objectType = PhTypeRegistry::getType<PhObject>();
   std::shared_ptr<void> held = value.objectRef();
-  if (!held || !declared || !objectType || !declared->isDerivedFrom(objectType))
+  if (!declared)
     return;
   if (void *adjusted = declared->castTo(held.get(), objectType))
     if (auto *shared =

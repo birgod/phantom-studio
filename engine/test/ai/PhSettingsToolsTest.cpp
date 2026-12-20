@@ -44,11 +44,11 @@ Json sectionNamed(const Json &sections, const std::string &name) {
 PH_REGISTRATION {
   PhType<ToolTestSettings>("ToolTestSettings")
       .module("Settings")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Description, "Settings the tool tests drive.")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Description, "Settings the tool tests drive.")
       .property("quality", &ToolTestSettings::quality)
       .property("verbose", &ToolTestSettings::verbose)
       .property("apiKey", &ToolTestSettings::apiKey)
@@ -56,11 +56,11 @@ PH_REGISTRATION {
 
   PhType<ToolTestReadOnlySettings>("ToolTestReadOnlySettings")
       .module("Settings")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .readonly_property("computed", [](const ToolTestReadOnlySettings &s) {
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .readOnlyProperty("computed", [](const ToolTestReadOnlySettings &s) {
         return s.computed;
       });
 }

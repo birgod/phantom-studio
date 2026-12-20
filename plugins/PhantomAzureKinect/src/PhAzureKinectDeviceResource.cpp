@@ -884,10 +884,10 @@ PH_REGISTRATION {
   PhType<PhAzureKinectDeviceResource>("AzureKinectDeviceResource")
       .module("AzureKinect")
       .constructor<>()
-      .base_class<PhDepthCameraResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhDepthCameraResource>()
+      .typeMeta(PhMeta::Category, "Device")
       // A picture to preview live, and so a source for a Media Player.
-      .type_meta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::AssetPreview, "media")
       .property("input", &PhAzureKinectDeviceResource::input,
                 &PhAzureKinectDeviceResource::setInput)
       .meta(PhMeta::Description,

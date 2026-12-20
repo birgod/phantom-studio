@@ -22,5 +22,5 @@ PH_REGISTRATION {
   // panel and to reflection-driven tools.
   PhType<PhCanvasTextureResource>("CanvasTextureResource")
       .module("Resource")
-      .base_class<PhTextureResource>();
+      .base<PhTextureResource>();
 }

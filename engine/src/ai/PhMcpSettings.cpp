@@ -14,14 +14,14 @@ void PhMcpSettings::applied() {
 PH_REGISTRATION {
   PhType<PhMcpSettings>("McpSettings")
       .module("AI")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "The MCP endpoint AI tools and remote management drive the "
-                 "live project through.")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "The MCP endpoint AI tools and remote management drive the "
+                "live project through.")
       .property("inEditor", &PhMcpSettings::inEditor)
       .meta(PhMeta::Label, "In the Editor")
       .meta(PhMeta::Description,

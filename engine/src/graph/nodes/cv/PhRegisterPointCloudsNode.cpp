@@ -190,12 +190,12 @@ void PhRegisterPointCloudsNode::onAsyncReset() {
 PH_REGISTRATION {
   using N = PhRegisterPointCloudsNode;
   PhType<N>("RegisterPointCloudsNode")
-      .type_meta(PhMeta::UsesProviders, "registration")
+      .typeMeta(PhMeta::UsesProviders, "registration")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Register Point Clouds")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Register Point Clouds")
       .property("method", &N::method, &N::setMethod)
       .meta(PhMeta::ProviderKind, "registration")
       .meta(PhMeta::OptionsMethod, "methodOptions")

@@ -257,9 +257,9 @@ PH_REGISTRATION {
   PhType<PhPcapPlayerNode>("PcapPlayerNode")
       .module("Pcap")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
       .method("deviceOptions", &PhPcapPlayerNode::deviceOptions)
       .meta(PhMeta::ReadOnly)
       .property("path", &PhPcapPlayerNode::path, &PhPcapPlayerNode::setPath)
@@ -345,6 +345,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "How fast: 1 is as recorded.")
       .property("playOnStart", &PhPcapPlayerNode::playOnStart,
                 &PhPcapPlayerNode::setPlayOnStart)
-      .readonly_property("status", &PhPcapPlayerNode::status)
+      .readOnlyProperty("status", &PhPcapPlayerNode::status)
       .meta(PhMeta::Transient);
 }

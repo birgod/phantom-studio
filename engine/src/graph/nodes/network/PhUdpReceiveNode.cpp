@@ -95,8 +95,8 @@ PH_REGISTRATION {
   PhType<PhUdpReceiveNode>("UdpReceiveNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
       .property("port", &PhUdpReceiveNode::port, &PhUdpReceiveNode::setPort);
 }

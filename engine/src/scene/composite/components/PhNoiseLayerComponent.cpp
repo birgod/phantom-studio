@@ -177,18 +177,18 @@ PH_REGISTRATION {
   PhType<PhNoiseLayerComponent>("NoiseLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Noise")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
-      .type_meta(PhMeta::ExclusiveRoles,
-                 phExclusiveRoles(PhMaterialProvider2d::Role))
-      .begin_enum<PhNoiseType>("NoiseType")
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Noise")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::PresetCompanions, "RendererLayerComponent")
+      .typeMeta(PhMeta::ExclusiveRoles,
+                phExclusiveRoles(PhMaterialProvider2d::Role))
+      .beginEnum<PhNoiseType>("NoiseType")
       .value("White", PhNoiseType::White)
       .value("Value", PhNoiseType::Value)
       .value("Perlin", PhNoiseType::Perlin)
       .value("Cellular", PhNoiseType::Cellular)
-      .end_enum()
+      .endEnum()
       .property("type", &PhNoiseLayerComponent::type,
                 &PhNoiseLayerComponent::setType)
       .property("scale", &PhNoiseLayerComponent::scale,

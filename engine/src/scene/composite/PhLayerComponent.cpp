@@ -18,9 +18,9 @@ PH_REGISTRATION {
       // in its slot.
       .constructor<>()
       // How it reads in Add Component: what you are adding is a script.
-      .type_meta(PhMeta::NodePreset, "Script")
-      .type_meta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::NodePreset, "Script")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
       .scriptable()
-      .base_class<PhComponent>()
-      .readonly_property("layer", &PhLayerComponent::layer);
+      .base<PhComponent>()
+      .readOnlyProperty("layer", &PhLayerComponent::layer);
 }

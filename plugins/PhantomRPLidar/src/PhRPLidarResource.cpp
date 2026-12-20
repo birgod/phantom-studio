@@ -483,16 +483,16 @@ PH_REGISTRATION {
   PhType<PhRPLidarResource>("RPLidarResource")
       .module("RPLidar")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "radar-2")
-      .type_meta(PhMeta::Label, "Slamtec RPLIDAR")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "radar-2")
+      .typeMeta(PhMeta::Label, "Slamtec RPLIDAR")
       .property("connection", &PhRPLidarResource::connection,
                 &PhRPLidarResource::setConnection)
       .meta(PhMeta::Description,
             "Serial for USB and UART. Udp for the Ethernet models (T1, S2E), "
             "Tcp for a serial-to-Ethernet bridge.")
-      .readonly_property("networked", &PhRPLidarResource::isNetworked)
+      .readOnlyProperty("networked", &PhRPLidarResource::isNetworked)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("serialPort", &PhRPLidarResource::serialPort,
@@ -528,13 +528,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of its scan modes. Empty is its own choice; the list fills "
             "in once it has been opened.")
-      .readonly_property("product", &PhRPLidarResource::product)
+      .readOnlyProperty("product", &PhRPLidarResource::product)
       .meta(PhMeta::Transient)
-      .readonly_property("serialNumber", &PhRPLidarResource::serialNumber)
+      .readOnlyProperty("serialNumber", &PhRPLidarResource::serialNumber)
       .meta(PhMeta::Transient)
-      .readonly_property("firmware", &PhRPLidarResource::firmware)
+      .readOnlyProperty("firmware", &PhRPLidarResource::firmware)
       .meta(PhMeta::Transient)
-      .readonly_property("frequency", &PhRPLidarResource::frequency)
+      .readOnlyProperty("frequency", &PhRPLidarResource::frequency)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Turns a second, measured.");
 }

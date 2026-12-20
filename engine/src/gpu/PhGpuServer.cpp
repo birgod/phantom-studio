@@ -147,7 +147,7 @@ PH_REGISTRATION {
   PhType<PhGpuServer>("GpuServer")
       .module("Gpu")
       .constructor<>()
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("initialize", &PhGpuServer::initialize)
       .method("finalize", &PhGpuServer::finalize)
       .method("isInitialized", &PhGpuServer::isInitialized)

@@ -13,7 +13,6 @@
 #include "graph/run/PhGraphRunServer.hpp"
 #include "math/PhMath.hpp"
 #include "reflection/PhReflection.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "scripting/PhScriptClass.hpp"
 #include "scripting/PhScriptHost.hpp"
@@ -632,9 +631,9 @@ PH_REGISTRATION {
       .constructor<>()
       .constructor<const std::string &>()
       .scriptable()
-      .base_class<PhNode>()
+      .base<PhNode>()
       // A script may evaluate the node instead of a C++ kind doing it.
-      .virtual_method("process", &PhGraphNode::process)
+      .virtualMethod("process", &PhGraphNode::process)
       .property("position", &PhGraphNode::position, &PhGraphNode::setPosition)
       .property("width", &PhGraphNode::width, &PhGraphNode::setWidth)
       .property("collapsed", &PhGraphNode::collapsed,
@@ -647,22 +646,22 @@ PH_REGISTRATION {
                 &PhGraphNode::setPreviewPort)
       // The node's kind decides it (its constructor, a script's ports), so it
       // is not saved: a saved one would outlive a change to the kind.
-      .readonly_property("executionPolicy", &PhGraphNode::executionPolicy)
-      .readonly_property("inputs", &PhGraphNode::inputs)
-      .readonly_property("inputCount",
-                         [](const PhGraphNode &n) {
-                           return static_cast<int64_t>(n.inputCount());
-                         })
-      .readonly_property("outputs", &PhGraphNode::outputs)
-      .readonly_property("outputCount",
-                         [](const PhGraphNode &n) {
-                           return static_cast<int64_t>(n.outputCount());
-                         })
-      .readonly_property("ports", &PhGraphNode::allPorts)
-      .readonly_property("portCount",
-                         [](const PhGraphNode &n) {
-                           return static_cast<int64_t>(n.portCount());
-                         })
+      .readOnlyProperty("executionPolicy", &PhGraphNode::executionPolicy)
+      .readOnlyProperty("inputs", &PhGraphNode::inputs)
+      .readOnlyProperty("inputCount",
+                        [](const PhGraphNode &n) {
+                          return static_cast<int64_t>(n.inputCount());
+                        })
+      .readOnlyProperty("outputs", &PhGraphNode::outputs)
+      .readOnlyProperty("outputCount",
+                        [](const PhGraphNode &n) {
+                          return static_cast<int64_t>(n.outputCount());
+                        })
+      .readOnlyProperty("ports", &PhGraphNode::allPorts)
+      .readOnlyProperty("portCount",
+                        [](const PhGraphNode &n) {
+                          return static_cast<int64_t>(n.portCount());
+                        })
       .method("addDataInput", &PhGraphNode::addDataInput)
       .params({"name", "dataType"})
       .defaults({"any"})

@@ -5450,7 +5450,6 @@ enum OutputSignal: Picture=0 Fill=1 UnshapedFill=2 Key=3
 enum PanoramicProjectorBlendMode: Normal=0 Additive=1 Multiply=2
 enum PanoramicProjectorShadingMode: Light=0 Decal=1
 enum PaperSize: A5=0 A4=1 A3=2 A2=3 A1=4 A0=5 Letter=6 Tabloid=7
-enum ParameterDirection: In=0 Out=1 InOut=2
 enum PhysicsActuatorType: Motor=0 Position=1 Velocity=2 Muscle=3
 enum PhysicsBodyMotion: Static=0 Kinematic=1 Dynamic=2
 enum PhysicsCollisionFilterMode: Mutual=0 Either=1

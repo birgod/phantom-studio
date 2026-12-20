@@ -144,10 +144,10 @@ PH_REGISTRATION {
   PhType<PhPhysicsWorldComponent3d>("PhysicsWorldComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Physics World")
-      .type_meta(PhMeta::PresetCategory, "Physics")
-      .type_meta(PhMeta::Unique)
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Physics World")
+      .typeMeta(PhMeta::PresetCategory, "Physics")
+      .typeMeta(PhMeta::Unique)
       .property("gravity", &PhPhysicsWorldComponent3d::gravity,
                 &PhPhysicsWorldComponent3d::setGravity)
       .property("substeps", &PhPhysicsWorldComponent3d::substeps,

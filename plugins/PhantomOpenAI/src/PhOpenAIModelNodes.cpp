@@ -19,33 +19,33 @@ PH_REGISTRATION {
   PhType<PhOpenAIModelNode> openai("OpenAIModelNode");
   openai.module("OpenAI")
       .constructor<>()
-      .base_class<PhProviderChatModelNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "OpenAI Model")
-      .type_meta(PhMeta::Description,
-                 "The OpenAI API: wire `model` to an LLM, Vision or Agent "
-                 "node.");
+      .base<PhProviderChatModelNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "OpenAI Model")
+      .typeMeta(PhMeta::Description,
+                "The OpenAI API: wire `model` to an LLM, Vision or Agent "
+                "node.");
   phRegisterChatModelName(openai);
   phRegisterChatSampling(openai);
 
   PhType<PhCodexModelNode> codex("CodexModelNode");
   codex.module("OpenAI")
       .constructor<>()
-      .base_class<PhProviderChatModelNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Codex")
-      .type_meta(PhMeta::Description,
-                 "Codex, the CLI, with its own login and tools: wire `model` "
-                 "to an Agent or LLM node.");
+      .base<PhProviderChatModelNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Codex")
+      .typeMeta(PhMeta::Description,
+                "Codex, the CLI, with its own login and tools: wire `model` "
+                "to an Agent or LLM node.");
   phRegisterChatModelName(codex);
 
   PhType<PhOpenAIEmbeddingNode>("OpenAIEmbeddingNode")
       .module("OpenAI")
       .constructor<>()
-      .base_class<PhProviderEmbedderNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "OpenAI Embedding")
-      .type_meta(PhMeta::Description,
-                 "The OpenAI API's embeddings: wire `embedder` to an Embed or "
-                 "Retrieve node.");
+      .base<PhProviderEmbedderNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "OpenAI Embedding")
+      .typeMeta(PhMeta::Description,
+                "The OpenAI API's embeddings: wire `embedder` to an Embed or "
+                "Retrieve node.");
 }

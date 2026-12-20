@@ -648,12 +648,12 @@ PH_REGISTRATION {
   PhType<PhAxisCameraResource>("AxisCameraResource")
       .module("AXIS")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "device-cctv")
-      .type_meta(PhMeta::AssetColor, "#ffcc33")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "device-cctv")
+      .typeMeta(PhMeta::AssetColor, "#ffcc33")
       // A picture to preview live, and so a source for a Media Player.
-      .type_meta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::AssetPreview, "media")
       .property("host", &PhAxisCameraResource::host,
                 &PhAxisCameraResource::setHost)
       .meta(PhMeta::Description,
@@ -725,27 +725,27 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Autofocus")
       .meta(PhMeta::Description,
             "Has the camera search for the focus now (a motorised lens).")
-      .readonly_property("maxZoom", &PhAxisCameraResource::maxZoom)
+      .readOnlyProperty("maxZoom", &PhAxisCameraResource::maxZoom)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The lens's longest magnification, once read; 0 until then.")
-      .readonly_property("currentZoom", &PhAxisCameraResource::currentZoom)
+      .readOnlyProperty("currentZoom", &PhAxisCameraResource::currentZoom)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The magnification the lens is at, read every two seconds while "
             "in use.")
-      .readonly_property("currentFocus", &PhAxisCameraResource::currentFocus)
+      .readOnlyProperty("currentFocus", &PhAxisCameraResource::currentFocus)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The focus, 0 to 1 as the camera counts it; -1 until read.")
-      .readonly_property("lensProblem", &PhAxisCameraResource::lensProblem)
+      .readOnlyProperty("lensProblem", &PhAxisCameraResource::lensProblem)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Why the last lens request did not go through; empty when it "
             "did.")
-      .readonly_property("model", &PhAxisCameraResource::model)
-      .readonly_property("firmware", &PhAxisCameraResource::firmware)
+      .readOnlyProperty("model", &PhAxisCameraResource::model)
+      .readOnlyProperty("firmware", &PhAxisCameraResource::firmware)
       .meta(PhMeta::Description, "AXIS OS version, as the camera reports it.")
-      .readonly_property("serial", &PhAxisCameraResource::serial)
-      .readonly_property("frameCount", &PhAxisCameraResource::frameCount);
+      .readOnlyProperty("serial", &PhAxisCameraResource::serial)
+      .readOnlyProperty("frameCount", &PhAxisCameraResource::frameCount);
 }

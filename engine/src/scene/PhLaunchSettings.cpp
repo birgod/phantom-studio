@@ -6,13 +6,13 @@
 PH_REGISTRATION {
   PhType<PhLaunchSettings>("LaunchSettings")
       .module("Scene")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Startup")
-      .type_meta(PhMeta::Description,
-                 "What the project runs when it is started.")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Startup")
+      .typeMeta(PhMeta::Description,
+                "What the project runs when it is started.")
       .property("scenes", &PhLaunchSettings::scenes)
       .meta(PhMeta::Description,
             "Scenes opened when the project starts (assets://Show.asset): by "

@@ -240,13 +240,8 @@ TEST(PhVariantTest, AssignmentOperators) {
 
 TEST(PhVariantTest, NamedConversions) {
   EXPECT_TRUE(PhVariant(true).toBool());
-  EXPECT_EQ(PhVariant(int8_t(10)).toInt8(), 10);
-  EXPECT_EQ(PhVariant(int16_t(1000)).toInt16(), 1000);
   EXPECT_EQ(PhVariant(int32_t(42)).toInt32(), 42);
   EXPECT_EQ(PhVariant(int64_t(1000000)).toInt64(), 1000000);
-  EXPECT_EQ(PhVariant(uint8_t(200)).toUInt8(), 200);
-  EXPECT_EQ(PhVariant(uint16_t(50000)).toUInt16(), 50000);
-  EXPECT_EQ(PhVariant(uint32_t(3000000000)).toUInt32(), 3000000000);
   EXPECT_EQ(PhVariant(uint64_t(10000000000ULL)).toUInt64(), 10000000000ULL);
   EXPECT_FLOAT_EQ(PhVariant(3.14f).toFloat(), 3.14f);
   EXPECT_DOUBLE_EQ(PhVariant(2.71828).toDouble(), 2.71828);
@@ -384,40 +379,6 @@ TEST(PhVariantTest, InvalidOperations) {
   EXPECT_THROW(null + valid, std::runtime_error);
 }
 
-TEST(PhVariantTest, CompoundAssignmentOperators) {
-  PhVariant prop(int32_t(10));
-  prop += 5;
-  EXPECT_TRUE(prop.isDouble());
-  EXPECT_EQ(prop.getValue<double>(), 15.0);
-  prop -= 3;
-  EXPECT_EQ(prop.getValue<double>(), 12.0);
-  prop *= 2;
-  EXPECT_EQ(prop.getValue<double>(), 24.0);
-  prop /= 4;
-  EXPECT_EQ(prop.getValue<double>(), 6.0);
-}
-
-TEST(PhVariantTest, CompoundAssignmentWithProperties) {
-  PhVariant a(int32_t(10));
-  PhVariant b(int32_t(5));
-  a += b;
-  EXPECT_EQ(a.getValue<double>(), 15.0);
-}
-
-TEST(PhVariantTest, IncrementDecrementOperators) {
-  PhVariant prop(int32_t(10));
-  ++prop;
-  EXPECT_EQ(prop.getValue<double>(), 11.0);
-  PhVariant result = prop++;
-  EXPECT_EQ(result.getValue<double>(), 11.0);
-  EXPECT_EQ(prop.getValue<double>(), 12.0);
-  --prop;
-  EXPECT_EQ(prop.getValue<double>(), 11.0);
-  result = prop--;
-  EXPECT_EQ(result.getValue<double>(), 11.0);
-  EXPECT_EQ(prop.getValue<double>(), 10.0);
-}
-
 TEST(PhVariantTest, EqualityOperators) {
   EXPECT_TRUE(PhVariant(int32_t(42)) == PhVariant(int32_t(42)));
   EXPECT_FALSE(PhVariant(int32_t(42)) == PhVariant(int32_t(100)));
@@ -520,7 +481,7 @@ TEST(PhVariantTest, StringConcatenationChain) {
 TEST(PhVariantTest, LargeNumberOfOperations) {
   PhVariant sum(int32_t(0));
   for (int32_t i = 1; i <= 100; ++i) {
-    sum += i;
+    sum = sum + i;
   }
   EXPECT_TRUE(sum.isDouble());
   EXPECT_EQ(sum.getValue<double>(), 5050.0);

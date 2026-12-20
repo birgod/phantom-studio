@@ -1,7 +1,7 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
-#include "reflection/PhConstantInfo.hpp"
+#include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhEnumInfo.hpp"
 #include "reflection/PhMetadataHolder.hpp"
 #include "reflection/PhMethodInfo.hpp"
@@ -22,7 +22,6 @@
 #include <vector>
 
 class PhConstructorInfo;
-class PhBaseClassInfo;
 class PhContainerInfo;
 class PhModuleInfo;
 
@@ -39,7 +38,7 @@ struct PH_API PhCreateResult {
 //
 // The signature is the registered method's own, resolved on read rather than
 // copied when the hook is declared:
-// `.virtual_method(...).params({"deltaTime"})` names the parameter after the
+// `.virtualMethod(...).params({"deltaTime"})` names the parameter after the
 // hook is recorded, and a copy taken at declaration would keep the unnamed one
 // forever.
 struct PH_API PhScriptHookInfo {
@@ -71,6 +70,9 @@ private:
   // By PhTypeRegistry only: a dynamic type as it was before anything was
   // declared on it, at the address it has.
   void reset();
+  // By PhTypeRegistry only, which knows the types derived from each.
+  void addBaseClass(PhBaseClassInfo base);
+  void removeBaseClass(const PhTypeInfo *type);
 
   // The nearest type that states something under a name, this one first, then
   // its bases; this one when none does.
@@ -107,16 +109,7 @@ public:
   }
 
   void setKind(PhTypeKind kind);
-  size_t size() const;
-  size_t alignment() const;
-  void setSize(size_t size);
-  void setAlignment(size_t alignment);
-
-  bool isCopyConstructible() const;
-  bool isMoveConstructible() const;
   bool isAbstract() const;
-  void setCopyConstructible(bool value);
-  void setMoveConstructible(bool value);
   void setAbstract(bool value);
 
   void setContainerInfo(PhContainerInfo &&info);
@@ -128,7 +121,6 @@ public:
   size_t constructorCount() const;
   const PhConstructorInfo *getConstructorAt(size_t index) const;
   PhConstructorInfo *getConstructorAt(size_t index);
-  PhConstructorInfo *findConstructor(std::span<const PhVariant> args);
   const std::vector<PhConstructorInfo> &constructors() const;
 
   void setSingletonInstanceGetter(std::function<PhVariant()> func);
@@ -140,7 +132,6 @@ public:
   PhEnumInfo *enumInfo() const;
   bool isEnum() const;
   void addInnerEnum(std::string_view name, PhEnumInfo *enumInfo);
-  PhEnumInfo *findInnerEnum(std::string_view name) const;
   std::vector<PhEnumInfo *> innerEnums() const;
 
   template <PhVariantContainer Container>
@@ -168,12 +159,6 @@ public:
 
   PhVariant create() { return createImpl({}); }
   PhCreateResult tryCreate() { return tryCreateImpl({}); }
-
-  // Class constants (static const members, enum-adjacent values). Same shape as
-  // module constants so bindings surface them identically.
-  void addConstant(PhConstantInfo &&constant);
-  PhConstantInfo *findConstant(std::string_view name) const;
-  const std::vector<PhConstantInfo> &constants() const;
 
   void addProperty(PhPropertyInfo &&prop);
   // A property in one call: what PhType<T>::property() is made of, kept out of
@@ -226,7 +211,7 @@ public:
   void addMethod(PhMethodInfo &&method);
   // First declared overload of `name`, for callers that only need identity.
   PhMethodInfo *findMethod(std::string_view name);
-  // Overload resolution by argument list, exactly as findConstructor does:
+  // Overload resolution by argument list, exactly as a constructor is chosen:
   // methods sharing a name form an overload set, and the reflected API keeps
   // the same shape as the C++ one instead of forcing declarations to be
   // renamed apart.
@@ -264,7 +249,7 @@ public:
   // opt-in because inheriting the lifecycle is not the same as offering to be
   // extended; every scene type inherits it.
   //
-  // The hooks are the extension points declared here, which `.virtual_method()`
+  // The hooks are the extension points declared here, which `.virtualMethod()`
   // records next to the phCallScriptHook() call it describes. What a script may
   // implement is those plus its bases'.
   void setScriptable(bool scriptable);
@@ -323,15 +308,25 @@ public:
     return tryInvoke(methodName, obj, std::span<const PhVariant>());
   }
 
-  void addBaseClass(PhBaseClassInfo &&base);
+  // --- Inheritance ---------------------------------------------------------
 
-  size_t baseClassCount() const;
-  const PhBaseClassInfo *getBaseClassAt(size_t index) const;
-  PhBaseClassInfo *getBaseClassAt(size_t index);
+  // The types this one is declared to derive from, not theirs in turn.
   const std::vector<PhBaseClassInfo> &baseClasses() const;
-
+  // Whether it is `base` or derives from it. False for null.
   bool isDerivedFrom(const PhTypeInfo *base) const;
-  void *castTo(void *obj, const PhTypeInfo *targetType) const;
+  // This type, then every type it derives from, nearest first and each once.
+  // What looks behaviour up by type goes through them in this order, so what a
+  // type says wins over its base, whichever was registered first.
+  std::vector<PhTypeInfo *> lineage();
+  std::vector<const PhTypeInfo *> lineage() const;
+  // An object of this type as one of `target`, this type or one it derives
+  // from. Null when it is neither, and for a null object.
+  void *castTo(void *object, const PhTypeInfo *target) const;
+  // Whether an object of this type is offered where a reference asks for
+  // `asked`: it is derived from it, and no type on the way there says it is
+  // offered only by its own name (PhMeta::OfferedByName). The one answer for
+  // the property panel's picker, its drops and an agent's candidates.
+  bool isOfferedFor(const PhTypeInfo *asked) const;
 
   // Names reachable on an instance: this type's and every base's, bases first,
   // each once.

@@ -311,14 +311,14 @@ PH_REGISTRATION {
       .property("rotation", &PhHandEyeView::rotation);
 
   PhType<PhHandEyeCalibratorResource>("HandEyeCalibratorResource")
-      .type_meta(PhMeta::UsesProviders, "calibration")
+      .typeMeta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
-      .base_class<PhBoardCalibratorResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Hand-Eye Calibrator")
+      .base<PhBoardCalibratorResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetIcon, "target")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Hand-Eye Calibrator")
       .property("board", &PhHandEyeCalibratorResource::board,
                 &PhHandEyeCalibratorResource::setBoard)
       .meta(PhMeta::Description, "The board, standing still throughout.")
@@ -342,10 +342,10 @@ PH_REGISTRATION {
       .property("views", &PhHandEyeCalibratorResource::views,
                 &PhHandEyeCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("viewCount", &PhHandEyeCalibratorResource::viewCount)
+      .readOnlyProperty("viewCount", &PhHandEyeCalibratorResource::viewCount)
       .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "capture")
-      .readonly_property("solution", &PhHandEyeCalibratorResource::solution)
+      .readOnlyProperty("solution", &PhHandEyeCalibratorResource::solution)
       .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhHandEyeCalibratorResource::capture)

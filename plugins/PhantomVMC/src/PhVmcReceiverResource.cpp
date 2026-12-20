@@ -170,10 +170,10 @@ PH_REGISTRATION {
   PhType<PhVmcReceiverResource>("VmcReceiverResource")
       .module("VMC")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "walk")
-      .type_meta(PhMeta::Label, "VMC Receiver")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "walk")
+      .typeMeta(PhMeta::Label, "VMC Receiver")
       .property("port", &PhVmcReceiverResource::port,
                 &PhVmcReceiverResource::setPort)
       .meta(PhMeta::Description,

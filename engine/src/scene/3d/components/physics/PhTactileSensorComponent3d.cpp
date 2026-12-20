@@ -87,10 +87,10 @@ PH_REGISTRATION {
   PhType<PhTactileSensorComponent3d>("TactileSensorComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Tactile Sensor")
-      .type_meta(PhMeta::PresetCategory, "Physics")
-      .type_meta(PhMeta::RequiresFeature, "TactileSensors")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Tactile Sensor")
+      .typeMeta(PhMeta::PresetCategory, "Physics")
+      .typeMeta(PhMeta::RequiresFeature, "TactileSensors")
       .property("taxelPositions", &PhTactileSensorComponent3d::taxelPositions,
                 &PhTactileSensorComponent3d::setTaxelPositions)
       .property("taxelNormals", &PhTactileSensorComponent3d::taxelNormals,
@@ -101,6 +101,6 @@ PH_REGISTRATION {
                 &PhTactileSensorComponent3d::setTaxelTangent2)
       .property("triangles", &PhTactileSensorComponent3d::triangles,
                 &PhTactileSensorComponent3d::setTriangles)
-      .readonly_property("values", &PhTactileSensorComponent3d::values)
+      .readOnlyProperty("values", &PhTactileSensorComponent3d::values)
       .meta(PhMeta::Transient);
 }

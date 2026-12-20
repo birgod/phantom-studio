@@ -643,6 +643,6 @@ PH_REGISTRATION {
   PhType<PhCropEditLayerComponent>("CropEditLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::EditorOnly);
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::EditorOnly);
 }

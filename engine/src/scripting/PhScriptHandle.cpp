@@ -15,13 +15,8 @@ PhTypeInfo *objectType() {
 // The PhObject `instance` is, seen as `type`; null when it is no PhObject.
 PhObject *asObject(void *instance, const PhTypeInfo *type) {
   PhTypeInfo *root = objectType();
-  if (!instance || !type || !root)
-    return nullptr;
-  if (type == root)
-    return static_cast<PhObject *>(instance);
-  if (!type->isDerivedFrom(root))
-    return nullptr;
-  return static_cast<PhObject *>(type->castTo(instance, root));
+  return type && root ? static_cast<PhObject *>(type->castTo(instance, root))
+                      : nullptr;
 }
 
 } // namespace

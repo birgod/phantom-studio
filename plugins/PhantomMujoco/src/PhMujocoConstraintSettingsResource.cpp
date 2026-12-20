@@ -113,9 +113,9 @@ void PhMujocoConstraintSettingsResource::setImpedancePower(float power) {
 PH_REGISTRATION {
   PhType<PhMujocoConstraintSettingsResource>("MujocoConstraintSettingsResource")
       .module("Mujoco")
-      .type_meta(PhMeta::Category, "Physics")
+      .typeMeta(PhMeta::Category, "Physics")
       .constructor<>()
-      .base_class<PhPhysicsSettingsResource>()
+      .base<PhPhysicsSettingsResource>()
       .property("timeConstant",
                 &PhMujocoConstraintSettingsResource::timeConstant,
                 &PhMujocoConstraintSettingsResource::setTimeConstant)

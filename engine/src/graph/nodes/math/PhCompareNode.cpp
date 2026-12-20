@@ -118,9 +118,9 @@ PH_REGISTRATION {
   PhType<PhCompareNode>("CompareNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Math")
-      .begin_enum<PhCompareNode::Operation>("CompareOperation")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Math")
+      .beginEnum<PhCompareNode::Operation>("CompareOperation")
       .value("Greater", PhCompareNode::Operation::Greater)
       .value("Less", PhCompareNode::Operation::Less)
       .value("GreaterEqual", PhCompareNode::Operation::GreaterEqual)
@@ -130,7 +130,7 @@ PH_REGISTRATION {
       .value("ApproximatelyEqual", PhCompareNode::Operation::ApproximatelyEqual)
       .value("ApproximatelyNotEqual",
              PhCompareNode::Operation::ApproximatelyNotEqual)
-      .end_enum()
+      .endEnum()
       .property("operation", &PhCompareNode::operation,
                 &PhCompareNode::setOperation)
       .property("epsilon", &PhCompareNode::epsilon, &PhCompareNode::setEpsilon);

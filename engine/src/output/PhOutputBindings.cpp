@@ -47,15 +47,15 @@ PH_REGISTRATION {
 
   PhType<PhOutputBindings>("OutputBindings")
       .module("Output")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Output")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Output")
       // Its own page: what a person needs here is one row per output device
       // the project defines -- including the ones nobody has cast yet, which a
       // grid over this list cannot show because there is no row for them.
-      .type_meta(PhMeta::SettingsPage, "OutputBindingsPage.qml")
+      .typeMeta(PhMeta::SettingsPage, "OutputBindingsPage.qml")
       .property("outputEnabled", &PhOutputBindings::outputEnabled)
       .meta(PhMeta::Description,
             "Whether this machine sends its outputs at all.")

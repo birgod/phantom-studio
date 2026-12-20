@@ -54,8 +54,8 @@ PH_REGISTRATION {
   PhType<PhGateNode>("GateNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .readonly_property("pulseCount", &PhGateNode::pulseCount)
-      .readonly_property("blockedCount", &PhGateNode::blockedCount);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .readOnlyProperty("pulseCount", &PhGateNode::pulseCount)
+      .readOnlyProperty("blockedCount", &PhGateNode::blockedCount);
 }

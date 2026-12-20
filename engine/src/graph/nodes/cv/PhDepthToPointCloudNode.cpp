@@ -101,8 +101,8 @@ PH_REGISTRATION {
   PhType<PhDepthToPointCloudNode>("DepthToPointCloudNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
       .property("stride", &PhDepthToPointCloudNode::stride,
                 &PhDepthToPointCloudNode::setStride)
       .property("minDepth", &PhDepthToPointCloudNode::minDepth,

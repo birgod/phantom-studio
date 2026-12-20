@@ -65,8 +65,8 @@ PH_REGISTRATION {
   PhType<PhTensorToImageNode>("TensorToImageNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "ML")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "ML")
       // Declared by PhImageToTensorNode; one enum type has one PhEnumInfo, so
       // repeating the values here appended them to that same enum.
       .property("layout", &PhTensorToImageNode::layout,

@@ -40,9 +40,9 @@ PH_REGISTRATION {
   PhType<PhSyphonOutputResource>("SyphonOutputResource")
       .module("Syphon")
       .constructor<>()
-      .base_class<PhOutputResource>()
-      .type_meta(PhMeta::AssetIcon, "share-2")
-      .type_meta(PhMeta::AssetColor, "#c586c0")
+      .base<PhOutputResource>()
+      .typeMeta(PhMeta::AssetIcon, "share-2")
+      .typeMeta(PhMeta::AssetColor, "#c586c0")
       .property("serverName", &PhSyphonOutputResource::serverName,
                 &PhSyphonOutputResource::setServerName)
       .property("resolution", &PhSyphonOutputResource::resolution,

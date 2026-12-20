@@ -21,11 +21,11 @@ PH_REGISTRATION {
             box.valid = true;
           })
       .property("valid", &PhAABB::valid)
-      .readonly_property("center",
-                         [](const PhAABB &box) {
-                           return PhVector3f((box.min + box.max) * 0.5f);
-                         })
-      .readonly_property("size", [](const PhAABB &box) {
+      .readOnlyProperty("center",
+                        [](const PhAABB &box) {
+                          return PhVector3f((box.min + box.max) * 0.5f);
+                        })
+      .readOnlyProperty("size", [](const PhAABB &box) {
         return PhVector3f(box.max - box.min);
       });
 }

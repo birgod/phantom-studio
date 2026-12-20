@@ -509,8 +509,8 @@ PH_REGISTRATION {
   PhType<PhRSLidarResource>("RSLidarResource")
       .module("RSLidar")
       .constructor<>()
-      .base_class<PhLidarResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhLidarResource>()
+      .typeMeta(PhMeta::Category, "Device")
       .method("modelOptions", &PhRSLidarResource::modelOptions)
       .meta(PhMeta::ReadOnly)
       .property("model", &PhRSLidarResource::model,

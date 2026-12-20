@@ -809,10 +809,10 @@ PH_REGISTRATION {
   PhType<PhOrbbecDeviceResource>("OrbbecDeviceResource")
       .module("Orbbec")
       .constructor<>()
-      .base_class<PhDepthCameraResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhDepthCameraResource>()
+      .typeMeta(PhMeta::Category, "Device")
       // A picture to preview live, and so a source for a Media Player.
-      .type_meta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::AssetPreview, "media")
       .property("input", &PhOrbbecDeviceResource::input,
                 &PhOrbbecDeviceResource::setInput)
       .meta(PhMeta::Description,

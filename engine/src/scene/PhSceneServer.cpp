@@ -9,7 +9,7 @@
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
-#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
 #include "resource/PhResourceContainer.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "scene/PhLaunchSettings.hpp"
@@ -376,8 +376,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
       type ? type->inheritedMeta(PhMeta::EditedIn) : "";
   if (!editedIn.empty())
     type = PhTypeRegistry::findType(editedIn);
-  if (!type || !PhTypeRegistry::isDerivedFrom(
-                   type, PhTypeRegistry::getType<PhScene>())) {
+  if (!type || !type->isDerivedFrom(PhTypeRegistry::getType<PhScene>())) {
     PH_LOG_ERROR("PhSceneServer: '{}' is not a scene asset", assetPath);
     return {};
   }
@@ -961,7 +960,7 @@ PH_REGISTRATION {
 
   PhType<PhSceneServer>("SceneServer")
       .module("Scene")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .signal("opened", &PhSceneServer::opened)
       .signal("modifiedChanged", &PhSceneServer::modifiedChanged)
       .signal("stateChanged", &PhSceneServer::stateChanged)

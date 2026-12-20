@@ -105,9 +105,9 @@ PH_REGISTRATION {
   PhType<PhColorAdjustLayerComponent>("ColorAdjustLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::ExclusiveRoles,
-                 phExclusiveRoles(PhMaterialProvider2d::Role))
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::ExclusiveRoles,
+                phExclusiveRoles(PhMaterialProvider2d::Role))
       // Sliders: every one of these is set by eye against the picture.
       // Contrast, saturation and gamma have no natural maximum, so their
       // sliders cover the part of the range that is useful.

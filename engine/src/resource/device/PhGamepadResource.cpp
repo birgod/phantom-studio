@@ -373,10 +373,10 @@ PH_REGISTRATION {
   PhType<PhGamepadResource>("GamepadResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "device-gamepad-2")
-      .type_meta(PhMeta::AssetColor, "#3ec7a6")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "device-gamepad-2")
+      .typeMeta(PhMeta::AssetColor, "#3ec7a6")
       .method("controllerOptions", &PhGamepadResource::controllerOptions)
       .method("getAxis", &PhGamepadResource::getAxis)
       .meta(PhMeta::Description,
@@ -411,7 +411,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 0.95)
       .meta(PhMeta::Step, 0.01)
-      .readonly_property("connectedName", &PhGamepadResource::connectedName)
+      .readOnlyProperty("connectedName", &PhGamepadResource::connectedName)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The pad it is reading now. Empty while none matches -- connect "

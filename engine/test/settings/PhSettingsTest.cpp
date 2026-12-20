@@ -97,36 +97,36 @@ protected:
 PH_REGISTRATION {
   PhType<TestSceneSettings>("TestSceneSettings")
       .module("Settings")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .property("fixedTimeStep", &TestSceneSettings::fixedTimeStep)
       .property("autoStart", &TestSceneSettings::autoStart);
 
   PhType<TestThemeSettings>("TestThemeSettings")
       .module("Settings")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Editor")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Editor")
       .property("theme", &TestThemeSettings::theme);
 
   PhType<TestBadSecretSettings>("TestBadSecretSettings")
       .module("Settings")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .property("apiKey", &TestBadSecretSettings::apiKey)
       .meta(PhMeta::Secret);
 
   PhType<TestUserSecretSettings>("TestUserSecretSettings")
       .module("Settings")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .property("apiKey", &TestUserSecretSettings::apiKey)
       .meta(PhMeta::Secret);
 }

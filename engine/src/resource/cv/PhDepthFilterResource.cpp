@@ -151,15 +151,15 @@ PH_REGISTRATION {
   PhType<PhDepthFilterResource>("DepthFilterResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "filter")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Depth Filter")
-      .type_meta(PhMeta::Description,
-                 "A depth camera's depth cleaned so its points hold still: "
-                 "readings hanging between surfaces dropped, the rest "
-                 "smoothed over time, dropouts held for a few frames.")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "filter")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Depth Filter")
+      .typeMeta(PhMeta::Description,
+                "A depth camera's depth cleaned so its points hold still: "
+                "readings hanging between surfaces dropped, the rest "
+                "smoothed over time, dropouts held for a few frames.")
       .method("sensorOptions", &PhDepthFilterResource::sensorOptions)
       .PH_DEPTH_FILTER_PROPERTY(source, Source)
       .meta(PhMeta::Description, "The depth camera whose depth is cleaned.")

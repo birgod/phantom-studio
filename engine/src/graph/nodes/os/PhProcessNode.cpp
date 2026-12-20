@@ -333,8 +333,8 @@ PH_REGISTRATION {
   PhType<PhProcessNode>("ProcessNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "OS")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "OS")
       .property("program", &PhProcessNode::program, &PhProcessNode::setProgram)
       .property("arguments", &PhProcessNode::arguments,
                 &PhProcessNode::setArguments)

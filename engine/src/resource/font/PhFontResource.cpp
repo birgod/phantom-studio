@@ -27,11 +27,11 @@ void PhFontResource::reloadFace() {
 PH_REGISTRATION {
   PhType<PhFontResource>("FontResource")
       .module("Resource")
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Category, "Text")
-      .type_meta(PhMeta::AssetKind, "font")
-      .type_meta(PhMeta::AssetPreview, "font")
-      .type_meta(PhMeta::AssetIcon, "typography")
-      .type_meta(PhMeta::AssetColor, "#d7ba7d")
-      .readonly_property("faceReady", &PhFontResource::isFaceReady);
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Text")
+      .typeMeta(PhMeta::AssetKind, "font")
+      .typeMeta(PhMeta::AssetPreview, "font")
+      .typeMeta(PhMeta::AssetIcon, "typography")
+      .typeMeta(PhMeta::AssetColor, "#d7ba7d")
+      .readOnlyProperty("faceReady", &PhFontResource::isFaceReady);
 }

@@ -131,16 +131,16 @@ PH_REGISTRATION {
   PhType<PhJointComponent2d>("JointComponent2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhPhysicsComponent2d>()
-      .type_meta(PhMeta::Description,
-                 "Joins the body of its node to another body, or to the world")
-      .begin_enum<PhJoint2dType>("Joint2dType")
+      .base<PhPhysicsComponent2d>()
+      .typeMeta(PhMeta::Description,
+                "Joins the body of its node to another body, or to the world")
+      .beginEnum<PhJoint2dType>("Joint2dType")
       .value("Revolute", PhJoint2dType::Revolute)
       .value("Prismatic", PhJoint2dType::Prismatic)
       .value("Distance", PhJoint2dType::Distance)
       .value("Weld", PhJoint2dType::Weld)
       .value("Wheel", PhJoint2dType::Wheel)
-      .end_enum()
+      .endEnum()
       .property("type", &PhJointComponent2d::type, &PhJointComponent2d::setType)
       .property("connected", &PhJointComponent2d::connected,
                 &PhJointComponent2d::setConnected)

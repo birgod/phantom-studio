@@ -147,7 +147,7 @@ PH_REGISTRATION {
   PhType<PhMicrophoneResource>("MicrophoneResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
+      .base<PhDeviceResource>()
       .property("device", &PhMicrophoneResource::device,
                 &PhMicrophoneResource::setDevice)
       .meta(PhMeta::Transient)
@@ -167,8 +167,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How many channels the input is: 1 for a microphone, 2 for a "
             "stereo line.")
-      .readonly_property("isCapturing", &PhMicrophoneResource::isCapturing)
-      .readonly_property("deviceName", &PhMicrophoneResource::deviceName)
-      .readonly_property("deviceChannels",
-                         &PhMicrophoneResource::deviceChannels);
+      .readOnlyProperty("isCapturing", &PhMicrophoneResource::isCapturing)
+      .readOnlyProperty("deviceName", &PhMicrophoneResource::deviceName)
+      .readOnlyProperty("deviceChannels",
+                        &PhMicrophoneResource::deviceChannels);
 }

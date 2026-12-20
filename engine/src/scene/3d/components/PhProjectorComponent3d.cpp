@@ -702,28 +702,28 @@ PH_REGISTRATION {
   PhType<PhProjectorComponent3d>("ProjectorComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhLightSource3d>()
-      .type_meta(PhMeta::NodePreset, "Projector")
-      .type_meta(PhMeta::PresetCategory, "Rendering")
-      .begin_enum<PhProjectorComponent3d::BlendMode>("ProjectorBlendMode")
+      .base<PhLightSource3d>()
+      .typeMeta(PhMeta::NodePreset, "Projector")
+      .typeMeta(PhMeta::PresetCategory, "Rendering")
+      .beginEnum<PhProjectorComponent3d::BlendMode>("ProjectorBlendMode")
       .value("Normal", PhProjectorComponent3d::BlendMode::Normal)
       .value("Additive", PhProjectorComponent3d::BlendMode::Additive)
       .value("Multiply", PhProjectorComponent3d::BlendMode::Multiply)
-      .end_enum()
+      .endEnum()
       .property("blendMode", &PhProjectorComponent3d::blendMode,
                 &PhProjectorComponent3d::setBlendMode)
-      .begin_enum<PhProjectorComponent3d::ShadingMode>("ProjectorShadingMode")
+      .beginEnum<PhProjectorComponent3d::ShadingMode>("ProjectorShadingMode")
       .value("Light", PhProjectorComponent3d::ShadingMode::Light)
       .value("Decal", PhProjectorComponent3d::ShadingMode::Decal)
-      .end_enum()
+      .endEnum()
       .property("shadingMode", &PhProjectorComponent3d::shadingMode,
                 &PhProjectorComponent3d::setShadingMode)
-      .begin_enum<PhProjectorComponent3d::ProjectionType>(
+      .beginEnum<PhProjectorComponent3d::ProjectionType>(
           "ProjectorProjectionType")
       .value("Perspective", PhProjectorComponent3d::ProjectionType::Perspective)
       .value("Orthographic",
              PhProjectorComponent3d::ProjectionType::Orthographic)
-      .end_enum()
+      .endEnum()
       .property("projectionType", &PhProjectorComponent3d::projectionType,
                 &PhProjectorComponent3d::setProjectionType)
       .property("lens", &PhProjectorComponent3d::lens,
@@ -745,12 +745,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
-      .readonly_property(
+      .readOnlyProperty(
           "hasLens",
           [](const PhProjectorComponent3d &p) { return !p.isWithoutLens(); })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("withoutLens", &PhProjectorComponent3d::isWithoutLens)
+      .readOnlyProperty("withoutLens", &PhProjectorComponent3d::isWithoutLens)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("fieldOfView", &PhProjectorComponent3d::typedFieldOfView,
@@ -764,7 +764,7 @@ PH_REGISTRATION {
       .property("resolution", &PhProjectorComponent3d::resolution,
                 &PhProjectorComponent3d::setResolution)
       .meta(PhMeta::Min, 1)
-      .readonly_property("aspectRatio", &PhProjectorComponent3d::aspectRatio)
+      .readOnlyProperty("aspectRatio", &PhProjectorComponent3d::aspectRatio)
       .property("nearPlane", &PhProjectorComponent3d::nearPlane,
                 &PhProjectorComponent3d::setNearPlane)
       .meta(PhMeta::Step, 0.1)

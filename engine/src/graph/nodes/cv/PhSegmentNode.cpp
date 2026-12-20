@@ -220,9 +220,9 @@ PH_REGISTRATION {
   PhType<PhSegmentNode>("SegmentNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Segment")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Segment")
       .property("model", &PhSegmentNode::model, &PhSegmentNode::setModel)
       .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,

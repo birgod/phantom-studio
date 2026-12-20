@@ -4,10 +4,10 @@
 #include "asset/PhAssetServer.hpp"
 #include "core/PhObject.hpp"
 #include "os/PhFile.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "scene/composite/PhLayer.hpp"
@@ -77,17 +77,8 @@ PhSceneCompositeArchive::instantiateComponent(const PhArchive &component) {
   PhIdRemap::freshen(fresh);
   PhArchiveRefResolver refs = makeResolver(nullptr);
   PhVariant created = PhReflectionArchive::create(fresh, &refs);
-  auto object = created.objectRef();
-  PhTypeInfo *type = PhTypeRegistry::findType(&created.typeInfo());
-  void *base =
-      object && type
-          ? PhTypeChain::upcast(
-                type, PhTypeRegistry::getType<PhLayerComponent>(), object.get())
-          : nullptr;
-  if (!base)
-    return nullptr;
-  return std::shared_ptr<PhLayerComponent>(
-      object, static_cast<PhLayerComponent *>(base));
+  return PhVariantCast::convert<std::shared_ptr<PhLayerComponent>>(created)
+      .value_or(nullptr);
 }
 
 PhArchive PhSceneCompositeArchive::saveScene(const PhSceneComposite &scene) {

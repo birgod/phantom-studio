@@ -7,7 +7,6 @@
 #include "core/PhLog.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
@@ -250,7 +249,7 @@ bool PhSceneContainer3dResource::addNode(Node node) {
 std::shared_ptr<PhSceneContainer3dResource>
 PhSceneContainer3dResource::createFor(const std::string &path) {
   const std::string type = PhAssetTypes::typeForFile(path);
-  if (PhTypeChain::derivesFrom(type, "SceneContainer3dResource"))
+  if (PhTypeRegistry::isDerivedFrom(type, "SceneContainer3dResource"))
     if (PhTypeInfo *info = PhTypeRegistry::findType(type))
       if (PhCreateResult made = info->tryCreate(); made.success)
         if (auto container =
@@ -930,13 +929,13 @@ PH_REGISTRATION {
   PhType<PhSceneContainer3dResource>("SceneContainer3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhResourceContainer>()
-      .type_meta(PhMeta::CodecExtensions, "Ph3dCodecInterface")
-      .type_meta(PhMeta::Preload, false)
-      .type_meta(PhMeta::AssetKind, "scene3d")
-      .type_meta(PhMeta::AssetPreview, "scene3d")
-      .type_meta(PhMeta::AssetIcon, "package")
-      .type_meta(PhMeta::AssetColor, "#4ec9b0")
+      .base<PhResourceContainer>()
+      .typeMeta(PhMeta::CodecExtensions, "Ph3dCodecInterface")
+      .typeMeta(PhMeta::Preload, false)
+      .typeMeta(PhMeta::AssetKind, "scene3d")
+      .typeMeta(PhMeta::AssetPreview, "scene3d")
+      .typeMeta(PhMeta::AssetIcon, "package")
+      .typeMeta(PhMeta::AssetColor, "#4ec9b0")
       .method("loadFromFile", &PhSceneContainer3dResource::loadFromFile)
       .method("prepareGpuResources",
               &PhSceneContainer3dResource::prepareGpuResources)
@@ -947,6 +946,6 @@ PH_REGISTRATION {
       .method("lightCount", &PhSceneContainer3dResource::lightCount)
       .method("primitiveCount", &PhSceneContainer3dResource::primitiveCount)
       .method("nodeCount", &PhSceneContainer3dResource::nodeCount)
-      .readonly_property("isLoaded", &PhSceneContainer3dResource::isLoaded)
-      .readonly_property("isGpuReady", &PhSceneContainer3dResource::isGpuReady);
+      .readOnlyProperty("isLoaded", &PhSceneContainer3dResource::isLoaded)
+      .readOnlyProperty("isGpuReady", &PhSceneContainer3dResource::isGpuReady);
 }

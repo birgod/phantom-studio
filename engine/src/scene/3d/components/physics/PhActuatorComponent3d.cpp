@@ -332,12 +332,12 @@ PH_REGISTRATION {
   PhType<PhActuatorComponent3d>("ActuatorComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Actuator")
-      .type_meta(PhMeta::PresetCategory, "Physics")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Actuator")
+      .typeMeta(PhMeta::PresetCategory, "Physics")
       // Inert on a backend without it; the panel says so rather than letting it
       // look configured.
-      .type_meta(PhMeta::RequiresFeature, "Actuators")
+      .typeMeta(PhMeta::RequiresFeature, "Actuators")
       .property("targetJoint", &PhActuatorComponent3d::targetJoint,
                 &PhActuatorComponent3d::setTargetJoint)
       .property("targetTendon", &PhActuatorComponent3d::targetTendon,

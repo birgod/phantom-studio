@@ -17,9 +17,9 @@ std::string PhVersion::copyright() { return PH_APP_COPYRIGHT; }
 PH_REGISTRATION {
   PhType<PhVersion>("Version")
       .module("Core")
-      .static_method("name", &PhVersion::name)
-      .static_method("version", &PhVersion::version)
-      .static_method("commit", &PhVersion::commit)
-      .static_method("full", &PhVersion::full)
-      .static_method("copyright", &PhVersion::copyright);
+      .staticMethod("name", &PhVersion::name)
+      .staticMethod("version", &PhVersion::version)
+      .staticMethod("commit", &PhVersion::commit)
+      .staticMethod("full", &PhVersion::full)
+      .staticMethod("copyright", &PhVersion::copyright);
 }

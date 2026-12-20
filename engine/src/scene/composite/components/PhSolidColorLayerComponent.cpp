@@ -47,12 +47,12 @@ PH_REGISTRATION {
   PhType<PhSolidColorLayerComponent>("SolidColorLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Solid Color")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
-      .type_meta(PhMeta::ExclusiveRoles,
-                 phExclusiveRoles(PhMaterialProvider2d::Role))
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Solid Color")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::PresetCompanions, "RendererLayerComponent")
+      .typeMeta(PhMeta::ExclusiveRoles,
+                phExclusiveRoles(PhMaterialProvider2d::Role))
       .property("color", &PhSolidColorLayerComponent::color,
                 &PhSolidColorLayerComponent::setColor);
 }

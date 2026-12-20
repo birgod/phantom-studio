@@ -25,9 +25,9 @@ PH_REGISTRATION {
   PhType<PhFileFontResource>("FileFontResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhFontResource>()
-      .type_meta(PhMeta::Extensions, "ttf otf")
-      .type_meta(PhMeta::Preload, false)
+      .base<PhFontResource>()
+      .typeMeta(PhMeta::Extensions, "ttf otf")
+      .typeMeta(PhMeta::Preload, false)
       .property("sourcePath", &PhFileFontResource::sourcePath,
                 &PhFileFontResource::setSourcePath)
       .meta(PhMeta::Widget, "path")

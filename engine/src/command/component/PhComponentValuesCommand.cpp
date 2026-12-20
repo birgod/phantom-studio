@@ -2,7 +2,7 @@
 
 #include "command/property/PhPropertyEditSession.hpp"
 #include "reflection/PhReflection.hpp"
-#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhComponentClipboard.hpp"
 #include "scene/PhPropertyClipboard.hpp"
@@ -124,15 +124,15 @@ PhPasteComponentValuesCommand::PhPasteComponentValuesCommand(
 PH_REGISTRATION {
   PhType<PhResetComponentCommand>("ResetComponentCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Component")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Component")
+      .base<PhCommand>()
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhPasteComponentValuesCommand>("PasteComponentValuesCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Component")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Component")
+      .base<PhCommand>()
       .constructor<PhObject *, std::string>()
       .params({"component", "copy"});
 }

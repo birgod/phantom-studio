@@ -1,6 +1,5 @@
 #include "reflection/PhTypeRegistry.hpp"
 
-#include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhEnumInfo.hpp"
 #include "reflection/PhModuleInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -24,10 +23,26 @@ struct PhTypeRegistry::Impl {
   std::unordered_map<std::string, PhTypeInfo *> typesByName;
   // Entered before their declaration, under a name it replaces.
   std::unordered_set<PhTypeInfo *> provisional;
-  std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> derivedTypes;
-  std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>> baseTypes;
+  // The other direction of PhTypeInfo::baseClasses.
+  std::unordered_map<const PhTypeInfo *, std::vector<PhTypeInfo *>>
+      derivedTypes;
   std::unordered_map<std::string, std::unique_ptr<PhModuleInfo>> modules;
   mutable std::shared_mutex mutex;
+
+  void addBase(PhTypeInfo *type, PhBaseClassInfo base) {
+    derivedTypes[base.type()].push_back(type);
+    type->addBaseClass(base);
+  }
+  // Both directions: a base that outlives the type would hand it out among its
+  // derived ones, and a type that outlives its base would cast with code that
+  // is gone.
+  void dropInheritance(PhTypeInfo *type) {
+    for (const PhBaseClassInfo &base : type->baseClasses())
+      std::erase(derivedTypes[base.type()], type);
+    if (const auto derived = derivedTypes.extract(type))
+      for (PhTypeInfo *each : derived.mapped())
+        each->removeBaseClass(type);
+  }
 
   std::unique_ptr<PhTypeInfo> takeDynamic(const std::string &name) {
     if (auto retired = retiredTypes.extract(name))
@@ -163,12 +178,6 @@ bool PhTypeRegistry::isRegistered(const std::type_info *typeInfo) {
   return registry._impl->typesByIndex.contains(typeIndex);
 }
 
-bool PhTypeRegistry::isRegistered(std::string_view name) {
-  auto &registry = instance();
-  std::shared_lock lock(registry._impl->mutex);
-  return registry._impl->typesByName.contains(std::string(name));
-}
-
 size_t PhTypeRegistry::typeCount() {
   auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
@@ -176,92 +185,37 @@ size_t PhTypeRegistry::typeCount() {
          registry._impl->dynamicTypes.size();
 }
 
-namespace {
-
-void bfsTypes(PhTypeInfo *start,
-              const std::unordered_map<PhTypeInfo *, std::vector<PhTypeInfo *>>
-                  &adjacency,
-              std::vector<PhTypeInfo *> &out) {
-  std::queue<PhTypeInfo *> queue;
-  std::unordered_set<PhTypeInfo *> visited;
-  queue.push(start);
-  while (!queue.empty()) {
-    auto *current = queue.front();
-    queue.pop();
-    if (auto it = adjacency.find(current); it != adjacency.end()) {
-      for (auto *next : it->second) {
-        if (visited.insert(next).second) {
-          out.push_back(next);
-          queue.push(next);
-        }
-      }
-    }
-  }
-}
-
-} // namespace
-
 void PhTypeRegistry::registerInheritance(PhTypeInfo *derived,
-                                         PhTypeInfo *base) {
-  if (!derived || !base)
+                                         PhBaseClassInfo base) {
+  if (!derived || !base.type())
     return;
   auto &registry = instance();
   std::unique_lock lock(registry._impl->mutex);
-  registry._impl->derivedTypes[base].push_back(derived);
-  registry._impl->baseTypes[derived].push_back(base);
-}
-
-std::vector<PhTypeInfo *>
-PhTypeRegistry::getDerivedTypes(PhTypeInfo *baseType) {
-  if (!baseType)
-    return {};
-  auto &registry = instance();
-  std::shared_lock lock(registry._impl->mutex);
-  if (auto it = registry._impl->derivedTypes.find(baseType);
-      it != registry._impl->derivedTypes.end()) {
-    return it->second;
-  }
-  return {};
-}
-
-std::vector<PhTypeInfo *>
-PhTypeRegistry::getBaseTypes(PhTypeInfo *derivedType) {
-  if (!derivedType)
-    return {};
-  auto &registry = instance();
-  std::shared_lock lock(registry._impl->mutex);
-  if (auto it = registry._impl->baseTypes.find(derivedType);
-      it != registry._impl->baseTypes.end()) {
-    return it->second;
-  }
-  return {};
+  registry._impl->addBase(derived, base);
 }
 
 std::vector<PhTypeInfo *>
 PhTypeRegistry::getAllDerivedTypes(PhTypeInfo *baseType) {
-  if (!baseType)
-    return {};
   auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
+  const auto &derivedTypes = registry._impl->derivedTypes;
   std::vector<PhTypeInfo *> result;
-  bfsTypes(baseType, registry._impl->derivedTypes, result);
+  const auto append = [&](const PhTypeInfo *type) {
+    if (const auto it = derivedTypes.find(type); it != derivedTypes.end())
+      for (PhTypeInfo *each : it->second)
+        if (std::ranges::find(result, each) == result.end())
+          result.push_back(each);
+  };
+  append(baseType);
+  for (size_t i = 0; i < result.size(); ++i)
+    append(result[i]);
   return result;
 }
 
-bool PhTypeRegistry::isDerivedFrom(PhTypeInfo *derived, PhTypeInfo *base) {
-  if (!derived || !base)
-    return false;
-  if (derived == base)
-    return true;
-  auto &registry = instance();
-  std::shared_lock lock(registry._impl->mutex);
-  std::vector<PhTypeInfo *> ancestors;
-  bfsTypes(derived, registry._impl->baseTypes, ancestors);
-  for (auto *t : ancestors) {
-    if (t == base)
-      return true;
-  }
-  return false;
+bool PhTypeRegistry::isDerivedFrom(std::string_view typeName,
+                                   std::string_view baseName) {
+  const PhTypeInfo *type = findType(typeName);
+  return type && type->isDerivedFrom(findType(baseName));
 }
 
 PhEnumInfo *PhTypeRegistry::registerEnum(const std::type_info *typeInfo,
@@ -299,14 +253,6 @@ std::vector<PhEnumInfo *> PhTypeRegistry::allEnums() {
       result.push_back(enumInfo);
   }
   return result;
-}
-
-bool PhTypeRegistry::isEnumRegistered(const std::type_info *typeInfo) {
-  return findEnumInfo(typeInfo) != nullptr;
-}
-
-bool PhTypeRegistry::isEnumRegistered(std::string_view name) {
-  return findEnumInfo(name) != nullptr;
 }
 
 namespace {
@@ -369,29 +315,20 @@ PhTypeInfo *PhTypeRegistry::registerDynamicType(std::string_view name,
     return nullptr;
 
   auto &registry = instance();
-  PhTypeInfo *created = nullptr;
-  {
-    std::unique_lock lock(registry._impl->mutex);
-    if (registry._impl->typesByName.contains(std::string(name)))
-      return nullptr;
+  std::unique_lock lock(registry._impl->mutex);
+  if (registry._impl->typesByName.contains(std::string(name)))
+    return nullptr;
 
-    auto type = registry._impl->takeDynamic(std::string(name));
-    type->setKind(PhTypeKind::Class);
+  auto type = registry._impl->takeDynamic(std::string(name));
+  type->setKind(PhTypeKind::Class);
+  // The instance is an object of the base type carrying a script, so it is
+  // already a base pointer: no adjustment to make.
+  registry._impl->addBase(type.get(),
+                          {base, [](void *derived) { return derived; }});
 
-    // The instance is an object of the base type carrying a script, so it is
-    // already a base pointer: no adjustment to make.
-    PhBaseClassInfo baseInfo;
-    baseInfo.setType(base);
-    baseInfo.setCastFunction([](void *derived) { return derived; });
-    type->addBaseClass(std::move(baseInfo));
-
-    created = type.get();
-    registry._impl->dynamicTypes.emplace(std::string(name), std::move(type));
-    registry._impl->typesByName.emplace(std::string(name), created);
-  }
-
-  // Takes the lock itself, so it stays outside the block above.
-  registerInheritance(created, base);
+  PhTypeInfo *created = type.get();
+  registry._impl->dynamicTypes.emplace(std::string(name), std::move(type));
+  registry._impl->typesByName.emplace(std::string(name), created);
   return created;
 }
 
@@ -429,15 +366,7 @@ bool PhTypeRegistry::unregisterDynamicType(std::string_view name) {
   PhTypeInfo *type = it->second.get();
   registry._impl->typesByName.erase(std::string(name));
 
-  // Drop the inheritance links in both directions, or a later
-  // getAllDerivedTypes would hand out a freed type.
-  for (PhTypeInfo *base : registry._impl->baseTypes[type]) {
-    auto &derived = registry._impl->derivedTypes[base];
-    std::erase(derived, type);
-  }
-  registry._impl->baseTypes.erase(type);
-  registry._impl->derivedTypes.erase(type);
-
+  registry._impl->dropInheritance(type);
   registry._impl->retireDynamic(it);
   return true;
 }
@@ -453,14 +382,7 @@ bool PhTypeRegistry::unregisterType(std::string_view name) {
   PhTypeInfo *type = byName->second;
   registry._impl->typesByName.erase(byName);
 
-  // Both directions, or a later getAllDerivedTypes hands out a freed type --
-  // and a base that outlives the plugin keeps a pointer to code that is gone.
-  for (PhTypeInfo *base : registry._impl->baseTypes[type])
-    std::erase(registry._impl->derivedTypes[base], type);
-  for (PhTypeInfo *derived : registry._impl->derivedTypes[type])
-    std::erase(registry._impl->baseTypes[derived], type);
-  registry._impl->baseTypes.erase(type);
-  registry._impl->derivedTypes.erase(type);
+  registry._impl->dropInheritance(type);
   registry._impl->provisional.erase(type);
 
   if (PhModuleInfo *module = type->module())
@@ -486,17 +408,4 @@ bool PhTypeRegistry::unregisterType(std::string_view name) {
 
 bool PhTypeRegistry::isDynamicType(const PhTypeInfo *type) {
   return type && type->typeInfo() == typeid(PhDynamicType);
-}
-
-void PhTypeRegistry::clear() {
-  auto &registry = instance();
-  std::unique_lock lock(registry._impl->mutex);
-  registry._impl->dynamicTypes.clear();
-  registry._impl->retiredTypes.clear();
-  registry._impl->typesByIndex.clear();
-  registry._impl->derivedTypes.clear();
-  registry._impl->baseTypes.clear();
-  registry._impl->typesByName.clear();
-  registry._impl->provisional.clear();
-  registry._impl->modules.clear();
 }

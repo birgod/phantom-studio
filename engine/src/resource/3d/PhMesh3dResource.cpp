@@ -272,13 +272,13 @@ PhMesh3dResource::project(const PhMeshProjection::View &view,
 PH_REGISTRATION {
   PhType<PhMesh3dResource>("Mesh3dResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Geometry")
-      .type_meta(PhMeta::AssetKind, "mesh3d")
-      .type_meta(PhMeta::AssetPreview, "mesh")
-      .type_meta(PhMeta::AssetIcon, "vector-triangle")
-      .type_meta(PhMeta::AssetColor, "#7aa2f7")
+      .typeMeta(PhMeta::Category, "Geometry")
+      .typeMeta(PhMeta::AssetKind, "mesh3d")
+      .typeMeta(PhMeta::AssetPreview, "mesh")
+      .typeMeta(PhMeta::AssetIcon, "vector-triangle")
+      .typeMeta(PhMeta::AssetColor, "#7aa2f7")
       .constructor<>()
-      .base_class<PhResource>()
+      .base<PhResource>()
       .method("prepareGpuResources", &PhMesh3dResource::prepareGpuResources)
       .method("project", &PhMesh3dResource::project)
       .meta(PhMeta::ReadOnly)
@@ -295,25 +295,25 @@ PH_REGISTRATION {
             "turn into the surface point under them. Returns the image and "
             "the exact mapping: local = origin + x*right + y*down (+ depth*"
             "forward) for pixel x, y. A model's meshes are in its resources.")
-      .readonly_property("vertexCount", &PhMesh3dResource::vertexCount)
-      .readonly_property("indexCount", &PhMesh3dResource::indexCount)
-      .readonly_property("isGpuReady", &PhMesh3dResource::isGpuReady)
+      .readOnlyProperty("vertexCount", &PhMesh3dResource::vertexCount)
+      .readOnlyProperty("indexCount", &PhMesh3dResource::indexCount)
+      .readOnlyProperty("isGpuReady", &PhMesh3dResource::isGpuReady)
       // Geometry in the mesh's local coordinates (meters).
-      .readonly_property("bounds",
-                         [](const PhMesh3dResource &resource) {
-                           const auto &mesh = resource.mesh();
-                           return mesh ? mesh->localBounds() : PhAABB{};
-                         })
+      .readOnlyProperty("bounds",
+                        [](const PhMesh3dResource &resource) {
+                          const auto &mesh = resource.mesh();
+                          return mesh ? mesh->localBounds() : PhAABB{};
+                        })
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
-      .readonly_property("topology",
-                         [](const PhMesh3dResource &resource) {
-                           const auto &mesh = resource.mesh();
-                           return mesh ? mesh->topology()
-                                       : PhMesh3d::Topology::Triangles;
-                         })
+      .readOnlyProperty("topology",
+                        [](const PhMesh3dResource &resource) {
+                          const auto &mesh = resource.mesh();
+                          return mesh ? mesh->topology()
+                                      : PhMesh3d::Topology::Triangles;
+                        })
       .meta(PhMeta::Transient)
-      .readonly_property(
+      .readOnlyProperty(
           "primitiveCount",
           [](const PhMesh3dResource &resource) -> uint32_t {
             const auto &mesh = resource.mesh();

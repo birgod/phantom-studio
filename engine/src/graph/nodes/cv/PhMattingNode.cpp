@@ -139,9 +139,9 @@ PH_REGISTRATION {
   PhType<PhMattingNode>("MattingNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Matting")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Matting")
       .property("model", &PhMattingNode::model, &PhMattingNode::setModel)
       .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,

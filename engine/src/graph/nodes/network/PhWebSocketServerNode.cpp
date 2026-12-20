@@ -178,9 +178,9 @@ PH_REGISTRATION {
   PhType<PhWebSocketServerNode>("WebSocketServerNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
       .property("port", &PhWebSocketServerNode::port,
                 &PhWebSocketServerNode::setPort);
 }

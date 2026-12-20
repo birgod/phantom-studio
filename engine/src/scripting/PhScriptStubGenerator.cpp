@@ -771,9 +771,7 @@ std::string qualified(const PhTypeInfo *type) {
 // Decides who builds one, who owns it, and how it crosses the bridge.
 bool derivesFromObject(const PhTypeInfo *type) {
   PhTypeInfo *root = PhTypeRegistry::findType("Object");
-  return type && root &&
-         (type == root ||
-          PhTypeRegistry::isDerivedFrom(const_cast<PhTypeInfo *>(type), root));
+  return type && type->isDerivedFrom(root);
 }
 
 // The single base the generated class derives from. Reflection allows several;
@@ -1353,9 +1351,7 @@ std::string rustQualified(const PhTypeInfo *type) {
 
 bool rustDerivesFromObject(const PhTypeInfo *type) {
   PhTypeInfo *root = PhTypeRegistry::findType("Object");
-  return type && root &&
-         (type == root ||
-          PhTypeRegistry::isDerivedFrom(const_cast<PhTypeInfo *>(type), root));
+  return type && type->isDerivedFrom(root);
 }
 
 // The single base a generated type derefs to. Reflection allows several; Rust

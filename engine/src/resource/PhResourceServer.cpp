@@ -431,7 +431,7 @@ PH_REGISTRATION {
   PhType<PhResourceServer>("ResourceServer")
       .module("Resource")
       .constructor<>()
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method<std::shared_ptr<PhResource>(
           const std::string &, const std::string &)>("create",
                                                      &PhResourceServer::create)

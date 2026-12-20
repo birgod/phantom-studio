@@ -139,8 +139,8 @@ PH_REGISTRATION {
   PhType<PhSetPropertyNode>("SetPropertyNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Scene")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Scene")
       .property("targetId", &PhSetPropertyNode::targetId,
                 &PhSetPropertyNode::setTargetId)
       .meta(PhMeta::Ref, "object")

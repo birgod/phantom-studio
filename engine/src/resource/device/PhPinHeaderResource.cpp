@@ -335,7 +335,7 @@ PH_REGISTRATION {
   // No constructor: what can be created is a plugin's header type.
   PhType<PhPinHeaderResource>("PinHeaderResource")
       .module("Resource")
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
       .method("pinOptions", &PhPinHeaderResource::pinOptions);
 }

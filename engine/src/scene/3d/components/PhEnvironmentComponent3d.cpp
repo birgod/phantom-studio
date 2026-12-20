@@ -179,14 +179,14 @@ PH_REGISTRATION {
   PhType<PhEnvironmentComponent3d>("EnvironmentComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Environment")
-      .type_meta(PhMeta::PresetCategory, "Rendering")
-      .begin_enum<PhEnvironmentLayout>("EnvironmentLayout")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Environment")
+      .typeMeta(PhMeta::PresetCategory, "Rendering")
+      .beginEnum<PhEnvironmentLayout>("EnvironmentLayout")
       .value("Equirectangular", PhEnvironmentLayout::Equirectangular)
       .value("CubemapCross", PhEnvironmentLayout::CubemapCross)
       .value("Domemaster", PhEnvironmentLayout::Domemaster)
-      .end_enum()
+      .endEnum()
       .property("texture", &PhEnvironmentComponent3d::texture,
                 &PhEnvironmentComponent3d::setTexture)
       .property("layout", &PhEnvironmentComponent3d::layout,
@@ -198,11 +198,11 @@ PH_REGISTRATION {
       .property("rotation", &PhEnvironmentComponent3d::rotation,
                 &PhEnvironmentComponent3d::setRotation)
       .meta(PhMeta::Unit, "deg")
-      .begin_enum<PhToneMapping>("ToneMapping")
+      .beginEnum<PhToneMapping>("ToneMapping")
       .value("None", PhToneMapping::None)
       .value("Reinhard", PhToneMapping::Reinhard)
       .value("ACES", PhToneMapping::ACES)
-      .end_enum()
+      .endEnum()
       .property("toneMapping", &PhEnvironmentComponent3d::toneMapping,
                 &PhEnvironmentComponent3d::setToneMapping)
       .property("exposure", &PhEnvironmentComponent3d::exposure,

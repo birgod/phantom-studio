@@ -77,7 +77,7 @@ PH_REGISTRATION {
       .value("Quiet", PhToolTestMode::Quiet)
       .value("Loud", PhToolTestMode::Loud);
   PhType<PhToolTestVault>("ToolTestVault")
-      .base_class<PhObject>()
+      .base<PhObject>()
       .property("token", &PhToolTestVault::token)
       .meta(PhMeta::Secret)
       .property("mode", &PhToolTestVault::mode);

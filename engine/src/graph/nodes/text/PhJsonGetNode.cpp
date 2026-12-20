@@ -39,13 +39,13 @@ PH_REGISTRATION {
   PhType<PhJsonGetNode>("JsonGetNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Text")
-      .type_meta(PhMeta::Label, "JSON Get")
-      .type_meta(PhMeta::Description,
-                 "One value out of a json value or JSON text by a path, such "
-                 "as rows[0].zone: a SQL Query's rows, an HTTP reply, an "
-                 "agent's answer.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Text")
+      .typeMeta(PhMeta::Label, "JSON Get")
+      .typeMeta(PhMeta::Description,
+                "One value out of a json value or JSON text by a path, such "
+                "as rows[0].zone: a SQL Query's rows, an HTTP reply, an "
+                "agent's answer.")
       .property("path", &PhJsonGetNode::path, &PhJsonGetNode::setPath)
       .meta(PhMeta::Description,
             "Keys between dots, an element as [n]: rows[0].zone. Empty is "

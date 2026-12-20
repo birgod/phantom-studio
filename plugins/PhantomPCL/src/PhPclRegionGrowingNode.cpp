@@ -72,9 +72,9 @@ PH_REGISTRATION {
   PhType<N>("PclRegionGrowingNode")
       .module("PCL")
       .constructor<>()
-      .base_class<PhPclAsyncNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Region Growing")
+      .base<PhPclAsyncNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Region Growing")
       .property(
           "smoothness", [](const N &n) { return n.settings.smoothness; },
           [](N &n, float v) {

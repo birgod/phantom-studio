@@ -73,6 +73,6 @@ PH_REGISTRATION {
   PhType<PhForwardKinematicsNode>("ForwardKinematicsNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhKinematicsNode>()
-      .type_meta(PhMeta::Category, "Kinematics");
+      .base<PhKinematicsNode>()
+      .typeMeta(PhMeta::Category, "Kinematics");
 }

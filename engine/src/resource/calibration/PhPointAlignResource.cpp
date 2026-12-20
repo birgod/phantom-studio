@@ -250,13 +250,13 @@ PH_REGISTRATION {
       .property("pixel", &PhAlignPoint::pixel);
 
   PhType<PhPointAlignResource>("PointAlignResource")
-      .type_meta(PhMeta::UsesProviders, "calibration")
+      .typeMeta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcedureResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta(PhMeta::Label, "Point Align")
+      .base<PhProcedureResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetIcon, "target")
+      .typeMeta(PhMeta::Label, "Point Align")
       .property("pattern", &PhPointAlignResource::pattern,
                 &PhPointAlignResource::setPattern)
       .meta(PhMeta::NoLease)
@@ -302,7 +302,7 @@ PH_REGISTRATION {
       .property("points", &PhPointAlignResource::points,
                 &PhPointAlignResource::setPoints)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("pointList", &PhPointAlignResource::pointList)
+      .readOnlyProperty("pointList", &PhPointAlignResource::pointList)
       .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "mark")
       .method("addPoint", &PhPointAlignResource::addPoint)

@@ -711,10 +711,10 @@ PH_REGISTRATION {
   PhType<PhRobotSupervisorResource>("RobotSupervisorResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "robot")
-      .type_meta(PhMeta::Label, "Robot Supervisor")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "robot")
+      .typeMeta(PhMeta::Label, "Robot Supervisor")
       .property("devices", &PhRobotSupervisorResource::devices,
                 &PhRobotSupervisorResource::setDevices)
       .meta(PhMeta::Description,
@@ -802,10 +802,10 @@ PH_REGISTRATION {
             "While set, a tilt past maxTilt is not a trip and does not keep "
             "one from clearing: a stand-up behavior is getting the robot up. "
             "Every other trip stands.")
-      .readonly_property("trip", &PhRobotSupervisorResource::trip)
+      .readOnlyProperty("trip", &PhRobotSupervisorResource::trip)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Why it tripped; empty when it has not.")
-      .readonly_property("warnings", &PhRobotSupervisorResource::warnings)
+      .readOnlyProperty("warnings", &PhRobotSupervisorResource::warnings)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "What it warns of now, short of a trip (a hot servo, the supply "

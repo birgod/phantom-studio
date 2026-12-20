@@ -245,9 +245,9 @@ PH_REGISTRATION {
   PhType<PhFullBodyIkComponent3d>("FullBodyIkComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::ComponentCommands, "CreateFullBodyTargetsCommand")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::ComponentCommands, "CreateFullBodyTargetsCommand")
       .property("hipsTarget", &PhFullBodyIkComponent3d::hipsTarget,
                 &PhFullBodyIkComponent3d::setHipsTarget)
       .meta(PhMeta::Description, "Where the hips go. Empty: they help.")
@@ -302,6 +302,6 @@ PH_REGISTRATION {
             "The solver, by name (ProviderServer.getNames(\"kinematics\")); "
             "empty is "
             "the engine's own.")
-      .readonly_property("status", &PhFullBodyIkComponent3d::status)
+      .readOnlyProperty("status", &PhFullBodyIkComponent3d::status)
       .meta(PhMeta::Transient);
 }

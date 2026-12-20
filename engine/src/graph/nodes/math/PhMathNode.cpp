@@ -68,9 +68,9 @@ PH_REGISTRATION {
   PhType<PhMathNode>("MathNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Math")
-      .begin_enum<PhMathNode::Operation>("MathOperation")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Math")
+      .beginEnum<PhMathNode::Operation>("MathOperation")
       .value("Add", PhMathNode::Operation::Add)
       .value("Subtract", PhMathNode::Operation::Subtract)
       .value("Multiply", PhMathNode::Operation::Multiply)
@@ -79,6 +79,6 @@ PH_REGISTRATION {
       .value("Power", PhMathNode::Operation::Power)
       .value("Min", PhMathNode::Operation::Min)
       .value("Max", PhMathNode::Operation::Max)
-      .end_enum()
+      .endEnum()
       .property("operation", &PhMathNode::operation, &PhMathNode::setOperation);
 }

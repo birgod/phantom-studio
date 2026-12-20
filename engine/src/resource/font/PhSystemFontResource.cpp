@@ -53,7 +53,7 @@ PH_REGISTRATION {
   PhType<PhSystemFontResource>("SystemFontResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhFontResource>()
+      .base<PhFontResource>()
       .method("familyOptions", &PhSystemFontResource::familyOptions)
       .method("styleOptions", &PhSystemFontResource::styleOptions)
       .property("family", &PhSystemFontResource::family,

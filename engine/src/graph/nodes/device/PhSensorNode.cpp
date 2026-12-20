@@ -76,8 +76,8 @@ uint64_t PhSensorNode::lastTaken() const { return _impl->previousCount; }
 PH_REGISTRATION {
   PhType<PhSensorNode>("SensorNode")
       .module("Graph")
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Device")
       .property("device", &PhSensorNode::device, &PhSensorNode::setDevice)
       .method("sensorOptions", &PhSensorNode::sensorOptions)
       .property("sensor", &PhSensorNode::sensor, &PhSensorNode::setSensor)

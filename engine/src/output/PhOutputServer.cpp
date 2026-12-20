@@ -1118,7 +1118,7 @@ PH_REGISTRATION {
 
   PhType<PhOutputServer>("OutputServer")
       .module("Output")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("outputStats", &PhOutputServer::outputStats)
       .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,

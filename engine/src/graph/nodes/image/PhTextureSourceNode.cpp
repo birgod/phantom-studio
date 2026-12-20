@@ -46,8 +46,8 @@ PH_REGISTRATION {
   PhType<PhTextureSourceNode>("TextureSourceNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Image")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Image")
       .property("texture", &PhTextureSourceNode::texture,
                 &PhTextureSourceNode::setTexture);
 }

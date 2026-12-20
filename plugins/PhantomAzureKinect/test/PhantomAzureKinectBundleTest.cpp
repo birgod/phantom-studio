@@ -1,7 +1,8 @@
 #include <plugin/PhPluginServer.hpp>
 #include <reflection/PhReflection.hpp>
-#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <reflection/PhVariantCast.hpp>
 #include <resource/device/PhDepthCameraResource.hpp>
 
 #include <chrono>
@@ -57,11 +58,10 @@ TEST(PhantomAzureKinectBundle, RunsFromWhereverItIsCopied) {
     PhTypeInfo *type = PhTypeRegistry::findType("AzureKinectDeviceResource");
     ASSERT_NE(type, nullptr);
     {
-      const PhVariant made = type->create();
-      auto object = made.objectRef();
-      auto *camera = static_cast<PhDepthCameraResource *>(PhTypeChain::upcast(
-          type, PhTypeRegistry::getType<PhDepthCameraResource>(),
-          object.get()));
+      const auto camera =
+          PhVariantCast::convert<std::shared_ptr<PhDepthCameraResource>>(
+              type->create())
+              .value_or(nullptr);
       ASSERT_NE(camera, nullptr);
 
       // Through the module to the SDK and back.

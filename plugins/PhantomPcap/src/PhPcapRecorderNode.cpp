@@ -238,9 +238,9 @@ PH_REGISTRATION {
   PhType<PhPcapRecorderNode>("PcapRecorderNode")
       .module("Pcap")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
       .method("deviceOptions", &PhPcapRecorderNode::deviceOptions)
       .meta(PhMeta::ReadOnly)
       .property("path", &PhPcapRecorderNode::path, &PhPcapRecorderNode::setPath)
@@ -316,8 +316,8 @@ PH_REGISTRATION {
       .meta(
           PhMeta::Description,
           "On starts a take; off finishes it. A scene that stops ends it too.")
-      .readonly_property("lastFile", &PhPcapRecorderNode::lastFile)
+      .readOnlyProperty("lastFile", &PhPcapRecorderNode::lastFile)
       .meta(PhMeta::Transient)
-      .readonly_property("status", &PhPcapRecorderNode::status)
+      .readOnlyProperty("status", &PhPcapRecorderNode::status)
       .meta(PhMeta::Transient);
 }

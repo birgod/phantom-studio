@@ -2254,7 +2254,7 @@ PH_REGISTRATION {
 
   PhType<PhAudioServer>("AudioServer")
       .module("Audio")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("isDeviceOpen", &PhAudioServer::isDeviceOpen)
       .meta(PhMeta::ReadOnly)
       .method("isOpened", &PhAudioServer::isOpened)
@@ -2284,12 +2284,12 @@ PH_REGISTRATION {
       .method("inputDevices", &PhAudioServer::inputDevices)
       .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "Devices sound can be recorded from.")
-      .readonly_property("outputDeviceName", &PhAudioServer::outputDeviceName)
+      .readOnlyProperty("outputDeviceName", &PhAudioServer::outputDeviceName)
       .meta(PhMeta::Description,
             "The device the mix is going to right now. Not necessarily the "
             "one the settings name: a device that is not attached falls back "
             "to the default. Empty when running silent.")
-      .readonly_property("outputChannels", &PhAudioServer::outputChannels)
+      .readOnlyProperty("outputChannels", &PhAudioServer::outputChannels)
       .meta(PhMeta::Description,
             "How many channels the open output device has -- what a route's "
             "channel counts into. Not the master mix's width, which is "
@@ -2341,6 +2341,6 @@ PH_REGISTRATION {
             "Open the settings window of the driver an output is on (empty = "
             "the main one), where the driver has one -- an ASIO driver's "
             "buffer size and clock are set there. False when there is none.")
-      .readonly_property("sampleRate", &PhAudioServer::sampleRate)
-      .readonly_property("channels", &PhAudioServer::channels);
+      .readOnlyProperty("sampleRate", &PhAudioServer::sampleRate)
+      .readOnlyProperty("channels", &PhAudioServer::channels);
 }

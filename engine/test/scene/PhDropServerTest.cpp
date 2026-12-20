@@ -47,7 +47,7 @@ class DropTestGraphNode : public PhGraphNode {};
 PH_REGISTRATION {
   PhType<DropTestGraphNode>("DropTestGraphNode")
       .constructor<>()
-      .base_class<PhGraphNode>();
+      .base<PhGraphNode>();
 }
 
 // An empty payload is never acceptable, whatever the target.

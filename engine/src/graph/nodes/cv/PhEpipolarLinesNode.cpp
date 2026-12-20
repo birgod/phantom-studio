@@ -122,9 +122,9 @@ PH_REGISTRATION {
   PhType<PhEpipolarLinesNode>("EpipolarLinesNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Epipolar Lines")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Epipolar Lines")
       .property("side", &PhEpipolarLinesNode::side,
                 &PhEpipolarLinesNode::setSide)
       .meta(PhMeta::Description,

@@ -137,12 +137,12 @@ PH_REGISTRATION {
   PhType<PhCvColorMaskNode>("CvColorMaskNode")
       .module("OpenCV")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Description,
-                 "White where the picture is of one colour (by hue, vivid and "
-                 "bright enough), black elsewhere: what Find Blobs looks in "
-                 "to find coloured things.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Description,
+                "White where the picture is of one colour (by hue, vivid and "
+                "bright enough), black elsewhere: what Find Blobs looks in "
+                "to find coloured things.")
       .property("color", &PhCvColorMaskNode::color,
                 &PhCvColorMaskNode::setColor)
       .meta(PhMeta::Description,

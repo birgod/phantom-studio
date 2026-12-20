@@ -5,7 +5,7 @@
 PH_REGISTRATION {
   PhType<PhSubsystem>("Subsystem")
       .module("Core")
-      .base_class<PhObject>()
+      .base<PhObject>()
       .method("initialize", &PhSubsystem::initialize)
       .meta(PhMeta::Internal)
       .method("finalize", &PhSubsystem::finalize)

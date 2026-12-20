@@ -6,11 +6,11 @@
 PH_REGISTRATION {
   PhType<PhScriptEditorSettings>("ScriptEditorSettings")
       .module("Editor")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Editor")
-      .type_meta(PhMeta::Category, "Scripting")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Editor")
+      .typeMeta(PhMeta::Category, "Scripting")
       .property("useExternalEditor", &PhScriptEditorSettings::useExternalEditor)
       .meta(PhMeta::Description,
             "Open scripts in the external editor below instead of the "

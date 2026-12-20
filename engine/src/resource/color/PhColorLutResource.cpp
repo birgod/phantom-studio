@@ -174,16 +174,16 @@ void PhColorLutResource::onDisable() {
 PH_REGISTRATION {
   PhType<PhColorLutResource>("ColorLutResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Color")
-      .type_meta(PhMeta::AssetIcon, "adjustments")
-      .type_meta(PhMeta::AssetColor, "#ce9178")
+      .typeMeta(PhMeta::Category, "Color")
+      .typeMeta(PhMeta::AssetIcon, "adjustments")
+      .typeMeta(PhMeta::AssetColor, "#ce9178")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Extensions, "cube")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Extensions, "cube")
       .property("sourcePath", &PhColorLutResource::sourcePath,
                 &PhColorLutResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Lookup tables (*.cube)")
-      .readonly_property("lutSize", &PhColorLutResource::lutSize)
-      .readonly_property("title", &PhColorLutResource::title);
+      .readOnlyProperty("lutSize", &PhColorLutResource::lutSize)
+      .readOnlyProperty("title", &PhColorLutResource::title);
 }

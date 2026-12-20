@@ -131,26 +131,26 @@ void PhGraphResource::onReload() { onLoad(); }
 PH_REGISTRATION {
   PhType<PhGraphResource>("GraphResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Graph")
-      .type_meta(PhMeta::Description,
-                 "What one action does, written in nodes: started, it goes "
-                 "on frame by frame until its Graph Output finishes. Scenes, "
-                 "Graph Scenes, other graphs, assistants and scripts use it.")
+      .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::Description,
+                "What one action does, written in nodes: started, it goes "
+                "on frame by frame until its Graph Output finishes. Scenes, "
+                "Graph Scenes, other graphs, assistants and scripts use it.")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Extensions, "graph")
-      .type_meta(PhMeta::Creatable)
+      .base<PhResource>()
+      .typeMeta(PhMeta::Extensions, "graph")
+      .typeMeta(PhMeta::Creatable)
       // A .graph of its own: what is drawn is the file, as a script's text is.
-      .type_meta(PhMeta::CreatesSourceFile)
-      .type_meta(PhMeta::NewFile, "newFile")
-      .type_meta(PhMeta::AssetEditor, "graph")
-      .type_meta(PhMeta::EditedIn, "GraphScene")
-      .type_meta(PhMeta::AssetIcon, "binary-tree")
-      .type_meta(PhMeta::AssetColor, "#c586c0")
-      .readonly_property("sourcePath", &PhGraphResource::sourcePath)
+      .typeMeta(PhMeta::CreatesSourceFile)
+      .typeMeta(PhMeta::NewFile, "newFile")
+      .typeMeta(PhMeta::AssetEditor, "graph")
+      .typeMeta(PhMeta::EditedIn, "GraphScene")
+      .typeMeta(PhMeta::AssetIcon, "binary-tree")
+      .typeMeta(PhMeta::AssetColor, "#c586c0")
+      .readOnlyProperty("sourcePath", &PhGraphResource::sourcePath)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description, "The .graph file it is read from.")
-      .static_method("newFile", &PhGraphResource::newFile)
+      .staticMethod("newFile", &PhGraphResource::newFile)
       .params({"variant"})
       .meta(PhMeta::Internal)
       .meta(PhMeta::Description,

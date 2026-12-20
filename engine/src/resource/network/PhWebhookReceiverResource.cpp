@@ -451,15 +451,15 @@ PH_REGISTRATION {
   PhType<PhWebhookReceiverResource>("WebhookReceiverResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::AssetIcon, "webhook")
-      .type_meta(PhMeta::Label, "Webhook Receiver")
-      .type_meta(PhMeta::Description,
-                 "An address other services call when something happens -- a "
-                 "GitHub push, a payment, the end of an n8n workflow. It "
-                 "serves while something uses it (a Webhook Receive node), "
-                 "checks each call as its scheme says and drops a resend.")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::AssetIcon, "webhook")
+      .typeMeta(PhMeta::Label, "Webhook Receiver")
+      .typeMeta(PhMeta::Description,
+                "An address other services call when something happens -- a "
+                "GitHub push, a payment, the end of an n8n workflow. It "
+                "serves while something uses it (a Webhook Receive node), "
+                "checks each call as its scheme says and drops a resend.")
       .property("address", &PhWebhookReceiverResource::address,
                 &PhWebhookReceiverResource::setAddress)
       .meta(PhMeta::Description,

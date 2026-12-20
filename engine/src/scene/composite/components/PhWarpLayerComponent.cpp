@@ -99,13 +99,13 @@ PH_REGISTRATION {
   PhType<PhWarpLayerComponent>("WarpLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Warp")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
-      .type_meta(PhMeta::ExclusiveRoles,
-                 phExclusiveRoles(PhShapeProvider2d::Role))
-      .type_meta(PhMeta::EditComponent, "WarpEditLayerComponent")
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Warp")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::PresetCompanions, "RendererLayerComponent")
+      .typeMeta(PhMeta::ExclusiveRoles,
+                phExclusiveRoles(PhShapeProvider2d::Role))
+      .typeMeta(PhMeta::EditComponent, "WarpEditLayerComponent")
       // Flat warp settings shown in the inspector (enum dropdowns / ints). The
       // data lives in the `warp` object below, so these are not serialized.
       .property("warpMode", &PhWarpLayerComponent::warpMode,

@@ -62,12 +62,12 @@ PH_REGISTRATION {
   PhType<PhImageResizeNode>("ImageResizeNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Image")
-      .begin_enum<PhImageOps::ResizeFilter>("ResizeFilter")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Image")
+      .beginEnum<PhImageOps::ResizeFilter>("ResizeFilter")
       .value("Nearest", PhImageOps::ResizeFilter::Nearest)
       .value("Bilinear", PhImageOps::ResizeFilter::Bilinear)
-      .end_enum()
+      .endEnum()
       .property("imageWidth", &PhImageResizeNode::imageWidth,
                 &PhImageResizeNode::setImageWidth)
       .property("imageHeight", &PhImageResizeNode::imageHeight,

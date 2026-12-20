@@ -15,23 +15,23 @@ PH_REGISTRATION {
   PhType<PhClaudeModelNode> claude("ClaudeModelNode");
   claude.module("Claude")
       .constructor<>()
-      .base_class<PhProviderChatModelNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Claude Model")
-      .type_meta(PhMeta::Description,
-                 "The Claude API: wire `model` to an LLM, Vision or Agent "
-                 "node.");
+      .base<PhProviderChatModelNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Claude Model")
+      .typeMeta(PhMeta::Description,
+                "The Claude API: wire `model` to an LLM, Vision or Agent "
+                "node.");
   phRegisterChatModelName(claude);
   phRegisterChatSampling(claude);
 
   PhType<PhClaudeCodeModelNode> code("ClaudeCodeModelNode");
   code.module("Claude")
       .constructor<>()
-      .base_class<PhProviderChatModelNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Claude Code")
-      .type_meta(PhMeta::Description,
-                 "Claude Code, the CLI, with its own login and tools: wire "
-                 "`model` to an Agent or LLM node.");
+      .base<PhProviderChatModelNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Claude Code")
+      .typeMeta(PhMeta::Description,
+                "Claude Code, the CLI, with its own login and tools: wire "
+                "`model` to an Agent or LLM node.");
   phRegisterChatModelName(code);
 }

@@ -49,6 +49,6 @@ PH_REGISTRATION {
   PhType<PhRfidReadNode>("RfidReadNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device");
 }

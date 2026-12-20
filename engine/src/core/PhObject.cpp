@@ -192,7 +192,7 @@ PH_REGISTRATION {
   PhType<PhPropertyChangeEvent>("PropertyChangeEvent")
       .module("Core")
       .property("propertyPath", &PhPropertyChangeEvent::propertyPath)
-      .readonly_property("revision", &PhPropertyChangeEvent::revision);
+      .readOnlyProperty("revision", &PhPropertyChangeEvent::revision);
 
   PhType<PhObject> type("Object");
   type.module("Core")
@@ -200,7 +200,7 @@ PH_REGISTRATION {
       .constructor<std::string>()
       .property("id", &PhObject::id, &PhObject::setId)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("typeName", &PhObject::typeName)
+      .readOnlyProperty("typeName", &PhObject::typeName)
       .meta(PhMeta::EditorVisible, false)
       .property("name", &PhObject::name, &PhObject::setName);
   phDeclareScriptMembers(type);

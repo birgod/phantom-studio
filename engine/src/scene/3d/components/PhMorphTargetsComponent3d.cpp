@@ -173,11 +173,11 @@ PH_REGISTRATION {
   PhType<PhMorphTargetsComponent3d>("MorphTargetsComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Geometry")
-      .type_meta(PhMeta::RequiresComponents, "MeshComponent3d")
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Label, "Morph Targets")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::RequiresComponents, "MeshComponent3d")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Label, "Morph Targets")
       .property("weights", &PhMorphTargetsComponent3d::weights,
                 &PhMorphTargetsComponent3d::setWeights)
       .meta(PhMeta::Description,
@@ -188,6 +188,6 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly)
       .method("setWeight", &PhMorphTargetsComponent3d::setWeight)
       .params({"target", "weight"})
-      .readonly_property("status", &PhMorphTargetsComponent3d::status)
+      .readOnlyProperty("status", &PhMorphTargetsComponent3d::status)
       .meta(PhMeta::Transient);
 }

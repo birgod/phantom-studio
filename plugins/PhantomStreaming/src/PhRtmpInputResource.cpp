@@ -104,13 +104,13 @@ PH_REGISTRATION {
   PhType<PhRtmpInputResource>("RtmpInputResource")
       .module("Streaming")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::AssetIcon, "broadcast")
-      .type_meta(PhMeta::AssetColor, "#e5a50a")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::AssetIcon, "broadcast")
+      .typeMeta(PhMeta::AssetColor, "#e5a50a")
       .property("streamName", &PhRtmpInputResource::streamName,
                 &PhRtmpInputResource::setStreamName)
       .property("port", &PhRtmpInputResource::port,
                 &PhRtmpInputResource::setPort)
-      .readonly_property("url", &PhRtmpInputResource::url);
+      .readOnlyProperty("url", &PhRtmpInputResource::url);
 }

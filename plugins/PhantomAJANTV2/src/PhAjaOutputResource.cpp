@@ -129,9 +129,9 @@ PH_REGISTRATION {
   PhType<PhAjaOutputResource>("AjaOutputResource")
       .module("AJANTV2")
       .constructor<>()
-      .base_class<PhOutputResource>()
-      .type_meta(PhMeta::AssetIcon, "device-tv-old")
-      .type_meta(PhMeta::AssetColor, "#d52b1e")
+      .base<PhOutputResource>()
+      .typeMeta(PhMeta::AssetIcon, "device-tv-old")
+      .typeMeta(PhMeta::AssetColor, "#d52b1e")
       .method("deviceOptions", &PhAjaOutputResource::deviceOptions)
       .method("outputDestinationOptions",
               &PhAjaOutputResource::outputDestinationOptions)

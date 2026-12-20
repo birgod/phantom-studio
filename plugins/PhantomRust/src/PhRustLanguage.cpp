@@ -71,9 +71,7 @@ std::string PhRustLanguage::getSourceTemplate(const std::string &className,
   // through, an export is the node's own state and is saved with the scene.
   PhTypeInfo *base = PhTypeRegistry::findType(baseType);
   PhTypeInfo *graphNodeType = PhTypeRegistry::findType("GraphNode");
-  const bool graphNode = base && graphNodeType &&
-                         (base == graphNodeType ||
-                          PhTypeRegistry::isDerivedFrom(base, graphNodeType));
+  const bool graphNode = base && base->isDerivedFrom(graphNodeType);
 
   std::string members;
   std::string defaults;

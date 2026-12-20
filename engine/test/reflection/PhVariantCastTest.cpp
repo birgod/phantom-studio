@@ -110,20 +110,20 @@ bool write(CastHost &host, const std::string &name, const PhVariant &value) {
           })
 
 PH_REGISTRATION {
-  PhType<CastTarget>("CastTarget").module("Test").base_class<PhObject>();
-  PhType<CastDerived>("CastDerived").module("Test").base_class<CastTarget>();
-  PhType<CastOther>("CastOther").module("Test").base_class<PhObject>();
+  PhType<CastTarget>("CastTarget").module("Test").base<PhObject>();
+  PhType<CastDerived>("CastDerived").module("Test").base<CastTarget>();
+  PhType<CastOther>("CastOther").module("Test").base<PhObject>();
   PhType<CastValue>("CastValue").module("Test");
-  PhType<CastBigValue>("CastBigValue").module("Test").base_class<CastValue>();
+  PhType<CastBigValue>("CastBigValue").module("Test").base<CastValue>();
 
   PhType<CastHost>("CastHost")
       .module("Test")
-      .base_class<PhObject>()
-      .begin_enum<CastMode>("CastMode")
+      .base<PhObject>()
+      .beginEnum<CastMode>("CastMode")
       .value("Off", CastMode::Off)
       .value("On", CastMode::On)
       .value("Auto", CastMode::Auto)
-      .end_enum()
+      .endEnum()
       // clang-format off
       PH_CAST_PROPERTY(whole, setWhole)
       PH_CAST_PROPERTY(tiny, setTiny)

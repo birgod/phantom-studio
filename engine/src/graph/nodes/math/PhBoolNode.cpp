@@ -66,13 +66,13 @@ PH_REGISTRATION {
   PhType<PhBoolNode>("BoolNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Math")
-      .begin_enum<PhBoolNode::Operation>("BoolOperation")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Math")
+      .beginEnum<PhBoolNode::Operation>("BoolOperation")
       .value("And", PhBoolNode::Operation::And)
       .value("Or", PhBoolNode::Operation::Or)
       .value("Xor", PhBoolNode::Operation::Xor)
       .value("Not", PhBoolNode::Operation::Not)
-      .end_enum()
+      .endEnum()
       .property("operation", &PhBoolNode::operation, &PhBoolNode::setOperation);
 }

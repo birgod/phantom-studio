@@ -59,9 +59,9 @@ void PhApplyTrackingDelayCommand::undo() {
 PH_REGISTRATION {
   PhType<PhApplyTrackingDelayCommand>("ApplyTrackingDelayCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Apply Measured Delay")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Apply Measured Delay")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

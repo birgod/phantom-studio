@@ -128,14 +128,14 @@ PH_REGISTRATION {
   PhType<PhAgentGraphToolNode>("AgentGraphToolNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Graph Tool")
-      .type_meta(PhMeta::Description,
-                 "A Graph as a tool "
-                 "of an Agent: wire `agent` to the Agent's `agent` output. The "
-                 "graph's Graph Input says what it is for and what it takes; "
-                 "a call runs it and is answered with its outputs.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Graph Tool")
+      .typeMeta(PhMeta::Description,
+                "A Graph as a tool "
+                "of an Agent: wire `agent` to the Agent's `agent` output. The "
+                "graph's Graph Input says what it is for and what it takes; "
+                "a call runs it and is answered with its outputs.")
       .property("graph", &PhAgentGraphToolNode::asset,
                 &PhAgentGraphToolNode::setAsset)
       .meta(PhMeta::OptionsMethod, "graphOptions")
@@ -143,7 +143,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The graph the agent can call.")
       .method("graphOptions", &PhAgentGraphToolNode::graphOptions)
       .meta(PhMeta::ReadOnly)
-      .readonly_property("status", &PhAgentGraphToolNode::status)
+      .readOnlyProperty("status", &PhAgentGraphToolNode::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether the agent can call it.");
 }

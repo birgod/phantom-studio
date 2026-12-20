@@ -104,7 +104,7 @@ PH_REGISTRATION {
   PhType<PhConsoleServer>("ConsoleServer")
       .module("Scripting")
       .constructor<>()
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("initialize", &PhConsoleServer::initialize)
       .method("finalize", &PhConsoleServer::finalize)
       .method("createSession", &PhConsoleServer::createSession)

@@ -6,11 +6,11 @@
 PH_REGISTRATION {
   PhType<PhRfidChipSettings>("RfidChipSettings")
       .module("RFID")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Hardware")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Hardware")
       .property("rdm6300Ports", &PhRfidChipSettings::rdm6300Ports)
       .meta(PhMeta::Description,
             "Serial devices with an RDM6300 attached. They cannot be detected "

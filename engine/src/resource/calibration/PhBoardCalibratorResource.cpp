@@ -188,9 +188,9 @@ void PhBoardCalibratorResource::onDisable() { stopWorker(); }
 
 PH_REGISTRATION {
   PhType<PhBoardCalibratorResource>("BoardCalibratorResource")
-      .type_meta(PhMeta::UsesProviders, "calibration")
+      .typeMeta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
-      .base_class<PhProcedureResource>()
+      .base<PhProcedureResource>()
       .method("sensorOptions", &PhBoardCalibratorResource::sensorOptions)
       .property("camera", &PhBoardCalibratorResource::camera,
                 &PhBoardCalibratorResource::setCamera)

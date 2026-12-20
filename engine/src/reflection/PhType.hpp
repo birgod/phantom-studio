@@ -1,10 +1,10 @@
 #pragma once
 
-#include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhCallableBuilder.hpp"
 #include "reflection/PhConstructorInfo.hpp"
 #include "reflection/PhContainerInfo.hpp"
-#include "reflection/PhEnumInfo.hpp"
+#include "reflection/PhDeclared.hpp"
+#include "reflection/PhEnum.hpp"
 #include "reflection/PhModuleInfo.hpp"
 #include "reflection/PhSignalInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -21,31 +21,13 @@
 #include <utility>
 #include <vector>
 
-// PhInstance<T> proxy class for convenient instance handling.
-template <typename T> class PhInstance {
-private:
-  PhVariant _variant;
-  std::shared_ptr<T> _ptr;
-
-public:
-  explicit PhInstance(PhVariant variant)
-      : _variant(std::move(variant)), _ptr(_variant.getAs<T>()) {}
-
-  std::shared_ptr<T> operator->() const { return _ptr; }
-  T &operator*() const { return *_ptr; }
-  explicit operator bool() const { return _ptr != nullptr; }
-  T *get() const { return _ptr.get(); }
-  const PhVariant &variant() const { return _variant; }
-};
-
-template <typename T, typename Info> class PhTypeMember;
+template <typename T, typename E> class PhInnerEnum;
 
 template <typename T> class PhType {
 private:
-  using MethodMember = PhTypeMember<T, PhMethodInfo>;
-  using ConstructorMember = PhTypeMember<T, PhConstructorInfo>;
-  using PropertyMember = PhTypeMember<T, PhPropertyInfo>;
-  using ConstantMember = PhTypeMember<T, PhConstantInfo>;
+  using MethodMember = PhDeclared<PhType, PhMethodInfo>;
+  using ConstructorMember = PhDeclared<PhType, PhConstructorInfo>;
+  using PropertyMember = PhDeclared<PhType, PhPropertyInfo>;
 
   PhTypeInfo *_typeInfo;
 
@@ -182,50 +164,6 @@ private:
         *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...));
   }
 
-  template <typename E> class EnumBuilder {
-    PhType _parent;
-    PhEnumInfo *_enumInfo;
-    PhEnumValueInfo *_lastValue = nullptr;
-
-  public:
-    EnumBuilder(const PhType &parent, std::string_view name) : _parent(parent) {
-      _enumInfo = PhTypeRegistry::registerEnum<E>(name);
-      parent._typeInfo->addInnerEnum(name, _enumInfo);
-      // An enum declared inside a type belongs where that type does. Left
-      // module-less it would be reachable only by its bare name, which is the
-      // one thing the module rule exists to prevent -- and a binding that
-      // namespaces by module would have nowhere to put it.
-      if (PhModuleInfo *module = parent._typeInfo->module())
-        module->addType(PhTypeRegistry::getType<E>());
-    }
-
-    EnumBuilder &value(std::string_view name, E val) {
-      _lastValue = &_enumInfo->addValue(name, static_cast<int64_t>(val));
-      return *this;
-    }
-
-    // Annotates the enumerator declared by the preceding value().
-    EnumBuilder &value_meta(const PhMetaFlag &key) {
-      if (_lastValue)
-        _lastValue->setMeta(key);
-      return *this;
-    }
-    template <typename V>
-    EnumBuilder &value_meta(const PhMetaKey<V> &key,
-                            typename PhMetaKey<V>::Argument value) {
-      if (_lastValue)
-        _lastValue->setMeta(key, value);
-      return *this;
-    }
-
-    EnumBuilder &flags() {
-      _enumInfo->setIsFlags(true);
-      return *this;
-    }
-
-    PhType end_enum() { return _parent; }
-  };
-
   MethodMember addMethod(PhMethodInfo method) {
     _typeInfo->addMethod(std::move(method));
     return MethodMember(*this,
@@ -269,15 +207,6 @@ private:
 public:
   explicit PhType(std::string_view name) {
     _typeInfo = PhTypeRegistry::registerType<T>(name);
-    _typeInfo->setSize(sizeof(T));
-    _typeInfo->setAlignment(alignof(T));
-
-    if constexpr (std::is_copy_constructible_v<T>) {
-      _typeInfo->setCopyConstructible(true);
-    }
-    if constexpr (std::is_move_constructible_v<T>) {
-      _typeInfo->setMoveConstructible(true);
-    }
     if constexpr (std::is_abstract_v<T>) {
       _typeInfo->setAbstract(true);
     }
@@ -315,8 +244,8 @@ public:
 
   template <typename E>
     requires std::is_enum_v<E>
-  EnumBuilder<E> begin_enum(std::string_view name) {
-    return EnumBuilder<E>(*this, name);
+  PhInnerEnum<T, E> beginEnum(std::string_view name) {
+    return PhInnerEnum<T, E>(*this, name);
   }
 
   // A property read and written through any two things callable on the object:
@@ -367,18 +296,18 @@ public:
   // A property nothing writes: a getter, or a member variable (copied).
   template <typename Get>
     requires(!std::is_function_v<Get>)
-  PropertyMember readonly_property(std::string_view name, Get get) {
+  PropertyMember readOnlyProperty(std::string_view name, Get get) {
     using D = ValueOf<Get>;
     checkPropertyType<D, false>();
     return declareProperty<D>(name, makeGetter<D>(reader(get)), nullptr);
   }
   template <typename Signature>
     requires std::is_function_v<Signature>
-  PropertyMember readonly_property(std::string_view name, Signature T::*get) {
-    return readonly_property<Signature T::*>(name, get);
+  PropertyMember readOnlyProperty(std::string_view name, Signature T::*get) {
+    return readOnlyProperty<Signature T::*>(name, get);
   }
 
-  // virtual_method() — a method a script may override.
+  // virtualMethod() — a method a script may override.
   //
   // An ordinary reflected method, marked as an extension point. The mark is
   // what the generated APIs turn into a `virtual` a script can override and
@@ -390,8 +319,8 @@ public:
   // engine chose to hand over, and that choice is a public contract -- changing
   // the signature of one breaks every script that overrode it.
   template <typename Member>
-  MethodMember virtual_method(std::string_view name, Member member,
-                              bool required = false) {
+  MethodMember virtualMethod(std::string_view name, Member member,
+                             bool required = false) {
     _typeInfo->addScriptHook(std::string(name), required);
     return method(name, member);
   }
@@ -415,11 +344,11 @@ public:
 
   // A free function, under the type's name.
   template <typename Signature>
-  MethodMember static_method(std::string_view name, Signature *function) {
+  MethodMember staticMethod(std::string_view name, Signature *function) {
     return addMethod(PhReflectionDetail::makeFunctionInfo(name, function));
   }
 
-  template <typename Base> PhType &base_class() {
+  template <typename Base> PhType &base() {
     static_assert(std::is_base_of_v<Base, T>, "Invalid base class");
 
     PhTypeInfo *baseType = PhTypeRegistry::getType<Base>();
@@ -428,19 +357,14 @@ public:
           PhTypeTraits::typeNameOf<Base>());
     }
 
-    PhTypeRegistry::registerInheritance(_typeInfo, baseType);
-
-    PhBaseClassInfo baseInfo;
-    baseInfo.setType(baseType);
-    baseInfo.setCastFunction([](void *derived) -> void * {
-      return static_cast<Base *>(static_cast<T *>(derived));
-    });
-
-    _typeInfo->addBaseClass(std::move(baseInfo));
+    PhTypeRegistry::registerInheritance(
+        _typeInfo, {baseType, [](void *derived) -> void * {
+                      return static_cast<Base *>(static_cast<T *>(derived));
+                    }});
     return *this;
   }
 
-  template <typename RetType> PhType &singleton_instance(RetType (*funcPtr)()) {
+  template <typename RetType> PhType &singletonInstance(RetType (*funcPtr)()) {
     _typeInfo->setSingletonInstanceGetter([funcPtr]() -> PhVariant {
       if constexpr (std::is_reference_v<RetType>) {
         using BaseType = std::remove_reference_t<RetType>;
@@ -465,22 +389,13 @@ public:
     return *this;
   }
 
-  // constant() -- a value that belongs to the type rather than an instance.
-  template <typename ValueType>
-  ConstantMember constant(std::string_view name, ValueType value) {
-    using D = std::decay_t<ValueType>;
-    _typeInfo->addConstant(
-        PhConstantInfo(name, PhVariant(value), resolvePropType<D>()));
-    return ConstantMember(*this, _typeInfo->findConstant(name));
-  }
-
-  PhType &type_meta(const PhMetaFlag &key) {
+  PhType &typeMeta(const PhMetaFlag &key) {
     _typeInfo->setMeta(key);
     return *this;
   }
   template <typename V>
-  PhType &type_meta(const PhMetaKey<V> &key,
-                    typename PhMetaKey<V>::Argument value) {
+  PhType &typeMeta(const PhMetaKey<V> &key,
+                   typename PhMetaKey<V>::Argument value) {
     _typeInfo->setMeta(key, value);
     return *this;
   }
@@ -548,98 +463,27 @@ public:
     return *this;
   }
 
-  template <typename... Args> static PhInstance<T> create(Args &&...args) {
-    std::initializer_list<PhVariant> variant_args = {
-        PhVariant(std::forward<Args>(args))...};
-    return create(variant_args);
-  }
-
-  static PhInstance<T> create() { return create({}); }
-
-  static PhInstance<T> create(std::initializer_list<PhVariant> args) {
-    PhTypeInfo *typeInfo = PhTypeRegistry::getType<T>();
-    if (!typeInfo) {
-      return PhInstance<T>(PhVariant());
-    }
-
-    if (typeInfo->isSingleton()) {
-      if (args.size() > 0) {
-        return PhInstance<T>(PhVariant());
-      }
-      return PhInstance<T>(typeInfo->instance());
-    }
-
-    return PhInstance<T>(typeInfo->create(args));
-  }
-
-  template <PhVariantContainer Container>
-  static PhInstance<T> create(const Container &args) {
-    PhTypeInfo *typeInfo = PhTypeRegistry::getType<T>();
-    if (!typeInfo) {
-      return PhInstance<T>(PhVariant());
-    }
-
-    if (typeInfo->isSingleton()) {
-      if constexpr (std::ranges::sized_range<Container>) {
-        if (std::ranges::size(args) > 0) {
-          return PhInstance<T>(PhVariant());
-        }
-      } else {
-        if (std::ranges::begin(args) != std::ranges::end(args)) {
-          return PhInstance<T>(PhVariant());
-        }
-      }
-      return PhInstance<T>(typeInfo->instance());
-    }
-
-    return PhInstance<T>(typeInfo->create(args));
-  }
-
   PhTypeInfo *typeInfo() const { return _typeInfo; }
 };
 
-// What a declaration leaves in hand: the type, to go on declaring, and the
-// member just declared, which the modifiers that follow it are about. So
-// `.params(...)` / `.meta(...)` can only bind to the member they follow.
-template <typename T, typename Info> class PhTypeMember : public PhType<T> {
+// An enum declared inside a type: `.beginEnum<State>("State")`, its values,
+// `.endEnum()` back to the type.
+template <typename T, typename E>
+class PhInnerEnum : public PhEnumValues<PhInnerEnum<T, E>, E> {
 private:
-  static constexpr bool IsCallable = std::is_base_of_v<PhCallableInfo, Info>;
-
-  Info *_member;
+  PhType<T> _parent;
 
 public:
-  PhTypeMember(const PhType<T> &type, Info *member)
-      : PhType<T>(type), _member(member) {}
-
-  PhTypeMember &meta(const PhMetaFlag &key) {
-    _member->setMeta(key);
-    return *this;
-  }
-  template <typename V>
-  PhTypeMember &meta(const PhMetaKey<V> &key,
-                     typename PhMetaKey<V>::Argument value) {
-    _member->setMeta(key, value);
-    return *this;
-  }
-  // An enum is held as its number, as a property of one is.
-  template <typename E>
-    requires std::is_enum_v<E>
-  PhTypeMember &meta(const PhMetaKey<PhVariant> &key, E value) {
-    return meta(key, PhVariant(static_cast<int64_t>(value)));
+  PhInnerEnum(const PhType<T> &parent, std::string_view name)
+      : PhEnumValues<PhInnerEnum, E>(name), _parent(parent) {
+    parent.typeInfo()->addInnerEnum(name, this->enumInfo());
+    // An enum declared inside a type belongs where that type does. Left
+    // module-less it would be reachable only by its bare name, which is the
+    // one thing the module rule exists to prevent -- and a binding that
+    // namespaces by module would have nowhere to put it.
+    if (PhModuleInfo *module = parent.typeInfo()->module())
+      module->addType(PhTypeRegistry::getType<E>());
   }
 
-  PhTypeMember &params(std::initializer_list<std::string_view> names)
-    requires IsCallable
-  {
-    _member->setParameterNames(names);
-    return *this;
-  }
-
-  // Defaults bind to the trailing parameters, as they do in C++ itself.
-  PhTypeMember &defaults(std::initializer_list<PhVariant> values)
-    requires IsCallable
-  {
-    _member->setDefaultArguments(values);
-    return *this;
-  }
+  PhType<T> endEnum() { return _parent; }
 };

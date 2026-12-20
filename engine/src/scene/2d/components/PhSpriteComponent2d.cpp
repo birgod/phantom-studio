@@ -220,9 +220,9 @@ PH_REGISTRATION {
   PhType<PhSpriteComponent2d>("SpriteComponent2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhComponent2d>()
-      .type_meta(PhMeta::NodePreset, "Sprite")
-      .type_meta(PhMeta::PresetCategory, "2D")
+      .base<PhComponent2d>()
+      .typeMeta(PhMeta::NodePreset, "Sprite")
+      .typeMeta(PhMeta::PresetCategory, "2D")
       .property("texture", &PhSpriteComponent2d::texture,
                 &PhSpriteComponent2d::setTexture)
       .property("color", &PhSpriteComponent2d::color,
@@ -246,7 +246,7 @@ PH_REGISTRATION {
                 &PhSpriteComponent2d::setSortingOrder)
       .meta(PhMeta::Description,
             "Lower draws first; equal orders keep the hierarchy's order")
-      .readonly_property("size", &PhSpriteComponent2d::size)
+      .readOnlyProperty("size", &PhSpriteComponent2d::size)
       .method("pixelToWorld", &PhSpriteComponent2d::pixelToWorld)
       .params({"pixel"})
       .meta(PhMeta::ReadOnly)

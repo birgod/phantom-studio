@@ -119,9 +119,9 @@ PH_REGISTRATION {
   PhType<PhTimelineLayerComponent>("TimelineLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Timeline")
-      .type_meta(PhMeta::PresetCategory, "Composite")
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Timeline")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
       .property("timelineResource", &PhTimelineLayerComponent::timelineResource,
                 &PhTimelineLayerComponent::setTimelineResource)
       .property("timeline", &PhTimelineLayerComponent::timeline,
@@ -132,7 +132,7 @@ PH_REGISTRATION {
                 &PhTimelineLayerComponent::setLoop)
       .property("speed", &PhTimelineLayerComponent::speed,
                 &PhTimelineLayerComponent::setSpeed)
-      .readonly_property("playing", &PhTimelineLayerComponent::playing)
+      .readOnlyProperty("playing", &PhTimelineLayerComponent::playing)
       .property("chaseDevice", &PhTimelineLayerComponent::chaseDevice,
                 &PhTimelineLayerComponent::setChaseDevice)
       .meta(PhMeta::Description,
@@ -150,12 +150,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds the timeline may be off the code before it is put back "
             "where the code is.")
-      .readonly_property("chaseStatus", &PhTimelineLayerComponent::chaseStatus)
+      .readOnlyProperty("chaseStatus", &PhTimelineLayerComponent::chaseStatus)
       .meta(PhMeta::Transient)
-      .readonly_property("lastMarker", &PhTimelineLayerComponent::lastMarker)
+      .readOnlyProperty("lastMarker", &PhTimelineLayerComponent::lastMarker)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The last marker the playhead played through.")
-      .readonly_property("markerCount", &PhTimelineLayerComponent::markerCount)
+      .readOnlyProperty("markerCount", &PhTimelineLayerComponent::markerCount)
       .meta(PhMeta::Transient)
       .method("play", &PhTimelineLayerComponent::play)
       .method("pause", &PhTimelineLayerComponent::pause)

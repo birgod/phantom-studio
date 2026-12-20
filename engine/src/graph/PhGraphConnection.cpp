@@ -63,12 +63,12 @@ PH_REGISTRATION {
   PhType<PhGraphConnection>("GraphConnection")
       .module("Graph")
       .constructor<>()
-      .base_class<PhObject>()
+      .base<PhObject>()
       .property("fromPortId", &PhGraphConnection::fromPortId,
                 &PhGraphConnection::setFromPortId)
       .property("toPortId", &PhGraphConnection::toPortId,
                 &PhGraphConnection::setToPortId)
-      .readonly_property("fromPort", &PhGraphConnection::fromPort)
-      .readonly_property("toPort", &PhGraphConnection::toPort)
-      .readonly_property("valid", &PhGraphConnection::isValid);
+      .readOnlyProperty("fromPort", &PhGraphConnection::fromPort)
+      .readOnlyProperty("toPort", &PhGraphConnection::toPort)
+      .readOnlyProperty("valid", &PhGraphConnection::isValid);
 }

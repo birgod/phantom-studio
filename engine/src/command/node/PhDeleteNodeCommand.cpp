@@ -63,8 +63,8 @@ void PhDeleteNodeCommand::undo() {
 PH_REGISTRATION {
   PhType<PhDeleteNodeCommand>("DeleteNodeCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Node")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Node")
+      .base<PhCommand>()
       .constructor<PhSceneNode *>()
       .params({"node"});
 }

@@ -243,7 +243,7 @@ PH_REGISTRATION {
   PhType<PhConsoleSession>("ConsoleSession")
       .module("Scripting")
       .constructor<>()
-      .base_class<PhObject>()
+      .base<PhObject>()
       .property("language", &PhConsoleSession::language,
                 &PhConsoleSession::setLanguage)
       .property("prompt", &PhConsoleSession::prompt,
@@ -252,7 +252,7 @@ PH_REGISTRATION {
                 &PhConsoleSession::setPrelude)
       .property("maxEntries", &PhConsoleSession::maxEntries,
                 &PhConsoleSession::setMaxEntries)
-      .readonly_property("entries", &PhConsoleSession::entries)
+      .readOnlyProperty("entries", &PhConsoleSession::entries)
       .method("submit", &PhConsoleSession::submit)
       .params({"code"})
       .method("submitWithContext", &PhConsoleSession::submitWithContext)

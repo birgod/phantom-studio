@@ -258,9 +258,9 @@ PH_REGISTRATION {
   PhType<PhSensorPlaybackResource>("SensorPlaybackResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::AssetIcon, "player-play")
-      .type_meta(PhMeta::Label, "Sensor Playback")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::AssetIcon, "player-play")
+      .typeMeta(PhMeta::Label, "Sensor Playback")
       .property("path", &PhSensorPlaybackResource::path,
                 &PhSensorPlaybackResource::setPath)
       .meta(PhMeta::Widget, "path")
@@ -280,14 +280,14 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Reload Take")
       .meta(PhMeta::Description, "Read the file again, after it was recorded "
                                  "over.")
-      .readonly_property("duration", &PhSensorPlaybackResource::duration)
+      .readOnlyProperty("duration", &PhSensorPlaybackResource::duration)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Seconds the take lasts.")
-      .readonly_property("position", &PhSensorPlaybackResource::position)
+      .readOnlyProperty("position", &PhSensorPlaybackResource::position)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("recordedDevice",
-                         &PhSensorPlaybackResource::recordedDevice)
+      .readOnlyProperty("recordedDevice",
+                        &PhSensorPlaybackResource::recordedDevice)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The kind of device it was recorded from.");
 }

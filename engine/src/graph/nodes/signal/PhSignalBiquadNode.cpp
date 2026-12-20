@@ -209,9 +209,9 @@ PH_REGISTRATION {
   PhType<PhSignalBiquadNode>("SignalBiquadNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Signal")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Signal")
+      .typeMeta(PhMeta::LiveOnly)
       .property("filterType", &PhSignalBiquadNode::filterType,
                 &PhSignalBiquadNode::setFilterType)
       .property("frequency", &PhSignalBiquadNode::frequency,

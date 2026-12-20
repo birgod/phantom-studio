@@ -11,11 +11,11 @@ PH_REGISTRATION {
 
   PhType<PhEditorLaunchSettings>("EditorLaunchSettings")
       .module("Editor")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Editor")
-      .type_meta(PhMeta::Category, "Startup")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Editor")
+      .typeMeta(PhMeta::Category, "Startup")
       .property("open", &PhEditorLaunchSettings::open)
       .meta(PhMeta::Description,
             "What the editor shows when it starts: Home, to make, open or "

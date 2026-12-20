@@ -270,18 +270,18 @@ PH_REGISTRATION {
   PhType<PhTextLayerComponent>("TextLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Text")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
-      .type_meta(
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Text")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::PresetCompanions, "RendererLayerComponent")
+      .typeMeta(
           PhMeta::ExclusiveRoles,
           phExclusiveRoles(PhShapeProvider2d::Role, PhMaterialProvider2d::Role))
-      .begin_enum<PhTextAlign>("TextAlign")
+      .beginEnum<PhTextAlign>("TextAlign")
       .value("Left", PhTextAlign::Left)
       .value("Center", PhTextAlign::Center)
       .value("Right", PhTextAlign::Right)
-      .end_enum()
+      .endEnum()
       .property("text", &PhTextLayerComponent::text,
                 &PhTextLayerComponent::setText)
       // Stored as a resource reference (id), resolved on load.
@@ -295,7 +295,7 @@ PH_REGISTRATION {
                 &PhTextLayerComponent::setAlign)
       .property("lineSpacing", &PhTextLayerComponent::lineSpacing,
                 &PhTextLayerComponent::setLineSpacing)
-      .readonly_property("contentSize", &PhTextLayerComponent::contentSize)
+      .readOnlyProperty("contentSize", &PhTextLayerComponent::contentSize)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient);
 }

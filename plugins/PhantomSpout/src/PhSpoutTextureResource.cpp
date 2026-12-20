@@ -119,9 +119,9 @@ PH_REGISTRATION {
   PhType<PhSpoutTextureResource>("SpoutTextureResource")
       .module("Spout")
       .constructor<>()
-      .base_class<PhTextureResource>()
-      .type_meta(PhMeta::AssetIcon, "share-2")
-      .type_meta(PhMeta::AssetColor, "#c586c0")
+      .base<PhTextureResource>()
+      .typeMeta(PhMeta::AssetIcon, "share-2")
+      .typeMeta(PhMeta::AssetColor, "#c586c0")
       .method("senderOptions", &PhSpoutTextureResource::senderOptions)
       .property("senderName", &PhSpoutTextureResource::senderName,
                 &PhSpoutTextureResource::setSenderName)

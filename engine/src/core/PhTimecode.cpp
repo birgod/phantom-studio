@@ -308,7 +308,7 @@ PH_REGISTRATION {
       .method("toString", &PhTimecode::toString)
       .method("plusFrames", &PhTimecode::plusFrames)
       .method("framesSince", &PhTimecode::framesSince)
-      .static_method("fromString", &PhTimecode::fromString)
-      .static_method("fromFrameNumber", &PhTimecode::fromFrameNumber)
-      .static_method("fromSeconds", &PhTimecode::fromSeconds);
+      .staticMethod("fromString", &PhTimecode::fromString)
+      .staticMethod("fromFrameNumber", &PhTimecode::fromFrameNumber)
+      .staticMethod("fromSeconds", &PhTimecode::fromSeconds);
 }

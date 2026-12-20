@@ -389,9 +389,9 @@ PH_REGISTRATION {
   PhType<PhScriptPackage>("ScriptPackage")
       .module("Scripting")
       .constructor<>()
-      .type_meta(PhMeta::Description,
-                 "A library the project's scripts use, from the language's "
-                 "package index")
+      .typeMeta(PhMeta::Description,
+                "A library the project's scripts use, from the language's "
+                "package index")
       .property("name", &PhScriptPackage::name)
       .meta(PhMeta::Description,
             "As the index knows it: numpy, Newtonsoft.Json, serde")
@@ -409,9 +409,9 @@ PH_REGISTRATION {
   PhType<PhScriptPackageIndex>("ScriptPackageIndex")
       .module("Scripting")
       .constructor<>()
-      .type_meta(PhMeta::Description,
-                 "A package index of the project's own, a company's: beside "
-                 "the language's, or in its place")
+      .typeMeta(PhMeta::Description,
+                "A package index of the project's own, a company's: beside "
+                "the language's, or in its place")
       .property("name", &PhScriptPackageIndex::name)
       .meta(PhMeta::Description,
             "How a package's source names it. Letters, digits, - and _")
@@ -433,7 +433,7 @@ PH_REGISTRATION {
   PhType<PhScriptPackageVersion>("ScriptPackageVersion")
       .module("Scripting")
       .constructor<>()
-      .type_meta(PhMeta::Description, "A package as the lock file has it")
+      .typeMeta(PhMeta::Description, "A package as the lock file has it")
       .property("name", &PhScriptPackageVersion::name)
       .meta(PhMeta::Description, "As the index knows it")
       .property("version", &PhScriptPackageVersion::version)
@@ -451,8 +451,8 @@ PH_REGISTRATION {
   PhType<PhScriptPackageStatus>("ScriptPackageStatus")
       .module("Scripting")
       .constructor<>()
-      .type_meta(PhMeta::Description,
-                 "How a language's packages are doing in the open project")
+      .typeMeta(PhMeta::Description,
+                "How a language's packages are doing in the open project")
       .property("state", &PhScriptPackageStatus::state)
       .meta(PhMeta::Description,
             "Ready, Resolving (writing the lock), Installing, Failed, "
@@ -474,11 +474,11 @@ PH_REGISTRATION {
 
   PhType<PhScriptPackageServer>("ScriptPackageServer")
       .module("Scripting")
-      .base_class<PhSubsystem>()
-      .type_meta(PhMeta::Description,
-                 "The libraries the project's scripts use, for every "
-                 "language: listed in the project's settings, locked in a "
-                 "file beside it, installed by the language's own tool")
+      .base<PhSubsystem>()
+      .typeMeta(PhMeta::Description,
+                "The libraries the project's scripts use, for every "
+                "language: listed in the project's settings, locked in a "
+                "file beside it, installed by the language's own tool")
       .signal("changed", &PhScriptPackageServer::changed)
       .method("languages", &PhScriptPackageServer::languages)
       .meta(PhMeta::ReadOnly)

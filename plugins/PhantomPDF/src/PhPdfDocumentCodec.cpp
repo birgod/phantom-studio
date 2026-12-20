@@ -168,5 +168,5 @@ PH_REGISTRATION {
   PhType<PhPdfDocumentCodec>("PdfDocumentCodec")
       .module("PDF")
       .constructor<>()
-      .base_class<PhDocumentCodecInterface>();
+      .base<PhDocumentCodecInterface>();
 }

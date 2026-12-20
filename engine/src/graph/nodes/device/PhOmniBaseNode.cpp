@@ -433,8 +433,8 @@ PH_REGISTRATION {
   PhType<PhOmniBaseNode>("OmniBaseNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Device")
       .property("wheelRadius", &PhOmniBaseNode::wheelRadius,
                 &PhOmniBaseNode::setWheelRadius)
       .meta(PhMeta::Description, "The wheels' radius, in metres.")
@@ -476,7 +476,7 @@ PH_REGISTRATION {
             "One short move, in metres forward and to the left and radians "
             "counterclockwise, then stop. False when past the limits.")
       .method("stopMove", &PhOmniBaseNode::stopMove)
-      .readonly_property("moving", &PhOmniBaseNode::moving)
+      .readOnlyProperty("moving", &PhOmniBaseNode::moving)
       .meta(PhMeta::Transient)
       .property("moveSpeed", &PhOmniBaseNode::moveSpeed,
                 &PhOmniBaseNode::setMoveSpeed)

@@ -64,7 +64,5 @@ void PhPclAsyncNode::onAsyncReset() {
 double PhPclAsyncNode::lastMilliseconds() const { return _impl->milliseconds; }
 
 PH_REGISTRATION {
-  PhType<PhPclAsyncNode>("PclAsyncNode")
-      .module("PCL")
-      .base_class<PhAsyncGraphNode>();
+  PhType<PhPclAsyncNode>("PclAsyncNode").module("PCL").base<PhAsyncGraphNode>();
 }

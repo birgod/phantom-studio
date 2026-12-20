@@ -100,7 +100,7 @@ TEST_F(PhScriptHookTest, ExtensionPointsAreDeclaredWhereTheyBelong) {
 
 // A hook is the method it was declared on, not a copy of it.
 //
-// `.virtual_method("onUpdate", ...).params({"deltaTime"})` names the parameter
+// `.virtualMethod("onUpdate", ...).params({"deltaTime"})` names the parameter
 // after the hook has been recorded. A hook that took its own copy of the
 // signature kept the unnamed one, and every new script arrived with
 // `OnUpdate(double arg0)` in it -- the templates read the hook, and the hook is

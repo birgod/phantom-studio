@@ -139,9 +139,9 @@ PH_REGISTRATION {
   PhType<PhLineCrossingsNode>("LineCrossingsNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Line Crossings")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Line Crossings")
       .property("line", &PhLineCrossingsNode::line,
                 &PhLineCrossingsNode::setLine)
       .meta(PhMeta::Ref, "object")

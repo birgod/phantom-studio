@@ -23,12 +23,7 @@
 namespace {
 
 template <typename T> void registerPrimitive() {
-  PhTypeInfo *type =
-      PhTypeRegistry::registerType<T>(PhTypeTraits::typeNameOf<T>());
-  type->setSize(sizeof(T));
-  type->setAlignment(alignof(T));
-  type->setCopyConstructible(std::is_copy_constructible_v<T>);
-  type->setMoveConstructible(std::is_move_constructible_v<T>);
+  PhTypeRegistry::registerType<T>(PhTypeTraits::typeNameOf<T>());
 }
 
 } // namespace
@@ -51,7 +46,6 @@ PH_REGISTRATION {
   // deliberately untyped rather than unresolved. It is registered opaquely:
   // its content is inspected through PhVariant itself, not through reflection.
   PhTypeInfo *variantType = PhTypeRegistry::registerType<PhVariant>("Variant");
-  variantType->setSize(sizeof(PhVariant));
   PhTypeRegistry::registerModule("Core")->addType(variantType);
 }
 
@@ -70,10 +64,4 @@ PH_REGISTRATION {
       .value("Sequential", PhContainerType::Sequential)
       .value("Associative", PhContainerType::Associative)
       .value("Set", PhContainerType::Set);
-
-  PhEnum<PhParameterDirection>("ParameterDirection")
-      .module("Reflection")
-      .value("In", PhParameterDirection::In)
-      .value("Out", PhParameterDirection::Out)
-      .value("InOut", PhParameterDirection::InOut);
 }

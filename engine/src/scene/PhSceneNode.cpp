@@ -654,9 +654,9 @@ void PhSceneNode::setScene(PhScene *scene) {
 PH_REGISTRATION {
   PhType<PhSceneNode>("SceneNode")
       .module("Scene")
-      .base_class<PhNode>()
+      .base<PhNode>()
       .property("active", &PhSceneNode::isActive, &PhSceneNode::setActive)
-      .readonly_property("activeInHierarchy", &PhSceneNode::isActiveInHierarchy)
+      .readOnlyProperty("activeInHierarchy", &PhSceneNode::isActiveInHierarchy)
       .property("transformLocked", &PhSceneNode::isTransformLocked,
                 &PhSceneNode::setTransformLocked)
       .meta(PhMeta::EditorVisible, false)
@@ -670,14 +670,14 @@ PH_REGISTRATION {
           [](PhSceneNode &n, int32_t v) {
             n.setFlags(static_cast<uint32_t>(v));
           })
-      .readonly_property("childCount",
-                         [](const PhSceneNode &n) {
-                           return static_cast<int32_t>(n.childCount());
-                         })
-      .readonly_property("componentCount",
-                         [](const PhSceneNode &n) {
-                           return static_cast<int32_t>(n.componentCount());
-                         })
+      .readOnlyProperty("childCount",
+                        [](const PhSceneNode &n) {
+                          return static_cast<int32_t>(n.childCount());
+                        })
+      .readOnlyProperty("componentCount",
+                        [](const PhSceneNode &n) {
+                          return static_cast<int32_t>(n.componentCount());
+                        })
       .method("moveComponent", &PhSceneNode::moveComponent)
       .params({"component", "index"})
       .method("getComponentIndex", &PhSceneNode::getComponentIndex)

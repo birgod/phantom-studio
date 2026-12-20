@@ -3,7 +3,8 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "core/PhImage.hpp"
-#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
@@ -24,9 +25,9 @@ PhSubResourcePreviewProvider::PhSubResourcePreviewProvider()
 PhSubResourcePreviewProvider::~PhSubResourcePreviewProvider() = default;
 
 bool PhSubResourcePreviewProvider::handles(const PhAsset &asset) const {
-  return PhTypeChain::derivesFrom(asset.typeName, "TextureResource") ||
-         PhTypeChain::derivesFrom(asset.typeName, "Material3dResource") ||
-         PhTypeChain::derivesFrom(asset.typeName, "Mesh3dResource");
+  return PhTypeRegistry::isDerivedFrom(asset.typeName, "TextureResource") ||
+         PhTypeRegistry::isDerivedFrom(asset.typeName, "Material3dResource") ||
+         PhTypeRegistry::isDerivedFrom(asset.typeName, "Mesh3dResource");
 }
 
 std::shared_ptr<PhImage> PhSubResourcePreviewProvider::generate(

@@ -153,9 +153,9 @@ PH_REGISTRATION {
   PhType<PhCvCornersNode>("CvCornersNode")
       .module("OpenCV")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Detect Corners")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Detect Corners")
       .property("method", &PhCvCornersNode::method, &PhCvCornersNode::setMethod)
       .property("maxCorners", &PhCvCornersNode::maxCorners,
                 &PhCvCornersNode::setMaxCorners)

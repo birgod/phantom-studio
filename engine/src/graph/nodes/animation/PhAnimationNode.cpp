@@ -162,9 +162,9 @@ PH_REGISTRATION {
   PhType<PhAnimationNode>("AnimationNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Animation")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Animation")
+      .typeMeta(PhMeta::LiveOnly)
       .property("clip", &PhAnimationNode::clip, &PhAnimationNode::setClip)
       .property("autoPlay", &PhAnimationNode::autoPlay,
                 &PhAnimationNode::setAutoPlay)
@@ -172,6 +172,6 @@ PH_REGISTRATION {
       .property("speed", &PhAnimationNode::speed, &PhAnimationNode::setSpeed)
       .property("trackIndex", &PhAnimationNode::trackIndex,
                 &PhAnimationNode::setTrackIndex)
-      .readonly_property("running", &PhAnimationNode::running)
-      .readonly_property("time", &PhAnimationNode::time);
+      .readOnlyProperty("running", &PhAnimationNode::running)
+      .readOnlyProperty("time", &PhAnimationNode::time);
 }

@@ -313,11 +313,11 @@ PH_REGISTRATION {
   PhType<Material>("VrmMToonMaterial3dResource")
       .module("VRM")
       .constructor<>()
-      .base_class<PhSurfaceMaterial3dResource>()
-      .type_meta(PhMeta::Description,
-                 "VRM's toon shading (MToon): lit towards the base colour, "
-                 "shaded towards the shade colour, with a rim, a matcap and an "
-                 "outline.")
+      .base<PhSurfaceMaterial3dResource>()
+      .typeMeta(PhMeta::Description,
+                "VRM's toon shading (MToon): lit towards the base colour, "
+                "shaded towards the shade colour, with a rim, a matcap and an "
+                "outline.")
       .property("transparentWithZWrite", &Material::transparentWithZWrite,
                 &Material::setTransparentWithZWrite)
       .meta(PhMeta::Description,
@@ -449,10 +449,10 @@ PH_REGISTRATION {
       "VrmMToonOutlineMaterial3dResource")
       .module("VRM")
       .constructor<>()
-      .base_class<PhSurfaceMaterial3dResource>()
-      .type_meta(PhMeta::Description,
-                 "The outline of a VRM MToon material: its mesh pushed out and "
-                 "drawn inside out, as the surface's outline parameters say.")
+      .base<PhSurfaceMaterial3dResource>()
+      .typeMeta(PhMeta::Description,
+                "The outline of a VRM MToon material: its mesh pushed out and "
+                "drawn inside out, as the surface's outline parameters say.")
       .property("surface", &PhVrmMToonOutlineMaterial3dResource::surface,
                 &PhVrmMToonOutlineMaterial3dResource::setSurface)
       .meta(PhMeta::Description,

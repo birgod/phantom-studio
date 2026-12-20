@@ -113,7 +113,7 @@ PhVoicevoxApiVoiceNode::synthesizer() const {
 PH_REGISTRATION {
   PhType<PhVoicevoxVoiceNode>("VoicevoxVoiceNode")
       .module("VOICEVOX")
-      .base_class<PhVoiceNode>()
+      .base<PhVoiceNode>()
       .method("voiceOptions", &PhVoicevoxVoiceNode::voiceOptions)
       .meta(PhMeta::ReadOnly)
       .property("voice", &PhVoicevoxVoiceNode::voice,
@@ -165,12 +165,12 @@ PH_REGISTRATION {
   PhType<PhVoicevoxCoreVoiceNode>("VoicevoxCoreVoiceNode")
       .module("VOICEVOX")
       .constructor<>()
-      .base_class<PhVoicevoxVoiceNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "VOICEVOX CORE Voice")
-      .type_meta(PhMeta::Description,
-                 "A VOICEVOX voice made in this process (VOICEVOX CORE), "
-                 "from a .vvm asset: wire `voice` to a Text to Speech node.")
+      .base<PhVoicevoxVoiceNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "VOICEVOX CORE Voice")
+      .typeMeta(PhMeta::Description,
+                "A VOICEVOX voice made in this process (VOICEVOX CORE), "
+                "from a .vvm asset: wire `voice` to a Text to Speech node.")
       .method("modelOptions", &PhVoicevoxCoreVoiceNode::modelOptions)
       .meta(PhMeta::ReadOnly)
       .property("model", &PhVoicevoxCoreVoiceNode::model,
@@ -184,11 +184,11 @@ PH_REGISTRATION {
   PhType<PhVoicevoxApiVoiceNode>("VoicevoxApiVoiceNode")
       .module("VOICEVOX")
       .constructor<>()
-      .base_class<PhVoicevoxVoiceNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "VOICEVOX API Voice")
-      .type_meta(PhMeta::Description,
-                 "A VOICEVOX voice made by a running engine (VOICEVOX API) at "
-                 "the VOICEVOX settings' address: wire `voice` to a Text to "
-                 "Speech node.");
+      .base<PhVoicevoxVoiceNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "VOICEVOX API Voice")
+      .typeMeta(PhMeta::Description,
+                "A VOICEVOX voice made by a running engine (VOICEVOX API) at "
+                "the VOICEVOX settings' address: wire `voice` to a Text to "
+                "Speech node.");
 }

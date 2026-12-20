@@ -44,8 +44,8 @@ std::string phAiModelFile(const std::string &model) {
   if (auto *assets = engine.findSubsystem<PhAssetServer>())
     if (const PhAsset *asset = assets->findById(model)) {
       PhTypeInfo *type = PhTypeRegistry::findType(asset->typeName);
-      if (type && PhTypeRegistry::isDerivedFrom(
-                      type, PhTypeRegistry::getType<PhAiModelResource>()))
+      if (type &&
+          type->isDerivedFrom(PhTypeRegistry::getType<PhAiModelResource>()))
         return PhAssetServer::resolveSource(*asset);
     }
   return model;
@@ -65,12 +65,12 @@ std::vector<std::string> phAiModelAssets(const std::string &typeName) {
 PH_REGISTRATION {
   PhType<PhAiModelResource>("AiModelResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "AI")
-      .base_class<PhResource>()
-      .readonly_property("filePath", &PhAiModelResource::filePath)
+      .typeMeta(PhMeta::Category, "AI")
+      .base<PhResource>()
+      .readOnlyProperty("filePath", &PhAiModelResource::filePath)
       .meta(PhMeta::Description,
             "Where the model file is: inside the project when it was copied "
             "in, where it lies when it was referenced.")
-      .readonly_property("fileBytes", &PhAiModelResource::fileBytes)
+      .readOnlyProperty("fileBytes", &PhAiModelResource::fileBytes)
       .meta(PhMeta::Description, "How big the model file is, in bytes.");
 }

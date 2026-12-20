@@ -433,8 +433,8 @@ PH_REGISTRATION {
   PhType<S>("RosSubscribeNode")
       .module("ROS")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "ROS")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "ROS")
       .method("topicOptions", &S::topicOptions)
       .method("typeOptions", &S::typeOptions)
       .property("topic", &S::topic, &S::setTopic)
@@ -451,15 +451,15 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Fields that get pins of their own, by path: \"linear.x\", "
             "\"header.frame_id\", \"position[2]\".")
-      .readonly_property("status", &S::status)
+      .readOnlyProperty("status", &S::status)
       .meta(PhMeta::Transient);
 
   using P = PhRosPublishNode;
   PhType<P>("RosPublishNode")
       .module("ROS")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "ROS")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "ROS")
       .method("topicOptions", &P::topicOptions)
       .method("typeOptions", &P::typeOptions)
       .method("qosOptions", &P::qosOptions)
@@ -479,12 +479,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Fields that get input pins of their own, by path: \"linear.x\". "
             "Their values go into the message on top of \"message\".")
-      .readonly_property("messageTemplate", &P::messageTemplate)
+      .readOnlyProperty("messageTemplate", &P::messageTemplate)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "A message of the type with every field at its default: the "
             "fields there are, and what \"message\" may hold.")
-      .readonly_property("status", &P::status)
+      .readOnlyProperty("status", &P::status)
       .meta(PhMeta::Transient);
 }

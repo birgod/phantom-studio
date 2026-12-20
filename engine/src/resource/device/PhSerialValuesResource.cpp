@@ -304,10 +304,10 @@ PH_REGISTRATION {
   PhType<PhSerialValuesResource>("SerialValuesResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "gauge")
-      .type_meta(PhMeta::Label, "Serial Values")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "gauge")
+      .typeMeta(PhMeta::Label, "Serial Values")
       .method("tare", &PhSerialValuesResource::tare)
       .meta(PhMeta::Description,
             "Take the latest numbers as the zeros: a load cell with nothing "

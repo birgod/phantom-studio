@@ -63,12 +63,12 @@ PhNode3d *PhInstantiateAsset3dCommand::instantiatedNode() const {
 PH_REGISTRATION {
   PhType<PhInstantiateAsset3dCommand>("InstantiateAsset3dCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Node")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Node")
+      .base<PhCommand>()
       .constructor<PhNode3d *, std::string>()
       .params({"parent", "asset"})
-      .type_meta(PhMeta::Description,
-                 "Puts an asset in a 3D scene under `parent`, as dropping it "
-                 "there does: a model becomes its node tree, a prefab its "
-                 "nodes. The asset by its path (.asset or its file) or id.");
+      .typeMeta(PhMeta::Description,
+                "Puts an asset in a 3D scene under `parent`, as dropping it "
+                "there does: a model becomes its node tree, a prefab its "
+                "nodes. The asset by its path (.asset or its file) or id.");
 }

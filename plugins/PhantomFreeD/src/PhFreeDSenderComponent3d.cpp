@@ -424,9 +424,9 @@ PH_REGISTRATION {
   PhType<C>("FreeDSenderComponent3d")
       .module("FreeD")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::Label, "FreeD Sender")
-      .type_meta(PhMeta::PresetCategory, "Output")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::Label, "FreeD Sender")
+      .typeMeta(PhMeta::PresetCategory, "Output")
       .property("transport", &C::transport, &C::setTransport)
       .meta(PhMeta::Description,
             "UDP, or a serial line (RS-422, 38400 baud 8O1).")
@@ -479,6 +479,6 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "irisInSpare")
       .meta(PhMeta::Description,
             "The spare field's value with the iris closed.")
-      .readonly_property("status", &C::status)
+      .readOnlyProperty("status", &C::status)
       .meta(PhMeta::Transient);
 }

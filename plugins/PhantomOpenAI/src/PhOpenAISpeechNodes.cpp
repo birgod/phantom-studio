@@ -96,18 +96,18 @@ PH_REGISTRATION {
   PhType<PhOpenAIVoiceNode>("OpenAIVoiceNode")
       .module("OpenAI")
       .constructor<>()
-      .base_class<PhVoiceNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "OpenAI Voice")
-      .type_meta(PhMeta::Description,
-                 "An OpenAI voice (/v1/audio/speech, or a server of the same "
-                 "API): wire `voice` to a Text to Speech node.")
+      .base<PhVoiceNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "OpenAI Voice")
+      .typeMeta(PhMeta::Description,
+                "An OpenAI voice (/v1/audio/speech, or a server of the same "
+                "API): wire `voice` to a Text to Speech node.")
       .method("modelOptions", &PhOpenAIVoiceNode::modelOptions)
       .meta(PhMeta::ReadOnly)
       .method("voiceOptions", &PhOpenAIVoiceNode::voiceOptions)
       .meta(PhMeta::ReadOnly)
-      .readonly_property("takesInstructions",
-                         &PhOpenAIVoiceNode::takesInstructions)
+      .readOnlyProperty("takesInstructions",
+                        &PhOpenAIVoiceNode::takesInstructions)
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhOpenAIVoiceNode::model,
                 &PhOpenAIVoiceNode::setModel)
@@ -135,12 +135,12 @@ PH_REGISTRATION {
   PhType<PhOpenAITranscriberNode>("OpenAITranscriberNode")
       .module("OpenAI")
       .constructor<>()
-      .base_class<PhTranscriberNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "OpenAI Transcriber")
-      .type_meta(PhMeta::Description,
-                 "OpenAI's transcription (/v1/audio/transcriptions): wire "
-                 "`transcriber` to a Speech to Text node.")
+      .base<PhTranscriberNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "OpenAI Transcriber")
+      .typeMeta(PhMeta::Description,
+                "OpenAI's transcription (/v1/audio/transcriptions): wire "
+                "`transcriber` to a Speech to Text node.")
       .method("modelOptions", &PhOpenAITranscriberNode::modelOptions)
       .meta(PhMeta::ReadOnly)
       .property("model", &PhOpenAITranscriberNode::model,

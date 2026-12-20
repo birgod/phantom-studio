@@ -76,12 +76,12 @@ PH_REGISTRATION {
   PhType<PhImageToTensorNode>("ImageToTensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "ML")
-      .begin_enum<PhTensorLayout>("TensorLayout")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "ML")
+      .beginEnum<PhTensorLayout>("TensorLayout")
       .value("NCHW", PhTensorLayout::NCHW)
       .value("NHWC", PhTensorLayout::NHWC)
-      .end_enum()
+      .endEnum()
       .property("channels", &PhImageToTensorNode::channels,
                 &PhImageToTensorNode::setChannels)
       .property("layout", &PhImageToTensorNode::layout,

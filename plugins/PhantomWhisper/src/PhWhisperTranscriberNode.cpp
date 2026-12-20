@@ -68,12 +68,12 @@ PH_REGISTRATION {
   PhType<PhWhisperTranscriberNode>("WhisperTranscriberNode")
       .module("Whisper")
       .constructor<>()
-      .base_class<PhTranscriberNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Whisper Transcriber")
-      .type_meta(PhMeta::Description,
-                 "Whisper on this machine (whisper.cpp, the CPU): wire "
-                 "`transcriber` to a Speech to Text node.")
+      .base<PhTranscriberNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Whisper Transcriber")
+      .typeMeta(PhMeta::Description,
+                "Whisper on this machine (whisper.cpp, the CPU): wire "
+                "`transcriber` to a Speech to Text node.")
       .method("modelOptions", &PhWhisperTranscriberNode::modelOptions)
       .meta(PhMeta::ReadOnly)
       .property("model", &PhWhisperTranscriberNode::model,

@@ -133,7 +133,5 @@ void PhEventServer::unregisterQueue(PhObject *owner, PhEventQueue *queue) {
 }
 
 PH_REGISTRATION {
-  PhType<PhEventServer>("EventServer")
-      .module("Event")
-      .base_class<PhSubsystem>();
+  PhType<PhEventServer>("EventServer").module("Event").base<PhSubsystem>();
 }

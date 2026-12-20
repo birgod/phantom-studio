@@ -40,7 +40,7 @@ private:
 PH_REGISTRATION {
   PhType<PhPulseCountNode>("TestPulseCountNode")
       .constructor<>()
-      .base_class<PhGraphNode>();
+      .base<PhGraphNode>();
 }
 
 template <typename T> T *add(PhGraphScene &scene) {

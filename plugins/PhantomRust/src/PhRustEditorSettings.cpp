@@ -7,13 +7,13 @@
 PH_REGISTRATION {
   PhType<PhRustEditorSettings>("RustEditorSettings")
       .module("Rust")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Editor")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Editor")
       // Alongside the engine's own scripting settings, not in a section of its
       // own: to the person configuring it, this is one more script language.
-      .type_meta(PhMeta::Category, "Scripting")
+      .typeMeta(PhMeta::Category, "Scripting")
       .property("languageServer", &PhRustEditorSettings::languageServer)
       .meta(PhMeta::ScriptLanguageServer, "rust")
       .meta(PhMeta::Description,

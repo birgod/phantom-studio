@@ -97,9 +97,9 @@ PH_REGISTRATION {
   PhType<N>("PclSupervoxelNode")
       .module("PCL")
       .constructor<>()
-      .base_class<PhPclAsyncNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Supervoxels")
+      .base<PhPclAsyncNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Supervoxels")
       .PH_SUPERVOXEL_FLOAT("voxelResolution", voxelResolution, 0.001f, 0.001f,
                            "Metres across a voxel: the finest a patch's edge "
                            "can follow.")

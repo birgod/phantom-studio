@@ -41,9 +41,9 @@ PH_REGISTRATION {
   PhType<PhFormatTextNode>("FormatTextNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Text")
-      .type_meta(PhMeta::Label, "Format Text")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Text")
+      .typeMeta(PhMeta::Label, "Format Text")
       .property("format", &PhFormatTextNode::format,
                 &PhFormatTextNode::setFormat)
       .meta(PhMeta::Widget, "multiline")

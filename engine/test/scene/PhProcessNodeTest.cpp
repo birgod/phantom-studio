@@ -363,10 +363,12 @@ TEST(PhProcessNode, RegistersForGraphCatalog) {
 
   auto *policyEnum = PhTypeRegistry::findEnumInfo("AsyncTriggerPolicy");
   ASSERT_NE(policyEnum, nullptr);
-  EXPECT_TRUE(policyEnum->isValid(
-      static_cast<int64_t>(PhAsyncTriggerPolicy::IgnoreWhileRunning)));
-  EXPECT_TRUE(policyEnum->isValid(
-      static_cast<int64_t>(PhAsyncTriggerPolicy::RunAfterFinish)));
+  EXPECT_EQ(policyEnum->toString(
+                static_cast<int64_t>(PhAsyncTriggerPolicy::IgnoreWhileRunning)),
+            "IgnoreWhileRunning");
+  EXPECT_EQ(policyEnum->toString(
+                static_cast<int64_t>(PhAsyncTriggerPolicy::RunAfterFinish)),
+            "RunAfterFinish");
 
   PhProcessNode node;
   void *resolved = &node;

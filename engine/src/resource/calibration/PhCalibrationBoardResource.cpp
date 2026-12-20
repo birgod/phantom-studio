@@ -393,13 +393,13 @@ PH_REGISTRATION {
       .value("Custom", PhCalibrationBoardSizing::Custom);
 
   PhType<PhCalibrationBoardResource>("CalibrationBoardResource")
-      .type_meta(PhMeta::UsesProviders, "calibration")
+      .typeMeta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
-      .base_class<PhTextureResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetIcon, "layout-board-split")
-      .type_meta(PhMeta::Label, "Calibration Board")
+      .base<PhTextureResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetIcon, "layout-board-split")
+      .typeMeta(PhMeta::Label, "Calibration Board")
       .property("sizing", &PhCalibrationBoardResource::sizing,
                 &PhCalibrationBoardResource::setSizing)
       .meta(PhMeta::Description,
@@ -471,12 +471,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.001)
       .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::EditorVisibleWhen, "typesMarker")
-      .readonly_property("typesMarker",
-                         [](const PhCalibrationBoardResource &r) {
-                           return r.sizing() ==
-                                      PhCalibrationBoardSizing::Custom &&
-                                  r.pattern() == PhBoardPattern::ChArUco;
-                         })
+      .readOnlyProperty("typesMarker",
+                        [](const PhCalibrationBoardResource &r) {
+                          return r.sizing() ==
+                                     PhCalibrationBoardSizing::Custom &&
+                                 r.pattern() == PhBoardPattern::ChArUco;
+                        })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("circleDiameter", &PhCalibrationBoardResource::circleDiameter,
@@ -484,7 +484,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.001)
       .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::EditorVisibleWhen, "typesCircle")
-      .readonly_property(
+      .readOnlyProperty(
           "typesCircle",
           [](const PhCalibrationBoardResource &r) {
             return r.sizing() == PhCalibrationBoardSizing::Custom &&
@@ -499,12 +499,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Light circles on dark, for a board a projector throws: it lights "
             "only what it has to.")
-      .readonly_property("hasCircles",
-                         [](const PhCalibrationBoardResource &r) {
-                           return r.pattern() == PhBoardPattern::Circles ||
-                                  r.pattern() ==
-                                      PhBoardPattern::AsymmetricCircles;
-                         })
+      .readOnlyProperty("hasCircles",
+                        [](const PhCalibrationBoardResource &r) {
+                          return r.pattern() == PhBoardPattern::Circles ||
+                                 r.pattern() ==
+                                     PhBoardPattern::AsymmetricCircles;
+                        })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("dictionary", &PhCalibrationBoardResource::dictionary,
@@ -517,11 +517,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 1024)
       .meta(PhMeta::EditorVisibleWhen, "drawnAtItsOwnPixels")
       .meta(PhMeta::Description, "How sharp the texture is.")
-      .readonly_property("drawnAtItsOwnPixels",
-                         [](const PhCalibrationBoardResource &r) {
-                           return r.sizing() !=
-                                  PhCalibrationBoardSizing::Screen;
-                         })
+      .readOnlyProperty("drawnAtItsOwnPixels",
+                        [](const PhCalibrationBoardResource &r) {
+                          return r.sizing() != PhCalibrationBoardSizing::Screen;
+                        })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("exportPath", &PhCalibrationBoardResource::exportPath,
@@ -532,7 +531,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A PDF prints at its true size. A PNG of a sheet is at 300 dpi; of "
             "a screen, its pixels.")
-      .readonly_property("status", &PhCalibrationBoardResource::status)
+      .readOnlyProperty("status", &PhCalibrationBoardResource::status)
       .meta(PhMeta::Transient)
       .method("exportImage", &PhCalibrationBoardResource::exportImage)
       .meta(PhMeta::AssetAction, "Export")

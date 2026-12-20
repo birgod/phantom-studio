@@ -238,6 +238,6 @@ PH_REGISTRATION {
   // No constructor: what can be created is a plugin's reader type.
   PhType<PhRfidReaderResource>("RfidReaderResource")
       .module("Resource")
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device");
 }

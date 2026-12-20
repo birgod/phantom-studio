@@ -4,7 +4,7 @@
 #include "command/property/PhPropertyEditSession.hpp"
 #include "core/PhObject.hpp"
 #include "reflection/PhReflection.hpp"
-#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
 #include "serialization/PhArchive.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
@@ -137,17 +137,8 @@ readOnto(PhObject &object, const std::vector<PhArchive::Member> &values) {
 std::shared_ptr<PhObject> phNewObjectOf(PhTypeInfo *type) {
   if (!type || type->constructorCount() == 0)
     return nullptr;
-  PhVariant created = type->create();
-  auto object = created.objectRef();
-  PhTypeInfo *made = PhTypeRegistry::findType(&created.typeInfo());
-  void *base =
-      object && made
-          ? PhTypeChain::upcast(made, PhTypeRegistry::getType<PhObject>(),
-                                object.get())
-          : nullptr;
-  if (!base)
-    return nullptr;
-  return std::shared_ptr<PhObject>(object, static_cast<PhObject *>(base));
+  return PhVariantCast::convert<std::shared_ptr<PhObject>>(type->create())
+      .value_or(nullptr);
 }
 
 PhVariant phDefaultPropertyValue(const PhObject &object,

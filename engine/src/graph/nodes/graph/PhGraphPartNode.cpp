@@ -308,13 +308,13 @@ PH_REGISTRATION {
   PhType<PhGraphPartNode>("GraphPartNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhStartableNode>()
-      .type_meta(PhMeta::Category, "Graph")
-      .type_meta(PhMeta::Label, "Graph")
-      .type_meta(PhMeta::Description,
-                 "A Graph of the project as one node: what its Graph Input and "
-                 "Outputs declare are the pins. Every node that is that Graph "
-                 "follows it as it is saved.")
+      .base<PhStartableNode>()
+      .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::Label, "Graph")
+      .typeMeta(PhMeta::Description,
+                "A Graph of the project as one node: what its Graph Input and "
+                "Outputs declare are the pins. Every node that is that Graph "
+                "follows it as it is saved.")
       .method("graphOptions", &PhGraphPartNode::graphOptions)
       .meta(PhMeta::ReadOnly)
       .property("graph", &PhGraphPartNode::asset, &PhGraphPartNode::setAsset)
@@ -327,6 +327,6 @@ PH_REGISTRATION {
             "finishes, stepped every frame meanwhile, and `cancel` ends it. "
             "Always: it steps with this graph every frame, as if its nodes "
             "were here.")
-      .readonly_property("status", &PhGraphPartNode::status)
+      .readOnlyProperty("status", &PhGraphPartNode::status)
       .meta(PhMeta::Description, "Whether the graph is there, and whole.");
 }

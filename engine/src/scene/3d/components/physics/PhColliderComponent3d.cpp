@@ -137,9 +137,9 @@ PH_REGISTRATION {
   PhType<PhColliderComponent3d>("ColliderComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Collider")
-      .type_meta(PhMeta::PresetCategory, "Physics")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Collider")
+      .typeMeta(PhMeta::PresetCategory, "Physics")
       .property("shape", &PhColliderComponent3d::shape,
                 &PhColliderComponent3d::setShape)
       .meta(PhMeta::Owned)

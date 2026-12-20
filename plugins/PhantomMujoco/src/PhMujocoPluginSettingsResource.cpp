@@ -54,9 +54,9 @@ void PhMujocoPluginSettingsResource::setActivations(int count) {
 PH_REGISTRATION {
   PhType<PhMujocoPluginSettingsResource>("MujocoPluginSettingsResource")
       .module("Mujoco")
-      .type_meta(PhMeta::Category, "Physics")
+      .typeMeta(PhMeta::Category, "Physics")
       .constructor<>()
-      .base_class<PhPhysicsSettingsResource>()
+      .base<PhPhysicsSettingsResource>()
       .property("plugin", &PhMujocoPluginSettingsResource::plugin,
                 &PhMujocoPluginSettingsResource::setPlugin)
       .property("config", &PhMujocoPluginSettingsResource::config,

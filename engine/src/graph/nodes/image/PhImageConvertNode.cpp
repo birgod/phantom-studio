@@ -40,8 +40,8 @@ PH_REGISTRATION {
   PhType<PhImageConvertNode>("ImageConvertNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Image")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Image")
       // PhPixelFormat is declared by PhImage as "PixelFormat". Redeclaring it
       // here appended these values to that same enum -- one enum type has one
       // PhEnumInfo -- so the image's own format listed R8 twice.

@@ -118,12 +118,12 @@ PH_REGISTRATION {
   PhType<PhAddKnowledgeNode>("AddKnowledgeNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhRequestGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "Adds `text`, or `file` read as a document, to a knowledge "
-                 "base as the pieces of `source` (the file's path when "
-                 "empty), in place of what that source had.")
+      .base<PhRequestGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "Adds `text`, or `file` read as a document, to a knowledge "
+                "base as the pieces of `source` (the file's path when "
+                "empty), in place of what that source had.")
       .property("knowledgeBase", &PhAddKnowledgeNode::knowledgeBase,
                 &PhAddKnowledgeNode::setKnowledgeBase)
       .meta(PhMeta::Description, "The Knowledge Base asset to add to.");

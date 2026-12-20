@@ -53,8 +53,8 @@ PH_REGISTRATION {
   PhType<PhRandomNode>("RandomNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Math")
-      .readonly_property("pulseCount", &PhRandomNode::pulseCount)
-      .readonly_property("lastValue", &PhRandomNode::lastValue);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Math")
+      .readOnlyProperty("pulseCount", &PhRandomNode::pulseCount)
+      .readOnlyProperty("lastValue", &PhRandomNode::lastValue);
 }

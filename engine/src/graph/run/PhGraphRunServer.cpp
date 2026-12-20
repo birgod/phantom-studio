@@ -824,7 +824,7 @@ PH_REGISTRATION {
 
   PhType<PhGraphRunServer>("GraphRunServer")
       .module("Graph")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .signal("finished", &PhGraphRunServer::finished)
       .signal("graphsChanged", &PhGraphRunServer::graphsChanged)
       .method("graphs", &PhGraphRunServer::graphs)

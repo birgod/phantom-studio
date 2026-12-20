@@ -50,8 +50,8 @@ PH_REGISTRATION {
   PhType<PhDateTimeFromTextNode>("DateTimeFromTextNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Time")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Time")
       .property("text", &PhDateTimeFromTextNode::text,
                 &PhDateTimeFromTextNode::setText);
 }

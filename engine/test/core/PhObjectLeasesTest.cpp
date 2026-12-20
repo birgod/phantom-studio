@@ -74,16 +74,16 @@ std::shared_ptr<UsedResource> resource() {
 } // namespace
 
 PH_REGISTRATION {
-  PhType<UsedResource>("LeasesTestUsedResource").base_class<PhResource>();
+  PhType<UsedResource>("LeasesTestUsedResource").base<PhResource>();
   PhType<User>("LeasesTestUser")
-      .base_class<PhNode>()
+      .base<PhNode>()
       .property("used", &User::used, &User::setUsed)
       .property("named", &User::named, &User::setNamed)
       .meta(PhMeta::NoLease)
       .property("list", &User::list, &User::setList)
-      .readonly_property("peek", &User::peek);
+      .readOnlyProperty("peek", &User::peek);
   PhType<UsingResource>("LeasesTestUsingResource")
-      .base_class<PhResource>()
+      .base<PhResource>()
       .property("inner", &UsingResource::inner, &UsingResource::setInner);
 }
 

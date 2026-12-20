@@ -742,14 +742,14 @@ PH_REGISTRATION {
       .property("scanHeight", &PhProjectorView::scanHeight);
 
   PhType<PhProjectorCalibratorResource>("ProjectorCalibratorResource")
-      .type_meta(PhMeta::UsesProviders, "calibration")
+      .typeMeta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
-      .base_class<PhBoardCalibratorResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Projector Calibrator")
+      .base<PhBoardCalibratorResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetIcon, "target")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Projector Calibrator")
       .property("printedBoard", &PhProjectorCalibratorResource::printedBoard,
                 &PhProjectorCalibratorResource::setPrintedBoard)
       .meta(PhMeta::Description,
@@ -788,18 +788,18 @@ PH_REGISTRATION {
             "k2), which its light and the picture rendered for it then draw. "
             "Off, a straight lens.")
       .meta(PhMeta::ProcedureStep, "solve")
-      .readonly_property("viewCount", &PhProjectorCalibratorResource::viewCount)
+      .readOnlyProperty("viewCount", &PhProjectorCalibratorResource::viewCount)
       .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "capture")
-      .readonly_property("solution", &PhProjectorCalibratorResource::solution)
+      .readOnlyProperty("solution", &PhProjectorCalibratorResource::solution)
       .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhProjectorCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")
       .meta(PhMeta::Description, "Counts what is in view now.")
       .meta(PhMeta::ProcedureStep, "capture")
-      .readonly_property("viewErrors",
-                         &PhProjectorCalibratorResource::viewErrors)
+      .readOnlyProperty("viewErrors",
+                        &PhProjectorCalibratorResource::viewErrors)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Each view's error as last solved, in pixels: the one far above "

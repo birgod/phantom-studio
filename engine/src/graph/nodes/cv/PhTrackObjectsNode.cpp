@@ -147,9 +147,9 @@ PH_REGISTRATION {
   PhType<PhTrackObjectsNode>("TrackObjectsNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Track Objects")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Track Objects")
       .property("trackDistance", &PhTrackObjectsNode::trackDistance,
                 &PhTrackObjectsNode::setTrackDistance)
       .meta(PhMeta::Min, 0.001)

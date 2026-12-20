@@ -103,8 +103,7 @@ QList<QPair<QString, QString>> phScriptBaseOptions(const QString &derivedFrom) {
     const QString typeName = QString::fromStdString(name);
     if (family) {
       PhTypeInfo *type = PhTypeRegistry::findType(name);
-      if (!type ||
-          (type != family && !PhTypeRegistry::isDerivedFrom(type, family)))
+      if (!type || !type->isDerivedFrom(family))
         continue;
     }
 

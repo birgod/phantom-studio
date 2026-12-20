@@ -7,8 +7,8 @@
 PH_REGISTRATION {
   PhType<PhAddGroupSlotCommand>("AddGroupSlotCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Graph")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Graph")
+      .base<PhCommand>()
       .constructor<PhGraph *, std::string, PhGraphPortDirection, std::string,
                    std::string, PhGraphPortKind>()
       .params({"graph", "groupId", "direction", "name", "dataType", "kind"})

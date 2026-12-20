@@ -118,18 +118,18 @@ PH_REGISTRATION {
   PhType<PhResourceContainer>("ResourceContainer")
       .module("Resource")
       .constructor<>()
-      .base_class<PhResource>()
+      .base<PhResource>()
       .method("resourceCount", &PhResourceContainer::resourceCount)
       // Each by the global id a reference to it takes ("<container>#<local>"),
       // not the local one the container files it under.
-      .readonly_property("resources",
-                         [](const PhResourceContainer &container) {
-                           auto entries = container.resourceEntries();
-                           for (auto &entry : entries)
-                             entry.id =
-                                 PhSubAsset::makeId(container.id(), entry.id);
-                           return entries;
-                         })
+      .readOnlyProperty("resources",
+                        [](const PhResourceContainer &container) {
+                          auto entries = container.resourceEntries();
+                          for (auto &entry : entries)
+                            entry.id =
+                                PhSubAsset::makeId(container.id(), entry.id);
+                          return entries;
+                        })
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient);
 }

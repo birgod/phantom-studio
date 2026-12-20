@@ -397,10 +397,10 @@ PH_REGISTRATION {
   PhType<PhTestPatternResource>("TestPatternResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhTextureResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetIcon, "grid-dots")
-      .type_meta(PhMeta::Label, "Test Pattern")
+      .base<PhTextureResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetIcon, "grid-dots")
+      .typeMeta(PhMeta::Label, "Test Pattern")
       .property("pattern", &PhTestPatternResource::pattern,
                 &PhTestPatternResource::setPattern)
       .property("area", &PhTestPatternResource::area,
@@ -425,7 +425,7 @@ PH_REGISTRATION {
             "Which picture of the sequence: black, white, then each bit of the "
             "columns and the rows and its inverse. A Structured Light asset "
             "drives this by itself.")
-      .readonly_property("stepCount", &PhTestPatternResource::stepCount)
+      .readOnlyProperty("stepCount", &PhTestPatternResource::stepCount)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
       .meta(PhMeta::EditorVisibleEquals, PhTestPatternKind::GrayCode)
@@ -457,7 +457,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The colour shown, as the projector is sent it. A Projector Color "
             "Calibrator drives this by itself.")
-      .readonly_property("status", &PhTestPatternResource::status)
+      .readOnlyProperty("status", &PhTestPatternResource::status)
       .meta(PhMeta::Transient)
       .method("next", &PhTestPatternResource::next)
       .meta(PhMeta::AssetAction, "Next")

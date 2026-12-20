@@ -219,5 +219,5 @@ PH_REGISTRATION {
       .constructor<>()
       .method("destroy", &PhGpuBuffer::destroy)
       .method("isValid", &PhGpuBuffer::isValid)
-      .readonly_property("size", &PhGpuBuffer::size);
+      .readOnlyProperty("size", &PhGpuBuffer::size);
 }

@@ -67,10 +67,10 @@ PH_REGISTRATION {
   PhType<PhOnceNode>("OnceNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .readonly_property("armed", &PhOnceNode::armed)
-      .readonly_property("pulseCount", &PhOnceNode::pulseCount)
-      .readonly_property("blockedCount", &PhOnceNode::blockedCount)
-      .readonly_property("resetCount", &PhOnceNode::resetCount);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .readOnlyProperty("armed", &PhOnceNode::armed)
+      .readOnlyProperty("pulseCount", &PhOnceNode::pulseCount)
+      .readOnlyProperty("blockedCount", &PhOnceNode::blockedCount)
+      .readOnlyProperty("resetCount", &PhOnceNode::resetCount);
 }

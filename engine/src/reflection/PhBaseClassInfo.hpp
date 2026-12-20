@@ -1,36 +1,19 @@
 #pragma once
 
-#include "reflection/PhApi.hpp"
-
-#include <memory>
-
 class PhTypeInfo;
 
-class PH_API PhBaseClassInfo {
+// The link from a type to one it is derived from: that type, and the cast of a
+// pointer up to it, which moves the pointer under multiple inheritance.
+class PhBaseClassInfo {
 public:
-  using CastFunc = void *(void *);
+  using Cast = void *(void *);
+
+  PhBaseClassInfo(PhTypeInfo *type, Cast *cast) : _type(type), _cast(cast) {}
+
+  PhTypeInfo *type() const { return _type; }
+  void *cast(void *derived) const { return derived ? _cast(derived) : nullptr; }
 
 private:
-  struct Impl;
-  std::unique_ptr<Impl> _impl;
-
-public:
-  PhBaseClassInfo();
-  ~PhBaseClassInfo();
-
-  PhBaseClassInfo(PhBaseClassInfo &&) noexcept;
-  PhBaseClassInfo &operator=(PhBaseClassInfo &&) noexcept;
-
-  PhBaseClassInfo(const PhBaseClassInfo &);
-  PhBaseClassInfo &operator=(const PhBaseClassInfo &);
-
-  PhTypeInfo *type() const;
-  void setType(PhTypeInfo *type);
-
-  void setCastFunction(CastFunc *func);
-  CastFunc *castFunction() const;
-
-  bool isValid() const noexcept;
-
-  void *cast(void *derived) const;
+  PhTypeInfo *_type;
+  Cast *_cast;
 };

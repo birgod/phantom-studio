@@ -314,7 +314,5 @@ PhContainerNode *PhContainerNode::apartAround(const PhGraphNode &node) {
 void PhContainerNode::process() {}
 
 PH_REGISTRATION {
-  PhType<PhContainerNode>("ContainerNode")
-      .module("Graph")
-      .base_class<PhGraphNode>();
+  PhType<PhContainerNode>("ContainerNode").module("Graph").base<PhGraphNode>();
 }

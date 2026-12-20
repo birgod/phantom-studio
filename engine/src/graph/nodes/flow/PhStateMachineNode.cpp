@@ -142,18 +142,18 @@ PH_REGISTRATION {
   PhType<PhStateMachineNode>("StateMachineNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhStartableNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .type_meta(PhMeta::Label, "State Machine")
-      .type_meta(
+      .base<PhStartableNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .typeMeta(PhMeta::Label, "State Machine")
+      .typeMeta(
           PhMeta::Description,
           "States, one at a time. Open it and put Graphs or State "
           "Machines in it; a wire to a state's `start` is a way into it. The "
           "next state starts once the one before has cleaned up. A "
           "pulse its Graph Input declares leads from any state.")
-      .readonly_property("currentState", &PhStateMachineNode::currentState)
+      .readOnlyProperty("currentState", &PhStateMachineNode::currentState)
       .meta(PhMeta::Description,
             "The state going on, or cleaning up; empty when none.")
-      .readonly_property("status", &PhStateMachineNode::status)
+      .readOnlyProperty("status", &PhStateMachineNode::status)
       .meta(PhMeta::Description, "Whether it can run as it is.");
 }

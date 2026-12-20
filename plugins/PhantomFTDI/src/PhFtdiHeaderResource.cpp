@@ -84,8 +84,8 @@ PH_REGISTRATION {
   PhType<PhFtdiHeaderResource>("FtdiHeaderResource")
       .module("FTDI")
       .constructor<>()
-      .base_class<PhPinHeaderResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhPinHeaderResource>()
+      .typeMeta(PhMeta::Category, "Device")
       .method("deviceOptions", &PhFtdiHeaderResource::deviceOptions)
       .method("pinOptions", &PhFtdiHeaderResource::pinOptions)
       .property("device", &PhFtdiHeaderResource::device,

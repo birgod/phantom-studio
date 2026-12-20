@@ -462,9 +462,9 @@ PH_REGISTRATION {
   PhType<PhUrdfContainer3dResource>("UrdfContainer3dResource")
       .module("ROS")
       .constructor<>()
-      .base_class<PhSceneContainer3dResource>()
-      .type_meta(PhMeta::Extensions, "urdf")
-      .type_meta(PhMeta::Preload, false)
+      .base<PhSceneContainer3dResource>()
+      .typeMeta(PhMeta::Extensions, "urdf")
+      .typeMeta(PhMeta::Preload, false)
       .property("visualSimplifyError",
                 &PhUrdfContainer3dResource::visualSimplifyError,
                 &PhUrdfContainer3dResource::setVisualSimplifyError)

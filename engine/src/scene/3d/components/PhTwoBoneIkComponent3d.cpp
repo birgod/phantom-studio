@@ -258,10 +258,10 @@ PH_REGISTRATION {
   PhType<PhTwoBoneIkComponent3d>("TwoBoneIkComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::ComponentCommands,
-                 "CreateIkTargetCommand CreatePoleTargetCommand")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::ComponentCommands,
+                "CreateIkTargetCommand CreatePoleTargetCommand")
       .property("tip", &PhTwoBoneIkComponent3d::tip,
                 &PhTwoBoneIkComponent3d::setTip)
       .meta(PhMeta::Description,
@@ -295,6 +295,6 @@ PH_REGISTRATION {
             "How long the limb may grow to reach a target out of reach, as a "
             "factor of its length -- and how short, to its inverse, for one "
             "nearer than it folds: 1 keeps it as long as it is.")
-      .readonly_property("status", &PhTwoBoneIkComponent3d::status)
+      .readOnlyProperty("status", &PhTwoBoneIkComponent3d::status)
       .meta(PhMeta::Transient);
 }

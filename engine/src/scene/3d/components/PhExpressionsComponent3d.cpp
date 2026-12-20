@@ -181,10 +181,10 @@ PH_REGISTRATION {
   PhType<PhExpressionsComponent3d>("ExpressionsComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Geometry")
-      .type_meta(PhMeta::RequiresComponents, "MorphTargetsComponent3d")
-      .type_meta(PhMeta::Unique)
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::RequiresComponents, "MorphTargetsComponent3d")
+      .typeMeta(PhMeta::Unique)
       .property("device", &PhExpressionsComponent3d::device,
                 &PhExpressionsComponent3d::setDevice)
       .meta(PhMeta::Description,
@@ -207,6 +207,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description, "How much of each expression shows.")
-      .readonly_property("status", &PhExpressionsComponent3d::status)
+      .readOnlyProperty("status", &PhExpressionsComponent3d::status)
       .meta(PhMeta::Transient);
 }

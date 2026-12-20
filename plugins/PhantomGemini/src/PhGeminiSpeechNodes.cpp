@@ -87,12 +87,12 @@ PH_REGISTRATION {
   PhType<PhGeminiVoiceNode>("GeminiVoiceNode")
       .module("Gemini")
       .constructor<>()
-      .base_class<PhVoiceNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Gemini Voice")
-      .type_meta(PhMeta::Description,
-                 "A Gemini voice (the Interactions API): wire `voice` to a "
-                 "Text to Speech node.")
+      .base<PhVoiceNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Gemini Voice")
+      .typeMeta(PhMeta::Description,
+                "A Gemini voice (the Interactions API): wire `voice` to a "
+                "Text to Speech node.")
       .method("modelOptions", &PhGeminiVoiceNode::modelOptions)
       .meta(PhMeta::ReadOnly)
       .method("voiceOptions", &PhGeminiVoiceNode::voiceOptions)
@@ -117,12 +117,12 @@ PH_REGISTRATION {
   PhType<PhGeminiTranscriberNode>("GeminiTranscriberNode")
       .module("Gemini")
       .constructor<>()
-      .base_class<PhTranscriberNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Gemini Transcriber")
-      .type_meta(PhMeta::Description,
-                 "Gemini listening (generateContent with the recording): wire "
-                 "`transcriber` to a Speech to Text node.")
+      .base<PhTranscriberNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Gemini Transcriber")
+      .typeMeta(PhMeta::Description,
+                "Gemini listening (generateContent with the recording): wire "
+                "`transcriber` to a Speech to Text node.")
       .method("modelOptions", &PhGeminiTranscriberNode::modelOptions)
       .meta(PhMeta::ReadOnly)
       .property("model", &PhGeminiTranscriberNode::model,

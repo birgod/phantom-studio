@@ -338,9 +338,9 @@ PH_REGISTRATION {
   PhType<PhInverseKinematicsComponent3d>("InverseKinematicsComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::ComponentCommands, "CreateIkTargetCommand")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::ComponentCommands, "CreateIkTargetCommand")
       .property("tip", &PhInverseKinematicsComponent3d::tip,
                 &PhInverseKinematicsComponent3d::setTip)
       .meta(PhMeta::Description,
@@ -390,14 +390,14 @@ PH_REGISTRATION {
             "While this node's robot runs, send the answer to its device's "
             "actuators: the simulation, or the real robot. Off, the robot is "
             "only solved for.")
-      .readonly_property("reached", &PhInverseKinematicsComponent3d::isReached)
+      .readOnlyProperty("reached", &PhInverseKinematicsComponent3d::isReached)
       .meta(PhMeta::Transient)
-      .readonly_property("coordinates",
-                         &PhInverseKinematicsComponent3d::coordinates)
+      .readOnlyProperty("coordinates",
+                        &PhInverseKinematicsComponent3d::coordinates)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Each joint's coordinate in the last answer, by name: radians or "
             "metres from where the joint is saved.")
-      .readonly_property("status", &PhInverseKinematicsComponent3d::status)
+      .readOnlyProperty("status", &PhInverseKinematicsComponent3d::status)
       .meta(PhMeta::Transient);
 }

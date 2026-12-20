@@ -80,18 +80,18 @@ std::string PhScriptResource::languageOptions() const {
 PH_REGISTRATION {
   PhType<PhScriptResource>("ScriptResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Script")
+      .typeMeta(PhMeta::Category, "Script")
       .constructor<>()
-      .base_class<PhTextResource>()
+      .base<PhTextResource>()
       // Only what a shipped language can actually run. A language plugin adds
       // its own extensions here when it registers, so this never claims a
       // format the engine cannot execute.
-      .type_meta(PhMeta::Extensions, "py pyw")
-      .type_meta(PhMeta::Creatable)
-      .type_meta(PhMeta::AssetEditor, "script")
-      .type_meta(PhMeta::AssetKind, "script")
-      .type_meta(PhMeta::AssetIcon, "terminal-2")
-      .type_meta(PhMeta::AssetColor, "#9cdcfe")
+      .typeMeta(PhMeta::Extensions, "py pyw")
+      .typeMeta(PhMeta::Creatable)
+      .typeMeta(PhMeta::AssetEditor, "script")
+      .typeMeta(PhMeta::AssetKind, "script")
+      .typeMeta(PhMeta::AssetIcon, "terminal-2")
+      .typeMeta(PhMeta::AssetColor, "#9cdcfe")
       // Redeclared so the file picker offers scripts rather than the base
       // text formats; own properties win the lookup, so this is the one the
       // editor sees.
@@ -116,7 +116,7 @@ PH_REGISTRATION {
       .method("complete", &PhScriptResource::complete)
       .params({"cursor"})
       .defaults({-1})
-      .static_method("inferLanguageForPath",
-                     &PhScriptResource::inferLanguageForPath)
+      .staticMethod("inferLanguageForPath",
+                    &PhScriptResource::inferLanguageForPath)
       .params({"path"});
 }

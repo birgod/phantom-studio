@@ -258,16 +258,16 @@ PH_REGISTRATION {
   PhType<PhSwitcherLayerComponent>("SwitcherLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Switcher")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::Unique)
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Switcher")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::Unique)
       .property("index", &PhSwitcherLayerComponent::index,
                 &PhSwitcherLayerComponent::setIndex)
-      .begin_enum<PhTransition>("Transition")
+      .beginEnum<PhTransition>("Transition")
       .value("Cut", PhTransition::Cut)
       .value("Crossfade", PhTransition::Crossfade)
-      .end_enum()
+      .endEnum()
       .property("transition", &PhSwitcherLayerComponent::transition,
                 &PhSwitcherLayerComponent::setTransition)
       .property("duration", &PhSwitcherLayerComponent::duration,
@@ -276,7 +276,7 @@ PH_REGISTRATION {
                 &PhSwitcherLayerComponent::setEasing)
       .property("restartOnSelect", &PhSwitcherLayerComponent::restartOnSelect,
                 &PhSwitcherLayerComponent::setRestartOnSelect)
-      .readonly_property("transitioning",
-                         &PhSwitcherLayerComponent::isTransitioning)
+      .readOnlyProperty("transitioning",
+                        &PhSwitcherLayerComponent::isTransitioning)
       .meta(PhMeta::EditorVisible, false);
 }

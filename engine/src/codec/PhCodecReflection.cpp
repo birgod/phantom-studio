@@ -32,25 +32,25 @@ bool writeImage(const std::string &path,
 PH_REGISTRATION {
   PhType<PhImageCodecInterface>("ImageCodecInterface")
       .module("Codec")
-      .type_meta(PhMeta::Description, "Image decode/encode codec");
+      .typeMeta(PhMeta::Description, "Image decode/encode codec");
   PhType<Ph3dCodecInterface>("Ph3dCodecInterface")
       .module("Codec")
-      .type_meta(PhMeta::Description, "3D model decode codec");
+      .typeMeta(PhMeta::Description, "3D model decode codec");
   PhType<PhPointCloudCodecInterface>("PointCloudCodecInterface")
       .module("Codec")
-      .type_meta(PhMeta::Description, "Point cloud decode/encode codec");
+      .typeMeta(PhMeta::Description, "Point cloud decode/encode codec");
   PhType<PhSplatCodecInterface>("SplatCodecInterface")
       .module("Codec")
-      .type_meta(PhMeta::Description, "Gaussian splat decode/encode codec");
+      .typeMeta(PhMeta::Description, "Gaussian splat decode/encode codec");
   PhType<PhVideoCodecInterface>("VideoCodecInterface")
       .module("Codec")
-      .type_meta(PhMeta::Description, "Compressed video stream decode codec");
+      .typeMeta(PhMeta::Description, "Compressed video stream decode codec");
   PhType<PhAudioCodecInterface>("AudioCodecInterface")
       .module("Codec")
-      .type_meta(PhMeta::Description, "Audio file decode/encode codec");
+      .typeMeta(PhMeta::Description, "Audio file decode/encode codec");
   PhType<PhDocumentCodecInterface>("DocumentCodecInterface")
       .module("Codec")
-      .type_meta(PhMeta::Description, "Document as text codec");
+      .typeMeta(PhMeta::Description, "Document as text codec");
   PhModule("Codec")
       .function("readImage", &readImage)
       .params({"path"})

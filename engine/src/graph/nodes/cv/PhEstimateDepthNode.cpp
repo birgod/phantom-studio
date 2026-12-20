@@ -185,9 +185,9 @@ PH_REGISTRATION {
   PhType<PhEstimateDepthNode>("EstimateDepthNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Estimate Depth")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Estimate Depth")
       .property("model", &PhEstimateDepthNode::model,
                 &PhEstimateDepthNode::setModel)
       .meta(PhMeta::NoLease)

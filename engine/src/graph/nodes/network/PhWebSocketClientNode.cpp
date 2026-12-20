@@ -129,9 +129,9 @@ PH_REGISTRATION {
   PhType<PhWebSocketClientNode>("WebSocketClientNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
       .property("url", &PhWebSocketClientNode::url,
                 &PhWebSocketClientNode::setUrl);
 }

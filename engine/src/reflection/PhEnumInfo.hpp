@@ -54,8 +54,6 @@ public:
   // stands for itself). None when nothing here is called that.
   std::optional<int64_t> fromString(std::string_view str) const;
 
-  bool isValid(int64_t value) const;
-
   void setIsFlags(bool isFlags);
   bool isFlags() const;
 
@@ -64,11 +62,8 @@ public:
   bool isInnerEnum() const;
 
   const std::string &name() const;
-  const std::type_info &typeInfo() const;
-  const std::type_info &underlyingTypeInfo() const;
 
   PhVariant toVariant(int64_t value) const;
-  std::optional<int64_t> fromVariant(const PhVariant &var) const;
 
   const std::vector<PhEnumValueInfo> &values() const;
 };

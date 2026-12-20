@@ -48,8 +48,8 @@ PH_REGISTRATION {
   PhType<PhSwitchNode>("SwitchNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .readonly_property("pulseCount", &PhSwitchNode::pulseCount)
-      .readonly_property("lastIndex", &PhSwitchNode::lastIndex);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .readOnlyProperty("pulseCount", &PhSwitchNode::pulseCount)
+      .readOnlyProperty("lastIndex", &PhSwitchNode::lastIndex);
 }

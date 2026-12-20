@@ -76,12 +76,9 @@ std::vector<std::string> referencedResources(const PhObject &object) {
       if (target)
         ids.push_back(target->id());
     }
-    for (size_t i = 0; i < t->baseClassCount(); ++i) {
-      const PhBaseClassInfo *base = t->getBaseClassAt(i);
-      PhTypeInfo *baseType = base ? base->type() : nullptr;
-      if (void *basePtr = baseType ? base->cast(instance) : nullptr)
-        walk(basePtr, baseType);
-    }
+    for (const PhBaseClassInfo &base : t->baseClasses())
+      if (void *basePtr = base.cast(instance))
+        walk(basePtr, base.type());
   };
   walk(const_cast<PhObject *>(&object), type);
   return ids;

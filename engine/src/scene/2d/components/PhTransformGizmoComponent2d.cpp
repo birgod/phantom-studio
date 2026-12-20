@@ -574,6 +574,6 @@ PH_REGISTRATION {
   PhType<PhTransformGizmoComponent2d>("TransformGizmoComponent2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhComponent2d>()
-      .type_meta(PhMeta::EditorOnly);
+      .base<PhComponent2d>()
+      .typeMeta(PhMeta::EditorOnly);
 }

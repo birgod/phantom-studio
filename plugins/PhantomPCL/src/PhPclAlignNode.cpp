@@ -192,9 +192,9 @@ PH_REGISTRATION {
   PhType<N>("PclAlignNode")
       .module("PCL")
       .constructor<>()
-      .base_class<PhPclAsyncNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Align Point Clouds")
+      .base<PhPclAsyncNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Align Point Clouds")
       .property(
           "method", [](const N &n) { return n.settings.method; },
           [](N &n, PhPcl::AlignMethod v) {

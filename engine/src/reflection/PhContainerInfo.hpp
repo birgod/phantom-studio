@@ -32,16 +32,9 @@ public:
 
   // Getters
   PhContainerType type() const;
-  const std::type_info &containerType() const;
-  // Element / key / value types in both representations, as on
-  // PhParameterInfo: the typeid identifies the C++ type, the PhTypeInfo is what
-  // bindings and the property panel describe. Resolution is lazy.
   const std::type_info *elementTypeId() const;
   const std::type_info *keyTypeId() const;
   const std::type_info *valueTypeId() const;
-  PhTypeInfo *elementType() const;
-  PhTypeInfo *keyType() const;
-  PhTypeInfo *valueType() const;
   // For elements (or mapped values) that are pointers -- T*, shared_ptr<T>,
   // PhRef<T> -- the type of what they point at; null otherwise. The element's
   // own typeid is the pointer, which reflection does not name, so without this
@@ -55,7 +48,6 @@ public:
 
   // Setters for template implementation
   void setType(PhContainerType type);
-  void setContainerType(const std::type_info *type);
   void setElementTypeId(const std::type_info *typeId);
   void setKeyTypeId(const std::type_info *typeId);
   void setValueTypeId(const std::type_info *typeId);
@@ -65,7 +57,6 @@ public:
 
   // Operation setters
   void setGetSize(std::function<size_t(void *)> func);
-  void setIsEmpty(std::function<bool(void *)> func);
   void setClear(std::function<void(void *)> func);
   void setGetAt(std::function<PhVariant(void *, size_t)> func);
   void setSetAt(std::function<bool(void *, size_t, const PhVariant &)> func);
@@ -82,7 +73,6 @@ public:
 
   // Operations
   size_t getSize(void *ptr) const;
-  bool isEmpty(void *ptr) const;
   void clear(void *ptr) const;
 
   // Writing an element converts the value to what the container holds
@@ -120,7 +110,6 @@ PhContainerInfo PhContainerInfo::createSequential() {
 
   PhContainerInfo info;
   info.setType(PhContainerType::Sequential);
-  info.setContainerType(&typeid(Container));
   info.setElementTypeId(&typeid(ValueType));
   if constexpr (PhTypeTraits::AnyPointer<ValueType>)
     info.setElementObjectTypeId(
@@ -131,8 +120,6 @@ PhContainerInfo PhContainerInfo::createSequential() {
     return static_cast<Container *>(ptr)->size();
   });
 
-  info.setIsEmpty(
-      [](void *ptr) -> bool { return static_cast<Container *>(ptr)->empty(); });
 
   info.setClear([](void *ptr) { static_cast<Container *>(ptr)->clear(); });
 
@@ -221,7 +208,6 @@ PhContainerInfo PhContainerInfo::createAssociative() {
 
   PhContainerInfo info;
   info.setType(PhContainerType::Associative);
-  info.setContainerType(&typeid(Container));
   info.setKeyTypeId(&typeid(KeyType));
   info.setValueTypeId(&typeid(MappedType));
   if constexpr (PhTypeTraits::AnyPointer<MappedType>)
@@ -233,8 +219,6 @@ PhContainerInfo PhContainerInfo::createAssociative() {
     return static_cast<Container *>(ptr)->size();
   });
 
-  info.setIsEmpty(
-      [](void *ptr) -> bool { return static_cast<Container *>(ptr)->empty(); });
 
   info.setClear([](void *ptr) { static_cast<Container *>(ptr)->clear(); });
 

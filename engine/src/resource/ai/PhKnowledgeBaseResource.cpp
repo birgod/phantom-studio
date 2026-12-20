@@ -543,16 +543,16 @@ void PhKnowledgeBaseResource::onUnload() {
 PH_REGISTRATION {
   PhType<PhKnowledgeBaseResource>("KnowledgeBaseResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Category, "AI")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Extensions, "phkb")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Extensions, "phkb")
       // New writes a .phkb as its source, for the pieces, and keeps the
       // settings as overrides: a .res of settings has no file of its own for
       // them, so every open embedded everything again, and with nothing to
       // embed with it answered from nothing.
-      .type_meta(PhMeta::CreatesSourceFile)
-      .readonly_property("status", &PhKnowledgeBaseResource::status)
+      .typeMeta(PhMeta::CreatesSourceFile)
+      .readOnlyProperty("status", &PhKnowledgeBaseResource::status)
       .meta(PhMeta::Description,
             "How far it is in reading its sources, and what it could not "
             "read.")
@@ -593,8 +593,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The table the records are kept in, with a database: (id, "
             "content, embedding), made when the first is added.")
-      .readonly_property("documentCount",
-                         &PhKnowledgeBaseResource::documentCount)
+      .readOnlyProperty("documentCount",
+                        &PhKnowledgeBaseResource::documentCount)
       .meta(PhMeta::Description, "How many pieces it has.")
       .method("update", &PhKnowledgeBaseResource::update)
       .meta(PhMeta::AssetAction, "Update")

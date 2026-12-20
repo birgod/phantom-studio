@@ -256,7 +256,7 @@ PH_REGISTRATION {
 
   PhType<PhNetworkServer>("NetworkServer")
       .module("Network")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       // A page to open in the person's browser (a sign-in), on the main
       // thread.
       .signal("openUrlRequested", &PhNetworkServer::openUrlRequested)

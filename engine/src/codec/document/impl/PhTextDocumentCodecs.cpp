@@ -127,9 +127,9 @@ PH_REGISTRATION {
   PhType<PhTextDocumentCodec>("TextDocumentCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<PhDocumentCodecInterface>();
+      .base<PhDocumentCodecInterface>();
   PhType<PhHtmlDocumentCodec>("HtmlDocumentCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<PhDocumentCodecInterface>();
+      .base<PhDocumentCodecInterface>();
 }

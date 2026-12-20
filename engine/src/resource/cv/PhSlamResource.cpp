@@ -933,15 +933,15 @@ PH_REGISTRATION {
   PhType<PhSlamResource>("SlamResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "map")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "SLAM")
-      .type_meta(PhMeta::Description,
-                 "A moving depth camera mapping where it goes while finding "
-                 "where it is in that map: Pose, Map and Path. The way of "
-                 "doing it comes from a plugin (RTAB-Map).")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "map")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "SLAM")
+      .typeMeta(PhMeta::Description,
+                "A moving depth camera mapping where it goes while finding "
+                "where it is in that map: Pose, Map and Path. The way of "
+                "doing it comes from a plugin (RTAB-Map).")
       .method("depthSensorOptions", &PhSlamResource::depthSensorOptions)
       .meta(PhMeta::ReadOnly)
       .method("imuSensorOptions", &PhSlamResource::imuSensorOptions)
@@ -1090,11 +1090,11 @@ PH_REGISTRATION {
             "The floor's height in the map, in metres, when it is not found: "
             "without odometry the map starts where the camera did, so this "
             "is minus the camera's height over the floor then.")
-      .readonly_property("keyframeCount", &PhSlamResource::keyframeCount)
+      .readOnlyProperty("keyframeCount", &PhSlamResource::keyframeCount)
       .meta(PhMeta::Transient)
-      .readonly_property("tracking", &PhSlamResource::isTracking)
+      .readOnlyProperty("tracking", &PhSlamResource::isTracking)
       .meta(PhMeta::Transient)
-      .readonly_property("located", &PhSlamResource::isLocated)
+      .readOnlyProperty("located", &PhSlamResource::isLocated)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The pose is in the map's frame: true once mapping, but with a "
@@ -1121,7 +1121,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Write the surface as it is now to a .glb (with Surface on): a "
             "model to drop into a scene, or to open in Blender.")
-      .readonly_property("lastSurface", &PhSlamResource::lastSurface)
+      .readOnlyProperty("lastSurface", &PhSlamResource::lastSurface)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The surface file last written.");
 }

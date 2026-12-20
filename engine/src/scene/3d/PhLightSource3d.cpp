@@ -9,5 +9,5 @@
 PH_REGISTRATION {
   PhType<PhLightSource3d>("LightSource3d")
       .module("Scene3d")
-      .base_class<PhComponent3d>();
+      .base<PhComponent3d>();
 }

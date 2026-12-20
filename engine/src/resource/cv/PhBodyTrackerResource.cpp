@@ -561,10 +561,10 @@ PH_REGISTRATION {
   PhType<PhBodyTrackerResource>("BodyTrackerResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "walk")
-      .type_meta(PhMeta::Label, "Body Tracker")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "walk")
+      .typeMeta(PhMeta::Label, "Body Tracker")
       .property("camera", &PhBodyTrackerResource::camera,
                 &PhBodyTrackerResource::setCamera)
       .meta(PhMeta::Description,
@@ -623,7 +623,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much jitter is smoothed away: more is steadier and lags a "
             "slow move more.")
-      .readonly_property("rate", &PhBodyTrackerResource::rate)
+      .readOnlyProperty("rate", &PhBodyTrackerResource::rate)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Camera frames looked at per second.");
 }

@@ -105,9 +105,9 @@ PH_REGISTRATION {
   PhType<PhFundamentalMatrixNode>("FundamentalMatrixNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Fundamental Matrix")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Fundamental Matrix")
       .property("tolerance", &PhFundamentalMatrixNode::tolerance,
                 &PhFundamentalMatrixNode::setTolerance)
       .meta(PhMeta::Step, 0.1)

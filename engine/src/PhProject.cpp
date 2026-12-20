@@ -298,13 +298,13 @@ std::vector<PhRecentProject> PhRecentProjects::list() {
 PH_REGISTRATION {
   PhType<PhProject>("Project")
       .module("Core")
-      .type_meta(PhMeta::Description,
-                 "The project the engine has open: a folder with a "
-                 "phantom.toml and its assets")
-      .readonly_property("name", &PhProject::name)
-      .readonly_property("root", &PhProject::root)
+      .typeMeta(PhMeta::Description,
+                "The project the engine has open: a folder with a "
+                "phantom.toml and its assets")
+      .readOnlyProperty("name", &PhProject::name)
+      .readOnlyProperty("root", &PhProject::root)
       .meta(PhMeta::Description, "The folder phantom.toml is in")
-      .readonly_property("assetsRoot", &PhProject::assetsRoot)
+      .readOnlyProperty("assetsRoot", &PhProject::assetsRoot)
       .method("save", &PhProject::save)
       .meta(PhMeta::Description,
             "Writes phantom.toml and the project's settings");
@@ -323,8 +323,8 @@ PH_REGISTRATION {
 
   PhType<PhProjectTemplate>("ProjectTemplate")
       .module("Core")
-      .type_meta(PhMeta::Description,
-                 "What a new project can start from (Engine.createProject)")
+      .typeMeta(PhMeta::Description,
+                "What a new project can start from (Engine.createProject)")
       .constructor<>()
       .property("id", &PhProjectTemplate::id)
       .meta(PhMeta::Description,
@@ -350,11 +350,11 @@ PH_REGISTRATION {
   // Hidden: it is kept by opening projects, not chosen in a list.
   PhType<PhRecentProjects>("RecentProjects")
       .module("Core")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::EditorVisible, false)
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::EditorVisible, false)
       .property("roots", &PhRecentProjects::roots)
       .meta(PhMeta::EditorVisible, false);
 }

@@ -577,15 +577,15 @@ PH_REGISTRATION {
   PhType<PhWebhookSenderResource>("WebhookSenderResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::AssetIcon, "webhook")
-      .type_meta(PhMeta::Label, "Webhook Sender")
-      .type_meta(PhMeta::Description,
-                 "Another service's webhook to call -- n8n, Slack, Discord, "
-                 "anything that takes a POST. What is sent goes in order, "
-                 "signed as its scheme says, and is sent again while the "
-                 "other end is away.")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::AssetIcon, "webhook")
+      .typeMeta(PhMeta::Label, "Webhook Sender")
+      .typeMeta(PhMeta::Description,
+                "Another service's webhook to call -- n8n, Slack, Discord, "
+                "anything that takes a POST. What is sent goes in order, "
+                "signed as its scheme says, and is sent again while the "
+                "other end is away.")
       .property("url", &PhWebhookSenderResource::url,
                 &PhWebhookSenderResource::setUrl)
       .meta(PhMeta::Description,

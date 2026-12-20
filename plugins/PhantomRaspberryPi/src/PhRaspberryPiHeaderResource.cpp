@@ -60,6 +60,6 @@ PH_REGISTRATION {
   PhType<PhRaspberryPiHeaderResource>("RaspberryPiHeaderResource")
       .module("RaspberryPi")
       .constructor<>()
-      .base_class<PhPinHeaderResource>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhPinHeaderResource>()
+      .typeMeta(PhMeta::Category, "Device");
 }

@@ -107,17 +107,6 @@ std::optional<int64_t> PhEnumInfo::fromString(std::string_view str) const {
   return numberFrom(str);
 }
 
-bool PhEnumInfo::isValid(int64_t value) const {
-  if (_impl->isFlags) {
-    int64_t allFlags = 0;
-    for (const auto &ev : _impl->values) {
-      allFlags |= ev.value();
-    }
-    return (value & ~allFlags) == 0;
-  }
-  return _impl->valueToIndex.contains(value);
-}
-
 void PhEnumInfo::setIsFlags(bool isFlags) { _impl->isFlags = isFlags; }
 bool PhEnumInfo::isFlags() const { return _impl->isFlags; }
 
@@ -129,26 +118,11 @@ bool PhEnumInfo::isInnerEnum() const { return _impl->parentType != nullptr; }
 
 const std::string &PhEnumInfo::name() const { return _impl->name; }
 
-const std::type_info &PhEnumInfo::typeInfo() const { return *_impl->typeInfo; }
-
-const std::type_info &PhEnumInfo::underlyingTypeInfo() const {
-  return *_impl->underlyingTypeInfo;
-}
-
 PhVariant PhEnumInfo::toVariant(int64_t value) const {
   if (*_impl->underlyingTypeInfo == typeid(int)) {
     return PhVariant(static_cast<int>(value));
   }
   return PhVariant(value);
-}
-
-std::optional<int64_t> PhEnumInfo::fromVariant(const PhVariant &var) const {
-  if (var.isString()) {
-    return fromString(var.toString());
-  }
-  if (!var.isNumeric())
-    return std::nullopt;
-  return var.toInteger();
 }
 
 const std::vector<PhEnumValueInfo> &PhEnumInfo::values() const {

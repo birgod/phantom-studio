@@ -502,7 +502,7 @@ void PhDdsReceiveNode::process() {
 PH_REGISTRATION {
   PhType<PhDdsNode>("DdsNode")
       .module("FastDDS")
-      .base_class<PhGraphNode>()
+      .base<PhGraphNode>()
       .method("topicOptions", &PhDdsNode::topicOptions)
       .method("qosOptions", &PhDdsNode::qosOptions)
       .property("domain", &PhDdsNode::domain, &PhDdsNode::setDomain)
@@ -521,7 +521,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How samples are delivered. A best-effort reader takes from any "
             "writer; a reliable one only from reliable writers.")
-      .readonly_property("status", &PhDdsNode::status)
+      .readOnlyProperty("status", &PhDdsNode::status)
       .meta(PhMeta::Transient);
 
   const char *type =
@@ -537,9 +537,9 @@ PH_REGISTRATION {
   PhType<S>("DdsSubscribeNode")
       .module("FastDDS")
       .constructor<>()
-      .base_class<PhDdsNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "DDS Subscribe")
+      .base<PhDdsNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "DDS Subscribe")
       .method("typeOptions", &S::typeOptions)
       .property("type", &S::type, &S::setType)
       .meta(PhMeta::OptionsMethod, "typeOptions")
@@ -561,9 +561,9 @@ PH_REGISTRATION {
   PhType<P>("DdsPublishNode")
       .module("FastDDS")
       .constructor<>()
-      .base_class<PhDdsNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "DDS Publish")
+      .base<PhDdsNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "DDS Publish")
       .method("typeOptions", &P::typeOptions)
       .property("type", &P::type, &P::setType)
       .meta(PhMeta::OptionsMethod, "typeOptions")
@@ -578,7 +578,7 @@ PH_REGISTRATION {
             "Members that get input pins of their own, by path: "
             "\"linear.x\". Their values go into the message on top of "
             "\"message\".")
-      .readonly_property("messageTemplate", &P::messageTemplate)
+      .readOnlyProperty("messageTemplate", &P::messageTemplate)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
@@ -588,17 +588,17 @@ PH_REGISTRATION {
   PhType<PhDdsSendNode>("DdsSendNode")
       .module("FastDDS")
       .constructor<>()
-      .base_class<PhDdsNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "DDS Send");
+      .base<PhDdsNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "DDS Send");
 
   PhType<PhDdsReceiveNode>("DdsReceiveNode")
       .module("FastDDS")
       .constructor<>()
-      .base_class<PhDdsNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::Label, "DDS Receive")
+      .base<PhDdsNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Label, "DDS Receive")
       .property("queue", &PhDdsReceiveNode::queue, &PhDdsReceiveNode::setQueue)
       .meta(PhMeta::Description,
             "One sample a step, every one in order, rather than the latest.");

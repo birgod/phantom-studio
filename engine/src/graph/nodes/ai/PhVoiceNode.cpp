@@ -16,8 +16,8 @@ PhVoiceNode *phWiredVoice(const PhGraphNode &node, const std::string &input) {
 PH_REGISTRATION {
   PhType<PhVoiceNode>("VoiceNode")
       .module("Graph")
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "A voice to speak in, for a Text to Speech node's `voice`.");
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "A voice to speak in, for a Text to Speech node's `voice`.");
 }

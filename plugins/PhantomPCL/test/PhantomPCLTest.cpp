@@ -3,7 +3,7 @@
 #include <graph/PhGraphPort.hpp>
 #include <ml/PhTensor.hpp>
 #include <reflection/PhReflection.hpp>
-#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include "PhPclAlignNode.hpp"
 #include "PhPclPointCloud.hpp"

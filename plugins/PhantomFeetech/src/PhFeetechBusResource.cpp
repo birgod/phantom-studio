@@ -936,15 +936,15 @@ PH_REGISTRATION {
   PhType<PhFeetechBusResource>("FeetechBusResource")
       .module("Feetech")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "robot")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "robot")
       .method("captureZero", &PhFeetechBusResource::captureZero)
       .method("resetFaults", &PhFeetechBusResource::resetFaults)
       .meta(PhMeta::Description,
             "Send the faulted servos goals again, which clears their fault. "
             "For after the cause (a stall, heat, the supply) is dealt with.")
-      .readonly_property("faults", &PhFeetechBusResource::faults)
+      .readOnlyProperty("faults", &PhFeetechBusResource::faults)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The servos that faulted and are not sent goals, one a line.")

@@ -406,13 +406,13 @@ PH_REGISTRATION {
   PhType<PhWebPageResource>("WebPageResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "Web Page")
-      .type_meta(PhMeta::Description,
-                 "A page people use, served for a workflow: the chat of a "
-                 "Chat Trigger or the form of a Form Trigger. What is sent "
-                 "waits for the workflow's answer.")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "Web Page")
+      .typeMeta(PhMeta::Description,
+                "A page people use, served for a workflow: the chat of a "
+                "Chat Trigger or the form of a Form Trigger. What is sent "
+                "waits for the workflow's answer.")
       .property("address", &PhWebPageResource::address,
                 &PhWebPageResource::setAddress)
       .meta(PhMeta::Description,
@@ -467,6 +467,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The most a send may carry, files and all; larger is refused "
             "(413).")
-      .readonly_property("url", &PhWebPageResource::url)
+      .readOnlyProperty("url", &PhWebPageResource::url)
       .meta(PhMeta::Description, "Where to open it.");
 }

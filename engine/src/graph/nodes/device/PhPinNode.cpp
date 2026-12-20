@@ -51,8 +51,8 @@ PH_REGISTRATION {
   // No constructor: what can be placed is one of the derived nodes.
   PhType<PhPinNode>("PinNode")
       .module("Graph")
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Device")
       .property("device", &PhPinNode::device, &PhPinNode::setDevice)
       .meta(PhMeta::Description,
             "The pin header: a device asset that offers pins.");

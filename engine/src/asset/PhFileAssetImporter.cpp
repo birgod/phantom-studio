@@ -45,8 +45,8 @@ std::string resourceType(const fs::path &path) {
   const std::string typeName = PhAssetTypes::typeForFile(pathString(path));
   PhTypeInfo *type = PhTypeRegistry::findType(typeName);
   PhTypeInfo *base = PhTypeRegistry::findType("Resource");
-  return type && base && PhTypeRegistry::isDerivedFrom(type, base) &&
-                 !type->isAbstract() && type->constructorCount() > 0
+  return type && type->isDerivedFrom(base) && !type->isAbstract() &&
+                 type->constructorCount() > 0
              ? typeName
              : std::string{};
 }
@@ -77,8 +77,7 @@ canonicalCandidate(const std::vector<FolderCandidate> &candidates) {
           if (!PhAssetTypes::describe(other.typeName).isContainer)
             return true;
           PhTypeInfo *otherType = PhTypeRegistry::findType(other.typeName);
-          return otherType && type != otherType &&
-                 PhTypeRegistry::isDerivedFrom(type, otherType);
+          return type != otherType && type->isDerivedFrom(otherType);
         });
     if (!moreSpecificThanAll)
       continue;

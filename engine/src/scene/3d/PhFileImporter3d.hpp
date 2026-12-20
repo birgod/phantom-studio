@@ -20,7 +20,7 @@ struct PhDropPayload;
 //   PH_REGISTRATION {
 //     PhType<PhUrdfImporter>("UrdfImporter")
 //         .constructor<>()
-//         .base_class<PhFileImporter3dInterface>();
+//         .base<PhFileImporter3dInterface>();
 //   }
 class PH_API PhFileImporter3dInterface {
 public:

@@ -105,16 +105,16 @@ void PhPhysicsWorldComponent2d::setStatus(PhDiagnostic status) {
 PH_REGISTRATION {
   PhType<PhPhysicsComponent2d>("PhysicsComponent2d")
       .module("Scene2d")
-      .base_class<PhComponent2d>();
+      .base<PhComponent2d>();
 
   PhType<PhPhysicsWorldComponent2d>("PhysicsWorldComponent2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhPhysicsComponent2d>()
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "The 2D physics world's settings: the backend, gravity and "
-                 "step")
+      .base<PhPhysicsComponent2d>()
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "The 2D physics world's settings: the backend, gravity and "
+                "step")
       .method("providerOptions", &PhPhysicsWorldComponent2d::providerOptions)
       .meta(PhMeta::ReadOnly)
       .property("providerName", &PhPhysicsWorldComponent2d::providerName,
@@ -140,6 +140,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 32)
       .meta(PhMeta::Description,
             "Solver passes in one step: more is stiffer stacks and joints")
-      .readonly_property("status", &PhPhysicsWorldComponent2d::status)
+      .readOnlyProperty("status", &PhPhysicsWorldComponent2d::status)
       .meta(PhMeta::Transient);
 }

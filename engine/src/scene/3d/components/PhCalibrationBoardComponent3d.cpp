@@ -90,10 +90,10 @@ PH_REGISTRATION {
   PhType<PhCalibrationBoardComponent3d>("CalibrationBoardComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Calibration Board")
-      .type_meta(PhMeta::PresetCategory, "Calibration")
-      .type_meta(PhMeta::Unique)
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Calibration Board")
+      .typeMeta(PhMeta::PresetCategory, "Calibration")
+      .typeMeta(PhMeta::Unique)
       .property("board", &PhCalibrationBoardComponent3d::board,
                 &PhCalibrationBoardComponent3d::setBoard)
       .meta(PhMeta::NoLease);

@@ -238,8 +238,8 @@ void PhKinematicsNode::onStart() {
 PH_REGISTRATION {
   PhType<PhKinematicsNode>("KinematicsNode")
       .module("SceneGraph")
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Kinematics")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Kinematics")
       .property("robot", &PhKinematicsNode::robot, &PhKinematicsNode::setRobot)
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::Description,

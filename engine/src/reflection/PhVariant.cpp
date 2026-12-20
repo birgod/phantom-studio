@@ -31,19 +31,9 @@ std::type_index PhVariant::typeIndex() const {
 
 bool PhVariant::toBool() const { return getValue<bool>(); }
 
-int8_t PhVariant::toInt8() const { return getValue<int8_t>(); }
-
-int16_t PhVariant::toInt16() const { return getValue<int16_t>(); }
-
 int32_t PhVariant::toInt32() const { return getValue<int32_t>(); }
 
 int64_t PhVariant::toInt64() const { return getValue<int64_t>(); }
-
-uint8_t PhVariant::toUInt8() const { return getValue<uint8_t>(); }
-
-uint16_t PhVariant::toUInt16() const { return getValue<uint16_t>(); }
-
-uint32_t PhVariant::toUInt32() const { return getValue<uint32_t>(); }
 
 uint64_t PhVariant::toUInt64() const { return getValue<uint64_t>(); }
 
@@ -146,38 +136,6 @@ bool PhVariant::canConvertTo(const std::type_info &type) const {
   default:
     return false;
   }
-}
-
-PhVariant &PhVariant::operator+=(const PhVariant &other) {
-  return *this = *this + other;
-}
-
-PhVariant &PhVariant::operator-=(const PhVariant &other) {
-  return *this = *this - other;
-}
-
-PhVariant &PhVariant::operator*=(const PhVariant &other) {
-  return *this = *this * other;
-}
-
-PhVariant &PhVariant::operator/=(const PhVariant &other) {
-  return *this = *this / other;
-}
-
-PhVariant &PhVariant::operator++() { return *this += 1; }
-
-PhVariant PhVariant::operator++(int) {
-  PhVariant temp = *this;
-  ++(*this);
-  return temp;
-}
-
-PhVariant &PhVariant::operator--() { return *this -= 1; }
-
-PhVariant PhVariant::operator--(int) {
-  PhVariant temp = *this;
-  --(*this);
-  return temp;
 }
 
 std::partial_ordering operator<=>(const PhVariant &lhs, const PhVariant &rhs) {

@@ -111,12 +111,12 @@ PH_REGISTRATION {
   PhType<PhGaussianSplatRendererComponent3d>("GaussianSplatRendererComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Gaussian Splats")
-      .type_meta(PhMeta::PresetCategory, "Geometry")
-      .type_meta(PhMeta::Description,
-                 "Shows a Gaussian splatted scene (a 3DGS .ply or a .splat) "
-                 "where its node is.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Gaussian Splats")
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::Description,
+                "Shows a Gaussian splatted scene (a 3DGS .ply or a .splat) "
+                "where its node is.")
       .property("splats", &PhGaussianSplatRendererComponent3d::splats,
                 &PhGaussianSplatRendererComponent3d::setSplats)
       .meta(PhMeta::Description, "The splats to show.")

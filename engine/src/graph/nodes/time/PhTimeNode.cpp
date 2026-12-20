@@ -31,7 +31,7 @@ PH_REGISTRATION {
   PhType<PhTimeNode>("TimeNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Time")
-      .readonly_property("time", &PhTimeNode::time);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Time")
+      .readOnlyProperty("time", &PhTimeNode::time);
 }

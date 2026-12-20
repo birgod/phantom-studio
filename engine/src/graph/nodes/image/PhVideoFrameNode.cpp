@@ -128,8 +128,8 @@ PH_REGISTRATION {
   PhType<PhVideoFrameNode>("VideoFrameNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Image")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Image")
       .method("sourceOptions", &PhVideoFrameNode::sourceOptions)
       .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhVideoFrameNode::sensorOptions)
@@ -141,7 +141,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A movie, a stream, a capture card, or a device with a picture (a "
             "webcam, a depth camera, a processor).")
-      .readonly_property("hasDeviceSource", &PhVideoFrameNode::hasDeviceSource)
+      .readOnlyProperty("hasDeviceSource", &PhVideoFrameNode::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
       .property("sensor", &PhVideoFrameNode::sensor,
                 &PhVideoFrameNode::setSensor)

@@ -24,25 +24,25 @@ int PhLocalPluginSettings::overrideFor(const std::string &id) const {
 PH_REGISTRATION {
   PhType<PhPluginSettings>("PluginSettings")
       .module("Plugin")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Plugins")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Plugins")
       // A list of plugins is not a property grid: the page shows versions,
       // states, reasons and licenses. See PhMeta::SettingsPage.
-      .type_meta(PhMeta::SettingsPage, "PluginsPage.qml")
+      .typeMeta(PhMeta::SettingsPage, "PluginsPage.qml")
       .property("disabled", &PhPluginSettings::disabled);
 
   PhType<PhLocalPluginSettings>("LocalPluginSettings")
       .module("Plugin")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Plugins")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Plugins")
       // Edited from the Plugins page, not from a row of its own.
-      .type_meta(PhMeta::EditorVisible, false)
+      .typeMeta(PhMeta::EditorVisible, false)
       .property("disabled", &PhLocalPluginSettings::disabled)
       .property("enabled", &PhLocalPluginSettings::enabled)
       .property("quarantined", &PhLocalPluginSettings::quarantined);

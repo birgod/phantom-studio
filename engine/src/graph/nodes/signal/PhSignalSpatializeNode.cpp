@@ -90,9 +90,9 @@ PH_REGISTRATION {
   PhType<PhSignalSpatializeNode>("SignalSpatializeNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Signal")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Signal")
+      .typeMeta(PhMeta::LiveOnly)
       .property("azimuth", &PhSignalSpatializeNode::azimuth,
                 &PhSignalSpatializeNode::setAzimuth)
       .property("elevation", &PhSignalSpatializeNode::elevation,

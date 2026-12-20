@@ -71,11 +71,11 @@ PH_REGISTRATION {
   PhType<PhEdgeBlendLayerComponent>("EdgeBlendLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Edge Blend")
-      .type_meta(PhMeta::PresetCategory, "Output")
-      .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
-      .type_meta(
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Edge Blend")
+      .typeMeta(PhMeta::PresetCategory, "Output")
+      .typeMeta(PhMeta::PresetCompanions, "RendererLayerComponent")
+      .typeMeta(
           PhMeta::ExclusiveRoles,
           phExclusiveRoles(PhShapeProvider2d::Role, PhMaterialProvider2d::Role))
       // The widths are sliders: each is a fraction of the node with a real

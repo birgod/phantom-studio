@@ -7,19 +7,14 @@
 
 struct PhContainerInfo::Impl {
   PhContainerType type;
-  const std::type_info *containerType = nullptr;
   const std::type_info *elementTypeId = nullptr;
   const std::type_info *keyTypeId = nullptr;
   const std::type_info *valueTypeId = nullptr;
-  PhTypeInfo *elementType = nullptr;
-  PhTypeInfo *keyType = nullptr;
-  PhTypeInfo *valueType = nullptr;
   const std::type_info *elementObjectTypeId = nullptr;
   const std::type_info *valueObjectTypeId = nullptr;
   bool holdsReferences = false;
 
   std::function<size_t(void *)> getSize;
-  std::function<bool(void *)> isEmpty;
   std::function<void(void *)> clear;
 
   std::function<PhVariant(void *, size_t)> getAt;
@@ -56,10 +51,6 @@ PhContainerInfo::operator=(PhContainerInfo &&) noexcept = default;
 
 PhContainerType PhContainerInfo::type() const { return _impl->type; }
 
-const std::type_info &PhContainerInfo::containerType() const {
-  return *_impl->containerType;
-}
-
 const std::type_info *PhContainerInfo::elementTypeId() const {
   return _impl->elementTypeId;
 }
@@ -74,10 +65,6 @@ const std::type_info *PhContainerInfo::valueTypeId() const {
 
 size_t PhContainerInfo::getSize(void *ptr) const {
   return _impl->getSize ? _impl->getSize(ptr) : 0;
-}
-
-bool PhContainerInfo::isEmpty(void *ptr) const {
-  return _impl->isEmpty ? _impl->isEmpty(ptr) : true;
 }
 
 void PhContainerInfo::clear(void *ptr) const {
@@ -141,31 +128,20 @@ void PhContainerInfo::setHoldsReferences(bool holds) {
 
 void PhContainerInfo::setType(PhContainerType type) { _impl->type = type; }
 
-void PhContainerInfo::setContainerType(const std::type_info *type) {
-  _impl->containerType = type;
-}
-
 void PhContainerInfo::setElementTypeId(const std::type_info *typeId) {
   _impl->elementTypeId = typeId;
-  _impl->elementType = nullptr;
 }
 
 void PhContainerInfo::setKeyTypeId(const std::type_info *typeId) {
   _impl->keyTypeId = typeId;
-  _impl->keyType = nullptr;
 }
 
 void PhContainerInfo::setValueTypeId(const std::type_info *typeId) {
   _impl->valueTypeId = typeId;
-  _impl->valueType = nullptr;
 }
 
 void PhContainerInfo::setGetSize(std::function<size_t(void *)> func) {
   _impl->getSize = std::move(func);
-}
-
-void PhContainerInfo::setIsEmpty(std::function<bool(void *)> func) {
-  _impl->isEmpty = std::move(func);
 }
 
 void PhContainerInfo::setClear(std::function<void(void *)> func) {
@@ -226,24 +202,6 @@ void PhContainerInfo::setCreate(std::function<PhVariant()> func) {
 
 PhVariant PhContainerInfo::create() const {
   return _impl->create ? _impl->create() : PhVariant();
-}
-
-PhTypeInfo *PhContainerInfo::elementType() const {
-  if (!_impl->elementType && _impl->elementTypeId)
-    _impl->elementType = PhTypeRegistry::findType(_impl->elementTypeId);
-  return _impl->elementType;
-}
-
-PhTypeInfo *PhContainerInfo::keyType() const {
-  if (!_impl->keyType && _impl->keyTypeId)
-    _impl->keyType = PhTypeRegistry::findType(_impl->keyTypeId);
-  return _impl->keyType;
-}
-
-PhTypeInfo *PhContainerInfo::valueType() const {
-  if (!_impl->valueType && _impl->valueTypeId)
-    _impl->valueType = PhTypeRegistry::findType(_impl->valueTypeId);
-  return _impl->valueType;
 }
 
 void PhContainerInfo::setElementObjectTypeId(const std::type_info *typeId) {

@@ -68,11 +68,11 @@ PhImageCodecInterface *findForTestExt() {
 PH_REGISTRATION {
   PhType<BaselineTestCodec>("BaselineTestCodec")
       .constructor<>()
-      .base_class<PhImageCodecInterface>();
+      .base<PhImageCodecInterface>();
   PhType<PreferredTestCodec>("PreferredTestCodec")
       .constructor<>()
-      .base_class<PhImageCodecInterface>()
-      .type_meta(PhMeta::Priority, 50);
+      .base<PhImageCodecInterface>()
+      .typeMeta(PhMeta::Priority, 50);
 }
 
 // Writing a reflected codec class is the whole registration: nothing calls a
@@ -82,7 +82,7 @@ TEST(PhCodecRegistryTest, DiscoversReflectedCodecs) {
   ASSERT_NE(codec, nullptr);
 }
 
-// type_meta("priority") decides, not registration order.
+// typeMeta("priority") decides, not registration order.
 TEST(PhCodecRegistryTest, HigherPriorityWins) {
   PhImageCodecInterface *codec = findForTestExt();
   ASSERT_NE(codec, nullptr);

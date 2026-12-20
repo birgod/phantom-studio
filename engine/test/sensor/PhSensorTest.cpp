@@ -15,7 +15,6 @@
 #include <ml/PhTensorOps.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
@@ -426,11 +425,9 @@ TEST(PhSensorNode, OffersTheDevicesSensorsOfItsType) {
   EXPECT_EQ(node.sensorOptions(), "Color\nInfrared 1");
 
   // Declared once on the base and inherited by every sensor node.
-  PhPropertyInfo *prop = nullptr;
-  PhTypeChain::walk("CameraSensorNode", [&](PhTypeInfo *type) {
-    prop = type->findProperty("sensor");
-    return prop != nullptr;
-  });
+  const PhPropertyInfo *prop =
+      PhTypeRegistry::findType("CameraSensorNode")
+          ->resolveProperty("sensor", nullptr, nullptr);
   ASSERT_NE(prop, nullptr);
   EXPECT_EQ(prop->meta(PhMeta::OptionsMethod), "sensorOptions");
 }
@@ -759,8 +756,8 @@ TEST(PhWebCameraResource, IsACameraDevice) {
   PhTypeInfo *type = PhTypeRegistry::findType("WebCameraResource");
   ASSERT_NE(type, nullptr);
   EXPECT_GT(type->constructorCount(), 0u); // New Asset offers it
-  EXPECT_TRUE(
-      PhTypeChain::derivesFrom("WebCameraResource", "SensorSourceResource"));
+  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom("WebCameraResource",
+                                            "SensorSourceResource"));
 
   PhWebCameraResource webcam;
   ASSERT_TRUE(webcam.find<PhCameraSensor>("Color"));

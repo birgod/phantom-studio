@@ -658,11 +658,11 @@ PH_REGISTRATION {
   PhType<PhStructuredLightResource>("StructuredLightResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcedureResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetIcon, "scan")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Structured Light")
+      .base<PhProcedureResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetIcon, "scan")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Structured Light")
       .method("sensorOptions", &PhStructuredLightResource::sensorOptions)
       .property("camera", &PhStructuredLightResource::camera,
                 &PhStructuredLightResource::setCamera)
@@ -698,8 +698,8 @@ PH_REGISTRATION {
             "Seconds to wait after each change of picture, for it to have left "
             "the projector and reached the camera. 0 measures it.")
       .meta(PhMeta::ProcedureStep, "scan")
-      .readonly_property("measuredSettle",
-                         &PhStructuredLightResource::measuredSettle)
+      .readOnlyProperty("measuredSettle",
+                        &PhStructuredLightResource::measuredSettle)
       .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "scan")
       .property("framesPerStep", &PhStructuredLightResource::framesPerStep,
@@ -746,10 +746,10 @@ PH_REGISTRATION {
       .property("surfacePoints", &PhStructuredLightResource::surfacePoints,
                 &PhStructuredLightResource::setSurfacePoints)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("isScanning", &PhStructuredLightResource::isScanning)
+      .readOnlyProperty("isScanning", &PhStructuredLightResource::isScanning)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("progress", &PhStructuredLightResource::progress)
+      .readOnlyProperty("progress", &PhStructuredLightResource::progress)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("startScan", &PhStructuredLightResource::startScan)

@@ -1035,14 +1035,14 @@ PH_REGISTRATION {
 
   using R = PhPhotoReconstructionResource;
   PhType<R>("PhotoReconstructionResource")
-      .type_meta(PhMeta::UsesProviders, "sfm surface calibration")
+      .typeMeta(PhMeta::UsesProviders, "sfm surface calibration")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcedureResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "camera")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Photo Reconstruction")
+      .base<PhProcedureResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "camera")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Photo Reconstruction")
       .property("photos", &R::photos, &R::setPhotos)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
@@ -1050,7 +1050,7 @@ PH_REGISTRATION {
             "A folder of photos (project:// works): every JPEG, PNG, TIFF, "
             "BMP or WebP in it, in name order.")
       .meta(PhMeta::ProcedureStep, "photos")
-      .readonly_property("photoCount", &R::photoCount)
+      .readOnlyProperty("photoCount", &R::photoCount)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How many photos the folder has.")
       .meta(PhMeta::ProcedureStep, "photos")
@@ -1114,18 +1114,18 @@ PH_REGISTRATION {
             "with cameras.txt, images.txt and points3D.txt). Reconstruct "
             "writes it; another COLMAP model can be read from here too.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .readonly_property("busy", &R::isBusy)
+      .readOnlyProperty("busy", &R::isBusy)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("placedCount", &R::placedCount)
+      .readOnlyProperty("placedCount", &R::placedCount)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How many photos were placed.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .readonly_property("pointCount", &R::pointCount)
+      .readOnlyProperty("pointCount", &R::pointCount)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How many points were found.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .readonly_property("meanError", &R::meanError)
+      .readOnlyProperty("meanError", &R::meanError)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "How far off its observations a point lands, on average, in "
@@ -1201,7 +1201,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Makes the reconstruction this many times as big, and keeps it "
             "so: for a size known some other way.")
-      .readonly_property("scaledBy", &R::scaledBy)
+      .readOnlyProperty("scaledBy", &R::scaledBy)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "What the reconstruction has been scaled by since it was made or "

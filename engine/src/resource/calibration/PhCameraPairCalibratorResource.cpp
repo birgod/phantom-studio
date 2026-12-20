@@ -252,10 +252,10 @@ PH_REGISTRATION {
   PhType<PhCameraPairCalibratorResource>("CameraPairCalibratorResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcedureResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta(PhMeta::Label, "Camera Pair Calibrator")
+      .base<PhProcedureResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetIcon, "target")
+      .typeMeta(PhMeta::Label, "Camera Pair Calibrator")
       .property("structuredLight",
                 &PhCameraPairCalibratorResource::structuredLight,
                 &PhCameraPairCalibratorResource::setStructuredLight)
@@ -287,7 +287,7 @@ PH_REGISTRATION {
             "Metres between the two cameras' lenses, measured. Nothing seen "
             "says how big things are.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .readonly_property("solution", &PhCameraPairCalibratorResource::solution)
+      .readOnlyProperty("solution", &PhCameraPairCalibratorResource::solution)
       .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("solve", &PhCameraPairCalibratorResource::solve)

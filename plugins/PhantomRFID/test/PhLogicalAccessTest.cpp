@@ -1,5 +1,4 @@
 #include <device/rfid/PhRfidAccess.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include "PhLogicalAccessProvider.hpp"
@@ -122,8 +121,8 @@ TEST_F(PhLogicalAccessTest, TheDeviceIsAnRfidReaderAsset) {
   PhTypeInfo *type = PhTypeRegistry::findType("LogicalAccessReaderResource");
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->constructorCount(), 1u);
-  EXPECT_TRUE(PhTypeChain::derivesFrom("LogicalAccessReaderResource",
-                                       "RfidReaderResource"));
+  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom("LogicalAccessReaderResource",
+                                            "RfidReaderResource"));
 }
 
 TEST_F(PhLogicalAccessTest, AReaderThatIsNotThereIsWaitedFor) {

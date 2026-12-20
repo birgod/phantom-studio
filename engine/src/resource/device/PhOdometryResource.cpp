@@ -20,12 +20,12 @@ PH_REGISTRATION {
   PhType<PhOdometryResource>("OdometryResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "route")
-      .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .type_meta(PhMeta::Description,
-                 "Where a robot's own motion puts its base, worked out by a "
-                 "scene (Leg Odometry component): a Pose sensor for SLAM's "
-                 "odometry or a ROS Publisher.");
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "route")
+      .typeMeta(PhMeta::AssetColor, "#3ec7a6")
+      .typeMeta(PhMeta::Description,
+                "Where a robot's own motion puts its base, worked out by a "
+                "scene (Leg Odometry component): a Pose sensor for SLAM's "
+                "odometry or a ROS Publisher.");
 }

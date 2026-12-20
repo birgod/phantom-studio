@@ -153,7 +153,7 @@ PH_REGISTRATION {
   PhType<PhTrackedLensComponent3d>("TrackedLensComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
+      .base<PhComponent3d>()
       .property("device", &PhTrackedLensComponent3d::device,
                 &PhTrackedLensComponent3d::setDevice)
       .meta(PhMeta::Description,
@@ -174,6 +174,6 @@ PH_REGISTRATION {
             "How far behind now to read the encoder, in seconds -- or, in a "
             "scene with a plate, behind that frame's time. A lens has its own "
             "delay, apart from the head's.")
-      .readonly_property("status", &PhTrackedLensComponent3d::status)
+      .readOnlyProperty("status", &PhTrackedLensComponent3d::status)
       .meta(PhMeta::Transient);
 }

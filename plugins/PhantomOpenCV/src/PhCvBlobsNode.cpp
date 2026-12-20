@@ -203,9 +203,9 @@ PH_REGISTRATION {
   PhType<PhCvBlobsNode>("CvBlobsNode")
       .module("OpenCV")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Find Blobs")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Find Blobs")
       .property("threshold", &PhCvBlobsNode::threshold,
                 &PhCvBlobsNode::setThreshold)
       .meta(PhMeta::Min, 0.0)

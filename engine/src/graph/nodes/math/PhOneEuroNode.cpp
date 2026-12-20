@@ -79,9 +79,9 @@ PH_REGISTRATION {
   PhType<PhOneEuroNode>("OneEuroNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Math")
-      .type_meta(PhMeta::Label, "One Euro")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Math")
+      .typeMeta(PhMeta::Label, "One Euro")
       .property("minCutoff", &PhOneEuroNode::minCutoff,
                 &PhOneEuroNode::setMinCutoff)
       .meta(PhMeta::Min, 0.001)

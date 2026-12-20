@@ -119,9 +119,9 @@ PH_REGISTRATION {
   PhType<PhTimelineComponent3d>("TimelineComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Timeline")
-      .type_meta(PhMeta::PresetCategory, "3D")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Timeline")
+      .typeMeta(PhMeta::PresetCategory, "3D")
       .property("timelineResource", &PhTimelineComponent3d::timelineResource,
                 &PhTimelineComponent3d::setTimelineResource)
       .property("timeline", &PhTimelineComponent3d::timeline,
@@ -132,7 +132,7 @@ PH_REGISTRATION {
                 &PhTimelineComponent3d::setLoop)
       .property("speed", &PhTimelineComponent3d::speed,
                 &PhTimelineComponent3d::setSpeed)
-      .readonly_property("playing", &PhTimelineComponent3d::playing)
+      .readOnlyProperty("playing", &PhTimelineComponent3d::playing)
       .property("chaseDevice", &PhTimelineComponent3d::chaseDevice,
                 &PhTimelineComponent3d::setChaseDevice)
       .meta(PhMeta::Description,
@@ -150,12 +150,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds the timeline may be off the code before it is put back "
             "where the code is.")
-      .readonly_property("chaseStatus", &PhTimelineComponent3d::chaseStatus)
+      .readOnlyProperty("chaseStatus", &PhTimelineComponent3d::chaseStatus)
       .meta(PhMeta::Transient)
-      .readonly_property("lastMarker", &PhTimelineComponent3d::lastMarker)
+      .readOnlyProperty("lastMarker", &PhTimelineComponent3d::lastMarker)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The last marker the playhead played through.")
-      .readonly_property("markerCount", &PhTimelineComponent3d::markerCount)
+      .readOnlyProperty("markerCount", &PhTimelineComponent3d::markerCount)
       .meta(PhMeta::Transient)
       .method("play", &PhTimelineComponent3d::play)
       .method("pause", &PhTimelineComponent3d::pause)

@@ -153,11 +153,8 @@ std::vector<PhObject *> PhGraphScene::collectObjects() const {
 }
 
 PhObject *PhGraphScene::standInFor(const PhTypeInfo &type) {
-  PhTypeInfo *graphType = _impl->graph.typeInfo();
-  auto *wanted = const_cast<PhTypeInfo *>(&type);
-  return graphType == wanted || PhTypeRegistry::isDerivedFrom(graphType, wanted)
-             ? &_impl->graph
-             : nullptr;
+  return _impl->graph.typeInfo()->isDerivedFrom(&type) ? &_impl->graph
+                                                       : nullptr;
 }
 
 void PhGraphScene::onSceneLoad() {
@@ -195,13 +192,13 @@ PH_REGISTRATION {
   PhType<PhGraphScene>("GraphScene")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhScene>()
-      .type_meta(PhMeta::Description,
-                 "Graphs and nodes put together into what runs while the "
-                 "project plays: every frame, or once for each event.")
-      .type_meta(PhMeta::SceneKind, "Graph")
-      .type_meta(PhMeta::AssetIcon, "binary-tree")
-      .type_meta(PhMeta::AssetColor, "#c586c0")
+      .base<PhScene>()
+      .typeMeta(PhMeta::Description,
+                "Graphs and nodes put together into what runs while the "
+                "project plays: every frame, or once for each event.")
+      .typeMeta(PhMeta::SceneKind, "Graph")
+      .typeMeta(PhMeta::AssetIcon, "binary-tree")
+      .typeMeta(PhMeta::AssetColor, "#c586c0")
       .property("execution", &PhGraphScene::execution,
                 &PhGraphScene::setExecution)
       .meta(PhMeta::Description,
@@ -209,15 +206,15 @@ PH_REGISTRATION {
             "sensors, pictures, sound, robots. OneShot has each event (a "
             "webhook, a mail, a schedule, a press of a trigger) run a copy of "
             "the graph of its own to its end, many at once.")
-      .readonly_property("editsGraph", &PhGraphScene::editsGraph)
+      .readOnlyProperty("editsGraph", &PhGraphScene::editsGraph)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Whether it is a Graph opened to be edited: its file is the "
             "Graph's, and holds the graph alone.")
-      .readonly_property("graph",
-                         [](const PhGraphScene &s) {
-                           return const_cast<PhGraph *>(&s.graph());
-                         })
+      .readOnlyProperty("graph",
+                        [](const PhGraphScene &s) {
+                          return const_cast<PhGraph *>(&s.graph());
+                        })
       .meta(PhMeta::Description, "What it plays: its nodes and wires.");
 }

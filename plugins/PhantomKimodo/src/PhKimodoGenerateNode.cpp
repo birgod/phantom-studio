@@ -165,13 +165,13 @@ PH_REGISTRATION {
   PhType<PhKimodoGenerateNode>("KimodoGenerateNode")
       .module("Kimodo")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Generate Motion")
-      .type_meta(PhMeta::Description,
-                 "Generates a motion from words (Kimodo) and writes it as a "
-                 "BVH: each line of `prompt` is a part, `seconds` long, "
-                 "continuing from the one before. Retarget it onto a humanoid.")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Generate Motion")
+      .typeMeta(PhMeta::Description,
+                "Generates a motion from words (Kimodo) and writes it as a "
+                "BVH: each line of `prompt` is a part, `seconds` long, "
+                "continuing from the one before. Retarget it onto a humanoid.")
       .property("path", &PhKimodoGenerateNode::path,
                 &PhKimodoGenerateNode::setPath)
       .meta(PhMeta::Widget, "path")

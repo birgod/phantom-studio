@@ -143,7 +143,7 @@ PH_REGISTRATION {
   PhType<PhTrackedPoseComponent3d>("TrackedPoseComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
+      .base<PhComponent3d>()
       .property("device", &PhTrackedPoseComponent3d::device,
                 &PhTrackedPoseComponent3d::setDevice)
       .meta(PhMeta::Description,
@@ -164,6 +164,6 @@ PH_REGISTRATION {
             "scene with a plate, behind that frame's time: how much sooner the "
             "tracker hears of a moment than the picture of it arrives. Without "
             "a plate, 0 is the newest sample.")
-      .readonly_property("status", &PhTrackedPoseComponent3d::status)
+      .readOnlyProperty("status", &PhTrackedPoseComponent3d::status)
       .meta(PhMeta::Transient);
 }

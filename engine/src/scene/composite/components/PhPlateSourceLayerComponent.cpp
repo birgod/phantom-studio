@@ -141,12 +141,12 @@ PH_REGISTRATION {
   PhType<PhPlateSourceLayerComponent>("PlateSourceLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Plate")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
-      .type_meta(PhMeta::ExclusiveRoles,
-                 phExclusiveRoles(PhTextureProvider2d::Role))
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Plate")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::PresetCompanions, "RendererLayerComponent")
+      .typeMeta(PhMeta::ExclusiveRoles,
+                phExclusiveRoles(PhTextureProvider2d::Role))
       .method("cameraLayerOptions",
               &PhPlateSourceLayerComponent::cameraLayerOptions)
       .meta(PhMeta::ReadOnly)
@@ -159,12 +159,12 @@ PH_REGISTRATION {
           "The Camera Source layer whose picture this goes behind: this shows "
           "the very frame of the camera's scene's Plate that picture was "
           "drawn for. Empty is the first in this canvas.")
-      .readonly_property("shownSequence",
-                         &PhPlateSourceLayerComponent::shownSequence)
+      .readOnlyProperty("shownSequence",
+                        &PhPlateSourceLayerComponent::shownSequence)
       .meta(PhMeta::Transient)
-      .readonly_property("skippedFrames",
-                         &PhPlateSourceLayerComponent::skippedFrames)
+      .readOnlyProperty("skippedFrames",
+                        &PhPlateSourceLayerComponent::skippedFrames)
       .meta(PhMeta::Transient)
-      .readonly_property("status", &PhPlateSourceLayerComponent::status)
+      .readOnlyProperty("status", &PhPlateSourceLayerComponent::status)
       .meta(PhMeta::Transient);
 }

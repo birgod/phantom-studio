@@ -93,7 +93,7 @@ PH_REGISTRATION {
       .property("second", &PhDateTime::second, &PhDateTime::setSecond)
       .method("toUnixSeconds", &PhDateTime::toUnixSeconds)
       .method("toIso8601", &PhDateTime::toIso8601)
-      .static_method("fromString", &PhDateTime::fromString)
-      .static_method("now", &PhDateTime::now)
-      .static_method("fromUnixSeconds", &PhDateTime::fromUnixSeconds);
+      .staticMethod("fromString", &PhDateTime::fromString)
+      .staticMethod("now", &PhDateTime::now)
+      .staticMethod("fromUnixSeconds", &PhDateTime::fromUnixSeconds);
 }

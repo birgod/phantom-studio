@@ -483,14 +483,14 @@ PH_REGISTRATION {
       .property("focus", &PhZoomStopView::focus);
 
   PhType<PhZoomSweepCalibratorResource>("ZoomSweepCalibratorResource")
-      .type_meta(PhMeta::UsesProviders, "calibration")
+      .typeMeta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
-      .base_class<PhBoardCalibratorResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Zoom Sweep Calibrator")
+      .base<PhBoardCalibratorResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetIcon, "target")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Zoom Sweep Calibrator")
       .property("board", &PhZoomSweepCalibratorResource::board,
                 &PhZoomSweepCalibratorResource::setBoard)
       .meta(PhMeta::Description,
@@ -540,10 +540,10 @@ PH_REGISTRATION {
       .property("views", &PhZoomSweepCalibratorResource::views,
                 &PhZoomSweepCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("viewCount", &PhZoomSweepCalibratorResource::viewCount)
+      .readOnlyProperty("viewCount", &PhZoomSweepCalibratorResource::viewCount)
       .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "capture")
-      .readonly_property("solution", &PhZoomSweepCalibratorResource::solution)
+      .readOnlyProperty("solution", &PhZoomSweepCalibratorResource::solution)
       .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhZoomSweepCalibratorResource::capture)

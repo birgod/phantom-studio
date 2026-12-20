@@ -107,10 +107,10 @@ PH_REGISTRATION {
   PhType<PhOpenXrViewComponent3d>("OpenXrViewComponent3d")
       .module("OpenXR")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::Label, "OpenXR View")
-      .type_meta(PhMeta::PresetCategory, "Camera")
-      .type_meta(PhMeta::Unique)
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::Label, "OpenXR View")
+      .typeMeta(PhMeta::PresetCategory, "Camera")
+      .typeMeta(PhMeta::Unique)
       .property("device", &PhOpenXrViewComponent3d::device,
                 &PhOpenXrViewComponent3d::setDevice)
       .meta(PhMeta::Description, "The headset this scene is shown in.")
@@ -119,6 +119,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.001)
       .property("farPlane", &PhOpenXrViewComponent3d::farPlane,
                 &PhOpenXrViewComponent3d::setFarPlane)
-      .readonly_property("status", &PhOpenXrViewComponent3d::status)
+      .readOnlyProperty("status", &PhOpenXrViewComponent3d::status)
       .meta(PhMeta::Transient);
 }

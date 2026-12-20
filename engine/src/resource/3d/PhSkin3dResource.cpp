@@ -21,10 +21,10 @@ PH_REGISTRATION {
   // No constructor: a skin comes from a model, never from New.
   PhType<PhSkin3dResource>("Skin3dResource")
       .module("Resource")
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Category, "Animation")
-      .readonly_property("jointCount", &PhSkin3dResource::jointCount)
-      .readonly_property("jointPaths", &PhSkin3dResource::jointPaths)
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Animation")
+      .readOnlyProperty("jointCount", &PhSkin3dResource::jointCount)
+      .readOnlyProperty("jointPaths", &PhSkin3dResource::jointPaths)
       .meta(PhMeta::Description,
             "Each joint's node path under the skeleton's root, in the order "
             "the mesh's influences count them.");

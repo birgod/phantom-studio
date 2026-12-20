@@ -13,7 +13,7 @@
 #include "plugin/PhPluginServer.hpp"
 #include "plugin/PhPluginSettings.hpp"
 #include "reflection/PhReflection.hpp"
-#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
 #include "serialization/PhArchiveFile.hpp"
@@ -76,12 +76,7 @@ std::string typeNameOf(const std::type_info &type) {
 }
 
 PhPropertyInfo *propertyInChain(PhTypeInfo *type, std::string_view name) {
-  PhPropertyInfo *found = nullptr;
-  PhTypeChain::walk(type, [&](PhTypeInfo *t) {
-    found = t->findProperty(name);
-    return found != nullptr;
-  });
-  return found;
+  return type ? type->resolveProperty(name, nullptr, nullptr) : nullptr;
 }
 
 struct Planner {
@@ -118,7 +113,7 @@ struct Planner {
       unknownTypes.emplace(name, where);
       return;
     }
-    if (PhTypeChain::derivesFrom(name, "MovieResource"))
+    if (PhTypeRegistry::isDerivedFrom(name, "MovieResource"))
       hasMovies = true;
     const std::string kinds = info->inheritedMeta(PhMeta::UsesProviders);
     std::istringstream words(kinds);
@@ -203,7 +198,7 @@ struct Planner {
     }));
     codec(PhAudioCodecFor(header.data(), headerSize, ext));
 
-    if (PhTypeChain::derivesFrom(assetType, "ModelResource"))
+    if (PhTypeRegistry::isDerivedFrom(assetType, "ModelResource"))
       if (const auto backend = phMlBackendForPath(PhFilePath::toUtf8(file)))
         provider("ml", backend->name(), where);
   }
@@ -707,11 +702,11 @@ PhExportReport phExportProject(const std::string &folder) {
 PH_REGISTRATION {
   PhType<PhExportSettings>("ExportSettings")
       .module("Plugin")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Export")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Export")
       .property("include", &PhExportSettings::include)
       .meta(PhMeta::Description,
             "Plugins the export ships even when the project's files do not "

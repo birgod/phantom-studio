@@ -82,9 +82,9 @@ void PhFitWarpToScanCommand::undo() {
 PH_REGISTRATION {
   PhType<PhFitWarpToScanCommand>("FitWarpToScanCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Fit Warp To Scan")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Fit Warp To Scan")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

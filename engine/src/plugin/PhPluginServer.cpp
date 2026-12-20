@@ -1186,7 +1186,7 @@ PH_REGISTRATION {
   PhType<PhPluginServer>("PluginServer")
       .module("Plugin")
       .constructor<>()
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("initialize", &PhPluginServer::initialize)
       .method("finalize", &PhPluginServer::finalize)
       .method("discoverPlugins", &PhPluginServer::discoverPlugins)

@@ -6,11 +6,11 @@
 PH_REGISTRATION {
   PhType<PhResourceSettings>("ResourceSettings")
       .module("Resource")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Resources")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Resources")
       .property("memoryBudgetMb", &PhResourceSettings::memoryBudgetMb)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,

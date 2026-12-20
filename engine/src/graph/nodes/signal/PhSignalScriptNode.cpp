@@ -111,12 +111,12 @@ PH_REGISTRATION {
   PhType<PhSignalScriptNode>("SignalScriptNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Signal")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Signal")
+      .typeMeta(PhMeta::LiveOnly)
       .property("language", &PhSignalScriptNode::language,
                 &PhSignalScriptNode::setLanguage)
       .property("className", &PhSignalScriptNode::className,
                 &PhSignalScriptNode::setClassName)
-      .readonly_property("bound", &PhSignalScriptNode::isBound);
+      .readOnlyProperty("bound", &PhSignalScriptNode::isBound);
 }

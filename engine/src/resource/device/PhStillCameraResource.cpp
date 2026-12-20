@@ -761,12 +761,12 @@ PH_REGISTRATION {
   // No constructor: what can be created is a plugin's camera type.
   PhType<PhStillCameraResource>("StillCameraResource")
       .module("Resource")
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "camera")
-      .type_meta(PhMeta::AssetColor, "#3ec7a6")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "camera")
+      .typeMeta(PhMeta::AssetColor, "#3ec7a6")
       // A picture to preview live, and so a source for a Media Player.
-      .type_meta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::AssetPreview, "media")
       .method("cameraOptions", &PhStillCameraResource::cameraOptions)
       .meta(PhMeta::ReadOnly)
       .property("camera", &PhStillCameraResource::camera,

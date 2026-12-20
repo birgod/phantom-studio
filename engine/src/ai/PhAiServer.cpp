@@ -196,7 +196,7 @@ PhAiServer::resolveProvider(const std::string &name, PhAiNeed need) const {
 PH_REGISTRATION {
   PhType<PhAiServer>("AiServer")
       .module("AI")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("providerNames", &PhAiServer::providerNames)
       .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,

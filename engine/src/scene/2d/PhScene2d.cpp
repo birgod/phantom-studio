@@ -680,20 +680,20 @@ PH_REGISTRATION {
   PhType<PhScene2d>("Scene2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhScene>()
-      .type_meta(PhMeta::Description,
-                 "Sprites and shapes on a plane, seen by a 2D camera.")
-      .type_meta(PhMeta::SceneKind, "2D")
-      .type_meta(PhMeta::AssetIcon, "square-rotated")
-      .type_meta(PhMeta::AssetColor, "#e9c46a")
-      .readonly_property("rootNode",
-                         [](const PhScene2d &s) {
-                           return const_cast<PhNode2d *>(s.rootNode());
-                         })
-      .readonly_property("componentTypeNames", &PhScene2d::componentTypeNames)
-      .readonly_property("componentTypeCatalog",
-                         &PhScene2d::componentTypeCatalog)
-      .readonly_property("cameras", &PhScene2d::cameras)
+      .base<PhScene>()
+      .typeMeta(PhMeta::Description,
+                "Sprites and shapes on a plane, seen by a 2D camera.")
+      .typeMeta(PhMeta::SceneKind, "2D")
+      .typeMeta(PhMeta::AssetIcon, "square-rotated")
+      .typeMeta(PhMeta::AssetColor, "#e9c46a")
+      .readOnlyProperty("rootNode",
+                        [](const PhScene2d &s) {
+                          return const_cast<PhNode2d *>(s.rootNode());
+                        })
+      .readOnlyProperty("componentTypeNames", &PhScene2d::componentTypeNames)
+      .readOnlyProperty("componentTypeCatalog",
+                        &PhScene2d::componentTypeCatalog)
+      .readOnlyProperty("cameras", &PhScene2d::cameras)
       // Where the editor is looking: the editor's, not the scene's. Saved, a
       // pan would be an edit.
       .property("viewCenter", &PhScene2d::viewCenter, &PhScene2d::setViewCenter)

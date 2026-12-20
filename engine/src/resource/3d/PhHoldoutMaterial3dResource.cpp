@@ -6,5 +6,5 @@ PH_REGISTRATION {
   PhType<PhHoldoutMaterial3dResource>("HoldoutMaterial3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhSurfaceMaterial3dResource>();
+      .base<PhSurfaceMaterial3dResource>();
 }

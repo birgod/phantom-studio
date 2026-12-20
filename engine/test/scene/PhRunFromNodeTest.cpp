@@ -66,12 +66,10 @@ private:
 };
 
 PH_REGISTRATION {
-  PhType<PhCostlyNode>("TestCostlyNode")
-      .constructor<>()
-      .base_class<PhGraphNode>();
+  PhType<PhCostlyNode>("TestCostlyNode").constructor<>().base<PhGraphNode>();
   PhType<PhSuffixNode>("TestSuffixNode")
       .constructor<>()
-      .base_class<PhGraphNode>()
+      .base<PhGraphNode>()
       .property("suffix", &PhSuffixNode::suffix, &PhSuffixNode::setSuffix);
 }
 

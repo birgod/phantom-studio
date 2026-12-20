@@ -290,11 +290,11 @@ PH_REGISTRATION {
   PhType<PhImageTextureResource>("ImageTextureResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhTextureResource>()
-      .type_meta(PhMeta::Extensions, "png jpg jpeg bmp tga")
+      .base<PhTextureResource>()
+      .typeMeta(PhMeta::Extensions, "png jpg jpeg bmp tga")
       // Image files keep the cached static thumbnail; other textures (video /
       // webcam / render target) preview live.
-      .type_meta(PhMeta::AssetPreview, "image")
+      .typeMeta(PhMeta::AssetPreview, "image")
       .property("sourcePath", &PhImageTextureResource::sourcePath,
                 &PhImageTextureResource::setSourcePath)
       .meta(PhMeta::Widget, "path")

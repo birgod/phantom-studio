@@ -6,16 +6,16 @@
 PH_REGISTRATION {
   PhType<PhVoicevoxSettings>("VoicevoxSettings")
       .module("VOICEVOX")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "AI")
-      .begin_enum<PhVoicevoxSettings::Acceleration>("VoicevoxAcceleration")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "AI")
+      .beginEnum<PhVoicevoxSettings::Acceleration>("VoicevoxAcceleration")
       .value("Auto", PhVoicevoxSettings::Acceleration::Auto)
       .value("CPU", PhVoicevoxSettings::Acceleration::Cpu)
       .value("GPU", PhVoicevoxSettings::Acceleration::Gpu)
-      .end_enum()
+      .endEnum()
       .property("engineUrl", &PhVoicevoxSettings::engineUrl)
       .meta(PhMeta::Description,
             "VOICEVOX API: the running engine (or one with the same API: "

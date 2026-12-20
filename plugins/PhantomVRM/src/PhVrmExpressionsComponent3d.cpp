@@ -528,14 +528,14 @@ PH_REGISTRATION {
   PhType<PhVrmExpressionsComponent3d>("VrmExpressionsComponent3d")
       .module("VRM")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::RequiresComponents, "VrmComponent3d")
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "Shows a VRM avatar's expressions on its blend shapes: the "
-                 "weights set, a device's expressions over them, and the look "
-                 "expressions over those.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::RequiresComponents, "VrmComponent3d")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "Shows a VRM avatar's expressions on its blend shapes: the "
+                "weights set, a device's expressions over them, and the look "
+                "expressions over those.")
       .property("weights", &PhVrmExpressionsComponent3d::weights,
                 &PhVrmExpressionsComponent3d::setWeights)
       .meta(PhMeta::Description,
@@ -572,10 +572,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description, "How much of the device's expressions shows.")
-      .readonly_property("shown", &PhVrmExpressionsComponent3d::shown)
+      .readOnlyProperty("shown", &PhVrmExpressionsComponent3d::shown)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "What each expression shows now, everything mixed and overridden.")
-      .readonly_property("status", &PhVrmExpressionsComponent3d::status)
+      .readOnlyProperty("status", &PhVrmExpressionsComponent3d::status)
       .meta(PhMeta::Transient);
 }

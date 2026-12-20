@@ -123,8 +123,8 @@ PH_REGISTRATION {
   PhType<PhUdpSendNode>("UdpSendNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
       .property("address", &PhUdpSendNode::address, &PhUdpSendNode::setAddress)
       .property("port", &PhUdpSendNode::port, &PhUdpSendNode::setPort);
 }

@@ -211,12 +211,12 @@ PH_REGISTRATION {
   PhType<PhJointComponent3d>("JointComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Joint")
-      .type_meta(PhMeta::PresetCategory, "Physics")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Joint")
+      .typeMeta(PhMeta::PresetCategory, "Physics")
       // Inert on a backend without it; the panel says so rather than letting it
       // look configured.
-      .type_meta(PhMeta::RequiresFeature, "Joints")
+      .typeMeta(PhMeta::RequiresFeature, "Joints")
       .property("damping", &PhJointComponent3d::damping,
                 &PhJointComponent3d::setDamping)
       .property("stiffness", &PhJointComponent3d::stiffness,

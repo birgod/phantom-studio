@@ -244,19 +244,19 @@ PH_REGISTRATION {
   PhType<PhWebhookReceiveNode>("WebhookReceiveNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::StartsRuns)
-      .type_meta(PhMeta::Label, "Webhook Receive")
-      .type_meta(PhMeta::Description,
-                 "Fires for each call a Webhook Receiver takes -- a GitHub "
-                 "push, a payment, an n8n workflow's end -- with its event "
-                 "and what it carried as data. With the asset's reply "
-                 "FromGraph, the caller waits for reply. In a OneShot Graph "
-                 "Scene each "
-                 "call is a run of its own, all at once, and one that ends "
-                 "without a reply answers 200, or 500 when it failed.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::StartsRuns)
+      .typeMeta(PhMeta::Label, "Webhook Receive")
+      .typeMeta(PhMeta::Description,
+                "Fires for each call a Webhook Receiver takes -- a GitHub "
+                "push, a payment, an n8n workflow's end -- with its event "
+                "and what it carried as data. With the asset's reply "
+                "FromGraph, the caller waits for reply. In a OneShot Graph "
+                "Scene each "
+                "call is a run of its own, all at once, and one that ends "
+                "without a reply answers 200, or 500 when it failed.")
       .property("webhook", &PhWebhookReceiveNode::webhook,
                 &PhWebhookReceiveNode::setWebhook)
       .meta(PhMeta::Description, "The Webhook Receiver asset to take from.")

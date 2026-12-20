@@ -97,19 +97,19 @@ PH_REGISTRATION {
   PhType<PhWaitAllNode>("WaitAllNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .type_meta(PhMeta::Label, "Wait All")
-      .type_meta(PhMeta::Description,
-                 "Goes on once every input something is wired to has had its "
-                 "pulse: work that goes on side by side, and what needs all "
-                 "of it. For branches of which only one comes, wire both to "
-                 "the same input instead.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .typeMeta(PhMeta::Label, "Wait All")
+      .typeMeta(PhMeta::Description,
+                "Goes on once every input something is wired to has had its "
+                "pulse: work that goes on side by side, and what needs all "
+                "of it. For branches of which only one comes, wire both to "
+                "the same input instead.")
       .property("branches", &PhWaitAllNode::branches,
                 &PhWaitAllNode::setBranches)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, 16)
       .meta(PhMeta::Description, "How many inputs it has.")
-      .readonly_property("waitsFor", &PhWaitAllNode::waitsFor)
+      .readOnlyProperty("waitsFor", &PhWaitAllNode::waitsFor)
       .meta(PhMeta::Description, "What has not come yet.");
 }

@@ -102,8 +102,8 @@ PH_REGISTRATION {
   PhType<PhEmbedNode>("EmbedNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhRequestGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "Embeds `text` with the embedder wired into `embedder`.");
+      .base<PhRequestGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "Embeds `text` with the embedder wired into `embedder`.");
 }

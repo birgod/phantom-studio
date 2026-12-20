@@ -8,8 +8,8 @@ PH_REGISTRATION {
   // overrides it with a poster frame and a playhead.
   PhType<PhMediaResource>("MediaResource")
       .module("Resource")
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Category, "Media")
-      .type_meta(PhMeta::AssetKind, "media")
-      .type_meta(PhMeta::AssetPreview, "media");
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Media")
+      .typeMeta(PhMeta::AssetKind, "media")
+      .typeMeta(PhMeta::AssetPreview, "media");
 }

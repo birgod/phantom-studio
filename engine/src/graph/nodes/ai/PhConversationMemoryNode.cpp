@@ -153,18 +153,18 @@ PH_REGISTRATION {
   PhType<PhConversationMemoryNode>("ConversationMemoryNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "Conversation Memory")
-      .type_meta(PhMeta::Description,
-                 "What was said before, kept by key between runs: wire "
-                 "`memory` to an LLM or Agent node's `memory`, and it goes on "
-                 "with the conversation under that key.")
-      .begin_enum<PhConversationStoreKind>("ConversationStoreKind")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "Conversation Memory")
+      .typeMeta(PhMeta::Description,
+                "What was said before, kept by key between runs: wire "
+                "`memory` to an LLM or Agent node's `memory`, and it goes on "
+                "with the conversation under that key.")
+      .beginEnum<PhConversationStoreKind>("ConversationStoreKind")
       .value("Memory", PhConversationStoreKind::Memory)
       .value("File", PhConversationStoreKind::File)
       .value("Database", PhConversationStoreKind::Database)
-      .end_enum()
+      .endEnum()
       .property("key", &PhConversationMemoryNode::key,
                 &PhConversationMemoryNode::setKey)
       .meta(PhMeta::TextTemplate)
@@ -194,7 +194,7 @@ PH_REGISTRATION {
       .method("clear", &PhConversationMemoryNode::clear)
       .meta(PhMeta::Description,
             "Forgets the conversation under the key as it is now.")
-      .readonly_property("status", &PhConversationMemoryNode::status)
+      .readOnlyProperty("status", &PhConversationMemoryNode::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether it can be kept where it is asked.");
 }

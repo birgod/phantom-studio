@@ -6,14 +6,14 @@
 PH_REGISTRATION {
   PhType<PhOllamaSettings>("OllamaSettings")
       .module("Ollama")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "Ollama: where it runs, and how it is asked when a node does "
-                 "not say.")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "Ollama: where it runs, and how it is asked when a node does "
+                "not say.")
       .property("url", &PhOllamaSettings::url)
       .meta(PhMeta::Description,
             "Where Ollama answers. Its own default is this machine's port "

@@ -31,8 +31,8 @@ PH_REGISTRATION {
   PhType<PhTickNode>("TickNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly)
-      .readonly_property("tickCount", &PhTickNode::tickCount);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Time")
+      .typeMeta(PhMeta::LiveOnly)
+      .readOnlyProperty("tickCount", &PhTickNode::tickCount);
 }

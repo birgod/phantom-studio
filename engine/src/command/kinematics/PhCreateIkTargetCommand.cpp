@@ -134,25 +134,25 @@ void PhCreateFullBodyTargetsCommand::undo() {
 PH_REGISTRATION {
   PhType<PhCreateFullBodyTargetsCommand>("CreateFullBodyTargetsCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Kinematics")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Create Targets")
+      .typeMeta(PhMeta::Category, "Kinematics")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Create Targets")
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhCreateIkTargetCommand>("CreateIkTargetCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Kinematics")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Create IK Target")
+      .typeMeta(PhMeta::Category, "Kinematics")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Create IK Target")
       .constructor<PhObject *>()
       .params({"component"});
 
   PhType<PhCreatePoleTargetCommand>("CreatePoleTargetCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Kinematics")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Create Pole Target")
+      .typeMeta(PhMeta::Category, "Kinematics")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Create Pole Target")
       .constructor<PhObject *>()
       .params({"component"});
 }

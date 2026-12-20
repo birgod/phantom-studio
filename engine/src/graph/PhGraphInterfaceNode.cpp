@@ -13,7 +13,7 @@ PH_REGISTRATION {
   PhType<PhGraphInterfaceNode>("GraphInterfaceNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
+      .base<PhGraphNode>()
       .property("outputSide", &PhGraphInterfaceNode::isOutputSide,
                 &PhGraphInterfaceNode::setOutputSide);
 }

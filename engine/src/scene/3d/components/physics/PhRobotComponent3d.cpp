@@ -369,9 +369,9 @@ PH_REGISTRATION {
   PhType<PhRobotComponent3d>("RobotComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Physics")
-      .type_meta(PhMeta::Unique)
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Physics")
+      .typeMeta(PhMeta::Unique)
       .property("device", &PhRobotComponent3d::device,
                 &PhRobotComponent3d::setDevice)
       .meta(PhMeta::Description,
@@ -381,7 +381,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Drive: the device's commands move the simulated joints. Follow: "
             "the joints are posed where the device measured them.")
-      .readonly_property("status", &PhRobotComponent3d::status)
+      .readOnlyProperty("status", &PhRobotComponent3d::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Each joint found when the scene started, and whether the device "

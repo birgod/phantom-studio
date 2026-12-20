@@ -218,10 +218,10 @@ PH_REGISTRATION {
   PhType<PhCanvasLayerComponent>("CanvasLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Canvas")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::Unique)
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Canvas")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::Unique)
       .property("backgroundColor", &PhCanvasLayerComponent::backgroundColor,
                 &PhCanvasLayerComponent::setBackgroundColor)
       .property("targetTexture", &PhCanvasLayerComponent::targetTexture,

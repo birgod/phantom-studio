@@ -129,7 +129,7 @@ PH_REGISTRATION {
   PhType<PhObjectSensorNode>("ObjectSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::Label, "Object Sensor");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::Label, "Object Sensor");
 }

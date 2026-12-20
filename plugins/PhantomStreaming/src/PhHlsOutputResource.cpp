@@ -85,9 +85,9 @@ PH_REGISTRATION {
   PhType<PhHlsOutputResource>("HlsOutputResource")
       .module("Streaming")
       .constructor<>()
-      .base_class<PhOutputResource>()
-      .type_meta(PhMeta::AssetIcon, "broadcast")
-      .type_meta(PhMeta::AssetColor, "#e5a50a")
+      .base<PhOutputResource>()
+      .typeMeta(PhMeta::AssetIcon, "broadcast")
+      .typeMeta(PhMeta::AssetColor, "#e5a50a")
       .property("streamName", &PhHlsOutputResource::streamName,
                 &PhHlsOutputResource::setStreamName)
       .property("resolution", &PhHlsOutputResource::resolution,
@@ -100,5 +100,5 @@ PH_REGISTRATION {
                 &PhHlsOutputResource::setSegmentDuration)
       .property("partDuration", &PhHlsOutputResource::partDuration,
                 &PhHlsOutputResource::setPartDuration)
-      .readonly_property("url", &PhHlsOutputResource::url);
+      .readOnlyProperty("url", &PhHlsOutputResource::url);
 }

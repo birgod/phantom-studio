@@ -45,9 +45,9 @@ PH_REGISTRATION {
   PhType<PhImagePreviewNode>("ImagePreviewNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Image")
-      .readonly_property("imageWidth", &PhImagePreviewNode::imageWidth)
-      .readonly_property("imageHeight", &PhImagePreviewNode::imageHeight)
-      .readonly_property("hasImage", &PhImagePreviewNode::hasImage);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Image")
+      .readOnlyProperty("imageWidth", &PhImagePreviewNode::imageWidth)
+      .readOnlyProperty("imageHeight", &PhImagePreviewNode::imageHeight)
+      .readOnlyProperty("hasImage", &PhImagePreviewNode::hasImage);
 }

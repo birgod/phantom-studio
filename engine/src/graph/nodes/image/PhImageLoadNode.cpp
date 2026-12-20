@@ -70,8 +70,8 @@ PH_REGISTRATION {
   PhType<PhImageLoadNode>("ImageLoadNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Image")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Image")
       .property("path", &PhImageLoadNode::path, &PhImageLoadNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter,

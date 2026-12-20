@@ -980,7 +980,7 @@ PH_REGISTRATION {
       .property("label", &PhDetection::label)
       .meta(PhMeta::Description, "The class's index (COCO's 80, for COCO)")
       .property("score", &PhDetection::score)
-      .readonly_property("name", [](const PhDetection &d) {
+      .readOnlyProperty("name", [](const PhDetection &d) {
         return std::string(phCocoLabel(d.label));
       });
 }

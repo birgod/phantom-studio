@@ -371,10 +371,10 @@ PH_REGISTRATION {
   PhType<PhVideoTimecodeResource>("VideoTimecodeResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "clock")
-      .type_meta(PhMeta::Label, "Video Timecode")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "clock")
+      .typeMeta(PhMeta::Label, "Video Timecode")
       .method("sourceOptions", &PhVideoTimecodeResource::sourceOptions)
       .meta(PhMeta::ReadOnly)
       .property("source", &PhVideoTimecodeResource::source,
@@ -402,6 +402,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 10.0)
       .meta(PhMeta::Description,
             "Seconds without a frame before the code counts as stopped.")
-      .readonly_property("timecode", &PhVideoTimecodeResource::timecode)
+      .readOnlyProperty("timecode", &PhVideoTimecodeResource::timecode)
       .meta(PhMeta::Transient);
 }

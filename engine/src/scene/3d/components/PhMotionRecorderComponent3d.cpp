@@ -330,8 +330,8 @@ PH_REGISTRATION {
   PhType<PhMotionRecorderComponent3d>("MotionRecorderComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
       .property("path", &PhMotionRecorderComponent3d::path,
                 &PhMotionRecorderComponent3d::setPath)
       .meta(PhMeta::Widget, "path")
@@ -349,8 +349,8 @@ PH_REGISTRATION {
                 &PhMotionRecorderComponent3d::setFrameRate)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description, "Frames per second in the file.")
-      .readonly_property("frameCount", &PhMotionRecorderComponent3d::frameCount)
+      .readOnlyProperty("frameCount", &PhMotionRecorderComponent3d::frameCount)
       .meta(PhMeta::Transient)
-      .readonly_property("status", &PhMotionRecorderComponent3d::status)
+      .readOnlyProperty("status", &PhMotionRecorderComponent3d::status)
       .meta(PhMeta::Transient);
 }

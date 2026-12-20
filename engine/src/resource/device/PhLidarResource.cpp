@@ -219,8 +219,8 @@ PH_REGISTRATION {
   // No constructor: what can be created is a plugin's scanner type.
   PhType<PhLidarResource>("LidarResource")
       .module("Resource")
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
       .property("input", &PhLidarResource::input, &PhLidarResource::setInput)
       .meta(PhMeta::Description,
             "The scanner over the network, or a packet capture recorded from "
@@ -262,6 +262,6 @@ PH_REGISTRATION {
           PhMeta::Description,
           "Returns further than this are dropped, in metres. 0: the scanner's "
           "own maximum.")
-      .readonly_property("serialNumber", &PhLidarResource::serialNumber)
+      .readOnlyProperty("serialNumber", &PhLidarResource::serialNumber)
       .meta(PhMeta::Transient);
 }

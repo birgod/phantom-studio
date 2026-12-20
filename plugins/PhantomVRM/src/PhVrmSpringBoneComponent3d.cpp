@@ -394,14 +394,13 @@ PH_REGISTRATION {
   PhType<PhVrmSpringBoneComponent3d>("VrmSpringBoneComponent3d")
       .module("VRM")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::RequiresComponents, "VrmComponent3d")
-      .type_meta(PhMeta::Unique)
-      .type_meta(
-          PhMeta::Description,
-          "Sways a VRM avatar's spring bones -- hair, a skirt, a tail -- "
-          "as VRM's own verlet does, kept out of its colliders.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::RequiresComponents, "VrmComponent3d")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "Sways a VRM avatar's spring bones -- hair, a skirt, a tail -- "
+                "as VRM's own verlet does, kept out of its colliders.")
       .method("solverOptions", &PhVrmSpringBoneComponent3d::solverOptions)
       .meta(PhMeta::ReadOnly)
       .property("solver", &PhVrmSpringBoneComponent3d::solver,
@@ -421,6 +420,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Internal)
       .meta(PhMeta::Description,
             "Sways the bones on by dt seconds; 0 holds them where they are.")
-      .readonly_property("status", &PhVrmSpringBoneComponent3d::status)
+      .readOnlyProperty("status", &PhVrmSpringBoneComponent3d::status)
       .meta(PhMeta::Transient);
 }

@@ -214,5 +214,5 @@ PH_REGISTRATION {
   PhType<PhAssimpCodec>("AssimpCodec")
       .module("Assimp")
       .constructor<>()
-      .base_class<Ph3dCodecInterface>();
+      .base<Ph3dCodecInterface>();
 }

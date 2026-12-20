@@ -186,13 +186,13 @@ PH_REGISTRATION {
   PhType<PhSimulatedImuComponent3d>("SimulatedImuComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Physics")
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "Publishes the angular velocity and specific force of the "
-                 "body this node rides on as a simulated IMU's samples: the "
-                 "robot's IMU in simulation.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Physics")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "Publishes the angular velocity and specific force of the "
+                "body this node rides on as a simulated IMU's samples: the "
+                "robot's IMU in simulation.")
       .method("sensorOptions", &PhSimulatedImuComponent3d::sensorOptions)
       .property("device", &PhSimulatedImuComponent3d::device,
                 &PhSimulatedImuComponent3d::setDevice)
@@ -204,20 +204,20 @@ PH_REGISTRATION {
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of its IMU sensors; empty is the first.")
-      .readonly_property("gyro", &PhSimulatedImuComponent3d::gyro)
+      .readOnlyProperty("gyro", &PhSimulatedImuComponent3d::gyro)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The last angular velocity published, rad/s, about the node's "
             "axes as a ROS frame's (x forward, y left, z up).")
-      .readonly_property("accel", &PhSimulatedImuComponent3d::accel)
+      .readOnlyProperty("accel", &PhSimulatedImuComponent3d::accel)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The last specific force published, m/s^2 (+9.81 up at rest), "
             "along the node's axes as a ROS frame's (x forward, y left, z up).")
-      .readonly_property("sampleCount", &PhSimulatedImuComponent3d::sampleCount)
+      .readOnlyProperty("sampleCount", &PhSimulatedImuComponent3d::sampleCount)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Samples published since the scene started.")
-      .readonly_property("status", &PhSimulatedImuComponent3d::status)
+      .readOnlyProperty("status", &PhSimulatedImuComponent3d::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether it is measuring, or why not.");
 }

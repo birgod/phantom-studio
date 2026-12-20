@@ -225,10 +225,10 @@ PH_REGISTRATION {
   PhType<PhArtNetTimecodeResource>("ArtNetTimecodeResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "clock")
-      .type_meta(PhMeta::Label, "Art-Net Timecode")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "clock")
+      .typeMeta(PhMeta::Label, "Art-Net Timecode")
       .property("port", &PhArtNetTimecodeResource::port,
                 &PhArtNetTimecodeResource::setPort)
       .meta(PhMeta::Description, "The UDP port: Art-Net's is 6454.")
@@ -245,6 +245,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 10.0)
       .meta(PhMeta::Description,
             "Seconds without a packet before the code counts as stopped.")
-      .readonly_property("timecode", &PhArtNetTimecodeResource::timecode)
+      .readOnlyProperty("timecode", &PhArtNetTimecodeResource::timecode)
       .meta(PhMeta::Transient);
 }

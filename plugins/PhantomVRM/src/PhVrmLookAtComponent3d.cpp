@@ -179,29 +179,29 @@ PH_REGISTRATION {
   PhType<PhVrmLookAtComponent3d>("VrmLookAtComponent3d")
       .module("VRM")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::RequiresComponents, "VrmComponent3d")
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "Turns a VRM avatar's eyes, or its look expressions, towards "
-                 "a target as far as its look-at ranges let them.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::RequiresComponents, "VrmComponent3d")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "Turns a VRM avatar's eyes, or its look expressions, towards "
+                "a target as far as its look-at ranges let them.")
       .property("target", &PhVrmLookAtComponent3d::target,
                 &PhVrmLookAtComponent3d::setTarget)
       .meta(PhMeta::Description,
             "What the avatar looks at: a camera, a person. Empty: the eyes "
             "are left as the pose has them.")
-      .readonly_property("yaw", &PhVrmLookAtComponent3d::yaw)
+      .readOnlyProperty("yaw", &PhVrmLookAtComponent3d::yaw)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Where the target is from between the eyes, towards the avatar's "
             "left.")
-      .readonly_property("pitch", &PhVrmLookAtComponent3d::pitch)
+      .readOnlyProperty("pitch", &PhVrmLookAtComponent3d::pitch)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Where the target is from between the eyes, downwards.")
-      .readonly_property("status", &PhVrmLookAtComponent3d::status)
+      .readOnlyProperty("status", &PhVrmLookAtComponent3d::status)
       .meta(PhMeta::Transient);
 }

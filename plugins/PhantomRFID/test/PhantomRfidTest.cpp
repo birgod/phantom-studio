@@ -2,7 +2,6 @@
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/device/PhRfidReadNode.hpp>
 #include <reflection/PhMeta.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scene/graph/PhGraphScene.hpp>
@@ -153,7 +152,8 @@ TEST(PhantomRFIDTest, EveryReaderKindIsANewAsset) {
     PhTypeInfo *type = PhTypeRegistry::findType(name);
     ASSERT_NE(type, nullptr) << name;
     EXPECT_EQ(type->constructorCount(), 1u) << name;
-    EXPECT_TRUE(PhTypeChain::derivesFrom(name, "RfidReaderResource")) << name;
+    EXPECT_TRUE(PhTypeRegistry::isDerivedFrom(name, "RfidReaderResource"))
+        << name;
     EXPECT_EQ(type->inheritedMeta(PhMeta::Category), "Device");
   }
 }

@@ -70,8 +70,8 @@ PH_REGISTRATION {
   PhType<PhCvCannyNode>("CvCannyNode")
       .module("OpenCV")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
       .property("threshold1", &PhCvCannyNode::threshold1,
                 &PhCvCannyNode::setThreshold1)
       .property("threshold2", &PhCvCannyNode::threshold2,

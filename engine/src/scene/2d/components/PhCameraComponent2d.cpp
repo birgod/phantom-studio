@@ -163,10 +163,10 @@ PH_REGISTRATION {
   PhType<PhCameraComponent2d>("CameraComponent2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhComponent2d>()
-      .type_meta(PhMeta::NodePreset, "Camera")
-      .type_meta(PhMeta::PresetCategory, "2D")
-      .type_meta(PhMeta::Unique)
+      .base<PhComponent2d>()
+      .typeMeta(PhMeta::NodePreset, "Camera")
+      .typeMeta(PhMeta::PresetCategory, "2D")
+      .typeMeta(PhMeta::Unique)
       .property("size", &PhCameraComponent2d::size,
                 &PhCameraComponent2d::setSize)
       .meta(PhMeta::Description,

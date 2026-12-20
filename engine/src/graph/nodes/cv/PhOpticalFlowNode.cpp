@@ -578,9 +578,9 @@ PH_REGISTRATION {
   PhType<PhOpticalFlowNode>("OpticalFlowNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Optical Flow")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Optical Flow")
       .method("methodOptions", &PhOpticalFlowNode::methodOptions)
       .meta(PhMeta::ReadOnly)
       .method("modelOptions", &PhOpticalFlowNode::modelOptions)
@@ -590,8 +590,8 @@ PH_REGISTRATION {
       .meta(PhMeta::ProviderKind, "opticalFlow")
       .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description, kMethodText)
-      .readonly_property("methodNeedsModel",
-                         &PhOpticalFlowNode::methodNeedsModel)
+      .readOnlyProperty("methodNeedsModel",
+                        &PhOpticalFlowNode::methodNeedsModel)
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhOpticalFlowNode::model,
                 &PhOpticalFlowNode::setModel)
@@ -628,9 +628,9 @@ PH_REGISTRATION {
   PhType<PhFlowColorizeNode>("FlowColorizeNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Flow Colorize")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Flow Colorize")
       .property("maxMotion", &PhFlowColorizeNode::maxMotion,
                 &PhFlowColorizeNode::setMaxMotion)
       .meta(PhMeta::Min, 0.0)
@@ -645,9 +645,9 @@ PH_REGISTRATION {
   PhType<PhFlowStatsNode>("FlowStatsNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Flow Stats")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Flow Stats")
       .property("regionX", &PhFlowStatsNode::regionX,
                 &PhFlowStatsNode::setRegionX)
       .meta(PhMeta::Min, 0.0)
@@ -696,9 +696,9 @@ PH_REGISTRATION {
   PhType<PhTrackPointsNode>("TrackPointsNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Track Points")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Track Points")
       .method("methodOptions", &PhTrackPointsNode::methodOptions)
       .meta(PhMeta::ReadOnly)
       .method("modelOptions", &PhTrackPointsNode::modelOptions)
@@ -711,8 +711,8 @@ PH_REGISTRATION {
             "How the points are followed: OpenCV Lucas-Kanade (each point by "
             "the picture around it), or any way that finds a flow (each "
             "where the flow takes it). Default: the first points way.")
-      .readonly_property("methodNeedsModel",
-                         &PhTrackPointsNode::methodNeedsModel)
+      .readOnlyProperty("methodNeedsModel",
+                        &PhTrackPointsNode::methodNeedsModel)
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhTrackPointsNode::model,
                 &PhTrackPointsNode::setModel)

@@ -91,9 +91,9 @@ PH_REGISTRATION {
   PhType<PhWebRtcOutputResource>("WebRtcOutputResource")
       .module("WebRTC")
       .constructor<>()
-      .base_class<PhOutputResource>()
-      .type_meta(PhMeta::AssetIcon, "broadcast")
-      .type_meta(PhMeta::AssetColor, "#4fc1ff")
+      .base<PhOutputResource>()
+      .typeMeta(PhMeta::AssetIcon, "broadcast")
+      .typeMeta(PhMeta::AssetColor, "#4fc1ff")
       .property("streamName", &PhWebRtcOutputResource::streamName,
                 &PhWebRtcOutputResource::setStreamName)
       .property("resolution", &PhWebRtcOutputResource::resolution,
@@ -104,5 +104,5 @@ PH_REGISTRATION {
                 &PhWebRtcOutputResource::setPort)
       .property("iceServers", &PhWebRtcOutputResource::iceServers,
                 &PhWebRtcOutputResource::setIceServers)
-      .readonly_property("url", &PhWebRtcOutputResource::url);
+      .readOnlyProperty("url", &PhWebRtcOutputResource::url);
 }

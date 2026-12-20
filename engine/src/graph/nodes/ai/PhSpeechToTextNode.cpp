@@ -272,9 +272,9 @@ PH_REGISTRATION {
   PhType<PhSpeechToTextNode>("SpeechToTextNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(
           PhMeta::Description,
           "Writes out what is said in each recording on `audio` (a Voice "
           "Activity node's utterance, an Audio Clip) with the transcriber "

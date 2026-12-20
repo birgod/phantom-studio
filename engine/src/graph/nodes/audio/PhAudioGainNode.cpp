@@ -49,8 +49,8 @@ PH_REGISTRATION {
   PhType<PhAudioGainNode>("AudioGainNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Audio")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::LiveOnly)
       .property("gain", &PhAudioGainNode::gain, &PhAudioGainNode::setGain);
 }

@@ -18,12 +18,12 @@ PH_REGISTRATION {
   PhType<PhSimulatedImuResource>("SimulatedImuResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "rotate-clockwise")
-      .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .type_meta(PhMeta::Description,
-                 "An IMU a 3D scene measures (Simulated IMU component on a "
-                 "robot's link): read like a real IMU, so a simulation and the "
-                 "robot differ only in which IMU asset is chosen.");
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "rotate-clockwise")
+      .typeMeta(PhMeta::AssetColor, "#3ec7a6")
+      .typeMeta(PhMeta::Description,
+                "An IMU a 3D scene measures (Simulated IMU component on a "
+                "robot's link): read like a real IMU, so a simulation and the "
+                "robot differ only in which IMU asset is chosen.");
 }

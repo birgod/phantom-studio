@@ -153,19 +153,19 @@ PH_REGISTRATION {
       // is the whole point of this base and the one thing it has to be told
       // about (see the header).
       .scriptable()
-      .base_class<PhGraphNode>()
-      .virtual_method("prepareJob", &PhAsyncGraphNode::prepareJob)
-      .virtual_method("runJob", &PhAsyncGraphNode::runJob)
-      .virtual_method("publishResult", &PhAsyncGraphNode::publishResult)
-      .virtual_method("onProcessTick", &PhAsyncGraphNode::onProcessTick)
-      .virtual_method("onAsyncReset", &PhAsyncGraphNode::onAsyncReset)
-      .begin_enum<PhAsyncTriggerPolicy>("AsyncTriggerPolicy")
+      .base<PhGraphNode>()
+      .virtualMethod("prepareJob", &PhAsyncGraphNode::prepareJob)
+      .virtualMethod("runJob", &PhAsyncGraphNode::runJob)
+      .virtualMethod("publishResult", &PhAsyncGraphNode::publishResult)
+      .virtualMethod("onProcessTick", &PhAsyncGraphNode::onProcessTick)
+      .virtualMethod("onAsyncReset", &PhAsyncGraphNode::onAsyncReset)
+      .beginEnum<PhAsyncTriggerPolicy>("AsyncTriggerPolicy")
       .value("IgnoreWhileRunning", PhAsyncTriggerPolicy::IgnoreWhileRunning)
       .value("RunAfterFinish", PhAsyncTriggerPolicy::RunAfterFinish)
-      .end_enum()
+      .endEnum()
       .property("triggerPolicy", &PhAsyncGraphNode::triggerPolicy,
                 &PhAsyncGraphNode::setTriggerPolicy)
-      .readonly_property("running", &PhAsyncGraphNode::running)
-      .readonly_property("deferredTriggerPending",
-                         &PhAsyncGraphNode::deferredTriggerPending);
+      .readOnlyProperty("running", &PhAsyncGraphNode::running)
+      .readOnlyProperty("deferredTriggerPending",
+                        &PhAsyncGraphNode::deferredTriggerPending);
 }

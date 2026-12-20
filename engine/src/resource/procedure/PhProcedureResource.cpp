@@ -32,12 +32,12 @@ PH_REGISTRATION {
   // No constructor: what can be created is a concrete tool.
   PhType<PhProcedureResource>("ProcedureResource")
       .module("Resource")
-      .base_class<PhSensorSourceResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetIcon, "target")
+      .base<PhSensorSourceResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetIcon, "target")
       // A property that reads sensors wants a device or a processor.
-      .type_meta(PhMeta::OfferedByName)
-      .readonly_property("steps", &PhProcedureResource::steps)
+      .typeMeta(PhMeta::OfferedByName)
+      .readOnlyProperty("steps", &PhProcedureResource::steps)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,

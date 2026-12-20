@@ -242,12 +242,12 @@ PH_REGISTRATION {
   PhType<PhCameraSourceLayerComponent>("CameraSourceLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Camera")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
-      .type_meta(PhMeta::ExclusiveRoles,
-                 phExclusiveRoles(PhTextureProvider2d::Role))
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Camera")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::PresetCompanions, "RendererLayerComponent")
+      .typeMeta(PhMeta::ExclusiveRoles,
+                phExclusiveRoles(PhTextureProvider2d::Role))
       .method("sourceCameraOptions",
               &PhCameraSourceLayerComponent::sourceCameraOptions)
       .property("sourceCamera", &PhCameraSourceLayerComponent::sourceCamera,
@@ -256,18 +256,18 @@ PH_REGISTRATION {
       // lists; a camera node dropped from another scene's outliner fits too.
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::OptionsMethod, "sourceCameraOptions")
-      .begin_enum<PhCameraSourceLayerComponent::FitMode>("CameraSourceFitMode")
+      .beginEnum<PhCameraSourceLayerComponent::FitMode>("CameraSourceFitMode")
       .value("Fill", PhCameraSourceLayerComponent::FitMode::Fill)
       .value("Fit", PhCameraSourceLayerComponent::FitMode::Fit)
       .value("Stretch", PhCameraSourceLayerComponent::FitMode::Stretch)
-      .end_enum()
+      .endEnum()
       .property("fitMode", &PhCameraSourceLayerComponent::fitMode,
                 &PhCameraSourceLayerComponent::setFitMode)
-      .begin_enum<PhCameraSourceLayerComponent::ResolutionMode>(
+      .beginEnum<PhCameraSourceLayerComponent::ResolutionMode>(
           "CameraSourceResolutionMode")
       .value("Camera", PhCameraSourceLayerComponent::ResolutionMode::Camera)
       .value("Layer", PhCameraSourceLayerComponent::ResolutionMode::Layer)
-      .end_enum()
+      .endEnum()
       .property("resolutionMode", &PhCameraSourceLayerComponent::resolutionMode,
                 &PhCameraSourceLayerComponent::setResolutionMode);
 }

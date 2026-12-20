@@ -56,14 +56,12 @@ PH_REGISTRATION {
 PH_REGISTRATION {
   PhType<ModuleWidget>("ModuleWidget")
       .constructor<>()
-      .property("size", &ModuleWidget::size)
-      .constant("MaxSize", 4096)
-      .constant("DefaultLabel", std::string("widget"));
+      .property("size", &ModuleWidget::size);
 
   PhEnum<ModuleColor>("ModuleColor")
       .value("Red", ModuleColor::Red)
       .value("Green", ModuleColor::Green)
-      .value_meta(PhMeta::Label, "Leaf green");
+      .meta(PhMeta::Label, "Leaf green");
 
   PhType<ScopedTarget>("ScopedTarget")
       .constructor<>()
@@ -80,7 +78,7 @@ PH_REGISTRATION {
       .defaults({7});
 
   PhModule("Test.Sub")
-      .module_meta(PhMeta::Description, "module fixture")
+      .moduleMeta(PhMeta::Description, "module fixture")
       .constant("Answer", 42)
       .meta(PhMeta::Unit, "count")
       .constant("Ratio", 0.5)
@@ -194,22 +192,6 @@ TEST(PhModuleTest, TypeMembership) {
   ASSERT_NE(module, nullptr);
   ASSERT_EQ(module->types().size(), 1u);
   EXPECT_EQ(module->types()[0], PhTypeRegistry::getType<ModuleWidget>());
-}
-
-TEST(PhModuleTest, ClassConstants) {
-  PhTypeInfo *type = PhTypeRegistry::getType<ModuleWidget>();
-  ASSERT_NE(type, nullptr);
-  EXPECT_EQ(type->constants().size(), 2u);
-
-  const PhConstantInfo *maxSize = type->findConstant("MaxSize");
-  ASSERT_NE(maxSize, nullptr);
-  EXPECT_EQ(maxSize->value().toInteger(), 4096);
-
-  const PhConstantInfo *label = type->findConstant("DefaultLabel");
-  ASSERT_NE(label, nullptr);
-  EXPECT_EQ(label->value().toString(), "widget");
-
-  EXPECT_EQ(type->findConstant("Nope"), nullptr);
 }
 
 TEST(PhModuleTest, EnumValueMetadata) {

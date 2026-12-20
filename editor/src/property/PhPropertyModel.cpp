@@ -11,7 +11,7 @@
 #include "graph/PhGraphRunView.hpp"
 #include "property/PhPropertyEdits.hpp"
 #include "property/PhReflectedProperties.hpp"
-#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
 #include "resource/procedure/PhProcedureResource.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneServer.hpp"
@@ -2996,7 +2996,7 @@ QVariantList PhPropertyModel::procedureTargets(const QString &typeName) const {
     for (const auto &entry : directory.objects) {
       PhTypeInfo *type = PhTypeRegistry::findType(entry.typeName);
       if (!type || std::ranges::none_of(wanted, [type](PhTypeInfo *one) {
-            return PhTypeRegistry::isDerivedFrom(type, one);
+            return type->isDerivedFrom(one);
           }))
         continue;
       // The editor's own furniture (its camera) is nothing to apply to.
@@ -4413,16 +4413,15 @@ QVariantList phReflectedProperties(PhObject *object) {
 
 void appendGraphNodeRows(PhTypeInfo *type, void *object, PhTypeInfo *stopAt,
                          QVariantList &rows, QSet<QString> &seen) {
-  if (!type || !object || type == stopAt || stopAt->isDerivedFrom(type))
+  if (!type || !object || stopAt->isDerivedFrom(type))
     return;
   for (const QVariant &row : phReflectedPropertiesFor(object, type))
     if (!seen.contains(row.toMap().value("name").toString())) {
       seen.insert(row.toMap().value("name").toString());
       rows.append(row);
     }
-  for (size_t i = 0; i < type->baseClassCount(); ++i)
-    if (auto *base = type->getBaseClassAt(i))
-      appendGraphNodeRows(base->type(), base->cast(object), stopAt, rows, seen);
+  for (const PhBaseClassInfo &base : type->baseClasses())
+    appendGraphNodeRows(base.type(), base.cast(object), stopAt, rows, seen);
 }
 
 } // namespace
@@ -4510,9 +4509,8 @@ void appendResourceRows(PhTypeInfo *type, void *object, PhTypeInfo *stopAt,
                         QVariantList &rows, QSet<QString> &seen) {
   if (!type || !object || type == stopAt || !type->isDerivedFrom(stopAt))
     return;
-  for (size_t i = 0; i < type->baseClassCount(); ++i)
-    if (auto *base = type->getBaseClassAt(i))
-      appendResourceRows(base->type(), base->cast(object), stopAt, rows, seen);
+  for (const PhBaseClassInfo &base : type->baseClasses())
+    appendResourceRows(base.type(), base.cast(object), stopAt, rows, seen);
   for (const QVariant &row : phReflectedPropertiesFor(object, type)) {
     QVariantMap map = row.toMap();
     const QString name = map.value("name").toString();
@@ -5093,7 +5091,7 @@ std::vector<PhTypeInfo *> nodeKindChain(PhTypeInfo *type) {
     chain.push_back(at);
     PhTypeInfo *next = nullptr;
     for (const auto &base : at->baseClasses())
-      if (base.type() && base.type()->isDerivedFrom(shared)) {
+      if (base.type()->isDerivedFrom(shared)) {
         next = base.type();
         break;
       }
@@ -5472,7 +5470,7 @@ QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
     auto *resType = resource->typeInfo();
     if (!resType)
       continue;
-    if (PhTypeChain::offeredFor(resType, targetType)) {
+    if (resType->isOfferedFor(targetType)) {
       QVariantMap entry;
       entry["id"] = QString::fromStdString(resource->id());
       const auto &name = resource->name();
@@ -5491,7 +5489,7 @@ QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
       if (!asset || !asset->isValid() || seen.count(asset->id))
         continue;
       auto *assetType = PhTypeRegistry::findType(asset->typeName);
-      if (!PhTypeChain::offeredFor(assetType, targetType))
+      if (!assetType || !assetType->isOfferedFor(targetType))
         continue;
       QVariantMap entry;
       entry["id"] = QString::fromStdString(asset->id);
@@ -5564,7 +5562,7 @@ PhPropertyModel::resolveAssetResource(const QString &assetPath) {
 
 // Permissive where the property does not say what it refers to.
 static bool resourceMatches(PhTypeInfo *referred, const PhResource &resource) {
-  return !referred || PhTypeChain::offeredFor(resource.typeInfo(), referred);
+  return !referred || resource.typeInfo()->isOfferedFor(referred);
 }
 
 static std::optional<PhScenePropertyEdit>

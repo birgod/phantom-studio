@@ -57,16 +57,8 @@ std::shared_ptr<PhGraphNode> constructGraphNode(const std::string &typeName) {
   if (!result.success)
     return nullptr;
 
-  std::shared_ptr<void> object = result.value.objectRef();
-  if (!object)
-    return nullptr;
-
-  void *nodePtr = type->castTo(object.get(), base);
-  if (!nodePtr)
-    return nullptr;
-
-  return std::shared_ptr<PhGraphNode>(std::move(object),
-                                      static_cast<PhGraphNode *>(nodePtr));
+  return PhVariantCast::convert<std::shared_ptr<PhGraphNode>>(result.value)
+      .value_or(nullptr);
 }
 
 std::string lowerText(std::string text) {
@@ -836,10 +828,10 @@ PH_REGISTRATION {
   PhType<PhGraph>("Graph")
       .module("Graph")
       .constructor<>()
-      .base_class<PhNode>()
-      .type_meta(PhMeta::Description,
-                 "Nodes linked by wires, and what steps them: what a Graph "
-                 "Scene, a Graph component or a run plays.")
+      .base<PhNode>()
+      .typeMeta(PhMeta::Description,
+                "Nodes linked by wires, and what steps them: what a Graph "
+                "Scene, a Graph component or a run plays.")
       .property("execution", &PhGraph::execution, &PhGraph::setExecution)
       .meta(PhMeta::Description,
             "How a Graph Scene plays it. Continuous steps it every frame, "
@@ -847,19 +839,19 @@ PH_REGISTRATION {
             "has each event (a call, a mail, a press of a trigger) run a copy "
             "of it of its own to its end, many at once. A Graph has none: what "
             "plays it decides.")
-      .readonly_property("nodes", &PhGraph::nodes)
-      .readonly_property(
+      .readOnlyProperty("nodes", &PhGraph::nodes)
+      .readOnlyProperty(
           "nodeCount",
           [](const PhGraph &g) { return static_cast<int64_t>(g.nodeCount()); })
-      .readonly_property("allNodes", &PhGraph::allNodesRecursive)
-      .readonly_property("connections", &PhGraph::connections)
-      .readonly_property("connectionCount",
-                         [](const PhGraph &g) {
-                           return static_cast<int64_t>(g.connectionCount());
-                         })
-      .readonly_property("allConnections", &PhGraph::allConnectionsRecursive)
-      .readonly_property("nodeTypeNames", &PhGraph::nodeTypeNames)
-      .readonly_property("nodeTypeCatalog", &PhGraph::nodeTypeCatalog)
+      .readOnlyProperty("allNodes", &PhGraph::allNodesRecursive)
+      .readOnlyProperty("connections", &PhGraph::connections)
+      .readOnlyProperty("connectionCount",
+                        [](const PhGraph &g) {
+                          return static_cast<int64_t>(g.connectionCount());
+                        })
+      .readOnlyProperty("allConnections", &PhGraph::allConnectionsRecursive)
+      .readOnlyProperty("nodeTypeNames", &PhGraph::nodeTypeNames)
+      .readOnlyProperty("nodeTypeCatalog", &PhGraph::nodeTypeCatalog)
       .method("describeNodeType", &PhGraph::describeNodeType)
       .params({"typeName"})
       .method("createNode", &PhGraph::createNode)

@@ -273,19 +273,19 @@ void PhPointCloudResource::onUnload() {
 PH_REGISTRATION {
   PhType<PhPointCloudResource>("PointCloudResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Geometry")
+      .typeMeta(PhMeta::Category, "Geometry")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Extensions, "pcd ply")
-      .type_meta(PhMeta::ShownBy, "PointCloudRendererComponent3d pointCloud")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Extensions, "pcd ply")
+      .typeMeta(PhMeta::ShownBy, "PointCloudRendererComponent3d pointCloud")
       .property("sourcePath", &PhPointCloudResource::sourcePath,
                 &PhPointCloudResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Point Clouds (*.pcd *.ply)")
       .property("dynamic", &PhPointCloudResource::isDynamic,
                 &PhPointCloudResource::setDynamic)
-      .readonly_property("pointCount", &PhPointCloudResource::pointCount)
-      .readonly_property("isGpuReady", &PhPointCloudResource::isGpuReady)
+      .readOnlyProperty("pointCount", &PhPointCloudResource::pointCount)
+      .readOnlyProperty("isGpuReady", &PhPointCloudResource::isGpuReady)
       .method("prepareGpuResources", &PhPointCloudResource::prepareGpuResources)
       .method("saveSource", &PhPointCloudResource::saveSource);
 }

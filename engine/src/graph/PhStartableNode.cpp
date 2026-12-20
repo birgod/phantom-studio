@@ -367,7 +367,7 @@ void PhStartableNode::onStop() {
 PH_REGISTRATION {
   PhType<PhStartableNode>("StartableNode")
       .module("Graph")
-      .base_class<PhContainerNode>()
+      .base<PhContainerNode>()
       .method("cancel", &PhStartableNode::cancel)
       .meta(PhMeta::Description,
             "End it while it goes on, once it has cleaned up.")

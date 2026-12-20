@@ -163,5 +163,5 @@ PH_REGISTRATION {
   PhType<PhWavCodec>("WavCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<PhAudioCodecInterface>();
+      .base<PhAudioCodecInterface>();
 }

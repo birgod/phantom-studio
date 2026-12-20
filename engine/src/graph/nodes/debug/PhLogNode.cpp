@@ -89,9 +89,9 @@ PH_REGISTRATION {
   PhType<PhLogNode>("LogNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Debug")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Debug")
       .property("logOnChange", &PhLogNode::logOnChange,
                 &PhLogNode::setLogOnChange)
-      .readonly_property("lastValue", &PhLogNode::lastValueString);
+      .readOnlyProperty("lastValue", &PhLogNode::lastValueString);
 }

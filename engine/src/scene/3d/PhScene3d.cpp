@@ -647,20 +647,20 @@ PH_REGISTRATION {
   PhType<PhScene3d>("Scene3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhScene>()
-      .type_meta(PhMeta::Description,
-                 "Nodes in 3D space: models, lights, cameras and physics.")
-      .type_meta(PhMeta::SceneKind, "3D")
-      .type_meta(PhMeta::AssetIcon, "cube")
-      .type_meta(PhMeta::AssetColor, "#569cd6")
-      .readonly_property("rootNode",
-                         [](const PhScene3d &s) {
-                           return const_cast<PhNode3d *>(s.rootNode());
-                         })
-      .readonly_property("componentTypeNames", &PhScene3d::componentTypeNames)
-      .readonly_property("componentTypeCatalog",
-                         &PhScene3d::componentTypeCatalog)
-      .readonly_property("lights", &PhScene3d::lights)
+      .base<PhScene>()
+      .typeMeta(PhMeta::Description,
+                "Nodes in 3D space: models, lights, cameras and physics.")
+      .typeMeta(PhMeta::SceneKind, "3D")
+      .typeMeta(PhMeta::AssetIcon, "cube")
+      .typeMeta(PhMeta::AssetColor, "#569cd6")
+      .readOnlyProperty("rootNode",
+                        [](const PhScene3d &s) {
+                          return const_cast<PhNode3d *>(s.rootNode());
+                        })
+      .readOnlyProperty("componentTypeNames", &PhScene3d::componentTypeNames)
+      .readOnlyProperty("componentTypeCatalog",
+                        &PhScene3d::componentTypeCatalog)
+      .readOnlyProperty("lights", &PhScene3d::lights)
       .method("plateOptions", &PhScene3d::plateOptions)
       .meta(PhMeta::ReadOnly)
       .method("plateSensorOptions", &PhScene3d::plateSensorOptions)
@@ -673,7 +673,7 @@ PH_REGISTRATION {
             "its frames, trackers are read at that frame's time, and a Plate "
             "layer showing a camera of this scene shows the very frame that "
             "camera's picture was drawn for.")
-      .readonly_property("hasPlateDevice", &PhScene3d::hasPlateDevice)
+      .readOnlyProperty("hasPlateDevice", &PhScene3d::hasPlateDevice)
       .meta(PhMeta::EditorVisible, false)
       .property("plateSensor", &PhScene3d::plateSensor,
                 &PhScene3d::setPlateSensor)
@@ -690,7 +690,7 @@ PH_REGISTRATION {
             "rather than beating against it. A plate steps it instead.")
       .method("stepSensorOptions", &PhScene3d::stepSensorOptions)
       .meta(PhMeta::ReadOnly)
-      .readonly_property("hasStepDevice", &PhScene3d::hasStepDevice)
+      .readOnlyProperty("hasStepDevice", &PhScene3d::hasStepDevice)
       .meta(PhMeta::EditorVisible, false)
       .property("stepSensor", &PhScene3d::stepSensor, &PhScene3d::setStepSensor)
       .meta(PhMeta::OptionsMethod, "stepSensorOptions")

@@ -63,8 +63,8 @@ std::string PhPropertyPinCommand::whyNot() const {
 PH_REGISTRATION {
   PhType<PhPropertyPinCommand>("PropertyPinCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Graph")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Graph")
+      .base<PhCommand>()
       .constructor<PhGraphNode *, std::string, bool>()
       .params({"node", "property", "exposed"})
       .defaults({true});

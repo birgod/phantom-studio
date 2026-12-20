@@ -6,7 +6,7 @@
 // they belong to no class, so scripting and the editor could not see them.
 PH_REGISTRATION {
   PhModule("Math")
-      .module_meta(PhMeta::Description, "Math constants and scalar helpers")
+      .moduleMeta(PhMeta::Description, "Math constants and scalar helpers")
       .constant("PI", PH_PI_D)
       .constant("TAU", PH_TAU_D)
       .constant("HALF_PI", PH_HALF_PI_D)

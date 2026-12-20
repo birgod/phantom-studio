@@ -20,11 +20,11 @@ PhUnpackGraphCommand::replacementFor(PhGraphNode &node) {
 PH_REGISTRATION {
   PhType<PhUnpackGraphCommand>("UnpackGraphCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Graph")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Graph")
+      .base<PhCommand>()
       .constructor<PhGraphNode *>()
       .params({"node"})
-      .type_meta(PhMeta::Description,
-                 "Turns a node that is another graph into a group holding a "
-                 "copy of that graph, to be edited here.");
+      .typeMeta(PhMeta::Description,
+                "Turns a node that is another graph into a group holding a "
+                "copy of that graph, to be edited here.");
 }

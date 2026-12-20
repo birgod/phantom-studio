@@ -320,5 +320,5 @@ PH_REGISTRATION {
   PhType<PhHapCodec>("HapCodec")
       .module("Hap")
       .constructor<>()
-      .base_class<PhVideoCodecInterface>();
+      .base<PhVideoCodecInterface>();
 }

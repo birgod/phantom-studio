@@ -135,7 +135,7 @@ TEST(ReflectionCoverage, PropertyTypesResolve) {
 }
 
 // An enum type reaches the registry as soon as a property mentions it, but its
-// values only exist once someone declares them with PhEnum / begin_enum. Until
+// values only exist once someone declares them with PhEnum / beginEnum. Until
 // then the editor shows a bare integer instead of a combo box.
 TEST(ReflectionCoverage, EnumPropertiesHaveValues) {
   std::set<std::string> found;

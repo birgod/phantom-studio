@@ -56,10 +56,8 @@ std::string reflectedNameOf(const PhVariant &value) {
 // -- exists solely because a getter returned it by value, and dies with the
 // variant unless it is handed over.
 bool isEngineObject(const PhVariant &value) {
-  PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
-  PhTypeInfo *root = PhTypeRegistry::findType("Object");
-  return type && root &&
-         (type == root || PhTypeRegistry::isDerivedFrom(type, root));
+  const PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
+  return type && type->isDerivedFrom(PhTypeRegistry::getType<PhObject>());
 }
 
 PhDotNetValue toInterop(const PhVariant &value);
@@ -213,11 +211,9 @@ PhVariant fromInterop(const PhDotNetValue &value) {
 PhTypeInfo *valueTypeOf(const char *objectType) {
   PhTypeInfo *type =
       objectType ? PhTypeRegistry::findType(objectType) : nullptr;
-  PhTypeInfo *root = PhTypeRegistry::findType("Object");
-  if (!type || !root || type == root ||
-      PhTypeRegistry::isDerivedFrom(type, root))
-    return nullptr;
-  return type;
+  return type && type->isDerivedFrom(PhTypeRegistry::getType<PhObject>())
+             ? nullptr
+             : type;
 }
 
 PhDotNetValue apiGetProperty(void *object, const char *objectType,

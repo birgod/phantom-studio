@@ -162,8 +162,8 @@ PH_REGISTRATION {
   PhType<PhInverseKinematicsNode>("InverseKinematicsNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhKinematicsNode>()
-      .type_meta(PhMeta::Category, "Kinematics")
+      .base<PhKinematicsNode>()
+      .typeMeta(PhMeta::Category, "Kinematics")
       .property("rotationWeight", &PhInverseKinematicsNode::rotationWeight,
                 &PhInverseKinematicsNode::setRotationWeight)
       .meta(PhMeta::Min, 0.0)

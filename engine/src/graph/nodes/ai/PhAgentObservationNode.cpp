@@ -98,15 +98,15 @@ PH_REGISTRATION {
   PhType<PhAgentObservationNode>("AgentObservationNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "A value an Agent sees: wire `agent` to an Agent's `agent` "
-                 "output. Shown under the node's name.")
-      .begin_enum<PhAgentObservationShown>("AgentObservationShown")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "A value an Agent sees: wire `agent` to an Agent's `agent` "
+                "output. Shown under the node's name.")
+      .beginEnum<PhAgentObservationShown>("AgentObservationShown")
       .value("EveryRun", PhAgentObservationShown::EveryRun)
       .value("OnRequest", PhAgentObservationShown::OnRequest)
-      .end_enum()
+      .endEnum()
       .property("description", &PhAgentObservationNode::description,
                 &PhAgentObservationNode::setDescription)
       .meta(PhMeta::Description,

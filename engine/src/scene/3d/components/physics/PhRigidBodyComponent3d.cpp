@@ -392,10 +392,10 @@ PH_REGISTRATION {
   PhType<PhRigidBodyComponent3d>("RigidBodyComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Rigid Body")
-      .type_meta(PhMeta::PresetCategory, "Physics")
-      .type_meta(PhMeta::Unique)
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Rigid Body")
+      .typeMeta(PhMeta::PresetCategory, "Physics")
+      .typeMeta(PhMeta::Unique)
       .property("motionType", &PhRigidBodyComponent3d::motionType,
                 &PhRigidBodyComponent3d::setMotionType)
       .property("mass", &PhRigidBodyComponent3d::mass,

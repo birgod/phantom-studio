@@ -191,12 +191,12 @@ PH_REGISTRATION {
   PhType<PhMcpCallNode>("McpCallNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhRequestGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "MCP Call")
-      .type_meta(PhMeta::Description,
-                 "Calls one tool of an MCP server (an MCP Server asset) when "
-                 "triggered, with `arguments`; its answer is on `result`.")
+      .base<PhRequestGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "MCP Call")
+      .typeMeta(PhMeta::Description,
+                "Calls one tool of an MCP server (an MCP Server asset) when "
+                "triggered, with `arguments`; its answer is on `result`.")
       .property("server", &PhMcpCallNode::server, &PhMcpCallNode::setServer)
       .meta(PhMeta::Description, "The MCP Server asset to call.")
       .property("tool", &PhMcpCallNode::tool, &PhMcpCallNode::setTool)
@@ -214,7 +214,7 @@ PH_REGISTRATION {
             "hole is a JSON value of its own outside quotes, the value's text "
             "inside them. An `arguments` input that carries an object stands "
             "in for it.")
-      .readonly_property("status", &PhMcpCallNode::status)
+      .readOnlyProperty("status", &PhMcpCallNode::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether it can be called.");
 }

@@ -175,9 +175,9 @@ void PhPlaceFromPointsCommand::undo() {
 PH_REGISTRATION {
   PhType<PhPlaceFromPointsCommand>("PlaceFromPointsCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Place From Points")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Place From Points")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

@@ -202,8 +202,8 @@ PH_REGISTRATION {
   PhType<PhAudioSourceComponent3d>("AudioSourceComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::Category, "Audio")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::Category, "Audio")
       .property("clip", &PhAudioSourceComponent3d::clip,
                 &PhAudioSourceComponent3d::setClip)
       .meta(PhMeta::NoLease)
@@ -222,5 +222,5 @@ PH_REGISTRATION {
                 &PhAudioSourceComponent3d::setPlayOnStart)
       .property("playing", &PhAudioSourceComponent3d::isPlaying,
                 &PhAudioSourceComponent3d::setPlaying)
-      .readonly_property("duration", &PhAudioSourceComponent3d::duration);
+      .readOnlyProperty("duration", &PhAudioSourceComponent3d::duration);
 }

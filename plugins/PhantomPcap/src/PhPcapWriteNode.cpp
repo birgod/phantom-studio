@@ -164,8 +164,8 @@ PH_REGISTRATION {
   PhType<PhPcapWriteNode>("PcapWriteNode")
       .module("Pcap")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
       .property("path", &PhPcapWriteNode::path, &PhPcapWriteNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
@@ -188,8 +188,8 @@ PH_REGISTRATION {
       .meta(
           PhMeta::Description,
           "On starts a take; off finishes it. A scene that stops ends it too.")
-      .readonly_property("lastFile", &PhPcapWriteNode::lastFile)
+      .readOnlyProperty("lastFile", &PhPcapWriteNode::lastFile)
       .meta(PhMeta::Transient)
-      .readonly_property("status", &PhPcapWriteNode::status)
+      .readOnlyProperty("status", &PhPcapWriteNode::status)
       .meta(PhMeta::Transient);
 }

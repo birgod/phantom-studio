@@ -448,16 +448,16 @@ PH_REGISTRATION {
   PhType<PhFormTriggerNode>("FormTriggerNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::StartsRuns)
-      .type_meta(PhMeta::Label, "Form Trigger")
-      .type_meta(PhMeta::Description,
-                 "Serves a form at a Web Page and fires for each one sent, "
-                 "its fields on pins of their names. The sender waits for "
-                 "reply, whose response is the page shown after. In a "
-                 "OneShot Graph Scene each form sent is a run of its own.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::StartsRuns)
+      .typeMeta(PhMeta::Label, "Form Trigger")
+      .typeMeta(PhMeta::Description,
+                "Serves a form at a Web Page and fires for each one sent, "
+                "its fields on pins of their names. The sender waits for "
+                "reply, whose response is the page shown after. In a "
+                "OneShot Graph Scene each form sent is a run of its own.")
       .property("page", &PhFormTriggerNode::page, &PhFormTriggerNode::setPage)
       .meta(PhMeta::Description, "The Web Page asset to serve the form at.")
       .property("title", &PhFormTriggerNode::title,

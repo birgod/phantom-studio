@@ -149,17 +149,17 @@ void PhPlaceCameraFromBoardCommand::undo() {
 PH_REGISTRATION {
   PhType<PhApplyLensCalibrationCommand>("ApplyLensCalibrationCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Apply Calibration")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Apply Calibration")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
   PhType<PhPlaceCameraFromBoardCommand>("PlaceCameraFromBoardCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Place From Board")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Place From Board")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

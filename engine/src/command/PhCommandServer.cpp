@@ -371,7 +371,7 @@ PH_REGISTRATION {
 
   PhType<PhCommandServer>("CommandServer")
       .module("Command")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .signal("historyChanged", &PhCommandServer::historyChanged)
       .method("undo", &PhCommandServer::undo)
       .method("redo", &PhCommandServer::redo)

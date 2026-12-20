@@ -328,13 +328,13 @@ PH_REGISTRATION {
   PhType<PhKimodoPerformerComponent3d>("KimodoPerformerComponent3d")
       .module("Kimodo")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::Description,
-                 "Moves the figure with motion Kimodo generates as it plays: "
-                 "each prompt is the next part, continuing from where the "
-                 "motion is. Put it on a figure made from a Kimodo motion and "
-                 "retarget a character onto that figure.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::Description,
+                "Moves the figure with motion Kimodo generates as it plays: "
+                "each prompt is the next part, continuing from where the "
+                "motion is. Put it on a figure made from a Kimodo motion and "
+                "retarget a character onto that figure.")
       .property("prompt", &PhKimodoPerformerComponent3d::prompt,
                 &PhKimodoPerformerComponent3d::setPrompt)
       .meta(PhMeta::Transient)
@@ -374,9 +374,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where the parts' seeds start: the same prompts from the same "
             "seed make the same performance.")
-      .readonly_property("queued", &PhKimodoPerformerComponent3d::queued)
+      .readOnlyProperty("queued", &PhKimodoPerformerComponent3d::queued)
       .meta(PhMeta::Transient)
-      .readonly_property("status", &PhKimodoPerformerComponent3d::status)
+      .readOnlyProperty("status", &PhKimodoPerformerComponent3d::status)
       .meta(PhMeta::Transient)
       .method("perform", &PhKimodoPerformerComponent3d::perform)
       .meta(PhMeta::Description, "Performs `prompt` after those waiting.")

@@ -93,7 +93,7 @@ void registerPythonBindingProbe() {
   std::call_once(once, [] {
     PhType<PhThreadProbeComponent>("ThreadProbeComponent")
         .constructor<>()
-        .base_class<PhComponent3d>()
+        .base<PhComponent3d>()
         .property("probe", &PhThreadProbeComponent::probe,
                   &PhThreadProbeComponent::setProbe);
 
@@ -105,7 +105,7 @@ void registerPythonBindingProbe() {
         .constructor<>()
         .constructor<PhPythonBindingProbeMode>()
         .params({"mode"})
-        .base_class<PhObject>()
+        .base<PhObject>()
         .property("mode", &PhPythonBindingProbe::mode)
         .method("setMode", &PhPythonBindingProbe::setMode)
         .params({"mode"});
@@ -407,9 +407,7 @@ TEST_F(PhantomPythonTest, ANewScriptCanStartFromAnyScriptableBase) {
     // node, and its script declares its pins the same way.
     PhTypeInfo *graphNode = PhTypeRegistry::findType("GraphNode");
     PhTypeInfo *baseType = PhTypeRegistry::findType(base);
-    if (graphNode && baseType &&
-        (baseType == graphNode ||
-         PhTypeRegistry::isDerivedFrom(baseType, graphNode))) {
+    if (baseType && baseType->isDerivedFrom(graphNode)) {
       ASSERT_EQ(loaded.classes.front().ports.size(), 2u) << code;
       EXPECT_FALSE(loaded.classes.front().ports.front().output) << code;
       EXPECT_TRUE(loaded.classes.front().ports.back().output) << code;

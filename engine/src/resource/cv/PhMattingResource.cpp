@@ -330,11 +330,11 @@ PH_REGISTRATION {
   PhType<PhMattingResource>("MattingResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcessorResource>()
-      .type_meta(PhMeta::Category, "Processing")
-      .type_meta(PhMeta::AssetIcon, "scissors")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Label, "Matting")
+      .base<PhProcessorResource>()
+      .typeMeta(PhMeta::Category, "Processing")
+      .typeMeta(PhMeta::AssetIcon, "scissors")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Label, "Matting")
       .method("sourceOptions", &PhMattingResource::sourceOptions)
       .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhMattingResource::sensorOptions)
@@ -347,7 +347,7 @@ PH_REGISTRATION {
             "What is cut out: a device with a picture (a webcam, a still "
             "camera's Live View, a depth camera's Color), a movie (played "
             "looped and silent), a stream or a capture card.")
-      .readonly_property("hasDeviceSource", &PhMattingResource::hasDeviceSource)
+      .readOnlyProperty("hasDeviceSource", &PhMattingResource::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
       .property("sensor", &PhMattingResource::sensor,
                 &PhMattingResource::setSensor)
@@ -395,7 +395,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Take the background's colour out of the edges (hair, motion "
             "blur). Robust Video Matting gives the colour itself.")
-      .readonly_property("rate", &PhMattingResource::rate)
+      .readOnlyProperty("rate", &PhMattingResource::rate)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Frames matted per second.");
 }

@@ -915,14 +915,14 @@ std::vector<PhProcedureStep> PhLensCalibratorResource::steps() const {
 
 PH_REGISTRATION {
   PhType<PhLensCalibratorResource>("LensCalibratorResource")
-      .type_meta(PhMeta::UsesProviders, "calibration")
+      .typeMeta(PhMeta::UsesProviders, "calibration")
       .module("Resource")
       .constructor<>()
-      .base_class<PhProcedureResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta(PhMeta::Label, "Lens Calibrator")
+      .base<PhProcedureResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::AssetIcon, "target")
+      .typeMeta(PhMeta::Label, "Lens Calibrator")
       .property("camera", &PhLensCalibratorResource::camera,
                 &PhLensCalibratorResource::setCamera)
       .meta(PhMeta::ProcedureStep, "setup")
@@ -1005,26 +1005,26 @@ PH_REGISTRATION {
       .property("rms", &PhLensCalibratorResource::rms,
                 &PhLensCalibratorResource::setRms)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("solution", &PhLensCalibratorResource::solution)
+      .readOnlyProperty("solution", &PhLensCalibratorResource::solution)
       .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
-      .readonly_property("viewCount", &PhLensCalibratorResource::viewCount)
+      .readOnlyProperty("viewCount", &PhLensCalibratorResource::viewCount)
       .meta(PhMeta::Transient)
-      .readonly_property("coverage", &PhLensCalibratorResource::coverage)
+      .readOnlyProperty("coverage", &PhLensCalibratorResource::coverage)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "How much of the picture the captured corners have covered. The "
             "edges are where a lens bends most.")
       .meta(PhMeta::ProcedureStep, "capture")
-      .readonly_property("boardSeen", &PhLensCalibratorResource::boardSeen)
+      .readOnlyProperty("boardSeen", &PhLensCalibratorResource::boardSeen)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "What the frame of the Annotated picture says. None: no board. "
             "Part: too little of it. Known: this view is already taken. New: "
             "hold it there.")
-      .readonly_property("cornersInView",
-                         &PhLensCalibratorResource::cornersInView)
+      .readOnlyProperty("cornersInView",
+                        &PhLensCalibratorResource::cornersInView)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("capture", &PhLensCalibratorResource::capture)
@@ -1042,7 +1042,7 @@ PH_REGISTRATION {
             "The same, returning true once solved. Seconds, with many views.")
       .method("isSolving", &PhLensCalibratorResource::isSolving)
       .meta(PhMeta::ReadOnly)
-      .readonly_property("viewErrors", &PhLensCalibratorResource::viewErrors)
+      .readOnlyProperty("viewErrors", &PhLensCalibratorResource::viewErrors)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Each view's error as last solved, in pixels: the one far above "

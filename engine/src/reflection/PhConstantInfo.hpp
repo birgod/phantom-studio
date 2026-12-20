@@ -10,12 +10,11 @@
 
 class PhTypeInfo;
 
-// A named compile-time value: a module constant (Phantom.Math.PI) or a class
-// constant. The value is captured at registration, so bindings expose it
-// without needing the C++ symbol.
+// A named compile-time value in a module (Phantom.Math.PI). The value is
+// captured at registration, so bindings expose it without needing the C++
+// symbol.
 class PH_API PhConstantInfo : public PhMetadataHolder {
 public:
-  PhConstantInfo();
   PhConstantInfo(std::string_view name, PhVariant value, PhTypeInfo *type);
   ~PhConstantInfo();
 
@@ -25,13 +24,10 @@ public:
   PhConstantInfo &operator=(PhConstantInfo &&) noexcept;
 
   const std::string &name() const;
-  void setName(std::string name);
 
   const PhVariant &value() const;
-  void setValue(PhVariant value);
 
   PhTypeInfo *type() const;
-  void setType(PhTypeInfo *type);
 
 private:
   struct Impl;

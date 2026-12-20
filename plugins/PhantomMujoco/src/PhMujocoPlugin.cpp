@@ -60,7 +60,7 @@ PH_REGISTRATION {
   PhType<PhMujocoFileImporter>("MujocoFileImporter")
       .module("Mujoco")
       .constructor<>()
-      .base_class<PhFileImporter3dInterface>()
-      .type_meta(PhMeta::Description,
-                 "Makes a dropped MuJoCo model (.xml, .mjcf) a scene subtree");
+      .base<PhFileImporter3dInterface>()
+      .typeMeta(PhMeta::Description,
+                "Makes a dropped MuJoCo model (.xml, .mjcf) a scene subtree");
 }

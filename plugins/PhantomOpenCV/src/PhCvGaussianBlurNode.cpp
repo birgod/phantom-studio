@@ -62,8 +62,8 @@ PH_REGISTRATION {
   PhType<PhCvGaussianBlurNode>("CvGaussianBlurNode")
       .module("OpenCV")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
       .property("kernelSize", &PhCvGaussianBlurNode::kernelSize,
                 &PhCvGaussianBlurNode::setKernelSize)
       .property("sigma", &PhCvGaussianBlurNode::sigma,

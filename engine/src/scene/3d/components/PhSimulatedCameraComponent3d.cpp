@@ -212,12 +212,12 @@ PH_REGISTRATION {
   PhType<PhSimulatedCameraComponent3d>("SimulatedCameraComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Rendering")
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "Publishes what this node's camera sees as a simulated "
-                 "camera's frames: the robot's camera in simulation.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Rendering")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "Publishes what this node's camera sees as a simulated "
+                "camera's frames: the robot's camera in simulation.")
       .method("sensorOptions", &PhSimulatedCameraComponent3d::sensorOptions)
       .property("device", &PhSimulatedCameraComponent3d::device,
                 &PhSimulatedCameraComponent3d::setDevice)
@@ -246,11 +246,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A depth device's working range, far end: farther is no "
             "reading. The camera's far plane has to reach it.")
-      .readonly_property("frameCount",
-                         &PhSimulatedCameraComponent3d::frameCount)
+      .readOnlyProperty("frameCount", &PhSimulatedCameraComponent3d::frameCount)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Frames published since the scene loaded.")
-      .readonly_property("status", &PhSimulatedCameraComponent3d::status)
+      .readOnlyProperty("status", &PhSimulatedCameraComponent3d::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether it is filming, or why not.");
 }

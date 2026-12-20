@@ -82,7 +82,7 @@ void PhRequestGraphNode::onStop() {
 PH_REGISTRATION {
   PhType<PhRequestGraphNode>("RequestGraphNode")
       .module("Graph")
-      .base_class<PhAsyncGraphNode>()
+      .base<PhAsyncGraphNode>()
       .property("retries", &PhRequestGraphNode::retries,
                 &PhRequestGraphNode::setRetries)
       .meta(PhMeta::Min, 0)
@@ -98,6 +98,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds before asking again; each time after waits twice as "
             "long.")
-      .readonly_property("attempts", &PhRequestGraphNode::attempts)
+      .readOnlyProperty("attempts", &PhRequestGraphNode::attempts)
       .meta(PhMeta::Description, "How many times the last request was asked.");
 }

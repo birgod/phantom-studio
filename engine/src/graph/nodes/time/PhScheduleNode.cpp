@@ -143,17 +143,17 @@ PH_REGISTRATION {
   PhType<PhScheduleNode>("ScheduleNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::StartsRuns)
-      .type_meta(PhMeta::Description,
-                 "Fires at the times of a cron schedule (0 9 * * 1-5 is 9:00 "
-                 "on weekdays) or every so many seconds, by the clock in "
-                 "local time. In a OneShot Graph Scene each time is a run of "
-                 "its own. A "
-                 "time passed while the project was not playing is not made "
-                 "up for.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Time")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::StartsRuns)
+      .typeMeta(PhMeta::Description,
+                "Fires at the times of a cron schedule (0 9 * * 1-5 is 9:00 "
+                "on weekdays) or every so many seconds, by the clock in "
+                "local time. In a OneShot Graph Scene each time is a run of "
+                "its own. A "
+                "time passed while the project was not playing is not made "
+                "up for.")
       .property("cron", &PhScheduleNode::cron, &PhScheduleNode::setCron)
       .meta(PhMeta::Description,
             "Five fields, minute hour day month weekday: */15 * * * * every "

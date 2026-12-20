@@ -191,8 +191,8 @@ PH_REGISTRATION {
   PhType<PhTrainNode>("TrainNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "ML")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "ML")
       .property("backend", &PhTrainNode::backend, &PhTrainNode::setBackend)
       .meta(PhMeta::ProviderKind, "ml")
       .property("objective", &PhTrainNode::objective,

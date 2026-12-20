@@ -336,8 +336,8 @@ PH_REGISTRATION {
   // No constructor: what can be created is a plugin's camera type.
   PhType<PhDepthCameraResource>("DepthCameraResource")
       .module("Resource")
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
       .method("deviceOptions", &PhDepthCameraResource::deviceOptions)
       .meta(PhMeta::ReadOnly)
       .property("serial", &PhDepthCameraResource::serial,
@@ -345,7 +345,7 @@ PH_REGISTRATION {
       .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "The camera's serial number. Empty takes the first one connected.")
-      .readonly_property("deviceName", &PhDepthCameraResource::deviceName)
+      .readOnlyProperty("deviceName", &PhDepthCameraResource::deviceName)
       .meta(PhMeta::Transient)
       .property("color", &PhDepthCameraResource::color,
                 &PhDepthCameraResource::setColor)

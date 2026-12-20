@@ -2,10 +2,10 @@
 
 #include <codec/PhCodecMeta.hpp>
 #include <reflection/PhApi.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
+#include <reflection/PhVariantCast.hpp>
 
 #include <algorithm>
 #include <memory>
@@ -29,8 +29,8 @@
 //   PH_REGISTRATION {
 //     PhType<PhPngCodec>("PngCodec")
 //         .constructor<>()
-//         .base_class<PhImageCodecInterface>()
-//         .type_meta(PhMeta::Priority, 0);
+//         .base<PhImageCodecInterface>()
+//         .typeMeta(PhMeta::Priority, 0);
 //   }
 //
 // Codecs configured at runtime (a decoder bound to a device, a test double) can
@@ -139,16 +139,13 @@ private:
     for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
       if (!type || type->isAbstract() || type->constructorCount() == 0)
         continue;
-      std::shared_ptr<void> object = type->create().objectRef();
-      if (!object)
-        continue;
-      void *raw = PhTypeChain::upcast(type, base, object.get());
-      if (!raw)
-        continue;
-
-      entries.push_back(
-          {std::shared_ptr<Codec>(object, static_cast<Codec *>(raw)),
-           type->inheritedMeta(PhMeta::Priority), type->name()});
+      auto codec =
+          PhVariantCast::convert<std::shared_ptr<Codec>>(type->create())
+              .value_or(nullptr);
+      if (codec)
+        entries.push_back({std::move(codec),
+                           type->inheritedMeta(PhMeta::Priority),
+                           type->name()});
     }
 
     // Highest priority first; type name breaks ties so the order never depends

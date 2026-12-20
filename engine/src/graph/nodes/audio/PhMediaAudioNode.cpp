@@ -73,9 +73,9 @@ PH_REGISTRATION {
   PhType<PhMediaAudioNode>("MediaAudioNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Audio")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::LiveOnly)
       .property("source", &PhMediaAudioNode::source,
                 &PhMediaAudioNode::setSource)
       .meta(PhMeta::NoLease)

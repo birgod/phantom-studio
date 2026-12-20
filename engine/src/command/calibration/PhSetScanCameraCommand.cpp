@@ -42,9 +42,9 @@ void PhSetScanCameraCommand::undo() {
 PH_REGISTRATION {
   PhType<PhSetScanCameraCommand>("SetScanCameraCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Set Scan Camera")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Set Scan Camera")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

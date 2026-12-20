@@ -189,7 +189,7 @@ PH_REGISTRATION {
   PhType<PhMediaTextureResource>("MediaTextureResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhTextureResource>()
+      .base<PhTextureResource>()
       .method("sourceOptions", &PhMediaTextureResource::sourceOptions)
       .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhMediaTextureResource::sensorOptions)
@@ -201,8 +201,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
             "with a picture (a webcam, a depth camera).")
-      .readonly_property("hasDeviceSource",
-                         &PhMediaTextureResource::hasDeviceSource)
+      .readOnlyProperty("hasDeviceSource",
+                        &PhMediaTextureResource::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
       .property("sensor", &PhMediaTextureResource::sensor,
                 &PhMediaTextureResource::setSensor)
@@ -227,7 +227,7 @@ PH_REGISTRATION {
       .property("playing", &PhMediaTextureResource::isPlaying,
                 &PhMediaTextureResource::setPlaying)
       .meta(PhMeta::Transient) // runtime state, not persisted
-      .readonly_property("duration", &PhMediaTextureResource::duration)
+      .readOnlyProperty("duration", &PhMediaTextureResource::duration)
       .method("play", &PhMediaTextureResource::play)
       .method("pause", &PhMediaTextureResource::pause)
       .method("stop", &PhMediaTextureResource::stop)

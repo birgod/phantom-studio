@@ -171,13 +171,13 @@ PH_REGISTRATION {
   PhType<PhVisionNode> type("VisionNode");
   type.module("Graph")
       .constructor<>()
-      .base_class<PhRequestGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "Asks the model wired into `model` about `image`.")
-      .begin_enum<PhVisionNode::Format>("VisionFormat")
+      .base<PhRequestGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "Asks the model wired into `model` about `image`.")
+      .beginEnum<PhVisionNode::Format>("VisionFormat")
       .value("PNG", PhVisionNode::Format::Png)
       .value("JPEG", PhVisionNode::Format::Jpeg)
-      .end_enum();
+      .endEnum();
   type.property("format", &PhVisionNode::format, &PhVisionNode::setFormat);
 }

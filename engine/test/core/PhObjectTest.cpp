@@ -212,16 +212,16 @@ static void registerCallable() {
   static std::once_flag once;
   std::call_once(once, [] {
     PhType<CallableObject>("CallableObject")
-        .base_class<PhObject>()
+        .base<PhObject>()
         .constructor<>()
-        .readonly_property("held", &CallableObject::held)
+        .readOnlyProperty("held", &CallableObject::held)
         .method<int(int, int)>("sum", &CallableObject::sum)
         .method<int(int, int, int)>("sum", &CallableObject::sum)
         .method<std::string(int)>("describe", &CallableObject::describe)
         .method<std::string(const std::string &)>("describe",
                                                   &CallableObject::describe);
     PhType<CallableChild>("CallableChild")
-        .base_class<CallableObject>()
+        .base<CallableObject>()
         .constructor<>();
   });
 }

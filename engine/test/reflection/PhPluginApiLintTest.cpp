@@ -1,6 +1,6 @@
 // Compiled into every plugin's test, where the plugin's types are registered:
 // the engine's own test only sees the engine's.
-#include "reflection/PhApiSnapshot.hpp"
+#include "PhApiSnapshot.hpp"
 
 #include <string>
 

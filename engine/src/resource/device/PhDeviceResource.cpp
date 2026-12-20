@@ -7,8 +7,8 @@ PH_REGISTRATION {
   // No constructor: what can be created is a concrete type.
   PhType<PhDeviceResource>("DeviceResource")
       .module("Resource")
-      .base_class<PhSensorSourceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta(PhMeta::AssetColor, "#3ec7a6");
+      .base<PhSensorSourceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "target")
+      .typeMeta(PhMeta::AssetColor, "#3ec7a6");
 }

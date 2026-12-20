@@ -219,19 +219,19 @@ PH_REGISTRATION {
   PhType<PhSendMailNode>("SendMailNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "Send Mail")
-      .type_meta(PhMeta::Description,
-                 "Sends a mail through a Mail Sender when triggered -- a "
-                 "visitor's photo, an alert: to, subject, text and html from "
-                 "its inputs, an image attached. Wire a Mail Receive's data "
-                 "to inReplyTo to answer it. It does not wait, and what is "
-                 "sent goes in order.")
-      .begin_enum<PhSendMailNode::ImageFormat>("MailImageFormat")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "Send Mail")
+      .typeMeta(PhMeta::Description,
+                "Sends a mail through a Mail Sender when triggered -- a "
+                "visitor's photo, an alert: to, subject, text and html from "
+                "its inputs, an image attached. Wire a Mail Receive's data "
+                "to inReplyTo to answer it. It does not wait, and what is "
+                "sent goes in order.")
+      .beginEnum<PhSendMailNode::ImageFormat>("MailImageFormat")
       .value("Jpeg", PhSendMailNode::ImageFormat::Jpeg)
       .value("Png", PhSendMailNode::ImageFormat::Png)
-      .end_enum()
+      .endEnum()
       .property("mailer", &PhSendMailNode::mailer, &PhSendMailNode::setMailer)
       .meta(PhMeta::Description, "The Mail Sender asset to send with.")
       .property("imageFormat", &PhSendMailNode::imageFormat,

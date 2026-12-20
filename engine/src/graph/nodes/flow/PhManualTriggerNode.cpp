@@ -38,11 +38,11 @@ PH_REGISTRATION {
   PhType<PhManualTriggerNode>("ManualTriggerNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .type_meta(PhMeta::StartsRuns)
-      .type_meta(PhMeta::Description, "Fires when its button is pressed. In a "
-                                      "OneShot Graph Scene each press "
-                                      "starts a run.")
-      .readonly_property("pulseCount", &PhManualTriggerNode::pulseCount);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .typeMeta(PhMeta::StartsRuns)
+      .typeMeta(PhMeta::Description, "Fires when its button is pressed. In a "
+                                     "OneShot Graph Scene each press "
+                                     "starts a run.")
+      .readOnlyProperty("pulseCount", &PhManualTriggerNode::pulseCount);
 }

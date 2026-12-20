@@ -313,9 +313,9 @@ PH_REGISTRATION {
   PhType<PhPanoramicProjectorComponent3d>("PanoramicProjectorComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhLightSource3d>()
-      .type_meta(PhMeta::NodePreset, "Panoramic Projector")
-      .type_meta(PhMeta::PresetCategory, "Rendering")
+      .base<PhLightSource3d>()
+      .typeMeta(PhMeta::NodePreset, "Panoramic Projector")
+      .typeMeta(PhMeta::PresetCategory, "Rendering")
       .property("layout", &PhPanoramicProjectorComponent3d::layout,
                 &PhPanoramicProjectorComponent3d::setLayout)
       .property("texture", &PhPanoramicProjectorComponent3d::texture,
@@ -326,19 +326,19 @@ PH_REGISTRATION {
                 &PhPanoramicProjectorComponent3d::setIntensity)
       .property("range", &PhPanoramicProjectorComponent3d::range,
                 &PhPanoramicProjectorComponent3d::setRange)
-      .begin_enum<PhPanoramicProjectorComponent3d::ShadingMode>(
+      .beginEnum<PhPanoramicProjectorComponent3d::ShadingMode>(
           "PanoramicProjectorShadingMode")
       .value("Light", PhPanoramicProjectorComponent3d::ShadingMode::Light)
       .value("Decal", PhPanoramicProjectorComponent3d::ShadingMode::Decal)
-      .end_enum()
+      .endEnum()
       .property("shadingMode", &PhPanoramicProjectorComponent3d::shadingMode,
                 &PhPanoramicProjectorComponent3d::setShadingMode)
-      .begin_enum<PhPanoramicProjectorComponent3d::BlendMode>(
+      .beginEnum<PhPanoramicProjectorComponent3d::BlendMode>(
           "PanoramicProjectorBlendMode")
       .value("Normal", PhPanoramicProjectorComponent3d::BlendMode::Normal)
       .value("Additive", PhPanoramicProjectorComponent3d::BlendMode::Additive)
       .value("Multiply", PhPanoramicProjectorComponent3d::BlendMode::Multiply)
-      .end_enum()
+      .endEnum()
       .property("blendMode", &PhPanoramicProjectorComponent3d::blendMode,
                 &PhPanoramicProjectorComponent3d::setBlendMode)
       .property("opacity", &PhPanoramicProjectorComponent3d::opacity,

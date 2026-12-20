@@ -133,10 +133,10 @@ void PhMatchFeaturesNode::onAsyncReset() {
 
 PH_REGISTRATION {
   PhType<PhMatchFeaturesNode>("MatchFeaturesNode")
-      .type_meta(PhMeta::UsesProviders, "calibration")
+      .typeMeta(PhMeta::UsesProviders, "calibration")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Match Features");
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Match Features");
 }

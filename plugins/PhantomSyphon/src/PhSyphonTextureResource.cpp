@@ -123,9 +123,9 @@ PH_REGISTRATION {
   PhType<PhSyphonTextureResource>("SyphonTextureResource")
       .module("Syphon")
       .constructor<>()
-      .base_class<PhTextureResource>()
-      .type_meta(PhMeta::AssetIcon, "share-2")
-      .type_meta(PhMeta::AssetColor, "#c586c0")
+      .base<PhTextureResource>()
+      .typeMeta(PhMeta::AssetIcon, "share-2")
+      .typeMeta(PhMeta::AssetColor, "#c586c0")
       .method("serverOptions", &PhSyphonTextureResource::serverOptions)
       .property("serverName", &PhSyphonTextureResource::serverName,
                 &PhSyphonTextureResource::setServerName)

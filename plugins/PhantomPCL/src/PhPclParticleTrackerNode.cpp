@@ -149,9 +149,9 @@ PH_REGISTRATION {
   PhType<N>("PclParticleTrackerNode")
       .module("PCL")
       .constructor<>()
-      .base_class<PhPclAsyncNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Particle Tracker")
+      .base<PhPclAsyncNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Particle Tracker")
       .property(
           "particles", [](const N &n) { return n.settings.particles; },
           [](N &n, int v) {

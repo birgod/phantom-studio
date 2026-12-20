@@ -64,21 +64,21 @@ PH_REGISTRATION {
   PhType<PhGroupNode>("GroupNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhStartableNode>()
-      .type_meta(PhMeta::Category, "Graph")
-      .type_meta(PhMeta::Label, "Group")
-      .type_meta(PhMeta::Description,
-                 "A graph written in place: what its Graph Input and Outputs "
-                 "declare are the pins. Always, it steps with this graph as if "
-                 "its nodes were here. Started, `start` runs it from its Graph "
-                 "Input's `started` to its Graph Output's `finish`, and "
-                 "`cancel` lets it clean up from `stopping` first. Extract as "
-                 "Graph makes it a Graph of the project.")
+      .base<PhStartableNode>()
+      .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::Label, "Group")
+      .typeMeta(PhMeta::Description,
+                "A graph written in place: what its Graph Input and Outputs "
+                "declare are the pins. Always, it steps with this graph as if "
+                "its nodes were here. Started, `start` runs it from its Graph "
+                "Input's `started` to its Graph Output's `finish`, and "
+                "`cancel` lets it clean up from `stopping` first. Extract as "
+                "Graph makes it a Graph of the project.")
       .property("mode", &PhGroupNode::mode, &PhGroupNode::setMode)
       .meta(PhMeta::Description,
             "Always: it steps with this graph every frame, as if its nodes "
             "were here. Started: `start` runs it until its Graph Output "
             "finishes, stepped every frame meanwhile, and `cancel` ends it.")
-      .readonly_property("status", &PhGroupNode::status)
+      .readOnlyProperty("status", &PhGroupNode::status)
       .meta(PhMeta::Description, "Whether it can run as it is.");
 }

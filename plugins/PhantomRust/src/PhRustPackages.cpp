@@ -384,13 +384,13 @@ PhRustPackages::versions(const std::string &name,
 PH_REGISTRATION {
   PhType<PhRustPackageSettings>("RustPackageSettings")
       .module("Rust")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Scripting")
-      .type_meta(PhMeta::Description,
-                 "The crates the project's Rust scripts depend on.")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Scripting")
+      .typeMeta(PhMeta::Description,
+                "The crates the project's Rust scripts depend on.")
       .property("packages", &PhRustPackageSettings::packages)
       .meta(PhMeta::Label, "Rust Crates")
       .meta(PhMeta::Description,

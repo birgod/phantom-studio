@@ -53,7 +53,7 @@ PH_REGISTRATION {
   PhType<PhNextTickNode>("NextTickNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Time")
-      .readonly_property("pulseCount", &PhNextTickNode::pulseCount);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Time")
+      .readOnlyProperty("pulseCount", &PhNextTickNode::pulseCount);
 }

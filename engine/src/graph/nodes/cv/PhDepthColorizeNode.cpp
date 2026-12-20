@@ -58,8 +58,8 @@ PH_REGISTRATION {
   PhType<PhDepthColorizeNode>("DepthColorizeNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
       .property("minDepth", &PhDepthColorizeNode::minDepth,
                 &PhDepthColorizeNode::setMinDepth)
       .property("maxDepth", &PhDepthColorizeNode::maxDepth,

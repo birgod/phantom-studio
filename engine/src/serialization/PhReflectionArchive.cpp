@@ -169,15 +169,9 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
     if (!value.isNull())
       node[prop->name()] = std::move(value);
   }
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *base = typeInfo->getBaseClassAt(i);
-    if (!base)
-      continue;
-    PhTypeInfo *baseType = base->type();
-    void *basePtr = baseType ? base->cast(obj) : nullptr;
-    if (basePtr)
-      saveProperties(node, basePtr, baseType, refs);
-  }
+  for (const PhBaseClassInfo &base : typeInfo->baseClasses())
+    if (void *basePtr = base.cast(obj))
+      saveProperties(node, basePtr, base.type(), refs);
 }
 
 PhVariant scalarToVariant(const PhArchive &node) {
@@ -405,16 +399,12 @@ bool setPropertyRecursive(void *obj, PhTypeInfo *typeInfo,
                           const PhArchiveRefResolver *refs) {
   if (trySetProperty(obj, typeInfo, key, value, refs))
     return true;
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *base = typeInfo->getBaseClassAt(i);
-    if (!base)
-      continue;
-    PhTypeInfo *baseType = base->type();
-    void *basePtr = baseType ? base->cast(obj) : nullptr;
-    if (basePtr && setPropertyRecursive(basePtr, baseType, key, value, refs))
-      return true;
-  }
-  return false;
+  return std::ranges::any_of(
+      typeInfo->baseClasses(), [&](const PhBaseClassInfo &base) {
+        void *basePtr = base.cast(obj);
+        return basePtr &&
+               setPropertyRecursive(basePtr, base.type(), key, value, refs);
+      });
 }
 
 } // namespace

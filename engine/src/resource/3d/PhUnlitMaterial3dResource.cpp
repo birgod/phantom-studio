@@ -111,7 +111,7 @@ PH_REGISTRATION {
   PhType<PhUnlitMaterial3dResource>("UnlitMaterial3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhSurfaceMaterial3dResource>()
+      .base<PhSurfaceMaterial3dResource>()
       .property("baseColor", &PhUnlitMaterial3dResource::baseColor,
                 &PhUnlitMaterial3dResource::setBaseColor)
       .property("baseColorMap", &PhUnlitMaterial3dResource::baseColorMap,

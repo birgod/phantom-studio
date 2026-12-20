@@ -6,11 +6,11 @@
 PH_REGISTRATION {
   PhType<PhRosSettings>("RosSettings")
       .module("ROS")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Hardware")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Hardware")
       .property("rosRoot", &PhRosSettings::rosRoot)
       .meta(PhMeta::Description,
             "The ROS 2 installation to use: the folder holding local_setup.bat "

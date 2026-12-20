@@ -87,10 +87,10 @@ PH_REGISTRATION {
   PhType<PhEngineConfig>("EngineConfig")
       .module("Core")
       .constructor<>()
-      .type_meta(PhMeta::Description,
-                 "What the engine was started with: where this machine keeps "
-                 "its settings, which plugins were held back, and whether "
-                 "there is a display and a GPU.")
+      .typeMeta(PhMeta::Description,
+                "What the engine was started with: where this machine keeps "
+                "its settings, which plugins were held back, and whether "
+                "there is a display and a GPU.")
       .property("userDir", &PhEngineConfig::userDir)
       .meta(PhMeta::Description,
             "Settings, logs and cache of this machine; empty for the user's "

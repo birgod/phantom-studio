@@ -44,9 +44,9 @@ PH_REGISTRATION {
   PhType<PhFailNode>("FailNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .type_meta(
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .typeMeta(
           PhMeta::Description,
           "Fails on purpose, when what came is not what the graph can "
           "go on with: the run, the Graph node or the For Each item it is in "

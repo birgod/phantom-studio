@@ -14,7 +14,8 @@
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginServer.hpp>
-#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
 #include <resource/3d/PhMaterial3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
@@ -736,7 +737,7 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         child->assetType = displayCategory(child->typeName);
         child->isLoaded = _rs ? _rs->isCreated(asset->id) : false;
         child->thumbnailUrl = ensureThumbnail(*asset, child->absolutePath);
-        if (PhTypeChain::derivesFrom(asset->typeName, "ScriptResource"))
+        if (PhTypeRegistry::isDerivedFrom(asset->typeName, "ScriptResource"))
           buildScriptClassChildren(child.get(),
                                    fi.absoluteFilePath().toStdString());
         // A container browses as a folder of its published subresources.
@@ -1347,8 +1348,8 @@ bool PhAssetBrowserModel::renameByPath(const QString &assetPath,
   auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
   std::shared_ptr<PhScriptResource> script;
   std::string oldClass;
-  if (!isDirectory &&
-      PhTypeChain::derivesFrom(n.typeName.toStdString(), "ScriptResource")) {
+  if (!isDirectory && PhTypeRegistry::isDerivedFrom(n.typeName.toStdString(),
+                                                    "ScriptResource")) {
     script = std::dynamic_pointer_cast<PhScriptResource>(
         _as->openAsset(oldPath.toStdString()));
     oldClass = scripting.classFollowingAsset(script, n.name.toStdString());

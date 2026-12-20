@@ -156,7 +156,7 @@ PH_REGISTRATION {
   PhType<PhFaceSensorNode>("FaceSensorNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhSensorNode>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::Label, "Face Sensor");
+      .base<PhSensorNode>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::Label, "Face Sensor");
 }

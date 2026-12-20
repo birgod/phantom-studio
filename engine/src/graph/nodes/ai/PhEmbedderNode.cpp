@@ -42,16 +42,16 @@ PhProviderEmbedderNode::embedder(std::string &error) const {
 PH_REGISTRATION {
   PhType<PhEmbedderNode>("EmbedderNode")
       .module("Graph")
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "What embeds text, for an Embed or Retrieve node's "
-                 "`embedder`.");
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "What embeds text, for an Embed or Retrieve node's "
+                "`embedder`.");
   PhType<PhProviderEmbedderNode>("ProviderEmbedderNode")
       .module("Graph")
-      .base_class<PhEmbedderNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "A registered AI provider's embeddings, for an Embed or "
-                 "Retrieve node's `embedder`.");
+      .base<PhEmbedderNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "A registered AI provider's embeddings, for an Embed or "
+                "Retrieve node's `embedder`.");
 }

@@ -438,13 +438,13 @@ PH_REGISTRATION {
   PhType<PhDetectionTrackerComponent2d>("DetectionTrackerComponent2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhComponent2d>()
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::RequiresComponents, "ObjectDetectorComponent2d")
-      .type_meta(PhMeta::Description,
-                 "Keeps an id on each thing the Object Detector on this node "
-                 "finds, picture after picture (ByteTrack, OC-SORT, "
-                 "BoT-SORT)")
+      .base<PhComponent2d>()
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::RequiresComponents, "ObjectDetectorComponent2d")
+      .typeMeta(PhMeta::Description,
+                "Keeps an id on each thing the Object Detector on this node "
+                "finds, picture after picture (ByteTrack, OC-SORT, "
+                "BoT-SORT)")
       .property("method", &PhDetectionTrackerComponent2d::method,
                 &PhDetectionTrackerComponent2d::setMethod)
       .meta(PhMeta::Description,
@@ -524,7 +524,7 @@ PH_REGISTRATION {
             "Paint Picture: the detector's picture with the tracks, the "
             "Counting Lines and their counts on it, once a step -- for a "
             "stream (MJPEG Server) to show")
-      .readonly_property("picture", &PhDetectionTrackerComponent2d::picture)
+      .readOnlyProperty("picture", &PhDetectionTrackerComponent2d::picture)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
@@ -537,11 +537,11 @@ PH_REGISTRATION {
                 &PhDetectionTrackerComponent2d::setShowLabels)
       .meta(PhMeta::Description,
             "Write each track's id and class under its box (\"#3 car\")")
-      .readonly_property("count", &PhDetectionTrackerComponent2d::count)
+      .readOnlyProperty("count", &PhDetectionTrackerComponent2d::count)
       .meta(PhMeta::Transient)
-      .readonly_property("summary", &PhDetectionTrackerComponent2d::summary)
+      .readOnlyProperty("summary", &PhDetectionTrackerComponent2d::summary)
       .meta(PhMeta::Transient)
-      .readonly_property("steps", &PhDetectionTrackerComponent2d::steps)
+      .readOnlyProperty("steps", &PhDetectionTrackerComponent2d::steps)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("reset", &PhDetectionTrackerComponent2d::reset)

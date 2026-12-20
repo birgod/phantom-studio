@@ -215,12 +215,12 @@ PH_REGISTRATION {
   PhType<PhAudioOutNode>("AudioOutNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Audio")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::Description,
-                 "Plays each sound that arrives on `audio` after the one "
-                 "before it: what a Text to Speech node says.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "Plays each sound that arrives on `audio` after the one "
+                "before it: what a Text to Speech node says.")
       .property("bus", &PhAudioOutNode::bus, &PhAudioOutNode::setBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,

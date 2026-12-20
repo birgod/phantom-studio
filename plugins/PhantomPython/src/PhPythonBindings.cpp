@@ -10,7 +10,6 @@
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhSignalInfo.hpp>
 #include <reflection/PhType.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhTypeTraits.hpp>
@@ -731,9 +730,8 @@ py::object boundClassFor(py::module_ &module, PhTypeInfo *typeInfo) {
     const std::string spelled = pythonName(type->name());
     if (py::hasattr(home, spelled.c_str()))
       return home.attr(spelled.c_str());
-    const PhBaseClassInfo *base =
-        type->baseClassCount() > 0 ? type->getBaseClassAt(0) : nullptr;
-    type = base ? base->type() : nullptr;
+    type = type->baseClasses().empty() ? nullptr
+                                       : type->baseClasses().front().type();
   }
   // PhObject lives in Core like everything else, so it is reached the same way
   // rather than off the root.
@@ -1221,104 +1219,6 @@ py::dict describeSignal(const PhSignalInfo *signalInfo,
   return result;
 }
 
-void appendPropertyDescriptions(PhTypeInfo *typeInfo, py::list &result,
-                                std::set<std::string> &seen,
-                                std::unordered_set<PhTypeInfo *> &visited) {
-  if (!typeInfo || visited.count(typeInfo))
-    return;
-  visited.insert(typeInfo);
-
-  for (size_t i = 0; i < typeInfo->propertyCount(); ++i) {
-    const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
-    if (propertyInfo && seen.insert(propertyInfo->name()).second)
-      result.append(describeProperty(propertyInfo, typeInfo));
-  }
-
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (baseInfo)
-      appendPropertyDescriptions(baseInfo->type(), result, seen, visited);
-  }
-}
-
-void appendMethodDescriptions(PhTypeInfo *typeInfo, py::list &result,
-                              std::set<std::string> &seen,
-                              std::unordered_set<PhTypeInfo *> &visited) {
-  if (!typeInfo || visited.count(typeInfo))
-    return;
-  visited.insert(typeInfo);
-
-  for (size_t i = 0; i < typeInfo->methodCount(); ++i) {
-    const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
-    if (methodInfo && seen.insert(methodInfo->name()).second)
-      result.append(describeMethod(methodInfo, typeInfo));
-  }
-
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (baseInfo)
-      appendMethodDescriptions(baseInfo->type(), result, seen, visited);
-  }
-}
-
-void appendSignalDescriptions(PhTypeInfo *typeInfo, py::list &result,
-                              std::set<std::string> &seen,
-                              std::unordered_set<PhTypeInfo *> &visited) {
-  if (!typeInfo || visited.count(typeInfo))
-    return;
-  visited.insert(typeInfo);
-
-  for (size_t i = 0; i < typeInfo->signalCount(); ++i) {
-    const PhSignalInfo *signalInfo = typeInfo->getSignalAt(i);
-    if (signalInfo && seen.insert(signalInfo->name()).second)
-      result.append(describeSignal(signalInfo, typeInfo));
-  }
-
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (baseInfo)
-      appendSignalDescriptions(baseInfo->type(), result, seen, visited);
-  }
-}
-
-void collectPropertyNames(PhTypeInfo *typeInfo, std::set<std::string> &names,
-                          std::unordered_set<PhTypeInfo *> &visited) {
-  if (!typeInfo || visited.count(typeInfo))
-    return;
-  visited.insert(typeInfo);
-
-  for (size_t i = 0; i < typeInfo->propertyCount(); ++i) {
-    const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
-    if (propertyInfo)
-      names.insert(propertyInfo->name());
-  }
-
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (baseInfo)
-      collectPropertyNames(baseInfo->type(), names, visited);
-  }
-}
-
-void collectMethodNames(PhTypeInfo *typeInfo, std::set<std::string> &names,
-                        std::unordered_set<PhTypeInfo *> &visited) {
-  if (!typeInfo || visited.count(typeInfo))
-    return;
-  visited.insert(typeInfo);
-
-  for (size_t i = 0; i < typeInfo->methodCount(); ++i) {
-    const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
-    if (methodInfo)
-      names.insert(methodInfo->name());
-  }
-
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (baseInfo)
-      collectMethodNames(baseInfo->type(), names, visited);
-  }
-}
-
 py::list sortedNameList(const std::set<std::string> &names) {
   py::list result;
   for (const auto &name : names)
@@ -1329,14 +1229,14 @@ py::list sortedNameList(const std::set<std::string> &names) {
 // Every member of a type and its bases, in the engine's spelling.
 std::set<std::string> engineMemberNames(PhTypeInfo *typeInfo) {
   std::set<std::string> names;
-  std::unordered_set<PhTypeInfo *> visited;
-  collectPropertyNames(typeInfo, names, visited);
-  visited.clear();
-  collectMethodNames(typeInfo, names, visited);
+  for (const std::string &name : typeInfo->allPropertyNames())
+    names.insert(name);
+  for (const std::string &name : typeInfo->allMethodNames())
+    names.insert(name);
   return names;
 }
 
-std::set<std::string> pythonNames(const std::set<std::string> &engineNames) {
+std::set<std::string> pythonNames(const std::vector<std::string> &engineNames) {
   std::set<std::string> names;
   for (const std::string &name : engineNames)
     names.insert(PhScriptNaming::snakeCase(name));
@@ -1366,17 +1266,11 @@ std::string engineMemberName(PhTypeInfo *typeInfo, const std::string &name) {
 }
 
 py::list reflectedPropertyNames(PhTypeInfo *typeInfo) {
-  std::set<std::string> names;
-  std::unordered_set<PhTypeInfo *> visited;
-  collectPropertyNames(typeInfo, names, visited);
-  return sortedNameList(pythonNames(names));
+  return sortedNameList(pythonNames(typeInfo->allPropertyNames()));
 }
 
 py::list reflectedMethodNames(PhTypeInfo *typeInfo) {
-  std::set<std::string> names;
-  std::unordered_set<PhTypeInfo *> visited;
-  collectMethodNames(typeInfo, names, visited);
-  return sortedNameList(pythonNames(names));
+  return sortedNameList(pythonNames(typeInfo->allMethodNames()));
 }
 
 py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
@@ -1386,8 +1280,6 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
 
   result["name"] = typeInfo->name();
   result["doc"] = typeDoc(typeInfo);
-  result["size"] = typeInfo->size();
-  result["alignment"] = typeInfo->alignment();
   result["abstract"] = typeInfo->isAbstract();
   result["singleton"] = typeInfo->isSingleton();
   result["container"] = typeInfo->isContainer();
@@ -1431,11 +1323,8 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
   }
 
   py::list bases;
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (baseInfo && baseInfo->type())
-      bases.append(baseInfo->type()->name());
-  }
+  for (const PhBaseClassInfo &base : typeInfo->baseClasses())
+    bases.append(base.type()->name());
   result["bases"] = bases;
   result["baseTypes"] = bases;
 
@@ -1460,25 +1349,22 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
     signals.append(describeSignal(typeInfo->getSignalAt(i), typeInfo));
   result["signals"] = signals;
 
-  py::list allProperties;
-  std::set<std::string> seenProperties;
-  std::unordered_set<PhTypeInfo *> visitedPropertyTypes;
-  appendPropertyDescriptions(const_cast<PhTypeInfo *>(typeInfo), allProperties,
-                             seenProperties, visitedPropertyTypes);
+  // A base's member that a nearer type declares again is described once.
+  py::list allProperties, allMethods, allSignals;
+  std::set<std::string> seenProperties, seenMethods, seenSignals;
+  for (const PhTypeInfo *each : typeInfo->lineage()) {
+    for (const PhPropertyInfo &property : each->properties())
+      if (seenProperties.insert(property.name()).second)
+        allProperties.append(describeProperty(&property, each));
+    for (const PhMethodInfo &method : each->methods())
+      if (seenMethods.insert(method.name()).second)
+        allMethods.append(describeMethod(&method, each));
+    for (const PhSignalInfo &signal : each->signalInfos())
+      if (seenSignals.insert(signal.name()).second)
+        allSignals.append(describeSignal(&signal, each));
+  }
   result["allProperties"] = allProperties;
-
-  py::list allMethods;
-  std::set<std::string> seenMethods;
-  std::unordered_set<PhTypeInfo *> visitedMethodTypes;
-  appendMethodDescriptions(const_cast<PhTypeInfo *>(typeInfo), allMethods,
-                           seenMethods, visitedMethodTypes);
   result["allMethods"] = allMethods;
-
-  py::list allSignals;
-  std::set<std::string> seenSignals;
-  std::unordered_set<PhTypeInfo *> visitedSignalTypes;
-  appendSignalDescriptions(const_cast<PhTypeInfo *>(typeInfo), allSignals,
-                           seenSignals, visitedSignalTypes);
   result["allSignals"] = allSignals;
 
   result["metadata"] = describeMetadata(*typeInfo);
@@ -1668,35 +1554,21 @@ py::object createReflectedObject(const std::string &name, py::args args,
   return PhPythonBindings::toPyObject(createResult.value);
 }
 
-void collectMemberNames(PhTypeInfo *typeInfo, std::set<std::string> &names,
-                        std::unordered_set<PhTypeInfo *> &visited) {
-  if (!typeInfo || visited.count(typeInfo))
-    return;
-  visited.insert(typeInfo);
-
-  // The Python spelling, because dir() answers what a script may write.
-  for (size_t i = 0; i < typeInfo->propertyCount(); ++i) {
-    const PhPropertyInfo *propertyInfo = typeInfo->getPropertyAt(i);
-    if (propertyInfo)
-      names.insert(PhScriptNaming::snakeCase(propertyInfo->name()));
-  }
-
-  for (size_t i = 0; i < typeInfo->methodCount(); ++i) {
-    const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
-    if (methodInfo)
-      names.insert(PhScriptNaming::snakeCase(methodInfo->name()));
-  }
-
-  for (auto *enumInfo : typeInfo->innerEnums()) {
-    if (enumInfo)
+// Everything dir() lists, in the Python spelling: it answers what a script may
+// write.
+std::set<std::string> memberNames(const PhTypeInfo *typeInfo) {
+  std::set<std::string> names;
+  if (!typeInfo)
+    return names;
+  for (const PhTypeInfo *each : typeInfo->lineage()) {
+    for (const PhPropertyInfo &property : each->properties())
+      names.insert(PhScriptNaming::snakeCase(property.name()));
+    for (const PhMethodInfo &method : each->methods())
+      names.insert(PhScriptNaming::snakeCase(method.name()));
+    for (const PhEnumInfo *enumInfo : each->innerEnums())
       names.insert(enumInfo->name());
   }
-
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (baseInfo)
-      collectMemberNames(baseInfo->type(), names, visited);
-  }
+  return names;
 }
 
 py::list reflectedObjectDir(PhTypeInfo *fallbackTypeInfo,
@@ -1705,9 +1577,7 @@ py::list reflectedObjectDir(PhTypeInfo *fallbackTypeInfo,
   if (!typeInfo)
     typeInfo = fallbackTypeInfo;
 
-  std::set<std::string> names;
-  std::unordered_set<PhTypeInfo *> visited;
-  collectMemberNames(typeInfo, names, visited);
+  std::set<std::string> names = memberNames(typeInfo);
 
   names.insert("__class__");
   names.insert("__doc__");
@@ -2590,14 +2460,10 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
     PhPythonBindings::bindEnum(enumInfo, target);
 
   py::list bases;
-  for (size_t i = 0; i < typeInfo->baseClassCount(); ++i) {
-    const PhBaseClassInfo *baseInfo = typeInfo->getBaseClassAt(i);
-    if (baseInfo && baseInfo->type() && baseInfo->type() != typeInfo) {
-      py::object base = bindType(baseInfo->type(), m, processed);
-      if (!base.is_none()) {
-        bases.append(base);
-      }
-    }
+  for (const PhBaseClassInfo &baseInfo : typeInfo->baseClasses()) {
+    const py::object base = bindType(baseInfo.type(), m, processed);
+    if (!base.is_none())
+      bases.append(base);
   }
 
   if (bases.size() == 0) {
@@ -2728,7 +2594,7 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
                               *propInfo);
         });
 
-    if (!propInfo->isReadOnly() && propInfo->setter()) {
+    if (!propInfo->isReadOnly()) {
       auto setter = py::cpp_function(
           [typeInfo, propInfo](py::object self, py::object value) {
             if (!py::hasattr(self, "_cpp_ptr")) {
@@ -3271,16 +3137,11 @@ static void definePhantomEngineModule(py::module_ &m) {
     if (!typeInfo)
       throw std::runtime_error("Target is not a reflected Phantom type");
     const std::string member = engineMemberName(typeInfo, name);
-    PhTypeInfo *declaringType = nullptr;
-    PhTypeChain::walk(typeInfo, [&](PhTypeInfo *type) {
-      if (type->findProperty(member))
-        declaringType = type;
-      return declaringType != nullptr;
-    });
-    if (!declaringType)
-      throw std::runtime_error("Type '" + typeInfo->name() +
-                               "' has no property '" + name + "'");
-    return describeProperty(declaringType->findProperty(member), declaringType);
+    for (PhTypeInfo *each : typeInfo->lineage())
+      if (const PhPropertyInfo *property = each->findProperty(member))
+        return describeProperty(property, each);
+    throw std::runtime_error("Type '" + typeInfo->name() +
+                             "' has no property '" + name + "'");
   });
 
   m.def("describe_method", [](py::object target, const std::string &name) {
@@ -3288,16 +3149,11 @@ static void definePhantomEngineModule(py::module_ &m) {
     if (!typeInfo)
       throw std::runtime_error("Target is not a reflected Phantom type");
     const std::string member = engineMemberName(typeInfo, name);
-    PhTypeInfo *declaringType = nullptr;
-    PhTypeChain::walk(typeInfo, [&](PhTypeInfo *type) {
-      if (type->hasMethod(member))
-        declaringType = type;
-      return declaringType != nullptr;
-    });
-    if (!declaringType)
-      throw std::runtime_error("Type '" + typeInfo->name() +
-                               "' has no method '" + name + "'");
-    return describeMethod(declaringType->findMethod(member), declaringType);
+    for (PhTypeInfo *each : typeInfo->lineage())
+      if (const PhMethodInfo *method = each->findMethod(member))
+        return describeMethod(method, each);
+    throw std::runtime_error("Type '" + typeInfo->name() + "' has no method '" +
+                             name + "'");
   });
 
   m.def("list_enums", []() { return sortedEnumNames(); });

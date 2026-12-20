@@ -39,7 +39,6 @@ public:
   void setParameterNames(std::initializer_list<std::string_view> names);
 
   const std::vector<const std::type_info *> &parameterTypes() const;
-  void setParameterTypes(const std::vector<const std::type_info *> &types);
 
   const std::vector<PhVariant> &defaultArguments() const;
   void setDefaultArguments(const std::vector<PhVariant> &args);

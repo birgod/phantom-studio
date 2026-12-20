@@ -1,6 +1,7 @@
 #pragma once
 
 #include "reflection/PhCallableBuilder.hpp"
+#include "reflection/PhDeclared.hpp"
 #include "reflection/PhModuleInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhTypeTraits.hpp"
@@ -22,8 +23,6 @@
 class PhModule {
 private:
   PhModuleInfo *_moduleInfo;
-  PhConstantInfo *_lastConstant = nullptr;
-  PhMethodInfo *_lastFunction = nullptr;
 
   template <typename T> static PhTypeInfo *ensureTypeRegistered() {
     PhTypeInfo *type = PhTypeRegistry::getType<T>();
@@ -33,34 +32,28 @@ private:
     return type;
   }
 
-  PhMetadataHolder *lastDeclared() const {
-    return _lastFunction ? static_cast<PhMetadataHolder *>(_lastFunction)
-                         : _lastConstant;
-  }
-
 public:
   explicit PhModule(std::string_view name)
       : _moduleInfo(PhTypeRegistry::registerModule(name)) {}
 
-  template <typename T> PhModule &constant(std::string_view name, T value) {
+  template <typename T>
+  PhDeclared<PhModule, PhConstantInfo> constant(std::string_view name,
+                                                T value) {
     using D = std::decay_t<T>;
     _moduleInfo->addConstant(
         PhConstantInfo(name, PhVariant(value),
                        PhTypeRegistry::kindOf<D>() == PhTypeKind::Class
                            ? PhTypeRegistry::getType<D>()
                            : ensureTypeRegistered<D>()));
-    _lastConstant = _moduleInfo->findConstant(name);
-    _lastFunction = nullptr;
-    return *this;
+    return {*this, _moduleInfo->findConstant(name)};
   }
 
   template <typename RetType, typename... Args>
-  PhModule &function(std::string_view name, RetType (*funcPtr)(Args...)) {
+  PhDeclared<PhModule, PhMethodInfo> function(std::string_view name,
+                                              RetType (*funcPtr)(Args...)) {
     _moduleInfo->addFunction(
         PhReflectionDetail::makeFunctionInfo(name, funcPtr));
-    _lastFunction = _moduleInfo->findFunction(name);
-    _lastConstant = nullptr;
-    return *this;
+    return {*this, _moduleInfo->findFunction(name)};
   }
 
   // Declares that a type belongs to this module. The type registry still owns
@@ -70,35 +63,9 @@ public:
     return *this;
   }
 
-  PhModule &params(std::initializer_list<std::string_view> names) {
-    if (_lastFunction)
-      _lastFunction->setParameterNames(names);
-    return *this;
-  }
-
-  PhModule &defaults(std::initializer_list<PhVariant> defaults) {
-    if (_lastFunction)
-      _lastFunction->setDefaultArguments(defaults);
-    return *this;
-  }
-
-  // Annotates whichever constant or function was declared last.
-  PhModule &meta(const PhMetaFlag &key) {
-    if (PhMetadataHolder *last = lastDeclared())
-      last->setMeta(key);
-    return *this;
-  }
   template <typename V>
-  PhModule &meta(const PhMetaKey<V> &key,
-                 typename PhMetaKey<V>::Argument value) {
-    if (PhMetadataHolder *last = lastDeclared())
-      last->setMeta(key, value);
-    return *this;
-  }
-
-  template <typename V>
-  PhModule &module_meta(const PhMetaKey<V> &key,
-                        typename PhMetaKey<V>::Argument value) {
+  PhModule &moduleMeta(const PhMetaKey<V> &key,
+                       typename PhMetaKey<V>::Argument value) {
     _moduleInfo->setMeta(key, value);
     return *this;
   }

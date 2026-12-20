@@ -11,11 +11,11 @@ PH_REGISTRATION {
 
   PhType<PhStartupSettings>("StartupSettings")
       .module("Editor")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Editor")
-      .type_meta(PhMeta::Category, "Startup")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Editor")
+      .typeMeta(PhMeta::Category, "Startup")
       .property("mode", &PhStartupSettings::mode)
       .meta(PhMeta::Description,
             "How the editor comes up when it opens this project at launch. "

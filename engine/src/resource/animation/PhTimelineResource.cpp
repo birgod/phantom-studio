@@ -13,13 +13,13 @@ void PhTimelineResource::setTimeline(PhTimeline timeline) {
 PH_REGISTRATION {
   PhType<PhTimelineResource>("TimelineResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Animation")
+      .typeMeta(PhMeta::Category, "Animation")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Creatable)
-      .type_meta(PhMeta::Extensions, "timeline")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Creatable)
+      .typeMeta(PhMeta::Extensions, "timeline")
       .property<const PhTimeline &() const>("timeline",
                                             &PhTimelineResource::timeline,
                                             &PhTimelineResource::setTimeline)
-      .readonly_property("duration", &PhTimelineResource::duration);
+      .readOnlyProperty("duration", &PhTimelineResource::duration);
 }

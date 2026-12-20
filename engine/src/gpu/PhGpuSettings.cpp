@@ -14,11 +14,11 @@ PH_REGISTRATION {
 
   PhType<PhGpuSettings>("GpuSettings")
       .module("Gpu")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Rendering")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Rendering")
       .property("msaa", &PhGpuSettings::msaa)
       .meta(PhMeta::Description,
             "Multisampling. Takes effect the next time the GPU device is "

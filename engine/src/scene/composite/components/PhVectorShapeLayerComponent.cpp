@@ -142,14 +142,14 @@ PH_REGISTRATION {
   PhType<PhVectorShapeLayerComponent>("VectorShapeLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Vector Shape")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
-      .type_meta(
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Vector Shape")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::PresetCompanions, "RendererLayerComponent")
+      .typeMeta(
           PhMeta::ExclusiveRoles,
           phExclusiveRoles(PhShapeProvider2d::Role, PhMaterialProvider2d::Role))
-      .type_meta(PhMeta::EditComponent, "VectorShapeEditLayerComponent")
+      .typeMeta(PhMeta::EditComponent, "VectorShapeEditLayerComponent")
       .property("fillColor", &PhVectorShapeLayerComponent::fillColor,
                 &PhVectorShapeLayerComponent::setFillColor)
       .property("interpolation", &PhVectorShapeLayerComponent::interpolation,

@@ -84,9 +84,9 @@ bool PhRfidAccessNode::onReader(const std::function<void(PhRfidReader &)> &fn) {
 PH_REGISTRATION {
   PhType<PhRfidAccessNode>("RfidAccessNode")
       .module("Graph")
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::LiveOnly)
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::LiveOnly)
       .property("device", &PhRfidAccessNode::device,
                 &PhRfidAccessNode::setDevice)
       .meta(PhMeta::Description, "The reader: an RFID reader device asset.")

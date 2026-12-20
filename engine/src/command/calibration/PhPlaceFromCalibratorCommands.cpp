@@ -417,63 +417,63 @@ bool PhPlaceScannerFromCalibratorCommand::work(PhObject &component,
 PH_REGISTRATION {
   PhType<PhPlaceFromCalibratorCommand>("PlaceFromCalibratorCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhCommand>();
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhCommand>();
 
   PhType<PhPlaceProjectorFromScanCommand>("PlaceProjectorFromScanCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta(PhMeta::Label, "Place From Scan")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhPlaceFromCalibratorCommand>()
+      .typeMeta(PhMeta::Label, "Place From Scan")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
   PhType<PhBakeScanToUvCommand>("BakeScanToUvCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Bake Scan To UV")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Bake Scan To UV")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
   PhType<PhApplyProjectorCalibrationCommand>("ApplyProjectorCalibrationCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta(PhMeta::Label, "Apply Calibration")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhPlaceFromCalibratorCommand>()
+      .typeMeta(PhMeta::Label, "Apply Calibration")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
   PhType<PhPlaceCameraOnCarrierCommand>("PlaceCameraOnCarrierCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta(PhMeta::Label, "Place On Carrier")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhPlaceFromCalibratorCommand>()
+      .typeMeta(PhMeta::Label, "Place On Carrier")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
   PhType<PhPlaceCameraFromPairCommand>("PlaceCameraFromPairCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta(PhMeta::Label, "Place From Pair")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhPlaceFromCalibratorCommand>()
+      .typeMeta(PhMeta::Label, "Place From Pair")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
   PhType<PhPlaceCameraFromGroupCommand>("PlaceCameraFromGroupCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta(PhMeta::Label, "Place From Multi-Camera")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhPlaceFromCalibratorCommand>()
+      .typeMeta(PhMeta::Label, "Place From Multi-Camera")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
   PhType<PhPlaceScannerFromCalibratorCommand>(
       "PlaceScannerFromCalibratorCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Calibration")
-      .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta(PhMeta::Label, "Place From Camera")
+      .typeMeta(PhMeta::Category, "Calibration")
+      .base<PhPlaceFromCalibratorCommand>()
+      .typeMeta(PhMeta::Label, "Place From Camera")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

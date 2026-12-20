@@ -323,6 +323,6 @@ PH_REGISTRATION {
   PhType<PhWarpEditLayerComponent>("WarpEditLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::EditorOnly);
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::EditorOnly);
 }

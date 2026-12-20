@@ -95,8 +95,8 @@ template <typename Device> void registerReader(const char *name) {
   PhType<Device>(name)
       .module("RFID")
       .template constructor<>()
-      .template base_class<PhRfidReaderResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .template base<PhRfidReaderResource>()
+      .typeMeta(PhMeta::Category, "Device")
       .method("readerOptions", &Device::readerOptions)
       .property("reader", &Device::reader, &Device::setReader)
       .meta(PhMeta::OptionsMethod, "readerOptions")
@@ -115,8 +115,8 @@ PH_REGISTRATION {
   PhType<PhMfrc522ReaderResource>("Mfrc522ReaderResource")
       .module("RFID")
       .constructor<>()
-      .base_class<PhRfidReaderResource>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhRfidReaderResource>()
+      .typeMeta(PhMeta::Category, "Device")
       .property("header", &PhMfrc522ReaderResource::header,
                 &PhMfrc522ReaderResource::setHeader)
       .meta(PhMeta::Description,

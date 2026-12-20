@@ -81,9 +81,9 @@ void PhPlacePhotoCamerasCommand::undo() {
 PH_REGISTRATION {
   PhType<PhPlacePhotoCamerasCommand>("PlacePhotoCamerasCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "CV")
-      .base_class<PhCommand>()
-      .type_meta(PhMeta::Label, "Place Cameras")
+      .typeMeta(PhMeta::Category, "CV")
+      .base<PhCommand>()
+      .typeMeta(PhMeta::Label, "Place Cameras")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

@@ -65,7 +65,7 @@ void PhComponent::onEnabledChanged(bool) {
 }
 
 PH_REGISTRATION {
-  PhType<PhComponent>("Component").module("Scene").base_class<PhNode>();
+  PhType<PhComponent>("Component").module("Scene").base<PhNode>();
 }
 
 PH_REGISTRATION {

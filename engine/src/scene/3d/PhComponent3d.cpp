@@ -153,9 +153,9 @@ PH_REGISTRATION {
       // script to it.
       .constructor<>()
       // How it reads in Add Component: what you are adding is a script.
-      .type_meta(PhMeta::NodePreset, "Script")
-      .type_meta(PhMeta::PresetCategory, "3D")
+      .typeMeta(PhMeta::NodePreset, "Script")
+      .typeMeta(PhMeta::PresetCategory, "3D")
       .scriptable()
-      .base_class<PhComponent>()
-      .readonly_property("node", &PhComponent3d::node);
+      .base<PhComponent>()
+      .readOnlyProperty("node", &PhComponent3d::node);
 }

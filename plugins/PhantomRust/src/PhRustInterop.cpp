@@ -51,9 +51,7 @@ std::string reflectedNameOf(const PhVariant &value) {
 }
 
 bool isEngineObject(PhTypeInfo *type) {
-  PhTypeInfo *root = PhTypeRegistry::findType("Object");
-  return type && root &&
-         (type == root || PhTypeRegistry::isDerivedFrom(type, root));
+  return type && type->isDerivedFrom(PhTypeRegistry::getType<PhObject>());
 }
 
 // The container a variant is holding, or null for anything else. Asked of every

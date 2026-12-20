@@ -222,23 +222,23 @@ void PhModelResource::onEdited() { onLoad(); }
 PH_REGISTRATION {
   PhType<PhModelResource>("ModelResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Category, "AI")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Extensions, "onnx ort pt torchscript lgb lgbm")
-      .begin_enum<PhMlDevice>("MlDevice")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Extensions, "onnx ort pt torchscript lgb lgbm")
+      .beginEnum<PhMlDevice>("MlDevice")
       .value("Auto", PhMlDevice::Auto)
       .value("Cpu", PhMlDevice::Cpu)
       .value("Cuda", PhMlDevice::Cuda)
       .value("Metal", PhMlDevice::Metal)
       .value("DirectML", PhMlDevice::DirectML)
-      .end_enum()
+      .endEnum()
       .property("backend", &PhModelResource::backend,
                 &PhModelResource::setBackend)
       .meta(PhMeta::ProviderKind, "ml")
       .property("device", &PhModelResource::device, &PhModelResource::setDevice)
-      .readonly_property("inputs", &PhModelResource::inputInfo)
-      .readonly_property("outputs", &PhModelResource::outputInfo)
+      .readOnlyProperty("inputs", &PhModelResource::inputInfo)
+      .readOnlyProperty("outputs", &PhModelResource::outputInfo)
       .property("classNames", &PhModelResource::classNames,
                 &PhModelResource::setClassNames)
       .meta(PhMeta::Widget, "multiline")
@@ -248,7 +248,7 @@ PH_REGISTRATION {
             "id2label, COCO categories, YOLO data.yaml names). Empty: those "
             "in a file beside the model (classes.txt, <model>.names), or in "
             "its metadata, or COCO's 80")
-      .readonly_property("classes", &PhModelResource::classesInfo)
+      .readOnlyProperty("classes", &PhModelResource::classesInfo)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The class names a detector on this model uses, and where they "

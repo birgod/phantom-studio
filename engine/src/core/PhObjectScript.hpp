@@ -62,7 +62,7 @@ void phDeclareScriptMembers(PhType<PhObject> &type);
 //     }
 //
 // Which hooks exist is not decided here: a virtual becomes an extension point
-// by being declared with `.virtual_method()`, and the call is the other half of
+// by being declared with `.virtualMethod()`, and the call is the other half of
 // that declaration.
 
 // The form for a virtual that returns a value: nothing when the script did not

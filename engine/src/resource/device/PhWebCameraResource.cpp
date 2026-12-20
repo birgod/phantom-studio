@@ -204,12 +204,12 @@ PH_REGISTRATION {
   PhType<PhWebCameraResource>("WebCameraResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "camera")
-      .type_meta(PhMeta::AssetColor, "#3ec7a6")
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "camera")
+      .typeMeta(PhMeta::AssetColor, "#3ec7a6")
       // A picture to preview live, and so a source for a Media Player.
-      .type_meta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::AssetPreview, "media")
       .method("deviceOptions", &PhWebCameraResource::deviceOptions)
       .method("formatOptions", &PhWebCameraResource::formatOptions)
       .property("deviceName", &PhWebCameraResource::deviceName,
@@ -221,7 +221,7 @@ PH_REGISTRATION {
       .property("formatKey", &PhWebCameraResource::formatKey,
                 &PhWebCameraResource::setFormatKey)
       .meta(PhMeta::OptionsMethod, "formatOptions")
-      .readonly_property("hasPermission", &PhWebCameraResource::hasPermission)
+      .readOnlyProperty("hasPermission", &PhWebCameraResource::hasPermission)
       .property("horizontalFov", &PhWebCameraResource::horizontalFov,
                 &PhWebCameraResource::setHorizontalFov)
       .meta(PhMeta::Unit, "deg")

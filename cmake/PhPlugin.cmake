@@ -432,7 +432,8 @@ set(LICENSE_COLLECTOR [==[@LICENSE_COLLECTOR@]==])
         # the plugin's are registered.
         if(TARGET ${PROJECT_NAME}Test)
             target_sources(${PROJECT_NAME}Test PRIVATE
-                "${CMAKE_SOURCE_DIR}/engine/test/reflection/PhPluginApiLintTest.cpp")
+                "${CMAKE_SOURCE_DIR}/engine/test/reflection/PhPluginApiLintTest.cpp"
+                "${CMAKE_SOURCE_DIR}/engine/test/reflection/PhApiSnapshot.cpp")
         endif()
     endif()
 endfunction()

@@ -132,9 +132,9 @@ PH_REGISTRATION {
   PhType<PhAudioPlayerLayerComponent>("AudioPlayerLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Audio Player")
-      .type_meta(PhMeta::PresetCategory, "Composite")
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Audio Player")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
       .property("clip", &PhAudioPlayerLayerComponent::clip,
                 &PhAudioPlayerLayerComponent::setClip)
       .meta(PhMeta::NoLease)
@@ -154,7 +154,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient)
       .property("playOnStart", &PhAudioPlayerLayerComponent::playOnStart,
                 &PhAudioPlayerLayerComponent::setPlayOnStart)
-      .readonly_property("duration", &PhAudioPlayerLayerComponent::duration)
+      .readOnlyProperty("duration", &PhAudioPlayerLayerComponent::duration)
       .method("play", &PhAudioPlayerLayerComponent::play)
       .method("pause", &PhAudioPlayerLayerComponent::pause)
       .method("stop", &PhAudioPlayerLayerComponent::stop)

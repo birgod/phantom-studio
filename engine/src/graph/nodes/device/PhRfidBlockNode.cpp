@@ -150,11 +150,11 @@ PH_REGISTRATION {
   PhType<PhRfidBlockReadNode>("RfidBlockReadNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhRfidAccessNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhRfidAccessNode>()
+      .typeMeta(PhMeta::Category, "Device");
   PhType<PhRfidBlockWriteNode>("RfidBlockWriteNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhRfidAccessNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhRfidAccessNode>()
+      .typeMeta(PhMeta::Category, "Device");
 }

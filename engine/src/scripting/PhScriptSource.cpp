@@ -43,5 +43,5 @@ PH_REGISTRATION {
             "The class of the script to run; empty for its only one.")
       // What PhMeta::OmitWhen asks, so an object nobody scripted writes no
       // script at all.
-      .readonly_property("empty", &PhScriptSource::empty);
+      .readOnlyProperty("empty", &PhScriptSource::empty);
 }

@@ -84,8 +84,7 @@ std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
   // through, an export is the node's own state and is saved with the scene. A
   // node with no pins would also do nothing and connect to nothing.
   PhTypeInfo *graphNodeType = PhTypeRegistry::findType("GraphNode");
-  if (graphNodeType && (base == graphNodeType ||
-                        PhTypeRegistry::isDerivedFrom(base, graphNodeType)))
+  if (base && base->isDerivedFrom(graphNodeType))
     out += "    [Input] public double Value = 0.0;\n"
            "    [Output] public double Result = 0.0;\n"
            "\n";

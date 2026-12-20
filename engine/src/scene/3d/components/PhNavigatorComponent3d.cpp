@@ -254,14 +254,14 @@ PH_REGISTRATION {
   PhType<PhNavigatorComponent3d>("NavigatorComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Sensor")
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "Walks a robot to a goal on the floor, round what is in the "
-                 "way: a path on the occupancy grid of the Clearance "
-                 "component beside it, and the walking commands that follow "
-                 "it.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Sensor")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "Walks a robot to a goal on the floor, round what is in the "
+                "way: a path on the occupancy grid of the Clearance "
+                "component beside it, and the walking commands that follow "
+                "it.")
       .method("navigateTo", &PhNavigatorComponent3d::navigateTo)
       .method("stop", &PhNavigatorComponent3d::stop)
       .property("active", &PhNavigatorComponent3d::isActive,
@@ -404,39 +404,39 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Facing it, sideways no faster than this: a gait's sideways "
             "speed.")
-      .readonly_property("commandX", &PhNavigatorComponent3d::commandX)
+      .readOnlyProperty("commandX", &PhNavigatorComponent3d::commandX)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Description, "How fast to walk forward now.")
-      .readonly_property("commandY", &PhNavigatorComponent3d::commandY)
+      .readOnlyProperty("commandY", &PhNavigatorComponent3d::commandY)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Description, "How fast to walk to the left now.")
-      .readonly_property("commandYaw", &PhNavigatorComponent3d::commandYaw)
+      .readOnlyProperty("commandYaw", &PhNavigatorComponent3d::commandYaw)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "rad/s")
       .meta(PhMeta::Description, "How fast to turn to the left now.")
-      .readonly_property("state", &PhNavigatorComponent3d::state)
+      .readOnlyProperty("state", &PhNavigatorComponent3d::state)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Idle, waiting for the map, going, arrived, or no path.")
-      .readonly_property("remaining", &PhNavigatorComponent3d::remaining)
+      .readOnlyProperty("remaining", &PhNavigatorComponent3d::remaining)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "Along the path, from the robot to its end.")
-      .readonly_property("pathLength", &PhNavigatorComponent3d::pathLength)
+      .readOnlyProperty("pathLength", &PhNavigatorComponent3d::pathLength)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "The whole path, as last planned.")
-      .readonly_property("path", &PhNavigatorComponent3d::path)
+      .readOnlyProperty("path", &PhNavigatorComponent3d::path)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The path's corners on the map's floor, from the robot to the "
             "goal.")
-      .readonly_property("plans", &PhNavigatorComponent3d::plans)
+      .readOnlyProperty("plans", &PhNavigatorComponent3d::plans)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Times it planned since told to go.")
-      .readonly_property("status", &PhNavigatorComponent3d::status)
+      .readOnlyProperty("status", &PhNavigatorComponent3d::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Where it is going, or why not.");
 }

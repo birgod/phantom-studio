@@ -270,5 +270,5 @@ PH_REGISTRATION {
   PhType<PhJpegCodec>("JpegCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<PhImageCodecInterface>();
+      .base<PhImageCodecInterface>();
 }

@@ -39,8 +39,8 @@ PH_REGISTRATION {
   PhType<PhAssetNode>("AssetNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Scene")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Scene")
       .property("asset", &PhAssetNode::asset, &PhAssetNode::setAsset)
       .meta(PhMeta::NoLease);
 }

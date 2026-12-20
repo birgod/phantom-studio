@@ -1,4 +1,4 @@
-#include "reflection/PhApiSnapshot.hpp"
+#include "PhApiSnapshot.hpp"
 
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhConstantInfo.hpp"
@@ -343,7 +343,7 @@ std::vector<PhApiFinding> phApiLint(const std::vector<std::string> &modules) {
       if (startsWithWord(method.name(), "get") && method.parameters().empty())
         find(where, "a read with no argument is named as what it answers");
       if (startsWithWord(method.name(), "on") && !hooks.contains(method.name()))
-        find(where, "on* is a hook a script overrides (virtual_method)");
+        find(where, "on* is a hook a script overrides (virtualMethod)");
       if ((parameters(method) + typeOf(method.returnTypeId())).find('?') !=
           std::string::npos)
         find(where, "a method's parameter and return types are reflected");

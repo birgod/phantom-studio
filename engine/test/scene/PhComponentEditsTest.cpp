@@ -4,7 +4,7 @@
 #include <command/component/PhRemoveComponentCommand.hpp>
 #include <command/property/PhPropertyEditSession.hpp>
 #include <reflection/PhReflection.hpp>
-#include <reflection/PhTypeChain.hpp>
+#include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -370,8 +370,8 @@ TEST(PhComponentEditsTest, EveryEditorOnlyComponentTypeFlagsItsInstances) {
     const PhVariant made = type->create();
     auto object = made.objectRef();
     ASSERT_TRUE(object) << type->name();
-    auto *component = static_cast<PhComponent *>(
-        PhTypeChain::upcast(type, base, object.get()));
+    auto *component =
+        static_cast<PhComponent *>(type->castTo(object.get(), base));
     ASSERT_TRUE(component) << type->name();
     EXPECT_TRUE(component->hasFlag(PhComponentFlag::EditorOnly))
         << type->name();

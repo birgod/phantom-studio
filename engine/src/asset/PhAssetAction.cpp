@@ -3,7 +3,6 @@
 #include "asset/PhAssetTypeDesc.hpp"
 #include <asset/PhAssetMeta.hpp>
 #include <reflection/PhMethodInfo.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/PhResource.hpp>
@@ -13,14 +12,16 @@
 std::vector<PhAssetAction>
 PhAssetActions::forType(const std::string &typeName) {
   std::vector<PhAssetAction> actions;
-  // Nearest-first walk, so an override on a derived type shadows the base's
+  PhTypeInfo *declared = PhTypeRegistry::findType(typeName);
+  if (!declared)
+    return actions;
+  // Nearest first, so an override on a derived type shadows the base's
   // declaration of the same method instead of listing it twice.
-  PhTypeChain::walk(typeName, [&actions](PhTypeInfo *type) {
-    for (size_t i = 0; i < type->methodCount(); ++i) {
-      const PhMethodInfo *method = type->getMethodAt(i);
-      if (!method || method->meta(PhMeta::AssetAction).empty())
+  for (const PhTypeInfo *type : declared->lineage()) {
+    for (const PhMethodInfo &method : type->methods()) {
+      if (method.meta(PhMeta::AssetAction).empty())
         continue;
-      const std::string name = method->name();
+      const std::string &name = method.name();
       if (std::ranges::any_of(actions, [&name](const PhAssetAction &existing) {
             return existing.methodName == name;
           }))
@@ -28,15 +29,14 @@ PhAssetActions::forType(const std::string &typeName) {
 
       PhAssetAction action;
       action.methodName = name;
-      action.label = method->meta(PhMeta::AssetAction);
+      action.label = method.meta(PhMeta::AssetAction);
       action.typeName = type->name();
-      action.parameterCount = method->parameterCount();
-      action.condition = method->meta(PhMeta::AssetActionWhen);
-      action.step = method->meta(PhMeta::ProcedureStep);
+      action.parameterCount = method.parameterCount();
+      action.condition = method.meta(PhMeta::AssetActionWhen);
+      action.step = method.meta(PhMeta::ProcedureStep);
       actions.push_back(std::move(action));
     }
-    return false; // visit the whole chain
-  });
+  }
   return actions;
 }
 

@@ -327,5 +327,5 @@ PH_REGISTRATION {
   PhType<PhPcdCodec>("PcdCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<PhPointCloudCodecInterface>();
+      .base<PhPointCloudCodecInterface>();
 }

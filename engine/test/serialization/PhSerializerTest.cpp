@@ -92,7 +92,7 @@ struct RefMapHolder {
 };
 
 PH_REGISTRATION {
-  PhType<RefTarget>("RefTarget").constructor<>().base_class<PhObject>();
+  PhType<RefTarget>("RefTarget").constructor<>().base<PhObject>();
   PhType<RefHolder>("RefHolder").property("many", &RefHolder::many);
   PhType<RefMapHolder>("RefMapHolder")
       .property("byName", &RefMapHolder::byName);
@@ -558,7 +558,7 @@ TEST(PhAssetTest, LegacyResourceTypeLoadsAsResourceSuffixedType) {
   fs::remove_all(dir);
 }
 
-// Extension -> resource type is derived from type_meta("extensions"), not a
+// Extension -> resource type is derived from typeMeta("extensions"), not a
 // hardcoded table.
 TEST(PhAssetTest, ExtensionTypeFromReflectionMeta) {
   EXPECT_EQ(PhAssetServer::typeForExtension("png"), "ImageTextureResource");

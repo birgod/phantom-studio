@@ -341,10 +341,10 @@ PhType<Device> registerPinActuator(const char *name) {
   return PhType<Device>(name)
       .module("Resource")
       .template constructor<>()
-      .template base_class<PhPinActuatorResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta(PhMeta::AssetColor, "#3ec7a6")
+      .template base<PhPinActuatorResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "target")
+      .typeMeta(PhMeta::AssetColor, "#3ec7a6")
       .method("pinOptions", &Device::pinOptions)
       .property("header", &Device::header, &Device::setHeader)
       .meta(PhMeta::Description,
@@ -359,8 +359,8 @@ PH_REGISTRATION {
   // No constructor: what can be created is one of the kinds below.
   PhType<PhPinActuatorResource>("PinActuatorResource")
       .module("Resource")
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device");
 
   registerPinActuator<PhServoResource>("ServoResource")
       .property("minAngle", &PhServoResource::minAngle,

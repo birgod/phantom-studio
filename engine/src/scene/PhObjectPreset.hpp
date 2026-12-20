@@ -1,10 +1,9 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
-#include "reflection/PhBaseClassInfo.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariantCast.hpp"
 
 #include <memory>
 #include <string>
@@ -29,7 +28,7 @@ struct PH_API PhObjectPreset {
   PhSceneKind sceneKind = PhSceneKind::Scene3d;
 
   enum class Source {
-    Component, // a node carrying this component (type_meta "nodePreset")
+    Component, // a node carrying this component (typeMeta "nodePreset")
     GraphNode, // a reflected PhGraphNode type
     Prefab,    // a saved prefab asset
   };
@@ -41,7 +40,7 @@ public:
   // Everything creatable in a scene of this kind, sorted by category then name.
   //
   // 3D/2D: every constructible component declaring PhMeta::NodePreset.
-  // Graph: every constructible PhGraphNode type, grouped by type_meta
+  // Graph: every constructible PhGraphNode type, grouped by typeMeta
   // ("category"). No manual registration either way.
   static std::vector<PhObjectPreset> presets(PhSceneKind kind);
 
@@ -54,7 +53,7 @@ public:
 
 // What choosing a component preset makes, wherever it is chosen (the
 // outliner, a viewport): `node` -- a new one of the scene's kind -- named after
-// the preset, carrying the component and the companions it brings (type_meta
+// the preset, carrying the component and the companions it brings (typeMeta
 // "companionComponents" and "presetCompanions"). False when `componentType`
 // names no constructible component of that kind.
 PH_API bool phFillPresetNode(PhSceneNode &node,
@@ -78,17 +77,6 @@ std::shared_ptr<Base> phCreateComponentInstance(const std::string &typeName) {
   if (!typeInfo || typeInfo->constructorCount() == 0)
     return nullptr;
 
-  auto *baseType = PhTypeRegistry::getType<Base>();
-  if (!baseType)
-    return nullptr;
-
-  auto variant = typeInfo->create();
-  auto sharedVoid = variant.objectRef();
-  if (!sharedVoid)
-    return nullptr;
-
-  void *basePtrRaw = PhTypeChain::upcast(typeInfo, baseType, sharedVoid.get());
-  if (!basePtrRaw)
-    return nullptr;
-  return std::shared_ptr<Base>(sharedVoid, static_cast<Base *>(basePtrRaw));
+  return PhVariantCast::convert<std::shared_ptr<Base>>(typeInfo->create())
+      .value_or(nullptr);
 }

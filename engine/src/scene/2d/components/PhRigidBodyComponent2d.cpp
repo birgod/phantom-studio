@@ -189,19 +189,19 @@ PH_REGISTRATION {
   PhType<PhRigidBodyComponent2d>("RigidBodyComponent2d")
       .module("Scene2d")
       .constructor<>()
-      .base_class<PhPhysicsComponent2d>()
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::NodePreset, "Rigid Body")
-      .type_meta(PhMeta::PresetCategory, "2D Physics")
-      .type_meta(PhMeta::PresetCompanions, "ColliderComponent2d")
-      .type_meta(PhMeta::Description,
-                 "Makes its node a body the 2D physics moves; its shapes are "
-                 "the colliders on it and below it")
-      .begin_enum<PhBody2dMotion>("Body2dMotion")
+      .base<PhPhysicsComponent2d>()
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::NodePreset, "Rigid Body")
+      .typeMeta(PhMeta::PresetCategory, "2D Physics")
+      .typeMeta(PhMeta::PresetCompanions, "ColliderComponent2d")
+      .typeMeta(PhMeta::Description,
+                "Makes its node a body the 2D physics moves; its shapes are "
+                "the colliders on it and below it")
+      .beginEnum<PhBody2dMotion>("Body2dMotion")
       .value("Static", PhBody2dMotion::Static)
       .value("Kinematic", PhBody2dMotion::Kinematic)
       .value("Dynamic", PhBody2dMotion::Dynamic)
-      .end_enum()
+      .endEnum()
       .property("motion", &PhRigidBodyComponent2d::motion,
                 &PhRigidBodyComponent2d::setMotion)
       .meta(PhMeta::Description,
@@ -237,9 +237,9 @@ PH_REGISTRATION {
       .property("angularVelocity", &PhRigidBodyComponent2d::angularVelocity,
                 &PhRigidBodyComponent2d::setAngularVelocity)
       .meta(PhMeta::Description, "Degrees per second, counter-clockwise")
-      .readonly_property("contactCount", &PhRigidBodyComponent2d::contactCount)
+      .readOnlyProperty("contactCount", &PhRigidBodyComponent2d::contactCount)
       .meta(PhMeta::Transient)
-      .readonly_property("awake", &PhRigidBodyComponent2d::isAwake)
+      .readOnlyProperty("awake", &PhRigidBodyComponent2d::isAwake)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("applyForce", &PhRigidBodyComponent2d::applyForce)

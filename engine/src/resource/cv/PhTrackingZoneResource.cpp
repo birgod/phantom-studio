@@ -114,10 +114,10 @@ PH_REGISTRATION {
   PhType<R>("TrackingZoneResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "box")
-      .type_meta(PhMeta::Label, "Tracking Zone")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "box")
+      .typeMeta(PhMeta::Label, "Tracking Zone")
       .property("number", &R::number, &R::setNumber)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
@@ -140,9 +140,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How it is turned, in degrees: 0 has its depth along +z, and yaw "
             "turns that towards +x.")
-      .readonly_property("isBox", &R::isBox)
+      .readOnlyProperty("isBox", &R::isBox)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("isRing", &R::isRing)
+      .readOnlyProperty("isRing", &R::isRing)
       .meta(PhMeta::EditorVisible, false)
       .property("size", &R::size, &R::setSize)
       .meta(PhMeta::EditorVisibleWhen, "isBox")

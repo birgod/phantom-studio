@@ -80,7 +80,7 @@ PH_REGISTRATION {
   PhType<DynamicTestBase>("DynamicTestBase")
       .module("Test")
       .constructor<>()
-      .base_class<PhObject>()
+      .base<PhObject>()
       .property("baseValue", &DynamicTestBase::baseValue);
 }
 
@@ -88,7 +88,7 @@ TEST_F(PhDynamicTypeTest, RegistersUnderItsNameAndReportsItsBase) {
   EXPECT_EQ(PhTypeRegistry::findType(typeName), type);
   EXPECT_TRUE(PhTypeRegistry::isDynamicType(type));
   EXPECT_FALSE(PhTypeRegistry::isDynamicType(base));
-  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom(type, base));
+  EXPECT_TRUE(type->isDerivedFrom(base));
 
   const auto derived = PhTypeRegistry::getAllDerivedTypes(base);
   EXPECT_NE(std::find(derived.begin(), derived.end(), type), derived.end());

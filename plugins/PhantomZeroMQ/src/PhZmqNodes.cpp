@@ -335,7 +335,7 @@ PH_REGISTRATION {
 
   PhType<PhZmqNode>("ZmqNode")
       .module("ZeroMQ")
-      .base_class<PhGraphNode>()
+      .base<PhGraphNode>()
       .property("endpoint", &PhZmqNode::endpoint, &PhZmqNode::setEndpoint)
       .meta(PhMeta::Description, endpoint)
       .property("bind", &PhZmqNode::bind, &PhZmqNode::setBind)
@@ -344,9 +344,9 @@ PH_REGISTRATION {
   PhType<PhZmqSendNode>("ZmqSendNode")
       .module("ZeroMQ")
       .constructor<>()
-      .base_class<PhZmqNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "ZeroMQ Send")
+      .base<PhZmqNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "ZeroMQ Send")
       .property("pattern", &PhZmqSendNode::pattern, &PhZmqSendNode::setPattern)
       .meta(PhMeta::Description,
             "Publish: to every subscriber, with a topic as the first frame. "
@@ -355,10 +355,10 @@ PH_REGISTRATION {
   PhType<PhZmqReceiveNode>("ZmqReceiveNode")
       .module("ZeroMQ")
       .constructor<>()
-      .base_class<PhZmqNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::Label, "ZeroMQ Receive")
+      .base<PhZmqNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Label, "ZeroMQ Receive")
       .property("pattern", &PhZmqReceiveNode::pattern,
                 &PhZmqReceiveNode::setPattern)
       .meta(PhMeta::Description,
@@ -374,9 +374,9 @@ PH_REGISTRATION {
   PhType<PhZmqRequestNode>("ZmqRequestNode")
       .module("ZeroMQ")
       .constructor<>()
-      .base_class<PhZmqNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "ZeroMQ Request")
+      .base<PhZmqNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "ZeroMQ Request")
       .property("timeout", &PhZmqRequestNode::timeout,
                 &PhZmqRequestNode::setTimeout)
       .meta(PhMeta::Min, 0.01)
@@ -385,9 +385,9 @@ PH_REGISTRATION {
   PhType<PhZmqReplyNode>("ZmqReplyNode")
       .module("ZeroMQ")
       .constructor<>()
-      .base_class<PhZmqNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "ZeroMQ Reply")
+      .base<PhZmqNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "ZeroMQ Reply")
       .property("timeout", &PhZmqReplyNode::timeout,
                 &PhZmqReplyNode::setTimeout)
       .meta(PhMeta::Min, 0.01)

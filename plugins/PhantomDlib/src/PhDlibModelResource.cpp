@@ -42,11 +42,11 @@ void PhDlibModelResource::sourceChanged() {
 PH_REGISTRATION {
   PhType<PhDlibModelResource>("DlibModelResource")
       .module("Dlib")
-      .type_meta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Category, "AI")
       .constructor<>()
-      .base_class<PhAiModelResource>()
-      .type_meta(PhMeta::Extensions, "dat")
-      .readonly_property("kind", &PhDlibModelResource::kind)
+      .base<PhAiModelResource>()
+      .typeMeta(PhMeta::Extensions, "dat")
+      .readOnlyProperty("kind", &PhDlibModelResource::kind)
       .meta(PhMeta::Description,
             "Which way of finding faces the file is for: dlib CNN (a "
             "detector), dlib Landmarks (a shape predictor) or dlib ResNet (a "

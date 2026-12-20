@@ -237,9 +237,9 @@ PH_REGISTRATION {
   PhType<PhMediaPlayerComponent3d>("MediaPlayerComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Media Player")
-      .type_meta(PhMeta::PresetCategory, "3D")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Media Player")
+      .typeMeta(PhMeta::PresetCategory, "3D")
       .method("sourceOptions", &PhMediaPlayerComponent3d::sourceOptions)
       .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhMediaPlayerComponent3d::sensorOptions)
@@ -251,8 +251,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
             "with a picture (a webcam, a depth camera).")
-      .readonly_property("hasDeviceSource",
-                         &PhMediaPlayerComponent3d::hasDeviceSource)
+      .readOnlyProperty("hasDeviceSource",
+                        &PhMediaPlayerComponent3d::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
       .property("sensor", &PhMediaPlayerComponent3d::sensor,
                 &PhMediaPlayerComponent3d::setSensor)
@@ -263,8 +263,8 @@ PH_REGISTRATION {
             "picture.")
       // What EditorVisibleWhen below asks. Not a row of its own -- it says
       // something about the source, which already has one.
-      .readonly_property("hasPositionedSource",
-                         &PhMediaPlayerComponent3d::hasPositionedSource)
+      .readOnlyProperty("hasPositionedSource",
+                        &PhMediaPlayerComponent3d::hasPositionedSource)
       .meta(PhMeta::EditorVisible, false)
       .property("loop", &PhMediaPlayerComponent3d::loop,
                 &PhMediaPlayerComponent3d::setLoop)
@@ -288,7 +288,7 @@ PH_REGISTRATION {
       .property("playOnStart", &PhMediaPlayerComponent3d::playOnStart,
                 &PhMediaPlayerComponent3d::setPlayOnStart)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .readonly_property("duration", &PhMediaPlayerComponent3d::duration)
+      .readOnlyProperty("duration", &PhMediaPlayerComponent3d::duration)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .method("play", &PhMediaPlayerComponent3d::play)
       .method("pause", &PhMediaPlayerComponent3d::pause)

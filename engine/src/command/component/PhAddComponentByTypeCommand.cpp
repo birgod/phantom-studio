@@ -41,8 +41,8 @@ void PhAddComponentByTypeCommand::undo() {
 PH_REGISTRATION {
   PhType<PhAddComponentByTypeCommand>("AddComponentCommand")
       .module("Command")
-      .type_meta(PhMeta::Category, "Component")
-      .base_class<PhCommand>()
+      .typeMeta(PhMeta::Category, "Component")
+      .base<PhCommand>()
       .constructor<PhSceneNode *, std::string>()
       .params({"node", "componentType"});
 }

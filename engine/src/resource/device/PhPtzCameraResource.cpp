@@ -265,6 +265,6 @@ void PhPtzCameraResource::onDisable() {
 PH_REGISTRATION {
   PhType<PhPtzCameraResource>("PtzCameraResource")
       .module("Resource")
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device");
 }

@@ -189,12 +189,12 @@ PH_REGISTRATION {
   PhType<PhTendonComponent3d>("TendonComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Tendon")
-      .type_meta(PhMeta::PresetCategory, "Physics")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Tendon")
+      .typeMeta(PhMeta::PresetCategory, "Physics")
       // Inert on a backend without it; the panel says so rather than letting it
       // look configured.
-      .type_meta(PhMeta::RequiresFeature, "Tendons")
+      .typeMeta(PhMeta::RequiresFeature, "Tendons")
       .property("attachments", &PhTendonComponent3d::attachments,
                 &PhTendonComponent3d::setAttachments)
       .property("jointTerms", &PhTendonComponent3d::jointTerms,

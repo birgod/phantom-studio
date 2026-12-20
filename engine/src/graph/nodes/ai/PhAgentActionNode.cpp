@@ -207,19 +207,19 @@ PH_REGISTRATION {
   PhType<PhAgentActionNode>("AgentActionNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "A value an Agent sets: wire `agent` to an Agent's `agent` "
-                 "output and `value` to what it drives.")
-      .begin_enum<PhAgentValueType>("AgentValueType")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "A value an Agent sets: wire `agent` to an Agent's `agent` "
+                "output and `value` to what it drives.")
+      .beginEnum<PhAgentValueType>("AgentValueType")
       .value("Number", PhAgentValueType::Number)
       .value("Integer", PhAgentValueType::Integer)
       .value("Bool", PhAgentValueType::Bool)
       .value("Text", PhAgentValueType::Text)
       .value("Json", PhAgentValueType::Json)
       .value("Pulse", PhAgentValueType::Pulse)
-      .end_enum()
+      .endEnum()
       .property("description", &PhAgentActionNode::description,
                 &PhAgentActionNode::setDescription)
       .meta(PhMeta::Description,

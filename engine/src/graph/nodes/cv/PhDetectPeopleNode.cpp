@@ -211,9 +211,9 @@ PH_REGISTRATION {
   PhType<PhDetectPeopleNode>("DetectPeopleNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Detect People")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Detect People")
       .property("model", &PhDetectPeopleNode::model,
                 &PhDetectPeopleNode::setModel)
       .meta(PhMeta::NoLease)

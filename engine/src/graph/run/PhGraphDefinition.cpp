@@ -8,7 +8,7 @@
 #include "graph/nodes/flow/PhForEachNode.hpp"
 #include "graph/run/PhGraphParameterPorts.hpp"
 #include "reflection/PhReflection.hpp"
-#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
 
 #include <algorithm>
 #include <map>

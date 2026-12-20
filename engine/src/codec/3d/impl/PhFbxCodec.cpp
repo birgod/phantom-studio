@@ -629,5 +629,5 @@ PH_REGISTRATION {
   PhType<PhFbxCodec>("FbxCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<Ph3dCodecInterface>();
+      .base<Ph3dCodecInterface>();
 }

@@ -22,11 +22,11 @@ std::string PhVoicevoxModelResource::voiceNames() const {
 PH_REGISTRATION {
   PhType<PhVoicevoxModelResource>("VoicevoxModelResource")
       .module("VOICEVOX")
-      .type_meta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Category, "AI")
       .constructor<>()
-      .base_class<PhAiModelResource>()
-      .type_meta(PhMeta::Extensions, "vvm")
-      .readonly_property("voices", &PhVoicevoxModelResource::voiceNames)
+      .base<PhAiModelResource>()
+      .typeMeta(PhMeta::Extensions, "vvm")
+      .readOnlyProperty("voices", &PhVoicevoxModelResource::voiceNames)
       .meta(PhMeta::Description,
             "The characters and styles this model speaks in. Each has its "
             "own terms of use; credit it as \"VOICEVOX: <character>\".");

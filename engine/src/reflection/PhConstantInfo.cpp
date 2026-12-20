@@ -8,8 +8,6 @@ struct PhConstantInfo::Impl {
   PhTypeInfo *type = nullptr;
 };
 
-PhConstantInfo::PhConstantInfo() : _impl(std::make_unique<Impl>()) {}
-
 PhConstantInfo::PhConstantInfo(std::string_view name, PhVariant value,
                                PhTypeInfo *type)
     : _impl(std::make_unique<Impl>()) {
@@ -35,14 +33,7 @@ PhConstantInfo::PhConstantInfo(PhConstantInfo &&) noexcept = default;
 PhConstantInfo &PhConstantInfo::operator=(PhConstantInfo &&) noexcept = default;
 
 const std::string &PhConstantInfo::name() const { return _impl->name; }
-void PhConstantInfo::setName(std::string name) {
-  _impl->name = std::move(name);
-}
 
 const PhVariant &PhConstantInfo::value() const { return _impl->value; }
-void PhConstantInfo::setValue(PhVariant value) {
-  _impl->value = std::move(value);
-}
 
 PhTypeInfo *PhConstantInfo::type() const { return _impl->type; }
-void PhConstantInfo::setType(PhTypeInfo *type) { _impl->type = type; }

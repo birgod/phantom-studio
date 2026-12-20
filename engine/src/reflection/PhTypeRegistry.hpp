@@ -1,6 +1,7 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhTypeKind.hpp"
 
 #include <memory>
@@ -50,20 +51,23 @@ public:
 
   static PhTypeRegistry &instance();
 
-  static void registerInheritance(PhTypeInfo *derived, PhTypeInfo *base);
+  // The one way a type gets a base: what it derives from and what derives from
+  // the base are then always the same links.
+  static void registerInheritance(PhTypeInfo *derived, PhBaseClassInfo base);
 
   static PhTypeInfo *findType(const std::type_info *typeInfo);
   static PhTypeInfo *findType(std::string_view name);
   static std::vector<PhTypeInfo *> allTypes();
 
   static bool isRegistered(const std::type_info *typeInfo);
-  static bool isRegistered(std::string_view name);
   static size_t typeCount();
 
-  static std::vector<PhTypeInfo *> getDerivedTypes(PhTypeInfo *baseType);
-  static std::vector<PhTypeInfo *> getBaseTypes(PhTypeInfo *derivedType);
+  // Every type below this one, not itself.
   static std::vector<PhTypeInfo *> getAllDerivedTypes(PhTypeInfo *baseType);
-  static bool isDerivedFrom(PhTypeInfo *derived, PhTypeInfo *base);
+  // PhTypeInfo::isDerivedFrom by name, for what only has the names. False when
+  // either is not one of a type.
+  static bool isDerivedFrom(std::string_view typeName,
+                            std::string_view baseName);
 
   // Enums are ordinary registry entries whose PhTypeInfo carries a PhEnumInfo,
   // so there is one table, one owner and one name space for every reflected
@@ -74,8 +78,6 @@ public:
   static PhEnumInfo *findEnumInfo(const std::type_info *typeInfo);
   static PhEnumInfo *findEnumInfo(std::string_view name);
   static std::vector<PhEnumInfo *> allEnums();
-  static bool isEnumRegistered(const std::type_info *typeInfo);
-  static bool isEnumRegistered(std::string_view name);
 
   // Modules give constants and free functions a home. Names are dot separated
   // and intermediate modules are created on demand, so registering
@@ -124,8 +126,6 @@ public:
   static bool unregisterType(std::string_view name);
   static bool isDynamicType(const PhTypeInfo *type);
 
-  static void clear();
-
   template <typename T> static PhTypeInfo *registerType(std::string_view name) {
     return registerTypeImpl(typeid(T), name, kindOf<T>());
   }
@@ -157,11 +157,5 @@ public:
     requires std::is_enum_v<E>
   static PhEnumInfo *getEnumInfo() {
     return findEnumInfo(&typeid(E));
-  }
-
-  template <typename E>
-    requires std::is_enum_v<E>
-  static bool isEnumRegistered() {
-    return isEnumRegistered(&typeid(E));
   }
 };

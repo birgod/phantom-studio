@@ -448,7 +448,7 @@ PH_REGISTRATION {
   PhType<PhPbrMaterial3dResource>("PbrMaterial3dResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhSurfaceMaterial3dResource>()
+      .base<PhSurfaceMaterial3dResource>()
       .property("baseColor", &PhPbrMaterial3dResource::baseColor,
                 &PhPbrMaterial3dResource::setBaseColor)
       .property("baseMetalness", &PhPbrMaterial3dResource::baseMetalness,

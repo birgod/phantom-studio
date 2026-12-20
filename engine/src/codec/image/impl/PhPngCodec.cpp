@@ -201,5 +201,5 @@ PH_REGISTRATION {
   PhType<PhPngCodec>("PngCodec")
       .module("Codec")
       .constructor<>()
-      .base_class<PhImageCodecInterface>();
+      .base<PhImageCodecInterface>();
 }

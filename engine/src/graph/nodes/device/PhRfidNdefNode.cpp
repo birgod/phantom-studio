@@ -209,13 +209,13 @@ PH_REGISTRATION {
   PhType<PhRfidNdefReadNode>("RfidNdefReadNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhRfidAccessNode>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhRfidAccessNode>()
+      .typeMeta(PhMeta::Category, "Device");
   PhType<PhRfidNdefWriteNode>("RfidNdefWriteNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhRfidAccessNode>()
-      .type_meta(PhMeta::Category, "Device")
+      .base<PhRfidAccessNode>()
+      .typeMeta(PhMeta::Category, "Device")
       .property("language", &PhRfidNdefWriteNode::language,
                 &PhRfidNdefWriteNode::setLanguage);
 }

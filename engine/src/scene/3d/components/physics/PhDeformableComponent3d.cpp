@@ -664,10 +664,10 @@ PH_REGISTRATION {
   PhType<PhDeformableComponent3d>("DeformableComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::NodePreset, "Deformable")
-      .type_meta(PhMeta::PresetCategory, "Physics")
-      .type_meta(PhMeta::RequiresFeature, "Deformables")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Deformable")
+      .typeMeta(PhMeta::PresetCategory, "Physics")
+      .typeMeta(PhMeta::RequiresFeature, "Deformables")
       .property("dimension", &PhDeformableComponent3d::dimension,
                 &PhDeformableComponent3d::setDimension)
       .property("dof", &PhDeformableComponent3d::dof,

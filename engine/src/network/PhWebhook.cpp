@@ -252,10 +252,10 @@ PH_REGISTRATION {
   PhType<PhWebhookDelivery>("WebhookDelivery")
       .module("Network")
       .constructor<>()
-      .type_meta(PhMeta::Description,
-                 "One request a webhook took: what it is (id, event), how it "
-                 "came (method, path, query, headers, from, receivedAt in Unix "
-                 "ns) and its body.")
+      .typeMeta(PhMeta::Description,
+                "One request a webhook took: what it is (id, event), how it "
+                "came (method, path, query, headers, from, receivedAt in Unix "
+                "ns) and its body.")
       .property("id", &PhWebhookDelivery::id)
       .property("event", &PhWebhookDelivery::event)
       .property("method", &PhWebhookDelivery::method)

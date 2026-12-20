@@ -7,7 +7,7 @@ PH_REGISTRATION {
   PhType<PhAudioListenerComponent3d>("AudioListenerComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::Category, "Audio")
-      .type_meta(PhMeta::Unique);
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::Category, "Audio")
+      .typeMeta(PhMeta::Unique);
 }

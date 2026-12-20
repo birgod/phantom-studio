@@ -1,6 +1,5 @@
 #include <device/pin/PhPinAccess.hpp>
 #include <reflection/PhMeta.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include "PhFtdi.hpp"
@@ -163,7 +162,7 @@ TEST(PhantomFTDITest, ACableIsANewPinHeaderAsset) {
   ASSERT_NE(type, nullptr);
   EXPECT_EQ(type->constructorCount(), 1u);
   EXPECT_TRUE(
-      PhTypeChain::derivesFrom("FtdiHeaderResource", "PinHeaderResource"));
+      PhTypeRegistry::isDerivedFrom("FtdiHeaderResource", "PinHeaderResource"));
   EXPECT_EQ(type->inheritedMeta(PhMeta::Category), "Device");
 
   // Every device shares one view of the bus, so two assets on one cable open

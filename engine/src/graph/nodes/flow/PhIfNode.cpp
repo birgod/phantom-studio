@@ -54,8 +54,8 @@ PH_REGISTRATION {
   PhType<PhIfNode>("IfNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
-      .readonly_property("trueCount", &PhIfNode::trueCount)
-      .readonly_property("falseCount", &PhIfNode::falseCount);
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
+      .readOnlyProperty("trueCount", &PhIfNode::trueCount)
+      .readOnlyProperty("falseCount", &PhIfNode::falseCount);
 }

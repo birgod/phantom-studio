@@ -18,13 +18,13 @@ PH_REGISTRATION {
   PhType<PhSimulatedCameraResource>("SimulatedCameraResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhDeviceResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "camera")
-      .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta(PhMeta::Description,
-                 "A camera a 3D scene films (Simulated Camera component on a "
-                 "camera node): read like a real camera, so a simulation and "
-                 "the robot differ only in which camera asset is chosen.");
+      .base<PhDeviceResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "camera")
+      .typeMeta(PhMeta::AssetColor, "#3ec7a6")
+      .typeMeta(PhMeta::AssetPreview, "media")
+      .typeMeta(PhMeta::Description,
+                "A camera a 3D scene films (Simulated Camera component on a "
+                "camera node): read like a real camera, so a simulation and "
+                "the robot differ only in which camera asset is chosen.");
 }

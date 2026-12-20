@@ -121,9 +121,9 @@ PH_REGISTRATION {
   PhType<PhAudioInputLayerComponent>("AudioInputLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Audio Input")
-      .type_meta(PhMeta::PresetCategory, "Composite")
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Audio Input")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
       .property("input", &PhAudioInputLayerComponent::input,
                 &PhAudioInputLayerComponent::setInput)
       .meta(PhMeta::Description,
@@ -141,5 +141,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "On until turned off: a microphone routed to speakers in the same "
             "room is a feedback loop.")
-      .readonly_property("isOpen", &PhAudioInputLayerComponent::isOpen);
+      .readOnlyProperty("isOpen", &PhAudioInputLayerComponent::isOpen);
 }

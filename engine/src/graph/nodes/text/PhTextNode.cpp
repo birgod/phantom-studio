@@ -33,8 +33,8 @@ PH_REGISTRATION {
   PhType<PhTextNode>("TextNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Text")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Text")
       .property("text", &PhTextNode::text, &PhTextNode::setText)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,

@@ -31,9 +31,7 @@
 namespace {
 
 bool derivesFrom(PhTypeInfo *type, const char *baseName) {
-  PhTypeInfo *base = PhTypeRegistry::findType(baseName);
-  return type && base &&
-         (type == base || PhTypeRegistry::isDerivedFrom(type, base));
+  return type && type->isDerivedFrom(PhTypeRegistry::findType(baseName));
 }
 
 } // namespace
@@ -451,18 +449,11 @@ const std::vector<PhScriptHookInfo> &declaredHooks(PhTypeInfo *type) {
   static thread_local std::vector<PhScriptHookInfo> collected;
   collected.clear();
   std::set<std::string> seen;
-  for (PhTypeInfo *current = type; current;) {
-    for (const PhScriptHookInfo &hook : current->scriptHooks())
-      if (seen.insert(hook.signature.name()).second)
-        collected.push_back(hook);
-    PhTypeInfo *next = nullptr;
-    for (const PhBaseClassInfo &base : current->baseClasses())
-      if (base.type()) {
-        next = base.type();
-        break;
-      }
-    current = next;
-  }
+  if (type)
+    for (const PhTypeInfo *each : type->lineage())
+      for (const PhScriptHookInfo &hook : each->scriptHooks())
+        if (seen.insert(hook.signature.name()).second)
+          collected.push_back(hook);
   return collected;
 }
 

@@ -23,16 +23,16 @@ void PhMaterial3dResource::setRenderOrder(int order) {
 PH_REGISTRATION {
   PhType<PhMaterial3dResource>("Material3dResource")
       .module("Resource")
-      .base_class<PhResource>()
+      .base<PhResource>()
       .property("renderOrder", &PhMaterial3dResource::renderOrder,
                 &PhMaterial3dResource::setRenderOrder)
       .meta(PhMeta::Description,
             "Where it draws among the transparent surfaces, which no depth "
             "sorts: lower first, ties as they come.")
-      .readonly_property("transparent", &PhMaterial3dResource::isTransparent)
-      .type_meta(PhMeta::Category, "Material")
-      .type_meta(PhMeta::AssetKind, "material")
-      .type_meta(PhMeta::AssetPreview, "material")
-      .type_meta(PhMeta::AssetIcon, "sphere")
-      .type_meta(PhMeta::AssetColor, "#f0a070");
+      .readOnlyProperty("transparent", &PhMaterial3dResource::isTransparent)
+      .typeMeta(PhMeta::Category, "Material")
+      .typeMeta(PhMeta::AssetKind, "material")
+      .typeMeta(PhMeta::AssetPreview, "material")
+      .typeMeta(PhMeta::AssetIcon, "sphere")
+      .typeMeta(PhMeta::AssetColor, "#f0a070");
 }

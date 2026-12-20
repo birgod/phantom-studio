@@ -192,16 +192,16 @@ double PhAudioClipResource::duration() const {
 PH_REGISTRATION {
   PhType<PhAudioClipResource>("AudioClipResource")
       .module("Resource")
-      .type_meta(PhMeta::Category, "Media")
+      .typeMeta(PhMeta::Category, "Media")
       .constructor<>()
-      .base_class<PhResource>()
+      .base<PhResource>()
       // What the media backend opens, plus whatever the audio codecs read.
-      .type_meta(PhMeta::Extensions, "mp3 ogg flac aac m4a")
-      .type_meta(PhMeta::CodecExtensions, "AudioCodecInterface")
-      .type_meta(PhMeta::AssetPreview, "audio")
+      .typeMeta(PhMeta::Extensions, "mp3 ogg flac aac m4a")
+      .typeMeta(PhMeta::CodecExtensions, "AudioCodecInterface")
+      .typeMeta(PhMeta::AssetPreview, "audio")
       .property("sourcePath", &PhAudioClipResource::sourcePath,
                 &PhAudioClipResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Audio (*.wav *.mp3 *.ogg *.flac *.aac *.m4a)")
-      .readonly_property("duration", &PhAudioClipResource::duration);
+      .readOnlyProperty("duration", &PhAudioClipResource::duration);
 }

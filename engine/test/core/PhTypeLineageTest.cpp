@@ -1,6 +1,6 @@
 #include <reflection/PhReflection.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeHandlerRegistry.hpp>
+#include <reflection/PhTypeInfo.hpp>
 
 #include <string>
 
@@ -18,6 +18,7 @@ public:
 };
 class ChainMiddle : public ChainBase {};
 class ChainLeaf : public ChainMiddle, public ChainMixin {};
+class ChainNamed : public ChainBase {};
 class ChainUnrelated {
 public:
   virtual ~ChainUnrelated() = default;
@@ -31,55 +32,92 @@ inline constexpr PhMetaKey<bool> kOnByDefault{"chainOnByDefault", true};
 PH_REGISTRATION {
   PhType<ChainBase>("ChainBase")
       .constructor<>()
-      .type_meta(kKind, "base")
-      .type_meta(kOnBase, "yes")
-      .type_meta(kFlag);
-  PhType<ChainMixin>("ChainMixin").constructor<>().type_meta(kKind, "mixin");
+      .typeMeta(kKind, "base")
+      .typeMeta(kOnBase, "yes")
+      .typeMeta(kFlag);
+  PhType<ChainMixin>("ChainMixin").constructor<>().typeMeta(kKind, "mixin");
   PhType<ChainMiddle>("ChainMiddle")
       .constructor<>()
-      .base_class<ChainBase>()
-      .type_meta(kKind, "middle");
+      .base<ChainBase>()
+      .typeMeta(kKind, "middle");
   PhType<ChainLeaf>("ChainLeaf")
       .constructor<>()
-      .base_class<ChainMiddle>()
-      .base_class<ChainMixin>();
+      .base<ChainMiddle>()
+      .base<ChainMixin>();
+  PhType<ChainNamed>("ChainNamed")
+      .constructor<>()
+      .base<ChainBase>()
+      .typeMeta(PhMeta::OfferedByName);
   PhType<ChainUnrelated>("ChainUnrelated").constructor<>();
 }
 
-TEST(PhTypeChainTest, WalksSelfThenBasesNearestFirst) {
-  std::vector<std::string> visited;
-  PhTypeChain::walk("ChainLeaf", [&](PhTypeInfo *t) {
-    visited.push_back(t->name());
-    return false;
-  });
-  ASSERT_EQ(visited.size(), 4u);
-  EXPECT_EQ(visited[0], "ChainLeaf");
+namespace {
+PhTypeInfo *typeOf(std::string_view name) {
+  return PhTypeRegistry::findType(name);
+}
+std::vector<std::string> lineageOf(std::string_view name) {
+  std::vector<std::string> names;
+  for (const PhTypeInfo *each : typeOf(name)->lineage())
+    names.push_back(each->name());
+  return names;
+}
+} // namespace
+
+TEST(PhTypeLineageTest, ATypeThenItsBasesNearestFirst) {
   // Both direct bases precede the grandparent.
-  EXPECT_TRUE(visited[1] == "ChainMiddle" || visited[1] == "ChainMixin");
-  EXPECT_TRUE(visited[2] == "ChainMiddle" || visited[2] == "ChainMixin");
-  EXPECT_NE(visited[1], visited[2]);
-  EXPECT_EQ(visited[3], "ChainBase");
+  EXPECT_EQ(lineageOf("ChainLeaf"),
+            (std::vector<std::string>{"ChainLeaf", "ChainMiddle", "ChainMixin",
+                                      "ChainBase"}));
+  EXPECT_EQ(lineageOf("ChainBase"), std::vector<std::string>{"ChainBase"});
 }
 
-TEST(PhTypeChainTest, WalkStopsWhenVisitorReturnsTrue) {
-  int count = 0;
-  PhTypeChain::walk("ChainLeaf", [&](PhTypeInfo *) {
-    ++count;
-    return true;
-  });
-  EXPECT_EQ(count, 1);
+// The mixin is not at the start of a leaf: a pointer left where it was would
+// read the other base's object.
+TEST(PhTypeLineageTest, CastingMovesThePointerToTheBase) {
+  ChainLeaf leaf;
+  const PhTypeInfo *type = typeOf("ChainLeaf");
+  EXPECT_EQ(type->castTo(&leaf, type), &leaf);
+  EXPECT_EQ(type->castTo(&leaf, typeOf("ChainMixin")),
+            static_cast<ChainMixin *>(&leaf));
+  EXPECT_NE(type->castTo(&leaf, typeOf("ChainMixin")),
+            static_cast<void *>(&leaf));
+  EXPECT_EQ(type->castTo(&leaf, typeOf("ChainBase")),
+            static_cast<ChainBase *>(&leaf));
+  EXPECT_EQ(type->castTo(&leaf, typeOf("ChainUnrelated")), nullptr);
+  EXPECT_EQ(type->castTo(&leaf, nullptr), nullptr);
+  EXPECT_EQ(type->castTo(nullptr, typeOf("ChainBase")), nullptr);
 }
 
-TEST(PhTypeChainTest, WalkToleratesUnknownType) {
-  int count = 0;
-  PhTypeChain::walk("NoSuchType", [&](PhTypeInfo *) {
-    ++count;
-    return false;
-  });
-  EXPECT_EQ(count, 0);
+TEST(PhTypeLineageTest, AnObjectIsOfferedForItsBasesUnlessOnlyByName) {
+  const PhTypeInfo *leaf = typeOf("ChainLeaf");
+  EXPECT_TRUE(leaf->isOfferedFor(leaf));
+  EXPECT_TRUE(leaf->isOfferedFor(typeOf("ChainBase")));
+  EXPECT_FALSE(typeOf("ChainBase")->isOfferedFor(leaf));
+  EXPECT_FALSE(leaf->isOfferedFor(nullptr));
+
+  const PhTypeInfo *named = typeOf("ChainNamed");
+  EXPECT_TRUE(named->isOfferedFor(named));
+  EXPECT_FALSE(named->isOfferedFor(typeOf("ChainBase")));
 }
 
-TEST(PhTypeChainTest, MetadataComesFromNearestDeclaringType) {
+// Both ends of the link go with the type: a base that still listed it would
+// hand out a dead pointer.
+TEST(PhTypeLineageTest, AForgottenTypeLeavesNeitherEndOfTheLink) {
+  struct Gone : ChainMiddle {};
+  PhTypeInfo *middle = typeOf("ChainMiddle");
+  const auto below = [&] { return PhTypeRegistry::getAllDerivedTypes(middle); };
+  const auto before = below();
+
+  PhType<Gone>("ChainGone").constructor<>().base<ChainMiddle>();
+  EXPECT_EQ(below().size(), before.size() + 1);
+  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom("ChainGone", "ChainBase"));
+
+  ASSERT_TRUE(PhTypeRegistry::unregisterType("ChainGone"));
+  EXPECT_EQ(below(), before);
+  EXPECT_FALSE(PhTypeRegistry::isDerivedFrom("ChainGone", "ChainBase"));
+}
+
+TEST(PhTypeLineageTest, MetadataComesFromNearestDeclaringType) {
   const PhTypeInfo *middle = PhTypeRegistry::findType("ChainMiddle");
   const PhTypeInfo *leaf = PhTypeRegistry::findType("ChainLeaf");
   // Declared on the type itself.
@@ -94,20 +132,22 @@ TEST(PhTypeChainTest, MetadataComesFromNearestDeclaringType) {
   EXPECT_FALSE(leaf->meta(kFlag));
 }
 
-TEST(PhTypeChainTest, AKeySaysWhatItIsWhenNothingDoes) {
+TEST(PhTypeLineageTest, AKeySaysWhatItIsWhenNothingDoes) {
   const PhTypeInfo *unrelated = PhTypeRegistry::findType("ChainUnrelated");
   EXPECT_EQ(unrelated->inheritedMeta(kKind), "none");
   EXPECT_TRUE(unrelated->inheritedMeta(kOnByDefault));
   EXPECT_FALSE(unrelated->inheritedMeta(kFlag));
 }
 
-TEST(PhTypeChainTest, DerivesFrom) {
-  EXPECT_TRUE(PhTypeChain::derivesFrom("ChainLeaf", "ChainBase"));
-  EXPECT_TRUE(PhTypeChain::derivesFrom("ChainLeaf", "ChainMixin"));
+TEST(PhTypeLineageTest, DerivesFrom) {
+  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom("ChainLeaf", "ChainBase"));
+  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom("ChainLeaf", "ChainMixin"));
   // A type counts as deriving from itself.
-  EXPECT_TRUE(PhTypeChain::derivesFrom("ChainBase", "ChainBase"));
-  EXPECT_FALSE(PhTypeChain::derivesFrom("ChainUnrelated", "ChainBase"));
-  EXPECT_FALSE(PhTypeChain::derivesFrom("NoSuchType", "ChainBase"));
+  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom("ChainBase", "ChainBase"));
+  EXPECT_FALSE(PhTypeRegistry::isDerivedFrom("ChainUnrelated", "ChainBase"));
+  EXPECT_FALSE(PhTypeRegistry::isDerivedFrom("NoSuchType", "ChainBase"));
+  EXPECT_FALSE(PhTypeRegistry::isDerivedFrom("NoSuchType", "NoSuchType"));
+  EXPECT_FALSE(typeOf("ChainLeaf")->isDerivedFrom(nullptr));
 }
 
 TEST(PhTypeHandlerRegistryTest, BaseBindingCoversSubclasses) {
@@ -147,8 +187,7 @@ TEST(PhTypeHandlerRegistryTest, ExactBindingWinsOverBase) {
 TEST(PhTypeHandlerRegistryTest, UnbindAndClear) {
   PhTypeHandlerRegistry<std::string> registry;
   registry.bind("ChainMiddle", "fromMiddle");
-  EXPECT_TRUE(registry.isBound("ChainMiddle"));
-  EXPECT_FALSE(registry.isBound("ChainLeaf"));
+  EXPECT_NE(registry.find("ChainLeaf"), nullptr);
 
   registry.unbind("ChainMiddle");
   EXPECT_EQ(registry.find("ChainLeaf"), nullptr);

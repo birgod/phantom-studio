@@ -261,10 +261,10 @@ PH_REGISTRATION {
   PhType<PhScanSurfaceResource>("ScanSurfaceResource")
       .module("Resource")
       .constructor<>()
-      .base_class<PhPrimitiveMesh3dResource>()
-      .type_meta(PhMeta::Category, "Calibration")
-      .type_meta(PhMeta::AssetIcon, "scan")
-      .type_meta(PhMeta::Label, "Scan Surface")
+      .base<PhPrimitiveMesh3dResource>()
+      .typeMeta(PhMeta::Category, "Calibration")
+      .typeMeta(PhMeta::AssetIcon, "scan")
+      .typeMeta(PhMeta::Label, "Scan Surface")
       .property("structuredLight", &PhScanSurfaceResource::structuredLight,
                 &PhScanSurfaceResource::setStructuredLight)
       .meta(PhMeta::NoLease)
@@ -311,7 +311,7 @@ PH_REGISTRATION {
                 &PhScanSurfaceResource::projectorFromCamera,
                 &PhScanSurfaceResource::setProjectorFromCamera)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property("status", &PhScanSurfaceResource::status)
+      .readOnlyProperty("status", &PhScanSurfaceResource::status)
       .meta(PhMeta::Transient)
       .method("build", &PhScanSurfaceResource::build)
       .meta(PhMeta::AssetAction, "Build")

@@ -162,17 +162,17 @@ PH_REGISTRATION {
   PhType<PhRendererLayerComponent>("RendererLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Renderer")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::Unique)
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Renderer")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::Unique)
       .property("tint", &PhRendererLayerComponent::tint,
                 &PhRendererLayerComponent::setTint)
-      .begin_enum<PhRendererLayerComponent::BlendMode>("Renderer2dBlendMode")
+      .beginEnum<PhRendererLayerComponent::BlendMode>("Renderer2dBlendMode")
       .value("Normal", PhRendererLayerComponent::BlendMode::Normal)
       .value("Additive", PhRendererLayerComponent::BlendMode::Additive)
       .value("Multiply", PhRendererLayerComponent::BlendMode::Multiply)
-      .end_enum()
+      .endEnum()
       .property("blendMode", &PhRendererLayerComponent::blendMode,
                 &PhRendererLayerComponent::setBlendMode);
 }

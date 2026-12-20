@@ -97,8 +97,9 @@ struct PH_API PhDropOutcome {
 // drift apart between a drag-and-drop and a dialog pick.
 //
 // Extension points are keyed by reflected type and resolved through
-// PhTypeChain, so registering a base type covers its subclasses (cf. Unreal's
-// UActorFactory). Built-in handlers cover the engine's own resource types.
+// a type's lineage, so registering a base type covers its subclasses (cf.
+// Unreal's UActorFactory). Built-in handlers cover the engine's own resource
+// types.
 class PH_API PhDropServer : public PhSubsystem {
 public:
   using Node3dFactory = std::function<std::unique_ptr<PhNode3d>(

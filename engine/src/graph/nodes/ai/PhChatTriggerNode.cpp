@@ -301,12 +301,12 @@ PH_REGISTRATION {
   PhType<PhChatTriggerNode>("ChatTriggerNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::LiveOnly)
-      .type_meta(PhMeta::StartsRuns)
-      .type_meta(PhMeta::Label, "Chat Trigger")
-      .type_meta(
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::StartsRuns)
+      .typeMeta(PhMeta::Label, "Chat Trigger")
+      .typeMeta(
           PhMeta::Description,
           "Fires for each message of a chat -- at a Web Page, in the "
           "editor's Chat panel, or from a program -- with its session "

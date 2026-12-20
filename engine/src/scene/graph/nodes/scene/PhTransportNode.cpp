@@ -94,8 +94,8 @@ PH_REGISTRATION {
   PhType<PhTransportNode>("TransportNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Scene")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Scene")
       .property("targetId", &PhTransportNode::targetId,
                 &PhTransportNode::setTargetId)
       .meta(PhMeta::Ref, "object");

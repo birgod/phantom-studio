@@ -8,7 +8,8 @@
 #include "media/PhMediaService.hpp"
 #include "media/PhMediaSource.hpp"
 #include "media/PhSensorPictureSource.hpp"
-#include "reflection/PhTypeChain.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "resource/media/PhMediaResource.hpp"
 #include "video/PhVideoFrame.hpp"
@@ -191,10 +192,10 @@ bool PhMediaPlayback::isPositioned() const {
 }
 
 bool PhMediaPlayback::isSourceType(const std::string &typeName) {
-  if (PhTypeChain::derivesFrom(typeName, "MediaResource"))
+  if (PhTypeRegistry::isDerivedFrom(typeName, "MediaResource"))
     return true;
   // A device that shows a picture says so the way it asks for a live preview.
-  return PhTypeChain::derivesFrom(typeName, "SensorSourceResource") &&
+  return PhTypeRegistry::isDerivedFrom(typeName, "SensorSourceResource") &&
          PhAssetTypes::describe(typeName).preview == "media";
 }
 

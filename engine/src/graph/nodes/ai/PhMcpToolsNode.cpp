@@ -107,13 +107,13 @@ PH_REGISTRATION {
   PhType<PhMcpToolsNode>("McpToolsNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Label, "MCP Tools")
-      .type_meta(PhMeta::Description,
-                 "An MCP server's tools as tools of an Agent: wire `agent` to "
-                 "the Agent's `agent` output. The server is an MCP Server "
-                 "asset.")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Label, "MCP Tools")
+      .typeMeta(PhMeta::Description,
+                "An MCP server's tools as tools of an Agent: wire `agent` to "
+                "the Agent's `agent` output. The server is an MCP Server "
+                "asset.")
       .property("server", &PhMcpToolsNode::server, &PhMcpToolsNode::setServer)
       .meta(PhMeta::Description, "The MCP Server asset whose tools it gives.")
       .property("tools", &PhMcpToolsNode::tools, &PhMcpToolsNode::setTools)
@@ -124,7 +124,7 @@ PH_REGISTRATION {
       .method("toolOptions", &PhMcpToolsNode::toolOptions)
       .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "The server's tools, as last listed.")
-      .readonly_property("status", &PhMcpToolsNode::status)
+      .readOnlyProperty("status", &PhMcpToolsNode::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How the server's connection is.");
 }

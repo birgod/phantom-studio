@@ -293,15 +293,15 @@ PH_REGISTRATION {
   PhType<PhTextToSpeechNode>("TextToSpeechNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhAsyncGraphNode>()
-      .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::Description,
-                 "Says what arrives on `text` in the voice wired into "
-                 "`voice`; wire `audio` to an Audio Out to hear it.")
-      .begin_enum<PhSpeechWhenBusy>("SpeechWhenBusy")
+      .base<PhAsyncGraphNode>()
+      .typeMeta(PhMeta::Category, "AI")
+      .typeMeta(PhMeta::Description,
+                "Says what arrives on `text` in the voice wired into "
+                "`voice`; wire `audio` to an Audio Out to hear it.")
+      .beginEnum<PhSpeechWhenBusy>("SpeechWhenBusy")
       .value("Queue", PhSpeechWhenBusy::Queue)
       .value("Interrupt", PhSpeechWhenBusy::Interrupt)
-      .end_enum()
+      .endEnum()
       .property("whenBusy", &PhTextToSpeechNode::whenBusy,
                 &PhTextToSpeechNode::setWhenBusy)
       .meta(PhMeta::Description,

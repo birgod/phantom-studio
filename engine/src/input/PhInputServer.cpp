@@ -1131,11 +1131,11 @@ PH_REGISTRATION {
 
   PhType<PhInputSettings>("InputSettings")
       .module("Input")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "User")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Hardware")
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Hardware")
       .property("globalInput", &PhInputSettings::globalInput)
       .meta(PhMeta::LocalOnly)
       .meta(PhMeta::Description,
@@ -1155,7 +1155,7 @@ PH_REGISTRATION {
   // cannot -- with global input on they are whatever is typed on the machine.
   PhType<PhInputServer>("InputServer")
       .module("Input")
-      .base_class<PhSubsystem>()
+      .base<PhSubsystem>()
       .method("isKeyDown", &PhInputServer::isKeyDown)
       .params({"key", "scope"})
       .meta(PhMeta::Internal)

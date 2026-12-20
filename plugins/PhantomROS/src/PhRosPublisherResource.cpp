@@ -426,10 +426,10 @@ PH_REGISTRATION {
   PhType<R>("RosPublisherResource")
       .module("ROS")
       .constructor<>()
-      .base_class<PhResource>()
-      .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::AssetIcon, "broadcast")
-      .type_meta(PhMeta::Label, "ROS Publisher")
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Device")
+      .typeMeta(PhMeta::AssetIcon, "broadcast")
+      .typeMeta(PhMeta::Label, "ROS Publisher")
       .property("source", &R::source, &R::setSource)
       .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
@@ -469,6 +469,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "With a pose: also sent on /tf as this frame in frameId "
             "(\"camera_link\" in \"map\"). Empty sends no TF.")
-      .readonly_property("status", &R::status)
+      .readOnlyProperty("status", &R::status)
       .meta(PhMeta::Transient);
 }

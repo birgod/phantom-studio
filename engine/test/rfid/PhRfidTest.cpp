@@ -10,7 +10,6 @@
 #include <graph/nodes/device/PhRfidNdefNode.hpp>
 #include <graph/nodes/device/PhRfidReadNode.hpp>
 #include <reflection/PhPropertyInfo.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
@@ -463,7 +462,7 @@ TEST(PhRfidReadNode, IsATagSensorNode) {
   node.setDevice(asDevice(device));
   EXPECT_EQ(node.sensorKind(), PhTagSensor::kKind);
   EXPECT_EQ(node.sensorOptions(), "Tag");
-  EXPECT_TRUE(PhTypeChain::derivesFrom("RfidReadNode", "SensorNode"));
+  EXPECT_TRUE(PhTypeRegistry::isDerivedFrom("RfidReadNode", "SensorNode"));
 }
 
 TEST(PhRfidHex, RoundTripsThroughTheOneSpelling) {

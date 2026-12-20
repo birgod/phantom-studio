@@ -73,10 +73,10 @@ PH_REGISTRATION {
   PhType<PhThrottleNode>("ThrottleNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Flow")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Flow")
       .property("intervalSeconds", &PhThrottleNode::intervalSeconds,
                 &PhThrottleNode::setIntervalSeconds)
-      .readonly_property("pulseCount", &PhThrottleNode::pulseCount)
-      .readonly_property("blockedCount", &PhThrottleNode::blockedCount);
+      .readOnlyProperty("pulseCount", &PhThrottleNode::pulseCount)
+      .readOnlyProperty("blockedCount", &PhThrottleNode::blockedCount);
 }

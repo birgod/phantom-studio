@@ -489,7 +489,7 @@ TEST_F(PhPropertyEditsTest, ReflectionControlsWhichPropertyRowsAreVisible) {
       // holds.
       .property("derivedValue", &ConditionalRowsFixture::derivedValue)
       .meta(PhMeta::EditorVisibleWhen, "ready")
-      .readonly_property("ready", &ConditionalRowsFixture::ready)
+      .readOnlyProperty("ready", &ConditionalRowsFixture::ready)
       .meta(PhMeta::EditorVisible, false);
 
   ConditionalRowsFixture fixture;
@@ -1247,12 +1247,12 @@ PH_REGISTRATION {
   PhType<PhTickingComponent3d>("TickingTestComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .readonly_property("ticks", &PhTickingComponent3d::ticks);
+      .base<PhComponent3d>()
+      .readOnlyProperty("ticks", &PhTickingComponent3d::ticks);
   PhType<ModelRowsNode>("ModelRowsTestNode")
       .module("SceneGraph")
       .constructor<>()
-      .base_class<PhGraphNode>()
+      .base<PhGraphNode>()
       .method("modelAssetOptions", &ModelRowsNode::modelAssetOptions)
       .meta(PhMeta::ReadOnly)
       .property("modelAsset", &ModelRowsNode::modelAsset,

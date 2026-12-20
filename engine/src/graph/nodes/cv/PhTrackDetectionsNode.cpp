@@ -253,9 +253,9 @@ PH_REGISTRATION {
   PhType<PhTrackDetectionsNode>("TrackDetectionsNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "CV")
-      .type_meta(PhMeta::Label, "Track Detections")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "CV")
+      .typeMeta(PhMeta::Label, "Track Detections")
       .property("method", &PhTrackDetectionsNode::method,
                 &PhTrackDetectionsNode::setMethod)
       .meta(PhMeta::Description,

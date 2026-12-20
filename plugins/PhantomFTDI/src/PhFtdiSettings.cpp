@@ -6,11 +6,11 @@
 PH_REGISTRATION {
   PhType<PhFtdiSettings>("FtdiSettings")
       .module("FTDI")
-      .base_class<PhSettings>()
+      .base<PhSettings>()
       .constructor<>()
-      .type_meta(PhMeta::SettingsScope, "Project")
-      .type_meta(PhMeta::SettingsDomain, "Runtime")
-      .type_meta(PhMeta::Category, "Hardware")
+      .typeMeta(PhMeta::SettingsScope, "Project")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .typeMeta(PhMeta::Category, "Hardware")
       .property("extraIds", &PhFtdiSettings::extraIds)
       .meta(PhMeta::Description,
             "Extra USB ids to scan, as \"vid:pid\". Only needed for parts "

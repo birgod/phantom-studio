@@ -330,13 +330,13 @@ PH_REGISTRATION {
   PhType<PhLegOdometryComponent3d>("LegOdometryComponent3d")
       .module("Scene3d")
       .constructor<>()
-      .base_class<PhComponent3d>()
-      .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::Unique)
-      .type_meta(PhMeta::Description,
-                 "Where a walking robot has gone, from its joints and its "
-                 "IMU: the feet that stand do not move. Published as an "
-                 "Odometry asset's pose, for SLAM.")
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Kinematics")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Description,
+                "Where a walking robot has gone, from its joints and its "
+                "IMU: the feet that stand do not move. Published as an "
+                "Odometry asset's pose, for SLAM.")
       .method("reset", &PhLegOdometryComponent3d::reset)
       .meta(PhMeta::Description, "Starts again: the pose back to zero.")
       .method("imuSensorOptions", &PhLegOdometryComponent3d::imuSensorOptions)
@@ -392,25 +392,25 @@ PH_REGISTRATION {
             "The radius of a round foot, m, about the foot link's origin: it "
             "rolls on the ground as the leg turns. 0: a point.")
       .meta(PhMeta::Min, 0.0)
-      .readonly_property("position", &PhLegOdometryComponent3d::position)
+      .readOnlyProperty("position", &PhLegOdometryComponent3d::position)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Where the base is in the odometry frame, in ROS axes (x the way "
             "it faced at the start, z up).")
-      .readonly_property("yaw", &PhLegOdometryComponent3d::yaw)
+      .readOnlyProperty("yaw", &PhLegOdometryComponent3d::yaw)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Its heading from the way it faced at the start, left positive.")
-      .readonly_property("stance", &PhLegOdometryComponent3d::stance)
+      .readOnlyProperty("stance", &PhLegOdometryComponent3d::stance)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The feet counted as standing.")
-      .readonly_property("travelled", &PhLegOdometryComponent3d::travelled)
+      .readOnlyProperty("travelled", &PhLegOdometryComponent3d::travelled)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Distance walked since the start, m.")
-      .readonly_property("status", &PhLegOdometryComponent3d::status)
+      .readOnlyProperty("status", &PhLegOdometryComponent3d::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether it is counting, or why not.");
 }

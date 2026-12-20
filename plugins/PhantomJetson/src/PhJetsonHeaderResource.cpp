@@ -61,6 +61,6 @@ PH_REGISTRATION {
   PhType<PhJetsonHeaderResource>("JetsonHeaderResource")
       .module("Jetson")
       .constructor<>()
-      .base_class<PhPinHeaderResource>()
-      .type_meta(PhMeta::Category, "Device");
+      .base<PhPinHeaderResource>()
+      .typeMeta(PhMeta::Category, "Device");
 }

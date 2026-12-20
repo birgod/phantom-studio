@@ -190,9 +190,9 @@ PH_REGISTRATION {
   PhType<PhObjectOscSendNode>("ObjectOscSendNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::Label, "Object OSC Send")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "Object OSC Send")
       .property("host", &PhObjectOscSendNode::host,
                 &PhObjectOscSendNode::setHost)
       .meta(PhMeta::Description, "Where to send: an address or a host name.")

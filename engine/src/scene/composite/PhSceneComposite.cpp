@@ -748,30 +748,30 @@ PH_REGISTRATION {
   PhType<PhSceneComposite>("SceneComposite")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhScene>()
-      .type_meta(
+      .base<PhScene>()
+      .typeMeta(
           PhMeta::Description,
           "Layers stacked into one picture: video, cameras, images and text.")
-      .type_meta(PhMeta::SceneKind, "Composite")
-      .type_meta(PhMeta::AssetIcon, "square")
-      .type_meta(PhMeta::AssetColor, "#4ec9b0")
-      .readonly_property("rootLayer",
-                         [](const PhSceneComposite &s) {
-                           return const_cast<PhLayer *>(s.rootLayer());
-                         })
-      .readonly_property("componentTypeNames",
-                         &PhSceneComposite::componentTypeNames)
-      .readonly_property("componentTypeCatalog",
-                         &PhSceneComposite::componentTypeCatalog)
-      .readonly_property("canvases", &PhSceneComposite::canvases)
-      .readonly_property("viewportWidth",
-                         [](const PhSceneComposite &s) {
-                           return static_cast<int32_t>(s.viewportWidth());
-                         })
-      .readonly_property("viewportHeight",
-                         [](const PhSceneComposite &s) {
-                           return static_cast<int32_t>(s.viewportHeight());
-                         })
+      .typeMeta(PhMeta::SceneKind, "Composite")
+      .typeMeta(PhMeta::AssetIcon, "square")
+      .typeMeta(PhMeta::AssetColor, "#4ec9b0")
+      .readOnlyProperty("rootLayer",
+                        [](const PhSceneComposite &s) {
+                          return const_cast<PhLayer *>(s.rootLayer());
+                        })
+      .readOnlyProperty("componentTypeNames",
+                        &PhSceneComposite::componentTypeNames)
+      .readOnlyProperty("componentTypeCatalog",
+                        &PhSceneComposite::componentTypeCatalog)
+      .readOnlyProperty("canvases", &PhSceneComposite::canvases)
+      .readOnlyProperty("viewportWidth",
+                        [](const PhSceneComposite &s) {
+                          return static_cast<int32_t>(s.viewportWidth());
+                        })
+      .readOnlyProperty("viewportHeight",
+                        [](const PhSceneComposite &s) {
+                          return static_cast<int32_t>(s.viewportHeight());
+                        })
       // Where the editor is looking and whether it snaps: the editor's, kept
       // in its session, not the scene's. Saved, a pan would be an edit.
       .property("viewZoom", &PhSceneComposite::viewZoom,
@@ -780,8 +780,8 @@ PH_REGISTRATION {
       .property("snapEnabled", &PhSceneComposite::isSnapEnabled,
                 &PhSceneComposite::setSnapEnabled)
       .meta(PhMeta::Transient)
-      .readonly_property("viewOffsetX", &PhSceneComposite::viewOffsetX)
-      .readonly_property("viewOffsetY", &PhSceneComposite::viewOffsetY)
+      .readOnlyProperty("viewOffsetX", &PhSceneComposite::viewOffsetX)
+      .readOnlyProperty("viewOffsetY", &PhSceneComposite::viewOffsetY)
       .property("clearColor", &PhSceneComposite::clearColor,
                 &PhSceneComposite::setClearColor)
       .method("createLayer", &PhSceneComposite::createLayer)

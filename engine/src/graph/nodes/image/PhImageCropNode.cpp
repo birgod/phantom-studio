@@ -70,8 +70,8 @@ PH_REGISTRATION {
   PhType<PhImageCropNode>("ImageCropNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Image")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Image")
       .property("x", &PhImageCropNode::x, &PhImageCropNode::setX)
       .property("y", &PhImageCropNode::y, &PhImageCropNode::setY)
       .property("cropWidth", &PhImageCropNode::cropWidth,

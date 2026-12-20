@@ -91,8 +91,8 @@ PH_REGISTRATION {
   PhType<PhTensorReshapeNode>("TensorReshapeNode")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "ML")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "ML")
       .property("shape", &PhTensorReshapeNode::shapeText,
                 &PhTensorReshapeNode::setShapeText);
 }

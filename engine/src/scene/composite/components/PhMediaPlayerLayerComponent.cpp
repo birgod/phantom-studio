@@ -232,12 +232,12 @@ PH_REGISTRATION {
   PhType<PhMediaPlayerLayerComponent>("MediaPlayerLayerComponent")
       .module("SceneComposite")
       .constructor<>()
-      .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::NodePreset, "Media Player")
-      .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::PresetCompanions, "RendererLayerComponent")
-      .type_meta(PhMeta::ExclusiveRoles,
-                 phExclusiveRoles(PhTextureProvider2d::Role))
+      .base<PhLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Media Player")
+      .typeMeta(PhMeta::PresetCategory, "Composite")
+      .typeMeta(PhMeta::PresetCompanions, "RendererLayerComponent")
+      .typeMeta(PhMeta::ExclusiveRoles,
+                phExclusiveRoles(PhTextureProvider2d::Role))
       .method("sourceOptions", &PhMediaPlayerLayerComponent::sourceOptions)
       .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhMediaPlayerLayerComponent::sensorOptions)
@@ -249,8 +249,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
             "with a picture (a webcam, a depth camera).")
-      .readonly_property("hasDeviceSource",
-                         &PhMediaPlayerLayerComponent::hasDeviceSource)
+      .readOnlyProperty("hasDeviceSource",
+                        &PhMediaPlayerLayerComponent::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
       .property("sensor", &PhMediaPlayerLayerComponent::sensor,
                 &PhMediaPlayerLayerComponent::setSensor)
@@ -261,8 +261,8 @@ PH_REGISTRATION {
             "picture.")
       // What EditorVisibleWhen below asks. Not a row of its own -- it says
       // something about the source, which already has one.
-      .readonly_property("hasPositionedSource",
-                         &PhMediaPlayerLayerComponent::hasPositionedSource)
+      .readOnlyProperty("hasPositionedSource",
+                        &PhMediaPlayerLayerComponent::hasPositionedSource)
       .meta(PhMeta::EditorVisible, false)
       .property("loop", &PhMediaPlayerLayerComponent::loop,
                 &PhMediaPlayerLayerComponent::setLoop)
@@ -316,7 +316,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
-      .readonly_property("duration", &PhMediaPlayerLayerComponent::duration)
+      .readOnlyProperty("duration", &PhMediaPlayerLayerComponent::duration)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .method("play", &PhMediaPlayerLayerComponent::play)
       .method("pause", &PhMediaPlayerLayerComponent::pause)

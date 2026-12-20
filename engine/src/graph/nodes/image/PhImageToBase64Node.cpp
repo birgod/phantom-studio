@@ -81,12 +81,12 @@ PH_REGISTRATION {
   PhType<PhImageToBase64Node>("ImageToBase64Node")
       .module("Graph")
       .constructor<>()
-      .base_class<PhGraphNode>()
-      .type_meta(PhMeta::Category, "Image")
-      .begin_enum<PhImageToBase64Node::Format>("Base64Format")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Image")
+      .beginEnum<PhImageToBase64Node::Format>("Base64Format")
       .value("PNG", PhImageToBase64Node::Format::Png)
       .value("JPEG", PhImageToBase64Node::Format::Jpeg)
-      .end_enum()
+      .endEnum()
       .property("format", &PhImageToBase64Node::format,
                 &PhImageToBase64Node::setFormat);
 }

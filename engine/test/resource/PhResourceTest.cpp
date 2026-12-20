@@ -150,7 +150,7 @@ protected:
 
 PH_REGISTRATION {
   PhType<TestResource>("TestResource")
-      .base_class<PhResource>()
+      .base<PhResource>()
       .property("weight", &TestResource::weight);
 }
 
