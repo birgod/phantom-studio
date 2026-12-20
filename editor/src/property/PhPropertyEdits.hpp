@@ -67,8 +67,10 @@ QString phElementKind(const PhPropertyInfo *property, PhContainerInfo *ci);
 PhVariant phDefaultElementVariant(const QString &kind,
                                   const std::type_info *elementType);
 
-// Whether a container property's elements are object ids rather than resources.
-// Both are marked with refElement; which picker it is follows from the type.
+// Whether a property names a scene's object by id -- a graph node's target
+// (PhMeta::Ref), a script's reference -- rather than holding a resource.
+bool phIsObjectRef(const PhPropertyInfo *property);
+// The same for a container property's elements.
 bool phIsObjectRefElement(const PhPropertyInfo *property);
 
 // One row edit, as the container's new value -- what a settings section

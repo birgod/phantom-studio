@@ -121,6 +121,12 @@ PhTypeInfo *PhMethodInfo::returnType() const {
     _impl->returnType = PhTypeRegistry::findType(_impl->returnTypeId);
   return _impl->returnType;
 }
+void PhMethodInfo::setReturnType(PhTypeInfo *type) {
+  _impl->returnTypeId = type && !PhTypeRegistry::isDynamicType(type)
+                            ? &type->typeInfo()
+                            : nullptr;
+  _impl->returnType = type;
+}
 
 bool PhMethodInfo::isConst() const { return _impl->isConst; }
 void PhMethodInfo::setConst(bool isConst) { _impl->isConst = isConst; }

@@ -1,6 +1,7 @@
 add_executable(PhScriptingServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptingServerTest.cpp)
 add_executable(PhConsoleServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhConsoleServerTest.cpp)
 add_executable(PhScriptClassTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptClassTest.cpp)
+add_executable(PhScriptDescriptionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptDescriptionTest.cpp)
 add_executable(PhScriptStubTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptStubTest.cpp)
 add_executable(PhScriptOutputTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptOutputTest.cpp)
 add_executable(PhScriptNamingTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptNamingTest.cpp)
@@ -12,6 +13,7 @@ add_executable(PhScriptPackageServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScriptPac
 target_link_libraries(PhScriptingServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhConsoleServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhScriptClassTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhScriptDescriptionTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhScriptStubTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhScriptOutputTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhScriptNamingTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -38,6 +40,12 @@ set_target_properties(PhScriptClassTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+set_target_properties(PhScriptDescriptionTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 ph_gtest_discover_tests(PhScriptingServerTest)
 ph_gtest_discover_tests(PhConsoleServerTest)
 ph_gtest_discover_tests(PhScriptPackageServerTest)
@@ -48,6 +56,7 @@ set_target_properties(PhScriptStubTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhScriptClassTest)
+ph_gtest_discover_tests(PhScriptDescriptionTest)
 ph_gtest_discover_tests(PhScriptStubTest)
 # The stubs are compiled with Python to see that they are Python.
 ph_test_use_python(PhScriptStubTest)

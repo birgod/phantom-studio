@@ -42,7 +42,8 @@ struct PhTypeRegistry::Impl {
   std::unordered_map<const PhTypeInfo *, std::vector<PhTypeInfo *>>
       derivedTypes;
   std::unordered_map<std::string, std::unique_ptr<PhModuleInfo>> modules;
-  // The ones made for an owner's block: gone again once nothing is in them.
+  // The ones made for an owner's block or for a dynamic type: gone again once
+  // nothing is in them.
   std::unordered_set<const PhModuleInfo *> ownedModules;
   mutable std::shared_mutex mutex;
 
@@ -72,20 +73,20 @@ struct PhTypeRegistry::Impl {
     type->addBaseClass(base);
   }
   // Creates `name` and every ancestor, linking each to its parent.
-  PhModuleInfo *ensureModule(std::string_view name) {
+  PhModuleInfo *ensureModule(std::string_view name, bool dynamic = false) {
     if (const auto it = modules.find(std::string(name)); it != modules.end())
       return it->second.get();
 
     auto made = std::make_unique<PhModuleInfo>(name);
     PhModuleInfo *module = made.get();
     modules.emplace(std::string(name), std::move(made));
-    if (!PhRegistrationBlock::currentOwner().empty())
+    if (dynamic || !PhRegistrationBlock::currentOwner().empty())
       ownedModules.insert(module);
 
     if (!name.empty()) {
       const size_t dot = name.rfind('.');
       PhModuleInfo *parent = ensureModule(
-          dot == std::string_view::npos ? "" : name.substr(0, dot));
+          dot == std::string_view::npos ? "" : name.substr(0, dot), dynamic);
       module->setParent(parent);
       parent->addSubmodule(module);
     }
@@ -122,7 +123,20 @@ struct PhTypeRegistry::Impl {
       return std::move(retired.mapped());
     return std::make_unique<PhTypeInfo>(name, typeid(PhDynamicType));
   }
+  PhTypeInfo *addDynamic(std::unique_ptr<PhTypeInfo> type,
+                         std::string_view module) {
+    PhTypeInfo *added = type.get();
+    if (!module.empty())
+      ensureModule(module, true)->addType(added);
+    typesByName.emplace(added->name(), added);
+    dynamicTypes.emplace(added->name(), std::move(type));
+    return added;
+  }
   void retireDynamic(decltype(dynamicTypes)::iterator it) {
+    if (PhModuleInfo *module = it->second->module()) {
+      module->removeType(it->second.get());
+      dropEmptyModules();
+    }
     it->second->reset();
     retiredTypes.insert(dynamicTypes.extract(it));
   }
@@ -318,10 +332,13 @@ std::vector<PhEnumInfo *> PhTypeRegistry::allEnums() {
   auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   std::vector<PhEnumInfo *> result;
-  for (const auto &[index, type] : registry._impl->typesByIndex) {
-    if (PhEnumInfo *enumInfo = type->enumInfo())
-      result.push_back(enumInfo);
-  }
+  const auto collect = [&](const auto &types) {
+    for (const auto &[key, type] : types)
+      if (PhEnumInfo *enumInfo = type->enumInfo())
+        result.push_back(enumInfo);
+  };
+  collect(registry._impl->typesByIndex);
+  collect(registry._impl->dynamicTypes);
   return result;
 }
 
@@ -351,7 +368,8 @@ std::vector<PhModuleInfo *> PhTypeRegistry::allModules() {
 }
 
 PhTypeInfo *PhTypeRegistry::registerDynamicType(std::string_view name,
-                                                PhTypeInfo *base) {
+                                                PhTypeInfo *base,
+                                                std::string_view module) {
   if (name.empty() || !base)
     return nullptr;
 
@@ -366,14 +384,11 @@ PhTypeInfo *PhTypeRegistry::registerDynamicType(std::string_view name,
   // already a base pointer: no adjustment to make.
   registry._impl->addBase(type.get(),
                           {base, [](void *derived) { return derived; }});
-
-  PhTypeInfo *created = type.get();
-  registry._impl->dynamicTypes.emplace(std::string(name), std::move(type));
-  registry._impl->typesByName.emplace(std::string(name), created);
-  return created;
+  return registry._impl->addDynamic(std::move(type), module);
 }
 
-PhEnumInfo *PhTypeRegistry::registerDynamicEnum(std::string_view name) {
+PhEnumInfo *PhTypeRegistry::registerDynamicEnum(std::string_view name,
+                                                std::string_view module) {
   if (name.empty())
     return nullptr;
 
@@ -389,11 +404,7 @@ PhEnumInfo *PhTypeRegistry::registerDynamicEnum(std::string_view name) {
   auto type = registry._impl->takeDynamic(std::string(name));
   type->setKind(PhTypeKind::Enum);
   type->setEnumInfo(PhEnumInfo(name, &typeid(PhDynamicType), &typeid(int64_t)));
-
-  PhTypeInfo *created = type.get();
-  registry._impl->dynamicTypes.emplace(std::string(name), std::move(type));
-  registry._impl->typesByName.emplace(std::string(name), created);
-  return created->enumInfo();
+  return registry._impl->addDynamic(std::move(type), module)->enumInfo();
 }
 
 bool PhTypeRegistry::unregisterDynamicType(std::string_view name) {

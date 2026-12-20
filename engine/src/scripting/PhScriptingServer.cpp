@@ -461,6 +461,13 @@ PhScriptingServer::loadModule(const std::string &languageName,
                   "because the enum it names is another script's",
                   cls.name, property.name);
     }
+    for (PhScriptMethod &method : cls.methods) {
+      for (PhScriptParameter &parameter : method.parameters)
+        if (refused.contains(parameter.enumName))
+          parameter.enumName.clear();
+      if (refused.contains(method.returnEnumName))
+        method.returnEnumName.clear();
+    }
     PhScriptType::define(cls);
   }
 

@@ -1,5 +1,6 @@
 #include <core/PhObject.hpp>
 #include <network/PhReflectionRpc.hpp>
+#include <reflection/PhModuleInfo.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
@@ -232,4 +233,27 @@ TEST_F(PhDynamicTypeTest, AScriptEnumIsWrittenByNameAndHeldAsItsNumber) {
   ASSERT_TRUE(PhReflectionArchive::load(&loaded, type, saved));
   EXPECT_EQ(loaded.getProperty("season").toInt64(), 1);
   EXPECT_TRUE(PhTypeRegistry::unregisterDynamicType("DynamicSeason"));
+}
+
+// Its module is where a type is found; one made for dynamic types goes with the
+// last of them.
+TEST_F(PhDynamicTypeTest, ItsModuleLastsAsLongAsItHoldsOne) {
+  PhTypeInfo *walker =
+      PhTypeRegistry::registerDynamicType("DynamicWalker", base, "DynamicTest");
+  ASSERT_NE(walker, nullptr);
+  PhEnumInfo *season =
+      PhTypeRegistry::registerDynamicEnum("DynamicSeason", "DynamicTest");
+  ASSERT_NE(season, nullptr);
+  const PhModuleInfo *module = PhTypeRegistry::findModule("DynamicTest");
+  ASSERT_NE(module, nullptr);
+  EXPECT_EQ(walker->module(), module);
+  EXPECT_EQ(module->types().size(), 2u);
+  const auto enums = PhTypeRegistry::allEnums();
+  EXPECT_NE(std::find(enums.begin(), enums.end(), season), enums.end());
+
+  EXPECT_TRUE(PhTypeRegistry::unregisterDynamicType("DynamicWalker"));
+  EXPECT_EQ(walker->module(), nullptr);
+  EXPECT_EQ(module->types().size(), 1u);
+  EXPECT_TRUE(PhTypeRegistry::unregisterDynamicType("DynamicSeason"));
+  EXPECT_EQ(PhTypeRegistry::findModule("DynamicTest"), nullptr);
 }

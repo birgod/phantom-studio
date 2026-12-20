@@ -49,6 +49,7 @@ public:
   // description sent to a client, the hints a script's class declares.
   const PhStringMap<PhVariant> &metadata() const;
   void setMetadata(std::string_view name, PhVariant value);
+  void removeMetadata(std::string_view name);
 
 private:
   struct Impl;

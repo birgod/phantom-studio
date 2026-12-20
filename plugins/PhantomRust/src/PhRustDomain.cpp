@@ -6,6 +6,7 @@
 #include <plugin/PhPluginServer.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
+#include <scripting/PhScriptDescription.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <serialization/PhArchive.hpp>
 #include "PhRustInstance.hpp"
@@ -35,62 +36,6 @@ std::string canonicalFile(const std::string &path) {
   std::error_code ec;
   const fs::path resolved = fs::weakly_canonical(PhFilePath::resolve(path), ec);
   return (ec ? PhFilePath::resolve(path) : resolved).generic_string();
-}
-
-// The engine's name for a script member type, as the library reports it.
-// Unresolvable ones are left null and the member is skipped rather than guessed
-// at, which is what PhScriptProperty asks for.
-PhTypeInfo *resolveMemberType(const std::string &name) {
-  if (name.empty())
-    return nullptr;
-  if (name == "bool")
-    return PhTypeRegistry::getType<bool>();
-  if (name == "int")
-    return PhTypeRegistry::getType<int64_t>();
-  if (name == "double")
-    return PhTypeRegistry::getType<double>();
-  if (name == "string")
-    return PhTypeRegistry::getType<std::string>();
-  // Every list is the same type: the engine has no vector<T> to instantiate
-  // from a name it learns at runtime, so a list is an ordered run of variants
-  // and what it holds travels beside it, as the member's elementType.
-  if (name == "list")
-    return PhTypeRegistry::getType<std::vector<PhVariant>>();
-  // Keyed by text for the same reason a list is type-erased: what the keys are
-  // is a property of the script, not of the engine's container.
-  if (name == "dict")
-    return PhTypeRegistry::getType<std::map<std::string, PhVariant>>();
-  return PhTypeRegistry::findType(name);
-}
-
-PhVariant defaultValueOf(const PhArchive &value, PhTypeInfo *type) {
-  if (type == PhTypeRegistry::getType<bool>())
-    return PhVariant(value.isBool() ? value.asBool() : false);
-  if (type == PhTypeRegistry::getType<int64_t>())
-    return PhVariant(value.isNumber() ? value.asInt() : int64_t{0});
-  if (type == PhTypeRegistry::getType<double>())
-    return PhVariant(value.isNumber() ? value.asDouble() : 0.0);
-  if (type == PhTypeRegistry::getType<std::string>())
-    return PhVariant(value.asString());
-  return {};
-}
-
-// Editor hints, in whatever shape the attribute wrote them. Not checked against
-// a list of known keys: native properties are not either.
-std::vector<std::pair<std::string, PhVariant>>
-metadataOf(const PhArchive &meta) {
-  std::vector<std::pair<std::string, PhVariant>> entries;
-  for (const auto &[key, value] : meta.members()) {
-    if (value.isBool())
-      entries.emplace_back(key, PhVariant(value.asBool()));
-    else if (value.isInt())
-      entries.emplace_back(key, PhVariant(value.asInt()));
-    else if (value.isDouble())
-      entries.emplace_back(key, PhVariant(value.asDouble()));
-    else if (value.isString())
-      entries.emplace_back(key, PhVariant(value.asString()));
-  }
-  return entries;
 }
 
 } // namespace
@@ -385,30 +330,20 @@ bool PhRustDomain::describe(const std::string &libraryPath,
   for (auto &[moduleId, classes] : _modules)
     classes.clear();
 
+  PhScriptDescription description =
+      phReadScriptDescription(parsed, kLanguageName);
+
   // The enums belong to the crate rather than to any one file, so they are
   // filed under the language and reported whole with every module -- which is
   // what lets the server retract one that a script no longer declares.
-  _enums.clear();
-  for (const auto &entry : parsed["enums"].elements()) {
-    PhScriptEnum declared;
-    declared.name = entry.value("name", "");
-    declared.moduleId = kLanguageName;
-    for (const auto &value : entry["values"].elements())
-      declared.values.emplace_back(value.value("name", ""),
-                                   value.value("value", int64_t{0}));
-    if (declared.isValid())
-      _enums.push_back(std::move(declared));
-  }
+  _enums = std::move(description.enums);
 
-  for (const auto &entry : parsed["classes"].elements()) {
-    PhScriptClass declared;
-    declared.name = entry.value("name", "");
-    declared.baseTypeName = entry.value("baseTypeName", "");
-    declared.moduleId = moduleIdForSource(entry.value("sourceFile", ""));
+  for (auto &[declared, sourceFile, defaults] : description.classes) {
     // The macro writes the file it expanded in, so a class always has one --
     // unlike C#, where a class with no executable code has no debug
     // information and no location. The fallbacks are kept anyway for a class
     // whose file is not under the asset tree.
+    declared.moduleId = moduleIdForSource(sourceFile);
     if (declared.moduleId.empty()) {
       const auto known = _moduleForClass.find(declared.name);
       declared.moduleId =
@@ -417,43 +352,6 @@ bool PhRustDomain::describe(const std::string &libraryPath,
     if (!declared.isValid() || declared.moduleId.empty())
       continue;
     _moduleForClass[declared.name] = declared.moduleId;
-
-    for (const auto &member : entry["properties"].elements()) {
-      PhScriptProperty property;
-      property.name = member.value("name", "");
-      property.type = resolveMemberType(member.value("type", ""));
-      if (property.name.empty() || !property.type)
-        continue;
-      property.defaultValue = defaultValueOf(member["default"], property.type);
-      property.metadata = metadataOf(member["meta"]);
-      declared.properties.push_back(std::move(property));
-    }
-    for (const auto &member : entry["methods"].elements()) {
-      PhScriptMethod method;
-      method.name = member.value("name", "");
-      method.parameterCount = member.value("parameterCount", 0);
-      if (!method.name.empty())
-        declared.methods.push_back(std::move(method));
-    }
-    // Pins. Unlike a property, one whose type nothing here names still counts:
-    // it connects as "any", and dropping it would lose the wire the graph was
-    // drawn with.
-    for (const auto &member : entry["ports"].elements()) {
-      PhScriptPort port;
-      port.name = member.value("name", "");
-      if (port.name.empty())
-        continue;
-      port.output = member.value("output", false);
-      port.exec = member.value("exec", false);
-      port.dataType = member.value("dataType", "");
-      if (!port.exec) {
-        port.type = resolveMemberType(member.value("type", ""));
-        if (port.type)
-          port.defaultValue = defaultValueOf(member["default"], port.type);
-      }
-      declared.ports.push_back(std::move(port));
-    }
-
     _modules[declared.moduleId].push_back(std::move(declared));
   }
 

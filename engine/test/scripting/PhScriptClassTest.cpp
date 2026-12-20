@@ -1,9 +1,9 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
-#include <core/PhObjectMeta.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhFileWatcher.hpp>
+#include <reflection/PhModuleInfo.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
@@ -19,6 +19,7 @@
 #include <scripting/PhScriptDomain.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptInstance.hpp>
+#include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingLanguage.hpp>
 #include <scripting/PhScriptingServer.hpp>
@@ -505,11 +506,9 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
   ASSERT_NE(type, nullptr);
   const PhPropertyInfo *property = type->findProperty("target");
   ASSERT_NE(property, nullptr);
-  // A string carrying the object mark. That pair is the whole thing: the string
-  // is what a scene file can hold, and the mark is what gives the panel a
-  // picker instead of a row it has no editor for.
-  EXPECT_EQ(property->type(), PhTypeRegistry::getType<std::string>());
-  EXPECT_EQ(property->meta(PhMeta::Ref), "object");
+  // Declared as a native reference is. The value alone is an id.
+  EXPECT_EQ(property->type(), PhTypeRegistry::getType<PhNode3d>());
+  EXPECT_EQ(property->refType(), property->type());
 
   ASSERT_TRUE(component->setProperty("target", target->id()));
   EXPECT_EQ(component->getProperty("target").toString(), target->id());
@@ -532,6 +531,149 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
   EXPECT_EQ(component->getProperty("target").toString(), other->id());
 
   component->stopNode();
+}
+
+// The object itself is as good as its id: MCP and another script hand over one.
+// Kept as the id all the same -- a pointer left in a list outlives its object --
+// and an object the member does not take is refused.
+TEST_F(PhScriptClassTest, AReferenceTakesTheObjectAndKeepsItsId) {
+  PhScene3d scene;
+  auto *target = scene.createNode("Target");
+  auto *node = scene.createNode("Follower Node");
+  auto *component =
+      dynamic_cast<PhComponent3d *>(node->createComponent("Component3d"));
+  ASSERT_NE(component, nullptr);
+  configureScript(*component, "class Follower : Component3d\n"
+                              "objprop target Node3d\n"
+                              "listprop targets Node3d\n");
+  ASSERT_TRUE(component->reloadScript())
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
+
+  const auto listOf = [](PhObject *object) {
+    auto list = std::make_shared<std::vector<PhVariant>>();
+    list->push_back(PhVariant::fromRawPtr(object, &typeid(PhObject)));
+    return PhVariant(list);
+  };
+  ASSERT_TRUE(component->setProperty(
+      "target", PhVariant::fromRawPtr(static_cast<PhObject *>(target), &typeid(PhObject))));
+  EXPECT_EQ(component->getProperty("target").toString(), target->id());
+  ASSERT_TRUE(component->setProperty("targets", listOf(target)));
+  const auto kept =
+      component->getProperty("targets").getAs<std::vector<PhVariant>>();
+  ASSERT_NE(kept, nullptr);
+  ASSERT_EQ(kept->size(), 1u);
+  ASSERT_TRUE(kept->at(0).isString());
+  EXPECT_EQ(kept->at(0).toString(), target->id());
+
+  EXPECT_ANY_THROW(component->setProperty(
+      "target", PhVariant::fromRawPtr(static_cast<PhObject *>(component), &typeid(PhObject))));
+  EXPECT_ANY_THROW(component->setProperty("targets", listOf(component)));
+  EXPECT_EQ(component->getProperty("target").toString(), target->id());
+
+  // Cleared the way a native one is.
+  EXPECT_TRUE(component->setProperty("target", PhVariant()));
+  EXPECT_EQ(component->getProperty("target").toString(), "");
+}
+
+// What it points at may be in a scene that is not open. Saving and loading
+// without it must not lose which one it was.
+TEST_F(PhScriptClassTest, AReferenceToWhatIsNotThereKeepsItsId) {
+  const char *code = "class Follower : Component3d\n"
+                     "objprop target Node3d\n";
+  PhComponent3d component;
+  configureScript(component, code);
+  ASSERT_TRUE(component.reloadScript());
+  ASSERT_TRUE(component.setProperty("target", std::string("ELSEWHERE")));
+
+  const PhArchive saved =
+      PhReflectionArchive::save(&component, component.typeInfo());
+  ASSERT_NE(saved.find("target"), nullptr);
+  EXPECT_EQ(saved.find("target")->asString(), "ELSEWHERE");
+
+  PhComponent3d restored;
+  configureScript(restored, code);
+  ASSERT_TRUE(restored.reloadScript());
+  PhReflectionArchive::load(&restored, restored.typeInfo(), saved);
+  EXPECT_EQ(restored.getProperty("target").toString(), "ELSEWHERE");
+}
+
+// The panel edits a container in place and keeps the one before as what an undo
+// puts back: both have to be copies of what the host keeps.
+TEST_F(PhScriptClassTest, AListReadIsNotTheListKept) {
+  PhComponent3d component;
+  configureScript(component, "class Follower : Component3d\n"
+                             "listprop marks double\n");
+  ASSERT_TRUE(component.reloadScript());
+  auto marks = std::make_shared<std::vector<PhVariant>>();
+  marks->push_back(PhVariant(1.5));
+  ASSERT_TRUE(component.setProperty("marks", PhVariant(marks)));
+
+  const auto read =
+      component.getProperty("marks").getAs<std::vector<PhVariant>>();
+  ASSERT_NE(read, nullptr);
+  read->push_back(PhVariant(2.5));
+  EXPECT_EQ(
+      component.getProperty("marks").getAs<std::vector<PhVariant>>()->size(),
+      1u);
+}
+
+TEST_F(PhScriptClassTest, AMethodSaysWhatItTakesAndReturns) {
+  ASSERT_TRUE(server
+                  ->loadModule("fake",
+                               sourceOf("class Follower : Component3d\n"
+                                        "method advance distance:double "
+                                        "target:Node3d with:any "
+                                        "speed:double=2 -> bool\n"
+                                        "method stop -> void\n"
+                                        "method open\n"))
+                  .success);
+  PhTypeInfo *type = PhTypeRegistry::findType("Follower");
+  ASSERT_NE(type, nullptr);
+
+  const PhMethodInfo *advance = type->findMethod("advance");
+  ASSERT_NE(advance, nullptr);
+  const std::vector<PhParameterInfo> &parameters = advance->parameters();
+  ASSERT_EQ(parameters.size(), 4u);
+  EXPECT_EQ(parameters[0].name(), "distance");
+  EXPECT_EQ(parameters[0].type(), PhTypeRegistry::getType<double>());
+  EXPECT_FALSE(parameters[0].hasDefaultValue());
+  EXPECT_EQ(parameters[1].type(), PhTypeRegistry::getType<PhNode3d>());
+  EXPECT_EQ(parameters[2].type(), nullptr) << "it did not say";
+  ASSERT_TRUE(parameters[3].hasDefaultValue());
+  EXPECT_DOUBLE_EQ(parameters[3].defaultValue().toDouble(), 2.0);
+  EXPECT_EQ(advance->returnType(), PhTypeRegistry::getType<bool>());
+
+  // Nothing returned is not the same as not having said.
+  ASSERT_NE(type->findMethod("stop")->returnTypeId(), nullptr);
+  EXPECT_EQ(*type->findMethod("stop")->returnTypeId(), typeid(void));
+  EXPECT_EQ(type->findMethod("open")->returnTypeId(), nullptr);
+}
+
+// What scripts declare is found where native types are, and kept out of the API
+// generated for them: that one may not depend on which scripts were loaded.
+TEST_F(PhScriptClassTest, WhatAScriptDeclaresIsInTheScriptModule) {
+  ASSERT_TRUE(
+      server->loadModule("fake", sourceOf("class Follower : Component3d\n"))
+          .success);
+  PhTypeInfo *type = PhTypeRegistry::findType("Follower");
+  ASSERT_NE(type, nullptr);
+  ASSERT_NE(type->module(), nullptr);
+  EXPECT_EQ(type->module()->name(), PhScriptType::kModule);
+
+  PhScriptEnum mood{"FollowerMood", moduleId, {{"Calm", 0}, {"Wild", 1}}};
+  PhEnumInfo *declared = PhScriptType::defineEnum(mood);
+  ASSERT_NE(declared, nullptr);
+  const auto enums = PhTypeRegistry::allEnums();
+  EXPECT_NE(std::ranges::find(enums, declared), enums.end());
+
+  for (const std::string &generated :
+       {PhScriptStubGenerator::generatePython(),
+        PhScriptStubGenerator::generatePythonModule(std::string(PhScriptType::kModule)),
+        PhScriptStubGenerator::generateCSharpModule(std::string(PhScriptType::kModule))}) {
+    EXPECT_EQ(generated.find("Follower"), std::string::npos);
+    EXPECT_EQ(generated.find("FollowerMood"), std::string::npos);
+  }
+  PhScriptType::undefineEnum("FollowerMood");
 }
 
 // A resource member is a reference as well, but not the same kind. A resource
@@ -560,8 +702,6 @@ TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
   // serializes as an id and offers assets in the picker.
   EXPECT_EQ(property->type(), PhTypeRegistry::findType("ScriptResource"));
   EXPECT_EQ(property->refType(), property->type());
-  EXPECT_TRUE(property->meta(PhMeta::Ref).empty())
-      << "a resource is not looked up by id";
 
   ASSERT_TRUE(component.setProperty("clip", PhVariant(script)));
   EXPECT_EQ(component.getProperty("clip").objectRef().get(), script.get());
@@ -644,7 +784,7 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
   // Marked as a list of references, which is what gives the rows a picker and
   // the row itself a + button. Not marked as a single one.
   EXPECT_EQ(property->elementRefType(), PhTypeRegistry::findType("Node3d"));
-  EXPECT_TRUE(property->meta(PhMeta::Ref).empty());
+  EXPECT_EQ(property->refType(), nullptr);
 
   auto ids = std::make_shared<std::vector<PhVariant>>();
   ids->push_back(PhVariant(first->id()));

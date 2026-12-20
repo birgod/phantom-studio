@@ -3842,18 +3842,10 @@ bool isGraphRef(const PhPropertyInfo *prop) {
 
 PhObject *objectFromRefVariant(const PhVariant &v);
 
-// The type the picker enumerates for a reference list. A list of scene objects
-// asks for them under the root's name, the way a graph node's target does.
-QString refListTypeName(const PhPropertyInfo *prop) {
-  return phIsObjectRefElement(prop)
-             ? QString("Object")
-             : QString::fromStdString(prop->elementRefType()->name());
-}
-
-// One row of a reference list. A resource list holds the resources; an object
-// list holds their ids, because an object survives neither a save nor the
-// reload that rebuilds it.
-QVariantMap refListElement(const PhVariant &element) {
+// What a reference, or one row of a list of them, shows. One to a resource
+// holds it; one to a scene's object holds its id, because an object survives
+// neither a save nor the reload that rebuilds it.
+QVariantMap heldReference(const PhVariant &element) {
   QVariantMap row;
   if (element.isString()) {
     const std::string &id = element.toString();
@@ -3902,7 +3894,7 @@ bool isObjectRefProperty(const QVariantList &components, int index,
       components.at(index).toMap().value("typeName").toString().toStdString());
   const auto *prop =
       type ? type->findProperty(propName.toStdString()) : nullptr;
-  return prop && prop->meta(PhMeta::Ref) == "object";
+  return phIsObjectRef(prop);
 }
 
 // A graph-node reference property (("ref", ...)) whose value is a bare string.
@@ -3969,7 +3961,7 @@ PhObject *objectFromRefVariant(const PhVariant &v) {
 std::string objectRefTargetId(void *object, PhTypeInfo *typeInfo) {
   for (size_t i = 0; i < typeInfo->propertyCount(); ++i) {
     auto *p = typeInfo->getPropertyAt(i);
-    if (p->meta(PhMeta::Ref) == "object") {
+    if (phIsObjectRef(p)) {
       auto v = p->getValue(object);
       return v.isString() ? v.toString() : std::string{};
     }
@@ -3981,7 +3973,7 @@ std::string objectRefTargetId(const PhSceneObjectDirectoryEntry &entry,
                               PhTypeInfo *typeInfo) {
   for (size_t i = 0; i < typeInfo->propertyCount(); ++i) {
     auto *p = typeInfo->getPropertyAt(i);
-    if (p->meta(PhMeta::Ref) == "object") {
+    if (phIsObjectRef(p)) {
       auto it = entry.propertyValues.find(p->name());
       if (it != entry.propertyValues.end() && it->second.isString())
         return it->second.toString();
@@ -4276,15 +4268,9 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     if (const PhTypeInfo *referred = prop->refType()) {
       pm["typeName"] = QString("ref");
       pm["refTypeName"] = QString::fromStdString(referred->name());
-      if (auto *obj = objectFromRefVariant(val)) {
-        const std::string &id = obj->id();
-        const std::string &name = obj->name();
-        pm["value"] = QString::fromStdString(id);
-        pm["valueName"] = QString::fromStdString(name.empty() ? id : name);
-      } else {
-        pm["value"] = QString();
-        pm["valueName"] = QString("None");
-      }
+      const QVariantMap held = heldReference(val);
+      pm["value"] = held["id"];
+      pm["valueName"] = held["name"];
       if (!optionsMethod.empty())
         if (auto listed = typeInfo->invoke(optionsMethod, object);
             listed.isString())
@@ -4337,10 +4323,11 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
 
         if (isRefList) {
           pm["elementKind"] = QString("ref");
-          pm["refTypeName"] = refListTypeName(prop);
+          pm["refTypeName"] =
+              QString::fromStdString(prop->elementRefType()->name());
           for (size_t k = 0; k < count; ++k)
             elems.append(
-                refListElement(phContainerElementAt(ci, cptr, k, keys)));
+                heldReference(phContainerElementAt(ci, cptr, k, keys)));
         } else {
           const QString kind = phElementKind(prop, ci);
           pm["elementKind"] = kind;
@@ -4597,14 +4584,10 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
       if (const auto *ref = resourceReferenceFor(entry, prop->name())) {
         pm["value"] = QString::fromStdString(ref->resourceId);
         pm["valueName"] = QString::fromStdString(ref->resourceName);
-      } else if (auto *obj = objectFromRefVariant(val)) {
-        const std::string &id = obj->id();
-        const std::string &name = obj->name();
-        pm["value"] = QString::fromStdString(id);
-        pm["valueName"] = QString::fromStdString(name.empty() ? id : name);
       } else {
-        pm["value"] = QString();
-        pm["valueName"] = QString("None");
+        const QVariantMap held = heldReference(val);
+        pm["value"] = held["id"];
+        pm["valueName"] = held["name"];
       }
       if (auto options = entry.propertyOptions.find(prop->name());
           options != entry.propertyOptions.end())
@@ -4649,10 +4632,11 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
 
         if (isRefList) {
           pm["elementKind"] = QString("ref");
-          pm["refTypeName"] = refListTypeName(prop);
+          pm["refTypeName"] =
+              QString::fromStdString(prop->elementRefType()->name());
           for (size_t k = 0; k < count; ++k)
             elems.append(
-                refListElement(phContainerElementAt(ci, cptr, k, keys)));
+                heldReference(phContainerElementAt(ci, cptr, k, keys)));
         } else {
           const QString kind = phElementKind(prop, ci);
           pm["elementKind"] = kind;
@@ -5439,11 +5423,13 @@ void PhPropertyModel::removeComponentAt(int idx) { removeFromSelection(idx); }
 
 QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
                              PhAssetServer *as) {
-  // Graph-node object references (("ref","object")) point at scene objects, not
-  // resources/assets — enumerate the registered scenes instead.
-  if (typeName == "Object") {
+  // A reference to a scene's object is offered those of the open scenes that
+  // are of its type; a graph node's target is any of them.
+  auto *targetType = PhTypeRegistry::findType(typeName.toStdString());
+  if (phIsScriptReferenceType(targetType)) {
     QVariantList result;
-    for (const auto &ref : collectSceneObjectRefs()) {
+    for (const auto &ref : collectSceneObjectRefs(
+             typeName == "Object" ? nullptr : targetType)) {
       QVariantMap entry;
       entry["id"] = QString::fromStdString(ref.id);
       entry["name"] = QString::fromStdString(ref.label);
@@ -5456,8 +5442,6 @@ QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
     rs = PhEditor::engine().findSubsystem<PhResourceServer>();
   if (!rs)
     return {};
-
-  auto *targetType = PhTypeRegistry::findType(typeName.toStdString());
 
   QVariantList result;
   std::unordered_set<std::string> seen;
@@ -5698,7 +5682,7 @@ phMakeRefEdit(PhObject *object, std::string propName, const std::string &id,
       typeInfo ? typeInfo->resolveProperty(propName, object, &owner) : nullptr;
   if (!prop || prop->isReadOnly())
     return std::nullopt;
-  if (!prop->meta(PhMeta::Ref).empty())
+  if (phIsObjectRef(prop) || isGraphRef(prop))
     return PhScenePropertyEdit{PhRef<PhObject>(object), std::move(propName),
                                PhVariant(id)};
   if (!id.empty() && !resource)

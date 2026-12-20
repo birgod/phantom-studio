@@ -43,6 +43,7 @@ public:
   const std::type_info *returnTypeId() const;
   void setReturnTypeId(const std::type_info *typeId);
   PhTypeInfo *returnType() const;
+  void setReturnType(PhTypeInfo *type);
 
   bool isConst() const;
   void setConst(bool isConst);

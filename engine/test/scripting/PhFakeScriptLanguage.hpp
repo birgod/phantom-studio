@@ -145,8 +145,27 @@ public:
         }
         current.ports.push_back(port);
       } else if (keyword == "method") {
+        // `method <name> [<parameter>:<type>[=<number>] ...] [-> <type>]`,
+        // where "any" is a parameter that said nothing and "void" a return
+        // that said there is none.
         PhScriptMethod method;
         parts >> method.name;
+        for (std::string word; parts >> word;) {
+          if (word == "->") {
+            parts >> word;
+            method.returnsNothing = word == "void";
+            method.returnType = PhTypeRegistry::findType(word);
+            continue;
+          }
+          PhScriptParameter &parameter = method.parameters.emplace_back();
+          const size_t colon = word.find(':');
+          const size_t equals = word.find('=');
+          parameter.name = word.substr(0, colon);
+          parameter.type = PhTypeRegistry::findType(
+              word.substr(colon + 1, equals - colon - 1));
+          if (equals != std::string::npos)
+            parameter.defaultValue = std::stod(word.substr(equals + 1));
+        }
         current.methods.push_back(method);
       } else if (keyword == "error") {
         return PhScriptModuleResult::fail("deliberate failure");

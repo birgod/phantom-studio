@@ -206,7 +206,7 @@ impl ::phantom::ScriptObject for {wrapper} {{
                 // author: it is not a hint someone chooses, it is a fact about
                 // the declared type, and `PhMemberType` already knows it.
                 "::phantom::PropertyDesc {{ name: {}, type_name: <{} as ::phantom::PhMemberType>::PH_TYPE, \
-                 default: ::phantom::ToValue::to_value(&defaults.{}), meta: {{ \
+                 default: ::phantom::ToValue::to_value(&defaults.{}), description: {}, meta: {{ \
                  let mut meta: ::std::vec::Vec<(::std::string::String, ::phantom::Value)> = vec![{}]; \
                  if !<{} as ::phantom::PhMemberType>::PH_ELEMENT.is_empty() {{ \
                  meta.push((\"elementType\".to_string(), ::phantom::Value::String(\
@@ -214,6 +214,7 @@ impl ::phantom::ScriptObject for {wrapper} {{
                 quoted(&m.name),
                 m.type_text,
                 m.name,
+                m.doc.expr(),
                 m.meta_expr(),
                 m.type_text,
                 m.type_text
@@ -253,6 +254,7 @@ const _: () = {{
         ::phantom::register_class(::phantom::ClassDesc {{
             name: {class_name},
             base: {base_name},
+            description: {description},
             source_file: ::core::file!(),
             properties: vec![
                 {property_descs}
@@ -285,6 +287,7 @@ const _: () = {{
 "#,
         class_name = quoted(name),
         base_name = quoted(&base),
+        description = parsed.doc.expr(),
     ));
 
     TokenStream::from_str(&out).map_err(|e| format!("generated code did not parse: {e}"))
@@ -314,7 +317,7 @@ fn expand_hooks(item: TokenStream) -> Result<TokenStream, String> {
             call_args.push(format!("a{index}"));
         }
         let invocation = format!("self.{}({})", method.name, call_args.join(", "));
-        let body = if method.returns {
+        let body = if method.returns.is_some() {
             format!("::phantom::ToValue::to_value(&{invocation})")
         } else {
             format!("{invocation}; ::phantom::Value::Null")
@@ -323,10 +326,29 @@ fn expand_hooks(item: TokenStream) -> Result<TokenStream, String> {
             "                {} => {{\n                    {bindings}{body}\n                }}\n",
             quoted(&engine_name)
         ));
+        let parameters = method
+            .parameters
+            .iter()
+            .map(|p| {
+                format!(
+                    "::phantom::ParameterDesc {{ name: {}, \
+                     type_name: ::phantom::PhTypeProbe::<{ty}>::TYPE, \
+                     element: ::phantom::PhTypeProbe::<{ty}>::ELEMENT }}",
+                    quoted(&p.name),
+                    ty = p.type_text
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         descs.push(format!(
-            "::phantom::MethodDesc {{ name: {}.to_string(), parameter_count: {} }}",
+            "::phantom::MethodDesc {{ name: {}.to_string(), description: {}, \
+             parameters: vec![{parameters}], returns: {} }}",
             quoted(&engine_name),
-            method.parameters.len()
+            method.doc.expr(),
+            match &method.returns {
+                Some(ty) => format!("::phantom::PhTypeProbe::<{ty}>::TYPE"),
+                None => quoted("void"),
+            }
         ));
     }
 
@@ -350,6 +372,8 @@ impl {type_name} {{
 #[doc(hidden)]
 const _: () = {{
     extern "C" fn __ph_register_methods() {{
+        #[allow(unused_imports)]
+        use ::phantom::PhUnnamedType as _;
         ::phantom::register_methods({class_name}, vec![{descs}]);
     }}
     #[used]

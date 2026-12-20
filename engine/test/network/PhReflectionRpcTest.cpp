@@ -493,6 +493,21 @@ TEST_F(RpcFixture, DescribesAMethodWhoseParametersHaveNoCppType) {
   EXPECT_TRUE(PhTypeRegistry::unregisterDynamicType("RpcScripted"));
 }
 
+// A script's reference is kept as an id, and is still a reference to whoever
+// reads it.
+TEST_F(RpcFixture, AReferenceKeptAsAnIdReadsAsOne) {
+  PhPropertyInfo property;
+  property.setName("target");
+  property.setType(PhTypeRegistry::getType<PhObject>());
+  property.setReference(true);
+  std::string id = "A1B2";
+  property.setGetter([&id](void *) { return PhVariant(id); });
+  EXPECT_EQ(PhReflectionRpc::toJson(property, object.get()),
+            Json::object({{"$ref", "A1B2"}}));
+  id.clear();
+  EXPECT_EQ(PhReflectionRpc::toJson(property, object.get()), Json(nullptr));
+}
+
 TEST_F(RpcFixture, DescribeObject) {
   object->sum = 12;
   object->mode = static_cast<int>(RpcCalcMode::Manual);

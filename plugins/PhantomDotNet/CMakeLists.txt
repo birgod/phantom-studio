@@ -54,6 +54,10 @@ ph_add_plugin(DotNet
     RUNTIME_DIRS ${DOTNET_HOST_INCLUDE_DIR})
 
 add_dependencies(PhantomDotNet PhantomDotNetManaged)
+# The bundle is filled after a link, so a change to the managed side alone has to
+# cause one, or the old assembly stays in it.
+set_property(TARGET PhantomDotNet APPEND PROPERTY
+    LINK_DEPENDS ${PH_DOTNET_MANAGED_DIR}/PhantomDotNet.dll)
 
 # Where the assembly ended up and which CLI built it, so the plugin can find
 # both at runtime without guessing.

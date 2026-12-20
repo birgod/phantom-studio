@@ -37,6 +37,9 @@ public:
   const std::type_info *typeId() const;
   void setTypeId(const std::type_info *typeId);
   PhTypeInfo *type() const;
+  // For a declaration that has the type itself, a script's. The typeid is null
+  // for a dynamic one: they all share theirs, which says nothing to match.
+  void setType(PhTypeInfo *type);
   // The enum it takes a value of, or null.
   PhEnumInfo *enumInfo() const;
 

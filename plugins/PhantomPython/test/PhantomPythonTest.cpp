@@ -721,21 +721,111 @@ TEST_F(PhantomPythonTest, ANoneAnnotatedWithAnEngineTypeIsAReference) {
   // row a scene-object picker.
   const PhPropertyInfo *object = type->findProperty("obj");
   ASSERT_NE(object, nullptr) << "the reference was not described";
-  EXPECT_EQ(object->meta(PhMeta::Ref), "object");
-  EXPECT_EQ(object->type(), PhTypeRegistry::getType<std::string>());
+  EXPECT_EQ(object->refType(), PhTypeRegistry::getType<PhObject>());
 
   // A resource is a reference the engine already has a form for: the resource
   // itself, picked from the assets.
   const PhPropertyInfo *resource = type->findProperty("resource");
   ASSERT_NE(resource, nullptr);
   EXPECT_EQ(resource->refType(), PhTypeRegistry::findType("Resource"));
-  EXPECT_TRUE(resource->meta(PhMeta::Ref).empty());
 
   // ...and a None that names no type is ordinary script state.
   EXPECT_EQ(type->findProperty("nothing"), nullptr);
 
   PhScriptType::undefine("Referring");
   scriptingServer->unloadModule("python", "reference_probe");
+}
+
+// A method says as much as its annotations and its docstring do: what MCP and
+// another script read before calling it.
+TEST_F(PhantomPythonTest, AMethodSaysWhatItsAnnotationsSay) {
+  PhScriptModuleSource source;
+  source.id = "signature_probe";
+  source.code =
+      "from enum import Enum\n"
+      "from PhantomEngine.Math import PhVector2f\n"
+      "from PhantomEngine.Scene3d import PhComponent3d, PhNode3d\n"
+      "\n"
+      "class ProbeMood(Enum):\n"
+      "    CALM = 1\n"
+      "    WILD = 2\n"
+      "\n"
+      "class Signed(PhComponent3d):\n"
+      "    \"\"\"Walks about.\"\"\"\n"
+      "\n"
+      "    def advance(self, distance: float, target: PhNode3d | None, loose,\n"
+      "                either: int | str, marks: list[float], speed: float = 2,\n"
+      "                mood: ProbeMood = ProbeMood.WILD,\n"
+      "                at=PhVector2f(1.0, 2.0)) -> ProbeMood:\n"
+      "        \"\"\"Moves it on.\n"
+      "\n"
+      "        A step at a time.\n"
+      "        \"\"\"\n"
+      "        return mood if isinstance(mood, ProbeMood) else None\n"
+      "\n"
+      "    def stop(self) -> None:\n"
+      "        pass\n"
+      "\n"
+      "    def timed(self, now=len('never')):\n"
+      "        pass\n"
+      "\n"
+      "    @staticmethod\n"
+      "    def twice(value: int) -> int:\n"
+      "        return value * 2\n"
+      "\n"
+      "    @property\n"
+      "    def pace(self) -> float:\n"
+      "        return 1.0\n";
+  const PhScriptModuleResult loaded =
+      scriptingServer->loadModule("python", source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  PhTypeInfo *type = PhTypeRegistry::findType("Signed");
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(type->meta(PhMeta::Description), "Walks about.");
+  PhTypeInfo *mood = PhTypeRegistry::findType("ProbeMood");
+  ASSERT_NE(mood, nullptr);
+
+  const PhMethodInfo *advance = type->findMethod("advance");
+  ASSERT_NE(advance, nullptr);
+  EXPECT_EQ(advance->meta(PhMeta::Description),
+            "Moves it on.\n\nA step at a time.");
+  EXPECT_EQ(advance->returnType(), mood);
+  const std::vector<PhParameterInfo> &parameters = advance->parameters();
+  ASSERT_EQ(parameters.size(), 8u);
+  EXPECT_EQ(parameters[0].name(), "distance");
+  EXPECT_EQ(parameters[0].type(), PhTypeRegistry::getType<double>());
+  EXPECT_EQ(parameters[1].type(), PhTypeRegistry::findType("Node3d"));
+  EXPECT_EQ(parameters[2].type(), nullptr);
+  EXPECT_EQ(parameters[3].type(), nullptr) << "there is no one type to say";
+  EXPECT_EQ(parameters[4].meta(PhMeta::ElementType), "double");
+  EXPECT_FALSE(parameters[4].hasDefaultValue());
+  EXPECT_TRUE(parameters[5].defaultValue().isReal());
+  EXPECT_EQ(parameters[6].type(), mood);
+  EXPECT_EQ(parameters[6].defaultValue().toInt64(), 2);
+  EXPECT_EQ(parameters[7].type(), PhTypeRegistry::findType("Vector2f"));
+  EXPECT_TRUE(parameters[7].hasDefaultValue());
+
+  ASSERT_NE(type->findMethod("stop")->returnTypeId(), nullptr);
+  EXPECT_EQ(*type->findMethod("stop")->returnTypeId(), typeid(void));
+  // Not read by running it.
+  EXPECT_FALSE(type->findMethod("timed")->parameters().at(0).hasDefaultValue());
+  ASSERT_EQ(type->findMethod("twice")->parameters().size(), 1u);
+  EXPECT_EQ(type->findMethod("pace"), nullptr) << "a property is not called";
+
+  // An enum arrives as the member the annotation asks for, and leaves as the
+  // number the engine holds.
+  PhComponent3d host;
+  auto instance = scriptingServer->domain("python")->instantiate("Signed", &host);
+  ASSERT_NE(instance, nullptr);
+  const std::vector<PhVariant> arguments{
+      PhVariant(1.0), PhVariant(), PhVariant(), PhVariant(),
+      PhVariant(), PhVariant(1.0), PhVariant(int64_t(1))};
+  EXPECT_EQ(instance->call("advance", arguments).toInt64(), 1);
+  instance.reset();
+
+  PhScriptType::undefine("Signed");
+  scriptingServer->unloadModule("python", "signature_probe");
 }
 
 // Containers, annotated the way Python annotates them. What a container holds

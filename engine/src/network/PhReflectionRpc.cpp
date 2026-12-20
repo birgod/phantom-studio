@@ -517,9 +517,8 @@ Json invokeOrThrow(const PhMethodInfo &info, void *self, const Json &params) {
   if (!result.success)
     throw Error{PhJsonRpcPeer::kInvalidParams, result.diagnostic, {}};
   // An enum comes back as its number; given by name, as a property's is.
-  const std::type_info *returned = info.returnTypeId();
-  if (const PhEnumInfo *enumInfo =
-          returned ? PhTypeRegistry::findEnumInfo(returned) : nullptr;
+  const PhTypeInfo *returned = info.returnType();
+  if (const PhEnumInfo *enumInfo = returned ? returned->enumInfo() : nullptr;
       enumInfo && result.value.isInteger())
     return enumInfo->toString(result.value.toInteger());
   return PhReflectionRpc::toJson(result.value);
@@ -706,6 +705,27 @@ Json describeProperty(const Target &target, const std::string &name) {
     result["metadata"] = std::move(metadata);
   addReferences(*property, result);
   return result;
+}
+
+// What a property of references holds, an object or a script's id alike.
+Json referencesJson(const PhVariant &value) {
+  if (value.isString())
+    return value.toString().empty()
+               ? Json(nullptr)
+               : Json::object({{"$ref", value.toString()}});
+  if (const auto held = value.getAs<std::vector<PhVariant>>()) {
+    Json result = Json::array();
+    for (const PhVariant &each : *held)
+      result.push(referencesJson(each));
+    return result;
+  }
+  if (const auto held = value.getAs<std::map<std::string, PhVariant>>()) {
+    Json result = Json::object();
+    for (const auto &[key, each] : *held)
+      result[key] = referencesJson(each);
+    return result;
+  }
+  return PhReflectionRpc::toJson(value);
 }
 
 Json methodJson(const PhMethodInfo &method) {
@@ -1059,6 +1079,8 @@ Json PhReflectionRpc::toJson(const PhPropertyInfo &property, void *owner) {
     for (const auto &each : enumInfo->values())
       if (each.value() == value.toInteger())
         return each.name();
+  if (property.refType() || property.elementRefType())
+    return referencesJson(value);
   return toJson(value);
 }
 

@@ -52,6 +52,13 @@ PhTypeInfo *PhParameterInfo::type() const {
   return _impl->type;
 }
 
+void PhParameterInfo::setType(PhTypeInfo *type) {
+  _impl->typeId = type && !PhTypeRegistry::isDynamicType(type)
+                      ? &type->typeInfo()
+                      : nullptr;
+  _impl->type = type;
+}
+
 PhEnumInfo *PhParameterInfo::enumInfo() const {
   PhTypeInfo *declared = type();
   return declared ? declared->enumInfo() : nullptr;

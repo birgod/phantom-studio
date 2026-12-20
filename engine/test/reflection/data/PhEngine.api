@@ -5191,6 +5191,7 @@ type Scripting.ScriptClass
   constructor()
   method hasMethod(name: string) -> bool
   property baseTypeName: string
+  property description: string
   property moduleId: string
   property name: string
 type Scripting.ScriptCompletion
@@ -5227,8 +5228,11 @@ type Scripting.ScriptLanguageInfo
   property name: string
 type Scripting.ScriptMethod
   constructor()
+  property description: string
   property name: string
-  property parameterCount: unsigned long
+  property parameters: List<ScriptParameter>
+  property returnEnumName: string
+  property returnsNothing: bool
 type Scripting.ScriptModuleResult
   constructor()
   property diagnostic: string
@@ -5278,6 +5282,11 @@ type Scripting.ScriptPackageVersion
 type Scripting.ScriptPackagesChangedEvent
   constructor()
   property language: string
+type Scripting.ScriptParameter
+  constructor()
+  property elementType: string
+  property enumName: string
+  property name: string
 type Scripting.ScriptPort
   constructor()
   property dataType: string

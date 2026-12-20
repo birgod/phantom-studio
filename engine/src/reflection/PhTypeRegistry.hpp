@@ -117,14 +117,19 @@ public:
   // an object of the base type carrying a script. Fails (nullptr) when the name
   // is taken -- a script class may not shadow a C++ type or another script
   // class.
+  //
+  // `module` is the one it belongs to, gone again with its last type. Empty for
+  // none.
   static PhTypeInfo *registerDynamicType(std::string_view name,
-                                         PhTypeInfo *base);
+                                         PhTypeInfo *base,
+                                         std::string_view module = {});
   // The same for an enum a script declares. Values are added by the caller and
   // may be replaced on a reload; what matters here is that the name resolves,
   // because that is how a property says which enum it holds and how the panel
   // finds the choices to offer. Returns the existing one when the name is
   // already a dynamic enum, null when it is taken by anything else.
-  static PhEnumInfo *registerDynamicEnum(std::string_view name);
+  static PhEnumInfo *registerDynamicEnum(std::string_view name,
+                                         std::string_view module = {});
   // The caller is responsible for there being no live instances left: their
   // typeInfo() would dangle.
   static bool unregisterDynamicType(std::string_view name);

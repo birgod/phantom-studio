@@ -344,8 +344,15 @@ std::string moduleNameOf(const PhEnumInfo *enumInfo) {
   return moduleNameOf(PhTypeRegistry::findType(enumInfo->name()));
 }
 
+// The generated API is the engine's and its plugins'. What scripts declare would
+// make it depend on which of them were loaded when it was written -- and a C#
+// script's own class would come back as a wrapper of itself in the next build.
+bool isGenerated(const PhTypeInfo *type) {
+  return type && !PhTypeRegistry::isDynamicType(type);
+}
+
 bool belongsTo(PhTypeInfo *type, const std::string &moduleName) {
-  return type && !type->isEnum() && type->kind() != PhTypeKind::Primitive &&
+  return isGenerated(type) && !type->isEnum() && type->kind() != PhTypeKind::Primitive &&
          isEmittableName(type->name()) && moduleNameOf(type) == moduleName;
 }
 
@@ -385,6 +392,8 @@ std::vector<PhEnumInfo *> enumsOf(const std::string &moduleName) {
   std::set<std::string> seen;
   for (PhEnumInfo *enumInfo : PhTypeRegistry::allEnums()) {
     if (!enumInfo || !isEmittableName(enumInfo->name()) ||
+        (!enumInfo->isInnerEnum() &&
+         !isGenerated(PhTypeRegistry::findType(enumInfo->name()))) ||
         moduleNameOf(enumInfo) != moduleName)
       continue;
     // Two inner enums in one module can share a short name, and a file cannot
@@ -524,7 +533,8 @@ std::string PhScriptStubGenerator::generatePython() {
     return m ? m->name() : std::string();
   });
   for (PhModuleInfo *module : modules) {
-    if (!module || module->name().empty())
+    if (!module || module->name().empty() ||
+        module->name() == PhScriptType::kModule)
       continue;
     const std::string &path = module->name();
     // Only top-level modules are re-exported here; a nested one is reached
@@ -685,7 +695,8 @@ bool PhScriptStubGenerator::writePython(const std::string &projectRoot) {
     return false;
 
   for (PhModuleInfo *module : PhTypeRegistry::allModules()) {
-    if (!module || module->name().empty())
+    if (!module || module->name().empty() ||
+        module->name() == PhScriptType::kModule)
       continue;
     // "Scene.Graph" becomes Scene/Graph.pyi, and its parent needs an
     // __init__.pyi to be a package at all.
@@ -1187,7 +1198,7 @@ namespace {
 std::map<std::string, std::vector<PhTypeInfo *>> typesByModule() {
   std::map<std::string, std::vector<PhTypeInfo *>> grouped;
   for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
-    if (!type || type->kind() == PhTypeKind::Primitive ||
+    if (!isGenerated(type) || type->kind() == PhTypeKind::Primitive ||
         !isEmittableName(type->name()))
       continue;
     PhModuleInfo *module = type->module();

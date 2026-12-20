@@ -2,6 +2,7 @@
 
 #include <core/PhColor.hpp>
 #include <core/PhObject.hpp>
+#include <core/PhObjectMeta.hpp>
 #include <math/PhVector.hpp>
 #include <reflection/PhContainerInfo.hpp>
 #include <reflection/PhPropertyInfo.hpp>
@@ -107,8 +108,11 @@ QString phScalarElementKind(const std::type_info *t) {
   return {};
 }
 
-// Whether a list property holds object ids rather than resources. The row is a
-// picker either way, and which picker follows from what the elements refer to.
+bool phIsObjectRef(const PhPropertyInfo *prop) {
+  return prop && (prop->meta(PhMeta::Ref) == "object" ||
+                  phIsScriptReferenceType(prop->refType()));
+}
+
 bool phIsObjectRefElement(const PhPropertyInfo *prop) {
   return prop && phIsScriptReferenceType(prop->elementRefType());
 }

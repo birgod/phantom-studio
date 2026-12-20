@@ -258,17 +258,19 @@ def _dotted_name(node):
     return None
 
 
+def _is_none(node):
+    return isinstance(node, ast.Constant) and node.value is None
+
+
 def _type_name(node):
     # PhObject | None, Optional[PhObject] -> PhObject. A member the editor
     # fills in is empty until it does, and saying so is how the annotation
     # stays true -- so the form a type checker asks for has to be the form
     # this understands.
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        for side in (node.left, node.right):
-            if isinstance(side, ast.Constant) and side.value is None:
-                continue
-            return _type_name(side)
-        return None
+        named = [side for side in (node.left, node.right) if not _is_none(side)]
+        # int | str is neither: there is no one type to say.
+        return _type_name(named[0]) if len(named) == 1 else None
     if isinstance(node, ast.Subscript) and _dotted_name(node.value) == "Optional":
         return _type_name(node.slice)
     return _dotted_name(node)
@@ -359,6 +361,65 @@ def _enum_member(node, enums):
     return None
 
 
+def _annotated(node):
+    # What a parameter or a return is annotated with. "" when the script did not
+    # say, and "None" for a method that says it returns nothing.
+    if node is None:
+        return {"type": ""}
+    if _is_none(node):
+        return {"type": "None"}
+    container = _container_of(node)
+    if container:
+        return {"type": container[0], "elementType": container[1] or ""}
+    return {"type": _type_name(node) or ""}
+
+
+def _parameter(argument, default, enums):
+    described = {"name": argument.arg, **_annotated(argument.annotation)}
+    if default is None:
+        return described
+    member = _enum_member(default, enums)
+    if member is not None:
+        described["default"] = member
+        described["type"] = default.value.id
+        return described
+    if isinstance(default, ast.Call):
+        # PhVector2f(1.0, 2.0) says the type too. Anything else is a call whose
+        # answer is only known by making it.
+        called = _dotted_name(default.func) or ""
+        described["type"] = described["type"] or called
+        if described["type"] != called:
+            return described
+    try:
+        value = _container_value(default)
+    except Exception:
+        return described
+    if described["type"] == "float" and type(value) is int:
+        value = float(value)
+    described["default"] = value
+    return described
+
+
+def _method(node, enums):
+    # None when what the class holds under the name is not something to call.
+    decorators = {_dotted_name(d) for d in node.decorator_list}
+    if decorators & {"property", "cached_property", "setter", "deleter"}:
+        return None
+    arguments = node.args.posonlyargs + node.args.args
+    defaults = node.args.defaults
+    defaults = [None] * (len(arguments) - len(defaults)) + defaults
+    described = [_parameter(a, d, enums) for a, d in zip(arguments, defaults)]
+    # self is the object, not a parameter the engine passes.
+    if "staticmethod" not in decorators:
+        described = described[1:]
+    return {
+        "name": node.name,
+        "description": ast.get_docstring(node) or "",
+        "parameters": described,
+        "returns": _annotated(node.returns),
+    }
+
+
 def _is_export_call(node):
     # export(...), ph.export(...), PhantomEngine.export(...) -- the name is what
     # marks it, since the module it came from is a matter of taste.
@@ -416,13 +477,10 @@ def phantom_describe_script(code):
         ports = []
         for item in node.body:
             if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                if item.name.startswith("_"):
-                    continue
-                methods.append({
-                    "name": item.name,
-                    # self is the object, not a parameter the engine passes.
-                    "parameterCount": max(0, len(item.args.args) - 1),
-                })
+                if not item.name.startswith("_"):
+                    method = _method(item, enums)
+                    if method:
+                        methods.append(method)
                 continue
 
             # An exported member is a class-level assignment with a value the
@@ -538,6 +596,7 @@ def phantom_describe_script(code):
 
         classes.append({
             "name": node.name,
+            "description": ast.get_docstring(node) or "",
             "bases": bases,
             "properties": properties,
             "methods": methods,
@@ -552,6 +611,76 @@ def phantom_describe_script(code):
            globals);
   describe = globals["phantom_describe_script"];
   return describe;
+}
+
+// The type an annotation names, for a parameter or a return. An enum is said
+// beside the number it is held as, whether the file's own or the engine's.
+PhTypeInfo *annotatedType(const std::string &annotated,
+                          const std::set<std::string> &enums,
+                          std::string &enumName) {
+  if (annotated == "bool")
+    return PhTypeRegistry::getType<bool>();
+  if (annotated == "int")
+    return PhTypeRegistry::getType<int64_t>();
+  if (annotated == "float")
+    return PhTypeRegistry::getType<double>();
+  if (annotated == "str")
+    return PhTypeRegistry::getType<std::string>();
+  if (annotated == "list")
+    return PhTypeRegistry::getType<std::vector<PhVariant>>();
+  if (annotated == "dict")
+    return PhTypeRegistry::getType<std::map<std::string, PhVariant>>();
+  if (enums.contains(annotated)) {
+    enumName = annotated;
+    return PhTypeRegistry::getType<int64_t>();
+  }
+  PhTypeInfo *type = PhTypeRegistry::findType(engineNameOf(annotated));
+  if (type && type->isEnum()) {
+    enumName = type->name();
+    return PhTypeRegistry::getType<int64_t>();
+  }
+  return type;
+}
+
+PhScriptMethod readMethod(const py::dict &member,
+                          const std::set<std::string> &enums) {
+  PhScriptMethod method;
+  method.name = member["name"].cast<std::string>();
+  method.description = member["description"].cast<std::string>();
+
+  const std::string returned =
+      member["returns"].cast<py::dict>()["type"].cast<std::string>();
+  method.returnsNothing = returned == "None";
+  if (!method.returnsNothing)
+    method.returnType = annotatedType(returned, enums, method.returnEnumName);
+
+  for (const auto &handle : member["parameters"]) {
+    py::dict described =
+        py::reinterpret_borrow<py::object>(handle).cast<py::dict>();
+    const std::string annotated = described["type"].cast<std::string>();
+    PhScriptParameter &parameter = method.parameters.emplace_back();
+    parameter.name = described["name"].cast<std::string>();
+    parameter.type = annotatedType(annotated, enums, parameter.enumName);
+    parameter.elementType = elementTypeName(described);
+    if (!described.contains("default"))
+      continue;
+
+    py::object value = described["default"];
+    if (value.is_none()) {
+      parameter.defaultValue = PhVariant();
+    } else if (annotated == "list" || annotated == "dict") {
+      parameter.defaultValue =
+          containerOfLiteral(value, annotated == "dict", parameter.elementType);
+    } else if (typeOfDefault(value)) {
+      parameter.defaultValue = PhPythonBindings::toPhVariant(value);
+    } else {
+      PhTypeInfo *built = nullptr;
+      PhVariant made = valueOfDeclaredType(annotated, value, built);
+      if (built)
+        parameter.defaultValue = std::move(made);
+    }
+  }
+  return method;
 }
 
 // An enum member, which the engine holds as the number behind it. Asked of a
@@ -602,11 +731,17 @@ std::string pythonMemberName(const py::object &self, std::string_view name) {
 
 class PhPythonInstance : public PhScriptInstance {
 public:
-  PhPythonInstance(py::object self, std::vector<std::string> exported)
-      : _self(std::move(self)), _exported(std::move(exported)) {}
+  // The enum each parameter takes a member of, or nothing, by method.
+  using MethodEnums = std::map<std::string, std::vector<py::object>>;
+
+  PhPythonInstance(py::object self, std::vector<std::string> exported,
+                   MethodEnums enums)
+      : _self(std::move(self)), _exported(std::move(exported)),
+        _enums(std::move(enums)) {}
 
   ~PhPythonInstance() override {
     py::gil_scoped_acquire gil;
+    _enums.clear();
     _self = py::object();
   }
 
@@ -622,10 +757,7 @@ public:
       return {};
     try {
       py::object held = _self.attr(key.c_str());
-      // What the engine stores for an enum is the number behind the member.
-      if (isEnumMember(held))
-        held = held.attr("value");
-      return PhPythonBindings::toPhVariant(held);
+      return valueFrom(held);
     } catch (const std::exception &e) {
       logScriptError(e,
                      std::format("Script get '{}' failed: {}", key, e.what()));
@@ -658,10 +790,15 @@ public:
       return {};
     try {
       py::tuple arguments(args.size());
-      for (size_t i = 0; i < args.size(); ++i)
-        arguments[i] = PhPythonBindings::toPyObject(args[i]);
-      PhVariant result =
-          PhPythonBindings::toPhVariant(_self.attr(key.c_str())(*arguments));
+      const auto enums = _enums.find(key);
+      for (size_t i = 0; i < args.size(); ++i) {
+        py::object argument = PhPythonBindings::toPyObject(args[i]);
+        if (enums != _enums.end() && i < enums->second.size() &&
+            enums->second[i] && py::isinstance<py::int_>(argument))
+          argument = enums->second[i](argument);
+        arguments[i] = std::move(argument);
+      }
+      PhVariant result = valueFrom(_self.attr(key.c_str())(*arguments));
       // The script has finished speaking: an unfinished line is shown now
       // rather than waiting for a newline the next call might never write.
       PhPythonBindings::flushOutput();
@@ -689,9 +826,41 @@ public:
   }
 
 private:
+  // What the engine holds for an enum is the number behind the member.
+  static PhVariant valueFrom(const py::object &held) {
+    return PhPythonBindings::toPhVariant(
+        isEnumMember(held) ? py::object(held.attr("value")) : held);
+  }
+
   py::object _self;
   std::vector<std::string> _exported;
+  MethodEnums _enums;
 };
+
+// Where the script sees the enums its methods name: its own, or the engine's by
+// the name it imported.
+PhPythonInstance::MethodEnums methodEnums(const PhScriptClass &cls,
+                                          const py::dict &globals) {
+  const auto enumOf = [&](const std::string &name) -> py::object {
+    if (name.empty())
+      return {};
+    for (const std::string &spelled : {name, "Ph" + name})
+      if (globals.contains(py::str(spelled)))
+        if (py::object held = globals[py::str(spelled)];
+            py::isinstance(held, py::module_::import("enum").attr("EnumType")))
+          return held;
+    return {};
+  };
+  PhPythonInstance::MethodEnums found;
+  for (const PhScriptMethod &method : cls.methods) {
+    std::vector<py::object> enums;
+    for (const PhScriptParameter &parameter : method.parameters)
+      enums.push_back(enumOf(parameter.enumName));
+    if (std::ranges::any_of(enums, [](const py::object &e) { return !!e; }))
+      found.emplace(method.name, std::move(enums));
+  }
+  return found;
+}
 
 struct Module {
   // Kept so the module can be executed later: describing it does not run it,
@@ -780,6 +949,7 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source,
         py::reinterpret_borrow<py::object>(entryHandle).cast<py::dict>();
     Parsed item;
     item.cls.name = entry["name"].cast<std::string>();
+    item.cls.description = entry["description"].cast<std::string>();
     item.cls.moduleId = source.id;
 
     for (const auto &baseHandle : entry["bases"])
@@ -848,14 +1018,10 @@ PhPythonDomain::describeSource(const PhScriptModuleSource &source,
       item.cls.properties.push_back(std::move(property));
     }
 
-    for (const auto &methodHandle : entry["methods"]) {
-      py::dict member =
-          py::reinterpret_borrow<py::object>(methodHandle).cast<py::dict>();
-      PhScriptMethod method;
-      method.name = member["name"].cast<std::string>();
-      method.parameterCount = member["parameterCount"].cast<size_t>();
-      item.cls.methods.push_back(std::move(method));
-    }
+    for (const auto &methodHandle : entry["methods"])
+      item.cls.methods.push_back(readMethod(
+          py::reinterpret_borrow<py::object>(methodHandle).cast<py::dict>(),
+          enumNames));
 
     // Pins. Unlike a property, a port keeps its place even when nothing names
     // its type: an annotation the engine has no type for still connects, as
@@ -1182,8 +1348,10 @@ PhPythonDomain::instantiate(const std::string &className, PhObject *host) {
     if (py::hasattr(self, "__init__"))
       self.attr("__init__")();
 
-    return std::make_unique<PhPythonInstance>(std::move(self),
-                                              std::move(exported));
+    return std::make_unique<PhPythonInstance>(
+        std::move(self), std::move(exported),
+        methodEnums(*described,
+                    _impl->modules.at(described->moduleId).globals));
   } catch (const std::exception &e) {
     logScriptError(e, std::format("Failed to instantiate script class {}: {}",
                                   className, e.what()));

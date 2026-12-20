@@ -69,8 +69,11 @@ PhArchive valueToArchive(const PhVariant &v, PhPropertyInfo *prop,
       if (auto *ei = pt->enumInfo())
         return PhArchive(ei->toString(v.toInteger()));
     }
-    // References serialize as an id string, never inlined.
+    // References serialize as an id string, never inlined. A script's is one
+    // already.
     if (isReference(prop)) {
+      if (v.isString())
+        return PhArchive(v.toString());
       std::string id = (refs && *refs) ? refs->idOf(v) : std::string{};
       return PhArchive(id);
     }
@@ -225,17 +228,18 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
 
   // Reference: resolve id back to an object.
   if (isReference(prop)) {
-    if (!value.isString())
-      return true;
     const std::string id = value.asString();
-    if (!id.empty() && refs && *refs) {
-      PhVariant resolved = refs->resolve(id, prop->type());
-      if (resolved.isValid())
-        write(obj, *prop, resolved);
-      else if (refs->deferReference)
-        // The target may not be built yet; retry after the whole graph loads.
-        refs->deferReference(obj, prop, id, prop->type());
-    }
+    if (id.empty())
+      return true;
+    const PhVariant resolved =
+        refs && *refs ? refs->resolve(id, prop->type()) : PhVariant();
+    if (resolved.isValid())
+      write(obj, *prop, resolved);
+    // Nothing answers to it. A script's reference keeps the id itself; any
+    // other refuses it, and is retried once the whole graph is there.
+    else if (!prop->setValue(obj, PhVariant(id)) && refs &&
+             refs->deferReference)
+      refs->deferReference(obj, prop, id, prop->type());
     return true;
   }
 

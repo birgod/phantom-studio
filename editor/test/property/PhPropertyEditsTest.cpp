@@ -437,6 +437,42 @@ TEST_F(PhPropertyEditsTest, AnObjectReferenceRowTakesTheIdItWasGiven) {
   EXPECT_EQ(targets->at("key").toString(), "some-id");
 }
 
+// A script's member typed as one of the scene's objects: a picker over those of
+// that type, which stores the id it was given.
+TEST_F(PhPropertyEditsTest, AScriptsReferenceIsOfferedTheObjectsOfItsType) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  auto studio = std::make_shared<PhScene3d>();
+  PhNode3d *target = studio->createNode("Target");
+  ASSERT_TRUE(scenes->registerScene("scenes/refs.scene", studio));
+  ASSERT_TRUE(scenes->loadScene(scenes->getSceneId("scenes/refs.scene")));
+  ASSERT_NE(target, nullptr);
+  auto *mesh = target->createComponent("MeshComponent3d");
+  ASSERT_NE(mesh, nullptr);
+  declare("objprop target Node3d\n");
+
+  QVariantMap row = rowNamed(
+      phReflectedPropertiesFor(component.get(), component->typeInfo()),
+      "target");
+  EXPECT_EQ(row.value("typeName").toString(), "ref");
+  EXPECT_EQ(row.value("refTypeName").toString(), "Node3d");
+  EXPECT_EQ(row.value("value").toString(), "");
+
+  QStringList offered;
+  for (const QVariant &candidate : phRefCandidates("Node3d", nullptr, nullptr))
+    offered << candidate.toMap().value("id").toString();
+  EXPECT_TRUE(offered.contains(QString::fromStdString(target->id())));
+  EXPECT_FALSE(offered.contains(QString::fromStdString(mesh->id())));
+
+  apply(phMakeRefEdit(component.get(), "target", target->id(), nullptr));
+  row = rowNamed(
+      phReflectedPropertiesFor(component.get(), component->typeInfo()),
+      "target");
+  EXPECT_EQ(row.value("value").toString(), QString::fromStdString(target->id()));
+  EXPECT_EQ(row.value("valueName").toString(), "refs / Target (Node)");
+  scenes->unregisterScene("scenes/refs.scene");
+}
+
 TEST_F(PhPropertyEditsTest, AnObjectReferenceRowStartsEmptyRatherThanNull) {
   declare("listprop targets Node3d\n");
   apply(phMakeListResizeEdit(component.get(), "targets", true, -1));

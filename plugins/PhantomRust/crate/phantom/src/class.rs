@@ -75,6 +75,25 @@ impl<T: PhMemberType> PhMemberType for std::collections::BTreeMap<String, T> {
     const PH_ELEMENT: &'static str = T::PH_TYPE;
 }
 
+/// What a method's parameter or return is declared as, for the description.
+///
+/// Unlike a member, one the engine has no name for is still legal -- a method
+/// may take a `Value` -- so it is described as nothing rather than refused. The
+/// inherent constants win where the type has a name; where it has none, they do
+/// not apply and the trait's answer instead.
+pub struct PhTypeProbe<T: ?Sized>(std::marker::PhantomData<T>);
+
+impl<T: PhMemberType> PhTypeProbe<T> {
+    pub const TYPE: &'static str = T::PH_TYPE;
+    pub const ELEMENT: &'static str = T::PH_ELEMENT;
+}
+
+pub trait PhUnnamedType {
+    const TYPE: &'static str = "";
+    const ELEMENT: &'static str = "";
+}
+impl<T: ?Sized> PhUnnamedType for PhTypeProbe<T> {}
+
 /// Dispatch for the hooks a class implements.
 ///
 /// The blanket implementation is what a class with no hooks gets. The macro
@@ -92,12 +111,23 @@ pub struct PropertyDesc {
     pub name: &'static str,
     pub type_name: &'static str,
     pub default: Value,
+    pub description: &'static str,
     pub meta: Vec<(String, Value)>,
+}
+
+pub struct ParameterDesc {
+    pub name: &'static str,
+    pub type_name: &'static str,
+    pub element: &'static str,
 }
 
 pub struct MethodDesc {
     pub name: String,
-    pub parameter_count: usize,
+    pub description: &'static str,
+    pub parameters: Vec<ParameterDesc>,
+    /// "void" for a method with no return, empty for one the engine has no
+    /// name for.
+    pub returns: &'static str,
 }
 
 pub struct PortDesc {
@@ -144,6 +174,7 @@ pub struct EnumDesc {
 pub struct ClassDesc {
     pub name: &'static str,
     pub base: &'static str,
+    pub description: &'static str,
     pub source_file: &'static str,
     pub properties: Vec<PropertyDesc>,
     pub ports: Vec<PortDesc>,
@@ -235,6 +266,12 @@ pub(crate) fn describe_json() -> String {
             push_field(&mut out, "baseTypeName", &json_string(class.base), false);
             push_field(
                 &mut out,
+                "description",
+                &json_doc(class.description),
+                false,
+            );
+            push_field(
+                &mut out,
                 "sourceFile",
                 &json_string(class.source_file),
                 false,
@@ -249,6 +286,12 @@ pub(crate) fn describe_json() -> String {
                 push_field(&mut out, "name", &json_string(property.name), true);
                 push_field(&mut out, "type", &json_string(property.type_name), false);
                 push_field(&mut out, "default", &json_value(&property.default), false);
+                push_field(
+                    &mut out,
+                    "description",
+                    &json_doc(property.description),
+                    false,
+                );
                 out.push_str(",\"meta\":{");
                 for (i, (key, value)) in property.meta.iter().enumerate() {
                     if i > 0 {
@@ -267,11 +310,32 @@ pub(crate) fn describe_json() -> String {
                     if i > 0 {
                         out.push(',');
                     }
-                    out.push_str(&format!(
-                        "{{\"name\":{},\"parameterCount\":{}}}",
-                        json_string(&method.name),
-                        method.parameter_count
-                    ));
+                    out.push('{');
+                    push_field(&mut out, "name", &json_string(&method.name), true);
+                    push_field(
+                        &mut out,
+                        "description",
+                        &json_doc(method.description),
+                        false,
+                    );
+                    push_field(&mut out, "returns", &json_string(method.returns), false);
+                    out.push_str(",\"parameters\":[");
+                    for (i, parameter) in method.parameters.iter().enumerate() {
+                        if i > 0 {
+                            out.push(',');
+                        }
+                        out.push('{');
+                        push_field(&mut out, "name", &json_string(parameter.name), true);
+                        push_field(&mut out, "type", &json_string(parameter.type_name), false);
+                        push_field(
+                            &mut out,
+                            "elementType",
+                            &json_string(parameter.element),
+                            false,
+                        );
+                        out.push('}');
+                    }
+                    out.push_str("]}");
                 }
             }
             out.push(']');
@@ -441,6 +505,15 @@ fn json_string(text: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// The text of `///` lines, without the space each starts with.
+fn json_doc(text: &str) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(|line| line.strip_prefix(' ').unwrap_or(line).trim_end())
+        .collect();
+    json_string(lines.join("\n").trim())
 }
 
 fn json_value(value: &Value) -> String {

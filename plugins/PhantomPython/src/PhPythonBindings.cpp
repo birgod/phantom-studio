@@ -18,6 +18,7 @@
 #include <scripting/PhScriptHandle.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptOutput.hpp>
+#include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptTypes.hpp>
 #include "PhPythonRuntime.hpp"
 
@@ -881,6 +882,20 @@ std::string pythonTypeName(const std::type_info *type) {
   return reflectedName;
 }
 
+// Of a parameter or a return. A type a script declares is known by its name
+// only, and one that said nothing has neither.
+std::string reflectedTypeName(const PhTypeInfo *type,
+                              const std::type_info *typeId) {
+  return type ? type->name() : typeId ? reflectedTypeName(typeId) : "Any";
+}
+
+std::string pythonTypeName(const PhTypeInfo *type,
+                           const std::type_info *typeId) {
+  if (PhTypeRegistry::isDynamicType(type))
+    return type->name();
+  return typeId ? pythonTypeName(typeId) : "Any";
+}
+
 std::string containerKindName(PhContainerType type) {
   switch (type) {
   case PhContainerType::Sequential:
@@ -944,7 +959,7 @@ std::string parameterName(const PhParameterInfo &parameter, size_t index) {
 
 std::string parameterDoc(const PhParameterInfo &parameter, size_t index) {
   std::string text = parameterName(parameter, index) + ": " +
-                     pythonTypeName(parameter.typeId());
+                     pythonTypeName(parameter.type(), parameter.typeId());
   if (parameter.hasDefaultValue())
     text += " = ...";
   return text;
@@ -952,7 +967,7 @@ std::string parameterDoc(const PhParameterInfo &parameter, size_t index) {
 
 std::string signatureText(const std::string &name,
                           const std::vector<PhParameterInfo> &parameters,
-                          const std::type_info *returnType, bool includeSelf) {
+                          const std::string &returnType, bool includeSelf) {
   std::string text = name + "(";
   bool first = true;
   if (includeSelf) {
@@ -965,7 +980,7 @@ std::string signatureText(const std::string &name,
     text += parameterDoc(parameters[i], i);
     first = false;
   }
-  text += ") -> " + pythonTypeName(returnType);
+  text += ") -> " + returnType;
   return text;
 }
 
@@ -987,20 +1002,24 @@ std::string textSignature(const std::vector<PhParameterInfo> &parameters,
   return text;
 }
 
+std::string pythonReturnTypeName(const PhMethodInfo *methodInfo) {
+  return pythonTypeName(methodInfo->returnType(), methodInfo->returnTypeId());
+}
+
 std::string constructorSignature(const PhTypeInfo *typeInfo,
                                  const PhConstructorInfo *constructorInfo) {
   if (!typeInfo || !constructorInfo)
     return {};
-  return signatureText(typeInfo->name(), constructorInfo->parameters(),
-                       &typeid(void), false);
+  return signatureText(typeInfo->name(), constructorInfo->parameters(), "None",
+                       false);
 }
 
 std::string methodDoc(const PhMethodInfo *methodInfo, bool includeSelf) {
   if (!methodInfo)
     return {};
   return signatureText(PhScriptNaming::snakeCase(methodInfo->name()),
-                       methodInfo->parameters(), methodInfo->returnTypeId(),
-                       includeSelf) +
+                       methodInfo->parameters(),
+                       pythonReturnTypeName(methodInfo), includeSelf) +
          "\n\nReflected " +
          std::string(methodInfo->isStatic() ? "static" : "instance") +
          " method.";
@@ -1053,7 +1072,7 @@ std::string typeDoc(const PhTypeInfo *typeInfo) {
         text += "\n  " +
                 signatureText(PhScriptNaming::snakeCase(methodInfo->name()),
                               methodInfo->parameters(),
-                              methodInfo->returnTypeId(), false);
+                              pythonReturnTypeName(methodInfo), false);
       }
     }
   }
@@ -1074,8 +1093,8 @@ py::dict describeParameter(const PhParameterInfo &parameter) {
   py::dict result;
   // The Python spelling: a script reads these to build a call.
   result["name"] = PhScriptNaming::snakeCase(parameter.name());
-  result["type"] = reflectedTypeName(parameter.typeId());
-  result["pythonType"] = pythonTypeName(parameter.typeId());
+  result["type"] = reflectedTypeName(parameter.type(), parameter.typeId());
+  result["pythonType"] = pythonTypeName(parameter.type(), parameter.typeId());
   result["hasDefault"] = parameter.hasDefaultValue();
   result["default"] =
       parameter.hasDefaultValue()
@@ -1111,7 +1130,7 @@ py::dict describeConstructor(const PhTypeInfo *typeInfo,
 
   result["parameters"] = describeParameters(constructorInfo->parameters());
   result["signature"] = signatureText(
-      typeInfo->name(), constructorInfo->parameters(), &typeid(void), false);
+      typeInfo->name(), constructorInfo->parameters(), "None", false);
   result["textSignature"] = textSignature(constructorInfo->parameters(), false);
   return result;
 }
@@ -1192,15 +1211,16 @@ py::dict describeMethod(const PhMethodInfo *methodInfo,
 
   result["name"] = PhScriptNaming::snakeCase(methodInfo->name());
   result["declaringType"] = declaringType ? declaringType->name() : "";
-  result["returnType"] = reflectedTypeName(methodInfo->returnTypeId());
-  result["pythonReturnType"] = pythonTypeName(methodInfo->returnTypeId());
+  result["returnType"] = reflectedTypeName(methodInfo->returnType(),
+                                           methodInfo->returnTypeId());
+  result["pythonReturnType"] = pythonReturnTypeName(methodInfo);
   result["const"] = methodInfo->isConst();
   result["static"] = methodInfo->isStatic();
   result["parameters"] = describeParameters(methodInfo->parameters());
   const bool includeSelf = !methodInfo->isStatic();
   result["signature"] =
       signatureText(methodInfo->name(), methodInfo->parameters(),
-                    methodInfo->returnTypeId(), includeSelf);
+                    pythonReturnTypeName(methodInfo), includeSelf);
   result["textSignature"] =
       textSignature(methodInfo->parameters(), includeSelf);
   result["doc"] = methodDoc(methodInfo, includeSelf);
@@ -1770,7 +1790,7 @@ std::string reflectedCompletionDetail(const std::string &expression,
   if (member.methodInfo) {
     return signatureText(PhScriptNaming::snakeCase(member.methodInfo->name()),
                          member.methodInfo->parameters(),
-                         member.methodInfo->returnTypeId(),
+                         pythonReturnTypeName(member.methodInfo),
                          !member.methodInfo->isStatic());
   }
 
@@ -2867,8 +2887,12 @@ sys.stderr = _PhantomScriptStream(1)
 void PhPythonBindings::bindAllTypes(py::module_ &m) {
   std::unordered_set<PhTypeInfo *> processed;
 
+  // What scripts declare is left out: a file imports another's class from that
+  // file, and what is bound here stays when its script is gone.
   for (auto *enumInfo : PhTypeRegistry::allEnums()) {
-    if (!enumInfo || enumInfo->isInnerEnum())
+    if (!enumInfo || enumInfo->isInnerEnum() ||
+        PhTypeRegistry::isDynamicType(
+            PhTypeRegistry::findType(enumInfo->name())))
       continue;
     // An enum's module is recorded on its type entry (PhEnum::module() calls
     // addType), so the same lookup places it.
@@ -2880,7 +2904,8 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
   for (auto *typeInfo : PhTypeRegistry::allTypes()) {
     // Primitives map to Python builtins; binding them would shadow int / float
     // / str inside the module.
-    if (typeInfo && typeInfo->kind() == PhTypeKind::Primitive)
+    if (!typeInfo || typeInfo->kind() == PhTypeKind::Primitive ||
+        PhTypeRegistry::isDynamicType(typeInfo))
       continue;
     try {
       bindType(typeInfo, m, processed);
@@ -2906,7 +2931,8 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
                     [](PhModuleInfo *module) { return module->name(); });
 
   for (PhModuleInfo *module : modules) {
-    if (!module || module->name().empty())
+    if (!module || module->name().empty() ||
+        module->name() == PhScriptType::kModule)
       continue;
 
     const std::string &path = module->name();

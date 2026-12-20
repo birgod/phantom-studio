@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,9 +30,27 @@ struct PH_API PhScriptProperty {
   std::vector<std::pair<std::string, PhVariant>> metadata;
 };
 
+struct PH_API PhScriptParameter {
+  std::string name;
+  // Null when the script did not say, or said something the engine has no type
+  // for: the parameter takes anything.
+  PhTypeInfo *type = nullptr;
+  std::string enumName;
+  // What a list or a dict holds, by the engine's name for it.
+  std::string elementType;
+  // Only the trailing ones count, as in every language scripts are written in.
+  std::optional<PhVariant> defaultValue;
+};
+
 struct PH_API PhScriptMethod {
   std::string name;
-  size_t parameterCount = 0;
+  std::string description;
+  std::vector<PhScriptParameter> parameters;
+  // Null when the script did not say, as for a parameter.
+  PhTypeInfo *returnType = nullptr;
+  std::string returnEnumName;
+  // Said to return nothing, which is not the same as not having said.
+  bool returnsNothing = false;
 };
 
 // What an exec pin is annotated with, in whichever language: a name and
@@ -94,6 +113,7 @@ struct PH_API PhScriptClass {
   // a registered type, and one of the roots the engine allows scripts to
   // extend.
   std::string baseTypeName;
+  std::string description;
   std::vector<PhScriptProperty> properties;
   std::vector<PhScriptMethod> methods;
   std::vector<PhScriptPort> ports;

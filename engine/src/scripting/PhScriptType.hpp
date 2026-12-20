@@ -6,6 +6,7 @@
 #include "scripting/PhScriptClass.hpp"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 class PhTypeInfo;
@@ -13,13 +14,12 @@ class PhPropertyInfo;
 class PhEnumInfo;
 
 // An exported member typed as one of the engine's own objects is a *reference*
-// to one, not a value the script owns. It is stored and serialized as an id --
-// the shape a graph node's target has -- and resolved to the live object each
-// time an instance is given it. A pointer would survive neither a save nor the
-// object being rebuilt on the next load.
+// to one, not a value the script owns: refType() says to what. Its value is the
+// id, resolved to the live object each time an instance is given it. A pointer
+// would survive neither a save nor the object being rebuilt on the next load,
+// and an id outlives a target whose scene is not open.
 //
-// A resource is the exception, and has its own predicate below: it is a
-// reference as well, but one the engine already has a form for (refType), whose
+// A resource has its own predicate below: it is a reference as well, whose
 // value is the resource itself. A shared pointer is what a resource is held by
 // everywhere else, so nothing about it needs rebuilding after a load.
 PH_API bool phIsScriptReferenceType(PhTypeInfo *type);
@@ -44,6 +44,9 @@ PH_API PhVariant phResolveScriptReference(const PhVariant &authored);
 // downstream needs to know a type came from a script.
 class PH_API PhScriptType {
 public:
+  // The module every type a script declares is in, classes and enums.
+  static constexpr std::string_view kModule = "Script";
+
   // Native types a script class may extend -- exactly these, not their
   // subclasses. The match must be exact because the object physically *is* one
   // of these: a script claiming to extend PhMeshComponent3d would not be.

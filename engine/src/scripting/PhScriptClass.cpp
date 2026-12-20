@@ -37,11 +37,21 @@ PH_REGISTRATION {
       .property("defaultValue", &PhScriptPort::defaultValue)
       .property("dataType", &PhScriptPort::dataType);
 
+  PhType<PhScriptParameter>("ScriptParameter")
+      .module("Scripting")
+      .constructor<>()
+      .property("name", &PhScriptParameter::name)
+      .property("enumName", &PhScriptParameter::enumName)
+      .property("elementType", &PhScriptParameter::elementType);
+
   PhType<PhScriptMethod>("ScriptMethod")
       .module("Scripting")
       .constructor<>()
       .property("name", &PhScriptMethod::name)
-      .property("parameterCount", &PhScriptMethod::parameterCount);
+      .property("description", &PhScriptMethod::description)
+      .property("parameters", &PhScriptMethod::parameters)
+      .property("returnEnumName", &PhScriptMethod::returnEnumName)
+      .property("returnsNothing", &PhScriptMethod::returnsNothing);
 
   PhType<PhScriptClass>("ScriptClass")
       .module("Scripting")
@@ -49,6 +59,7 @@ PH_REGISTRATION {
       .property("name", &PhScriptClass::name)
       .property("moduleId", &PhScriptClass::moduleId)
       .property("baseTypeName", &PhScriptClass::baseTypeName)
+      .property("description", &PhScriptClass::description)
       .method("hasMethod", &PhScriptClass::hasMethod)
       .params({"name"});
 }

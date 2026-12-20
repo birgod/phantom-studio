@@ -94,3 +94,8 @@ const PhStringMap<PhVariant> &PhMetadataHolder::metadata() const {
 void PhMetadataHolder::setMetadata(std::string_view name, PhVariant value) {
   _impl->metadata.insert_or_assign(std::string(name), std::move(value));
 }
+
+void PhMetadataHolder::removeMetadata(std::string_view name) {
+  if (const auto it = _impl->metadata.find(name); it != _impl->metadata.end())
+    _impl->metadata.erase(it);
+}

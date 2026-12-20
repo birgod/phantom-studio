@@ -186,6 +186,7 @@ public static class ScriptLoader
             {
                 name = type.Name,
                 baseTypeName = baseName,
+                description = DescriptionOf(type),
                 sourceFile = sources.GetValueOrDefault(type.MetadataToken, ""),
                 properties = ExportedMembers(type, defaults),
                 methods = Methods(type),
@@ -325,6 +326,19 @@ public static class ScriptLoader
         return false;
     }
 
+    // What a parameter is given. Its own default when nothing was passed -- which
+    // is also what a null for a double or a struct means: the engine was told of
+    // the default, and JSON could not carry the value (JsonDefault).
+    private static object? Argument(ParameterInfo parameter, object? value,
+                                    bool passed)
+    {
+        var type = parameter.ParameterType;
+        var holdsNull = !type.IsValueType || Nullable.GetUnderlyingType(type) != null;
+        if (parameter.HasDefaultValue && value is null && !(passed && holdsNull))
+            return parameter.DefaultValue;
+        return passed ? Coerce(value, type) : null;
+    }
+
     /// <summary>
     /// Calls a method by name. A missing method is not an error: the lifecycle
     /// hooks are all optional and the host asks for each one every time.
@@ -342,9 +356,8 @@ public static class ScriptLoader
             var parameters = method.GetParameters();
             var call = new object?[parameters.Length];
             for (var i = 0; i < parameters.Length; i++)
-                call[i] = i < args.Length
-                    ? Coerce(args[i], parameters[i].ParameterType)
-                    : null;
+                call[i] = Argument(parameters[i], i < args.Length ? args[i] : null,
+                                   i < args.Length);
             return method.Invoke(instance, call);
         }
         catch (Exception e)
@@ -439,7 +452,7 @@ public static class ScriptLoader
             {
                 name = field.Name,
                 type = TypeName(field.FieldType),
-                enumName = EnumNameOf(field.FieldType),
+                description = DescriptionOf(field),
                 @default = JsonDefault(defaults is null
                     ? null
                     : field.GetValue(defaults)),
@@ -457,7 +470,7 @@ public static class ScriptLoader
             {
                 name = property.Name,
                 type = TypeName(property.PropertyType),
-                enumName = EnumNameOf(property.PropertyType),
+                description = DescriptionOf(property),
                 @default = JsonDefault(defaults is null || !property.CanRead
                     ? null
                     : property.GetValue(defaults)),
@@ -521,6 +534,9 @@ public static class ScriptLoader
     private static object? JsonDefault(object? value) => value switch
     {
         PhObject => null,
+        // JSON has no spelling for these, and refuses the whole document.
+        double.NaN or double.PositiveInfinity or double.NegativeInfinity => null,
+        float.NaN or float.PositiveInfinity or float.NegativeInfinity => null,
         System.Collections.IEnumerable and not string => null,
         // Said outright rather than left to how the serializer happens to write
         // an enum: the engine stores the number behind the member.
@@ -552,10 +568,11 @@ public static class ScriptLoader
         }
     }
 
-    // Which enum a member holds a value of: the engine's name for one of the
-    // engine's, a script's own for one of its own, empty for anything else.
-    private static string EnumNameOf(Type declared) =>
-        declared.IsEnum ? Wrappers.EngineNameOf(declared) ?? declared.Name : "";
+    // What a member says it is for: .NET's own [Description], which is where a
+    // C# author would look for the word.
+    private static string DescriptionOf(MemberInfo member) =>
+        member.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()
+            ?.Description ?? "";
 
     // The editor hints an [Export] carries. Only what was actually set is sent:
     // an unset Min is not "no minimum expressed as a number", it is nothing to
@@ -605,10 +622,30 @@ public static class ScriptLoader
             methods.Add(new
             {
                 name = isOverride ? Camel(method.Name) : method.Name,
-                parameterCount = method.GetParameters().Length,
+                description = DescriptionOf(method),
+                parameters = method.GetParameters().Select(Parameter).ToList(),
+                returns = method.ReturnType == typeof(void)
+                    ? "void"
+                    : TypeName(method.ReturnType),
             });
         }
         return methods;
+    }
+
+    private static Dictionary<string, object?> Parameter(ParameterInfo parameter)
+    {
+        var described = new Dictionary<string, object?>
+        {
+            ["name"] = parameter.Name ?? "",
+            ["type"] = TypeName(parameter.ParameterType),
+        };
+        if (ElementTypeOf(parameter.ParameterType) is { } element)
+            described["elementType"] = TypeName(element);
+        // Said by its presence: null is a default too. A struct's `default` is
+        // reported as null, which is not a value of its type.
+        if (parameter.HasDefaultValue)
+            described["default"] = JsonDefault(parameter.DefaultValue);
+        return described;
     }
 
     /// <summary>
@@ -695,9 +732,11 @@ public static class ScriptLoader
     {
         _ when DictionaryTypesOf(type) is not null => "dict",
         _ when ElementTypeOf(type) is not null => "list",
-        // An enum is stored as the number behind its member; which enum it is
-        // is said beside it (EnumNameOf).
-        _ when type.IsEnum => "int",
+        // By its name: the engine's for one of the engine's, a script's own for
+        // one of its own.
+        _ when type.IsEnum => Wrappers.EngineNameOf(type) ?? type.Name,
+        // `float?` is the type it may hold, or nothing.
+        _ when Nullable.GetUnderlyingType(type) is { } held => TypeName(held),
         _ when type == typeof(bool) => "bool",
         _ when type == typeof(int) || type == typeof(long) => "int",
         _ when type == typeof(float) || type == typeof(double) => "double",

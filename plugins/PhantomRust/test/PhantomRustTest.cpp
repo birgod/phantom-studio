@@ -4,12 +4,15 @@
 #include <network/PhHttpServer.hpp>
 #include <network/PhWebhookSignature.hpp>
 #include <os/PhProcess.hpp>
+#include <reflection/PhMeta.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scripting/PhScriptDomain.hpp>
 #include <scripting/PhScriptInstance.hpp>
+#include <scripting/PhScriptMeta.hpp>
 #include <scripting/PhScriptPackageServer.hpp>
+#include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <settings/PhCredentialSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -201,6 +204,103 @@ TEST_F(PhantomRustTest, APanicIsLoggedAtItsLine) {
   instance.reset();
   fs::remove(file);
   domain->unloadModule(source.id);
+}
+
+// What a class says of itself in Rust is what the engine knows of it: the types
+// its functions are written with, and the `///` above them. A type the engine
+// has no name for is said to be none rather than refusing to compile.
+TEST_F(PhantomRustTest, AClassIsDescribedByItsSignaturesAndDocs) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "signed.rs";
+  const std::string code = R"(use phantom_engine::prelude::*;
+use phantom_engine::scene3d::Component3d;
+
+#[ph::script]
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum RustMood {
+    #[default]
+    Calm = 1,
+    Wild = 4,
+}
+
+/// Walks about.
+#[ph::script(base = Component3d)]
+pub struct Signed {
+    /// How fast it "goes".
+    #[export(min = 0.0)]
+    pub speed: f64,
+    #[export]
+    pub mood: RustMood,
+}
+
+impl Default for Signed {
+    fn default() -> Self {
+        Self { speed: 2.0, mood: RustMood::Wild }
+    }
+}
+
+#[ph::hooks]
+impl Signed {
+    /// Moves it on.
+    ///
+    /// A step at a time.
+    fn advance(&mut self, distance: f64, mut marks: Vec<f64>, _mood: RustMood,
+               loose: phantom::Value) -> bool {
+        marks.push(distance);
+        let _ = loose;
+        true
+    }
+
+    fn stop(&mut self) {}
+
+    fn held(&self) -> phantom::Value {
+        phantom::Value::Null
+    }
+}
+)";
+  writeScript(file, code);
+
+  PhScriptModuleSource source;
+  source.id = "scripts/signed";
+  source.path = file.string();
+  source.code = code;
+  const PhScriptModuleResult loaded = scripting->loadModule("rust", source);
+  fs::remove(file);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+
+  PhTypeInfo *type = PhTypeRegistry::findType("Signed");
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(type->meta(PhMeta::Description), "Walks about.");
+  PhTypeInfo *mood = PhTypeRegistry::findType("RustMood");
+  ASSERT_NE(mood, nullptr);
+
+  const PhPropertyInfo *speed = type->findProperty("speed");
+  ASSERT_NE(speed, nullptr);
+  EXPECT_EQ(speed->meta(PhMeta::Description), "How fast it \"goes\".");
+  const PhPropertyInfo *held = type->findProperty("mood");
+  ASSERT_NE(held, nullptr) << "its enum was not known on the first load";
+  EXPECT_EQ(held->type(), mood);
+
+  const PhMethodInfo *advance = type->findMethod("advance");
+  ASSERT_NE(advance, nullptr);
+  EXPECT_EQ(advance->meta(PhMeta::Description),
+            "Moves it on.\n\nA step at a time.");
+  EXPECT_EQ(advance->returnType(), PhTypeRegistry::getType<bool>());
+  const std::vector<PhParameterInfo> &parameters = advance->parameters();
+  ASSERT_EQ(parameters.size(), 4u);
+  EXPECT_EQ(parameters[0].name(), "distance");
+  EXPECT_EQ(parameters[0].type(), PhTypeRegistry::getType<double>());
+  EXPECT_EQ(parameters[1].name(), "marks");
+  EXPECT_EQ(parameters[1].meta(PhMeta::ElementType), "double");
+  EXPECT_EQ(parameters[2].name(), "mood");
+  EXPECT_EQ(parameters[2].type(), mood);
+  EXPECT_EQ(parameters[3].type(), nullptr);
+
+  ASSERT_NE(type->findMethod("stop")->returnTypeId(), nullptr);
+  EXPECT_EQ(*type->findMethod("stop")->returnTypeId(), typeid(void));
+  EXPECT_EQ(type->findMethod("held")->returnTypeId(), nullptr);
+
+  scripting->unloadModule("rust", source.id);
+  PhScriptType::undefine("Signed");
 }
 
 // A script keeps what it is handed -- here a sibling it looked up, in a plain

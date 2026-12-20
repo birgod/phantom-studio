@@ -7,7 +7,7 @@
 //! afterwards. That is what makes leaving syn out affordable.
 
 use crate::{group_stream, quoted};
-use proc_macro::{Delimiter, TokenStream, TokenTree};
+use proc_macro::{Delimiter, Spacing, TokenStream, TokenTree};
 
 // How deep in `<...>` a token sits.
 //
@@ -34,6 +34,32 @@ fn angle_depth(tokens: &[TokenTree], at: usize, depth: i32) -> i32 {
     }
 }
 
+/// The text of the `///` lines before an item, which arrive as
+/// `#[doc = "..."]`: their literals, one per line, as they were written.
+#[derive(Default)]
+pub struct Doc(Vec<String>);
+
+impl Doc {
+    /// Takes what an attribute's brackets hold. Nothing when it is another's.
+    pub fn read(&mut self, inner: &[TokenTree]) {
+        if let [TokenTree::Ident(name), TokenTree::Punct(_), TokenTree::Literal(text)] = inner {
+            if name.to_string() == "doc" {
+                self.0.push(text.to_string());
+            }
+        }
+    }
+
+    /// An expression for the whole text. The literals stay as written -- only
+    /// the compiler reads their escapes -- so they are joined by it too; the
+    /// space a `///` leaves at the start of each line is taken off at runtime.
+    pub fn expr(&self) -> String {
+        if self.0.is_empty() {
+            return "\"\"".to_string();
+        }
+        format!("::core::concat!({})", self.0.join(", \"\\n\", "))
+    }
+}
+
 pub enum Role {
     Export,
     Input,
@@ -44,6 +70,7 @@ pub struct Member {
     pub name: String,
     pub type_text: String,
     pub role: Role,
+    pub doc: Doc,
     /// Editor hints from the attribute, already spelled as engine values.
     pub meta: Vec<(String, String)>,
     /// The graph's own word for the type, when the author named one.
@@ -62,6 +89,7 @@ impl Member {
 
 pub struct ParsedStruct {
     pub name: String,
+    pub doc: Doc,
     /// The item with this macro's own field attributes removed, so what is
     /// emitted is the author's struct and nothing else.
     pub cleaned: String,
@@ -69,13 +97,16 @@ pub struct ParsedStruct {
 }
 
 pub struct Parameter {
+    pub name: String,
     pub type_text: String,
 }
 
 pub struct Method {
     pub name: String,
+    pub doc: Doc,
     pub parameters: Vec<Parameter>,
-    pub returns: bool,
+    /// The type after `->`, when there is one.
+    pub returns: Option<String>,
 }
 
 pub struct ParsedImpl {
@@ -182,6 +213,7 @@ pub fn parse_struct(item: TokenStream) -> Result<ParsedStruct, String> {
 
     let mut index = 0;
     let mut prefix = String::new();
+    let mut doc = Doc::default();
     // Anything before `struct` is the author's: visibility, derives, doc
     // comments. Kept verbatim.
     while index < tokens.len() {
@@ -189,6 +221,9 @@ pub fn parse_struct(item: TokenStream) -> Result<ParsedStruct, String> {
             if ident.to_string() == "struct" {
                 break;
             }
+        }
+        if let Some(group) = group_stream(&tokens[index], Delimiter::Bracket) {
+            doc.read(&group.stream().into_iter().collect::<Vec<_>>());
         }
         prefix.push_str(&tokens[index].to_string());
         prefix.push(' ');
@@ -224,6 +259,7 @@ pub fn parse_struct(item: TokenStream) -> Result<ParsedStruct, String> {
         let mut meta = Vec::new();
         let mut data_type = String::new();
         let mut kept_attributes = String::new();
+        let mut field_doc = Doc::default();
 
         while at < fields.len() {
             let is_hash = matches!(&fields[at], TokenTree::Punct(p) if p.as_char() == '#');
@@ -258,6 +294,7 @@ pub fn parse_struct(item: TokenStream) -> Result<ParsedStruct, String> {
                     }
                 }
                 _ => {
+                    field_doc.read(&inner);
                     kept_attributes.push('#');
                     kept_attributes.push_str(&fields[at + 1].to_string());
                     kept_attributes.push('\n');
@@ -333,6 +370,7 @@ pub fn parse_struct(item: TokenStream) -> Result<ParsedStruct, String> {
                 name: field_name,
                 type_text: type_text.trim().to_string(),
                 role,
+                doc: field_doc,
                 meta,
                 data_type,
             });
@@ -342,6 +380,7 @@ pub fn parse_struct(item: TokenStream) -> Result<ParsedStruct, String> {
     let cleaned = format!("{prefix}struct {name} {{\n{cleaned_fields}}}\n");
     Ok(ParsedStruct {
         name,
+        doc,
         cleaned,
         members,
     })
@@ -439,12 +478,21 @@ pub fn parse_impl(item: TokenStream) -> Result<ParsedImpl, String> {
 
     let mut methods = Vec::new();
     let mut at = 0;
+    let mut doc = Doc::default();
     while at < body.len() {
         let is_fn = matches!(&body[at], TokenTree::Ident(i) if i.to_string() == "fn");
         if !is_fn {
+            if let Some(group) = group_stream(&body[at], Delimiter::Bracket) {
+                doc.read(&group.stream().into_iter().collect::<Vec<_>>());
+            }
+            // It was about a constant, not about the next function.
+            if matches!(&body[at], TokenTree::Punct(p) if p.as_char() == ';') {
+                doc = Doc::default();
+            }
             at += 1;
             continue;
         }
+        let doc = std::mem::take(&mut doc);
         at += 1;
         let Some(TokenTree::Ident(name)) = body.get(at) else {
             continue;
@@ -462,23 +510,35 @@ pub fn parse_impl(item: TokenStream) -> Result<ParsedImpl, String> {
 
         let parameters = parse_parameters(arguments.stream());
 
-        // `-> T` between the signature and the body.
-        let mut returns = false;
+        // `-> T` between the signature and the body, or a `where`.
+        let mut returns = None;
         while at < body.len() {
             if group_stream(&body[at], Delimiter::Brace).is_some() {
                 at += 1;
                 break;
             }
-            if let TokenTree::Punct(p) = &body[at] {
-                if p.as_char() == '-' {
-                    returns = true;
+            match (&body[at], &mut returns) {
+                (TokenTree::Ident(i), _) if i.to_string() == "where" => {
+                    while at < body.len()
+                        && group_stream(&body[at], Delimiter::Brace).is_none()
+                    {
+                        at += 1;
+                    }
+                    continue;
                 }
+                (TokenTree::Punct(p), None) if p.as_char() == '-' => {
+                    returns = Some(String::new());
+                    at += 1; // the `>`
+                }
+                (tree, Some(text)) => push_spelled(text, tree),
+                _ => {}
             }
             at += 1;
         }
 
         methods.push(Method {
             name,
+            doc,
             parameters,
             returns,
         });
@@ -487,14 +547,23 @@ pub fn parse_impl(item: TokenStream) -> Result<ParsedImpl, String> {
     Ok(ParsedImpl { type_name, methods })
 }
 
+/// Adds a token the way it can be read back: `::` and a lifetime are one thing
+/// in several tokens, and a space between them is an error.
+fn push_spelled(text: &mut String, tree: &TokenTree) {
+    text.push_str(&tree.to_string());
+    if !matches!(tree, TokenTree::Punct(p) if p.spacing() == Spacing::Joint) {
+        text.push(' ');
+    }
+}
+
 fn parse_parameters(stream: TokenStream) -> Vec<Parameter> {
     let tokens: Vec<TokenTree> = stream.into_iter().collect();
     let mut parameters = Vec::new();
 
     // Split on top-level commas. The receiver is whichever chunk mentions
     // `self`, and it is not a parameter the engine sends.
-    let mut chunk: Vec<String> = Vec::new();
-    let mut chunks: Vec<Vec<String>> = Vec::new();
+    let mut chunk: Vec<TokenTree> = Vec::new();
+    let mut chunks: Vec<Vec<TokenTree>> = Vec::new();
     let mut depth = 0;
     for (at, token) in tokens.iter().enumerate() {
         if let TokenTree::Punct(p) = token {
@@ -504,25 +573,33 @@ fn parse_parameters(stream: TokenStream) -> Vec<Parameter> {
             }
         }
         depth = angle_depth(&tokens, at, depth);
-        chunk.push(token.to_string());
+        chunk.push(token.clone());
     }
     if !chunk.is_empty() {
         chunks.push(chunk);
     }
 
     for chunk in chunks {
-        if chunk.iter().any(|token| token == "self") {
+        if chunk.iter().any(|token| token.to_string() == "self") {
             continue;
         }
         // `name : Type` -- everything after the first colon is the type.
-        let Some(colon) = chunk.iter().position(|token| token == ":") else {
+        let Some(colon) = chunk.iter().position(|token| token.to_string() == ":") else {
             continue;
         };
-        let type_text = chunk[colon + 1..].join(" ");
-        if type_text.trim().is_empty() {
+        let mut type_text = String::new();
+        for token in &chunk[colon + 1..] {
+            push_spelled(&mut type_text, token);
+        }
+        if type_text.is_empty() {
             continue;
         }
-        parameters.push(Parameter { type_text });
+        // Past a `mut`, and without the underscore that says it is not used.
+        let name = chunk[..colon]
+            .last()
+            .map(|name| name.to_string().trim_start_matches('_').to_string())
+            .unwrap_or_default();
+        parameters.push(Parameter { name, type_text });
     }
     parameters
 }

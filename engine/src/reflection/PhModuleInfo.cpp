@@ -113,6 +113,11 @@ void PhModuleInfo::addType(PhTypeInfo *type) {
   type->setModuleInternal(this);
 }
 
+void PhModuleInfo::removeType(PhTypeInfo *type) {
+  if (std::erase(_impl->types, type))
+    type->setModuleInternal(nullptr);
+}
+
 const std::vector<PhTypeInfo *> &PhModuleInfo::types() const {
   return _impl->types;
 }

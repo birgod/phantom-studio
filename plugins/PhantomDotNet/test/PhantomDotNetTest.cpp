@@ -1694,6 +1694,80 @@ public class Calendar : PhComponent3d
   component->stopNode();
 }
 
+// A method says as much as its signature does, and a description is an
+// attribute: XML comments do not survive the compile.
+TEST_F(PhantomDotNetTest, AMethodSaysWhatItsSignatureSays) {
+  const char *code = R"(using System.Collections.Generic;
+using System.ComponentModel;
+using PhantomEngine;
+using PhantomEngine.Scene3d;
+
+public enum SignedMood { Calm = 1, Wild = 4 }
+
+[Description("Walks about.")]
+public class Signed : PhComponent3d
+{
+    [Export, Description("How fast it goes.")] public double Speed = 2.0;
+
+    [Description("Moves it on.")]
+    public bool Advance(double distance, PhNode3d target, object loose,
+                        List<double> marks, int? steps = null,
+                        double speed = double.PositiveInfinity,
+                        SignedMood mood = SignedMood.Wild) => true;
+
+    public SignedMood Feel(SignedMood mood) => mood;
+    public bool Endless(double rate = double.PositiveInfinity) =>
+        double.IsInfinity(rate);
+    public void Stop() { }
+}
+)";
+  PhScene3d scene;
+  auto *component = dynamic_cast<PhComponent3d *>(
+      scene.createNode("Signed Node")->createComponent("Component3d"));
+  ASSERT_NE(component, nullptr);
+  PhScriptHost::ensure(*component)
+      .setScriptAsset(phTestScriptRef(code, "csharp"));
+  ASSERT_TRUE(component->reloadScript())
+      << PhScriptHost::ensure(*component).scriptDiagnostic();
+
+  PhTypeInfo *type = PhTypeRegistry::findType("Signed");
+  ASSERT_NE(type, nullptr);
+  EXPECT_EQ(type->meta(PhMeta::Description), "Walks about.");
+  ASSERT_NE(type->findProperty("Speed"), nullptr);
+  EXPECT_EQ(type->findProperty("Speed")->meta(PhMeta::Description),
+            "How fast it goes.");
+  PhTypeInfo *mood = PhTypeRegistry::findType("SignedMood");
+  ASSERT_NE(mood, nullptr);
+
+  const PhMethodInfo *advance = type->findMethod("Advance");
+  ASSERT_NE(advance, nullptr);
+  EXPECT_EQ(advance->meta(PhMeta::Description), "Moves it on.");
+  EXPECT_EQ(advance->returnType(), PhTypeRegistry::getType<bool>());
+  const std::vector<PhParameterInfo> &parameters = advance->parameters();
+  ASSERT_EQ(parameters.size(), 7u);
+  EXPECT_EQ(parameters[0].name(), "distance");
+  EXPECT_EQ(parameters[0].type(), PhTypeRegistry::getType<double>());
+  EXPECT_EQ(parameters[1].type(), PhTypeRegistry::findType("Node3d"));
+  EXPECT_EQ(parameters[2].type(), nullptr);
+  EXPECT_EQ(parameters[3].meta(PhMeta::ElementType), "double");
+  EXPECT_FALSE(parameters[3].hasDefaultValue());
+  EXPECT_EQ(parameters[4].type(), PhTypeRegistry::getType<int64_t>());
+  EXPECT_TRUE(parameters[4].hasDefaultValue());
+  EXPECT_TRUE(parameters[5].hasDefaultValue());
+  EXPECT_EQ(parameters[6].type(), mood);
+  EXPECT_EQ(parameters[6].defaultValue().toInt64(), 4);
+
+  EXPECT_EQ(type->findMethod("Feel")->returnType(), mood);
+  ASSERT_NE(type->findMethod("Stop")->returnTypeId(), nullptr);
+  EXPECT_EQ(*type->findMethod("Stop")->returnTypeId(), typeid(void));
+
+  component->startNode();
+  EXPECT_EQ(component->invoke("Feel", {PhVariant(int64_t(1))}).toInt64(), 1);
+  EXPECT_TRUE(component->invoke("Endless", {}).toBool())
+      << "a default JSON has no word for came through as zero";
+  component->stopNode();
+}
+
 TEST_F(PhantomDotNetTest, AnExportedObjectMemberReachesTheScriptAsTheObject) {
   const char *code = R"(using PhantomEngine;
 using PhantomEngine.Core;
@@ -1725,7 +1799,7 @@ public class Watcher : PhComponent3d
   ASSERT_NE(type, nullptr);
   const PhPropertyInfo *property = type->findProperty("Target");
   ASSERT_NE(property, nullptr) << "the exported object was not described";
-  EXPECT_EQ(property->meta(PhMeta::Ref), "object");
+  EXPECT_EQ(property->refType(), PhTypeRegistry::getType<PhObject>());
 
   ASSERT_TRUE(component->setProperty("Target", target->id()));
   // Stored as the id: that is what a scene file can hold.
@@ -1821,7 +1895,6 @@ public class Keeper : PhComponent3d
   const PhPropertyInfo *property = type->findProperty("Clip");
   ASSERT_NE(property, nullptr) << "the exported resource was not described";
   EXPECT_EQ(property->refType(), PhTypeRegistry::findType("Resource"));
-  EXPECT_TRUE(property->meta(PhMeta::Ref).empty());
 
   // What a script cannot write, and why the member above has no initialiser.
   const std::string resource =
