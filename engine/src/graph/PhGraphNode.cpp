@@ -42,17 +42,15 @@ std::string portDataTypeOf(const PhTypeInfo *type) {
       {"int", "number"},         {"unsigned int", "number"},
       {"long", "number"},        {"unsigned long", "number"},
       {"float", "number"},       {"double", "number"},
-      {"std::string", "string"}, {"string", "string"},
-      {"Vector2f", "vec2"},      {"Vector3f", "vec3"},
-      {"Image", "image"},        {"Tensor", "tensor"},
-      {"list", "json"},          {"dict", "json"},
+      {"string", "string"},      {"Vector2f", "vec2"},
+      {"Vector3f", "vec3"},      {"Image", "image"},
+      {"Tensor", "tensor"},      {"list", "json"},
+      {"dict", "json"},
   };
   const std::string &name = type->name();
   if (const auto it = words.find(name); it != words.end())
     return it->second;
-  // std::string is registered under its demangled spelling, which is neither
-  // "string" nor stable enough to list.
-  return name.find("basic_string") == std::string::npos ? "any" : "string";
+  return "any";
 }
 
 const PhScriptClass *scriptClassOf(const PhObject &object) {

@@ -60,6 +60,10 @@ inline std::string demangle(const char *mangledName) {
 // type_info itself. The Python plugin asked it of the engine's typeid(char);
 // once the plugin was unloaded (PhEngine::finalize), that type_info pointed at
 // freed memory, and the next name() on it -- from anywhere -- read it.
+//
+// std::string reads "string" wherever it appears (`vector<string>` too): the
+// compiler's spelling differs on every standard library, and bindings and
+// generated APIs read this name.
 PH_API std::string nameOf(const std::type_info &type);
 
 // The reflected name of a C++ type: its own name without the vendor prefix.

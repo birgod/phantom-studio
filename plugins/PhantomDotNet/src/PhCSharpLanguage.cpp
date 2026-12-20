@@ -30,8 +30,7 @@ std::string csharpTypeOf(const PhTypeInfo *type) {
       {"unsigned short", "long"}, {"int", "long"},
       {"unsigned int", "long"},   {"long", "long"},
       {"unsigned long", "long"},  {"float", "double"},
-      {"double", "double"},       {"std::string", "string"},
-      {"string", "string"},
+      {"double", "double"},       {"string", "string"},
   };
   if (!type)
     return "void";

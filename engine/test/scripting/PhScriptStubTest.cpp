@@ -6,9 +6,11 @@
 #include <scripting/PhScriptType.hpp>
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <set>
 #include <sstream>
 #include <string>
@@ -93,6 +95,19 @@ TEST(PhScriptStubTest, DescribesReflectedClasses) {
   EXPECT_TRUE(contains(core, ": str"));
 }
 
+// A member annotated `Off: int` is no member to a type checker: mypy calls the
+// enum empty, and every `Kind.Off` a script writes is then an error.
+TEST(PhScriptStubTest, AnEnumsMembersHaveTheirValues) {
+  const std::string reflection =
+      PhScriptStubGenerator::generatePythonModule("Reflection");
+  EXPECT_TRUE(contains(reflection, "class PhTypeKind(IntEnum):\n"
+                                   "    Primitive = 0\n"
+                                   "    Class = 1\n"
+                                   "    Enum = 2\n"
+                                   "    Container = 3\n"))
+      << reflection;
+}
+
 // Python evaluates a class statement's bases immediately, so a forward
 // reference is an undefined name -- and a subclass whose base is undefined
 // loses every inherited member in completion. The property has to hold for
@@ -147,6 +162,91 @@ TEST(PhScriptStubTest, IsValidPython) {
   EXPECT_EQ(failures, 0);
 
   std::filesystem::remove_all(root);
+}
+
+// A type checker reports an error inside the stubs on every script that
+// imports them, so a script that is right has to check clean -- and one that
+// is wrong must not, or the stubs say nothing.
+TEST(PhScriptStubTest, AScriptChecksCleanWithMypyAndAMistakeDoesNot) {
+  if (std::system(PH_TEST_PYTHON " -m mypy --version > /dev/null 2>&1") != 0)
+    GTEST_SKIP() << "mypy is not installed for " PH_TEST_PYTHON;
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "phantom-stub-mypy";
+  fs::remove_all(root);
+  ASSERT_TRUE(PhScriptStubGenerator::writePython(root.string()));
+  const fs::path stubs =
+      fs::path(PhScriptStubGenerator::pythonStubPath(root.string()))
+          .parent_path();
+
+  const auto check = [&](const std::string &name, const std::string &body) {
+    const fs::path script = root / (name + ".py");
+    std::ofstream(script) << "from PhantomEngine import export, signal\n"
+                             "from PhantomEngine.Core import PhColor, "
+                             "PhSignal\n"
+                             "from PhantomEngine.Reflection import "
+                             "PhTypeKind\n"
+                             "from PhantomEngine.Scene3d import "
+                             "PhComponent3d\n\n"
+                             "class Jumper(PhComponent3d):\n"
+                             "    height: float = export(1.0, min=0.0)\n"
+                             "    landed: PhSignal[float] = signal()\n"
+                             "    tint: PhColor = PhColor(255, 128, 0)\n\n"
+                             "    def jump(self) -> None:\n"
+                          << body;
+    const std::string command =
+        "cd \"" + root.string() + "\" && MYPYPATH=\"" + stubs.string() +
+        "\" " PH_TEST_PYTHON " -m mypy --no-incremental --strict "
+        "--cache-dir=/dev/null " +
+        name + ".py > " + name + ".log 2>&1";
+    const bool clean = std::system(command.c_str()) == 0;
+    std::ifstream log(root / (name + ".log"));
+    return std::pair{clean, std::string(std::istreambuf_iterator<char>(log),
+                                        std::istreambuf_iterator<char>())};
+  };
+
+  const auto [clean, said] =
+      check("good", "        self.landed.emit(self.height * 2.0)\n"
+                    "        kind: int = PhTypeKind.Class\n"
+                    "        print(kind, self.tint.r, "
+                    "self.is_instance_of(\"Node\"))\n");
+  EXPECT_TRUE(clean) << said;
+
+  const auto [wrongIsClean, wrongSaid] =
+      check("bad", "        self.landed.emit(\"fast\")\n"
+                   "        print(PhTypeKind.Missing)\n");
+  EXPECT_FALSE(wrongIsClean) << wrongSaid;
+  EXPECT_TRUE(contains(wrongSaid, "bad.py:13")) << wrongSaid;
+  EXPECT_TRUE(contains(wrongSaid, "has no attribute \"Missing\"")) << wrongSaid;
+
+  fs::remove_all(root);
+}
+
+// What a module's annotations name from another module is imported, or it is
+// an undefined name there.
+TEST(PhScriptStubTest, ATypeFromAnotherModuleIsImportedWhereItIsNamed) {
+  const std::string render =
+      PhScriptStubGenerator::generatePythonModule("Render");
+  std::istringstream lines(render);
+  bool imported = false;
+  for (std::string line; std::getline(lines, line);)
+    if (line.starts_with("from PhantomEngine.Core import ") &&
+        contains(line, "PhColor"))
+      imported = true;
+  EXPECT_TRUE(imported) << render;
+}
+
+// Python takes an int where a float is asked for: an int overload after a
+// float one of the same shape is never reached, which a checker reports.
+TEST(PhScriptStubTest, AnIntOverloadComesBeforeTheFloatOne) {
+  const std::string core = PhScriptStubGenerator::generatePythonModule("Core");
+  const size_t color = core.find("class PhColor:");
+  ASSERT_NE(color, std::string::npos);
+  const size_t ints = core.find("arg0: int, arg1: int, arg2: int)", color);
+  const size_t floats =
+      core.find("arg0: float, arg1: float, arg2: float)", color);
+  ASSERT_NE(ints, std::string::npos);
+  ASSERT_NE(floats, std::string::npos);
+  EXPECT_LT(ints, floats);
 }
 
 // The stub has to describe the runtime shape, not a convenient flattening of

@@ -170,8 +170,6 @@ std::string phApiTypeName(const PhTypeInfo *type) {
              named(container->elementTypeId(), container->elementObjectType()) +
              ">";
   }
-  if (name == "std::string" || name.find("basic_string") != std::string::npos)
-    return "string";
   return name;
 }
 

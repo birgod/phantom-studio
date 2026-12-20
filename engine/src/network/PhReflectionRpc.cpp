@@ -564,7 +564,7 @@ std::string reflectedTypeName(PhTypeInfo *type, const std::type_info *typeId) {
   if (std::string integer = PhTypeTraits::integerName(*typeId);
       !integer.empty())
     return integer;
-  return PhTypeTraits::demangle(typeId->name());
+  return PhTypeTraits::nameOf(*typeId);
 }
 
 Json enumJson(const PhEnumInfo &enumInfo) {

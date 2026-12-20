@@ -4,6 +4,7 @@
 #include <reflection/PhTypeTraits.hpp>
 #include <reflection/PhVariantCast.hpp>
 
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -1636,6 +1637,22 @@ TEST(PhTypeNameTest, IntegersAreNamedBySizeOnEveryPlatform) {
   EXPECT_EQ(PhTypeRegistry::findType("long"), int64);
   EXPECT_EQ(PhTypeRegistry::findType("unsigned long"),
             PhTypeRegistry::getType<uint64_t>());
+}
+
+// Catches the standard library's own spelling (std::__cxx11::basic_string<...>
+// on GCC) leaking into describe, bindings and generated APIs.
+TEST(PhTypeNameTest, TextIsNamedStringEvenInsideAnotherType) {
+  EXPECT_EQ(PhTypeTraits::typeNameOf<std::string>(), "string");
+  EXPECT_EQ(PhTypeTraits::nameOf(typeid(std::string)), "string");
+  const std::string names =
+      PhTypeTraits::nameOf(typeid(std::map<std::string, std::string>));
+  EXPECT_EQ(names.find("basic_string"), std::string::npos) << names;
+  EXPECT_NE(names.find("map<string, string"), std::string::npos) << names;
+
+  const PhTypeInfo *text = PhTypeRegistry::getType<std::string>();
+  ASSERT_NE(text, nullptr);
+  EXPECT_EQ(text->name(), "string");
+  EXPECT_EQ(PhTypeRegistry::findType("string"), text);
 }
 
 TEST(PhTypeNameTest, DemangledUserTypes) {

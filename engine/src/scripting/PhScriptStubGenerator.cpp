@@ -36,9 +36,8 @@ std::string pythonName(const std::string &reflectedName) {
 
 } // namespace
 
-// Reflected type -> Python annotation. Unknown types annotate as the class
-// name, which is right for everything reflected and harmless otherwise: a
-// stub naming a class it does not declare is only a missing hint.
+// Reflected type -> Python annotation: a reflected type is its class name,
+// which the module stub imports when it lives in another module.
 std::string PhScriptStubGenerator::pythonAnnotation(const PhTypeInfo *type) {
   if (!type)
     return "Any";
@@ -52,8 +51,8 @@ std::string PhScriptStubGenerator::pythonAnnotation(const PhTypeInfo *type) {
       {"int", "int"},         {"unsigned int", "int"},
       {"long", "int"},        {"unsigned long", "int"},
       {"float", "float"},     {"double", "float"},
-      {"std::string", "str"}, {"string", "str"},
-      {"Variant", "Any"},     {"void", "None"},
+      {"string", "str"},      {"Variant", "Any"},
+      {"void", "None"},
   };
   if (auto it = primitives.find(name); it != primitives.end())
     return it->second;
@@ -68,12 +67,8 @@ std::string PhScriptStubGenerator::pythonAnnotation(const PhTypeInfo *type) {
                : "list[Any]";
   }
 
-  // Some reflected entries carry the raw C++ spelling rather than a registered
-  // name (std::__cxx11::basic_string<...>). Those are not Python and would
-  // break the file, so they are mapped where obvious and dropped to Any
-  // otherwise.
-  if (name.find("basic_string") != std::string::npos)
-    return "str";
+  // A type nobody registered keeps its C++ spelling, which is not Python and
+  // would break the file: mapped where obvious, dropped to Any otherwise.
   if (name.find("vector") != std::string::npos ||
       name.find("span") != std::string::npos)
     return "list[Any]";
@@ -166,7 +161,7 @@ void emitEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
   for (const auto &value : enumInfo->values()) {
     if (!isEmittableName(value.name()))
       continue;
-    out << "    " << value.name() << ": int\n";
+    out << "    " << value.name() << " = " << value.value() << "\n";
     any = true;
   }
   if (!any)
@@ -244,8 +239,18 @@ void emitClass(std::ostringstream &out, PhTypeInfo *type,
     signatures.insert(parameters);
   }
   if (!signatures.empty()) {
-    const bool overloaded = signatures.size() > 1;
-    for (const std::string &parameters : signatures) {
+    // ⚠️ An int overload after a float one of the same shape is never
+    // reached: Python takes an int where a float is asked for, and a checker
+    // calls the later one an error.
+    std::vector<std::string> ordered(signatures.begin(), signatures.end());
+    std::ranges::stable_sort(ordered, {}, [](std::string parameters) {
+      for (size_t at = parameters.find(": int"); at != std::string::npos;
+           at = parameters.find(": int", at + 1))
+        parameters[at + 2] = '\x01';
+      return parameters;
+    });
+    const bool overloaded = ordered.size() > 1;
+    for (const std::string &parameters : ordered) {
       if (overloaded)
         out << "    @overload\n";
       out << "    def __init__(self" << parameters << ") -> None: ...\n";
@@ -454,15 +459,47 @@ void emitModuleBody(std::ostringstream &out, const std::string &moduleName) {
     imports[modulePath(home)].insert(pythonName(named->name()));
     declared.insert(named);
   };
+  // ⚠️ A type an annotation names but this file neither declares nor imports is
+  // an undefined name: an error in the stub, which a checker reports on every
+  // script that imports it.
+  const auto annotates = [&](const PhTypeInfo *named) {
+    if (!named)
+      return;
+    const std::string annotation = pythonType(named);
+    // A builtin, Any, a list: nothing to import.
+    if (annotation != pythonName(named->name()))
+      return;
+    const std::string home = named->enumInfo() ? moduleNameOf(named->enumInfo())
+                                               : moduleNameOf(named);
+    if (home != moduleName)
+      imports[modulePath(home)].insert(annotation);
+  };
+  const auto annotatesCall = [&](const PhMethodInfo &method) {
+    for (const PhParameterInfo &parameter : method.parameters())
+      annotates(parameter.type());
+    annotates(method.returnType());
+  };
   for (PhTypeInfo *type : classes) {
     if (moduleName != "Core" && !type->signalInfos().empty())
       imports[modulePath("Core")].insert("PhSignal");
     for (const PhBaseClassInfo &base : type->baseClasses())
       needs(base.type());
-    for (const PhMethodInfo &method : type->methods())
+    for (const PhMethodInfo &method : type->methods()) {
       for (PhTypeInfo *candidate : namedReturnCandidates(method))
         needs(candidate);
+      annotatesCall(method);
+    }
+    for (const PhConstructorInfo &constructor : type->constructors())
+      for (const PhParameterInfo &parameter : constructor.parameters())
+        annotates(parameter.type());
+    for (const PhPropertyInfo &property : type->properties())
+      annotates(property.type());
+    for (const PhSignalInfo &signal : type->signalInfos())
+      annotates(signal.eventType());
   }
+  if (PhModuleInfo *module = PhTypeRegistry::findModule(moduleName))
+    for (const PhMethodInfo &function : module->functions())
+      annotatesCall(function);
   for (const auto &[path, names] : imports) {
     out << "from " << path << " import";
     bool first = true;
@@ -854,7 +891,6 @@ CSharpType csharpType(PhTypeInfo *type) {
       {"unsigned long", {"long", "global::PhantomEngine.DotNet.Value.ToLong"}},
       {"float", {"double", "global::PhantomEngine.DotNet.Value.ToDouble"}},
       {"double", {"double", "global::PhantomEngine.DotNet.Value.ToDouble"}},
-      {"std::string", {"string", "global::PhantomEngine.DotNet.Value.ToText"}},
       {"string", {"string", "global::PhantomEngine.DotNet.Value.ToText"}},
   };
 
@@ -865,11 +901,6 @@ CSharpType csharpType(PhTypeInfo *type) {
     return it->second;
   if (name == "void")
     return {"void", ""};
-  // Some reflected entries carry the raw C++ spelling rather than a registered
-  // name, and a string is much the commonest. Left as object? it would make
-  // every method taking a name untyped, which is most of them.
-  if (name.find("basic_string") != std::string::npos)
-    return {"string", "global::PhantomEngine.DotNet.Value.ToText"};
   if (type->isEnum())
     return {qualified(type), "global::PhantomEngine.DotNet.Value.ToEnum<" +
                                  qualified(type) + ">"};
@@ -1434,7 +1465,6 @@ RustType rustType(PhTypeInfo *type) {
       {"unsigned long", "i64"},
       {"float", "f64"},
       {"double", "f64"},
-      {"std::string", "String"},
       {"string", "String"},
   };
 
@@ -1445,10 +1475,6 @@ RustType rustType(PhTypeInfo *type) {
     return {it->second};
   if (name == "void")
     return {"()", false, true};
-  // Some reflected entries carry the raw C++ spelling rather than a registered
-  // name, and a string is much the commonest.
-  if (name.find("basic_string") != std::string::npos)
-    return {"String"};
   if (type->isEnum())
     return {rustQualified(type), true};
   // A container crosses as its elements, which arrive as a Value the script can

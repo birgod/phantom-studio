@@ -29,7 +29,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <thread>
 
@@ -231,6 +233,19 @@ protected:
                std::chrono::steady_clock::now() - start)
         .count();
   }
+
+  // A fresh source's step, taken a few times, at its quickest. A step that
+  // waits waits every time (half a frame); one that does not can still lose a
+  // core for a few ms now and then, which is the noise this leaves out.
+  double quickestStepWithAFreshSource() {
+    show()->update(); // the first step has work of its own
+    double quickest = std::numeric_limits<double>::infinity();
+    for (int attempt = 0; attempt < 5; ++attempt) {
+      PhSceneBoard::stepped(studioId());
+      quickest = std::min(quickest, millisecondsOf([&] { show()->update(); }));
+    }
+    return quickest;
+  }
 };
 
 bool PhSceneDependencyRender::_engineReady = false;
@@ -320,11 +335,8 @@ TEST_F(PhSceneDependencyRender,
 // next step would put this scene a whole frame behind it.
 TEST_F(PhSceneDependencyRender, AFreshSourceIsUsedWithoutWaiting) {
   pointLayer();
-  // The first step of a scene has work of its own to do: not what is measured.
-  show()->update();
-  PhSceneBoard::stepped(studioId());
-  const double waited = millisecondsOf([&] { show()->update(); });
-  EXPECT_LT(waited, 4.0) << "the step waited for a source it already had";
+  EXPECT_LT(quickestStepWithAFreshSource(), 4.0)
+      << "the step waited for a source it already had";
 }
 
 // ⚠️ Two things shown from one source scene are one source to wait for. Taken
@@ -349,11 +361,8 @@ TEST_F(PhSceneDependencyRender, TwoPicturesFromOneSceneAreWaitedForOnce) {
     node->addComponent(std::make_shared<PhRendererLayerComponent>());
   });
   ASSERT_EQ(edges(studioId(), showId()).size(), 2u);
-
-  show()->update();
-  PhSceneBoard::stepped(studioId());
-  const double waited = millisecondsOf([&] { show()->update(); });
-  EXPECT_LT(waited, 4.0) << "the second picture waited for the next step";
+  EXPECT_LT(quickestStepWithAFreshSource(), 4.0)
+      << "the second picture waited for the next step";
 }
 
 // ⚠️ A source that does not step at all costs at most half a frame once -- not
