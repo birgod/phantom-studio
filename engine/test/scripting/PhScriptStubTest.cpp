@@ -82,7 +82,7 @@ TEST(PhScriptStubTest, DescribesReflectedClasses) {
   EXPECT_TRUE(contains(core, "from typing import Any"));
   // A class every build has, with a property and a method from PhObject.
   EXPECT_TRUE(contains(core, "class PhObject"));
-  EXPECT_TRUE(contains(core, "def is_a(self"));
+  EXPECT_TRUE(contains(core, "def is_instance_of(self"));
   // What a script declares a signal as, and hears the engine's through.
   EXPECT_TRUE(contains(core, "class PhSignal[*E]:"));
   EXPECT_TRUE(contains(PhScriptStubGenerator::generatePythonModule("Command"),

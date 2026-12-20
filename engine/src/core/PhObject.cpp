@@ -107,7 +107,7 @@ std::string PhObject::typeName() const {
   return "Object";
 }
 
-bool PhObject::isA(const std::string &typeName) const {
+bool PhObject::isInstanceOf(const std::string &typeName) const {
   auto *type = typeInfo();
   auto *targetType = PhTypeRegistry::findType(typeName);
   return type && targetType && type->isDerivedFrom(targetType);
@@ -205,7 +205,7 @@ PH_REGISTRATION {
       .property("name", &PhObject::name, &PhObject::setName);
   phDeclareScriptMembers(type);
   type.method("reloadScript", &PhObject::reloadScript)
-      .method("isA", &PhObject::isA)
+      .method("isInstanceOf", &PhObject::isInstanceOf)
       .params({"typeName"})
       .method("getProperty", &PhObject::getProperty)
       .params({"name"})

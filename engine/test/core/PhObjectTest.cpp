@@ -248,7 +248,8 @@ TEST(PhObjectTest, AMemberIsReachedOnWhicheverBaseDeclaresIt) {
   EXPECT_EQ(object.getProperty("held").toInt32(), 5);
   EXPECT_TRUE(object.setProperty("name", std::string("after")));
   EXPECT_EQ(object.name(), "after");
-  EXPECT_TRUE(object.invoke("isA", {std::string("CallableObject")}).toBool());
+  EXPECT_TRUE(
+      object.invoke("isInstanceOf", {std::string("CallableObject")}).toBool());
 }
 
 TEST(PhObjectTest, EmitsPropertyChangedSignalForName) {

@@ -475,8 +475,8 @@ TEST_F(PhScriptClassTest, ComponentReportsTheScriptTypeAndItsProperties) {
       << PhScriptHost::ensure(component).scriptDiagnostic();
 
   EXPECT_EQ(component.typeName(), "Spinner");
-  EXPECT_TRUE(component.isA("Spinner"));
-  EXPECT_TRUE(component.isA("Component3d"));
+  EXPECT_TRUE(component.isInstanceOf("Spinner"));
+  EXPECT_TRUE(component.isInstanceOf("Component3d"));
 
   // The exported member is reachable through the generic object API, which is
   // what the property panel, the AI tools and undo all use.

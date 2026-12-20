@@ -730,7 +730,7 @@ std::vector<PhVariant> buildConstructorArguments(PhTypeInfo *typeInfo,
 // The Python class that stands in for a reflected type. Script classes have no
 // class in PhantomEngine -- theirs lives in the script's own module -- so the
 // wrapper is the nearest bound ancestor. The reported `_cpp_type` still names
-// the real type, which is what typeName / isA / property lookup go by.
+// the real type, which is what typeName / isInstanceOf / property lookup go by.
 py::object boundClassFor(py::module_ &module, PhTypeInfo *typeInfo) {
   for (PhTypeInfo *type = typeInfo; type != nullptr;) {
     py::module_ home = moduleFor(type, module);

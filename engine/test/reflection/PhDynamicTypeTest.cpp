@@ -114,8 +114,8 @@ TEST_F(PhDynamicTypeTest, InstanceReportsTheDynamicTypeThroughPhObject) {
 
   EXPECT_EQ(host.typeInfo(), type);
   EXPECT_EQ(host.typeName(), typeName);
-  EXPECT_TRUE(host.isA(typeName));
-  EXPECT_TRUE(host.isA("DynamicTestBase"));
+  EXPECT_TRUE(host.isInstanceOf(typeName));
+  EXPECT_TRUE(host.isInstanceOf("DynamicTestBase"));
 
   const auto names = host.typeInfo()->allPropertyNames();
   EXPECT_NE(std::find(names.begin(), names.end(), "speed"), names.end());

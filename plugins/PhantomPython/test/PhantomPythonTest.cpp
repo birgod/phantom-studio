@@ -1590,8 +1590,8 @@ assert "PropertyChangeEvent" in all_signals["property_changed"]["eventType"]
 
 all_methods = {m["name"]: m for m in desc["allMethods"]}
 assert "submit" in all_methods
-assert "is_a" in all_methods
-assert all_methods["is_a"]["declaringType"] == "Object"
+assert "is_instance_of" in all_methods
+assert all_methods["is_instance_of"]["declaringType"] == "Object"
 
 all_properties = {p["name"]: p for p in desc["allProperties"]}
 assert "language" in all_properties
@@ -1607,11 +1607,11 @@ assert str(session) == session_repr
 session_dir = dir(session)
 assert "language" in session_dir
 assert "submit" in session_dir
-assert "is_a" in session_dir
+assert "is_instance_of" in session_dir
 assert "language" in PhantomEngine.property_names(session)
 assert "id" in PhantomEngine.property_names(session)
 assert "submit" in PhantomEngine.method_names(session)
-assert "is_a" in PhantomEngine.method_names(session)
+assert "is_instance_of" in PhantomEngine.method_names(session)
 assert "language" in PhantomEngine.property_names(session)
 assert "submit" in PhantomEngine.method_names("ConsoleSession")
 object_desc = PhantomEngine.describe_object(session)
@@ -1643,8 +1643,8 @@ assert len(submit_method["parameters"]) == 1
 assert submit_method["parameters"][0]["name"] == "code"
 assert submit_method["signature"] == methods["submit"]["signature"]
 
-base_method = PhantomEngine.describe_method(session, "is_a")
-assert base_method["name"] == "is_a"
+base_method = PhantomEngine.describe_method(session, "is_instance_of")
+assert base_method["name"] == "is_instance_of"
 assert base_method["declaringType"] == "Object"
 
 try:
@@ -2059,7 +2059,7 @@ assert resource_server.is_created("python-subsystem-script-resource")
 resource = resource_server.find_by_id("python-subsystem-script-resource")
 assert resource is not None
 assert resource.type_name == "ScriptResource"
-assert resource.is_a("ScriptResource")
+assert resource.is_instance_of("ScriptResource")
 assert resource.text == "print('from resource server')"
 resource.text = "print('updated through subsystem lookup')"
 run_result = resource.run()
@@ -2523,16 +2523,17 @@ TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
   EXPECT_TRUE(std::any_of(
       instanceCompletions.items.begin(), instanceCompletions.items.end(),
       [](const PhScriptCompletion &item) {
-        return item.text.find("session.is_a") != std::string::npos;
+        return item.text.find("session.is_instance_of") != std::string::npos;
       }));
-  auto isACompletion = std::find_if(
+  auto isInstanceOfCompletion = std::find_if(
       instanceCompletions.items.begin(), instanceCompletions.items.end(),
       [](const PhScriptCompletion &item) {
-        return item.text.find("session.is_a") != std::string::npos;
+        return item.text.find("session.is_instance_of") != std::string::npos;
       });
-  ASSERT_NE(isACompletion, instanceCompletions.items.end());
-  EXPECT_EQ(isACompletion->kind, "method");
-  EXPECT_NE(isACompletion->detail.find("is_a("), std::string::npos);
+  ASSERT_NE(isInstanceOfCompletion, instanceCompletions.items.end());
+  EXPECT_EQ(isInstanceOfCompletion->kind, "method");
+  EXPECT_NE(isInstanceOfCompletion->detail.find("is_instance_of("),
+            std::string::npos);
 
   PhConsoleEntry localSymbol =
       session->submit("session_local_completion_value = 123");
@@ -2605,9 +2606,9 @@ assert instance_result.success
 language = next(item for item in instance_result.items if "session.language" in item.text)
 assert language.kind == "property"
 assert "language:" in language.detail
-is_a = next(item for item in instance_result.items if "session.is_a" in item.text)
-assert is_a.kind == "method"
-assert "is_a(" in is_a.detail
+is_instance_of = next(item for item in instance_result.items if "session.is_instance_of" in item.text)
+assert is_instance_of.kind == "method"
+assert "is_instance_of(" in is_instance_of.detail
 )PY",
                                                      "python");
 
@@ -2718,7 +2719,7 @@ text.text = "hello\npython"
 assert not text.empty
 assert text.content_bytes == len(text.text)
 assert text.line_count == 2
-assert text.is_a("TextResource")
+assert text.is_instance_of("TextResource")
 
 text_path = f"/tmp/phantom-text-resource-{os.getpid()}.txt"
 with open(text_path, "w", encoding="utf-8") as text_file:
@@ -3564,8 +3565,8 @@ class Probe(PhLayerComponent):
   // The user's class *is* the component type, all the way through the generic
   // object API.
   EXPECT_EQ(component.typeName(), "Probe");
-  EXPECT_TRUE(component.isA("Probe"));
-  EXPECT_TRUE(component.isA("LayerComponent"));
+  EXPECT_TRUE(component.isInstanceOf("Probe"));
+  EXPECT_TRUE(component.isInstanceOf("LayerComponent"));
 
   // Exported members are reflected properties, per instance.
   EXPECT_DOUBLE_EQ(component.getProperty("speed").toDouble(), 2.5);
@@ -3758,15 +3759,15 @@ class Walker(PhLayerComponent):
         node_dir = dir(node)
         check("parent" in node_dir, "node dir parent")
         check("find_component" in node_dir, "node dir find_component")
-        check("is_a" in node_dir, "node dir is_a")
+        check("is_instance_of" in node_dir, "node dir is_instance_of")
         check("get_property" in node_dir, "node dir get_property")
         check("set_property" in node_dir, "node dir set_property")
         check("call" in node_dir, "node dir call")
-        check(node.is_a("Layer"), "node.is_a PhLayer")
-        check(node.is_a("Node"), "node.is_a PhNode")
-        check(node.is_a("Object"), "node.is_a Object")
-        check(not node.is_a("LayerComponent"), "node.is_a not LayerComponent")
-        check(not node.is_a("MissingType"), "node.is_a not MissingType")
+        check(node.is_instance_of("Layer"), "node.is_instance_of PhLayer")
+        check(node.is_instance_of("Node"), "node.is_instance_of PhNode")
+        check(node.is_instance_of("Object"), "node.is_instance_of Object")
+        check(not node.is_instance_of("LayerComponent"), "node.is_instance_of not LayerComponent")
+        check(not node.is_instance_of("MissingType"), "node.is_instance_of not MissingType")
         check(PhantomEngine.has_property(node, "name"), "node.has_property name")
         check(PhantomEngine.has_property(node, "type_name"), "node.has_property type_name")
         check(PhantomEngine.has_property(node, "parent"), "node.has_property parent")
@@ -3778,11 +3779,11 @@ class Walker(PhLayerComponent):
         check("type_name" in PhantomEngine.property_names(node), "PhantomEngine.property_names(node) type_name")
         check("parent" in PhantomEngine.property_names(node), "PhantomEngine.property_names(node) parent")
         check("id" in PhantomEngine.property_names(node), "node property_names inherited id")
-        check(PhantomEngine.has_method(node, "is_a"), "node.has_method is_a")
+        check(PhantomEngine.has_method(node, "is_instance_of"), "node.has_method is_instance_of")
         check(PhantomEngine.has_method(node, "find_component"), "node.has_method find_component")
         check(not PhantomEngine.has_method(node, "missingMethod"), "node.has_method missing")
         check(PhantomEngine.has_method(node, "find_child"), "node.has_method find_child")
-        check("is_a" in PhantomEngine.method_names(node), "PhantomEngine.method_names(node) is_a")
+        check("is_instance_of" in PhantomEngine.method_names(node), "PhantomEngine.method_names(node) is_instance_of")
         check("find_component" in PhantomEngine.method_names(node), "PhantomEngine.method_names(node) find_component")
         check("find_child" in PhantomEngine.method_names("Layer"), "module method_names type find_child")
         check(PhantomEngine.describe_property(node, "parent")["type"] == "Layer", "property type parent")
@@ -3846,20 +3847,20 @@ class Walker(PhLayerComponent):
         script_component = node.find_component("Walker")
         assert script_component.name == "Hierarchy Script"
         assert script_component.type_name == "Walker"
-        assert script_component.is_a("Walker")
-        assert script_component.is_a("LayerComponent")
-        assert script_component.is_a("Node")
-        assert script_component.is_a("Object")
-        assert not script_component.is_a("Layer")
+        assert script_component.is_instance_of("Walker")
+        assert script_component.is_instance_of("LayerComponent")
+        assert script_component.is_instance_of("Node")
+        assert script_component.is_instance_of("Object")
+        assert not script_component.is_instance_of("Layer")
         assert PhantomEngine.has_property(script_component, "script")
         assert PhantomEngine.has_property(script_component, "layer")
         assert "script" in PhantomEngine.property_names(script_component)
         assert "layer" in PhantomEngine.property_names(script_component)
         assert PhantomEngine.has_method(script_component, "reload_script")
-        assert PhantomEngine.has_method(script_component, "is_a")
+        assert PhantomEngine.has_method(script_component, "is_instance_of")
         assert "reload_script" in dir(script_component)
         assert "layer" in dir(script_component)
-        assert "is_a" in dir(script_component)
+        assert "is_instance_of" in dir(script_component)
         assert "reload_script" in PhantomEngine.method_names(script_component)
         assert PhantomEngine.describe_property(script_component, "layer")["type"] == "Layer"
         set_property = PhantomEngine.describe_method(script_component, "set_property")
@@ -3874,8 +3875,8 @@ class Walker(PhLayerComponent):
         assert node_all_properties["id"]["declaringType"] == "Object"
         node_all_methods = {m["name"]: m for m in node_description["allMethods"]}
         assert "find_component" in node_all_methods
-        assert "is_a" in node_all_methods
-        assert node_all_methods["is_a"]["declaringType"] == "Object"
+        assert "is_instance_of" in node_all_methods
+        assert node_all_methods["is_instance_of"]["declaringType"] == "Object"
         assert PhantomEngine.describe_property(node, "parent")["type"] == "Layer"
         assert PhantomEngine.describe_method(script_component, "reload_script")["name"] == "reload_script"
         # Where the script came from is one property of every object now,

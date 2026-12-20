@@ -75,7 +75,7 @@ public:
   virtual PhTypeInfo *typeInfo() const;
 
   std::string typeName() const;
-  bool isA(const std::string &typeName) const;
+  bool isInstanceOf(const std::string &typeName) const;
   PhVariant getProperty(const std::string &name) const;
   bool setProperty(const std::string &name, const PhVariant &value);
   PhVariant invoke(const std::string &name,

@@ -507,7 +507,7 @@ type Core.Object
   constructor(arg0: string)
   method getProperty(name: string) -> Variant
   method invoke(name: string, args: List<Variant> = default) -> Variant
-  method isA(typeName: string) -> bool
+  method isInstanceOf(typeName: string) -> bool
   method reloadScript() -> bool
   method setProperty(name: string, value: Variant) -> bool
   property id: string
