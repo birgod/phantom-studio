@@ -19,8 +19,14 @@ PhPluginServer *pluginServer() {
   return PhEditor::engine().findSubsystem<PhPluginServer>();
 }
 
-PhSettingsServer *settingsServer() {
-  return PhEditor::engine().findSubsystem<PhSettingsServer>();
+// What a section says now is saved, and told to the plugin server.
+template <typename Section> void apply() {
+  auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>();
+  if (!settings)
+    return;
+  PhTypeInfo *type = PhTypeRegistry::getType<Section>();
+  settings->saveScope(PhSettingsServer::scopeOf(type));
+  settings->notifyChanged(type, {});
 }
 
 QString stateName(PhPluginState state) {
@@ -67,9 +73,22 @@ void toggle(std::vector<std::string> &list, const std::string &id,
 
 } // namespace
 
-PhPluginModel::PhPluginModel(QObject *parent) : QObject(parent) {}
+PhPluginModel::PhPluginModel(QObject *parent) : QObject(parent) {
+  if (auto *server = pluginServer())
+    _pluginsCallback = server->changed().connect(
+        [this](const PhPluginsChangedEvent &) { emit pluginsChanged(); });
+}
 
-PhPluginModel::~PhPluginModel() = default;
+PhPluginModel::~PhPluginModel() {
+  if (auto *server = pluginServer())
+    server->changed().disconnect(_pluginsCallback);
+}
+
+bool PhPluginModel::restartRequired() const {
+  auto *server = pluginServer();
+  return server &&
+         std::ranges::any_of(server->plugins(), &PhPluginInfo::restartRequired);
+}
 
 bool PhPluginModel::projectOpen() const {
   return PhEditor::engine().project() != nullptr;
@@ -93,6 +112,7 @@ QVariantList PhPluginModel::plugins() const {
     plugin["statusMessage"] = QString::fromStdString(info.statusMessage);
     plugin["active"] = info.isActive();
     plugin["enabled"] = info.enabled;
+    plugin["restartRequired"] = info.restartRequired;
     plugin["bundleDir"] = QString::fromStdString(info.bundleDir);
     plugin["icon"] = info.icon.empty()
                          ? QString()
@@ -127,26 +147,10 @@ QVariantList PhPluginModel::plugins() const {
 
 void PhPluginModel::setEnabled(const QString &id, bool enabled) {
   auto *settings = PhSettingsServer::section<PhPluginSettings>();
-  auto *server = pluginServer();
-  if (!settings || !server)
+  if (!settings)
     return;
-
-  const std::string key = id.toStdString();
-  toggle(settings->disabled, key, !enabled);
-  if (auto *sections = settingsServer())
-    sections->saveScope(PhSettingsScope::Project);
-
-  // Enabling is live: every subsystem is up by now, which is exactly the
-  // condition PhPlugin::initialize() is written against. Disabling is not --
-  // a mapped module's types are in the registry and objects may be using them.
-  if (enabled && !server->isLoaded(key)) {
-    server->loadDiscoveredPlugins();
-    server->initializePlugins();
-  }
-  if (!enabled && server->isLoaded(key))
-    _restartRequired = true;
-
-  emit pluginsChanged();
+  toggle(settings->disabled, id.toStdString(), !enabled);
+  apply<PhPluginSettings>();
 }
 
 int PhPluginModel::localOverride(const QString &id) const {
@@ -162,14 +166,7 @@ void PhPluginModel::setLocalOverride(const QString &id, int override) {
   const std::string key = id.toStdString();
   toggle(settings->disabled, key, override < 0);
   toggle(settings->enabled, key, override > 0);
-  if (auto *sections = settingsServer())
-    sections->saveScope(PhSettingsScope::User);
-
-  auto *server = pluginServer();
-  if (server && override < 0 && server->isLoaded(key))
-    _restartRequired = true;
-
-  emit pluginsChanged();
+  apply<PhLocalPluginSettings>();
 }
 
 bool PhPluginModel::isQuarantined(const QString &id) const {
@@ -182,18 +179,8 @@ void PhPluginModel::clearQuarantine(const QString &id) {
   if (!settings)
     return;
 
-  const std::string key = id.toStdString();
-  auto it = std::ranges::find(settings->quarantined, key);
-  if (it == settings->quarantined.end())
-    return;
-  settings->quarantined.erase(it);
-
-  if (auto *sections = settingsServer())
-    sections->saveScope(PhSettingsScope::User);
-  // The plugin is not mapped in this process, so trying again means starting
-  // again -- the same asymmetry as disabling one.
-  _restartRequired = true;
-  emit pluginsChanged();
+  toggle(settings->quarantined, id.toStdString(), false);
+  apply<PhLocalPluginSettings>();
 }
 
 void PhPluginModel::refresh() { emit pluginsChanged(); }
@@ -316,8 +303,6 @@ void PhPluginModel::cancelInstall() {
 void PhPluginModel::finishInstall(const PhPluginInstall &result) {
   _installMessage = QString::fromStdString(result.message);
   _installFailed = !result.succeeded;
-  if (result.restartRequired)
-    _restartRequired = true;
   emit installChanged();
   emit pluginsChanged();
   emit availableChanged();

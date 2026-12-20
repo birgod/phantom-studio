@@ -199,3 +199,96 @@ TEST(PhRegistrationTest, AHintOfAnotherTypeReadsAsNotStated) {
   holder.setMetadata(PhMeta::Transient.name, false);
   EXPECT_FALSE(holder.meta(PhMeta::Transient));
 }
+
+// Whose a block is: the application's runs where it stands, a plugin's waits
+// for the plugin to be let in and is taken back when it goes.
+namespace {
+
+struct OwnedPart {
+  int size = 0;
+};
+struct OwnedWhole {
+  OwnedPart part;
+  int size = 0;
+};
+int owned() { return 1; }
+
+void declarePart() {
+  PhType<OwnedPart>("OwnedPart")
+      .module("Owned.Parts")
+      .property("size", &OwnedPart::size);
+}
+void declareWhole() {
+  PhType<OwnedWhole>("OwnedWhole")
+      .module("Owned")
+      .property("part", &OwnedWhole::part)
+      .property("size", &OwnedWhole::size);
+  PhModule("Owned").function("owned", &owned).constant("ONE", 1);
+  PhModule("Owned").type<OwnedPart>();
+}
+
+std::unique_ptr<PhRegistrationBlock> keep(const std::string &owner,
+                                          PhRegistrationBlock::Function block) {
+  PhRegistrationBlock::Scope scope(owner);
+  return std::make_unique<PhRegistrationBlock>(block);
+}
+
+} // namespace
+
+TEST(PhRegistrationTest, AnOwnersBlocksRunWhenItIsLetInAndGoWithIt) {
+  const size_t before = PhTypeRegistry::typeCount();
+  const auto block = keep("First", &declareWhole);
+  EXPECT_EQ(PhTypeRegistry::findType("OwnedWhole"), nullptr);
+
+  for (int round = 0; round < 2; ++round) {
+    PhRegistrationBlock::run("First");
+    // Already in force.
+    PhRegistrationBlock::run("First");
+    const PhTypeInfo *whole = PhTypeRegistry::findType("OwnedWhole");
+    ASSERT_NE(whole, nullptr);
+    EXPECT_EQ(whole->owner(), "First");
+    EXPECT_EQ(whole->propertyCount(), 2u);
+    EXPECT_EQ(PhTypeRegistry::findModule("Owned")->functions().size(), 1u);
+    EXPECT_TRUE(PhRegistrationBlock::currentOwner().empty());
+
+    PhRegistrationBlock::withdraw("First");
+    EXPECT_EQ(PhTypeRegistry::typeCount(), before);
+    EXPECT_EQ(PhTypeRegistry::findModule("Owned"), nullptr);
+  }
+}
+
+// What one only reached, a type it names, is the one's that declares it, and
+// what both put in a module leaves with each.
+TEST(PhRegistrationTest, WhatTwoOwnersShareIsTheDeclaringOnes) {
+  const auto whole = keep("First", &declareWhole);
+  const auto part = keep("Second", &declarePart);
+  PhRegistrationBlock::run("First");
+  EXPECT_EQ(PhTypeRegistry::getType<OwnedPart>()->owner(), "First");
+
+  PhRegistrationBlock::run("Second");
+  EXPECT_EQ(PhTypeRegistry::getType<OwnedPart>()->owner(), "Second");
+  ASSERT_NE(PhTypeRegistry::findModule("Owned.Parts"), nullptr);
+
+  PhRegistrationBlock::withdraw("Second");
+  EXPECT_EQ(PhTypeRegistry::getType<OwnedPart>(), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findModule("Owned.Parts"), nullptr);
+  ASSERT_NE(PhTypeRegistry::findModule("Owned"), nullptr);
+  EXPECT_TRUE(PhTypeRegistry::findModule("Owned")->submodules().empty());
+
+  PhRegistrationBlock::withdraw("First");
+  EXPECT_EQ(PhTypeRegistry::findModule("Owned"), nullptr);
+}
+
+// The library was really unmapped, or another build of the plugin came.
+TEST(PhRegistrationTest, ABlockThatIsGoneIsNotRun) {
+  keep("First", &declareWhole).reset();
+  PhRegistrationBlock::run("First");
+  EXPECT_EQ(PhTypeRegistry::findType("OwnedWhole"), nullptr);
+
+  const auto former = keep("First", &declareWhole);
+  const auto latter = keep("First", &declarePart);
+  PhRegistrationBlock::run("First");
+  EXPECT_EQ(PhTypeRegistry::findType("OwnedWhole"), nullptr);
+  EXPECT_NE(PhTypeRegistry::findType("OwnedPart"), nullptr);
+  PhRegistrationBlock::withdraw("First");
+}

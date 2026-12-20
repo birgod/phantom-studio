@@ -12,6 +12,9 @@
 #include <plugin/PhPluginCatalog.hpp>
 #include <plugin/PhPluginManifest.hpp>
 #include <plugin/PhPluginServer.hpp>
+#include <plugin/PhPluginSettings.hpp>
+#include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -112,9 +115,8 @@ protected:
 };
 
 // Dependency resolution needs manifests the built bundles do not have, so these
-// tests write their own -- pointing [[library]].module at a real test module by
-// absolute path. Bundles are cheap; the code being exercised is the resolver,
-// not the loader.
+// tests write their own around a copy of a real test module. Bundles are cheap;
+// the code being exercised is the resolver, not the loader.
 class PluginDependencies : public PluginLifecycle {
 protected:
   void SetUp() override {
@@ -131,15 +133,17 @@ protected:
     PluginLifecycle::TearDown();
   }
 
-  // `module` is A, B or C: which built test plugin this bundle points at, and
-  // so what it does when it initializes.
+  // `module` is A, B, C or D: which built test plugin this bundle points at,
+  // and so what it does when it initializes.
   void writeBundle(const std::string &id, const std::string &module,
                    const std::vector<std::string> &extra) {
     const fs::path bundle = _root / id;
     fs::create_directories(bundle);
 
-    const fs::path real = fs::path(PH_TEST_PLUGIN_DIR) / ("Test" + module) /
-                          "bin" / PH_TEST_PLATFORM_TAG;
+    fs::path real = fs::path(PH_TEST_PLUGIN_DIR) / ("Test" + module);
+    if (module == "D")
+      real = fs::path(PH_TEST_PLUGIN_DIR) / "modules" / "TestD";
+    real = real / "bin" / PH_TEST_PLATFORM_TAG;
     // The stem carries whatever prefix the platform's linker adds -- "lib" on
     // Linux and macOS, nothing on Windows. Matching it exactly found no module
     // at all here, which left every test in this fixture failing on a build
@@ -163,13 +167,18 @@ protected:
     ASSERT_FALSE(modulePath.empty())
         << "no test plugin module in " << real.string();
 
+    // A copy: one file under two ids is one library to the loader, and what it
+    // registers is the first one's.
+    fs::copy_file(modulePath, bundle / modulePath.filename(),
+                  fs::copy_options::overwrite_existing);
+
     std::ofstream manifest(bundle / "plugin.toml");
     manifest << "[plugin]\nid = \"" << id << "\"\nversion = \"1.0.0\"\napi = \""
              << PH_PLUGIN_ABI_EPOCH << "\"\n";
     for (const auto &piece : extra)
       manifest << "\n" << piece;
     manifest << "\n[[library]]\nplatform = \"" << PH_TEST_PLATFORM_TAG
-             << "\"\nmodule = \"" << modulePath.generic_string() << "\"\n";
+             << "\"\nmodule = \"" << modulePath.filename().string() << "\"\n";
   }
 
   fs::path _root;
@@ -300,7 +309,7 @@ TEST_F(PluginDependencies, DependenciesInitializeFirst) {
 // Teardown is the reverse: a plugin is never finalized while something that
 // depends on it is still running.
 TEST_F(PluginDependencies, DependentsFinalizeFirst) {
-  writeBundle("Beta", "A", {});
+  writeBundle("Beta", "D", {});
   writeBundle("Alpha", "A", {"[[depends]]\nid = \"Beta\"\n"});
 
   PhPluginServer server;
@@ -309,7 +318,7 @@ TEST_F(PluginDependencies, DependentsFinalizeFirst) {
   server.finalizePlugins();
 
   EXPECT_EQ(events(),
-            (std::vector<std::string>{"A:init", "A:init", "A:fini", "A:fini"}));
+            (std::vector<std::string>{"D:init", "A:init", "A:fini", "D:fini"}));
 }
 
 TEST_F(PluginDependencies, CycleIsReportedNotBrokenArbitrarily) {
@@ -493,31 +502,282 @@ TEST(PhPluginServerTest, DirectoryWithoutAManifestIsNotAPlugin) {
 
 // --- Which plugin provides which type ---------------------------------------
 //
-// Derived by comparing the type registry across each load, so it stays true as
-// a plugin changes rather than depending on anyone maintaining a list.
-TEST_F(PluginLifecycle, TypeOwnershipIsDerivedFromTheRegistry) {
+// The registry says whose each type is, so it stays true as a plugin changes
+// rather than depending on anyone maintaining a list.
+TEST_F(PluginLifecycle, WhatAPluginRegistersIsItsOwn) {
   PhPluginServer server;
   server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
 
-  // The test plugins register no reflected types of their own, so the map has
-  // to stay empty rather than claiming the engine's.
-  EXPECT_TRUE(server.typesOf("TestA").empty());
+  EXPECT_EQ(server.typesOf("TestA"),
+            (std::vector<std::string>{"TestPluginKind", "TestPluginSettings",
+                                      "TestPluginThing"}));
+  EXPECT_EQ(server.pluginForType("TestPluginThing"), "TestA");
   EXPECT_TRUE(server.pluginForType("PluginServer").empty());
   EXPECT_TRUE(server.pluginForType("NoSuchType").empty());
 }
 
-TEST_F(PluginDependencies, UnloadingForgetsThePluginsTypes) {
-  writeBundle("Alpha", "A", {});
+// The library itself stays in the process (PhTestPluginResident), and mapped
+// again its static initializers do not run: what it registers comes back all
+// the same.
+TEST_F(PluginLifecycle, UnloadingTakesBackWhatItRegisteredAndLoadingReturnsIt) {
+  const auto modules = [] {
+    std::vector<std::string> names;
+    for (const PhModuleInfo *module : PhTypeRegistry::allModules())
+      names.push_back(module->name());
+    std::ranges::sort(names);
+    return names;
+  };
+  const auto typesBefore = PhTypeRegistry::typeCount();
+  const auto modulesBefore = modules();
+  const size_t mathBefore =
+      PhTypeRegistry::findModule("Math")->functions().size();
 
+  for (int round = 0; round < 3; ++round) {
+    SCOPED_TRACE(round);
+    PhPluginServer server;
+    server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
+
+    PhTypeInfo *thing = PhTypeRegistry::findType("TestPluginThing");
+    ASSERT_NE(thing, nullptr);
+    EXPECT_EQ(thing->qualifiedName(), "TestPlugin.Parts.TestPluginThing");
+    const PhVariant made = thing->create();
+    EXPECT_EQ(thing->getPropertyValue(made.objectRef().get(), "size").toInt32(),
+              4);
+    ASSERT_NE(PhTypeRegistry::findEnumInfo("TestPluginKind"), nullptr);
+    const PhModuleInfo *module = PhTypeRegistry::findModule("TestPlugin");
+    ASSERT_NE(module, nullptr);
+    EXPECT_EQ(module->constants().size(), 1u);
+    EXPECT_EQ(module->functions().size(), 1u);
+    EXPECT_NE(
+        PhTypeRegistry::findModule("Math")->findFunction("testPluginDoubled"),
+        nullptr);
+
+    server.unloadPlugin("TestA");
+
+    EXPECT_EQ(PhTypeRegistry::findType("TestPluginThing"), nullptr);
+    EXPECT_EQ(PhTypeRegistry::findEnumInfo("TestPluginKind"), nullptr);
+    EXPECT_EQ(PhTypeRegistry::typeCount(), typesBefore);
+    EXPECT_EQ(modules(), modulesBefore);
+    const PhModuleInfo *math = PhTypeRegistry::findModule("Math");
+    EXPECT_EQ(math->functions().size(), mathBefore);
+    EXPECT_EQ(math->findFunction("testPluginDoubled"), nullptr);
+    EXPECT_NE(math->findFunction("deg2rad"), nullptr);
+  }
+}
+
+TEST_F(PluginLifecycle, ARefusedModuleRegistersNothing) {
   PhPluginServer server;
-  server.loadPluginsFromDirectory(_root.string());
-  const auto provided = server.typesOf("Alpha");
+  server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
 
-  server.unloadPlugin("Alpha");
+  ASSERT_EQ(server.pluginInfo("TestC")->state, PhPluginState::Incompatible);
+  EXPECT_EQ(count("C:register"), 0);
+  EXPECT_EQ(PhTypeRegistry::findType("TestRefusedThing"), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findModule("TestRefused"), nullptr);
+}
 
-  EXPECT_TRUE(server.typesOf("Alpha").empty());
-  for (const auto &type : provided)
-    EXPECT_TRUE(server.pluginForType(type).empty());
+// --- Following the settings -------------------------------------------------
+//
+// In a started engine whose plugins are the test's own: the ones beside the
+// executable are left out.
+class PluginSettings : public PluginDependencies {
+protected:
+  void SetUp() override {
+    PluginDependencies::SetUp();
+    _user = fs::temp_directory_path() / ("phantom-user-" + uniqueName());
+    std::error_code error;
+    fs::remove_all(_user, error);
+    _root = _user / "plugins";
+    fs::create_directories(_root);
+    _previousUser = PhFilePath::userRoot();
+
+    _config.userDir = _user.string();
+    _config.display = PhEngineDisplay::Off;
+    _config.gpu = PhEngineGpu::Off;
+    for (const auto &entry :
+         fs::directory_iterator(PhFilePath::exeRoot() / "plugins", error))
+      _config.disabledPlugins.push_back(entry.path().filename().string());
+  }
+
+  void TearDown() override {
+    PhEngine::instance().finalize();
+    PhFilePath::setUserRoot(_previousUser);
+    std::error_code error;
+    fs::remove_all(_user, error);
+    PluginDependencies::TearDown();
+  }
+
+  static PhPluginServer &server() {
+    return PhEngine::instance().getSubsystem<PhPluginServer>();
+  }
+  static PhSettingsServer &settings() {
+    return PhEngine::instance().getSubsystem<PhSettingsServer>();
+  }
+  static bool isActive(const std::string &id) {
+    return server().pluginInfo(id)->isActive();
+  }
+
+  // A project whose settings turn these off.
+  std::string writeProject(const std::string &name,
+                           const std::string &disabled) const {
+    const fs::path root = _user / "projects" / name;
+    fs::create_directories(root / "assets");
+    std::ofstream(root / "phantom.toml")
+        << "[phantom]\nname = \"" << name
+        << "\"\n[paths]\nassets = \"assets\"\n";
+    std::ofstream(root / "settings.toml")
+        << "[PluginSettings]\ndisabled = [" << disabled << "]\n";
+    return root.string();
+  }
+
+  // As the settings page does it: the value, then the word that it changed.
+  static void setDisabled(const std::vector<std::string> &ids) {
+    PhSettingsServer::section<PhPluginSettings>()->disabled = ids;
+    settings().notifyChanged(PhTypeRegistry::getType<PhPluginSettings>(), {});
+    PhEngine::instance().update();
+  }
+
+  fs::path _user;
+  fs::path _previousUser;
+  PhEngineConfig _config;
+};
+
+TEST_F(PluginSettings, TurningOneOnStartsItAtOnce) {
+  writeBundle("Alpha", "A", {});
+  _config.project = writeProject("One", "\"Alpha\"");
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  ASSERT_NE(engine.openProject(_config.project), nullptr);
+  ASSERT_EQ(server().pluginInfo("Alpha")->state, PhPluginState::Disabled);
+  EXPECT_EQ(PhTypeRegistry::findType("TestPluginThing"), nullptr);
+
+  std::vector<std::string> started;
+  const auto connection = server().changed().connect(
+      [&](const PhPluginsChangedEvent &event) { started = event.started; });
+  setDisabled({});
+  server().changed().disconnect(connection);
+
+  EXPECT_TRUE(isActive("Alpha"));
+  EXPECT_FALSE(server().pluginInfo("Alpha")->restartRequired);
+  EXPECT_EQ(started, std::vector<std::string>{"Alpha"});
+  EXPECT_NE(PhTypeRegistry::findType("TestPluginThing"), nullptr);
+}
+
+// What needed it was held back by that alone.
+TEST_F(PluginSettings, TurningOneOnStartsWhatNeedsItToo) {
+  writeBundle("Beta", "D", {});
+  writeBundle("Alpha", "A", {"[[depends]]\nid = \"Beta\"\n"});
+  _config.project = writeProject("One", "\"Beta\"");
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  ASSERT_NE(engine.openProject(_config.project), nullptr);
+  ASSERT_EQ(server().pluginInfo("Alpha")->state, PhPluginState::Unresolved);
+
+  setDisabled({});
+
+  EXPECT_TRUE(isActive("Beta"));
+  EXPECT_TRUE(isActive("Alpha"));
+}
+
+// What is alive may be made of its code, so it runs on -- and says so, until
+// it is wanted again.
+TEST_F(PluginSettings, OneTurnedOffRunsUntilTheNextStart) {
+  writeBundle("Alpha", "A", {});
+  _config.project = writeProject("One", "");
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  ASSERT_NE(engine.openProject(_config.project), nullptr);
+  ASSERT_TRUE(isActive("Alpha"));
+
+  setDisabled({"Alpha"});
+  EXPECT_TRUE(isActive("Alpha"));
+  EXPECT_FALSE(server().pluginInfo("Alpha")->enabled);
+  EXPECT_TRUE(server().pluginInfo("Alpha")->restartRequired);
+
+  setDisabled({});
+  EXPECT_TRUE(server().pluginInfo("Alpha")->enabled);
+  EXPECT_FALSE(server().pluginInfo("Alpha")->restartRequired);
+  EXPECT_EQ(count("A:init"), 1);
+
+  // And the next start leaves it out, project not open yet.
+  setDisabled({"Alpha"});
+  settings().saveScope(PhSettingsScope::Project);
+  engine.finalize();
+  ASSERT_TRUE(engine.initialize(_config));
+  EXPECT_EQ(server().pluginInfo("Alpha")->state, PhPluginState::Disabled);
+}
+
+// Nothing stops a plugin once it runs, so the engine starts with the fewest:
+// those of the project this person was in, and opening another adds its own.
+TEST_F(PluginSettings, AProjectBringsThePluginsItNeeds) {
+  writeBundle("Alpha", "A", {});
+  const std::string without = writeProject("Without", "\"Alpha\"");
+  const std::string with = writeProject("With", "");
+  std::ofstream(_user / "settings.toml")
+      << "[RecentProjects]\nroots = ['" << without << "']\n";
+  _config.lastProject = true;
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  EXPECT_FALSE(server().isLoaded("Alpha"));
+
+  ASSERT_NE(engine.openProject(without), nullptr);
+  EXPECT_FALSE(server().isLoaded("Alpha"));
+  // No project is no reason to start anything.
+  ASSERT_TRUE(engine.closeProject());
+  engine.update();
+  EXPECT_FALSE(server().isLoaded("Alpha"));
+
+  ASSERT_NE(engine.openProject(with), nullptr);
+  EXPECT_TRUE(isActive("Alpha"));
+}
+
+TEST_F(PluginSettings, ClearingAQuarantineTriesItAgainAtOnce) {
+  writeBundle("Alpha", "A", {});
+  std::ofstream(_user / "settings.toml")
+      << "[LocalPluginSettings]\nquarantined = [\"Alpha\"]\n";
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  ASSERT_EQ(server().pluginInfo("Alpha")->state, PhPluginState::Disabled);
+
+  PhSettingsServer::section<PhLocalPluginSettings>()->quarantined.clear();
+  settings().notifyChanged(PhTypeRegistry::getType<PhLocalPluginSettings>(),
+                           {});
+  engine.update();
+  EXPECT_TRUE(isActive("Alpha"));
+}
+
+// The file was read long before the plugin came with the section it speaks of,
+// and is still there after the plugin went.
+TEST_F(PluginSettings, ALateSectionHasWhatItsFileSays) {
+  writeBundle("Alpha", "A", {});
+  std::ofstream(_user / "settings.toml")
+      << "[LocalPluginSettings]\ndisabled = [\"Alpha\"]\n"
+      << "[TestPluginSettings]\nquality = 7\n";
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+
+  PhSettingsServer::section<PhLocalPluginSettings>()->disabled.clear();
+  settings().notifyChanged(PhTypeRegistry::getType<PhLocalPluginSettings>(),
+                           {});
+  engine.update();
+
+  PhTypeInfo *type = PhTypeRegistry::findType("TestPluginSettings");
+  ASSERT_NE(type, nullptr);
+  void *section = settings().findSection(type);
+  ASSERT_NE(section, nullptr);
+  EXPECT_EQ(type->getPropertyValue(section, "quality").toInt32(), 7);
+  type->setPropertyValue(section, "quality", 8);
+
+  const auto stored = [&] {
+    settings().saveScope(PhSettingsScope::User);
+    std::ifstream file(_user / "settings.toml");
+    return std::string(std::istreambuf_iterator<char>(file), {});
+  };
+  EXPECT_NE(stored().find("quality = 8"), std::string::npos);
+  EXPECT_EQ(stored().find("quality = 7"), std::string::npos);
+
+  server().unloadPlugin("Alpha");
+  EXPECT_EQ(PhTypeRegistry::findType("TestPluginSettings"), nullptr);
+  EXPECT_NE(stored().find("quality = 8"), std::string::npos);
 }
 
 // --- Recovery ---------------------------------------------------------------
@@ -659,8 +919,8 @@ TEST_F(PluginDependencies, TypeOwnershipSurvivesThePluginBeingGone) {
   PhPluginServer server;
   server.loadPluginsFromDirectory(_root.string());
 
-  // Alpha registers no reflected types of its own, so this can only come from
-  // what an earlier run remembered.
+  // Nothing registers it, so this can only come from what an earlier run
+  // remembered.
   EXPECT_EQ(server.pluginForType("PhMadeUpType"), "Alpha");
   EXPECT_TRUE(server.pluginForType("PhStillUnknown").empty());
 }

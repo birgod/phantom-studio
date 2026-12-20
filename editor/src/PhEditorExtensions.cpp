@@ -5,6 +5,7 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <plugin/PhPluginServer.hpp>
+#include <reflection/PhRegistrationBlock.hpp>
 #include <serialization/PhArchive.hpp>
 
 #include <QLibrary>
@@ -24,6 +25,9 @@ QString fileUrl(const std::string &bundle, const std::string &relative) {
                                         .string()))
       .toString();
 }
+
+// Whose its registrations are: the plugin's own library goes at another time.
+std::string ownerOf(const std::string &plugin) { return plugin + "/Editor"; }
 
 PhPanelDescriptor::Area areaOf(const std::string &name) {
   if (name == "Left")
@@ -60,8 +64,16 @@ void PhEditorExtensions::load(PhEditor &editor) {
   auto *plugins = pluginServer();
   if (!plugins)
     return;
-  for (const PhPluginInfo &info : plugins->plugins())
-    if (info.isActive())
+  loadStarted(editor);
+  _pluginsCallback = plugins->changed().connect(
+      [this, &editor](const PhPluginsChangedEvent &) { loadStarted(editor); });
+}
+
+void PhEditorExtensions::loadStarted(PhEditor &editor) {
+  auto *plugins = pluginServer();
+  // A copy: a plugin's editor module may turn another on.
+  for (const PhPluginInfo info : plugins->plugins())
+    if (info.isActive() && _read.insert(info.id).second)
       if (const std::string text = plugins->extension(info.id, "editor");
           !text.empty())
         loadPlugin(editor, info.id, info.name, info.bundleDir, text);
@@ -149,7 +161,14 @@ void PhEditorExtensions::loadModule(PhEditor &editor, const std::string &plugin,
   Module module;
   module.plugin = plugin;
   module.library = std::make_unique<QLibrary>(QString::fromStdString(path));
-  if (!module.library->load()) {
+  const std::string owner = ownerOf(plugin);
+  bool loaded = false;
+  {
+    // Kept until the module is known to fit, as the plugin server does.
+    PhRegistrationBlock::Scope scope(owner);
+    loaded = module.library->load();
+  }
+  if (!loaded) {
     note(plugin, "module", path, path,
          module.library->errorString().toStdString());
     return;
@@ -184,11 +203,13 @@ void PhEditorExtensions::loadModule(PhEditor &editor, const std::string &plugin,
     return;
   }
 
+  PhRegistrationBlock::run(owner);
   module.instance = createFn();
   if (!module.instance || !module.instance->initialize(editor)) {
     note(plugin, "module", path, path, "initialize() failed");
     if (module.instance)
       module.destroy(module.instance);
+    PhRegistrationBlock::withdraw(owner);
     module.library->unload();
     return;
   }
@@ -197,13 +218,18 @@ void PhEditorExtensions::loadModule(PhEditor &editor, const std::string &plugin,
 }
 
 void PhEditorExtensions::unload() {
+  if (auto *plugins = pluginServer(); plugins && _pluginsCallback != 0)
+    plugins->changed().disconnect(_pluginsCallback);
+  _pluginsCallback = 0;
   for (auto it = _modules.rbegin(); it != _modules.rend(); ++it) {
     it->instance->finalize();
     it->destroy(it->instance);
+    PhRegistrationBlock::withdraw(ownerOf(it->plugin));
     it->library->unload();
   }
   _modules.clear();
   _widgets.clear();
+  _read.clear();
 }
 
 QString PhEditorExtensions::widgetUrl(const QString &name) const {

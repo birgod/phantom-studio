@@ -14,6 +14,7 @@
 #include "serialization/PhReflectionArchive.hpp"
 #include "settings/PhSettingsMeta.hpp"
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <utility>
@@ -84,11 +85,18 @@ struct PhSettingsServer::Impl {
   bool initialized = false;
 
   // Entries read from a file that no registered section claims -- a plugin that
-  // is not loaded in this build. Kept so saving does not delete the settings of
-  // whoever opens the same project with that plugin present.
+  // is not loaded. Kept so saving does not delete the settings of whoever opens
+  // the same project with that plugin present, and for the section itself, when
+  // its plugin comes.
   std::map<std::string, std::vector<PhArchive::Member>> preserved;
 
   PhSignal<PhSettingsChangedEvent> changed;
+
+  static std::string fileKeyOf(PhTypeInfo *type) {
+    return ::fileKeyOf(scopeOf(type), domainOf(type));
+  }
+
+  static PhArchive changesOf(const Section &section, PhSettingsScope scope);
 
   Section *find(PhTypeInfo *type) {
     for (auto &section : sections)
@@ -104,6 +112,42 @@ struct PhSettingsServer::Impl {
     return nullptr;
   }
 };
+
+// What of a section goes into its file: the values that are not the defaults.
+PhArchive PhSettingsServer::Impl::changesOf(const Section &section,
+                                            PhSettingsScope scope) {
+  PhArchive changed = PhArchive::object();
+  PhTypeInfo *type = section.type;
+
+  // A fresh instance is the definition of "default": comparing against it keeps
+  // the file to what someone actually changed, and lets a default move later
+  // without stale copies pinning the old value.
+  PhVariant defaults = type->create();
+  void *defaultPtr = defaults.objectRef().get();
+  if (!defaultPtr)
+    return changed;
+
+  const PhArchive live = PhReflectionArchive::save(section.ptr, type);
+  const PhArchive base = PhReflectionArchive::save(defaultPtr, type);
+  for (const auto &[name, value] : live.members()) {
+    if (name == "__type")
+      continue; // the table is named after the type already
+    const PhArchive *defaultValue = base.find(name);
+    if (defaultValue && archiveEquals(value, *defaultValue))
+      continue;
+
+    PhPropertyInfo *prop = type->findProperty(name);
+    if (scope == PhSettingsScope::Project && prop &&
+        prop->meta(PhMeta::Secret)) {
+      PH_LOG_ERROR("settings property '{}.{}' is a secret and cannot live in "
+                   "a committed file -- declare the section as User scope",
+                   type->name(), name);
+      continue;
+    }
+    changed[name] = value;
+  }
+  return changed;
+}
 
 PhSettingsServer::PhSettingsServer() : _impl(std::make_unique<Impl>()) {}
 
@@ -170,7 +214,28 @@ void PhSettingsServer::discoverSections() {
     }
 
     _impl->sections.push_back({type, std::move(instance), ptr, settings});
+
+    auto &unclaimed = _impl->preserved[Impl::fileKeyOf(type)];
+    const auto stored = std::ranges::find(
+        unclaimed, type->name(), [](const auto &entry) { return entry.first; });
+    if (stored == unclaimed.end())
+      continue;
+    PhReflectionArchive::load(ptr, type, stored->second);
+    unclaimed.erase(stored);
+    notifyChanged(type, {});
   }
+}
+
+void PhSettingsServer::forgetSectionsOf(const std::string &plugin) {
+  std::erase_if(_impl->sections, [&](const Impl::Section &section) {
+    if (section.type->owner() != plugin)
+      return false;
+    if (PhArchive changed = Impl::changesOf(section, scopeOf(section.type));
+        !changed.members().empty())
+      _impl->preserved[Impl::fileKeyOf(section.type)].emplace_back(
+          section.type->name(), std::move(changed));
+    return true;
+  });
 }
 
 void *PhSettingsServer::sectionRaw(PhTypeInfo *type) {
@@ -210,22 +275,21 @@ PhSettingsDomain PhSettingsServer::domainOf(PhTypeInfo *type) {
               : PhSettingsDomain::Editor;
 }
 
+std::string PhSettingsServer::fileName(PhSettingsDomain domain) {
+  return domain == PhSettingsDomain::Runtime ? "settings.toml" : "editor.toml";
+}
+
 std::string PhSettingsServer::standardPath(PhSettingsScope scope,
                                            PhSettingsDomain domain) {
-  const char *file =
-      domain == PhSettingsDomain::Runtime ? "settings.toml" : "editor.toml";
+  const std::string file = fileName(domain);
   if (scope == PhSettingsScope::Project)
-    return std::string("project://") + file;
+    return "project://" + file;
   return PhFilePath::toUtf8(PhFilePath::userRoot() /
                             PhFilePath::fromUtf8(file));
 }
 
 bool PhSettingsServer::loadFile(PhSettingsScope scope, PhSettingsDomain domain,
                                 const std::string &path) {
-  const std::vector<PhTypeInfo *> owned = sectionTypes(scope, domain);
-  if (owned.empty())
-    return false; // not our file to read
-
   // A file only holds what differs from the defaults, so reading one has to
   // mean "this, and the default for everything it does not mention" -- not
   // "this, on top of whatever was here". The second reading is invisible until
@@ -264,7 +328,7 @@ bool PhSettingsServer::loadFile(PhSettingsScope scope, PhSettingsDomain domain,
                   phSettingsDomainName(domainOf(section->type)));
   }
 
-  for (PhTypeInfo *type : owned) {
+  for (PhTypeInfo *type : sectionTypes(scope, domain)) {
     Impl::Section *section = _impl->find(type);
     if (!section)
       continue;
@@ -304,38 +368,8 @@ bool PhSettingsServer::saveFile(PhSettingsScope scope, PhSettingsDomain domain,
     const Impl::Section *section = _impl->find(type);
     if (!section)
       continue;
-
-    // A fresh instance is the definition of "default": comparing against it
-    // keeps the file to what someone actually changed, and lets a default move
-    // later without stale copies pinning the old value.
-    PhVariant defaults = type->create();
-    void *defaultPtr = defaults.objectRef().get();
-    if (!defaultPtr)
-      continue;
-
-    const PhArchive live = PhReflectionArchive::save(section->ptr, type);
-    const PhArchive base = PhReflectionArchive::save(defaultPtr, type);
-
-    PhArchive changed = PhArchive::object();
-    for (const auto &[name, value] : live.members()) {
-      if (name == "__type")
-        continue; // the table is named after the type already
-      const PhArchive *defaultValue = base.find(name);
-      if (defaultValue && archiveEquals(value, *defaultValue))
-        continue;
-
-      PhPropertyInfo *prop = type->findProperty(name);
-      if (scope == PhSettingsScope::Project && prop &&
-          prop->meta(PhMeta::Secret)) {
-        PH_LOG_ERROR("settings property '{}.{}' is a secret and cannot live in "
-                     "a committed file -- declare the section as User scope",
-                     type->name(), name);
-        continue;
-      }
-      changed[name] = value;
-    }
-
-    if (!changed.members().empty())
+    if (PhArchive changed = Impl::changesOf(*section, scope);
+        !changed.members().empty())
       root[type->name()] = std::move(changed);
   }
 

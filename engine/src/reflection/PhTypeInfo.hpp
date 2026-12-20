@@ -67,6 +67,8 @@ private:
   void setModuleInternal(PhModuleInfo *module);
   // By PhTypeRegistry only, which keeps its name index in step.
   void setName(std::string_view name);
+  // By PhTypeRegistry only: whose block registered it.
+  void setOwner(std::string_view owner);
   // By PhTypeRegistry only: a dynamic type as it was before anything was
   // declared on it, at the address it has.
   void reset();
@@ -98,6 +100,9 @@ public:
   // type -> module direction to place a class, so the link is kept on both
   // sides and PhModuleInfo::addType is the only writer.
   PhModuleInfo *module() const;
+  // The plugin whose code it is, which goes when the plugin does. Empty for
+  // the application's own and for a script's (PhTypeRegistry::isDynamicType).
+  const std::string &owner() const;
   // "Math.PhVector3f". name() stays the bare, stable name that
   // serialization writes, so this is derived rather than stored.
   std::string qualifiedName() const;

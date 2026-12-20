@@ -32,5 +32,9 @@ PH_REGISTRATION {
       .property("providedTypes", &PhPluginInfo::providedTypes)
       .property("defaultEnabled", &PhPluginInfo::defaultEnabled)
       .property("enabled", &PhPluginInfo::enabled)
+      .property("restartRequired", &PhPluginInfo::restartRequired)
+      .meta(PhMeta::Description,
+            "The next start changes something about it: it was turned off and "
+            "still runs, or a new copy waits to take its place")
       .method("isActive", &PhPluginInfo::isActive);
 }

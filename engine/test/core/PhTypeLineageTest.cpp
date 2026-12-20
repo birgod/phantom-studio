@@ -108,11 +108,14 @@ TEST(PhTypeLineageTest, AForgottenTypeLeavesNeitherEndOfTheLink) {
   const auto below = [&] { return PhTypeRegistry::getAllDerivedTypes(middle); };
   const auto before = below();
 
-  PhType<Gone>("ChainGone").constructor<>().base<ChainMiddle>();
+  PhRegistrationBlock::Scope scope("Going");
+  const PhRegistrationBlock registration(
+      [] { PhType<Gone>("ChainGone").constructor<>().base<ChainMiddle>(); });
+  PhRegistrationBlock::run("Going");
   EXPECT_EQ(below().size(), before.size() + 1);
   EXPECT_TRUE(PhTypeRegistry::isDerivedFrom("ChainGone", "ChainBase"));
 
-  ASSERT_TRUE(PhTypeRegistry::unregisterType("ChainGone"));
+  PhRegistrationBlock::withdraw("Going");
   EXPECT_EQ(below(), before);
   EXPECT_FALSE(PhTypeRegistry::isDerivedFrom("ChainGone", "ChainBase"));
 }

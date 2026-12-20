@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhSignal.hpp"
 #include "core/PhSubsystem.hpp"
 #include "plugin/PhPluginCatalog.hpp"
 #include "plugin/PhPluginManifest.hpp"
@@ -27,6 +28,13 @@ struct PH_API PhPluginInstall {
   std::string message;
 };
 
+// What PhPluginServer tells once the plugins have followed the settings, on the
+// main thread.
+struct PH_API PhPluginsChangedEvent {
+  // Ids of the ones that began to run.
+  std::vector<std::string> started;
+};
+
 // Discovers plugin bundles, resolves what can run, and drives their lifecycle.
 //
 // A plugin is a directory with a plugin.toml, not a bare shared object: the
@@ -43,7 +51,11 @@ struct PH_API PhPluginInstall {
 // modules' PH_REGISTRATION has to have run so plugin types and settings
 // sections are in the registry while the servers start up -- and the fourth
 // after all of them are up, so a plugin registering into a server always finds
-// it ready. Teardown mirrors it: every plugin finalizes before the first
+// it ready. From then on all four follow the settings: a plugin turned on (or
+// wanted by the project just opened) runs at once. One turned off runs on until
+// the next start, because what is alive may be made of its code.
+//
+// Teardown mirrors it: every plugin finalizes before the first
 // subsystem does, and the libraries stay mapped until the very end, because
 // plugin-owned objects must not outlive the code that defines them.
 //
@@ -76,8 +88,14 @@ public:
   void discoverPlugins(const std::string &rootPath);
 
   // Resolves states, orders by dependency, and maps every plugin that survives.
-  // Idempotent: a plugin already loaded is left alone.
+  // A plugin already loaded is left alone, whatever the settings say now.
   void loadDiscoveredPlugins();
+
+  // Loads and starts what the settings have come to ask for. Called for a
+  // change of them, and by PhEngine as a project opens.
+  void applySettings();
+  // After applySettings(), whoever called it.
+  PhSignal<PhPluginsChangedEvent> &changed();
 
   // discoverPlugins() + loadDiscoveredPlugins(), for a single-root caller.
   void loadPluginsFromDirectory(const std::string &rootPath);
@@ -134,10 +152,9 @@ public:
 
   // Which plugin registered a reflected type, or empty for the engine's own.
   //
-  // Derived, not declared: the registry is compared before and after each
-  // module is mapped, so the answer cannot drift from what the plugin actually
-  // registers. This is what lets a scene say which plugin it needs rather than
-  // making someone maintain that list by hand.
+  // The registry's own answer (PhTypeInfo::owner). This is what lets a scene
+  // say which plugin it needs rather than making someone maintain that list by
+  // hand.
   // Answers for plugins that are not loaded too, from a map remembered across
   // runs (cache://plugins/types.toml). That is the case worth answering: a
   // scene referring to a type nobody registered is exactly when someone needs
@@ -148,6 +165,6 @@ public:
   // what it would ship, and the export itself.
   PhExportReport planExport() const;
   PhExportReport exportProject(const std::string &folder);
-  // Reflected type names a plugin registered, in registration order.
+  // Reflected type names a plugin registered, sorted.
   std::vector<std::string> typesOf(const std::string &pluginId) const;
 };

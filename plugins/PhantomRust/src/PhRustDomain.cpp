@@ -1,7 +1,9 @@
 #include "PhRustDomain.hpp"
 
+#include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
@@ -20,6 +22,11 @@ namespace fs = std::filesystem;
 namespace {
 
 const std::string kLanguageName = "rust";
+
+size_t loadedPlugins() {
+  const auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
+  return plugins ? plugins->loadedPluginCount() : 0;
+}
 
 // One spelling of a path, so the same file is one key however it was written.
 // Engine paths arrive shortened ("assets://Spinner.rs") because that is what a
@@ -151,18 +158,21 @@ bool PhRustDomain::prepareBuild(bool wait) {
       _dirty = true;
     }
   }
+  // So does a plugin: a script that did not compile for want of its types does.
+  const size_t plugins = loadedPlugins();
+  if (!_building.valid() && _apiPlugins && *_apiPlugins != plugins)
+    _dirty = true;
   if (!_dirty && !_building.valid())
     return true;
 
   if (!_building.valid()) {
     // The engine API this project compiles against, written on the calling
-    // thread before the compiler starts. Here rather than at project load
-    // because this is the one moment the answer is known to be needed and the
-    // plugin set is settled -- a plugin loaded a second ago has to be in it.
-    if (!_apiWritten) {
-      _apiWritten = PhScriptStubGenerator::writeRust(
-          _projectRoot, (fs::path(_crateDir) / "phantom").generic_string());
-      if (!_apiWritten)
+    // thread before the compiler starts, and at the one moment it is known to
+    // be needed: a plugin loaded a second ago has to be in it.
+    if (_apiPlugins != plugins) {
+      _apiPlugins = plugins;
+      if (!PhScriptStubGenerator::writeRust(
+              _projectRoot, (fs::path(_crateDir) / "phantom").generic_string()))
         PH_LOG_WARN("Rust: could not write the generated engine API under {}",
                     PhScriptStubGenerator::rustApiPath(_projectRoot));
     }

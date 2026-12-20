@@ -202,6 +202,10 @@ private:
   // ones that no longer apply. Re-run on project load, since a server reads
   // the project it is pointed at.
   void refreshLanguageServers(const QString &projectRoot);
+  // The engine's API for whichever editor the author uses, which reads the
+  // files directly. The loaded plugins decide what that API is, so it is
+  // written as a project opens and as a plugin starts.
+  void writeScriptStubs(const QString &projectRoot);
   // Merge an open scene's current editor view (3D camera, or 2D/graph pan-zoom)
   // into the session config, keyed by asset path. No-op if the scene has no
   // capturable state yet.
@@ -374,6 +378,7 @@ private:
   uint64_t _sceneOpenedCallback = 0;
   uint64_t _projectClosingCallback = 0;
   uint64_t _projectOpenedCallback = 0;
+  uint64_t _pluginsChangedCallback = 0;
   // Unsaved state, as the engine tells it (PhSceneServer / PhAssetServer).
   uint64_t _sceneModifiedCallback = 0;
   uint64_t _sceneStateCallback = 0;

@@ -135,9 +135,14 @@ ph_gtest_discover_tests(PhPluginServerTest)
 set(PH_TEST_PLUGIN_ROOT "${CMAKE_BINARY_DIR}/bin/test-plugins")
 ph_platform_tag(PH_TEST_PLATFORM_TAG)
 
-foreach(TEST_PLUGIN A B C)
+# D is only a module for the bundles the tests write themselves, so it is not
+# where the others are discovered.
+foreach(TEST_PLUGIN A B C D)
     set(TEST_TARGET PhTestPlugin${TEST_PLUGIN})
     set(TEST_BUNDLE "${PH_TEST_PLUGIN_ROOT}/Test${TEST_PLUGIN}")
+    if(TEST_PLUGIN STREQUAL "D")
+        set(TEST_BUNDLE "${PH_TEST_PLUGIN_ROOT}/modules/Test${TEST_PLUGIN}")
+    endif()
 
     add_library(${TEST_TARGET} SHARED
         ${CMAKE_CURRENT_SOURCE_DIR}/plugins/${TEST_TARGET}.cpp)
@@ -164,10 +169,11 @@ module = \"bin/${PH_TEST_PLATFORM_TAG}/$<TARGET_FILE_NAME:${TEST_TARGET}>\"
 ")
 endforeach()
 
-# A registers a subsystem of its own, which is the engine's code.
+# Both register with the engine's reflection.
 target_link_libraries(PhTestPluginA PRIVATE PhEngine)
+target_link_libraries(PhTestPluginC PRIVATE PhEngine)
 
-add_dependencies(PhPluginServerTest PhTestPluginA PhTestPluginB PhTestPluginC)
+add_dependencies(PhPluginServerTest PhTestPluginA PhTestPluginB PhTestPluginC PhTestPluginD)
 target_compile_definitions(PhPluginServerTest PRIVATE
     PH_TEST_PLUGIN_DIR="${PH_TEST_PLUGIN_ROOT}"
     PH_TEST_PLATFORM_TAG="${PH_TEST_PLATFORM_TAG}")

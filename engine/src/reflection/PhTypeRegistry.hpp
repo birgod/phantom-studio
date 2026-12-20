@@ -28,6 +28,11 @@ private:
   PhTypeRegistry();
   ~PhTypeRegistry();
 
+  friend class PhRegistrationBlock;
+  // Everything `owner`'s blocks registered: its types, its modules' functions
+  // and constants, and the modules left with nothing in them.
+  static void withdraw(std::string_view owner);
+
   // Internal implementation
   static PhTypeInfo *registerTypeImpl(const std::type_info &typeInfo,
                                       std::string_view name, PhTypeKind kind,
@@ -115,15 +120,6 @@ public:
   // typeInfo() would dangle.
   static bool unregisterDynamicType(std::string_view name);
 
-  // Forget a type registered by code that is about to go away -- a plugin being
-  // unloaded. ⚠️ Not an optional tidy-up: a PhTypeInfo is little more than
-  // pointers into that code (its constructor, its property accessors), so a
-  // registry entry left behind is a call into an unmapped library the next time
-  // anything walks it. Enums go the same way; they are registry entries too.
-  //
-  // The caller is responsible for there being no live instances and no held
-  // PhTypeInfo pointers left.
-  static bool unregisterType(std::string_view name);
   static bool isDynamicType(const PhTypeInfo *type);
 
   template <typename T> static PhTypeInfo *registerType(std::string_view name) {

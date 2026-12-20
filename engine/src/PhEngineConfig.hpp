@@ -37,6 +37,12 @@ struct PH_API PhEngineConfig {
   // these.
   bool safeMode = false;
   std::vector<std::string> disabledPlugins;
+  // The project this run is for, when that is known before it opens (its folder
+  // or its phantom.toml), or the one this person had open last. Nothing is
+  // opened here: the plugins it turned off are left out from the start, because
+  // one that is loaded stays.
+  std::string project;
+  bool lastProject = false;
   PhEngineDisplay display = PhEngineDisplay::Auto;
   PhEngineGpu gpu = PhEngineGpu::Optional;
   // The graphics API's validation layer: every call checked on the CPU.

@@ -4,6 +4,7 @@
 #include <QVariantList>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -29,14 +30,15 @@ class QLibrary;
 // workbenches, widgets, a settings page); a C++ editor module (PhEditorPlugin)
 // for what QML cannot.
 //
-// Paths are bundle-relative. Plugins are loaded once per run (turning one on
-// or off asks for a restart), so this is read once, after the main window.
+// Paths are bundle-relative. Read after the main window is there, and as a
+// plugin turned on later starts; nothing is taken back before the end, as no
+// running plugin stops before it.
 class PhEditorExtensions {
 public:
   PhEditorExtensions();
   ~PhEditorExtensions();
 
-  // Every active plugin's [extensions.editor].
+  // Every active plugin's [extensions.editor], now and as more start.
   void load(PhEditor &editor);
   // One plugin's, given its table as TOML text (what load() reads from the
   // plugin server).
@@ -68,12 +70,16 @@ private:
     void (*destroy)(PhEditorPlugin *) = nullptr;
   };
 
+  void loadStarted(PhEditor &editor);
   void loadModule(PhEditor &editor, const std::string &plugin,
                   const std::string &path);
   void note(const std::string &plugin, const char *kind,
             const std::string &name, const std::string &source,
             const std::string &error = {});
 
+  uint64_t _pluginsCallback = 0;
+  // The plugins already read.
+  std::set<std::string> _read;
   std::map<QString, QString> _widgets;
   std::vector<Module> _modules;
   QVariantList _contributions;

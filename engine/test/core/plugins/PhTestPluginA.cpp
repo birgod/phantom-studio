@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <core/PhSubsystem.hpp>
 #include "PhTestPlugin.hpp"
+#include "PhTestPluginTypes.hpp"
 
 #include <memory>
 
@@ -27,6 +28,7 @@ class PhTestPluginA : public PhPlugin {
 public:
   bool initialize() override {
     PhTestPlugin::record("A:init");
+    PhTestPluginResident<int>::used = true;
     if (std::getenv("PH_TEST_PLUGIN_SUBSYSTEM"))
       PhEngine::instance().registerSubsystem(
           std::make_unique<PhTestPluginASubsystem>());
@@ -37,3 +39,36 @@ public:
 };
 
 PH_REGISTER_PLUGIN(PhTestPluginA)
+
+namespace {
+int doubled(int value) { return value * 2; }
+} // namespace
+
+PH_REGISTRATION {
+  PhEnum<PhTestPluginKind>("TestPluginKind")
+      .module("TestPlugin.Parts")
+      .value("Small", PhTestPluginKind::Small)
+      .value("Large", PhTestPluginKind::Large);
+
+  PhType<PhTestPluginThing>("TestPluginThing")
+      .module("TestPlugin.Parts")
+      .constructor<>()
+      .property("size", &PhTestPluginThing::size)
+      .property("kind", &PhTestPluginThing::kind);
+
+  PhType<PhTestPluginSettings>("TestPluginSettings")
+      .module("TestPlugin")
+      .base<PhSettings>()
+      .constructor<>()
+      .typeMeta(PhMeta::SettingsScope, "User")
+      .typeMeta(PhMeta::SettingsDomain, "Runtime")
+      .property("quality", &PhTestPluginSettings::quality);
+
+  PhModule("TestPlugin")
+      .constant("ANSWER", 42)
+      .function("doubled", &doubled)
+      .params({"value"});
+
+  // Added to a module of the engine's.
+  PhModule("Math").function("testPluginDoubled", &doubled).params({"value"});
+}

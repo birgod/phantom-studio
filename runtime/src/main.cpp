@@ -290,6 +290,7 @@ int main(int argc, char *argv[]) {
   auto &engine = PhEngine::instance();
   handleStopRequests();
 
+  arguments.engine.project = PhFilePath::toUtf8(projectFile);
   if (!engine.initialize(arguments.engine)) {
     std::fprintf(stderr, "PhantomRuntime: the engine did not start\n");
     finished();

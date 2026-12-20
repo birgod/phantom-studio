@@ -18,6 +18,10 @@ public:
   std::vector<std::string> disabled;
 
   bool isDisabled(const std::string &id) const;
+
+  // Those of a project that is not open, from its file. `project` is its folder
+  // or its phantom.toml.
+  static PhPluginSettings of(const std::string &project);
 };
 
 // The same question, answered for this machine only. Two things need it that

@@ -16,6 +16,7 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "settings/PhSettingsServer.hpp"
+#include "PhProject.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -26,6 +27,7 @@
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -144,6 +146,8 @@ fs::path suspectPath(const std::string &id) {
          PhFilePath::fromUtf8(id);
 }
 
+constexpr const char *kHeldBack = "held back after it failed to finish loading";
+
 std::string describeDependency(const PhPluginDependency &dependency) {
   std::string text = dependency.id;
   if (!dependency.version.empty())
@@ -161,6 +165,17 @@ struct PhPluginServer::Impl {
   // Recovery: load nothing, or nothing of these.
   bool safeMode = false;
   std::unordered_set<std::string> disabledIds;
+  // PhEngineConfig's, until read into `project`.
+  std::string startedFor;
+  bool startedForLast = false;
+  // The plugins turned off by the project of this run: the one open, the one
+  // the engine was started for until then, and the last one open after it.
+  PhPluginSettings project;
+  // The settings have moved since they were last applied.
+  bool settingsMoved = false;
+  uint64_t settingsConnection = 0;
+  PhSignal<PhPluginsChangedEvent> changed;
+
   struct Plugin {
     PhPluginManifest manifest;
     PhPluginInfo info;
@@ -170,6 +185,11 @@ struct PhPluginServer::Impl {
     std::vector<void *> preloadHandles;
     std::shared_ptr<PhPlugin> instance;
     bool initialized = false;
+    // A new copy installed beside the running one.
+    bool replacementWaits = false;
+    // The last statusMessage logged: the settings are looked at again and
+    // again, and say the same.
+    std::string logged;
   };
 
   // A vector, not a map: the order is the resolved dependency order, and the
@@ -177,9 +197,6 @@ struct PhPluginServer::Impl {
   std::vector<Plugin> plugins;
   // Kept in step with `plugins` so plugins() can hand back a reference.
   std::vector<PhPluginInfo> infoView;
-  // Reflected type name -> the plugin that registered it. Filled by comparing
-  // the registry across each dlopen.
-  std::unordered_map<std::string, std::string> typeOwners;
 
   static std::string idOf(const Plugin &plugin) { return plugin.info.id; }
 
@@ -203,13 +220,22 @@ struct PhPluginServer::Impl {
   static void fail(Plugin &plugin, PhPluginState state, std::string message) {
     plugin.info.state = state;
     plugin.info.statusMessage = std::move(message);
-    PH_LOG_WARN("PhPluginServer: {} unavailable -- {}", plugin.info.id,
-                plugin.info.statusMessage);
+    if (isNews(plugin))
+      PH_LOG_WARN("PhPluginServer: {} unavailable -- {}", plugin.info.id,
+                  plugin.info.statusMessage);
+  }
+  static bool isNews(Plugin &plugin) {
+    if (plugin.logged == plugin.info.statusMessage)
+      return false;
+    plugin.logged = plugin.info.statusMessage;
+    return true;
   }
 
   // Drops the plugin instance before unmapping anything: the shared_ptr's
   // deleter calls destroyPlugin, which lives in the library being unmapped.
   static void release(Plugin &plugin) {
+    if (!plugin.handle && plugin.preloadHandles.empty())
+      return;
     // Its assets and its paths go first: nothing may keep resolving into a
     // bundle whose code is about to be unmapped.
     if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
@@ -220,19 +246,12 @@ struct PhPluginServer::Impl {
     PhRefreshCodecs();
     stopWorkers(plugin);
 
-    // ⚠️ And so do its types. The registry is process-global and outlives every
-    // plugin, but a PhTypeInfo is little more than pointers into the module
-    // that registered it -- its constructor, its property accessors -- so an
-    // entry left behind is a call into an unmapped library the next time
-    // anything walks the registry.
-    //
-    // That was a real crash and not a theoretical one: a second
-    // PhEngine::initialize() had PhSettingsServer walk the registry for
-    // PhSettings subclasses and construct one, and seven plugins register a
-    // settings section. The constructor it called had been unmapped by the
-    // first finalize.
-    for (const std::string &type : plugin.info.providedTypes)
-      PhTypeRegistry::unregisterType(type);
+    // Its settings sections are objects of its classes, and its types are
+    // pointers into its code. ⚠️ Left in the registry, they are what the next
+    // PhEngine::initialize() of the process constructs sections from.
+    if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>())
+      settings->forgetSectionsOf(plugin.info.id);
+    PhRegistrationBlock::withdraw(plugin.info.id);
     // Descriptors are cached by type name, and some of those names just stopped
     // being types.
     PhAssetTypes::invalidate();
@@ -254,9 +273,7 @@ struct PhPluginServer::Impl {
   // enabled since).
   static void stopWorkers(const Plugin &plugin) {
     PhSensorSourceResource::stopWorkersOf([&](const PhTypeInfo *type) {
-      return type &&
-             std::ranges::find(plugin.info.providedTypes, type->name()) !=
-                 plugin.info.providedTypes.end();
+      return type && type->owner() == plugin.info.id;
     });
   }
 
@@ -278,7 +295,7 @@ struct PhPluginServer::Impl {
       plugin.info.state = PhPluginState::Loaded;
   }
 
-  // Ids whose load marker survived the previous run.
+  // Held back after a crash, where no settings section is there to say so.
   std::unordered_set<std::string> crashed;
   // Type -> plugin as remembered from earlier runs. Consulted only for types
   // no loaded plugin claims, so a live answer always wins over a stale one.
@@ -288,20 +305,24 @@ struct PhPluginServer::Impl {
   void saveTypeMemory() const;
 
   bool isEnabled(const std::string &id, bool defaultEnabled) const;
+  // Why it is not to run; empty when it is.
+  std::string reasonOff(const Plugin &plugin) const;
   void quarantineCrashedPlugins();
   void resolve();
   void order();
   bool map(Plugin &plugin);
+  // Those that began to run.
+  std::vector<std::string> initializeLoaded();
 };
 
 // Project list first, then this machine's override. Two levels because the two
 // answer different questions: what the team's project needs, and what actually
-// works here (see PLUGIN_DESIGN.md).
+// works here.
 bool PhPluginServer::Impl::isEnabled(const std::string &id,
                                      bool defaultEnabled) const {
   bool enabled = defaultEnabled;
-  if (const auto *project = PhSettingsServer::section<PhPluginSettings>())
-    enabled = !project->isDisabled(id);
+  if (PhSettingsServer::section<PhPluginSettings>())
+    enabled = !project.isDisabled(id);
   if (const auto *local = PhSettingsServer::section<PhLocalPluginSettings>()) {
     const int override = local->overrideFor(id);
     if (override != 0)
@@ -312,10 +333,10 @@ bool PhPluginServer::Impl::isEnabled(const std::string &id,
 
 // The type -> plugin map as earlier runs recorded it.
 //
-// Only ever written from a live registry diff, so an entry cannot claim a type
-// the engine itself provides. Entries for plugins that have since been removed
-// simply linger; they are hints, and a plugin registering the type again
-// overwrites them.
+// Only ever written from what the plugins registered, so an entry cannot claim
+// a type the engine itself provides. Entries for plugins that have since been
+// removed simply linger; they are hints, and a plugin registering the type
+// again overwrites them.
 void PhPluginServer::Impl::loadTypeMemory() {
   PhFile file(
       PhFilePath::toUtf8(PhFilePath::resolve("cache://plugins/types.toml")));
@@ -339,8 +360,9 @@ void PhPluginServer::Impl::saveTypeMemory() const {
   toml::table types;
   for (const auto &[type, owner] : rememberedTypeOwners)
     types.insert_or_assign(type, owner);
-  for (const auto &[type, owner] : typeOwners)
-    types.insert_or_assign(type, owner);
+  for (const auto &plugin : plugins)
+    for (const auto &type : plugin.info.providedTypes)
+      types.insert_or_assign(type, plugin.info.id);
   if (types.empty())
     return;
 
@@ -407,11 +429,12 @@ void PhPluginServer::Impl::quarantineCrashedPlugins() {
 
       // Second strike in a row: it is the plugin.
       fs::remove(suspect, error);
-      crashed.insert(id);
       PH_LOG_WARN("PhPluginServer: {} failed to load twice running -- holding "
                   "it back",
                   id);
-      if (settings && !settings->isQuarantined(id)) {
+      if (!settings) {
+        crashed.insert(id);
+      } else if (!settings->isQuarantined(id)) {
         settings->quarantined.push_back(id);
         recorded = true;
       }
@@ -424,52 +447,62 @@ void PhPluginServer::Impl::quarantineCrashedPlugins() {
       server->saveScope(PhSettingsScope::User);
 }
 
-// Settles every discovered plugin into a state. Anything that cannot run keeps
-// its entry with the reason, so nothing disappears without an explanation.
+std::string PhPluginServer::Impl::reasonOff(const Plugin &plugin) const {
+  const std::string &id = plugin.info.id;
+  // Recovery first: these answer to nothing else, because the whole point is
+  // to start when the ordinary rules have led somewhere unstartable.
+  if (safeMode)
+    return "safe mode";
+  if (disabledIds.contains(id))
+    return "disabled by PH_DISABLE_PLUGINS";
+  const auto *local = PhSettingsServer::section<PhLocalPluginSettings>();
+  if (crashed.contains(id) || (local && local->isQuarantined(id)))
+    return kHeldBack;
+  if (!isEnabled(id, plugin.manifest.defaultEnabled))
+    return "turned off";
+  return {};
+}
+
+// Settles every plugin into a state, by the settings as they are now. Anything
+// that cannot run keeps its entry with the reason, so nothing disappears
+// without an explanation.
 void PhPluginServer::Impl::resolve() {
   const auto platform = PhPluginManifest::platformTag();
-  const auto *localSettings =
-      PhSettingsServer::section<PhLocalPluginSettings>();
+  if (PhEngine::instance().project())
+    if (const auto *open = PhSettingsServer::section<PhPluginSettings>())
+      project = *open;
 
   for (auto &plugin : plugins) {
-    if (plugin.info.state != PhPluginState::Discovered)
+    const std::string off = reasonOff(plugin);
+    plugin.info.enabled = off.empty();
+    plugin.info.restartRequired =
+        plugin.handle && (!off.empty() || plugin.replacementWaits);
+    // What is alive may be made of its code: it stays as it is.
+    if (plugin.handle)
       continue;
 
-    // Recovery first: these answer to nothing else, because the whole point is
-    // to start when the ordinary rules have led somewhere unstartable.
-    if (safeMode) {
-      plugin.info.enabled = false;
+    if (!off.empty()) {
       plugin.info.state = PhPluginState::Disabled;
-      plugin.info.statusMessage = "safe mode";
-      continue;
-    }
-    if (disabledIds.contains(plugin.info.id)) {
-      plugin.info.enabled = false;
-      plugin.info.state = PhPluginState::Disabled;
-      plugin.info.statusMessage = "disabled by PH_DISABLE_PLUGINS";
-      continue;
-    }
-    if (crashed.contains(plugin.info.id) ||
-        (localSettings && localSettings->isQuarantined(plugin.info.id))) {
-      plugin.info.enabled = false;
-      plugin.info.state = PhPluginState::Disabled;
-      plugin.info.statusMessage = "held back after it failed to finish loading";
+      plugin.info.statusMessage = off;
       // The one state nobody chose, and it lasts until someone clears it. Said
       // every start, because what it takes away -- a file format, a physics
       // backend -- goes missing somewhere far from here and says nothing.
-      PH_LOG_WARN("PhPluginServer: {} is held back after failing to load twice "
-                  "-- Settings > Plugins offers to try it again",
-                  plugin.info.id);
+      if (off != kHeldBack)
+        plugin.logged.clear();
+      else if (isNews(plugin))
+        PH_LOG_WARN("PhPluginServer: {} is held back after failing to load "
+                    "twice -- Settings > Plugins offers to try it again",
+                    plugin.info.id);
       continue;
     }
 
-    plugin.info.enabled =
-        isEnabled(plugin.info.id, plugin.manifest.defaultEnabled);
-    if (!plugin.info.enabled) {
-      plugin.info.state = PhPluginState::Disabled;
-      plugin.info.statusMessage = "turned off";
+    // Turning it off and on again is how to ask for another try.
+    if (plugin.info.state == PhPluginState::Unsupported ||
+        plugin.info.state == PhPluginState::Incompatible ||
+        plugin.info.state == PhPluginState::Failed)
       continue;
-    }
+    plugin.info.state = PhPluginState::Discovered;
+    plugin.info.statusMessage.clear();
 
     if (!plugin.manifest.libraryFor(platform)) {
       fail(plugin, PhPluginState::Unsupported,
@@ -530,7 +563,9 @@ void PhPluginServer::Impl::resolve() {
   }
 }
 
-// Dependencies before dependents. A cycle cannot be ordered, so everything in
+// Dependencies before dependents, after what is loaded already: plugins are
+// unmapped in the reverse of this order, so it has to be the order they were
+// mapped in. A cycle cannot be ordered, so everything in
 // it is reported rather than picked apart arbitrarily.
 void PhPluginServer::Impl::order() {
   std::vector<Plugin> ordered;
@@ -541,7 +576,15 @@ void PhPluginServer::Impl::order() {
     return std::ranges::find(placed, id) != placed.end();
   };
 
-  std::vector<Plugin> remaining = std::move(plugins);
+  std::vector<Plugin> remaining;
+  for (auto &plugin : plugins) {
+    if (!plugin.handle) {
+      remaining.push_back(std::move(plugin));
+      continue;
+    }
+    placed.push_back(plugin.info.id);
+    ordered.push_back(std::move(plugin));
+  }
   plugins.clear();
 
   while (!remaining.empty()) {
@@ -610,15 +653,6 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
                   name, SDL_GetError());
   }
 
-  // Mapping the module runs its PH_REGISTRATION, so whatever appears in the
-  // registry between here and there is this plugin's. Compared as a set of
-  // names: the registry is keyed by type_index and does not enumerate in
-  // registration order.
-  std::unordered_set<std::string> typesBefore;
-  for (PhTypeInfo *type : PhTypeRegistry::allTypes())
-    if (type)
-      typesBefore.insert(type->name());
-
   // From here until the module is mapped, a crash is attributable: the marker
   // is on disk and nothing of ours would run to remove it.
   std::error_code markerError;
@@ -628,57 +662,50 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
     std::ofstream(marker) << plugin.info.id;
   }
 
-  const auto modulePath = PhFilePath::toUtf8(root / library->module);
-  SDL_SharedObject *handle = SDL_LoadObject(modulePath.c_str());
-  if (!handle) {
-    fail(plugin, PhPluginState::Failed, SDL_GetError());
+  const auto refuse = [&](PhPluginState state, std::string message) {
+    fail(plugin, state, std::move(message));
     fs::remove(marker, markerError);
     release(plugin);
     return false;
+  };
+
+  const auto modulePath = PhFilePath::toUtf8(root / library->module);
+  SDL_SharedObject *handle = nullptr;
+  {
+    // What it registers is kept for it, and runs below once it is known to fit.
+    PhRegistrationBlock::Scope scope(plugin.info.id);
+    handle = SDL_LoadObject(modulePath.c_str());
   }
+  if (!handle)
+    return refuse(PhPluginState::Failed, SDL_GetError());
   plugin.handle = handle;
 
   // Before anything else in the module is touched: a mismatch here means the
   // types we are about to share with it do not have the layout it expects.
   auto abiFunc = (PluginAbiFunc)SDL_LoadFunction(handle, "phantomPluginAbi");
   const PhPluginAbi *abi = abiFunc ? abiFunc() : nullptr;
-  if (!abi) {
-    fail(plugin, PhPluginState::Incompatible,
-         "exports no ABI descriptor; rebuild it against this engine");
-    fs::remove(marker, markerError);
-    release(plugin);
-    return false;
-  }
+  if (!abi)
+    return refuse(PhPluginState::Incompatible,
+                  "exports no ABI descriptor; rebuild it against this engine");
   if (abi->epoch != PH_PLUGIN_ABI_EPOCH ||
       std::string(abi->buildConfig) != PH_BUILD_CONFIG_TAG ||
-      std::string(abi->compiler) != PH_COMPILER_TAG) {
-    fail(plugin, PhPluginState::Incompatible,
-         std::format("built as API {} {}/{}, this engine is API {} {}/{}",
-                     abi->epoch, abi->buildConfig, abi->compiler,
-                     PH_PLUGIN_ABI_EPOCH, PH_BUILD_CONFIG_TAG,
-                     PH_COMPILER_TAG));
-    fs::remove(marker, markerError);
-    release(plugin);
-    return false;
-  }
+      std::string(abi->compiler) != PH_COMPILER_TAG)
+    return refuse(
+        PhPluginState::Incompatible,
+        std::format("built as API {} {}/{}, this engine is API {} {}/{}",
+                    abi->epoch, abi->buildConfig, abi->compiler,
+                    PH_PLUGIN_ABI_EPOCH, PH_BUILD_CONFIG_TAG, PH_COMPILER_TAG));
 
   auto createFunc = (CreatePluginFunc)SDL_LoadFunction(handle, "createPlugin");
   auto destroyFunc =
       (DestroyPluginFunc)SDL_LoadFunction(handle, "destroyPlugin");
-  if (!createFunc || !destroyFunc) {
-    fail(plugin, PhPluginState::Failed, "exports no plugin entry point");
-    fs::remove(marker, markerError);
-    release(plugin);
-    return false;
-  }
+  if (!createFunc || !destroyFunc)
+    return refuse(PhPluginState::Failed, "exports no plugin entry point");
 
+  PhRegistrationBlock::run(plugin.info.id);
   PhPlugin *raw = createFunc();
-  if (!raw) {
-    fail(plugin, PhPluginState::Failed, "created no plugin");
-    fs::remove(marker, markerError);
-    release(plugin);
-    return false;
-  }
+  if (!raw)
+    return refuse(PhPluginState::Failed, "created no plugin");
 
   plugin.instance = std::shared_ptr<PhPlugin>(
       raw, [destroyFunc](PhPlugin *p) { destroyFunc(p); });
@@ -692,17 +719,10 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
   // really there, so a path cannot resolve into a plugin that failed to load.
   PhFilePath::setPluginRoot(plugin.info.id, root);
 
-  // Types registered while this module was mapping belong to it. Recorded
-  // rather than declared, so it stays true as the plugin changes.
-  for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
-    if (!type)
-      continue;
-    const std::string &name = type->name();
-    if (!typesBefore.contains(name)) {
-      typeOwners[name] = plugin.info.id;
-      plugin.info.providedTypes.push_back(name);
-    }
-  }
+  plugin.info.providedTypes.clear();
+  for (const PhTypeInfo *type : PhTypeRegistry::allTypes())
+    if (type->owner() == plugin.info.id)
+      plugin.info.providedTypes.push_back(type->name());
   std::ranges::sort(plugin.info.providedTypes);
 
   PH_LOG_INFO("PhPluginServer: loaded {} {}", plugin.info.id,
@@ -715,15 +735,42 @@ PhPluginServer::PhPluginServer(const PhEngineConfig &config)
   _impl->safeMode = config.safeMode;
   _impl->disabledIds = {config.disabledPlugins.begin(),
                         config.disabledPlugins.end()};
+  _impl->startedFor = config.project;
+  _impl->startedForLast = config.lastProject;
 }
 
 // Not defaulted: a server destroyed without an explicit finalize() (a test, a
 // tool) still has to finalize its plugins and unmap their libraries in order.
 PhPluginServer::~PhPluginServer() { PhPluginServer::finalize(); }
 
-bool PhPluginServer::initialize() { return true; }
+bool PhPluginServer::initialize() {
+  auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>();
+  if (!settings || _impl->settingsConnection != 0)
+    return true;
+  // On the next update: a toggle is several values set one after the other,
+  // and the code that sets them may be a plugin's.
+  _impl->settingsConnection =
+      settings->changed().connect([impl = _impl.get()](const auto &event) {
+        if (event.type != PhTypeRegistry::getType<PhPluginSettings>() &&
+            event.type != PhTypeRegistry::getType<PhLocalPluginSettings>())
+          return;
+        if (std::exchange(impl->settingsMoved, true))
+          return;
+        PhEngine::instance().post([] {
+          auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
+          if (plugins && plugins->_impl->settingsMoved)
+            plugins->applySettings();
+        });
+      });
+  return true;
+}
 
 void PhPluginServer::finalize() {
+  if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>();
+      settings && _impl->settingsConnection != 0)
+    settings->changed().disconnect(_impl->settingsConnection);
+  _impl->settingsConnection = 0;
+
   // Plugins normally finalize earlier (PhEngine calls finalizePlugins() before
   // any subsystem goes down); this catches a server driven standalone.
   finalizePlugins();
@@ -806,16 +853,25 @@ void PhPluginServer::discoverPlugins(const std::string &rootPath) {
 }
 
 void PhPluginServer::loadDiscoveredPlugins() {
+  if (std::exchange(_impl->startedForLast, false) && _impl->startedFor.empty())
+    if (const auto *recent = PhSettingsServer::section<PhRecentProjects>();
+        recent && !recent->roots.empty())
+      _impl->startedFor = recent->roots.front();
+  if (!_impl->startedFor.empty())
+    _impl->project = PhPluginSettings::of(std::exchange(_impl->startedFor, {}));
+
   _impl->loadTypeMemory();
   _impl->quarantineCrashedPlugins();
   _impl->resolve();
   _impl->order();
 
-  for (auto &plugin : _impl->plugins) {
-    if (plugin.info.state != PhPluginState::Discovered)
-      continue;
-    _impl->map(plugin);
-  }
+  bool mapped = false;
+  for (auto &plugin : _impl->plugins)
+    if (plugin.info.state == PhPluginState::Discovered)
+      mapped |= _impl->map(plugin);
+  _impl->refreshInfoView();
+  if (!mapped)
+    return;
 
   // Every marker this run wrote has been removed by now; the directory that
   // held them would otherwise outlive the process and name a pid forever.
@@ -826,7 +882,19 @@ void PhPluginServer::loadDiscoveredPlugins() {
   // Descriptors cached before these types existed describe a world without
   // them -- a codec's formats, for one.
   PhAssetTypes::invalidate();
-  _impl->refreshInfoView();
+}
+
+void PhPluginServer::applySettings() {
+  _impl->settingsMoved = false;
+  loadDiscoveredPlugins();
+  if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>())
+    settings->discoverSections();
+  auto started = _impl->initializeLoaded();
+  _impl->changed.notify({std::move(started)});
+}
+
+PhSignal<PhPluginsChangedEvent> &PhPluginServer::changed() {
+  return _impl->changed;
 }
 
 void PhPluginServer::loadPluginsFromDirectory(const std::string &rootPath) {
@@ -861,8 +929,6 @@ void PhPluginServer::unloadPlugin(const std::string &id) {
 
   Impl::finalizeOne(*it);
   Impl::release(*it);
-  for (const auto &type : it->info.providedTypes)
-    _impl->typeOwners.erase(type);
   _impl->plugins.erase(it);
   _impl->refreshInfoView();
 }
@@ -949,6 +1015,9 @@ PhPluginInstall PhPluginServer::install(const std::string &archive) {
                                      id, error.message());
         return result;
       }
+      existing->replacementWaits = true;
+      existing->info.restartRequired = true;
+      _impl->refreshInfoView();
       result.succeeded = true;
       result.restartRequired = true;
       result.bundle = PhFilePath::toUtf8(target);
@@ -974,8 +1043,7 @@ PhPluginInstall PhPluginServer::install(const std::string &archive) {
   result.bundle = PhFilePath::toUtf8(target);
 
   discoverPlugins(PhFilePath::toUtf8(root));
-  loadDiscoveredPlugins();
-  initializePlugins();
+  applySettings();
   const PhPluginInfo *info = pluginInfo(id);
   result.message = info && info->isActive()
                        ? std::format("{} {} is installed and running",
@@ -1045,10 +1113,13 @@ void PhPluginServer::applyPendingInstalls() {
   fs::remove(root / kPending, error);
 }
 
-void PhPluginServer::initializePlugins() {
+void PhPluginServer::initializePlugins() { _impl->initializeLoaded(); }
+
+std::vector<std::string> PhPluginServer::Impl::initializeLoaded() {
+  std::vector<std::string> started;
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
 
-  for (auto &plugin : _impl->plugins) {
+  for (auto &plugin : plugins) {
     if (plugin.initialized || plugin.info.state != PhPluginState::Loaded)
       continue;
 
@@ -1069,13 +1140,15 @@ void PhPluginServer::initializePlugins() {
     if (initialized) {
       plugin.initialized = true;
       plugin.info.state = PhPluginState::Active;
+      started.push_back(plugin.info.id);
     } else {
       // Left mapped on purpose: its types are already in the registry, and
       // unmapping the library would leave them pointing at freed code.
-      Impl::fail(plugin, PhPluginState::Failed, "initialize() failed");
+      fail(plugin, PhPluginState::Failed, "initialize() failed");
     }
   }
-  _impl->refreshInfoView();
+  refreshInfoView();
+  return started;
 }
 
 void PhPluginServer::finalizePlugins() {
@@ -1123,11 +1196,11 @@ std::string PhPluginServer::extension(const std::string &id,
 }
 
 std::string PhPluginServer::pluginForType(const std::string &typeName) const {
-  auto it = _impl->typeOwners.find(typeName);
-  if (it != _impl->typeOwners.end())
-    return it->second;
-  // Nothing loaded claims it: fall back to what earlier runs saw. This is the
-  // answer to "which plugin is this scene missing".
+  // "Foo/Editor" is Foo's editor module.
+  if (const PhTypeInfo *type = PhTypeRegistry::findType(typeName))
+    return type->owner().substr(0, type->owner().find('/'));
+  // Nobody has it: fall back to what earlier runs saw. This is the answer to
+  // "which plugin is this scene missing".
   auto remembered = _impl->rememberedTypeOwners.find(typeName);
   return remembered != _impl->rememberedTypeOwners.end() ? remembered->second
                                                          : std::string{};
@@ -1159,6 +1232,12 @@ PH_REGISTRATION {
       .property("message", &PhPluginInstall::message)
       .meta(PhMeta::Description, "Why it failed, or what became of the plugin");
 
+  PhType<PhPluginsChangedEvent>("PluginsChangedEvent")
+      .module("Plugin")
+      .constructor<>()
+      .property("started", &PhPluginsChangedEvent::started)
+      .meta(PhMeta::Description, "Ids of the plugins that began to run");
+
   PhType<PhPluginOffer>("PluginOffer")
       .module("Plugin")
       .constructor<>()
@@ -1187,6 +1266,7 @@ PH_REGISTRATION {
       .module("Plugin")
       .constructor<>()
       .base<PhSubsystem>()
+      .signal("changed", &PhPluginServer::changed)
       .method("initialize", &PhPluginServer::initialize)
       .method("finalize", &PhPluginServer::finalize)
       .method("discoverPlugins", &PhPluginServer::discoverPlugins)
@@ -1233,8 +1313,10 @@ PH_REGISTRATION {
             "Every plugin this build discovered, whatever became of it. One "
             "that is not running keeps its entry with the reason in "
             "statusMessage, so this answers why something is unavailable as "
-            "well as what the build has. providedTypes is taken from the "
-            "registry as the plugin loaded: what it really provides.")
+            "well as what the build has. providedTypes is what it really "
+            "registered. Turning one on (PluginSettings.disabled, "
+            "LocalPluginSettings) starts it at once; one turned off runs on "
+            "until the next start (restartRequired).")
       .method("planExport", &PhPluginServer::planExport)
       .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,

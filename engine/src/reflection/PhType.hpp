@@ -14,7 +14,6 @@
 #include "reflection/PhVariantCast.hpp"
 
 #include <format>
-#include <list>
 #include <string>
 #include <string_view>
 #include <type_traits>

@@ -226,6 +226,8 @@ std::string pythonScopeName(const PhScriptContext *context) {
 void ensureDefaultGlobals(py::dict globals) {
   py::str engineName("PhantomEngine");
   py::module_ engine = py::module_::import("PhantomEngine");
+  // A plugin may have come since the last script ran.
+  PhPythonBindings::bindAllModules(engine);
   PhPythonBindings::bindAllTypes(engine);
   if (!globals.contains(engineName))
     globals[engineName] = engine;
@@ -2903,7 +2905,6 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
   std::ranges::sort(modules, {},
                     [](PhModuleInfo *module) { return module->name(); });
 
-  std::unordered_map<std::string, py::module_> bound;
   for (PhModuleInfo *module : modules) {
     if (!module || module->name().empty())
       continue;
@@ -2912,33 +2913,48 @@ void PhPythonBindings::bindAllModules(py::module_ &m) {
 
     py::module_ parent = m;
     if (const size_t dot = path.rfind('.'); dot != std::string::npos) {
-      auto it = bound.find(path.substr(0, dot));
-      if (it == bound.end())
+      auto it = g_moduleObjects.find(path.substr(0, dot));
+      if (it == g_moduleObjects.end())
         continue;
       parent = it->second;
     }
 
-    const std::string shortName = path.substr(path.rfind('.') + 1);
-    py::module_ target = parent.def_submodule(shortName.c_str());
-    bound.emplace(path, target);
     // Where bindType will put this module's types. Built first, because a type
     // has nowhere to go until its module exists.
-    g_moduleObjects.insert_or_assign(path, target);
+    auto known = g_moduleObjects.find(path);
+    if (known == g_moduleObjects.end())
+      known =
+          g_moduleObjects
+              .emplace(path, parent.def_submodule(module->shortName().c_str()))
+              .first;
+    py::module_ target = known->second;
 
     for (const PhConstantInfo &constant : module->constants()) {
+      if (py::hasattr(target, constant.name().c_str()))
+        continue;
       target.attr(constant.name().c_str()) =
           PhPythonBindings::toPyObject(constant.value());
     }
 
     for (const PhMethodInfo &function : module->functions()) {
-      const PhMethodInfo *info = module->findFunction(function.name());
+      const std::string name = PhScriptNaming::snakeCase(function.name());
+      if (py::hasattr(target, name.c_str()))
+        continue;
+      // Found again at each call: a module's functions move as a plugin adds to
+      // it or leaves it.
       target.def(
-          PhScriptNaming::snakeCase(function.name()).c_str(),
-          [info](py::args args, py::kwargs kwargs) -> py::object {
+          name.c_str(),
+          [path, function = function.name()](py::args args,
+                                             py::kwargs kwargs) -> py::object {
+            const PhModuleInfo *module = PhTypeRegistry::findModule(path);
+            const PhMethodInfo *info =
+                module ? module->findFunction(function) : nullptr;
+            if (!info)
+              throw py::attribute_error(path + " no longer has " + function);
             return callReflectedMethod(
                 info, nullptr, buildMethodArguments(info, args, kwargs));
           },
-          methodDoc(info, false).c_str());
+          methodDoc(module->findFunction(function.name()), false).c_str());
     }
   }
 }

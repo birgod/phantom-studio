@@ -58,6 +58,7 @@ PhCreateResult PhCreateResult::fail(std::string diagnostic) {
 
 struct PhTypeInfo::Impl {
   std::string name;
+  std::string owner;
   const std::type_info *typeInfo = &typeid(std::nullptr_t);
 
   std::vector<PhConstructorInfo> constructors;
@@ -108,6 +109,9 @@ PhTypeInfo::~PhTypeInfo() = default;
 const std::string &PhTypeInfo::name() const { return _impl->name; }
 
 void PhTypeInfo::setName(std::string_view name) { _impl->name = name; }
+
+void PhTypeInfo::setOwner(std::string_view owner) { _impl->owner = owner; }
+const std::string &PhTypeInfo::owner() const { return _impl->owner; }
 
 void PhTypeInfo::reset() {
   auto fresh = std::make_unique<Impl>();

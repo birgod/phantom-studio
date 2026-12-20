@@ -1,12 +1,37 @@
 #include "plugin/PhPluginSettings.hpp"
 
+#include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "serialization/PhArchive.hpp"
+#include "serialization/PhReflectionArchive.hpp"
 #include "settings/PhSettingsMeta.hpp"
+#include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>
+#include <filesystem>
 
 bool PhPluginSettings::isDisabled(const std::string &id) const {
   return std::ranges::find(disabled, id) != disabled.end();
+}
+
+PhPluginSettings PhPluginSettings::of(const std::string &project) {
+  PhPluginSettings settings;
+  std::filesystem::path root = PhFile::resolvePath(project);
+  std::error_code error;
+  if (!std::filesystem::is_directory(root, error))
+    root = root.parent_path();
+  const auto path = root / PhFilePath::fromUtf8(PhSettingsServer::fileName(
+                               PhSettingsDomain::Runtime));
+  PhFile file(PhFilePath::toUtf8(path));
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return settings;
+  PhTypeInfo *type = PhTypeRegistry::getType<PhPluginSettings>();
+  const PhArchive sections =
+      PhArchive::parse(file.readAll(), PhArchive::Format::TOML);
+  if (const PhArchive *section = sections.find(type->name()))
+    PhReflectionArchive::load(&settings, type, *section);
+  return settings;
 }
 
 bool PhLocalPluginSettings::isQuarantined(const std::string &id) const {

@@ -2140,6 +2140,7 @@ type Plugin.PluginInfo
   property licenses: List<PluginLicense>
   property name: string
   property providedTypes: List<string>
+  property restartRequired: bool
   property state: PluginState
   property statusMessage: string
   property version: string
@@ -2204,9 +2205,13 @@ type Plugin.PluginServer : Subsystem
   method plugins() -> List<PluginInfo> [reads]
   method releasedPlugins() -> PluginCatalog [reads]
   method unloadPlugin(arg0: string) -> void [internal]
+  signal changed(PluginsChangedEvent)
 type Plugin.PluginSettings : Settings
   constructor()
   property disabled: List<string>
+type Plugin.PluginsChangedEvent
+  constructor()
+  property started: List<string>
 type RFID.RfidSettings : Settings
   constructor()
   property keys: Map<string, string>

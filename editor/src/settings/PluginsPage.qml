@@ -220,6 +220,17 @@ ColumnLayout {
                     }
                 }
 
+                PhLabel {
+                    Layout.fillWidth: true
+                    visible: row.modelData.restartRequired
+                    text: row.modelData.enabled
+                          ? qsTr("A new version takes its place on the next start")
+                          : qsTr("Turned off: runs until the next start")
+                    color: theme.color.warning
+                    font.pixelSize: theme.font.size.small
+                    wrapMode: Text.WordWrap
+                }
+
                 // The reason, when there is one. This is the whole point of the
                 // page: a plugin never fails silently.
                 PhLabel {

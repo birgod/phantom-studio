@@ -6,6 +6,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -78,10 +79,9 @@ private:
   bool _dirty = true;
   // The restore the last build was started against.
   std::string _restoredSeen;
-  // The generated engine API has been written for this session. Once is enough:
-  // it is settled by the loaded plugins, and those do not come and go while a
-  // project is open.
-  bool _apiWritten = false;
+  // How many plugins were loaded when the generated engine API was written:
+  // they are what settles it, and they only ever come.
+  std::optional<size_t> _apiPlugins;
   // A build replaced the assembly, so every object from the old one is gone.
   bool _instancesInvalidated = false;
 };

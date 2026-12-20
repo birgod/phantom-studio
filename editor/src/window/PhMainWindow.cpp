@@ -46,6 +46,7 @@
 #include <graph/PhGraphNode.hpp>
 #include <math/PhVector.hpp>
 #include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
 #include <plugin/PhProjectExport.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
@@ -562,6 +563,13 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       [this](const PhProjectEvent &) { projectClosing(); });
   _projectOpenedCallback = engine.projectOpened().connect(
       [this](const PhProjectEvent &event) { projectOpened(event); });
+  _pluginsChangedCallback =
+      engine.getSubsystem<PhPluginServer>().changed().connect(
+          [this](const PhPluginsChangedEvent &event) {
+            if (const QString root = openProjectRoot();
+                !event.started.empty() && !root.isEmpty())
+              writeScriptStubs(root);
+          });
   _sceneOpenedCallback = engine.getSubsystem<PhSceneServer>().opened().connect(
       [self = QPointer<PhMainWindow>(this)](const PhSceneOpenedEvent &event) {
         if (!self ||
@@ -1020,6 +1028,8 @@ void PhMainWindow::realizeWorkbench(const PhWorkbenchDescriptor &desc) {
 PhMainWindow::~PhMainWindow() {
   PhEditor::engine().projectClosing().disconnect(_projectClosingCallback);
   PhEditor::engine().projectOpened().disconnect(_projectOpenedCallback);
+  if (auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>())
+    plugins->changed().disconnect(_pluginsChangedCallback);
   if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>()) {
     ss->opened().disconnect(_sceneOpenedCallback);
     ss->modifiedChanged().disconnect(_sceneModifiedCallback);
@@ -2542,24 +2552,24 @@ void PhMainWindow::applyProjectToUi() {
     _assetTreeModel->setExpandedPaths(expandedPaths);
     _assetModel->setRootPath(assetRoot);
 
-    // Refresh the API stubs for this project. Done on load rather than on
-    // demand because whichever editor the author uses reads the file directly,
-    // and the loaded plugins -- which decide what the API even is -- are known
-    // exactly now.
-    auto *scriptSettings = PhSettingsServer::section<PhScriptEditorSettings>();
-    if (!scriptSettings || scriptSettings->generateTypeStubs) {
-      if (!PhScriptStubGenerator::writePython(projectRoot.toStdString()))
-        PH_LOG_WARN("Could not write the script type stubs for {}",
-                    projectRoot.toStdString());
-      // Generated stubs nobody can find are no better than none.
-      PhScriptToolingConfig::writeAll(projectRoot);
-    }
+    writeScriptStubs(projectRoot);
 
     // The built-in editor's completion. Per project, because a server reads
     // the project it is pointed at; absent when none is installed, in which
     // case documents keep the engine's own completer.
     refreshLanguageServers(projectRoot);
   }
+}
+
+void PhMainWindow::writeScriptStubs(const QString &projectRoot) {
+  auto *settings = PhSettingsServer::section<PhScriptEditorSettings>();
+  if (settings && !settings->generateTypeStubs)
+    return;
+  if (!PhScriptStubGenerator::writePython(projectRoot.toStdString()))
+    PH_LOG_WARN("Could not write the script type stubs for {}",
+                projectRoot.toStdString());
+  // Generated stubs nobody can find are no better than none.
+  PhScriptToolingConfig::writeAll(projectRoot);
 }
 
 std::vector<std::string> PhMainWindow::sceneTabOrder() const {

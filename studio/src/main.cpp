@@ -30,6 +30,7 @@ namespace {
 //   --secret <name>=<secret> a password or key an asset names, for this run
 PhEngineConfig engineConfig(int argc, char *argv[]) {
   PhEngineConfig config = PhEngineConfig::fromEnvironment();
+  config.lastProject = true;
   for (int i = 1; i < argc; ++i) {
     const std::string_view argument = argv[i];
     if (argument == "--safe-mode")

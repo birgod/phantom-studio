@@ -44,9 +44,8 @@ struct PH_API PhPluginInfo {
   // "Python >=0.2, <0.4", "OpenCV (optional)" -- rendered as given.
   std::vector<std::string> depends;
   std::vector<PhPluginLicense> licenses;
-  // Reflected types this plugin registered, discovered by comparing the type
-  // registry across its load rather than declared anywhere. What lets a scene
-  // report which plugin it needs.
+  // Reflected types this plugin registered, as the registry has them. What lets
+  // a scene report which plugin it needs.
   std::vector<std::string> providedTypes;
 
   bool defaultEnabled = true;
@@ -54,6 +53,9 @@ struct PH_API PhPluginInfo {
   // show a toggle in the position the user chose, next to the reason it did
   // not take effect.
   bool enabled = true;
+  // The next start changes something about it: it was turned off and still
+  // runs, or a new copy waits to take its place.
+  bool restartRequired = false;
 
   bool isActive() const { return state == PhPluginState::Active; }
 };

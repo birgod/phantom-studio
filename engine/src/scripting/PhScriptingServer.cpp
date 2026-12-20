@@ -8,6 +8,7 @@
 #include "core/PhProvided.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
+#include "plugin/PhPluginServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/PhResourceServer.hpp"
@@ -139,6 +140,7 @@ struct PhScriptingServer::Impl {
   std::unordered_map<std::string, size_t> lastSourceHash;
   size_t reloadedModuleCount = 0;
   bool initialized = false;
+  uint64_t pluginsConnection = 0;
 
   std::string getLanguageForExtension(const std::string &extension) const;
   std::vector<PhScriptLanguageInfo> registeredLanguageInfos() const;
@@ -152,12 +154,23 @@ bool PhScriptingServer::initialize() {
   if (_impl->initialized)
     return false;
   _impl->initialized = true;
+  // A language turned on in an open project: its scripts become types now.
+  if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>())
+    _impl->pluginsConnection =
+        plugins->changed().connect([this](const PhPluginsChangedEvent &event) {
+          if (!event.started.empty() && PhEngine::instance().project())
+            discoverProjectScripts();
+        });
   return true;
 }
 
 void PhScriptingServer::finalize() {
   if (!_impl->initialized)
     return;
+  if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
+      plugins && _impl->pluginsConnection != 0)
+    plugins->changed().disconnect(_impl->pluginsConnection);
+  _impl->pluginsConnection = 0;
   _impl->languageBackends.clear();
   _impl->initialized = false;
 }

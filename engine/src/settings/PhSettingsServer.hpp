@@ -74,8 +74,12 @@ public:
   void finalize() override;
 
   // Picks up sections registered after initialize() -- a plugin loaded later,
-  // or a test's own type. Existing instances are kept.
+  // or a test's own type -- with what the files already read say of them.
+  // Existing instances are kept.
   void discoverSections();
+  // The reverse, before a plugin's library goes: its sections are its objects.
+  // What they say is kept as the entries of an unknown section are.
+  void forgetSectionsOf(const std::string &plugin);
 
   // The single instance of a section. Null before the server is initialized or
   // if the type is not a registered section.
@@ -96,6 +100,7 @@ public:
   static PhSettingsScope scopeOf(PhTypeInfo *type);
   static PhSettingsDomain domainOf(PhTypeInfo *type);
 
+  static std::string fileName(PhSettingsDomain domain);
   // Path a (scope, domain) pair is stored at. Project paths are virtual
   // ("project://..."), so they follow the loaded project.
   static std::string standardPath(PhSettingsScope scope,

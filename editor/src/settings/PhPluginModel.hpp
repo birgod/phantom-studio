@@ -11,15 +11,15 @@
 //
 // Reads PhPluginServer's readonly PhPluginInfo list, the way the panels read
 // PhSceneObjectDirectory rather than the scene. Nothing here decides anything:
-// enablement is written back into the settings sections, and what that means is
-// PhPluginServer's business.
+// enablement is written back into the settings sections, and the server says
+// (changed()) when it has followed them.
 class PhPluginModel : public QObject {
   Q_OBJECT
 
   // [{id, name, version, author, description, category, state, statusMessage,
   //   depends, licenses, enabled, locallyOverridden, icon, bundleDir}]
   Q_PROPERTY(QVariantList plugins READ plugins NOTIFY pluginsChanged)
-  // True once a toggle asks for something this session cannot do live.
+  // Whether the next start changes something about any of them.
   Q_PROPERTY(bool restartRequired READ restartRequired NOTIFY pluginsChanged)
   // False before a project is open: the project-wide list is not editable then.
   Q_PROPERTY(bool projectOpen READ projectOpen NOTIFY pluginsChanged)
@@ -47,7 +47,7 @@ public:
   ~PhPluginModel() override;
 
   QVariantList plugins() const;
-  bool restartRequired() const { return _restartRequired; }
+  bool restartRequired() const;
   bool projectOpen() const;
   QVariantList available() const;
   QString catalogState() const { return _catalogState; }
@@ -59,15 +59,13 @@ public:
   bool installFailed() const { return _installFailed; }
 
   // Project-wide enablement, shared with everyone working on the project.
-  // Enabling loads the plugin on the spot; disabling only records the wish,
-  // because a mapped plugin cannot be withdrawn from a running session.
   Q_INVOKABLE void setEnabled(const QString &id, bool enabled);
 
   // This machine's override. -1 forced off, 1 forced on, 0 follow the project.
   Q_INVOKABLE void setLocalOverride(const QString &id, int override);
   Q_INVOKABLE int localOverride(const QString &id) const;
 
-  // Lets a plugin held back after a crash be tried once more, next start.
+  // Lets a plugin held back after a crash be tried once more.
   Q_INVOKABLE bool isQuarantined(const QString &id) const;
   Q_INVOKABLE void clearQuarantine(const QString &id);
 
@@ -89,7 +87,7 @@ signals:
 private:
   void finishInstall(const PhPluginInstall &result);
 
-  bool _restartRequired = false;
+  uint64_t _pluginsCallback = 0;
 
   PhPluginCatalog _catalog;
   QString _catalogState;

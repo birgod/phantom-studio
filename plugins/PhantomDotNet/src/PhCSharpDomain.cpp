@@ -1,7 +1,9 @@
 #include "PhCSharpDomain.hpp"
 
+#include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <serialization/PhArchive.hpp>
@@ -21,6 +23,11 @@ namespace fs = std::filesystem;
 namespace {
 
 const std::string kLanguageName = "csharp";
+
+size_t loadedPlugins() {
+  const auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
+  return plugins ? plugins->loadedPluginCount() : 0;
+}
 
 // One spelling of a path, so the same file is one key however it was written.
 //
@@ -162,17 +169,20 @@ bool PhCSharpDomain::prepareBuild(bool wait) {
       _dirty = true;
     }
   }
+  // So does a plugin: a script that did not compile for want of its types does.
+  const size_t plugins = loadedPlugins();
+  if (!_building.valid() && _apiPlugins && *_apiPlugins != plugins)
+    _dirty = true;
   if (!_dirty && !_building.valid())
     return true;
 
   if (!_building.valid()) {
     // The engine API this project compiles against, refreshed on the calling
-    // thread before the compiler starts. Here rather than at project load
-    // because this is the one moment the answer is known to be needed and the
-    // plugin set is settled -- a plugin loaded a second ago has to be in it.
-    if (!_apiWritten) {
-      _apiWritten = PhScriptStubGenerator::writeCSharp(_projectRoot);
-      if (!_apiWritten)
+    // thread before the compiler starts, and at the one moment it is known to
+    // be needed: a plugin loaded a second ago has to be in it.
+    if (_apiPlugins != plugins) {
+      _apiPlugins = plugins;
+      if (!PhScriptStubGenerator::writeCSharp(_projectRoot))
         PH_LOG_WARN("DotNet: could not write the generated engine API under {}",
                     PhScriptStubGenerator::csharpApiPath(_projectRoot));
     }

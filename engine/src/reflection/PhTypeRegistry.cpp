@@ -2,14 +2,28 @@
 
 #include "reflection/PhEnumInfo.hpp"
 #include "reflection/PhModuleInfo.hpp"
+#include "reflection/PhRegistrationBlock.hpp"
 #include "reflection/PhTypeInfo.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <mutex>
-#include <queue>
 #include <shared_mutex>
 #include <unordered_set>
+
+namespace {
+
+// Two integer types of one size share a name (PhTypeTraits::integerName):
+// macOS's uint64_t is unsigned long long beside an unsigned long, MSVC's long
+// beside int32_t.
+bool isFixedWidthInteger(const std::type_info &type) {
+  return type == typeid(int8_t) || type == typeid(int16_t) ||
+         type == typeid(int32_t) || type == typeid(int64_t) ||
+         type == typeid(uint8_t) || type == typeid(uint16_t) ||
+         type == typeid(uint32_t) || type == typeid(uint64_t);
+}
+
+} // namespace
 
 struct PhTypeRegistry::Impl {
   std::unordered_map<std::type_index, std::unique_ptr<PhTypeInfo>> typesByIndex;
@@ -22,17 +36,75 @@ struct PhTypeRegistry::Impl {
   std::unordered_map<std::string, std::unique_ptr<PhTypeInfo>> retiredTypes;
   std::unordered_map<std::string, PhTypeInfo *> typesByName;
   // Entered before their declaration, under a name it replaces.
-  std::unordered_set<PhTypeInfo *> provisional;
+  std::unordered_set<const PhTypeInfo *> provisional;
   // The other direction of PhTypeInfo::baseClasses.
   std::unordered_map<const PhTypeInfo *, std::vector<PhTypeInfo *>>
       derivedTypes;
   std::unordered_map<std::string, std::unique_ptr<PhModuleInfo>> modules;
+  // The ones made for an owner's block: gone again once nothing is in them.
+  std::unordered_set<const PhModuleInfo *> ownedModules;
   mutable std::shared_mutex mutex;
+
+  // Two C++ types can share a name, and which registers first is unspecified:
+  // the fixed-width integer holds it, then a declared type over one only
+  // reached.
+  void claimName(PhTypeInfo *type) {
+    const auto [named, added] = typesByName.emplace(type->name(), type);
+    if (added || named->second == type)
+      return;
+    const PhTypeInfo *holder = named->second;
+    const bool fixed = isFixedWidthInteger(type->typeInfo());
+    const bool holderFixed = isFixedWidthInteger(holder->typeInfo());
+    if (fixed != holderFixed
+            ? fixed
+            : !provisional.contains(type) && provisional.contains(holder))
+      named->second = type;
+  }
+  void dropName(const PhTypeInfo *type) {
+    if (const auto named = typesByName.find(type->name());
+        named != typesByName.end() && named->second == type)
+      typesByName.erase(named);
+  }
 
   void addBase(PhTypeInfo *type, PhBaseClassInfo base) {
     derivedTypes[base.type()].push_back(type);
     type->addBaseClass(base);
   }
+  // Creates `name` and every ancestor, linking each to its parent.
+  PhModuleInfo *ensureModule(std::string_view name) {
+    if (const auto it = modules.find(std::string(name)); it != modules.end())
+      return it->second.get();
+
+    auto made = std::make_unique<PhModuleInfo>(name);
+    PhModuleInfo *module = made.get();
+    modules.emplace(std::string(name), std::move(made));
+    if (!PhRegistrationBlock::currentOwner().empty())
+      ownedModules.insert(module);
+
+    if (!name.empty()) {
+      const size_t dot = name.rfind('.');
+      PhModuleInfo *parent = ensureModule(
+          dot == std::string_view::npos ? "" : name.substr(0, dot));
+      module->setParent(parent);
+      parent->addSubmodule(module);
+    }
+    return module;
+  }
+  void dropEmptyModules() {
+    // A module is made after its parent, so a parent may only empty once its
+    // last child is gone.
+    while (std::erase_if(modules, [this](const auto &entry) {
+      PhModuleInfo *module = entry.second.get();
+      if (!module->isEmpty() || !ownedModules.contains(module))
+        return false;
+      ownedModules.erase(module);
+      if (module->parent())
+        module->parent()->removeSubmodule(module);
+      return true;
+    }))
+      ;
+  }
+
   // Both directions: a base that outlives the type would hand it out among its
   // derived ones, and a type that outlives its base would cast with code that
   // is gone.
@@ -55,20 +127,6 @@ struct PhTypeRegistry::Impl {
   }
 };
 
-namespace {
-
-// Two integer types of one size share a name (PhTypeTraits::integerName):
-// macOS's uint64_t is unsigned long long beside an unsigned long, MSVC's long
-// beside int32_t.
-bool isFixedWidthInteger(const std::type_info &type) {
-  return type == typeid(int8_t) || type == typeid(int16_t) ||
-         type == typeid(int32_t) || type == typeid(int64_t) ||
-         type == typeid(uint8_t) || type == typeid(uint16_t) ||
-         type == typeid(uint32_t) || type == typeid(uint64_t);
-}
-
-} // namespace
-
 PhTypeRegistry::PhTypeRegistry() : _impl(std::make_unique<Impl>()) {}
 PhTypeRegistry::~PhTypeRegistry() = default;
 
@@ -86,46 +144,31 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
   std::type_index typeIndex(typeInfo);
   std::unique_lock lock(impl.mutex);
 
-  // Two C++ types can share a name, and which registers first is unspecified:
-  // the fixed-width integer holds it, then a declared type over one only
-  // reached.
-  auto claimName = [&](PhTypeInfo *type) {
-    auto [named, added] = impl.typesByName.emplace(type->name(), type);
-    if (added || named->second == type)
-      return;
-    PhTypeInfo *holder = named->second;
-    bool fixed = isFixedWidthInteger(type->typeInfo());
-    bool holderFixed = isFixedWidthInteger(holder->typeInfo());
-    if (fixed != holderFixed ? fixed
-                             : !impl.provisional.contains(type) &&
-                                   impl.provisional.contains(holder))
-      named->second = type;
-  };
-
   if (auto it = impl.typesByIndex.find(typeIndex);
       it != impl.typesByIndex.end()) {
     PhTypeInfo *type = it->second.get();
-    // Declared after it was reached: the declaration names it.
+    // Declared after it was reached: the declaration names it, and it is the
+    // declaring code's, which is where its members point.
     if (!provisional && impl.provisional.erase(type)) {
       if (type->name() != name) {
-        if (auto named = impl.typesByName.find(type->name());
-            named != impl.typesByName.end() && named->second == type)
-          impl.typesByName.erase(named);
+        impl.dropName(type);
         type->setName(name);
       }
-      claimName(type);
+      type->setOwner(PhRegistrationBlock::currentOwner());
+      impl.claimName(type);
     }
     return type;
   }
 
   auto typeInfoObj = std::make_unique<PhTypeInfo>(name, typeInfo);
   typeInfoObj->setKind(kind);
+  typeInfoObj->setOwner(PhRegistrationBlock::currentOwner());
   auto *ptr = typeInfoObj.get();
 
   impl.typesByIndex[typeIndex] = std::move(typeInfoObj);
   if (provisional)
     impl.provisional.insert(ptr);
-  claimName(ptr);
+  impl.claimName(ptr);
 
   return ptr;
 }
@@ -255,39 +298,10 @@ std::vector<PhEnumInfo *> PhTypeRegistry::allEnums() {
   return result;
 }
 
-namespace {
-
-// Creates `name` and every ancestor, linking each to its parent. Caller holds
-// the registry lock.
-PhModuleInfo *ensureModule(
-    std::unordered_map<std::string, std::unique_ptr<PhModuleInfo>> &modules,
-    std::string_view name) {
-  auto it = modules.find(std::string(name));
-  if (it != modules.end())
-    return it->second.get();
-
-  auto module = std::make_unique<PhModuleInfo>(name);
-  PhModuleInfo *ptr = module.get();
-  modules.emplace(std::string(name), std::move(module));
-
-  if (!name.empty()) {
-    const size_t dot = name.rfind('.');
-    const std::string_view parentName = dot == std::string_view::npos
-                                            ? std::string_view{}
-                                            : name.substr(0, dot);
-    PhModuleInfo *parent = ensureModule(modules, parentName);
-    ptr->setParent(parent);
-    parent->addSubmodule(ptr);
-  }
-  return ptr;
-}
-
-} // namespace
-
 PhModuleInfo *PhTypeRegistry::registerModule(std::string_view name) {
   auto &registry = instance();
   std::unique_lock lock(registry._impl->mutex);
-  return ensureModule(registry._impl->modules, name);
+  return registry._impl->ensureModule(name);
 }
 
 PhModuleInfo *PhTypeRegistry::findModule(std::string_view name) {
@@ -371,39 +385,28 @@ bool PhTypeRegistry::unregisterDynamicType(std::string_view name) {
   return true;
 }
 
-bool PhTypeRegistry::unregisterType(std::string_view name) {
-  auto &registry = instance();
-  std::unique_lock lock(registry._impl->mutex);
+void PhTypeRegistry::withdraw(std::string_view owner) {
+  auto &impl = *instance()._impl;
+  std::unique_lock lock(impl.mutex);
 
-  const std::string key(name);
-  auto byName = registry._impl->typesByName.find(key);
-  if (byName == registry._impl->typesByName.end())
-    return false;
-  PhTypeInfo *type = byName->second;
-  registry._impl->typesByName.erase(byName);
+  // While the types are there to say whose they are.
+  for (const auto &[name, module] : impl.modules)
+    module->removeMembersOf(owner);
+  impl.dropEmptyModules();
 
-  registry._impl->dropInheritance(type);
-  registry._impl->provisional.erase(type);
-
-  if (PhModuleInfo *module = type->module())
-    module->removeType(type);
-
-  // Owned either by type_index (a C++ class) or by name (a script class); the
-  // entry is destroyed here, while the code that would run its members is still
-  // mapped.
-  if (auto dynamic = registry._impl->dynamicTypes.find(key);
-      dynamic != registry._impl->dynamicTypes.end()) {
-    registry._impl->retireDynamic(dynamic);
-    return true;
+  for (const auto &[index, type] : impl.typesByIndex) {
+    if (type->owner() != owner)
+      continue;
+    impl.dropName(type.get());
+    impl.dropInheritance(type.get());
+    impl.provisional.erase(type.get());
   }
-  for (auto it = registry._impl->typesByIndex.begin();
-       it != registry._impl->typesByIndex.end(); ++it) {
-    if (it->second.get() == type) {
-      registry._impl->typesByIndex.erase(it);
-      return true;
-    }
-  }
-  return true;
+  std::erase_if(impl.typesByIndex, [&](const auto &entry) {
+    return entry.second->owner() == owner;
+  });
+  // A name one of them held over another type goes back to it.
+  for (const auto &[index, type] : impl.typesByIndex)
+    impl.claimName(type.get());
 }
 
 bool PhTypeRegistry::isDynamicType(const PhTypeInfo *type) {

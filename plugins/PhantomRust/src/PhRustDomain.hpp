@@ -7,6 +7,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -74,7 +75,9 @@ private:
   // The fetch the last build was started against.
   std::string _fetchedSeen;
   bool _instancesInvalidated = false;
-  bool _apiWritten = false;
+  // How many plugins were loaded when the generated engine API was written:
+  // they are what settles it, and they only ever come.
+  std::optional<size_t> _apiPlugins;
   std::string _lastDiagnostic;
   std::vector<PhScriptDiagnostic> _lastDiagnostics;
 };

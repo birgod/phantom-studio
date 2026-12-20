@@ -261,9 +261,8 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   plugins.discoverPlugins("user://plugins");
   plugins.loadDiscoveredPlugins();
 
-  // The sections those plugins just registered, and their stored values.
+  // The sections those plugins just registered, with their stored values.
   settings.discoverSections();
-  settings.loadScope(PhSettingsScope::User);
 
   for (auto &entry : _impl->subsystems) {
     if (!entry.subsystem->initialize()) {
@@ -339,6 +338,7 @@ void PhEngine::finalize() {
     Impl::destroy(_impl->subsystems.back());
     _impl->subsystems.pop_back();
   }
+  _impl->project.reset();
 
   if (wasInitialized) {
     SDL_Quit();
@@ -613,15 +613,18 @@ PhProject *PhEngine::openProject(const std::string &folderOrFile,
   PhFilePath::setProjectRoot(PhFilePath::fromUtf8(project->root()));
   PhFilePath::setAssetsRoot(PhFilePath::fromUtf8(project->assetsRoot()));
 
+  _impl->project = std::move(project);
+
   // Project settings only become readable now; the User scope was already
   // applied when the settings server initialized.
   getSubsystem<PhSettingsServer>().loadScope(PhSettingsScope::Project);
+  // What it needs and did not have: before the assets, some of which may be in
+  // a plugin's formats.
+  getSubsystem<PhPluginServer>().applySettings();
 
   auto &assets = getSubsystem<PhAssetServer>();
-  assets.scanDirectory(project->assetsRoot());
+  assets.scanDirectory(_impl->project->assetsRoot());
   assets.preloadAll();
-
-  _impl->project = std::move(project);
 
   // The project's script classes become types now, so they are offered
   // everywhere a native component is. Nothing is executed by describing them.

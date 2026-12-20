@@ -37,6 +37,7 @@ public:
   PhModuleInfo *parent() const;
   void setParent(PhModuleInfo *parent);
   void addSubmodule(PhModuleInfo *module);
+  void removeSubmodule(PhModuleInfo *module);
   const std::vector<PhModuleInfo *> &submodules() const;
 
   void addConstant(PhConstantInfo &&constant);
@@ -51,9 +52,12 @@ public:
   // registry does), but it does set their owning-module back-pointer, so this
   // is the one place membership is established from either direction.
   void addType(PhTypeInfo *type);
-  // The reverse, for a module whose code is going away (a plugin unloading).
-  void removeType(PhTypeInfo *type);
   const std::vector<PhTypeInfo *> &types() const;
+
+  // What a plugin's blocks put here, for when its code goes.
+  void removeMembersOf(std::string_view owner);
+  // Nothing declared in it, nor below it.
+  bool isEmpty() const;
 
 private:
   struct Impl;
