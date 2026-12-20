@@ -130,6 +130,14 @@ pub struct MethodDesc {
     pub returns: &'static str,
 }
 
+pub struct SignalDesc {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// Empty for one that carries nothing, or something the engine has no name
+    /// for.
+    pub type_name: &'static str,
+}
+
 pub struct PortDesc {
     pub name: &'static str,
     pub type_name: &'static str,
@@ -177,6 +185,7 @@ pub struct ClassDesc {
     pub description: &'static str,
     pub source_file: &'static str,
     pub properties: Vec<PropertyDesc>,
+    pub signals: Vec<SignalDesc>,
     pub ports: Vec<PortDesc>,
     /// Builds one, bound to the engine object carrying it.
     pub make: fn(*mut std::ffi::c_void) -> Box<dyn ScriptObject>,
@@ -337,6 +346,19 @@ pub(crate) fn describe_json() -> String {
                     }
                     out.push_str("]}");
                 }
+            }
+            out.push(']');
+
+            out.push_str(",\"signals\":[");
+            for (i, signal) in class.signals.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push('{');
+                push_field(&mut out, "name", &json_string(signal.name), true);
+                push_field(&mut out, "type", &json_string(signal.type_name), false);
+                push_field(&mut out, "description", &json_doc(signal.description), false);
+                out.push('}');
             }
             out.push(']');
 

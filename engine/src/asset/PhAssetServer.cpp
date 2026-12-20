@@ -167,7 +167,8 @@ PhArchiveRefResolver PhAssetServer::referenceResolver() {
     if (!obj)
       return {};
     return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
-                                    type ? &type->typeInfo() : &typeid(void));
+                                    type ? &type->nativeTypeInfo()
+                                         : &typeid(void));
   };
   return r;
 }
@@ -175,7 +176,8 @@ PhArchiveRefResolver PhAssetServer::referenceResolver() {
 PhVariant PhAssetServer::resolveReference(const std::string &id,
                                           PhTypeInfo *type,
                                           std::string *error) {
-  const std::type_info *wrapper = type ? &type->typeInfo() : &typeid(void);
+  const std::type_info *wrapper =
+      type ? &type->nativeTypeInfo() : &typeid(void);
   if (id.empty())
     return PhVariant::fromSharedPtr(std::shared_ptr<void>(), wrapper);
 

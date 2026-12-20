@@ -94,6 +94,10 @@ public:
 
   const std::string &name() const;
   const std::type_info &typeInfo() const;
+  // The C++ class an object of this type is: its own, or the one a script's
+  // class extends -- those all share one typeid, which a PhVariant of an object
+  // cannot be cast by.
+  const std::type_info &nativeTypeInfo() const;
   std::type_index typeIndex() const;
   PhTypeKind kind() const;
   // The module this type belongs to, or the root module. Bindings need the
@@ -182,6 +186,7 @@ public:
   // live scenes hold pointers to it.
   void clearProperties();
   void clearMethods();
+  void clearSignals();
 
   // Find a property by name in this type or any base class. On success the
   // object pointer is adjusted to the property's declaring type via base casts.

@@ -320,6 +320,8 @@ TEST_F(PhSceneDependencyRender,
 // next step would put this scene a whole frame behind it.
 TEST_F(PhSceneDependencyRender, AFreshSourceIsUsedWithoutWaiting) {
   pointLayer();
+  // The first step of a scene has work of its own to do: not what is measured.
+  show()->update();
   PhSceneBoard::stepped(studioId());
   const double waited = millisecondsOf([&] { show()->update(); });
   EXPECT_LT(waited, 4.0) << "the step waited for a source it already had";
@@ -348,6 +350,7 @@ TEST_F(PhSceneDependencyRender, TwoPicturesFromOneSceneAreWaitedForOnce) {
   });
   ASSERT_EQ(edges(studioId(), showId()).size(), 2u);
 
+  show()->update();
   PhSceneBoard::stepped(studioId());
   const double waited = millisecondsOf([&] { show()->update(); });
   EXPECT_LT(waited, 4.0) << "the second picture waited for the next step";

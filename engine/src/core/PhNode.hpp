@@ -12,6 +12,8 @@
 // a scene node (PhComponent) are all one.
 class PH_API PhNode : public PhObject {
 private:
+  // Runs the scripts of this object and of what would start with it.
+  void startScripts();
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
@@ -55,6 +57,9 @@ public:
   // Load and start reach the object, then what it drives; stop and unload go
   // the other way round. What it drives starts only while the object runs
   // (enabled, and isTakingPart()), and starts as soon as it comes to run.
+  //
+  // Every script of what starts together is running before the first of them
+  // hears onStart: one may reach for another there, whatever their order.
   void loadNode();
   void unloadNode();
   void startNode();

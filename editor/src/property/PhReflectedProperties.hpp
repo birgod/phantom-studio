@@ -60,8 +60,9 @@ QString phPortValueText(const PhVariant &value);
 // own. A property moved to a base stays on the panel.
 QVariantList phResourceProperties(PhResource *resource);
 
-// What a reference picker offers for a type: for one of a scene's objects, those
-// of it in the open scenes; otherwise the opened resources and project assets.
+// What a reference picker offers for a type: for one of a scene's objects,
+// those of it in the open scenes; otherwise the opened resources and project
+// assets.
 QVariantList phRefCandidates(const QString &typeName,
                              PhResourceServer *rs = nullptr,
                              PhAssetServer *as = nullptr);

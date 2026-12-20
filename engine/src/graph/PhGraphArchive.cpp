@@ -45,7 +45,8 @@ PhArchiveRefResolver makeResolver(PhAssetServer *as) {
     if (!obj)
       return {};
     return PhVariant::fromSharedPtr(std::static_pointer_cast<void>(obj),
-                                    type ? &type->typeInfo() : &typeid(void));
+                                    type ? &type->nativeTypeInfo()
+                                         : &typeid(void));
   };
   return r;
 }

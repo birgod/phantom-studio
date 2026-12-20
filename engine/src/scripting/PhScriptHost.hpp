@@ -5,6 +5,7 @@
 #include "reflection/PhVariant.hpp"
 #include "scripting/PhScriptSource.hpp"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -97,6 +98,30 @@ public:
   // once built, is seeded from these.
   const PhVariant *scriptValue(std::string_view name) const;
   void setScriptValue(std::string_view name, const PhVariant &value);
+
+  // Hands the running instance, if any, what is authored under `name`. A
+  // reference is handed as the object it names, and again whenever that
+  // object's script is built anew: what the instance holds is the script that
+  // is running, whichever of the two started first.
+  void giveScriptValue(std::string_view name);
+
+  // What a script on `receiver` is handed in place of `object`: the instance
+  // `object`'s own script runs. Null when it runs none, and when the two belong
+  // to different threads -- an instance is called straight into, where the
+  // object itself is reached through its thread (phRunWhereOwned).
+  static PhScriptInstance *instanceFor(const PhObject &receiver,
+                                       const PhVariant &object);
+
+  // --- Signals -------------------------------------------------------------
+  //
+  // Who hears what the script's class declares as a signal
+  // (PhScriptClass::signals). Kept here: connections outlast the instance.
+  uint64_t connect(const std::string &signal,
+                   std::function<void(const PhVariant &)> callback);
+  void disconnect(const std::string &signal, uint64_t id);
+  // Tells it, on this thread. False, with the log saying why, when the class
+  // declares no such signal or `value` is not what it carries.
+  bool tell(std::string_view signal, const PhVariant &value);
 
   // Swap in a freshly built instance, carrying exported state across. This is
   // the hot-reload path; it keeps the host and its place in the scene.

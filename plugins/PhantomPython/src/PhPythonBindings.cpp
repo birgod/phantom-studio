@@ -16,10 +16,12 @@
 #include <reflection/PhVariant.hpp>
 #include <scripting/PhScriptClass.hpp>
 #include <scripting/PhScriptHandle.hpp>
+#include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptOutput.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptTypes.hpp>
+#include "PhPythonDomain.hpp"
 #include "PhPythonRuntime.hpp"
 
 #include <algorithm>
@@ -125,7 +127,9 @@ void attachScriptHandle(py::object &wrapper,
 // into a dead interpreter. A connection to an object that is gone is dropped
 // without disconnecting -- there is nothing left to disconnect from.
 struct PhScriptConnection {
-  const PhSignalInfo *signal = nullptr;
+  // A copy: a script's class is declared anew while its objects are connected
+  // to.
+  PhSignalInfo signal;
   void *object = nullptr;
   uint64_t id = 0;
   // Null for what has no handle (a subsystem): it outlives the interpreter.
@@ -1211,8 +1215,8 @@ py::dict describeMethod(const PhMethodInfo *methodInfo,
 
   result["name"] = PhScriptNaming::snakeCase(methodInfo->name());
   result["declaringType"] = declaringType ? declaringType->name() : "";
-  result["returnType"] = reflectedTypeName(methodInfo->returnType(),
-                                           methodInfo->returnTypeId());
+  result["returnType"] =
+      reflectedTypeName(methodInfo->returnType(), methodInfo->returnTypeId());
   result["pythonReturnType"] = pythonReturnTypeName(methodInfo);
   result["const"] = methodInfo->isConst();
   result["static"] = methodInfo->isStatic();
@@ -1236,8 +1240,10 @@ py::dict describeSignal(const PhSignalInfo *signalInfo,
 
   result["name"] = PhScriptNaming::snakeCase(signalInfo->name());
   result["declaringType"] = declaringType ? declaringType->name() : "";
-  result["eventType"] = reflectedTypeName(signalInfo->eventTypeId());
-  result["pythonEventType"] = pythonTypeName(signalInfo->eventTypeId());
+  result["eventType"] =
+      reflectedTypeName(signalInfo->eventType(), signalInfo->eventTypeId());
+  result["pythonEventType"] =
+      pythonTypeName(signalInfo->eventType(), signalInfo->eventTypeId());
   return result;
 }
 
@@ -1875,12 +1881,35 @@ std::string completionDetail(const std::string &candidate,
 
 namespace {
 
-uint64_t connectScriptSignal(PhTypeInfo *typeInfo,
-                             const PhSignalInfo *signalInfo, py::object self,
+// The signal `name`, as Python or the engine spells it, of what `self` stands
+// for, and that object as the signal takes it.
+const PhSignalInfo &scriptSignalOf(const py::object &self,
+                                   const std::string &name, void *&owner) {
+  PhTypeInfo *type = pythonObjectType(self);
+  void *instance = cppObjectPointer(self, type);
+  // An engine object says what it is itself: its script's signals are its own.
+  if (const auto handle = scriptHandleOf(self); handle && handle->isObject()) {
+    type = handle->object()->typeInfo();
+    instance = dynamic_cast<void *>(handle->object());
+  }
+  if (type && instance)
+    for (const PhTypeInfo *each : type->lineage())
+      for (const PhSignalInfo &signal : each->signalInfos())
+        if (signal.name() == name ||
+            PhScriptNaming::snakeCase(signal.name()) == name)
+          if (const PhSignalInfo *found =
+                  type->resolveSignal(signal.name(), instance, &owner))
+            return *found;
+  throw py::attribute_error((type ? type->name() : std::string("It")) +
+                            " has no signal '" + name + "'");
+}
+
+uint64_t connectScriptSignal(const py::object &self, const std::string &name,
                              py::object callable) {
   if (!PyCallable_Check(callable.ptr()))
     throw py::type_error("connect() takes something to call");
-  void *object = cppObjectPointer(self, typeInfo);
+  void *object = nullptr;
+  const PhSignalInfo signal = scriptSignalOf(self, name, object);
   // Released with the GIL held, whichever thread lets go of it last.
   auto held = std::shared_ptr<py::object>(new py::object(std::move(callable)),
                                           [](py::object *callable) {
@@ -1889,33 +1918,127 @@ uint64_t connectScriptSignal(PhTypeInfo *typeInfo,
                                             py::gil_scoped_acquire gil;
                                             delete callable;
                                           });
-  const uint64_t id =
-      signalInfo->connect(object, [signalInfo, held](const void *event) {
-        if (!g_signalsOpen)
-          return;
-        const PhVariant value = signalInfo->copyEvent(event);
-        py::gil_scoped_acquire gil;
-        try {
-          (*held)(PhPythonBindings::toPyObject(value));
-        } catch (py::error_already_set &error) {
-          PH_LOG_ERROR("Python: a callback of '{}' raised: {}",
-                       signalInfo->name(), error.what());
-        }
-      });
+  const uint64_t id = signal.connect(object, [signal, held](const void *event) {
+    if (!g_signalsOpen)
+      return;
+    const PhVariant value = signal.copyEvent(event);
+    const bool carriesNothing =
+        signal.eventTypeId() && *signal.eventTypeId() == typeid(void);
+    py::gil_scoped_acquire gil;
+    try {
+      if (carriesNothing)
+        (*held)();
+      else
+        (*held)(PhPythonBindings::toPyObject(value));
+    } catch (py::error_already_set &error) {
+      PH_LOG_ERROR("Python: a callback of '{}' raised: {}", signal.name(),
+                   error.what());
+    }
+  });
   const std::lock_guard lock(g_connectionsMutex);
-  g_connections.push_back({signalInfo, object, id, scriptHandleOf(self)});
+  g_connections.push_back({signal, object, id, scriptHandleOf(self)});
   return id;
 }
 
-void disconnectScriptSignal(PhTypeInfo *typeInfo,
-                            const PhSignalInfo *signalInfo, py::object self,
+void disconnectScriptSignal(const py::object &self, const std::string &name,
                             uint64_t id) {
-  void *object = cppObjectPointer(self, typeInfo);
-  signalInfo->disconnect(object, id);
+  void *object = nullptr;
+  const PhSignalInfo signal = scriptSignalOf(self, name, object);
+  signal.disconnect(object, id);
   const std::lock_guard lock(g_connectionsMutex);
   std::erase_if(g_connections, [&](const PhScriptConnection &each) {
-    return each.signal == signalInfo && each.id == id;
+    return each.signal.name() == signal.name() && each.object == object &&
+           each.id == id;
   });
+}
+
+void emitScriptSignal(const py::object &self, const std::string &name,
+                      const py::object &value) {
+  const auto handle = scriptHandleOf(self);
+  if (!handle || !handle->isObject())
+    throw py::type_error("Only a script's own object tells its signals");
+  handle->resolve();
+  PhScriptHost *host = PhScriptHost::find(*handle->object());
+  if (!host)
+    throw py::type_error(handle->description() + " runs no script");
+  // The engine holds an enum as the number behind the member.
+  const PhVariant event = PhPythonBindings::toPhVariant(
+      py::isinstance(value, py::module_::import("enum").attr("Enum"))
+          ? py::object(value.attr("value"))
+          : value);
+  py::gil_scoped_release release;
+  host->tell(name, event);
+}
+
+// What a script hears a signal through: `scenes.opened.connect(f)`, and what it
+// declares its own as. In Core, where the C# and the Rust API have theirs.
+constexpr const char *kSignalClass = R"PY(
+import types
+
+
+class PhSignal:
+    """Something an object tells: connect(callback) -> id, disconnect(id).
+
+    The callback gets a copy of the event, on the thread that tells. A script
+    declares its own with signal(), annotated with what it carries, and tells
+    it with emit():
+
+        landed: PhSignal[float] = signal("Told with the speed it hit at.")
+        ...
+        self.landed.emit(speed)
+    """
+
+    __class_getitem__ = classmethod(types.GenericAlias)
+
+    def __init__(self, owner=None, name="", event=None):
+        self._owner = owner
+        self._name = name
+        # The enum it carries a member of, which the engine holds as a number.
+        self._event = event
+
+    def __set_name__(self, cls, name):
+        self._name = name
+
+    def __get__(self, instance, cls=None):
+        if instance is None:
+            return self
+        return PhSignal(instance, self._name, self._event)
+
+    def connect(self, callback):
+        if self._event is not None:
+            member, heard = self._event, callback
+            callback = lambda event: heard(
+                event if event is None else member(event))
+        return _connect(self._owner, self._name, callback)
+
+    def disconnect(self, id):
+        _disconnect(self._owner, self._name, id)
+
+    def emit(self, event=None):
+        _emit(self._owner, self._name, event)
+)PY";
+
+void defineSignalClass(py::module_ &root) {
+  const auto core = g_moduleObjects.find("Core");
+  if (core == g_moduleObjects.end())
+    return;
+  py::dict globals;
+  globals["__builtins__"] = py::module_::import("builtins");
+  globals["__name__"] = "PhantomEngine.Core";
+  globals["_connect"] = py::cpp_function(&connectScriptSignal);
+  globals["_disconnect"] = py::cpp_function(&disconnectScriptSignal);
+  globals["_emit"] = py::cpp_function(&emitScriptSignal);
+  py::exec(kSignalClass, globals);
+  const py::object cls = globals["PhSignal"];
+  core->second.attr("PhSignal") = cls;
+
+  // Declares a signal, as input_port() declares a pin: which there are, and
+  // what each says of itself, is read from the syntax tree.
+  root.def(
+      "signal", [cls](const std::string &) { return cls(); },
+      py::arg("description") = "",
+      "Declare a signal this script tells, annotated PhSignal[what it "
+      "carries].");
 }
 
 } // namespace
@@ -2069,7 +2192,7 @@ void PhPythonBindings::finalize() {
     }
     for (const auto &connection : connections)
       if (!connection.handle || connection.handle->isAlive())
-        connection.signal->disconnect(connection.object, connection.id);
+        connection.signal.disconnect(connection.object, connection.id);
   }
 
   // With the GIL back and before the interpreter goes: these hold references,
@@ -2158,11 +2281,16 @@ void PhPythonBindings::executeString(const std::string &code) {
     throw std::runtime_error(result.diagnostic);
 }
 
-py::object PhPythonBindings::toPyObject(const PhVariant &var) {
+py::object PhPythonBindings::toPyObject(const PhVariant &var,
+                                        const PhObject *receiver) {
   if (!var.isValid())
     return py::none();
   if (var.isNull())
     return py::none();
+  if (receiver && (var.isObjectRef() || var.isRawRef()))
+    if (py::object running =
+            phPythonScriptObject(PhScriptHost::instanceFor(*receiver, var)))
+      return running;
 
   switch (var.valueType()) {
   case PhVariant::ValueType::BOOL:
@@ -2194,7 +2322,7 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
     if (auto values = var.getAs<std::vector<PhVariant>>()) {
       py::list result;
       for (const auto &item : *values)
-        result.append(toPyObject(item));
+        result.append(toPyObject(item, receiver));
       return result;
     }
     if (auto values = var.getAs<std::vector<int>>())
@@ -2206,7 +2334,7 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
     if (auto values = var.getAs<std::map<std::string, PhVariant>>()) {
       py::dict result;
       for (const auto &[key, value] : *values)
-        result[py::str(key)] = toPyObject(value);
+        result[py::str(key)] = toPyObject(value, receiver);
       return result;
     }
     if (auto values = var.getAs<std::map<std::string, int>>())
@@ -2223,7 +2351,7 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
         size_t size = containerInfo->getSize(objRef.get());
         for (size_t i = 0; i < size; ++i) {
           PhVariant item = containerInfo->getAt(objRef.get(), i);
-          result.append(toPyObject(item));
+          result.append(toPyObject(item, receiver));
         }
         return result;
       } else if (containerInfo->type() == PhContainerType::Associative) {
@@ -2232,7 +2360,7 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var) {
         auto keys = containerInfo->getKeys(objRef.get());
         for (const auto &keyVar : keys) {
           PhVariant valueVar = containerInfo->getValue(objRef.get(), keyVar);
-          result[toPyObject(keyVar)] = toPyObject(valueVar);
+          result[toPyObject(keyVar)] = toPyObject(valueVar, receiver);
         }
         return result;
       }
@@ -2396,6 +2524,11 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
     }
   }
 
+  if (const auto handle = scriptHandleOf(obj); handle && handle->isObject()) {
+    handle->resolve(); // a gone one raises: handing it on is an error to see
+    return PhScriptHandle::valueOf(handle->object());
+  }
+
   if (py::hasattr(obj, "_cpp_ptr")) {
     try {
       auto *typeInfo = pythonObjectType(obj);
@@ -2404,8 +2537,6 @@ PhVariant PhPythonBindings::toPhVariant(const py::object &obj) {
 
       void *ptr = cppObjectPointer(obj);
       return PhVariant::fromRawPtr(ptr, &typeInfo->typeInfo());
-    } catch (const PhObjectGoneError &) {
-      throw; // handing on a destroyed object is the script's error to see
     } catch (const std::exception &) {
     }
   }
@@ -2690,6 +2821,18 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
       genericReflectionGlobals["__phantom_set_property"];
   class_dict["call"] = genericReflectionGlobals["__phantom_call"];
 
+  // A signal by name, for one no bound class has a member for: another
+  // script's. On the roots only, and before a type's own members: a graph's
+  // connect() is another thing, for what derives from it too.
+  if (typeInfo->baseClasses().empty()) {
+    class_dict["connect"] =
+        py::cpp_function(&connectScriptSignal, py::is_method(py::none()),
+                         py::arg("signal"), py::arg("callback"));
+    class_dict["disconnect"] =
+        py::cpp_function(&disconnectScriptSignal, py::is_method(py::none()),
+                         py::arg("signal"), py::arg("id"));
+  }
+
   for (size_t i = 0; i < typeInfo->methodCount(); ++i) {
     const PhMethodInfo *methodInfo = typeInfo->getMethodAt(i);
     // Overloads are one attribute, bound where the first is declared.
@@ -2758,32 +2901,18 @@ PhPythonBindings::bindType(PhTypeInfo *typeInfo, py::module_ &m,
   }
 
   // Signals, as `obj.opened.connect(f)` -> id and `obj.opened.disconnect(id)`.
-  // The callback is given a copy of the event, on whichever thread told it.
-  for (size_t i = 0; i < typeInfo->signalCount(); ++i) {
-    const PhSignalInfo *signalInfo = typeInfo->getSignalAt(i);
-    if (!signalInfo)
-      continue;
-    auto getter = py::cpp_function([typeInfo,
-                                    signalInfo](py::object self) -> py::object {
-      py::object bound = py::module_::import("types").attr("SimpleNamespace")();
-      bound.attr("connect") =
-          py::cpp_function([typeInfo, signalInfo, self](py::object callable) {
-            return connectScriptSignal(typeInfo, signalInfo, self,
-                                       std::move(callable));
-          });
-      bound.attr("disconnect") =
-          py::cpp_function([typeInfo, signalInfo, self](uint64_t id) {
-            disconnectScriptSignal(typeInfo, signalInfo, self, id);
-          });
-      return bound;
+  for (const PhSignalInfo &signalInfo : typeInfo->signalInfos()) {
+    const std::string name = PhScriptNaming::snakeCase(signalInfo.name());
+    auto getter = py::cpp_function([name](const py::object &self) {
+      return g_moduleObjects.at("Core").attr("PhSignal")(self, name);
     });
-    class_dict[PhScriptNaming::snakeCase(signalInfo->name()).c_str()] =
+    class_dict[name.c_str()] =
         py::module_::import("builtins")
             .attr("property")(
                 getter, py::none(), py::none(),
                 py::str("Signal: connect(callback) -> id, disconnect(id). The "
                         "callback gets a " +
-                        reflectedTypeName(signalInfo->eventTypeId()) + "."));
+                        reflectedTypeName(signalInfo.eventTypeId()) + "."));
   }
 
   py::object metaclass = py::module_::import("builtins").attr("type");
@@ -3005,6 +3134,8 @@ static void definePhantomEngineModule(py::module_ &m) {
     PhPythonBindings::bindAllModules(m);
   } catch (const std::exception &) {
   }
+
+  defineSignalClass(m);
 
   try {
     PhPythonBindings::bindAllTypes(m);

@@ -59,7 +59,7 @@ PhSceneNodeArchive::resolver(PhResourceServer *rs, PhAssetServer *as,
     if (id.empty())
       return {};
 
-    const std::type_info *want = type ? &type->typeInfo() : &typeid(void);
+    const std::type_info *want = type ? &type->nativeTypeInfo() : &typeid(void);
 
     // A remembered instance wins: it is the object the archive was made from,
     // and it may never have been published to the servers at all. Re-tag it to

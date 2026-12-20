@@ -27,11 +27,15 @@ enum PhDotNetValueType : int32_t {
   PhDotNetValue_Object,
   PhDotNetValue_List,
   PhDotNetValue_Map,
+  // A C# script that is running, by its handle (createInstance) in `integer`:
+  // what a script is handed in place of the object it runs on
+  // (PhScriptHost::instanceFor).
+  PhDotNetValue_Instance,
 };
 
 struct PhDotNetValue {
   int32_t type;
-  int64_t integer;  // Bool and Int
+  int64_t integer;  // Bool, Int and Instance
   double number;    // Double
   const char *text; // String, UTF-8
   // Object: a handle (a std::shared_ptr<PhScriptHandle> in a box), never the
@@ -130,6 +134,8 @@ struct PhDotNetHostApi {
                             void *context);
   // Nothing when the object is gone: its signal went with it.
   void (*disconnectSignal)(void *object, const char *name, uint64_t id);
+  // Tells a signal the object's script declares. `value` is the caller's.
+  void (*emitSignal)(void *object, const char *name, PhDotNetValue value);
 };
 
 // Filled with the engine-backed implementations.
@@ -146,7 +152,11 @@ class PhVariant;
 // Ownership follows the direction of the call: a string this side produces is
 // freed with phFreeDotNetString, and one the managed side produces is freed
 // through the bridge that returned it.
-PhDotNetValue phToDotNetValue(const PhVariant &value);
+//
+// `receiver` is the object whose script is being handed the value, when one
+// is: it gets the running C# script of an object rather than the bare object.
+PhDotNetValue phToDotNetValue(const PhVariant &value,
+                              const PhObject *receiver = nullptr);
 PhVariant phFromDotNetValue(const PhDotNetValue &value);
 void phFreeDotNetString(const char *text);
 // A whole value, including the block and strings a list of them owns.
@@ -157,15 +167,6 @@ void phFreeDotNetValue(const PhDotNetValue &value);
 // allocator. A list block is freed the way its strings are -- the managed side
 // takes both from the same allocator, so one call frees either.
 void phFreeManagedValue(const PhDotNetValue &value);
-
-// An independent copy of a reflected value (a Vector2f), property by property.
-// PhObjects and plain values are returned as they are: the first is owned by
-// the scene and must not be duplicated, the second is already a value.
-//
-// This is what keeps a script's own copy of an exported value separate from the
-// authored one. Sharing them would make playing a scene destructive: the script
-// writing to its field would be writing to what the panel saved.
-PhVariant phCopyEngineValue(const PhVariant &value);
 
 // Show whatever a script printed without finishing the line. A call returning
 // is the end of what it had to say, so a trailing Console.Write is not left

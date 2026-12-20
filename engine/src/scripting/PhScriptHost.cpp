@@ -1,8 +1,11 @@
 #include "scripting/PhScriptHost.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhSignal.hpp"
 #include "reflection/PhReflection.hpp"
+#include "reflection/PhVariantCast.hpp"
 #include "scripting/PhScriptInstance.hpp"
 #include "scripting/PhScriptType.hpp"
 #include "scripting/PhScriptingServer.hpp"
@@ -10,6 +13,7 @@
 #include <map>
 #include <mutex>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -20,6 +24,66 @@ namespace {
 // reach those too.
 std::mutex g_hostsMutex;
 std::unordered_set<PhScriptHost *> g_hosts;
+
+// The running instances that were given a reference to an object, by the
+// object's id, and whose thread each is on: told when that object's script is
+// built anew. Under g_hostsMutex. An entry may outlive the reference; what the
+// host is authored with says whether it still holds one.
+std::unordered_map<std::string,
+                   std::unordered_map<PhScriptHost *, const void *>>
+    g_referrers;
+
+// The ids a reference, or a list or dict of them, names.
+void collectIds(const PhVariant &authored, std::vector<std::string> &ids) {
+  if (const auto rows = authored.getAs<std::vector<PhVariant>>()) {
+    for (const PhVariant &row : *rows)
+      collectIds(row, ids);
+  } else if (const auto entries =
+                 authored.getAs<std::map<std::string, PhVariant>>()) {
+    for (const auto &[key, entry] : *entries)
+      collectIds(entry, ids);
+  } else if (authored.isString()) {
+    if (std::string id = authored.toString(); !id.empty())
+      ids.push_back(std::move(id));
+  }
+}
+
+// `value` as a signal of `type` carries it, or nothing when it is something
+// else. A script's numbers are as wide as its language makes them.
+std::optional<PhVariant> carried(const PhVariant &value, PhTypeInfo *type) {
+  if (!type)
+    return value;
+  if (type == PhTypeRegistry::getType<double>()) {
+    const auto number = PhVariantCast::toReal(value);
+    return number ? std::optional(PhVariant(*number)) : std::nullopt;
+  }
+  if (type == PhTypeRegistry::getType<int64_t>() || type->isEnum()) {
+    const auto number = PhVariantCast::toSigned(value);
+    return number ? std::optional(PhVariant(*number)) : std::nullopt;
+  }
+  if (type == PhTypeRegistry::getType<bool>())
+    return value.isBool() ? std::optional(value) : std::nullopt;
+  if (type == PhTypeRegistry::getType<std::string>())
+    return value.isString() ? std::optional(value) : std::nullopt;
+  if (PhVariantCast::isNothing(value))
+    return value;
+  if (type->isContainer()) {
+    const PhTypeInfo *given = PhTypeRegistry::findType(&value.typeInfo());
+    return given && given->isContainer() &&
+                   given->containerInfo()->type() ==
+                       type->containerInfo()->type()
+               ? std::optional(value)
+               : std::nullopt;
+  }
+  // By the object rather than the variant: what a script made of it is known
+  // to the object only.
+  const auto *object = static_cast<const PhObject *>(
+      PhVariantCast::toObject(value, typeid(PhObject)).pointer);
+  const PhTypeInfo *given =
+      object ? object->typeInfo() : PhTypeRegistry::findType(&value.typeInfo());
+  return given && given->isDerivedFrom(type) ? std::optional(value)
+                                             : std::nullopt;
+}
 
 // The hooks being run, per thread: a script's super() re-enters on the stack of
 // the virtual that called it. As deep as super() calls go, one or two.
@@ -40,6 +104,10 @@ struct PhScriptHost::Impl {
   std::string diagnostic;
   // Exported values as authored. Outlives every instance built from them.
   std::map<std::string, PhVariant, std::less<>> values;
+  // By name, made by the first to connect. Connecting is any thread's.
+  std::mutex signalsMutex;
+  std::map<std::string, std::shared_ptr<PhSignal<PhVariant>>, std::less<>>
+      signals;
 };
 
 PhScriptHost::PhScriptHost(PhObject &owner) : _impl(std::make_unique<Impl>()) {
@@ -51,6 +119,10 @@ PhScriptHost::PhScriptHost(PhObject &owner) : _impl(std::make_unique<Impl>()) {
 PhScriptHost::~PhScriptHost() {
   std::lock_guard lock(g_hostsMutex);
   g_hosts.erase(this);
+  std::erase_if(g_referrers, [this](auto &entry) {
+    entry.second.erase(this);
+    return entry.second.empty();
+  });
 }
 
 PhScriptHost *PhScriptHost::find(const PhObject &object) {
@@ -213,17 +285,120 @@ bool PhScriptHost::attachScript() {
 
   // The object starts from what the user authored, not from whatever the class
   // body happens to declare: the scene's values are the ones that were saved.
-  //
+  for (const auto &[name, value] : _impl->values)
+    giveScriptValue(name);
+
+  // Those that were given this object before its script ran, or while it ran
+  // another instance. This thread's only: another's may be going as we look.
+  const std::string id = _impl->owner->id();
+  std::vector<PhScriptHost *> referrers;
+  {
+    std::lock_guard lock(g_hostsMutex);
+    if (const auto it = g_referrers.find(id); it != g_referrers.end())
+      for (const auto &[host, affinity] : it->second)
+        if (host != this && affinity == _impl->owner->affinity())
+          referrers.push_back(host);
+  }
+  for (PhScriptHost *host : referrers)
+    for (const auto &[name, value] : host->_impl->values) {
+      std::vector<std::string> ids;
+      collectIds(value, ids);
+      if (std::ranges::find(ids, id) != ids.end())
+        host->giveScriptValue(name);
+    }
+  return true;
+}
+
+void PhScriptHost::giveScriptValue(std::string_view name) {
+  const auto it = _impl->values.find(name);
+  if (!_impl->instance || it == _impl->values.end())
+    return;
+  const PhPropertyInfo *property =
+      _impl->type ? _impl->type->findProperty(name) : nullptr;
+  if (!phIsScriptReferenceProperty(property)) {
+    _impl->instance->set(name, it->second);
+    return;
+  }
   // A reference is authored as an id and resolved here rather than when it was
   // set, which is what makes load order not matter: the target may have been
   // built after the value was read back from the scene file.
-  for (const auto &[name, value] : _impl->values) {
-    const PhPropertyInfo *property =
-        _impl->type ? _impl->type->findProperty(name) : nullptr;
-    _impl->instance->set(name, phIsScriptReferenceProperty(property)
-                                   ? phResolveScriptReference(value)
-                                   : value);
+  std::vector<std::string> ids;
+  collectIds(it->second, ids);
+  {
+    std::lock_guard lock(g_hostsMutex);
+    for (const std::string &id : ids)
+      g_referrers[id].insert_or_assign(this, _impl->owner->affinity());
   }
+  _impl->instance->set(name, phResolveScriptReference(it->second));
+}
+
+PhScriptInstance *PhScriptHost::instanceFor(const PhObject &receiver,
+                                            const PhVariant &object) {
+  const auto *other = static_cast<const PhObject *>(
+      PhVariantCast::toObject(object, typeid(PhObject)).pointer);
+  if (!other || other->affinity() != receiver.affinity())
+    return nullptr;
+  const PhScriptHost *host = find(*other);
+  return host ? host->scriptInstance() : nullptr;
+}
+
+uint64_t
+PhScriptHost::connect(const std::string &signal,
+                      std::function<void(const PhVariant &)> callback) {
+  std::shared_ptr<PhSignal<PhVariant>> told;
+  {
+    std::lock_guard lock(_impl->signalsMutex);
+    auto &held = _impl->signals[signal];
+    if (!held)
+      held = std::make_shared<PhSignal<PhVariant>>();
+    told = held;
+  }
+  return told->connect(std::move(callback));
+}
+
+void PhScriptHost::disconnect(const std::string &signal, uint64_t id) {
+  std::shared_ptr<PhSignal<PhVariant>> told;
+  {
+    std::lock_guard lock(_impl->signalsMutex);
+    if (const auto it = _impl->signals.find(signal); it != _impl->signals.end())
+      told = it->second;
+  }
+  if (told)
+    told->disconnect(id);
+}
+
+bool PhScriptHost::tell(std::string_view signal, const PhVariant &value) {
+  const PhSignalInfo *declared =
+      _impl->type ? _impl->type->findSignal(signal) : nullptr;
+  if (!declared) {
+    PH_LOG_ERROR("{} declares no signal '{}'",
+                 _impl->className.empty() ? _impl->owner->typeName()
+                                          : _impl->className,
+                 signal);
+    return false;
+  }
+  const bool carriesNothing =
+      declared->eventTypeId() && *declared->eventTypeId() == typeid(void);
+  const std::optional<PhVariant> event =
+      !carriesNothing                   ? carried(value, declared->eventType())
+      : PhVariantCast::isNothing(value) ? std::optional(value)
+                                        : std::nullopt;
+  if (!event) {
+    PH_LOG_ERROR("{}.{} tells {}, not {}", _impl->className, signal,
+                 carriesNothing ? "nothing" : declared->eventType()->name(),
+                 PhVariantCast::describe(value));
+    return false;
+  }
+  // Held over the telling: a handler may be what takes this object away.
+  std::shared_ptr<PhSignal<PhVariant>> told;
+  {
+    std::lock_guard lock(_impl->signalsMutex);
+    if (const auto it = _impl->signals.find(signal); it != _impl->signals.end())
+      told = it->second;
+  }
+  // A copy: what hears it may keep it, and the script goes on with its own.
+  if (told)
+    told->notify(phCopyScriptValue(*event));
   return true;
 }
 

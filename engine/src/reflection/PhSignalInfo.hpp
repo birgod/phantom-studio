@@ -29,10 +29,13 @@ public:
   const std::string &name() const;
   void setName(const std::string &name);
 
-  // Both representations, as on PhParameterInfo.
+  // Both representations, as on PhParameterInfo: a script's types share a
+  // typeid, so a signal carrying one is given the type itself. Neither when
+  // the signal carries nothing.
   const std::type_info *eventTypeId() const;
   void setEventTypeId(const std::type_info *typeId);
   PhTypeInfo *eventType() const;
+  void setEventType(PhTypeInfo *type);
 
   // connect: object ptr + type-erased callback (const void* = &Event) →
   // ConnectionId

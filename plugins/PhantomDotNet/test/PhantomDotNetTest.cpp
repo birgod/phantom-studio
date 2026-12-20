@@ -11,6 +11,7 @@
 #include <os/PhProcess.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhSignalInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/script/PhScriptResource.hpp>
@@ -1639,6 +1640,112 @@ public class Listener : PhComponent3d
   component->startNode();
   EXPECT_EQ(component->invoke("Listen", {}).toString(), "typed 0 0,untyped 0");
   component->stopNode();
+}
+
+// Two scripts in one scene: the first is given the second's component and gets
+// the script itself -- what it keeps, what it tells -- in its OnStart, though
+// it starts before it.
+TEST_F(PhantomDotNetTest, AScriptHearsWhatAnotherTells) {
+  const char *code = R"(using System.Collections.Generic;
+using System.ComponentModel;
+using PhantomEngine;
+using PhantomEngine.Core;
+using PhantomEngine.Scene3d;
+
+public enum Landing { Soft = 1, Hard = 2 }
+
+public class Judge : PhComponent3d
+{
+    [Export] public Jumper? Jumper;
+    [Export] public List<Jumper> Others = new();
+    private readonly List<string> _heard = new();
+
+    protected override void OnStart()
+    {
+        Jumper!.Landed.Connect(force => _heard.Add($"{force}"));
+        Jumper.Bumped.Connect(() => _heard.Add("bump"));
+        Jumper.Judged.Connect(landing => _heard.Add($"{landing}"));
+    }
+
+    public string Watch(Jumper who) => who.GetType().Name + who.Secret;
+    public string Report() =>
+        string.Join(",", _heard) + $" {Jumper?.Secret} {Others.Count}";
+}
+
+public class Jumper : PhComponent3d
+{
+    [Description("It came down, this hard.")] public Signal<double> Landed;
+    public Signal Bumped;
+    public Signal<Landing> Judged;
+    public string Secret = "?";
+
+    public void Arrive() => Secret = "!";
+
+    public void Jump()
+    {
+        Landed.Emit(2);
+        Bumped.Emit();
+        Judged.Emit(Landing.Hard);
+    }
+}
+)";
+  const auto script = phTestScriptRef(code, "csharp");
+  PhScene3d scene;
+  const auto scripted = [&](const char *name) {
+    auto *component = dynamic_cast<PhComponent3d *>(
+        scene.createNode(name)->createComponent("Component3d"));
+    PhScriptHost &host = PhScriptHost::ensure(*component);
+    host.setScriptAsset(script);
+    host.setScriptClass(name);
+    EXPECT_TRUE(component->reloadScript()) << host.scriptDiagnostic();
+    return component;
+  };
+  PhComponent3d *judge = scripted("Judge");
+  PhComponent3d *jumper = scripted("Jumper");
+
+  PhTypeInfo *type = PhTypeRegistry::findType("Jumper");
+  ASSERT_NE(type, nullptr);
+  const PhPropertyInfo *member = judge->typeInfo()->findProperty("Jumper");
+  ASSERT_NE(member, nullptr) << "a class of the same assembly was not known";
+  EXPECT_EQ(member->refType(), type);
+  ASSERT_NE(judge->typeInfo()->findProperty("Others"), nullptr);
+  EXPECT_EQ(judge->typeInfo()->findProperty("Others")->elementRefType(), type);
+  const PhSignalInfo *landed = type->findSignal("Landed");
+  ASSERT_NE(landed, nullptr);
+  EXPECT_EQ(landed->eventType(), PhTypeRegistry::getType<double>());
+  EXPECT_EQ(landed->meta(PhMeta::Description), "It came down, this hard.");
+  ASSERT_NE(type->findSignal("Bumped"), nullptr);
+  ASSERT_NE(type->findSignal("Bumped")->eventTypeId(), nullptr);
+  EXPECT_EQ(*type->findSignal("Bumped")->eventTypeId(), typeid(void));
+  ASSERT_NE(type->findSignal("Judged"), nullptr);
+  EXPECT_EQ(type->findSignal("Judged")->eventType(),
+            PhTypeRegistry::findType("Landing"));
+
+  ASSERT_TRUE(judge->setProperty("Jumper", jumper->id()));
+  std::vector<double> outside;
+  const uint64_t connection = landed->connect(jumper, [&](const void *event) {
+    outside.push_back(landed->copyEvent(event).toDouble());
+  });
+
+  scene.rootNode()->startNode();
+  jumper->invoke("Arrive", {});
+  jumper->invoke("Jump", {});
+  EXPECT_EQ(judge->invoke("Report", {}).toString(), "2,bump,Hard ! 0");
+  EXPECT_EQ(outside, (std::vector<double>{2.0}));
+  EXPECT_EQ(judge
+                ->invoke("Watch", {PhVariant::fromRawPtr(
+                                      jumper, &typeid(PhComponent3d))})
+                .toString(),
+            "Jumper!");
+
+  // Built anew, the one that was given it is given it again.
+  ASSERT_TRUE(PhScriptHost::ensure(*jumper).attachScript());
+  EXPECT_EQ(judge->invoke("Report", {}).toString(), "2,bump,Hard ? 0");
+
+  landed->disconnect(jumper, connection);
+  jumper->invoke("Jump", {});
+  EXPECT_EQ(outside.size(), 1u);
+  scene.rootNode()->stopNode();
 }
 
 // An enum the script declares becomes a reflected one, so the member gets a

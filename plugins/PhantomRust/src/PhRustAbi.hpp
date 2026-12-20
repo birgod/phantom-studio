@@ -111,6 +111,8 @@ struct PhRustHostApi {
                             void *context, void (*release)(void *context));
   // Nothing when the object is gone: its signal went with it.
   void (*disconnectSignal)(void *object, const char *name, uint64_t id);
+  // Tells a signal the object's script declares. `value` is the caller's.
+  void (*emitSignal)(void *object, const char *name, PhRustValue value);
 };
 
 // What a compiled script library exports. Resolved by name once per load.
@@ -171,4 +173,4 @@ struct PhRustScriptApi {
 
 // Bumped whenever anything above changes shape. The crate carries the same
 // number; a mismatch is reported and the library is not used.
-inline constexpr uint32_t kPhRustAbiVersion = 5;
+inline constexpr uint32_t kPhRustAbiVersion = 6;

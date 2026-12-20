@@ -10,6 +10,7 @@
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
 #include <scripting/PhScriptHandle.hpp>
+#include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptOutput.hpp>
 #include <PhProject.hpp>
 
@@ -296,11 +297,14 @@ uint64_t apiConnectSignal(void *object, const char *name,
                  name ? name : "");
     return 0;
   }
-  return signal->connect(owner, [signal, handler, held](const void *event) {
-    const PhRustValue value = phToRustValue(signal->copyEvent(event));
-    handler(held.get(), value);
-    phFreeRustValue(value);
-  });
+  // A copy of what it is: a script's class is declared anew while its objects
+  // are connected to.
+  return signal->connect(
+      owner, [signal = *signal, handler, held](const void *event) {
+        const PhRustValue value = phToRustValue(signal.copyEvent(event));
+        handler(held.get(), value);
+        phFreeRustValue(value);
+      });
 }
 
 void apiDisconnectSignal(void *object, const char *name, uint64_t id) {
@@ -309,11 +313,29 @@ void apiDisconnectSignal(void *object, const char *name, uint64_t id) {
     signal->disconnect(owner, id);
 }
 
+void apiEmitSignal(void *object, const char *name, PhRustValue value) {
+  PhScriptHandle *handle = unbox(object);
+  const PhObject *target = handle ? handle->object() : nullptr;
+  PhScriptHost *host = target ? PhScriptHost::find(*target) : nullptr;
+  if (!host) {
+    PH_LOG_ERROR("Rust: '{}' is told by no script: the object is gone, or "
+                 "runs none",
+                 name ? name : "");
+    return;
+  }
+  try {
+    host->tell(name ? name : "", phFromRustValue(value));
+  } catch (const std::exception &e) {
+    PH_LOG_ERROR("Rust: telling '{}' failed: {}", name ? name : "", e.what());
+  }
+}
+
 const PhRustHostApi kHostApi{
     apiGetProperty, apiSetProperty, apiCallMethod,    apiTypeName,
     apiFreeString,  apiFreeList,    apiReleaseObject, apiCreateObject,
     apiLog,         apiOutput,      apiLogAt,         apiRetainObject,
     apiIsAlive,     apiObjectKey,   apiConnectSignal, apiDisconnectSignal,
+    apiEmitSignal,
 };
 
 } // namespace
@@ -440,7 +462,7 @@ PhVariant phFromRustValue(const PhRustValue &value) {
         value.typeName ? PhTypeRegistry::findType(value.typeName) : nullptr;
     if (type && !isEngineObject(type))
       return PhVariant::fromRawPtr(instance, &type->typeInfo(), false);
-    return PhVariant(handle->object());
+    return PhScriptHandle::valueOf(handle->object());
   }
   default:
     return {};

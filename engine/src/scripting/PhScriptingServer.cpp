@@ -454,20 +454,23 @@ PhScriptingServer::loadModule(const std::string &languageName,
     // choices. A plain number is the honest answer, and the error above says
     // why.
     for (PhScriptProperty &property : cls.properties) {
-      if (!refused.contains(property.enumName))
+      if (!refused.contains(property.typeName))
         continue;
-      property.enumName.clear();
+      property.typeName.clear();
       PH_LOG_WARN("Script class {}: '{}' shows a number rather than a list, "
                   "because the enum it names is another script's",
                   cls.name, property.name);
     }
     for (PhScriptMethod &method : cls.methods) {
       for (PhScriptParameter &parameter : method.parameters)
-        if (refused.contains(parameter.enumName))
-          parameter.enumName.clear();
-      if (refused.contains(method.returnEnumName))
-        method.returnEnumName.clear();
+        if (refused.contains(parameter.typeName))
+          parameter.typeName.clear();
+      if (refused.contains(method.returnTypeName))
+        method.returnTypeName.clear();
     }
+    for (PhScriptSignal &signal : cls.declaredSignals)
+      if (refused.contains(signal.typeName))
+        signal.typeName.clear();
     PhScriptType::define(cls);
   }
 

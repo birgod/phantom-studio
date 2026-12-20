@@ -1,5 +1,6 @@
 #include "reflection/PhSignalInfo.hpp"
 
+#include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 
 struct PhSignalInfo::Impl {
@@ -37,6 +38,12 @@ const std::type_info *PhSignalInfo::eventTypeId() const {
 void PhSignalInfo::setEventTypeId(const std::type_info *typeId) {
   _impl->eventTypeId = typeId;
   _impl->eventType = nullptr;
+}
+void PhSignalInfo::setEventType(PhTypeInfo *type) {
+  _impl->eventTypeId = type && !PhTypeRegistry::isDynamicType(type)
+                           ? &type->typeInfo()
+                           : nullptr;
+  _impl->eventType = type;
 }
 PhTypeInfo *PhSignalInfo::eventType() const {
   if (!_impl->eventType && _impl->eventTypeId)

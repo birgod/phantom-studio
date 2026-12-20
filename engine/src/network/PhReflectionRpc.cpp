@@ -636,11 +636,14 @@ Json parametersJson(const std::vector<PhParameterInfo> &parameters) {
 
 Json signalJson(const PhSignalInfo &signalInfo,
                 const PhTypeInfo *declaringType) {
-  return Json::object(
+  Json result = Json::object(
       {{"name", signalInfo.name()},
        {"declaringType", declaringType ? declaringType->name() : ""},
        {"eventType",
         reflectedTypeName(signalInfo.eventType(), signalInfo.eventTypeId())}});
+  if (Json metadata = metadataJson(signalInfo); !metadata.empty())
+    result["metadata"] = std::move(metadata);
+  return result;
 }
 
 Json directSignalsJson(const PhTypeInfo &type) {

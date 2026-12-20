@@ -53,11 +53,22 @@ public:
     out.defaults = entry.value("defaults", int64_t{0});
     for (const PhArchive &member : entry["properties"].elements())
       if (PhScriptProperty property = readProperty(member, out.defaults);
-          !property.name.empty() && property.type)
+          !property.name.empty() &&
+          (property.type || !property.typeName.empty()))
         cls.properties.push_back(std::move(property));
     for (const PhArchive &member : entry["methods"].elements())
       if (PhScriptMethod method = readMethod(member); !method.name.empty())
         cls.methods.push_back(std::move(method));
+    for (const PhArchive &member : entry["signals"].elements()) {
+      PhScriptSignal signal;
+      signal.name = member.value("name", "");
+      signal.description = member.value("description", "");
+      const std::string carried = member.value("type", "");
+      signal.carriesNothing = carried == "void";
+      readType(carried, signal.type, signal.typeName);
+      if (!signal.name.empty())
+        cls.declaredSignals.push_back(std::move(signal));
+    }
     for (const PhArchive &member : entry["ports"].elements())
       if (PhScriptPort port = readPort(member); !port.name.empty())
         cls.ports.push_back(std::move(port));
@@ -74,15 +85,19 @@ private:
     return type && type->isEnum();
   }
 
-  // An enum is held as the number behind its value, and named beside it.
+  // An enum is held as the number behind its value, and named beside it. So is
+  // a class nothing has registered yet: this library's own are, after it has
+  // been read.
   void readType(const std::string &name, PhTypeInfo *&type,
-                std::string &enumName) const {
+                std::string &typeName) const {
     if (isEnum(name)) {
-      enumName = name;
+      typeName = name;
       type = PhTypeRegistry::getType<int64_t>();
-    } else {
-      type = typeNamed(name);
+      return;
     }
+    type = typeNamed(name);
+    if (!type && name != "void")
+      typeName = name;
   }
 
   // Absent or null becomes a zero of the right kind rather than nothing at all:
@@ -106,9 +121,7 @@ private:
                                 int64_t defaults) const {
     PhScriptProperty property;
     property.name = member.value("name", "");
-    readType(member.value("type", ""), property.type, property.enumName);
-    if (!property.type)
-      return property;
+    readType(member.value("type", ""), property.type, property.typeName);
     property.defaultValue =
         member["default"].isNull() && defaults != 0 && _readDefault
             ? _readDefault(defaults, property.name)
@@ -134,12 +147,12 @@ private:
     method.description = member.value("description", "");
     const std::string returned = member.value("returns", "");
     method.returnsNothing = returned == "void";
-    readType(returned, method.returnType, method.returnEnumName);
+    readType(returned, method.returnType, method.returnTypeName);
     for (const PhArchive &entry : member["parameters"].elements()) {
       PhScriptParameter &parameter = method.parameters.emplace_back();
       parameter.name = entry.value("name", "");
       parameter.elementType = entry.value("elementType", "");
-      readType(entry.value("type", ""), parameter.type, parameter.enumName);
+      readType(entry.value("type", ""), parameter.type, parameter.typeName);
       if (const PhArchive *value = entry.find("default"))
         parameter.defaultValue =
             value->isNull() ? PhVariant() : valueOf(*value, parameter.type);
@@ -157,8 +170,8 @@ private:
     port.exec = member.value("exec", false);
     port.dataType = member.value("dataType", "");
     if (!port.exec) {
-      std::string enumName;
-      readType(member.value("type", ""), port.type, enumName);
+      std::string typeName;
+      readType(member.value("type", ""), port.type, typeName);
       if (port.type)
         port.defaultValue = valueOf(member["default"], port.type);
     }

@@ -10,6 +10,11 @@ PhScriptClass::findProperty(const std::string &name) const {
   return it == properties.end() ? nullptr : &*it;
 }
 
+const PhScriptSignal *PhScriptClass::findSignal(std::string_view name) const {
+  auto it = std::ranges::find(declaredSignals, name, &PhScriptSignal::name);
+  return it == declaredSignals.end() ? nullptr : &*it;
+}
+
 const PhScriptPort *PhScriptClass::findPort(const std::string &name) const {
   auto it = std::ranges::find(ports, name, &PhScriptPort::name);
   return it == ports.end() ? nullptr : &*it;
@@ -41,7 +46,7 @@ PH_REGISTRATION {
       .module("Scripting")
       .constructor<>()
       .property("name", &PhScriptParameter::name)
-      .property("enumName", &PhScriptParameter::enumName)
+      .property("typeName", &PhScriptParameter::typeName)
       .property("elementType", &PhScriptParameter::elementType);
 
   PhType<PhScriptMethod>("ScriptMethod")
@@ -50,7 +55,7 @@ PH_REGISTRATION {
       .property("name", &PhScriptMethod::name)
       .property("description", &PhScriptMethod::description)
       .property("parameters", &PhScriptMethod::parameters)
-      .property("returnEnumName", &PhScriptMethod::returnEnumName)
+      .property("returnTypeName", &PhScriptMethod::returnTypeName)
       .property("returnsNothing", &PhScriptMethod::returnsNothing);
 
   PhType<PhScriptClass>("ScriptClass")

@@ -1,10 +1,13 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <core/PhLog.hpp>
+#include <network/PhReflectionRpc.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhFileWatcher.hpp>
 #include <reflection/PhModuleInfo.hpp>
 #include <reflection/PhReflection.hpp>
+#include <reflection/PhSignalInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/PhResourceServer.hpp>
@@ -23,6 +26,7 @@
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingLanguage.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <serialization/PhArchive.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 #include "PhFakeScriptLanguage.hpp"
 #include "PhLogCapture.hpp"
@@ -534,8 +538,8 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
 }
 
 // The object itself is as good as its id: MCP and another script hand over one.
-// Kept as the id all the same -- a pointer left in a list outlives its object --
-// and an object the member does not take is refused.
+// Kept as the id all the same -- a pointer left in a list outlives its object
+// -- and an object the member does not take is refused.
 TEST_F(PhScriptClassTest, AReferenceTakesTheObjectAndKeepsItsId) {
   PhScene3d scene;
   auto *target = scene.createNode("Target");
@@ -555,7 +559,8 @@ TEST_F(PhScriptClassTest, AReferenceTakesTheObjectAndKeepsItsId) {
     return PhVariant(list);
   };
   ASSERT_TRUE(component->setProperty(
-      "target", PhVariant::fromRawPtr(static_cast<PhObject *>(target), &typeid(PhObject))));
+      "target", PhVariant::fromRawPtr(static_cast<PhObject *>(target),
+                                      &typeid(PhObject))));
   EXPECT_EQ(component->getProperty("target").toString(), target->id());
   ASSERT_TRUE(component->setProperty("targets", listOf(target)));
   const auto kept =
@@ -566,13 +571,225 @@ TEST_F(PhScriptClassTest, AReferenceTakesTheObjectAndKeepsItsId) {
   EXPECT_EQ(kept->at(0).toString(), target->id());
 
   EXPECT_ANY_THROW(component->setProperty(
-      "target", PhVariant::fromRawPtr(static_cast<PhObject *>(component), &typeid(PhObject))));
+      "target", PhVariant::fromRawPtr(static_cast<PhObject *>(component),
+                                      &typeid(PhObject))));
   EXPECT_ANY_THROW(component->setProperty("targets", listOf(component)));
   EXPECT_EQ(component->getProperty("target").toString(), target->id());
 
   // Cleared the way a native one is.
   EXPECT_TRUE(component->setProperty("target", PhVariant()));
   EXPECT_EQ(component->getProperty("target").toString(), "");
+}
+
+// A class may name one the same file declares further down, or one a file not
+// read yet does. The member is there once that class is.
+TEST_F(PhScriptClassTest, AClassMayNameOneRegisteredAfterIt) {
+  const char *code = "class Follower : Component3d\n"
+                     "objprop leader Spinner\n"
+                     "listprop pack Spinner\n"
+                     "method chase who:Spinner -> Spinner\n"
+                     "signal caught Spinner\n"
+                     "class Spinner : Component3d\n"
+                     "prop speed 1\n";
+  const auto expectNamed = [](PhTypeInfo *spinner) {
+    PhTypeInfo *follower = PhTypeRegistry::findType("Follower");
+    ASSERT_NE(follower, nullptr);
+    ASSERT_NE(follower->findProperty("leader"), nullptr);
+    EXPECT_EQ(follower->findProperty("leader")->refType(), spinner);
+    ASSERT_NE(follower->findProperty("pack"), nullptr);
+    EXPECT_EQ(follower->findProperty("pack")->elementRefType(), spinner);
+    const PhMethodInfo *chase = follower->findMethod("chase");
+    ASSERT_NE(chase, nullptr);
+    ASSERT_EQ(chase->parameters().size(), 1u);
+    EXPECT_EQ(chase->parameters()[0].type(), spinner);
+    EXPECT_EQ(chase->returnType(), spinner);
+    ASSERT_NE(follower->findSignal("caught"), nullptr);
+    EXPECT_EQ(follower->findSignal("caught")->eventType(), spinner);
+  };
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(code)).success);
+  PhTypeInfo *spinner = PhTypeRegistry::findType("Spinner");
+  ASSERT_NE(spinner, nullptr);
+  expectNamed(spinner);
+
+  // Read again with the class known: nothing has changed.
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(code)).success);
+  expectNamed(PhTypeRegistry::findType("Spinner"));
+
+  // The same across two files, the naming one first.
+  PhScriptType::undefine("Follower");
+  PhScriptType::undefine("Spinner");
+  PhScriptModuleSource first = sourceOf("class Follower : Component3d\n"
+                                        "objprop leader Spinner\n");
+  first.id = "test/first";
+  ASSERT_TRUE(server->loadModule("fake", first).success);
+  EXPECT_EQ(PhTypeRegistry::findType("Follower")->findProperty("leader"),
+            nullptr);
+  ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
+  const PhPropertyInfo *leader =
+      PhTypeRegistry::findType("Follower")->findProperty("leader");
+  ASSERT_NE(leader, nullptr);
+  EXPECT_EQ(leader->refType(), PhTypeRegistry::findType("Spinner"));
+}
+
+// A script given another scripted object is given the script that runs there,
+// whichever of the two starts first and however often it is built anew.
+TEST_F(PhScriptClassTest, AReferenceIsHandedAgainWhenItsTargetStarts) {
+  const char *code = "class Follower : Component3d\n"
+                     "objprop leader Spinner\n"
+                     "class Spinner : Component3d\n"
+                     "prop speed 1\n";
+  PhScene3d scene;
+  auto *follower = dynamic_cast<PhComponent3d *>(
+      scene.createNode("Follower Node")->createComponent("Component3d"));
+  auto *leader = dynamic_cast<PhComponent3d *>(
+      scene.createNode("Leader Node")->createComponent("Component3d"));
+  ASSERT_NE(follower, nullptr);
+  ASSERT_NE(leader, nullptr);
+  PhScriptHost &follows = PhScriptHost::ensure(*follower);
+  PhScriptHost &leads = PhScriptHost::ensure(*leader);
+  const auto script = phTestScriptRef(code, "fake");
+  follows.setScriptAsset(script);
+  follows.setScriptClass("Follower");
+  leads.setScriptAsset(script);
+  leads.setScriptClass("Spinner");
+  ASSERT_TRUE(follower->reloadScript()) << follows.scriptDiagnostic();
+  ASSERT_TRUE(leader->reloadScript()) << leads.scriptDiagnostic();
+  // By the object, as the panel and MCP set one: found by its id and held as
+  // the class the script extends.
+  PhTypeInfo *spinner = PhTypeRegistry::findType("Spinner");
+  std::string error;
+  ASSERT_TRUE(follower->setProperty(
+      "leader", PhAssetServer::resolveReference(leader->id(), spinner, &error)))
+      << error;
+  EXPECT_EQ(follower->getProperty("leader").toString(), leader->id());
+  EXPECT_FALSE(PhAssetServer::resolveReference(follower->id(), spinner, &error)
+                   .isValid());
+
+  follower->startNode();
+  auto *instance = static_cast<FakeInstance *>(follows.scriptInstance());
+  ASSERT_NE(instance, nullptr);
+  EXPECT_EQ(PhScriptHost::instanceFor(*follower, instance->members["leader"]),
+            nullptr);
+
+  instance->members.erase("leader");
+  leader->startNode();
+  ASSERT_TRUE(instance->members.contains("leader")) << "not told it started";
+  EXPECT_EQ(PhScriptHost::instanceFor(*follower, instance->members["leader"]),
+            leads.scriptInstance());
+
+  instance->members.erase("leader");
+  ASSERT_TRUE(leads.reattachScript()) << leads.scriptDiagnostic();
+  EXPECT_TRUE(instance->members.contains("leader"))
+      << "not told it was rebuilt";
+
+  // What no longer names it is left alone.
+  ASSERT_TRUE(follower->setProperty("leader", PhVariant()));
+  instance->members.erase("leader");
+  ASSERT_TRUE(leads.reattachScript()) << leads.scriptDiagnostic();
+  EXPECT_FALSE(instance->members.contains("leader"));
+
+  follower->stopNode();
+  leader->stopNode();
+}
+
+// What a script tells is heard the way the engine's own signals are, by
+// whoever connected -- before the script ran, and after it was built anew.
+TEST_F(PhScriptClassTest, ASignalAScriptDeclaresIsHeard) {
+  PhComponent3d component;
+  configureScript(component, "class Spinner : Component3d\n"
+                             "signal turned double\n"
+                             "signal stopped\n"
+                             "signal caught Node3d\n");
+  PhScriptHost &host = PhScriptHost::ensure(component);
+  ASSERT_TRUE(component.reloadScript()) << host.scriptDiagnostic();
+
+  PhTypeInfo *type = component.typeInfo();
+  const PhSignalInfo *turned = type->findSignal("turned");
+  ASSERT_NE(turned, nullptr);
+  EXPECT_EQ(turned->eventType(), PhTypeRegistry::getType<double>());
+  ASSERT_NE(type->findSignal("stopped"), nullptr);
+  ASSERT_NE(type->findSignal("stopped")->eventTypeId(), nullptr);
+  EXPECT_EQ(*type->findSignal("stopped")->eventTypeId(), typeid(void));
+
+  // The declaration goes with a reload; a connection is ended by a copy of it.
+  const PhSignalInfo kept = *turned;
+  std::vector<double> heard;
+  const uint64_t connection = kept.connect(&component, [&](const void *event) {
+    heard.push_back(kept.copyEvent(event).toDouble());
+  });
+  ASSERT_TRUE(host.attachScript()) << host.scriptDiagnostic();
+  EXPECT_TRUE(host.tell("turned", PhVariant(1.5)));
+  // As wide as its language makes a number.
+  EXPECT_TRUE(host.tell("turned", PhVariant(int64_t(2))));
+  ASSERT_TRUE(host.reattachScript()) << host.scriptDiagnostic();
+  EXPECT_TRUE(host.tell("turned", PhVariant(3.0)));
+  EXPECT_EQ(heard, (std::vector<double>{1.5, 2.0, 3.0}));
+
+  const auto log = installSink();
+  EXPECT_FALSE(host.tell("turned", PhVariant(std::string("fast"))));
+  EXPECT_TRUE(log->mentions({"Spinner.turned"}));
+  EXPECT_TRUE(host.tell("stopped", PhVariant()));
+  EXPECT_FALSE(host.tell("stopped", PhVariant(1.0)));
+  EXPECT_FALSE(host.tell("nope", PhVariant()));
+  EXPECT_TRUE(log->mentions({"no signal 'nope'"}));
+
+  // An object of the kind it carries, nothing, and not one of another kind.
+  PhNode3d node;
+  EXPECT_TRUE(
+      host.tell("caught", PhVariant::fromRawPtr(static_cast<PhObject *>(&node),
+                                                &typeid(PhObject))));
+  EXPECT_TRUE(host.tell("caught", PhVariant()));
+  EXPECT_FALSE(host.tell(
+      "caught", PhVariant::fromRawPtr(static_cast<PhObject *>(&component),
+                                      &typeid(PhObject))));
+
+  kept.disconnect(&component, connection);
+  EXPECT_TRUE(host.tell("turned", PhVariant(4.0)));
+  EXPECT_EQ(heard.size(), 3u);
+}
+
+// The same list to everyone who heard it, and none of it the script's own.
+TEST_F(PhScriptClassTest, WhatASignalTellsIsACopy) {
+  PhComponent3d component;
+  configureScript(component, "class Spinner : Component3d\n"
+                             "signal seen any\n");
+  PhScriptHost &host = PhScriptHost::ensure(component);
+  ASSERT_TRUE(component.reloadScript()) << host.scriptDiagnostic();
+  PhVariant heard;
+  host.connect("seen", [&](const PhVariant &event) { heard = event; });
+
+  auto list = std::make_shared<std::vector<PhVariant>>();
+  list->push_back(PhVariant(1.0));
+  ASSERT_TRUE(host.tell("seen", PhVariant(list)));
+  list->push_back(PhVariant(2.0));
+  const auto kept = heard.getAs<std::vector<PhVariant>>();
+  ASSERT_NE(kept, nullptr);
+  EXPECT_EQ(kept->size(), 1u);
+}
+
+// An MCP client finds a script's signal and hears it as it does the engine's.
+TEST_F(PhScriptClassTest, AScriptsSignalIsWatched) {
+  PhComponent3d component;
+  configureScript(component, "class Spinner : Component3d\n"
+                             "signal turned double\n");
+  PhScriptHost &host = PhScriptHost::ensure(component);
+  ASSERT_TRUE(component.reloadScript()) << host.scriptDiagnostic();
+
+  const PhArchive target = PhArchive::object({{"object", component.id()}});
+  const std::string described =
+      PhReflectionRpc::describeObject(target).toJson();
+  EXPECT_NE(described.find("turned"), std::string::npos) << described;
+
+  PhArchive params = target;
+  params["signal"] = "turned";
+  const PhArchive watch = PhReflectionRpc::watchSignal(params);
+  EXPECT_EQ(watch["eventType"], "double") << watch.toJson();
+  host.tell("turned", PhVariant(4.5));
+  const PhArchive asked = PhArchive::object({{"watch", watch["watch"]}});
+  const PhArchive heard = PhReflectionRpc::watchedEvents(asked);
+  ASSERT_EQ(heard["events"].size(), 1u) << heard.toJson();
+  EXPECT_DOUBLE_EQ(heard["events"][0].asDouble(), 4.5);
+  PhReflectionRpc::unwatchSignal(asked);
 }
 
 // What it points at may be in a scene that is not open. Saving and loading
@@ -618,15 +835,15 @@ TEST_F(PhScriptClassTest, AListReadIsNotTheListKept) {
 }
 
 TEST_F(PhScriptClassTest, AMethodSaysWhatItTakesAndReturns) {
-  ASSERT_TRUE(server
-                  ->loadModule("fake",
-                               sourceOf("class Follower : Component3d\n"
+  ASSERT_TRUE(
+      server
+          ->loadModule("fake", sourceOf("class Follower : Component3d\n"
                                         "method advance distance:double "
                                         "target:Node3d with:any "
                                         "speed:double=2 -> bool\n"
                                         "method stop -> void\n"
                                         "method open\n"))
-                  .success);
+          .success);
   PhTypeInfo *type = PhTypeRegistry::findType("Follower");
   ASSERT_NE(type, nullptr);
 
@@ -668,8 +885,10 @@ TEST_F(PhScriptClassTest, WhatAScriptDeclaresIsInTheScriptModule) {
 
   for (const std::string &generated :
        {PhScriptStubGenerator::generatePython(),
-        PhScriptStubGenerator::generatePythonModule(std::string(PhScriptType::kModule)),
-        PhScriptStubGenerator::generateCSharpModule(std::string(PhScriptType::kModule))}) {
+        PhScriptStubGenerator::generatePythonModule(
+            std::string(PhScriptType::kModule)),
+        PhScriptStubGenerator::generateCSharpModule(
+            std::string(PhScriptType::kModule))}) {
     EXPECT_EQ(generated.find("Follower"), std::string::npos);
     EXPECT_EQ(generated.find("FollowerMood"), std::string::npos);
   }

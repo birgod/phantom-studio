@@ -5,6 +5,14 @@
 #include <memory>
 #include <string>
 
+#include <pybind11/pybind11.h>
+
+class PhScriptInstance;
+
+// The Python object of a running script. Null for another language's, and for
+// none. With the GIL held.
+pybind11::object phPythonScriptObject(const PhScriptInstance *instance);
+
 // Python's execution world for the project: one namespace per module, the
 // classes they define, and the instances bound to scene objects.
 //

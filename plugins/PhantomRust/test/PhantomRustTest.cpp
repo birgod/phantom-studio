@@ -5,10 +5,13 @@
 #include <network/PhWebhookSignature.hpp>
 #include <os/PhProcess.hpp>
 #include <reflection/PhMeta.hpp>
+#include <reflection/PhSignalInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scripting/PhScriptDomain.hpp>
+#include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptInstance.hpp>
 #include <scripting/PhScriptMeta.hpp>
 #include <scripting/PhScriptPackageServer.hpp>
@@ -17,6 +20,7 @@
 #include <settings/PhCredentialSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhRustProject.hpp"
+#include "PhTestScripts.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -462,6 +466,93 @@ impl Component3d for Listener {
   instance.reset();
   fs::remove(file);
   domain->unloadModule(source.id);
+}
+
+// Two scripts in one scene: what one tells is heard by the other, through the
+// object they both stand for, and by anyone else who connects.
+TEST_F(PhantomRustTest, AScriptHearsWhatAnotherTells) {
+  const char *code = R"(use phantom_engine::prelude::*;
+use phantom_engine::scene3d::{Component3d, PhComponent3d};
+use std::sync::{Arc, Mutex};
+
+#[ph::script(base = Component3d)]
+#[derive(Default)]
+pub struct Judge {
+    #[export]
+    pub jumper: Option<PhComponent3d>,
+    heard: Arc<Mutex<Vec<String>>>,
+    kept: Vec<phantom::Connection>,
+}
+
+#[ph::hooks]
+impl Judge {
+    fn listen(&mut self) {
+        let Some(jumper) = &self.jumper else { return };
+        let sink = self.heard.clone();
+        self.kept.extend(jumper.as_object().connect("landed", move |force| {
+            sink.lock().unwrap().push(format!("{:?}", f64::from_value(&force)));
+        }));
+        let sink = self.heard.clone();
+        self.kept.extend(jumper.as_object().connect("bumped", move |_| {
+            sink.lock().unwrap().push("bump".into());
+        }));
+    }
+
+    fn report(&self) -> String {
+        self.heard.lock().unwrap().join(",")
+    }
+}
+
+#[ph::script(base = Component3d)]
+#[derive(Default)]
+pub struct Jumper {
+    /// It came down, this hard.
+    #[signal]
+    pub landed: Signal<f64>,
+    #[signal]
+    pub bumped: Signal<()>,
+}
+
+#[ph::hooks]
+impl Jumper {
+    fn jump(&mut self) {
+        self.landed.emit(2.5);
+        self.bumped.emit(());
+    }
+}
+)";
+  const auto script = phTestScriptRef(code, "rust");
+  PhScene3d scene;
+  const auto scripted = [&](const char *name) {
+    auto *component = dynamic_cast<PhComponent3d *>(
+        scene.createNode(name)->createComponent("Component3d"));
+    PhScriptHost &host = PhScriptHost::ensure(*component);
+    host.setScriptAsset(script);
+    host.setScriptClass(name);
+    EXPECT_TRUE(component->reloadScript()) << host.scriptDiagnostic();
+    return component;
+  };
+  PhComponent3d *judge = scripted("Judge");
+  PhComponent3d *jumper = scripted("Jumper");
+
+  PhTypeInfo *type = PhTypeRegistry::findType("Jumper");
+  ASSERT_NE(type, nullptr);
+  const PhSignalInfo *landed = type->findSignal("landed");
+  ASSERT_NE(landed, nullptr);
+  EXPECT_EQ(landed->eventType(), PhTypeRegistry::getType<double>());
+  EXPECT_EQ(landed->meta(PhMeta::Description), "It came down, this hard.");
+  ASSERT_NE(type->findSignal("bumped"), nullptr);
+  ASSERT_NE(type->findSignal("bumped")->eventTypeId(), nullptr);
+  EXPECT_EQ(*type->findSignal("bumped")->eventTypeId(), typeid(void));
+
+  ASSERT_TRUE(judge->setProperty("jumper", jumper->id()));
+  judge->startNode();
+  jumper->startNode();
+  judge->invoke("listen");
+  jumper->invoke("jump");
+  EXPECT_EQ(judge->invoke("report").toString(), "Some(2.5),bump");
+  judge->stopNode();
+  jumper->stopNode();
 }
 
 namespace {

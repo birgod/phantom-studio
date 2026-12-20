@@ -105,11 +105,14 @@ PhPropertyResult PhPropertyInfo::trySetValue(void *object,
   try {
     if (_impl->setter(object, value))
       return PhPropertyResult::ok();
-    return PhPropertyResult::fail(std::format(
-        "Property '{}' type mismatch: expected {}, got {}",
-        propertyName(_impl->name),
-        type() ? PhVariantCast::describe(type()->typeInfo()) : "<unknown>",
-        PhVariantCast::describe(value)));
+    return PhPropertyResult::fail(
+        std::format("Property '{}' type mismatch: expected {}, got {}",
+                    propertyName(_impl->name),
+                    !type() ? "<unknown>"
+                    : PhTypeRegistry::isDynamicType(type())
+                        ? type()->name()
+                        : PhVariantCast::describe(type()->typeInfo()),
+                    PhVariantCast::describe(value)));
   } catch (const std::exception &e) {
     return PhPropertyResult::fail(std::format(
         "Property '{}' setter threw: {}", propertyName(_impl->name), e.what()));

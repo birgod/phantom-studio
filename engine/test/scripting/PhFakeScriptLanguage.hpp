@@ -22,6 +22,7 @@
 //   in <name> <EngineType|exec> [default]
 //   out <name> <EngineType|exec> [default]
 //   method <name>
+//   signal <name> [<type>|any]
 //
 // which is enough to exercise every engine-side path without depending on a
 // language plugin -- the same reason Phase 2 tested dynamic types by hand.
@@ -109,6 +110,8 @@ public:
         std::string typeName;
         parts >> property.name >> typeName;
         property.type = PhTypeRegistry::findType(typeName);
+        if (!property.type)
+          property.typeName = typeName;
         current.properties.push_back(property);
       } else if (keyword == "listprop") {
         // A list, as the .NET bridge describes one: a run of variants whose
@@ -144,6 +147,15 @@ public:
             port.defaultValue = value;
         }
         current.ports.push_back(port);
+      } else if (keyword == "signal") {
+        PhScriptSignal signal;
+        std::string typeName;
+        parts >> signal.name >> typeName;
+        signal.type = PhTypeRegistry::findType(typeName);
+        signal.carriesNothing = typeName.empty();
+        if (!signal.type && typeName != "any")
+          signal.typeName = typeName;
+        current.declaredSignals.push_back(signal);
       } else if (keyword == "method") {
         // `method <name> [<parameter>:<type>[=<number>] ...] [-> <type>]`,
         // where "any" is a parameter that said nothing and "void" a return
@@ -155,14 +167,19 @@ public:
             parts >> word;
             method.returnsNothing = word == "void";
             method.returnType = PhTypeRegistry::findType(word);
+            if (!method.returnType && !method.returnsNothing)
+              method.returnTypeName = word;
             continue;
           }
           PhScriptParameter &parameter = method.parameters.emplace_back();
           const size_t colon = word.find(':');
           const size_t equals = word.find('=');
           parameter.name = word.substr(0, colon);
-          parameter.type = PhTypeRegistry::findType(
-              word.substr(colon + 1, equals - colon - 1));
+          const std::string typeName =
+              word.substr(colon + 1, equals - colon - 1);
+          parameter.type = PhTypeRegistry::findType(typeName);
+          if (!parameter.type && typeName != "any")
+            parameter.typeName = typeName;
           if (equals != std::string::npos)
             parameter.defaultValue = std::stod(word.substr(equals + 1));
         }

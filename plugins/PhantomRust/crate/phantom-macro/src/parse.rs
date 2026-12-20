@@ -64,6 +64,7 @@ pub enum Role {
     Export,
     Input,
     Output,
+    Signal,
 }
 
 pub struct Member {
@@ -78,6 +79,18 @@ pub struct Member {
 }
 
 impl Member {
+    /// What a `Signal<E>` field carries: the E, as it was written.
+    pub fn event_type(&self) -> Result<&str, String> {
+        let text = self.type_text.as_str();
+        match (text.find('<'), text.rfind('>')) {
+            (Some(open), Some(close)) if open < close => Ok(text[open + 1..close].trim()),
+            _ => Err(format!(
+                "`{}` is marked #[signal]: its type has to be Signal<what it carries>",
+                self.name
+            )),
+        }
+    }
+
     pub fn meta_expr(&self) -> String {
         self.meta
             .iter()
@@ -278,10 +291,11 @@ pub fn parse_struct(item: TokenStream) -> Result<ParsedStruct, String> {
                 _ => String::new(),
             };
             match head.as_str() {
-                "export" | "input" | "output" => {
+                "export" | "input" | "output" | "signal" => {
                     role = Some(match head.as_str() {
                         "export" => Role::Export,
                         "input" => Role::Input,
+                        "signal" => Role::Signal,
                         _ => Role::Output,
                     });
                     if let Some(args) = inner

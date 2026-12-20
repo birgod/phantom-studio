@@ -43,6 +43,11 @@ public:
   // An engine object a script is attached to.
   static std::shared_ptr<PhScriptHandle> watching(PhObject *object);
 
+  // The other way: an engine object as a value the engine takes. Under its
+  // native class -- what its script makes of it has no typeid of its own, and a
+  // variant carrying the shared one names no type.
+  static PhVariant valueOf(PhObject *object);
+
   PhScriptHandle(void *instance, const PhTypeInfo *type,
                  std::shared_ptr<void> owned = {});
 

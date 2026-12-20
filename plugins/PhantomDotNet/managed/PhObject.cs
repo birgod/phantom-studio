@@ -148,6 +148,11 @@ public class PhObject
 /// <summary>
 /// A reflected signal of an engine object, as the generated API offers it:
 /// <c>var id = scenes.Opened.Connect(e => ...); scenes.Opened.Disconnect(id);</c>.
+///
+/// A script declares one of its own as a public field, and tells it:
+/// <c>public Signal&lt;double&gt; Landed;</c> ... <c>Landed.Emit(speed);</c>.
+/// Anything can then connect to it, as to the engine's.
+///
 /// The handler runs on the thread that tells (a scene's, the engine's); what
 /// it is given is a copy of the event. A reload of the scripts cuts every
 /// connection they made.
@@ -164,8 +169,39 @@ public readonly struct Signal<TEvent>
     }
 
     public ulong Connect(Action<TEvent> handler) =>
-        DotNet.Native.ConnectSignal(_owner, _name, e => handler((TEvent)e!));
+        DotNet.Native.ConnectSignal(
+            _owner, _name,
+            e => handler((TEvent)DotNet.ScriptLoader.Coerce(e, typeof(TEvent))!));
 
     public void Disconnect(ulong id) =>
         DotNet.Native.DisconnectSignal(_owner, _name, id);
+
+    /// <summary>
+    /// Tells everyone connected, on this thread. Only a signal the object's own
+    /// script declares: the engine tells the engine's.
+    /// </summary>
+    public void Emit(TEvent value) =>
+        DotNet.Native.EmitSignal(_owner, _name, value);
+}
+
+/// <summary>A signal that carries nothing (see <see cref="Signal{TEvent}"/>):
+/// <c>public Signal Bumped;</c> ... <c>Bumped.Emit();</c>.</summary>
+public readonly struct Signal
+{
+    private readonly PhObject _owner;
+    private readonly string _name;
+
+    public Signal(PhObject owner, string name)
+    {
+        _owner = owner;
+        _name = name;
+    }
+
+    public ulong Connect(Action handler) =>
+        DotNet.Native.ConnectSignal(_owner, _name, _ => handler());
+
+    public void Disconnect(ulong id) =>
+        DotNet.Native.DisconnectSignal(_owner, _name, id);
+
+    public void Emit() => DotNet.Native.EmitSignal(_owner, _name, null);
 }

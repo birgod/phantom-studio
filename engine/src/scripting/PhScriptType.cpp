@@ -15,6 +15,7 @@
 #include "reflection/PhVariantCast.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/script/PhScriptResource.hpp"
+#include "scripting/PhScriptHandle.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptInstance.hpp"
 #include "scripting/PhScriptMeta.hpp"
@@ -66,14 +67,51 @@ PhVariant phResolveScriptReference(const PhVariant &authored) {
   }
   if (!authored.isString())
     return {};
-  PhObject *target = PhObjectRegistry::find(authored.toString()).get();
+  return PhScriptHandle::valueOf(
+      PhObjectRegistry::find(authored.toString()).get());
+}
+
+PhVariant phCopyScriptValue(const PhVariant &value) {
+  void *ptr = value.isRawRef()      ? value.rawPtr()
+              : value.isObjectRef() ? value.objectRef().get()
+                                    : nullptr;
+  PhTypeInfo *type =
+      ptr ? PhTypeRegistry::findType(&value.typeInfo()) : nullptr;
+  // A number, a string, an id -- or one of the engine's own objects, which a
+  // script never declares as a default and must never be duplicated.
+  if (!type || phIsScriptReferenceType(type) || phIsScriptResourceType(type))
+    return value;
+
+  if (type->isContainer()) {
+    PhContainerInfo *container = type->containerInfo();
+    if (container->type() == PhContainerType::Associative) {
+      auto entries = std::make_shared<std::map<std::string, PhVariant>>();
+      for (const PhVariant &key : container->getKeys(ptr))
+        entries->emplace(key.toString(),
+                         phCopyScriptValue(container->getValue(ptr, key)));
+      return PhVariant(std::move(entries));
+    }
+    auto values = std::make_shared<std::vector<PhVariant>>();
+    const size_t size = container->getSize(ptr);
+    values->reserve(size);
+    for (size_t i = 0; i < size; ++i)
+      values->push_back(phCopyScriptValue(container->getAt(ptr, i)));
+    return PhVariant(std::move(values));
+  }
+
+  if (type->constructorCount() == 0)
+    return value;
+  PhVariant copy = type->create();
+  void *target = copy.objectRef().get();
   if (!target)
-    return {};
-  // The object's own type, not PhObject: it is what tells the .NET bridge which
-  // wrapper class to build, and a member declared as a Node3d only accepts one.
-  PhTypeInfo *type = target->typeInfo();
-  return PhVariant::fromRawPtr(target,
-                               type ? &type->typeInfo() : &typeid(PhObject));
+    return value;
+  for (const PhPropertyInfo &property : type->properties()) {
+    if (property.isReadOnly())
+      continue;
+    type->trySetPropertyValue(target, property.name(),
+                              type->getPropertyValue(ptr, property.name()));
+  }
+  return copy;
 }
 
 bool phIsScriptReferenceProperty(const PhPropertyInfo *property) {
@@ -148,55 +186,6 @@ std::map<std::string, Defined> g_defined;
 // module no longer declares.
 std::map<std::string, std::string> g_definedEnums;
 
-// A value the class declares, or one the host keeps, copied.
-//
-// The panel edits a container and a value object in place. Handing out the
-// declared one would let the first object that is edited edit it for every
-// object of that class that has not been; the kept one, change what an undo is
-// to put back.
-PhVariant copyScriptValue(const PhVariant &value) {
-  void *ptr = value.isRawRef()      ? value.rawPtr()
-              : value.isObjectRef() ? value.objectRef().get()
-                                    : nullptr;
-  PhTypeInfo *type =
-      ptr ? PhTypeRegistry::findType(&value.typeInfo()) : nullptr;
-  // A number, a string, an id -- or one of the engine's own objects, which a
-  // script never declares as a default and must never be duplicated.
-  if (!type || phIsScriptReferenceType(type) || phIsScriptResourceType(type))
-    return value;
-
-  if (type->isContainer()) {
-    PhContainerInfo *container = type->containerInfo();
-    if (container->type() == PhContainerType::Associative) {
-      auto entries = std::make_shared<std::map<std::string, PhVariant>>();
-      for (const PhVariant &key : container->getKeys(ptr))
-        entries->emplace(key.toString(),
-                         copyScriptValue(container->getValue(ptr, key)));
-      return PhVariant(std::move(entries));
-    }
-    auto values = std::make_shared<std::vector<PhVariant>>();
-    const size_t size = container->getSize(ptr);
-    values->reserve(size);
-    for (size_t i = 0; i < size; ++i)
-      values->push_back(copyScriptValue(container->getAt(ptr, i)));
-    return PhVariant(std::move(values));
-  }
-
-  if (type->constructorCount() == 0)
-    return value;
-  PhVariant copy = type->create();
-  void *target = copy.objectRef().get();
-  if (!target)
-    return value;
-  for (const PhPropertyInfo &property : type->properties()) {
-    if (property.isReadOnly())
-      continue;
-    type->trySetPropertyValue(target, property.name(),
-                              type->getPropertyValue(ptr, property.name()));
-  }
-  return copy;
-}
-
 // The host of what reflection passes around as a bare pointer: an object of the
 // class's native base, which lists PhObject first.
 PhScriptHost *hostOf(void *object) {
@@ -204,30 +193,63 @@ PhScriptHost *hostOf(void *object) {
                 : nullptr;
 }
 
-// The type a declaration names. An enum is said beside the number it is held as.
-PhTypeInfo *typeSaid(PhTypeInfo *type, const std::string &enumName) {
+// The type a declaration names, null while nothing of that name is registered.
+// An enum is said beside the number it is held as.
+PhTypeInfo *typeSaid(PhTypeInfo *type, const std::string &typeName) {
   PhTypeInfo *named =
-      enumName.empty() ? nullptr : PhTypeRegistry::findType(enumName);
-  return named && named->isEnum() ? named : type;
+      typeName.empty() ? nullptr : PhTypeRegistry::findType(typeName);
+  return named && (!type || named->isEnum()) ? named : type;
+}
+
+// Whether a class names a type anywhere in what it declares.
+bool names(const PhScriptClass &cls, const std::string &typeName) {
+  const auto holds = [&](const PhScriptProperty &property) {
+    return property.typeName == typeName ||
+           std::ranges::any_of(property.metadata, [&](const auto &entry) {
+             return entry.first == PhMeta::ElementType.name &&
+                    entry.second.isString() &&
+                    entry.second.toString() == typeName;
+           });
+  };
+  const auto takes = [&](const PhScriptParameter &parameter) {
+    return parameter.typeName == typeName || parameter.elementType == typeName;
+  };
+  return std::ranges::any_of(cls.properties, holds) ||
+         std::ranges::any_of(cls.methods,
+                             [&](const PhScriptMethod &method) {
+                               return method.returnTypeName == typeName ||
+                                      std::ranges::any_of(method.parameters,
+                                                          takes);
+                             }) ||
+         std::ranges::find(cls.declaredSignals, typeName,
+                           &PhScriptSignal::typeName) !=
+             cls.declaredSignals.end();
 }
 
 // Accessors route through the host's instance.
 void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
+  PhTypeInfo *const said = typeSaid(property.type, property.typeName);
+  PhTypeInfo *const held = property.type ? property.type : said;
+  // A name nothing has, or an enum whose number the language could not read:
+  // the member stays the script's own.
+  if (!held || held->isEnum())
+    return;
+
   PhPropertyInfo info;
   info.setName(property.name);
 
   const std::string name = property.name;
-  const bool isReference = phIsScriptReferenceType(property.type);
+  const bool isReference = phIsScriptReferenceType(held);
   // A list is the one member whose value has to exist for the panel and the
   // archive to have anything to work with: both fill a container in place. An
   // empty one per call, never a shared one -- filling that would fill it for
   // every object of the class at once.
-  const bool isList = property.type && property.type->isContainer();
+  const bool isList = held->isContainer();
   // A dictionary is a container too, and the one difference that matters here
   // is what an empty one is.
   const bool isMap =
-      isList && property.type->containerInfo() &&
-      property.type->containerInfo()->type() == PhContainerType::Associative;
+      isList && held->containerInfo() &&
+      held->containerInfo()->type() == PhContainerType::Associative;
   // What a list holds, when that is one of the engine's own things. The row is
   // a picker for both kinds, and which picker follows from the type.
   PhTypeInfo *elementType = isList ? elementTypeOf(property) : nullptr;
@@ -238,10 +260,17 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   // target that has not been built yet.
   const bool authoredIsTruth = isReference || isReferenceList;
 
-  info.setType(typeSaid(property.type, property.enumName));
-  info.setReference(isReference || phIsScriptResourceType(property.type));
+  info.setType(said);
+  info.setReference(isReference || phIsScriptResourceType(held));
   if (isReferenceList || isResourceList)
     info.setElementRefType(elementType);
+
+  // Rows of references are ids. The language wrote "nothing yet" as a null
+  // where the element's class was not registered when it read the script.
+  PhVariant declaredDefault = property.defaultValue;
+  if (isReferenceList && declaredDefault.isValid())
+    if (auto ids = authoredReference(declaredDefault, elementType))
+      declaredDefault = std::move(*ids);
 
   // A running object answers for itself; the rest of the time the value comes
   // from what the user authored, and failing that from the class's own default.
@@ -254,17 +283,18 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
   // answer "None" for a reference whose target has not been built yet, which
   // reads as the reference having been lost.
   info.setGetter([name, authoredIsTruth, isReference, isList, isMap,
-                  fallback = property.defaultValue](void *object) -> PhVariant {
+                  fallback =
+                      std::move(declaredDefault)](void *object) -> PhVariant {
     auto *host = hostOf(object);
     if (authoredIsTruth) {
       const PhVariant *authored = host ? host->scriptValue(name) : nullptr;
       if (authored)
-        return copyScriptValue(*authored);
+        return phCopyScriptValue(*authored);
       // What the class declares, which for a list of references is rows the
       // editor is meant to fill in. Skipping it left the row count at zero and
       // the declared entries nowhere.
       if (fallback.isValid())
-        return copyScriptValue(fallback);
+        return phCopyScriptValue(fallback);
       if (isReference)
         return PhVariant(std::string());
       if (isMap)
@@ -279,16 +309,16 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
       return PhVariant(std::make_shared<std::vector<PhVariant>>());
     };
     if (!host)
-      return orEmpty(copyScriptValue(fallback));
+      return orEmpty(phCopyScriptValue(fallback));
     if (auto *instance = host->scriptInstance())
       return orEmpty(instance->get(name));
     if (const PhVariant *authored = host->scriptValue(name))
-      return orEmpty(copyScriptValue(*authored));
-    return orEmpty(copyScriptValue(fallback));
+      return orEmpty(phCopyScriptValue(*authored));
+    return orEmpty(phCopyScriptValue(fallback));
   });
 
   if (!property.readOnly) {
-    PhTypeInfo *referred = isReference       ? property.type
+    PhTypeInfo *referred = isReference       ? held
                            : isReferenceList ? elementType
                                              : nullptr;
     info.setSetter([name, referred](void *object, const PhVariant &value) {
@@ -302,9 +332,7 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
       // Recorded first, always: this is what serialization writes and what the
       // next instance is built from.
       host->setScriptValue(name, *authored);
-      if (auto *instance = host->scriptInstance())
-        instance->set(name, referred ? phResolveScriptReference(*authored)
-                                     : *authored);
+      host->giveScriptValue(name);
       return true;
     });
   }
@@ -335,7 +363,7 @@ void addScriptMethod(PhTypeInfo *type, const PhScriptMethod &method) {
   for (const PhScriptParameter &declared : method.parameters) {
     PhParameterInfo &parameter = parameters.emplace_back();
     parameter.setName(declared.name);
-    parameter.setType(typeSaid(declared.type, declared.enumName));
+    parameter.setType(typeSaid(declared.type, declared.typeName));
     if (!declared.elementType.empty())
       parameter.setMeta(PhMeta::ElementType, declared.elementType);
     if (declared.defaultValue)
@@ -348,11 +376,40 @@ void addScriptMethod(PhTypeInfo *type, const PhScriptMethod &method) {
   if (method.returnsNothing)
     info.setReturnTypeId(&typeid(void));
   else
-    info.setReturnType(typeSaid(method.returnType, method.returnEnumName));
+    info.setReturnType(typeSaid(method.returnType, method.returnTypeName));
   if (!method.description.empty())
     info.setMeta(PhMeta::Description, method.description);
 
   type->addMethod(std::move(info));
+}
+
+// What is connected is kept by the object's host, so it lasts while the script
+// is stopped, rebuilt or reloaded.
+void addScriptSignal(PhTypeInfo *type, const PhScriptSignal &signal) {
+  PhSignalInfo info;
+  info.setName(signal.name);
+  if (signal.carriesNothing)
+    info.setEventTypeId(&typeid(void));
+  else
+    info.setEventType(typeSaid(signal.type, signal.typeName));
+  const std::string name = signal.name;
+  info.setConnect([name](void *object,
+                         std::function<void(const void *)> callback) {
+    auto *host = hostOf(object);
+    return host ? host->connect(
+                      name, [callback = std::move(callback)](
+                                const PhVariant &value) { callback(&value); })
+                : 0;
+  });
+  info.setDisconnect([name](void *object, uint64_t id) {
+    if (auto *host = hostOf(object))
+      host->disconnect(name, id);
+  });
+  info.setCopyEvent(
+      [](const void *event) { return *static_cast<const PhVariant *>(event); });
+  if (!signal.description.empty())
+    info.setMeta(PhMeta::Description, signal.description);
+  type->addSignal(std::move(info));
 }
 
 // Make the class creatable by name, so it stands beside the native components
@@ -451,37 +508,48 @@ bool sameMembers(const PhScriptClass &a, const PhScriptClass &b) {
     return x.first == y.first &&
            PhReflectionArchive::valueEquals(x.second, y.second);
   };
+  // As it stands: a class the first reading could only name may since have been
+  // registered.
+  const auto sameType = [](const auto &x, const auto &y) {
+    return typeSaid(x.type, x.typeName) == typeSaid(y.type, y.typeName);
+  };
   const auto sameProperty = [&](const PhScriptProperty &x,
                                 const PhScriptProperty &y) {
-    return x.name == y.name && x.type == y.type && x.enumName == y.enumName &&
-           x.readOnly == y.readOnly &&
+    return x.name == y.name && sameType(x, y) && x.readOnly == y.readOnly &&
            PhReflectionArchive::valueEquals(x.defaultValue, y.defaultValue) &&
            std::ranges::equal(x.metadata, y.metadata, sameMetadata);
   };
-  const auto sameParameter = [](const PhScriptParameter &x,
-                                const PhScriptParameter &y) {
-    return x.name == y.name && x.type == y.type && x.enumName == y.enumName &&
+  const auto sameParameter = [&](const PhScriptParameter &x,
+                                 const PhScriptParameter &y) {
+    return x.name == y.name && sameType(x, y) &&
            x.elementType == y.elementType &&
            x.defaultValue.has_value() == y.defaultValue.has_value() &&
-           (!x.defaultValue || PhReflectionArchive::valueEquals(
-                                   *x.defaultValue, *y.defaultValue));
+           (!x.defaultValue ||
+            PhReflectionArchive::valueEquals(*x.defaultValue, *y.defaultValue));
   };
   const auto sameMethod = [&](const PhScriptMethod &x,
                               const PhScriptMethod &y) {
     return x.name == y.name && x.description == y.description &&
-           x.returnType == y.returnType &&
-           x.returnEnumName == y.returnEnumName &&
+           typeSaid(x.returnType, x.returnTypeName) ==
+               typeSaid(y.returnType, y.returnTypeName) &&
            x.returnsNothing == y.returnsNothing &&
            std::ranges::equal(x.parameters, y.parameters, sameParameter);
   };
+  const auto sameSignal = [&](const PhScriptSignal &x,
+                              const PhScriptSignal &y) {
+    return x.name == y.name && x.description == y.description &&
+           x.carriesNothing == y.carriesNothing && sameType(x, y);
+  };
   return a.description == b.description &&
          std::ranges::equal(a.properties, b.properties, sameProperty) &&
-         std::ranges::equal(a.methods, b.methods, sameMethod);
+         std::ranges::equal(a.methods, b.methods, sameMethod) &&
+         std::ranges::equal(a.declaredSignals, b.declaredSignals, sameSignal);
 }
 
 void applyClass(PhTypeInfo *type, const PhScriptClass &cls) {
   type->clearProperties();
   type->clearMethods();
+  type->clearSignals();
   type->removeMetadata(PhMeta::Description.name);
   if (!cls.description.empty())
     type->setMeta(PhMeta::Description, cls.description);
@@ -490,17 +558,20 @@ void applyClass(PhTypeInfo *type, const PhScriptClass &cls) {
   // to the asset is not one of the script's own.
   addScriptAssetProperty(type);
 
-  for (const PhScriptProperty &property : cls.properties) {
-    if (!property.type) {
-      PH_LOG_WARN(
-          "Script class {}: property '{}' has no resolved type, skipped",
-          cls.name, property.name);
-      continue;
-    }
+  for (const PhScriptProperty &property : cls.properties)
     addScriptProperty(type, property);
-  }
   for (const PhScriptMethod &method : cls.methods)
     addScriptMethod(type, method);
+  for (const PhScriptSignal &signal : cls.declaredSignals)
+    addScriptSignal(type, signal);
+}
+
+// A name has just been registered: the classes that could only name it get the
+// members it makes possible. With g_mutex held.
+void applyClassesNaming(const std::string &typeName) {
+  for (const auto &[name, defined] : g_defined)
+    if (name != typeName && names(defined.cls, typeName))
+      applyClass(defined.type, defined.cls);
 }
 
 } // namespace
@@ -606,7 +677,8 @@ PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
   }
 
   PhTypeInfo *base = PhTypeRegistry::findType(cls.baseTypeName);
-  PhTypeInfo *type = PhTypeRegistry::registerDynamicType(cls.name, base, kModule);
+  PhTypeInfo *type =
+      PhTypeRegistry::registerDynamicType(cls.name, base, kModule);
   if (!type) {
     PH_LOG_ERROR("Script class {}: the name is already taken by another type",
                  cls.name);
@@ -621,6 +693,7 @@ PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
   applyClass(type, cls);
 
   g_defined.emplace(cls.name, Defined{type, cls});
+  applyClassesNaming(cls.name);
   return type;
 }
 
@@ -670,7 +743,8 @@ PhEnumInfo *PhScriptType::defineEnum(const PhScriptEnum &declared) {
   if (it != g_definedEnums.end() && it->second != declared.moduleId)
     return nullptr;
 
-  PhEnumInfo *info = PhTypeRegistry::registerDynamicEnum(declared.name, kModule);
+  PhEnumInfo *info =
+      PhTypeRegistry::registerDynamicEnum(declared.name, kModule);
   if (!info)
     return nullptr;
 
@@ -680,7 +754,8 @@ PhEnumInfo *PhScriptType::defineEnum(const PhScriptEnum &declared) {
   for (const auto &[name, value] : declared.values)
     info->addValue(name, value);
 
-  g_definedEnums[declared.name] = declared.moduleId;
+  if (g_definedEnums.insert_or_assign(declared.name, declared.moduleId).second)
+    applyClassesNaming(declared.name);
   return info;
 }
 

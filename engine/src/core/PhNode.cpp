@@ -10,6 +10,8 @@ struct PhNode::Impl {
   std::atomic<bool> enabled{true};
   std::atomic<bool> locked{false};
   bool loaded = false;
+  // Ahead of `started`: a script runs before the first onStart of its tree.
+  bool scriptStarted = false;
   bool started = false;
   // The shared objects its properties hold, in use while it is loaded.
   std::unique_ptr<PhObjectLeases> leases;
@@ -98,28 +100,45 @@ void PhNode::unloadNode() {
 void PhNode::startNode() {
   if (_impl->started)
     return;
+  startScripts();
   _impl->started = true;
-  if (PhObjectScript *own = script())
-    own->start();
   onStart();
   if (isEnabled())
     onEnable();
   drivenRuns();
 }
 
+void PhNode::startScripts() {
+  if (_impl->scriptStarted)
+    return;
+  _impl->scriptStarted = true;
+  if (PhObjectScript *own = script())
+    own->start();
+  if (!isRunning() || !playsDriven())
+    return;
+  for (size_t i = 0; i < drivenCount(); ++i)
+    if (PhNode *driven = drivenAt(i))
+      driven->startScripts();
+}
+
 void PhNode::stopNode() {
-  if (!_impl->started)
+  // Its script alone may be running: what an onStart switched off before its
+  // turn came.
+  if (!_impl->scriptStarted)
     return;
   if (playsDriven())
     for (size_t i = drivenCount(); i-- > 0;)
       if (PhNode *driven = i < drivenCount() ? drivenAt(i) : nullptr)
         driven->stopNode();
-  if (isEnabled())
-    onDisable();
-  onStop();
+  if (_impl->started) {
+    if (isEnabled())
+      onDisable();
+    onStop();
+  }
   if (PhObjectScript *own = script())
     own->stop();
   _impl->started = false;
+  _impl->scriptStarted = false;
 }
 
 void PhNode::updateNode(double deltaTime) {
@@ -173,6 +192,9 @@ void PhNode::syncDriven(PhNode &driven) const {
 void PhNode::drivenRuns() {
   if (!_impl->started || !isRunning() || !playsDriven())
     return;
+  for (size_t i = 0; i < drivenCount(); ++i)
+    if (PhNode *driven = drivenAt(i))
+      driven->startScripts();
   for (size_t i = 0; i < drivenCount(); ++i)
     if (PhNode *driven = drivenAt(i))
       driven->startNode();

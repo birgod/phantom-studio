@@ -39,7 +39,11 @@ public:
                       const PhScriptContext &context);
   static void executeString(const std::string &code);
 
-  static pybind11::object toPyObject(const PhVariant &var);
+  // `receiver` is the object whose script is being handed the value, when one
+  // is: it gets the running Python script of an object rather than the bare
+  // object (PhScriptHost::instanceFor).
+  static pybind11::object toPyObject(const PhVariant &var,
+                                     const PhObject *receiver = nullptr);
   static PhVariant toPhVariant(const pybind11::object &obj);
   // Gives a Python object that stands for an engine object a way to tell
   // whether the object is still there (PhScriptHandle): touching one that is

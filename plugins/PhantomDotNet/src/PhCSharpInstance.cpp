@@ -1,5 +1,6 @@
 #include "PhCSharpInstance.hpp"
 
+#include <scripting/PhScriptType.hpp>
 #include "PhDotNetBridge.hpp"
 
 #include <vector>
@@ -15,7 +16,7 @@ PhVariant takeManaged(PhDotNetValue value) {
   // outlive the call and cross threads. A borrowed pointer there is a dangling
   // one waiting to happen -- and, being a reference rather than a value, it
   // also arrives as a shape the property panel has no editor for.
-  PhVariant result = phCopyEngineValue(phFromDotNetValue(value));
+  PhVariant result = phCopyScriptValue(phFromDotNetValue(value));
   // Everything it allocated, including a list's block and the strings of every
   // element in it.
   phFreeManagedValue(value);
@@ -28,15 +29,17 @@ PhVariant takeManaged(PhDotNetValue value) {
 void releaseNative(const PhDotNetValue &value) { phFreeDotNetValue(value); }
 
 // What crosses to a script: a copy of any reflected value, so the script's own
-// is not the engine's. See phCopyEngineValue.
-PhDotNetValue toManaged(const PhVariant &value) {
-  return phToDotNetValue(phCopyEngineValue(value));
+// is not the engine's. Sharing one would make playing a scene destructive: the
+// script writing to its field would write to what the panel saved.
+PhDotNetValue toManaged(const PhVariant &value, const PhObject *receiver) {
+  return phToDotNetValue(phCopyScriptValue(value), receiver);
 }
 
 } // namespace
 
-PhCSharpInstance::PhCSharpInstance(int64_t handle, PhScriptClass description)
-    : _handle(handle), _description(std::move(description)) {}
+PhCSharpInstance::PhCSharpInstance(int64_t handle, const PhObject *host,
+                                   PhScriptClass description)
+    : _handle(handle), _host(host), _description(std::move(description)) {}
 
 PhCSharpInstance::~PhCSharpInstance() {
   if (auto *bridge = phDotNetBridge(); bridge && _handle)
@@ -62,7 +65,7 @@ bool PhCSharpInstance::set(std::string_view name, const PhVariant &value) {
   if (!bridge || !_handle)
     return false;
 
-  const PhDotNetValue converted = toManaged(value);
+  const PhDotNetValue converted = toManaged(value, _host);
   const bool ok =
       bridge->instanceSet(_handle, std::string(name).c_str(), converted);
   releaseNative(converted);
@@ -78,7 +81,7 @@ PhVariant PhCSharpInstance::call(std::string_view name,
   std::vector<PhDotNetValue> converted;
   converted.reserve(args.size());
   for (const PhVariant &arg : args)
-    converted.push_back(toManaged(arg));
+    converted.push_back(toManaged(arg, _host));
 
   PhDotNetValue result =
       bridge->instanceCall(_handle, std::string(name).c_str(), converted.data(),

@@ -451,9 +451,9 @@ TEST_F(PhPropertyEditsTest, AScriptsReferenceIsOfferedTheObjectsOfItsType) {
   ASSERT_NE(mesh, nullptr);
   declare("objprop target Node3d\n");
 
-  QVariantMap row = rowNamed(
-      phReflectedPropertiesFor(component.get(), component->typeInfo()),
-      "target");
+  QVariantMap row =
+      rowNamed(phReflectedPropertiesFor(component.get(), component->typeInfo()),
+               "target");
   EXPECT_EQ(row.value("typeName").toString(), "ref");
   EXPECT_EQ(row.value("refTypeName").toString(), "Node3d");
   EXPECT_EQ(row.value("value").toString(), "");
@@ -465,10 +465,11 @@ TEST_F(PhPropertyEditsTest, AScriptsReferenceIsOfferedTheObjectsOfItsType) {
   EXPECT_FALSE(offered.contains(QString::fromStdString(mesh->id())));
 
   apply(phMakeRefEdit(component.get(), "target", target->id(), nullptr));
-  row = rowNamed(
-      phReflectedPropertiesFor(component.get(), component->typeInfo()),
-      "target");
-  EXPECT_EQ(row.value("value").toString(), QString::fromStdString(target->id()));
+  row =
+      rowNamed(phReflectedPropertiesFor(component.get(), component->typeInfo()),
+               "target");
+  EXPECT_EQ(row.value("value").toString(),
+            QString::fromStdString(target->id()));
   EXPECT_EQ(row.value("valueName").toString(), "refs / Target (Node)");
   scenes->unregisterScene("scenes/refs.scene");
 }

@@ -1,4 +1,4 @@
-//! What the engine tells, heard from a script.
+//! What the engine tells, heard from a script -- and what a script tells.
 //!
 //! `connect` hands back a [`Connection`], and the connection lasts exactly as
 //! long as it is kept: dropped -- with the script instance that held it, on a
@@ -7,7 +7,7 @@
 
 use crate::ffi::*;
 use crate::object::PhObject;
-use crate::value::{FromValue, Value};
+use crate::value::{FromValue, ToValue, Value};
 use std::ffi::{c_void, CString};
 use std::marker::PhantomData;
 
@@ -89,8 +89,19 @@ impl PhObject {
 /// A reflected signal, as the generated API offers it:
 /// `let heard = scenes.opened().connect(|e| ...);`. Keep what `connect`
 /// returns: dropping it disconnects.
+///
+/// A script declares one of its own as a field marked `#[signal]`, default
+/// valued, and tells it with `emit`:
+///
+/// ```ignore
+/// #[signal]
+/// pub landed: Signal<f64>,
+/// ...
+/// self.landed.emit(speed);
+/// ```
 pub struct Signal<E> {
-    object: PhObject,
+    // None for a field not yet given its object, as in `Default`.
+    object: Option<PhObject>,
     name: &'static str,
     event: PhantomData<fn(E)>,
 }
@@ -98,17 +109,44 @@ pub struct Signal<E> {
 impl<E: FromValue + 'static> Signal<E> {
     pub fn new(object: PhObject, name: &'static str) -> Self {
         Self {
-            object,
+            object: Some(object),
             name,
             event: PhantomData,
         }
     }
 
     pub fn connect(&self, handler: impl Fn(E) + Send + Sync + 'static) -> Option<Connection> {
-        self.object.connect(self.name, move |value| {
+        self.object.as_ref()?.connect(self.name, move |value| {
             if let Some(event) = E::from_value(&value) {
                 handler(event);
             }
         })
+    }
+}
+
+impl<E: ToValue> Signal<E> {
+    /// Tells everyone connected, on this thread. Only a signal the object's own
+    /// script declares: the engine tells the engine's.
+    pub fn emit(&self, event: E) {
+        let (Some(host), Some(object), Ok(name)) =
+            (host(), self.object.as_ref(), CString::new(self.name))
+        else {
+            return;
+        };
+        let wire = event.to_value().into_wire();
+        unsafe {
+            (host.emit_signal)(object.as_raw(), name.as_ptr(), wire);
+            crate::value::free_wire(wire);
+        }
+    }
+}
+
+impl<E> Default for Signal<E> {
+    fn default() -> Self {
+        Self {
+            object: None,
+            name: "",
+            event: PhantomData,
+        }
     }
 }

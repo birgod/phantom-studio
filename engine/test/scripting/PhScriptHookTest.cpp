@@ -4,6 +4,7 @@
 #include <reflection/PhTypeRegistry.hpp>
 #include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptSource.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -61,6 +62,19 @@ protected:
 
   PhScriptingServer *server = nullptr;
   std::shared_ptr<FakeLanguage> language;
+};
+
+// Looks at another object's script as it starts itself, then switches off the
+// node it is on.
+class SwitchingComponent : public PhComponent3d {
+public:
+  PhComponent3d *other = nullptr;
+  bool sawItRunning = false;
+
+  void onStart() override {
+    sawItRunning = PhScriptHost::ensure(*other).scriptInstance() != nullptr;
+    other->node()->setEnabled(false);
+  }
 };
 
 TEST_F(PhScriptHookTest, ExtensionPointsAreDeclaredWhereTheyBelong) {
@@ -171,6 +185,43 @@ TEST_F(PhScriptHookTest, AScriptOnANodeReceivesTheLifecycle) {
   EXPECT_DOUBLE_EQ(instance->lastDelta, 0.5);
   EXPECT_EQ(instance->callCounts["onUpdateContent"], 1)
       << "updateNodeContent() skipped the node's own onUpdateContent";
+}
+
+// Every script of what starts together is built before the first onStart, so
+// one may reach for another there. One switched off before its own turn has run
+// nothing but its constructor, and is let go of all the same.
+TEST_F(PhScriptHookTest, ScriptsAreRunningBeforeTheFirstOneStarts) {
+  PhScene3d scene;
+  auto switching = std::make_shared<SwitchingComponent>();
+  scene.rootNode()->createChild("First")->addComponent(switching);
+  auto *scripted = dynamic_cast<PhComponent3d *>(
+      scene.rootNode()->createChild("Second")->createComponent("Component3d"));
+  ASSERT_NE(scripted, nullptr);
+  switching->other = scripted;
+  PhScriptHost &host = PhScriptHost::ensure(*scripted);
+  host.setScriptAsset(phTestScriptRef("class LateStarter : Component3d\n"
+                                      "method onStart\n"
+                                      "method onStop\n",
+                                      "fake"));
+
+  scene.rootNode()->startNode();
+  EXPECT_TRUE(switching->sawItRunning) << "its script had not been built yet";
+  EXPECT_FALSE(scripted->isStarted());
+  auto *instance = static_cast<FakeInstance *>(host.scriptInstance());
+  ASSERT_NE(instance, nullptr);
+  EXPECT_TRUE(instance->callCounts.empty());
+
+  // Back on, it starts where it would have.
+  scripted->node()->setEnabled(true);
+  EXPECT_TRUE(scripted->isStarted());
+  EXPECT_EQ(instance->callCounts["onStart"], 1);
+  EXPECT_EQ(host.scriptInstance(), instance) << "and is not built again";
+  scene.rootNode()->stopNode();
+
+  scene.rootNode()->startNode();
+  ASSERT_NE(host.scriptInstance(), nullptr);
+  scene.rootNode()->stopNode();
+  EXPECT_EQ(host.scriptInstance(), nullptr) << "left running";
 }
 
 TEST_F(PhScriptHookTest, AnUnscriptedObjectIsUntouched) {

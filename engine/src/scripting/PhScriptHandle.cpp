@@ -50,6 +50,15 @@ std::shared_ptr<PhScriptHandle> PhScriptHandle::watching(PhObject *object) {
   return std::make_shared<PhScriptHandle>(object, objectType());
 }
 
+PhVariant PhScriptHandle::valueOf(PhObject *object) {
+  if (!object)
+    return {};
+  if (PhTypeRegistry::findType(&typeid(*object)))
+    return PhVariant::fromRawPtr(dynamic_cast<void *>(object),
+                                 &typeid(*object));
+  return PhVariant::fromRawPtr(object, &typeid(PhObject));
+}
+
 PhScriptHandle::PhScriptHandle(void *instance, const PhTypeInfo *type,
                                std::shared_ptr<void> owned)
     : _instance(instance), _type(type), _owned(std::move(owned)) {

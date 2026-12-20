@@ -7,6 +7,7 @@
 #include <reflection/PhTypeRegistry.hpp>
 #include <scripting/PhScriptDescription.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
+#include <scripting/PhScriptType.hpp>
 #include <serialization/PhArchive.hpp>
 #include "PhCSharpInstance.hpp"
 #include "PhDotNetBridge.hpp"
@@ -273,7 +274,7 @@ PhCSharpDomain::instantiate(const std::string &className, PhObject *host) {
     PH_LOG_WARN("DotNet: could not construct '{}'", className);
     return nullptr;
   }
-  return std::make_unique<PhCSharpInstance>(handle, *description);
+  return std::make_unique<PhCSharpInstance>(handle, host, *description);
 }
 
 bool PhCSharpDomain::describe(const std::string &assemblyPath,
@@ -313,7 +314,7 @@ bool PhCSharpDomain::describe(const std::string &assemblyPath,
   PhScriptDescription description = phReadScriptDescription(
       parsed, kLanguageName,
       [bridge](int64_t defaults, const std::string &member) {
-        return phCopyEngineValue(
+        return phCopyScriptValue(
             takeManaged(bridge->instanceGet(defaults, member.c_str())));
       });
 

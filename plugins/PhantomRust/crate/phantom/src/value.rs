@@ -326,6 +326,18 @@ impl ToValue for String {
     }
 }
 
+// What a signal that carries nothing carries.
+impl FromValue for () {
+    fn from_value(_value: &Value) -> Option<Self> {
+        Some(())
+    }
+}
+impl ToValue for () {
+    fn to_value(&self) -> Value {
+        Value::Null
+    }
+}
+
 impl<T: FromValue> FromValue for Option<T> {
     fn from_value(value: &Value) -> Option<Self> {
         match value {

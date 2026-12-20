@@ -45,8 +45,11 @@ TEST(PhScriptDescriptionTest, AMemberMayBeOfAnEnumTheSameLibraryDeclares) {
   EXPECT_EQ(described.classes[0].sourceFile, "sky.rs");
   const PhScriptClass &sky = described.classes[0].declared;
   EXPECT_EQ(sky.description, "Above.");
-  ASSERT_EQ(sky.properties.size(), 2u) << "a type nobody knows is left out";
-  EXPECT_EQ(sky.properties[0].enumName, "Weather");
+  ASSERT_EQ(sky.properties.size(), 3u);
+  EXPECT_EQ(sky.properties[2].type, nullptr);
+  EXPECT_EQ(sky.properties[2].typeName, "NoSuchType")
+      << "a class registered after this one is known by its name";
+  EXPECT_EQ(sky.properties[0].typeName, "Weather");
   EXPECT_EQ(sky.properties[0].type, PhTypeRegistry::getType<int64_t>());
   EXPECT_EQ(sky.properties[0].defaultValue.toInt64(), 4);
   EXPECT_EQ(metaOf(sky.properties[0], PhMeta::Description.name),
@@ -99,4 +102,24 @@ TEST(PhScriptDescriptionTest, AValueJsonCannotCarryIsAskedFor) {
   ASSERT_EQ(properties.size(), 2u);
   EXPECT_TRUE(properties[0].defaultValue.isValid());
   EXPECT_DOUBLE_EQ(properties[1].defaultValue.toDouble(), 3.0);
+}
+
+TEST(PhScriptDescriptionTest, ASignalSaysWhatItCarries) {
+  const PhScriptDescription described = read(R"({"enums": [], "classes": [
+    {"name": "Sky", "baseTypeName": "Component3d", "properties": [],
+     "ports": [], "methods": [], "signals": [
+       {"name": "rained", "type": "double", "description": "How much."},
+       {"name": "cleared", "type": "void"},
+       {"name": "shone", "type": ""},
+       {"name": "struck", "type": "Tree"}]}]})");
+  ASSERT_EQ(described.classes.size(), 1u);
+  const PhScriptClass &sky = described.classes[0].declared;
+  ASSERT_EQ(sky.declaredSignals.size(), 4u);
+  EXPECT_EQ(sky.declaredSignals[0].type, PhTypeRegistry::getType<double>());
+  EXPECT_EQ(sky.declaredSignals[0].description, "How much.");
+  EXPECT_TRUE(sky.declaredSignals[1].carriesNothing);
+  EXPECT_TRUE(sky.declaredSignals[1].typeName.empty());
+  EXPECT_FALSE(sky.declaredSignals[2].carriesNothing) << "not having said";
+  EXPECT_EQ(sky.declaredSignals[2].type, nullptr);
+  EXPECT_EQ(sky.declaredSignals[3].typeName, "Tree");
 }

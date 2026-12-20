@@ -130,6 +130,11 @@ const PhTypeInfo &PhTypeInfo::statingType(std::string_view metadataName) const {
 
 const std::type_info &PhTypeInfo::typeInfo() const { return *_impl->typeInfo; }
 
+const std::type_info &PhTypeInfo::nativeTypeInfo() const {
+  if (PhTypeRegistry::isDynamicType(this) && !baseClasses().empty())
+    return baseClasses().front().type()->nativeTypeInfo();
+  return typeInfo();
+}
 std::type_index PhTypeInfo::typeIndex() const {
   return std::type_index(*_impl->typeInfo);
 }
@@ -617,6 +622,11 @@ std::vector<PhScriptHookInfo> PhTypeInfo::scriptHooks() const {
 void PhTypeInfo::addSignal(PhSignalInfo &&signal) {
   _impl->signals.push_back(std::move(signal));
   _impl->signalMap[_impl->signals.back().name()] = _impl->signals.size() - 1;
+}
+
+void PhTypeInfo::clearSignals() {
+  _impl->signals.clear();
+  _impl->signalMap.clear();
 }
 
 PhSignalInfo *PhTypeInfo::findSignal(std::string_view name) {

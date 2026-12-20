@@ -106,13 +106,22 @@ fn expand_script(attr: TokenStream, item: TokenStream) -> Result<TokenStream, St
     let ports: Vec<&Member> = parsed
         .members
         .iter()
-        .filter(|m| !matches!(m.role, Role::Export))
+        .filter(|m| matches!(m.role, Role::Input | Role::Output))
+        .collect();
+    let signals: Vec<&Member> = parsed
+        .members
+        .iter()
+        .filter(|m| matches!(m.role, Role::Signal))
         .collect();
 
     // Ports are readable and writable by name too: the graph moves a value into
     // the member before evaluating and reads it back after, which is the same
-    // access a property uses.
-    let addressable: Vec<&Member> = parsed.members.iter().collect();
+    // access a property uses. A signal is nothing to read or write.
+    let addressable: Vec<&Member> = parsed
+        .members
+        .iter()
+        .filter(|m| !matches!(m.role, Role::Signal))
+        .collect();
 
     // A pattern alternation, not match arms: `matches!` takes one pattern. A
     // class with no members at all still has to produce a legal expression.
@@ -242,6 +251,46 @@ impl ::phantom::ScriptObject for {wrapper} {{
         .collect::<Vec<_>>()
         .join(",\n                ");
 
+    let signal_descs = signals
+        .iter()
+        .map(|m| {
+            let carried = match m.event_type()? {
+                "()" => quoted("void"),
+                event => format!("::phantom::PhTypeProbe::<{event}>::TYPE"),
+            };
+            Ok(format!(
+                "::phantom::SignalDesc {{ name: {}, description: {}, type_name: {} }}",
+                quoted(&m.name),
+                m.doc.expr(),
+                carried
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?
+        .join(",\n                ");
+    // A signal is its object and its name, and the author's `Default` knows
+    // neither.
+    let bind_signals = signals
+        .iter()
+        .map(|m| {
+            format!(
+                "inner.{} = ::phantom::Signal::new(object.clone(), {});",
+                m.name,
+                quoted(&m.name)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n                    ");
+    let bind_signals = if signals.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "if let ::core::option::Option::Some(object) = \
+             ::phantom::object::host_object() {{\n                    \
+             {bind_signals}\n                }}"
+        )
+    };
+    let inner_mut = if signals.is_empty() { "" } else { "mut " };
+
     // The file the class was declared in, so `PhRustDomain` can file it under
     // the right script asset. C# has to recover this from debug information and
     // loses it for a class with no methods; here it is simply known.
@@ -250,6 +299,8 @@ impl ::phantom::ScriptObject for {wrapper} {{
 #[doc(hidden)]
 const _: () = {{
     extern "C" fn __ph_register() {{
+        #[allow(unused_imports)]
+        use ::phantom::PhUnnamedType as _;
         let defaults = <{name} as ::core::default::Default>::default();
         ::phantom::register_class(::phantom::ClassDesc {{
             name: {class_name},
@@ -259,6 +310,9 @@ const _: () = {{
             properties: vec![
                 {property_descs}
             ],
+            signals: vec![
+                {signal_descs}
+            ],
             ports: vec![
                 {port_descs}
             ],
@@ -266,7 +320,8 @@ const _: () = {{
                 // The host is in place while `Default` runs, so a script may
                 // read the object it is attached to as it initialises.
                 let previous = ::phantom::object::enter(host);
-                let inner = <{name} as ::core::default::Default>::default();
+                let {inner_mut}inner = <{name} as ::core::default::Default>::default();
+                {bind_signals}
                 ::phantom::object::leave(previous);
                 // A handle of its own: the one passed in is only lent.
                 let host = ::phantom::object::ObjectRef::retain(host);

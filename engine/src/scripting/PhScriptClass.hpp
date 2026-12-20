@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -14,12 +15,13 @@ class PhTypeInfo;
 // serialization writes, what the AI tools can set.
 struct PH_API PhScriptProperty {
   std::string name;
-  // Resolved reflected type of the value. Null means the language could not
-  // resolve the declared type, and the member is skipped rather than guessed.
+  // What the value is held as. Null when nothing of the declared name is
+  // registered: the member appears once something is.
   PhTypeInfo *type = nullptr;
-  // The enum the number stands for a value of, the engine's or a script's. By
-  // name: a module declares its enums together with the classes that use them.
-  std::string enumName;
+  // The declared type where that is not `type`: the enum a number stands for a
+  // value of, or a script's class, which may be registered only after this one
+  // (later in the file, or in a file not read yet).
+  std::string typeName;
   PhVariant defaultValue;
   bool readOnly = false;
   // Editor hints, the same ones a native property declares through .meta():
@@ -35,7 +37,7 @@ struct PH_API PhScriptParameter {
   // Null when the script did not say, or said something the engine has no type
   // for: the parameter takes anything.
   PhTypeInfo *type = nullptr;
-  std::string enumName;
+  std::string typeName; // as on PhScriptProperty
   // What a list or a dict holds, by the engine's name for it.
   std::string elementType;
   // Only the trailing ones count, as in every language scripts are written in.
@@ -48,9 +50,21 @@ struct PH_API PhScriptMethod {
   std::vector<PhScriptParameter> parameters;
   // Null when the script did not say, as for a parameter.
   PhTypeInfo *returnType = nullptr;
-  std::string returnEnumName;
+  std::string returnTypeName;
   // Said to return nothing, which is not the same as not having said.
   bool returnsNothing = false;
+};
+
+// Something a script class tells: what others connect to, and the one value
+// each telling carries.
+struct PH_API PhScriptSignal {
+  std::string name;
+  std::string description;
+  // Null when it carries something the engine has no type for, and when it
+  // carries nothing.
+  PhTypeInfo *type = nullptr;
+  std::string typeName; // as on PhScriptProperty
+  bool carriesNothing = false;
 };
 
 // What an exec pin is annotated with, in whichever language: a name and
@@ -116,10 +130,13 @@ struct PH_API PhScriptClass {
   std::string description;
   std::vector<PhScriptProperty> properties;
   std::vector<PhScriptMethod> methods;
+  // Not `signals`, which is a macro wherever Qt is included.
+  std::vector<PhScriptSignal> declaredSignals;
   std::vector<PhScriptPort> ports;
 
   bool isValid() const { return !name.empty() && !baseTypeName.empty(); }
   const PhScriptProperty *findProperty(const std::string &name) const;
+  const PhScriptSignal *findSignal(std::string_view name) const;
   const PhScriptPort *findPort(const std::string &name) const;
   bool hasMethod(const std::string &name) const;
 };

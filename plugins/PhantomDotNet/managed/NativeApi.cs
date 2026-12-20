@@ -13,6 +13,7 @@ public enum ValueType
     Object,
     List,
     Map,
+    Instance,
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -64,6 +65,7 @@ public unsafe struct HostApi
     public delegate* unmanaged<IntPtr, int> IsAlive;
     public delegate* unmanaged<IntPtr, IntPtr, delegate* unmanaged<IntPtr, NativeValue, void>, IntPtr, ulong> ConnectSignal;
     public delegate* unmanaged<IntPtr, IntPtr, ulong, void> DisconnectSignal;
+    public delegate* unmanaged<IntPtr, IntPtr, NativeValue, void> EmitSignal;
 }
 
 /// <summary>The engine, as seen from managed code.</summary>
@@ -175,12 +177,13 @@ public static unsafe class Native
     /// <summary>
     /// Hears a signal of <paramref name="target"/>: <paramref name="handler"/>
     /// gets a copy of each event, on the thread that tells. 0 when there is no
-    /// such signal.
+    /// such signal, and for one of the script's own before its constructor is
+    /// done: the signal is nobody's yet.
     /// </summary>
-    public static ulong ConnectSignal(PhantomEngine.Core.PhObject target,
+    public static ulong ConnectSignal(PhantomEngine.Core.PhObject? target,
                                       string signal, Action<object?> handler)
     {
-        if (!_ready) return 0;
+        if (!_ready || target is null) return 0;
         var context = GCHandle.Alloc(handler);
         var namePtr = Marshal.StringToCoTaskMemUTF8(signal);
         try
@@ -202,9 +205,10 @@ public static unsafe class Native
         }
     }
 
-    public static void DisconnectSignal(PhantomEngine.Core.PhObject target,
+    public static void DisconnectSignal(PhantomEngine.Core.PhObject? target,
                                         string signal, ulong id)
     {
+        if (target is null) return;
         Connection? found;
         lock (_connectionsLock)
         {
@@ -215,6 +219,22 @@ public static unsafe class Native
         }
         if (found is not null)
             Cut(found);
+    }
+
+    /// <summary>Tells a signal the script on <paramref name="target"/>
+    /// declares.</summary>
+    internal static void EmitSignal(PhantomEngine.Core.PhObject? target,
+                                    string signal, object? value)
+    {
+        if (!_ready || target is null) return;
+        var namePtr = Marshal.StringToCoTaskMemUTF8(signal);
+        var native = ToNative(value, out var owned);
+        try { _api.EmitSignal(target.Handle, namePtr, native); }
+        finally
+        {
+            Marshal.FreeCoTaskMem(namePtr);
+            Release(owned);
+        }
     }
 
     /// <summary>Every connection a script made: before its assembly goes.</summary>
@@ -404,6 +424,7 @@ public static unsafe class Native
         ValueType.Object => Wrappers.Wrap(value.Object,
                                           Marshal.PtrToStringUTF8(value.TypeName),
                                           value.Owner),
+        ValueType.Instance => ScriptLoader.InstanceOf(value.Integer),
         // Read, not taken: what the engine passes *in* it also frees, unlike a
         // value it returns.
         ValueType.List => ToManagedList(value),

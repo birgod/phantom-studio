@@ -5231,7 +5231,7 @@ type Scripting.ScriptMethod
   property description: string
   property name: string
   property parameters: List<ScriptParameter>
-  property returnEnumName: string
+  property returnTypeName: string
   property returnsNothing: bool
 type Scripting.ScriptModuleResult
   constructor()
@@ -5285,8 +5285,8 @@ type Scripting.ScriptPackagesChangedEvent
 type Scripting.ScriptParameter
   constructor()
   property elementType: string
-  property enumName: string
   property name: string
+  property typeName: string
 type Scripting.ScriptPort
   constructor()
   property dataType: string

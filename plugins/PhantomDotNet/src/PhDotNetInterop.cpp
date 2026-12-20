@@ -10,7 +10,9 @@
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
 #include <scripting/PhScriptHandle.hpp>
+#include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptOutput.hpp>
+#include "PhCSharpInstance.hpp"
 #include "PhDotNetBridge.hpp"
 
 #include <cstring>
@@ -49,18 +51,8 @@ std::string reflectedNameOf(const PhVariant &value) {
   return type ? type->name() : std::string();
 }
 
-// Whether the pointee is one of the engine's own objects rather than a value.
-//
-// This decides who owns it. A PhObject belongs to the scene (or the resource
-// server) and is only ever borrowed; anything else -- a Vector3f, a container
-// -- exists solely because a getter returned it by value, and dies with the
-// variant unless it is handed over.
-bool isEngineObject(const PhVariant &value) {
-  const PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
-  return type && type->isDerivedFrom(PhTypeRegistry::getType<PhObject>());
-}
-
-PhDotNetValue toInterop(const PhVariant &value);
+PhDotNetValue toInterop(const PhVariant &value,
+                        const PhObject *receiver = nullptr);
 
 // The container a variant is holding, or null for anything else. Asked of every
 // value that crosses, so it has to be safe for a number: one holding a number
@@ -84,7 +76,7 @@ PhContainerInfo *associativeOf(const PhVariant &value, void *&ptr) {
   return info && info->type() == PhContainerType::Associative ? info : nullptr;
 }
 
-PhDotNetValue toInterop(const PhVariant &value) {
+PhDotNetValue toInterop(const PhVariant &value, const PhObject *receiver) {
   PhDotNetValue out{};
   out.type = PhDotNetValue_Null;
   if (!value.isValid() || value.isNull())
@@ -98,7 +90,7 @@ PhDotNetValue toInterop(const PhVariant &value) {
     const size_t size = elements->getSize(container);
     auto *items = size ? new PhDotNetValue[size] : nullptr;
     for (size_t i = 0; i < size; ++i)
-      items[i] = toInterop(elements->getAt(container, i));
+      items[i] = toInterop(elements->getAt(container, i), receiver);
     out.type = PhDotNetValue_List;
     out.items = items;
     out.count = static_cast<int32_t>(size);
@@ -109,7 +101,8 @@ PhDotNetValue toInterop(const PhVariant &value) {
     auto *items = keys.empty() ? nullptr : new PhDotNetValue[keys.size() * 2];
     for (size_t i = 0; i < keys.size(); ++i) {
       items[i * 2] = toInterop(keys[i]);
-      items[i * 2 + 1] = toInterop(entries->getValue(container, keys[i]));
+      items[i * 2 + 1] =
+          toInterop(entries->getValue(container, keys[i]), receiver);
     }
     out.type = PhDotNetValue_Map;
     out.items = items;
@@ -134,6 +127,14 @@ PhDotNetValue toInterop(const PhVariant &value) {
   default:
     break;
   }
+
+  if (receiver)
+    if (const auto *running = dynamic_cast<const PhCSharpInstance *>(
+            PhScriptHost::instanceFor(*receiver, value))) {
+      out.type = PhDotNetValue_Instance;
+      out.integer = running->handle();
+      return out;
+    }
 
   // Objects come across as a handle plus the name of what it points at, so the
   // managed side can build the class for that type instead of a bare handle.
@@ -193,9 +194,9 @@ PhVariant fromInterop(const PhDotNetValue &value) {
     // type handed to setProperty would be read as one.
     PhTypeInfo *type =
         value.typeName ? PhTypeRegistry::findType(value.typeName) : nullptr;
-    if (type)
+    if (type && !type->isDerivedFrom(PhTypeRegistry::getType<PhObject>()))
       return PhVariant::fromRawPtr(instance, &type->typeInfo(), false);
-    return PhVariant(handle->object());
+    return PhScriptHandle::valueOf(handle->object());
   }
   default:
     return PhVariant();
@@ -393,8 +394,9 @@ void apiLog(int32_t level, const char *message) {
 
 } // namespace
 
-PhDotNetValue phToDotNetValue(const PhVariant &value) {
-  return toInterop(value);
+PhDotNetValue phToDotNetValue(const PhVariant &value,
+                              const PhObject *receiver) {
+  return toInterop(value, receiver);
 }
 
 PhVariant phFromDotNetValue(const PhDotNetValue &value) {
@@ -432,50 +434,6 @@ void phFreeManagedValue(const PhDotNetValue &value) {
   }
 }
 
-PhVariant phCopyEngineValue(const PhVariant &value) {
-  if (!value.isValid() || isEngineObject(value))
-    return value;
-
-  // A list is copied element by element, for the same reason a lone value is:
-  // what arrives from a script points into the script's own objects, and those
-  // are gone by the time the engine reads what it stored.
-  void *container = nullptr;
-  if (PhContainerInfo *elements = sequentialOf(value, container)) {
-    auto copy = std::make_shared<std::vector<PhVariant>>();
-    const size_t size = elements->getSize(container);
-    copy->reserve(size);
-    for (size_t i = 0; i < size; ++i)
-      copy->push_back(phCopyEngineValue(elements->getAt(container, i)));
-    return PhVariant(std::move(copy));
-  }
-  if (PhContainerInfo *entries = associativeOf(value, container)) {
-    auto copy = std::make_shared<std::map<std::string, PhVariant>>();
-    for (const PhVariant &key : entries->getKeys(container))
-      copy->emplace(key.toString(),
-                    phCopyEngineValue(entries->getValue(container, key)));
-    return PhVariant(std::move(copy));
-  }
-
-  PhTypeInfo *type = PhTypeRegistry::findType(&value.typeInfo());
-  const void *source =
-      value.isRawRef() ? value.rawPtr() : value.objectRef().get();
-  if (!type || !source || type->constructorCount() == 0)
-    return value;
-
-  PhVariant copy = type->create();
-  void *target = copy.objectRef().get();
-  if (!target)
-    return value;
-  for (const PhPropertyInfo &property : type->properties()) {
-    if (property.isReadOnly())
-      continue;
-    type->trySetPropertyValue(
-        target, property.name(),
-        type->getPropertyValue(const_cast<void *>(source), property.name()));
-  }
-  return copy;
-}
-
 void phFlushDotNetOutput() { scriptOutput().flush(); }
 
 namespace {
@@ -502,17 +460,37 @@ uint64_t apiConnectSignal(void *object, const char *name, SignalHandler handler,
                  name ? name : "");
     return 0;
   }
-  return signal->connect(owner, [signal, handler, context](const void *event) {
-    const PhDotNetValue value = toInterop(signal->copyEvent(event));
-    handler(context, value);
-    phFreeDotNetValue(value);
-  });
+  // A copy of what it is: a script's class is declared anew while its objects
+  // are connected to.
+  return signal->connect(
+      owner, [signal = *signal, handler, context](const void *event) {
+        const PhDotNetValue value = toInterop(signal.copyEvent(event));
+        handler(context, value);
+        phFreeDotNetValue(value);
+      });
 }
 
 void apiDisconnectSignal(void *object, const char *name, uint64_t id) {
   void *owner = nullptr;
   if (const PhSignalInfo *signal = signalOf(object, name, owner))
     signal->disconnect(owner, id);
+}
+
+void apiEmitSignal(void *object, const char *name, PhDotNetValue value) {
+  PhScriptHandle *handle = unbox(object);
+  const PhObject *target = handle ? handle->object() : nullptr;
+  PhScriptHost *host = target ? PhScriptHost::find(*target) : nullptr;
+  if (!host) {
+    PH_LOG_ERROR("DotNet: '{}' is told by no script: the object is gone, or "
+                 "runs none",
+                 name ? name : "");
+    return;
+  }
+  try {
+    host->tell(name ? name : "", fromInterop(value));
+  } catch (const std::exception &e) {
+    PH_LOG_ERROR("DotNet: telling '{}' failed: {}", name ? name : "", e.what());
+  }
 }
 
 } // namespace
@@ -523,9 +501,9 @@ void *phDotNetWatch(PhObject *object) {
 
 extern "C" const PhDotNetHostApi *phDotNetHostApi() {
   static const PhDotNetHostApi api{
-      apiGetProperty,   apiSetProperty,     apiCallMethod,    apiTypeName,
-      apiFreeString,    apiFreeList,        apiReleaseObject, apiCreateObject,
-      apiLog,           apiOutput,          apiLogAt,         apiIsAlive,
-      apiConnectSignal, apiDisconnectSignal};
+      apiGetProperty,   apiSetProperty,      apiCallMethod,    apiTypeName,
+      apiFreeString,    apiFreeList,         apiReleaseObject, apiCreateObject,
+      apiLog,           apiOutput,           apiLogAt,         apiIsAlive,
+      apiConnectSignal, apiDisconnectSignal, apiEmitSignal};
   return &api;
 }

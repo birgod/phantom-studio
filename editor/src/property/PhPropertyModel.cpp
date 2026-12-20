@@ -5428,8 +5428,8 @@ QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
   auto *targetType = PhTypeRegistry::findType(typeName.toStdString());
   if (phIsScriptReferenceType(targetType)) {
     QVariantList result;
-    for (const auto &ref : collectSceneObjectRefs(
-             typeName == "Object" ? nullptr : targetType)) {
+    for (const auto &ref :
+         collectSceneObjectRefs(typeName == "Object" ? nullptr : targetType)) {
       QVariantMap entry;
       entry["id"] = QString::fromStdString(ref.id);
       entry["name"] = QString::fromStdString(ref.label);

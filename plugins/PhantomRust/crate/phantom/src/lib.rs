@@ -39,7 +39,7 @@ mod exports;
 pub use class::{
     register_class, register_enum, register_methods, ClassDesc, EnumDesc, MethodDesc,
     ParameterDesc, PhDefaultDispatch, PhExec, PhMemberType, PhTypeProbe, PhUnnamedType, PortDesc,
-    PropertyDesc, ScriptObject,
+    PropertyDesc, ScriptObject, SignalDesc,
 };
 pub use object::PhObject;
 pub use signal::{Connection, Signal};

@@ -190,6 +190,12 @@ public static class ScriptLoader
                 sourceFile = sources.GetValueOrDefault(type.MetadataToken, ""),
                 properties = ExportedMembers(type, defaults),
                 methods = Methods(type),
+                signals = DeclaredSignals(type).Select(signal => new
+                {
+                    name = signal.Field.Name,
+                    description = DescriptionOf(signal.Field),
+                    type = signal.Event is null ? "void" : TypeName(signal.Event),
+                }).ToList(),
                 ports = Pins(type, defaults),
                 defaults = defaultsHandle,
             });
@@ -262,6 +268,7 @@ public static class ScriptLoader
         var instance = Activator.CreateInstance(type);
         if (instance is null)
             return 0;
+        BindSignals(instance);
         // The host comes as a handle of its own, which the instance keeps --
         // `this` can be kept by the script past its host.
         if (instance is PhObject phantom)
@@ -279,6 +286,10 @@ public static class ScriptLoader
         _instances[handle] = instance;
         return handle;
     }
+
+    /// <summary>The live script object behind a handle, or null.</summary>
+    internal static object? InstanceOf(long handle) =>
+        _instances.GetValueOrDefault(handle);
 
     public static void Destroy(long handle) => _instances.Remove(handle);
 
@@ -479,6 +490,32 @@ public static class ScriptLoader
             });
         }
         return members;
+    }
+
+    // The signals a class declares, and what each carries: null for a plain
+    // Signal, which carries nothing.
+    private static IEnumerable<(FieldInfo Field, Type? Event)> DeclaredSignals(Type type)
+    {
+        foreach (var field in type.GetFields(Members))
+        {
+            if (Wrappers.IsEngineType(field.DeclaringType!))
+                continue;
+            if (field.FieldType == typeof(Signal))
+                yield return (field, null);
+            else if (field.FieldType.IsGenericType &&
+                     field.FieldType.GetGenericTypeDefinition() == typeof(Signal<>))
+                yield return (field, field.FieldType.GetGenericArguments()[0]);
+        }
+    }
+
+    // A signal is its object and its name, and the declaration says neither.
+    private static void BindSignals(object instance)
+    {
+        if (instance is not PhObject owner)
+            return;
+        foreach (var (field, _) in DeclaredSignals(instance.GetType()))
+            field.SetValue(instance, Activator.CreateInstance(
+                field.FieldType, owner, field.Name));
     }
 
     // The pins of a class the graph evaluates, in declaration order.
@@ -741,13 +778,16 @@ public static class ScriptLoader
         _ when type == typeof(int) || type == typeof(long) => "int",
         _ when type == typeof(float) || type == typeof(double) => "double",
         _ when type == typeof(string) => "string",
-        _ => Wrappers.EngineNameOf(type) ?? "",
+        // A script's class is registered under its own name.
+        _ when typeof(PhObject).IsAssignableFrom(type) =>
+            Wrappers.EngineNameOf(type) ?? type.Name,
+        _ => "",
     };
 
     // The boundary carries long/double/string/IntPtr; the script declared
     // something more specific. Narrowing here keeps every script from having to
     // cast at each hook.
-    private static object? Coerce(object? value, Type target)
+    internal static object? Coerce(object? value, Type target)
     {
         if (value is null)
             return target.IsValueType ? Activator.CreateInstance(target) : null;

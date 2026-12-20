@@ -83,6 +83,12 @@ TEST(PhScriptStubTest, DescribesReflectedClasses) {
   // A class every build has, with a property and a method from PhObject.
   EXPECT_TRUE(contains(core, "class PhObject"));
   EXPECT_TRUE(contains(core, "def is_a(self"));
+  // What a script declares a signal as, and hears the engine's through.
+  EXPECT_TRUE(contains(core, "class PhSignal[*E]:"));
+  EXPECT_TRUE(contains(PhScriptStubGenerator::generatePythonModule("Command"),
+                       "def history_changed(self) -> "
+                       "PhSignal[PhHistoryChangedEvent]: ..."));
+  EXPECT_TRUE(contains(PhScriptStubGenerator::generatePython(), "def signal("));
   // Types are annotated, not left bare.
   EXPECT_TRUE(contains(core, ": str"));
 }
@@ -216,8 +222,8 @@ TEST(PhScriptStubTest, ValuesCanBeConstructedInAWayAcheckerAccepts) {
       << "PhVector2f(1.0, 2.0) would not check out";
   // More than one shape is more than one overload.
   EXPECT_TRUE(contains(math, "@overload"));
-  EXPECT_TRUE(
-      contains(math, "from typing import Any, Literal, TypeVar, overload"));
+  EXPECT_TRUE(contains(
+      math, "from typing import Any, Callable, Literal, TypeVar, overload"));
 }
 
 // getSubsystem("ResourceServer") hands back a ResourceServer, and the engine

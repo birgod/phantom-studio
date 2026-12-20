@@ -36,6 +36,13 @@ PH_API bool phIsScriptReferenceProperty(const PhPropertyInfo *property);
 // target may simply not have been built yet.
 PH_API PhVariant phResolveScriptReference(const PhVariant &authored);
 
+// A value copied, down to the elements of a container and the members of a
+// value object, so that editing one does not edit the other: a class's declared
+// default from what an object was given of it, a script's own from the
+// engine's. One of the engine's own objects, and a plain value, is returned as
+// it is.
+PH_API PhVariant phCopyScriptValue(const PhVariant &value);
+
 // Turns script classes into reflected types.
 //
 // This is where the scripting system meets the rest of the engine: once a class

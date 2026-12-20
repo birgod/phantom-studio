@@ -12,6 +12,7 @@
 #include <plugin/PhPluginServer.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhReflection.hpp>
+#include <reflection/PhSignalInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/PhResourceServer.hpp>
@@ -621,7 +622,7 @@ TEST_F(PhantomPythonTest, ScriptEnumsAreReadTheWayPythonReadsThem) {
 
   const auto enumOf = [&described](const char *name) {
     const PhScriptProperty *property = described.findProperty(name);
-    return property ? property->enumName : std::string("<missing>");
+    return property ? property->typeName : std::string("<missing>");
   };
   EXPECT_EQ(enumOf("step"), "Step");
   EXPECT_EQ(described.findProperty("step")->defaultValue.toInt64(), 10);
@@ -754,7 +755,8 @@ TEST_F(PhantomPythonTest, AMethodSaysWhatItsAnnotationsSay) {
       "    \"\"\"Walks about.\"\"\"\n"
       "\n"
       "    def advance(self, distance: float, target: PhNode3d | None, loose,\n"
-      "                either: int | str, marks: list[float], speed: float = 2,\n"
+      "                either: int | str, marks: list[float], speed: float = "
+      "2,\n"
       "                mood: ProbeMood = ProbeMood.WILD,\n"
       "                at=PhVector2f(1.0, 2.0)) -> ProbeMood:\n"
       "        \"\"\"Moves it on.\n"
@@ -816,11 +818,12 @@ TEST_F(PhantomPythonTest, AMethodSaysWhatItsAnnotationsSay) {
   // An enum arrives as the member the annotation asks for, and leaves as the
   // number the engine holds.
   PhComponent3d host;
-  auto instance = scriptingServer->domain("python")->instantiate("Signed", &host);
+  auto instance =
+      scriptingServer->domain("python")->instantiate("Signed", &host);
   ASSERT_NE(instance, nullptr);
   const std::vector<PhVariant> arguments{
-      PhVariant(1.0), PhVariant(), PhVariant(), PhVariant(),
-      PhVariant(), PhVariant(1.0), PhVariant(int64_t(1))};
+      PhVariant(1.0), PhVariant(),    PhVariant(),          PhVariant(),
+      PhVariant(),    PhVariant(1.0), PhVariant(int64_t(1))};
   EXPECT_EQ(instance->call("advance", arguments).toInt64(), 1);
   instance.reset();
 
@@ -4209,6 +4212,166 @@ assert len(heard) == 1, heard
 )PY",
                                                      "python");
   EXPECT_TRUE(result.success) << result.error << result.diagnostic;
+}
+
+// Two scripts in one scene: the first is given the second's component and gets
+// the script itself -- what it keeps, what it tells -- in its on_start, though
+// it starts before it. The member is of a class declared further down.
+TEST_F(PhantomPythonTest, AScriptHearsWhatAnotherTells) {
+  const auto script = phTestScriptRef(R"PY(
+from __future__ import annotations
+from enum import Enum
+from PhantomEngine import export, signal
+from PhantomEngine.Core import PhSignal
+from PhantomEngine.Scene3d import PhComponent3d
+
+
+class Landing(Enum):
+    SOFT = 1
+    HARD = 2
+
+
+class Judge(PhComponent3d):
+    jumper: Jumper = None
+    others: list[Jumper] = []
+
+    def on_start(self):
+        self.heard = []
+        self.held = []
+        self.bumps = 0
+        self.jumper.landed.connect(self.heard.append)
+        self.ended = self.jumper.bumped.connect(self.on_bumped)
+        self.jumper.judged.connect(self.heard.append)
+        # By name it is heard as the engine holds it.
+        self.jumper.connect("judged", self.held.append)
+
+    def on_bumped(self):
+        self.bumps += 1
+
+    def watch(self, who: Jumper) -> str:
+        return type(who).__name__ + who.secret
+
+    def report(self) -> str:
+        return f"{self.heard} {self.held} {self.bumps} {self.jumper.secret} {len(self.others)}"
+
+
+class Jumper(PhComponent3d):
+    landed: PhSignal[float] = signal("It came down, this hard.")
+    bumped: PhSignal = signal()
+    judged: PhSignal[Landing] = signal(description="How it looked.")
+
+    def on_start(self):
+        self.secret = "!"
+
+    def jump(self):
+        self.landed.emit(2)
+        self.bumped.emit()
+        self.judged.emit(Landing.HARD)
+
+    def wrong(self) -> bool:
+        return self.landed.emit("hard") is None
+)PY",
+                                      "python");
+  PhScene3d scene;
+  const auto scripted = [&](const char *name) {
+    auto *component = dynamic_cast<PhComponent3d *>(
+        scene.createNode(name)->createComponent("Component3d"));
+    PhScriptHost &host = PhScriptHost::ensure(*component);
+    host.setScriptAsset(script);
+    host.setScriptClass(name);
+    EXPECT_TRUE(component->reloadScript()) << host.scriptDiagnostic();
+    return component;
+  };
+  PhComponent3d *judge = scripted("Judge");
+  PhComponent3d *jumper = scripted("Jumper");
+
+  PhTypeInfo *type = PhTypeRegistry::findType("Jumper");
+  ASSERT_NE(type, nullptr);
+  const PhPropertyInfo *member = judge->typeInfo()->findProperty("jumper");
+  ASSERT_NE(member, nullptr) << "declared before the class it names";
+  EXPECT_EQ(member->refType(), type);
+  ASSERT_NE(judge->typeInfo()->findProperty("others"), nullptr);
+  const PhSignalInfo *landed = type->findSignal("landed");
+  ASSERT_NE(landed, nullptr);
+  EXPECT_EQ(landed->eventType(), PhTypeRegistry::getType<double>());
+  EXPECT_EQ(landed->meta(PhMeta::Description), "It came down, this hard.");
+  ASSERT_NE(type->findSignal("bumped"), nullptr);
+  ASSERT_NE(type->findSignal("bumped")->eventTypeId(), nullptr);
+  EXPECT_EQ(*type->findSignal("bumped")->eventTypeId(), typeid(void));
+  ASSERT_NE(type->findSignal("judged"), nullptr);
+  EXPECT_EQ(type->findSignal("judged")->eventType(),
+            PhTypeRegistry::findType("Landing"));
+  EXPECT_EQ(type->findSignal("judged")->meta(PhMeta::Description),
+            "How it looked.");
+  EXPECT_EQ(type->findProperty("landed"), nullptr);
+
+  ASSERT_TRUE(judge->setProperty("jumper", jumper->id()));
+  std::vector<double> outside;
+  landed->connect(jumper, [&](const void *event) {
+    outside.push_back(landed->copyEvent(event).toDouble());
+  });
+
+  scene.rootNode()->startNode();
+  jumper->invoke("jump");
+  EXPECT_EQ(judge->invoke("report").toString(),
+            "[2.0, <Landing.HARD: 2>] [2] 1 ! 0");
+  EXPECT_EQ(outside, (std::vector<double>{2.0}));
+
+  EXPECT_EQ(judge
+                ->invoke("watch", {PhVariant::fromRawPtr(
+                                      jumper, &typeid(PhComponent3d))})
+                .toString(),
+            "Jumper!");
+
+  // Not what the signal carries: told to nobody, and said.
+  auto sink = std::make_shared<PhPythonLogProbe>();
+  PhLog::addSink(sink);
+  jumper->invoke("wrong");
+  EXPECT_TRUE(sink->sawLine("Jumper.landed tells double, not string"));
+  EXPECT_EQ(outside.size(), 1u);
+
+  scene.rootNode()->stopNode();
+}
+
+// What a script declares is heard from outside it too, by whoever holds the
+// object, and stays connected while the script is built anew.
+TEST_F(PhantomPythonTest, AScriptsSignalOutlivesItsInstance) {
+  PhComponent3d component;
+  PhScriptHost &host = PhScriptHost::ensure(component);
+  host.setScriptAsset(phTestScriptRef(R"PY(
+from PhantomEngine import signal
+from PhantomEngine.Core import PhSignal
+from PhantomEngine.Scene3d import PhComponent3d
+
+
+class Beating(PhComponent3d):
+    ticked: PhSignal[int] = signal()
+
+    def on_start(self):
+        self.ticked.emit(7)
+)PY",
+                                      "python"));
+  ASSERT_TRUE(component.reloadScript()) << host.scriptDiagnostic();
+  PhScriptContext context;
+  context.setValue("ticker",
+                   PhVariant::fromRawPtr(&component, &typeid(PhComponent3d)));
+  PhScriptResult result = scriptingServer->runStringWithContext(
+      "import PhantomEngine\n"
+      "PhantomEngine.heard = []\n"
+      "ticker.connect('ticked', PhantomEngine.heard.append)\n",
+      "python", context);
+  ASSERT_TRUE(result.success) << result.error << result.diagnostic;
+  component.startNode();
+  ASSERT_TRUE(host.reattachScript()) << host.scriptDiagnostic();
+  component.stopNode();
+  component.startNode();
+  result = scriptingServer->runString(
+      "import PhantomEngine\n"
+      "assert PhantomEngine.heard == [7, 7], PhantomEngine.heard\n"
+      "del PhantomEngine.heard\n",
+      "python");
+  EXPECT_TRUE(result.success) << result.error << result.diagnostic;
+  component.stopNode();
 }
 
 // A scene object is read and written on its scene's thread, however the script
