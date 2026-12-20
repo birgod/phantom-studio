@@ -72,6 +72,10 @@ private:
   // declared on it, at the address it has.
   void reset();
 
+  // The nearest type that states something under a name, this one first, then
+  // its bases; this one when none does.
+  const PhTypeInfo &statingType(std::string_view metadataName) const;
+
   PhVariant createImpl(std::span<const PhVariant> args);
   PhCreateResult tryCreateImpl(std::span<const PhVariant> args);
 
@@ -95,6 +99,13 @@ public:
   // "Math.PhVector3f". name() stays the bare, stable name that
   // serialization writes, so this is derived rather than stored.
   std::string qualifiedName() const;
+  // What the type or the nearest of its bases states under a key: a type that
+  // states it itself wins over its base, whichever was registered first. meta()
+  // answers for the type alone.
+  auto inheritedMeta(const auto &key) const {
+    return statingType(key.name).meta(key);
+  }
+
   void setKind(PhTypeKind kind);
   size_t size() const;
   size_t alignment() const;

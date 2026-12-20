@@ -12,6 +12,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <array>
 #include <cstring>
@@ -506,7 +507,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Geometry")
       .type_meta(PhMeta::RequiresComponents, "MeshComponent3d")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("skin", &PhSkinComponent3d::skin, &PhSkinComponent3d::setSkin)
       .meta(PhMeta::Description,
             "The joints that bend the mesh and where each was when it was "
@@ -529,5 +530,5 @@ PH_REGISTRATION {
             "with none, on the CPU. What reads the mesh on the CPU (picking) "
             "gets it bent there either way, when it asks.")
       .readonly_property("status", &PhSkinComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

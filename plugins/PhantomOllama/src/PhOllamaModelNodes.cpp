@@ -94,7 +94,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProviderChatModelNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Ollama Model"))
+      .type_meta(PhMeta::Label, "Ollama Model")
       .type_meta(PhMeta::Description,
                  "A model Ollama runs (Settings > AI > Ollama says where): "
                  "wire `model` to an LLM, Vision or Agent node.");
@@ -124,7 +124,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProviderEmbedderNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Ollama Embedding"))
+      .type_meta(PhMeta::Label, "Ollama Embedding")
       .type_meta(PhMeta::Description,
                  "Ollama's embeddings (its embedding model in settings): wire "
                  "`embedder` to an Embed or Retrieve node.");

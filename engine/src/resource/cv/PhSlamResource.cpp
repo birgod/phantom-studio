@@ -1,9 +1,11 @@
 #include "resource/cv/PhSlamResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "codec/3d/PhGltfWriter.hpp"
 #include "core/PhDateTime.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhString.hpp"
 #include "cv/PhClassNames.hpp"
 #include "cv/PhOccupancyGrid.hpp"
@@ -935,19 +937,19 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "map")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("SLAM"))
+      .type_meta(PhMeta::Label, "SLAM")
       .type_meta(PhMeta::Description,
                  "A moving depth camera mapping where it goes while finding "
                  "where it is in that map: Pose, Map and Path. The way of "
                  "doing it comes from a plugin (RTAB-Map).")
       .method("depthSensorOptions", &PhSlamResource::depthSensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("imuSensorOptions", &PhSlamResource::imuSensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("methodOptions", &PhSlamResource::methodOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("odometrySensorOptions", &PhSlamResource::odometrySensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .PH_SLAM_PROPERTY("camera", camera, setCamera)
       .meta(PhMeta::Description,
             "The depth camera: a camera, or a Depth Filter in front of one.")
@@ -1012,14 +1014,14 @@ PH_REGISTRATION {
             "Odom/ImageDecimation, Rtabmap/DetectionRate, Reg/Strategy... "
             "Changing them starts again.")
       .PH_SLAM_PROPERTY("maxDepth", maxDepth, setMaxDepth)
-      .meta(PhMeta::Min, 0.1f)
-      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Min, 0.1)
+      .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Description,
             "Readings further than this many metres are left out: a depth "
             "camera's error grows with distance.")
       .PH_SLAM_PROPERTY("resolution", resolution, setResolution)
-      .meta(PhMeta::Min, 0.005f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.005)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description, "The side of the map's voxels, in metres.")
       .PH_SLAM_PROPERTY("stride", stride, setStride)
       .meta(PhMeta::Min, 1)
@@ -1042,14 +1044,14 @@ PH_REGISTRATION {
             "nothing was seen. A plugin's (Open3D Poisson): closed and "
             "smooth, made from the map's points every few seconds.")
       .method("surfaceMethodOptions", &PhSlamResource::surfaceMethodOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .PH_SLAM_PROPERTY("roomPlanes", roomPlanes, setRoomPlanes)
       .meta(PhMeta::Description,
             "Also the room's flat parts as a simple model (the Room sensor): "
             "the floor, the walls, the ceiling and tables, found in the map "
             "every few seconds.")
       .PH_SLAM_PROPERTY("classModel", classModel, setClassModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "A segmentation model (.onnx: Mask R-CNN, LRASPP, DeepLabV3, "
             "SegFormer) for what is in the map: each keyframe's picture is "
@@ -1066,15 +1068,15 @@ PH_REGISTRATION {
             "A voxel is in the map once this many keyframes saw it: 2 drops "
             "what one glance alone made up.")
       .PH_SLAM_PROPERTY("obstacleLow", obstacleLow, setObstacleLow)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Occupancy: how high over the floor, in metres, something is in "
             "the way. Lower is the floor's own roughness: a rug, a "
             "threshold.")
       .PH_SLAM_PROPERTY("obstacleHigh", obstacleHigh, setObstacleHigh)
-      .meta(PhMeta::Min, 0.01f)
-      .meta(PhMeta::Step, 0.05f)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "Occupancy: up to how high over the floor, in metres -- the "
             "robot's height. What is above it passes over.")
@@ -1083,17 +1085,17 @@ PH_REGISTRATION {
             "Find the floor in the map (its lowest wide layer); off, it is "
             "at Floor Height.")
       .PH_SLAM_PROPERTY("floorHeight", floorHeight, setFloorHeight)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "The floor's height in the map, in metres, when it is not found: "
             "without odometry the map starts where the camera did, so this "
             "is minus the camera's height over the floor then.")
       .readonly_property("keyframeCount", &PhSlamResource::keyframeCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("tracking", &PhSlamResource::isTracking)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("located", &PhSlamResource::isLocated)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The pose is in the map's frame: true once mapping, but with a "
             "map file loaded only after the camera has been found in it "
@@ -1120,6 +1122,6 @@ PH_REGISTRATION {
             "Write the surface as it is now to a .glb (with Surface on): a "
             "model to drop into a scene, or to open in Blender.")
       .readonly_property("lastSurface", &PhSlamResource::lastSurface)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The surface file last written.");
 }

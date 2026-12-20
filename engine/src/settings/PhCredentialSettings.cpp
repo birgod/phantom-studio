@@ -1,7 +1,9 @@
 #include "settings/PhCredentialSettings.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsMeta.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include "PhEngineConfig.hpp"
 
@@ -37,7 +39,7 @@ PH_REGISTRATION {
                  "Passwords and keys of this machine, by the name an asset "
                  "gives (a Database's credential, a Webhook's).")
       .property("secrets", &PhCredentialSettings::secrets)
-      .meta(PhMeta::Secret, true)
+      .meta(PhMeta::Secret)
       .meta(PhMeta::Description,
             "Secrets by name. One given at launch (--secret name=..., or "
             "PH_SECRET_<NAME>) wins.");

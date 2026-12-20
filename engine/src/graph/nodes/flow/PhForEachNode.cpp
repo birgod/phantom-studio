@@ -430,7 +430,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhContainerNode>()
       .type_meta(PhMeta::Category, "Flow")
-      .type_meta("label", std::string("For Each"))
+      .type_meta(PhMeta::Label, "For Each")
       .type_meta(PhMeta::Description,
                  "Runs what is in it once for each element of a list, and "
                  "gathers what each gives. Open it to wire what is done with "

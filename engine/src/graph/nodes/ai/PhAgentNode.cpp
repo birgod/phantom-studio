@@ -957,6 +957,6 @@ PH_REGISTRATION {
             "by the model when it does not fit, and on `data`. Empty: an "
             "answer in words.")
       .readonly_property("status", &PhAgentNode::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether the schema can be used.");
 }

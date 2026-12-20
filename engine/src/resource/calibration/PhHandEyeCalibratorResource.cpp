@@ -1,8 +1,10 @@
 #include "resource/calibration/PhHandEyeCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "math/PhTransform.hpp"
 #include "reflection/PhReflection.hpp"
@@ -316,7 +318,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Hand-Eye Calibrator"))
+      .type_meta(PhMeta::Label, "Hand-Eye Calibrator")
       .property("board", &PhHandEyeCalibratorResource::board,
                 &PhHandEyeCalibratorResource::setBoard)
       .meta(PhMeta::Description, "The board, standing still throughout.")
@@ -341,10 +343,10 @@ PH_REGISTRATION {
                 &PhHandEyeCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("viewCount", &PhHandEyeCalibratorResource::viewCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "capture")
       .readonly_property("solution", &PhHandEyeCalibratorResource::solution)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhHandEyeCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")

@@ -2,6 +2,7 @@
 
 #include "ai/PhAiTypes.hpp"
 #include "ai/PhStructuredOutput.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "graph/nodes/ai/PhChatModelNode.hpp"
@@ -218,14 +219,14 @@ PH_REGISTRATION {
                  "Runs `prompt` through the model wired into `model`.")
       .property("prompt", &PhLlmNode::prompt, &PhLlmNode::setPrompt)
       .meta(PhMeta::Widget, "multiline")
-      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::TextTemplate)
       .meta(PhMeta::Description,
             "What to ask, unless the prompt input has any. {{name}} is the "
             "value of an input of that name, {{order.items[0]}} a part of "
             "one.")
       .property("system", &PhLlmNode::system, &PhLlmNode::setSystem)
       .meta(PhMeta::Widget, "multiline")
-      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::TextTemplate)
       .meta(PhMeta::Description,
             "How the model should behave, unless the system input has any. "
             "May have {{name}} in it.")
@@ -237,6 +238,6 @@ PH_REGISTRATION {
             "checked against it, asked again when it does not fit, and is on "
             "`data`. Empty: a reply in words.")
       .readonly_property("status", &PhLlmNode::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether the schema can be used.");
 }

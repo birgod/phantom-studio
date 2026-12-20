@@ -1,7 +1,9 @@
 #include "scene/3d/components/physics/PhJointComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 
@@ -229,7 +231,7 @@ PH_REGISTRATION {
                 &PhJointComponent3d::setFrictionLoss)
       .property("settings", &PhJointComponent3d::settings,
                 &PhJointComponent3d::setSettings)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("initialPosition", &PhJointComponent3d::initialPosition,
                 &PhJointComponent3d::setInitialPosition)
       .property("jointType", &PhJointComponent3d::jointType,

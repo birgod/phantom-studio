@@ -255,7 +255,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Track Detections"))
+      .type_meta(PhMeta::Label, "Track Detections")
       .property("method", &PhTrackDetectionsNode::method,
                 &PhTrackDetectionsNode::setMethod)
       .meta(PhMeta::Description,

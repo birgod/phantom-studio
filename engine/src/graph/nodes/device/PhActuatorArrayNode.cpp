@@ -225,5 +225,5 @@ PH_REGISTRATION {
             "Speak [-1, 1]: -1 is each actuator's range minimum, +1 its "
             "maximum.")
       .readonly_property("count", &PhActuatorArrayNode::count)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

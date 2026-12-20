@@ -477,7 +477,7 @@ PH_REGISTRATION {
             "counterclockwise, then stop. False when past the limits.")
       .method("stopMove", &PhOmniBaseNode::stopMove)
       .readonly_property("moving", &PhOmniBaseNode::moving)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .property("moveSpeed", &PhOmniBaseNode::moveSpeed,
                 &PhOmniBaseNode::setMoveSpeed)
       .meta(PhMeta::Description, "m/s of a moveBy, at most maxSpeed.")

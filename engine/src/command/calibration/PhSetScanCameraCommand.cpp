@@ -44,7 +44,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Set Scan Camera"))
+      .type_meta(PhMeta::Label, "Set Scan Camera")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

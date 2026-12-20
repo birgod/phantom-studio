@@ -11,6 +11,7 @@
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/components/PhCountingLineComponent2d.hpp"
 #include "scene/2d/components/PhObjectDetectorComponent2d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <array>
@@ -438,7 +439,7 @@ PH_REGISTRATION {
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::RequiresComponents, "ObjectDetectorComponent2d")
       .type_meta(PhMeta::Description,
                  "Keeps an id on each thing the Object Detector on this node "
@@ -524,7 +525,7 @@ PH_REGISTRATION {
             "Counting Lines and their counts on it, once a step -- for a "
             "stream (MJPEG Server) to show")
       .readonly_property("picture", &PhDetectionTrackerComponent2d::picture)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "The detector's picture with what is followed and counted painted "
@@ -537,11 +538,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Write each track's id and class under its box (\"#3 car\")")
       .readonly_property("count", &PhDetectionTrackerComponent2d::count)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("summary", &PhDetectionTrackerComponent2d::summary)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("steps", &PhDetectionTrackerComponent2d::steps)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("reset", &PhDetectionTrackerComponent2d::reset)
       .meta(PhMeta::Description, "Forget every track");

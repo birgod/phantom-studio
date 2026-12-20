@@ -1,5 +1,6 @@
 #include "PhRtspOutput.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhLog.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhRtspServer.hpp"

@@ -1,6 +1,7 @@
 #include "scene/graph/PhGraphScene.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhRef.hpp"
 #include "graph/PhGraphArchive.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
@@ -210,7 +211,7 @@ PH_REGISTRATION {
             "the graph of its own to its end, many at once.")
       .readonly_property("editsGraph", &PhGraphScene::editsGraph)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Whether it is a Graph opened to be edited: its file is the "
             "Graph's, and holds the graph alone.")

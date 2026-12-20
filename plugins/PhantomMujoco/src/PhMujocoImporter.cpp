@@ -1,5 +1,6 @@
 #include "PhMujocoImporter.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
@@ -1952,8 +1953,8 @@ PH_REGISTRATION {
       .module("Mujoco")
       .constructor<>()
       .base_class<PhSceneContainer3dResource>()
-      .type_meta("extensions", "xml mjcf")
-      .type_meta("preload", false);
+      .type_meta(PhMeta::Extensions, "xml mjcf")
+      .type_meta(PhMeta::Preload, false);
 }
 
 void loadMujocoPlugins() {

@@ -415,11 +415,11 @@ PH_REGISTRATION {
       .module("Asset")
       .base_class<PhSubsystem>()
       .method("update", &PhPreviewServer::update)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("invalidate", &PhPreviewServer::invalidate)
       .params({"assetId"})
       .method("thumbnail", &PhPreviewServer::thumbnail)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"asset", "size"})
       .defaults({256})
       .meta(PhMeta::Description,

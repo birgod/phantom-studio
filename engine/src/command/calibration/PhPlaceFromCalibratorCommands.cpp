@@ -424,7 +424,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta("label", std::string("Place From Scan"))
+      .type_meta(PhMeta::Label, "Place From Scan")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
@@ -432,7 +432,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Bake Scan To UV"))
+      .type_meta(PhMeta::Label, "Bake Scan To UV")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
@@ -440,7 +440,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta("label", std::string("Apply Calibration"))
+      .type_meta(PhMeta::Label, "Apply Calibration")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
@@ -448,7 +448,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta("label", std::string("Place On Carrier"))
+      .type_meta(PhMeta::Label, "Place On Carrier")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
@@ -456,7 +456,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta("label", std::string("Place From Pair"))
+      .type_meta(PhMeta::Label, "Place From Pair")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
@@ -464,7 +464,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta("label", std::string("Place From Multi-Camera"))
+      .type_meta(PhMeta::Label, "Place From Multi-Camera")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
@@ -473,7 +473,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhPlaceFromCalibratorCommand>()
-      .type_meta("label", std::string("Place From Camera"))
+      .type_meta(PhMeta::Label, "Place From Camera")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

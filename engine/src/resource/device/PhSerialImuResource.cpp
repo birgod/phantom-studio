@@ -1,5 +1,6 @@
 #include "resource/device/PhSerialImuResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "reflection/PhReflection.hpp"
@@ -402,7 +403,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "rotate-clockwise")
-      .type_meta("label", std::string("Serial IMU"))
+      .type_meta(PhMeta::Label, "Serial IMU")
       .type_meta(PhMeta::Description,
                  "An IMU on a microcontroller printing a sample a line over "
                  "serial (gyro rad/s, accel m/s^2, the board's microseconds "

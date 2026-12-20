@@ -1,5 +1,6 @@
 #include "resource/media/PhMovieResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
 #include "media/PhMediaPlayer.hpp"
 #include "os/PhFilePath.hpp"

@@ -1,7 +1,9 @@
 #include "resource/cv/PhChangeDetectorResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhPointCloud.hpp"
 #include "cv/PhMapAlignment.hpp"
 #include "cv/PhMapChanges.hpp"
@@ -630,7 +632,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "replace")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Change Detector"))
+      .type_meta(PhMeta::Label, "Change Detector")
       .type_meta(PhMeta::Description,
                  "What changed in a place since it was mapped: what a depth "
                  "camera sees now held up to a reference map, as added and "
@@ -652,7 +654,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of the source's depth sensors, by name. Empty is its first.")
       .PH_CHANGE_PROPERTY(poseSource, PoseSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "Where the camera is: a device with a Pose sensor in the map's "
             "frame, such as a SLAM. Empty: the camera stands still.")
@@ -661,7 +663,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of its Pose sensors, by name. Empty is its first.")
       .PH_CHANGE_PROPERTY(referenceSource, ReferenceSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "What the camera's view is held up to: a device with a point "
             "cloud of the map, such as a SLAM's Map. Empty: learnt from the "
@@ -699,10 +701,10 @@ PH_REGISTRATION {
             "first there is.")
       .method("alignMethodOptions",
               &PhChangeDetectorResource::alignMethodOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .PH_CHANGE_PROPERTY(alignRadius, AlignRadius)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "How much of today's map around the camera is held to the "
@@ -717,27 +719,27 @@ PH_REGISTRATION {
             "believed. Only for today's map from the pose source: one learnt "
             "from the camera is as tilted as the camera.")
       .PH_CHANGE_PROPERTY(learnTime, LearnTime)
-      .meta(PhMeta::Min, 0.1f)
-      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Min, 0.1)
+      .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "With no reference source: for how long the camera's own frames "
             "make the reference. Nothing that will change should be there "
             "then.")
       .PH_CHANGE_PROPERTY(voxelSize, VoxelSize)
-      .meta(PhMeta::Min, 0.01f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "The reference's voxel side, metres: a SLAM map's resolution.")
       .PH_CHANGE_PROPERTY(margin, Margin)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Nearer or farther than the reference by more than this (metres) "
             "is a change.")
       .PH_CHANGE_PROPERTY(marginPerMetre, MarginPerMetre)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.005f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.005)
       .meta(PhMeta::Description,
             "And by this much more for each metre away: a depth camera's "
             "error grows with distance.")
@@ -746,8 +748,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 16)
       .meta(PhMeta::Description, "Every stride-th depth pixel each way.")
       .PH_CHANGE_PROPERTY(farthest, Farthest)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Description,
             "Depth farther than this (metres) is not looked at. 0 looks at "
             "all.")

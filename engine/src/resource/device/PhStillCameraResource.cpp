@@ -1,5 +1,6 @@
 #include "resource/device/PhStillCameraResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
@@ -767,7 +768,7 @@ PH_REGISTRATION {
       // A picture to preview live, and so a source for a Media Player.
       .type_meta(PhMeta::AssetPreview, "media")
       .method("cameraOptions", &PhStillCameraResource::cameraOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("camera", &PhStillCameraResource::camera,
                 &PhStillCameraResource::setCamera)
       .meta(PhMeta::OptionsMethod, "cameraOptions")
@@ -790,13 +791,13 @@ PH_REGISTRATION {
                 &PhStillCameraResource::setKeepOnCamera)
       .meta(PhMeta::Description, "Write to the card as well.")
       .method("isoOptions", &PhStillCameraResource::isoOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("iso", &PhStillCameraResource::iso,
                 &PhStillCameraResource::setIso)
       .meta(PhMeta::OptionsMethod, "isoOptions")
       .meta(PhMeta::Description, "Sensitivity. Empty leaves it to the body.")
       .method("apertureOptions", &PhStillCameraResource::apertureOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("aperture", &PhStillCameraResource::aperture,
                 &PhStillCameraResource::setAperture)
       .meta(PhMeta::OptionsMethod, "apertureOptions")
@@ -804,7 +805,7 @@ PH_REGISTRATION {
                                  "body's mode dial decides.")
       .method("shutterSpeedOptions",
               &PhStillCameraResource::shutterSpeedOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("shutterSpeed", &PhStillCameraResource::shutterSpeed,
                 &PhStillCameraResource::setShutterSpeed)
       .meta(PhMeta::OptionsMethod, "shutterSpeedOptions")
@@ -812,7 +813,7 @@ PH_REGISTRATION {
                                  "the body's mode dial decides.")
       .method("exposureCompensationOptions",
               &PhStillCameraResource::exposureCompensationOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("exposureCompensation",
                 &PhStillCameraResource::exposureCompensation,
                 &PhStillCameraResource::setExposureCompensation)
@@ -821,13 +822,13 @@ PH_REGISTRATION {
             "Exposure compensation, in stops. Has no effect in M.")
       .method("whiteBalanceOptions",
               &PhStillCameraResource::whiteBalanceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("whiteBalance", &PhStillCameraResource::whiteBalance,
                 &PhStillCameraResource::setWhiteBalance)
       .meta(PhMeta::OptionsMethod, "whiteBalanceOptions")
       .meta(PhMeta::Description, "White balance. Empty leaves it to the body.")
       .method("controls", &PhStillCameraResource::controls)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(
           PhMeta::Description,
           "Everything the body has, under the SDK's own names, with what each "

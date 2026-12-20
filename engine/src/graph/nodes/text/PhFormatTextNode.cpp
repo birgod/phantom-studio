@@ -1,5 +1,6 @@
 #include "graph/nodes/text/PhFormatTextNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -42,11 +43,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Text")
-      .type_meta("label", std::string("Format Text"))
+      .type_meta(PhMeta::Label, "Format Text")
       .property("format", &PhFormatTextNode::format,
                 &PhFormatTextNode::setFormat)
       .meta(PhMeta::Widget, "multiline")
-      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::TextTemplate)
       .meta(PhMeta::Description,
             "The text. {{name}} is the value of an input of that name, which "
             "appears as it is written; {{order.customer.name}} is a part of "

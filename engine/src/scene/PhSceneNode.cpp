@@ -5,6 +5,7 @@
 #include "scene/PhComponentRules.hpp"
 #include "scene/PhObjectPreset.hpp"
 #include "scene/PhScene.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -354,13 +355,11 @@ PhComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
     return nullptr;
 
   // Pull in companion components declared via
-  // type_meta("companionComponents", "TypeA,TypeB"), skipping any already
+  // PhMeta::CompanionComponents, skipping any already
   // present. Recursion is bounded because companions we add are then present
   // for their own companions' existence check (breaks cycles).
-  if (auto *type = PhTypeRegistry::findType(typeName);
-      type && type->hasMetadata("companionComponents")) {
-    const std::string list =
-        type->getMetadata("companionComponents").toString();
+  if (auto *type = PhTypeRegistry::findType(typeName); type) {
+    const std::string list = type->meta(PhMeta::CompanionComponents);
     size_t i = 0;
     while (i < list.size()) {
       size_t j = i;

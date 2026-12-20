@@ -98,14 +98,14 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhVoiceNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("OpenAI Voice"))
+      .type_meta(PhMeta::Label, "OpenAI Voice")
       .type_meta(PhMeta::Description,
                  "An OpenAI voice (/v1/audio/speech, or a server of the same "
                  "API): wire `voice` to a Text to Speech node.")
       .method("modelOptions", &PhOpenAIVoiceNode::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("voiceOptions", &PhOpenAIVoiceNode::voiceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .readonly_property("takesInstructions",
                          &PhOpenAIVoiceNode::takesInstructions)
       .meta(PhMeta::EditorVisible, false)
@@ -137,12 +137,12 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhTranscriberNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("OpenAI Transcriber"))
+      .type_meta(PhMeta::Label, "OpenAI Transcriber")
       .type_meta(PhMeta::Description,
                  "OpenAI's transcription (/v1/audio/transcriptions): wire "
                  "`transcriber` to a Speech to Text node.")
       .method("modelOptions", &PhOpenAITranscriberNode::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("model", &PhOpenAITranscriberNode::model,
                 &PhOpenAITranscriberNode::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")

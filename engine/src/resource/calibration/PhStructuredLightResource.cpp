@@ -1,8 +1,10 @@
 #include "resource/calibration/PhStructuredLightResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhLease.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/sensor/PhCameraCapture.hpp"
 #include "device/sensor/PhSensor.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -660,7 +662,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "scan")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Structured Light"))
+      .type_meta(PhMeta::Label, "Structured Light")
       .method("sensorOptions", &PhStructuredLightResource::sensorOptions)
       .property("camera", &PhStructuredLightResource::camera,
                 &PhStructuredLightResource::setCamera)
@@ -683,22 +685,22 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("pattern", &PhStructuredLightResource::pattern,
                 &PhStructuredLightResource::setPattern)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The Test Pattern shown through the projector's output, which this "
             "goes through by itself.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("settle", &PhStructuredLightResource::settle,
                 &PhStructuredLightResource::setSettle)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds to wait after each change of picture, for it to have left "
             "the projector and reached the camera. 0 measures it.")
       .meta(PhMeta::ProcedureStep, "scan")
       .readonly_property("measuredSettle",
                          &PhStructuredLightResource::measuredSettle)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "scan")
       .property("framesPerStep", &PhStructuredLightResource::framesPerStep,
                 &PhStructuredLightResource::setFramesPerStep)
@@ -709,7 +711,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "scan")
       .property("minContrast", &PhStructuredLightResource::minContrast,
                 &PhStructuredLightResource::setMinContrast)
-      .meta(PhMeta::Min, 1.0f)
+      .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description,
             "How many levels white has to be above black for a pixel to "
             "count.")
@@ -745,10 +747,10 @@ PH_REGISTRATION {
                 &PhStructuredLightResource::setSurfacePoints)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isScanning", &PhStructuredLightResource::isScanning)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("progress", &PhStructuredLightResource::progress)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("startScan", &PhStructuredLightResource::startScan)
       .meta(PhMeta::AssetAction, "Scan")

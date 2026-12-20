@@ -1,5 +1,6 @@
 #include "PhFeetechBusResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhLog.hpp>
 #include <device/actuator/PhJointStates.hpp>
 #include <os/PhProcess.hpp>
@@ -944,7 +945,7 @@ PH_REGISTRATION {
             "Send the faulted servos goals again, which clears their fault. "
             "For after the cause (a stall, heat, the supply) is dealt with.")
       .readonly_property("faults", &PhFeetechBusResource::faults)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The servos that faulted and are not sent goals, one a line.")
       .property("port", &PhFeetechBusResource::port,

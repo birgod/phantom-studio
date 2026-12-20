@@ -440,9 +440,9 @@ PH_REGISTRATION {
       .method("finalize", &PhResourceServer::finalize)
       .method("isCreated", &PhResourceServer::isCreated)
       .method("destroy", &PhResourceServer::destroy)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("destroyAll", &PhResourceServer::destroyAll)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("findById", &PhResourceServer::findById)
       .params({"id"})
       .method("createdIds", &PhResourceServer::createdIds)
@@ -450,17 +450,17 @@ PH_REGISTRATION {
       .method<void(const std::string &)>("queueReload",
                                          &PhResourceServer::queueReload)
       .method("processQueuedReloads", &PhResourceServer::processQueuedReloads)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("contentBytes", &PhResourceServer::contentBytes)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Bytes of decoded content (pictures, sounds, point clouds) all "
             "loaded resources hold in memory.")
       .method("memoryBudget", &PhResourceServer::memoryBudget)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Bytes of content kept while nothing uses it before the longest "
             "unused is let go (Settings > Resources).")
       .method("keepWithinBudget", &PhResourceServer::keepWithinBudget)
-      .meta(PhMeta::Internal, true);
+      .meta(PhMeta::Internal);
 }

@@ -1,10 +1,12 @@
 #include "resource/calibration/PhProjectorCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
 #include "calibration/PhTwoView.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/calibration/PhCalibrationBoardResource.hpp"
 #include "resource/calibration/PhStructuredLightResource.hpp"
@@ -747,7 +749,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Projector Calibrator"))
+      .type_meta(PhMeta::Label, "Projector Calibrator")
       .property("printedBoard", &PhProjectorCalibratorResource::printedBoard,
                 &PhProjectorCalibratorResource::setPrintedBoard)
       .meta(PhMeta::Description,
@@ -765,7 +767,7 @@ PH_REGISTRATION {
       .property("structuredLight",
                 &PhProjectorCalibratorResource::structuredLight,
                 &PhProjectorCalibratorResource::setStructuredLight)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "Scans what the projector puts on the printed board, instead of "
             "showing a projected board: thousands of points in place of some "
@@ -787,10 +789,10 @@ PH_REGISTRATION {
             "Off, a straight lens.")
       .meta(PhMeta::ProcedureStep, "solve")
       .readonly_property("viewCount", &PhProjectorCalibratorResource::viewCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "capture")
       .readonly_property("solution", &PhProjectorCalibratorResource::solution)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhProjectorCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")
@@ -798,7 +800,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "capture")
       .readonly_property("viewErrors",
                          &PhProjectorCalibratorResource::viewErrors)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Each view's error as last solved, in pixels: the one far above "
             "the rest is the one to drop (-1: not used).")
@@ -817,16 +819,16 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "capture")
       .property("baseline", &PhProjectorCalibratorResource::baseline,
                 &PhProjectorCalibratorResource::setBaseline)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "For Solve From Scan: metres between the camera's lens and the "
             "projector's, measured. Nothing seen says how big things are.")
       .meta(PhMeta::ProcedureStep, "solve")
       .property("throwRatio", &PhProjectorCalibratorResource::throwRatio,
                 &PhProjectorCalibratorResource::setThrowRatio)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "For Solve From Scan: the projector's throw distance over its "
             "picture's width, from its specification. 0 solves it.")

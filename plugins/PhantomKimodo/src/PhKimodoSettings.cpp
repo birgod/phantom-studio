@@ -2,6 +2,7 @@
 
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsMeta.hpp>
 #include <settings/PhSettingsServer.hpp>
 
 std::string phKimodoModelDirectory() {

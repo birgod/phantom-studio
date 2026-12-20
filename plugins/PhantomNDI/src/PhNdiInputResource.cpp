@@ -1,5 +1,6 @@
 #include "PhNdiInputResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhImage.hpp>
 #include <media/PhMediaService.hpp>
 #include <reflection/PhReflection.hpp>

@@ -1,6 +1,8 @@
 #include "PhClaudeSettings.hpp"
 
+#include <core/PhObjectMeta.hpp>
 #include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsMeta.hpp>
 
 PH_REGISTRATION {
   PhType<PhClaudeSettings>("ClaudeSettings")
@@ -11,7 +13,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsDomain, "Runtime")
       .type_meta(PhMeta::Category, "AI")
       .property("apiKey", &PhClaudeSettings::apiKey)
-      .meta(PhMeta::Secret, true)
+      .meta(PhMeta::Secret)
       .meta(PhMeta::Description,
             "Anthropic API key. Falls back to the ANTHROPIC_API_KEY "
             "environment variable when empty.")

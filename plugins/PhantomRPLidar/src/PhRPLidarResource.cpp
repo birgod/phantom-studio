@@ -1,5 +1,6 @@
 #include "PhRPLidarResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhHostClock.hpp>
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhSensors.hpp>
@@ -473,8 +474,6 @@ void PhRPLidarResource::setConnection(PhRPLidarConnection connection) {
 }
 
 PH_REGISTRATION {
-  constexpr int kSerial = static_cast<int>(PhRPLidarConnection::Serial);
-
   PhEnum<PhRPLidarConnection>("RPLidarConnection")
       .module("RPLidar")
       .value("Serial", PhRPLidarConnection::Serial)
@@ -487,27 +486,27 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "radar-2")
-      .type_meta("label", std::string("Slamtec RPLIDAR"))
+      .type_meta(PhMeta::Label, "Slamtec RPLIDAR")
       .property("connection", &PhRPLidarResource::connection,
                 &PhRPLidarResource::setConnection)
       .meta(PhMeta::Description,
             "Serial for USB and UART. Udp for the Ethernet models (T1, S2E), "
             "Tcp for a serial-to-Ethernet bridge.")
       .readonly_property("networked", &PhRPLidarResource::isNetworked)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("serialPort", &PhRPLidarResource::serialPort,
                 &PhRPLidarResource::setSerialPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "connection")
-      .meta(PhMeta::EditorVisibleEquals, kSerial)
+      .meta(PhMeta::EditorVisibleEquals, PhRPLidarConnection::Serial)
       .meta(PhMeta::Description,
             "Its USB adapter is a CP210x or CH340, which other boards use as "
             "well, so it is not looked for.")
       .property("baudRate", &PhRPLidarResource::baudRate,
                 &PhRPLidarResource::setBaudRate)
       .meta(PhMeta::EditorVisibleWhen, "connection")
-      .meta(PhMeta::EditorVisibleEquals, kSerial)
+      .meta(PhMeta::EditorVisibleEquals, PhRPLidarConnection::Serial)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "0 tries 115200 (A1, A2), 256000 (A2M12, A3, S1), 460800 (C1) and "
@@ -530,12 +529,12 @@ PH_REGISTRATION {
             "Which of its scan modes. Empty is its own choice; the list fills "
             "in once it has been opened.")
       .readonly_property("product", &PhRPLidarResource::product)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("serialNumber", &PhRPLidarResource::serialNumber)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("firmware", &PhRPLidarResource::firmware)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("frequency", &PhRPLidarResource::frequency)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Turns a second, measured.");
 }

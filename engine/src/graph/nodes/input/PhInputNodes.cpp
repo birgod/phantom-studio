@@ -1,6 +1,7 @@
 #include "graph/nodes/input/PhInputNodes.hpp"
 
 #include "PhEngine.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "input/PhInputServer.hpp"
 #include "math/PhVector.hpp"
@@ -387,7 +388,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Input")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .method("deviceOptions", &PhKeyboardNode::deviceOptions)
       .property("key", &PhKeyboardNode::key, &PhKeyboardNode::setKey)
       .meta(PhMeta::Description,
@@ -410,7 +411,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Input")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .method("deviceOptions", &PhMouseNode::deviceOptions)
       .property("button", &PhMouseNode::button, &PhMouseNode::setButton)
       .property("scope", &PhMouseNode::scope, &PhMouseNode::setScope)
@@ -429,14 +430,14 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Input")
-      .type_meta(PhMeta::LiveOnly, true);
+      .type_meta(PhMeta::LiveOnly);
 
   PhType<PhGamepadButtonNode>("GamepadButtonNode")
       .module("Graph")
       .constructor<>()
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Input")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("button", &PhGamepadButtonNode::button,
                 &PhGamepadButtonNode::setButton)
       .meta(PhMeta::Description,

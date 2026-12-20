@@ -28,7 +28,7 @@ struct PH_API PhAssetAction {
   std::string label;      // type_meta value, shown in menus
   std::string typeName;   // type declaring it (for grouping/debugging)
   size_t parameterCount = 0;
-  // type_meta("assetActionWhen"): "sourceBacked" | "container" | "internal".
+  // PhMeta::AssetActionWhen: "sourceBacked" | "container" | "internal".
   // Empty means always enabled.
   std::string condition;
   // PhMeta::ProcedureStep: the step of a procedure it belongs to, if any.

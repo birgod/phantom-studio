@@ -175,5 +175,5 @@ PH_REGISTRATION {
             "scene with a plate, behind that frame's time. A lens has its own "
             "delay, apart from the head's.")
       .readonly_property("status", &PhTrackedLensComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

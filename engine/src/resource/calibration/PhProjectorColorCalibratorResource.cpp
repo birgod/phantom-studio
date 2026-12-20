@@ -1,9 +1,11 @@
 #include "resource/calibration/PhProjectorColorCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLease.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/sensor/PhCameraCapture.hpp"
 #include "device/sensor/PhSensor.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -867,7 +869,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "palette")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Projector Color Calibrator"))
+      .type_meta(PhMeta::Label, "Projector Color Calibrator")
       .method("sensorOptions", &R::sensorOptions)
       .property("camera", &R::camera, &R::setCamera)
       .meta(PhMeta::Description,
@@ -879,20 +881,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("pattern", &R::pattern, &R::setPattern)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The Test Pattern shown through the projector's output, which "
             "this goes through the colours of by itself.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("settle", &R::settle, &R::setSettle)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds to wait after each colour, for it to have left the "
             "projector and reached the camera. 0 measures it.")
       .meta(PhMeta::ProcedureStep, "measure")
       .readonly_property("measuredSettle", &R::measuredSettle)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "measure")
       .property("framesPerStep", &R::framesPerStep, &R::setFramesPerStep)
       .meta(PhMeta::Min, 1)
@@ -901,7 +903,7 @@ PH_REGISTRATION {
             "Pictures averaged for each colour, against the camera's grain.")
       .meta(PhMeta::ProcedureStep, "measure")
       .property("minContrast", &R::minContrast, &R::setMinContrast)
-      .meta(PhMeta::Min, 1.0f)
+      .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description,
             "How many levels white has to be above black for a camera pixel "
             "to be measured.")
@@ -921,24 +923,24 @@ PH_REGISTRATION {
             "them). 2 is the corners; each more is many more colours.")
       .meta(PhMeta::ProcedureStep, "measure")
       .property("cameraGamma", &R::cameraGamma, &R::setCameraGamma)
-      .meta(PhMeta::Step, 0.05f)
-      .meta(PhMeta::Min, 0.2f)
-      .meta(PhMeta::Max, 5.0f)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Min, 0.2)
+      .meta(PhMeta::Max, 5.0)
       .meta(PhMeta::Description,
             "The camera's own curve, undone before anything is measured: 1 "
             "for one that reads light linearly (raw, a machine vision camera "
             "set so), about 2.2 for one that sends video.")
       .meta(PhMeta::ProcedureStep, "measure")
       .property("targetGamma", &R::targetGamma, &R::setTargetGamma)
-      .meta(PhMeta::Step, 0.05f)
-      .meta(PhMeta::Min, 0.2f)
-      .meta(PhMeta::Max, 5.0f)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Min, 0.2)
+      .meta(PhMeta::Max, 5.0)
       .meta(PhMeta::Description,
             "The curve the pictures are made for: 2.2 for what is made for a "
             "display.")
       .meta(PhMeta::ProcedureStep, "bake")
       .property("matchWith", &R::matchWith, &R::setMatchWith)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "Other projectors' calibrators, measured by the same camera: Bake "
             "LUT then writes all of their tables, to one white.")
@@ -964,13 +966,13 @@ PH_REGISTRATION {
       .property("measuredPixels", &R::measuredPixels, &R::setMeasuredPixels)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isMeasuring", &R::isMeasuring)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("progress", &R::progress)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("result", &R::result)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "bake")
       .method("startMeasure", &R::startMeasure)
       .meta(PhMeta::AssetAction, "Measure")

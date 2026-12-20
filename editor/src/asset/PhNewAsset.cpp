@@ -5,9 +5,8 @@
 #include <PhEngine.hpp>
 #include <asset/PhAsset.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <asset/PhAssetTypeDesc.hpp>
 #include <os/PhFilePath.hpp>
-#include <reflection/PhMeta.hpp>
-#include <reflection/PhTypeChain.hpp>
 
 #include <QDir>
 #include <QFileInfo>
@@ -22,13 +21,10 @@ QString assetsRoot() {
 // The type's own file format, which is what the person names: a .graph, not
 // the .asset beside it.
 QString sourceExtension(const QString &typeName) {
-  const QString first = QString::fromStdString(
-                            PhTypeChain::metadataString(typeName.toStdString(),
-                                                        PhMeta::Extensions, ""))
-                            .split(u',', Qt::SkipEmptyParts)
-                            .value(0)
-                            .trimmed();
-  return first.isEmpty() ? QStringLiteral(".asset") : u'.' + first;
+  const auto &extensions =
+      PhAssetTypes::describe(typeName.toStdString()).extensions;
+  return extensions.empty() ? QStringLiteral(".asset")
+                            : u'.' + QString::fromStdString(extensions.front());
 }
 
 } // namespace

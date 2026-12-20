@@ -1,5 +1,6 @@
 #include <asset/PhAsset.hpp>
 #include <asset/PhAssetImporter.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetTypeDesc.hpp>
 #include <codec/PhCodecs.hpp>
@@ -1006,8 +1007,8 @@ TEST(PhAssetServerTest, NoLanguageMeansNoNewScript) {
 
   PhTypeInfo *script = PhTypeRegistry::findType("ScriptResource");
   ASSERT_NE(script, nullptr);
-  const std::string claimed = script->metaString(PhMeta::Extensions);
-  script->addMetadata(PhMeta::Extensions, std::string());
+  const std::string claimed = script->meta(PhMeta::Extensions);
+  script->setMeta(PhMeta::Extensions, std::string());
   PhAssetTypes::invalidate();
 
   EXPECT_FALSE(
@@ -1015,7 +1016,7 @@ TEST(PhAssetServerTest, NoLanguageMeansNoNewScript) {
   EXPECT_FALSE(fs::exists(p.assets / "Spinner.txt"));
   EXPECT_FALSE(fs::exists(p.assets / "Spinner.asset"));
 
-  script->addMetadata(PhMeta::Extensions, claimed);
+  script->setMeta(PhMeta::Extensions, claimed);
   PhAssetTypes::invalidate();
 }
 

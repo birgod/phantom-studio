@@ -2,6 +2,7 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhString.hpp"
 #include "cv/PhClassNames.hpp"
 #include "ml/PhMlBackend.hpp"
@@ -17,6 +18,7 @@
 #include "scene/2d/components/PhSpriteComponent2d.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhScene.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -735,13 +737,13 @@ PH_REGISTRATION {
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::Description,
                  "Finds things in the picture of the sprite on this node (or "
                  "in what its camera sees), with a YOLOX or DETR model")
       .property("model", &PhObjectDetectorComponent2d::model,
                 &PhObjectDetectorComponent2d::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "A detector (.onnx): YOLOX as Megvii's repository exports it "
             "(the raw [1, N, 85] head), the RT-DETR family (RT-DETRv2 / v4, "
@@ -749,7 +751,7 @@ PH_REGISTRATION {
             "scores), or a bare DETR head (logits, pred_boxes)")
       .property("extraModel", &PhObjectDetectorComponent2d::extraModel,
                 &PhObjectDetectorComponent2d::setExtraModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "A second detector on the same pictures, its boxes merged with "
             "the first's: an ensemble (WBF is the merge for it). Empty for "
@@ -831,30 +833,30 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Write each box's class and score over it (\"car 0.82\")")
       .readonly_property("count", &PhObjectDetectorComponent2d::count)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("summary", &PhObjectDetectorComponent2d::summary)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("classNames",
                          &PhObjectDetectorComponent2d::classesInfo)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The model's classes, by index: its Class Names, a file beside "
             "it, its metadata, or COCO's 80")
       .readonly_property("status", &PhObjectDetectorComponent2d::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("framesDetected",
                          &PhObjectDetectorComponent2d::framesDetected)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("detections", &PhObjectDetectorComponent2d::detections)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "What was found in the last picture, most certain first, in its "
             "pixels (pixelToWorld puts them in the world)")
       .method("pixelToWorld", &PhObjectDetectorComponent2d::pixelToWorld)
       .params({"pixel"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("worldToPixel", &PhObjectDetectorComponent2d::worldToPixel)
       .params({"world"})
-      .meta(PhMeta::ReadOnly, true);
+      .meta(PhMeta::ReadOnly);
 }

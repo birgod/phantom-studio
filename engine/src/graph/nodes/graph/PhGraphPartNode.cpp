@@ -1,6 +1,7 @@
 #include "graph/nodes/graph/PhGraphPartNode.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphArchive.hpp"
 #include "graph/PhGraphExecutor.hpp"
@@ -309,13 +310,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhStartableNode>()
       .type_meta(PhMeta::Category, "Graph")
-      .type_meta("label", std::string("Graph"))
+      .type_meta(PhMeta::Label, "Graph")
       .type_meta(PhMeta::Description,
                  "A Graph of the project as one node: what its Graph Input and "
                  "Outputs declare are the pins. Every node that is that Graph "
                  "follows it as it is saved.")
       .method("graphOptions", &PhGraphPartNode::graphOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("graph", &PhGraphPartNode::asset, &PhGraphPartNode::setAsset)
       .meta(PhMeta::OptionsMethod, "graphOptions")
       .meta(PhMeta::NewAsset, "GraphResource")

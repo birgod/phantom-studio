@@ -21,7 +21,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProviderChatModelNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("OpenAI Model"))
+      .type_meta(PhMeta::Label, "OpenAI Model")
       .type_meta(PhMeta::Description,
                  "The OpenAI API: wire `model` to an LLM, Vision or Agent "
                  "node.");
@@ -33,7 +33,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProviderChatModelNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Codex"))
+      .type_meta(PhMeta::Label, "Codex")
       .type_meta(PhMeta::Description,
                  "Codex, the CLI, with its own login and tools: wire `model` "
                  "to an Agent or LLM node.");
@@ -44,7 +44,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProviderEmbedderNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("OpenAI Embedding"))
+      .type_meta(PhMeta::Label, "OpenAI Embedding")
       .type_meta(PhMeta::Description,
                  "The OpenAI API's embeddings: wire `embedder` to an Embed or "
                  "Retrieve node.");

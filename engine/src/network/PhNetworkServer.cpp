@@ -261,7 +261,7 @@ PH_REGISTRATION {
       // thread.
       .signal("openUrlRequested", &PhNetworkServer::openUrlRequested)
       .method("requestOpenUrl", &PhNetworkServer::requestOpenUrl)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .meta(PhMeta::Description,
             "Asks the front end to open a page in the person's browser; with "
             "nobody listening it is logged.");

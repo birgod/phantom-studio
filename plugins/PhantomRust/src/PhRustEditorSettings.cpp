@@ -1,6 +1,8 @@
 #include "PhRustEditorSettings.hpp"
 
 #include <reflection/PhReflection.hpp>
+#include <scripting/PhScriptMeta.hpp>
+#include <settings/PhSettingsMeta.hpp>
 
 PH_REGISTRATION {
   PhType<PhRustEditorSettings>("RustEditorSettings")

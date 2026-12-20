@@ -89,14 +89,14 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhVoiceNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Gemini Voice"))
+      .type_meta(PhMeta::Label, "Gemini Voice")
       .type_meta(PhMeta::Description,
                  "A Gemini voice (the Interactions API): wire `voice` to a "
                  "Text to Speech node.")
       .method("modelOptions", &PhGeminiVoiceNode::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("voiceOptions", &PhGeminiVoiceNode::voiceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("model", &PhGeminiVoiceNode::model,
                 &PhGeminiVoiceNode::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")
@@ -119,12 +119,12 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhTranscriberNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Gemini Transcriber"))
+      .type_meta(PhMeta::Label, "Gemini Transcriber")
       .type_meta(PhMeta::Description,
                  "Gemini listening (generateContent with the recording): wire "
                  "`transcriber` to a Speech to Text node.")
       .method("modelOptions", &PhGeminiTranscriberNode::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("model", &PhGeminiTranscriberNode::model,
                 &PhGeminiTranscriberNode::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")

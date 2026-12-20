@@ -275,18 +275,14 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
       .property("size", &PhBoxMesh3dResource::size,
-                &PhBoxMesh3dResource::setSize)
-      .type_meta(PhMeta::MeshPreset, "Box")
-      .type_meta(PhMeta::PresetCategory, "Geometry");
+                &PhBoxMesh3dResource::setSize);
 
   PhType<PhPlaneMesh3dResource>("PlaneMesh3dResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhPrimitiveMesh3dResource>()
       .property("size", &PhPlaneMesh3dResource::size,
-                &PhPlaneMesh3dResource::setSize)
-      .type_meta(PhMeta::MeshPreset, "Plane")
-      .type_meta(PhMeta::PresetCategory, "Geometry");
+                &PhPlaneMesh3dResource::setSize);
 
   PhType<PhSphereMesh3dResource>("SphereMesh3dResource")
       .module("Resource")
@@ -297,9 +293,7 @@ PH_REGISTRATION {
       .property("segments", &PhSphereMesh3dResource::segments,
                 &PhSphereMesh3dResource::setSegments)
       .property("rings", &PhSphereMesh3dResource::rings,
-                &PhSphereMesh3dResource::setRings)
-      .type_meta(PhMeta::MeshPreset, "Sphere")
-      .type_meta(PhMeta::PresetCategory, "Geometry");
+                &PhSphereMesh3dResource::setRings);
 
   PhType<PhCylinderMesh3dResource>("CylinderMesh3dResource")
       .module("Resource")
@@ -310,9 +304,7 @@ PH_REGISTRATION {
       .property("height", &PhCylinderMesh3dResource::height,
                 &PhCylinderMesh3dResource::setHeight)
       .property("segments", &PhCylinderMesh3dResource::segments,
-                &PhCylinderMesh3dResource::setSegments)
-      .type_meta(PhMeta::MeshPreset, "Cylinder")
-      .type_meta(PhMeta::PresetCategory, "Geometry");
+                &PhCylinderMesh3dResource::setSegments);
 
   PhType<PhConeMesh3dResource>("ConeMesh3dResource")
       .module("Resource")
@@ -323,9 +315,7 @@ PH_REGISTRATION {
       .property("height", &PhConeMesh3dResource::height,
                 &PhConeMesh3dResource::setHeight)
       .property("segments", &PhConeMesh3dResource::segments,
-                &PhConeMesh3dResource::setSegments)
-      .type_meta(PhMeta::MeshPreset, "Cone")
-      .type_meta(PhMeta::PresetCategory, "Geometry");
+                &PhConeMesh3dResource::setSegments);
 
   PhType<PhTorusMesh3dResource>("TorusMesh3dResource")
       .module("Resource")
@@ -338,9 +328,7 @@ PH_REGISTRATION {
       .property("segments", &PhTorusMesh3dResource::segments,
                 &PhTorusMesh3dResource::setSegments)
       .property("rings", &PhTorusMesh3dResource::rings,
-                &PhTorusMesh3dResource::setRings)
-      .type_meta(PhMeta::MeshPreset, "Torus")
-      .type_meta(PhMeta::PresetCategory, "Geometry");
+                &PhTorusMesh3dResource::setRings);
 
   PhType<PhCapsuleMesh3dResource>("CapsuleMesh3dResource")
       .module("Resource")
@@ -353,9 +341,7 @@ PH_REGISTRATION {
       .property("segments", &PhCapsuleMesh3dResource::segments,
                 &PhCapsuleMesh3dResource::setSegments)
       .property("rings", &PhCapsuleMesh3dResource::rings,
-                &PhCapsuleMesh3dResource::setRings)
-      .type_meta(PhMeta::MeshPreset, "Capsule")
-      .type_meta(PhMeta::PresetCategory, "Geometry");
+                &PhCapsuleMesh3dResource::setRings);
 
   PhType<PhEllipsoidMesh3dResource>("EllipsoidMesh3dResource")
       .module("Resource")
@@ -366,7 +352,5 @@ PH_REGISTRATION {
       .property("segments", &PhEllipsoidMesh3dResource::segments,
                 &PhEllipsoidMesh3dResource::setSegments)
       .property("rings", &PhEllipsoidMesh3dResource::rings,
-                &PhEllipsoidMesh3dResource::setRings)
-      .type_meta(PhMeta::MeshPreset, "Ellipsoid")
-      .type_meta(PhMeta::PresetCategory, "Geometry");
+                &PhEllipsoidMesh3dResource::setRings);
 }

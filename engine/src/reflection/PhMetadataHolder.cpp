@@ -1,5 +1,9 @@
 #include "reflection/PhMetadataHolder.hpp"
 
+#include "reflection/PhVariantCast.hpp"
+
+#include <utility>
+
 struct PhMetadataHolder::Impl {
   PhStringMap<PhVariant> metadata;
 };
@@ -22,68 +26,71 @@ PhMetadataHolder::PhMetadataHolder(PhMetadataHolder &&) noexcept = default;
 PhMetadataHolder &
 PhMetadataHolder::operator=(PhMetadataHolder &&) noexcept = default;
 
-void PhMetadataHolder::addMetadata(std::string_view key, PhVariant value) {
-  _impl->metadata[std::string(key)] = std::move(value);
+namespace {
+template <typename T>
+auto valueOr(const PhStringMap<PhVariant> &metadata, const PhMetaKey<T> &key) {
+  if (const auto it = metadata.find(key.name); it != metadata.end())
+    if (const auto value = PhVariantCast::convert<T>(it->second))
+      return *value;
+  return T(key.fallback);
+}
+} // namespace
+
+bool PhMetadataHolder::meta(const PhMetaFlag &key) const {
+  return valueOr(_impl->metadata, PhMetaKey<bool>{key.name});
 }
 
-#define PH_ADD_METADATA(Type)                                                  \
-  void PhMetadataHolder::addMetadata(std::string_view key, Type value) {       \
-    addMetadata(key, PhVariant(std::move(value)));                             \
-  }
-PH_ADD_METADATA(bool)
-PH_ADD_METADATA(int8_t)
-PH_ADD_METADATA(int16_t)
-PH_ADD_METADATA(int32_t)
-PH_ADD_METADATA(int64_t)
-PH_ADD_METADATA(uint8_t)
-PH_ADD_METADATA(uint16_t)
-PH_ADD_METADATA(uint32_t)
-PH_ADD_METADATA(uint64_t)
-PH_ADD_METADATA(float)
-PH_ADD_METADATA(double)
-PH_ADD_METADATA(const char *)
-PH_ADD_METADATA(std::string)
-#undef PH_ADD_METADATA
+bool PhMetadataHolder::meta(const PhMetaKey<bool> &key) const {
+  return valueOr(_impl->metadata, key);
+}
 
-PhVariant PhMetadataHolder::getMetadata(std::string_view key) const {
-  auto it = _impl->metadata.find(key);
+int64_t PhMetadataHolder::meta(const PhMetaKey<int64_t> &key) const {
+  return valueOr(_impl->metadata, key);
+}
+
+double PhMetadataHolder::meta(const PhMetaKey<double> &key) const {
+  return valueOr(_impl->metadata, key);
+}
+
+std::string PhMetadataHolder::meta(const PhMetaKey<std::string> &key) const {
+  return valueOr(_impl->metadata, key);
+}
+
+PhVariant PhMetadataHolder::meta(const PhMetaKey<PhVariant> &key) const {
+  const auto it = _impl->metadata.find(key.name);
   return it != _impl->metadata.end() ? it->second : PhVariant();
 }
 
-bool PhMetadataHolder::hasMetadata(std::string_view key) const {
-  return _impl->metadata.contains(key);
+void PhMetadataHolder::setMeta(const PhMetaFlag &key) {
+  setMetadata(key.name, true);
 }
 
-std::vector<std::string> PhMetadataHolder::metadataKeys() const {
-  std::vector<std::string> keys;
-  keys.reserve(_impl->metadata.size());
-  for (const auto &[key, value] : _impl->metadata)
-    keys.push_back(key);
-  return keys;
+void PhMetadataHolder::setMeta(const PhMetaKey<bool> &key, bool value) {
+  setMetadata(key.name, value);
 }
 
-const PhStringMap<PhVariant> &PhMetadataHolder::allMetadata() const {
+void PhMetadataHolder::setMeta(const PhMetaKey<int64_t> &key, int64_t value) {
+  setMetadata(key.name, value);
+}
+
+void PhMetadataHolder::setMeta(const PhMetaKey<double> &key, double value) {
+  setMetadata(key.name, value);
+}
+
+void PhMetadataHolder::setMeta(const PhMetaKey<std::string> &key,
+                               std::string_view value) {
+  setMetadata(key.name, std::string(value));
+}
+
+void PhMetadataHolder::setMeta(const PhMetaKey<PhVariant> &key,
+                               const PhVariant &value) {
+  setMetadata(key.name, value);
+}
+
+const PhStringMap<PhVariant> &PhMetadataHolder::metadata() const {
   return _impl->metadata;
 }
 
-std::string PhMetadataHolder::metaString(std::string_view key,
-                                         std::string fallback) const {
-  const PhVariant value = getMetadata(key);
-  return value.isValid() ? value.toString() : std::move(fallback);
-}
-
-bool PhMetadataHolder::metaBool(std::string_view key, bool fallback) const {
-  const PhVariant value = getMetadata(key);
-  return value.isValid() ? value.toBool() : fallback;
-}
-
-double PhMetadataHolder::metaReal(std::string_view key, double fallback) const {
-  const PhVariant value = getMetadata(key);
-  return value.isValid() ? value.toReal() : fallback;
-}
-
-int64_t PhMetadataHolder::metaInt(std::string_view key,
-                                  int64_t fallback) const {
-  const PhVariant value = getMetadata(key);
-  return value.isValid() ? value.toInteger() : fallback;
+void PhMetadataHolder::setMetadata(std::string_view name, PhVariant value) {
+  _impl->metadata.insert_or_assign(std::string(name), std::move(value));
 }

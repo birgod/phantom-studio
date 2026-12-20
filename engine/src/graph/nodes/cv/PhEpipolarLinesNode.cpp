@@ -124,7 +124,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Epipolar Lines"))
+      .type_meta(PhMeta::Label, "Epipolar Lines")
       .property("side", &PhEpipolarLinesNode::side,
                 &PhEpipolarLinesNode::setSide)
       .meta(PhMeta::Description,

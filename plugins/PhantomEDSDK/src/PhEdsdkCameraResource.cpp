@@ -1,5 +1,6 @@
 #include "PhEdsdkCameraResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhEdsdkCamera.hpp"
 
@@ -22,7 +23,7 @@ PH_REGISTRATION {
       .module("EDSDK")
       .constructor<>()
       .base_class<PhStillCameraResource>()
-      .type_meta("label", "Canon Camera")
+      .type_meta(PhMeta::Label, "Canon Camera")
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "camera")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")

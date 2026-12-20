@@ -4,6 +4,7 @@
 #include "render/PhEdgeBlendMaterial2d.hpp"
 #include "render/PhShape2d.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 
 #include <algorithm>
@@ -83,43 +84,43 @@ PH_REGISTRATION {
       // fields -- they have no natural maximum to slide between.
       .property("widthLeft", &PhEdgeBlendLayerComponent::widthLeft,
                 &PhEdgeBlendLayerComponent::setWidthLeft)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("widthRight", &PhEdgeBlendLayerComponent::widthRight,
                 &PhEdgeBlendLayerComponent::setWidthRight)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("widthTop", &PhEdgeBlendLayerComponent::widthTop,
                 &PhEdgeBlendLayerComponent::setWidthTop)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("widthBottom", &PhEdgeBlendLayerComponent::widthBottom,
                 &PhEdgeBlendLayerComponent::setWidthBottom)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("gammaLeft", &PhEdgeBlendLayerComponent::gammaLeft,
                 &PhEdgeBlendLayerComponent::setGammaLeft)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .property("gammaRight", &PhEdgeBlendLayerComponent::gammaRight,
                 &PhEdgeBlendLayerComponent::setGammaRight)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .property("gammaTop", &PhEdgeBlendLayerComponent::gammaTop,
                 &PhEdgeBlendLayerComponent::setGammaTop)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .property("gammaBottom", &PhEdgeBlendLayerComponent::gammaBottom,
                 &PhEdgeBlendLayerComponent::setGammaBottom)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       // The stored value. Edited through the flat rows above; a value object
       // has no editor of its own, so showing it would be an empty row.

@@ -1,10 +1,12 @@
 #include "scene/3d/components/PhFullBodyIkComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhFullBodySolve3d.hpp"
 #include "scene/3d/PhHumanoid3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPoseOverride3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <array>
@@ -301,5 +303,5 @@ PH_REGISTRATION {
             "empty is "
             "the engine's own.")
       .readonly_property("status", &PhFullBodyIkComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

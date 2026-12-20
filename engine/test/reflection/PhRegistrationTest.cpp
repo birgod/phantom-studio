@@ -121,9 +121,8 @@ TEST(PhRegistrationTest, AnOverloadIsNamedByItsSignature) {
   EXPECT_EQ(host.getProperty("label").toString(), "named");
 
   PhTypeInfo *type = PhTypeRegistry::getType<RegisteredHost>();
-  EXPECT_EQ(
-      type->findProperty("label")->getMetadata(PhMeta::Description).toString(),
-      "What it is called");
+  EXPECT_EQ(type->findProperty("label")->meta(PhMeta::Description),
+            "What it is called");
 }
 
 TEST(PhRegistrationTest, AMemberVariableCanBeReadOnly) {
@@ -165,4 +164,27 @@ TEST(PhRegistrationTest, AReferenceSaysWhatItRefersTo) {
   EXPECT_EQ(type->findProperty("lent")->refType(), nullptr);
   EXPECT_EQ(type->findProperty("lentList")->elementRefType(), nullptr);
   EXPECT_EQ(type->findProperty("pair")->elementRefType(), nullptr);
+}
+
+// A key carries the type of what it says, so another one does not compile.
+template <typename Key, typename... Value>
+concept Stated =
+    requires(PhMetadataHolder &holder, const Key &key, const Value &...value) {
+      holder.setMeta(key, value...);
+    };
+static_assert(Stated<PhMetaKey<double>, int>);
+static_assert(!Stated<PhMetaKey<double>, const char *>);
+static_assert(!Stated<PhMetaKey<double>>);
+static_assert(Stated<PhMetaFlag>);
+static_assert(!Stated<PhMetaFlag, bool>);
+
+// A script states its hints by name, in whatever type it wrote them.
+TEST(PhRegistrationTest, AHintOfAnotherTypeReadsAsNotStated) {
+  PhMetadataHolder holder;
+  holder.setMetadata(PhMeta::Max.name, 180);
+  EXPECT_DOUBLE_EQ(holder.meta(PhMeta::Max), 180.0);
+  holder.setMetadata(PhMeta::EditorVisible.name, std::string("never"));
+  EXPECT_TRUE(holder.meta(PhMeta::EditorVisible));
+  holder.setMetadata(PhMeta::Transient.name, false);
+  EXPECT_FALSE(holder.meta(PhMeta::Transient));
 }

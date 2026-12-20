@@ -1,5 +1,6 @@
 #include "PhSpoutOutputResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhSpoutOutputTarget.hpp"
 

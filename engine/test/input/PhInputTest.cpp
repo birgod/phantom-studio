@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <core/PhObjectMeta.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/input/PhInputNodes.hpp>
 #include <input/PhGlobalInput.hpp>
@@ -640,7 +641,7 @@ TEST(PhInputSettings, OnlyThePersonAtTheMachineCanTurnItOn) {
   for (const char *name : {"globalInput", "grabDevices"}) {
     PhPropertyInfo *property = type->findProperty(name);
     ASSERT_NE(property, nullptr) << name;
-    EXPECT_TRUE(property->metaBool(PhMeta::LocalOnly)) << name;
+    EXPECT_TRUE(property->meta(PhMeta::LocalOnly)) << name;
   }
 }
 

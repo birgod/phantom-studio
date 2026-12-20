@@ -1,6 +1,7 @@
 #include "scene/2d/PhScene2d.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhRef.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -696,10 +697,10 @@ PH_REGISTRATION {
       // Where the editor is looking: the editor's, not the scene's. Saved, a
       // pan would be an edit.
       .property("viewCenter", &PhScene2d::viewCenter, &PhScene2d::setViewCenter)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("viewScale", &PhScene2d::viewScale, &PhScene2d::setViewScale)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("createNode", &PhScene2d::createNode)
       .params({"name"})
@@ -721,9 +722,9 @@ PH_REGISTRATION {
       .method("raycast", &PhScene2d::raycast)
       .params({"origin", "direction", "distance", "mask"})
       .defaults({0xffffffffu})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The nearest collider along a ray, while playing")
       .method("isPhysicsRunning", &PhScene2d::isPhysicsRunning)
-      .meta(PhMeta::ReadOnly, true);
+      .meta(PhMeta::ReadOnly);
 }

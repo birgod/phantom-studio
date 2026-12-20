@@ -1,7 +1,9 @@
 #include "resource/cv/PhMonoDepthResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "os/PhThread.hpp"
@@ -239,7 +241,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "camera")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Monocular Depth"))
+      .type_meta(PhMeta::Label, "Monocular Depth")
       .type_meta(PhMeta::Description,
                  "An ordinary camera as a depth camera: depth from each "
                  "picture by a model (Depth Anything V2), published as a "
@@ -253,7 +255,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of the source's cameras, by name. Empty is its first.")
       .PH_MONO_PROPERTY(model, Model)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The depth model (.onnx): Depth Anything V2, relative or metric, "
             "as Hugging Face exports it.")
@@ -270,26 +272,26 @@ PH_REGISTRATION {
             "(0: 518, what it was trained at). Larger is finer and slower.")
       .property("near", &PhMonoDepthResource::nearDepth,
                 &PhMonoDepthResource::setNearDepth)
-      .meta(PhMeta::Min, 0.01f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Relative: where the nearest of the picture is put, metres.")
       .property("far", &PhMonoDepthResource::farDepth,
                 &PhMonoDepthResource::setFarDepth)
-      .meta(PhMeta::Min, 0.02f)
-      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Min, 0.02)
+      .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Description,
             "Relative: where the farthest of the picture is put, metres.")
       .PH_MONO_PROPERTY(fieldOfView, FieldOfView)
-      .meta(PhMeta::Min, 1.0f)
-      .meta(PhMeta::Max, 179.0f)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 179.0)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "For a camera that does not say its lens: how many degrees it "
             "sees up and down.")
       .PH_MONO_PROPERTY(trainedFieldOfView, TrainedFieldOfView)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 179.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 179.0)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Metres: how many degrees across the model's training pictures "

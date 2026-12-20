@@ -4,6 +4,7 @@
 #include "audio/PhAudioPlayer.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "audio/device/PhSpatialAudioSource.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -205,7 +206,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Audio")
       .property("clip", &PhAudioSourceComponent3d::clip,
                 &PhAudioSourceComponent3d::setClip)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("loop", &PhAudioSourceComponent3d::loop,
                 &PhAudioSourceComponent3d::setLoop)
       .property("volume", &PhAudioSourceComponent3d::volume,

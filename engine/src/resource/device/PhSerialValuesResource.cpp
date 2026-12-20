@@ -1,5 +1,6 @@
 #include "resource/device/PhSerialValuesResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "device/sensor/PhValues.hpp"
 #include "reflection/PhReflection.hpp"
 #include "serial/PhSerialPort.hpp"
@@ -306,7 +307,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "gauge")
-      .type_meta("label", std::string("Serial Values"))
+      .type_meta(PhMeta::Label, "Serial Values")
       .method("tare", &PhSerialValuesResource::tare)
       .meta(PhMeta::Description,
             "Take the latest numbers as the zeros: a load cell with nothing "

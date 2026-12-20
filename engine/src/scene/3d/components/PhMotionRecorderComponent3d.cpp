@@ -8,6 +8,7 @@
 #include "scene/3d/PhKinematics3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -340,7 +341,7 @@ PH_REGISTRATION {
             "The BVH to write when recording stops (project:// works).")
       .property("recording", &PhMotionRecorderComponent3d::recording,
                 &PhMotionRecorderComponent3d::setRecording)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "On starts a take; off writes it. Records every step, playing or "
             "not.")
@@ -349,7 +350,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description, "Frames per second in the file.")
       .readonly_property("frameCount", &PhMotionRecorderComponent3d::frameCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("status", &PhMotionRecorderComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

@@ -1,5 +1,6 @@
 #include "resource/ml/PhLocomotionPolicyResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "device/actuator/PhActuator.hpp"
 #include "device/actuator/PhJointStates.hpp"
 #include "ml/PhLocomotionPolicy.hpp"
@@ -371,7 +372,7 @@ PH_REGISTRATION {
       .base_class<PhProcessorResource>()
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "robot")
-      .type_meta("label", std::string("Locomotion Policy"))
+      .type_meta(PhMeta::Label, "Locomotion Policy")
       .property("model", &PhLocomotionPolicyResource::model,
                 &PhLocomotionPolicyResource::setModel)
       .meta(PhMeta::Description,
@@ -390,27 +391,27 @@ PH_REGISTRATION {
             "forward, y left, z up).")
       .property("active", &PhLocomotionPolicyResource::active,
                 &PhLocomotionPolicyResource::setActive)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Whether it commands the joints. Made active, it starts from a "
             "fresh history.")
       .property("commandX", &PhLocomotionPolicyResource::commandX,
                 &PhLocomotionPolicyResource::setCommandX)
       .meta(PhMeta::Unit, "m/s")
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Forward speed asked for, m/s; clamped to what it was trained on.")
       .property("commandY", &PhLocomotionPolicyResource::commandY,
                 &PhLocomotionPolicyResource::setCommandY)
       .meta(PhMeta::Unit, "m/s")
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Sideways speed asked for (left), m/s; clamped to what it was "
             "trained on.")
       .property("commandYaw", &PhLocomotionPolicyResource::commandYaw,
                 &PhLocomotionPolicyResource::setCommandYaw)
       .meta(PhMeta::Unit, "rad/s")
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Yaw rate asked for (left), rad/s; clamped to what it was trained "
             "on.");

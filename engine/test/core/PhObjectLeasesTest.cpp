@@ -1,6 +1,6 @@
 #include <core/PhLease.hpp>
 #include <core/PhNode.hpp>
-#include <reflection/PhMeta.hpp>
+#include <core/PhObjectMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/PhResource.hpp>
 
@@ -79,7 +79,7 @@ PH_REGISTRATION {
       .base_class<PhNode>()
       .property("used", &User::used, &User::setUsed)
       .property("named", &User::named, &User::setNamed)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("list", &User::list, &User::setList)
       .readonly_property("peek", &User::peek);
   PhType<UsingResource>("LeasesTestUsingResource")

@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhPropertyInfo.hpp"

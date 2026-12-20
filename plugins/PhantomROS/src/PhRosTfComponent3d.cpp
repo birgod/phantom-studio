@@ -3,6 +3,7 @@
 #include <math/PhQuaternion.hpp>
 #include <reflection/PhReflection.hpp>
 #include <scene/3d/PhNode3d.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include "PhRosAxes.hpp"
 #include "PhRosBackend.hpp"
 #include "PhRosRuntime.hpp"
@@ -115,7 +116,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::Category, "ROS")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .method("frameOptions", &C::frameOptions)
       .method("referenceFrameOptions", &C::referenceFrameOptions)
       .property("frame", &C::frame, &C::setFrame)
@@ -130,5 +131,5 @@ PH_REGISTRATION {
             "What the frame's pose is relative to (\"map\", \"odom\", "
             "\"world\"): the node's parent stands for it.")
       .readonly_property("status", &C::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

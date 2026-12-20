@@ -6,6 +6,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPoseOverride3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -369,5 +370,5 @@ PH_REGISTRATION {
             "Seconds the feet and hips take to follow the ground most of the "
             "way: more is steadier on rough ground. 0: at once.")
       .readonly_property("status", &PhFootPlacementComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

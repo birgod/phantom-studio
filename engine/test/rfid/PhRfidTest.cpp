@@ -1,3 +1,4 @@
+#include <core/PhObjectMeta.hpp>
 #include <device/rfid/PhRfid.hpp>
 #include <device/rfid/PhRfidAccess.hpp>
 #include <device/rfid/PhRfidNdef.hpp>
@@ -8,7 +9,6 @@
 #include <graph/nodes/device/PhRfidBlockNode.hpp>
 #include <graph/nodes/device/PhRfidNdefNode.hpp>
 #include <graph/nodes/device/PhRfidReadNode.hpp>
-#include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -602,7 +602,7 @@ TEST(PhRfidKeys, TheSectionIsUserScopedAndSecret) {
   EXPECT_EQ(PhSettingsServer::domainOf(type), PhSettingsDomain::Runtime);
   PhPropertyInfo *keys = type->findProperty("keys");
   ASSERT_NE(keys, nullptr);
-  EXPECT_TRUE(keys->metaBool(PhMeta::Secret));
+  EXPECT_TRUE(keys->meta(PhMeta::Secret));
 }
 
 // ── Memory nodes ─────────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 #include "resource/output/PhOutputResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 
@@ -147,7 +148,7 @@ PH_REGISTRATION {
             "output sends 10-bit YCbCr with the signal's metadata. Other "
             "devices send SDR.")
       .readonly_property("outputIsHdr", &PhOutputResource::outputIsHdr)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("hdrMasteringDisplay", &PhOutputResource::hdrMasteringDisplay,
                 &PhOutputResource::setHdrMasteringDisplay)
@@ -159,9 +160,9 @@ PH_REGISTRATION {
       .property("hdrMaxMasteringLuminance",
                 &PhOutputResource::hdrMaxMasteringLuminance,
                 &PhOutputResource::setHdrMaxMasteringLuminance)
-      .meta(PhMeta::Min, 1.0f)
-      .meta(PhMeta::Max, 10000.0f)
-      .meta(PhMeta::Step, 1.0f)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 10000.0)
+      .meta(PhMeta::Step, 1.0)
       .meta(PhMeta::Unit, "cd/m2")
       .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
       .meta(PhMeta::Description,
@@ -170,9 +171,9 @@ PH_REGISTRATION {
       .property("hdrMinMasteringLuminance",
                 &PhOutputResource::hdrMinMasteringLuminance,
                 &PhOutputResource::setHdrMinMasteringLuminance)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
-      .meta(PhMeta::Step, 0.0001f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.0001)
       .meta(PhMeta::Decimals, 4)
       .meta(PhMeta::Unit, "cd/m2")
       .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
@@ -180,9 +181,9 @@ PH_REGISTRATION {
       .property("hdrMaxContentLightLevel",
                 &PhOutputResource::hdrMaxContentLightLevel,
                 &PhOutputResource::setHdrMaxContentLightLevel)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 10000.0f)
-      .meta(PhMeta::Step, 1.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 10000.0)
+      .meta(PhMeta::Step, 1.0)
       .meta(PhMeta::Unit, "cd/m2")
       .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
       .meta(PhMeta::Description,
@@ -191,9 +192,9 @@ PH_REGISTRATION {
       .property("hdrMaxFrameAverageLightLevel",
                 &PhOutputResource::hdrMaxFrameAverageLightLevel,
                 &PhOutputResource::setHdrMaxFrameAverageLightLevel)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 10000.0f)
-      .meta(PhMeta::Step, 1.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 10000.0)
+      .meta(PhMeta::Step, 1.0)
       .meta(PhMeta::Unit, "cd/m2")
       .meta(PhMeta::EditorVisibleWhen, "outputIsHdr")
       .meta(PhMeta::Description,

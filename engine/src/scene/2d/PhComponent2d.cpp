@@ -3,6 +3,7 @@
 #include "core/PhObjectScript.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/2d/PhNode2d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <memory>
 

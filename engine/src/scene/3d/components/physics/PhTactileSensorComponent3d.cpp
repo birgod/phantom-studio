@@ -1,6 +1,7 @@
 #include "scene/3d/components/physics/PhTactileSensorComponent3d.hpp"
 
 #include "reflection/PhReflection.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 struct PhTactileSensorComponent3d::Impl {
   std::vector<PhVector3f> positions;
@@ -101,5 +102,5 @@ PH_REGISTRATION {
       .property("triangles", &PhTactileSensorComponent3d::triangles,
                 &PhTactileSensorComponent3d::setTriangles)
       .readonly_property("values", &PhTactileSensorComponent3d::values)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

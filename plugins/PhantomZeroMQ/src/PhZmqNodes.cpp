@@ -2,6 +2,7 @@
 
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -345,7 +346,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhZmqNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("ZeroMQ Send"))
+      .type_meta(PhMeta::Label, "ZeroMQ Send")
       .property("pattern", &PhZmqSendNode::pattern, &PhZmqSendNode::setPattern)
       .meta(PhMeta::Description,
             "Publish: to every subscriber, with a topic as the first frame. "
@@ -356,8 +357,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhZmqNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
-      .type_meta("label", std::string("ZeroMQ Receive"))
+      .type_meta(PhMeta::LiveOnly)
+      .type_meta(PhMeta::Label, "ZeroMQ Receive")
       .property("pattern", &PhZmqReceiveNode::pattern,
                 &PhZmqReceiveNode::setPattern)
       .meta(PhMeta::Description,
@@ -375,10 +376,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhZmqNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("ZeroMQ Request"))
+      .type_meta(PhMeta::Label, "ZeroMQ Request")
       .property("timeout", &PhZmqRequestNode::timeout,
                 &PhZmqRequestNode::setTimeout)
-      .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::Description, "Seconds to wait for the reply.");
 
   PhType<PhZmqReplyNode>("ZmqReplyNode")
@@ -386,10 +387,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhZmqNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("ZeroMQ Reply"))
+      .type_meta(PhMeta::Label, "ZeroMQ Reply")
       .property("timeout", &PhZmqReplyNode::timeout,
                 &PhZmqReplyNode::setTimeout)
-      .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::Description,
             "Seconds a request waits for `respond` before `reply` goes back as "
             "it is.");

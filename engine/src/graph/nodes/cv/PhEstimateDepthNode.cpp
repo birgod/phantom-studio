@@ -1,6 +1,7 @@
 #include "graph/nodes/cv/PhEstimateDepthNode.hpp"
 
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhMlBackend.hpp"
@@ -186,10 +187,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Estimate Depth"))
+      .type_meta(PhMeta::Label, "Estimate Depth")
       .property("model", &PhEstimateDepthNode::model,
                 &PhEstimateDepthNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The depth model (.onnx): Depth Anything V2, relative or metric, "
             "as Hugging Face exports it.")
@@ -207,20 +208,20 @@ PH_REGISTRATION {
             "(0: 518). Larger is finer and slower.")
       .property("near", &PhEstimateDepthNode::nearDepth,
                 &PhEstimateDepthNode::setNearDepth)
-      .meta(PhMeta::Min, 0.01f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Relative: where the nearest of the picture is put, metres.")
       .property("far", &PhEstimateDepthNode::farDepth,
                 &PhEstimateDepthNode::setFarDepth)
-      .meta(PhMeta::Min, 0.02f)
-      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Min, 0.02)
+      .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Description,
             "Relative: where the farthest of the picture is put, metres.")
       .property("trainedFieldOfView", &PhEstimateDepthNode::trainedFieldOfView,
                 &PhEstimateDepthNode::setTrainedFieldOfView)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 179.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 179.0)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Metres: how many degrees across the model's training pictures "
@@ -228,8 +229,8 @@ PH_REGISTRATION {
             "this picture's lens. 0 takes the depth as it is.")
       .property("fieldOfView", &PhEstimateDepthNode::fieldOfView,
                 &PhEstimateDepthNode::setFieldOfView)
-      .meta(PhMeta::Min, 1.0f)
-      .meta(PhMeta::Max, 179.0f)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 179.0)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "How many degrees across the picture saw, for Trained Field Of "

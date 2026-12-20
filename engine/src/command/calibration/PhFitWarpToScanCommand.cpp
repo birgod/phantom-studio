@@ -84,7 +84,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Fit Warp To Scan"))
+      .type_meta(PhMeta::Label, "Fit Warp To Scan")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

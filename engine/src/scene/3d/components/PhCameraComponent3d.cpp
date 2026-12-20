@@ -1,5 +1,6 @@
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "math/PhProjection3d.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
@@ -8,6 +9,7 @@
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhLensedOptics.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <array>
@@ -648,7 +650,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Camera")
       .type_meta(PhMeta::PresetCategory, "Rendering")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .begin_enum<PhCameraComponent3d::ProjectionType>("ProjectionType")
       .value("Perspective", PhCameraComponent3d::ProjectionType::Perspective)
       .value("Orthographic", PhCameraComponent3d::ProjectionType::Orthographic)
@@ -657,51 +659,51 @@ PH_REGISTRATION {
                 &PhCameraComponent3d::setProjectionType)
       .property("lens", &PhCameraComponent3d::lens,
                 &PhCameraComponent3d::setLens)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "A measured lens to look through at the zoom and focus below. The "
             "field of view, lens shift and distortion come from it.")
       .property("zoom", &PhCameraComponent3d::zoom,
                 &PhCameraComponent3d::setZoom)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
       .property("focus", &PhCameraComponent3d::focus,
                 &PhCameraComponent3d::setFocus)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
       .property("iris", &PhCameraComponent3d::iris,
                 &PhCameraComponent3d::setIris)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
       .readonly_property("focusDistance", &PhCameraComponent3d::focusDistance)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
       .readonly_property("aperture", &PhCameraComponent3d::aperture)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
       .readonly_property(
           "hasLens",
           [](const PhCameraComponent3d &c) { return !c.isWithoutLens(); })
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("withoutLens", &PhCameraComponent3d::isWithoutLens)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("fieldOfView", &PhCameraComponent3d::typedFieldOfView,
                 &PhCameraComponent3d::setFieldOfView)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Step, 1.0f)
-      .meta(PhMeta::Min, 1.0f)
-      .meta(PhMeta::Max, 179.0f)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 179.0)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .property("resolution", &PhCameraComponent3d::resolution,
@@ -709,20 +711,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1)
       .property("nearPlane", &PhCameraComponent3d::nearPlane,
                 &PhCameraComponent3d::setNearPlane)
-      .meta(PhMeta::Step, 0.1f)
-      .meta(PhMeta::Min, 0.001f)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Min, 0.001)
       .property("farPlane", &PhCameraComponent3d::farPlane,
                 &PhCameraComponent3d::setFarPlane)
-      .meta(PhMeta::Step, 0.1f)
-      .meta(PhMeta::Min, 0.1f)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Min, 0.1)
       .property("lensShift", &PhCameraComponent3d::typedLensShift,
                 &PhCameraComponent3d::setLensShift)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .property("pixelAspect", &PhCameraComponent3d::typedPixelAspect,
                 &PhCameraComponent3d::setPixelAspect)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .meta(PhMeta::Description, "fx / fy: how much wider a pixel is than it "
                                  "is tall. One but for anamorphic lenses and "
@@ -742,7 +744,7 @@ PH_REGISTRATION {
           "what the real lens saw. Costs a pass.")
       .property("intrinsics", &PhCameraComponent3d::intrinsics,
                 &PhCameraComponent3d::setIntrinsics)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("aspectRatio", &PhCameraComponent3d::aspectRatio)
       .property("cullingEnabled", &PhCameraComponent3d::isCullingEnabled,
@@ -765,5 +767,5 @@ PH_REGISTRATION {
             "1920x1200 camera takes about 110 MB more.")
       .property("targetTexture", &PhCameraComponent3d::targetTexture,
                 &PhCameraComponent3d::setTargetTexture)
-      .meta(PhMeta::NoLease, true);
+      .meta(PhMeta::NoLease);
 }

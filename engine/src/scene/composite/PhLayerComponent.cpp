@@ -1,6 +1,7 @@
 #include "scene/composite/PhLayerComponent.hpp"
 
 #include "reflection/PhReflection.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 
 PhLayerComponent::PhLayerComponent() = default;

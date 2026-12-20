@@ -1,10 +1,12 @@
 #include "resource/calibration/PhLensCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImagePainter.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhUndistort.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
@@ -920,7 +922,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta("label", std::string("Lens Calibrator"))
+      .type_meta(PhMeta::Label, "Lens Calibrator")
       .property("camera", &PhLensCalibratorResource::camera,
                 &PhLensCalibratorResource::setCamera)
       .meta(PhMeta::ProcedureStep, "setup")
@@ -931,28 +933,28 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("board", &PhLensCalibratorResource::board,
                 &PhLensCalibratorResource::setBoard)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::ProcedureStep, "setup")
       .property("lens", &PhLensCalibratorResource::lens,
                 &PhLensCalibratorResource::setLens)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The Lens asset Add To Lens adds this solution to, as what the "
             "lens does at the position below.")
       .meta(PhMeta::ProcedureStep, "apply")
       .property("lensZoom", &PhLensCalibratorResource::lensZoom,
                 &PhLensCalibratorResource::setLensZoom)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "Where the zoom ring is for these views, 0 to 1.")
       .meta(PhMeta::ProcedureStep, "apply")
       .property("lensFocus", &PhLensCalibratorResource::lensFocus,
                 &PhLensCalibratorResource::setLensFocus)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "Where the focus ring is for these views, 0 to 1.")
       .meta(PhMeta::ProcedureStep, "apply")
@@ -1004,18 +1006,18 @@ PH_REGISTRATION {
                 &PhLensCalibratorResource::setRms)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("solution", &PhLensCalibratorResource::solution)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .readonly_property("viewCount", &PhLensCalibratorResource::viewCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("coverage", &PhLensCalibratorResource::coverage)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "How much of the picture the captured corners have covered. The "
             "edges are where a lens bends most.")
       .meta(PhMeta::ProcedureStep, "capture")
       .readonly_property("boardSeen", &PhLensCalibratorResource::boardSeen)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "What the frame of the Annotated picture says. None: no board. "
@@ -1023,7 +1025,7 @@ PH_REGISTRATION {
             "hold it there.")
       .readonly_property("cornersInView",
                          &PhLensCalibratorResource::cornersInView)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("capture", &PhLensCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")
@@ -1039,9 +1041,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The same, returning true once solved. Seconds, with many views.")
       .method("isSolving", &PhLensCalibratorResource::isSolving)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .readonly_property("viewErrors", &PhLensCalibratorResource::viewErrors)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Each view's error as last solved, in pixels: the one far above "
             "the rest is the one Remove Worst drops.")

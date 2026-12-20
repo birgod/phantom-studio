@@ -1,5 +1,6 @@
 #include "PhAjaInputResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <media/PhMediaService.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhAjaCapture.hpp"
@@ -233,7 +234,7 @@ PH_REGISTRATION {
       .property("channel", &PhAjaInputResource::channel,
                 &PhAjaInputResource::setChannel)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, static_cast<int>(NTV2_MAX_NUM_CHANNELS) - 1);
 }

@@ -1,6 +1,7 @@
 #include "resource/network/PhOAuth2Resource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhNetworkServer.hpp"
@@ -434,9 +435,6 @@ PH_OAUTH2_TEXT(user, setUser, user, "user")
 PH_OAUTH2_TEXT(credential, setCredential, credential, "credential")
 
 PH_REGISTRATION {
-  constexpr int kCustom = static_cast<int>(PhOAuth2Provider::Custom);
-  constexpr int kMicrosoft = static_cast<int>(PhOAuth2Provider::Microsoft);
-
   PhEnum<PhOAuth2Provider>("OAuth2Provider")
       .module("Resource")
       .value("Custom", PhOAuth2Provider::Custom)
@@ -454,7 +452,7 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::AssetIcon, "key")
-      .type_meta("label", std::string("OAuth2"))
+      .type_meta(PhMeta::Label, "OAuth2")
       .type_meta(PhMeta::Description,
                  "An account at an OAuth2 provider (Google, Microsoft, any "
                  "other): a Mail Sender, a Mailbox, a Webhook Sender or an "
@@ -468,7 +466,7 @@ PH_REGISTRATION {
       .property("tenant", &PhOAuth2Resource::tenant,
                 &PhOAuth2Resource::setTenant)
       .meta(PhMeta::EditorVisibleWhen, "provider")
-      .meta(PhMeta::EditorVisibleEquals, kMicrosoft)
+      .meta(PhMeta::EditorVisibleEquals, PhOAuth2Provider::Microsoft)
       .meta(PhMeta::Description,
             "The Microsoft directory: common (any account), organizations, "
             "consumers, or the tenant's id or domain.")
@@ -480,13 +478,13 @@ PH_REGISTRATION {
       .property("authorizeUrl", &PhOAuth2Resource::authorizeUrl,
                 &PhOAuth2Resource::setAuthorizeUrl)
       .meta(PhMeta::EditorVisibleWhen, "provider")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhOAuth2Provider::Custom)
       .meta(PhMeta::Description, "Where the browser signs in: "
                                  "https://auth.example.com/oauth2/authorize.")
       .property("tokenUrl", &PhOAuth2Resource::tokenUrl,
                 &PhOAuth2Resource::setTokenUrl)
       .meta(PhMeta::EditorVisibleWhen, "provider")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhOAuth2Provider::Custom)
       .meta(PhMeta::Description,
             "Where tokens are asked for: https://auth.example.com/oauth2/token "
             "(https only).")
@@ -517,7 +515,7 @@ PH_REGISTRATION {
             "token): Authorize writes it to this machine's settings; a "
             "runtime gets it with --secret name=....")
       .readonly_property("status", &PhOAuth2Resource::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("authorize", &PhOAuth2Resource::authorize)
       .meta(PhMeta::AssetAction, "Authorize")
       .meta(PhMeta::Description,

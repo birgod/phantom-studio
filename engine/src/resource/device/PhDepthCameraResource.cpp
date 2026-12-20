@@ -339,14 +339,14 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
       .method("deviceOptions", &PhDepthCameraResource::deviceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("serial", &PhDepthCameraResource::serial,
                 &PhDepthCameraResource::setSerial)
       .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "The camera's serial number. Empty takes the first one connected.")
       .readonly_property("deviceName", &PhDepthCameraResource::deviceName)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .property("color", &PhDepthCameraResource::color,
                 &PhDepthCameraResource::setColor)
       .property("depth", &PhDepthCameraResource::depth,
@@ -356,7 +356,7 @@ PH_REGISTRATION {
       .property("imu", &PhDepthCameraResource::imu,
                 &PhDepthCameraResource::setImu)
       .method("depthModeOptions", &PhDepthCameraResource::depthModeOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("depthMode", &PhDepthCameraResource::depthMode,
                 &PhDepthCameraResource::setDepthMode)
       .meta(PhMeta::OptionsMethod, "depthModeOptions")
@@ -364,7 +364,7 @@ PH_REGISTRATION {
             "Depth (and infrared) resolution and frame rate, as the camera "
             "offers them.")
       .method("colorModeOptions", &PhDepthCameraResource::colorModeOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("colorMode", &PhDepthCameraResource::colorMode,
                 &PhDepthCameraResource::setColorMode)
       .meta(PhMeta::OptionsMethod, "colorModeOptions")

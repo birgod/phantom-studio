@@ -1,11 +1,13 @@
 #include "scene/composite/components/PhMediaPlayerLayerComponent.hpp"
 
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhTextureCrop2d.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "video/PhVideoFrame.hpp"
 
 struct PhMediaPlayerLayerComponent::Impl {
@@ -237,12 +239,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::ExclusiveRoles,
                  phExclusiveRoles(PhTextureProvider2d::Role))
       .method("sourceOptions", &PhMediaPlayerLayerComponent::sourceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhMediaPlayerLayerComponent::sensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("source", &PhMediaPlayerLayerComponent::source,
                 &PhMediaPlayerLayerComponent::setSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
@@ -292,25 +294,25 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("cropLeft", &PhMediaPlayerLayerComponent::cropLeft,
                 &PhMediaPlayerLayerComponent::setCropLeft)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("cropTop", &PhMediaPlayerLayerComponent::cropTop,
                 &PhMediaPlayerLayerComponent::setCropTop)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("cropRight", &PhMediaPlayerLayerComponent::cropRight,
                 &PhMediaPlayerLayerComponent::setCropRight)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("cropBottom", &PhMediaPlayerLayerComponent::cropBottom,
                 &PhMediaPlayerLayerComponent::setCropBottom)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")

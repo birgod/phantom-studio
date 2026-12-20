@@ -167,7 +167,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Generate Motion"))
+      .type_meta(PhMeta::Label, "Generate Motion")
       .type_meta(PhMeta::Description,
                  "Generates a motion from words (Kimodo) and writes it as a "
                  "BVH: each line of `prompt` is a part, `seconds` long, "

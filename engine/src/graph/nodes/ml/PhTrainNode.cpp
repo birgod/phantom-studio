@@ -1,6 +1,7 @@
 #include "graph/nodes/ml/PhTrainNode.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "ml/PhTensor.hpp"

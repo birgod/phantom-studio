@@ -177,7 +177,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Place From Points"))
+      .type_meta(PhMeta::Label, "Place From Points")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

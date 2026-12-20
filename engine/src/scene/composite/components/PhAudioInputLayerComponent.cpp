@@ -5,6 +5,7 @@
 #include "audio/device/PhAudioServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/audio/PhMicrophoneResource.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 struct PhAudioInputLayerComponent::Impl {
   // Held, not enabled: enabling the asset would start its own tap for the

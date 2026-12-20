@@ -10,16 +10,16 @@ PH_REGISTRATION {
                    const PhVector3f &>()
       .property("position", &PhTransformf::position, &PhTransformf::setPosition)
       .meta(PhMeta::Decimals, 3)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Step, 0.01)
       .property("rotation", &PhTransformf::rotation, &PhTransformf::setRotation)
       .meta(PhMeta::Decimals, 2)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Step, 0.1)
       .property("scale", &PhTransformf::scale,
                 [](PhTransformf &transform, const PhVector3f &scale) {
                   transform.setScale(scale);
                 })
       .meta(PhMeta::Decimals, 3)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Step, 0.01)
       .method("translate", &PhTransformf::translate)
       .method("rotate", &PhTransformf::rotate)
       .method("forward", &PhTransformf::forward)

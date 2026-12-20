@@ -192,7 +192,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("Object OSC Send"))
+      .type_meta(PhMeta::Label, "Object OSC Send")
       .property("host", &PhObjectOscSendNode::host,
                 &PhObjectOscSendNode::setHost)
       .meta(PhMeta::Description, "Where to send: an address or a host name.")

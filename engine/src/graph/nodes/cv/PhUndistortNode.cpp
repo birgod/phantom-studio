@@ -4,6 +4,7 @@
 #include "asset/PhAsset.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/calibration/PhLensCalibratorResource.hpp"
@@ -129,22 +130,22 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .method("lensOptions", &PhUndistortNode::lensOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("lens", &PhUndistortNode::lens, &PhUndistortNode::setLens)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "lensOptions")
       .meta(PhMeta::Description,
             "A Lens Calibrator's answer, or a Lens read at its rings.")
       .property("zoom", &PhUndistortNode::zoom, &PhUndistortNode::setZoom)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::EditorVisibleWhen, "readsRings")
       .property("focus", &PhUndistortNode::focus, &PhUndistortNode::setFocus)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::EditorVisibleWhen, "readsRings")
       .readonly_property("readsRings", &PhUndistortNode::readsRings)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("fit", &PhUndistortNode::fit, &PhUndistortNode::setFit)
       .meta(PhMeta::Description,

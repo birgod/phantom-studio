@@ -155,21 +155,21 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Detect Corners"))
+      .type_meta(PhMeta::Label, "Detect Corners")
       .property("method", &PhCvCornersNode::method, &PhCvCornersNode::setMethod)
       .property("maxCorners", &PhCvCornersNode::maxCorners,
                 &PhCvCornersNode::setMaxCorners)
       .meta(PhMeta::Min, 1)
       .property("quality", &PhCvCornersNode::quality,
                 &PhCvCornersNode::setQuality)
-      .meta(PhMeta::Step, 0.005f)
-      .meta(PhMeta::Min, 0.0001f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Step, 0.005)
+      .meta(PhMeta::Min, 0.0001)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How strong a corner has to be, next to the strongest.")
       .property("minDistance", &PhCvCornersNode::minDistance,
                 &PhCvCornersNode::setMinDistance)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Pixels between corners: of two nearer, the weaker goes.")
       .property("blockSize", &PhCvCornersNode::blockSize,
@@ -180,10 +180,9 @@ PH_REGISTRATION {
             "Pixels a side of what each corner's measure is taken over.")
       .property("harrisK", &PhCvCornersNode::harrisK,
                 &PhCvCornersNode::setHarrisK)
-      .meta(PhMeta::Step, 0.005f)
+      .meta(PhMeta::Step, 0.005)
       .meta(PhMeta::EditorVisibleWhen, "method")
-      .meta(PhMeta::EditorVisibleEquals,
-            static_cast<int>(PhCvCornerMethod::Harris))
+      .meta(PhMeta::EditorVisibleEquals, PhCvCornerMethod::Harris)
       .meta(PhMeta::Description,
             "Harris's k: larger lets fewer edges pass for corners.")
       .property("subPixel", &PhCvCornersNode::subPixel,

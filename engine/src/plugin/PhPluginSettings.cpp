@@ -1,7 +1,7 @@
 #include "plugin/PhPluginSettings.hpp"
 
-#include "reflection/PhMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsMeta.hpp"
 
 #include <algorithm>
 

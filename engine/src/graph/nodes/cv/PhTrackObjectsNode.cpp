@@ -149,26 +149,26 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Track Objects"))
+      .type_meta(PhMeta::Label, "Track Objects")
       .property("trackDistance", &PhTrackObjectsNode::trackDistance,
                 &PhTrackObjectsNode::setTrackDistance)
-      .meta(PhMeta::Min, 0.001f)
+      .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::Description,
             "How far (pixels, in the boxes' units) from where one was going a "
             "box can still be it.")
       .property("appearTime", &PhTrackObjectsNode::appearTime,
                 &PhTrackObjectsNode::setAppearTime)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds a new box has to go on being found before it counts.")
       .property("lostTime", &PhTrackObjectsNode::lostTime,
                 &PhTrackObjectsNode::setLostTime)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds one goes on being followed with nothing found of it.")
       .property("stopSpeed", &PhTrackObjectsNode::stopSpeed,
                 &PhTrackObjectsNode::setStopSpeed)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Below this speed (a second, in the boxes' units) it is not "
             "moving.");

@@ -2517,9 +2517,9 @@ TEST(PhantomPcapRecorderNode, ThePanelCanAskForTheInterfaces) {
   ASSERT_NE(type, nullptr);
   auto *property = type->findProperty("interface");
   ASSERT_NE(property, nullptr);
-  ASSERT_TRUE(property->hasMetadata(PhMeta::OptionsMethod));
-  const PhVariant method = property->getMetadata(PhMeta::OptionsMethod);
-  const PhVariant choices = type->invoke(method.toString(), &node);
+  ASSERT_FALSE(property->meta(PhMeta::OptionsMethod).empty());
+  const std::string method = property->meta(PhMeta::OptionsMethod);
+  const PhVariant choices = type->invoke(method, &node);
   ASSERT_TRUE(choices.isString());
   EXPECT_EQ(choices.toString().substr(0, 1), "\t");
 }
@@ -3363,9 +3363,9 @@ TEST(PhantomPcapNode, ThePanelCanAskForTheInterfacesToSendOn) {
   auto *type = node.typeInfo();
   auto *property = type->findProperty("interface");
   ASSERT_NE(property, nullptr);
-  const PhVariant method = property->getMetadata(PhMeta::OptionsMethod);
-  EXPECT_EQ(method.toString(), "deviceOptions");
-  EXPECT_TRUE(type->invoke(method.toString(), &node).isString());
+  const std::string method = property->meta(PhMeta::OptionsMethod);
+  EXPECT_EQ(method, "deviceOptions");
+  EXPECT_TRUE(type->invoke(method, &node).isString());
 }
 
 TEST_F(PhantomPcapSendingNodeTest, UnarmedItOnlyGoesThroughTheMotions) {

@@ -1,10 +1,12 @@
 #include "scene/3d/components/physics/PhTendonComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <vector>
@@ -215,8 +217,8 @@ PH_REGISTRATION {
                 &PhTendonComponent3d::setTensionReference)
       .property("settings", &PhTendonComponent3d::settings,
                 &PhTendonComponent3d::setSettings)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("frictionSettings", &PhTendonComponent3d::frictionSettings,
                 &PhTendonComponent3d::setFrictionSettings)
-      .meta(PhMeta::NoLease, true);
+      .meta(PhMeta::NoLease);
 }

@@ -2,6 +2,7 @@
 
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "reflection/PhReflection.hpp"
@@ -11,6 +12,7 @@
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScene3dRenderer.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -212,14 +214,14 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Rendering")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::Description,
                  "Publishes what this node's camera sees as a simulated "
                  "camera's frames: the robot's camera in simulation.")
       .method("sensorOptions", &PhSimulatedCameraComponent3d::sensorOptions)
       .property("device", &PhSimulatedCameraComponent3d::device,
                 &PhSimulatedCameraComponent3d::setDevice)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The simulated camera to fill (a Simulated Camera asset). It is "
             "filmed while something reads it.")
@@ -246,9 +248,9 @@ PH_REGISTRATION {
             "reading. The camera's far plane has to reach it.")
       .readonly_property("frameCount",
                          &PhSimulatedCameraComponent3d::frameCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Frames published since the scene loaded.")
       .readonly_property("status", &PhSimulatedCameraComponent3d::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether it is filming, or why not.");
 }

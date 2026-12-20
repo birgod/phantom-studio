@@ -131,5 +131,5 @@ PH_REGISTRATION {
                            return entries;
                          })
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

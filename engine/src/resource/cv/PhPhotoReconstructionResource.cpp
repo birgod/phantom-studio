@@ -1,10 +1,12 @@
 #include "resource/cv/PhPhotoReconstructionResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "codec/3d/PhGltfWriter.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhPointCloud.hpp"
 #include "core/PhString.hpp"
 #include "cv/PhColmapModel.hpp"
@@ -1040,7 +1042,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "camera")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Photo Reconstruction"))
+      .type_meta(PhMeta::Label, "Photo Reconstruction")
       .property("photos", &R::photos, &R::setPhotos)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
@@ -1049,7 +1051,7 @@ PH_REGISTRATION {
             "BMP or WebP in it, in name order.")
       .meta(PhMeta::ProcedureStep, "photos")
       .readonly_property("photoCount", &R::photoCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How many photos the folder has.")
       .meta(PhMeta::ProcedureStep, "photos")
       .property("method", &R::method, &R::setMethod)
@@ -1059,7 +1061,7 @@ PH_REGISTRATION {
             "The way of working it out. Empty is the first there is.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
       .method("methodOptions", &R::methodOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("lensModel", &R::lensModel, &R::setLensModel)
       .meta(PhMeta::Description,
             "How much of the lens's bending is solved: Radial3 suits most "
@@ -1072,8 +1074,8 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "reconstruct")
       .property("fieldOfView", &R::fieldOfView, &R::setFieldOfView)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 179.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 179.0)
       .meta(PhMeta::Description,
             "A guess at the horizontal field of view in degrees, for photos "
             "whose EXIF does not tell the focal length. 0 guesses for you.")
@@ -1113,18 +1115,18 @@ PH_REGISTRATION {
             "writes it; another COLMAP model can be read from here too.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
       .readonly_property("busy", &R::isBusy)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("placedCount", &R::placedCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How many photos were placed.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
       .readonly_property("pointCount", &R::pointCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How many points were found.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
       .readonly_property("meanError", &R::meanError)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "How far off its observations a point lands, on average, in "
             "pixels: under 1 is good.")
@@ -1142,10 +1144,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Reconstructs and waits for it; false when it did not finish.")
       .method("placedNames", &R::placedNames)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "The photos that were placed, by name.")
       .method("getPose", &R::getPose)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "A placed photo's camera (scene axes) -> the reconstruction.")
       .property("surfaceMethod", &R::surfaceMethod, &R::setSurfaceMethod)
@@ -1155,7 +1157,7 @@ PH_REGISTRATION {
             "The way of making the surface. Empty is the first there is.")
       .meta(PhMeta::ProcedureStep, "surface")
       .method("surfaceMethodOptions", &R::surfaceMethodOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("surfaceDepth", &R::surfaceDepth, &R::setSurfaceDepth)
       .meta(PhMeta::Min, 4)
       .meta(PhMeta::Max, 13)
@@ -1164,9 +1166,9 @@ PH_REGISTRATION {
             "quick, 10 fine; each step more is about four times the work.")
       .meta(PhMeta::ProcedureStep, "surface")
       .property("surfaceTrim", &R::surfaceTrim, &R::setSurfaceTrim)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 0.9f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 0.9)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "The share of the surface, made from the fewest points, that is "
             "cut away: what was closed over and never seen.")
@@ -1179,7 +1181,7 @@ PH_REGISTRATION {
             "surface.glb beside the model.")
       .meta(PhMeta::ProcedureStep, "surface")
       .property("scaleBoard", &R::scaleBoard, &R::setScaleBoard)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The calibration board in the photos, as printed: its size is "
             "what the reconstruction is scaled to. A ChArUco board can be "
@@ -1200,7 +1202,7 @@ PH_REGISTRATION {
             "Makes the reconstruction this many times as big, and keeps it "
             "so: for a size known some other way.")
       .readonly_property("scaledBy", &R::scaledBy)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "What the reconstruction has been scaled by since it was made or "
             "read: 1 when it has not been.")

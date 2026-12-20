@@ -1,5 +1,6 @@
 #include "graph/nodes/cv/PhPointCloudToResourceNode.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
@@ -55,5 +56,5 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "CV")
       .property("pointCloud", &PhPointCloudToResourceNode::pointCloud,
                 &PhPointCloudToResourceNode::setPointCloud)
-      .meta(PhMeta::NoLease, true);
+      .meta(PhMeta::NoLease);
 }

@@ -9,6 +9,7 @@
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 
@@ -248,11 +249,11 @@ PH_REGISTRATION {
       .readonly_property("size", &PhSpriteComponent2d::size)
       .method("pixelToWorld", &PhSpriteComponent2d::pixelToWorld)
       .params({"pixel"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "A pixel of the picture (x right, y down from its top-left) in "
             "the world")
       .method("worldToPixel", &PhSpriteComponent2d::worldToPixel)
       .params({"world"})
-      .meta(PhMeta::ReadOnly, true);
+      .meta(PhMeta::ReadOnly);
 }

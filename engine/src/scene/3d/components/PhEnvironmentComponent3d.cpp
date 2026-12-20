@@ -3,6 +3,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhTextureResource.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <numbers>

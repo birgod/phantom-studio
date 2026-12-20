@@ -1,5 +1,6 @@
 #include "graph/nodes/network/PhWebhookReceiveNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/PhGraphValue.hpp"
@@ -245,9 +246,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
-      .type_meta(PhMeta::StartsRuns, true)
-      .type_meta("label", std::string("Webhook Receive"))
+      .type_meta(PhMeta::LiveOnly)
+      .type_meta(PhMeta::StartsRuns)
+      .type_meta(PhMeta::Label, "Webhook Receive")
       .type_meta(PhMeta::Description,
                  "Fires for each call a Webhook Receiver takes -- a GitHub "
                  "push, a payment, an n8n workflow's end -- with its event "

@@ -1,5 +1,6 @@
 #include "PhHlsOutputResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhHlsOutputTarget.hpp"
 #include "PhHlsServer.hpp"

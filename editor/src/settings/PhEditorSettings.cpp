@@ -3,6 +3,7 @@
 #include "PhEditor.hpp"
 #include "theme/PhTheme.hpp"
 #include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsMeta.hpp>
 
 #include <QString>
 

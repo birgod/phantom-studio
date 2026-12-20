@@ -3,6 +3,7 @@
 #include "core/PhObject.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <cmath>
@@ -252,8 +253,8 @@ PH_REGISTRATION {
       .property("eulerAngles", &PhNode3d::eulerAngles,
                 &PhNode3d::setEulerAngles)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Transient, true)
-      .meta("label", "Rotation")
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Label, "Rotation")
       .meta(PhMeta::Decimals, 2)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
@@ -276,7 +277,7 @@ PH_REGISTRATION {
       .defaults({"Node"})
       .method("findByPath", &PhNode3d::findByPath)
       .params({"path"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The node below this one named by child names joined by '/' "
             "(\"Armature/Hips\"); empty is this node.")

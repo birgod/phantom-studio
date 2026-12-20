@@ -8,6 +8,7 @@
 #include "reflection/PhConstructorInfo.hpp"
 #include "reflection/PhContainerInfo.hpp"
 #include "reflection/PhEnumInfo.hpp"
+#include "reflection/PhMeta.hpp"
 #include "reflection/PhModuleInfo.hpp"
 #include "reflection/PhParameterInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -180,9 +181,8 @@ void emitEnum(std::ostringstream &out, const PhEnumInfo *enumInfo) {
 // Sorted by name: this is a generated file, and the registry's order is
 // whatever the plugins loaded in.
 std::vector<PhTypeInfo *> namedReturnCandidates(const PhMethodInfo &method) {
-  const PhVariant &base = method.getMetadata(PhMeta::ReturnsTypeNamedBy);
   PhTypeInfo *baseType =
-      base.isString() ? PhTypeRegistry::findType(base.toString()) : nullptr;
+      PhTypeRegistry::findType(method.meta(PhMeta::ReturnsTypeNamedBy));
   // The name is the first parameter, so there has to be one to write.
   if (!baseType || method.parameters().empty() ||
       !isEmittableName(method.parameters().front().name()))

@@ -33,7 +33,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("Read Mail"))
+      .type_meta(PhMeta::Label, "Read Mail")
       .type_meta(PhMeta::Description,
                  "Reads a mail as it travels (MIME) -- the email field a "
                  "service like SendGrid's Inbound Parse posts to a webhook -- "

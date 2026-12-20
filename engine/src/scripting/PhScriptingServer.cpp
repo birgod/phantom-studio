@@ -1,6 +1,7 @@
 #include "scripting/PhScriptingServer.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
 #include "core/PhLog.hpp"
@@ -71,7 +72,7 @@ void refreshScriptAssetExtensions(
   // either.
   static const std::vector<std::string> declared = [type] {
     std::vector<std::string> initial;
-    std::string field = type->metaString(PhMeta::Extensions);
+    std::string field = type->meta(PhMeta::Extensions);
     for (size_t start = 0; start < field.size();) {
       const size_t end = field.find(' ', start);
       if (end != start)
@@ -105,9 +106,9 @@ void refreshScriptAssetExtensions(
     filter += "*." + extension;
   }
 
-  type->addMetadata(PhMeta::Extensions, joined);
+  type->setMeta(PhMeta::Extensions, joined);
   if (PhPropertyInfo *property = type->findProperty("sourcePath"))
-    property->addMetadata(PhMeta::PathFilter, "Scripts (" + filter + ")");
+    property->setMeta(PhMeta::PathFilter, "Scripts (" + filter + ")");
   // Both the descriptors and the extension lookup cached the old list.
   PhAssetTypes::invalidate();
 }
@@ -1236,10 +1237,10 @@ PH_REGISTRATION {
       .method("finalize", &PhScriptingServer::finalize)
       .method("registerLanguage", &PhScriptingServer::registerLanguage)
       .params({"backend"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("unregisterLanguage", &PhScriptingServer::unregisterLanguage)
       .params({"languageName"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("runString", &PhScriptingServer::runString)
       .params({"code", "languageName"})
       .meta(PhMeta::Description,

@@ -2,6 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 
@@ -133,7 +134,7 @@ PH_REGISTRATION {
       .base_class<PhLayerComponent>()
       .type_meta(PhMeta::NodePreset, "Guide")
       .type_meta(PhMeta::PresetCategory, "Output")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("rows", &PhGuideLayerComponent::rows,
                 &PhGuideLayerComponent::setRows)
       .meta(PhMeta::Min, 1)

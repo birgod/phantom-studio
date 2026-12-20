@@ -373,8 +373,7 @@ QVariantList animatableOf(PhObject *obj) {
       // A type that declares a base's property again answers for it, also when
       // its answer is that there is nothing to key.
       if (!seen.insert(name).second || masks.contains(name) ||
-          property.isReadOnly() ||
-          !property.metaBool(PhMeta::EditorVisible, true))
+          property.isReadOnly() || !property.meta(PhMeta::EditorVisible))
         continue;
       const std::string typeName = typeNameOf(property);
       if (!PhAnimationAdapterRegistry::find(typeName) &&

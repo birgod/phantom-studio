@@ -8,6 +8,7 @@
 #include <reflection/PhReflection.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include <serial/PhSerialServer.hpp>
 #include "PhFreeD.hpp"
 
@@ -27,8 +28,6 @@ namespace {
 constexpr int kMost24 = 0xFFFFFF;
 constexpr int kMost16 = 0xFFFF;
 constexpr int kAnyCamera = 255;
-constexpr int kSerialTransport = static_cast<int>(PhFreeDTransport::Serial);
-constexpr int kNetworkTransport = static_cast<int>(PhFreeDTransport::Network);
 
 std::mutex gLiveMutex;
 std::set<PhFreeDSenderComponent3d *> gLive;
@@ -426,14 +425,14 @@ PH_REGISTRATION {
       .module("FreeD")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("label", std::string("FreeD Sender"))
+      .type_meta(PhMeta::Label, "FreeD Sender")
       .type_meta(PhMeta::PresetCategory, "Output")
       .property("transport", &C::transport, &C::setTransport)
       .meta(PhMeta::Description,
             "UDP, or a serial line (RS-422, 38400 baud 8O1).")
       .property("host", &C::host, &C::setHost)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
+      .meta(PhMeta::EditorVisibleEquals, PhFreeDTransport::Network)
       .meta(PhMeta::Description,
             "Where the render engine listens: a name, an address, or a "
             "broadcast address.")
@@ -441,12 +440,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
+      .meta(PhMeta::EditorVisibleEquals, PhFreeDTransport::Network)
       .meta(PhMeta::Description, "The UDP port it listens on.")
       .property("serialPort", &C::serialPort, &C::setSerialPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kSerialTransport)
+      .meta(PhMeta::EditorVisibleEquals, PhFreeDTransport::Serial)
       .meta(PhMeta::Description, "The serial port to send on.")
       .property("cameraId", &C::cameraId, &C::setCameraId)
       .meta(PhMeta::Min, 0)
@@ -481,5 +480,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The spare field's value with the iris closed.")
       .readonly_property("status", &C::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

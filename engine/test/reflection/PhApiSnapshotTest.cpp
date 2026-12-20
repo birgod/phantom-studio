@@ -1,9 +1,9 @@
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <reflection/PhApiSnapshot.hpp>
-#include <reflection/PhMeta.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 
 #include <algorithm>
@@ -61,7 +61,7 @@ std::string graphPins() {
   std::vector<std::string> kinds;
   for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base))
     if (!type->isAbstract() && type->constructorCount() > 0 &&
-        !type->hasMetadata(PhMeta::EditorOnly))
+        !type->meta(PhMeta::EditorOnly))
       kinds.push_back(type->name());
   std::ranges::sort(kinds);
   std::string out;

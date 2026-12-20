@@ -1,13 +1,13 @@
 #include "PhOpenXrDeviceResource.hpp"
 
 #include <PhEngine.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhHostClock.hpp>
 #include <core/PhLog.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <os/PhThread.hpp>
-#include <reflection/PhMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/device/PhGamepadResource.hpp>
 #include <scene/PhSceneRuntime.hpp>
@@ -1015,7 +1015,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta("label", std::string("OpenXR Headset"))
+      .type_meta(PhMeta::Label, "OpenXR Headset")
       .property("renderScale", &PhOpenXrDeviceResource::renderScale,
                 &PhOpenXrDeviceResource::setRenderScale)
       .meta(PhMeta::Min, 0.25)
@@ -1024,9 +1024,9 @@ PH_REGISTRATION {
             "The size of the pictures, against what the runtime recommends for "
             "its headset.")
       .readonly_property("runtimeName", &PhOpenXrDeviceResource::runtimeName)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("eyeWidth", &PhOpenXrDeviceResource::eyeWidth)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("eyeHeight", &PhOpenXrDeviceResource::eyeHeight)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

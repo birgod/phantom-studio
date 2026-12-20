@@ -1,6 +1,7 @@
 #include "resource/device/PhArtNetTimecodeResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhArrivalClock.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
@@ -227,7 +228,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "clock")
-      .type_meta("label", std::string("Art-Net Timecode"))
+      .type_meta(PhMeta::Label, "Art-Net Timecode")
       .property("port", &PhArtNetTimecodeResource::port,
                 &PhArtNetTimecodeResource::setPort)
       .meta(PhMeta::Description, "The UDP port: Art-Net's is 6454.")
@@ -245,5 +246,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds without a packet before the code counts as stopped.")
       .readonly_property("timecode", &PhArtNetTimecodeResource::timecode)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

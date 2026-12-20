@@ -1,7 +1,9 @@
 #include "resource/device/PhSensorRecorderResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhDateTime.hpp"
 #include "core/PhLease.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
@@ -226,10 +228,10 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "player-record")
-      .type_meta("label", std::string("Sensor Recorder"))
+      .type_meta(PhMeta::Label, "Sensor Recorder")
       .property("device", &PhSensorRecorderResource::device,
                 &PhSensorRecorderResource::setDevice)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The device to record. It runs while recording, whether or not "
             "anything else uses it.")
@@ -243,16 +245,16 @@ PH_REGISTRATION {
             "names a new one in the project's recordings folder each time.")
       .property("recording", &PhSensorRecorderResource::isRecording,
                 &PhSensorRecorderResource::setRecording)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "On starts a take; off writes it.")
       .method("startRecording", &PhSensorRecorderResource::startRecording)
       .meta(PhMeta::AssetAction, "Record")
       .method("stopRecording", &PhSensorRecorderResource::stopRecording)
       .meta(PhMeta::AssetAction, "Stop Recording")
       .readonly_property("lastTake", &PhSensorRecorderResource::lastTake)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The take last written: what a Sensor Playback plays.")
       .readonly_property("status", &PhSensorRecorderResource::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

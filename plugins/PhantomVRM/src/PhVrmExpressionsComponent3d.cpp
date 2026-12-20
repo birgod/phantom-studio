@@ -8,6 +8,7 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include "PhVrmComponent3d.hpp"
 #include "PhVrmContainer3dResource.hpp"
 #include "PhVrmFace.hpp"
@@ -530,7 +531,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
       .type_meta(PhMeta::RequiresComponents, "VrmComponent3d")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::Description,
                  "Shows a VRM avatar's expressions on its blend shapes: the "
                  "weights set, a device's expressions over them, and the look "
@@ -543,7 +544,7 @@ PH_REGISTRATION {
       .method("getExpressionWeight",
               &PhVrmExpressionsComponent3d::getExpressionWeight)
       .params({"name"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "How far the expression is set to show.")
       .method("setExpressionWeight",
               &PhVrmExpressionsComponent3d::setExpressionWeight)
@@ -572,9 +573,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description, "How much of the device's expressions shows.")
       .readonly_property("shown", &PhVrmExpressionsComponent3d::shown)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "What each expression shows now, everything mixed and overridden.")
       .readonly_property("status", &PhVrmExpressionsComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

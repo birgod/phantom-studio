@@ -1,5 +1,6 @@
 #include "resource/output/PhWindowOutputResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "os/PhDisplay.hpp"
 #include "output/PhCompositeWindow.hpp"
 #include "reflection/PhReflection.hpp"
@@ -125,7 +126,7 @@ PH_REGISTRATION {
                 &PhWindowOutputResource::setScreen)
       .meta(PhMeta::OptionsMethod, "screenOptions")
       // Stored as screenName and screenPort; this is the choice over them.
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Which screen this plays on. Kept as the screen's name and the "
             "connector it is on, so two screens of one model stay two. "

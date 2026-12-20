@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhConstructorInfo.hpp"
@@ -16,6 +17,7 @@
 #include "resource/script/PhScriptResource.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptInstance.hpp"
+#include "scripting/PhScriptMeta.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>
@@ -78,7 +80,7 @@ PhVariant phResolveScriptReference(const PhVariant &authored) {
 bool phIsScriptReferenceProperty(const PhPropertyInfo *property) {
   if (!property)
     return false;
-  if (property->hasMetadata("ref"))
+  if (!property->meta(PhMeta::Ref).empty())
     return true;
   // A list of them. Not every ref list is one: a list of resources holds the
   // resources themselves, which nothing has to look up -- and resolving those
@@ -93,7 +95,7 @@ namespace {
 // anything that is not a list.
 PhTypeInfo *elementTypeOf(const PhScriptProperty &property) {
   for (const auto &[key, value] : property.metadata)
-    if (key == "elementType" && value.isString())
+    if (key == PhMeta::ElementType.name && value.isString())
       return PhTypeRegistry::findType(value.toString());
   return nullptr;
 }
@@ -205,7 +207,7 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
                : enumType && enumType->isEnum() ? enumType
                                                 : property.type);
   if (isReference)
-    info.addMetadata("ref", PhVariant(std::string("object")));
+    info.setMeta(PhMeta::Ref, "object");
   // A resource is a reference too, but the engine already has a shape for that
   // one: PhPropertyInfo::refType. It keeps the object itself rather than an id,
   // because a resource is held by a shared pointer that outlives the scene
@@ -278,7 +280,7 @@ void addScriptProperty(PhTypeInfo *type, const PhScriptProperty &property) {
 
   // Editor hints ride along exactly as a native property's do.
   for (const auto &[key, value] : property.metadata)
-    info.addMetadata(key, value);
+    info.setMetadata(key, value);
 
   type->addProperty(std::move(info));
 }
@@ -553,8 +555,8 @@ PhTypeInfo *PhScriptType::define(const PhScriptClass &cls) {
     return nullptr;
   }
 
-  type->addMetadata(PhMeta::Category, "Script");
-  type->addMetadata("scriptModule", cls.moduleId);
+  type->setMeta(PhMeta::Category, "Script");
+  type->setMeta(PhMeta::ScriptModule, cls.moduleId);
   // Once, at registration: what it builds does not change when the class is
   // recompiled, only what that object then contains.
   addScriptConstructor(type, cls);

@@ -19,6 +19,7 @@
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -893,7 +894,7 @@ PH_REGISTRATION {
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("castShadows", &PhMeshRendererComponent3d::castShadows,
                 &PhMeshRendererComponent3d::setCastShadows)
       .property("receiveShadows", &PhMeshRendererComponent3d::receiveShadows,

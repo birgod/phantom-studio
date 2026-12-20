@@ -4,6 +4,7 @@
 #include "resource/3d/PhGaussianSplatResource.hpp"
 #include "scene/3d/PhGaussianSplatDraw3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 
@@ -121,9 +122,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The splats to show.")
       .property("splatScale", &PhGaussianSplatRendererComponent3d::splatScale,
                 &PhGaussianSplatRendererComponent3d::setSplatScale)
-      .meta(PhMeta::Min, 0.01f)
-      .meta(PhMeta::Max, 10.0f)
-      .meta(PhMeta::Step, 0.05f)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Max, 10.0)
+      .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "How much bigger than they are the splats are drawn: below 1 "
             "shows the scene coming apart into them.")

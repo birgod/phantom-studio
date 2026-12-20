@@ -5,9 +5,11 @@
 
 #include "PhEngine.hpp"
 #include "ai/PhToolCatalog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "settings/PhSettingsMeta.hpp"
 #include "settings/PhSettingsServer.hpp"
 
 #include <string>
@@ -50,7 +52,7 @@ PH_REGISTRATION {
       .property("quality", &ToolTestSettings::quality)
       .property("verbose", &ToolTestSettings::verbose)
       .property("apiKey", &ToolTestSettings::apiKey)
-      .meta(PhMeta::Secret, true);
+      .meta(PhMeta::Secret);
 
   PhType<ToolTestReadOnlySettings>("ToolTestReadOnlySettings")
       .module("Settings")

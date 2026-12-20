@@ -1,5 +1,6 @@
 #include "resource/3d/PhPhysicsMaterialResource.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
@@ -124,6 +125,6 @@ PH_REGISTRATION {
                 &PhPhysicsMaterialResource::setDensity)
       .property("settings", &PhPhysicsMaterialResource::settings,
                 &PhPhysicsMaterialResource::setSettings)
-      .meta(PhMeta::NoLease, true)
-      .meta(PhMeta::Owned, PhVariant(true));
+      .meta(PhMeta::NoLease)
+      .meta(PhMeta::Owned);
 }

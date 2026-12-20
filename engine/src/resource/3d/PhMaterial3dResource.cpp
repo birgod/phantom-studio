@@ -1,5 +1,6 @@
 #include "resource/3d/PhMaterial3dResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 struct PhMaterial3dResource::Impl {

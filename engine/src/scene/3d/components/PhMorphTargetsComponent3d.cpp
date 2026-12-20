@@ -4,6 +4,7 @@
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <format>
@@ -175,8 +176,8 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Geometry")
       .type_meta(PhMeta::RequiresComponents, "MeshComponent3d")
-      .type_meta(PhMeta::Unique, true)
-      .type_meta("label", std::string("Morph Targets"))
+      .type_meta(PhMeta::Unique)
+      .type_meta(PhMeta::Label, "Morph Targets")
       .property("weights", &PhMorphTargetsComponent3d::weights,
                 &PhMorphTargetsComponent3d::setWeights)
       .meta(PhMeta::Description,
@@ -184,9 +185,9 @@ PH_REGISTRATION {
             "all, 1 all the way (further, and below 0, go on past).")
       .method("getWeight", &PhMorphTargetsComponent3d::getWeight)
       .params({"target"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("setWeight", &PhMorphTargetsComponent3d::setWeight)
       .params({"target", "weight"})
       .readonly_property("status", &PhMorphTargetsComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

@@ -26,22 +26,6 @@ PH_API void walk(PhTypeInfo *type,
 PH_API void walk(const std::string &typeName,
                  const std::function<bool(PhTypeInfo *)> &visit);
 
-// Metadata declared by the nearest type in the chain, or an invalid variant.
-PH_API PhVariant findMetadata(PhTypeInfo *type, std::string_view key);
-PH_API PhVariant findMetadata(const std::string &typeName,
-                              std::string_view key);
-
-// Convenience readers; `fallback` is returned when nothing in the chain
-// declares the key.
-PH_API std::string metadataString(PhTypeInfo *type, std::string_view key,
-                                  std::string fallback = {});
-PH_API std::string metadataString(const std::string &typeName,
-                                  std::string_view key,
-                                  std::string fallback = {});
-PH_API bool metadataBool(PhTypeInfo *type, std::string_view key, bool fallback);
-PH_API bool metadataBool(const std::string &typeName, std::string_view key,
-                         bool fallback);
-
 // True when `typeName` is `baseName` or derives from it. Tolerates unknown
 // names on either side.
 PH_API bool derivesFrom(const std::string &typeName, std::string_view baseName);

@@ -1,5 +1,6 @@
 #include "resource/cv/PhDummyObjectsResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "cv/PhObjectTracking.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -238,22 +239,22 @@ PH_REGISTRATION {
       .base_class<PhProcessorResource>()
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "radar")
-      .type_meta("label", std::string("Dummy Objects"))
+      .type_meta(PhMeta::Label, "Dummy Objects")
       .PH_DUMMY_PROPERTY(wanderers, Wanderers)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description, "How many walk about the area.")
       .PH_DUMMY_PROPERTY(speed, Speed)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description, "How fast they walk, metres a second.")
       .PH_DUMMY_PROPERTY(lifetime, Lifetime)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds each stays before it goes and another comes. 0: they "
             "stay.")
       .PH_DUMMY_PROPERTY(size, Size)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.05f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description, "How wide and deep each is, in metres.")
       .PH_DUMMY_PROPERTY(areaMin, AreaMin)
       .meta(PhMeta::Description, "Where they walk: x and z of one corner.")
@@ -268,8 +269,8 @@ PH_REGISTRATION {
             "Tracking zones, as a tracker's: which each is in, and for how "
             "long.")
       .PH_DUMMY_PROPERTY(rate, Rate)
-      .meta(PhMeta::Min, 1.0f)
-      .meta(PhMeta::Max, 240.0f)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 240.0)
       .meta(PhMeta::Description, "Frames a second.")
       .PH_DUMMY_PROPERTY(seed, Seed)
       .meta(PhMeta::Description, "The same walks every time from the same.");

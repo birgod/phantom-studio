@@ -120,7 +120,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("Webhook Send"))
+      .type_meta(PhMeta::Label, "Webhook Send")
       .type_meta(PhMeta::Description,
                  "Sends to a Webhook Sender when triggered -- a detection to "
                  "Slack, a reading to n8n: its body as it is, or its text in "

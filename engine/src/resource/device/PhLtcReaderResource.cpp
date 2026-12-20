@@ -1,12 +1,14 @@
 #include "resource/device/PhLtcReaderResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "audio/PhLtc.hpp"
 #include "audio/device/PhAudioBackend.hpp"
 #include "audio/device/PhAudioOutputLink.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/audio/PhMicrophoneResource.hpp"
 
@@ -376,10 +378,10 @@ PH_REGISTRATION {
       .base_class<PhProcessorResource>()
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "clock")
-      .type_meta("label", std::string("LTC Reader"))
+      .type_meta(PhMeta::Label, "LTC Reader")
       .property("input", &PhLtcReaderResource::input,
                 &PhLtcReaderResource::setInput)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The audio input the timecode arrives on (its first channel). "
             "Listened to directly, so a Microphone node on the same input "
@@ -411,7 +413,7 @@ PH_REGISTRATION {
             "Seconds the input's sound reaches the computer late by: every "
             "frame is taken to have begun this much earlier.")
       .readonly_property("timecode", &PhLtcReaderResource::timecode)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("speed", &PhLtcReaderResource::speed)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

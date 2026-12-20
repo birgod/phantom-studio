@@ -4,6 +4,7 @@
 #include "render/PhTextureCrop2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 struct PhSpriteLayerComponent::Impl {
   PhRef<PhTextureResource> texture;
@@ -115,25 +116,25 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("cropLeft", &PhSpriteLayerComponent::cropLeft,
                 &PhSpriteLayerComponent::setCropLeft)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("cropTop", &PhSpriteLayerComponent::cropTop,
                 &PhSpriteLayerComponent::setCropTop)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("cropRight", &PhSpriteLayerComponent::cropRight,
                 &PhSpriteLayerComponent::setCropRight)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("cropBottom", &PhSpriteLayerComponent::cropBottom,
                 &PhSpriteLayerComponent::setCropBottom)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider");

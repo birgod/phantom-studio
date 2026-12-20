@@ -1,5 +1,6 @@
 #include "resource/device/PhSimulatedImuResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 PhSimulatedImuResource::PhSimulatedImuResource()

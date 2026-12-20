@@ -1,10 +1,12 @@
 #include "resource/calibration/PhCalibrationBoardResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -384,10 +386,6 @@ PhCalibrationBoardResource::acquireImage() const {
 }
 
 PH_REGISTRATION {
-  constexpr int kPaper = static_cast<int>(PhCalibrationBoardSizing::Paper);
-  constexpr int kScreen = static_cast<int>(PhCalibrationBoardSizing::Screen);
-  constexpr int kCustom = static_cast<int>(PhCalibrationBoardSizing::Custom);
-
   PhEnum<PhCalibrationBoardSizing>("CalibrationBoardSizing")
       .module("Resource")
       .value("Paper", PhCalibrationBoardSizing::Paper)
@@ -401,7 +399,7 @@ PH_REGISTRATION {
       .base_class<PhTextureResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "layout-board-split")
-      .type_meta("label", std::string("Calibration Board"))
+      .type_meta(PhMeta::Label, "Calibration Board")
       .property("sizing", &PhCalibrationBoardResource::sizing,
                 &PhCalibrationBoardResource::setSizing)
       .meta(PhMeta::Description,
@@ -425,17 +423,17 @@ PH_REGISTRATION {
       .property("paper", &PhCalibrationBoardResource::paper,
                 &PhCalibrationBoardResource::setPaper)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
-      .meta(PhMeta::EditorVisibleEquals, kPaper)
+      .meta(PhMeta::EditorVisibleEquals, PhCalibrationBoardSizing::Paper)
       .property("landscape", &PhCalibrationBoardResource::landscape,
                 &PhCalibrationBoardResource::setLandscape)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
-      .meta(PhMeta::EditorVisibleEquals, kPaper)
+      .meta(PhMeta::EditorVisibleEquals, PhCalibrationBoardSizing::Paper)
       .property("margin", &PhCalibrationBoardResource::margin,
                 &PhCalibrationBoardResource::setMargin)
-      .meta(PhMeta::Step, 1.0f)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
-      .meta(PhMeta::EditorVisibleEquals, kPaper)
+      .meta(PhMeta::EditorVisibleEquals, PhCalibrationBoardSizing::Paper)
       .meta(PhMeta::Description,
             "Millimetres of white around the board. Printers cannot reach the "
             "edge of a sheet.")
@@ -443,35 +441,35 @@ PH_REGISTRATION {
                 &PhCalibrationBoardResource::setScreenWidth)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
-      .meta(PhMeta::EditorVisibleEquals, kScreen)
+      .meta(PhMeta::EditorVisibleEquals, PhCalibrationBoardSizing::Screen)
       .property("screenHeight", &PhCalibrationBoardResource::screenHeight,
                 &PhCalibrationBoardResource::setScreenHeight)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
-      .meta(PhMeta::EditorVisibleEquals, kScreen)
+      .meta(PhMeta::EditorVisibleEquals, PhCalibrationBoardSizing::Screen)
       .property("screenWidthMm", &PhCalibrationBoardResource::screenWidthMm,
                 &PhCalibrationBoardResource::setScreenWidthMm)
-      .meta(PhMeta::Step, 1.0f)
-      .meta(PhMeta::Min, 1.0f)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
-      .meta(PhMeta::EditorVisibleEquals, kScreen)
+      .meta(PhMeta::EditorVisibleEquals, PhCalibrationBoardSizing::Screen)
       .meta(PhMeta::Description,
             "The width of the picture on the screen, in millimetres. Measure "
             "it: everything a calibration says about distance comes from it.")
       .property("spacing", &PhCalibrationBoardResource::spacing,
                 &PhCalibrationBoardResource::setSpacing)
-      .meta(PhMeta::Step, 0.001f)
-      .meta(PhMeta::Min, 0.001f)
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::EditorVisibleWhen, "sizing")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhCalibrationBoardSizing::Custom)
       .meta(PhMeta::Description,
             "One square, or the distance between neighbouring rows of circles, "
             "in metres, as it actually measures. Everything a calibration says "
             "about distance comes from this number.")
       .property("markerLength", &PhCalibrationBoardResource::markerLength,
                 &PhCalibrationBoardResource::setMarkerLength)
-      .meta(PhMeta::Step, 0.001f)
-      .meta(PhMeta::Min, 0.001f)
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::EditorVisibleWhen, "typesMarker")
       .readonly_property("typesMarker",
                          [](const PhCalibrationBoardResource &r) {
@@ -479,12 +477,12 @@ PH_REGISTRATION {
                                       PhCalibrationBoardSizing::Custom &&
                                   r.pattern() == PhBoardPattern::ChArUco;
                          })
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("circleDiameter", &PhCalibrationBoardResource::circleDiameter,
                 &PhCalibrationBoardResource::setCircleDiameter)
-      .meta(PhMeta::Step, 0.001f)
-      .meta(PhMeta::Min, 0.001f)
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::EditorVisibleWhen, "typesCircle")
       .readonly_property(
           "typesCircle",
@@ -493,7 +491,7 @@ PH_REGISTRATION {
                    (r.pattern() == PhBoardPattern::Circles ||
                     r.pattern() == PhBoardPattern::AsymmetricCircles);
           })
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("lightOnDark", &PhCalibrationBoardResource::lightOnDark,
                 &PhCalibrationBoardResource::setLightOnDark)
@@ -507,13 +505,12 @@ PH_REGISTRATION {
                                   r.pattern() ==
                                       PhBoardPattern::AsymmetricCircles;
                          })
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("dictionary", &PhCalibrationBoardResource::dictionary,
                 &PhCalibrationBoardResource::setDictionary)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
-      .meta(PhMeta::EditorVisibleEquals,
-            static_cast<int>(PhBoardPattern::ChArUco))
+      .meta(PhMeta::EditorVisibleEquals, PhBoardPattern::ChArUco)
       .property("pixelsPerCell", &PhCalibrationBoardResource::pixelsPerCell,
                 &PhCalibrationBoardResource::setPixelsPerCell)
       .meta(PhMeta::Min, 8)
@@ -525,7 +522,7 @@ PH_REGISTRATION {
                            return r.sizing() !=
                                   PhCalibrationBoardSizing::Screen;
                          })
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("exportPath", &PhCalibrationBoardResource::exportPath,
                 &PhCalibrationBoardResource::setExportPath)
@@ -536,7 +533,7 @@ PH_REGISTRATION {
             "A PDF prints at its true size. A PNG of a sheet is at 300 dpi; of "
             "a screen, its pixels.")
       .readonly_property("status", &PhCalibrationBoardResource::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("exportImage", &PhCalibrationBoardResource::exportImage)
       .meta(PhMeta::AssetAction, "Export")
       .meta(PhMeta::Description,

@@ -1,6 +1,7 @@
 // The settings layer: sections are found through reflection, persisted as a
 // diff against their defaults, and kept apart by scope and domain.
 
+#include <core/PhObjectMeta.hpp>
 #include <gpu/PhGpuSettings.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhVariant.hpp>
@@ -8,6 +9,7 @@
 #include <scene/PhSceneSettings.hpp>
 #include <serialization/PhArchive.hpp>
 #include <settings/PhCredentialSettings.hpp>
+#include <settings/PhSettingsMeta.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <PhEngineConfig.hpp>
 
@@ -117,7 +119,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsScope, "Project")
       .type_meta(PhMeta::SettingsDomain, "Runtime")
       .property("apiKey", &TestBadSecretSettings::apiKey)
-      .meta(PhMeta::Secret, true);
+      .meta(PhMeta::Secret);
 
   PhType<TestUserSecretSettings>("TestUserSecretSettings")
       .module("Settings")
@@ -126,7 +128,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsScope, "User")
       .type_meta(PhMeta::SettingsDomain, "Runtime")
       .property("apiKey", &TestUserSecretSettings::apiKey)
-      .meta(PhMeta::Secret, true);
+      .meta(PhMeta::Secret);
 }
 
 TEST_F(PhSettingsTest, DiscoversSectionsThroughReflection) {

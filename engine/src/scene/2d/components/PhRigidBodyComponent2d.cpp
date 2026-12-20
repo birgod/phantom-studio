@@ -2,6 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include "scene/2d/PhNode2d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -189,7 +190,7 @@ PH_REGISTRATION {
       .module("Scene2d")
       .constructor<>()
       .base_class<PhPhysicsComponent2d>()
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::NodePreset, "Rigid Body")
       .type_meta(PhMeta::PresetCategory, "2D Physics")
       .type_meta(PhMeta::PresetCompanions, "ColliderComponent2d")
@@ -237,9 +238,9 @@ PH_REGISTRATION {
                 &PhRigidBodyComponent2d::setAngularVelocity)
       .meta(PhMeta::Description, "Degrees per second, counter-clockwise")
       .readonly_property("contactCount", &PhRigidBodyComponent2d::contactCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("awake", &PhRigidBodyComponent2d::isAwake)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("applyForce", &PhRigidBodyComponent2d::applyForce)
       .params({"force"})

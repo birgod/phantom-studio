@@ -1,5 +1,6 @@
 #include "PhWebRtcInputResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <media/PhMediaService.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhWebRtcIngest.hpp"

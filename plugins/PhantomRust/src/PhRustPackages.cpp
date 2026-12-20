@@ -10,6 +10,7 @@
 #include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <serialization/PhArchive.hpp>
+#include <settings/PhSettingsMeta.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhRustProject.hpp"
 
@@ -391,19 +392,19 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "The crates the project's Rust scripts depend on.")
       .property("packages", &PhRustPackageSettings::packages)
-      .meta("label", std::string("Rust Crates"))
+      .meta(PhMeta::Label, "Rust Crates")
       .meta(PhMeta::Description,
-            std::string("Crates from crates.io for the project's Rust "
-                        "scripts. cargo locks them into Cargo.lock at the "
-                        "project root -- commit it -- and builds them into "
-                        "the scripts' library. A source is one of the "
-                        "indexes by name, a git URL or a path in the "
-                        "project; features are the crate's"))
+            "Crates from crates.io for the project's Rust "
+            "scripts. cargo locks them into Cargo.lock at the "
+            "project root -- commit it -- and builds them into "
+            "the scripts' library. A source is one of the "
+            "indexes by name, a git URL or a path in the "
+            "project; features are the crate's")
       .property("indexes", &PhRustPackageSettings::indexes)
-      .meta("label", std::string("Rust Registries"))
+      .meta(PhMeta::Label, "Rust Registries")
       .meta(PhMeta::Description,
-            std::string("The project's own registries (a company's sparse "
-                        "index). A crate comes from one when its source "
-                        "names it; one that replaces the default stands in "
-                        "for crates.io, a mirror"));
+            "The project's own registries (a company's sparse "
+            "index). A crate comes from one when its source "
+            "names it; one that replaces the default stands in "
+            "for crates.io, a mirror");
 }

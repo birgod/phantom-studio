@@ -1,6 +1,7 @@
 #include "PhDdsNodes.hpp"
 
 #include <core/PhHostClock.hpp>
+#include <graph/PhGraphMeta.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhDdsJson.hpp"
@@ -521,7 +522,7 @@ PH_REGISTRATION {
             "How samples are delivered. A best-effort reader takes from any "
             "writer; a reliable one only from reliable writers.")
       .readonly_property("status", &PhDdsNode::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 
   const char *type =
       "The DDS type name, \"std_msgs::msg::dds_::String_\". Empty takes the "
@@ -538,7 +539,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhDdsNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("DDS Subscribe"))
+      .type_meta(PhMeta::Label, "DDS Subscribe")
       .method("typeOptions", &S::typeOptions)
       .property("type", &S::type, &S::setType)
       .meta(PhMeta::OptionsMethod, "typeOptions")
@@ -562,7 +563,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhDdsNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("DDS Publish"))
+      .type_meta(PhMeta::Label, "DDS Publish")
       .method("typeOptions", &P::typeOptions)
       .property("type", &P::type, &P::setType)
       .meta(PhMeta::OptionsMethod, "typeOptions")
@@ -578,7 +579,7 @@ PH_REGISTRATION {
             "\"linear.x\". Their values go into the message on top of "
             "\"message\".")
       .readonly_property("messageTemplate", &P::messageTemplate)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "A sample of the type with every member at its default: the "
@@ -589,15 +590,15 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhDdsNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("DDS Send"));
+      .type_meta(PhMeta::Label, "DDS Send");
 
   PhType<PhDdsReceiveNode>("DdsReceiveNode")
       .module("FastDDS")
       .constructor<>()
       .base_class<PhDdsNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
-      .type_meta("label", std::string("DDS Receive"))
+      .type_meta(PhMeta::LiveOnly)
+      .type_meta(PhMeta::Label, "DDS Receive")
       .property("queue", &PhDdsReceiveNode::queue, &PhDdsReceiveNode::setQueue)
       .meta(PhMeta::Description,
             "One sample a step, every one in order, rather than the latest.");

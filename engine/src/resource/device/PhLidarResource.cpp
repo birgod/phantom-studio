@@ -216,8 +216,6 @@ std::string PhLidarResource::serialNumber() const {
 }
 
 PH_REGISTRATION {
-  constexpr int kCapture = static_cast<int>(PhLidarInput::Capture);
-
   // No constructor: what can be created is a plugin's scanner type.
   PhType<PhLidarResource>("LidarResource")
       .module("Resource")
@@ -232,14 +230,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Packet capture (*.pcap *.pcapng)")
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCapture)
+      .meta(PhMeta::EditorVisibleEquals, PhLidarInput::Capture)
       .meta(PhMeta::Description,
             "A capture of the scanner's packets, as Wireshark, tcpdump or the "
             "maker's tools record it.")
       .property("captureRepeat", &PhLidarResource::captureRepeat,
                 &PhLidarResource::setCaptureRepeat)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCapture)
+      .meta(PhMeta::EditorVisibleEquals, PhLidarInput::Capture)
       .meta(PhMeta::Description, "Play the capture again when it ends.")
       .property("captureRate", &PhLidarResource::captureRate,
                 &PhLidarResource::setCaptureRate)
@@ -247,7 +245,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 100.0)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCapture)
+      .meta(PhMeta::EditorVisibleEquals, PhLidarInput::Capture)
       .meta(PhMeta::Description, "How fast to play it: 1 is as recorded.")
       .property("minDistance", &PhLidarResource::minDistance,
                 &PhLidarResource::setMinDistance)
@@ -265,5 +263,5 @@ PH_REGISTRATION {
           "Returns further than this are dropped, in metres. 0: the scanner's "
           "own maximum.")
       .readonly_property("serialNumber", &PhLidarResource::serialNumber)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

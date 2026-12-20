@@ -192,19 +192,19 @@ std::string phApiSnapshot(const std::vector<std::string> &modules) {
     for (const PhConstructorInfo &ctor : type->constructors())
       lines.push_back("  constructor(" + parameters(ctor) + ")");
     for (const PhPropertyInfo &property : type->properties())
-      lines.push_back(
-          "  property " + property.name() + ": " + propertyType(property) +
-          (property.hasMetadata(PhMeta::Unit)
-               ? " [" + property.metaString(PhMeta::Unit) + "]"
-               : std::string()) +
-          flags({{property.isReadOnly(), "readonly"},
-                 {property.hasMetadata(PhMeta::Transient), "transient"}}));
+      lines.push_back("  property " + property.name() + ": " +
+                      propertyType(property) +
+                      (!property.meta(PhMeta::Unit).empty()
+                           ? " [" + property.meta(PhMeta::Unit) + "]"
+                           : std::string()) +
+                      flags({{property.isReadOnly(), "readonly"},
+                             {property.meta(PhMeta::Transient), "transient"}}));
     for (const PhMethodInfo &method : type->methods())
       lines.push_back("  method " + method.name() + "(" + parameters(method) +
                       ") -> " + typeOf(method.returnTypeId()) +
                       flags({{method.isStatic(), "static"},
-                             {method.hasMetadata(PhMeta::Internal), "internal"},
-                             {method.hasMetadata(PhMeta::ReadOnly), "reads"}}));
+                             {method.meta(PhMeta::Internal), "internal"},
+                             {method.meta(PhMeta::ReadOnly), "reads"}}));
     for (const PhSignalInfo &signal : type->signalInfos())
       lines.push_back("  signal " + signal.name() + "(" +
                       typeOf(signal.eventTypeId()) + ")");
@@ -289,7 +289,7 @@ std::vector<PhApiFinding> phApiLint(const std::vector<std::string> &modules) {
         find(where, "a property is named as what it is, not as its accessor");
       if (propertyType(property).find('?') != std::string::npos)
         find(where, "a property's type is reflected");
-      if (isAngle(property) && !property.hasMetadata(PhMeta::Unit))
+      if (isAngle(property) && property.meta(PhMeta::Unit).empty())
         find(where, "an angle says its unit (PhMeta::Unit, degrees)");
     }
     // One name is one member: C# and Rust keep the first of two, and a
@@ -311,10 +311,9 @@ std::vector<PhApiFinding> phApiLint(const std::vector<std::string> &modules) {
                  ")");
     // The panel calls it by name and shows nothing when it is not there.
     for (const PhPropertyInfo &property : type->properties()) {
-      if (!property.hasMetadata(PhMeta::OptionsMethod))
+      if (property.meta(PhMeta::OptionsMethod).empty())
         continue;
-      const std::string method =
-          property.getMetadata(PhMeta::OptionsMethod).toString();
+      const std::string method = property.meta(PhMeta::OptionsMethod);
       const auto base = inherited.find(method);
       if (!type->hasMethod(method) &&
           (base == inherited.end() || base->second.property))
@@ -367,7 +366,7 @@ std::vector<PhApiFinding> phApiLint(const std::vector<std::string> &modules) {
 PhApiCoverage phApiCoverage(const std::vector<std::string> &modules) {
   PhApiCoverage coverage;
   const auto described = [](const PhMetadataHolder &holder) {
-    return !holder.metaString(PhMeta::Description).empty();
+    return !holder.meta(PhMeta::Description).empty();
   };
   for (PhTypeInfo *type : typesOf(modules)) {
     ++coverage.types;
@@ -377,7 +376,7 @@ PhApiCoverage phApiCoverage(const std::vector<std::string> &modules) {
       coverage.propertiesDescribed += described(property) ? 1 : 0;
     }
     for (const PhMethodInfo &method : type->methods()) {
-      if (method.hasMetadata(PhMeta::Internal))
+      if (method.meta(PhMeta::Internal))
         continue;
       ++coverage.methods;
       coverage.methodsDescribed += described(method) ? 1 : 0;

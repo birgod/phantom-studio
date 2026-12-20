@@ -1,5 +1,6 @@
 #include "resource/device/PhSimulatedDepthCameraResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "reflection/PhReflection.hpp"
 

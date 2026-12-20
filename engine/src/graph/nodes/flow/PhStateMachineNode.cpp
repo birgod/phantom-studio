@@ -144,7 +144,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhStartableNode>()
       .type_meta(PhMeta::Category, "Flow")
-      .type_meta("label", std::string("State Machine"))
+      .type_meta(PhMeta::Label, "State Machine")
       .type_meta(
           PhMeta::Description,
           "States, one at a time. Open it and put Graphs or State "

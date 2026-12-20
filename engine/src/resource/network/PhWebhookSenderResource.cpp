@@ -1,5 +1,6 @@
 #include "resource/network/PhWebhookSenderResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLease.hpp"
 #include "core/PhLog.hpp"
 #include "network/PhHttpClient.hpp"
@@ -567,10 +568,6 @@ PH_WEBHOOK_SETTING(int, int, queueLimit, setQueueLimit, queueLimit,
                    "queueLimit")
 
 PH_REGISTRATION {
-  // What the scheme-only rows are shown for.
-  constexpr int kToken = static_cast<int>(PhWebhookScheme::Token);
-  constexpr int kHmac = static_cast<int>(PhWebhookScheme::Hmac);
-
   PhEnum<PhWebhookFormat>("WebhookFormat")
       .module("Resource")
       .value("Json", PhWebhookFormat::Json)
@@ -583,7 +580,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::AssetIcon, "webhook")
-      .type_meta("label", std::string("Webhook Sender"))
+      .type_meta(PhMeta::Label, "Webhook Sender")
       .type_meta(PhMeta::Description,
                  "Another service's webhook to call -- n8n, Slack, Discord, "
                  "anything that takes a POST. What is sent goes in order, "
@@ -621,29 +618,29 @@ PH_REGISTRATION {
       .property("tokenHeader", &PhWebhookSenderResource::tokenHeader,
                 &PhWebhookSenderResource::setTokenHeader)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
-      .meta(PhMeta::EditorVisibleEquals, kToken)
+      .meta(PhMeta::EditorVisibleEquals, PhWebhookScheme::Token)
       .meta(PhMeta::Description,
             "Token: the header to put it in. Authorization carries \"Bearer "
             "<token>\", any other the token alone.")
       .property("signatureHeader", &PhWebhookSenderResource::signatureHeader,
                 &PhWebhookSenderResource::setSignatureHeader)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
-      .meta(PhMeta::EditorVisibleEquals, kHmac)
+      .meta(PhMeta::EditorVisibleEquals, PhWebhookScheme::Hmac)
       .meta(PhMeta::Description, "Hmac: the header to put the signature in.")
       .property("algorithm", &PhWebhookSenderResource::algorithm,
                 &PhWebhookSenderResource::setAlgorithm)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
-      .meta(PhMeta::EditorVisibleEquals, kHmac)
+      .meta(PhMeta::EditorVisibleEquals, PhWebhookScheme::Hmac)
       .meta(PhMeta::Description, "Hmac: the hash it signs with.")
       .property("encoding", &PhWebhookSenderResource::encoding,
                 &PhWebhookSenderResource::setEncoding)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
-      .meta(PhMeta::EditorVisibleEquals, kHmac)
+      .meta(PhMeta::EditorVisibleEquals, PhWebhookScheme::Hmac)
       .meta(PhMeta::Description, "Hmac: how the signature is written.")
       .property("prefix", &PhWebhookSenderResource::prefix,
                 &PhWebhookSenderResource::setPrefix)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
-      .meta(PhMeta::EditorVisibleEquals, kHmac)
+      .meta(PhMeta::EditorVisibleEquals, PhWebhookScheme::Hmac)
       .meta(PhMeta::Description,
             "Hmac: what comes before the signature (sha256=).")
       .property("format", &PhWebhookSenderResource::format,

@@ -1,6 +1,7 @@
 #include "resource/device/PhGamepadResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "input/PhInputServer.hpp"
 #include "reflection/PhReflection.hpp"
@@ -411,7 +412,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 0.95)
       .meta(PhMeta::Step, 0.01)
       .readonly_property("connectedName", &PhGamepadResource::connectedName)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The pad it is reading now. Empty while none matches -- connect "
             "one, or loosen controller / index.");

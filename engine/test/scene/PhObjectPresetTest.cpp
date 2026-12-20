@@ -1,5 +1,6 @@
 #include <asset/PhAsset.hpp>
 #include <asset/PhAssetAction.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/PhResource.hpp>
 #include <scene/3d/PhComponent3d.hpp>
@@ -7,6 +8,7 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/PhObjectPreset.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
@@ -49,17 +51,17 @@ PH_REGISTRATION {
   PhType<PresetTestComponent3d>("PresetTestComponent3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("nodePreset", "Preset Test")
-      .type_meta("presetCategory", "Testing");
+      .type_meta(PhMeta::NodePreset, "Preset Test")
+      .type_meta(PhMeta::PresetCategory, "Testing");
 
   PhType<ActionTestResource>("ActionTestResource")
       .constructor<>()
       .base_class<PhResource>()
       .method("bake", &ActionTestResource::bake)
-      .meta("assetAction", "Bake")
+      .meta(PhMeta::AssetAction, "Bake")
       .method("tweak", &ActionTestResource::tweak)
       .params({"amount"})
-      .meta("assetAction", "Tweak...");
+      .meta(PhMeta::AssetAction, "Tweak...");
 }
 
 // ── Presets ────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 #include "graph/nodes/flow/PhManualTriggerNode.hpp"
 
 #include "graph/PhGraph.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -39,7 +40,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")
-      .type_meta(PhMeta::StartsRuns, true)
+      .type_meta(PhMeta::StartsRuns)
       .type_meta(PhMeta::Description, "Fires when its button is pressed. In a "
                                       "OneShot Graph Scene each press "
                                       "starts a run.")

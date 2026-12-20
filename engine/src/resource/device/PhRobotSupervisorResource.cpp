@@ -1,5 +1,6 @@
 #include "resource/device/PhRobotSupervisorResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "device/actuator/PhActuator.hpp"
@@ -713,7 +714,7 @@ PH_REGISTRATION {
       .base_class<PhProcessorResource>()
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "robot")
-      .type_meta("label", std::string("Robot Supervisor"))
+      .type_meta(PhMeta::Label, "Robot Supervisor")
       .property("devices", &PhRobotSupervisorResource::devices,
                 &PhRobotSupervisorResource::setDevices)
       .meta(PhMeta::Description,
@@ -727,7 +728,7 @@ PH_REGISTRATION {
             "Empty: no fall detection.")
       .property("mode", &PhRobotSupervisorResource::mode,
                 &PhRobotSupervisorResource::setMode)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Damp: every actuator let go. Active: commands pass, clamped. "
             "Hold: commands refused, the joints go to the hold pose. Not "
@@ -796,16 +797,16 @@ PH_REGISTRATION {
             "Degrees from upright past which the robot has fallen: Damp.")
       .property("standingUp", &PhRobotSupervisorResource::standingUp,
                 &PhRobotSupervisorResource::setStandingUp)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "While set, a tilt past maxTilt is not a trip and does not keep "
             "one from clearing: a stand-up behavior is getting the robot up. "
             "Every other trip stands.")
       .readonly_property("trip", &PhRobotSupervisorResource::trip)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Why it tripped; empty when it has not.")
       .readonly_property("warnings", &PhRobotSupervisorResource::warnings)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "What it warns of now, short of a trip (a hot servo, the supply "
             "low or too high), \", \" between; empty for nothing.")

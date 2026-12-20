@@ -1,5 +1,6 @@
 #include "PhAzureKinectDeviceResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
 #include <device/depthcamera/PhDepthCamera.hpp>
@@ -880,10 +881,6 @@ PH_REGISTRATION {
       .value("Hz50", PhAzureKinectPowerline::Hz50)
       .value("Hz60", PhAzureKinectPowerline::Hz60);
 
-  constexpr int kCamera = static_cast<int>(PhAzureKinectInput::Camera);
-  constexpr int kRecording = static_cast<int>(PhAzureKinectInput::Recording);
-  constexpr int kSubordinate = static_cast<int>(PhAzureKinectSync::Subordinate);
-
   PhType<PhAzureKinectDeviceResource>("AzureKinectDeviceResource")
       .module("AzureKinect")
       .constructor<>()
@@ -900,19 +897,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Azure Kinect recording (*.mkv)")
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kRecording)
+      .meta(PhMeta::EditorVisibleEquals, PhAzureKinectInput::Recording)
       .meta(PhMeta::Description,
             "A recording made with k4arecorder or the Azure Kinect Viewer.")
       .property("recordingRepeat",
                 &PhAzureKinectDeviceResource::recordingRepeat,
                 &PhAzureKinectDeviceResource::setRecordingRepeat)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kRecording)
+      .meta(PhMeta::EditorVisibleEquals, PhAzureKinectInput::Recording)
       .meta(PhMeta::Description, "Play the recording again when it ends.")
       .property("syncMode", &PhAzureKinectDeviceResource::syncMode,
                 &PhAzureKinectDeviceResource::setSyncMode)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCamera)
+      .meta(PhMeta::EditorVisibleEquals, PhAzureKinectInput::Camera)
       .meta(PhMeta::Description,
             "This camera's part in a rig wired through its sync jacks. A "
             "subordinate waits for its master's signal.")
@@ -920,19 +917,19 @@ PH_REGISTRATION {
                 &PhAzureKinectDeviceResource::subordinateDelay,
                 &PhAzureKinectDeviceResource::setSubordinateDelay)
       .meta(PhMeta::EditorVisibleWhen, "syncMode")
-      .meta(PhMeta::EditorVisibleEquals, kSubordinate)
+      .meta(PhMeta::EditorVisibleEquals, PhAzureKinectSync::Subordinate)
       .meta(PhMeta::Description,
             "Microseconds after the master, at least 160 apart between "
             "cameras so that one's laser does not reach another.")
       .property("streamingLight", &PhAzureKinectDeviceResource::streamingLight,
                 &PhAzureKinectDeviceResource::setStreamingLight)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCamera)
+      .meta(PhMeta::EditorVisibleEquals, PhAzureKinectInput::Camera)
       .meta(PhMeta::Description, "The white light on the front while it runs.")
       .property("autoExposure", &PhAzureKinectDeviceResource::autoExposure,
                 &PhAzureKinectDeviceResource::setAutoExposure)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCamera)
+      .meta(PhMeta::EditorVisibleEquals, PhAzureKinectInput::Camera)
       .property("exposureTime", &PhAzureKinectDeviceResource::exposureTime,
                 &PhAzureKinectDeviceResource::setExposureTime)
       .meta(PhMeta::EditorVisibleWhen, "autoExposure")
@@ -943,7 +940,7 @@ PH_REGISTRATION {
       .property("powerline", &PhAzureKinectDeviceResource::powerline,
                 &PhAzureKinectDeviceResource::setPowerline)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCamera)
+      .meta(PhMeta::EditorVisibleEquals, PhAzureKinectInput::Camera)
       .meta(PhMeta::Description,
             "The local mains frequency, which keeps lights from flickering in "
             "the colour picture.");

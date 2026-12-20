@@ -1,5 +1,6 @@
 #include "PhSyphonOutputResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhSyphonOutputTarget.hpp"
 

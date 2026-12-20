@@ -19,6 +19,7 @@
 #include "settings/PhEditorUiState.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAsset.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetTypeDesc.hpp>
 #include <asset/preview/PhPreviewServer.hpp>
@@ -36,6 +37,7 @@
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
+#include <core/PhObjectMeta.hpp>
 #include <core/PhObjectRegistry.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphConnection.hpp>
@@ -85,6 +87,7 @@
 #include <scene/PhObjectPreset.hpp>
 #include <scene/PhPropertyClipboard.hpp>
 #include <scene/PhScene.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include <scene/PhSceneNode.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
@@ -129,6 +132,13 @@
 #include <unordered_set>
 
 namespace {
+
+// What a type says it is called (PhMeta::Label), as the New menu shows it.
+std::optional<QString> typeLabel(const PhTypeInfo *type) {
+  const std::string label = type ? type->meta(PhMeta::Label) : "";
+  return label.empty() ? std::nullopt
+                       : std::optional(QString::fromStdString(label));
+}
 std::string quoteScriptValueString(const std::string &value) {
   std::string result = "\"";
   for (char ch : value) {
@@ -2331,18 +2341,12 @@ QString PhPropertyModel::headerTypeName() const {
   case HeaderKind::Object:
     return phStripTypePrefix(objectTypeName());
   case HeaderKind::Resource:
-    // A type that says what it is called, as the New menu shows it.
-    if (const PhTypeInfo *type = _resource ? _resource->typeInfo() : nullptr;
-        type && type->hasMetadata("label"))
-      return QString::fromStdString(type->metaString("label"));
-    return phDisplayTypeName(resourceTypeName());
+    return typeLabel(_resource ? _resource->typeInfo() : nullptr)
+        .value_or(phDisplayTypeName(resourceTypeName()));
   case HeaderKind::Scene:
-    if (const PhTypeInfo *type =
-            PhTypeRegistry::findType(_sceneTypeSnapshot.toStdString());
-        type && type->hasMetadata("label"))
-      return QString::fromStdString(type->metaString("label"));
-    return _scenePlaysSnapshot ? phStripTypePrefix(_sceneTypeSnapshot)
-                               : phDisplayTypeName(_sceneTypeSnapshot);
+    return typeLabel(PhTypeRegistry::findType(_sceneTypeSnapshot.toStdString()))
+        .value_or(_scenePlaysSnapshot ? phStripTypePrefix(_sceneTypeSnapshot)
+                                      : phDisplayTypeName(_sceneTypeSnapshot));
   case HeaderKind::None:
     return {};
   }
@@ -2944,9 +2948,8 @@ QVariantList PhPropertyModel::procedureSteps() const {
       const PhTypeInfo *type = PhTypeRegistry::findType(command);
       QVariantMap entry;
       entry[QStringLiteral("type")] = QString::fromStdString(command);
-      entry[QStringLiteral("label")] = QString::fromStdString(
-          type && type->hasMetadata("label") ? type->metaString("label")
-                                             : command);
+      entry[QStringLiteral("label")] =
+          typeLabel(type).value_or(QString::fromStdString(command));
       commands.append(entry);
     }
     row[QStringLiteral("commands")] = commands;
@@ -3685,10 +3688,8 @@ QVariant phVariantToQVariant(const PhVariant &v) {
 
 QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
   QVariantMap meta;
-  for (const auto &key : prop->metadataKeys()) {
-    meta[QString::fromStdString(key)] =
-        phVariantToQVariant(prop->getMetadata(key));
-  }
+  for (const auto &[name, value] : prop->metadata())
+    meta[QString::fromStdString(name)] = phVariantToQVariant(value);
   if (!meta.contains("editorVisible"))
     meta["editorVisible"] = true;
   return meta;
@@ -3716,20 +3717,18 @@ QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
 template <typename PropertyValueLookup>
 bool phPropertyEditorVisible(const PhPropertyInfo *property,
                              PropertyValueLookup &&lookup) {
-  if (!property->metaBool(PhMeta::EditorVisible, true))
+  if (!property->meta(PhMeta::EditorVisible))
     return false;
 
-  const PhVariant condition = property->getMetadata(PhMeta::EditorVisibleWhen);
-  if (!condition.isValid())
+  const std::string condition = property->meta(PhMeta::EditorVisibleWhen);
+  if (condition.empty())
     return true;
-  if (!condition.isString())
-    return false;
 
-  const PhVariant value = lookup(condition.toString());
+  const PhVariant value = lookup(condition);
   if (!value.isValid())
     return false;
 
-  const PhVariant expected = property->getMetadata(PhMeta::EditorVisibleEquals);
+  const PhVariant expected = property->meta(PhMeta::EditorVisibleEquals);
   if (expected.isValid())
     return value == expected;
   return value.isBool() && value.toBool();
@@ -3746,10 +3745,8 @@ bool phPropertyEditorVisible(const PhPropertyInfo *property,
 template <typename PropertyValueLookup>
 QVariant phWidgetSourceValue(const PhPropertyInfo *property,
                              PropertyValueLookup &&lookup) {
-  const PhVariant source = property->getMetadata(PhMeta::WidgetSource);
-  if (!source.isValid() || !source.isString())
-    return {};
-  return phVariantToQVariant(lookup(source.toString()));
+  const std::string source = property->meta(PhMeta::WidgetSource);
+  return source.empty() ? QVariant() : phVariantToQVariant(lookup(source));
 }
 
 // Addressable objects across all registered scenes, for the object-reference
@@ -3839,7 +3836,9 @@ QVariantList objectEditablePropertyNames(const std::string &targetId) {
   return out;
 }
 
-bool isGraphRef(const PhPropertyInfo *prop) { return prop->hasMetadata("ref"); }
+bool isGraphRef(const PhPropertyInfo *prop) {
+  return !prop->meta(PhMeta::Ref).empty();
+}
 
 PhObject *objectFromRefVariant(const PhVariant &v);
 
@@ -3903,8 +3902,7 @@ bool isObjectRefProperty(const QVariantList &components, int index,
       components.at(index).toMap().value("typeName").toString().toStdString());
   const auto *prop =
       type ? type->findProperty(propName.toStdString()) : nullptr;
-  return prop && prop->hasMetadata("ref") &&
-         prop->getMetadata("ref").toString() == "object";
+  return prop && prop->meta(PhMeta::Ref) == "object";
 }
 
 // A graph-node reference property (("ref", ...)) whose value is a bare string.
@@ -3926,7 +3924,7 @@ void fillGraphRefProperty(QVariantMap &pm, const PhPropertyInfo *prop,
     label.chop(2);
   pm["label"] = label;
 
-  if (prop->getMetadata("ref").toString() == "object") {
+  if (prop->meta(PhMeta::Ref) == "object") {
     pm["typeName"] = QString("ref");
     pm["refTypeName"] = QString("Object");
     pm["value"] = QString::fromStdString(value);
@@ -3971,7 +3969,7 @@ PhObject *objectFromRefVariant(const PhVariant &v) {
 std::string objectRefTargetId(void *object, PhTypeInfo *typeInfo) {
   for (size_t i = 0; i < typeInfo->propertyCount(); ++i) {
     auto *p = typeInfo->getPropertyAt(i);
-    if (p->hasMetadata("ref") && p->getMetadata("ref").toString() == "object") {
+    if (p->meta(PhMeta::Ref) == "object") {
       auto v = p->getValue(object);
       return v.isString() ? v.toString() : std::string{};
     }
@@ -3983,7 +3981,7 @@ std::string objectRefTargetId(const PhSceneObjectDirectoryEntry &entry,
                               PhTypeInfo *typeInfo) {
   for (size_t i = 0; i < typeInfo->propertyCount(); ++i) {
     auto *p = typeInfo->getPropertyAt(i);
-    if (p->hasMetadata("ref") && p->getMetadata("ref").toString() == "object") {
+    if (p->meta(PhMeta::Ref) == "object") {
       auto it = entry.propertyValues.find(p->name());
       if (it != entry.propertyValues.end() && it->second.isString())
         return it->second.toString();
@@ -4028,9 +4026,9 @@ QString phRowTypeLabel(const QVariantMap &row, const PhPropertyInfo *prop) {
   if (declared.isEmpty())
     declared = kind == "stringOptions" ? QString("string") : kind;
   // The unit a number is in (PhMeta::Unit): what a script writes it in.
-  if (prop && prop->hasMetadata(PhMeta::Unit))
-    declared += QStringLiteral(" (%1)").arg(
-        QString::fromStdString(prop->metaString(PhMeta::Unit)));
+  if (const std::string unit = prop ? prop->meta(PhMeta::Unit) : "";
+      !unit.empty())
+    declared += QStringLiteral(" (%1)").arg(QString::fromStdString(unit));
   return declared;
 }
 
@@ -4212,7 +4210,7 @@ makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed) {
     return std::nullopt;
   std::string kind;
   if (const auto *source =
-          type->findProperty(property->metaString(PhMeta::WidgetSource)))
+          type->findProperty(property->meta(PhMeta::WidgetSource)))
     if (const auto list =
             source->getValue(object).getAs<std::vector<PhVariant>>())
       for (const PhVariant &item : *list)
@@ -4260,14 +4258,15 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
       continue;
     auto val = prop->getValue(object);
     auto *enumInfo = prop->enumInfo();
+    const std::string optionsMethod = prop->meta(PhMeta::OptionsMethod);
 
     QVariantMap pm;
     pm["name"] = QString::fromStdString(prop->name());
     pm["readonly"] = prop->isReadOnly();
     pm["meta"] = phPropertyMetadata(prop);
-    if (prop->metaString(PhMeta::Widget) == "parameters") {
+    if (prop->meta(PhMeta::Widget) == "parameters") {
       appendMemberRows(prop, val,
-                       siblingValue(prop->metaString(PhMeta::WidgetSource)),
+                       siblingValue(prop->meta(PhMeta::WidgetSource)),
                        pm["readonly"].toBool(), props);
       continue;
     }
@@ -4286,9 +4285,8 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
         pm["value"] = QString();
         pm["valueName"] = QString("None");
       }
-      if (prop->hasMetadata(PhMeta::OptionsMethod))
-        if (auto listed = typeInfo->invoke(
-                prop->getMetadata(PhMeta::OptionsMethod).toString(), object);
+      if (!optionsMethod.empty())
+        if (auto listed = typeInfo->invoke(optionsMethod, object);
             listed.isString())
           applyRefOptions(pm, listed.toString());
       props.append(pm);
@@ -4299,9 +4297,8 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     // string. Presented as a picker so the inspector matches the node editor.
     if (isGraphRef(prop)) {
       std::optional<std::string> options;
-      if (prop->hasMetadata(PhMeta::OptionsMethod))
-        if (auto listed = typeInfo->invoke(
-                prop->getMetadata(PhMeta::OptionsMethod).toString(), object);
+      if (!optionsMethod.empty())
+        if (auto listed = typeInfo->invoke(optionsMethod, object);
             listed.isString())
           options = listed.toString();
       fillGraphRefProperty(pm, prop, val.isString() ? val.toString() : "",
@@ -4345,14 +4342,7 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
             elems.append(
                 refListElement(phContainerElementAt(ci, cptr, k, keys)));
         } else {
-          // A script's list is type-erased -- one container type for every
-          // element type, because the engine has no vector<T> to instantiate
-          // from a name it learns at runtime -- so what it holds is said in the
-          // metadata rather than in the container.
-          const QString kind =
-              prop->hasMetadata("elementType")
-                  ? phElementKindByName(prop->getMetadata("elementType"))
-                  : phScalarElementKind(phContainerRowTypeId(ci));
+          const QString kind = phElementKind(prop, ci);
           pm["elementKind"] = kind;
           for (size_t k = 0; k < count; ++k)
             elems.append(
@@ -4389,10 +4379,8 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
     // list: a string becomes "stringOptions", an int keeps its type and
     // carries the choices (its numbers as text) for the editor to offer.
     const bool isInt = pm["typeName"] == "int";
-    if (prop->hasMetadata(PhMeta::OptionsMethod) &&
-        (pm["typeName"] == "string" || isInt)) {
-      auto methodName = prop->getMetadata(PhMeta::OptionsMethod).toString();
-      auto listResult = typeInfo->invoke(methodName, object);
+    if (!optionsMethod.empty() && (pm["typeName"] == "string" || isInt)) {
+      auto listResult = typeInfo->invoke(optionsMethod, object);
       if (listResult.isString()) {
         auto parts = QString::fromStdString(listResult.toString())
                          .split('\n', Qt::SkipEmptyParts);
@@ -4532,9 +4520,10 @@ void appendResourceRows(PhTypeInfo *type, void *object, PhTypeInfo *stopAt,
       continue;
     seen.insert(name);
     if (const PhPropertyInfo *property = type->findProperty(name.toStdString());
-        property && property->hasMetadata(PhMeta::ProcedureStep))
-      map[QStringLiteral("step")] =
-          QString::fromStdString(property->metaString(PhMeta::ProcedureStep));
+        property)
+      if (const std::string step = property->meta(PhMeta::ProcedureStep);
+          !step.empty())
+        map[QStringLiteral("step")] = QString::fromStdString(step);
     rows.append(map);
   }
 }
@@ -4588,9 +4577,9 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
     pm["readonly"] = prop->isReadOnly() || !entry.unsupportedFeature.empty() ||
                      propertyUnsupported;
     pm["meta"] = phPropertyMetadata(prop);
-    if (prop->metaString(PhMeta::Widget) == "parameters") {
+    if (prop->meta(PhMeta::Widget) == "parameters") {
       appendMemberRows(prop, val,
-                       siblingValue(prop->metaString(PhMeta::WidgetSource)),
+                       siblingValue(prop->meta(PhMeta::WidgetSource)),
                        pm["readonly"].toBool(), props);
       continue;
     }
@@ -4667,14 +4656,7 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
             elems.append(
                 refListElement(phContainerElementAt(ci, cptr, k, keys)));
         } else {
-          // A script's list is type-erased -- one container type for every
-          // element type, because the engine has no vector<T> to instantiate
-          // from a name it learns at runtime -- so what it holds is said in the
-          // metadata rather than in the container.
-          const QString kind =
-              prop->hasMetadata("elementType")
-                  ? phElementKindByName(prop->getMetadata("elementType"))
-                  : phScalarElementKind(phContainerRowTypeId(ci));
+          const QString kind = phElementKind(prop, ci);
           pm["elementKind"] = kind;
           for (size_t k = 0; k < count; ++k)
             elems.append(
@@ -4719,7 +4701,7 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
              QString::fromStdString(optionsIt->second).split('\n'))
           appendOption(option, options, labels);
         // One that can be made from here is a choice even before there is any.
-        if (options.size() > 1 || prop->hasMetadata(PhMeta::NewAsset)) {
+        if (options.size() > 1 || !prop->meta(PhMeta::NewAsset).empty()) {
           pm["typeName"] = QString("stringOptions");
           pm["options"] = options;
           pm["optionLabels"] = labels;
@@ -5011,19 +4993,19 @@ void phFillCardState(QVariantMap &m, const std::string &id,
   m["locked"] = locked;
   const PhTypeInfo *type = PhTypeRegistry::findType(typeName);
   m["description"] =
-      type ? QString::fromStdString(type->metaString(PhMeta::Description))
+      type ? QString::fromStdString(type->meta(PhMeta::Description))
            : QString();
   m["canReset"] = type && type->constructorCount() > 0;
   QVariantList actions;
   if (type)
     for (const PhMethodInfo &method : type->methods())
-      if (method.hasMetadata(PhMeta::ComponentAction))
+      if (const std::string label = method.meta(PhMeta::ComponentAction);
+          !label.empty())
         actions.append(QVariantMap{
             {"method", QString::fromStdString(method.name())},
-            {"label", QString::fromStdString(
-                          method.metaString(PhMeta::ComponentAction))},
+            {"label", QString::fromStdString(label)},
             {"toolTip",
-             QString::fromStdString(method.metaString(PhMeta::Description))}});
+             QString::fromStdString(method.meta(PhMeta::Description))}});
   m["actions"] = actions;
 }
 
@@ -5297,7 +5279,7 @@ QStringList PhPropertyModel::componentTypes() const {
   for (auto *t : PhTypeRegistry::getAllDerivedTypes(baseType)) {
     // Editor overlays (gizmo, shape editors) are reflected so they can be
     // created by name, but the user never adds them by hand.
-    if (t->constructorCount() > 0 && !t->metaBool(PhMeta::EditorOnly))
+    if (t->constructorCount() > 0 && !t->meta(PhMeta::EditorOnly))
       result << QString::fromStdString(t->name());
   }
   return result;
@@ -5718,7 +5700,7 @@ phMakeRefEdit(PhObject *object, std::string propName, const std::string &id,
       typeInfo ? typeInfo->resolveProperty(propName, object, &owner) : nullptr;
   if (!prop || prop->isReadOnly())
     return std::nullopt;
-  if (prop->hasMetadata("ref"))
+  if (!prop->meta(PhMeta::Ref).empty())
     return PhScenePropertyEdit{PhRef<PhObject>(object), std::move(propName),
                                PhVariant(id)};
   if (!id.empty() && !resource)
@@ -6020,7 +6002,7 @@ void PhPropertyModel::runComponentAction(int componentIndex,
         findSceneNodeById<PhSceneNode>(scene, nodeId), componentIndex);
     auto *type = component ? component->typeInfo() : nullptr;
     const auto *action = type ? type->findMethod(method) : nullptr;
-    if (action && action->hasMetadata(PhMeta::ComponentAction))
+    if (action && !action->meta(PhMeta::ComponentAction).empty())
       type->invoke(method, component);
   });
 }
@@ -6401,15 +6383,13 @@ void PhPropertyModel::showComponentMenu(int index) {
       [this, index] { resetComponent(index); });
   // What the type says can be done to one of it (PhMeta::ComponentCommands).
   if (const PhTypeInfo *type = PhTypeRegistry::findType(typeName.toStdString());
-      type && type->hasMetadata(PhMeta::ComponentCommands)) {
+      type && !type->meta(PhMeta::ComponentCommands).empty()) {
     menu->addSeparator();
-    std::istringstream words(type->metaString(PhMeta::ComponentCommands));
+    std::istringstream words(type->meta(PhMeta::ComponentCommands));
     for (std::string command; words >> command;) {
       const PhTypeInfo *commandType = PhTypeRegistry::findType(command);
-      const std::string label = commandType && commandType->hasMetadata("label")
-                                    ? commandType->metaString("label")
-                                    : command;
-      add(QString::fromStdString(label), !locked && commandType,
+      add(typeLabel(commandType).value_or(QString::fromStdString(command)),
+          !locked && commandType,
           [this, index, command] { setComponentCommand(index, command); });
     }
   }
@@ -6468,9 +6448,9 @@ std::vector<std::string> transformProperties(const PhObject &object,
     for (size_t i = 0; i < kind->propertyCount(); ++i) {
       const PhPropertyInfo *property = kind->getPropertyAt(i);
       const std::string &name = property->name();
-      if (property->isReadOnly() || property->metaBool(PhMeta::Transient) ||
+      if (property->isReadOnly() || property->meta(PhMeta::Transient) ||
           !node->coversTransform(name) ||
-          (forReset && property->metaBool(PhMeta::KeptOnReset)) ||
+          (forReset && property->meta(PhMeta::KeptOnReset)) ||
           std::ranges::find(names, name) != names.end())
         continue;
       names.push_back(name);

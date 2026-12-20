@@ -191,7 +191,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("Pack Binary"))
+      .type_meta(PhMeta::Label, "Pack Binary")
       .property("format", &PhPackBinaryNode::format,
                 &PhPackBinaryNode::setFormat)
       .meta(PhMeta::Description,

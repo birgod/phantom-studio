@@ -1,5 +1,6 @@
 #include "resource/animation/PhAnimationClipResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 void PhAnimationClipResource::setClip(PhAnimationClip clip) {
@@ -15,7 +16,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Animation")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta(PhMeta::Creatable, true)
+      .type_meta(PhMeta::Creatable)
       .type_meta(PhMeta::Extensions, "anim")
       .type_meta(PhMeta::AssetIcon, "keyframes")
       .type_meta(PhMeta::AssetColor, "#c586c0")

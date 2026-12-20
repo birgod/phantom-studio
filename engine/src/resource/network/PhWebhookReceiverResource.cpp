@@ -1,6 +1,7 @@
 #include "resource/network/PhWebhookReceiverResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhRecentLog.hpp"
 #include "network/PhHttpPendingReply.hpp"
@@ -442,10 +443,6 @@ void PhWebhookReceiverResource::setTolerance(int seconds) {
 }
 
 PH_REGISTRATION {
-  // What the scheme-only rows are shown for.
-  constexpr int kToken = static_cast<int>(PhWebhookScheme::Token);
-  constexpr int kHmac = static_cast<int>(PhWebhookScheme::Hmac);
-
   PhEnum<PhWebhookReply>("WebhookReply")
       .module("Resource")
       .value("Immediately", PhWebhookReply::Immediately)
@@ -457,7 +454,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::AssetIcon, "webhook")
-      .type_meta("label", std::string("Webhook Receiver"))
+      .type_meta(PhMeta::Label, "Webhook Receiver")
       .type_meta(PhMeta::Description,
                  "An address other services call when something happens -- a "
                  "GitHub push, a payment, the end of an n8n workflow. It "
@@ -498,29 +495,29 @@ PH_REGISTRATION {
       .property("tokenHeader", &PhWebhookReceiverResource::tokenHeader,
                 &PhWebhookReceiverResource::setTokenHeader)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
-      .meta(PhMeta::EditorVisibleEquals, kToken)
+      .meta(PhMeta::EditorVisibleEquals, PhWebhookScheme::Token)
       .meta(PhMeta::Description,
             "Token: the header with it. Authorization carries \"Bearer "
             "<token>\", any other the token alone.")
       .property("signatureHeader", &PhWebhookReceiverResource::signatureHeader,
                 &PhWebhookReceiverResource::setSignatureHeader)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
-      .meta(PhMeta::EditorVisibleEquals, kHmac)
+      .meta(PhMeta::EditorVisibleEquals, PhWebhookScheme::Hmac)
       .meta(PhMeta::Description, "Hmac: the header with the signature.")
       .property("algorithm", &PhWebhookReceiverResource::algorithm,
                 &PhWebhookReceiverResource::setAlgorithm)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
-      .meta(PhMeta::EditorVisibleEquals, kHmac)
+      .meta(PhMeta::EditorVisibleEquals, PhWebhookScheme::Hmac)
       .meta(PhMeta::Description, "Hmac: the hash it signs with.")
       .property("encoding", &PhWebhookReceiverResource::encoding,
                 &PhWebhookReceiverResource::setEncoding)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
-      .meta(PhMeta::EditorVisibleEquals, kHmac)
+      .meta(PhMeta::EditorVisibleEquals, PhWebhookScheme::Hmac)
       .meta(PhMeta::Description, "Hmac: how the signature is written.")
       .property("prefix", &PhWebhookReceiverResource::prefix,
                 &PhWebhookReceiverResource::setPrefix)
       .meta(PhMeta::EditorVisibleWhen, "scheme")
-      .meta(PhMeta::EditorVisibleEquals, kHmac)
+      .meta(PhMeta::EditorVisibleEquals, PhWebhookScheme::Hmac)
       .meta(PhMeta::Description,
             "Hmac: what comes before the signature (sha256=).")
       .property("idHeader", &PhWebhookReceiverResource::idHeader,
@@ -587,11 +584,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Unit, "B")
       .meta(PhMeta::Description, "A larger body is refused (413).")
       .method("url", &PhWebhookReceiverResource::url)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Where senders send to: publicUrl's, or this machine's.")
       .method("recent", &PhWebhookReceiverResource::recent)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The last 20 calls, refused ones with why, as a JSON array: "
             "what came, to write a JSON Get path for.")

@@ -1,10 +1,10 @@
 #include "scene/PhComponentCatalog.hpp"
 
 #include "reflection/PhBaseClassInfo.hpp"
-#include "reflection/PhMeta.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -16,13 +16,9 @@ bool isConstructibleComponentType(PhTypeInfo *type, PhTypeInfo *base) {
          type->constructorCount() > 0;
 }
 
-std::map<std::string, PhVariant> metadataMap(PhTypeInfo *type) {
-  std::map<std::string, PhVariant> result;
-  if (!type)
-    return result;
-  for (const auto &[key, value] : type->allMetadata())
-    result[key] = value;
-  return result;
+PhVariant metadataVariant(const PhMetadataHolder &holder) {
+  return std::make_shared<std::map<std::string, PhVariant>>(
+      holder.metadata().begin(), holder.metadata().end());
 }
 
 PhVariant propertyDescriptor(const PhPropertyInfo *property) {
@@ -34,11 +30,7 @@ PhVariant propertyDescriptor(const PhPropertyInfo *property) {
       property->type() ? property->type()->name() : std::string("<unknown>");
   item["readOnly"] = property->isReadOnly();
 
-  std::map<std::string, PhVariant> metadata;
-  for (const auto &key : property->metadataKeys())
-    metadata[key] = property->getMetadata(key);
-  item["metadata"] =
-      std::make_shared<std::map<std::string, PhVariant>>(std::move(metadata));
+  item["metadata"] = metadataVariant(*property);
   return std::make_shared<std::map<std::string, PhVariant>>(std::move(item));
 }
 
@@ -53,15 +45,8 @@ std::vector<PhVariant> propertyDescriptors(PhTypeInfo *type) {
 }
 
 std::string componentDisplayName(PhTypeInfo *type) {
-  if (type && type->hasMetadata("nodePreset"))
-    return type->getMetadata("nodePreset").toString();
-  return type ? type->name() : std::string();
-}
-
-std::string componentCategory(PhTypeInfo *type) {
-  if (type && type->hasMetadata("presetCategory"))
-    return type->getMetadata("presetCategory").toString();
-  return "General";
+  const std::string preset = type->meta(PhMeta::NodePreset);
+  return preset.empty() ? type->name() : preset;
 }
 
 } // namespace
@@ -94,13 +79,12 @@ phDescribeComponentType(const std::string &baseName,
 
   result["typeName"] = type->name();
   result["displayName"] = componentDisplayName(type);
-  result["category"] = componentCategory(type);
+  result["category"] = type->meta(PhMeta::PresetCategory);
   result["abstract"] = type->isAbstract();
   result["constructible"] = true;
   result["constructorCount"] = static_cast<int64_t>(type->constructorCount());
   result["propertyCount"] = static_cast<int64_t>(type->propertyCount());
-  result["metadata"] =
-      std::make_shared<std::map<std::string, PhVariant>>(metadataMap(type));
+  result["metadata"] = metadataVariant(*type);
   result["properties"] =
       std::make_shared<std::vector<PhVariant>>(propertyDescriptors(type));
   return result;
@@ -117,22 +101,8 @@ std::vector<PhVariant> phComponentTypeCatalog(const std::string &baseName) {
   return catalog;
 }
 
-namespace {
-// The first type in `type`'s chain (itself first) that says `key`.
-std::string inheritedMeta(const PhTypeInfo *type, std::string_view key) {
-  if (!type)
-    return {};
-  if (std::string value = type->metaString(key); !value.empty())
-    return value;
-  for (const auto &base : type->baseClasses())
-    if (std::string value = inheritedMeta(base.type(), key); !value.empty())
-      return value;
-  return {};
-}
-} // namespace
-
 std::string phNodeComponentBase(const PhTypeInfo *nodeType) {
-  return inheritedMeta(nodeType, PhMeta::ComponentBase);
+  return nodeType ? nodeType->inheritedMeta(PhMeta::ComponentBase) : "";
 }
 
 std::string phComponentFamily(const PhTypeInfo *componentType) {
@@ -152,7 +122,9 @@ std::string phComponentFamily(const PhTypeInfo *componentType) {
 
 std::vector<std::string> phNodeTransformProperties(const PhTypeInfo *nodeType) {
   std::vector<std::string> names;
-  const std::string list = inheritedMeta(nodeType, PhMeta::TransformProperties);
+  if (!nodeType)
+    return names;
+  const std::string list = nodeType->inheritedMeta(PhMeta::TransformProperties);
   size_t start = 0;
   while (start < list.size()) {
     size_t end = list.find(' ', start);

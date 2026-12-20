@@ -2,6 +2,7 @@
 
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphExecutor.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "graph/nodes/flow/PhForEachNode.hpp"
@@ -79,10 +80,11 @@ void readNodes(const PhArchive &container, PhGraphDefinition &definition,
         definition.parts.push_back(part);
     }
     if (definition.error.empty() &&
-        definition.execution == PhGraphExecution::OneShot &&
-        PhTypeChain::metadataBool(type, PhMeta::LiveOnly, false) &&
-        (apart || !PhTypeChain::metadataBool(type, PhMeta::StartsRuns, false)))
-      definition.error = neverEnds(node.value("name", type));
+        definition.execution == PhGraphExecution::OneShot)
+      if (const PhTypeInfo *info = PhTypeRegistry::findType(type);
+          info && info->inheritedMeta(PhMeta::LiveOnly) &&
+          (apart || !info->inheritedMeta(PhMeta::StartsRuns)))
+        definition.error = neverEnds(node.value("name", type));
     readNodes(node, definition, false, apart || type == "ForEachNode");
   }
 }
@@ -266,7 +268,8 @@ PhGraphRunHandoff::~PhGraphRunHandoff() = default;
 
 std::string phWhyNotRun(const PhGraphContainer &contents, bool apart) {
   for (const auto *node : phNodesSteppedWith(contents)) {
-    if (PhTypeChain::metadataBool(node->typeInfo(), PhMeta::LiveOnly, false) &&
+    if (const PhTypeInfo *type = node->typeInfo();
+        type && type->inheritedMeta(PhMeta::LiveOnly) &&
         (apart || !node->startsRun()))
       return neverEnds(node->name());
     if (const auto *each = dynamic_cast<const PhForEachNode *>(node))

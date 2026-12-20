@@ -1,5 +1,6 @@
 #include "PhWebRtcOutputResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhWebRtcOutputTarget.hpp"
 #include "PhWebRtcServer.hpp"

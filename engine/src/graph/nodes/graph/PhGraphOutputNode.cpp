@@ -58,7 +58,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Graph")
-      .type_meta("label", std::string("Graph Output"))
+      .type_meta(PhMeta::Label, "Graph Output")
       .type_meta(PhMeta::Description,
                  "What the graph gives whoever uses it: all the while, or of a "
                  "run, when finish fires. A run that comes to rest without "

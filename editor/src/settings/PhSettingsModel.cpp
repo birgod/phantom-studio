@@ -6,8 +6,10 @@
 #include "property/PhReflectedProperties.hpp"
 #include "settings/PhEditorUiState.hpp"
 #include <PhEngine.hpp>
+#include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
+#include <settings/PhSettingsMeta.hpp>
 #include <settings/PhSettingsServer.hpp>
 
 #include <utility>
@@ -45,25 +47,26 @@ QVariantList PhSettingsModel::sections() const {
   for (PhTypeInfo *type : settings->sectionTypes()) {
     // A section can persist through this layer without being something anyone
     // browses for (panel zoom, window geometry).
-    if (!type->metaBool(PhMeta::EditorVisible, true))
+    if (!type->meta(PhMeta::EditorVisible))
       continue;
 
     QVariantMap section;
     section["name"] = QString::fromStdString(type->name());
     section["title"] = sectionTitle(type);
-    section["category"] =
-        QString::fromStdString(type->metaString(PhMeta::Category, "General"));
+    const std::string category = type->meta(PhMeta::Category);
+    section["category"] = category.empty() ? QStringLiteral("General")
+                                           : QString::fromStdString(category);
     section["scope"] = QString::fromStdString(
         std::string(phSettingsScopeName(PhSettingsServer::scopeOf(type))));
     section["domain"] = QString::fromStdString(
         std::string(phSettingsDomainName(PhSettingsServer::domainOf(type))));
     section["description"] =
-        QString::fromStdString(type->metaString(PhMeta::Description));
+        QString::fromStdString(type->meta(PhMeta::Description));
     // A section whose values a property grid cannot express names its own page
     // (a plugin list, a live server status). Empty for almost all of them.
     // A plugin's page is in its bundle; the engine's are the editor's own.
     const QString page =
-        QString::fromStdString(type->metaString(PhMeta::SettingsPage));
+        QString::fromStdString(type->meta(PhMeta::SettingsPage));
     const auto *extensions = PhEditor::instance().extensions();
     section["page"] =
         extensions ? extensions->settingsPageUrl(type->name(), page) : page;

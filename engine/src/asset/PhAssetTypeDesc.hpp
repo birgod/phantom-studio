@@ -26,11 +26,11 @@ struct PH_API PhAssetTypeDesc {
   // Coarse UI kind ("texture", "font", "material", ...). Defaults to the type
   // name so an undeclared type still round-trips through the browser.
   std::string kind;
-  // Grouping label for the "New Asset" menu, from type_meta("category").
+  // Grouping label for the "New Asset" menu, from PhMeta::Category.
   std::string group;
   // Preview/thumbnail surface ("image", "video", "audio", "scene3d", ...).
   std::string preview;
-  // Editor surface that opens this asset, from type_meta("editor").
+  // Editor surface that opens this asset, from PhMeta::AssetEditor.
   std::string editorSurface;
   // "3D" | "Composite" | "Graph" for scene types, empty otherwise.
   std::string sceneKind;

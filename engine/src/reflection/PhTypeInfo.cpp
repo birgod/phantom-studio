@@ -9,6 +9,7 @@
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhSignalInfo.hpp"
+#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhVariant.hpp"
 #include "reflection/PhVariantCast.hpp"
 
@@ -123,6 +124,17 @@ void PhTypeInfo::reset() {
   fresh->typeInfo = _impl->typeInfo;
   _impl = std::move(fresh);
   PhMetadataHolder::operator=(PhMetadataHolder());
+}
+
+const PhTypeInfo &PhTypeInfo::statingType(std::string_view metadataName) const {
+  const PhTypeInfo *stating = this;
+  PhTypeChain::walk(const_cast<PhTypeInfo *>(this), [&](PhTypeInfo *type) {
+    if (!type->metadata().contains(metadataName))
+      return false;
+    stating = type;
+    return true;
+  });
+  return *stating;
 }
 
 const std::type_info &PhTypeInfo::typeInfo() const { return *_impl->typeInfo; }

@@ -195,6 +195,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Distance: the rest length; zero is the distance when it starts")
       .meta(PhMeta::EditorVisibleWhen, "type")
-      .meta(PhMeta::EditorVisibleEquals,
-            static_cast<int>(PhJoint2dType::Distance));
+      .meta(PhMeta::EditorVisibleEquals, PhJoint2dType::Distance);
 }

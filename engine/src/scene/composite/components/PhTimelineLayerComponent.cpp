@@ -6,6 +6,7 @@
 #include "resource/animation/PhTimelineResource.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "scene/PhScene.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/PhTimecodeChase.hpp"
 #include "scene/composite/PhLayer.hpp"
 
@@ -150,12 +151,12 @@ PH_REGISTRATION {
             "Seconds the timeline may be off the code before it is put back "
             "where the code is.")
       .readonly_property("chaseStatus", &PhTimelineLayerComponent::chaseStatus)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("lastMarker", &PhTimelineLayerComponent::lastMarker)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The last marker the playhead played through.")
       .readonly_property("markerCount", &PhTimelineLayerComponent::markerCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("play", &PhTimelineLayerComponent::play)
       .method("pause", &PhTimelineLayerComponent::pause)
       .method("stop", &PhTimelineLayerComponent::stop)

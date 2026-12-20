@@ -1,6 +1,7 @@
 #include "resource/3d/PhPointCloudResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "codec/PhCodecs.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -276,8 +277,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .type_meta(PhMeta::Extensions, "pcd ply")
-      .type_meta(PhMeta::ShownBy,
-                 std::string("PointCloudRendererComponent3d pointCloud"))
+      .type_meta(PhMeta::ShownBy, "PointCloudRendererComponent3d pointCloud")
       .property("sourcePath", &PhPointCloudResource::sourcePath,
                 &PhPointCloudResource::setSourcePath)
       .meta(PhMeta::Widget, "path")

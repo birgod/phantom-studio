@@ -61,7 +61,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Apply Measured Delay"))
+      .type_meta(PhMeta::Label, "Apply Measured Delay")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

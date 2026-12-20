@@ -1,6 +1,7 @@
 #include "graph/nodes/ai/PhAgentGraphToolNode.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "graph/nodes/ai/PhAgentLinks.hpp"
@@ -129,7 +130,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Graph Tool"))
+      .type_meta(PhMeta::Label, "Graph Tool")
       .type_meta(PhMeta::Description,
                  "A Graph as a tool "
                  "of an Agent: wire `agent` to the Agent's `agent` output. The "
@@ -141,8 +142,8 @@ PH_REGISTRATION {
       .meta(PhMeta::NewAsset, "GraphResource")
       .meta(PhMeta::Description, "The graph the agent can call.")
       .method("graphOptions", &PhAgentGraphToolNode::graphOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .readonly_property("status", &PhAgentGraphToolNode::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether the agent can call it.");
 }

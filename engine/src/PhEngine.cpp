@@ -7,6 +7,7 @@
 #include "audio/device/PhAudioServer.hpp"
 #include "command/PhCommandServer.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhProvided.hpp"
 #include "core/PhProviderServer.hpp"
 #include "core/PhSubsystem.hpp"
@@ -740,24 +741,24 @@ PH_REGISTRATION {
       .singleton_instance(&PhEngine::instance)
       .method("initialize", &PhEngine::initialize)
       .params({"config"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("config", &PhEngine::config)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "What the engine was started with: this machine's settings "
             "folder, plugins held back, and whether there is a display and a "
             "GPU.")
       .method("finalize", &PhEngine::finalize)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("update", &PhEngine::update)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("state", &PhEngine::state)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Stopped, Starting (plugins loading), Running, or Quitting (asked "
             "to stop, or going down).")
       .method("project", &PhEngine::project)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The project open (its name, folder and assets folder); null "
             "while none is.")
@@ -765,7 +766,7 @@ PH_REGISTRATION {
       .signal("projectOpened", &PhEngine::projectOpened)
       .method("openProject", &PhEngine::openProject)
       .params({"folderOrFile", "unsaved"})
-      .meta(PhMeta::ChangesProject, true)
+      .meta(PhMeta::ChangesProject)
       .meta(PhMeta::Description,
             "Opens the project in this folder (or its phantom.toml), closing "
             "the one open. unsaved says what becomes of its unsaved changes: "
@@ -774,46 +775,45 @@ PH_REGISTRATION {
             "there is no project there.")
       .method("closeProject", &PhEngine::closeProject)
       .params({"unsaved"})
-      .meta(PhMeta::ChangesProject, true)
+      .meta(PhMeta::ChangesProject)
       .meta(PhMeta::Description,
             "Closes the project open, its scenes with it; unsaved as for "
             "openProject. False when none is open.")
       .method("createProject", &PhEngine::createProject)
       .params({"folder", "name", "templateId"})
-      .meta(PhMeta::ChangesProject, true)
+      .meta(PhMeta::ChangesProject)
       .meta(PhMeta::Description,
             "Makes a new project in folder (made if it is not there) from a "
             "template (projectTemplates; empty for none) and returns its "
             "root. It is not opened: openProject does that. Fails when the "
             "folder already holds a project.")
       .method("projectTemplates", &PhEngine::projectTemplates)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "What createProject can start from: the empty project, the "
             "engine's templates and those of the plugins loaded.")
       .method("recentProjects", &PhEngine::recentProjects)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The projects opened in the editor, latest first, and whether "
             "each is still there.")
       .method("hasUnsavedChanges", &PhEngine::hasUnsavedChanges)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Whether an open scene or an asset of the project holds what its "
             "file does not: what closing it now would lose.")
       .method("subsystemTypeNames", &PhEngine::subsystemTypeNames)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The subsystems running, by name: the engine's own and those "
             "plugins brought.")
       .method<PhVariant(const std::string &) const>("getSubsystem",
                                                     &PhEngine::getSubsystem)
       .params({"typeName"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       // What it hands back is the subsystem the name picks out. The signature
       // can only say PhVariant, so without this a script author gets no
       // completion on the result and no idea which names are valid.
       .meta(PhMeta::ReturnsTypeNamedBy, "Subsystem")
-      .type_meta("version", 1.0)
       .type_meta(PhMeta::Description, "Core engine singleton");
 }

@@ -1,5 +1,6 @@
 #include "PhNdiOutputResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhNdiOutputTarget.hpp"
 

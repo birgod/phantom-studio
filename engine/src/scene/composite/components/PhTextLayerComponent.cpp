@@ -5,6 +5,7 @@
 #include "render/PhTextMaterial2d.hpp"
 #include "resource/font/PhFontResource.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 
 #include <algorithm>
@@ -296,5 +297,5 @@ PH_REGISTRATION {
                 &PhTextLayerComponent::setLineSpacing)
       .readonly_property("contentSize", &PhTextLayerComponent::contentSize)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

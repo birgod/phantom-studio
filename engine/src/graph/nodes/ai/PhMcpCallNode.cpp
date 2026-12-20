@@ -1,6 +1,7 @@
 #include "graph/nodes/ai/PhMcpCallNode.hpp"
 
 #include "ai/PhMcpClient.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "reflection/PhReflection.hpp"
@@ -192,7 +193,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhRequestGraphNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("MCP Call"))
+      .type_meta(PhMeta::Label, "MCP Call")
       .type_meta(PhMeta::Description,
                  "Calls one tool of an MCP server (an MCP Server asset) when "
                  "triggered, with `arguments`; its answer is on `result`.")
@@ -202,18 +203,18 @@ PH_REGISTRATION {
       .meta(PhMeta::OptionsMethod, "toolOptions")
       .meta(PhMeta::Description, "The tool to call, by name.")
       .method("toolOptions", &PhMcpCallNode::toolOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "The server's tools, as last listed.")
       .property("arguments", &PhMcpCallNode::arguments,
                 &PhMcpCallNode::setArguments)
       .meta(PhMeta::Widget, "multiline")
-      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::TextTemplate)
       .meta(PhMeta::Description,
             "What it is called with, a JSON object: {\"path\": {{file}}} -- a "
             "hole is a JSON value of its own outside quotes, the value's text "
             "inside them. An `arguments` input that carries an object stands "
             "in for it.")
       .readonly_property("status", &PhMcpCallNode::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether it can be called.");
 }

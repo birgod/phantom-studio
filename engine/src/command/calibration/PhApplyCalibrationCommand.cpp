@@ -151,7 +151,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Apply Calibration"))
+      .type_meta(PhMeta::Label, "Apply Calibration")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 
@@ -159,7 +159,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Calibration")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Place From Board"))
+      .type_meta(PhMeta::Label, "Place From Board")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

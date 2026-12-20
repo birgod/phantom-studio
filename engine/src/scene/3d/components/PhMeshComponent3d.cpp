@@ -7,6 +7,7 @@
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>

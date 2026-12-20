@@ -1,7 +1,6 @@
 #include <math/PhQuaternion.hpp>
 #include <math/PhTransform.hpp>
 #include <reflection/PhEnumInfo.hpp>
-#include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>

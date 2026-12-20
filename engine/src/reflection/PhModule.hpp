@@ -33,6 +33,11 @@ private:
     return type;
   }
 
+  PhMetadataHolder *lastDeclared() const {
+    return _lastFunction ? static_cast<PhMetadataHolder *>(_lastFunction)
+                         : _lastConstant;
+  }
+
 public:
   explicit PhModule(std::string_view name)
       : _moduleInfo(PhTypeRegistry::registerModule(name)) {}
@@ -78,16 +83,23 @@ public:
   }
 
   // Annotates whichever constant or function was declared last.
-  PhModule &meta(std::string_view key, PhVariant value) {
-    if (_lastFunction)
-      _lastFunction->addMetadata(key, std::move(value));
-    else if (_lastConstant)
-      _lastConstant->addMetadata(key, std::move(value));
+  PhModule &meta(const PhMetaFlag &key) {
+    if (PhMetadataHolder *last = lastDeclared())
+      last->setMeta(key);
+    return *this;
+  }
+  template <typename V>
+  PhModule &meta(const PhMetaKey<V> &key,
+                 typename PhMetaKey<V>::Argument value) {
+    if (PhMetadataHolder *last = lastDeclared())
+      last->setMeta(key, value);
     return *this;
   }
 
-  PhModule &module_meta(std::string_view key, PhVariant value) {
-    _moduleInfo->addMetadata(key, std::move(value));
+  template <typename V>
+  PhModule &module_meta(const PhMetaKey<V> &key,
+                        typename PhMetaKey<V>::Argument value) {
+    _moduleInfo->setMeta(key, value);
     return *this;
   }
 

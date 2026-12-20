@@ -17,6 +17,7 @@
 #include "render/PhPrimitiveBatch.hpp"
 #include "render/PhShapeRenderer2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhCroppableLayer.hpp"
@@ -643,5 +644,5 @@ PH_REGISTRATION {
       .module("SceneComposite")
       .constructor<>()
       .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::EditorOnly, true);
+      .type_meta(PhMeta::EditorOnly);
 }

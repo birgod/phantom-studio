@@ -1,6 +1,8 @@
 #include "scene/3d/PhScene3d.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "event/PhEvent.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
@@ -660,9 +662,9 @@ PH_REGISTRATION {
                          &PhScene3d::componentTypeCatalog)
       .readonly_property("lights", &PhScene3d::lights)
       .method("plateOptions", &PhScene3d::plateOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("plateSensorOptions", &PhScene3d::plateSensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("plate", &PhScene3d::plate, &PhScene3d::setPlate)
       .meta(PhMeta::OptionsMethod, "plateOptions")
       .meta(PhMeta::Description,
@@ -681,13 +683,13 @@ PH_REGISTRATION {
             "Which of the device's sensors. Empty is the first with a "
             "picture.")
       .property("stepDevice", &PhScene3d::stepDevice, &PhScene3d::setStepDevice)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "A device whose sensor steps the scene: one step for each of its "
             "samples, so the picture follows a tracker sample by sample "
             "rather than beating against it. A plate steps it instead.")
       .method("stepSensorOptions", &PhScene3d::stepSensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .readonly_property("hasStepDevice", &PhScene3d::hasStepDevice)
       .meta(PhMeta::EditorVisible, false)
       .property("stepSensor", &PhScene3d::stepSensor, &PhScene3d::setStepSensor)

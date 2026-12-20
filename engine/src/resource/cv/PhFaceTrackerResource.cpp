@@ -1,9 +1,11 @@
 #include "resource/cv/PhFaceTrackerResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhFaceProvider.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
@@ -619,7 +621,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "mood-smile")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Face Tracker"))
+      .type_meta(PhMeta::Label, "Face Tracker")
       .type_meta(PhMeta::Description,
                  "Faces seen by a camera: where they are, their points, who "
                  "they are, their expressions and how the head is turned. The "
@@ -635,7 +637,7 @@ PH_REGISTRATION {
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .method("detectorOptions", &PhFaceTrackerResource::detectorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("detector", &PhFaceTrackerResource::detector,
                 &PhFaceTrackerResource::setDetector)
       .meta(PhMeta::ProviderKind, "face")
@@ -647,17 +649,17 @@ PH_REGISTRATION {
             "points). Default: the first that needs no model.")
       .method("detectorModelOptions",
               &PhFaceTrackerResource::detectorModelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("detectorModel", &PhFaceTrackerResource::detectorModel,
                 &PhFaceTrackerResource::setDetectorModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "detectorModelOptions")
       .meta(PhMeta::Description,
             "The detector's model, when it needs one: dlib CNN "
             "mmod_human_face_detector.dat, OpenCV YuNet "
             "face_detection_yunet_*.onnx.")
       .method("landmarkOptions", &PhFaceTrackerResource::landmarkOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("landmarks", &PhFaceTrackerResource::landmarks,
                 &PhFaceTrackerResource::setLandmarks)
       .meta(PhMeta::ProviderKind, "face")
@@ -667,17 +669,17 @@ PH_REGISTRATION {
             "(dlib Landmarks with shape_predictor_68_face_landmarks.dat).")
       .method("landmarkModelOptions",
               &PhFaceTrackerResource::landmarkModelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("landmarkModel", &PhFaceTrackerResource::landmarkModel,
                 &PhFaceTrackerResource::setLandmarkModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "landmarkModelOptions")
       .meta(PhMeta::Description,
             "dlib's shape_predictor_68_face_landmarks.dat (68 points: "
             "expressions; not for commercial use) or "
             "shape_predictor_5_face_landmarks.dat (5).")
       .method("recogniserOptions", &PhFaceTrackerResource::recogniserOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("recogniser", &PhFaceTrackerResource::recogniser,
                 &PhFaceTrackerResource::setRecogniser)
       .meta(PhMeta::ProviderKind, "face")
@@ -687,10 +689,10 @@ PH_REGISTRATION {
             "OpenCV SFace (needs five points: YuNet, or 68).")
       .method("recogniserModelOptions",
               &PhFaceTrackerResource::recogniserModelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("recogniserModel", &PhFaceTrackerResource::recogniserModel,
                 &PhFaceTrackerResource::setRecogniserModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "recogniserModelOptions")
       .meta(PhMeta::Description,
             "dlib_face_recognition_resnet_model_v1.dat, or OpenCV's "
@@ -733,10 +735,10 @@ PH_REGISTRATION {
             "the figure's left.")
       .property("personName", &PhFaceTrackerResource::personName,
                 &PhFaceTrackerResource::setPersonName)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The name Enroll and Forget act on.")
       .readonly_property("known", &PhFaceTrackerResource::known)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The people it knows, with how many looks at each.")
       .property("people", &PhFaceTrackerResource::people,
@@ -766,8 +768,8 @@ PH_REGISTRATION {
       .method("resetNeutralFace", &PhFaceTrackerResource::resetNeutralFace)
       .meta(PhMeta::AssetAction, "Reset Face At Rest")
       .readonly_property("rate", &PhFaceTrackerResource::rate)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("picturesSeen", &PhFaceTrackerResource::picturesSeen)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false);
 }

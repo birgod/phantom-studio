@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <core/PhObjectMeta.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhFileWatcher.hpp>
@@ -508,7 +509,7 @@ TEST_F(PhScriptClassTest, AnObjectMemberIsAReferenceStoredAsAnId) {
   // is what a scene file can hold, and the mark is what gives the panel a
   // picker instead of a row it has no editor for.
   EXPECT_EQ(property->type(), PhTypeRegistry::getType<std::string>());
-  EXPECT_EQ(property->getMetadata("ref").toString(), "object");
+  EXPECT_EQ(property->meta(PhMeta::Ref), "object");
 
   ASSERT_TRUE(component->setProperty("target", target->id()));
   EXPECT_EQ(component->getProperty("target").toString(), target->id());
@@ -559,7 +560,7 @@ TEST_F(PhScriptClassTest, AResourceMemberIsHeldRatherThanLookedUp) {
   // serializes as an id and offers assets in the picker.
   EXPECT_EQ(property->type(), PhTypeRegistry::findType("ScriptResource"));
   EXPECT_EQ(property->refType(), property->type());
-  EXPECT_FALSE(property->hasMetadata("ref"))
+  EXPECT_TRUE(property->meta(PhMeta::Ref).empty())
       << "a resource is not looked up by id";
 
   ASSERT_TRUE(component.setProperty("clip", PhVariant(script)));
@@ -643,7 +644,7 @@ TEST_F(PhScriptClassTest, AListOfObjectReferencesIsStoredAsIds) {
   // Marked as a list of references, which is what gives the rows a picker and
   // the row itself a + button. Not marked as a single one.
   EXPECT_EQ(property->elementRefType(), PhTypeRegistry::findType("Node3d"));
-  EXPECT_FALSE(property->hasMetadata("ref"));
+  EXPECT_TRUE(property->meta(PhMeta::Ref).empty());
 
   auto ids = std::make_shared<std::vector<PhVariant>>();
   ids->push_back(PhVariant(first->id()));
@@ -894,11 +895,11 @@ TEST_F(PhScriptClassTest, LoadingAnUnchangedModuleLeavesTheTypeAlone) {
   ASSERT_NE(type, nullptr);
   // A rewrite rebuilds the property, so a mark left on it says whether one
   // happened.
-  type->findProperty("speed")->addMetadata("test.mark", true);
+  type->findProperty("speed")->setMetadata("test.mark", true);
 
   ASSERT_TRUE(server->loadModule("fake", sourceOf(kSpinner)).success);
   ASSERT_NE(type->findProperty("speed"), nullptr);
-  EXPECT_TRUE(type->findProperty("speed")->hasMetadata("test.mark"))
+  EXPECT_TRUE(type->findProperty("speed")->metadata().contains("test.mark"))
       << "an unchanged class rewrote its type";
 
   const char *changed = "class Spinner : Component3d\n"
@@ -907,7 +908,7 @@ TEST_F(PhScriptClassTest, LoadingAnUnchangedModuleLeavesTheTypeAlone) {
                         "method onUpdate\n";
   ASSERT_TRUE(server->loadModule("fake", sourceOf(changed)).success);
   ASSERT_NE(type->findProperty("speed"), nullptr);
-  EXPECT_FALSE(type->findProperty("speed")->hasMetadata("test.mark"))
+  EXPECT_FALSE(type->findProperty("speed")->metadata().contains("test.mark"))
       << "a changed default did not reach the type";
 }
 

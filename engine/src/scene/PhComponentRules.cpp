@@ -1,9 +1,9 @@
 #include "scene/PhComponentRules.hpp"
 
-#include "reflection/PhMeta.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "scene/PhComponent.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/PhSceneNode.hpp"
 
 #include <algorithm>
@@ -29,13 +29,12 @@ std::vector<std::string> splitWords(const std::string &list) {
 } // namespace
 
 std::vector<std::string> phComponentRoles(const PhTypeInfo *type) {
-  if (!type || !type->hasMetadata(PhMeta::ExclusiveRoles))
-    return {};
-  return splitWords(type->metaString(PhMeta::ExclusiveRoles));
+  return type ? splitWords(type->meta(PhMeta::ExclusiveRoles))
+              : std::vector<std::string>{};
 }
 
 std::string phEditComponentFor(const PhTypeInfo *type) {
-  return type ? type->metaString(PhMeta::EditComponent) : std::string{};
+  return type ? type->meta(PhMeta::EditComponent) : std::string{};
 }
 
 std::string
@@ -44,7 +43,7 @@ phComponentConflict(const PhTypeInfo *candidate,
   if (!candidate)
     return {};
 
-  const bool unique = candidate->metaBool(PhMeta::Unique);
+  const bool unique = candidate->meta(PhMeta::Unique);
   const std::vector<std::string> roles = phComponentRoles(candidate);
   if (!unique && roles.empty())
     return {};
@@ -64,10 +63,10 @@ phComponentConflict(const PhTypeInfo *candidate,
 std::string
 phComponentMissingRequirement(const PhTypeInfo *candidate,
                               const std::vector<const PhTypeInfo *> &present) {
-  if (!candidate || !candidate->hasMetadata(PhMeta::RequiresComponents))
+  if (!candidate)
     return {};
   for (const std::string &name :
-       splitWords(candidate->metaString(PhMeta::RequiresComponents))) {
+       splitWords(candidate->meta(PhMeta::RequiresComponents))) {
     const PhTypeInfo *required = PhTypeRegistry::findType(name);
     const bool found =
         required && std::any_of(present.begin(), present.end(),

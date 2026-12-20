@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "audio/dsp/PhAudioNativeProcessor.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scripting/PhScriptDomain.hpp"
 #include "scripting/PhScriptingLanguage.hpp"
@@ -112,7 +113,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Signal")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("language", &PhSignalScriptNode::language,
                 &PhSignalScriptNode::setLanguage)
       .property("className", &PhSignalScriptNode::className,

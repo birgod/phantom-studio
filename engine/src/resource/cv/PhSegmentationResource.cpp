@@ -1,6 +1,8 @@
 #include "resource/cv/PhSegmentationResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhPointCloud.hpp"
 #include "core/PhString.hpp"
 #include "cv/PhClassNames.hpp"
@@ -494,7 +496,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "mask")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Segmentation"))
+      .type_meta(PhMeta::Label, "Segmentation")
       .type_meta(PhMeta::Description,
                  "What a camera sees, pixel by pixel (a segmentation model), "
                  "and from a depth camera the things standing there: each "
@@ -511,7 +513,7 @@ PH_REGISTRATION {
             "Which of the source's depth or camera sensors, by name. Empty is "
             "its first depth sensor, else its first camera.")
       .PH_SEGMENTATION_PROPERTY(model, Model)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The segmentation model (.onnx): an instance one as torchvision "
             "exports Mask R-CNN, or a semantic one (LRASPP, DeepLabV3, "
@@ -544,37 +546,37 @@ PH_REGISTRATION {
             "stands in the way, whatever it is.")
       .PH_SEGMENTATION_PROPERTY(jumpAngle, JumpAngle)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Min, 0.5f)
-      .meta(PhMeta::Max, 45.0f)
-      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Min, 0.5)
+      .meta(PhMeta::Max, 45.0)
+      .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Description,
             "Two neighbouring readings are one thing unless the line between "
             "them is within this many degrees of the camera's ray: a jump to "
             "what is behind. Lower keeps surfaces seen at a slant whole; "
             "higher parts things that stand close.")
       .PH_SEGMENTATION_PROPERTY(joinDistance, JoinDistance)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Neighbouring readings nearer each other than this (metres) are "
             "one thing whatever the angle: the depth's own noise.")
       .PH_SEGMENTATION_PROPERTY(smallest, Smallest)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.05f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "A thing smaller than this every way (metres) is none.")
       .PH_SEGMENTATION_PROPERTY(minPoints, MinPoints)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description, "A thing of fewer points is none.")
       .PH_SEGMENTATION_PROPERTY(largest, Largest)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "A thing of no class wider or taller than this (metres) is a "
             "wall or the room's furniture and left out. 0 keeps all.")
       .PH_SEGMENTATION_PROPERTY(farthest, Farthest)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Description,
             "Depth further than this (metres) is not looked at: far readings "
             "are noise. 0 looks at all.")
@@ -588,8 +590,8 @@ PH_REGISTRATION {
             "has one.")
       .PH_SEGMENTATION_PROPERTY(tilt, Tilt)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Min, -90.0f)
-      .meta(PhMeta::Max, 90.0f)
+      .meta(PhMeta::Min, -90.0)
+      .meta(PhMeta::Max, 90.0)
       .meta(PhMeta::Description,
             "Without an IMU: how many degrees the camera looks down.")
       .readonly_property("rate", &PhSegmentationResource::rate)

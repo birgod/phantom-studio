@@ -8,6 +8,7 @@
 #include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
 #include "scene/3d/components/physics/PhJointComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <cmath>
 #include <functional>
@@ -370,7 +371,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Physics")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("device", &PhRobotComponent3d::device,
                 &PhRobotComponent3d::setDevice)
       .meta(PhMeta::Description,
@@ -381,7 +382,7 @@ PH_REGISTRATION {
             "Drive: the device's commands move the simulated joints. Follow: "
             "the joints are posed where the device measured them.")
       .readonly_property("status", &PhRobotComponent3d::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Each joint found when the scene started, and whether the device "
             "drives it.");

@@ -1,6 +1,7 @@
 #include "serialization/PhReflectionArchive.hpp"
 
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhContainerInfo.hpp"
 #include "reflection/PhEnumInfo.hpp"
@@ -21,7 +22,7 @@ namespace {
 // an owned sub-resource (e.g. a collider's collision shape) has no independent
 // identity in the resource graph, so it is serialized inline like a value.
 bool isReference(PhPropertyInfo *prop) {
-  return prop && prop->refType() && !prop->hasMetadata(PhMeta::Owned);
+  return prop && prop->refType() && !prop->meta(PhMeta::Owned);
 }
 
 // A list or an object of plain values: what JSON is as a value.
@@ -149,20 +150,19 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
     PhPropertyInfo *prop = typeInfo->getPropertyAt(i);
     if (!prop || prop->name().empty() || prop->isReadOnly())
       continue; // read-only / computed state is not persisted
-    if (prop->hasMetadata("transient"))
+    if (prop->meta(PhMeta::Transient))
       continue; // writable runtime state explicitly excluded from persistence
     const PhVariant held = prop->getValue(obj);
     // A value that says it is still unset is left out entirely. The property
     // exists on every object of the type; writing it regardless would put an
     // entry nobody filled into every object's file.
-    if (const PhVariant &omit = prop->getMetadata(PhMeta::OmitWhen);
-        omit.isString()) {
+    if (const std::string omit = prop->meta(PhMeta::OmitWhen); !omit.empty()) {
       PhTypeInfo *valueType = prop->type();
       void *value = held.isRawRef()      ? held.rawPtr()
                     : held.isObjectRef() ? held.objectRef().get()
                                          : nullptr;
       if (valueType && value &&
-          valueType->getPropertyValue(value, omit.toString()).toBool())
+          valueType->getPropertyValue(value, omit).toBool())
         continue;
     }
     PhArchive value = valueToArchive(held, prop, refs);

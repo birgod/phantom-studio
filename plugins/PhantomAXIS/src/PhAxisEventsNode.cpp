@@ -1,5 +1,7 @@
 #include "PhAxisEventsNode.hpp"
 
+#include <core/PhObjectMeta.hpp>
+#include <graph/PhGraphMeta.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
 #include <serialization/PhArchive.hpp>
@@ -116,15 +118,15 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::LiveOnly, true)
-      .type_meta("label", std::string("AXIS Events"))
+      .type_meta(PhMeta::LiveOnly)
+      .type_meta(PhMeta::Label, "AXIS Events")
       .type_meta(PhMeta::Description,
                  "An AXIS camera's events as they happen (tampering, a "
                  "digital input, day and night, an application's alarm), "
                  "one a step, oldest first.")
       .property("camera", &PhAxisEventsNode::camera,
                 &PhAxisEventsNode::setCamera)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The AXIS camera asset: its address, user and password. Its "
             "picture is not opened for this.")

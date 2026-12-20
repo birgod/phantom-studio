@@ -1,6 +1,7 @@
 #include "scene/graph/nodes/kinematics/PhInverseKinematicsNode.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "kinematics/PhKinematicsProvider.hpp"
 #include "math/PhVector.hpp"

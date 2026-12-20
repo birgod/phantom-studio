@@ -122,7 +122,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Camera From Points"))
+      .type_meta(PhMeta::Label, "Camera From Points")
       .property("imageWidth", &PhCameraFromPointsNode::imageWidth,
                 &PhCameraFromPointsNode::setImageWidth)
       .meta(PhMeta::Min, 1)
@@ -137,8 +137,8 @@ PH_REGISTRATION {
             "Some places are wrong: solve from those most agree on.")
       .property("tolerance", &PhCameraFromPointsNode::tolerance,
                 &PhCameraFromPointsNode::setTolerance)
-      .meta(PhMeta::Step, 0.1f)
-      .meta(PhMeta::Min, 0.1f)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Min, 0.1)
       .meta(PhMeta::EditorVisibleWhen, "allowStrays")
       .meta(PhMeta::Description,
             "Pixels a place may land from where it was seen and still agree.");

@@ -81,16 +81,16 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Math")
-      .type_meta("label", std::string("One Euro"))
+      .type_meta(PhMeta::Label, "One Euro")
       .property("minCutoff", &PhOneEuroNode::minCutoff,
                 &PhOneEuroNode::setMinCutoff)
-      .meta(PhMeta::Min, 0.001f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Hertz. Lower is steadier when still and slower to catch up.")
       .property("beta", &PhOneEuroNode::beta, &PhOneEuroNode::setBeta)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "How much a quick move opens it up. Higher lags less.");
 }

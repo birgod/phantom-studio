@@ -221,7 +221,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("Send Mail"))
+      .type_meta(PhMeta::Label, "Send Mail")
       .type_meta(PhMeta::Description,
                  "Sends a mail through a Mail Sender when triggered -- a "
                  "visitor's photo, an alert: to, subject, text and html from "

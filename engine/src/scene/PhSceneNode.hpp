@@ -157,7 +157,7 @@ public:
   // Where `component` sits among the components, or SIZE_MAX.
   size_t getComponentIndex(const PhComponent *component) const;
   // Made by name, with the companions its type declares
-  // (type_meta("companionComponents", "TypeA,TypeB")).
+  // (PhMeta::CompanionComponents).
   PhComponent *createNodeComponent(const std::string &typeName);
   PhComponent *createNodeComponentWithProperties(
       const std::string &typeName,

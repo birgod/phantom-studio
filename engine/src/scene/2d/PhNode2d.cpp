@@ -3,6 +3,7 @@
 #include "math/PhMath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/2d/PhComponent2d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <Eigen/Geometry>
 
@@ -132,7 +133,7 @@ PH_REGISTRATION {
       .defaults({false})
       .method("findByPath", &PhNode2d::findByPath)
       .params({"path"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("getComponentShared", &PhNode2d::getComponentShared<>)
       .params({"index"})
       .method("createComponent", &PhNode2d::createComponent<>)
@@ -155,5 +156,5 @@ PH_REGISTRATION {
       .meta(PhMeta::ReturnsTypeNamedBy, "Component2d")
       .method("allComponents", &PhNode2d::allComponents<>)
       .method("worldPosition", &PhNode2d::worldPosition)
-      .meta(PhMeta::ReadOnly, true);
+      .meta(PhMeta::ReadOnly);
 }

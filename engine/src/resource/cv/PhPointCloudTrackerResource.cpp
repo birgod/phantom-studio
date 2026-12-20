@@ -1,5 +1,6 @@
 #include "resource/cv/PhPointCloudTrackerResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "cv/PhObjectMap.hpp"
@@ -813,7 +814,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "radar")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Point Cloud Tracker"))
+      .type_meta(PhMeta::Label, "Point Cloud Tracker")
       .method("sensorOptions", &PhPointCloudTrackerResource::sensorOptions)
       .PH_CLOUD_TRACKER_PROPERTY(sources, Sources)
       .meta(PhMeta::Description,
@@ -841,13 +842,13 @@ PH_REGISTRATION {
             "turns it towards +x), tilt down and roll (its right side up). "
             "Find Floor sets the tilt and roll.")
       .PH_CLOUD_TRACKER_PROPERTY(lowest, Lowest)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres over the floor below which a point is the floor.")
       .PH_CLOUD_TRACKER_PROPERTY(highest, Highest)
-      .meta(PhMeta::Min, 0.01f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Metres over the floor above which a point is the ceiling.")
       .PH_CLOUD_TRACKER_PROPERTY(areaMin, AreaMin)
@@ -866,8 +867,8 @@ PH_REGISTRATION {
             "The Map from above, or the first ring zone laid flat: round it "
             "across and up it upwards.")
       .PH_CLOUD_TRACKER_PROPERTY(cellSize, CellSize)
-      .meta(PhMeta::Min, 0.005f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.005)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres across a cell of the floor, seen from above. Smaller tells "
             "smaller things apart and takes longer.")
@@ -877,71 +878,71 @@ PH_REGISTRATION {
             "Points a cell needs to have something in it: fewer is a stray "
             "pixel. Far from a sensor, things have few.")
       .PH_CLOUD_TRACKER_PROPERTY(groupDistance, GroupDistance)
-      .meta(PhMeta::Min, 0.001f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres between cells of one thing. Less than the gap between two "
             "things keeps them two.")
       .PH_CLOUD_TRACKER_PROPERTY(smallestObject, SmallestObject)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description, "Metres across below which it is nothing.")
       .PH_CLOUD_TRACKER_PROPERTY(largestObject, LargestObject)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Metres across beyond which it is not a thing but the room. 0 is "
             "any size.")
       .PH_CLOUD_TRACKER_PROPERTY(trackDistance, TrackDistance)
-      .meta(PhMeta::Min, 0.001f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres from where something was expected that a group can still "
             "be it.")
       .PH_CLOUD_TRACKER_PROPERTY(appearTime, AppearTime)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Seconds something new has to go on being there before it counts.")
       .PH_CLOUD_TRACKER_PROPERTY(lostTime, LostTime)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Seconds it goes on being followed with nothing seen of it.")
       .PH_CLOUD_TRACKER_PROPERTY(stopSpeed, StopSpeed)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres a second below which it is not moving.")
       .PH_CLOUD_TRACKER_PROPERTY(settleTime, SettleTime)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description, "Seconds still before it is Settling.")
       .PH_CLOUD_TRACKER_PROPERTY(stopTime, StopTime)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description, "Seconds still before it is Stopped.")
       .PH_CLOUD_TRACKER_PROPERTY(measurementNoise, MeasurementNoise)
-      .meta(PhMeta::Min, 0.0001f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0001)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres a position is out by. More is steadier and slower to "
             "follow.")
       .PH_CLOUD_TRACKER_PROPERTY(manoeuvre, Manoeuvre)
-      .meta(PhMeta::Min, 0.001f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "How suddenly things change speed, in metres a second a second. "
             "Less is steadier and slower to follow.")
       .PH_CLOUD_TRACKER_PROPERTY(backgroundMargin, BackgroundMargin)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres above what is always there that still counts as it.")
       .PH_CLOUD_TRACKER_PROPERTY(background, Background)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isLearning", &PhPointCloudTrackerResource::isLearning)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("findFloor", &PhPointCloudTrackerResource::findFloor)
       .meta(PhMeta::AssetAction, "Find Floor")

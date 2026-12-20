@@ -4,6 +4,7 @@
 #include <core/PhBase64.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
+#include <core/PhObjectMeta.hpp>
 #include <network/PhHttpServer.hpp>
 #include <network/PhWebhookSignature.hpp>
 #include <os/PhFilePath.hpp>
@@ -27,6 +28,7 @@
 #include <scripting/PhConsoleSession.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptInstance.hpp>
+#include <scripting/PhScriptMeta.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
@@ -721,7 +723,7 @@ TEST_F(PhantomPythonTest, ANoneAnnotatedWithAnEngineTypeIsAReference) {
   // row a scene-object picker.
   const PhPropertyInfo *object = type->findProperty("obj");
   ASSERT_NE(object, nullptr) << "the reference was not described";
-  EXPECT_EQ(object->getMetadata("ref").toString(), "object");
+  EXPECT_EQ(object->meta(PhMeta::Ref), "object");
   EXPECT_EQ(object->type(), PhTypeRegistry::getType<std::string>());
 
   // A resource is a reference the engine already has a form for: the resource
@@ -729,7 +731,7 @@ TEST_F(PhantomPythonTest, ANoneAnnotatedWithAnEngineTypeIsAReference) {
   const PhPropertyInfo *resource = type->findProperty("resource");
   ASSERT_NE(resource, nullptr);
   EXPECT_EQ(resource->refType(), PhTypeRegistry::findType("Resource"));
-  EXPECT_FALSE(resource->hasMetadata("ref"));
+  EXPECT_TRUE(resource->meta(PhMeta::Ref).empty());
 
   // ...and a None that names no type is ordinary script state.
   EXPECT_EQ(type->findProperty("nothing"), nullptr);
@@ -769,7 +771,7 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
   const PhPropertyInfo *marks = type->findProperty("marks");
   ASSERT_NE(marks, nullptr) << "the list was not described";
   EXPECT_TRUE(marks->type()->isContainer());
-  EXPECT_EQ(marks->getMetadata("elementType").toString(), "double");
+  EXPECT_EQ(marks->meta(PhMeta::ElementType), "double");
 
   // The declared values are there, and a list of engine values holds the
   // values rather than the numbers they were written as.
@@ -821,8 +823,8 @@ TEST_F(PhantomPythonTest, ContainerAnnotationsDescribeWhatTheyHold) {
   // A dictionary says what it maps as well as what it holds.
   const PhPropertyInfo *scores = type->findProperty("scores");
   ASSERT_NE(scores, nullptr);
-  EXPECT_EQ(scores->getMetadata("elementType").toString(), "double");
-  EXPECT_EQ(scores->getMetadata("keyType").toString(), "string");
+  EXPECT_EQ(scores->meta(PhMeta::ElementType), "double");
+  EXPECT_EQ(scores->meta(PhMeta::KeyType), "string");
 
   // ...and numbers nothing names stay ordinary script state.
   EXPECT_EQ(type->findProperty("loose"), nullptr);
@@ -935,8 +937,8 @@ TEST_F(PhantomPythonTest, ExportedMembersCarryEditorHints) {
   ASSERT_NE(type, nullptr);
   const PhPropertyInfo *reflected = type->findProperty("speed");
   ASSERT_NE(reflected, nullptr);
-  EXPECT_DOUBLE_EQ(reflected->getMetadata("max").toDouble(), 180.0);
-  EXPECT_EQ(reflected->getMetadata("widget").toString(), "slider");
+  EXPECT_DOUBLE_EQ(reflected->meta(PhMeta::Max), 180.0);
+  EXPECT_EQ(reflected->meta(PhMeta::Widget), "slider");
   PhScriptType::undefine("Hinted");
 }
 
@@ -957,16 +959,15 @@ TEST_F(PhantomPythonTest, ContributesItsOwnLanguageServerSetting) {
 
   const PhPropertyInfo *command = type->findProperty("languageServer");
   ASSERT_NE(command, nullptr);
-  EXPECT_EQ(command->metaString(PhMeta::ScriptLanguageServer), "python");
+  EXPECT_EQ(command->meta(PhMeta::ScriptLanguageServer), "python");
 
   // The engine's own scripting settings keep only what holds for every
   // language: a server named there could never be contributed by a plugin.
   PhTypeInfo *shared = PhTypeRegistry::findType("ScriptEditorSettings");
   if (shared)
     for (size_t i = 0; i < shared->propertyCount(); ++i)
-      EXPECT_TRUE(shared->getPropertyAt(i)
-                      ->metaString(PhMeta::ScriptLanguageServer)
-                      .empty())
+      EXPECT_TRUE(
+          shared->getPropertyAt(i)->meta(PhMeta::ScriptLanguageServer).empty())
           << "a language server is still declared outside its plugin: "
           << shared->getPropertyAt(i)->name();
 }

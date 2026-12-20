@@ -49,7 +49,7 @@ public:
   bool supports(const PhAsset &asset) const;
 
   // Viewer the editor should show for this asset. Resolution is layered: the
-  // bound provider's surface(), else the type's type_meta("assetPreview") --
+  // bound provider's surface(), else the type's PhMeta::AssetPreview --
   // so a type needing only a viewer declares one line and no C++ -- else the
   // static image viewer.
   std::string previewSurfaceFor(const PhAsset &asset) const;

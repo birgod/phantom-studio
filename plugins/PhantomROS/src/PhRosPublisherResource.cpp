@@ -1,7 +1,9 @@
 #include "PhRosPublisherResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLease.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhOccupancyGrid.hpp"
 #include "device/range/PhRange.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
@@ -427,9 +429,9 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "broadcast")
-      .type_meta("label", std::string("ROS Publisher"))
+      .type_meta(PhMeta::Label, "ROS Publisher")
       .property("source", &R::source, &R::setSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The asset whose sensors go to ROS: a SLAM, a depth camera, a "
             "tracker, a change detector. Occupancy grids, point clouds, poses "
@@ -468,5 +470,5 @@ PH_REGISTRATION {
             "With a pose: also sent on /tf as this frame in frameId "
             "(\"camera_link\" in \"map\"). Empty sends no TF.")
       .readonly_property("status", &R::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

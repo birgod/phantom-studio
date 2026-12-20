@@ -1,6 +1,7 @@
 #include "PhRealsenseDeviceResource.hpp"
 
 #include "device/depthcamera/PhDepthCamera.hpp"
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
 #include <reflection/PhReflection.hpp>

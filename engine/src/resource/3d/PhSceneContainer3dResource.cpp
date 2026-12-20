@@ -1,5 +1,6 @@
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"

@@ -1,5 +1,6 @@
 #include "graph/nodes/ai/PhConversationMemoryNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -154,7 +155,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Conversation Memory"))
+      .type_meta(PhMeta::Label, "Conversation Memory")
       .type_meta(PhMeta::Description,
                  "What was said before, kept by key between runs: wire "
                  "`memory` to an LLM or Agent node's `memory`, and it goes on "
@@ -166,7 +167,7 @@ PH_REGISTRATION {
       .end_enum()
       .property("key", &PhConversationMemoryNode::key,
                 &PhConversationMemoryNode::setKey)
-      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::TextTemplate)
       .meta(PhMeta::Description,
             "Which conversation: {{user}} keeps one for each user. The same "
             "key is the same conversation, in any graph that uses it.")
@@ -194,6 +195,6 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Forgets the conversation under the key as it is now.")
       .readonly_property("status", &PhConversationMemoryNode::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether it can be kept where it is asked.");
 }

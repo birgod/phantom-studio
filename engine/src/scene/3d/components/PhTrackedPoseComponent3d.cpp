@@ -165,5 +165,5 @@ PH_REGISTRATION {
             "tracker hears of a moment than the picture of it arrives. Without "
             "a plate, 0 is the newest sample.")
       .readonly_property("status", &PhTrackedPoseComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

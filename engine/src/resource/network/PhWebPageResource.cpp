@@ -408,7 +408,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta("label", std::string("Web Page"))
+      .type_meta(PhMeta::Label, "Web Page")
       .type_meta(PhMeta::Description,
                  "A page people use, served for a workflow: the chat of a "
                  "Chat Trigger or the form of a Form Trigger. What is sent "

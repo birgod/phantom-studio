@@ -1,6 +1,7 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhBlockCompression.hpp"
 #include "core/PhImage.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"

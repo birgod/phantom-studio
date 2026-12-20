@@ -2,6 +2,7 @@
 
 #include <reflection/PhReflection.hpp>
 #include <scene/3d/PhNode3d.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include "PhKimodoPerformance.hpp"
 #include "PhKimodoRuntime.hpp"
 
@@ -336,7 +337,7 @@ PH_REGISTRATION {
                  "retarget a character onto that figure.")
       .property("prompt", &PhKimodoPerformerComponent3d::prompt,
                 &PhKimodoPerformerComponent3d::setPrompt)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Write a prompt to perform it next (a graph's Set Property, from "
             "an LLM's answer, say). In English.")
@@ -374,9 +375,9 @@ PH_REGISTRATION {
             "Where the parts' seeds start: the same prompts from the same "
             "seed make the same performance.")
       .readonly_property("queued", &PhKimodoPerformerComponent3d::queued)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("status", &PhKimodoPerformerComponent3d::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("perform", &PhKimodoPerformerComponent3d::perform)
       .meta(PhMeta::Description, "Performs `prompt` after those waiting.")
       .method("clearQueue", &PhKimodoPerformerComponent3d::clearQueue)

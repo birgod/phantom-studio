@@ -5,6 +5,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
@@ -137,5 +138,5 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Match Features"));
+      .type_meta(PhMeta::Label, "Match Features");
 }

@@ -1,5 +1,6 @@
 #include "graph/nodes/network/PhHttpRequestNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "network/PhHttpClient.hpp"
@@ -297,7 +298,7 @@ PH_REGISTRATION {
       .value("DELETE", PhHttpRequestNode::Method::Delete)
       .end_enum()
       .property("url", &PhHttpRequestNode::url, &PhHttpRequestNode::setUrl)
-      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::TextTemplate)
       .meta(PhMeta::Description,
             "Where to send it. {{name}} is a value from an input of that "
             "name, percent-encoded (as it is when the URL starts with it).")
@@ -307,13 +308,13 @@ PH_REGISTRATION {
                 &PhHttpRequestNode::setContentType)
       .property("headers", &PhHttpRequestNode::headers,
                 &PhHttpRequestNode::setHeaders)
-      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::TextTemplate)
       .meta(PhMeta::Description,
             "Headers to send; a value may have {{name}} in it. Saved with the "
             "project: a secret goes in an OAuth2 asset, not here.")
       .property("body", &PhHttpRequestNode::body, &PhHttpRequestNode::setBody)
       .meta(PhMeta::Widget, "multiline")
-      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::TextTemplate)
       .meta(PhMeta::Description,
             "What POST, PUT and PATCH send, unless the body input has any. In "
             "a JSON body {{order}} is a JSON value, and inside quotes its "

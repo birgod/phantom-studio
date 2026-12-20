@@ -1,3 +1,4 @@
+#include <codec/PhCodecMeta.hpp>
 #include <codec/PhCodecs.hpp>
 #include <reflection/PhReflection.hpp>
 
@@ -71,7 +72,7 @@ PH_REGISTRATION {
   PhType<PreferredTestCodec>("PreferredTestCodec")
       .constructor<>()
       .base_class<PhImageCodecInterface>()
-      .type_meta("priority", 50);
+      .type_meta(PhMeta::Priority, 50);
 }
 
 // Writing a reflected codec class is the whole registration: nothing calls a

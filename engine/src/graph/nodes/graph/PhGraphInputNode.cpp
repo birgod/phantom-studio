@@ -1,6 +1,7 @@
 #include "graph/nodes/graph/PhGraphInputNode.hpp"
 
 #include "graph/PhContainerNode.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "graph/run/PhGraphParameterPorts.hpp"
@@ -144,8 +145,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Graph")
-      .type_meta(PhMeta::StartsRuns, true)
-      .type_meta("label", std::string("Graph Input"))
+      .type_meta(PhMeta::StartsRuns)
+      .type_meta(PhMeta::Label, "Graph Input")
       .type_meta(PhMeta::Description,
                  "What the graph takes from whoever uses it: the graph it is "
                  "a node of, or a call. Its button tries it with the sample.")

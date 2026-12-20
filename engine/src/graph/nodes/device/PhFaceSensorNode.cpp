@@ -158,5 +158,5 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Device")
-      .type_meta("label", std::string("Face Sensor"));
+      .type_meta(PhMeta::Label, "Face Sensor");
 }

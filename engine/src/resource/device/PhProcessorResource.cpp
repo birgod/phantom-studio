@@ -1,5 +1,6 @@
 #include "resource/device/PhProcessorResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 PH_REGISTRATION {

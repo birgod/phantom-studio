@@ -1,6 +1,7 @@
 #include "resource/3d/PhMesh3dResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhMesh3d.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -280,7 +281,7 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .method("prepareGpuResources", &PhMesh3dResource::prepareGpuResources)
       .method("project", &PhMesh3dResource::project)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"view", "probes"})
       .defaults({PhVariant(std::make_shared<PhMeshProjection::View>()),
                  PhVariant(std::make_shared<std::vector<PhVector2f>>())})
@@ -304,14 +305,14 @@ PH_REGISTRATION {
                            return mesh ? mesh->localBounds() : PhAABB{};
                          })
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("topology",
                          [](const PhMesh3dResource &resource) {
                            const auto &mesh = resource.mesh();
                            return mesh ? mesh->topology()
                                        : PhMesh3d::Topology::Triangles;
                          })
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property(
           "primitiveCount",
           [](const PhMesh3dResource &resource) -> uint32_t {
@@ -323,5 +324,5 @@ PH_REGISTRATION {
             return count /
                    (mesh->topology() == PhMesh3d::Topology::Lines ? 2 : 3);
           })
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

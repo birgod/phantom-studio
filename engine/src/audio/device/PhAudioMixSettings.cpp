@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsMeta.hpp"
 
 void PhAudioMixSettings::applied() {
   auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();

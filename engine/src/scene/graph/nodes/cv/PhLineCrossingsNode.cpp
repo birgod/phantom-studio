@@ -1,5 +1,6 @@
 #include "scene/graph/nodes/cv/PhLineCrossingsNode.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "core/PhString.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
@@ -140,7 +141,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Line Crossings"))
+      .type_meta(PhMeta::Label, "Line Crossings")
       .property("line", &PhLineCrossingsNode::line,
                 &PhLineCrossingsNode::setLine)
       .meta(PhMeta::Ref, "object")

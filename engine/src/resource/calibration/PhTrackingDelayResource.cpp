@@ -1,8 +1,10 @@
 #include "resource/calibration/PhTrackingDelayResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhDelayMeasure.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLease.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "os/PhThread.hpp"
@@ -360,11 +362,11 @@ PH_REGISTRATION {
       .base_class<PhProcedureResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta("label", std::string("Tracking Delay Meter"))
+      .type_meta(PhMeta::Label, "Tracking Delay Meter")
       .method("pictureOptions", &PhTrackingDelayResource::pictureOptions)
       .property("picture", &PhTrackingDelayResource::picture,
                 &PhTrackingDelayResource::setPicture)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "pictureOptions")
       .meta(PhMeta::Description,
             "The camera's picture, as the scene's plate is.")
@@ -377,7 +379,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("tracker", &PhTrackingDelayResource::tracker,
                 &PhTrackingDelayResource::setTracker)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description, "The device that tracks this camera.")
       .meta(PhMeta::ProcedureStep, "setup")
       .method("poseSensorOptions", &PhTrackingDelayResource::poseSensorOptions)
@@ -400,16 +402,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.05)
       .meta(PhMeta::ProcedureStep, "measure")
       .readonly_property("poseDelay", &PhTrackingDelayResource::poseDelay)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "measure")
       .readonly_property("poseMatch", &PhTrackingDelayResource::poseMatch)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "measure")
       .readonly_property("lensDelay", &PhTrackingDelayResource::lensDelay)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "measure")
       .readonly_property("lensMatch", &PhTrackingDelayResource::lensMatch)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "measure")
       .method("measure", &PhTrackingDelayResource::measure)
       .meta(PhMeta::AssetAction, "Measure")

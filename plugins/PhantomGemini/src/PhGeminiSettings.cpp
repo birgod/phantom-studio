@@ -1,6 +1,8 @@
 #include "PhGeminiSettings.hpp"
 
+#include <core/PhObjectMeta.hpp>
 #include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsMeta.hpp>
 
 PH_REGISTRATION {
   PhType<PhGeminiSettings>("GeminiSettings")
@@ -11,7 +13,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsDomain, "Runtime")
       .type_meta(PhMeta::Category, "AI")
       .property("apiKey", &PhGeminiSettings::apiKey)
-      .meta(PhMeta::Secret, true)
+      .meta(PhMeta::Secret)
       .meta(PhMeta::Description,
             "Google AI API key. Falls back to GEMINI_API_KEY, then "
             "GOOGLE_API_KEY, when empty.")

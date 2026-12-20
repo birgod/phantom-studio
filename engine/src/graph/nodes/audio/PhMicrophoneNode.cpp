@@ -1,6 +1,7 @@
 #include "graph/nodes/audio/PhMicrophoneNode.hpp"
 
 #include "audio/PhAudioBuffer.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/audio/PhMicrophoneResource.hpp"
@@ -51,7 +52,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("microphone", &PhMicrophoneNode::microphone,
                 &PhMicrophoneNode::setMicrophone);
 }

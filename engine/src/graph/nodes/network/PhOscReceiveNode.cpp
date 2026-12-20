@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhLog.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "network/PhNetworkServer.hpp"
 #include "network/PhOsc.hpp"
@@ -134,8 +135,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
-      .type_meta("label", std::string("OSC Receive"))
+      .type_meta(PhMeta::LiveOnly)
+      .type_meta(PhMeta::Label, "OSC Receive")
       .property("port", &PhOscReceiveNode::port, &PhOscReceiveNode::setPort)
       .meta(PhMeta::Description, "The UDP port to listen on.")
       .property("address", &PhOscReceiveNode::address,

@@ -1,5 +1,6 @@
 #include "resource/network/PhMailSenderResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhLease.hpp"
 #include "core/PhLog.hpp"
@@ -882,9 +883,6 @@ PH_MAIL_SETTING(double, double, retryDelay, setRetryDelay, retryDelay,
 PH_MAIL_SETTING(int, int, queueLimit, setQueueLimit, queueLimit, "queueLimit")
 
 PH_REGISTRATION {
-  // The rows a preset fills in are shown for Custom only.
-  constexpr int kCustom = static_cast<int>(PhMailPreset::Custom);
-
   PhEnum<PhMailSecurity>("MailSecurity")
       .module("Resource")
       .value("Tls", PhMailSecurity::Tls)
@@ -909,7 +907,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::AssetIcon, "mail")
-      .type_meta("label", std::string("Mail Sender"))
+      .type_meta(PhMeta::Label, "Mail Sender")
       .type_meta(PhMeta::Description,
                  "An SMTP server to send mail through: Gmail, a sending "
                  "service, any server. What is sent goes in order, is sent "
@@ -925,13 +923,13 @@ PH_REGISTRATION {
       .property("host", &PhMailSenderResource::host,
                 &PhMailSenderResource::setHost)
       .meta(PhMeta::EditorVisibleWhen, "preset")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhMailPreset::Custom)
       .meta(PhMeta::Description,
             "The SMTP server: email-smtp.us-east-1.amazonaws.com.")
       .property("port", &PhMailSenderResource::port,
                 &PhMailSenderResource::setPort)
       .meta(PhMeta::EditorVisibleWhen, "preset")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhMailPreset::Custom)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description,
@@ -940,14 +938,14 @@ PH_REGISTRATION {
       .property("security", &PhMailSenderResource::security,
                 &PhMailSenderResource::setSecurity)
       .meta(PhMeta::EditorVisibleWhen, "preset")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhMailPreset::Custom)
       .meta(PhMeta::Description,
             "Tls from the start (465), StartTls after the greeting (587), or "
             "None: in the clear, for a server on this machine only.")
       .property("verifyCertificate", &PhMailSenderResource::verifyCertificate,
                 &PhMailSenderResource::setVerifyCertificate)
       .meta(PhMeta::EditorVisibleWhen, "preset")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhMailPreset::Custom)
       .meta(PhMeta::Description,
             "Whether the server's certificate is checked against this "
             "machine's authorities. Off for a company server with its own "

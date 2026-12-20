@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "scene/2d/PhNode2d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -245,13 +246,13 @@ PH_REGISTRATION {
                            return c.shape() == PhShape2dType::Circle ||
                                   c.shape() == PhShape2dType::Capsule;
                          })
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("size", &PhColliderComponent2d::size,
                 &PhColliderComponent2d::setSize)
       .meta(PhMeta::Description, "The box's width and height")
       .meta(PhMeta::EditorVisibleWhen, "shape")
-      .meta(PhMeta::EditorVisibleEquals, static_cast<int>(PhShape2dType::Box))
+      .meta(PhMeta::EditorVisibleEquals, PhShape2dType::Box)
       .property("radius", &PhColliderComponent2d::radius,
                 &PhColliderComponent2d::setRadius)
       .meta(PhMeta::Min, 0.0)
@@ -263,15 +264,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Between the centres of the capsule's round ends, along its x")
       .meta(PhMeta::EditorVisibleWhen, "shape")
-      .meta(PhMeta::EditorVisibleEquals,
-            static_cast<int>(PhShape2dType::Capsule))
+      .meta(PhMeta::EditorVisibleEquals, PhShape2dType::Capsule)
       .property("points", &PhColliderComponent2d::points,
                 &PhColliderComponent2d::setPoints)
       .meta(PhMeta::Description,
             "The polygon's corners, convex; more than 8 are hulled")
       .meta(PhMeta::EditorVisibleWhen, "shape")
-      .meta(PhMeta::EditorVisibleEquals,
-            static_cast<int>(PhShape2dType::Polygon))
+      .meta(PhMeta::EditorVisibleEquals, PhShape2dType::Polygon)
       .property("offset", &PhColliderComponent2d::offset,
                 &PhColliderComponent2d::setOffset)
       .property("angle", &PhColliderComponent2d::angle,

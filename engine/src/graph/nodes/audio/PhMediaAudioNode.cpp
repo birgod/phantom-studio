@@ -1,6 +1,8 @@
 #include "graph/nodes/audio/PhMediaAudioNode.hpp"
 
 #include "audio/PhAudioBuffer.hpp"
+#include "core/PhObjectMeta.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphTransportControl.hpp"
 #include "media/PhMediaPlayer.hpp"
@@ -73,10 +75,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("source", &PhMediaAudioNode::source,
                 &PhMediaAudioNode::setSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("playOnStart", &PhMediaAudioNode::playOnStart,
                 &PhMediaAudioNode::setPlayOnStart);
 }

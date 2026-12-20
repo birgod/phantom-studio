@@ -1,6 +1,7 @@
 #include "PhFreeDReceiverResource.hpp"
 
 #include <PhEngine.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhArrivalClock.hpp>
 #include <core/PhHostClock.hpp>
 #include <core/PhLog.hpp>
@@ -19,8 +20,6 @@
 namespace {
 
 constexpr int kDefaultPort = kPhFreeDDefaultPort;
-constexpr int kSerialTransport = static_cast<int>(PhFreeDTransport::Serial);
-constexpr int kNetworkTransport = static_cast<int>(PhFreeDTransport::Network);
 constexpr int kAnyCamera = 255;
 constexpr int kMost24 = 0xFFFFFF;
 constexpr int kMost16 = 0xFFFF;
@@ -439,7 +438,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta("label", std::string("FreeD Receiver"))
+      .type_meta(PhMeta::Label, "FreeD Receiver")
       .property("transport", &PhFreeDReceiverResource::transport,
                 &PhFreeDReceiverResource::setTransport)
       .meta(PhMeta::Description,
@@ -448,13 +447,13 @@ PH_REGISTRATION {
       .property("port", &PhFreeDReceiverResource::port,
                 &PhFreeDReceiverResource::setPort)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
+      .meta(PhMeta::EditorVisibleEquals, PhFreeDTransport::Network)
       .meta(PhMeta::Description, "The UDP port the camera tracker sends to.")
       .property("serialPort", &PhFreeDReceiverResource::serialPort,
                 &PhFreeDReceiverResource::setSerialPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kSerialTransport)
+      .meta(PhMeta::EditorVisibleEquals, PhFreeDTransport::Serial)
       .meta(PhMeta::Description,
             "The serial port the head is on (COM3, /dev/ttyUSB0), through an "
             "RS-422 adapter.")
@@ -499,11 +498,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The spare field's value with the iris closed.")
       .readonly_property("rawZoom", &PhFreeDReceiverResource::rawZoom)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("rawFocus", &PhFreeDReceiverResource::rawFocus)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("rawSpare", &PhFreeDReceiverResource::rawSpare)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("markZoomWide", &PhFreeDReceiverResource::markZoomWide)
       .meta(PhMeta::AssetAction, "Zoom Is Wide")
       .meta(PhMeta::Description,

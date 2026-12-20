@@ -1,5 +1,6 @@
 #include "resource/device/PhSimulatedCameraResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 PhSimulatedCameraResource::PhSimulatedCameraResource()

@@ -1,5 +1,6 @@
 #include "resource/procedure/PhProcedureResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 std::string PhProcedureResource::appliedTo() const { return _appliedTo; }
@@ -35,9 +36,9 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       // A property that reads sensors wants a device or a processor.
-      .type_meta(PhMeta::OfferedByName, true)
+      .type_meta(PhMeta::OfferedByName)
       .readonly_property("steps", &PhProcedureResource::steps)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "The steps in order, each with its state, the commands that apply "

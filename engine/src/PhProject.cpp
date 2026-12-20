@@ -7,6 +7,7 @@
 #include "plugin/PhPluginServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "serialization/PhArchiveFile.hpp"
+#include "settings/PhSettingsMeta.hpp"
 #include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>

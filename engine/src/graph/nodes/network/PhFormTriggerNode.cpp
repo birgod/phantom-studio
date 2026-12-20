@@ -3,6 +3,7 @@
 #include "core/PhString.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/PhGraphValue.hpp"
@@ -449,9 +450,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
-      .type_meta(PhMeta::StartsRuns, true)
-      .type_meta("label", std::string("Form Trigger"))
+      .type_meta(PhMeta::LiveOnly)
+      .type_meta(PhMeta::StartsRuns)
+      .type_meta(PhMeta::Label, "Form Trigger")
       .type_meta(PhMeta::Description,
                  "Serves a form at a Web Page and fires for each one sent, "
                  "its fields on pins of their names. The sender waits for "

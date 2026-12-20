@@ -4,6 +4,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhOpticalFlow.hpp"
 #include "cv/PhOpticalFlowProvider.hpp"
 #include "graph/PhGraphPort.hpp"
@@ -579,11 +580,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Optical Flow"))
+      .type_meta(PhMeta::Label, "Optical Flow")
       .method("methodOptions", &PhOpticalFlowNode::methodOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("modelOptions", &PhOpticalFlowNode::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("method", &PhOpticalFlowNode::method,
                 &PhOpticalFlowNode::setMethod)
       .meta(PhMeta::ProviderKind, "opticalFlow")
@@ -594,7 +595,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhOpticalFlowNode::model,
                 &PhOpticalFlowNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description, kModelText)
@@ -629,7 +630,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Flow Colorize"))
+      .type_meta(PhMeta::Label, "Flow Colorize")
       .property("maxMotion", &PhFlowColorizeNode::maxMotion,
                 &PhFlowColorizeNode::setMaxMotion)
       .meta(PhMeta::Min, 0.0)
@@ -646,7 +647,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Flow Stats"))
+      .type_meta(PhMeta::Label, "Flow Stats")
       .property("regionX", &PhFlowStatsNode::regionX,
                 &PhFlowStatsNode::setRegionX)
       .meta(PhMeta::Min, 0.0)
@@ -697,11 +698,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Track Points"))
+      .type_meta(PhMeta::Label, "Track Points")
       .method("methodOptions", &PhTrackPointsNode::methodOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("modelOptions", &PhTrackPointsNode::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("method", &PhTrackPointsNode::method,
                 &PhTrackPointsNode::setMethod)
       .meta(PhMeta::ProviderKind, "opticalFlow")
@@ -715,7 +716,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhTrackPointsNode::model,
                 &PhTrackPointsNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description, kModelText)

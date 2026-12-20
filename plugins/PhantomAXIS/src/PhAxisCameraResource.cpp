@@ -1,5 +1,6 @@
 #include "PhAxisCameraResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhHostClock.hpp>
 #include <core/PhImage.hpp>
@@ -725,20 +726,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Has the camera search for the focus now (a motorised lens).")
       .readonly_property("maxZoom", &PhAxisCameraResource::maxZoom)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The lens's longest magnification, once read; 0 until then.")
       .readonly_property("currentZoom", &PhAxisCameraResource::currentZoom)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The magnification the lens is at, read every two seconds while "
             "in use.")
       .readonly_property("currentFocus", &PhAxisCameraResource::currentFocus)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The focus, 0 to 1 as the camera counts it; -1 until read.")
       .readonly_property("lensProblem", &PhAxisCameraResource::lensProblem)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Why the last lens request did not go through; empty when it "
             "did.")

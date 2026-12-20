@@ -3,11 +3,11 @@
 #include "command/PhCommandServer.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhTensor.hpp"
-#include "reflection/PhMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPrimitiveMeshResources.hpp"
@@ -79,7 +79,7 @@ PH_REGISTRATION {
   PhType<PhToolTestVault>("ToolTestVault")
       .base_class<PhObject>()
       .property("token", &PhToolTestVault::token)
-      .meta(PhMeta::Secret, true)
+      .meta(PhMeta::Secret)
       .property("mode", &PhToolTestVault::mode);
 }
 

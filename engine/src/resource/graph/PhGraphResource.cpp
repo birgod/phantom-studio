@@ -1,5 +1,6 @@
 #include "resource/graph/PhGraphResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphArchive.hpp"
@@ -138,11 +139,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .type_meta(PhMeta::Extensions, "graph")
-      .type_meta(PhMeta::Creatable, true)
+      .type_meta(PhMeta::Creatable)
       // A .graph of its own: what is drawn is the file, as a script's text is.
-      .type_meta(PhMeta::CreatesSourceFile, true)
-      .type_meta(PhMeta::NewFile, std::string("newFile"))
-      .type_meta("editor", "graph")
+      .type_meta(PhMeta::CreatesSourceFile)
+      .type_meta(PhMeta::NewFile, "newFile")
+      .type_meta(PhMeta::AssetEditor, "graph")
       .type_meta(PhMeta::EditedIn, "GraphScene")
       .type_meta(PhMeta::AssetIcon, "binary-tree")
       .type_meta(PhMeta::AssetColor, "#c586c0")
@@ -151,7 +152,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The .graph file it is read from.")
       .static_method("newFile", &PhGraphResource::newFile)
       .params({"variant"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .meta(PhMeta::Description,
             "What a new Graph's file holds: one ready to start.");
 }

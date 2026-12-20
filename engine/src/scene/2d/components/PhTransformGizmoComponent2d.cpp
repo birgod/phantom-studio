@@ -8,6 +8,7 @@
 #include "render/PhPrimitiveBatch.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhScene2d.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>
@@ -574,5 +575,5 @@ PH_REGISTRATION {
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta(PhMeta::EditorOnly, true);
+      .type_meta(PhMeta::EditorOnly);
 }

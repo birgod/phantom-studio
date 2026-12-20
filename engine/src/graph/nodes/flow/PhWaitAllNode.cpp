@@ -99,7 +99,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")
-      .type_meta("label", std::string("Wait All"))
+      .type_meta(PhMeta::Label, "Wait All")
       .type_meta(PhMeta::Description,
                  "Goes on once every input something is wired to has had its "
                  "pulse: work that goes on side by side, and what needs all "

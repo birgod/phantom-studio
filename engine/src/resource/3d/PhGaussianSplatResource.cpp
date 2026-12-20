@@ -1,6 +1,7 @@
 #include "resource/3d/PhGaussianSplatResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhLog.hpp"
@@ -286,15 +287,14 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhResource>()
       .type_meta(PhMeta::Extensions, "splat ply")
-      .type_meta(PhMeta::ClaimsFile, std::string("claimsFile"))
+      .type_meta(PhMeta::ClaimsFile, "claimsFile")
       .type_meta(PhMeta::AssetIcon, "sparkles")
-      .type_meta(PhMeta::ShownBy,
-                 std::string("GaussianSplatRendererComponent3d splats"))
+      .type_meta(PhMeta::ShownBy, "GaussianSplatRendererComponent3d splats")
       .type_meta(PhMeta::Description,
                  "A Gaussian splatted scene: from a 3DGS .ply or a .splat, "
                  "drawn by the Gaussian Splat renderer.")
       .static_method("claimsFile", &PhGaussianSplatResource::claimsFile)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .meta(PhMeta::Description,
             "Whether the file at a path is one of Gaussian splats.")
       .property("sourcePath", &PhGaussianSplatResource::sourcePath,

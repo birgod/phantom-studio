@@ -1,7 +1,9 @@
 #include "resource/device/PhVideoTimecodeResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
@@ -372,12 +374,12 @@ PH_REGISTRATION {
       .base_class<PhProcessorResource>()
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "clock")
-      .type_meta("label", std::string("Video Timecode"))
+      .type_meta(PhMeta::Label, "Video Timecode")
       .method("sourceOptions", &PhVideoTimecodeResource::sourceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("source", &PhVideoTimecodeResource::source,
                 &PhVideoTimecodeResource::setSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "The input whose frames carry the timecode: a capture card's (RP "
@@ -401,5 +403,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds without a frame before the code counts as stopped.")
       .readonly_property("timecode", &PhVideoTimecodeResource::timecode)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

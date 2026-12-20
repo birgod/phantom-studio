@@ -1,7 +1,9 @@
 #include "resource/calibration/PhScanSurfaceResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhScanReconstruction.hpp"
 #include "core/PhMesh3d.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/calibration/PhCameraPairCalibratorResource.hpp"
 #include "resource/calibration/PhProjectorCalibratorResource.hpp"
@@ -262,36 +264,36 @@ PH_REGISTRATION {
       .base_class<PhPrimitiveMesh3dResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "scan")
-      .type_meta("label", std::string("Scan Surface"))
+      .type_meta(PhMeta::Label, "Scan Surface")
       .property("structuredLight", &PhScanSurfaceResource::structuredLight,
                 &PhScanSurfaceResource::setStructuredLight)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description, "The scan of the surface.")
       .property("projectorCalibrator",
                 &PhScanSurfaceResource::projectorCalibrator,
                 &PhScanSurfaceResource::setProjectorCalibrator)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "What relates the scan's camera and the projector: solved with "
             "boards, or from the scan itself (Solve From Scan).")
       .property("cameraPair", &PhScanSurfaceResource::cameraPair,
                 &PhScanSurfaceResource::setCameraPair)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "Or two cameras that watched the scan, related by their pair: "
             "the surface is triangulated between them, and the projector "
             "needs no calibration. Taken before the two above.")
       .property("tolerance", &PhScanSurfaceResource::tolerance,
                 &PhScanSurfaceResource::setTolerance)
-      .meta(PhMeta::Min, 0.05f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.05)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Pixels a place may land from what the camera and the projector "
             "each saw, and still count.")
       .property("edgeLimit", &PhScanSurfaceResource::edgeLimit,
                 &PhScanSurfaceResource::setEdgeLimit)
-      .meta(PhMeta::Min, 1.0f)
-      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Description,
             "How many times further apart than usual two neighbouring places "
             "may be and still be joined: further is taken for the edge of one "
@@ -310,7 +312,7 @@ PH_REGISTRATION {
                 &PhScanSurfaceResource::setProjectorFromCamera)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("status", &PhScanSurfaceResource::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("build", &PhScanSurfaceResource::build)
       .meta(PhMeta::AssetAction, "Build")
       .meta(PhMeta::Description,

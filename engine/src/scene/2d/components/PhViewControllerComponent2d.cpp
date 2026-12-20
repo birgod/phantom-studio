@@ -4,6 +4,7 @@
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/PhScene2d.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -139,7 +140,7 @@ PH_REGISTRATION {
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta(PhMeta::EditorOnly, true)
+      .type_meta(PhMeta::EditorOnly)
       .method("beginGesture", &PhViewControllerComponent2d::beginGesture)
       .method("panBy", &PhViewControllerComponent2d::panBy)
       .params({"dxPixels", "dyPixels"})

@@ -8,6 +8,7 @@
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/PhResource.hpp>
+#include <scripting/PhScriptMeta.hpp>
 #include <scripting/PhScriptType.hpp>
 
 // Build a default element for a freshly-appended list slot. References append
@@ -44,10 +45,7 @@ PhVariant phDefaultElementVariant(const QString &kind,
 
 // The same answer from a reflected type name, for a container that does not
 // carry its element type in C++.
-QString phElementKindByName(const PhVariant &name) {
-  if (!name.isString())
-    return {};
-  const std::string &spelled = name.toString();
+QString phElementKindByName(std::string_view spelled) {
   if (spelled == "bool")
     return "bool";
   if (spelled == "int")
@@ -65,6 +63,17 @@ const std::type_info *phContainerRowTypeId(PhContainerInfo *ci) {
   // node's table) no row editor, and the whole table showed read-only.
   return ci->type() == PhContainerType::Associative ? ci->valueTypeId()
                                                     : ci->elementTypeId();
+}
+
+QString phElementKind(const PhPropertyInfo *property, PhContainerInfo *ci) {
+  if (property->elementRefType())
+    return "ref";
+  // A script's list is type-erased -- one container type for every element
+  // type, because the engine has no vector<T> to instantiate from a name it
+  // learns at runtime -- so what it holds is said beside it.
+  const std::string declared = property->meta(PhMeta::ElementType);
+  return declared.empty() ? phScalarElementKind(phContainerRowTypeId(ci))
+                          : phElementKindByName(declared);
 }
 
 QString phScalarElementKind(const std::type_info *t) {
@@ -192,11 +201,7 @@ std::optional<PhVariant> phListResized(void *object, PhTypeInfo *type,
     // The same three answers the row itself is drawn from, in the same order:
     // a new element has to be the kind the rows already are, or the list grows
     // a slot nothing can edit.
-    const QString kind =
-        prop->elementRefType() ? QString("ref")
-        : prop->hasMetadata("elementType")
-            ? phElementKindByName(prop->getMetadata("elementType"))
-            : phScalarElementKind(phContainerRowTypeId(ci));
+    const QString kind = phElementKind(prop, ci);
     const PhVariant fresh =
         phIsObjectRefElement(prop)
             ? PhVariant(std::string())

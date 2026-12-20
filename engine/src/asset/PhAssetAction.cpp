@@ -1,6 +1,7 @@
 #include "asset/PhAssetAction.hpp"
 
 #include "asset/PhAssetTypeDesc.hpp"
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhMethodInfo.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -17,7 +18,7 @@ PhAssetActions::forType(const std::string &typeName) {
   PhTypeChain::walk(typeName, [&actions](PhTypeInfo *type) {
     for (size_t i = 0; i < type->methodCount(); ++i) {
       const PhMethodInfo *method = type->getMethodAt(i);
-      if (!method || !method->hasMetadata("assetAction"))
+      if (!method || method->meta(PhMeta::AssetAction).empty())
         continue;
       const std::string name = method->name();
       if (std::ranges::any_of(actions, [&name](const PhAssetAction &existing) {
@@ -27,13 +28,11 @@ PhAssetActions::forType(const std::string &typeName) {
 
       PhAssetAction action;
       action.methodName = name;
-      action.label = method->getMetadata("assetAction").toString();
+      action.label = method->meta(PhMeta::AssetAction);
       action.typeName = type->name();
       action.parameterCount = method->parameterCount();
-      if (method->hasMetadata("assetActionWhen"))
-        action.condition = method->getMetadata("assetActionWhen").toString();
-      if (method->hasMetadata("procedureStep"))
-        action.step = method->getMetadata("procedureStep").toString();
+      action.condition = method->meta(PhMeta::AssetActionWhen);
+      action.step = method->meta(PhMeta::ProcedureStep);
       actions.push_back(std::move(action));
     }
     return false; // visit the whole chain

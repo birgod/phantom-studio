@@ -1,6 +1,7 @@
 #include "scene/graph/nodes/scene/PhTransportNode.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphTransportControl.hpp"

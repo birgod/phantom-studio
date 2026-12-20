@@ -4,6 +4,7 @@
 #include "asset/PhFileAssetImporter.hpp"
 #include "core/PhHostClock.hpp"
 #include <PhEngine.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
@@ -87,8 +88,7 @@ bool isPathInside(const fs::path &path, const fs::path &root,
 // so a plugin's text-ish resource behaves the same with no changes here.
 bool createsSourceFile(const std::string &typeName) {
   PhTypeInfo *type = PhTypeRegistry::findType(typeName);
-  return type &&
-         PhTypeChain::metadataBool(type, PhMeta::CreatesSourceFile, false);
+  return type && type->inheritedMeta(PhMeta::CreatesSourceFile);
 }
 
 // What a new source file starts with: what its type says (PhMeta::NewFile),
@@ -100,9 +100,8 @@ std::string sourceFileTemplate(const std::string &typeName,
                                const std::string &baseTypeName) {
   // The type's own (PhMeta::NewFile): a graph that is ready to start.
   if (PhTypeInfo *type = PhTypeRegistry::findType(typeName);
-      type && type->hasMetadata(PhMeta::NewFile))
-    if (PhMethodInfo *method =
-            type->findMethod(type->getMetadata(PhMeta::NewFile).toString());
+      type && !type->meta(PhMeta::NewFile).empty())
+    if (PhMethodInfo *method = type->findMethod(type->meta(PhMeta::NewFile));
         method && method->isStatic()) {
       const PhVariant argument(baseTypeName);
       const PhInvokeResult made = method->tryCall(nullptr, {&argument, 1});
@@ -793,9 +792,7 @@ void PhAssetServer::preloadAll() {
     PhTypeInfo *ti = PhTypeRegistry::findType(asset->typeName);
     if (!isSourceBackedResource(ti))
       continue; // scenes / unknown types are not preloaded as resources
-    // Heavy or on-demand resources opt out via type_meta("preload", false).
-    PhVariant preload = ti->getMetadata("preload");
-    if (preload.isValid() && !preload.toBool())
+    if (!ti->meta(PhMeta::Preload))
       continue;
     const std::string &id = asset->id;
     if (rs->isCreated(id))
@@ -1001,9 +998,7 @@ std::vector<std::string> PhAssetServer::availableAssetTypes() const {
         continue;
       // File-backed types (extensions meta) come in through import, not
       // creation, unless a type explicitly supports internal authoring.
-      const PhVariant creatable = ti->getMetadata("creatable");
-      const bool internalCreatable = creatable.isValid() && creatable.toBool();
-      if (ti->getMetadata("extensions").isValid() && !internalCreatable)
+      if (!ti->meta(PhMeta::Extensions).empty() && !ti->meta(PhMeta::Creatable))
         continue;
       result.push_back(ti->name());
     }
@@ -1807,7 +1802,7 @@ PH_REGISTRATION {
       .signal("modifiedChanged", &PhAssetServer::modifiedChanged)
       .signal("changed", &PhAssetServer::changed)
       .method("allAssets", &PhAssetServer::allAssets)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The project's assets. An asset id addresses the asset itself as "
             "an object (opened on demand); a model's contents are its "
@@ -1820,18 +1815,18 @@ PH_REGISTRATION {
       .method("unloadAsset", &PhAssetServer::unloadAsset)
       .params({"assetPath"})
       .method("assetById", &PhAssetServer::assetById)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"id"})
       .method("assetByPath", &PhAssetServer::assetByPath)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"assetPath"})
       .method("assetPaths", &PhAssetServer::assetPaths)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("assetPathsOfType", &PhAssetServer::assetPathsOfType)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"typeName"})
       .method("canImport", &PhAssetServer::canImport)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"sourcePath"})
       .method("reimport", &PhAssetServer::reimport)
       .params({"assetPath"})
@@ -1862,7 +1857,7 @@ PH_REGISTRATION {
       .params({"assetPath"})
       .method("saveAssets", &PhAssetServer::saveAssets)
       .method("isAssetModified", &PhAssetServer::isAssetModified)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"assetPath"})
       .meta(PhMeta::Description,
             "Whether saving an opened asset would write anything: a resource "
@@ -1870,14 +1865,14 @@ PH_REGISTRATION {
             "does, or an imported one whose edits differ from the overrides "
             "its .asset keeps.")
       .method("modifiedAssets", &PhAssetServer::modifiedAssets)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The paths of the opened assets that saveAssets would write (see "
             "isAssetModified).")
       .method("update", &PhAssetServer::update)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("availableAssetTypes", &PhAssetServer::availableAssetTypes)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("createFolder", &PhAssetServer::createFolder)
       .params({"parentDir", "name"})
       .method("deleteFolder", &PhAssetServer::deleteFolder)

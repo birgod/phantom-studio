@@ -38,7 +38,7 @@ std::vector<std::string> disagreements(const Pair &pair, size_t &compared) {
   void *assetObject = asset.objectRef().get();
   for (const PhPropertyInfo &setting : assetType->properties()) {
     if (setting.isReadOnly() || setting.refType() || setting.elementRefType() ||
-        setting.metaBool(PhMeta::Transient))
+        setting.meta(PhMeta::Transient))
       continue;
     PhPropertyInfo *other = nodeType->findProperty(setting.name());
     if (!other || other->isReadOnly() || other->type() != setting.type())

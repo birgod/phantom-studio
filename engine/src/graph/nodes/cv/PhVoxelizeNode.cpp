@@ -94,8 +94,8 @@ PH_REGISTRATION {
                  "the points in it, coloured by their mean.")
       .property("voxelSize", &PhVoxelizeNode::voxelSize,
                 &PhVoxelizeNode::setVoxelSize)
-      .meta(PhMeta::Min, 0.001f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description, "The side of a voxel, in metres.")
       .property("minPoints", &PhVoxelizeNode::minPoints,
                 &PhVoxelizeNode::setMinPoints)

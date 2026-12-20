@@ -7,7 +7,7 @@ PH_REGISTRATION {
       .module("Core")
       .base_class<PhObject>()
       .method("initialize", &PhSubsystem::initialize)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("finalize", &PhSubsystem::finalize)
-      .meta(PhMeta::Internal, true);
+      .meta(PhMeta::Internal);
 }

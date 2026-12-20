@@ -1,6 +1,8 @@
 #include "resource/cv/PhTrackingZoneResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhPaintMaskResource.hpp"
 
@@ -115,7 +117,7 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "box")
-      .type_meta("label", std::string("Tracking Zone"))
+      .type_meta(PhMeta::Label, "Tracking Zone")
       .property("number", &R::number, &R::setNumber)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
@@ -171,7 +173,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "isRing")
       .meta(PhMeta::Description, "Where round it ends, in degrees.")
       .property("mask", &R::mask, &R::setMask)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "A Paint Mask laid over it, its top at the far end: only where it "
             "is painted white holds. A shape drawn by hand.")

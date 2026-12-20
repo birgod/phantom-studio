@@ -1,6 +1,7 @@
 #include "PhVoicevoxVoiceNodes.hpp"
 
 #include <ai/PhAiOptions.hpp>
+#include <core/PhObjectMeta.hpp>
 #include <graph/PhGraphRepublisher.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
@@ -114,7 +115,7 @@ PH_REGISTRATION {
       .module("VOICEVOX")
       .base_class<PhVoiceNode>()
       .method("voiceOptions", &PhVoicevoxVoiceNode::voiceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("voice", &PhVoicevoxVoiceNode::voice,
                 &PhVoicevoxVoiceNode::setVoice)
       .meta(PhMeta::OptionsMethod, "voiceOptions")
@@ -166,15 +167,15 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhVoicevoxVoiceNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("VOICEVOX CORE Voice"))
+      .type_meta(PhMeta::Label, "VOICEVOX CORE Voice")
       .type_meta(PhMeta::Description,
                  "A VOICEVOX voice made in this process (VOICEVOX CORE), "
                  "from a .vvm asset: wire `voice` to a Text to Speech node.")
       .method("modelOptions", &PhVoicevoxCoreVoiceNode::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("model", &PhVoicevoxCoreVoiceNode::model,
                 &PhVoicevoxCoreVoiceNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The voice model: a .vvm asset of the project. Empty is the "
@@ -185,7 +186,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhVoicevoxVoiceNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("VOICEVOX API Voice"))
+      .type_meta(PhMeta::Label, "VOICEVOX API Voice")
       .type_meta(PhMeta::Description,
                  "A VOICEVOX voice made by a running engine (VOICEVOX API) at "
                  "the VOICEVOX settings' address: wire `voice` to a Text to "

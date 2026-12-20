@@ -1,5 +1,6 @@
 #include "PhWhisperTranscriberNode.hpp"
 
+#include <core/PhObjectMeta.hpp>
 #include <reflection/PhReflection.hpp>
 
 namespace {
@@ -69,15 +70,15 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhTranscriberNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Whisper Transcriber"))
+      .type_meta(PhMeta::Label, "Whisper Transcriber")
       .type_meta(PhMeta::Description,
                  "Whisper on this machine (whisper.cpp, the CPU): wire "
                  "`transcriber` to a Speech to Text node.")
       .method("modelOptions", &PhWhisperTranscriberNode::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("model", &PhWhisperTranscriberNode::model,
                 &PhWhisperTranscriberNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The Whisper model: a ggml model asset of the project. Empty is "

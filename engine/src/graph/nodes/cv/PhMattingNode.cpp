@@ -1,6 +1,7 @@
 #include "graph/nodes/cv/PhMattingNode.hpp"
 
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "reflection/PhReflection.hpp"
@@ -140,9 +141,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Matting"))
+      .type_meta(PhMeta::Label, "Matting")
       .property("model", &PhMattingNode::model, &PhMattingNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The matting model (.onnx): Robust Video Matting, MODNet, "
             "BiRefNet or MediaPipe's selfie segmenter.")

@@ -1,7 +1,6 @@
 #include "core/PhDiagnostic.hpp"
 
 #include "core/PhObject.hpp"
-#include "reflection/PhMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 PhDiagnostic PhDiagnostic::ok(std::string message,

@@ -7,6 +7,7 @@
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/components/PhDetectionTrackerComponent2d.hpp"
 #include "scene/2d/components/PhObjectDetectorComponent2d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -297,7 +298,7 @@ PH_REGISTRATION {
       .module("Scene2d")
       .constructor<>()
       .base_class<PhComponent2d>()
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::NodePreset, "Counting Line")
       .type_meta(PhMeta::PresetCategory, "2D")
       .type_meta(PhMeta::Description,
@@ -353,28 +354,28 @@ PH_REGISTRATION {
             "What Last Event says for a crossing against the arrow")
       .readonly_property("forwardCount",
                          &PhCountingLineComponent2d::forwardCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("backwardCount",
                          &PhCountingLineComponent2d::backwardCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("net", &PhCountingLineComponent2d::net)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("crossings", &PhCountingLineComponent2d::crossings)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Counted crossings either way: one more for each, with Last Id, "
             "Last Label and Last Event saying what it was")
       .readonly_property("lastId", &PhCountingLineComponent2d::lastId)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("lastLabel", &PhCountingLineComponent2d::lastLabel)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("lastEvent", &PhCountingLineComponent2d::lastEvent)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("summary", &PhCountingLineComponent2d::summary)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("recentCrossings",
                          &PhCountingLineComponent2d::recentCrossings)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "The last counted crossings, a line each: number, event, class, "

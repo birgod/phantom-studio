@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "animation/PhTimelinePlayer.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"

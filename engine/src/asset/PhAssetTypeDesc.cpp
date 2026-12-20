@@ -1,6 +1,8 @@
 #include "asset/PhAssetTypeDesc.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <codec/PhCodecs.hpp>
+#include <reflection/PhMeta.hpp>
 #include <reflection/PhMethodInfo.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -30,18 +32,18 @@ std::vector<std::string> splitWords(const std::string &text) {
 }
 
 bool declaresExtensions(const PhTypeInfo *type) {
-  return type->hasMetadata(PhMeta::Extensions) ||
-         type->hasMetadata(PhMeta::CodecExtensions);
+  return type->states(PhMeta::Extensions) ||
+         type->states(PhMeta::CodecExtensions);
 }
 
 // What `type` itself declares: its literal list plus whatever the codec domain
 // it names can open today.
 std::vector<std::string> ownExtensions(const PhTypeInfo *type) {
   std::vector<std::string> extensions =
-      splitWords(type->getMetadata(PhMeta::Extensions).toString());
-  if (type->hasMetadata(PhMeta::CodecExtensions))
-    for (std::string &extension : PhCodecExtensions(
-             type->getMetadata(PhMeta::CodecExtensions).toString()))
+      splitWords(type->meta(PhMeta::Extensions));
+  if (!type->meta(PhMeta::CodecExtensions).empty())
+    for (std::string &extension :
+         PhCodecExtensions(type->meta(PhMeta::CodecExtensions)))
       if (std::ranges::find(extensions, extension) == extensions.end())
         extensions.push_back(std::move(extension));
   return extensions;
@@ -75,21 +77,21 @@ PhAssetTypeDesc build(const std::string &typeName) {
   desc.isScene = PhTypeChain::derivesFrom(typeName, "Scene");
   desc.isContainer = PhTypeChain::derivesFrom(typeName, "ResourceContainer");
 
-  desc.kind = PhTypeChain::metadataString(type, PhMeta::AssetKind, typeName);
-  desc.group = PhTypeChain::metadataString(type, PhMeta::Category);
-  desc.preview = PhTypeChain::metadataString(type, PhMeta::AssetPreview);
-  desc.editorSurface = PhTypeChain::metadataString(type, "editor");
-  desc.sceneKind = PhTypeChain::metadataString(type, PhMeta::SceneKind);
-  desc.icon = PhTypeChain::metadataString(type, PhMeta::AssetIcon);
-  desc.color = PhTypeChain::metadataString(type, PhMeta::AssetColor);
+  if (std::string kind = type->inheritedMeta(PhMeta::AssetKind); !kind.empty())
+    desc.kind = std::move(kind);
+  desc.group = type->inheritedMeta(PhMeta::Category);
+  desc.preview = type->inheritedMeta(PhMeta::AssetPreview);
+  desc.editorSurface = type->inheritedMeta(PhMeta::AssetEditor);
+  desc.sceneKind = type->inheritedMeta(PhMeta::SceneKind);
+  desc.icon = type->inheritedMeta(PhMeta::AssetIcon);
+  desc.color = type->inheritedMeta(PhMeta::AssetColor);
   desc.extensions = resolvedExtensions(type);
-  desc.preload = PhTypeChain::metadataBool(type, PhMeta::Preload, true);
+  desc.preload = type->inheritedMeta(PhMeta::Preload);
 
   // A file-backed type comes in through import, not through the New menu,
   // unless it explicitly opts into internal authoring. Mirrors
   // PhAssetServer::availableAssetTypes().
-  const bool internalCreatable =
-      PhTypeChain::metadataBool(type, PhMeta::Creatable, false);
+  const bool internalCreatable = type->inheritedMeta(PhMeta::Creatable);
   desc.creatable = !type->isAbstract() && type->constructorCount() > 0 &&
                    (desc.extensions.empty() || internalCreatable);
 
@@ -145,7 +147,7 @@ std::vector<std::string> claimants(std::string_view extension) {
 
 bool asksOfFiles(const std::string &typeName) {
   const PhTypeInfo *type = PhTypeRegistry::findType(typeName);
-  return type && type->hasMetadata(PhMeta::ClaimsFile);
+  return type && !type->meta(PhMeta::ClaimsFile).empty();
 }
 
 } // namespace
@@ -163,10 +165,9 @@ std::string PhAssetTypes::typeForFile(const std::string &path) {
       std::filesystem::path(path).extension().string();
   for (const std::string &name : claimants(extension)) {
     PhTypeInfo *type = PhTypeRegistry::findType(name);
-    if (!type || !type->hasMetadata(PhMeta::ClaimsFile))
+    if (!type || type->meta(PhMeta::ClaimsFile).empty())
       continue;
-    PhMethodInfo *method =
-        type->findMethod(type->getMetadata(PhMeta::ClaimsFile).toString());
+    PhMethodInfo *method = type->findMethod(type->meta(PhMeta::ClaimsFile));
     if (!method || !method->isStatic())
       continue;
     const PhVariant argument(path);

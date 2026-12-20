@@ -1,6 +1,7 @@
 #include "resource/audio/PhAudioClipResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "audio/PhAudioClip.hpp"
 #include "audio/PhResample.hpp"
 #include "audio/device/PhAudioServer.hpp"

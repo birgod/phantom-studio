@@ -1,6 +1,7 @@
 #include "scene/3d/components/PhInverseKinematicsComponent3d.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/actuator/PhActuator.hpp"
 #include "kinematics/PhKinematicsProvider.hpp"
 #include "reflection/PhReflection.hpp"
@@ -8,6 +9,7 @@
 #include "scene/3d/PhKinematics3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/physics/PhRobotComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -389,13 +391,13 @@ PH_REGISTRATION {
             "actuators: the simulation, or the real robot. Off, the robot is "
             "only solved for.")
       .readonly_property("reached", &PhInverseKinematicsComponent3d::isReached)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("coordinates",
                          &PhInverseKinematicsComponent3d::coordinates)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Each joint's coordinate in the last answer, by name: radians or "
             "metres from where the joint is saved.")
       .readonly_property("status", &PhInverseKinematicsComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

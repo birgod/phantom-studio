@@ -38,7 +38,7 @@ public:
 
   // Viewer the editor should show for this family ("image", "video", "audio",
   // "scene3d", "material", "media", ...). Empty falls back to the type's
-  // type_meta("assetPreview"), then to the static image viewer.
+  // PhMeta::AssetPreview, then to the static image viewer.
   virtual std::string surface() const { return {}; }
 
   // Bumped when the rendering changes, so images cached by an older build are

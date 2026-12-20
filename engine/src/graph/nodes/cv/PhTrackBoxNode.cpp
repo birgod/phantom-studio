@@ -5,6 +5,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhBoxTracking.hpp"
 #include "cv/PhBoxTrackingProvider.hpp"
 #include "graph/PhGraphPort.hpp"
@@ -327,11 +328,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Track Box"))
+      .type_meta(PhMeta::Label, "Track Box")
       .method("methodOptions", &PhTrackBoxNode::methodOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("modelOptions", &PhTrackBoxNode::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("method", &PhTrackBoxNode::method, &PhTrackBoxNode::setMethod)
       .meta(PhMeta::ProviderKind, "boxTracking")
       .meta(PhMeta::OptionsMethod, "methodOptions")
@@ -354,7 +355,7 @@ PH_REGISTRATION {
       .readonly_property("methodScores", &PhTrackBoxNode::methodScores)
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhTrackBoxNode::model, &PhTrackBoxNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description,
@@ -362,7 +363,7 @@ PH_REGISTRATION {
             "DaSiamRPN's model.")
       .property("secondModel", &PhTrackBoxNode::secondModel,
                 &PhTrackBoxNode::setSecondModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsSecondModel")
       .meta(PhMeta::Description,
@@ -370,7 +371,7 @@ PH_REGISTRATION {
             "kernel_cls1.")
       .property("thirdModel", &PhTrackBoxNode::thirdModel,
                 &PhTrackBoxNode::setThirdModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsThirdModel")
       .meta(PhMeta::Description, "DaSiamRPN's kernel_r1.")

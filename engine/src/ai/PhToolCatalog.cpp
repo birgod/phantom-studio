@@ -7,10 +7,10 @@
 #include "command/PhReflectedCommand.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
 #include "core/PhNode.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "network/PhJsonRpcPeer.hpp"
 #include "network/PhReflectionRpc.hpp"
-#include "reflection/PhMeta.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -222,10 +222,10 @@ PhVariant valueFor(PhObject &target, const std::string &name,
   if (!prop)
     throw std::runtime_error("no property: " + name);
   // What the reflection RPC refuses, an edit refuses too.
-  if (prop->metaBool(PhMeta::Secret))
+  if (prop->meta(PhMeta::Secret))
     throw std::runtime_error(name +
                              " is a secret and cannot be set from outside");
-  if (prop->metaBool(PhMeta::LocalOnly))
+  if (prop->meta(PhMeta::LocalOnly))
     throw std::runtime_error(name + " can only be changed at this machine");
   return reflect(
       [&] { return PhReflectionRpc::fromJson(value, *prop, owner); });

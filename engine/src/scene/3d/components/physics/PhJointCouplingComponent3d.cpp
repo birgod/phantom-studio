@@ -1,8 +1,10 @@
 #include "scene/3d/components/physics/PhJointCouplingComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhPhysicsSettingsResource.hpp"
 #include "scene/3d/components/physics/PhJointComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <vector>
 
@@ -76,5 +78,5 @@ PH_REGISTRATION {
                 &PhJointCouplingComponent3d::setPolycoef)
       .property("settings", &PhJointCouplingComponent3d::settings,
                 &PhJointCouplingComponent3d::setSettings)
-      .meta(PhMeta::NoLease, true);
+      .meta(PhMeta::NoLease);
 }

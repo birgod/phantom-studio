@@ -8,6 +8,7 @@
 #include "render/PhShapeRenderer2d.hpp"
 #include "render/PhSpriteMaterial2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhMaterialProvider2d.hpp"
@@ -164,7 +165,7 @@ PH_REGISTRATION {
       .base_class<PhLayerComponent>()
       .type_meta(PhMeta::NodePreset, "Renderer")
       .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("tint", &PhRendererLayerComponent::tint,
                 &PhRendererLayerComponent::setTint)
       .begin_enum<PhRendererLayerComponent::BlendMode>("Renderer2dBlendMode")

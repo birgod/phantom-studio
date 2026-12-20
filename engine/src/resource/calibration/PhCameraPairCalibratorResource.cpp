@@ -1,7 +1,9 @@
 #include "resource/calibration/PhCameraPairCalibratorResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhScanReconstruction.hpp"
 #include "calibration/PhTwoView.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/calibration/PhLensCalibratorResource.hpp"
 #include "resource/calibration/PhStructuredLightResource.hpp"
@@ -253,11 +255,11 @@ PH_REGISTRATION {
       .base_class<PhProcedureResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta("label", std::string("Camera Pair Calibrator"))
+      .type_meta(PhMeta::Label, "Camera Pair Calibrator")
       .property("structuredLight",
                 &PhCameraPairCalibratorResource::structuredLight,
                 &PhCameraPairCalibratorResource::setStructuredLight)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The scan both cameras watched: its camera is the first.")
       .meta(PhMeta::ProcedureStep, "setup")
@@ -269,24 +271,24 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("firstLens", &PhCameraPairCalibratorResource::firstLens,
                 &PhCameraPairCalibratorResource::setFirstLens)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description, "The first camera's solved lens.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("secondLens", &PhCameraPairCalibratorResource::secondLens,
                 &PhCameraPairCalibratorResource::setSecondLens)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description, "The second camera's solved lens.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("baseline", &PhCameraPairCalibratorResource::baseline,
                 &PhCameraPairCalibratorResource::setBaseline)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres between the two cameras' lenses, measured. Nothing seen "
             "says how big things are.")
       .meta(PhMeta::ProcedureStep, "setup")
       .readonly_property("solution", &PhCameraPairCalibratorResource::solution)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("solve", &PhCameraPairCalibratorResource::solve)
       .meta(PhMeta::AssetAction, "Solve")

@@ -1,6 +1,7 @@
 #include "scene/3d/components/PhClearanceComponent3d.hpp"
 
 #include "core/PhHostClock.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhLiveDepth.hpp"
 #include "cv/PhOccupancyGrid.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
@@ -8,6 +9,7 @@
 #include "math/PhQuaternion.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -364,7 +366,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Sensor")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::Description,
                  "How much room a robot has on the floor each way, from a "
                  "map's occupancy grid and where the map has it: what an "
@@ -374,7 +376,7 @@ PH_REGISTRATION {
       .method("depthSensorOptions", &PhClearanceComponent3d::depthSensorOptions)
       .property("source", &PhClearanceComponent3d::source,
                 &PhClearanceComponent3d::setSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The map and the pose: a SLAM asset, or anything with an "
             "OccupancyGrid and a Pose sensor.")
@@ -389,7 +391,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Which pose, by name; empty is the first.")
       .property("depthSource", &PhClearanceComponent3d::depthSource,
                 &PhClearanceComponent3d::setDepthSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "What the tracked camera sees now (for a SLAM asset, its "
             "camera), laid over the map near the robot: someone who just "
@@ -414,14 +416,14 @@ PH_REGISTRATION {
       .property("liveRange", &PhClearanceComponent3d::liveRange,
                 &PhClearanceComponent3d::setLiveRange)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "How far along the view the depth is taken. Near the robot a "
             "map's small tilt does not yet lift the floor into the way.")
       .property("liveMemory", &PhClearanceComponent3d::liveMemory,
                 &PhClearanceComponent3d::setLiveMemory)
       .meta(PhMeta::Unit, "s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "How long what the depth saw of a cell counts over the map. The "
             "camera does not see the floor just in front of the robot: "
@@ -442,19 +444,19 @@ PH_REGISTRATION {
       .property("length", &PhClearanceComponent3d::length,
                 &PhClearanceComponent3d::setLength)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "The footprint's length along the base's heading, centred on "
             "the base.")
       .property("width", &PhClearanceComponent3d::width,
                 &PhClearanceComponent3d::setWidth)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "The footprint's width, centred on the base.")
       .property("range", &PhClearanceComponent3d::range,
                 &PhClearanceComponent3d::setRange)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "How far it looks: the most any direction reads.")
       .property("unknownBlocks", &PhClearanceComponent3d::unknownBlocks,
@@ -464,69 +466,69 @@ PH_REGISTRATION {
       .property("poseTimeout", &PhClearanceComponent3d::poseTimeout,
                 &PhClearanceComponent3d::setPoseTimeout)
       .meta(PhMeta::Unit, "s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "How old the pose may be and still count; older, not valid.")
       .readonly_property("ahead", &PhClearanceComponent3d::ahead)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Room ahead of the footprint, in the lane it sweeps.")
       .readonly_property("behind", &PhClearanceComponent3d::behind)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "Room behind it.")
       .readonly_property("left", &PhClearanceComponent3d::left)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "Room on its left.")
       .readonly_property("right", &PhClearanceComponent3d::right)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "Room on its right.")
       .readonly_property("nearest", &PhClearanceComponent3d::nearest)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "The nearest thing in the way, any direction, from the "
             "footprint's edge.")
       .readonly_property("turn", &PhClearanceComponent3d::turn)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Room to turn on the spot: from the circle the footprint's "
             "corners sweep to the nearest thing in the way.")
       .readonly_property("inside", &PhClearanceComponent3d::inside)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Occupied cells under the footprint.")
       .readonly_property("live", &PhClearanceComponent3d::isLive)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The depth is coming: what it saw lately is laid over the map.")
       .readonly_property("liveOccupied", &PhClearanceComponent3d::liveOccupied)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Cells the depth saw in the way lately that the map has not.")
       .readonly_property("liveFreed", &PhClearanceComponent3d::liveFreed)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Cells the map has in the way that the depth saw free lately.")
       .readonly_property("basePosition", &PhClearanceComponent3d::basePosition)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Where the base was on the map when last measured: the scene's x "
             "and z (the map's floor).")
       .readonly_property("baseHeading", &PhClearanceComponent3d::baseHeading)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The way the base faced on the map's floor then, x and z, of "
             "length 1.")
       .readonly_property("valid", &PhClearanceComponent3d::isValid)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "There is a map and a fresh pose: the room can be trusted.")
       .readonly_property("status", &PhClearanceComponent3d::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The room each way, or why not known.");
 }

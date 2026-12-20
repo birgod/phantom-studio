@@ -1,5 +1,6 @@
 #pragma once
 
+#include <codec/PhCodecMeta.hpp>
 #include <reflection/PhApi.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -22,7 +23,7 @@
 // Codecs are discovered through reflection: any constructible type deriving
 // from `Codec`'s reflected base is instantiated automatically, so adding a
 // format is writing a reflected class and nothing else. A plugin only has to
-// link. Ordering is explicit via type_meta("priority") (higher wins) rather
+// link. Ordering is explicit via PhMeta::Priority (higher wins) rather
 // than "whoever registered last".
 //
 //   PH_REGISTRATION {
@@ -145,11 +146,9 @@ private:
       if (!raw)
         continue;
 
-      const PhVariant priority =
-          PhTypeChain::findMetadata(type, PhMeta::Priority);
       entries.push_back(
           {std::shared_ptr<Codec>(object, static_cast<Codec *>(raw)),
-           priority.isValid() ? priority.toInteger() : 0, type->name()});
+           type->inheritedMeta(PhMeta::Priority), type->name()});
     }
 
     // Highest priority first; type name breaks ties so the order never depends

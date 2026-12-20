@@ -5,9 +5,11 @@
 #include "audio/device/PhAudioServer.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "core/PhTransport.hpp"
 #include "graph/PhGraph.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "network/PhArtNet.hpp"
 #include "network/PhIpAddress.hpp"
@@ -499,7 +501,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .type_meta(PhMeta::Description,
                  "Sends a timecode: LTC on an audio bus, Art-Net, or both.")
       .property("sendLtc", &PhTimecodeGeneratorNode::sendLtc,
@@ -551,37 +553,32 @@ PH_REGISTRATION {
       .property("start", &PhTimecodeGeneratorNode::start,
                 &PhTimecodeGeneratorNode::setStart)
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals,
-            static_cast<int>(PhTimecodeGeneratorSource::Internal))
+      .meta(PhMeta::EditorVisibleEquals, PhTimecodeGeneratorSource::Internal)
       .meta(PhMeta::Description,
             "Where it is when the graph starts, and where locate goes when "
             "locateTo is empty.")
       .property("playOnStart", &PhTimecodeGeneratorNode::playOnStart,
                 &PhTimecodeGeneratorNode::setPlayOnStart)
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals,
-            static_cast<int>(PhTimecodeGeneratorSource::Internal))
+      .meta(PhMeta::EditorVisibleEquals, PhTimecodeGeneratorSource::Internal)
       .property("target", &PhTimecodeGeneratorNode::target,
                 &PhTimecodeGeneratorNode::setTarget)
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals,
-            static_cast<int>(PhTimecodeGeneratorSource::Transport))
+      .meta(PhMeta::EditorVisibleEquals, PhTimecodeGeneratorSource::Transport)
       .meta(PhMeta::Description,
             "The player to follow: a timeline, a media player, an audio "
             "player, in any open scene.")
       .property("offset", &PhTimecodeGeneratorNode::offset,
                 &PhTimecodeGeneratorNode::setOffset)
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals,
-            static_cast<int>(PhTimecodeGeneratorSource::Transport))
+      .meta(PhMeta::EditorVisibleEquals, PhTimecodeGeneratorSource::Transport)
       .meta(PhMeta::Description,
             "The timecode at the player's start (its position 0).")
       .property("device", &PhTimecodeGeneratorNode::device,
                 &PhTimecodeGeneratorNode::setDevice)
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals,
-            static_cast<int>(PhTimecodeGeneratorSource::Timecode))
+      .meta(PhMeta::EditorVisibleEquals, PhTimecodeGeneratorSource::Timecode)
       .meta(PhMeta::Description,
             "The timecode device to follow: an LTC Reader, an Art-Net "
             "Timecode receiver.");

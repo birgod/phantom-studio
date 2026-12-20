@@ -2,6 +2,7 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhTransport.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphTransportControl.hpp"
@@ -130,12 +131,12 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")
       .method("sourceOptions", &PhVideoFrameNode::sourceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhVideoFrameNode::sensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("source", &PhVideoFrameNode::source,
                 &PhVideoFrameNode::setSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "A movie, a stream, a capture card, or a device with a picture (a "

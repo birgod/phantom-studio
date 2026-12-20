@@ -1,5 +1,6 @@
 #include "PhPanasonicPtzResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <network/PhHttpClient.hpp>
 #include <reflection/PhReflection.hpp>
 
@@ -325,7 +326,7 @@ PH_REGISTRATION {
       .base_class<PhPtzCameraResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "camera")
-      .type_meta("label", std::string("Panasonic PTZ Camera"))
+      .type_meta(PhMeta::Label, "Panasonic PTZ Camera")
       .property("host", &R::host, &R::setHost)
       .meta(PhMeta::Description, "The camera's address or name.")
       .property("port", &R::port, &R::setPort)

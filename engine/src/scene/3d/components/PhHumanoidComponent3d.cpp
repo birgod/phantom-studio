@@ -2,6 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <format>
 #include <mutex>
@@ -108,7 +109,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("bones", &PhHumanoidComponent3d::bones,
                 &PhHumanoidComponent3d::setBones)
       .meta(PhMeta::Description,
@@ -116,11 +117,11 @@ PH_REGISTRATION {
             "(leftUpperArm) to the node's name, or a path from this node. An "
             "empty name leaves the bone out.")
       .readonly_property("mapping", &PhHumanoidComponent3d::mapping)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Which node each bone is, named and guessed together.")
       .readonly_property("status", &PhHumanoidComponent3d::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("retakeRest", &PhHumanoidComponent3d::retakeRest)
       .meta(PhMeta::Description,
             "Takes the figure's rest anew from where it stands now: the pose "

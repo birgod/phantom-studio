@@ -1,5 +1,6 @@
 #include "scene/3d/components/PhLegOdometryComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "device/actuator/PhActuator.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "kinematics/PhLegOdometry.hpp"
@@ -7,6 +8,7 @@
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "scene/3d/PhKinematics3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -330,7 +332,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::Description,
                  "Where a walking robot has gone, from its joints and its "
                  "IMU: the feet that stand do not move. Published as an "
@@ -340,13 +342,13 @@ PH_REGISTRATION {
       .method("imuSensorOptions", &PhLegOdometryComponent3d::imuSensorOptions)
       .property("device", &PhLegOdometryComponent3d::device,
                 &PhLegOdometryComponent3d::setDevice)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "Whose actuators report the joints, by the joints' names: the "
             "robot's device (the Robot Supervisor, or the simulated one).")
       .property("imu", &PhLegOdometryComponent3d::imu,
                 &PhLegOdometryComponent3d::setImu)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The body IMU, on the base link: gyro and specific force along "
             "its axes as a ROS frame's.")
@@ -357,7 +359,7 @@ PH_REGISTRATION {
             "Which of its IMU sensors; empty is the first.")
       .property("output", &PhLegOdometryComponent3d::output,
                 &PhLegOdometryComponent3d::setOutput)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "Where the pose goes: an Odometry asset, its Pose sensor.")
       .property("baseLink", &PhLegOdometryComponent3d::baseLink,
@@ -391,24 +393,24 @@ PH_REGISTRATION {
             "rolls on the ground as the leg turns. 0: a point.")
       .meta(PhMeta::Min, 0.0)
       .readonly_property("position", &PhLegOdometryComponent3d::position)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Where the base is in the odometry frame, in ROS axes (x the way "
             "it faced at the start, z up).")
       .readonly_property("yaw", &PhLegOdometryComponent3d::yaw)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Its heading from the way it faced at the start, left positive.")
       .readonly_property("stance", &PhLegOdometryComponent3d::stance)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The feet counted as standing.")
       .readonly_property("travelled", &PhLegOdometryComponent3d::travelled)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Distance walked since the start, m.")
       .readonly_property("status", &PhLegOdometryComponent3d::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether it is counting, or why not.");
 }

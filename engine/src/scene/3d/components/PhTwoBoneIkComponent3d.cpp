@@ -4,6 +4,7 @@
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPoseOverride3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -295,5 +296,5 @@ PH_REGISTRATION {
             "factor of its length -- and how short, to its inverse, for one "
             "nearer than it folds: 1 keeps it as long as it is.")
       .readonly_property("status", &PhTwoBoneIkComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

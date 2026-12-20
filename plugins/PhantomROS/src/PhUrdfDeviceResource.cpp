@@ -1,5 +1,6 @@
 #include "PhUrdfDeviceResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>

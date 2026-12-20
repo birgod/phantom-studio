@@ -1,8 +1,10 @@
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
 #include "resource/3d/PhPhysicsMaterialResource.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 
@@ -140,15 +142,15 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Physics")
       .property("shape", &PhColliderComponent3d::shape,
                 &PhColliderComponent3d::setShape)
-      .meta(PhMeta::Owned, PhVariant(true))
+      .meta(PhMeta::Owned)
       .property("material", &PhColliderComponent3d::material,
                 &PhColliderComponent3d::setMaterial)
-      .meta(PhMeta::Owned, PhVariant(true))
+      .meta(PhMeta::Owned)
       .property("contactMargin", &PhColliderComponent3d::contactMargin,
                 &PhColliderComponent3d::setContactMargin)
       .property("settings", &PhColliderComponent3d::settings,
                 &PhColliderComponent3d::setSettings)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("surfaceLinearVelocity",
                 &PhColliderComponent3d::surfaceLinearVelocity,
                 &PhColliderComponent3d::setSurfaceLinearVelocity)

@@ -271,6 +271,8 @@ public:
 enum class UnregisteredEnum { Value1 = 1, Value2 = 2 };
 
 // --- Registration ---
+inline constexpr PhMetaKey<double> kVersion{"version"};
+
 PH_REGISTRATION {
   PhType<TestBase>("TestBase")
       .constructor<>()
@@ -295,7 +297,7 @@ PH_REGISTRATION {
       .static_method("countLong", &TestClass::countLong)
       .static_method("countLongLong", &TestClass::countLongLong)
       .base_class<TestBase>()
-      .type_meta("version", 1.0);
+      .type_meta(kVersion, 1.0);
 
   PhType<DerivedClass>("DerivedClass")
       .constructor<>()
@@ -761,9 +763,7 @@ TEST(PhTypeTest, Metadata) {
   auto *type = PhTypeRegistry::getType<TestClass>();
   ASSERT_NE(type, nullptr);
 
-  EXPECT_TRUE(type->hasMetadata("version"));
-  PhVariant version = type->getMetadata("version");
-  EXPECT_DOUBLE_EQ(version.toDouble(), 1.0);
+  EXPECT_DOUBLE_EQ(type->meta(kVersion), 1.0);
 }
 
 TEST(PhTypeTest, Registry) {

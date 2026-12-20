@@ -1,5 +1,6 @@
 #include "graph/nodes/cv/PhRegisterPointCloudsNode.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "core/PhPointCloud.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "math/PhQuaternion.hpp"
@@ -194,18 +195,18 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Register Point Clouds"))
+      .type_meta(PhMeta::Label, "Register Point Clouds")
       .property("method", &N::method, &N::setMethod)
       .meta(PhMeta::ProviderKind, "registration")
       .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,
             "The way of finding it. Empty is the first there is.")
       .method("methodOptions", &N::methodOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("voxel", &N::voxel, &N::setVoxel)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0005f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0005)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "How finely both clouds are seen while their shapes are "
             "compared: 5 cm for a room, 5 mm for a part on a table.")

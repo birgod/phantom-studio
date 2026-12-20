@@ -147,7 +147,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Objects Filter"))
+      .type_meta(PhMeta::Label, "Objects Filter")
       .property("useArea", &N::useArea, &N::setUseArea)
       .meta(PhMeta::Description, "Leave out what is outside the area.")
       .property("areaMin", &N::areaMin, &N::setAreaMin)
@@ -159,7 +159,7 @@ PH_REGISTRATION {
             "Tracking zones: only what is in an Include one stays, nothing in "
             "an Exclude one, and each says which it is in and for how long.")
       .property("minAge", &N::minAge, &N::setMinAge)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds one has to have been followed before it is passed on.")
       .property("onlySeen", &N::onlySeen, &N::setOnlySeen)

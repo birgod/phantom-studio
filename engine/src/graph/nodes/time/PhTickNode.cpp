@@ -1,5 +1,6 @@
 #include "graph/nodes/time/PhTickNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -32,6 +33,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .readonly_property("tickCount", &PhTickNode::tickCount);
 }

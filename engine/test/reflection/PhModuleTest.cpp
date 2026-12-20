@@ -41,6 +41,8 @@ struct LateHolder {
 
 } // namespace
 
+inline constexpr PhMetaKey<std::string> kTag{"tag"};
+
 PH_REGISTRATION {
   PhType<LateHolder>("LateHolder").property("shade", &LateHolder::shade);
 }
@@ -61,26 +63,26 @@ PH_REGISTRATION {
   PhEnum<ModuleColor>("ModuleColor")
       .value("Red", ModuleColor::Red)
       .value("Green", ModuleColor::Green)
-      .value_meta("label", "Leaf green");
+      .value_meta(PhMeta::Label, "Leaf green");
 
   PhType<ScopedTarget>("ScopedTarget")
       .constructor<>()
       .property("alpha", &ScopedTarget::alpha)
-      .meta("tag", "on-alpha")
+      .meta(kTag, "on-alpha")
       .method("firstMethod", &ScopedTarget::firstMethod)
       .params({"a", "b"})
-      .meta("tag", "on-first")
+      .meta(kTag, "on-first")
       .property("beta", &ScopedTarget::beta)
-      .meta("tag", "on-beta")
+      .meta(kTag, "on-beta")
       .method("secondMethod", &ScopedTarget::secondMethod)
       .params({"only"})
-      .meta("tag", "on-second")
+      .meta(kTag, "on-second")
       .defaults({7});
 
   PhModule("Test.Sub")
-      .module_meta("doc", "module fixture")
+      .module_meta(PhMeta::Description, "module fixture")
       .constant("Answer", 42)
-      .meta("unit", "count")
+      .meta(PhMeta::Unit, "count")
       .constant("Ratio", 0.5)
       .function("addInts", &addInts)
       .params({"a", "b"})
@@ -124,14 +126,14 @@ TEST(PhModuleTest, Constants) {
   EXPECT_EQ(answer->value().toInteger(), 42);
   ASSERT_NE(answer->type(), nullptr);
   EXPECT_EQ(answer->type()->kind(), PhTypeKind::Primitive);
-  EXPECT_EQ(answer->getMetadata("unit").toString(), "count");
+  EXPECT_EQ(answer->meta(PhMeta::Unit), "count");
 
   const PhConstantInfo *ratio = module->findConstant("Ratio");
   ASSERT_NE(ratio, nullptr);
   EXPECT_DOUBLE_EQ(ratio->value().toReal(), 0.5);
 
   EXPECT_EQ(module->findConstant("Missing"), nullptr);
-  EXPECT_EQ(module->getMetadata("doc").toString(), "module fixture");
+  EXPECT_EQ(module->meta(PhMeta::Description), "module fixture");
 }
 
 TEST(PhModuleTest, CallsFreeFunctions) {
@@ -215,9 +217,8 @@ TEST(PhModuleTest, EnumValueMetadata) {
   ASSERT_NE(enumInfo, nullptr);
   ASSERT_EQ(enumInfo->values().size(), 2u);
   EXPECT_EQ(enumInfo->values()[1].name(), "Green");
-  EXPECT_EQ(enumInfo->values()[1].getMetadata("label").toString(),
-            "Leaf green");
-  EXPECT_FALSE(enumInfo->values()[0].getMetadata("label").isValid());
+  EXPECT_EQ(enumInfo->values()[1].meta(PhMeta::Label), "Leaf green");
+  EXPECT_EQ(enumInfo->values()[0].meta(PhMeta::Label), "");
 }
 
 // The engine's own math module, proving the facility carries real declarations
@@ -246,15 +247,13 @@ TEST(PhModuleTest, ScopedModifiersBindToTheirOwnMember) {
   ASSERT_NE(type, nullptr);
 
   ASSERT_NE(type->findProperty("alpha"), nullptr);
-  EXPECT_EQ(type->findProperty("alpha")->getMetadata("tag").toString(),
-            "on-alpha");
+  EXPECT_EQ(type->findProperty("alpha")->meta(kTag), "on-alpha");
   ASSERT_NE(type->findProperty("beta"), nullptr);
-  EXPECT_EQ(type->findProperty("beta")->getMetadata("tag").toString(),
-            "on-beta");
+  EXPECT_EQ(type->findProperty("beta")->meta(kTag), "on-beta");
 
   PhMethodInfo *first = type->findMethod("firstMethod");
   ASSERT_NE(first, nullptr);
-  EXPECT_EQ(first->getMetadata("tag").toString(), "on-first");
+  EXPECT_EQ(first->meta(kTag), "on-first");
   ASSERT_EQ(first->parameterCount(), 2u);
   EXPECT_EQ(first->parameters()[0].name(), "a");
   EXPECT_EQ(first->parameters()[1].name(), "b");
@@ -262,7 +261,7 @@ TEST(PhModuleTest, ScopedModifiersBindToTheirOwnMember) {
 
   PhMethodInfo *second = type->findMethod("secondMethod");
   ASSERT_NE(second, nullptr);
-  EXPECT_EQ(second->getMetadata("tag").toString(), "on-second");
+  EXPECT_EQ(second->meta(kTag), "on-second");
   ASSERT_EQ(second->parameterCount(), 1u);
   EXPECT_EQ(second->parameters()[0].name(), "only");
   // The default landed on secondMethod, not on the method declared before it.

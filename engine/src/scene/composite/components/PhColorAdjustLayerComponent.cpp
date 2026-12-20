@@ -4,6 +4,7 @@
 #include "render/PhColorAdjustMaterial2d.hpp"
 #include "resource/color/PhColorLutResource.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 
@@ -112,37 +113,37 @@ PH_REGISTRATION {
       // sliders cover the part of the range that is useful.
       .property("brightness", &PhColorAdjustLayerComponent::brightness,
                 &PhColorAdjustLayerComponent::setBrightness)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, -1)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider")
       .property("contrast", &PhColorAdjustLayerComponent::contrast,
                 &PhColorAdjustLayerComponent::setContrast)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 2)
       .meta(PhMeta::Widget, "slider")
       .property("saturation", &PhColorAdjustLayerComponent::saturation,
                 &PhColorAdjustLayerComponent::setSaturation)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 2)
       .meta(PhMeta::Widget, "slider")
       .property("hue", &PhColorAdjustLayerComponent::hue,
                 &PhColorAdjustLayerComponent::setHue)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, -180)
       .meta(PhMeta::Max, 180)
       .meta(PhMeta::Widget, "slider")
       .property("gamma", &PhColorAdjustLayerComponent::gamma,
                 &PhColorAdjustLayerComponent::setGamma)
-      .meta(PhMeta::Transient, true)
-      .meta(PhMeta::Min, 0.1f)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Min, 0.1)
       .meta(PhMeta::Max, 3)
       .meta(PhMeta::Widget, "slider")
       .property("gain", &PhColorAdjustLayerComponent::gain,
                 &PhColorAdjustLayerComponent::setGain)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .property("lut", &PhColorAdjustLayerComponent::lut,
                 &PhColorAdjustLayerComponent::setLut)
       .property("lutAmount", &PhColorAdjustLayerComponent::lutAmount,

@@ -1,11 +1,13 @@
 #include "resource/device/PhCameraRigResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCameraRig.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLease.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhPanoramaStitcher.hpp"
 #include "device/sensor/PhCameraCapture.hpp"
 #include "device/sensor/PhSensor.hpp"
@@ -705,7 +707,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "view-360")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Camera Rig"))
+      .type_meta(PhMeta::Label, "Camera Rig")
       .method("sensorOptions", &PhCameraRigResource::sensorOptions)
       .property("cameras", &PhCameraRigResource::cameras,
                 &PhCameraRigResource::setCameras)
@@ -714,7 +716,7 @@ PH_REGISTRATION {
             "placed from.")
       .property("lenses", &PhCameraRigResource::lenses,
                 &PhCameraRigResource::setLenses)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "Each camera's lens, in the same order. Where there is none, what "
             "the camera says of itself.")
@@ -725,15 +727,15 @@ PH_REGISTRATION {
             "Which of each camera's pictures. Empty is its first.")
       .property("board", &PhCameraRigResource::board,
                 &PhCameraRigResource::setBoard)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "Compare a board's corners rather than what the pictures show, for "
             "overlaps with little in them. Move it through each one.")
       .property("tolerance", &PhCameraRigResource::tolerance,
                 &PhCameraRigResource::setTolerance)
-      .meta(PhMeta::Min, 0.01f)
-      .meta(PhMeta::Max, 20.0f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Max, 20.0)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Degrees by which two cameras may disagree on a place and still "
             "count it. Raise it for a wide rig with things close by.")
@@ -753,15 +755,15 @@ PH_REGISTRATION {
       .property("maxAngle", &PhCameraRigResource::maxAngle,
                 &PhCameraRigResource::setMaxAngle)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 180.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 180.0)
       .meta(PhMeta::Description,
             "Degrees off a camera's axis to use, for a fisheye's circle within "
             "its frame. 0 is all of the frame.")
       .property("seamSharpness", &PhCameraRigResource::seamSharpness,
                 &PhCameraRigResource::setSeamSharpness)
-      .meta(PhMeta::Min, 0.25f)
-      .meta(PhMeta::Max, 64.0f)
+      .meta(PhMeta::Min, 0.25)
+      .meta(PhMeta::Max, 64.0)
       .meta(PhMeta::Description,
             "How quickly one camera gives way to the next. 1 fades across all "
             "of an overlap, which doubles what parallax leaves; large values "
@@ -780,14 +782,14 @@ PH_REGISTRATION {
                 &PhCameraRigResource::setRotations)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("report", &PhCameraRigResource::report)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("rmsDegrees", &PhCameraRigResource::rmsDegrees)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("isBusy", &PhCameraRigResource::isBusy)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isSolved", &PhCameraRigResource::isSolved)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("startCapture", &PhCameraRigResource::startCapture)
       .meta(PhMeta::AssetAction, "Capture")

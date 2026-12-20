@@ -1,5 +1,6 @@
 #include "resource/ai/PhMcpConnectionResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/network/PhOAuth2Resource.hpp"
@@ -376,16 +377,13 @@ PH_REGISTRATION {
       .value("Stdio", PhMcpTransport::Stdio)
       .value("Http", PhMcpTransport::Http);
 
-  constexpr int kStdio = static_cast<int>(PhMcpTransport::Stdio);
-  constexpr int kHttp = static_cast<int>(PhMcpTransport::Http);
-
   PhType<PhMcpConnectionResource>("McpConnectionResource")
       .module("Resource")
       .constructor<>()
       .base_class<PhResource>()
       .type_meta(PhMeta::Category, "AI")
       .type_meta(PhMeta::AssetIcon, "plug")
-      .type_meta("label", std::string("MCP Server"))
+      .type_meta(PhMeta::Label, "MCP Server")
       .type_meta(PhMeta::Description,
                  "Another program's tools, by MCP: a program this machine "
                  "runs (npx, uvx, a binary) or an address. An MCP Tools node "
@@ -398,60 +396,60 @@ PH_REGISTRATION {
       .property("command", &PhMcpConnectionResource::command,
                 &PhMcpConnectionResource::setCommand)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kStdio)
+      .meta(PhMeta::EditorVisibleEquals, PhMcpTransport::Stdio)
       .meta(PhMeta::Description,
             "The program that is the server: npx, uvx, docker, a path.")
       .property("arguments", &PhMcpConnectionResource::arguments,
                 &PhMcpConnectionResource::setArguments)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kStdio)
+      .meta(PhMeta::EditorVisibleEquals, PhMcpTransport::Stdio)
       .meta(PhMeta::Description,
             "What it is given, one each: -y, @modelcontextprotocol/"
             "server-filesystem, /data.")
       .property("environment", &PhMcpConnectionResource::environment,
                 &PhMcpConnectionResource::setEnvironment)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kStdio)
+      .meta(PhMeta::EditorVisibleEquals, PhMcpTransport::Stdio)
       .meta(PhMeta::Description,
             "Variables it is started with, besides this program's own.")
       .property("secretEnvironment",
                 &PhMcpConnectionResource::secretEnvironment,
                 &PhMcpConnectionResource::setSecretEnvironment)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kStdio)
+      .meta(PhMeta::EditorVisibleEquals, PhMcpTransport::Stdio)
       .meta(PhMeta::Description,
             "Variables set to a secret: GITHUB_TOKEN = the name of the "
             "secret (this machine's settings, or --secret name=...).")
       .property("workingDirectory", &PhMcpConnectionResource::workingDirectory,
                 &PhMcpConnectionResource::setWorkingDirectory)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kStdio)
+      .meta(PhMeta::EditorVisibleEquals, PhMcpTransport::Stdio)
       .meta(PhMeta::Description,
             "Where it runs; a relative path is in the project. Empty: this "
             "program's own.")
       .property("url", &PhMcpConnectionResource::url,
                 &PhMcpConnectionResource::setUrl)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kHttp)
+      .meta(PhMeta::EditorVisibleEquals, PhMcpTransport::Http)
       .meta(PhMeta::Description,
             "The server's address: https://example.com/mcp.")
       .property("headers", &PhMcpConnectionResource::headers,
                 &PhMcpConnectionResource::setHeaders)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kHttp)
+      .meta(PhMeta::EditorVisibleEquals, PhMcpTransport::Http)
       .meta(PhMeta::Description, "What goes with every request, besides a "
                                  "token.")
       .property("credential", &PhMcpConnectionResource::credential,
                 &PhMcpConnectionResource::setCredential)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kHttp)
+      .meta(PhMeta::EditorVisibleEquals, PhMcpTransport::Http)
       .meta(PhMeta::Description,
             "The name of the secret sent as its bearer token "
             "(Authorization: Bearer ...).")
       .property("oauth", &PhMcpConnectionResource::oauth,
                 &PhMcpConnectionResource::setOAuth)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kHttp)
+      .meta(PhMeta::EditorVisibleEquals, PhMcpTransport::Http)
       .meta(PhMeta::Description,
             "An OAuth2 account whose access token is sent as the bearer "
             "token.")
@@ -462,7 +460,7 @@ PH_REGISTRATION {
             "The tools that may be used, by name. Empty: all the server has, "
             "now and later.")
       .method("toolOptions", &PhMcpConnectionResource::toolOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "The server's tools, as last listed.")
       .property("timeout", &PhMcpConnectionResource::timeout,
                 &PhMcpConnectionResource::setTimeout)
@@ -470,7 +468,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Seconds a request waits for its answer before it fails.")
       .readonly_property("status", &PhMcpConnectionResource::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How the connection is.")
       .method("test", &PhMcpConnectionResource::test)
       .meta(PhMeta::AssetAction, "Test")

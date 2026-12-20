@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhMaterial2d.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 
 #include <algorithm>
@@ -192,7 +193,7 @@ PH_REGISTRATION {
                 &PhNoiseLayerComponent::setType)
       .property("scale", &PhNoiseLayerComponent::scale,
                 &PhNoiseLayerComponent::setScale)
-      .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::Min, 0.01)
       .property("octaves", &PhNoiseLayerComponent::octaves,
                 &PhNoiseLayerComponent::setOctaves)
       .meta(PhMeta::Min, 1)

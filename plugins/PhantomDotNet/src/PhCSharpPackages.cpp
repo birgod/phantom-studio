@@ -11,6 +11,7 @@
 #include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <serialization/PhArchive.hpp>
+#include <settings/PhSettingsMeta.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhCSharpProject.hpp"
 
@@ -460,20 +461,20 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "The NuGet packages the project's C# scripts use.")
       .property("packages", &PhCSharpPackageSettings::packages)
-      .meta("label", std::string("C# Packages"))
+      .meta(PhMeta::Label, "C# Packages")
       .meta(PhMeta::Description,
-            std::string("Packages from NuGet for the project's C# scripts. "
-                        "dotnet locks them into packages.lock.json at the "
-                        "project root -- commit it -- and the build copies "
-                        "them beside the scripts' assembly. A source is a "
-                        "feed (a folder or a URL) to look in besides "
-                        "nuget.org"))
+            "Packages from NuGet for the project's C# scripts. "
+            "dotnet locks them into packages.lock.json at the "
+            "project root -- commit it -- and the build copies "
+            "them beside the scripts' assembly. A source is a "
+            "feed (a folder or a URL) to look in besides "
+            "nuget.org")
       .property("indexes", &PhCSharpPackageSettings::indexes)
-      .meta("label", std::string("C# Package Indexes"))
+      .meta(PhMeta::Label, "C# Package Indexes")
       .meta(PhMeta::Description,
-            std::string("The project's own NuGet feeds (a company's), "
-                        "written as nuget.config at the project root, "
-                        "searched for every package. To keep nuget.org and "
-                        "the machine's feeds out, one replaces the "
-                        "default"));
+            "The project's own NuGet feeds (a company's), "
+            "written as nuget.config at the project root, "
+            "searched for every package. To keep nuget.org and "
+            "the machine's feeds out, one replaces the "
+            "default");
 }

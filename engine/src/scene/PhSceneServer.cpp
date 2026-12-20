@@ -1,6 +1,7 @@
 #include "scene/PhSceneServer.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectAffinity.hpp"
@@ -372,7 +373,7 @@ std::string PhSceneServer::openSceneAsset(const std::string &assetPath) {
       asset ? PhTypeRegistry::findType(asset->typeName) : nullptr;
   // An asset that is edited as a scene (a Graph): that scene, on its model.
   const std::string editedIn =
-      type ? PhTypeChain::metadataString(type, PhMeta::EditedIn) : "";
+      type ? type->inheritedMeta(PhMeta::EditedIn) : "";
   if (!editedIn.empty())
     type = PhTypeRegistry::findType(editedIn);
   if (!type || !PhTypeRegistry::isDerivedFrom(
@@ -965,22 +966,22 @@ PH_REGISTRATION {
       .signal("modifiedChanged", &PhSceneServer::modifiedChanged)
       .signal("stateChanged", &PhSceneServer::stateChanged)
       .method("getSceneId", &PhSceneServer::getSceneId)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"name"})
       .method("hasSceneId", &PhSceneServer::hasSceneId)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"sceneId"})
       .method("sceneCount", &PhSceneServer::sceneCount)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("findScene", &PhSceneServer::findScene)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"sceneId"})
       .meta(
           PhMeta::Description,
           "The scene itself, for code that goes on to call it. Calls on it and "
           "its objects from another thread run on the scene's own thread.")
       .method("getObjectDirectory", &PhSceneServer::getObjectDirectory)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"sceneId"})
       .meta(
           PhMeta::Description,
@@ -989,7 +990,7 @@ PH_REGISTRATION {
           "ids ConnectGraphCommand takes). Read from the snapshot the "
           "scene last published, not the live scene.")
       .method("sceneDependencies", &PhSceneServer::sceneDependencies)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Which open scene draws with which one's pictures (a 3D camera on "
             "a 2D layer, a render texture one scene draws and another shows), "
@@ -997,12 +998,12 @@ PH_REGISTRATION {
             "step (Wait) or takes its latest picture (Latest, with the "
             "reason).")
       .method("sceneInfos", &PhSceneServer::sceneInfos)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The open scenes: id, name, type, play state, frame rates. A "
             "scene's id is what getObjectDirectory and capture take.")
       .method("capture", &PhSceneServer::capture)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"request"})
       .meta(
           PhMeta::Description,
@@ -1019,10 +1020,10 @@ PH_REGISTRATION {
           "rectangle in 2D (+y up).")
       .method("unregisterScene", &PhSceneServer::unregisterScene)
       .params({"name"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("renameScene", &PhSceneServer::renameScene)
       .params({"oldName", "newName"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("openSceneAsset", &PhSceneServer::openSceneAsset)
       .params({"assetPath"})
       .meta(PhMeta::Description,
@@ -1043,21 +1044,21 @@ PH_REGISTRATION {
             "Open a scene asset and run it as a show runs: on its own thread, "
             "playing if it was saved playing. Returns the scene's id.")
       .method("runLaunchScenes", &PhSceneServer::runLaunchScenes)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("saveSceneAsset", &PhSceneServer::saveSceneAsset)
       .params({"assetPath"})
       .meta(PhMeta::Description,
             "Write an open scene (by its asset path, as sceneInfos names "
             "it) back to its file.")
       .method("isSceneModified", &PhSceneServer::isSceneModified)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"assetPath"})
       .meta(PhMeta::Description,
             "Whether an open scene holds something its file does not: whether "
             "saveSceneAsset would write anything else. An edit undone, or a "
             "play session rewound on stop, is no change.")
       .method("modifiedScenes", &PhSceneServer::modifiedScenes)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The asset paths of the open scenes that hold something their "
             "file does not (see isSceneModified).")

@@ -9,6 +9,7 @@
 #include "resource/3d/PhPointCloudResource.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -498,16 +499,16 @@ PH_REGISTRATION {
             "size unit: voxel centres drawn as the voxels.")
       .property("eyeDome", &PhSensorComponent3d::eyeDome,
                 &PhSensorComponent3d::setEyeDome)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Eye-dome lighting: shading from depth that shows the points' "
             "shape. Darkens edges over the whole picture while this is in "
             "view. 0 is off.")
       .property("eyeDomeRadius", &PhSensorComponent3d::eyeDomeRadius,
                 &PhSensorComponent3d::setEyeDomeRadius)
-      .meta(PhMeta::Min, 0.5f)
-      .meta(PhMeta::Max, 8.0f)
+      .meta(PhMeta::Min, 0.5)
+      .meta(PhMeta::Max, 8.0)
       .meta(PhMeta::Unit, "px")
       .meta(PhMeta::Description,
             "How far round each pixel eye-dome lighting looks: wider is "
@@ -527,5 +528,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How big an actuator is drawn: a servo's arc radius, in metres.")
       .readonly_property("pointCount", &PhSensorComponent3d::pointCount)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

@@ -1,5 +1,6 @@
 #include "graph/nodes/time/PhTimerNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "math/PhMath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -109,7 +110,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("intervalSeconds", &PhTimerNode::intervalSeconds,
                 &PhTimerNode::setIntervalSeconds)
       .property("repeat", &PhTimerNode::repeat, &PhTimerNode::setRepeat)

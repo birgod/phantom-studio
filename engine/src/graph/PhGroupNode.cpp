@@ -66,7 +66,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhStartableNode>()
       .type_meta(PhMeta::Category, "Graph")
-      .type_meta("label", std::string("Group"))
+      .type_meta(PhMeta::Label, "Group")
       .type_meta(PhMeta::Description,
                  "A graph written in place: what its Graph Input and Outputs "
                  "declare are the pins. Always, it steps with this graph as if "

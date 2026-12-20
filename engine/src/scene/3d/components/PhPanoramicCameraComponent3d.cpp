@@ -4,6 +4,7 @@
 #include "render/PhPrimitiveBatch.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>

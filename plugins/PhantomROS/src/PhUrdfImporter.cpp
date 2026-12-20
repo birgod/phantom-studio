@@ -1,5 +1,6 @@
 #include "PhUrdfImporter.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>

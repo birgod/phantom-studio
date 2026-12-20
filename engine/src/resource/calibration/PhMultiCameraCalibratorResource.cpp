@@ -1,9 +1,11 @@
 #include "resource/calibration/PhMultiCameraCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/sensor/PhCameraCapture.hpp"
 #include "device/sensor/PhSensor.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -670,13 +672,13 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "camera-plus")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Multi-Camera Calibrator"))
+      .type_meta(PhMeta::Label, "Multi-Camera Calibrator")
       .property("cameras", &R::cameras, &R::setCameras)
       .meta(PhMeta::Description,
             "The cameras, the first of which the others are placed from.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("lenses", &R::lenses, &R::setLenses)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "Each camera's solved Lens Calibrator, in the same order. A "
             "camera in the scene is matched to its place here by the Lens "
@@ -685,7 +687,7 @@ PH_REGISTRATION {
       .property("sensor", &R::sensor, &R::setSensor)
       .meta(PhMeta::Description, "Each camera's picture. Empty is its first.")
       .property("board", &R::board, &R::setBoard)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::ProcedureStep, "setup")
       .property("minCorners", &R::minCorners, &R::setMinCorners)
       .meta(PhMeta::Min, 4)
@@ -696,20 +698,20 @@ PH_REGISTRATION {
       .property("views", &R::views, &R::setViews)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("viewCount", &R::viewCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "capture")
       .property("placements", &R::placements, &R::setPlacements)
       .meta(PhMeta::EditorVisible, false)
       .property("rms", &R::rms, &R::setRms)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("cameraErrors", &R::cameraErrors)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("viewErrors", &R::viewErrors)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("solution", &R::solution)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("startCapture", &R::startCapture)
       .meta(PhMeta::AssetAction, "Capture")
@@ -730,7 +732,7 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Clear")
       .meta(PhMeta::ProcedureStep, "capture")
       .method("getFromFirst", &R::getFromFirst)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Optical frame of the first camera -> camera N's, from 0.");
 }

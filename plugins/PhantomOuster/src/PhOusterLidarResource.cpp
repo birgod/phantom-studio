@@ -613,8 +613,6 @@ PH_REGISTRATION {
       .value("Signal", PhOusterIntensity::Signal)
       .value("NearInfrared", PhOusterIntensity::NearInfrared);
 
-  constexpr int kNetwork = static_cast<int>(PhLidarInput::Network);
-
   PhType<PhOusterLidarResource>("OusterLidarResource")
       .module("Ouster")
       .constructor<>()
@@ -623,23 +621,23 @@ PH_REGISTRATION {
       .property("hostname", &PhOusterLidarResource::hostname,
                 &PhOusterLidarResource::setHostname)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kNetwork)
+      .meta(PhMeta::EditorVisibleEquals, PhLidarInput::Network)
       .meta(PhMeta::Description,
             "The sensor's hostname or address, e.g. os-122201000123.local.")
       .property("configureSensor", &PhOusterLidarResource::configureSensor,
                 &PhOusterLidarResource::setConfigureSensor)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kNetwork)
+      .meta(PhMeta::EditorVisibleEquals, PhLidarInput::Network)
       .meta(PhMeta::Description,
             "Set the sensor to send to this computer, on these ports, in this "
             "mode. Off: only listen, for a sensor already set up.")
       .method("lidarModeOptions", &PhOusterLidarResource::lidarModeOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("lidarMode", &PhOusterLidarResource::lidarMode,
                 &PhOusterLidarResource::setLidarMode)
       .meta(PhMeta::OptionsMethod, "lidarModeOptions")
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kNetwork)
+      .meta(PhMeta::EditorVisibleEquals, PhLidarInput::Network)
       .meta(PhMeta::Description,
             "Columns per revolution and revolutions per second. Applied when "
             "the sensor is configured.")
@@ -648,14 +646,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 65535.0)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kNetwork)
+      .meta(PhMeta::EditorVisibleEquals, PhLidarInput::Network)
       .meta(PhMeta::Description, "The port the points arrive on.")
       .property("imuPort", &PhOusterLidarResource::imuPort,
                 &PhOusterLidarResource::setImuPort)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 65535.0)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kNetwork)
+      .meta(PhMeta::EditorVisibleEquals, PhLidarInput::Network)
       .meta(PhMeta::Description, "The port the IMU arrives on.")
       .property("metadataPath", &PhOusterLidarResource::metadataPath,
                 &PhOusterLidarResource::setMetadataPath)
@@ -673,7 +671,7 @@ PH_REGISTRATION {
             "What a point's intensity carries: calibrated reflectivity, the "
             "return's signal, or the ambient near-infrared.")
       .readonly_property("productLine", &PhOusterLidarResource::productLine)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("firmware", &PhOusterLidarResource::firmware)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

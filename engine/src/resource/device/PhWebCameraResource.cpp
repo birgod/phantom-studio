@@ -1,5 +1,6 @@
 #include "resource/device/PhWebCameraResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhImage.hpp"
 #include "device/webcamera/PhWebCamera.hpp"
 #include "device/webcamera/PhWebCameraDevices.hpp"

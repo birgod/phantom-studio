@@ -205,10 +205,16 @@ private:
     }
 
     // Annotates the enumerator declared by the preceding value().
-    template <typename V>
-    EnumBuilder &value_meta(std::string_view key, V &&meta) {
+    EnumBuilder &value_meta(const PhMetaFlag &key) {
       if (_lastValue)
-        _lastValue->addMetadata(key, std::forward<V>(meta));
+        _lastValue->setMeta(key);
+      return *this;
+    }
+    template <typename V>
+    EnumBuilder &value_meta(const PhMetaKey<V> &key,
+                            typename PhMetaKey<V>::Argument value) {
+      if (_lastValue)
+        _lastValue->setMeta(key, value);
       return *this;
     }
 
@@ -468,8 +474,14 @@ public:
     return ConstantMember(*this, _typeInfo->findConstant(name));
   }
 
-  template <typename V> PhType &type_meta(std::string_view key, V &&value) {
-    _typeInfo->addMetadata(key, std::forward<V>(value));
+  PhType &type_meta(const PhMetaFlag &key) {
+    _typeInfo->setMeta(key);
+    return *this;
+  }
+  template <typename V>
+  PhType &type_meta(const PhMetaKey<V> &key,
+                    typename PhMetaKey<V>::Argument value) {
+    _typeInfo->setMeta(key, value);
     return *this;
   }
 
@@ -595,23 +607,25 @@ private:
 
   Info *_member;
 
-  void annotate(auto &&isTheOne, std::string_view key, PhVariant &&value) {
-    auto parameters = _member->parameters();
-    for (size_t i = 0; i < parameters.size(); ++i)
-      if (isTheOne(i, parameters[i])) {
-        parameters[i].addMetadata(key, std::move(value));
-        break;
-      }
-    _member->setParameters(std::move(parameters));
-  }
-
 public:
   PhTypeMember(const PhType<T> &type, Info *member)
       : PhType<T>(type), _member(member) {}
 
-  template <typename V> PhTypeMember &meta(std::string_view key, V &&value) {
-    _member->addMetadata(key, std::forward<V>(value));
+  PhTypeMember &meta(const PhMetaFlag &key) {
+    _member->setMeta(key);
     return *this;
+  }
+  template <typename V>
+  PhTypeMember &meta(const PhMetaKey<V> &key,
+                     typename PhMetaKey<V>::Argument value) {
+    _member->setMeta(key, value);
+    return *this;
+  }
+  // An enum is held as its number, as a property of one is.
+  template <typename E>
+    requires std::is_enum_v<E>
+  PhTypeMember &meta(const PhMetaKey<PhVariant> &key, E value) {
+    return meta(key, PhVariant(static_cast<int64_t>(value)));
   }
 
   PhTypeMember &params(std::initializer_list<std::string_view> names)
@@ -626,24 +640,6 @@ public:
     requires IsCallable
   {
     _member->setDefaultArguments(values);
-    return *this;
-  }
-
-  PhTypeMember &param_meta(size_t index, std::string_view key, PhVariant value)
-    requires IsCallable
-  {
-    annotate([&](size_t i, const PhParameterInfo &) { return i == index; }, key,
-             std::move(value));
-    return *this;
-  }
-
-  PhTypeMember &param_meta(std::string_view name, std::string_view key,
-                           PhVariant value)
-    requires IsCallable
-  {
-    annotate([&](size_t,
-                 const PhParameterInfo &each) { return each.name() == name; },
-             key, std::move(value));
     return *this;
   }
 };

@@ -43,6 +43,7 @@
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
 #include <scene/graph/nodes/scene/PhSetPropertyNode.hpp>
 #include <scripting/PhScriptHost.hpp>
+#include <scripting/PhScriptMeta.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include "PhFakeScriptLanguage.hpp"
@@ -810,13 +811,13 @@ TEST_F(PhPropertyEditsTest, TheRowEditorComesFromTheDeclaredElementType) {
   ASSERT_NE(type, nullptr);
 
   EXPECT_EQ(phElementKindByName(
-                type->findProperty("marks")->getMetadata("elementType")),
+                type->findProperty("marks")->meta(PhMeta::ElementType)),
             "float");
   EXPECT_EQ(phElementKindByName(
-                type->findProperty("labels")->getMetadata("elementType")),
+                type->findProperty("labels")->meta(PhMeta::ElementType)),
             "string");
   // And a type nothing can draw says so, rather than guessing.
-  EXPECT_TRUE(phElementKindByName(PhVariant(std::string("Engine"))).isEmpty());
+  EXPECT_TRUE(phElementKindByName("Engine").isEmpty());
 }
 
 // ⚠️ A graph node is drawn from the same rows on the canvas and in the panel.
@@ -1253,11 +1254,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .method("modelAssetOptions", &ModelRowsNode::modelAssetOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("modelAsset", &ModelRowsNode::modelAsset,
                 &ModelRowsNode::setModelAsset)
       .meta(PhMeta::OptionsMethod, "modelAssetOptions")
-      .meta("label", std::string("model"));
+      .meta(PhMeta::Label, "model");
 }
 
 // A model asset row says what its empty value runs instead of "None", lists

@@ -5,6 +5,7 @@
 #include "render/PhPrimitiveBatch.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 
@@ -165,7 +166,7 @@ PH_REGISTRATION {
       .base_class<PhComponent2d>()
       .type_meta(PhMeta::NodePreset, "Camera")
       .type_meta(PhMeta::PresetCategory, "2D")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("size", &PhCameraComponent2d::size,
                 &PhCameraComponent2d::setSize)
       .meta(PhMeta::Description,
@@ -181,11 +182,11 @@ PH_REGISTRATION {
             "What the picture is cleared to; transparent keeps it see-through")
       .method("worldToPixel", &PhCameraComponent2d::worldToPixel)
       .params({"world"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("pixelToWorld", &PhCameraComponent2d::pixelToWorld)
       .params({"pixel"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("pictureToWorld", &PhCameraComponent2d::pictureToWorld)
       .params({"uv", "pictureAspect"})
-      .meta(PhMeta::ReadOnly, true);
+      .meta(PhMeta::ReadOnly);
 }

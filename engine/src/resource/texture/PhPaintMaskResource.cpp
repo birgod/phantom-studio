@@ -1,5 +1,6 @@
 #include "resource/texture/PhPaintMaskResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhImage.hpp"
@@ -278,7 +279,7 @@ PH_REGISTRATION {
       .base_class<PhTextureResource>()
       .type_meta(PhMeta::Category, "Texture")
       .type_meta(PhMeta::AssetIcon, "brush")
-      .type_meta("label", std::string("Paint Mask"))
+      .type_meta(PhMeta::Label, "Paint Mask")
       .property("width", &R::width, &R::setWidth)
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, kLargest)
@@ -288,22 +289,22 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 2)
       .meta(PhMeta::Max, kLargest)
       .property("brushSize", &R::brushSize, &R::setBrushSize)
-      .meta(PhMeta::Min, 1.0f)
+      .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description, "Pixels across the brush.")
       .property("brushSoftness", &R::brushSoftness, &R::setBrushSoftness)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
-      .meta(PhMeta::Step, 0.05f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "How soft the brush's edge is: 0 hard, 1 fading all the way in.")
       .property("picture", &R::picture, &R::setPicture)
       .meta(PhMeta::EditorVisible, false)
       .method("paintedWith", &R::paintedWith)
       .params({"points", "black"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("filled", &R::filled)
       .params({"white"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("fillWhite", &R::fillWhite)
       .meta(PhMeta::AssetAction, "Fill White")
       .meta(PhMeta::Description, "All of it white: everything is looked at.")
@@ -312,5 +313,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "All of it black: paint in what to look at.")
       .method("valueAt", &R::valueAt)
       .params({"uv"})
-      .meta(PhMeta::ReadOnly, true);
+      .meta(PhMeta::ReadOnly);
 }

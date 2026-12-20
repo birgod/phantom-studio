@@ -70,7 +70,7 @@ void PhMujocoContactSettingsResource::setAdhesion(float force) {
 PH_REGISTRATION {
   PhType<PhMujocoContactSettingsResource>("MujocoContactSettingsResource")
       .module("Mujoco")
-      .type_meta("category", "Physics")
+      .type_meta(PhMeta::Category, "Physics")
       .constructor<>()
       .base_class<PhMujocoConstraintSettingsResource>()
       .property("contactDimensions",

@@ -1,5 +1,6 @@
 #include "resource/color/PhColorLutResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhSnapshot.hpp"

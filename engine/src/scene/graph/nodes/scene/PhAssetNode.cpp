@@ -1,5 +1,6 @@
 #include "scene/graph/nodes/scene/PhAssetNode.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResource.hpp"
@@ -41,5 +42,5 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Scene")
       .property("asset", &PhAssetNode::asset, &PhAssetNode::setAsset)
-      .meta(PhMeta::NoLease, true);
+      .meta(PhMeta::NoLease);
 }

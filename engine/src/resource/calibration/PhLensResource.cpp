@@ -1,5 +1,6 @@
 #include "resource/calibration/PhLensResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <cmath>
@@ -175,7 +176,7 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta("label", std::string("Lens"))
+      .type_meta(PhMeta::Label, "Lens")
       .property("width", &PhLensResource::width, &PhLensResource::setWidth)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Description,
@@ -201,10 +202,10 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description, "The f-number at positions of the iris ring.")
       .readonly_property("status", &PhLensResource::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("intrinsicsAt", &PhLensResource::intrinsicsAt)
       .params({"zoom", "focus"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "What the lens does at this zoom and focus.")
       .method("addMeasurement", &PhLensResource::addMeasurement)
       .params({"zoom", "focus", "intrinsics"});

@@ -1,9 +1,11 @@
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhProviderServer.hpp"
 #include "physics/PhPhysicsProvider.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 struct PhPhysicsWorldComponent3d::Impl {
   PhVector3f gravity{0.0f, -9.80665f, 0.0f};
@@ -145,7 +147,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Physics World")
       .type_meta(PhMeta::PresetCategory, "Physics")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("gravity", &PhPhysicsWorldComponent3d::gravity,
                 &PhPhysicsWorldComponent3d::setGravity)
       .property("substeps", &PhPhysicsWorldComponent3d::substeps,
@@ -168,6 +170,6 @@ PH_REGISTRATION {
       .meta(PhMeta::OptionsMethod, "providerOptions")
       .property("settings", &PhPhysicsWorldComponent3d::settings,
                 &PhPhysicsWorldComponent3d::setSettings)
-      .meta(PhMeta::NoLease, true)
-      .meta(PhMeta::Owned, PhVariant(true));
+      .meta(PhMeta::NoLease)
+      .meta(PhMeta::Owned);
 }

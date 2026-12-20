@@ -1,6 +1,7 @@
 #include "graph/nodes/network/PhUdpReceiveNode.hpp"
 
 #include "PhEngine.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhNetworkServer.hpp"
@@ -96,6 +97,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("port", &PhUdpReceiveNode::port, &PhUdpReceiveNode::setPort);
 }

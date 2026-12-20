@@ -11,6 +11,7 @@
 // The lists only shrink.
 
 #include <PhEngine.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhObject.hpp>
 #include <reflection/PhEnumInfo.hpp>
 #include <reflection/PhModuleInfo.hpp>
@@ -205,13 +206,12 @@ TEST(ReflectionCoverage, NewAssetNamesACreatableType) {
   for (PhTypeInfo *type : sortedTypes())
     for (size_t i = 0; i < type->propertyCount(); ++i) {
       const PhPropertyInfo *prop = type->getPropertyAt(i);
-      const PhVariant meta =
-          prop ? prop->getMetadata(PhMeta::NewAsset) : PhVariant();
-      if (!meta.isValid())
+      const std::string name = prop ? prop->meta(PhMeta::NewAsset) : "";
+      if (name.empty())
         continue;
-      PhTypeInfo *made = PhTypeRegistry::findType(meta.toString());
-      if (!made || !made->getMetadata(PhMeta::Creatable).isValid() ||
-          !prop->getMetadata(PhMeta::OptionsMethod).isValid())
+      const PhTypeInfo *made = PhTypeRegistry::findType(name);
+      if (!made || !made->meta(PhMeta::Creatable) ||
+          prop->meta(PhMeta::OptionsMethod).empty())
         found.insert(std::format("{}::{}", type->name(), prop->name()));
     }
   EXPECT_TRUE(found.empty()) << [&] {

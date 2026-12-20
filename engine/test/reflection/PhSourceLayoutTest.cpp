@@ -9,7 +9,6 @@
 // This reads the source tree rather than the built library: the fact under test
 // is where a file sits, which reflection cannot see.
 
-#include <reflection/PhMeta.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 

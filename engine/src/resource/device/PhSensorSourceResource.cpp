@@ -1,7 +1,7 @@
 #include "resource/device/PhSensorSourceResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
-#include "reflection/PhMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 
@@ -540,26 +540,26 @@ PH_REGISTRATION {
       .readonly_property("status", &PhSensorSourceResource::status)
       .meta(PhMeta::Description,
             "How it is doing, and what to press when it is not.")
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("isStreaming", &PhSensorSourceResource::isStreaming)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isSimulated", &PhSensorSourceResource::isSimulated)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("sensorNames", &PhSensorSourceResource::sensorNames)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("actuatorNames",
                          &PhSensorSourceResource::actuatorNames)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("commandActuator", &PhSensorSourceResource::commandActuator)
       .params({"name", "value"})
       .method("releaseActuator", &PhSensorSourceResource::releaseActuator)
       .params({"name"})
       .method("actuatorFeedback", &PhSensorSourceResource::actuatorFeedback)
       .params({"name"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .readonly_property("serviceNames", &PhSensorSourceResource::serviceNames)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

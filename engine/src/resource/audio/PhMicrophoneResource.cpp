@@ -150,7 +150,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .property("device", &PhMicrophoneResource::device,
                 &PhMicrophoneResource::setDevice)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Widget, "audioInputDevice")
       .meta(PhMeta::Description,
             "Which recording device this input is on this computer. Kept with "

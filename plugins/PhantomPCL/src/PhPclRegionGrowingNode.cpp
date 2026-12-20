@@ -74,15 +74,15 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPclAsyncNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Region Growing"))
+      .type_meta(PhMeta::Label, "Region Growing")
       .property(
           "smoothness", [](const N &n) { return n.settings.smoothness; },
           [](N &n, float v) {
             n.settings.smoothness = std::max(0.0f, v);
             n.noteSetting("smoothness");
           })
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.5f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Description,
             "Degrees two neighbours' normals may differ by and still be one "
             "surface.")
@@ -92,8 +92,8 @@ PH_REGISTRATION {
             n.settings.curvature = std::max(0.0f, v);
             n.noteSetting("curvature");
           })
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.05f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "How curved a point may be and still grow the surface further. "
             "Smaller stops at edges and corners.")

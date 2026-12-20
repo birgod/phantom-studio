@@ -506,15 +506,13 @@ void PhRSLidarResource::setUseLidarClock(bool enabled) {
 }
 
 PH_REGISTRATION {
-  constexpr int kNetwork = static_cast<int>(PhLidarInput::Network);
-
   PhType<PhRSLidarResource>("RSLidarResource")
       .module("RSLidar")
       .constructor<>()
       .base_class<PhLidarResource>()
       .type_meta(PhMeta::Category, "Device")
       .method("modelOptions", &PhRSLidarResource::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("model", &PhRSLidarResource::model,
                 &PhRSLidarResource::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")
@@ -524,14 +522,14 @@ PH_REGISTRATION {
       .property("hostAddress", &PhRSLidarResource::hostAddress,
                 &PhRSLidarResource::setHostAddress)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kNetwork)
+      .meta(PhMeta::EditorVisibleEquals, PhLidarInput::Network)
       .meta(PhMeta::Description,
             "This computer's address to listen on. 0.0.0.0 listens on every "
             "interface.")
       .property("groupAddress", &PhRSLidarResource::groupAddress,
                 &PhRSLidarResource::setGroupAddress)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kNetwork)
+      .meta(PhMeta::EditorVisibleEquals, PhLidarInput::Network)
       .meta(PhMeta::Description,
             "The multicast group the scanner sends to, if it does. 0.0.0.0 "
             "for none.")

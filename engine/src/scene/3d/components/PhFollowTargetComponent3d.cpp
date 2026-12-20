@@ -1,5 +1,6 @@
 #include "scene/3d/components/PhFollowTargetComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhLiveDepth.hpp"
 #include "cv/PhObjectTracking.hpp"
 #include "cv/PhOccupancyGrid.hpp"
@@ -10,6 +11,7 @@
 #include "resource/device/PhSensorSourceResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhClearanceComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -483,7 +485,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Sensor")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::Description,
                  "Something for a robot to follow, found by its depth camera "
                  "alone: the nearest thing ahead (or person, by their legs), "
@@ -492,13 +494,13 @@ PH_REGISTRATION {
               &PhFollowTargetComponent3d::depthSensorOptions)
       .property("active", &PhFollowTargetComponent3d::isActive,
                 &PhFollowTargetComponent3d::setActive)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Looking for a target and keeping it; off, it lets it go. On "
             "again, it takes a new one.")
       .property("depthSource", &PhFollowTargetComponent3d::depthSource,
                 &PhFollowTargetComponent3d::setDepthSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The depth camera; empty, the Clearance component's.")
       .property("depthSensor", &PhFollowTargetComponent3d::depthSensor,
@@ -508,7 +510,7 @@ PH_REGISTRATION {
       .property("range", &PhFollowTargetComponent3d::range,
                 &PhFollowTargetComponent3d::setRange)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "How far along the view the depth is taken.")
       .property("low", &PhFollowTargetComponent3d::low,
                 &PhFollowTargetComponent3d::setLow)
@@ -522,75 +524,75 @@ PH_REGISTRATION {
       .property("cellSize", &PhFollowTargetComponent3d::cellSize,
                 &PhFollowTargetComponent3d::setCellSize)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.005f)
+      .meta(PhMeta::Min, 0.005)
       .meta(PhMeta::Description, "Seen from above, in cells this size.")
       .property("groupDistance", &PhFollowTargetComponent3d::groupDistance,
                 &PhFollowTargetComponent3d::setGroupDistance)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Cells this near each other are one thing: a person's two legs.")
       .property("largest", &PhFollowTargetComponent3d::largest,
                 &PhFollowTargetComponent3d::setLargest)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Larger across is a wall or furniture, left out.")
       .property("trackDistance", &PhFollowTargetComponent3d::trackDistance,
                 &PhFollowTargetComponent3d::setTrackDistance)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "A thing this near to where one was expected is the same.")
       .property("lostTime", &PhFollowTargetComponent3d::lostTime,
                 &PhFollowTargetComponent3d::setLostTime)
       .meta(PhMeta::Unit, "s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "A thing not seen is kept where it was going this long.")
       .property("stopSpeed", &PhFollowTargetComponent3d::stopSpeed,
                 &PhFollowTargetComponent3d::setStopSpeed)
       .meta(PhMeta::Unit, "m/s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "Slower is not moving.")
       .property("acquireRange", &PhFollowTargetComponent3d::acquireRange,
                 &PhFollowTargetComponent3d::setAcquireRange)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "A target is taken this near.")
       .property("acquireAngle", &PhFollowTargetComponent3d::acquireAngle,
                 &PhFollowTargetComponent3d::setAcquireAngle)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 180.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 180.0)
       .meta(PhMeta::Description,
             "And this far either side of the robot's heading.")
       .property("reacquireDistance",
                 &PhFollowTargetComponent3d::reacquireDistance,
                 &PhFollowTargetComponent3d::setReacquireDistance)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Lost, the nearest thing this near to where it would be now is "
             "taken; the circle grows with how far it would have walked.")
       .property("predictTime", &PhFollowTargetComponent3d::predictTime,
                 &PhFollowTargetComponent3d::setPredictTime)
       .meta(PhMeta::Unit, "s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Lost, it is taken to go on as it went for this long, then to "
             "stop there.")
       .property("keepDistance", &PhFollowTargetComponent3d::keepDistance,
                 &PhFollowTargetComponent3d::setKeepDistance)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "How far behind it to stay: a navigator's Stop Short, going to "
             "the target.")
       .property("trailRadius", &PhFollowTargetComponent3d::trailRadius,
                 &PhFollowTargetComponent3d::setTrailRadius)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "The map keeps the target in the way wherever a keyframe saw it: "
             "the Clearance component takes the cells this near its trail as "
@@ -604,53 +606,53 @@ PH_REGISTRATION {
       .property("legWidth", &PhFollowTargetComponent3d::legWidth,
                 &PhFollowTargetComponent3d::setLegWidth)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "A leg is at most this wide.")
       .readonly_property("tracking", &PhFollowTargetComponent3d::isTracking)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "A target is kept now.")
       .readonly_property("targetId", &PhFollowTargetComponent3d::targetId)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The target's id; 0 before one is taken.")
       .readonly_property("target", &PhFollowTargetComponent3d::target)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "Where it is on the map's floor; lost, where it would be now.")
       .readonly_property("targetSpeed", &PhFollowTargetComponent3d::targetSpeed)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Description, "How fast it goes.")
       .readonly_property("distance", &PhFollowTargetComponent3d::distance)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "From the base to it.")
       .readonly_property("bearing", &PhFollowTargetComponent3d::bearing)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "rad")
       .meta(PhMeta::Description, "How far to the left of the robot's heading.")
       .readonly_property("lostFor", &PhFollowTargetComponent3d::lostFor)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
             "For how long the target has not been seen; 0 seen now.")
       .readonly_property("targetIsPerson",
                          &PhFollowTargetComponent3d::isTargetPerson)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The target has looked like a person.")
       .readonly_property("peopleSeen", &PhFollowTargetComponent3d::peopleSeen)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Things seen in the last frame that have looked like people.")
       .readonly_property("viewAngle", &PhFollowTargetComponent3d::viewAngle)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "rad")
       .meta(PhMeta::Description,
             "Half the depth camera's view across, at its narrower side.")
       .readonly_property("objects", &PhFollowTargetComponent3d::objects)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Things found in the last frame.")
       .readonly_property("status", &PhFollowTargetComponent3d::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "What it follows, or why nothing.");
 }

@@ -194,7 +194,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPclAsyncNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Align Point Clouds"))
+      .type_meta(PhMeta::Label, "Align Point Clouds")
       .property(
           "method", [](const N &n) { return n.settings.method; },
           [](N &n, PhPcl::AlignMethod v) {
@@ -210,8 +210,8 @@ PH_REGISTRATION {
             n.settings.leafSize = std::max(0.0f, v);
             n.noteSetting("leafSize");
           })
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.001f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.001)
       .meta(PhMeta::Description,
             "Metres between the points both clouds are thinned to. 0 keeps "
             "them all.")
@@ -221,8 +221,8 @@ PH_REGISTRATION {
             n.settings.maxDistance = std::max(0.0001f, v);
             n.noteSetting("maxDistance");
           })
-      .meta(PhMeta::Min, 0.0001f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0001)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres apart that a point of the shape and one of the cloud can "
             "still be the same place. More than the guess is off by.")

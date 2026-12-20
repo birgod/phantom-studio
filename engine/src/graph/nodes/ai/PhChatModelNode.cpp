@@ -4,6 +4,7 @@
 #include "ai/PhAiOptions.hpp"
 #include "ai/PhAiServer.hpp"
 #include "graph/PhGraphRepublisher.hpp"
+#include "reflection/PhMeta.hpp"
 
 #include <algorithm>
 

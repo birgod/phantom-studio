@@ -4,6 +4,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhTransitionRenderer.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerRenderTarget.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
@@ -260,7 +261,7 @@ PH_REGISTRATION {
       .base_class<PhLayerComponent>()
       .type_meta(PhMeta::NodePreset, "Switcher")
       .type_meta(PhMeta::PresetCategory, "Composite")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("index", &PhSwitcherLayerComponent::index,
                 &PhSwitcherLayerComponent::setIndex)
       .begin_enum<PhTransition>("Transition")

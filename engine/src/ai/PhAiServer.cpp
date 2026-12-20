@@ -198,7 +198,7 @@ PH_REGISTRATION {
       .module("AI")
       .base_class<PhSubsystem>()
       .method("providerNames", &PhAiServer::providerNames)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The AI providers there are (ProviderServer kind \"ai\"); "
             "ProviderServer.setDefault(\"ai\", name) picks the default.");

@@ -155,7 +155,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Database")
-      .type_meta("label", std::string("Insert Row"))
+      .type_meta(PhMeta::Label, "Insert Row")
       .type_meta(PhMeta::Description,
                  "Writes a row to a table of a Database asset when triggered, "
                  "a value per column from its inputs. It does not wait: rows "
@@ -172,14 +172,14 @@ PH_REGISTRATION {
             "The table to write to (schema.table where the database has "
             "schemas).")
       .method("tableOptions", &PhInsertRowNode::tableOptions)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .property("columns", &PhInsertRowNode::columns,
                 &PhInsertRowNode::setColumns)
       .meta(PhMeta::Description,
             "The columns written, one per line: each is an input whose value "
             "goes in that column. Those left out take the table's default.")
       .method("tableColumns", &PhInsertRowNode::tableColumns)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The table's columns as the database has them, when they have "
             "been looked up (it looks them up meanwhile): what columns can "

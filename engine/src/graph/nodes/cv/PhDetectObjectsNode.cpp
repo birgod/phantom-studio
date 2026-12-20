@@ -3,6 +3,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhString.hpp"
 #include "cv/PhClassNames.hpp"
 #include "cv/PhObjectDetection.hpp"
@@ -335,17 +336,17 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Detect Objects"))
+      .type_meta(PhMeta::Label, "Detect Objects")
       .property("model", &PhDetectObjectsNode::model,
                 &PhDetectObjectsNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The detector (.onnx): YOLOX as Megvii's export_onnx.py exports "
             "it, or the RT-DETR family (RT-DETRv2 / v4, D-FINE, DEIM) with "
             "the postprocessor in the graph.")
       .property("extraModel", &PhDetectObjectsNode::extraModel,
                 &PhDetectObjectsNode::setExtraModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "A second detector on the same pictures, its boxes merged with "
             "the first's: an ensemble (WBF is the merge for it). Empty for "

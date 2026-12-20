@@ -3,6 +3,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhPoseEstimation.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "ml/PhMlBackend.hpp"
@@ -212,10 +213,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Detect People"))
+      .type_meta(PhMeta::Label, "Detect People")
       .property("model", &PhDetectPeopleNode::model,
                 &PhDetectPeopleNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The person detector (.onnx): YOLOX as mmdeploy exports it -- "
             "the one the Body Tracker uses (rtmlib's yolox_tiny / yolox_m "

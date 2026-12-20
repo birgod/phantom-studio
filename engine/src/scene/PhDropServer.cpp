@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "asset/PhAsset.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
 #include "codec/PhCodecs.hpp"
@@ -52,6 +53,12 @@
 #include <optional>
 
 namespace {
+
+// PhMeta::ShownBy of a type or of its bases.
+std::string shownByOf(const std::string &typeName) {
+  const PhTypeInfo *type = PhTypeRegistry::findType(typeName);
+  return type ? type->inheritedMeta(PhMeta::ShownBy) : "";
+}
 
 bool endsWith(const std::string &s, const std::string &suffix) {
   return s.size() >= suffix.size() &&
@@ -449,8 +456,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
 
   // A resource a component shows (PhMeta::ShownBy): a node with that
   // component showing it, named after its file.
-  if (const std::string shownBy =
-          PhTypeChain::metadataString(payload.typeName, PhMeta::ShownBy);
+  if (const std::string shownBy = shownByOf(payload.typeName);
       !shownBy.empty()) {
     const auto words = PhString::split(shownBy, ' ');
     auto resource = words.size() == 2 ? resolveResource(payload) : nullptr;
@@ -536,8 +542,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
     return endsWith(payload.path, ".prefab") ||
            hasFileImporter3d(extensionOf(payload.path)) ||
            _impl->factories3d.find(payload.typeName) != nullptr ||
-           !PhTypeChain::metadataString(payload.typeName, PhMeta::ShownBy)
-                .empty() ||
+           !shownByOf(payload.typeName).empty() ||
            PhAssetTypes::describe(payload.typeName).isContainer;
   }
   return false;
@@ -549,5 +554,5 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .method("hasFileImporter3d", &PhDropServer::hasFileImporter3d)
       .params({"extension"})
-      .meta(PhMeta::ReadOnly, true);
+      .meta(PhMeta::ReadOnly);
 }

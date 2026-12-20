@@ -3,11 +3,11 @@
 #include "core/PhLease.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhRef.hpp"
 #include "core/PhSharedObject.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhContainerInfo.hpp"
-#include "reflection/PhMeta.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -30,7 +30,7 @@ using Leases = std::vector<PhLease<PhSharedObject>>;
 bool usesThrough(const PhPropertyInfo &property) {
   if (property.name().empty() || property.isReadOnly())
     return false;
-  if (property.hasMetadata(PhMeta::NoLease))
+  if (property.meta(PhMeta::NoLease))
     return false;
   return property.refType() || property.elementRefType();
 }

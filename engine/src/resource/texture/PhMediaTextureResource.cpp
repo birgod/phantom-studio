@@ -2,6 +2,7 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "reflection/PhReflection.hpp"
 #include "video/PhVideoFrame.hpp"
@@ -190,12 +191,12 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhTextureResource>()
       .method("sourceOptions", &PhMediaTextureResource::sourceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhMediaTextureResource::sensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("source", &PhMediaTextureResource::source,
                 &PhMediaTextureResource::setSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
@@ -225,7 +226,7 @@ PH_REGISTRATION {
             "The mix the sound is heard on. Empty is the master mix.")
       .property("playing", &PhMediaTextureResource::isPlaying,
                 &PhMediaTextureResource::setPlaying)
-      .meta(PhMeta::Transient, true) // runtime state, not persisted
+      .meta(PhMeta::Transient) // runtime state, not persisted
       .readonly_property("duration", &PhMediaTextureResource::duration)
       .method("play", &PhMediaTextureResource::play)
       .method("pause", &PhMediaTextureResource::pause)

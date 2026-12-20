@@ -41,7 +41,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Text")
-      .type_meta("label", std::string("JSON Get"))
+      .type_meta(PhMeta::Label, "JSON Get")
       .type_meta(PhMeta::Description,
                  "One value out of a json value or JSON text by a path, such "
                  "as rows[0].zone: a SQL Query's rows, an HTTP reply, an "

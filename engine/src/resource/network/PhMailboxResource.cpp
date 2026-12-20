@@ -1,6 +1,7 @@
 #include "resource/network/PhMailboxResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhRecentLog.hpp"
 #include "core/PhString.hpp"
@@ -751,10 +752,6 @@ PH_MAILBOX_SETTING(int, int, queueLimit, setQueueLimit, queueLimit,
 PH_MAILBOX_SETTING(double, double, timeout, setTimeout, timeout, "timeout")
 
 PH_REGISTRATION {
-  // The rows a preset fills in are shown for Custom only.
-  constexpr int kCustom = static_cast<int>(PhMailboxPreset::Custom);
-  constexpr int kMove = static_cast<int>(PhMailAfterTaking::Move);
-
   PhEnum<PhMailboxPreset>("MailboxPreset")
       .module("Resource")
       .value("Custom", PhMailboxPreset::Custom)
@@ -800,7 +797,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::AssetIcon, "mailbox")
-      .type_meta("label", std::string("Mailbox"))
+      .type_meta(PhMeta::Label, "Mailbox")
       .type_meta(PhMeta::Description,
                  "A mailbox to take mail from over IMAP -- Gmail, any server: "
                  "while something uses it (a Mail Receive node) it watches a "
@@ -814,11 +811,11 @@ PH_REGISTRATION {
             "an app password). Custom: give the host, port and security.")
       .property("host", &PhMailboxResource::host, &PhMailboxResource::setHost)
       .meta(PhMeta::EditorVisibleWhen, "preset")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhMailboxPreset::Custom)
       .meta(PhMeta::Description, "The IMAP server: imap.example.com.")
       .property("port", &PhMailboxResource::port, &PhMailboxResource::setPort)
       .meta(PhMeta::EditorVisibleWhen, "preset")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhMailboxPreset::Custom)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description,
@@ -826,14 +823,14 @@ PH_REGISTRATION {
       .property("security", &PhMailboxResource::security,
                 &PhMailboxResource::setSecurity)
       .meta(PhMeta::EditorVisibleWhen, "preset")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhMailboxPreset::Custom)
       .meta(PhMeta::Description,
             "Tls from the start (993), StartTls after the greeting (143), or "
             "None: in the clear, for a server on this machine only.")
       .property("verifyCertificate", &PhMailboxResource::verifyCertificate,
                 &PhMailboxResource::setVerifyCertificate)
       .meta(PhMeta::EditorVisibleWhen, "preset")
-      .meta(PhMeta::EditorVisibleEquals, kCustom)
+      .meta(PhMeta::EditorVisibleEquals, PhMailboxPreset::Custom)
       .meta(PhMeta::Description,
             "Whether the server's certificate is checked against this "
             "machine's authorities. Off for a company server with its own "
@@ -872,7 +869,7 @@ PH_REGISTRATION {
       .property("moveTo", &PhMailboxResource::moveTo,
                 &PhMailboxResource::setMoveTo)
       .meta(PhMeta::EditorVisibleWhen, "afterTaking")
-      .meta(PhMeta::EditorVisibleEquals, kMove)
+      .meta(PhMeta::EditorVisibleEquals, PhMailAfterTaking::Move)
       .meta(PhMeta::Description,
             "Move: the folder taken messages go to, made when missing.")
       .property("pollInterval", &PhMailboxResource::pollInterval,
@@ -916,7 +913,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How long it waits for each answer of the server.")
       .method("recent", &PhMailboxResource::recent)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The last 20 messages taken, and those let be with why, as a "
             "JSON array (text cut to 4 KiB): what came, to write a JSON Get "

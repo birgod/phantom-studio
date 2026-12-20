@@ -1,10 +1,12 @@
 #include "scene/2d/components/PhPhysicsComponent2d.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhProviderServer.hpp"
 #include "physics/PhPhysics2d.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/2d/PhNode2d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -109,12 +111,12 @@ PH_REGISTRATION {
       .module("Scene2d")
       .constructor<>()
       .base_class<PhPhysicsComponent2d>()
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::Description,
                  "The 2D physics world's settings: the backend, gravity and "
                  "step")
       .method("providerOptions", &PhPhysicsWorldComponent2d::providerOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("providerName", &PhPhysicsWorldComponent2d::providerName,
                 &PhPhysicsWorldComponent2d::setProviderName)
       .meta(PhMeta::ProviderKind, "physics2d")
@@ -139,5 +141,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Solver passes in one step: more is stiffer stacks and joints")
       .readonly_property("status", &PhPhysicsWorldComponent2d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

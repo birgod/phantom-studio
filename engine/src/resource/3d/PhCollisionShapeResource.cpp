@@ -3,6 +3,7 @@
 #include "core/PhLog.hpp"
 #include "core/PhMesh3d.hpp"
 #include "core/PhMeshSimplify.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 
@@ -158,7 +159,7 @@ PH_REGISTRATION {
                 &PhCollisionShapeResource::setHeight)
       .property("mesh", &PhCollisionShapeResource::mesh,
                 &PhCollisionShapeResource::setMesh)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("simplifyError", &PhCollisionShapeResource::simplifyError,
                 &PhCollisionShapeResource::setSimplifyError)
       .meta(PhMeta::Min, 0.0)

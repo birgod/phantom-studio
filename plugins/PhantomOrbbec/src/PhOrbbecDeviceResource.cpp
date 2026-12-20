@@ -1,6 +1,7 @@
 #include "PhOrbbecDeviceResource.hpp"
 
 #include "device/depthcamera/PhDepthCamera.hpp"
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
@@ -805,9 +806,6 @@ PH_REGISTRATION {
       .value("Camera", PhOrbbecInput::Camera)
       .value("Recording", PhOrbbecInput::Recording);
 
-  constexpr int kCamera = static_cast<int>(PhOrbbecInput::Camera);
-  constexpr int kRecording = static_cast<int>(PhOrbbecInput::Recording);
-
   PhType<PhOrbbecDeviceResource>("OrbbecDeviceResource")
       .module("Orbbec")
       .constructor<>()
@@ -822,7 +820,7 @@ PH_REGISTRATION {
       .property("address", &PhOrbbecDeviceResource::address,
                 &PhOrbbecDeviceResource::setAddress)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kCamera)
+      .meta(PhMeta::EditorVisibleEquals, PhOrbbecInput::Camera)
       .meta(PhMeta::Description,
             "A network camera's IP address, for one not found on its own. "
             "Wins over the serial number.")
@@ -831,12 +829,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Orbbec recording (*.bag)")
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kRecording)
+      .meta(PhMeta::EditorVisibleEquals, PhOrbbecInput::Recording)
       .meta(PhMeta::Description,
             "A recording made with Orbbec Viewer or the SDK's recorder.")
       .property("recordingRepeat", &PhOrbbecDeviceResource::recordingRepeat,
                 &PhOrbbecDeviceResource::setRecordingRepeat)
       .meta(PhMeta::EditorVisibleWhen, "input")
-      .meta(PhMeta::EditorVisibleEquals, kRecording)
+      .meta(PhMeta::EditorVisibleEquals, PhOrbbecInput::Recording)
       .meta(PhMeta::Description, "Play the recording again when it ends.");
 }

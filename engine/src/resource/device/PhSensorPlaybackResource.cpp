@@ -1,5 +1,6 @@
 #include "resource/device/PhSensorPlaybackResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "device/sensor/PhSensorRecording.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
@@ -259,7 +260,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProcessorResource>()
       .type_meta(PhMeta::AssetIcon, "player-play")
-      .type_meta("label", std::string("Sensor Playback"))
+      .type_meta(PhMeta::Label, "Sensor Playback")
       .property("path", &PhSensorPlaybackResource::path,
                 &PhSensorPlaybackResource::setPath)
       .meta(PhMeta::Widget, "path")
@@ -272,21 +273,21 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Play again from the start when it ends.")
       .property("rate", &PhSensorPlaybackResource::rate,
                 &PhSensorPlaybackResource::setRate)
-      .meta(PhMeta::Min, 0.01f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description, "How fast it plays: 1 is as recorded.")
       .method("reload", &PhSensorPlaybackResource::reload)
       .meta(PhMeta::AssetAction, "Reload Take")
       .meta(PhMeta::Description, "Read the file again, after it was recorded "
                                  "over.")
       .readonly_property("duration", &PhSensorPlaybackResource::duration)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Seconds the take lasts.")
       .readonly_property("position", &PhSensorPlaybackResource::position)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("recordedDevice",
                          &PhSensorPlaybackResource::recordedDevice)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The kind of device it was recorded from.");
 }

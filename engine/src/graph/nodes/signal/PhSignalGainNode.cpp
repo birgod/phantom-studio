@@ -1,5 +1,6 @@
 #include "graph/nodes/signal/PhSignalGainNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
@@ -102,6 +103,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Signal")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("gain", &PhSignalGainNode::gain, &PhSignalGainNode::setGain);
 }

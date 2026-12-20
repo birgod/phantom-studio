@@ -277,19 +277,19 @@ PH_REGISTRATION {
                  "providers, ways of finding faces or flow -- by kind, in the "
                  "order they came. Most come with plugins.")
       .method("kinds", &PhProviderServer::kinds)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The kinds there are providers of: physics, physics2d, kinematics, "
             "ml, ai, face, opticalFlow, boxTracking, calibration.")
       .method("getNames", &PhProviderServer::getNames)
       .params({"kind"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The providers of a kind, by name, in the order they came. A "
             "property that picks one (PhMeta::ProviderKind) takes these.")
       .method("getOwner", &PhProviderServer::getOwner)
       .params({"kind", "name"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The plugin a provider came with; empty for the engine's own.")
       .method("setDefault", &PhProviderServer::setDefault)
@@ -299,7 +299,7 @@ PH_REGISTRATION {
             "(the first one otherwise).")
       .method("getDefaultName", &PhProviderServer::getDefaultName)
       .params({"kind"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The provider an empty name picks: the default when one is set, "
             "the first otherwise.");

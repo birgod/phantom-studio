@@ -1,5 +1,6 @@
 #include "PhSyphonTextureResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhSyphonReceiver.hpp"
 #include "PhSyphonServers.hpp"

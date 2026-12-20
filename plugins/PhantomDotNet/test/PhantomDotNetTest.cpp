@@ -1,7 +1,9 @@
 #include <PhEngine.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <core/PhBase64.hpp>
 #include <core/PhLog.hpp>
+#include <core/PhObjectMeta.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <math/PhVector.hpp>
@@ -19,6 +21,7 @@
 #include <scripting/PhScriptDomain.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptInstance.hpp>
+#include <scripting/PhScriptMeta.hpp>
 #include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -152,10 +155,10 @@ TEST_F(PhantomDotNetTest, ClaimsTheCSharpExtension) {
   // could never be made from the asset browser.
   PhTypeInfo *type = PhTypeRegistry::findType("ScriptResource");
   ASSERT_NE(type, nullptr);
-  EXPECT_NE(type->metaString(PhMeta::Extensions).find("cs"), std::string::npos);
+  EXPECT_NE(type->meta(PhMeta::Extensions).find("cs"), std::string::npos);
   const PhPropertyInfo *sourcePath = type->findProperty("sourcePath");
   ASSERT_NE(sourcePath, nullptr);
-  EXPECT_NE(sourcePath->metaString(PhMeta::PathFilter).find("*.cs"),
+  EXPECT_NE(sourcePath->meta(PhMeta::PathFilter).find("*.cs"),
             std::string::npos);
 }
 
@@ -1120,7 +1123,7 @@ TEST_F(PhantomDotNetTest, ContributesItsOwnLanguageServerSetting) {
 
   const PhPropertyInfo *command = type->findProperty("languageServer");
   ASSERT_NE(command, nullptr);
-  EXPECT_EQ(command->metaString(PhMeta::ScriptLanguageServer), "csharp");
+  EXPECT_EQ(command->meta(PhMeta::ScriptLanguageServer), "csharp");
 }
 
 // The C# half of the same thing: a script names the module its base comes from,
@@ -1724,7 +1727,7 @@ public class Watcher : PhComponent3d
   ASSERT_NE(type, nullptr);
   const PhPropertyInfo *property = type->findProperty("Target");
   ASSERT_NE(property, nullptr) << "the exported object was not described";
-  EXPECT_EQ(property->getMetadata("ref").toString(), "object");
+  EXPECT_EQ(property->meta(PhMeta::Ref), "object");
 
   ASSERT_TRUE(component->setProperty("Target", target->id()));
   // Stored as the id: that is what a scene file can hold.
@@ -1820,7 +1823,7 @@ public class Keeper : PhComponent3d
   const PhPropertyInfo *property = type->findProperty("Clip");
   ASSERT_NE(property, nullptr) << "the exported resource was not described";
   EXPECT_EQ(property->refType(), PhTypeRegistry::findType("Resource"));
-  EXPECT_FALSE(property->hasMetadata("ref"));
+  EXPECT_TRUE(property->meta(PhMeta::Ref).empty());
 
   // What a script cannot write, and why the member above has no initialiser.
   const std::string resource =
@@ -1962,12 +1965,10 @@ public class Listed : PhComponent3d
   ASSERT_NE(sizes, nullptr) << "the exported array was not described";
   ASSERT_NE(sizes->type(), nullptr);
   EXPECT_TRUE(sizes->type()->isContainer());
-  EXPECT_EQ(sizes->getMetadata("elementType").toString(), "double");
-  EXPECT_EQ(type->findProperty("_names")->getMetadata("elementType").toString(),
-            "string");
-  EXPECT_EQ(
-      type->findProperty("_points")->getMetadata("elementType").toString(),
-      "Vector2f");
+  EXPECT_EQ(sizes->meta(PhMeta::ElementType), "double");
+  EXPECT_EQ(type->findProperty("_names")->meta(PhMeta::ElementType), "string");
+  EXPECT_EQ(type->findProperty("_points")->meta(PhMeta::ElementType),
+            "Vector2f");
 
   // Coming out: the declared value, element by element.
   const PhVariant read = component->getProperty("_sizes");
@@ -2105,8 +2106,8 @@ public class Mapped : PhComponent3d
   ASSERT_NE(scores, nullptr) << "the exported dictionary was not described";
   ASSERT_NE(scores->type(), nullptr);
   EXPECT_TRUE(scores->type()->isContainer());
-  EXPECT_EQ(scores->getMetadata("elementType").toString(), "double");
-  EXPECT_EQ(scores->getMetadata("keyType").toString(), "string");
+  EXPECT_EQ(scores->meta(PhMeta::ElementType), "double");
+  EXPECT_EQ(scores->meta(PhMeta::KeyType), "string");
   // A dictionary of references is one: the values are ids, like every other
   // object reference.
   EXPECT_EQ(type->findProperty("_dict")->elementRefType(),

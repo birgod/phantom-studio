@@ -1,5 +1,6 @@
 #include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
@@ -8,6 +9,7 @@
 #include "scene/3d/components/physics/PhJointComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
 #include "scene/3d/components/physics/PhTendonComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 
@@ -376,7 +378,7 @@ PH_REGISTRATION {
                 &PhActuatorComponent3d::setTorqueGear)
       .property("settings", &PhActuatorComponent3d::settings,
                 &PhActuatorComponent3d::setSettings)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("control", &PhActuatorComponent3d::control,
                 &PhActuatorComponent3d::setControl);
 }

@@ -1,6 +1,7 @@
 #include "reflection/PhTypeChain.hpp"
 
 #include "reflection/PhBaseClassInfo.hpp"
+#include "reflection/PhMeta.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 
@@ -32,43 +33,6 @@ void walk(PhTypeInfo *type, const std::function<bool(PhTypeInfo *)> &visit) {
 void walk(const std::string &typeName,
           const std::function<bool(PhTypeInfo *)> &visit) {
   walk(PhTypeRegistry::findType(typeName), visit);
-}
-
-PhVariant findMetadata(PhTypeInfo *type, std::string_view key) {
-  PhVariant found;
-  walk(type, [&](PhTypeInfo *t) {
-    if (!t->hasMetadata(key))
-      return false;
-    found = t->getMetadata(key);
-    return true;
-  });
-  return found;
-}
-
-PhVariant findMetadata(const std::string &typeName, std::string_view key) {
-  return findMetadata(PhTypeRegistry::findType(typeName), key);
-}
-
-std::string metadataString(PhTypeInfo *type, std::string_view key,
-                           std::string fallback) {
-  const PhVariant value = findMetadata(type, key);
-  return value.isValid() ? value.toString() : std::move(fallback);
-}
-
-std::string metadataString(const std::string &typeName, std::string_view key,
-                           std::string fallback) {
-  return metadataString(PhTypeRegistry::findType(typeName), key,
-                        std::move(fallback));
-}
-
-bool metadataBool(PhTypeInfo *type, std::string_view key, bool fallback) {
-  const PhVariant value = findMetadata(type, key);
-  return value.isValid() ? value.toBool() : fallback;
-}
-
-bool metadataBool(const std::string &typeName, std::string_view key,
-                  bool fallback) {
-  return metadataBool(PhTypeRegistry::findType(typeName), key, fallback);
 }
 
 void *upcast(PhTypeInfo *type, PhTypeInfo *target, void *ptr) {
@@ -105,7 +69,7 @@ bool offeredFor(PhTypeInfo *type, PhTypeInfo *asked) {
   // not asking for it.
   bool offered = true;
   walk(type, [&](PhTypeInfo *each) {
-    if (each != asked && each->hasMetadata("offeredByName") &&
+    if (each != asked && each->meta(PhMeta::OfferedByName) &&
         PhTypeRegistry::isDerivedFrom(each, asked))
       offered = false;
     return !offered;

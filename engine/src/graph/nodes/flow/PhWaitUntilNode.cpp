@@ -77,7 +77,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")
-      .type_meta("label", std::string("Wait Until"))
+      .type_meta(PhMeta::Label, "Wait Until")
       .type_meta(PhMeta::Description,
                  "Started, waits for its condition to hold, then goes on: the "
                  "arm is there, the door is open.")

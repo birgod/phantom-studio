@@ -292,16 +292,16 @@ PH_REGISTRATION {
       .property("coeffs", &PhCameraIntrinsics::coeffs)
       .method("project", &PhCameraIntrinsics::project)
       .params({"point"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("deproject", &PhCameraIntrinsics::deproject)
       .params({"u", "v", "z"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("resized", &PhCameraIntrinsics::resized)
       .params({"width", "height"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("filling", &PhCameraIntrinsics::filling)
       .params({"width", "height"})
-      .meta(PhMeta::ReadOnly, true);
+      .meta(PhMeta::ReadOnly);
 }
 
 PhIdealFrame PhCameraIntrinsics::straightFrame() const {

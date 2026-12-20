@@ -828,7 +828,7 @@ PH_REGISTRATION {
       .signal("finished", &PhGraphRunServer::finished)
       .signal("graphsChanged", &PhGraphRunServer::graphsChanged)
       .method("graphs", &PhGraphRunServer::graphs)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The project's Graphs: what each is for and what it takes and "
             "gives. Each is one action, run with start.")
@@ -855,7 +855,7 @@ PH_REGISTRATION {
             "Ask a run to end; false when it already has. One that holds "
             "something cleans up first: getRun tells when it is over.")
       .method("getRun", &PhGraphRunServer::getRun)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"runId"})
       .meta(PhMeta::Description,
             "How a run goes or went: its state (Queued, Running, Succeeded, "
@@ -863,7 +863,7 @@ PH_REGISTRATION {
             "that is running, what it gives now, such as its progress -- "
             "and the node that failed with its error.")
       .method("getRuns", &PhGraphRunServer::getRuns)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"graph"})
       .defaults({std::string()})
       .meta(PhMeta::Description,
@@ -871,21 +871,21 @@ PH_REGISTRATION {
             "asset's path or id. A run another one called has that one's id "
             "as its caller.")
       .method("getInstances", &PhGraphRunServer::getInstances)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"graph"})
       .meta(PhMeta::Description,
             "The Graph nodes that are a Graph now, in open scenes and in "
             "runs: {id, name}, the name saying where it is. By the Graph's "
             "asset or its graph's id.")
       .method("getInstanceValues", &PhGraphRunServer::getInstanceValues)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"instance"})
       .meta(PhMeta::Description,
             "What the nodes inside a Graph node hold now, by the ids the "
             "Graph's own file gives them: {node id: {inputs, outputs}}, each "
             "by the pin's name. Null when the node is gone.")
       .method("getSteps", &PhGraphRunServer::getSteps)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"runId"})
       .meta(PhMeta::Description,
             "What each node of a run did: what it took and gave, how long it "

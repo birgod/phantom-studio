@@ -15,6 +15,7 @@
 #include <scene/PhComponentEdits.hpp>
 #include <scene/PhPropertyClipboard.hpp>
 #include <scene/PhSceneEdits.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhLayerComponent.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
@@ -364,7 +365,7 @@ TEST(PhComponentEditsTest, EveryEditorOnlyComponentTypeFlagsItsInstances) {
   ASSERT_TRUE(base);
   int checked = 0;
   for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
-    if (!type->metaBool(PhMeta::EditorOnly) || type->constructorCount() == 0)
+    if (!type->meta(PhMeta::EditorOnly) || type->constructorCount() == 0)
       continue;
     const PhVariant made = type->create();
     auto object = made.objectRef();

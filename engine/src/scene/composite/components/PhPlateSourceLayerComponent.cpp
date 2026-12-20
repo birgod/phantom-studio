@@ -1,10 +1,12 @@
 #include "scene/composite/components/PhPlateSourceLayerComponent.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhCameraSourceLayerComponent.hpp"
@@ -147,7 +149,7 @@ PH_REGISTRATION {
                  phExclusiveRoles(PhTextureProvider2d::Role))
       .method("cameraLayerOptions",
               &PhPlateSourceLayerComponent::cameraLayerOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("cameraLayer", &PhPlateSourceLayerComponent::cameraLayer,
                 &PhPlateSourceLayerComponent::setCameraLayer)
       .meta(PhMeta::Ref, "object")
@@ -159,10 +161,10 @@ PH_REGISTRATION {
           "drawn for. Empty is the first in this canvas.")
       .readonly_property("shownSequence",
                          &PhPlateSourceLayerComponent::shownSequence)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("skippedFrames",
                          &PhPlateSourceLayerComponent::skippedFrames)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("status", &PhPlateSourceLayerComponent::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

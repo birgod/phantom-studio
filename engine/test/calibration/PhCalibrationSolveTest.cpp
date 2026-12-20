@@ -3,7 +3,6 @@
 #include <command/PhReflectedCommand.hpp>
 #include <command/calibration/PhPlaceFromPointsCommand.hpp>
 #include <core/PhImage.hpp>
-#include <reflection/PhMeta.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
@@ -16,6 +15,7 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
@@ -552,9 +552,9 @@ TEST(PhCalibrationCommands, EveryCardCommandCanBeMadeByName) {
   node.addComponent(camera);
   size_t commands = 0;
   for (PhTypeInfo *type : PhTypeRegistry::allTypes()) {
-    if (!type->hasMetadata(PhMeta::ComponentCommands))
+    if (type->meta(PhMeta::ComponentCommands).empty())
       continue;
-    std::istringstream words(type->metaString(PhMeta::ComponentCommands));
+    std::istringstream words(type->meta(PhMeta::ComponentCommands));
     std::string name;
     while (words >> name) {
       std::string why;

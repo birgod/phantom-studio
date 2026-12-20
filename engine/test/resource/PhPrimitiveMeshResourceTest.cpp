@@ -1,4 +1,6 @@
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhBaseClassInfo.hpp>
+#include <reflection/PhMeta.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
@@ -113,7 +115,7 @@ TEST(PhPrimitiveMeshResourceTest, ConcreteTypesAreCreatableAssets) {
     ASSERT_NE(ti, nullptr) << name;
     EXPECT_GT(ti->constructorCount(), 0u) << name;
     EXPECT_FALSE(ti->isAbstract()) << name;
-    EXPECT_FALSE(ti->getMetadata("extensions").isValid()) << name;
+    EXPECT_TRUE(ti->meta(PhMeta::Extensions).empty()) << name;
   }
 
   PhTypeInfo *base = PhTypeRegistry::findType("PrimitiveMesh3dResource");
@@ -123,22 +125,8 @@ TEST(PhPrimitiveMeshResourceTest, ConcreteTypesAreCreatableAssets) {
 }
 
 namespace {
-// Mirror the asset browser's category resolver: walk the base-class chain for
-// the reflection "category" metadata.
-std::string resolveCategory(PhTypeInfo *ti) {
-  if (!ti)
-    return {};
-  const PhVariant c = ti->getMetadata("category");
-  if (c.isValid() && !c.toString().empty())
-    return c.toString();
-  for (size_t i = 0; i < ti->baseClassCount(); ++i)
-    if (std::string r = resolveCategory(ti->getBaseClassAt(i)->type());
-        !r.empty())
-      return r;
-  return {};
-}
 std::string categoryOf(const char *typeName) {
-  return resolveCategory(PhTypeRegistry::findType(typeName));
+  return PhTypeRegistry::findType(typeName)->inheritedMeta(PhMeta::Category);
 }
 } // namespace
 

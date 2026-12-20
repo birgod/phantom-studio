@@ -21,7 +21,6 @@
 #include "graph/run/PhGraphRunServer.hpp"
 #include "graph/run/PhGraphSession.hpp"
 #include "reflection/PhReflection.hpp"
-#include "reflection/PhTypeChain.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "serialization/PhArchive.hpp"
@@ -96,7 +95,8 @@ bool isConstructibleGraphNodeType(PhTypeInfo *type) {
 // Resolved through the base-class chain, so a node subclass inherits its
 // base's grouping unless it declares its own.
 std::string nodeTypeCategory(PhTypeInfo *type) {
-  return PhTypeChain::metadataString(type, PhMeta::Category, "Other");
+  std::string category = type ? type->inheritedMeta(PhMeta::Category) : "";
+  return category.empty() ? "Other" : category;
 }
 
 PhVariant portDescriptor(const PhGraphPort *port) {

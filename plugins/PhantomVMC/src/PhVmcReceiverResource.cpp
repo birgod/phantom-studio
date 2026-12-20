@@ -1,6 +1,7 @@
 #include "PhVmcReceiverResource.hpp"
 
 #include <PhEngine.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhLog.hpp>
 #include <network/PhNetworkServer.hpp>
 #include <network/PhOsc.hpp>
@@ -172,7 +173,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "walk")
-      .type_meta("label", std::string("VMC Receiver"))
+      .type_meta(PhMeta::Label, "VMC Receiver")
       .property("port", &PhVmcReceiverResource::port,
                 &PhVmcReceiverResource::setPort)
       .meta(PhMeta::Description,

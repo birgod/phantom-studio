@@ -7,6 +7,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "render/PhVectorShape2d.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhVectorShapeLayerComponent.hpp"
@@ -389,5 +390,5 @@ PH_REGISTRATION {
       .module("SceneComposite")
       .constructor<>()
       .base_class<PhLayerComponent>()
-      .type_meta(PhMeta::EditorOnly, true);
+      .type_meta(PhMeta::EditorOnly);
 }

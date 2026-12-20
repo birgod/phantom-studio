@@ -452,7 +452,7 @@ PH_REGISTRATION {
             "Fields that get pins of their own, by path: \"linear.x\", "
             "\"header.frame_id\", \"position[2]\".")
       .readonly_property("status", &S::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 
   using P = PhRosPublishNode;
   PhType<P>("RosPublishNode")
@@ -480,11 +480,11 @@ PH_REGISTRATION {
             "Fields that get input pins of their own, by path: \"linear.x\". "
             "Their values go into the message on top of \"message\".")
       .readonly_property("messageTemplate", &P::messageTemplate)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "A message of the type with every field at its default: the "
             "fields there are, and what \"message\" may hold.")
       .readonly_property("status", &P::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPoseOverride3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -174,5 +175,5 @@ PH_REGISTRATION {
             "The furthest it turns from the pose under it, in degrees: a head "
             "does not look straight behind.")
       .readonly_property("status", &PhLookAtComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

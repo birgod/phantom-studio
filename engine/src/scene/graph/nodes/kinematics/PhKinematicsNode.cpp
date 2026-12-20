@@ -1,6 +1,7 @@
 #include "scene/graph/nodes/kinematics/PhKinematicsNode.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"

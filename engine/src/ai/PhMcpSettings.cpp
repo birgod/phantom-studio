@@ -2,8 +2,9 @@
 
 #include "PhEngine.hpp"
 #include "ai/PhMcpServer.hpp"
-#include "reflection/PhMeta.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsMeta.hpp"
 
 void PhMcpSettings::applied() {
   if (auto *server = PhEngine::instance().findSubsystem<PhMcpServer>())
@@ -22,11 +23,11 @@ PH_REGISTRATION {
                  "The MCP endpoint AI tools and remote management drive the "
                  "live project through.")
       .property("inEditor", &PhMcpSettings::inEditor)
-      .meta("label", std::string("In the Editor"))
+      .meta(PhMeta::Label, "In the Editor")
       .meta(PhMeta::Description,
             "Serve it while the editor runs, for AI tools at this machine.")
       .property("inRuntime", &PhMcpSettings::inRuntime)
-      .meta("label", std::string("In the Runtime"))
+      .meta(PhMeta::Label, "In the Runtime")
       .meta(PhMeta::Description,
             "Serve it while the runtime (PhantomRuntime) runs a show, to "
             "manage the show from elsewhere.")
@@ -38,7 +39,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .property("token", &PhMcpSettings::token)
-      .meta(PhMeta::Secret, true)
+      .meta(PhMeta::Secret)
       .meta(PhMeta::Description,
             "Required of clients when set (Authorization: Bearer <token>).")
       .property("tools", &PhMcpSettings::tools)

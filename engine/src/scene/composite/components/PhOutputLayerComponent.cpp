@@ -2,6 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include "resource/output/PhOutputResource.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 struct PhOutputLayerComponent::Impl {
   PhOutputSignal signal = PhOutputSignal::Picture;

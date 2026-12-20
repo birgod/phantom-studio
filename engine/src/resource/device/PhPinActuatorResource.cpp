@@ -1,5 +1,6 @@
 #include "resource/device/PhPinActuatorResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
 #include "device/pin/PhPinAccess.hpp"
 #include "reflection/PhReflection.hpp"

@@ -481,11 +481,11 @@ PH_REGISTRATION {
                  "file beside it, installed by the language's own tool")
       .signal("changed", &PhScriptPackageServer::changed)
       .method("languages", &PhScriptPackageServer::languages)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "The languages that take packages")
       .method("packages", &PhScriptPackageServer::packages)
       .params({"language"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "What the project lists for a language")
       .method("add", &PhScriptPackageServer::add)
       .params({"language", "name", "version"})
@@ -502,32 +502,32 @@ PH_REGISTRATION {
             "installs them")
       .method("status", &PhScriptPackageServer::status)
       .params({"language"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Ready, working, failed or waiting for a restart, with what the "
             "lock settled on")
       .method("versions", &PhScriptPackageServer::versions)
       .params({"language", "name"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The versions the index offers for a package, newest first. "
             "Asks the network")
       .method("sync", &PhScriptPackageServer::sync)
       .params({"language"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("setApprovalRequired",
               &PhScriptPackageServer::setApprovalRequired)
       .params({"required"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("approve", &PhScriptPackageServer::approve)
       .meta(PhMeta::Description,
             "Lets the open project's packages be downloaded and installed. "
             "The editor asks for this the first time a project is opened")
       .method("approved", &PhScriptPackageServer::approved)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Whether the open project's packages may be installed")
       .method("busy", &PhScriptPackageServer::busy)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "Whether a tool runs or waits to");
 }

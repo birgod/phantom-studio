@@ -1,7 +1,9 @@
 #include "PhAxisSettings.hpp"
 
+#include <core/PhObjectMeta.hpp>
 #include <os/PhEnvironment.hpp>
 #include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsMeta.hpp>
 #include <settings/PhSettingsServer.hpp>
 
 std::string phAxisPassword(const std::string &user, const std::string &host) {
@@ -23,7 +25,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsDomain, "Runtime")
       .type_meta(PhMeta::Category, "Hardware")
       .property("passwords", &PhAxisSettings::passwords)
-      .meta(PhMeta::Secret, true)
+      .meta(PhMeta::Secret)
       .meta(PhMeta::Description,
             "AXIS cameras' passwords, under \"user@host\" (or \"host\" for any "
             "user). A camera asset names the host and user; the password "

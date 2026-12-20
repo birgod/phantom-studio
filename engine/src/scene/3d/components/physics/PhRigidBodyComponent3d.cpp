@@ -1,6 +1,8 @@
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 
@@ -393,7 +395,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Rigid Body")
       .type_meta(PhMeta::PresetCategory, "Physics")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("motionType", &PhRigidBodyComponent3d::motionType,
                 &PhRigidBodyComponent3d::setMotionType)
       .property("mass", &PhRigidBodyComponent3d::mass,
@@ -450,7 +452,7 @@ PH_REGISTRATION {
                 &PhRigidBodyComponent3d::setFluidRotation)
       .property("settings", &PhRigidBodyComponent3d::settings,
                 &PhRigidBodyComponent3d::setSettings)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("magnusLift", &PhRigidBodyComponent3d::magnusLift,
                 &PhRigidBodyComponent3d::setMagnusLift)
       .property("fluidDensity", &PhRigidBodyComponent3d::fluidDensity,

@@ -4,6 +4,7 @@
 #include "asset/PhAssetServer.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhProvided.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "os/PhFile.hpp"
@@ -16,6 +17,7 @@
 #include "scene/PhSceneServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
 #include "serialization/PhArchiveFile.hpp"
+#include "settings/PhSettingsMeta.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include "PhProject.hpp"
 
@@ -118,8 +120,7 @@ struct Planner {
     }
     if (PhTypeChain::derivesFrom(name, "MovieResource"))
       hasMovies = true;
-    const std::string kinds =
-        PhTypeChain::metadataString(info, PhMeta::UsesProviders, "");
+    const std::string kinds = info->inheritedMeta(PhMeta::UsesProviders);
     std::istringstream words(kinds);
     for (std::string kind; words >> kind;)
       for (const auto &owner : PhProvided::ownersOf(kind))
@@ -166,10 +167,9 @@ struct Planner {
     for (const auto &[key, value] : node.members()) {
       if (owner && value.isString())
         if (PhPropertyInfo *property = propertyInChain(owner, key))
-          if (const PhVariant kind =
-                  property->getMetadata(PhMeta::ProviderKind);
-              kind.isValid())
-            provider(kind.toString(), value.asString(), where);
+          if (const std::string kind = property->meta(PhMeta::ProviderKind);
+              !kind.empty())
+            provider(kind, value.asString(), where);
       // Below here the keys are a value's own, not this type's.
       archive(value, nullptr, where);
     }

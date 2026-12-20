@@ -1190,16 +1190,16 @@ PH_REGISTRATION {
       .method("initialize", &PhPluginServer::initialize)
       .method("finalize", &PhPluginServer::finalize)
       .method("discoverPlugins", &PhPluginServer::discoverPlugins)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("loadDiscoveredPlugins", &PhPluginServer::loadDiscoveredPlugins)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("loadPluginsFromDirectory",
               &PhPluginServer::loadPluginsFromDirectory)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("loadBundle", &PhPluginServer::loadBundle)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("unloadPlugin", &PhPluginServer::unloadPlugin)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("install", &PhPluginServer::install)
       .params({"archive"})
       .meta(PhMeta::Description,
@@ -1209,7 +1209,7 @@ PH_REGISTRATION {
             "(restartRequired). A plugin the project turned off is installed "
             "and stays off.")
       .method("releasedPlugins", &PhPluginServer::releasedPlugins)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The plugins released with this build that run on this platform, "
             "read from the release's plugins.json. sameBuild false: they were "
@@ -1220,15 +1220,15 @@ PH_REGISTRATION {
             "Downloads a plugin releasedPlugins lists, checks its SHA-256 and "
             "installs it as install does. Waits for the download.")
       .method("applyPendingInstalls", &PhPluginServer::applyPendingInstalls)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("initializePlugins", &PhPluginServer::initializePlugins)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("finalizePlugins", &PhPluginServer::finalizePlugins)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("loadedPluginCount", &PhPluginServer::loadedPluginCount)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("plugins", &PhPluginServer::plugins)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Every plugin this build discovered, whatever became of it. One "
             "that is not running keeps its entry with the reason in "
@@ -1236,7 +1236,7 @@ PH_REGISTRATION {
             "well as what the build has. providedTypes is taken from the "
             "registry as the plugin loaded: what it really provides.")
       .method("planExport", &PhPluginServer::planExport)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "What exporting the open project would ship: the plugins it "
             "needs and why each, the ones left out, and what to look at "
@@ -1250,12 +1250,12 @@ PH_REGISTRATION {
             "must be empty, absent, or an earlier export. Reads the project "
             "as saved.")
       .method("pluginInfo", &PhPluginServer::pluginInfo)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .params({"id"})
       .method("isLoaded", &PhPluginServer::isLoaded)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("bundleDir", &PhPluginServer::bundleDir)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("extension", &PhPluginServer::extension)
-      .meta(PhMeta::ReadOnly, true);
+      .meta(PhMeta::ReadOnly);
 }

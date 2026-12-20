@@ -205,11 +205,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Find Blobs"))
+      .type_meta(PhMeta::Label, "Find Blobs")
       .property("threshold", &PhCvBlobsNode::threshold,
                 &PhCvBlobsNode::setThreshold)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 255.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 255.0)
       .meta(PhMeta::EditorVisibleWhen, "automatic")
       .meta(PhMeta::EditorVisibleEquals, false)
       .meta(PhMeta::Description,
@@ -222,23 +222,23 @@ PH_REGISTRATION {
       .property("invert", &PhCvBlobsNode::invert, &PhCvBlobsNode::setInvert)
       .meta(PhMeta::Description, "Dark patches on a light ground.")
       .property("blur", &PhCvBlobsNode::blur, &PhCvBlobsNode::setBlur)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 50.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 50.0)
       .meta(PhMeta::Description,
             "Pixels of blur first, so that noise does not break a blob up. 0: "
             "none.")
       .property("minArea", &PhCvBlobsNode::minArea, &PhCvBlobsNode::setMinArea)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "Pixels: anything smaller is noise.")
       .property("maxArea", &PhCvBlobsNode::maxArea, &PhCvBlobsNode::setMaxArea)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Pixels: anything larger is not a thing (the light itself). 0: no "
             "bound.")
       .property("minRoundness", &PhCvBlobsNode::minRoundness,
                 &PhCvBlobsNode::setMinRoundness)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How much of the circle round it a blob must fill, 0..1: a ball "
             "about 0.8, an arc or a bar far less. 0 keeps every shape.")

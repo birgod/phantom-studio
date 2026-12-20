@@ -1,8 +1,10 @@
 #include "resource/database/PhDatabaseResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLease.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "db/PhSqlBind.hpp"
 #include "db/PhSqlJson.hpp"
 #include "os/PhFilePath.hpp"
@@ -1042,7 +1044,7 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Database")
       .type_meta(PhMeta::AssetIcon, "database")
-      .type_meta("label", std::string("Database"))
+      .type_meta(PhMeta::Label, "Database")
       .type_meta(PhMeta::Description,
                  "A SQL database: a file (SQLite) or a server (PostgreSQL, "
                  "MariaDB, MySQL), through the plugin that knows it. It "
@@ -1056,7 +1058,7 @@ PH_REGISTRATION {
             "Which database it is, from the plugins enabled. Empty is the "
             "first.")
       .method("driverOptions", &PhDatabaseResource::driverOptions)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .property("file", &PhDatabaseResource::file, &PhDatabaseResource::setFile)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
@@ -1070,7 +1072,7 @@ PH_REGISTRATION {
             "-- what a shipped app writes, as its own folder may be "
             "read-only and the next version replaces it.")
       .method("openedFile", &PhDatabaseResource::openedFile)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The file a file database opens: its file, or the copy in the "
             "user data.")
@@ -1118,7 +1120,7 @@ PH_REGISTRATION {
             "it the oldest are dropped.")
       .method("select", &PhDatabaseResource::select)
       .params({"sql", "args"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Runs a statement that only reads, with :name parameters from "
             "a JSON object, and answers JSON: {columns, rows: [{column: "
@@ -1130,10 +1132,10 @@ PH_REGISTRATION {
             "JSON object, and answers JSON: {columns, rows, affected, "
             "insertId} or {error}.")
       .method("tables", &PhDatabaseResource::tables)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "The tables (and views) there are.")
       .method("columns", &PhDatabaseResource::columns)
       .params({"table"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "A table's columns as JSON: [{name, type}].");
 }

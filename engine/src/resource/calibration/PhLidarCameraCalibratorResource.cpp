@@ -1,8 +1,10 @@
 #include "resource/calibration/PhLidarCameraCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhPointCloud.hpp"
 #include "device/range/PhRange.hpp"
 #include "reflection/PhReflection.hpp"
@@ -349,7 +351,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("LiDAR Camera Calibrator"))
+      .type_meta(PhMeta::Label, "LiDAR Camera Calibrator")
       .property("board", &PhLidarCameraCalibratorResource::board,
                 &PhLidarCameraCalibratorResource::setBoard)
       .meta(PhMeta::ProcedureStep, "setup")
@@ -389,10 +391,10 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("viewCount",
                          &PhLidarCameraCalibratorResource::viewCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "capture")
       .readonly_property("solution", &PhLidarCameraCalibratorResource::solution)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhLidarCameraCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")

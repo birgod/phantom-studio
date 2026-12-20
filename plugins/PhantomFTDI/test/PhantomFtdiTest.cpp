@@ -164,7 +164,7 @@ TEST(PhantomFTDITest, ACableIsANewPinHeaderAsset) {
   EXPECT_EQ(type->constructorCount(), 1u);
   EXPECT_TRUE(
       PhTypeChain::derivesFrom("FtdiHeaderResource", "PinHeaderResource"));
-  EXPECT_EQ(PhTypeChain::metadataString(type, PhMeta::Category), "Device");
+  EXPECT_EQ(type->inheritedMeta(PhMeta::Category), "Device");
 
   // Every device shares one view of the bus, so two assets on one cable open
   // its channels once.

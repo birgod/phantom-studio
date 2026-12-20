@@ -1,10 +1,10 @@
-#include <reflection/PhMeta.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
 #include <scene/PhComponentRules.hpp>
 #include <scene/PhObjectPreset.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/components/PhMaterialProvider2d.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
@@ -118,10 +118,10 @@ TEST(PhComponentRulesTest, EditorOverlaysAreNotUserAddable) {
     auto *type = PhTypeRegistry::findType(name);
     ASSERT_NE(type, nullptr) << name;
     EXPECT_GT(type->constructorCount(), 0u) << name;
-    EXPECT_TRUE(type->metaBool(PhMeta::EditorOnly)) << name;
+    EXPECT_TRUE(type->meta(PhMeta::EditorOnly)) << name;
   }
-  EXPECT_FALSE(PhTypeRegistry::findType("WarpLayerComponent")
-                   ->metaBool(PhMeta::EditorOnly));
+  EXPECT_FALSE(
+      PhTypeRegistry::findType("WarpLayerComponent")->meta(PhMeta::EditorOnly));
 }
 
 // The editor attaches one overlay at a time, so it must be able to sit on the

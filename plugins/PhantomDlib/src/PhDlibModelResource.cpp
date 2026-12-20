@@ -1,5 +1,6 @@
 #include "PhDlibModelResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 
 #include <fstream>

@@ -1,5 +1,6 @@
 #include "scene/composite/PhSceneComposite.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhRef.hpp"
 #include "event/PhEvent.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -775,10 +776,10 @@ PH_REGISTRATION {
       // in its session, not the scene's. Saved, a pan would be an edit.
       .property("viewZoom", &PhSceneComposite::viewZoom,
                 &PhSceneComposite::setViewZoom)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .property("snapEnabled", &PhSceneComposite::isSnapEnabled,
                 &PhSceneComposite::setSnapEnabled)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("viewOffsetX", &PhSceneComposite::viewOffsetX)
       .readonly_property("viewOffsetY", &PhSceneComposite::viewOffsetY)
       .property("clearColor", &PhSceneComposite::clearColor,

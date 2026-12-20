@@ -5,6 +5,7 @@
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "network/PhHttpRouter.hpp"
 #include "network/PhIpAddress.hpp"
@@ -204,8 +205,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
-      .type_meta("label", std::string("MJPEG Server"))
+      .type_meta(PhMeta::LiveOnly)
+      .type_meta(PhMeta::Label, "MJPEG Server")
       .property("port", &PhMjpegServerNode::port, &PhMjpegServerNode::setPort)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)

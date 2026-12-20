@@ -184,12 +184,12 @@ PH_REGISTRATION {
                 &PhPcapWriteNode::setRecordOnStart)
       .property("recording", &PhPcapWriteNode::recording,
                 &PhPcapWriteNode::setRecording)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(
           PhMeta::Description,
           "On starts a take; off finishes it. A scene that stops ends it too.")
       .readonly_property("lastFile", &PhPcapWriteNode::lastFile)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("status", &PhPcapWriteNode::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

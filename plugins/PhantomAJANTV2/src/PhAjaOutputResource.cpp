@@ -1,5 +1,6 @@
 #include "PhAjaOutputResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhAjaApi.hpp"
 #include "PhAjaOutputTarget.hpp"
@@ -162,11 +163,11 @@ PH_REGISTRATION {
       .property("outputFormat", &PhAjaOutputResource::outputFormat,
                 &PhAjaOutputResource::setOutputFormat)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .property("channel", &PhAjaOutputResource::channel,
                 &PhAjaOutputResource::setChannel)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, static_cast<int>(NTV2_MAX_NUM_CHANNELS) - 1);
 }

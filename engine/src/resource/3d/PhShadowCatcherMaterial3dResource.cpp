@@ -90,8 +90,8 @@ PH_REGISTRATION {
       .property("shadowStrength",
                 &PhShadowCatcherMaterial3dResource::shadowStrength,
                 &PhShadowCatcherMaterial3dResource::setShadowStrength)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description,
             "How much of the shadow shows: 1 is as dark as the lights say.")
       .property("shadowColor", &PhShadowCatcherMaterial3dResource::shadowColor,

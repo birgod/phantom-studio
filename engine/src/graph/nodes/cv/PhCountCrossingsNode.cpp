@@ -245,7 +245,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Count Crossings"))
+      .type_meta(PhMeta::Label, "Count Crossings")
       .property("lineStart", &PhCountCrossingsNode::lineStart,
                 &PhCountCrossingsNode::setLineStart)
       .meta(PhMeta::Description,

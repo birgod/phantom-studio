@@ -30,7 +30,7 @@ PhParameterInfo parameter(std::string name, const std::type_info &type) {
   PhParameterInfo info;
   info.setName(std::move(name));
   info.setTypeId(&type);
-  info.addMetadata("source", "test");
+  info.setMetadata("source", "test");
   return info;
 }
 
@@ -58,7 +58,7 @@ void registerMcpWidget() {
         .value("Manual", McpWidgetMode::Manual);
 
     PhTypeInfo *type = PhTypeRegistry::registerType<McpWidget>("McpWidget");
-    type->addMetadata("category", "Test");
+    type->setMeta(PhMeta::Category, "Test");
     PhTypeInfo *objectType = PhTypeRegistry::getType<PhObject>();
     ASSERT_NE(objectType, nullptr);
     PhTypeRegistry::registerInheritance(type, objectType);
@@ -80,7 +80,7 @@ void registerMcpWidget() {
     PhMethodInfo configure;
     configure.setName("configure");
     configure.setReturnTypeId(&typeid(std::string));
-    configure.addMetadata("category", "Config");
+    configure.setMeta(PhMeta::Category, "Config");
     configure.setParameters(
         {parameter("values", typeid(std::map<std::string, PhVariant>))});
     configure.setInvoke([](void *obj, PhVariant *args, size_t) -> PhVariant {
@@ -94,7 +94,7 @@ void registerMcpWidget() {
     PhPropertyInfo value;
     value.setName("value");
     value.setType(PhTypeRegistry::getType<int>());
-    value.addMetadata("unit", "count");
+    value.setMeta(PhMeta::Unit, "count");
     value.setGetter([](void *obj) {
       return PhVariant(static_cast<McpWidget *>(obj)->value);
     });

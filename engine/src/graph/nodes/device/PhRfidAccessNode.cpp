@@ -2,6 +2,7 @@
 
 #include "core/PhLog.hpp"
 #include "device/rfid/PhRfidAccess.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 
@@ -85,7 +86,7 @@ PH_REGISTRATION {
       .module("Graph")
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "Device")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("device", &PhRfidAccessNode::device,
                 &PhRfidAccessNode::setDevice)
       .meta(PhMeta::Description, "The reader: an RFID reader device asset.")

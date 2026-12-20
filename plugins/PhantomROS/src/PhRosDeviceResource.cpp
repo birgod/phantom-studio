@@ -2,6 +2,7 @@
 
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhLog.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhRosBackend.hpp"

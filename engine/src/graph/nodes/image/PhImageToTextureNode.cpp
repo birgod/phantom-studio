@@ -1,6 +1,7 @@
 #include "graph/nodes/image/PhImageToTextureNode.hpp"
 
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
@@ -51,5 +52,5 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Image")
       .property("texture", &PhImageToTextureNode::texture,
                 &PhImageToTextureNode::setTexture)
-      .meta(PhMeta::NoLease, true);
+      .meta(PhMeta::NoLease);
 }

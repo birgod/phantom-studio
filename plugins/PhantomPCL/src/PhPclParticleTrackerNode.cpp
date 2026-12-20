@@ -151,7 +151,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPclAsyncNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Particle Tracker"))
+      .type_meta(PhMeta::Label, "Particle Tracker")
       .property(
           "particles", [](const N &n) { return n.settings.particles; },
           [](N &n, int v) {

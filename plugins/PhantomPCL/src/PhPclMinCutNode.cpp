@@ -98,7 +98,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPclAsyncNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Min-Cut"))
+      .type_meta(PhMeta::Label, "Min-Cut")
       .property(
           "seed", [](const N &n) { return n.settings.seed; },
           [](N &n, const PhVector3f &v) {
@@ -114,8 +114,8 @@ PH_REGISTRATION {
             n.settings.radius = std::max(1e-4f, v);
             n.noteSetting("radius");
           })
-      .meta(PhMeta::Min, 0.0001f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0001)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres from the seed beyond which a point is pushed towards the "
             "rest: about how big the object is.")
@@ -125,8 +125,8 @@ PH_REGISTRATION {
             n.settings.sigma = std::max(1e-4f, v);
             n.noteSetting("sigma");
           })
-      .meta(PhMeta::Min, 0.0001f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0001)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres apart at which two neighbours hold together half as "
             "hard. About the spacing of the points.")
@@ -144,8 +144,8 @@ PH_REGISTRATION {
             n.settings.sourceWeight = std::max(0.0f, v);
             n.noteSetting("sourceWeight");
           })
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.05f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "How hard every point is pulled towards the object.");
 }

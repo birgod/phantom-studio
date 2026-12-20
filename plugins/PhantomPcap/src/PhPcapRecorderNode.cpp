@@ -1,5 +1,6 @@
 #include "PhPcapRecorderNode.hpp"
 
+#include <graph/PhGraphMeta.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhVariant.hpp>
@@ -234,17 +235,14 @@ PH_REGISTRATION {
       .value("Interface", PhPcapRecordSource::Interface)
       .value("Engine", PhPcapRecordSource::Engine);
 
-  constexpr int kInterface = static_cast<int>(PhPcapRecordSource::Interface);
-  constexpr int kEngine = static_cast<int>(PhPcapRecordSource::Engine);
-
   PhType<PhPcapRecorderNode>("PcapRecorderNode")
       .module("Pcap")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .method("deviceOptions", &PhPcapRecorderNode::deviceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("path", &PhPcapRecorderNode::path, &PhPcapRecorderNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
@@ -262,7 +260,7 @@ PH_REGISTRATION {
       .property("ports", &PhPcapRecorderNode::ports,
                 &PhPcapRecorderNode::setPorts)
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals, kEngine)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapRecordSource::Engine)
       .meta(
           PhMeta::Description,
           "The UDP ports to record: \"9000, 6454\". Listeners in this program "
@@ -273,7 +271,7 @@ PH_REGISTRATION {
                 &PhPcapRecorderNode::setDevice)
       .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapRecordSource::Interface)
       .meta(PhMeta::Description,
             "The network interface to record from. A capture holds whatever "
             "crosses it, passwords and all: keep the filter narrow, and such "
@@ -281,7 +279,7 @@ PH_REGISTRATION {
       .property("filter", &PhPcapRecorderNode::filter,
                 &PhPcapRecorderNode::setFilter)
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapRecordSource::Interface)
       .meta(PhMeta::Description,
             "What to keep, as a capture filter: \"udp port 2368\". Empty "
             "keeps everything.")
@@ -290,14 +288,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 64)
       .meta(PhMeta::Max, PhPcapWriter::kMaxSnapLength)
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapRecordSource::Interface)
       .meta(PhMeta::Description,
             "How much of each frame to keep, in bytes. A datagram cut short "
             "cannot be played back.")
       .property("promiscuous", &PhPcapRecorderNode::promiscuous,
                 &PhPcapRecorderNode::setPromiscuous)
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapRecordSource::Interface)
       .meta(PhMeta::Description,
             "Also take frames addressed to other computers, where the network "
             "lets them reach this one.")
@@ -306,7 +304,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, kMostBufferMegabytes)
       .meta(PhMeta::EditorVisibleWhen, "source")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapRecordSource::Interface)
       .meta(PhMeta::Description,
             "What the system holds while the recorder is busy. Raise it if "
             "packets are lost at high rates.")
@@ -314,12 +312,12 @@ PH_REGISTRATION {
                 &PhPcapRecorderNode::setRecordOnStart)
       .property("recording", &PhPcapRecorderNode::recording,
                 &PhPcapRecorderNode::setRecording)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(
           PhMeta::Description,
           "On starts a take; off finishes it. A scene that stops ends it too.")
       .readonly_property("lastFile", &PhPcapRecorderNode::lastFile)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("status", &PhPcapRecorderNode::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

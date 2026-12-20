@@ -1,10 +1,12 @@
 #include "resource/calibration/PhBoardCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhImagePainter.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"

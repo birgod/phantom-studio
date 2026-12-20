@@ -5,6 +5,7 @@
 #include "render/PhShape2d.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 #include "scene/composite/components/PhVectorShapeMaterial2d.hpp"
@@ -153,15 +154,15 @@ PH_REGISTRATION {
                 &PhVectorShapeLayerComponent::setFillColor)
       .property("interpolation", &PhVectorShapeLayerComponent::interpolation,
                 &PhVectorShapeLayerComponent::setInterpolation)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .property("fadeWidth", &PhVectorShapeLayerComponent::fadeWidth,
                 &PhVectorShapeLayerComponent::setFadeWidth)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Min, 0)
       .property("fadeGamma", &PhVectorShapeLayerComponent::fadeGamma,
                 &PhVectorShapeLayerComponent::setFadeGamma)
-      .meta(PhMeta::Transient, true)
-      .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Min, 0.01)
       // The mask value carries the outline + fade + persistence; edited via the
       // viewport handles, not a raw inspector row.
       .property("vectorShape", &PhVectorShapeLayerComponent::vectorShape,

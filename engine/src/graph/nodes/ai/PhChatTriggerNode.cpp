@@ -1,5 +1,6 @@
 #include "graph/nodes/ai/PhChatTriggerNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/PhGraphValue.hpp"
@@ -302,9 +303,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta(PhMeta::LiveOnly, true)
-      .type_meta(PhMeta::StartsRuns, true)
-      .type_meta("label", std::string("Chat Trigger"))
+      .type_meta(PhMeta::LiveOnly)
+      .type_meta(PhMeta::StartsRuns)
+      .type_meta(PhMeta::Label, "Chat Trigger")
       .type_meta(
           PhMeta::Description,
           "Fires for each message of a chat -- at a Web Page, in the "
@@ -329,7 +330,7 @@ PH_REGISTRATION {
             "Says message in session, as at the page: an id for answerOf.")
       .method("answerOf", &PhChatTriggerNode::answerOf)
       .params({"id"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "How a message asked is going: {state (waiting, answered, "
             "failed), answer, error}.");

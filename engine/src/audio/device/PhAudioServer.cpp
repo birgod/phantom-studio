@@ -2256,33 +2256,33 @@ PH_REGISTRATION {
       .module("Audio")
       .base_class<PhSubsystem>()
       .method("isDeviceOpen", &PhAudioServer::isDeviceOpen)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("isOpened", &PhAudioServer::isOpened)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Whether the output has been opened: not until something is "
             "first to be heard, so a project that plays nothing holds no "
             "audio device.")
       .method("mixTime", &PhAudioServer::mixTime)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Seconds of sound mixed so far: the clock PhTransport::playAt "
             "counts on.")
       .method("backendNames", &PhAudioServer::backendNames)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("busNames", &PhAudioServer::busNames)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "The mixes a source or an output can name: the master mix, then "
             "the buses AudioMixSettings declares.")
       .method("outputDevices", &PhAudioServer::outputDevices)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Devices sound can be sent to. An entry's id is what "
             "AudioSettings.outputDevice takes; an empty id there follows the "
             "system default.")
       .method("inputDevices", &PhAudioServer::inputDevices)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "Devices sound can be recorded from.")
       .readonly_property("outputDeviceName", &PhAudioServer::outputDeviceName)
       .meta(PhMeta::Description,
@@ -2295,7 +2295,7 @@ PH_REGISTRATION {
             "channel counts into. Not the master mix's width, which is "
             "`channels`.")
       .method("outputs", &PhAudioServer::outputs)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Every output as it stands on this machine: the main one first "
             "(its name is empty), then the ones the project declares. Which "
@@ -2303,14 +2303,14 @@ PH_REGISTRATION {
             "channels it has.")
       .method("getOutputLevels", &PhAudioServer::getOutputLevels)
       .params({"output"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Peak level of each channel of an output right now, linear (1 = "
             "full scale). What is actually leaving the machine, after routing. "
             "An empty name is the main output.")
       .method("getInput", &PhAudioServer::getInput)
       .params({"input"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "An input as it stands on this machine: which device it was told "
             "to use, whether that is open and how many channels it has. "
@@ -2319,13 +2319,13 @@ PH_REGISTRATION {
             "microphone asset's id.")
       .method("getInputLevels", &PhAudioServer::getInputLevels)
       .params({"input"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Peak level of each channel of the device an input is on, linear. "
             "Empty when that device is not open.")
       .method("getBusLevels", &PhAudioServer::getBusLevels)
       .params({"bus"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Peak level of each channel of a bus right now, linear. An empty "
             "name is the master mix.")

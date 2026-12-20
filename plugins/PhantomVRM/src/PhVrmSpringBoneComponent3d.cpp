@@ -1,11 +1,13 @@
 #include "PhVrmSpringBoneComponent3d.hpp"
 
 #include <PhEngine.hpp>
+#include <core/PhObjectMeta.hpp>
 #include <core/PhProviderServer.hpp>
 #include <physics/PhPhysicsProvider.hpp>
 #include <reflection/PhReflection.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhPoseOverride3d.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include "PhVrmComponent3d.hpp"
 #include "PhVrmContainer3dResource.hpp"
 #include "PhVrmSpring.hpp"
@@ -395,13 +397,13 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
       .type_meta(PhMeta::RequiresComponents, "VrmComponent3d")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(
           PhMeta::Description,
           "Sways a VRM avatar's spring bones -- hair, a skirt, a tail -- "
           "as VRM's own verlet does, kept out of its colliders.")
       .method("solverOptions", &PhVrmSpringBoneComponent3d::solverOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("solver", &PhVrmSpringBoneComponent3d::solver,
                 &PhVrmSpringBoneComponent3d::setSolver)
       .meta(PhMeta::ProviderKind, "physics")
@@ -416,9 +418,9 @@ PH_REGISTRATION {
             "moved a long way at once.")
       .method("sway", &PhVrmSpringBoneComponent3d::sway)
       .params({"dt"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .meta(PhMeta::Description,
             "Sways the bones on by dt seconds; 0 holds them where they are.")
       .readonly_property("status", &PhVrmSpringBoneComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

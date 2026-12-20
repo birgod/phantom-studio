@@ -1,5 +1,6 @@
 #include "PhVoicevoxModelResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhVoicevoxCore.hpp"
 

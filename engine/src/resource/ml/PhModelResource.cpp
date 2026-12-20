@@ -1,7 +1,9 @@
 #include "resource/ml/PhModelResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhSnapshot.hpp"
 #include "cv/PhClassNames.hpp"
 #include "ml/PhMlBackend.hpp"
@@ -247,7 +249,7 @@ PH_REGISTRATION {
             "in a file beside the model (classes.txt, <model>.names), or in "
             "its metadata, or COCO's 80")
       .readonly_property("classes", &PhModelResource::classesInfo)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The class names a detector on this model uses, and where they "
             "come from");

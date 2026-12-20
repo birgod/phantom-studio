@@ -1,7 +1,9 @@
 #pragma once
 
+#include "asset/PhAssetMeta.hpp"
 #include "graph/PhGraphPlayer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/PhSceneNode.hpp"
 
 #include <string>
@@ -140,28 +142,28 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
             "this component's node.")
       .readonly_property("parameters", &T::parameters)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "What the graph takes: a list of {name, type, description, "
             "default}.")
       .readonly_property("running", &T::running)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Whether it runs, a started one's clean-up included.")
       .readonly_property("outputs", &T::outputs)
       .meta(PhMeta::Widget, "parameters")
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "What the graph gives now, by the names of its outputs.")
       .readonly_property("error", &T::error)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Why it failed, until it is started again.")
       .readonly_property("status", &T::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether the graph is there, and whole.")
       .signal("finished", &T::finished)
       .method("graphOptions", &T::graphOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("start", &T::start)
       .meta(PhMeta::ComponentAction, "Start")
       .meta(PhMeta::Description,
@@ -178,7 +180,7 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
             "Give one input; no value is the graph's own default again.")
       .method("output", &T::output)
       .params({"name"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("pulse", &T::pulse)
       .params({"input"})
       .meta(PhMeta::Description, "Fire an input of the graph that is a pulse.");

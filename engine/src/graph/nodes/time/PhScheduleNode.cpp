@@ -2,6 +2,7 @@
 
 #include "core/PhCron.hpp"
 #include "core/PhDateTime.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -144,8 +145,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly, true)
-      .type_meta(PhMeta::StartsRuns, true)
+      .type_meta(PhMeta::LiveOnly)
+      .type_meta(PhMeta::StartsRuns)
       .type_meta(PhMeta::Description,
                  "Fires at the times of a cron schedule (0 9 * * 1-5 is 9:00 "
                  "on weekdays) or every so many seconds, by the clock in "

@@ -5,6 +5,7 @@
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhClearanceComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <format>
@@ -255,7 +256,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Sensor")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::Description,
                  "Walks a robot to a goal on the floor, round what is in the "
                  "way: a path on the occupancy grid of the Clearance "
@@ -265,7 +266,7 @@ PH_REGISTRATION {
       .method("stop", &PhNavigatorComponent3d::stop)
       .property("active", &PhNavigatorComponent3d::isActive,
                 &PhNavigatorComponent3d::setActive)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Going to the goal; off, it commands nothing.")
       .property("goal", &PhNavigatorComponent3d::goal,
                 &PhNavigatorComponent3d::setGoal)
@@ -276,7 +277,7 @@ PH_REGISTRATION {
       .property("radius", &PhNavigatorComponent3d::radius,
                 &PhNavigatorComponent3d::setRadius)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "The path keeps the base at least this far from anything in the "
             "way: the robot's footprint's corners' circle, for turning on the "
@@ -284,13 +285,13 @@ PH_REGISTRATION {
       .property("comfort", &PhNavigatorComponent3d::comfort,
                 &PhNavigatorComponent3d::setComfort)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Nearer than this to anything costs more: the path keeps to the "
             "middle of a gap.")
       .property("nearCost", &PhNavigatorComponent3d::nearCost,
                 &PhNavigatorComponent3d::setNearCost)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "How much more: at Radius a metre costs 1 + this many.")
       .property("unknownBlocks", &PhNavigatorComponent3d::unknownBlocks,
@@ -299,84 +300,84 @@ PH_REGISTRATION {
             "Floor the map has not seen is in the way; off, it costs more.")
       .property("unknownCost", &PhNavigatorComponent3d::unknownCost,
                 &PhNavigatorComponent3d::setUnknownCost)
-      .meta(PhMeta::Min, 1.0f)
+      .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description,
             "A metre of unseen floor costs this many of seen free floor.")
       .property("goalReach", &PhNavigatorComponent3d::goalReach,
                 &PhNavigatorComponent3d::setGoalReach)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "A goal in the way (a person stands on their own floor) moves to "
             "the nearest free floor as far as this.")
       .property("replanPeriod", &PhNavigatorComponent3d::replanPeriod,
                 &PhNavigatorComponent3d::setReplanPeriod)
       .meta(PhMeta::Unit, "s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Plans again this often: the map and what the depth sees change.")
       .property("speed", &PhNavigatorComponent3d::speed,
                 &PhNavigatorComponent3d::setSpeed)
       .meta(PhMeta::Unit, "m/s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "Walks forward at most this fast.")
       .property("yawRate", &PhNavigatorComponent3d::yawRate,
                 &PhNavigatorComponent3d::setYawRate)
       .meta(PhMeta::Unit, "rad/s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "Turns at most this fast.")
       .property("lookahead", &PhNavigatorComponent3d::lookahead,
                 &PhNavigatorComponent3d::setLookahead)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Aims this far along the path from where it is on it.")
       .property("yawGain", &PhNavigatorComponent3d::yawGain,
                 &PhNavigatorComponent3d::setYawGain)
       .meta(PhMeta::Unit, "1/s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Turns this many rad/s for each radian it aims off.")
       .property("turnInPlace", &PhNavigatorComponent3d::turnInPlace,
                 &PhNavigatorComponent3d::setTurnInPlace)
       .meta(PhMeta::Unit, "rad")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Aiming further off than this, it turns on the spot.")
       .property("arrive", &PhNavigatorComponent3d::arrive,
                 &PhNavigatorComponent3d::setArrive)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description, "Within this of the goal it is there.")
       .property("slowDown", &PhNavigatorComponent3d::slowDown,
                 &PhNavigatorComponent3d::setSlowDown)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Within this of the goal it slows with the distance left.")
       .property("minSpeed", &PhNavigatorComponent3d::minSpeed,
                 &PhNavigatorComponent3d::setMinSpeed)
       .meta(PhMeta::Unit, "m/s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Walking, never slower than this: below it a gait shuffles.")
       .property("sideGain", &PhNavigatorComponent3d::sideGain,
                 &PhNavigatorComponent3d::setSideGain)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Steps sideways towards the path, m/s for each metre off it; 0 "
             "never.")
       .property("keepPath", &PhNavigatorComponent3d::keepPath,
                 &PhNavigatorComponent3d::setKeepPath)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 0.9f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 0.9)
       .meta(PhMeta::Description,
             "Planned again, a metre along the old path costs this share less: "
             "between two ways round something about as long, it keeps to one.")
       .property("stopShort", &PhNavigatorComponent3d::stopShort,
                 &PhNavigatorComponent3d::setStopShort)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Stops this far short of the goal, along the path: following "
             "someone, behind them.")
@@ -392,50 +393,50 @@ PH_REGISTRATION {
       .property("faceOffset", &PhNavigatorComponent3d::faceOffset,
                 &PhNavigatorComponent3d::setFaceOffset)
       .meta(PhMeta::Unit, "rad")
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 3.1416f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 3.1416)
       .meta(PhMeta::Description,
             "Facing it, no further than this off the way it walks.")
       .property("sideSpeed", &PhNavigatorComponent3d::sideSpeed,
                 &PhNavigatorComponent3d::setSideSpeed)
       .meta(PhMeta::Unit, "m/s")
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Facing it, sideways no faster than this: a gait's sideways "
             "speed.")
       .readonly_property("commandX", &PhNavigatorComponent3d::commandX)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Description, "How fast to walk forward now.")
       .readonly_property("commandY", &PhNavigatorComponent3d::commandY)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Description, "How fast to walk to the left now.")
       .readonly_property("commandYaw", &PhNavigatorComponent3d::commandYaw)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "rad/s")
       .meta(PhMeta::Description, "How fast to turn to the left now.")
       .readonly_property("state", &PhNavigatorComponent3d::state)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Idle, waiting for the map, going, arrived, or no path.")
       .readonly_property("remaining", &PhNavigatorComponent3d::remaining)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "Along the path, from the robot to its end.")
       .readonly_property("pathLength", &PhNavigatorComponent3d::pathLength)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "The whole path, as last planned.")
       .readonly_property("path", &PhNavigatorComponent3d::path)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The path's corners on the map's floor, from the robot to the "
             "goal.")
       .readonly_property("plans", &PhNavigatorComponent3d::plans)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Times it planned since told to go.")
       .readonly_property("status", &PhNavigatorComponent3d::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Where it is going, or why not.");
 }

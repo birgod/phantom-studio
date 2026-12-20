@@ -23,19 +23,22 @@ public:
   virtual ~ChainUnrelated() = default;
 };
 
+inline constexpr PhMetaKey<std::string> kKind{"chainKind", "none"};
+inline constexpr PhMetaKey<std::string> kOnBase{"chainOnlyOnBase"};
+inline constexpr PhMetaFlag kFlag{"chainFlag"};
+inline constexpr PhMetaKey<bool> kOnByDefault{"chainOnByDefault", true};
+
 PH_REGISTRATION {
   PhType<ChainBase>("ChainBase")
       .constructor<>()
-      .type_meta("chainKind", "base")
-      .type_meta("chainOnlyOnBase", "yes")
-      .type_meta("chainFlag", true);
-  PhType<ChainMixin>("ChainMixin")
-      .constructor<>()
-      .type_meta("chainKind", "mixin");
+      .type_meta(kKind, "base")
+      .type_meta(kOnBase, "yes")
+      .type_meta(kFlag);
+  PhType<ChainMixin>("ChainMixin").constructor<>().type_meta(kKind, "mixin");
   PhType<ChainMiddle>("ChainMiddle")
       .constructor<>()
       .base_class<ChainBase>()
-      .type_meta("chainKind", "middle");
+      .type_meta(kKind, "middle");
   PhType<ChainLeaf>("ChainLeaf")
       .constructor<>()
       .base_class<ChainMiddle>()
@@ -77,21 +80,25 @@ TEST(PhTypeChainTest, WalkToleratesUnknownType) {
 }
 
 TEST(PhTypeChainTest, MetadataComesFromNearestDeclaringType) {
+  const PhTypeInfo *middle = PhTypeRegistry::findType("ChainMiddle");
+  const PhTypeInfo *leaf = PhTypeRegistry::findType("ChainLeaf");
   // Declared on the type itself.
-  EXPECT_EQ(PhTypeChain::metadataString("ChainMiddle", "chainKind"), "middle");
+  EXPECT_EQ(middle->inheritedMeta(kKind), "middle");
   // Leaf declares none: the nearest base that does wins over the grandparent.
-  EXPECT_EQ(PhTypeChain::metadataString("ChainLeaf", "chainKind"), "middle");
-  // Only the grandparent declares this one.
-  EXPECT_EQ(PhTypeChain::metadataString("ChainLeaf", "chainOnlyOnBase"), "yes");
+  EXPECT_EQ(leaf->inheritedMeta(kKind), "middle");
+  // Only the grandparent declares these.
+  EXPECT_EQ(leaf->inheritedMeta(kOnBase), "yes");
+  EXPECT_TRUE(leaf->inheritedMeta(kFlag));
+  // And the type alone says none of it.
+  EXPECT_EQ(leaf->meta(kOnBase), "");
+  EXPECT_FALSE(leaf->meta(kFlag));
 }
 
-TEST(PhTypeChainTest, MetadataFallbacks) {
-  EXPECT_EQ(PhTypeChain::metadataString("ChainLeaf", "missingKey", "fallback"),
-            "fallback");
-  EXPECT_EQ(PhTypeChain::metadataString("NoSuchType", "chainKind", "fallback"),
-            "fallback");
-  EXPECT_TRUE(PhTypeChain::metadataBool("ChainLeaf", "chainFlag", false));
-  EXPECT_TRUE(PhTypeChain::metadataBool("ChainLeaf", "missingFlag", true));
+TEST(PhTypeChainTest, AKeySaysWhatItIsWhenNothingDoes) {
+  const PhTypeInfo *unrelated = PhTypeRegistry::findType("ChainUnrelated");
+  EXPECT_EQ(unrelated->inheritedMeta(kKind), "none");
+  EXPECT_TRUE(unrelated->inheritedMeta(kOnByDefault));
+  EXPECT_FALSE(unrelated->inheritedMeta(kFlag));
 }
 
 TEST(PhTypeChainTest, DerivesFrom) {

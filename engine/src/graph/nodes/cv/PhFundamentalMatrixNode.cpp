@@ -107,11 +107,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Fundamental Matrix"))
+      .type_meta(PhMeta::Label, "Fundamental Matrix")
       .property("tolerance", &PhFundamentalMatrixNode::tolerance,
                 &PhFundamentalMatrixNode::setTolerance)
-      .meta(PhMeta::Step, 0.1f)
-      .meta(PhMeta::Min, 0.05f)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Min, 0.05)
       .meta(PhMeta::Description,
             "Pixels a pair may be from agreeing (Sampson distance) and still "
             "count.")

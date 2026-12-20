@@ -109,7 +109,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("MCP Tools"))
+      .type_meta(PhMeta::Label, "MCP Tools")
       .type_meta(PhMeta::Description,
                  "An MCP server's tools as tools of an Agent: wire `agent` to "
                  "the Agent's `agent` output. The server is an MCP Server "
@@ -122,9 +122,9 @@ PH_REGISTRATION {
             "The ones this agent may use, by name. Empty: all the asset "
             "allows.")
       .method("toolOptions", &PhMcpToolsNode::toolOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description, "The server's tools, as last listed.")
       .readonly_property("status", &PhMcpToolsNode::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "How the server's connection is.");
 }

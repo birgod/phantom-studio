@@ -24,9 +24,16 @@ public:
   }
 
   // Annotates the enumerator declared by the preceding value().
-  template <typename V> PhEnum &value_meta(std::string_view key, V &&meta) {
+  PhEnum &value_meta(const PhMetaFlag &key) {
     if (_lastValue)
-      _lastValue->addMetadata(key, std::forward<V>(meta));
+      _lastValue->setMeta(key);
+    return *this;
+  }
+  template <typename V>
+  PhEnum &value_meta(const PhMetaKey<V> &key,
+                     typename PhMetaKey<V>::Argument value) {
+    if (_lastValue)
+      _lastValue->setMeta(key, value);
     return *this;
   }
 

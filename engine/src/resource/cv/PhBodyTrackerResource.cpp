@@ -1,9 +1,11 @@
 #include "resource/cv/PhBodyTrackerResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhPoseEstimation.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "math/PhOneEuroFilter.hpp"
@@ -562,7 +564,7 @@ PH_REGISTRATION {
       .base_class<PhProcessorResource>()
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "walk")
-      .type_meta("label", std::string("Body Tracker"))
+      .type_meta(PhMeta::Label, "Body Tracker")
       .property("camera", &PhBodyTrackerResource::camera,
                 &PhBodyTrackerResource::setCamera)
       .meta(PhMeta::Description,
@@ -578,13 +580,13 @@ PH_REGISTRATION {
             "Color). Empty: its first Depth sensor, else its first picture.")
       .property("detector", &PhBodyTrackerResource::detector,
                 &PhBodyTrackerResource::setDetector)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The person detector: a YOLOX exported by mmdeploy (rtmlib's "
             "yolox_*_humanart end2end.onnx).")
       .property("poseModel", &PhBodyTrackerResource::poseModel,
                 &PhBodyTrackerResource::setPoseModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The pose model: an RTMPose exported by mmdeploy (COCO's 17 "
             "keypoints or Halpe's 26, which add the toes; needs depth), or "
@@ -622,6 +624,6 @@ PH_REGISTRATION {
             "How much jitter is smoothed away: more is steadier and lags a "
             "slow move more.")
       .readonly_property("rate", &PhBodyTrackerResource::rate)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Camera frames looked at per second.");
 }

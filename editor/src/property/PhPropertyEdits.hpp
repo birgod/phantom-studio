@@ -58,7 +58,10 @@ const std::type_info *phContainerRowTypeId(PhContainerInfo *container);
 // container, which is what a script's list is -- from the name the member
 // carries beside it.
 QString phScalarElementKind(const std::type_info *elementType);
-QString phElementKindByName(const PhVariant &typeName);
+QString phElementKindByName(std::string_view typeName);
+// The editor one row of a container gets: "ref", a scalar's, or empty for a row
+// nothing can edit.
+QString phElementKind(const PhPropertyInfo *property, PhContainerInfo *ci);
 
 // What a newly added row starts as.
 PhVariant phDefaultElementVariant(const QString &kind,

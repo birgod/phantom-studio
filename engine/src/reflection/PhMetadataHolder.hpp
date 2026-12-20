@@ -1,7 +1,7 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
-#include "reflection/PhMeta.hpp"
+#include "reflection/PhMetaKey.hpp"
 #include "reflection/PhStringMap.hpp"
 #include "reflection/PhVariant.hpp"
 
@@ -9,9 +9,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <type_traits>
-#include <utility>
-#include <vector>
 
 // Annotations attached to a reflected entity, shared by every Info class so
 // that editor hints, binding directives and documentation are declared the same
@@ -27,42 +24,31 @@ public:
   PhMetadataHolder(PhMetadataHolder &&) noexcept;
   PhMetadataHolder &operator=(PhMetadataHolder &&) noexcept;
 
-  void addMetadata(std::string_view key, PhVariant value);
-  // The values a registration writes by hand, each made into a PhVariant here
-  // rather than where it is written. A temporary PhVariant costs its caller
-  // ~250 bytes of construction and destruction, and the engine's registrations
-  // write ~3400 of them. The same PhVariant comes of each as before; anything
-  // else takes the template, and is made where it is written.
-  void addMetadata(std::string_view key, bool value);
-  void addMetadata(std::string_view key, int8_t value);
-  void addMetadata(std::string_view key, int16_t value);
-  void addMetadata(std::string_view key, int32_t value);
-  void addMetadata(std::string_view key, int64_t value);
-  void addMetadata(std::string_view key, uint8_t value);
-  void addMetadata(std::string_view key, uint16_t value);
-  void addMetadata(std::string_view key, uint32_t value);
-  void addMetadata(std::string_view key, uint64_t value);
-  void addMetadata(std::string_view key, float value);
-  void addMetadata(std::string_view key, double value);
-  void addMetadata(std::string_view key, const char *value);
-  void addMetadata(std::string_view key, std::string value);
-  template <typename V>
-    requires(!std::is_same_v<std::decay_t<V>, PhVariant>)
-  void addMetadata(std::string_view key, V &&value) {
-    addMetadata(key, PhVariant(std::forward<V>(value)));
-  }
+  // What is stated under a key; where nothing is, or what a script stated is
+  // not of the key's type, the key's fallback.
+  bool meta(const PhMetaFlag &key) const;
+  bool meta(const PhMetaKey<bool> &key) const;
+  int64_t meta(const PhMetaKey<int64_t> &key) const;
+  double meta(const PhMetaKey<double> &key) const;
+  std::string meta(const PhMetaKey<std::string> &key) const;
+  PhVariant meta(const PhMetaKey<PhVariant> &key) const;
+  // Whether anything is stated, an empty value too: one that keeps a type from
+  // taking its base's.
+  bool states(const auto &key) const { return metadata().contains(key.name); }
 
-  PhVariant getMetadata(std::string_view key) const;
-  bool hasMetadata(std::string_view key) const;
-  std::vector<std::string> metadataKeys() const;
-  const PhStringMap<PhVariant> &allMetadata() const;
+  // Not templates: the registrations state thousands, and each would make its
+  // PhVariant where it is written.
+  void setMeta(const PhMetaFlag &key);
+  void setMeta(const PhMetaKey<bool> &key, bool value);
+  void setMeta(const PhMetaKey<int64_t> &key, int64_t value);
+  void setMeta(const PhMetaKey<double> &key, double value);
+  void setMeta(const PhMetaKey<std::string> &key, std::string_view value);
+  void setMeta(const PhMetaKey<PhVariant> &key, const PhVariant &value);
 
-  // Typed readers, so callers stop repeating
-  // `getMetadata(k).isValid() ? getMetadata(k).toX() : fallback`.
-  std::string metaString(std::string_view key, std::string fallback = {}) const;
-  bool metaBool(std::string_view key, bool fallback = false) const;
-  double metaReal(std::string_view key, double fallback = 0.0) const;
-  int64_t metaInt(std::string_view key, int64_t fallback = 0) const;
+  // All of it by name, for whoever passes it on without knowing the keys: a
+  // description sent to a client, the hints a script's class declares.
+  const PhStringMap<PhVariant> &metadata() const;
+  void setMetadata(std::string_view name, PhVariant value);
 
 private:
   struct Impl;

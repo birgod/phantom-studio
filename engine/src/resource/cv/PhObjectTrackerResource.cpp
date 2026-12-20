@@ -1,5 +1,6 @@
 #include "resource/cv/PhObjectTrackerResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "cv/PhObjectMap.hpp"
@@ -488,7 +489,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "radar")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Object Tracker"))
+      .type_meta(PhMeta::Label, "Object Tracker")
       .method("sensorOptions", &PhObjectTrackerResource::sensorOptions)
       .PH_TRACKER_PROPERTY(sources, Sources)
       .meta(PhMeta::Description, "The scanners on this plane.")
@@ -517,8 +518,8 @@ PH_REGISTRATION {
             "where not to, and the places an object is said to be in (its "
             "zone, how long it has been there).")
       .PH_TRACKER_PROPERTY(groupDistance, GroupDistance)
-      .meta(PhMeta::Min, 0.001f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres between returns of one thing. More than the gap between a "
             "person's legs keeps them one, and less than between two people "
@@ -529,63 +530,63 @@ PH_REGISTRATION {
             "Returns that have to be close together to count. Far from a "
             "scanner, things have few.")
       .PH_TRACKER_PROPERTY(largestObject, LargestObject)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Metres across beyond which it is not an object but a wall. 0 is "
             "any size.")
       .PH_TRACKER_PROPERTY(trackDistance, TrackDistance)
-      .meta(PhMeta::Min, 0.001f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres from where something was expected that a group can still "
             "be it.")
       .PH_TRACKER_PROPERTY(appearTime, AppearTime)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Seconds something new has to go on being there before it counts.")
       .PH_TRACKER_PROPERTY(lostTime, LostTime)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Seconds it goes on being followed with nothing seen of it. Longer "
             "rides out someone passing in front, and leaves it standing "
             "longer once it has gone.")
       .PH_TRACKER_PROPERTY(stopSpeed, StopSpeed)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres a second below which it is not moving.")
       .PH_TRACKER_PROPERTY(settleTime, SettleTime)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description, "Seconds still before it is Settling.")
       .PH_TRACKER_PROPERTY(stopTime, StopTime)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description, "Seconds still before it is Stopped.")
       .PH_TRACKER_PROPERTY(measurementNoise, MeasurementNoise)
-      .meta(PhMeta::Min, 0.0001f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0001)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres a position is out by. More is steadier and slower to "
             "follow.")
       .PH_TRACKER_PROPERTY(manoeuvre, Manoeuvre)
-      .meta(PhMeta::Min, 0.001f)
-      .meta(PhMeta::Step, 0.1f)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "How suddenly things change speed, in metres a second a second. "
             "Less is steadier and slower to follow.")
       .PH_TRACKER_PROPERTY(backgroundMargin, BackgroundMargin)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description,
             "Metres in front of what is always there that still counts as it.")
       .PH_TRACKER_PROPERTY(background, Background)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("isLearning", &PhObjectTrackerResource::isLearning)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .method("learnBackground", &PhObjectTrackerResource::learnBackground)
       .meta(PhMeta::AssetAction, "Learn Background")

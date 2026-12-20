@@ -1,5 +1,6 @@
 #include "resource/animation/PhTimelineResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 void PhTimelineResource::setTimeline(PhTimeline timeline) {
@@ -15,7 +16,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Animation")
       .constructor<>()
       .base_class<PhResource>()
-      .type_meta(PhMeta::Creatable, true)
+      .type_meta(PhMeta::Creatable)
       .type_meta(PhMeta::Extensions, "timeline")
       .property<const PhTimeline &() const>("timeline",
                                             &PhTimelineResource::timeline,

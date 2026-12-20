@@ -5,6 +5,7 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhPoseOverride3d.hpp>
 #include <scene/3d/components/PhHumanoidComponent3d.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include "PhVrmComponent3d.hpp"
 #include "PhVrmExpressionsComponent3d.hpp"
 #include "PhVrmFace.hpp"
@@ -181,7 +182,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
       .type_meta(PhMeta::RequiresComponents, "VrmComponent3d")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::Description,
                  "Turns a VRM avatar's eyes, or its look expressions, towards "
                  "a target as far as its look-at ranges let them.")
@@ -191,16 +192,16 @@ PH_REGISTRATION {
             "What the avatar looks at: a camera, a person. Empty: the eyes "
             "are left as the pose has them.")
       .readonly_property("yaw", &PhVrmLookAtComponent3d::yaw)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Where the target is from between the eyes, towards the avatar's "
             "left.")
       .readonly_property("pitch", &PhVrmLookAtComponent3d::pitch)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
             "Where the target is from between the eyes, downwards.")
       .readonly_property("status", &PhVrmLookAtComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

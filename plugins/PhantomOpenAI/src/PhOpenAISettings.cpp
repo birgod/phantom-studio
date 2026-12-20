@@ -1,6 +1,8 @@
 #include "PhOpenAISettings.hpp"
 
+#include <core/PhObjectMeta.hpp>
 #include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsMeta.hpp>
 
 PH_REGISTRATION {
   PhEnum<PhOpenAIApiKind>("OpenAIApiKind")
@@ -17,7 +19,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsDomain, "Runtime")
       .type_meta(PhMeta::Category, "AI")
       .property("apiKey", &PhOpenAISettings::apiKey)
-      .meta(PhMeta::Secret, true)
+      .meta(PhMeta::Secret)
       .meta(PhMeta::Description,
             "OpenAI API key. Falls back to the OPENAI_API_KEY environment "
             "variable when empty.")

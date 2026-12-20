@@ -1,5 +1,6 @@
 #include "PhSileroDetectorNode.hpp"
 
+#include <core/PhObjectMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhWhisperRuntime.hpp"
 
@@ -30,15 +31,15 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhVoiceDetectorNode>()
       .type_meta(PhMeta::Category, "Audio")
-      .type_meta("label", std::string("Silero Detector"))
+      .type_meta(PhMeta::Label, "Silero Detector")
       .type_meta(PhMeta::Description,
                  "Silero on this machine (whisper.cpp): tells speech from "
                  "noise. Wire `detector` to a Voice Activity node.")
       .method("modelOptions", &PhSileroDetectorNode::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("model", &PhSileroDetectorNode::model,
                 &PhSileroDetectorNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The Silero model: a ggml model asset of the project "

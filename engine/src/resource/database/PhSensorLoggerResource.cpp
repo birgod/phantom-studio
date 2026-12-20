@@ -1,7 +1,9 @@
 #include "resource/database/PhSensorLoggerResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLease.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "db/PhSqlBind.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "os/PhThread.hpp"
@@ -313,20 +315,20 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Category, "Database")
       .type_meta(PhMeta::AssetIcon, "database")
-      .type_meta("label", std::string("Sensor Logger"))
+      .type_meta(PhMeta::Label, "Sensor Logger")
       .type_meta(PhMeta::Description,
                  "Writes every sample of a device's sensors to a database "
                  "table as it comes: when, which sensor, and its values as "
                  "JSON.")
       .property("device", &PhSensorLoggerResource::device,
                 &PhSensorLoggerResource::setDevice)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The device to log. It runs while logging, whether or not "
             "anything else uses it.")
       .property("database", &PhSensorLoggerResource::database,
                 &PhSensorLoggerResource::setDatabase)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The Database asset to write to; connected while logging.")
       .property("table", &PhSensorLoggerResource::table,
@@ -341,12 +343,12 @@ PH_REGISTRATION {
             "whose samples have values (not pictures).")
       .property("logging", &PhSensorLoggerResource::isLogging,
                 &PhSensorLoggerResource::setLogging)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "On starts logging; off stops it.")
       .method("startLogging", &PhSensorLoggerResource::startLogging)
       .meta(PhMeta::AssetAction, "Log")
       .method("stopLogging", &PhSensorLoggerResource::stopLogging)
       .meta(PhMeta::AssetAction, "Stop Logging")
       .readonly_property("status", &PhSensorLoggerResource::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

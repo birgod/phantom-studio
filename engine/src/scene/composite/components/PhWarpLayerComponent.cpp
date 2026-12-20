@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhShape2d.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 struct PhWarpLayerComponent::Impl {
   PhWarp2d warp;
@@ -109,27 +110,27 @@ PH_REGISTRATION {
       // data lives in the `warp` object below, so these are not serialized.
       .property("warpMode", &PhWarpLayerComponent::warpMode,
                 &PhWarpLayerComponent::setWarpMode)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       // Both belong to the spline surface: a keystone is a homography through
       // the four corners, so it reads neither the interpolation nor anything
       // the grid holds beyond those corners -- which is why switching to it
       // collapses the grid to 2x2.
       .property("interpolation", &PhWarpLayerComponent::warpInterpolation,
                 &PhWarpLayerComponent::setWarpInterpolation)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "warpMode")
-      .meta(PhMeta::EditorVisibleEquals, static_cast<int>(PhWarpMode::Warp))
+      .meta(PhMeta::EditorVisibleEquals, PhWarpMode::Warp)
       .property("grid", &PhWarpLayerComponent::grid,
                 &PhWarpLayerComponent::setGrid)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "warpMode")
-      .meta(PhMeta::EditorVisibleEquals, static_cast<int>(PhWarpMode::Warp))
+      .meta(PhMeta::EditorVisibleEquals, PhWarpMode::Warp)
       // Stays: buildMesh() subdivides in both modes, and a keystone needs it
       // most -- a homography is projective, so too few vertices interpolate the
       // perspective wrongly.
       .property("tessellation", &PhWarpLayerComponent::tessellation,
                 &PhWarpLayerComponent::setTessellation)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       // The stored value. Edited through the flat rows above and the viewport
       // handles; a value object has no editor of its own, so showing it would
       // be an empty row.

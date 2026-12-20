@@ -83,7 +83,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "CV")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Place Cameras"))
+      .type_meta(PhMeta::Label, "Place Cameras")
       .constructor<PhObject *, PhObject *>()
       .params({"procedure", "target"});
 }

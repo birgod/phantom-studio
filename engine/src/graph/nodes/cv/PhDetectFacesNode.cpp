@@ -1,6 +1,7 @@
 #include "graph/nodes/cv/PhDetectFacesNode.hpp"
 
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhFaceAnalysis.hpp"
 #include "cv/PhFaceTracking.hpp"
 #include "graph/PhGraphPort.hpp"
@@ -214,20 +215,20 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Detect Faces"))
+      .type_meta(PhMeta::Label, "Detect Faces")
       .method("detectorOptions", &PhDetectFacesNode::detectorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("detectorModelOptions", &PhDetectFacesNode::detectorModelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("landmarkOptions", &PhDetectFacesNode::landmarkOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("landmarkModelOptions", &PhDetectFacesNode::landmarkModelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("recogniserOptions", &PhDetectFacesNode::recogniserOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("recogniserModelOptions",
               &PhDetectFacesNode::recogniserModelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("detector", &PhDetectFacesNode::detector,
                 &PhDetectFacesNode::setDetector)
       .meta(PhMeta::ProviderKind, "face")
@@ -235,7 +236,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "How faces are found (as a Face Tracker's).")
       .property("detectorModel", &PhDetectFacesNode::detectorModel,
                 &PhDetectFacesNode::setDetectorModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "detectorModelOptions")
       .property("landmarks", &PhDetectFacesNode::landmarks,
                 &PhDetectFacesNode::setLandmarks)
@@ -243,7 +244,7 @@ PH_REGISTRATION {
       .meta(PhMeta::OptionsMethod, "landmarkOptions")
       .property("landmarkModel", &PhDetectFacesNode::landmarkModel,
                 &PhDetectFacesNode::setLandmarkModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "landmarkModelOptions")
       .property("recogniser", &PhDetectFacesNode::recogniser,
                 &PhDetectFacesNode::setRecogniser)
@@ -254,7 +255,7 @@ PH_REGISTRATION {
             "`descriptor`.")
       .property("recogniserModel", &PhDetectFacesNode::recogniserModel,
                 &PhDetectFacesNode::setRecogniserModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "recogniserModelOptions")
       .property("minScore", &PhDetectFacesNode::minScore,
                 &PhDetectFacesNode::setMinScore)

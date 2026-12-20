@@ -1,9 +1,11 @@
 #include "resource/cv/PhMattingResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "ml/PhMlBackend.hpp"
@@ -332,14 +334,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "scissors")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Matting"))
+      .type_meta(PhMeta::Label, "Matting")
       .method("sourceOptions", &PhMattingResource::sourceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhMattingResource::sensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("source", &PhMattingResource::source,
                 &PhMattingResource::setSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What is cut out: a device with a picture (a webcam, a still "
@@ -356,7 +358,7 @@ PH_REGISTRATION {
             "picture.")
       .property("model", &PhMattingResource::model,
                 &PhMattingResource::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The matting model (.onnx): Robust Video Matting "
             "(rvm_mobilenetv3_fp32.onnx; for live video), MODNet, BiRefNet "
@@ -394,6 +396,6 @@ PH_REGISTRATION {
             "Take the background's colour out of the edges (hair, motion "
             "blur). Robust Video Matting gives the colour itself.")
       .readonly_property("rate", &PhMattingResource::rate)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Frames matted per second.");
 }

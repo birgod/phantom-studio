@@ -1,5 +1,6 @@
 #include "PhSpoutTextureResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhSpoutBridge.hpp"
 #include "PhSpoutReceiver.hpp"

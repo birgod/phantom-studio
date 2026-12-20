@@ -1,5 +1,6 @@
 #include "resource/cv/PhDepthFilterResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "cv/PhDepthFilter.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "os/PhThread.hpp"
@@ -154,7 +155,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "filter")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Depth Filter"))
+      .type_meta(PhMeta::Label, "Depth Filter")
       .type_meta(PhMeta::Description,
                  "A depth camera's depth cleaned so its points hold still: "
                  "readings hanging between surfaces dropped, the rest "
@@ -176,21 +177,21 @@ PH_REGISTRATION {
             "stay. Readings between a near and a far surface agree with "
             "neither and go. 0 keeps every reading.")
       .PH_DEPTH_FILTER_PROPERTY(edgeTolerance, EdgeTolerance)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.005f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.005)
       .meta(PhMeta::Description,
             "How near a neighbour must be to count, as a fraction of the "
             "depth: 0.03 is 3 cm at a metre.")
       .PH_DEPTH_FILTER_PROPERTY(smoothing, Smoothing)
-      .meta(PhMeta::Min, 0.01f)
-      .meta(PhMeta::Max, 1.0f)
-      .meta(PhMeta::Step, 0.05f)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "How much of each new reading is taken: 1 is the reading as it "
             "is, smaller is steadier.")
       .PH_DEPTH_FILTER_PROPERTY(motionTolerance, MotionTolerance)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Step, 0.005f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.005)
       .meta(PhMeta::Description,
             "A reading further than this from the held one, as a fraction of "
             "the depth, is something that moved and is taken at once.")

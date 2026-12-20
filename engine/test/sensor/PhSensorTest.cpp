@@ -13,6 +13,7 @@
 #include <media/PhSensorPictureSource.hpp>
 #include <ml/PhTensor.hpp>
 #include <ml/PhTensorOps.hpp>
+#include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -431,8 +432,7 @@ TEST(PhSensorNode, OffersTheDevicesSensorsOfItsType) {
     return prop != nullptr;
   });
   ASSERT_NE(prop, nullptr);
-  EXPECT_EQ(prop->getMetadata(PhMeta::OptionsMethod).toString(),
-            "sensorOptions");
+  EXPECT_EQ(prop->meta(PhMeta::OptionsMethod), "sensorOptions");
 }
 
 TEST(PhSensorNode, JoiningARunningDeviceStartsFromItsNewestSample) {

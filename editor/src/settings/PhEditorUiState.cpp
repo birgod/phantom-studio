@@ -3,6 +3,7 @@
 #include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsMeta.hpp>
 #include <settings/PhSettingsServer.hpp>
 
 #include <QCoreApplication>

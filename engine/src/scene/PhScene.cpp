@@ -1,5 +1,6 @@
 #include "scene/PhScene.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/PhCameraFeed.hpp"

@@ -3,6 +3,7 @@
 #include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhMesh3d.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -14,6 +15,7 @@
 #include "resource/3d/PhUnlitMaterial3dResource.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "video/PhVideoFrame.hpp"
 
 #include <memory>
@@ -239,12 +241,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Media Player")
       .type_meta(PhMeta::PresetCategory, "3D")
       .method("sourceOptions", &PhMediaPlayerComponent3d::sourceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhMediaPlayerComponent3d::sensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("source", &PhMediaPlayerComponent3d::source,
                 &PhMediaPlayerComponent3d::setSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What to show: a movie, a stream, a capture card, or a device "
@@ -281,7 +283,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property("playing", &PhMediaPlayerComponent3d::isPlaying,
                 &PhMediaPlayerComponent3d::setPlaying)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property("playOnStart", &PhMediaPlayerComponent3d::playOnStart,
                 &PhMediaPlayerComponent3d::setPlayOnStart)

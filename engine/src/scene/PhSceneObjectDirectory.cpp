@@ -19,6 +19,7 @@
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhScene.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/PhSceneNode.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "scripting/PhScriptHost.hpp"
@@ -109,13 +110,10 @@ mirroredPropertyOptions(const PhObject &object) {
 
   for (size_t i = 0; i < type->propertyCount(); ++i) {
     auto *property = type->getPropertyAt(i);
-    if (!property->hasMetadata(PhMeta::OptionsMethod))
+    const std::string method = property->meta(PhMeta::OptionsMethod);
+    if (method.empty())
       continue;
-    const PhVariant method = property->getMetadata(PhMeta::OptionsMethod);
-    if (!method.isValid())
-      continue;
-    PhVariant options =
-        type->invoke(method.toString(), const_cast<PhObject *>(&object));
+    PhVariant options = type->invoke(method, const_cast<PhObject *>(&object));
     if (options.isString())
       out.emplace(property->name(), options.toString());
   }
@@ -158,11 +156,8 @@ std::string unsupportedPhysicsFeature(const PhObject &object) {
   auto *type = object.typeInfo();
   if (!type)
     return {};
-  const PhVariant required = type->getMetadata("requiresFeature");
-  if (!required.isValid())
-    return {};
   PhPhysicsFeature feature{};
-  if (!phPhysicsFeatureFromName(required.toString(), feature))
+  if (!phPhysicsFeatureFromName(type->meta(PhMeta::RequiresFeature), feature))
     return {};
   const auto capabilities = physicsCapabilitiesFor(object);
   return !capabilities || capabilities->supports(feature)
@@ -179,11 +174,9 @@ unsupportedPhysicsProperties(const PhObject &object) {
     return out;
   for (size_t i = 0; i < type->propertyCount(); ++i) {
     auto *property = type->getPropertyAt(i);
-    const PhVariant required = property->getMetadata("requiresFeature");
-    if (!required.isValid())
-      continue;
     PhPhysicsFeature feature{};
-    if (!phPhysicsFeatureFromName(required.toString(), feature) ||
+    if (!phPhysicsFeatureFromName(property->meta(PhMeta::RequiresFeature),
+                                  feature) ||
         capabilities->supports(feature))
       continue;
     out[property->name()] = phPhysicsFeatureName(feature);

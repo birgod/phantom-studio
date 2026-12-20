@@ -7,6 +7,7 @@
 #include "scene/3d/PhHumanoid3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPoseOverride3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1221,12 +1222,12 @@ PH_REGISTRATION {
             "Seconds a bone the source has lost takes to go back to the pose "
             "under; it comes back once seen for a moment.")
       .readonly_property("tracking", &PhRetargetComponent3d::isTracking)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Whether the source shows anyone: their trunk (the hips, or the "
             "spine by both shoulders) is followed, or was less than lostHold "
             "ago. For a graph (Get Property) to hide the "
             "figure or show something else.")
       .readonly_property("status", &PhRetargetComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

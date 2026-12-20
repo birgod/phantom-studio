@@ -6,6 +6,7 @@
 #include "graph/nodes/device/PhI2cNode.hpp"
 #include "graph/nodes/device/PhPwmWriteNode.hpp"
 #include "graph/nodes/device/PhSpiNode.hpp"
+#include "reflection/PhMeta.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -352,7 +353,7 @@ TEST(PhPinNodes, ThePinPickerOffersTheDevicesPins) {
     PhTypeInfo *type = PhTypeRegistry::findType(typeName);
     PhPropertyInfo *pin = type->findProperty("pin");
     ASSERT_NE(pin, nullptr) << typeName;
-    EXPECT_TRUE(pin->hasMetadata(PhMeta::OptionsMethod)) << typeName;
+    EXPECT_FALSE(pin->meta(PhMeta::OptionsMethod).empty()) << typeName;
   }
 }
 

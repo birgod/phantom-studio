@@ -1,5 +1,6 @@
 #include "resource/device/PhOdometryResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 // A second of poses at 64 Hz, for a reader that wants the one at a camera

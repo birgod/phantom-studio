@@ -67,6 +67,7 @@
 #include <script/PhScriptEditorSettings.hpp>
 #include <script/PhScriptToolingConfig.hpp>
 #include <scripting/PhScriptHost.hpp>
+#include <scripting/PhScriptMeta.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -2991,8 +2992,7 @@ void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
       continue;
     for (size_t i = 0; i < type->propertyCount(); ++i) {
       const PhPropertyInfo *property = type->getPropertyAt(i);
-      const std::string language =
-          property->metaString(PhMeta::ScriptLanguageServer);
+      const std::string language = property->meta(PhMeta::ScriptLanguageServer);
       if (language.empty())
         continue;
       const std::string command = property->getValue(section).toString();
@@ -3313,14 +3313,12 @@ void PhMainWindow::refreshProjectScenes() {
   for (const QString &name : typeNames) {
     const PhAssetTypeDesc &desc = PhAssetTypes::describe(name.toStdString());
     const PhTypeInfo *type = PhTypeRegistry::findType(name.toStdString());
-    const PhVariant description =
-        type ? type->getMetadata(PhMeta::Description) : PhVariant();
     types.push_back(QVariantMap{
         {"type", name},
         {"name", _assetModel->displayTypeName(name)},
-        {"description", description.isValid()
-                            ? QString::fromStdString(description.toString())
-                            : QString()},
+        {"description",
+         type ? QString::fromStdString(type->meta(PhMeta::Description))
+              : QString()},
         {"icon", QString::fromStdString(desc.icon)},
         {"color", QString::fromStdString(desc.color)}});
   }

@@ -1,5 +1,6 @@
 #include "PhWhisperModelResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 
 #include <algorithm>

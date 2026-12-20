@@ -1,6 +1,7 @@
 #include "resource/script/PhScriptResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scripting/PhScriptingServer.hpp"
 
@@ -86,8 +87,8 @@ PH_REGISTRATION {
       // its own extensions here when it registers, so this never claims a
       // format the engine cannot execute.
       .type_meta(PhMeta::Extensions, "py pyw")
-      .type_meta(PhMeta::Creatable, true)
-      .type_meta("editor", "script")
+      .type_meta(PhMeta::Creatable)
+      .type_meta(PhMeta::AssetEditor, "script")
       .type_meta(PhMeta::AssetKind, "script")
       .type_meta(PhMeta::AssetIcon, "terminal-2")
       .type_meta(PhMeta::AssetColor, "#9cdcfe")

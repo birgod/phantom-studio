@@ -1,5 +1,6 @@
 #include "graph/nodes/network/PhWebSocketClientNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphTriggerState.hpp"
 #include "network/PhWebSocket.hpp"
@@ -130,7 +131,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("url", &PhWebSocketClientNode::url,
                 &PhWebSocketClientNode::setUrl);
 }

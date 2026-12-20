@@ -1,5 +1,6 @@
 #include "scene/3d/components/physics/PhSimulatedImuComponent3d.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "math/PhTransform.hpp"
 #include "reflection/PhReflection.hpp"
@@ -8,6 +9,7 @@
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <cstdint>
 
@@ -186,7 +188,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Physics")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .type_meta(PhMeta::Description,
                  "Publishes the angular velocity and specific force of the "
                  "body this node rides on as a simulated IMU's samples: the "
@@ -194,7 +196,7 @@ PH_REGISTRATION {
       .method("sensorOptions", &PhSimulatedImuComponent3d::sensorOptions)
       .property("device", &PhSimulatedImuComponent3d::device,
                 &PhSimulatedImuComponent3d::setDevice)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The simulated IMU to fill (a Simulated IMU asset).")
       .property("sensor", &PhSimulatedImuComponent3d::sensor,
@@ -203,19 +205,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of its IMU sensors; empty is the first.")
       .readonly_property("gyro", &PhSimulatedImuComponent3d::gyro)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The last angular velocity published, rad/s, about the node's "
             "axes as a ROS frame's (x forward, y left, z up).")
       .readonly_property("accel", &PhSimulatedImuComponent3d::accel)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The last specific force published, m/s^2 (+9.81 up at rest), "
             "along the node's axes as a ROS frame's (x forward, y left, z up).")
       .readonly_property("sampleCount", &PhSimulatedImuComponent3d::sampleCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Samples published since the scene started.")
       .readonly_property("status", &PhSimulatedImuComponent3d::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether it is measuring, or why not.");
 }

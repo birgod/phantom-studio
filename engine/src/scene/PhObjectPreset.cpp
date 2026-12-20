@@ -1,5 +1,7 @@
 #include "scene/PhObjectPreset.hpp"
 
+#include "reflection/PhMeta.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/PhSceneNode.hpp"
 
 #include <algorithm>
@@ -22,7 +24,7 @@ const char *componentBaseFor(PhSceneKind kind) {
   }
 }
 
-// Components tagged type_meta("nodePreset") become "create a node carrying
+// Components tagged PhMeta::NodePreset become "create a node carrying
 // this component" entries (Camera, Light, ...).
 void appendComponentPresets(PhSceneKind kind,
                             std::vector<PhObjectPreset> &out) {
@@ -31,13 +33,12 @@ void appendComponentPresets(PhSceneKind kind,
     return;
   for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(base)) {
     if (!type || type->constructorCount() == 0 ||
-        !type->hasMetadata("nodePreset"))
+        type->meta(PhMeta::NodePreset).empty())
       continue;
     PhObjectPreset preset;
     preset.id = type->name();
-    preset.displayName = type->getMetadata("nodePreset").toString();
-    preset.category =
-        PhTypeChain::metadataString(type, PhMeta::PresetCategory, "General");
+    preset.displayName = type->meta(PhMeta::NodePreset);
+    preset.category = type->inheritedMeta(PhMeta::PresetCategory);
     preset.sceneKind = kind;
     preset.source = PhObjectPreset::Source::Component;
     out.push_back(std::move(preset));
@@ -56,8 +57,9 @@ void appendGraphPresets(std::vector<PhObjectPreset> &out) {
     PhObjectPreset preset;
     preset.id = type->name();
     preset.displayName = type->name();
-    preset.category =
-        PhTypeChain::metadataString(type, PhMeta::Category, "Other");
+    preset.category = type->inheritedMeta(PhMeta::Category);
+    if (preset.category.empty())
+      preset.category = "Other";
     preset.sceneKind = PhSceneKind::Graph;
     preset.source = PhObjectPreset::Source::GraphNode;
     out.push_back(std::move(preset));
@@ -70,18 +72,14 @@ void appendGraphPresets(std::vector<PhObjectPreset> &out) {
 
 // The node a preset is wrapped in is named after it.
 std::string presetNodeName(const PhTypeInfo &type) {
-  return type.hasMetadata("nodePreset")
-             ? type.getMetadata("nodePreset").toString()
-             : std::string("Node");
+  const std::string name = type.meta(PhMeta::NodePreset);
+  return name.empty() ? "Node" : name;
 }
 
-// type_meta("presetCompanions"): components a preset adds beside its own (a
-// source preset adds the renderer that draws it). Whitespace-separated.
+// The components a preset adds beside its own (PhMeta::PresetCompanions).
 std::vector<std::string> presetCompanions(const PhTypeInfo &type) {
   std::vector<std::string> names;
-  if (!type.hasMetadata("presetCompanions"))
-    return names;
-  const std::string list = type.getMetadata("presetCompanions").toString();
+  const std::string list = type.meta(PhMeta::PresetCompanions);
   std::string name;
   for (const char c : list + ' ') {
     if (c == ' ' || c == '\t' || c == '\n') {

@@ -6,7 +6,9 @@
 #include "ai/PhKnowledgeBase.hpp"
 #include "ai/PhMemoryVectorIndex.hpp"
 #include "ai/PhTextChunker.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "codec/PhCodecs.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/database/PhDatabaseResource.hpp"
@@ -549,7 +551,7 @@ PH_REGISTRATION {
       // settings as overrides: a .res of settings has no file of its own for
       // them, so every open embedded everything again, and with nothing to
       // embed with it answered from nothing.
-      .type_meta(PhMeta::CreatesSourceFile, true)
+      .type_meta(PhMeta::CreatesSourceFile)
       .readonly_property("status", &PhKnowledgeBaseResource::status)
       .meta(PhMeta::Description,
             "How far it is in reading its sources, and what it could not "

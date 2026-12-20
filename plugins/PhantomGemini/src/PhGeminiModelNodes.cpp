@@ -22,7 +22,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProviderChatModelNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Gemini Model"))
+      .type_meta(PhMeta::Label, "Gemini Model")
       .type_meta(PhMeta::Description,
                  "The Gemini API: wire `model` to an LLM, Vision or Agent "
                  "node.");
@@ -34,7 +34,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProviderChatModelNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Antigravity"))
+      .type_meta(PhMeta::Label, "Antigravity")
       .type_meta(PhMeta::Description,
                  "Antigravity, the CLI, with its own login and tools: wire "
                  "`model` to an Agent or LLM node.");
@@ -45,7 +45,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProviderEmbedderNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Gemini Embedding"))
+      .type_meta(PhMeta::Label, "Gemini Embedding")
       .type_meta(PhMeta::Description,
                  "The Gemini API's embeddings: wire `embedder` to an Embed or "
                  "Retrieve node.");

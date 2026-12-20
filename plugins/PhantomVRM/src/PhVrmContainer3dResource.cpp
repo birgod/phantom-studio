@@ -1,5 +1,6 @@
 #include "PhVrmContainer3dResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhRef.hpp>

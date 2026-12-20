@@ -7,6 +7,7 @@
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "graph/PhStartableNode.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
@@ -596,7 +597,8 @@ void PhGraphNode::applyPropertyPins() {
 bool PhGraphNode::needsGraphTick() const { return false; }
 
 bool PhGraphNode::startsRun() const {
-  return PhTypeChain::metadataBool(typeInfo(), PhMeta::StartsRuns, false);
+  const PhTypeInfo *type = typeInfo();
+  return type && type->inheritedMeta(PhMeta::StartsRuns);
 }
 
 PhGraphNode::TriggerRole PhGraphNode::triggerRole() const {

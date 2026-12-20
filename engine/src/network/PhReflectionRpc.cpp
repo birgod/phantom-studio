@@ -7,6 +7,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
 #include "ml/PhTensor.hpp"
 #include "network/PhJsonRpcPeer.hpp"
@@ -63,23 +64,23 @@ std::string requireString(const Json &params, const char *key) {
 
 // Whether any declaration of a method carries a flag, here or on a base it
 // overrides: re-registering an override does not drop what the base declared.
-bool methodMetaBool(PhTypeInfo *type, const std::string &name,
-                    std::string_view key) {
+bool methodIs(PhTypeInfo *type, const std::string &name,
+              const PhMetaFlag &key) {
   if (!type)
     return false;
   for (size_t i = 0; i < type->methodCount(); ++i)
     if (const PhMethodInfo *method = type->getMethodAt(i);
-        method->name() == name && method->metaBool(key))
+        method->name() == name && method->meta(key))
       return true;
   for (auto *base : PhTypeRegistry::getBaseTypes(type))
-    if (methodMetaBool(base, name, key))
+    if (methodIs(base, name, key))
       return true;
   return false;
 }
 
 // Whether a method is the engine's own to call (PhMeta::Internal).
 bool isInternal(PhTypeInfo *type, const std::string &name) {
-  return methodMetaBool(type, name, PhMeta::Internal);
+  return methodIs(type, name, PhMeta::Internal);
 }
 
 void refuseInternal(PhTypeInfo *type, const std::string &name) {
@@ -263,7 +264,7 @@ applyValueObjectFields(PhTypeInfo *type, PhVariant base,
           nested && isValueObjectType(fieldType))
         converted =
             applyValueObjectFields(fieldType, prop->getValue(owner), *nested);
-      else if (prop->refType() && !prop->hasMetadata(PhMeta::Owned))
+      else if (prop->refType() && !prop->meta(PhMeta::Owned))
         // A reference inside a value (a script source's asset) is given the
         // way a top-level one is: an id, or { "$ref": id }. Without this the
         // id reached the field as a string and the field stayed empty.
@@ -610,6 +611,13 @@ PhVariant coerceEnum(const PhVariant &value, const PhEnumInfo *enumInfo) {
   return enumInfo->toVariant(valueNamed(*enumInfo, value.toString()));
 }
 
+Json metadataJson(const PhMetadataHolder &holder) {
+  Json result = Json::object();
+  for (const auto &[name, value] : holder.metadata())
+    result[name] = PhReflectionRpc::toJson(value);
+  return result;
+}
+
 Json parametersJson(const std::vector<PhParameterInfo> &parameters) {
   Json result = Json::array();
   for (const auto &parameter : parameters) {
@@ -626,10 +634,7 @@ Json parametersJson(const std::vector<PhParameterInfo> &parameters) {
     }
     if (parameter.hasDefaultValue())
       item["default"] = PhReflectionRpc::toJson(parameter.defaultValue());
-    Json metadata = Json::object();
-    for (const auto &key : parameter.metadataKeys())
-      metadata[key] = PhReflectionRpc::toJson(parameter.getMetadata(key));
-    if (!metadata.empty())
+    if (Json metadata = metadataJson(parameter); !metadata.empty())
       item["metadata"] = std::move(metadata);
     result.push(std::move(item));
   }
@@ -676,27 +681,6 @@ Json allSignalsJson(PhTypeInfo *type) {
   return result;
 }
 
-Json propertyMetadataJson(const PhPropertyInfo &property) {
-  Json metadata = Json::object();
-  for (const auto &key : property.metadataKeys())
-    metadata[key] = PhReflectionRpc::toJson(property.getMetadata(key));
-  return metadata;
-}
-
-Json methodMetadataJson(const PhMethodInfo &method) {
-  Json metadata = Json::object();
-  for (const auto &key : method.metadataKeys())
-    metadata[key] = PhReflectionRpc::toJson(method.getMetadata(key));
-  return metadata;
-}
-
-Json typeMetadataJson(const PhTypeInfo &type) {
-  Json metadata = Json::object();
-  for (const auto &[key, value] : type.allMetadata())
-    metadata[key] = PhReflectionRpc::toJson(value);
-  return metadata;
-}
-
 Json baseTypesJson(const PhTypeInfo &type) {
   Json bases = Json::array();
   for (size_t i = 0; i < type.baseClassCount(); ++i) {
@@ -735,7 +719,7 @@ Json describeProperty(const Target &target, const std::string &name) {
     result["enumValueList"] = enumInfoJson["valueList"];
     result["enum"] = enumInfoJson;
   }
-  Json metadata = propertyMetadataJson(*property);
+  Json metadata = metadataJson(*property);
   if (!metadata.empty())
     result["metadata"] = std::move(metadata);
   addReferences(*property, result);
@@ -751,7 +735,7 @@ Json methodJson(const PhMethodInfo &method) {
                                                      method.returnTypeId())},
                     {"static", method.isStatic()},
                     {"const", method.isConst()}});
-  Json metadata = methodMetadataJson(method);
+  Json metadata = metadataJson(method);
   if (!metadata.empty())
     result["metadata"] = std::move(metadata);
   return result;
@@ -1044,20 +1028,20 @@ PhTypeInfo *calledType(const Json &params) {
   return nullptr;
 }
 
-bool callMetaBool(const Json &params, std::string_view key) {
+bool callIs(const Json &params, const PhMetaFlag &key) {
   if (!params["method"].isString())
     return false;
-  return methodMetaBool(calledType(params), params["method"].asString(), key);
+  return methodIs(calledType(params), params["method"].asString(), key);
 }
 
 } // namespace
 
 bool PhReflectionRpc::isReadOnlyCall(const Json &params) {
-  return callMetaBool(params, PhMeta::ReadOnly);
+  return callIs(params, PhMeta::ReadOnly);
 }
 
 bool PhReflectionRpc::isProjectCall(const Json &params) {
-  return callMetaBool(params, PhMeta::ChangesProject);
+  return callIs(params, PhMeta::ChangesProject);
 }
 
 Json PhReflectionRpc::callMethod(const Json &params) {
@@ -1083,7 +1067,7 @@ Json PhReflectionRpc::getProperty(const Json &params) {
 Json PhReflectionRpc::toJson(const PhPropertyInfo &property, void *owner) {
   // A credential never leaves the process. Whether one is configured is still
   // useful ("is the API key set?") and gives nothing away.
-  if (property.metaBool(PhMeta::Secret)) {
+  if (property.meta(PhMeta::Secret)) {
     const PhVariant value = property.getValue(owner);
     return value.isString() && !value.toString().empty() ? "<set>" : "<unset>";
   }
@@ -1124,7 +1108,7 @@ PhVariant referenceFromJson(const Json &value, PhTypeInfo *type) {
 
 PhVariant PhReflectionRpc::fromJson(const Json &value, PhPropertyInfo &property,
                                     void *owner) {
-  if (property.refType() && !property.hasMetadata(PhMeta::Owned))
+  if (property.refType() && !property.meta(PhMeta::Owned))
     return referenceFromJson(value, property.refType());
 
   // A list of references: every id resolved, in order, into the container the
@@ -1186,11 +1170,11 @@ Json PhReflectionRpc::setProperty(const Json &params) {
   PhPropertyInfo *property = resolveProperty(target, name, owner);
   // Refused as well as hidden: whoever can set a token can point the engine
   // at a host of their choosing.
-  if (property->metaBool(PhMeta::Secret))
+  if (property->meta(PhMeta::Secret))
     throw Error{PhJsonRpcPeer::kInvalidParams,
                 name + " is a secret and cannot be set from outside",
                 {}};
-  if (property->metaBool(PhMeta::LocalOnly))
+  if (property->meta(PhMeta::LocalOnly))
     throw Error{PhJsonRpcPeer::kInvalidParams,
                 name + " can only be changed at this machine",
                 {}};
@@ -1274,7 +1258,7 @@ Json PhReflectionRpc::describeObject(const Json &params) {
 
   Json result = Json::object({{"type", type->name()},
                               {"baseTypes", baseTypesJson(*type)},
-                              {"typeMetadata", typeMetadataJson(*type)},
+                              {"typeMetadata", metadataJson(*type)},
                               {"properties", std::move(properties)},
                               {"methods", std::move(methods)},
                               {"signals", allSignalsJson(type)}});
@@ -1320,7 +1304,7 @@ Json PhReflectionRpc::describe(const Json &params) {
       item["enumValueList"] = enumInfoJson["valueList"];
       item["enum"] = enumInfoJson;
     }
-    Json metadata = propertyMetadataJson(*prop);
+    Json metadata = metadataJson(*prop);
     if (!metadata.empty())
       item["metadata"] = std::move(metadata);
     addReferences(*prop, item);
@@ -1344,7 +1328,7 @@ Json PhReflectionRpc::describe(const Json &params) {
       result["enumValueList"] = enumInfoJson["valueList"];
     }
   }
-  Json metadata = typeMetadataJson(*type);
+  Json metadata = metadataJson(*type);
   if (!metadata.empty())
     result["metadata"] = std::move(metadata);
   return result;
@@ -1449,7 +1433,7 @@ Json PhReflectionRpc::describeModule(const Json &params) {
 
   Json functions = Json::array();
   for (const PhMethodInfo &function : module->functions())
-    if (!function.metaBool(PhMeta::Internal))
+    if (!function.meta(PhMeta::Internal))
       functions.push(methodJson(function));
 
   Json types = Json::array();
@@ -1483,7 +1467,7 @@ Json PhReflectionRpc::callFunction(const Json &params) {
                                ? requireString(params, "function")
                                : requireString(params, "name");
   PhMethodInfo *function = module->findFunction(name);
-  if (!function || function->metaBool(PhMeta::Internal)) {
+  if (!function || function->meta(PhMeta::Internal)) {
     throw Error{PhJsonRpcPeer::kInvalidParams, "unknown function: " + name, {}};
   }
 

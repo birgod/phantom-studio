@@ -1,5 +1,6 @@
 #include "PhDeckLinkOutputResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhDeckLinkApi.hpp"
 #include "PhDeckLinkOutputTarget.hpp"
@@ -133,5 +134,5 @@ PH_REGISTRATION {
       .property("resolution", &PhDeckLinkOutputResource::resolution,
                 &PhDeckLinkOutputResource::setResolution)
       .meta(PhMeta::EditorVisible, false)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

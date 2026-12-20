@@ -2,6 +2,7 @@
 
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/PhGraphValue.hpp"
@@ -201,9 +202,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
-      .type_meta(PhMeta::StartsRuns, true)
-      .type_meta("label", std::string("Mail Receive"))
+      .type_meta(PhMeta::LiveOnly)
+      .type_meta(PhMeta::StartsRuns)
+      .type_meta(PhMeta::Label, "Mail Receive")
       .type_meta(PhMeta::Description,
                  "Fires for each message a Mailbox takes -- an order, a "
                  "photo sent in, an alert -- with who it is from, its "

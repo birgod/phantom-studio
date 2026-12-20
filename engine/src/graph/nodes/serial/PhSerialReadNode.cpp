@@ -1,6 +1,7 @@
 #include "graph/nodes/serial/PhSerialReadNode.hpp"
 
 #include "PhEngine.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 #include "serial/PhSerialServer.hpp"
@@ -174,7 +175,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Serial")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("path", &PhSerialReadNode::path, &PhSerialReadNode::setPath)
       .meta(PhMeta::Widget, "serialPort")
       .property("baud", &PhSerialReadNode::baud, &PhSerialReadNode::setBaud)

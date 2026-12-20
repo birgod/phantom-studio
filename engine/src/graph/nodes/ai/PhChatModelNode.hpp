@@ -58,7 +58,7 @@ public:
 
 // The model by name, with its dropdown, on a node type.
 template <typename T> void phRegisterChatModelName(PhType<T> &type) {
-  type.method("modelOptions", &T::modelOptions).meta(PhMeta::ReadOnly, true);
+  type.method("modelOptions", &T::modelOptions).meta(PhMeta::ReadOnly);
   type.property("model", &T::model, &T::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,

@@ -1,6 +1,7 @@
 #include "graph/PhGraphPort.hpp"
 #include "graph/nodes/serial/PhSerialReadNode.hpp"
 #include "graph/nodes/serial/PhSerialWriteNode.hpp"
+#include "reflection/PhMeta.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -23,7 +24,7 @@ TEST(PhSerialReadNode, PathPropertyUsesSerialWidget) {
   ASSERT_NE(type, nullptr);
   PhPropertyInfo *prop = type->findProperty("path");
   ASSERT_NE(prop, nullptr);
-  EXPECT_EQ(prop->getMetadata("widget").toString(), "serialPort");
+  EXPECT_EQ(prop->meta(PhMeta::Widget), "serialPort");
 }
 
 TEST(PhSerialReadNode, ParityIsEnum) {

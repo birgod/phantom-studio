@@ -1,6 +1,7 @@
 #include "script/PhScriptEditorSettings.hpp"
 
 #include <reflection/PhReflection.hpp>
+#include <settings/PhSettingsMeta.hpp>
 
 PH_REGISTRATION {
   PhType<PhScriptEditorSettings>("ScriptEditorSettings")

@@ -1,6 +1,7 @@
 #include "PhViscaCameraResource.hpp"
 
 #include <PhEngine.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <network/PhIpAddress.hpp>
 #include <network/PhSocketPoller.hpp>
 #include <network/PhUdpSocket.hpp>
@@ -20,8 +21,6 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 constexpr auto kAnswerWait = std::chrono::milliseconds(200);
-constexpr int kNetworkTransport = static_cast<int>(PhViscaTransport::Network);
-constexpr int kSerialTransport = static_cast<int>(PhViscaTransport::Serial);
 
 // A BRC-X400's pan and tilt speed steps 01 to 18h, degrees a second (PAN-TILT
 // SLOW off). Tilt goes to 17h.
@@ -522,34 +521,34 @@ PH_REGISTRATION {
       .base_class<PhPtzCameraResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "camera")
-      .type_meta("label", std::string("VISCA Camera"))
+      .type_meta(PhMeta::Label, "VISCA Camera")
       .property("transport", &R::transport, &R::setTransport)
       .meta(PhMeta::Description,
             "VISCA over IP (UDP, Sony's header), or bare on a serial line.")
       .property("host", &R::host, &R::setHost)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
+      .meta(PhMeta::EditorVisibleEquals, PhViscaTransport::Network)
       .meta(PhMeta::Description, "The camera's address or name.")
       .property("port", &R::port, &R::setPort)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
+      .meta(PhMeta::EditorVisibleEquals, PhViscaTransport::Network)
       .meta(PhMeta::Description, "The camera's VISCA over IP port: 52381.")
       .property("serialPort", &R::serialPort, &R::setSerialPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kSerialTransport)
+      .meta(PhMeta::EditorVisibleEquals, PhViscaTransport::Serial)
       .meta(PhMeta::Description, "The serial port the camera is on.")
       .property("baud", &R::baud, &R::setBaud)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kSerialTransport)
+      .meta(PhMeta::EditorVisibleEquals, PhViscaTransport::Serial)
       .meta(PhMeta::Description, "The line's speed: 9600 for most cameras.")
       .property("address", &R::address, &R::setAddress)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 7)
       .meta(PhMeta::EditorVisibleWhen, "transport")
-      .meta(PhMeta::EditorVisibleEquals, kSerialTransport)
+      .meta(PhMeta::EditorVisibleEquals, PhViscaTransport::Serial)
       .meta(PhMeta::Description,
             "The camera's address on the line, 1 to 7 in a daisy chain.")
       .property("panUnitsPerDegree", &R::panUnitsPerDegree,

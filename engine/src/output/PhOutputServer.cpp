@@ -1120,7 +1120,7 @@ PH_REGISTRATION {
       .module("Output")
       .base_class<PhSubsystem>()
       .method("outputStats", &PhOutputServer::outputStats)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Per output, since the last reset: delay from the frame it began "
             "as (a 3D camera's, or the canvas's own) to being handed to the "
@@ -1133,5 +1133,5 @@ PH_REGISTRATION {
       .params({"outputId"})
       .method("clear", &PhOutputServer::clear)
       .method("present", &PhOutputServer::present)
-      .meta(PhMeta::Internal, true);
+      .meta(PhMeta::Internal);
 }

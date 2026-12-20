@@ -48,8 +48,8 @@
 #include <os/PhFilePath.hpp>
 #include <reflection/PhBaseClassInfo.hpp>
 #include <reflection/PhEnumInfo.hpp>
+#include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
-#include <reflection/PhTypeChain.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
@@ -1207,13 +1207,16 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
     menu.addSeparator();
 
   // Group node types into submenus by their reflected "category" metadata
-  // (nodes/plugins self-declare via type_meta("category", ...), inheriting a
+  // (nodes/plugins self-declare via PhMeta::Category, inheriting a
   // base's grouping when they declare none). Uncategorized types fall into
   // "Other".
   std::map<QString, QStringList> byCategory;
   for (const QString &type : nodeCatalog()) {
-    byCategory[QString::fromStdString(PhTypeChain::metadataString(
-                   type.toStdString(), PhMeta::Category, "Other"))]
+    const PhTypeInfo *info = PhTypeRegistry::findType(type.toStdString());
+    const std::string category =
+        info ? info->inheritedMeta(PhMeta::Category) : "";
+    byCategory[category.empty() ? QStringLiteral("Other")
+                                : QString::fromStdString(category)]
         .append(type);
   }
 
@@ -1394,9 +1397,9 @@ QVariantList nodeParams(PhGraphNode *node) {
 // type whose name a split cannot spell ("OpenAI Voice", "VOICEVOX CORE
 // Voice") says it with its own `label` type meta (not a base's).
 QString nodeTypeLabel(const QString &typeName) {
-  if (const PhTypeInfo *type = PhTypeRegistry::findType(typeName.toStdString());
-      type && type->hasMetadata("label"))
-    return QString::fromStdString(type->getMetadata("label").toString());
+  if (const PhTypeInfo *type = PhTypeRegistry::findType(typeName.toStdString()))
+    if (const std::string label = type->meta(PhMeta::Label); !label.empty())
+      return QString::fromStdString(label);
   QString s = phReflectedTypeName(typeName);
   if (s.endsWith("Node"))
     s.chop(4);

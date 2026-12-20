@@ -1,6 +1,7 @@
 #include "graph/nodes/cv/PhSegmentNode.hpp"
 
 #include "core/PhImage.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhString.hpp"
 #include "cv/PhClassNames.hpp"
 #include "cv/PhSegmentation.hpp"
@@ -221,9 +222,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .type_meta("label", std::string("Segment"))
+      .type_meta(PhMeta::Label, "Segment")
       .property("model", &PhSegmentNode::model, &PhSegmentNode::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The segmentation model (.onnx): an instance one as torchvision "
             "exports Mask R-CNN, or a semantic one (LRASPP, DeepLabV3, "

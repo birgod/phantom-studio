@@ -1,5 +1,6 @@
 #include "graph/nodes/flow/PhFailNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -51,6 +52,6 @@ PH_REGISTRATION {
           "go on with: the run, the Graph node or the For Each item it is in "
           "ends here with the message.")
       .property("message", &PhFailNode::message, &PhFailNode::setMessage)
-      .meta(PhMeta::TextTemplate, true)
+      .meta(PhMeta::TextTemplate)
       .meta(PhMeta::Description, "Why, as the failure says it.");
 }

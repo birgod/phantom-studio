@@ -1,6 +1,7 @@
 #include "PhKimodoMotionResource.hpp"
 
 #include <PhEngine.hpp>
+#include <asset/PhAssetMeta.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <codec/3d/PhBvh.hpp>
 #include <os/PhFilePath.hpp>
@@ -406,7 +407,7 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Category, "Animation")
       .type_meta(PhMeta::AssetIcon, "walk")
-      .type_meta("label", std::string("Kimodo Motion"))
+      .type_meta(PhMeta::Label, "Kimodo Motion")
       .type_meta(PhMeta::Description,
                  "A motion described in words. Generate writes it beside "
                  "this asset as a BVH of the same name, to drop into a scene "
@@ -447,9 +448,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The BVH asset Generate writes (and rewrites).")
       .readonly_property("status", &PhKimodoMotionResource::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("generating", &PhKimodoMotionResource::isGenerating)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("generate", &PhKimodoMotionResource::generate)
       .meta(PhMeta::AssetAction, "Generate")
       .meta(PhMeta::Description,

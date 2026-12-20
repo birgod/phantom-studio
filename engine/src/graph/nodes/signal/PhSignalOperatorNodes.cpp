@@ -1,5 +1,6 @@
 #include "graph/nodes/signal/PhSignalOperatorNodes.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <bit>
@@ -41,7 +42,7 @@ PhSignalDelayNode::PhSignalDelayNode() {
       .constructor<>()                                                         \
       .base_class<PhGraphNode>()                                               \
       .type_meta(PhMeta::Category, "Signal")                                   \
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
 
 PH_REGISTRATION {
   PH_REGISTER_SIGNAL_OPERATOR(PhSignalAddNode, "SignalAddNode");
@@ -62,7 +63,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Signal")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("value", &PhSignalConstantNode::value,
                 &PhSignalConstantNode::setValue);
 }

@@ -4,6 +4,7 @@
 #include <ai/PhAiOptions.hpp>
 #include <ai/PhAiServer.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <core/PhObjectMeta.hpp>
 #include <reflection/PhReflection.hpp>
 
 PhLlamaModelNode::PhLlamaModelNode() : PhProviderChatModelNode("llama") {
@@ -44,17 +45,17 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProviderChatModelNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Llama Model"))
+      .type_meta(PhMeta::Label, "Llama Model")
       .type_meta(PhMeta::Description,
                  "A GGUF model run here (llama.cpp): wire `model` to an LLM "
                  "or Agent node.")
       .method("modelAssetOptions", &PhLlamaModelNode::modelAssetOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("modelAsset", &PhLlamaModelNode::modelAsset,
                 &PhLlamaModelNode::setModelAsset)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "modelAssetOptions")
-      .meta("label", std::string("model"))
+      .meta(PhMeta::Label, "model")
       .meta(PhMeta::Description,
             "The model: a GGUF asset of the project, picked or dropped from "
             "the asset browser. Empty is the Llama settings' model, then the "
@@ -66,7 +67,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhProviderEmbedderNode>()
       .type_meta(PhMeta::Category, "AI")
-      .type_meta("label", std::string("Llama Embedding"))
+      .type_meta(PhMeta::Label, "Llama Embedding")
       .type_meta(PhMeta::Description,
                  "llama.cpp's embeddings, of the model it has loaded: wire "
                  "`embedder` to an Embed or Retrieve node.");

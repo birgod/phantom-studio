@@ -1,5 +1,7 @@
 #include "resource/calibration/PhPointAlignResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/calibration/PhTestPatternResource.hpp"
 
@@ -254,10 +256,10 @@ PH_REGISTRATION {
       .base_class<PhProcedureResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
-      .type_meta("label", std::string("Point Align"))
+      .type_meta(PhMeta::Label, "Point Align")
       .property("pattern", &PhPointAlignResource::pattern,
                 &PhPointAlignResource::setPattern)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "The Test Pattern on the projector's output that shows the "
             "crosshair: it is set to Crosshair and follows the cursor. Empty "
@@ -273,7 +275,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("cursor", &PhPointAlignResource::cursor,
                 &PhPointAlignResource::setCursor)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The pixel to mark. The pattern shows it: through a projector, the "
             "crosshair lands on what it is aimed at.")
@@ -281,14 +283,14 @@ PH_REGISTRATION {
       .property("cursorAnchor", &PhPointAlignResource::cursorAnchor,
                 &PhPointAlignResource::setCursorAnchor)
       .meta(PhMeta::Ref, "object")
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The node that marks the place in the scene. With none, Cursor "
             "Position is the place.")
       .meta(PhMeta::ProcedureStep, "mark")
       .property("cursorPosition", &PhPointAlignResource::cursorPosition,
                 &PhPointAlignResource::setCursorPosition)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "The place, in the scene, with no node.")
       .meta(PhMeta::ProcedureStep, "mark")
       .property("solveLens", &PhPointAlignResource::solveLens,
@@ -301,7 +303,7 @@ PH_REGISTRATION {
                 &PhPointAlignResource::setPoints)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("pointList", &PhPointAlignResource::pointList)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "mark")
       .method("addPoint", &PhPointAlignResource::addPoint)
       .meta(PhMeta::AssetAction, "Add Point")

@@ -42,7 +42,7 @@ PhParameterInfo parameter(std::string name, const std::type_info &type) {
   PhParameterInfo info;
   info.setName(std::move(name));
   info.setTypeId(&type);
-  info.addMetadata("source", "test");
+  info.setMetadata("source", "test");
   return info;
 }
 
@@ -75,7 +75,7 @@ void registerRpcCalc() {
         .value("Manual", RpcCalcMode::Manual);
 
     PhTypeInfo *type = PhTypeRegistry::registerType<RpcCalc>("RpcCalc");
-    type->addMetadata("category", "Test");
+    type->setMeta(PhMeta::Category, "Test");
     PhTypeInfo *objectType = PhTypeRegistry::getType<PhObject>();
     ASSERT_NE(objectType, nullptr);
     PhTypeRegistry::registerInheritance(type, objectType);
@@ -100,7 +100,7 @@ void registerRpcCalc() {
     PhMethodInfo configure;
     configure.setName("configure");
     configure.setReturnTypeId(&typeid(std::string));
-    configure.addMetadata("category", "Config");
+    configure.setMeta(PhMeta::Category, "Config");
     configure.setParameters(
         {parameter("values", typeid(std::map<std::string, PhVariant>))});
     configure.setInvoke([](void *obj, PhVariant *args, size_t) -> PhVariant {
@@ -143,7 +143,7 @@ void registerRpcCalc() {
     PhPropertyInfo sum;
     sum.setName("sum");
     sum.setType(PhTypeRegistry::getType<int>());
-    sum.addMetadata("unit", "count");
+    sum.setMeta(PhMeta::Unit, "count");
     sum.setGetter(
         [](void *obj) { return PhVariant(static_cast<RpcCalc *>(obj)->sum); });
     sum.setSetter([](void *obj, const PhVariant &v) {

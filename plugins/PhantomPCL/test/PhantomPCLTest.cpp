@@ -352,8 +352,7 @@ TEST(PhPclNodes, EveryKindIsMadeByName) {
         "PclParticleTrackerNode", "PclAlignNode"}) {
     PhTypeInfo *type = PhTypeRegistry::findType(name);
     ASSERT_TRUE(type) << name;
-    EXPECT_EQ(PhTypeChain::metadataString(type, PhMeta::Category, ""), "CV")
-        << name;
+    EXPECT_EQ(type->inheritedMeta(PhMeta::Category), "CV") << name;
   }
 }
 

@@ -1,5 +1,6 @@
 #include "resource/font/PhFileFontResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 

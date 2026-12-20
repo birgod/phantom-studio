@@ -1,9 +1,11 @@
 #include "scene/composite/components/PhCanvasSourceLayerComponent.hpp"
 
 #include "core/PhLease.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhCanvasTextureResource.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"

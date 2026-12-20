@@ -6,6 +6,7 @@
 #include "core/PhColor.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
 #include "serialization/PhReflectionArchive.hpp"
@@ -72,7 +73,7 @@ PhVariant coercePropertyValue(PhObject *target, const std::string &name,
   if (!property)
     return value;
 
-  if (property->refType() && !property->hasMetadata(PhMeta::Owned)) {
+  if (property->refType() && !property->meta(PhMeta::Owned)) {
     // A reference is written by id -- what a graph wire, a script or a text
     // field carries. Anything else is assumed to be the reference itself.
     if (!value.isString())

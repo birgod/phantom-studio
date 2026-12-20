@@ -136,7 +136,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Kinematics")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Create Targets"))
+      .type_meta(PhMeta::Label, "Create Targets")
       .constructor<PhObject *>()
       .params({"component"});
 
@@ -144,7 +144,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Kinematics")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Create IK Target"))
+      .type_meta(PhMeta::Label, "Create IK Target")
       .constructor<PhObject *>()
       .params({"component"});
 
@@ -152,7 +152,7 @@ PH_REGISTRATION {
       .module("Command")
       .type_meta(PhMeta::Category, "Kinematics")
       .base_class<PhCommand>()
-      .type_meta("label", std::string("Create Pole Target"))
+      .type_meta(PhMeta::Label, "Create Pole Target")
       .constructor<PhObject *>()
       .params({"component"});
 }

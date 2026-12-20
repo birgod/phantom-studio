@@ -190,7 +190,7 @@ void PhMujocoSettingsResource::setThreadCount(int threadCount) {
 PH_REGISTRATION {
   PhType<PhMujocoSettingsResource>("MujocoSettingsResource")
       .module("Mujoco")
-      .type_meta("category", "Physics")
+      .type_meta(PhMeta::Category, "Physics")
       .constructor<>()
       .base_class<PhPhysicsSettingsResource>()
       .property("integrator", &PhMujocoSettingsResource::integrator,

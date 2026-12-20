@@ -1,6 +1,7 @@
 #include "graph/nodes/time/PhTimecodeNodes.hpp"
 
 #include "core/PhHostClock.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -240,7 +241,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .type_meta(PhMeta::Description,
                  "Fires when a timecode plays through a frame.")
       .property("at", &PhAtTimecodeNode::at, &PhAtTimecodeNode::setAt)
@@ -258,7 +259,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhSensorNode>()
       .type_meta(PhMeta::Category, "Time")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .type_meta(PhMeta::Description,
                  "A cue list on a timecode: which cue the clock is in.")
       .property("cues", &PhTimecodeCuesNode::cues, &PhTimecodeCuesNode::setCues)

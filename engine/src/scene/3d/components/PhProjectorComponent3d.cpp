@@ -1,6 +1,7 @@
 #include "scene/3d/components/PhProjectorComponent3d.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -15,6 +16,7 @@
 #include "scene/3d/PhLensedOptics.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <array>
@@ -726,37 +728,37 @@ PH_REGISTRATION {
                 &PhProjectorComponent3d::setProjectionType)
       .property("lens", &PhProjectorComponent3d::lens,
                 &PhProjectorComponent3d::setLens)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description,
             "A measured lens to throw through at the zoom and focus below.")
       .property("zoom", &PhProjectorComponent3d::zoom,
                 &PhProjectorComponent3d::setZoom)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
       .property("focus", &PhProjectorComponent3d::focus,
                 &PhProjectorComponent3d::setFocus)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "hasLens")
       .readonly_property(
           "hasLens",
           [](const PhProjectorComponent3d &p) { return !p.isWithoutLens(); })
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("withoutLens", &PhProjectorComponent3d::isWithoutLens)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("fieldOfView", &PhProjectorComponent3d::typedFieldOfView,
                 &PhProjectorComponent3d::setFieldOfView)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Step, 1.0f)
-      .meta(PhMeta::Min, 1.0f)
-      .meta(PhMeta::Max, 179.0f)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 179.0)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .property("resolution", &PhProjectorComponent3d::resolution,
@@ -765,20 +767,20 @@ PH_REGISTRATION {
       .readonly_property("aspectRatio", &PhProjectorComponent3d::aspectRatio)
       .property("nearPlane", &PhProjectorComponent3d::nearPlane,
                 &PhProjectorComponent3d::setNearPlane)
-      .meta(PhMeta::Step, 0.1f)
-      .meta(PhMeta::Min, 0.001f)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Min, 0.001)
       .property("farPlane", &PhProjectorComponent3d::farPlane,
                 &PhProjectorComponent3d::setFarPlane)
-      .meta(PhMeta::Step, 0.1f)
-      .meta(PhMeta::Min, 0.1f)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Min, 0.1)
       .property("lensShift", &PhProjectorComponent3d::typedLensShift,
                 &PhProjectorComponent3d::setLensShift)
-      .meta(PhMeta::Step, 0.01f)
+      .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .property("pixelAspect", &PhProjectorComponent3d::typedPixelAspect,
                 &PhProjectorComponent3d::setPixelAspect)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.01f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .meta(PhMeta::Description, "fx / fy: how much wider a pixel is than it "
                                  "is tall. One but for anamorphic lenses and "
@@ -798,7 +800,7 @@ PH_REGISTRATION {
             "straight. Costs a pass for the picture.")
       .property("intrinsics", &PhProjectorComponent3d::intrinsics,
                 &PhProjectorComponent3d::setIntrinsics)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("texture", &PhProjectorComponent3d::texture,
                 &PhProjectorComponent3d::setTexture)
@@ -806,33 +808,33 @@ PH_REGISTRATION {
                 &PhProjectorComponent3d::setColor)
       .property("intensity", &PhProjectorComponent3d::intensity,
                 &PhProjectorComponent3d::setIntensity)
-      .meta(PhMeta::Step, 0.1f)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Min, 0.0)
       .property("opacity", &PhProjectorComponent3d::opacity,
                 &PhProjectorComponent3d::setOpacity)
-      .meta(PhMeta::Step, 0.01f)
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 1.0f)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .property("fadeStartAngle", &PhProjectorComponent3d::fadeStartAngle,
                 &PhProjectorComponent3d::setFadeStartAngle)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 180.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 180.0)
       .meta(PhMeta::Description,
             "How far a surface can turn from the beam before it starts to "
             "lose the light, in degrees (0 facing it, 90 grazing).")
       .property("fadeEndAngle", &PhProjectorComponent3d::fadeEndAngle,
                 &PhProjectorComponent3d::setFadeEndAngle)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Min, 0.0f)
-      .meta(PhMeta::Max, 180.0f)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 180.0)
       .meta(PhMeta::Description,
             "Where a surface turned away from the beam has no light left, in "
             "degrees.")
       .property("occlusionBias", &PhProjectorComponent3d::occlusionBias,
                 &PhProjectorComponent3d::setOcclusionBias)
-      .meta(PhMeta::Step, 0.0001f)
-      .meta(PhMeta::Min, 0.0f)
+      .meta(PhMeta::Step, 0.0001)
+      .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 128)
       .meta(PhMeta::Min, 64)
       .meta(PhMeta::Max, 4096);

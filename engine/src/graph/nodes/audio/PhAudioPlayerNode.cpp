@@ -1,6 +1,8 @@
 #include "graph/nodes/audio/PhAudioPlayerNode.hpp"
 
 #include "audio/PhAudioPlayer.hpp"
+#include "core/PhObjectMeta.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphTransportControl.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
@@ -88,9 +90,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .property("clip", &PhAudioPlayerNode::clip, &PhAudioPlayerNode::setClip)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("bus", &PhAudioPlayerNode::bus, &PhAudioPlayerNode::setBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,

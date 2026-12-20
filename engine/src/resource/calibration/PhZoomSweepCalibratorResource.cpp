@@ -1,9 +1,11 @@
 #include "resource/calibration/PhZoomSweepCalibratorResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "calibration/PhCalibrationProvider.hpp"
 #include "calibration/PhCalibrationSolve.hpp"
 #include "core/PhHostClock.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/calibration/PhCalibrationBoardResource.hpp"
@@ -488,7 +490,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Zoom Sweep Calibrator"))
+      .type_meta(PhMeta::Label, "Zoom Sweep Calibrator")
       .property("board", &PhZoomSweepCalibratorResource::board,
                 &PhZoomSweepCalibratorResource::setBoard)
       .meta(PhMeta::Description,
@@ -507,7 +509,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .property("lens", &PhZoomSweepCalibratorResource::lens,
                 &PhZoomSweepCalibratorResource::setLens)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description, "The Lens asset the answers go into.")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("autoCapture", &PhZoomSweepCalibratorResource::autoCapture,
@@ -539,10 +541,10 @@ PH_REGISTRATION {
                 &PhZoomSweepCalibratorResource::setViews)
       .meta(PhMeta::EditorVisible, false)
       .readonly_property("viewCount", &PhZoomSweepCalibratorResource::viewCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "capture")
       .readonly_property("solution", &PhZoomSweepCalibratorResource::solution)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::ProcedureStep, "solve")
       .method("capture", &PhZoomSweepCalibratorResource::capture)
       .meta(PhMeta::AssetAction, "Capture")

@@ -1,8 +1,10 @@
 #include "scene/composite/components/PhAudioPlayerLayerComponent.hpp"
 
 #include "audio/PhAudioPlayer.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <utility>
 
@@ -135,7 +137,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::PresetCategory, "Composite")
       .property("clip", &PhAudioPlayerLayerComponent::clip,
                 &PhAudioPlayerLayerComponent::setClip)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .property("loop", &PhAudioPlayerLayerComponent::loop,
                 &PhAudioPlayerLayerComponent::setLoop)
       .property("volume", &PhAudioPlayerLayerComponent::volume,
@@ -149,7 +151,7 @@ PH_REGISTRATION {
             "The mix this is heard on. Empty is the master mix.")
       .property("playing", &PhAudioPlayerLayerComponent::isPlaying,
                 &PhAudioPlayerLayerComponent::setPlaying)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .property("playOnStart", &PhAudioPlayerLayerComponent::playOnStart,
                 &PhAudioPlayerLayerComponent::setPlayOnStart)
       .readonly_property("duration", &PhAudioPlayerLayerComponent::duration)

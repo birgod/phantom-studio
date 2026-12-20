@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "output/PhOutputServer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsMeta.hpp"
 
 #include <algorithm>
 

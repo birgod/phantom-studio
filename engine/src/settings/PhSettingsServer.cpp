@@ -1,6 +1,7 @@
 #include "settings/PhSettingsServer.hpp"
 
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "os/PhAtomicFile.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
@@ -11,6 +12,7 @@
 #include "reflection/PhVariant.hpp"
 #include "serialization/PhArchive.hpp"
 #include "serialization/PhReflectionArchive.hpp"
+#include "settings/PhSettingsMeta.hpp"
 
 #include <map>
 #include <string>
@@ -175,8 +177,8 @@ void PhSettingsServer::discoverSections() {
       continue;
     }
 
-    if (!type->hasMetadata(PhMeta::SettingsScope) ||
-        !type->hasMetadata(PhMeta::SettingsDomain)) {
+    if (type->meta(PhMeta::SettingsScope).empty() ||
+        type->meta(PhMeta::SettingsDomain).empty()) {
       // Defaulting is deliberate: the safe reading is personal and editor-only,
       // so a forgotten declaration cannot leak into a committed file or change
       // what a build does.
@@ -217,12 +219,12 @@ PhSettingsServer::sectionTypes(PhSettingsScope scope,
 }
 
 PhSettingsScope PhSettingsServer::scopeOf(PhTypeInfo *type) {
-  return type ? phParseSettingsScope(type->metaString(PhMeta::SettingsScope))
+  return type ? phParseSettingsScope(type->meta(PhMeta::SettingsScope))
               : PhSettingsScope::User;
 }
 
 PhSettingsDomain PhSettingsServer::domainOf(PhTypeInfo *type) {
-  return type ? phParseSettingsDomain(type->metaString(PhMeta::SettingsDomain))
+  return type ? phParseSettingsDomain(type->meta(PhMeta::SettingsDomain))
               : PhSettingsDomain::Editor;
 }
 
@@ -342,7 +344,7 @@ bool PhSettingsServer::saveFile(PhSettingsScope scope, PhSettingsDomain domain,
 
       PhPropertyInfo *prop = type->findProperty(name);
       if (scope == PhSettingsScope::Project && prop &&
-          prop->metaBool(PhMeta::Secret)) {
+          prop->meta(PhMeta::Secret)) {
         PH_LOG_ERROR("settings property '{}.{}' is a secret and cannot live in "
                      "a committed file -- declare the section as User scope",
                      type->name(), name);
@@ -442,15 +444,15 @@ std::vector<PhSettingsSectionInfo> PhSettingsServer::sections() const {
         .section = type->name(),
         .scope = std::string(phSettingsScopeName(scopeOf(type))),
         .domain = std::string(phSettingsDomainName(domainOf(type))),
-        .description = type->metaString(PhMeta::Description),
+        .description = type->meta(PhMeta::Description),
     };
     for (const auto &property : type->properties())
       info.properties.push_back(PhSettingsPropertyInfo{
           .name = property.name(),
           .type = property.type() ? property.type()->name() : std::string(),
-          .description = property.metaString(PhMeta::Description),
+          .description = property.meta(PhMeta::Description),
           .readOnly = property.isReadOnly(),
-          .secret = property.metaBool(PhMeta::Secret),
+          .secret = property.meta(PhMeta::Secret),
       });
     out.push_back(std::move(info));
   }
@@ -489,11 +491,11 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .signal("changed", &PhSettingsServer::changed)
       .method("discoverSections", &PhSettingsServer::discoverSections)
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("loadAll", &PhSettingsServer::loadAll)
       .method("saveAll", &PhSettingsServer::saveAll)
       .method("sections", &PhSettingsServer::sections)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Every settings section: where it is stored (scope Project = "
             "committed with the project, User = personal to this machine; "

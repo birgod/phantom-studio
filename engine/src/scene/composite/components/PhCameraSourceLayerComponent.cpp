@@ -1,9 +1,11 @@
 #include "scene/composite/components/PhCameraSourceLayerComponent.hpp"
 
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 

@@ -3,6 +3,7 @@
 #include "core/PhObject.hpp"
 #include "math/PhMath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 
 #include <algorithm>
@@ -225,7 +226,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 1.0)
       // A new layer's size is nobody's choice: going back to it would shrink
       // what the layer shows to a default square.
-      .meta(PhMeta::KeptOnReset, true)
+      .meta(PhMeta::KeptOnReset)
       .property("pivot", &PhLayer::pivot, &PhLayer::setPivot)
       .property("opacity", &PhLayer::opacity, &PhLayer::setOpacity)
       .meta(PhMeta::Widget, "slider")

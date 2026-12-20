@@ -3,9 +3,11 @@
 #include "PhEngine.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "input/PhGlobalInput.hpp"
 #include "output/PhOutputServer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "settings/PhSettingsMeta.hpp"
 #include "settings/PhSettingsServer.hpp"
 
 #include <algorithm>
@@ -1135,7 +1137,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::SettingsDomain, "Runtime")
       .type_meta(PhMeta::Category, "Hardware")
       .property("globalInput", &PhInputSettings::globalInput)
-      .meta(PhMeta::LocalOnly, true)
+      .meta(PhMeta::LocalOnly)
       .meta(PhMeta::Description,
             "Read keys and pointers from the whole system, whichever "
             "application is in front: what the System scope of the Keyboard "
@@ -1143,7 +1145,7 @@ PH_REGISTRATION {
             "reaches the engine while it is on, passwords in other programs "
             "included. Linux reads /dev/input, which needs the 'input' group.")
       .property("grabDevices", &PhInputSettings::grabDevices)
-      .meta(PhMeta::LocalOnly, true)
+      .meta(PhMeta::LocalOnly)
       .meta(PhMeta::Description,
             "Devices taken away from every other program while global input "
             "runs (names as InputServer.globalInputDevices lists them). A "
@@ -1156,29 +1158,29 @@ PH_REGISTRATION {
       .base_class<PhSubsystem>()
       .method("isKeyDown", &PhInputServer::isKeyDown)
       .params({"key", "scope"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("isMouseButtonDown", &PhInputServer::isMouseButtonDown)
       .params({"button", "scope"})
-      .meta(PhMeta::Internal, true)
+      .meta(PhMeta::Internal)
       .method("isGlobalInputActive", &PhInputServer::isGlobalInputActive)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("globalInputStatus", &PhInputServer::globalInputStatus)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("globalInputDevices", &PhInputServer::globalInputDevices)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("gamepads", &PhInputServer::gamepads)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
             "Connected gamepads, in the order they were connected. An id "
             "lasts one connection.")
       .method("getGamepadAxis", &PhInputServer::getGamepadAxis)
       .params({"pad", "axis"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("isGamepadButtonDown", &PhInputServer::isGamepadButtonDown)
       .params({"pad", "button"})
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("gamepadOptions", &PhInputServer::gamepadOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("connectVirtualGamepad", &PhInputServer::connectVirtualGamepad)
       .params({"name"})
       .meta(PhMeta::Description,

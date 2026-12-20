@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhSpriteMaterial2d.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 namespace {
 // The sprite shader with its texture switched off draws the tint alone, so the

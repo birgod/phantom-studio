@@ -1,5 +1,6 @@
 #include "PhUrgResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhHostClock.hpp>
 #include <device/range/PhRange.hpp>
 #include <device/sensor/PhSensors.hpp>
@@ -262,9 +263,6 @@ PH_URG_SET(float, MaxAngle, maxAngle, "maxAngle", given)
 #undef PH_URG_SET
 
 PH_REGISTRATION {
-  constexpr int kSerial = static_cast<int>(PhUrgConnection::Serial);
-  constexpr int kEthernet = static_cast<int>(PhUrgConnection::Ethernet);
-
   PhEnum<PhUrgConnection>("UrgConnection")
       .module("URG")
       .value("Serial", PhUrgConnection::Serial)
@@ -276,31 +274,31 @@ PH_REGISTRATION {
       .base_class<PhDeviceResource>()
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "radar-2")
-      .type_meta("label", std::string("Hokuyo URG"))
+      .type_meta(PhMeta::Label, "Hokuyo URG")
       .property("connection", &PhUrgResource::connection,
                 &PhUrgResource::setConnection)
       .property("serialPort", &PhUrgResource::serialPort,
                 &PhUrgResource::setSerialPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "connection")
-      .meta(PhMeta::EditorVisibleEquals, kSerial)
+      .meta(PhMeta::EditorVisibleEquals, PhUrgConnection::Serial)
       .meta(PhMeta::Description,
             "Empty is the first port that says it is a Hokuyo. Nothing else is "
             "opened to find out.")
       .property("baudRate", &PhUrgResource::baudRate,
                 &PhUrgResource::setBaudRate)
       .meta(PhMeta::EditorVisibleWhen, "connection")
-      .meta(PhMeta::EditorVisibleEquals, kSerial)
+      .meta(PhMeta::EditorVisibleEquals, PhUrgConnection::Serial)
       .meta(PhMeta::Description,
             "Over USB this makes no difference. Over RS-232 it is what the "
             "scanner is set to.")
       .property("address", &PhUrgResource::address, &PhUrgResource::setAddress)
       .meta(PhMeta::EditorVisibleWhen, "connection")
-      .meta(PhMeta::EditorVisibleEquals, kEthernet)
+      .meta(PhMeta::EditorVisibleEquals, PhUrgConnection::Ethernet)
       .property("networkPort", &PhUrgResource::networkPort,
                 &PhUrgResource::setNetworkPort)
       .meta(PhMeta::EditorVisibleWhen, "connection")
-      .meta(PhMeta::EditorVisibleEquals, kEthernet)
+      .meta(PhMeta::EditorVisibleEquals, PhUrgConnection::Ethernet)
       .property("intensity", &PhUrgResource::intensity,
                 &PhUrgResource::setIntensity)
       .meta(PhMeta::Description,
@@ -316,7 +314,7 @@ PH_REGISTRATION {
                 &PhUrgResource::setMaxAngle)
       .meta(PhMeta::Unit, "deg")
       .readonly_property("product", &PhUrgResource::product)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .readonly_property("serialNumber", &PhUrgResource::serialNumber)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

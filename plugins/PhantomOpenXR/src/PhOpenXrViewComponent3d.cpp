@@ -1,9 +1,9 @@
 #include "PhOpenXrViewComponent3d.hpp"
 
 #include <PhEngine.hpp>
-#include <reflection/PhMeta.hpp>
 #include <reflection/PhReflection.hpp>
 #include <scene/3d/PhNode3d.hpp>
+#include <scene/PhSceneMeta.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include "PhOpenXrDeviceResource.hpp"
@@ -108,9 +108,9 @@ PH_REGISTRATION {
       .module("OpenXR")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .type_meta("label", std::string("OpenXR View"))
+      .type_meta(PhMeta::Label, "OpenXR View")
       .type_meta(PhMeta::PresetCategory, "Camera")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("device", &PhOpenXrViewComponent3d::device,
                 &PhOpenXrViewComponent3d::setDevice)
       .meta(PhMeta::Description, "The headset this scene is shown in.")
@@ -120,5 +120,5 @@ PH_REGISTRATION {
       .property("farPlane", &PhOpenXrViewComponent3d::farPlane,
                 &PhOpenXrViewComponent3d::setFarPlane)
       .readonly_property("status", &PhOpenXrViewComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

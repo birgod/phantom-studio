@@ -1,10 +1,12 @@
 #include "resource/cv/PhOpticalFlowResource.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "cv/PhOpticalFlow.hpp"
 #include "cv/PhOpticalFlowProvider.hpp"
 #include "device/sensor/PhSensors.hpp"
@@ -388,18 +390,18 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Processing")
       .type_meta(PhMeta::AssetIcon, "arrows-move")
       .type_meta(PhMeta::AssetPreview, "media")
-      .type_meta("label", std::string("Optical Flow"))
+      .type_meta(PhMeta::Label, "Optical Flow")
       .method("sourceOptions", &PhOpticalFlowResource::sourceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("sensorOptions", &PhOpticalFlowResource::sensorOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("methodOptions", &PhOpticalFlowResource::methodOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .method("modelOptions", &PhOpticalFlowResource::modelOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("source", &PhOpticalFlowResource::source,
                 &PhOpticalFlowResource::setSource)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "sourceOptions")
       .meta(PhMeta::Description,
             "What moves: a device with a picture (a webcam, a depth camera's "
@@ -429,7 +431,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("model", &PhOpticalFlowResource::model,
                 &PhOpticalFlowResource::setModel)
-      .meta(PhMeta::NoLease, true)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::EditorVisibleWhen, "methodNeedsModel")
       .meta(PhMeta::Description,
@@ -467,6 +469,6 @@ PH_REGISTRATION {
             "speed, still is black -- nothing where nothing moves, as on a "
             "projector).")
       .readonly_property("rate", &PhOpticalFlowResource::rate)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Flows found per second.");
 }

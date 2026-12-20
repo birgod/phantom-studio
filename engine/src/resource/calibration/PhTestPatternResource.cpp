@@ -1,5 +1,6 @@
 #include "resource/calibration/PhTestPatternResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImagePainter.hpp"
 #include "reflection/PhReflection.hpp"
@@ -376,11 +377,6 @@ std::shared_ptr<const PhImage> PhTestPatternResource::acquireImage() const {
 }
 
 PH_REGISTRATION {
-  constexpr int kGrayCode = static_cast<int>(PhTestPatternKind::GrayCode);
-  constexpr int kCircles = static_cast<int>(PhTestPatternKind::CircleGrid);
-  constexpr int kColor = static_cast<int>(PhTestPatternKind::Color);
-  constexpr int kCrosshair = static_cast<int>(PhTestPatternKind::Crosshair);
-
   PhEnum<PhTestPatternKind>("TestPatternKind")
       .module("Resource")
       .value("Black", PhTestPatternKind::Black)
@@ -404,7 +400,7 @@ PH_REGISTRATION {
       .base_class<PhTextureResource>()
       .type_meta(PhMeta::Category, "Calibration")
       .type_meta(PhMeta::AssetIcon, "grid-dots")
-      .type_meta("label", std::string("Test Pattern"))
+      .type_meta(PhMeta::Label, "Test Pattern")
       .property("pattern", &PhTestPatternResource::pattern,
                 &PhTestPatternResource::setPattern)
       .property("area", &PhTestPatternResource::area,
@@ -424,59 +420,59 @@ PH_REGISTRATION {
                 &PhTestPatternResource::setStep)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
-      .meta(PhMeta::EditorVisibleEquals, kGrayCode)
+      .meta(PhMeta::EditorVisibleEquals, PhTestPatternKind::GrayCode)
       .meta(PhMeta::Description,
             "Which picture of the sequence: black, white, then each bit of the "
             "columns and the rows and its inverse. A Structured Light asset "
             "drives this by itself.")
       .readonly_property("stepCount", &PhTestPatternResource::stepCount)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
-      .meta(PhMeta::EditorVisibleEquals, kGrayCode)
+      .meta(PhMeta::EditorVisibleEquals, PhTestPatternKind::GrayCode)
       .property("circleColumns", &PhTestPatternResource::circleColumns,
                 &PhTestPatternResource::setCircleColumns)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
-      .meta(PhMeta::EditorVisibleEquals, kCircles)
+      .meta(PhMeta::EditorVisibleEquals, PhTestPatternKind::CircleGrid)
       .property("circleRows", &PhTestPatternResource::circleRows,
                 &PhTestPatternResource::setCircleRows)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
-      .meta(PhMeta::EditorVisibleEquals, kCircles)
+      .meta(PhMeta::EditorVisibleEquals, PhTestPatternKind::CircleGrid)
       .property("circleDiameter", &PhTestPatternResource::circleDiameter,
                 &PhTestPatternResource::setCircleDiameter)
-      .meta(PhMeta::Step, 1.0f)
-      .meta(PhMeta::Min, 1.0f)
+      .meta(PhMeta::Step, 1.0)
+      .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
-      .meta(PhMeta::EditorVisibleEquals, kCircles)
+      .meta(PhMeta::EditorVisibleEquals, PhTestPatternKind::CircleGrid)
       .meta(PhMeta::Description, "In the projector's pixels.")
       .property("darkOnLight", &PhTestPatternResource::darkOnLight,
                 &PhTestPatternResource::setDarkOnLight)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
-      .meta(PhMeta::EditorVisibleEquals, kCircles)
+      .meta(PhMeta::EditorVisibleEquals, PhTestPatternKind::CircleGrid)
       .property("color", &PhTestPatternResource::color,
                 &PhTestPatternResource::setColor)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
-      .meta(PhMeta::EditorVisibleEquals, kColor)
+      .meta(PhMeta::EditorVisibleEquals, PhTestPatternKind::Color)
       .meta(PhMeta::Description,
             "The colour shown, as the projector is sent it. A Projector Color "
             "Calibrator drives this by itself.")
       .readonly_property("status", &PhTestPatternResource::status)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .method("next", &PhTestPatternResource::next)
       .meta(PhMeta::AssetAction, "Next")
       .method("previous", &PhTestPatternResource::previous)
       .meta(PhMeta::AssetAction, "Previous")
       .property("cursor", &PhTestPatternResource::cursor,
                 &PhTestPatternResource::setCursor)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "pattern")
-      .meta(PhMeta::EditorVisibleEquals, kCrosshair)
+      .meta(PhMeta::EditorVisibleEquals, PhTestPatternKind::Crosshair)
       .meta(PhMeta::Description,
             "Where Crosshair crosses, in the area's pixels. A Point Align that "
             "shows this pattern moves it.")
       .property("marks", &PhTestPatternResource::marks,
                 &PhTestPatternResource::setMarks)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false);
 }

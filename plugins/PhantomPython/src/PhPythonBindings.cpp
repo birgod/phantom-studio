@@ -469,7 +469,7 @@ PhVariant toPhVariantForParameter(const PhParameterInfo *parameterInfo,
 py::object asTypeName(const PhMethodInfo *methodInfo, size_t index,
                       py::object value) {
   if (index != 0 || !methodInfo ||
-      !methodInfo->hasMetadata(PhMeta::ReturnsTypeNamedBy) ||
+      methodInfo->meta(PhMeta::ReturnsTypeNamedBy).empty() ||
       !PyType_Check(value.ptr()) || !py::hasattr(value, "_cpp_type"))
     return value;
   return value.attr("_cpp_type");
@@ -1063,6 +1063,13 @@ std::string typeDoc(const PhTypeInfo *typeInfo) {
 
 py::dict describeEnumInfo(const PhEnumInfo *enumInfo);
 
+py::dict describeMetadata(const PhMetadataHolder &holder) {
+  py::dict result;
+  for (const auto &[name, value] : holder.metadata())
+    result[py::str(name)] = PhPythonBindings::toPyObject(value);
+  return result;
+}
+
 py::dict describeParameter(const PhParameterInfo &parameter) {
   py::dict result;
   // The Python spelling: a script reads these to build a call.
@@ -1085,15 +1092,7 @@ py::dict describeParameter(const PhParameterInfo &parameter) {
     result["enumValues"] = py::dict();
     result["enum"] = py::none();
   }
-  py::dict metadata;
-  for (const auto &key : parameter.metadataKeys())
-    metadata[py::str(key)] =
-        PhPythonBindings::toPyObject(parameter.getMetadata(key));
-  result["metadata"] = metadata;
-  py::list metadataKeys;
-  for (const auto &key : parameter.metadataKeys())
-    metadataKeys.append(key);
-  result["metadataKeys"] = metadataKeys;
+  result["metadata"] = describeMetadata(parameter);
   return result;
 }
 
@@ -1181,15 +1180,7 @@ py::dict describeProperty(const PhPropertyInfo *propertyInfo,
   result["refType"] = referred(propertyInfo->refType());
   result["elementRefType"] = referred(propertyInfo->elementRefType());
   result["doc"] = propertyDoc(propertyInfo);
-  py::dict metadata;
-  for (const auto &key : propertyInfo->metadataKeys())
-    metadata[py::str(key)] =
-        PhPythonBindings::toPyObject(propertyInfo->getMetadata(key));
-  result["metadata"] = metadata;
-  py::list metadataKeys;
-  for (const auto &key : propertyInfo->metadataKeys())
-    metadataKeys.append(key);
-  result["metadataKeys"] = metadataKeys;
+  result["metadata"] = describeMetadata(*propertyInfo);
   return result;
 }
 
@@ -1213,15 +1204,7 @@ py::dict describeMethod(const PhMethodInfo *methodInfo,
   result["textSignature"] =
       textSignature(methodInfo->parameters(), includeSelf);
   result["doc"] = methodDoc(methodInfo, includeSelf);
-  py::dict metadata;
-  for (const auto &key : methodInfo->metadataKeys())
-    metadata[py::str(key)] =
-        PhPythonBindings::toPyObject(methodInfo->getMetadata(key));
-  result["metadata"] = metadata;
-  py::list metadataKeys;
-  for (const auto &key : methodInfo->metadataKeys())
-    metadataKeys.append(key);
-  result["metadataKeys"] = metadataKeys;
+  result["metadata"] = describeMetadata(*methodInfo);
   return result;
 }
 
@@ -1498,14 +1481,7 @@ py::dict describeTypeInfo(const PhTypeInfo *typeInfo) {
                            seenSignals, visitedSignalTypes);
   result["allSignals"] = allSignals;
 
-  py::list metadataKeys;
-  py::dict metadata;
-  for (const auto &[key, value] : typeInfo->allMetadata()) {
-    metadataKeys.append(key);
-    metadata[py::str(key)] = PhPythonBindings::toPyObject(value);
-  }
-  result["metadataKeys"] = metadataKeys;
-  result["metadata"] = metadata;
+  result["metadata"] = describeMetadata(*typeInfo);
 
   return result;
 }

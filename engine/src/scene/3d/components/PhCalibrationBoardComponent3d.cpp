@@ -2,10 +2,12 @@
 
 #include "calibration/PhCalibration.hpp"
 #include "core/PhColor.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "resource/calibration/PhCalibrationBoardResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 namespace {
 
@@ -91,8 +93,8 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Calibration Board")
       .type_meta(PhMeta::PresetCategory, "Calibration")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("board", &PhCalibrationBoardComponent3d::board,
                 &PhCalibrationBoardComponent3d::setBoard)
-      .meta(PhMeta::NoLease, true);
+      .meta(PhMeta::NoLease);
 }

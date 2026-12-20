@@ -40,7 +40,7 @@ class PH_API PhObjectPresetRegistry {
 public:
   // Everything creatable in a scene of this kind, sorted by category then name.
   //
-  // 3D/2D: every constructible component declaring type_meta("nodePreset").
+  // 3D/2D: every constructible component declaring PhMeta::NodePreset.
   // Graph: every constructible PhGraphNode type, grouped by type_meta
   // ("category"). No manual registration either way.
   static std::vector<PhObjectPreset> presets(PhSceneKind kind);

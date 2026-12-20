@@ -7,6 +7,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -183,7 +184,7 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Geometry")
       .type_meta(PhMeta::RequiresComponents, "MorphTargetsComponent3d")
-      .type_meta(PhMeta::Unique, true)
+      .type_meta(PhMeta::Unique)
       .property("device", &PhExpressionsComponent3d::device,
                 &PhExpressionsComponent3d::setDevice)
       .meta(PhMeta::Description,
@@ -207,5 +208,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Description, "How much of each expression shows.")
       .readonly_property("status", &PhExpressionsComponent3d::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }

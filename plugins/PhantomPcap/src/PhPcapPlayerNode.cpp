@@ -1,5 +1,6 @@
 #include "PhPcapPlayerNode.hpp"
 
+#include <graph/PhGraphMeta.hpp>
 #include <graph/PhGraphTransportControl.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhPcapDeviceList.hpp"
@@ -253,17 +254,14 @@ PH_REGISTRATION {
       .value("Interface", PhPcapOutput::Interface)
       .value("Graph", PhPcapOutput::Graph);
 
-  constexpr int kSocket = static_cast<int>(PhPcapOutput::Socket);
-  constexpr int kInterface = static_cast<int>(PhPcapOutput::Interface);
-
   PhType<PhPcapPlayerNode>("PcapPlayerNode")
       .module("Pcap")
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .type_meta(PhMeta::LiveOnly, true)
+      .type_meta(PhMeta::LiveOnly)
       .method("deviceOptions", &PhPcapPlayerNode::deviceOptions)
-      .meta(PhMeta::ReadOnly, true)
+      .meta(PhMeta::ReadOnly)
       .property("path", &PhPcapPlayerNode::path, &PhPcapPlayerNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Packet capture (*.pcap *.pcapng)")
@@ -282,12 +280,12 @@ PH_REGISTRATION {
                 &PhPcapPlayerNode::setDevice)
       .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::EditorVisibleWhen, "output")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapOutput::Interface)
       .meta(PhMeta::Description, "The network interface to send on.")
       .property("armed", &PhPcapPlayerNode::armed, &PhPcapPlayerNode::setArmed)
-      .meta(PhMeta::Transient, true)
+      .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "output")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapOutput::Interface)
       .meta(PhMeta::Description,
             "Really send onto the network. Off, frames are only counted, and "
             "the status says what would have gone. Never saved, and a scene "
@@ -295,7 +293,7 @@ PH_REGISTRATION {
       .property("destinationMac", &PhPcapPlayerNode::destinationMac,
                 &PhPcapPlayerNode::setDestinationMac)
       .meta(PhMeta::EditorVisibleWhen, "output")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapOutput::Interface)
       .meta(PhMeta::Description,
             "The receiver's MAC address (aa:bb:cc:dd:ee:ff). A capture made on "
             "the computer receiving has that computer's, which nothing else "
@@ -304,7 +302,7 @@ PH_REGISTRATION {
       .property("sourceMac", &PhPcapPlayerNode::sourceMac,
                 &PhPcapPlayerNode::setSourceMac)
       .meta(PhMeta::EditorVisibleWhen, "output")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapOutput::Interface)
       .meta(PhMeta::Description,
             "Empty keeps what was recorded, which stands in for the original "
             "sender. Give another if the original is on this network too: two "
@@ -312,19 +310,19 @@ PH_REGISTRATION {
       .property("destinationIp", &PhPcapPlayerNode::destinationIp,
                 &PhPcapPlayerNode::setDestinationIp)
       .meta(PhMeta::EditorVisibleWhen, "output")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapOutput::Interface)
       .meta(PhMeta::Description,
             "The receiver's IP address. Empty keeps what was recorded; "
             "multicast and broadcast always keep it.")
       .property("sourceIp", &PhPcapPlayerNode::sourceIp,
                 &PhPcapPlayerNode::setSourceIp)
       .meta(PhMeta::EditorVisibleWhen, "output")
-      .meta(PhMeta::EditorVisibleEquals, kInterface)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapOutput::Interface)
       .meta(PhMeta::Description, "Empty keeps what was recorded.")
       .property("target", &PhPcapPlayerNode::target,
                 &PhPcapPlayerNode::setTarget)
       .meta(PhMeta::EditorVisibleWhen, "output")
-      .meta(PhMeta::EditorVisibleEquals, kSocket)
+      .meta(PhMeta::EditorVisibleEquals, PhPcapOutput::Socket)
       .meta(PhMeta::Description,
             "The host to send to: this computer unless another is named. What "
             "listens there sees this computer as the sender.")
@@ -348,5 +346,5 @@ PH_REGISTRATION {
       .property("playOnStart", &PhPcapPlayerNode::playOnStart,
                 &PhPcapPlayerNode::setPlayOnStart)
       .readonly_property("status", &PhPcapPlayerNode::status)
-      .meta(PhMeta::Transient, true);
+      .meta(PhMeta::Transient);
 }
