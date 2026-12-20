@@ -80,7 +80,7 @@ PhRegistrationBlock::Scope::~Scope() {
     });
 }
 
-void PhRegistrationBlock::run(const std::string &owner) {
+std::string PhRegistrationBlock::run(const std::string &owner) {
   // Outside the lock: a block is any code.
   std::vector<Function> functions;
   {
@@ -91,9 +91,17 @@ void PhRegistrationBlock::run(const std::string &owner) {
         functions.push_back(record.function);
   }
   const std::string *outer = std::exchange(t_running, &owner);
-  for (const Function function : functions)
-    function();
+  std::string refusal;
+  try {
+    for (const Function function : functions)
+      function();
+  } catch (const PhTypeRegistry::Taken &taken) {
+    refusal = taken.what();
+  }
   t_running = outer;
+  if (!refusal.empty())
+    withdraw(owner);
+  return refusal;
 }
 
 void PhRegistrationBlock::withdraw(const std::string &owner) {

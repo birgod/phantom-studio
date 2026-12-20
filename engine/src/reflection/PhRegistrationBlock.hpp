@@ -39,7 +39,9 @@ public:
   };
 
   // Runs the owner's blocks that are not in force, in the order they arrived.
-  static void run(const std::string &owner);
+  // Empty when they are. Otherwise why not, and nothing of them stays: one
+  // declares a type, or a name, that is another owner's already.
+  [[nodiscard]] static std::string run(const std::string &owner);
   // Takes back everything they registered. The caller is responsible for there
   // being no live instances of the types and no held PhTypeInfo left.
   //

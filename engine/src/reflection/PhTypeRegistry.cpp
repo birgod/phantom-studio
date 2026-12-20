@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_set>
@@ -173,6 +174,31 @@ PhTypeInfo *PhTypeRegistry::registerTypeImpl(const std::type_info &typeInfo,
   return ptr;
 }
 
+void PhTypeRegistry::requireFree(const std::type_info &typeInfo,
+                                 std::string_view name) {
+  const std::string &owner = PhRegistrationBlock::currentOwner();
+  // The application's come first and are not let in one by one.
+  if (owner.empty())
+    return;
+  auto &impl = *instance()._impl;
+  std::shared_lock lock(impl.mutex);
+  const auto refuse = [&](const PhTypeInfo *holder) {
+    // Only reached so far: the declaration takes it over.
+    if (holder->owner() == owner || impl.provisional.contains(holder))
+      return;
+    throw Taken(std::format("it registers {}, which {} already has", name,
+                            isDynamicType(holder)     ? "a script"
+                            : holder->owner().empty() ? "the engine"
+                                                      : holder->owner()));
+  };
+  if (const auto it = impl.typesByIndex.find(typeInfo);
+      it != impl.typesByIndex.end())
+    refuse(it->second.get());
+  if (const auto it = impl.typesByName.find(std::string(name));
+      it != impl.typesByName.end())
+    refuse(it->second);
+}
+
 PhTypeInfo *PhTypeRegistry::findType(const std::type_info *typeInfo) {
   // What a script declares has no C++ type: a C# method's parameters.
   if (!typeInfo)
@@ -264,6 +290,7 @@ bool PhTypeRegistry::isDerivedFrom(std::string_view typeName,
 PhEnumInfo *PhTypeRegistry::registerEnum(const std::type_info *typeInfo,
                                          std::string_view name,
                                          const std::type_info *underlyingType) {
+  requireFree(*typeInfo, name);
   // The enum's PhTypeInfo may already exist -- property/parameter resolution
   // registers types on demand and can reach an enum before its values are
   // declared -- so install the detail on whatever entry the type table holds.

@@ -203,7 +203,12 @@ void PhEditorExtensions::loadModule(PhEditor &editor, const std::string &plugin,
     return;
   }
 
-  PhRegistrationBlock::run(owner);
+  if (const std::string taken = PhRegistrationBlock::run(owner);
+      !taken.empty()) {
+    note(plugin, "module", path, path, taken);
+    module.library->unload();
+    return;
+  }
   module.instance = createFn();
   if (!module.instance || !module.instance->initialize(editor)) {
     note(plugin, "module", path, path, "initialize() failed");

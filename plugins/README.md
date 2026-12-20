@@ -30,7 +30,6 @@ api = "1"                  # PH_PLUGIN_ABI_EPOCH of the engine
 author = "..."
 description = "One sentence, shown in the plugin list."
 category = "Hardware"      # Media, Hardware, Data, Physics, AI, Vision, ...
-default_enabled = false
 
 # Where it builds and when CI builds it; the engine does not read this.
 [build]

@@ -8,7 +8,6 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <sstream>
 #include <string>
 #include <thread>
 
@@ -32,20 +31,6 @@ TEST(PhantomAzureKinectBundle, RunsFromWhereverItIsCopied) {
   fs::create_directories(root);
   fs::copy(PH_AZURE_KINECT_BUNDLE, bundle,
            fs::copy_options::recursive | fs::copy_options::copy_symlinks);
-
-  // Off until a user turns it on, which there is no user here to do.
-  {
-    std::ifstream in(bundle / "plugin.toml");
-    std::stringstream manifest;
-    manifest << in.rdbuf();
-    std::string text = manifest.str();
-    const std::string off = "default_enabled = false";
-    const size_t at = text.find(off);
-    ASSERT_NE(at, std::string::npos);
-    text.replace(at, off.size(), "default_enabled = true");
-    in.close();
-    std::ofstream(bundle / "plugin.toml") << text;
-  }
 
   {
     PhPluginServer server;

@@ -50,6 +50,25 @@ TEST(PhProcess, ReadLineFalseAfterExit) {
   proc.wait();
 }
 
+// SIGPIPE would end this process here.
+TEST(PhProcess, WritingToOneThatEndedFails) {
+  PhProcess proc;
+  ASSERT_TRUE(proc.start("sh", {"-c", "exit 0"}));
+  proc.wait();
+  EXPECT_FALSE(proc.writeLine("anyone?"));
+}
+
+// Ignored here, the signal is still the child's to end a pipeline by.
+TEST(PhProcess, APipelineInTheChildEndsQuietly) {
+  PhProcess proc;
+  ASSERT_TRUE(proc.start("sh", {"-c", "yes | head -n 1"}));
+  std::string line;
+  ASSERT_TRUE(proc.readLine(line));
+  EXPECT_EQ(line, "y");
+  EXPECT_FALSE(proc.readLine(line)) << line;
+  EXPECT_EQ(proc.wait(), 0);
+}
+
 #endif
 
 // A group ends with its grandchildren. The grandchild holds the output pipe

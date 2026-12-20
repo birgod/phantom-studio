@@ -5,6 +5,7 @@
 #include "reflection/PhTypeKind.hpp"
 
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -33,12 +34,20 @@ private:
   // and constants, and the modules left with nothing in them.
   static void withdraw(std::string_view owner);
 
-  // Internal implementation
   static PhTypeInfo *registerTypeImpl(const std::type_info &typeInfo,
                                       std::string_view name, PhTypeKind kind,
                                       bool provisional = false);
+  // A type is its declarer's alone: two owners' members in one would leave it
+  // pointing into whichever goes first.
+  static void requireFree(const std::type_info &typeInfo,
+                          std::string_view name);
 
 public:
+  // Thrown out of an owner's block, to PhRegistrationBlock::run().
+  struct Taken : std::runtime_error {
+    using std::runtime_error::runtime_error;
+  };
+
   // What kind a C++ type registers as. Containers are recognised only once
   // PhContainerInfo is installed, so this answers Class for them.
   template <typename T> static constexpr PhTypeKind kindOf() {
@@ -122,6 +131,12 @@ public:
 
   static bool isDynamicType(const PhTypeInfo *type);
 
+  // A declaration (PhType): refused when the type or the name is another's.
+  template <typename T> static PhTypeInfo *declareType(std::string_view name) {
+    requireFree(typeid(T), name);
+    return registerType<T>(name);
+  }
+  // Anyone's who is first: a builtin, a container.
   template <typename T> static PhTypeInfo *registerType(std::string_view name) {
     return registerTypeImpl(typeid(T), name, kindOf<T>());
   }

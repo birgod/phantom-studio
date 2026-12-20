@@ -4,7 +4,9 @@
 
 #include <atomic>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <random>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -115,11 +117,13 @@ bool load(const std::string &path, std::vector<DynamicType::_ref_type> &types,
   if (!expand(path, text, error))
     return false;
   // Fast DDS parses files, not text: the expanded one goes where only this
-  // call sees it.
+  // call sees it, another process's included.
+  static const unsigned process = std::random_device{}();
   static std::atomic<unsigned> serial{0};
   std::error_code ec;
-  const fs::path scratch = fs::temp_directory_path(ec) /
-                           ("phantom-dds-" + std::to_string(serial++) + ".idl");
+  const fs::path scratch =
+      fs::temp_directory_path(ec) /
+      std::format("phantom-dds-{:08x}-{}.idl", process, serial++);
   {
     std::ofstream out(scratch, std::ios::binary | std::ios::trunc);
     if (!out) {

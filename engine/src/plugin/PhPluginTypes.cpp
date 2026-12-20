@@ -30,7 +30,6 @@ PH_REGISTRATION {
       .property("depends", &PhPluginInfo::depends)
       .property("licenses", &PhPluginInfo::licenses)
       .property("providedTypes", &PhPluginInfo::providedTypes)
-      .property("defaultEnabled", &PhPluginInfo::defaultEnabled)
       .property("enabled", &PhPluginInfo::enabled)
       .property("restartRequired", &PhPluginInfo::restartRequired)
       .meta(PhMeta::Description,

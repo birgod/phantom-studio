@@ -111,7 +111,7 @@ TEST(PhTypeLineageTest, AForgottenTypeLeavesNeitherEndOfTheLink) {
   PhRegistrationBlock::Scope scope("Going");
   const PhRegistrationBlock registration(
       [] { PhType<Gone>("ChainGone").constructor<>().base<ChainMiddle>(); });
-  PhRegistrationBlock::run("Going");
+  ASSERT_EQ(PhRegistrationBlock::run("Going"), "");
   EXPECT_EQ(below().size(), before.size() + 1);
   EXPECT_TRUE(PhTypeRegistry::isDerivedFrom("ChainGone", "ChainBase"));
 

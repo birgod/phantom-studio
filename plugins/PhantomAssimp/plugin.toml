@@ -7,7 +7,6 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Mesh formats the engine does not read itself (STL), via the Open Asset Import Library."
 category = "Data"
-default_enabled = false
 
 [build]
 ci = "changed"

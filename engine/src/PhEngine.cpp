@@ -61,7 +61,8 @@ constexpr size_t kSlotCount = 256;
 
 struct SlotTable {
   std::mutex mutex;
-  std::unordered_map<std::type_index, size_t> slots;
+  // By name: a plugin's type_info goes with the plugin.
+  std::unordered_map<std::string, size_t> slots;
 };
 
 // Never destroyed: ~PhEngine runs at exit and finalize() looks subsystems up,
@@ -351,7 +352,7 @@ size_t PhEngine::slotOf(const std::type_info &type) {
   auto &table = slotTable();
   const std::lock_guard lock(table.mutex);
   const auto [it, added] =
-      table.slots.try_emplace(std::type_index(type), table.slots.size());
+      table.slots.try_emplace(type.name(), table.slots.size());
   if (it->second >= kSlotCount) {
     PH_LOG_CRITICAL("PhEngine: more than {} subsystem types", kSlotCount);
     std::abort();

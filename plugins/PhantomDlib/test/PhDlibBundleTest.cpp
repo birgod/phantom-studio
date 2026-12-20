@@ -15,7 +15,6 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <sstream>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -40,22 +39,14 @@ bool waitFor(const std::function<bool()> &condition,
   return condition();
 }
 
-// The built bundle, alone in a root of its own and switched on: the plugin
-// ships off, and turning it on through settings would write the person's
-// settings file.
+// The built bundle, alone in a root of its own.
 fs::path bundleAlone() {
   const fs::path built = PH_DLIB_BUNDLE;
   const fs::path root = fs::temp_directory_path() / "ph-dlib-bundle";
   fs::remove_all(root);
   fs::create_directories(root / "Dlib");
   fs::copy(built / "bin", root / "Dlib" / "bin", fs::copy_options::recursive);
-  std::stringstream manifest;
-  manifest << std::ifstream(built / "plugin.toml").rdbuf();
-  std::string text = manifest.str();
-  const std::string off = "default_enabled = false";
-  if (const auto at = text.find(off); at != std::string::npos)
-    text.replace(at, off.size(), "default_enabled = true");
-  std::ofstream(root / "Dlib" / "plugin.toml") << text;
+  fs::copy_file(built / "plugin.toml", root / "Dlib" / "plugin.toml");
   return root / "Dlib";
 }
 

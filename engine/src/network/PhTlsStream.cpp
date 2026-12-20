@@ -3,16 +3,13 @@
 #include "network/PhEndpoint.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTcpSocket.hpp"
+#include "os/PhBrokenPipe.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <mutex>
 #include <optional>
-
-#ifndef PH_PLATFORM_WINDOWS
-#include <csignal>
-#endif
 
 // httplib::tls is the TLS layer cpp-httplib keeps over its backend (Mbed TLS
 // here). Its header calls it internal: an upgrade of cpp-httplib may change
@@ -43,16 +40,6 @@ std::string socketError(PhSocket::Error error) {
   default:
     return "connection failed";
   }
-}
-
-// Mbed TLS writes with a plain send(): on Linux a write to a peer that has
-// gone raises SIGPIPE, which ends the process. cpp-httplib's server ignores it
-// process-wide for the same reason.
-void ignoreBrokenPipes() {
-#ifndef PH_PLATFORM_WINDOWS
-  static std::once_flag once;
-  std::call_once(once, [] { std::signal(SIGPIPE, SIG_IGN); });
-#endif
 }
 
 class Deadline {
@@ -258,7 +245,8 @@ struct PhTlsStream::Impl {
 };
 
 PhTlsStream::PhTlsStream() : _impl(std::make_unique<Impl>()) {
-  ignoreBrokenPipes();
+  // Mbed TLS writes with a plain send().
+  phIgnoreBrokenPipes();
 }
 PhTlsStream::~PhTlsStream() = default;
 PhTlsStream::PhTlsStream(PhTlsStream &&) noexcept = default;

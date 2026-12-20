@@ -1,5 +1,6 @@
 #include <core/PhObject.hpp>
 #include <core/PhRef.hpp>
+#include <input/PhInput.hpp>
 #include <reflection/PhReflection.hpp>
 
 #include <array>
@@ -241,9 +242,9 @@ TEST(PhRegistrationTest, AnOwnersBlocksRunWhenItIsLetInAndGoWithIt) {
   EXPECT_EQ(PhTypeRegistry::findType("OwnedWhole"), nullptr);
 
   for (int round = 0; round < 2; ++round) {
-    PhRegistrationBlock::run("First");
+    EXPECT_EQ(PhRegistrationBlock::run("First"), "");
     // Already in force.
-    PhRegistrationBlock::run("First");
+    EXPECT_EQ(PhRegistrationBlock::run("First"), "");
     const PhTypeInfo *whole = PhTypeRegistry::findType("OwnedWhole");
     ASSERT_NE(whole, nullptr);
     EXPECT_EQ(whole->owner(), "First");
@@ -262,10 +263,10 @@ TEST(PhRegistrationTest, AnOwnersBlocksRunWhenItIsLetInAndGoWithIt) {
 TEST(PhRegistrationTest, WhatTwoOwnersShareIsTheDeclaringOnes) {
   const auto whole = keep("First", &declareWhole);
   const auto part = keep("Second", &declarePart);
-  PhRegistrationBlock::run("First");
+  EXPECT_EQ(PhRegistrationBlock::run("First"), "");
   EXPECT_EQ(PhTypeRegistry::getType<OwnedPart>()->owner(), "First");
 
-  PhRegistrationBlock::run("Second");
+  EXPECT_EQ(PhRegistrationBlock::run("Second"), "");
   EXPECT_EQ(PhTypeRegistry::getType<OwnedPart>()->owner(), "Second");
   ASSERT_NE(PhTypeRegistry::findModule("Owned.Parts"), nullptr);
 
@@ -279,15 +280,54 @@ TEST(PhRegistrationTest, WhatTwoOwnersShareIsTheDeclaringOnes) {
   EXPECT_EQ(PhTypeRegistry::findModule("Owned"), nullptr);
 }
 
+// A type is one owner's: the second to declare it is let in with nothing.
+TEST(PhRegistrationTest, WhatAnotherAlreadyDeclaredIsRefused) {
+  const size_t before = PhTypeRegistry::typeCount();
+  const auto first = keep("First", &declarePart);
+  ASSERT_EQ(PhRegistrationBlock::run("First"), "");
+  const size_t declared = PhTypeRegistry::typeCount();
+
+  // The same C++ type, under any name. What came before it goes again.
+  const auto second = keep("Second", [] {
+    declareWhole();
+    PhType<OwnedPart>("AnotherPart").property("more", &OwnedPart::size);
+  });
+  EXPECT_EQ(PhRegistrationBlock::run("Second"),
+            "it registers AnotherPart, which First already has");
+  EXPECT_TRUE(PhRegistrationBlock::currentOwner().empty());
+  EXPECT_EQ(PhTypeRegistry::typeCount(), declared);
+  EXPECT_EQ(PhTypeRegistry::findModule("Owned")->functions().size(), 0u);
+  EXPECT_EQ(PhTypeRegistry::getType<OwnedPart>()->propertyCount(), 1u);
+
+  // Another C++ type under a name that is taken: a file could mean either.
+  const auto third = keep("Third", [] { PhType<OwnedWhole>("OwnedPart"); });
+  EXPECT_EQ(PhRegistrationBlock::run("Third"),
+            "it registers OwnedPart, which First already has");
+  // The engine's own, and an enum.
+  const auto fourth = keep("Fourth", [] { PhType<PhObject>("Object"); });
+  EXPECT_EQ(PhRegistrationBlock::run("Fourth"),
+            "it registers Object, which the engine already has");
+  const auto fifth = keep("Fifth", [] { PhEnum<PhKey>("Key"); });
+  EXPECT_EQ(PhRegistrationBlock::run("Fifth"),
+            "it registers Key, which the engine already has");
+  EXPECT_EQ(PhTypeRegistry::typeCount(), declared);
+
+  // Free again once the first has gone.
+  PhRegistrationBlock::withdraw("First");
+  EXPECT_EQ(PhRegistrationBlock::run("Third"), "");
+  PhRegistrationBlock::withdraw("Third");
+  EXPECT_EQ(PhTypeRegistry::typeCount(), before);
+}
+
 // The library was really unmapped, or another build of the plugin came.
 TEST(PhRegistrationTest, ABlockThatIsGoneIsNotRun) {
   keep("First", &declareWhole).reset();
-  PhRegistrationBlock::run("First");
+  EXPECT_EQ(PhRegistrationBlock::run("First"), "");
   EXPECT_EQ(PhTypeRegistry::findType("OwnedWhole"), nullptr);
 
   const auto former = keep("First", &declareWhole);
   const auto latter = keep("First", &declarePart);
-  PhRegistrationBlock::run("First");
+  EXPECT_EQ(PhRegistrationBlock::run("First"), "");
   EXPECT_EQ(PhTypeRegistry::findType("OwnedWhole"), nullptr);
   EXPECT_NE(PhTypeRegistry::findType("OwnedPart"), nullptr);
   PhRegistrationBlock::withdraw("First");

@@ -304,7 +304,7 @@ struct PhPluginServer::Impl {
   void loadTypeMemory();
   void saveTypeMemory() const;
 
-  bool isEnabled(const std::string &id, bool defaultEnabled) const;
+  bool isEnabled(const std::string &id) const;
   // Why it is not to run; empty when it is.
   std::string reasonOff(const Plugin &plugin) const;
   void quarantineCrashedPlugins();
@@ -318,11 +318,8 @@ struct PhPluginServer::Impl {
 // Project list first, then this machine's override. Two levels because the two
 // answer different questions: what the team's project needs, and what actually
 // works here.
-bool PhPluginServer::Impl::isEnabled(const std::string &id,
-                                     bool defaultEnabled) const {
-  bool enabled = defaultEnabled;
-  if (PhSettingsServer::section<PhPluginSettings>())
-    enabled = !project.isDisabled(id);
+bool PhPluginServer::Impl::isEnabled(const std::string &id) const {
+  bool enabled = !project.isDisabled(id);
   if (const auto *local = PhSettingsServer::section<PhLocalPluginSettings>()) {
     const int override = local->overrideFor(id);
     if (override != 0)
@@ -458,7 +455,7 @@ std::string PhPluginServer::Impl::reasonOff(const Plugin &plugin) const {
   const auto *local = PhSettingsServer::section<PhLocalPluginSettings>();
   if (crashed.contains(id) || (local && local->isQuarantined(id)))
     return kHeldBack;
-  if (!isEnabled(id, plugin.manifest.defaultEnabled))
+  if (!isEnabled(id))
     return "turned off";
   return {};
 }
@@ -702,7 +699,9 @@ bool PhPluginServer::Impl::map(Plugin &plugin) {
   if (!createFunc || !destroyFunc)
     return refuse(PhPluginState::Failed, "exports no plugin entry point");
 
-  PhRegistrationBlock::run(plugin.info.id);
+  if (std::string refusal = PhRegistrationBlock::run(plugin.info.id);
+      !refusal.empty())
+    return refuse(PhPluginState::Failed, std::move(refusal));
   PhPlugin *raw = createFunc();
   if (!raw)
     return refuse(PhPluginState::Failed, "created no plugin");
@@ -838,7 +837,6 @@ void PhPluginServer::discoverPlugins(const std::string &rootPath) {
     plugin.info.description = manifest.description;
     plugin.info.category = manifest.category;
     plugin.info.bundleDir = dir;
-    plugin.info.defaultEnabled = manifest.defaultEnabled;
     plugin.info.licenses = manifest.licenses;
     if (!manifest.icon.empty())
       plugin.info.icon = PhFilePath::toUtf8(bundle / manifest.icon);

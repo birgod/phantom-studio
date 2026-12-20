@@ -7,7 +7,6 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "MuJoCo physics backend and MJCF importer."
 category = "Physics"
-default_enabled = false
 
 [build]
 ci = "changed"

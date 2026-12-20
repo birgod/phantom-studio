@@ -14,9 +14,8 @@
 namespace fs = std::filesystem;
 
 namespace {
-// The built bundle, alone in a root of its own (loading a bundle discovers
-// its siblings) and on: the plugin ships off, and turning it on through
-// settings would write the person's settings file.
+// The built bundle, alone in a root of its own: loading a bundle discovers its
+// siblings.
 fs::path bundleAlone() {
   const fs::path built = PH_TEST_VOICEVOX_BUNDLE;
   const fs::path root = fs::temp_directory_path() / "ph-voicevox-reload";
@@ -25,13 +24,7 @@ fs::path bundleAlone() {
   // Not the dictionary (103 MB): the core stops for it once past the runtime.
   fs::copy(built / "bin", root / "VOICEVOX" / "bin",
            fs::copy_options::recursive);
-  std::stringstream manifest;
-  manifest << std::ifstream(built / "plugin.toml").rdbuf();
-  std::string text = manifest.str();
-  const std::string off = "default_enabled = false";
-  if (const auto at = text.find(off); at != std::string::npos)
-    text.replace(at, off.size(), "default_enabled = true");
-  std::ofstream(root / "VOICEVOX" / "plugin.toml") << text;
+  fs::copy_file(built / "plugin.toml", root / "VOICEVOX" / "plugin.toml");
   return root / "VOICEVOX";
 }
 } // namespace
@@ -47,16 +40,7 @@ TEST(PhVoicevoxReload, UnloadingAndLoadingAgainRunsTheCoreBothTimes) {
     PhPluginServer plugins;
     ASSERT_TRUE(plugins.loadBundle(bundle.string())) << round;
     plugins.initializePlugins();
-    // With GCC on Linux the module is never unmapped (below), so loading it
-    // again runs none of its registrations: the types unloading took away
-    // stay away, and there is no node to make the second time.
-    if (!PhTypeRegistry::findType("VoicevoxCoreVoiceNode")) {
-#if defined(__linux__)
-      EXPECT_GT(round, 0);
-#else
-      ADD_FAILURE() << round << ": the plugin's types are not registered";
-#endif
-    } else {
+    {
       // Into the core through the plugin's voice node: it loads the runtime
       // the bundle ships, and stops at the dictionary this copy lacks. The
       // node (the module's code) is gone before the module is.

@@ -94,8 +94,8 @@ function(ph_read_plugin_manifest MANIFEST_DIR)
     include("${GENERATED}")
     foreach(VARIABLE
             PH_PLUGIN_ID PH_PLUGIN_NAME PH_PLUGIN_VERSION PH_PLUGIN_MODULE
-            PH_PLUGIN_DESCRIPTION PH_PLUGIN_CATEGORY PH_PLUGIN_DEFAULT_ENABLED
-            PH_PLUGIN_DEPENDS PH_PLUGIN_LINK_DEPENDS PH_PLUGIN_PLATFORMS
+            PH_PLUGIN_DESCRIPTION PH_PLUGIN_CATEGORY PH_PLUGIN_DEPENDS
+            PH_PLUGIN_LINK_DEPENDS PH_PLUGIN_PLATFORMS
             PH_PLUGIN_PYTHON_REQUIREMENTS PH_PLUGIN_PYTHON_SITE_PACKAGES)
         set(${VARIABLE} "${${VARIABLE}}" PARENT_SCOPE)
     endforeach()
@@ -129,8 +129,7 @@ function(ph_add_plugin_directory PLUGINS_DIR)
         set(ORDER_${PH_PLUGIN_ID} "${PH_PLUGIN_DEPENDS}")
 
         string(TOUPPER "${PH_PLUGIN_ID}" PLUGIN_UPPER)
-        option(PH_ENABLE_${PLUGIN_UPPER} "Build the Phantom${PH_PLUGIN_ID} plugin"
-               ${PH_PLUGIN_DEFAULT_ENABLED})
+        option(PH_ENABLE_${PLUGIN_UPPER} "Build the Phantom${PH_PLUGIN_ID} plugin" OFF)
     endforeach()
 
     # A linked dependency is not optional: enabling a consumer enables it. This
@@ -214,9 +213,7 @@ macro(ph_plugin_begin)
     endif()
 
     string(TOUPPER "${PH_PLUGIN_ID}" PH_PLUGIN_UPPER)
-    option(PH_ENABLE_${PH_PLUGIN_UPPER}
-           "Build the Phantom${PH_PLUGIN_ID} plugin"
-           ${PH_PLUGIN_DEFAULT_ENABLED})
+    option(PH_ENABLE_${PH_PLUGIN_UPPER} "Build the Phantom${PH_PLUGIN_ID} plugin" OFF)
 
     if(NOT PH_ENABLE_${PH_PLUGIN_UPPER})
         message(STATUS "Phantom${PH_PLUGIN_ID} disabled "

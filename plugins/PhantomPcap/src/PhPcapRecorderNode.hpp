@@ -34,8 +34,8 @@ public:
   PhPcapRecordSource source() const;
   void setSource(PhPcapRecordSource source);
   // For Engine: "9000, 6454".
-  std::string ports() const;
-  void setPorts(const std::string &ports);
+  std::string udpPorts() const;
+  void setUdpPorts(const std::string &ports);
   std::string device() const;
   void setDevice(const std::string &device);
   // The interfaces, "name\tlabel" per line (PhMeta::OptionsMethod). Answers at

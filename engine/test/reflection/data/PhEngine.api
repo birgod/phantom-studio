@@ -2131,7 +2131,6 @@ type Plugin.PluginInfo
   property author: string
   property bundleDir: string
   property category: string
-  property defaultEnabled: bool
   property depends: List<string>
   property description: string
   property enabled: bool
@@ -2162,7 +2161,6 @@ type Plugin.PluginManifest
   property assetRoot: string
   property author: string
   property category: string
-  property defaultEnabled: bool
   property depends: List<PluginDependency>
   property description: string
   property exportFiles: List<string>

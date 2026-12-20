@@ -80,12 +80,14 @@ void PhPcapRecorderNode::setSource(PhPcapRecordSource source) {
   notifyPropertyChanged("source");
 }
 
-std::string PhPcapRecorderNode::ports() const { return _impl->settings.ports; }
-void PhPcapRecorderNode::setPorts(const std::string &ports) {
+std::string PhPcapRecorderNode::udpPorts() const {
+  return _impl->settings.ports;
+}
+void PhPcapRecorderNode::setUdpPorts(const std::string &ports) {
   if (_impl->settings.ports == ports)
     return;
   _impl->settings.ports = ports;
-  notifyPropertyChanged("ports");
+  notifyPropertyChanged("udpPorts");
 }
 
 std::string PhPcapRecorderNode::device() const {
@@ -257,8 +259,8 @@ PH_REGISTRATION {
             "Npcap on Windows. Engine records the UDP this program receives on "
             "the ports named, and takes nothing: but not what a device's own "
             "SDK receives for itself.")
-      .property("ports", &PhPcapRecorderNode::ports,
-                &PhPcapRecorderNode::setPorts)
+      .property("udpPorts", &PhPcapRecorderNode::udpPorts,
+                &PhPcapRecorderNode::setUdpPorts)
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals, PhPcapRecordSource::Engine)
       .meta(

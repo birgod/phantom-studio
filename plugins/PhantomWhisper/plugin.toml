@@ -7,7 +7,6 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Local speech-to-text provider built on whisper.cpp."
 category = "AI"
-default_enabled = false
 
 [build]
 ci = "changed"

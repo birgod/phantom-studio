@@ -540,9 +540,12 @@ TEST_F(PluginLifecycle, UnloadingTakesBackWhatItRegisteredAndLoadingReturnsIt) {
     PhTypeInfo *thing = PhTypeRegistry::findType("TestPluginThing");
     ASSERT_NE(thing, nullptr);
     EXPECT_EQ(thing->qualifiedName(), "TestPlugin.Parts.TestPluginThing");
-    const PhVariant made = thing->create();
-    EXPECT_EQ(thing->getPropertyValue(made.objectRef().get(), "size").toInt32(),
-              4);
+    {
+      // Gone before the module is: what destroys it is the module's code.
+      const PhVariant made = thing->create();
+      EXPECT_EQ(
+          thing->getPropertyValue(made.objectRef().get(), "size").toInt32(), 4);
+    }
     ASSERT_NE(PhTypeRegistry::findEnumInfo("TestPluginKind"), nullptr);
     const PhModuleInfo *module = PhTypeRegistry::findModule("TestPlugin");
     ASSERT_NE(module, nullptr);
@@ -640,6 +643,23 @@ protected:
   fs::path _previousUser;
   PhEngineConfig _config;
 };
+
+// Two plugins with one type in both: the first has it, and the second says so
+// rather than leave the type pointing into whichever goes first.
+TEST_F(PluginSettings, ATypeAnotherPluginHasIsRefused) {
+  writeBundle("Alpha", "A", {});
+  writeBundle("Beta", "A", {});
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  EXPECT_TRUE(isActive("Alpha"));
+  const PhPluginInfo *beta = server().pluginInfo("Beta");
+  EXPECT_EQ(beta->state, PhPluginState::Failed);
+  EXPECT_NE(beta->statusMessage.find("which Alpha already has"),
+            std::string::npos)
+      << beta->statusMessage;
+  ASSERT_NE(PhTypeRegistry::findType("TestPluginThing"), nullptr);
+  EXPECT_EQ(PhTypeRegistry::findType("TestPluginThing")->owner(), "Alpha");
+}
 
 TEST_F(PluginSettings, TurningOneOnStartsItAtOnce) {
   writeBundle("Alpha", "A", {});

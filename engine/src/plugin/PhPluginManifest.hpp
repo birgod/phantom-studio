@@ -47,7 +47,6 @@ struct PH_API PhPluginManifest {
   std::string description;
   std::string icon;     // bundle-relative
   std::string category; // groups the plugin in the settings list
-  bool defaultEnabled = true;
 
   std::vector<PhPluginDependency> depends;
   std::vector<PhPluginLibrary> libraries;

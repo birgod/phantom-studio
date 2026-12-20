@@ -11,8 +11,7 @@
 // one will not open in the other.
 //
 // An opt-out list, not an opt-in one. Shipping a new plugin would otherwise
-// arrive disabled in every project that already exists, and the manifest's
-// default_enabled would never be read again.
+// arrive disabled in every project that already exists.
 class PH_API PhPluginSettings : public PhSettings {
 public:
   std::vector<std::string> disabled;

@@ -1,5 +1,7 @@
 #include "os/PhProcess.hpp"
 
+#include "os/PhBrokenPipe.hpp"
+
 #include <string>
 
 namespace {
@@ -17,6 +19,10 @@ bool takeLine(std::string &buffer, std::string &out) {
   return true;
 }
 } // namespace
+
+bool PhProcess::writeLine(const std::string &line) {
+  return write(line + "\n");
+}
 
 #if defined(_WIN32)
 #include <algorithm>
@@ -229,24 +235,6 @@ bool PhProcess::isRunning() const {
 bool PhProcess::write(const std::string &data) {
   if (!_impl->inWrite)
     return false;
-  DWORD written = 0;
-  size_t total = 0;
-  while (total < data.size()) {
-    if (!WriteFile(_impl->inWrite, data.data() + total,
-                   static_cast<DWORD>(data.size() - total), &written,
-                   nullptr) ||
-        written == 0)
-      return false;
-    total += written;
-  }
-  return true;
-}
-
-bool PhProcess::writeLine(const std::string &line) {
-  if (!_impl->inWrite)
-    return false;
-  std::string data = line;
-  data.push_back('\n');
   DWORD written = 0;
   size_t total = 0;
   while (total < data.size()) {
@@ -476,6 +464,7 @@ bool PhProcess::start(const std::string &program,
                       const std::string &workingDirectory) {
   if (_impl->pid > 0)
     return false;
+  phIgnoreBrokenPipes();
 
   int inPipe[2];
   int outPipe[2];
@@ -547,6 +536,8 @@ bool PhProcess::start(const std::string &program,
     ::close(outPipe[1]);
     if (!workingDirectory.empty() && ::chdir(workingDirectory.c_str()) != 0)
       ::_exit(126);
+    // An ignored signal stays ignored past exec, and a pipeline ends by it.
+    std::signal(SIGPIPE, SIG_DFL);
     environ = envp.data(); // async-signal-safe pointer swap
     ::execvp(program.c_str(), argv.data());
     ::_exit(127); // exec failed
@@ -585,22 +576,6 @@ bool PhProcess::isRunning() const {
 bool PhProcess::write(const std::string &data) {
   if (_impl->inFd < 0)
     return false;
-  size_t written = 0;
-  while (written < data.size()) {
-    const ssize_t n =
-        ::write(_impl->inFd, data.data() + written, data.size() - written);
-    if (n <= 0)
-      return false;
-    written += static_cast<size_t>(n);
-  }
-  return true;
-}
-
-bool PhProcess::writeLine(const std::string &line) {
-  if (_impl->inFd < 0)
-    return false;
-  std::string data = line;
-  data.push_back('\n');
   size_t written = 0;
   while (written < data.size()) {
     const ssize_t n =

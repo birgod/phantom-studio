@@ -15,7 +15,6 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <sstream>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -35,9 +34,7 @@ bool waitFor(const std::function<bool()> &condition,
   return condition();
 }
 
-// The built bundle, alone in a root of its own and switched on: the plugin
-// ships off, and turning it on through settings would write the person's
-// settings file.
+// The built bundle, alone in a root of its own.
 fs::path bundleAlone() {
   const fs::path built = PH_GPHOTO2_BUNDLE;
   const fs::path root = fs::temp_directory_path() / "ph-gphoto2-bundle";
@@ -45,13 +42,7 @@ fs::path bundleAlone() {
   fs::create_directories(root / "GPhoto2");
   fs::copy(built / "bin", root / "GPhoto2" / "bin",
            fs::copy_options::recursive);
-  std::stringstream manifest;
-  manifest << std::ifstream(built / "plugin.toml").rdbuf();
-  std::string text = manifest.str();
-  const std::string off = "default_enabled = false";
-  if (const auto at = text.find(off); at != std::string::npos)
-    text.replace(at, off.size(), "default_enabled = true");
-  std::ofstream(root / "GPhoto2" / "plugin.toml") << text;
+  fs::copy_file(built / "plugin.toml", root / "GPhoto2" / "plugin.toml");
   return root / "GPhoto2";
 }
 

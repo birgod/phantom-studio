@@ -48,7 +48,6 @@ struct PH_API PhPluginInfo {
   // a scene report which plugin it needs.
   std::vector<std::string> providedTypes;
 
-  bool defaultEnabled = true;
   // What the plugin would be if nothing had gone wrong: lets the settings page
   // show a toggle in the position the user chose, next to the reason it did
   // not take effect.

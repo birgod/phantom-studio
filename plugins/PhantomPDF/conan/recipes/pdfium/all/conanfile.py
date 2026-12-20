@@ -13,7 +13,7 @@ required_conan_version = ">=2.1"
 # freetype, libjpeg, openjpeg, lcms and icu. conandata.yml is written by
 # ../update.py.
 #
-# Only the C API crosses the library's boundary, so it links with any
+# Only the C API is used across the library's boundary, so it links with any
 # compiler; the library holds its dependencies inside.
 class PdfiumConan(ConanFile):
     name = "pdfium"
@@ -71,3 +71,10 @@ class PdfiumConan(ConanFile):
                               else "pdfium"]
         if self.settings.os == "Windows":
             self.cpp_info.bindirs = ["lib"]
+        if self.settings.os == "Macos":
+            # The dylib exports a C++ runtime of its own (__cxa_throw, void's
+            # typeinfo), and a symbol binds to the first library that has it.
+            # The system's goes first: with PDFium's, a type or an exception
+            # is not the one the engine knows.
+            self.cpp_info.sharedlinkflags = ["-lc++abi"]
+            self.cpp_info.exelinkflags = ["-lc++abi"]

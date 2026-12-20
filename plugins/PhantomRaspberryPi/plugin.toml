@@ -7,7 +7,6 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Raspberry Pi peripheral provider."
 category = "Hardware"
-default_enabled = false
 
 [build]
 platforms = ["linux-x64", "linux-arm64"]

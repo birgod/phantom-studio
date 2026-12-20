@@ -103,8 +103,6 @@ def main() -> int:
         f"set(PH_PLUGIN_MODULE {cmake_string(plugin.get('module', plugin['id']))})",
         f"set(PH_PLUGIN_DESCRIPTION {cmake_string(plugin.get('description', ''))})",
         f"set(PH_PLUGIN_CATEGORY {cmake_string(plugin.get('category', ''))})",
-        "set(PH_PLUGIN_DEFAULT_ENABLED "
-        f"{'ON' if plugin.get('default_enabled', True) else 'OFF'})",
         f"set(PH_PLUGIN_DEPENDS {cmake_list(ordinary)})",
         f"set(PH_PLUGIN_LINK_DEPENDS {cmake_list(linked)})",
         f"set(PH_PLUGIN_PLATFORMS {cmake_list(build['platforms'])})",

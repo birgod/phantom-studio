@@ -7,7 +7,6 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Shared Linux GPIO/I2C/SPI/PWM backend for board plugins."
 category = "Hardware"
-default_enabled = false
 
 # Built with a board plugin that links it.
 [build]

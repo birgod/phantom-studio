@@ -182,7 +182,6 @@ PhPluginManifest PhPluginManifest::load(const std::string &bundleDir,
   manifest.description = stringAt(plugin["description"]);
   manifest.icon = stringAt(plugin["icon"]);
   manifest.category = stringAt(plugin["category"]);
-  manifest.defaultEnabled = plugin["default_enabled"].value_or(true);
 
   if (manifest.name.empty())
     manifest.name = manifest.id;
@@ -282,7 +281,6 @@ PH_REGISTRATION {
       .property("description", &PhPluginManifest::description)
       .property("icon", &PhPluginManifest::icon)
       .property("category", &PhPluginManifest::category)
-      .property("defaultEnabled", &PhPluginManifest::defaultEnabled)
       .property("depends", &PhPluginManifest::depends)
       .property("licenses", &PhPluginManifest::licenses)
       .property("assetRoot", &PhPluginManifest::assetRoot)

@@ -7,7 +7,6 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "VR headsets through OpenXR: a 3D scene drawn for both eyes, and where the head and hands are as a device."
 category = "Hardware"
-default_enabled = false
 
 # No OpenXR runtime on macOS, and so nothing to talk to.
 [build]

@@ -7,7 +7,6 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "LibTorch inference and training backend for the ML server."
 category = "Machine Learning"
-default_enabled = false
 
 # PyTorch publishes no Linux arm64 libtorch.
 [build]

@@ -205,7 +205,7 @@ private:
 
 public:
   explicit PhType(std::string_view name) {
-    _typeInfo = PhTypeRegistry::registerType<T>(name);
+    _typeInfo = PhTypeRegistry::declareType<T>(name);
     if constexpr (std::is_abstract_v<T>) {
       _typeInfo->setAbstract(true);
     }

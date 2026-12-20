@@ -4316,13 +4316,13 @@ TEST(PhantomPcapWriteNode, TakesEveryStepsMessageInARunningGraph) {
 TEST(PhantomPcapRecorderNode, RecordsFromAnInterfaceUntilToldOtherwise) {
   PhPcapRecorderNode node;
   EXPECT_EQ(node.source(), PhPcapRecordSource::Interface);
-  EXPECT_TRUE(node.ports().empty());
+  EXPECT_TRUE(node.udpPorts().empty());
 }
 
 TEST(PhantomPcapRecorderNode, ItsSourceSurvivesAProject) {
   PhPcapRecorderNode saved;
   saved.setSource(PhPcapRecordSource::Engine);
-  saved.setPorts("9000, 6454");
+  saved.setUdpPorts("9000, 6454");
   const PhArchive archive = PhReflectionArchive::save(&saved, saved.typeInfo());
   // By name, so a value added later cannot change what a project meant.
   EXPECT_EQ(archive.find("source")->asString(), "Engine");
@@ -4330,7 +4330,7 @@ TEST(PhantomPcapRecorderNode, ItsSourceSurvivesAProject) {
   PhPcapRecorderNode loaded;
   ASSERT_TRUE(PhReflectionArchive::load(&loaded, loaded.typeInfo(), archive));
   EXPECT_EQ(loaded.source(), PhPcapRecordSource::Engine);
-  EXPECT_EQ(loaded.ports(), "9000, 6454");
+  EXPECT_EQ(loaded.udpPorts(), "9000, 6454");
 }
 
 // And asks nothing of Npcap for a choice it does not offer.
@@ -4350,7 +4350,7 @@ TEST(PhantomPcapRecorderNode, RecordsWhatTheEngineReceives) {
   RecorderNode node;
   node.recorder().setNetworkServer(&server);
   node.setSource(PhPcapRecordSource::Engine);
-  node.setPorts(std::to_string(port));
+  node.setUdpPorts(std::to_string(port));
   node.setPath(pathText(scratchFile("node-engine") / "take.pcap"));
 
   pulse(node, "record");

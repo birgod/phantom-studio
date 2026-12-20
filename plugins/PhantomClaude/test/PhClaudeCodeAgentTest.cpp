@@ -15,16 +15,35 @@
 
 #include <gtest/gtest.h>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 // POSIX-only (PhProcess is a stub on Windows).
 #if !defined(_WIN32)
 
 namespace {
+// This process's own: ctest runs these tests side by side, and the stubs
+// record what they were given next to themselves.
+std::filesystem::path scratch() {
+  static const struct Folder {
+    std::filesystem::path path =
+        std::filesystem::temp_directory_path() /
+        ("ph-claude-test-" + std::to_string(::getpid()));
+    Folder() { std::filesystem::create_directories(path); }
+    ~Folder() {
+      std::error_code ignored;
+      std::filesystem::remove_all(path, ignored);
+    }
+  } folder;
+  return folder.path;
+}
+
 // A stub that mimics Claude Code's stream-json: reads one input line, then
 // emits an assistant text block followed by a success result.
 std::string writeFakeClaude() {
   namespace fs = std::filesystem;
-  const std::string path =
-      (fs::temp_directory_path() / "ph-fake-claude.sh").string();
+  const std::string path = (scratch() / "ph-fake-claude.sh").string();
   std::ofstream out(path);
   out << "#!/bin/sh\n"
          "read x\n"
@@ -44,8 +63,7 @@ std::string writeFakeClaude() {
 // line it was started with (one argument per line) next to itself.
 std::string writeStreamingClaude() {
   namespace fs = std::filesystem;
-  const std::string path =
-      (fs::temp_directory_path() / "ph-streaming-claude.sh").string();
+  const std::string path = (scratch() / "ph-streaming-claude.sh").string();
   std::ofstream out(path);
   out << "#!/bin/sh\n"
          "printf '%s\\n' \"$@\" > \"$0.args\"\n"
@@ -78,8 +96,7 @@ std::string writeStreamingClaude() {
 // Records the message envelope it is handed, then answers.
 std::string writeRecordingClaude() {
   namespace fs = std::filesystem;
-  const std::string path =
-      (fs::temp_directory_path() / "ph-recording-claude.sh").string();
+  const std::string path = (scratch() / "ph-recording-claude.sh").string();
   std::ofstream out(path);
   out << "#!/bin/sh\n"
          // -r: without it the shell eats the JSON's own backslashes.
@@ -95,8 +112,7 @@ std::string writeRecordingClaude() {
 
 std::string writeSilentClaude() {
   namespace fs = std::filesystem;
-  const std::string path =
-      (fs::temp_directory_path() / "ph-silent-claude.sh").string();
+  const std::string path = (scratch() / "ph-silent-claude.sh").string();
   std::ofstream out(path);
   out << "#!/bin/sh\nread x\nexec sleep 30\n";
   out.close();
@@ -181,7 +197,7 @@ TEST(PhClaudeCodeAgent, ResumesTheSavedConversation) {
 TEST(PhClaudeCodeAgent, ReplacesItsOwnAgentWhenTold) {
   namespace fs = std::filesystem;
   const std::string program = writeStreamingClaude();
-  const fs::path project = fs::temp_directory_path() / "ph-claude-project";
+  const fs::path project = scratch() / "ph-claude-project";
   fs::create_directories(project);
   PhClaudeCodeAgent agent;
   agent.setProgram(program);

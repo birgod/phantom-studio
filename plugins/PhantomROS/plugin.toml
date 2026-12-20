@@ -7,7 +7,6 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Runs ROS 2 composable nodes inside Phantom Studio and turns their topics into sensors (camera, depth, IMU, range, laser scan, point cloud), and imports URDF robots. Running nodes needs a ROS 2 installation on this machine; reading a URDF does not."
 category = "Hardware"
-default_enabled = false
 
 [build]
 # ROS 2 Jazzy from apt on Linux (tools/ci/setup-ros.sh); elsewhere it builds
