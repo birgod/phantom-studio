@@ -450,12 +450,8 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description, "The UDP port the camera tracker sends to.")
-      .property(
-          "serialPort",
-          [](const PhFreeDReceiverResource &r) { return r.serialPort(); },
-          [](PhFreeDReceiverResource &r, const std::string &v) {
-            r.setSerialPort(v);
-          })
+      .property("serialPort", &PhFreeDReceiverResource::serialPort,
+                &PhFreeDReceiverResource::setSerialPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kSerialTransport)

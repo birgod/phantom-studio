@@ -326,9 +326,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "camera")
       .type_meta("label", std::string("Panasonic PTZ Camera"))
-      .property(
-          "host", [](const R &r) { return r.host(); },
-          [](R &r, const std::string &v) { r.setHost(v); })
+      .property("host", &R::host, &R::setHost)
       .meta(PhMeta::Description, "The camera's address or name.")
       .property("port", &R::port, &R::setPort)
       .meta(PhMeta::Min, 1)

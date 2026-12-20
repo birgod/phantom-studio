@@ -1566,17 +1566,15 @@ struct OverloadTarget {
 PH_REGISTRATION {
   PhType<OverloadTarget>("OverloadTarget")
       .constructor<>()
-      .method("set", PhOverload<void(int32_t)>::of(&OverloadTarget::set))
+      .method<void(int32_t)>("set", &OverloadTarget::set)
       .params({"value"})
-      .method("set",
-              PhOverload<void(const std::string &)>::of(&OverloadTarget::set))
+      .method<void(const std::string &)>("set", &OverloadTarget::set)
       .params({"text"})
-      .method("set",
-              PhOverload<void(int32_t, int32_t)>::of(&OverloadTarget::set))
+      .method<void(int32_t, int32_t)>("set", &OverloadTarget::set)
       .params({"a", "b"});
 }
 
-TEST(PhOverloadTest, AllOverloadsAreReachable) {
+TEST(PhMethodOverloadTest, AllOverloadsAreReachable) {
   auto *type = PhTypeRegistry::getType<OverloadTarget>();
   ASSERT_NE(type, nullptr);
 
@@ -1589,7 +1587,7 @@ TEST(PhOverloadTest, AllOverloadsAreReachable) {
   EXPECT_TRUE(type->getMethodOverloads("missing").empty());
 }
 
-TEST(PhOverloadTest, ResolvesByArgumentList) {
+TEST(PhMethodOverloadTest, ResolvesByArgumentList) {
   auto *type = PhTypeRegistry::getType<OverloadTarget>();
   ASSERT_NE(type, nullptr);
   OverloadTarget target;
@@ -1608,7 +1606,7 @@ TEST(PhOverloadTest, ResolvesByArgumentList) {
   EXPECT_EQ(target.last, "pair:1,2");
 }
 
-TEST(PhOverloadTest, UnmatchedArgumentCountFails) {
+TEST(PhMethodOverloadTest, UnmatchedArgumentCountFails) {
   auto *type = PhTypeRegistry::getType<OverloadTarget>();
   ASSERT_NE(type, nullptr);
   OverloadTarget target;

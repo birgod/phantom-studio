@@ -170,14 +170,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which conversation: {{user}} keeps one for each user. The same "
             "key is the same conversation, in any graph that uses it.")
-      .property(
-          "store",
-          [](const PhConversationMemoryNode &n) {
-            return static_cast<int>(n.store());
-          },
-          [](PhConversationMemoryNode &n, int v) {
-            n.setStore(static_cast<PhConversationStoreKind>(v));
-          })
+      .property("store", &PhConversationMemoryNode::store,
+                &PhConversationMemoryNode::setStore)
       .meta(PhMeta::Enum, "ConversationStoreKind")
       .meta(PhMeta::Description,
             "Where it is kept. Memory: until the engine stops. File: in the "

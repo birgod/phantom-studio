@@ -150,12 +150,8 @@ PH_REGISTRATION {
             "The tracker whose pose this node follows. The pose is the node's "
             "local one: its parent stands for the tracker's origin.")
       .method("sensorOptions", &PhTrackedPoseComponent3d::sensorOptions)
-      .property(
-          "sensor",
-          [](const PhTrackedPoseComponent3d &c) { return c.sensor(); },
-          [](PhTrackedPoseComponent3d &c, const std::string &v) {
-            c.setSensor(v);
-          })
+      .property("sensor", &PhTrackedPoseComponent3d::sensor,
+                &PhTrackedPoseComponent3d::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The device's Pose sensor. Empty: its first.")
       .property("delay", &PhTrackedPoseComponent3d::delay,

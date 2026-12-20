@@ -720,9 +720,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Each camera's lens, in the same order. Where there is none, what "
             "the camera says of itself.")
-      .property(
-          "sensor", [](const PhCameraRigResource &r) { return r.sensor(); },
-          [](PhCameraRigResource &r, const std::string &v) { r.setSensor(v); })
+      .property("sensor", &PhCameraRigResource::sensor,
+                &PhCameraRigResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of each camera's pictures. Empty is its first.")

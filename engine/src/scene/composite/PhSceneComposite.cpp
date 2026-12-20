@@ -773,21 +773,16 @@ PH_REGISTRATION {
                          })
       // Where the editor is looking and whether it snaps: the editor's, kept
       // in its session, not the scene's. Saved, a pan would be an edit.
-      .property(
-          "viewZoom", [](const PhSceneComposite &s) { return s.viewZoom(); },
-          [](PhSceneComposite &s, float v) { s.setViewZoom(v); })
+      .property("viewZoom", &PhSceneComposite::viewZoom,
+                &PhSceneComposite::setViewZoom)
       .meta(PhMeta::Transient, true)
-      .property(
-          "snapEnabled",
-          [](const PhSceneComposite &s) { return s.isSnapEnabled(); },
-          [](PhSceneComposite &s, bool v) { s.setSnapEnabled(v); })
+      .property("snapEnabled", &PhSceneComposite::isSnapEnabled,
+                &PhSceneComposite::setSnapEnabled)
       .meta(PhMeta::Transient, true)
       .readonly_property("viewOffsetX", &PhSceneComposite::viewOffsetX)
       .readonly_property("viewOffsetY", &PhSceneComposite::viewOffsetY)
-      .property(
-          "clearColor",
-          [](const PhSceneComposite &s) { return s.clearColor(); },
-          [](PhSceneComposite &s, const PhColor &v) { s.setClearColor(v); })
+      .property("clearColor", &PhSceneComposite::clearColor,
+                &PhSceneComposite::setClearColor)
       .method("createLayer", &PhSceneComposite::createLayer)
       .params({"name"})
       .defaults({"Layer"})

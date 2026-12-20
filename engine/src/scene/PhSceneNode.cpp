@@ -656,23 +656,15 @@ PH_REGISTRATION {
   PhType<PhSceneNode>("SceneNode")
       .module("Scene")
       .base_class<PhNode>()
-      .property(
-          "active", [](const PhSceneNode &n) { return n.isActive(); },
-          [](PhSceneNode &n, bool v) { n.setActive(v); })
-      .readonly_property(
-          "activeInHierarchy",
-          [](const PhSceneNode &n) { return n.isActiveInHierarchy(); })
-      .property(
-          "transformLocked",
-          [](const PhSceneNode &n) { return n.isTransformLocked(); },
-          [](PhSceneNode &n, bool v) { n.setTransformLocked(v); })
+      .property("active", &PhSceneNode::isActive, &PhSceneNode::setActive)
+      .readonly_property("activeInHierarchy", &PhSceneNode::isActiveInHierarchy)
+      .property("transformLocked", &PhSceneNode::isTransformLocked,
+                &PhSceneNode::setTransformLocked)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "The transform takes no edits from the editor; the components "
             "still do")
-      .property(
-          "tag", [](const PhSceneNode &n) { return n.tag(); },
-          [](PhSceneNode &n, const std::string &v) { n.setTag(v); })
+      .property("tag", &PhSceneNode::tag, &PhSceneNode::setTag)
       .property(
           "flags",
           [](const PhSceneNode &n) { return static_cast<int32_t>(n.flags()); },

@@ -15,6 +15,7 @@
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
+#include "reflection/PhVariantCast.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "serialization/PhIdRemap.hpp"
 #include "serialization/PhReflectionArchive.hpp"
@@ -112,7 +113,8 @@ PhArchive saveNodeImpl(const PhGraphNode &node,
 // is dropped both ways.
 bool isPulseCount(const PhArchive &port) {
   const PhArchive *kind = port.find("kind");
-  return kind && kind->asInt() == static_cast<int64_t>(PhGraphPortKind::Exec);
+  return kind && PhVariantCast::convert<PhGraphPortKind>(kind->toVariant()) ==
+                     PhGraphPortKind::Exec;
 }
 
 std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,

@@ -347,9 +347,8 @@ PH_REGISTRATION {
             "looped and silent), a stream or a capture card.")
       .readonly_property("hasDeviceSource", &PhMattingResource::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
-      .property(
-          "sensor", [](const PhMattingResource &r) { return r.sensor(); },
-          [](PhMattingResource &r, const std::string &v) { r.setSensor(v); })
+      .property("sensor", &PhMattingResource::sensor,
+                &PhMattingResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,

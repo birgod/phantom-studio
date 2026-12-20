@@ -72,9 +72,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")
-      .property(
-          "path", [](const PhImageLoadNode &n) { return n.path(); },
-          [](PhImageLoadNode &n, const std::string &v) { n.setPath(v); })
+      .property("path", &PhImageLoadNode::path, &PhImageLoadNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter,
             "Images (*.png *.jpg *.jpeg *.bmp *.tga *.gif *.webp)");

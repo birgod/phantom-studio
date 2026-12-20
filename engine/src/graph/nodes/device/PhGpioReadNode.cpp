@@ -114,21 +114,11 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Device")
-      .method("pinOptions",
-              static_cast<std::string (PhGpioReadNode::*)() const>(
-                  &PhGpioReadNode::pinOptions))
-      .property(
-          "pin", [](const PhGpioReadNode &n) { return n.pin(); },
-          [](PhGpioReadNode &n, int v) { n.setPin(v); })
+      .method("pinOptions", &PhGpioReadNode::pinOptions)
+      .property("pin", &PhGpioReadNode::pin, &PhGpioReadNode::setPin)
       .meta(PhMeta::OptionsMethod, "pinOptions")
-      .property(
-          "pull",
-          [](const PhGpioReadNode &n) { return static_cast<int>(n.pull()); },
-          [](PhGpioReadNode &n, int v) {
-            n.setPull(static_cast<PhPinPull>(v));
-          })
+      .property("pull", &PhGpioReadNode::pull, &PhGpioReadNode::setPull)
       .meta(PhMeta::Enum, "PinPull")
-      .property(
-          "activeLow", [](const PhGpioReadNode &n) { return n.activeLow(); },
-          [](PhGpioReadNode &n, bool v) { n.setActiveLow(v); });
+      .property("activeLow", &PhGpioReadNode::activeLow,
+                &PhGpioReadNode::setActiveLow);
 }

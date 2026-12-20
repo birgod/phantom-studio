@@ -400,9 +400,7 @@ PH_REGISTRATION {
             "it is in front, outside text fields. System: keys typed anywhere "
             "on the machine -- needs global input (Settings > Input), and is "
             "Application without it.")
-      .property(
-          "device", [](const PhKeyboardNode &n) { return n.device(); },
-          [](PhKeyboardNode &n, const std::string &v) { n.setDevice(v); })
+      .property("device", &PhKeyboardNode::device, &PhKeyboardNode::setDevice)
       .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "System scope only: the keyboard, by name. Empty is any.");
@@ -421,9 +419,7 @@ PH_REGISTRATION {
             "Application: the application while it is in front. System: "
             "anywhere on the machine -- needs global input (Settings > "
             "Input).")
-      .property(
-          "device", [](const PhMouseNode &n) { return n.device(); },
-          [](PhMouseNode &n, const std::string &v) { n.setDevice(v); })
+      .property("device", &PhMouseNode::device, &PhMouseNode::setDevice)
       .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::Description,
             "System scope only: the pointing device, by name. Empty is any.");

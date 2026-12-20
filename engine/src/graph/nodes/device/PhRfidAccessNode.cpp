@@ -89,18 +89,11 @@ PH_REGISTRATION {
       .property("device", &PhRfidAccessNode::device,
                 &PhRfidAccessNode::setDevice)
       .meta(PhMeta::Description, "The reader: an RFID reader device asset.")
-      .property(
-          "keyName", [](const PhRfidAccessNode &n) { return n.keyName(); },
-          [](PhRfidAccessNode &n, const std::string &v) { n.setKeyName(v); })
+      .property("keyName", &PhRfidAccessNode::keyName,
+                &PhRfidAccessNode::setKeyName)
       .meta(PhMeta::Description,
             "Names a key in the RFID settings. Empty uses the factory default.")
-      .property(
-          "keyKind",
-          [](const PhRfidAccessNode &n) {
-            return static_cast<int>(n.keyKind());
-          },
-          [](PhRfidAccessNode &n, int v) {
-            n.setKeyKind(static_cast<PhRfidKeyKind>(v));
-          })
+      .property("keyKind", &PhRfidAccessNode::keyKind,
+                &PhRfidAccessNode::setKeyKind)
       .meta(PhMeta::Enum, "RfidKeyKind");
 }

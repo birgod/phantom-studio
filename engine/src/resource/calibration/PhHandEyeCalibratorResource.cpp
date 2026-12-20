@@ -329,12 +329,8 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .method("poseSensorOptions",
               &PhHandEyeCalibratorResource::poseSensorOptions)
-      .property(
-          "poseSensor",
-          [](const PhHandEyeCalibratorResource &c) { return c.poseSensor(); },
-          [](PhHandEyeCalibratorResource &c, const std::string &v) {
-            c.setPoseSensor(v);
-          })
+      .property("poseSensor", &PhHandEyeCalibratorResource::poseSensor,
+                &PhHandEyeCalibratorResource::setPoseSensor)
       .meta(PhMeta::OptionsMethod, "poseSensorOptions")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("minCorners", &PhHandEyeCalibratorResource::minCorners,

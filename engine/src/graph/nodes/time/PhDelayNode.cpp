@@ -77,8 +77,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")
-      .property(
-          "delaySeconds", [](const PhDelayNode &n) { return n.delaySeconds(); },
-          [](PhDelayNode &n, double v) { n.setDelaySeconds(v); })
+      .property("delaySeconds", &PhDelayNode::delaySeconds,
+                &PhDelayNode::setDelaySeconds)
       .readonly_property("pulseCount", &PhDelayNode::pulseCount);
 }

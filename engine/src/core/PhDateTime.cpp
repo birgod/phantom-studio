@@ -85,24 +85,12 @@ PH_REGISTRATION {
       .module("Core")
       .constructor<>()
       .constructor<int, int, int, int, int, int>()
-      .property(
-          "year", [](const PhDateTime &d) { return d.year(); },
-          [](PhDateTime &d, int v) { d.setYear(v); })
-      .property(
-          "month", [](const PhDateTime &d) { return d.month(); },
-          [](PhDateTime &d, int v) { d.setMonth(v); })
-      .property(
-          "day", [](const PhDateTime &d) { return d.day(); },
-          [](PhDateTime &d, int v) { d.setDay(v); })
-      .property(
-          "hour", [](const PhDateTime &d) { return d.hour(); },
-          [](PhDateTime &d, int v) { d.setHour(v); })
-      .property(
-          "minute", [](const PhDateTime &d) { return d.minute(); },
-          [](PhDateTime &d, int v) { d.setMinute(v); })
-      .property(
-          "second", [](const PhDateTime &d) { return d.second(); },
-          [](PhDateTime &d, int v) { d.setSecond(v); })
+      .property("year", &PhDateTime::year, &PhDateTime::setYear)
+      .property("month", &PhDateTime::month, &PhDateTime::setMonth)
+      .property("day", &PhDateTime::day, &PhDateTime::setDay)
+      .property("hour", &PhDateTime::hour, &PhDateTime::setHour)
+      .property("minute", &PhDateTime::minute, &PhDateTime::setMinute)
+      .property("second", &PhDateTime::second, &PhDateTime::setSecond)
       .method("toUnixSeconds", &PhDateTime::toUnixSeconds)
       .method("toIso8601", &PhDateTime::toIso8601)
       .static_method("fromString", &PhDateTime::fromString)

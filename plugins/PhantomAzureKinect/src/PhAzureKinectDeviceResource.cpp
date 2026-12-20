@@ -895,14 +895,8 @@ PH_REGISTRATION {
                 &PhAzureKinectDeviceResource::setInput)
       .meta(PhMeta::Description,
             "A camera on USB, or an .mkv recorded from one.")
-      .property(
-          "recordingPath",
-          [](const PhAzureKinectDeviceResource &r) {
-            return r.recordingPath();
-          },
-          [](PhAzureKinectDeviceResource &r, const std::string &v) {
-            r.setRecordingPath(v);
-          })
+      .property("recordingPath", &PhAzureKinectDeviceResource::recordingPath,
+                &PhAzureKinectDeviceResource::setRecordingPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Azure Kinect recording (*.mkv)")
       .meta(PhMeta::EditorVisibleWhen, "input")

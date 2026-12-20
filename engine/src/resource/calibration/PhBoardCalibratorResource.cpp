@@ -194,12 +194,8 @@ PH_REGISTRATION {
                 &PhBoardCalibratorResource::setCamera)
       .meta(PhMeta::Description, "The camera that sees the board.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property(
-          "sensor",
-          [](const PhBoardCalibratorResource &c) { return c.sensor(); },
-          [](PhBoardCalibratorResource &c, const std::string &v) {
-            c.setSensor(v);
-          })
+      .property("sensor", &PhBoardCalibratorResource::sensor,
+                &PhBoardCalibratorResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")

@@ -72,20 +72,8 @@ PH_REGISTRATION {
                 &PhJointCouplingComponent3d::setJointA)
       .property("jointB", &PhJointCouplingComponent3d::jointB,
                 &PhJointCouplingComponent3d::setJointB)
-      // Reflected as a plain float list so it serializes without a value-object
-      // container; the fixed five coefficients pad or truncate on load.
-      .property(
-          "polycoef",
-          [](const PhJointCouplingComponent3d &c) {
-            const auto &p = c.polycoef();
-            return std::vector<float>(p.begin(), p.end());
-          },
-          [](PhJointCouplingComponent3d &c, const std::vector<float> &v) {
-            std::array<float, 5> p{{0.0f, 0.0f, 0.0f, 0.0f, 0.0f}};
-            for (size_t i = 0; i < p.size() && i < v.size(); ++i)
-              p[i] = v[i];
-            c.setPolycoef(p);
-          })
+      .property("polycoef", &PhJointCouplingComponent3d::polycoef,
+                &PhJointCouplingComponent3d::setPolycoef)
       .property("settings", &PhJointCouplingComponent3d::settings,
                 &PhJointCouplingComponent3d::setSettings)
       .meta(PhMeta::NoLease, true);

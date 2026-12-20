@@ -91,8 +91,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Debug")
-      .property(
-          "logOnChange", [](const PhLogNode &n) { return n.logOnChange(); },
-          [](PhLogNode &n, bool v) { n.setLogOnChange(v); })
+      .property("logOnChange", &PhLogNode::logOnChange,
+                &PhLogNode::setLogOnChange)
       .readonly_property("lastValue", &PhLogNode::lastValueString);
 }

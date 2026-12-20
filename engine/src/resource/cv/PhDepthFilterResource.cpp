@@ -162,11 +162,8 @@ PH_REGISTRATION {
       .method("sensorOptions", &PhDepthFilterResource::sensorOptions)
       .PH_DEPTH_FILTER_PROPERTY(source, Source)
       .meta(PhMeta::Description, "The depth camera whose depth is cleaned.")
-      .property(
-          "sensor", [](const PhDepthFilterResource &r) { return r.sensor(); },
-          [](PhDepthFilterResource &r, const std::string &v) {
-            r.setSensor(v);
-          })
+      .property("sensor", &PhDepthFilterResource::sensor,
+                &PhDepthFilterResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of the source's depth sensors, by name. Empty is its "

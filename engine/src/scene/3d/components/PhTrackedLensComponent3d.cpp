@@ -160,12 +160,8 @@ PH_REGISTRATION {
             "The device whose lens encoder turns this camera's rings. The "
             "camera's own Zoom and Focus stay as they are, unread meanwhile.")
       .method("sensorOptions", &PhTrackedLensComponent3d::sensorOptions)
-      .property(
-          "sensor",
-          [](const PhTrackedLensComponent3d &c) { return c.sensor(); },
-          [](PhTrackedLensComponent3d &c, const std::string &v) {
-            c.setSensor(v);
-          })
+      .property("sensor", &PhTrackedLensComponent3d::sensor,
+                &PhTrackedLensComponent3d::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "The device's LensEncoder sensor. Empty: its first.")

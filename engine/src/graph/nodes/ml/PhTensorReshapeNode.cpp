@@ -93,9 +93,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ML")
-      .property(
-          "shape", [](const PhTensorReshapeNode &n) { return n.shapeText(); },
-          [](PhTensorReshapeNode &n, const std::string &v) {
-            n.setShapeText(v);
-          });
+      .property("shape", &PhTensorReshapeNode::shapeText,
+                &PhTensorReshapeNode::setShapeText);
 }

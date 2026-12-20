@@ -570,11 +570,8 @@ PH_REGISTRATION {
             "RealSense with registerColor on), or a webcam -- which needs a "
             "pose model that gives 3D (BlazePose).")
       .method("sensorOptions", &PhBodyTrackerResource::sensorOptions)
-      .property(
-          "sensor", [](const PhBodyTrackerResource &r) { return r.sensor(); },
-          [](PhBodyTrackerResource &r, const std::string &v) {
-            r.setSensor(v);
-          })
+      .property("sensor", &PhBodyTrackerResource::sensor,
+                &PhBodyTrackerResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "The camera's sensor: a Depth one, or a picture (a webcam's "

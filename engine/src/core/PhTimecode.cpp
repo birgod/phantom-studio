@@ -286,29 +286,14 @@ PH_REGISTRATION {
       .module("Core")
       .constructor<>()
       .constructor<int, int, int, int>()
-      .property(
-          "hours", [](const PhTimecode &t) { return t.hours(); },
-          [](PhTimecode &t, int v) { t.setHours(v); })
-      .property(
-          "minutes", [](const PhTimecode &t) { return t.minutes(); },
-          [](PhTimecode &t, int v) { t.setMinutes(v); })
-      .property(
-          "seconds", [](const PhTimecode &t) { return t.seconds(); },
-          [](PhTimecode &t, int v) { t.setSeconds(v); })
-      .property(
-          "frames", [](const PhTimecode &t) { return t.frames(); },
-          [](PhTimecode &t, int v) { t.setFrames(v); })
-      .property(
-          "rate",
-          [](const PhTimecode &t) { return static_cast<int>(t.rate()); },
-          [](PhTimecode &t, int v) { t.setRate(static_cast<PhFrameRate>(v)); })
+      .property("hours", &PhTimecode::hours, &PhTimecode::setHours)
+      .property("minutes", &PhTimecode::minutes, &PhTimecode::setMinutes)
+      .property("seconds", &PhTimecode::seconds, &PhTimecode::setSeconds)
+      .property("frames", &PhTimecode::frames, &PhTimecode::setFrames)
+      .property("rate", &PhTimecode::rate, &PhTimecode::setRate)
       .meta(PhMeta::Enum, "FrameRate")
-      .property(
-          "customFps", [](const PhTimecode &t) { return t.customFps(); },
-          [](PhTimecode &t, float v) { t.setCustomFps(v); })
-      .property(
-          "dropFrame", [](const PhTimecode &t) { return t.dropFrame(); },
-          [](PhTimecode &t, bool v) { t.setDropFrame(v); })
+      .property("customFps", &PhTimecode::customFps, &PhTimecode::setCustomFps)
+      .property("dropFrame", &PhTimecode::dropFrame, &PhTimecode::setDropFrame)
       .property(
           "userBits",
           [](const PhTimecode &t) {

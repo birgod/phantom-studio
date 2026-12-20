@@ -220,15 +220,11 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Description,
                  "Plays each sound that arrives on `audio` after the one "
                  "before it: what a Text to Speech node says.")
-      .property(
-          "bus", [](const PhAudioOutNode &n) { return n.bus(); },
-          [](PhAudioOutNode &n, const std::string &v) { n.setBus(v); })
+      .property("bus", &PhAudioOutNode::bus, &PhAudioOutNode::setBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,
             "The mix this is heard on. Empty is the master mix.")
-      .property(
-          "volume", [](const PhAudioOutNode &n) { return n.volume(); },
-          [](PhAudioOutNode &n, float v) { n.setVolume(v); })
+      .property("volume", &PhAudioOutNode::volume, &PhAudioOutNode::setVolume)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 2.0)
       .meta(PhMeta::Step, 0.05);

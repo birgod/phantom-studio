@@ -819,12 +819,8 @@ PH_REGISTRATION {
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description,
             "The depth cameras and 3D LiDARs looking at this floor.")
-      .property(
-          "sensor",
-          [](const PhPointCloudTrackerResource &r) { return r.sensor(); },
-          [](PhPointCloudTrackerResource &r, const std::string &v) {
-            r.setSensor(v);
-          })
+      .property("sensor", &PhPointCloudTrackerResource::sensor,
+                &PhPointCloudTrackerResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of each source's sensors, by name. Empty is its point "

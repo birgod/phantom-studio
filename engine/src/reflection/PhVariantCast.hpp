@@ -4,6 +4,7 @@
 #include "reflection/PhTypeTraits.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <map>
 #include <memory>
@@ -31,6 +32,8 @@ class PhTypeInfo;
 //                      of its fields
 //   a container        one of the same type, or a loose list or map (elements
 //                      held as PhVariant) whose elements all convert
+//   a fixed array      a list of no more elements than it has; those it does
+//                      not name are zero
 //   a reference        an object of the type or of one derived from it, or
 //                      nothing (null, an unset value)
 //
@@ -163,6 +166,13 @@ template <typename T> Converted<T> convert(const PhVariant &value) {
       return T(object);
     else
       return std::nullopt;
+  } else if constexpr (PhTypeTraits::FixedArray<T>) {
+    const auto list = convert<std::vector<typename T::value_type>>(value);
+    if (!list || list->size() > std::tuple_size_v<T>)
+      return nullptr;
+    auto built = std::make_shared<T>();
+    std::ranges::copy(*list, built->begin());
+    return built;
   } else {
     static_assert(std::is_class_v<T>, "not a type a PhVariant can hold");
     if (auto [pointer, owner] = toObject(value, typeid(T)); pointer)

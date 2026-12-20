@@ -38,8 +38,15 @@ public:
   const PhVariant &variant() const { return _variant; }
 };
 
+template <typename T, typename Info> class PhTypeMember;
+
 template <typename T> class PhType {
 private:
+  using MethodMember = PhTypeMember<T, PhMethodInfo>;
+  using ConstructorMember = PhTypeMember<T, PhConstructorInfo>;
+  using PropertyMember = PhTypeMember<T, PhPropertyInfo>;
+  using ConstantMember = PhTypeMember<T, PhConstantInfo>;
+
   PhTypeInfo *_typeInfo;
 
   // The one rule for a property that points somewhere.
@@ -72,7 +79,9 @@ private:
   // Resolve and register the PhTypeInfo for a property type.
   template <typename PropType> static PhTypeInfo *resolvePropType() {
     using D = std::decay_t<PropType>;
-    if constexpr (PhTypeTraits::AnyPointer<D>) {
+    if constexpr (PhTypeTraits::FixedArray<D>) {
+      return resolvePropType<PhTypeTraits::get_reflected_type_t<D>>();
+    } else if constexpr (PhTypeTraits::AnyPointer<D>) {
       using E = PhTypeTraits::pointer_element_type_t<D>;
       auto *info = PhTypeRegistry::getType<E>();
       if (!info)
@@ -123,6 +132,13 @@ private:
       return [rawGet](void *obj) -> PhVariant {
         return PhVariant(std::make_shared<D>(rawGet(obj)));
       };
+    } else if constexpr (PhTypeTraits::FixedArray<D>) {
+      return [rawGet](void *obj) -> PhVariant {
+        const D &values = rawGet(obj);
+        return PhVariant(
+            std::make_shared<PhTypeTraits::get_reflected_type_t<D>>(
+                values.begin(), values.end()));
+      };
     } else if constexpr (std::is_enum_v<D>) {
       return [rawGet](void *obj) -> PhVariant {
         return PhVariant(static_cast<std::underlying_type_t<D>>(rawGet(obj)));
@@ -166,29 +182,13 @@ private:
         *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...));
   }
 
-  // Unified invoke helper — IsConst selects const T* vs T*.
-  template <bool IsConst, typename RetType, typename... Args, size_t... Is>
-  static PhVariant invokeHelper(void *obj, auto method, PhVariant *args,
-                                std::index_sequence<Is...>) {
-    using ObjPtr = std::conditional_t<IsConst, const T *, T *>;
-    if constexpr (std::is_void_v<RetType>) {
-      (static_cast<ObjPtr>(obj)->*method)(static_cast<Args>(
-          *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...);
-      return PhVariant();
-    } else {
-      return PhReflectionDetail::resultToVariant(
-          (static_cast<ObjPtr>(obj)->*method)(static_cast<Args>(
-              *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...));
-    }
-  }
-
   template <typename E> class EnumBuilder {
-    PhType &_parent;
+    PhType _parent;
     PhEnumInfo *_enumInfo;
     PhEnumValueInfo *_lastValue = nullptr;
 
   public:
-    EnumBuilder(PhType &parent, std::string_view name) : _parent(parent) {
+    EnumBuilder(const PhType &parent, std::string_view name) : _parent(parent) {
       _enumInfo = PhTypeRegistry::registerEnum<E>(name);
       parent._typeInfo->addInnerEnum(name, _enumInfo);
       // An enum declared inside a type belongs where that type does. Left
@@ -217,158 +217,47 @@ private:
       return *this;
     }
 
-    PhType &end_enum() { return _parent; }
+    PhType end_enum() { return _parent; }
   };
 
-public:
-  // A declaration in progress. Trailing modifiers live here rather than on
-  // PhType, so `.params(...)` / `.meta(...)` can only bind to the member they
-  // follow -- reordering declarations can no longer silently move an annotation
-  // onto a different member. Everything else forwards straight back to the
-  // type, so a chain reads exactly as before.
-  class Scope {
-  protected:
-    PhType &_type;
-
-  public:
-    explicit Scope(PhType &type) : _type(type) {}
-
-    operator PhType &() { return _type; }
-    PhTypeInfo *typeInfo() const { return _type.typeInfo(); }
-
-#define PH_SCOPE_FORWARD(name)                                                 \
-  template <typename... Args> decltype(auto) name(Args &&...args) {            \
-    return _type.name(std::forward<Args>(args)...);                            \
+  MethodMember addMethod(PhMethodInfo method) {
+    _typeInfo->addMethod(std::move(method));
+    return MethodMember(*this,
+                        _typeInfo->getMethodAt(_typeInfo->methodCount() - 1));
   }
-    PH_SCOPE_FORWARD(method)
-    PH_SCOPE_FORWARD(virtual_method)
-    PH_SCOPE_FORWARD(static_method)
-    PH_SCOPE_FORWARD(property)
-    PH_SCOPE_FORWARD(readonly_property)
-    PH_SCOPE_FORWARD(constant)
-    PH_SCOPE_FORWARD(module)
-    PH_SCOPE_FORWARD(type_meta)
-    PH_SCOPE_FORWARD(singleton_instance)
-    PH_SCOPE_FORWARD(scriptable)
-#undef PH_SCOPE_FORWARD
 
-    // Explicit template arguments cannot be forwarded variadically.
-    template <typename... Args> decltype(auto) constructor() {
-      return _type.template constructor<Args...>();
-    }
-    template <typename Base> PhType &base_class() {
-      return _type.template base_class<Base>();
-    }
-    template <typename E>
-      requires std::is_enum_v<E>
-    decltype(auto) begin_enum(std::string_view name) {
-      return _type.template begin_enum<E>(name);
-    }
-    template <typename EventType, typename... Args>
-    decltype(auto) signal(Args &&...args) {
-      return _type.template signal<EventType>(std::forward<Args>(args)...);
-    }
-    template <typename Owner, typename Signal>
-      requires requires { typename Signal::EventType; }
-    PhType &signal(std::string_view name, Signal &(Owner::*accessor)()) {
-      return _type.signal(name, accessor);
-    }
-  };
+  template <typename Get>
+  using ValueOf = std::decay_t<std::invoke_result_t<Get, const T &>>;
 
-  // Scope of a method or constructor: parameter names, defaults, annotations.
-  class CallableScope : public Scope {
-    PhCallableInfo *_callable;
-
-  public:
-    CallableScope(PhType &type, PhCallableInfo *callable)
-        : Scope(type), _callable(callable) {}
-
-    CallableScope &params(std::initializer_list<std::string_view> names) {
-      _callable->setParameterNames(names);
-      return *this;
-    }
-
-    // Defaults bind to the trailing parameters, as they do in C++ itself.
-    CallableScope &defaults(std::initializer_list<PhVariant> values) {
-      _callable->setDefaultArguments(values);
-      return *this;
-    }
-
-    template <typename V> CallableScope &meta(std::string_view key, V &&value) {
-      _callable->addMetadata(key, std::forward<V>(value));
-      return *this;
-    }
-
-    CallableScope &param_meta(size_t index, std::string_view key,
-                              PhVariant value) {
-      auto parameters = _callable->parameters();
-      if (index < parameters.size()) {
-        parameters[index].addMetadata(key, std::move(value));
-        _callable->setParameters(std::move(parameters));
-      }
-      return *this;
-    }
-
-    CallableScope &param_meta(std::string_view name, std::string_view key,
-                              PhVariant value) {
-      auto parameters = _callable->parameters();
-      for (auto &parameter : parameters) {
-        if (parameter.name() == name) {
-          parameter.addMetadata(key, std::move(value));
-          _callable->setParameters(std::move(parameters));
-          break;
-        }
-      }
-      return *this;
-    }
-  };
-
-  class PropertyScope : public Scope {
-    PhPropertyInfo *_property;
-
-  public:
-    PropertyScope(PhType &type, PhPropertyInfo *property)
-        : Scope(type), _property(property) {}
-
-    template <typename V> PropertyScope &meta(std::string_view key, V &&value) {
-      _property->addMetadata(key, std::forward<V>(value));
-      return *this;
-    }
-  };
-
-  class ConstantScope : public Scope {
-    PhConstantInfo *_constant;
-
-  public:
-    ConstantScope(PhType &type, PhConstantInfo *constant)
-        : Scope(type), _constant(constant) {}
-
-    template <typename V> ConstantScope &meta(std::string_view key, V &&value) {
-      _constant->addMetadata(key, std::forward<V>(value));
-      return *this;
-    }
-  };
-
-private:
-  CallableScope lastCallableScope() {
-    return CallableScope(*this,
-                         _typeInfo->getMethodAt(_typeInfo->methodCount() - 1));
+  template <typename Get> static auto reader(Get get) {
+    return [get](void *obj) -> decltype(auto) {
+      return std::invoke(get, *static_cast<const T *>(obj));
+    };
   }
+
+  // ⚠️ A setter of another number type compiles and drops what does not fit.
+  template <typename D, typename Ret, typename Class, typename Value>
+  static constexpr void checkSetter(Ret (Class::*)(Value)) {
+    static_assert(!std::is_arithmetic_v<D> ||
+                      std::is_same_v<D, std::decay_t<Value>>,
+                  "the getter and the setter are of different number types");
+  }
+  template <typename D> static constexpr void checkSetter(const auto &) {}
 
   // Hands a property to the type: everything that does not depend on D is
   // done by PhTypeInfo::addProperty, once rather than in every declaration.
   // The declared typeid goes along with the resolved type, so a type
   // registered after this property still resolves on first access.
   template <typename D>
-  PropertyScope declareProperty(std::string_view name,
-                                std::function<PhVariant(void *)> &&getter,
-                                PhPropertyInfo::Setter &&setter) {
+  PropertyMember declareProperty(std::string_view name,
+                                 std::function<PhVariant(void *)> &&getter,
+                                 PhPropertyInfo::Setter &&setter) {
     auto add = [&](std::string_view refType) {
-      return PropertyScope(*this,
-                           _typeInfo->addProperty(
-                               name, resolvePropType<D>(),
-                               &typeid(PhTypeTraits::get_reflected_type_t<D>),
-                               std::move(getter), std::move(setter), refType));
+      return PropertyMember(*this,
+                            _typeInfo->addProperty(
+                                name, resolvePropType<D>(),
+                                &typeid(PhTypeTraits::get_reflected_type_t<D>),
+                                std::move(getter), std::move(setter), refType));
     };
     if constexpr (PhTypeTraits::PhRefPointer<D>)
       return add(
@@ -394,11 +283,6 @@ public:
     }
   }
 
-  // This type runs scripts written against `baseTypeName`.
-  //
-  // The pair is what lets a caller holding only a base name find something that
-  // can actually run it, and what lets the generated API know which of its
-  // classes a script is allowed to extend.
   // A script may be written against this type: `class Spinner : PhComponent3d`.
   //
   // Separate from declaring hooks, because Component3d declares none and is
@@ -410,7 +294,7 @@ public:
     return *this;
   }
 
-  template <typename... Args> CallableScope constructor() {
+  template <typename... Args> ConstructorMember constructor() {
     PhConstructorInfo ctorInfo;
 
     ctorInfo.setParameters(PhReflectionDetail::makeParameterInfos<Args...>());
@@ -425,7 +309,7 @@ public:
     });
 
     _typeInfo->addConstructor(std::move(ctorInfo));
-    return CallableScope(
+    return ConstructorMember(
         *this, _typeInfo->getConstructorAt(_typeInfo->constructorCount() - 1));
   }
 
@@ -435,103 +319,63 @@ public:
     return EnumBuilder<E>(*this, name);
   }
 
-  // property(getter, setter) — const member function getter + member function
-  // setter
-  template <typename GetterType, typename SetterType>
-  PropertyScope property(std::string_view name, GetterType (T::*getter)() const,
-                         void (T::*setter)(SetterType)) {
-    using D = std::decay_t<GetterType>;
-    static_assert(std::is_same_v<D, std::decay_t<SetterType>>,
-                  "Getter return type and setter parameter type must match "
-                  "after cv/ref.");
+  // A property read and written through any two things callable on the object:
+  // member functions, its own or a base's, and lambdas where there is work to
+  // do.
+  //
+  //     .property("pitch", &PhVoice::pitch, &PhVoice::setPitch)
+  template <typename Get, typename Set>
+    requires(!std::is_function_v<Get>)
+  PropertyMember property(std::string_view name, Get get, Set set) {
+    using D = ValueOf<Get>;
     checkPropertyType<D, true>();
-    return declareProperty<D>(
-        name, makeGetter<D>([getter](void *obj) {
-          return (static_cast<const T *>(obj)->*getter)();
-        }),
-        setter ? makeSetter<D>([setter](void *obj, const D &val) {
-          (static_cast<T *>(obj)->*setter)(val);
-        })
-               : nullptr);
+    checkSetter<D>(set);
+    return declareProperty<D>(name, makeGetter<D>(reader(get)),
+                              makeSetter<D>([set](void *obj, const D &value) {
+                                std::invoke(set, *static_cast<T *>(obj), value);
+                              }));
   }
 
-  // property(memberPtr) — direct member variable binding
-  template <typename PropType>
-  PropertyScope property(std::string_view name, PropType T::*memberPtr) {
-    using D = std::decay_t<PropType>;
+  // The same for a getter that is overloaded, which has to be named:
+  //
+  //     .property<const PhTimeline &() const>("timeline", &X::timeline, ...)
+  template <typename Signature, typename Set>
+    requires std::is_function_v<Signature>
+  PropertyMember property(std::string_view name, Signature T::*get, Set set) {
+    return property<Signature T::*, Set>(name, get, set);
+  }
+
+  // A member variable. A class is lent rather than copied, so what reads it
+  // can change it in place.
+  template <typename Value, typename Class>
+    requires(!std::is_function_v<Value>)
+  PropertyMember property(std::string_view name, Value Class::*member) {
+    using D = std::decay_t<Value>;
     checkPropertyType<D, true>();
-
-    // Class members returned by reference for in-place mutation.
-    constexpr bool byRef = std::is_class_v<D> &&
-                           !std::is_same_v<D, std::string> &&
-                           !PhTypeTraits::AnyPointer<D> &&
-                           !SequentialContainer<D> && !AssociativeContainer<D>;
-
+    constexpr bool lent = PhContainerValueObject<D> &&
+                          !SequentialContainer<D> && !AssociativeContainer<D> &&
+                          !PhTypeTraits::FixedArray<D>;
     return declareProperty<D>(
-        name, makeGetter<D, byRef>([memberPtr](void *obj) -> decltype(auto) {
-          return static_cast<T *>(obj)->*memberPtr;
+        name, makeGetter<D, lent>([member](void *obj) -> decltype(auto) {
+          return static_cast<T *>(obj)->*member;
         }),
-        makeSetter<D>([memberPtr](void *obj, const D &val) {
-          static_cast<T *>(obj)->*memberPtr = val;
+        makeSetter<D>([member](void *obj, const D &value) {
+          static_cast<T *>(obj)->*member = value;
         }));
   }
 
-  // readonly_property(getter) — const member function, no setter
-  template <typename PropType>
-  PropertyScope readonly_property(std::string_view name,
-                                  PropType (T::*getter)() const) {
-    using D = std::decay_t<PropType>;
+  // A property nothing writes: a getter, or a member variable (copied).
+  template <typename Get>
+    requires(!std::is_function_v<Get>)
+  PropertyMember readonly_property(std::string_view name, Get get) {
+    using D = ValueOf<Get>;
     checkPropertyType<D, false>();
-    return declareProperty<D>(name, makeGetter<D>([getter](void *obj) {
-                                return (static_cast<const T *>(obj)->*getter)();
-                              }),
-                              nullptr);
+    return declareProperty<D>(name, makeGetter<D>(reader(get)), nullptr);
   }
-
-  // An inherited getter: a base's member, read off a T. What a kind of node
-  // gets from PhSceneNodeOf is registered on the kind, typed as the kind.
-  template <typename Base, typename PropType>
-    requires(std::is_base_of_v<Base, T> && !std::is_same_v<Base, T>)
-  PropertyScope readonly_property(std::string_view name,
-                                  PropType (Base::*getter)() const) {
-    return readonly_property(name,
-                             static_cast<PropType (T::*)() const>(getter));
-  }
-
-  // property(getter_fn, setter_fn) — lambda-based getter + setter
-  template <typename GetFn, typename SetFn>
-    requires(!std::is_member_function_pointer_v<std::decay_t<GetFn>> &&
-             !std::is_member_pointer_v<std::decay_t<GetFn>>)
-  PropertyScope property(std::string_view name, GetFn &&getter_fn,
-                         SetFn &&setter_fn) {
-    using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
-    checkPropertyType<PropType, true>();
-    return declareProperty<PropType>(
-        name,
-        makeGetter<PropType>(
-            [getter = std::forward<GetFn>(getter_fn)](void *obj) {
-              return getter(*static_cast<const T *>(obj));
-            }),
-        makeSetter<PropType>([setter = std::forward<SetFn>(setter_fn)](
-                                 void *obj, const PropType &value) {
-          setter(*static_cast<T *>(obj), value);
-        }));
-  }
-
-  // readonly_property(getter_fn) — lambda-based getter only
-  template <typename GetFn>
-    requires(!std::is_member_function_pointer_v<std::decay_t<GetFn>> &&
-             !std::is_member_pointer_v<std::decay_t<GetFn>>)
-  PropertyScope readonly_property(std::string_view name, GetFn &&getter_fn) {
-    using PropType = std::decay_t<std::invoke_result_t<GetFn, const T &>>;
-    checkPropertyType<PropType, false>();
-    return declareProperty<PropType>(
-        name,
-        makeGetter<PropType>(
-            [getter = std::forward<GetFn>(getter_fn)](void *obj) {
-              return getter(*static_cast<const T *>(obj));
-            }),
-        nullptr);
+  template <typename Signature>
+    requires std::is_function_v<Signature>
+  PropertyMember readonly_property(std::string_view name, Signature T::*get) {
+    return readonly_property<Signature T::*>(name, get);
   }
 
   // virtual_method() — a method a script may override.
@@ -545,141 +389,34 @@ public:
   // virtual and nothing forwards it; an extension point exists where the
   // engine chose to hand over, and that choice is a public contract -- changing
   // the signature of one breaks every script that overrode it.
-  template <typename RetType, typename... Args>
-  CallableScope virtual_method(std::string_view name,
-                               RetType (T::*methodPtr)(Args...),
-                               bool required = false) {
-    CallableScope scope = method(name, methodPtr);
+  template <typename Member>
+  MethodMember virtual_method(std::string_view name, Member member,
+                              bool required = false) {
     _typeInfo->addScriptHook(std::string(name), required);
-    return scope;
+    return method(name, member);
   }
 
-  template <typename RetType, typename... Args>
-  CallableScope virtual_method(std::string_view name,
-                               RetType (T::*methodPtr)(Args...) const,
-                               bool required = false) {
-    CallableScope scope = method(name, methodPtr);
-    _typeInfo->addScriptHook(std::string(name), required);
-    return scope;
+  // A member function, the type's own or a base's. One of several overloads is
+  // named by its signature:
+  //
+  //     .method<void(const PhColor &)>("fill", &PhImage::fill)
+  //
+  // ⚠️ Always named: GCC takes some unnamed ones that Clang does not.
+  template <typename Member>
+    requires std::is_member_function_pointer_v<Member>
+  MethodMember method(std::string_view name, Member member) {
+    return addMethod(PhReflectionDetail::makeMethodInfo<T>(name, member));
+  }
+  template <typename Signature>
+    requires std::is_function_v<Signature>
+  MethodMember method(std::string_view name, Signature T::*member) {
+    return addMethod(PhReflectionDetail::makeMethodInfo<T>(name, member));
   }
 
-  // method() — non-const member function
-  template <typename RetType, typename... Args>
-  CallableScope method(std::string_view name,
-                       RetType (T::*methodPtr)(Args...)) {
-    using D = std::decay_t<RetType>;
-    if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-      PhReflectionDetail::ensureContainerRegistered<D>();
-    }
-    PhReflectionDetail::registerContainerArgs<Args...>();
-
-    PhMethodInfo methodInfo;
-    methodInfo.setName(std::string(name));
-    methodInfo.setReturnTypeId(
-        &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
-    methodInfo.setConst(false);
-    methodInfo.setStatic(false);
-
-    methodInfo.setParameters(PhReflectionDetail::makeParameterInfos<Args...>());
-
-    methodInfo.setInvoke(
-        [methodPtr](void *obj, PhVariant *args, size_t) -> PhVariant {
-          return invokeHelper<false, RetType, Args...>(
-              obj, methodPtr, args, std::index_sequence_for<Args...>{});
-        });
-
-    _typeInfo->addMethod(std::move(methodInfo));
-    return lastCallableScope();
-  }
-
-  // method() — const member function
-  template <typename RetType, typename... Args>
-  CallableScope method(std::string_view name,
-                       RetType (T::*methodPtr)(Args...) const) {
-    using D = std::decay_t<RetType>;
-    if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-      PhReflectionDetail::ensureContainerRegistered<D>();
-    }
-    PhReflectionDetail::registerContainerArgs<Args...>();
-
-    PhMethodInfo methodInfo;
-    methodInfo.setName(std::string(name));
-    methodInfo.setReturnTypeId(
-        &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
-    methodInfo.setConst(true);
-    methodInfo.setStatic(false);
-
-    methodInfo.setParameters(PhReflectionDetail::makeParameterInfos<Args...>());
-
-    methodInfo.setInvoke(
-        [methodPtr](void *obj, PhVariant *args, size_t) -> PhVariant {
-          return invokeHelper<true, RetType, Args...>(
-              obj, methodPtr, args, std::index_sequence_for<Args...>{});
-        });
-
-    _typeInfo->addMethod(std::move(methodInfo));
-    return lastCallableScope();
-  }
-
-  // An inherited member function, called on a T (see readonly_property).
-  template <typename Base, typename RetType, typename... Args>
-    requires(std::is_base_of_v<Base, T> && !std::is_same_v<Base, T>)
-  CallableScope method(std::string_view name,
-                       RetType (Base::*methodPtr)(Args...)) {
-    return method(name, static_cast<RetType (T::*)(Args...)>(methodPtr));
-  }
-  template <typename Base, typename RetType, typename... Args>
-    requires(std::is_base_of_v<Base, T> && !std::is_same_v<Base, T>)
-  CallableScope method(std::string_view name,
-                       RetType (Base::*methodPtr)(Args...) const) {
-    return method(name, static_cast<RetType (T::*)(Args...) const>(methodPtr));
-  }
-
-  // static_method() — free function
-  template <typename RetType, typename... Args>
-  CallableScope static_method(std::string_view name,
-                              RetType (*funcPtr)(Args...)) {
-    using D = std::decay_t<RetType>;
-    if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-      PhReflectionDetail::ensureContainerRegistered<D>();
-    }
-    PhReflectionDetail::registerContainerArgs<Args...>();
-
-    PhMethodInfo methodInfo;
-    methodInfo.setName(std::string(name));
-    methodInfo.setReturnTypeId(
-        &typeid(PhTypeTraits::get_reflected_type_t<RetType>));
-    methodInfo.setConst(false);
-    methodInfo.setStatic(true);
-
-    methodInfo.setParameters(PhReflectionDetail::makeParameterInfos<Args...>());
-
-    methodInfo.setInvoke([funcPtr](void *, PhVariant *args,
-                                   size_t) -> PhVariant {
-      if constexpr (sizeof...(Args) == 0) {
-        if constexpr (std::is_void_v<RetType>) {
-          funcPtr();
-          return PhVariant();
-        } else {
-          return PhReflectionDetail::resultToVariant(funcPtr());
-        }
-      } else {
-        return [&]<size_t... Is>(std::index_sequence<Is...>) {
-          if constexpr (std::is_void_v<RetType>) {
-            funcPtr(static_cast<Args>(
-                *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...);
-            return PhVariant();
-          } else {
-            return PhReflectionDetail::resultToVariant(
-                funcPtr(static_cast<Args>(
-                    *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...));
-          }
-        }(std::index_sequence_for<Args...>{});
-      }
-    });
-
-    _typeInfo->addMethod(std::move(methodInfo));
-    return lastCallableScope();
+  // A free function, under the type's name.
+  template <typename Signature>
+  MethodMember static_method(std::string_view name, Signature *function) {
+    return addMethod(PhReflectionDetail::makeFunctionInfo(name, function));
   }
 
   template <typename Base> PhType &base_class() {
@@ -730,11 +467,11 @@ public:
 
   // constant() -- a value that belongs to the type rather than an instance.
   template <typename ValueType>
-  ConstantScope constant(std::string_view name, ValueType value) {
+  ConstantMember constant(std::string_view name, ValueType value) {
     using D = std::decay_t<ValueType>;
     _typeInfo->addConstant(
         PhConstantInfo(name, PhVariant(value), resolvePropType<D>()));
-    return ConstantScope(*this, _typeInfo->findConstant(name));
+    return ConstantMember(*this, _typeInfo->findConstant(name));
   }
 
   template <typename V> PhType &type_meta(std::string_view key, V &&value) {
@@ -805,8 +542,6 @@ public:
     return *this;
   }
 
-  // Set default arguments on the last registered method or constructor.
-
   template <typename... Args> static PhInstance<T> create(Args &&...args) {
     std::initializer_list<PhVariant> variant_args = {
         PhVariant(std::forward<Args>(args))...};
@@ -855,4 +590,66 @@ public:
   }
 
   PhTypeInfo *typeInfo() const { return _typeInfo; }
+};
+
+// What a declaration leaves in hand: the type, to go on declaring, and the
+// member just declared, which the modifiers that follow it are about. So
+// `.params(...)` / `.meta(...)` can only bind to the member they follow.
+template <typename T, typename Info> class PhTypeMember : public PhType<T> {
+private:
+  static constexpr bool IsCallable = std::is_base_of_v<PhCallableInfo, Info>;
+
+  Info *_member;
+
+  void annotate(auto &&isTheOne, std::string_view key, PhVariant &&value) {
+    auto parameters = _member->parameters();
+    for (size_t i = 0; i < parameters.size(); ++i)
+      if (isTheOne(i, parameters[i])) {
+        parameters[i].addMetadata(key, std::move(value));
+        break;
+      }
+    _member->setParameters(std::move(parameters));
+  }
+
+public:
+  PhTypeMember(const PhType<T> &type, Info *member)
+      : PhType<T>(type), _member(member) {}
+
+  template <typename V> PhTypeMember &meta(std::string_view key, V &&value) {
+    _member->addMetadata(key, std::forward<V>(value));
+    return *this;
+  }
+
+  PhTypeMember &params(std::initializer_list<std::string_view> names)
+    requires IsCallable
+  {
+    _member->setParameterNames(names);
+    return *this;
+  }
+
+  // Defaults bind to the trailing parameters, as they do in C++ itself.
+  PhTypeMember &defaults(std::initializer_list<PhVariant> values)
+    requires IsCallable
+  {
+    _member->setDefaultArguments(values);
+    return *this;
+  }
+
+  PhTypeMember &param_meta(size_t index, std::string_view key, PhVariant value)
+    requires IsCallable
+  {
+    annotate([&](size_t i, const PhParameterInfo &) { return i == index; }, key,
+             std::move(value));
+    return *this;
+  }
+
+  PhTypeMember &param_meta(std::string_view name, std::string_view key,
+                           PhVariant value)
+    requires IsCallable
+  {
+    annotate([&](size_t,
+                 const PhParameterInfo &each) { return each.name() == name; },
+             key, std::move(value));
+    return *this;
+  }
 };

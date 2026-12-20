@@ -101,24 +101,19 @@ PH_REGISTRATION {
   phRegisterChatModelName(model);
   phRegisterChatSampling(model);
   model
-      .property(
-          "thinking", [](const PhOllamaModelNode &n) { return n.thinking(); },
-          [](PhOllamaModelNode &n, bool v) { n.setThinking(v); })
+      .property("thinking", &PhOllamaModelNode::thinking,
+                &PhOllamaModelNode::setThinking)
       .meta(PhMeta::Description,
             "Whether a thinking model (Qwen3, DeepSeek-R1) thinks before it "
             "answers: better answers, much slower.")
-      .property(
-          "contextLength",
-          [](const PhOllamaModelNode &n) { return n.contextLength(); },
-          [](PhOllamaModelNode &n, int v) { n.setContextLength(v); })
+      .property("contextLength", &PhOllamaModelNode::contextLength,
+                &PhOllamaModelNode::setContextLength)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "Tokens the model holds at once; 0 is the settings'. Past it the "
             "start of the conversation is cut without a word.")
-      .property(
-          "keepAliveMinutes",
-          [](const PhOllamaModelNode &n) { return n.keepAliveMinutes(); },
-          [](PhOllamaModelNode &n, int v) { n.setKeepAliveMinutes(v); })
+      .property("keepAliveMinutes", &PhOllamaModelNode::keepAliveMinutes,
+                &PhOllamaModelNode::setKeepAliveMinutes)
       .meta(PhMeta::Min, -1)
       .meta(PhMeta::Description,
             "Minutes the model stays loaded after a request (-1: for ever, 0: "

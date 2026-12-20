@@ -505,17 +505,15 @@ PH_REGISTRATION {
       .property("sendLtc", &PhTimecodeGeneratorNode::sendLtc,
                 &PhTimecodeGeneratorNode::setSendLtc)
       .meta(PhMeta::Description, "Send linear timecode on an audio bus.")
-      .property(
-          "bus", [](const PhTimecodeGeneratorNode &n) { return n.bus(); },
-          [](PhTimecodeGeneratorNode &n, const std::string &v) { n.setBus(v); })
+      .property("bus", &PhTimecodeGeneratorNode::bus,
+                &PhTimecodeGeneratorNode::setBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::EditorVisibleWhen, "sendLtc")
       .meta(PhMeta::Description,
             "The mix the code is sent on: route it to the output the other "
             "machines' LTC inputs are wired to. Empty is the master mix.")
-      .property(
-          "level", [](const PhTimecodeGeneratorNode &n) { return n.level(); },
-          [](PhTimecodeGeneratorNode &n, float v) { n.setLevel(v); })
+      .property("level", &PhTimecodeGeneratorNode::level,
+                &PhTimecodeGeneratorNode::setLevel)
       .meta(PhMeta::Min, -60.0)
       .meta(PhMeta::Max, 0.0)
       .meta(PhMeta::EditorVisibleWhen, "sendLtc")
@@ -526,12 +524,8 @@ PH_REGISTRATION {
             "Send Art-Net timecode (OpTimeCode): what lighting consoles "
             "follow. Art-Net has 24, 25, 29.97 drop-frame and 30; 23.976 "
             "goes as 24 and 29.97 non-drop as 30.")
-      .property(
-          "artNetHost",
-          [](const PhTimecodeGeneratorNode &n) { return n.artNetHost(); },
-          [](PhTimecodeGeneratorNode &n, const std::string &v) {
-            n.setArtNetHost(v);
-          })
+      .property("artNetHost", &PhTimecodeGeneratorNode::artNetHost,
+                &PhTimecodeGeneratorNode::setArtNetHost)
       .meta(PhMeta::EditorVisibleWhen, "sendArtNet")
       .meta(PhMeta::Description,
             "Where the packets go: a network's broadcast address (Art-Net's "
@@ -554,11 +548,8 @@ PH_REGISTRATION {
             "Internal: its own clock, run by play / stop / locate. Time Of "
             "Day: this computer's clock. Transport: a player's position. "
             "Timecode: a timecode device's, sent on again.")
-      .property(
-          "start", [](const PhTimecodeGeneratorNode &n) { return n.start(); },
-          [](PhTimecodeGeneratorNode &n, const std::string &v) {
-            n.setStart(v);
-          })
+      .property("start", &PhTimecodeGeneratorNode::start,
+                &PhTimecodeGeneratorNode::setStart)
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals,
             static_cast<int>(PhTimecodeGeneratorSource::Internal))
@@ -570,11 +561,8 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals,
             static_cast<int>(PhTimecodeGeneratorSource::Internal))
-      .property(
-          "target", [](const PhTimecodeGeneratorNode &n) { return n.target(); },
-          [](PhTimecodeGeneratorNode &n, const std::string &v) {
-            n.setTarget(v);
-          })
+      .property("target", &PhTimecodeGeneratorNode::target,
+                &PhTimecodeGeneratorNode::setTarget)
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals,
@@ -582,11 +570,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The player to follow: a timeline, a media player, an audio "
             "player, in any open scene.")
-      .property(
-          "offset", [](const PhTimecodeGeneratorNode &n) { return n.offset(); },
-          [](PhTimecodeGeneratorNode &n, const std::string &v) {
-            n.setOffset(v);
-          })
+      .property("offset", &PhTimecodeGeneratorNode::offset,
+                &PhTimecodeGeneratorNode::setOffset)
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals,
             static_cast<int>(PhTimecodeGeneratorSource::Transport))

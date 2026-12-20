@@ -188,14 +188,8 @@ PH_REGISTRATION {
       .value("Perlin", PhNoiseType::Perlin)
       .value("Cellular", PhNoiseType::Cellular)
       .end_enum()
-      .property(
-          "type",
-          [](const PhNoiseLayerComponent &n) {
-            return static_cast<int>(n.type());
-          },
-          [](PhNoiseLayerComponent &n, int v) {
-            n.setType(static_cast<PhNoiseType>(v));
-          })
+      .property("type", &PhNoiseLayerComponent::type,
+                &PhNoiseLayerComponent::setType)
       .meta(PhMeta::Enum, "NoiseType")
       .property("scale", &PhNoiseLayerComponent::scale,
                 &PhNoiseLayerComponent::setScale)

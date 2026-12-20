@@ -584,9 +584,8 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("modelOptions", &PhOpticalFlowNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "method", [](const PhOpticalFlowNode &n) { return n.method(); },
-          [](PhOpticalFlowNode &n, const std::string &v) { n.setMethod(v); })
+      .property("method", &PhOpticalFlowNode::method,
+                &PhOpticalFlowNode::setMethod)
       .meta(PhMeta::ProviderKind, "opticalFlow")
       .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description, kMethodText)
@@ -703,9 +702,8 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("modelOptions", &PhTrackPointsNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "method", [](const PhTrackPointsNode &n) { return n.method(); },
-          [](PhTrackPointsNode &n, const std::string &v) { n.setMethod(v); })
+      .property("method", &PhTrackPointsNode::method,
+                &PhTrackPointsNode::setMethod)
       .meta(PhMeta::ProviderKind, "opticalFlow")
       .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,

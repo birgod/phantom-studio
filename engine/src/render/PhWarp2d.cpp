@@ -197,23 +197,14 @@ PH_REGISTRATION {
   PhType<PhWarp2d>("Warp2d")
       .module("Render")
       .constructor<>()
-      .property(
-          "mode", [](const PhWarp2d &w) { return static_cast<int>(w.mode()); },
-          [](PhWarp2d &w, int v) { w.setMode(static_cast<PhWarpMode>(v)); })
+      .property("mode", &PhWarp2d::mode, &PhWarp2d::setMode)
       .meta(PhMeta::Enum, "WarpMode")
-      .property(
-          "interpolation",
-          [](const PhWarp2d &w) { return static_cast<int>(w.interpolation()); },
-          [](PhWarp2d &w, int v) {
-            w.setInterpolation(static_cast<PhSplineInterpolation>(v));
-          })
+      .property("interpolation", &PhWarp2d::interpolation,
+                &PhWarp2d::setInterpolation)
       .meta(PhMeta::Enum, "SplineInterpolation")
-      .property(
-          "tessellation", [](const PhWarp2d &w) { return w.tessellation(); },
-          [](PhWarp2d &w, int v) { w.setTessellation(v); })
-      .property(
-          "grid", [](const PhWarp2d &w) { return w.grid(); },
-          [](PhWarp2d &w, const PhVector2i &v) { w.setGridRaw(v); })
+      .property("tessellation", &PhWarp2d::tessellation,
+                &PhWarp2d::setTessellation)
+      .property("grid", &PhWarp2d::grid, &PhWarp2d::setGridRaw)
       .meta(PhMeta::EditorVisible, false)
       .property("controlPoints", &PhWarp2d::controlPoints,
                 &PhWarp2d::setControlPoints)

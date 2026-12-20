@@ -1011,7 +1011,7 @@ type Graph.GraphNode : Node [scriptable]
   method removePortByName(name: string) -> bool
   method trigger(name: string) -> bool
   property collapsed: bool
-  property executionPolicy: int [readonly]
+  property executionPolicy: GraphExecutionPolicy [readonly]
   property inputCount: long [readonly]
   property inputs: List<GraphPort> [readonly]
   property outputCount: long [readonly]
@@ -1040,9 +1040,9 @@ type Graph.GraphPort : Object
   method isOutput() -> bool
   property allowsMultiple: bool
   property dataType: string
-  property direction: int
+  property direction: GraphPortDirection
   property drivesProperty: string
-  property kind: int
+  property kind: GraphPortKind
   property node: GraphNode [readonly]
   property revision: long [readonly]
   property value: Variant
@@ -5404,6 +5404,7 @@ enum GpuTextureFormat: Unknown=0 R8=1 RG8=2 RGBA8=3 BGRA8=4 R16F=8 RG16F=9 RGBA1
 enum GpuTextureType: Texture2D=0 Texture2DArray=1 Texture3D=2 Cube=3 CubeArray=4
 enum GpuTextureUsage: None=0 Sampler=1 ColorTarget=2 DepthStencilTarget=4 GraphicsStorage=8 ComputeStorageRead=16 ComputeStorageWrite=32
 enum GraphExecution: Continuous=0 OneShot=1
+enum GraphExecutionPolicy: EveryFrame=0 OnInputChanged=1 OnExecute=2 Manual=3
 enum GraphMode: Started=0 Always=1
 enum GraphPortDirection: Input=0 Output=1
 enum GraphPortKind: Data=0 Exec=1

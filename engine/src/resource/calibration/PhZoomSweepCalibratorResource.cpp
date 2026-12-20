@@ -501,14 +501,8 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .method("encoderSensorOptions",
               &PhZoomSweepCalibratorResource::encoderSensorOptions)
-      .property(
-          "encoderSensor",
-          [](const PhZoomSweepCalibratorResource &c) {
-            return c.encoderSensor();
-          },
-          [](PhZoomSweepCalibratorResource &c, const std::string &v) {
-            c.setEncoderSensor(v);
-          })
+      .property("encoderSensor", &PhZoomSweepCalibratorResource::encoderSensor,
+                &PhZoomSweepCalibratorResource::setEncoderSensor)
       .meta(PhMeta::OptionsMethod, "encoderSensorOptions")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("lens", &PhZoomSweepCalibratorResource::lens,

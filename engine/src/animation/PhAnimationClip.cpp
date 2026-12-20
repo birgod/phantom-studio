@@ -117,14 +117,8 @@ PH_REGISTRATION {
       .property("tracks", &PhAnimationClip::tracks, &PhAnimationClip::setTracks)
       .property("duration", &PhAnimationClip::duration,
                 &PhAnimationClip::setDuration)
-      .property(
-          "frameRate",
-          [](const PhAnimationClip &c) {
-            return static_cast<int>(c.frameRate());
-          },
-          [](PhAnimationClip &c, int v) {
-            c.setFrameRate(static_cast<PhFrameRate>(v));
-          })
+      .property("frameRate", &PhAnimationClip::frameRate,
+                &PhAnimationClip::setFrameRate)
       .meta(PhMeta::Enum, "FrameRate")
       .property("loop", &PhAnimationClip::loop, &PhAnimationClip::setLoop);
 }

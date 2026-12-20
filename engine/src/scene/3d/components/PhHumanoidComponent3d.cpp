@@ -109,12 +109,8 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::PresetCategory, "Kinematics")
       .type_meta(PhMeta::Unique, true)
-      .property(
-          "bones", [](const PhHumanoidComponent3d &c) { return c.bones(); },
-          [](PhHumanoidComponent3d &c,
-             const std::map<std::string, std::string> &bones) {
-            c.setBones(bones);
-          })
+      .property("bones", &PhHumanoidComponent3d::bones,
+                &PhHumanoidComponent3d::setBones)
       .meta(PhMeta::Description,
             "Where the guess from the names is wrong: VRM's bone name "
             "(leftUpperArm) to the node's name, or a path from this node. An "

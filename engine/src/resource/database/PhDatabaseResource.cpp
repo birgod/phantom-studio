@@ -1048,9 +1048,8 @@ PH_REGISTRATION {
                  "MariaDB, MySQL), through the plugin that knows it. It "
                  "connects while something uses it -- a SQL Query node, a "
                  "script -- and again when the connection drops.")
-      .property(
-          "driver", [](const PhDatabaseResource &r) { return r.driver(); },
-          [](PhDatabaseResource &r, const std::string &v) { r.setDriver(v); })
+      .property("driver", &PhDatabaseResource::driver,
+                &PhDatabaseResource::setDriver)
       .meta(PhMeta::ProviderKind, "sql")
       .meta(PhMeta::OptionsMethod, "driverOptions")
       .meta(PhMeta::Description,
@@ -1058,9 +1057,7 @@ PH_REGISTRATION {
             "first.")
       .method("driverOptions", &PhDatabaseResource::driverOptions)
       .meta(PhMeta::Internal, true)
-      .property(
-          "file", [](const PhDatabaseResource &r) { return r.file(); },
-          [](PhDatabaseResource &r, const std::string &v) { r.setFile(v); })
+      .property("file", &PhDatabaseResource::file, &PhDatabaseResource::setFile)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
             "A file database's file (SQLite), made when it is not there. "
@@ -1077,9 +1074,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The file a file database opens: its file, or the copy in the "
             "user data.")
-      .property(
-          "host", [](const PhDatabaseResource &r) { return r.host(); },
-          [](PhDatabaseResource &r, const std::string &v) { r.setHost(v); })
+      .property("host", &PhDatabaseResource::host, &PhDatabaseResource::setHost)
       .meta(PhMeta::Description, "A server's name or address.")
       .property("port", &PhDatabaseResource::port, &PhDatabaseResource::setPort)
       .meta(PhMeta::Min, 0)
@@ -1087,20 +1082,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A server's port. 0 is the database's usual one (PostgreSQL "
             "5432, MariaDB 3306).")
-      .property(
-          "database", [](const PhDatabaseResource &r) { return r.database(); },
-          [](PhDatabaseResource &r, const std::string &v) { r.setDatabase(v); })
+      .property("database", &PhDatabaseResource::database,
+                &PhDatabaseResource::setDatabase)
       .meta(PhMeta::Description, "The database on the server, by name.")
-      .property(
-          "user", [](const PhDatabaseResource &r) { return r.user(); },
-          [](PhDatabaseResource &r, const std::string &v) { r.setUser(v); })
+      .property("user", &PhDatabaseResource::user, &PhDatabaseResource::setUser)
       .meta(PhMeta::Description, "Who to connect as.")
-      .property(
-          "credential",
-          [](const PhDatabaseResource &r) { return r.credential(); },
-          [](PhDatabaseResource &r, const std::string &v) {
-            r.setCredential(v);
-          })
+      .property("credential", &PhDatabaseResource::credential,
+                &PhDatabaseResource::setCredential)
       .meta(PhMeta::Description,
             "The name of the password, which this machine's settings "
             "(Credentials) or the launch (--secret name=...) give: the "
@@ -1110,10 +1098,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Connect so that nothing can be written: what to give an AI "
             "agent that should only look.")
-      .property(
-          "options", [](const PhDatabaseResource &r) { return r.options(); },
-          [](PhDatabaseResource &r,
-             const std::map<std::string, std::string> &v) { r.setOptions(v); })
+      .property("options", &PhDatabaseResource::options,
+                &PhDatabaseResource::setOptions)
       .meta(PhMeta::Description,
             "The driver's own settings by its names: PostgreSQL's sslmode "
             "or connect_timeout, SQLite's journal_mode or busy_timeout.")

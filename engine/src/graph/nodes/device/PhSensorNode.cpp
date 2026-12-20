@@ -80,9 +80,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .property("device", &PhSensorNode::device, &PhSensorNode::setDevice)
       .method("sensorOptions", &PhSensorNode::sensorOptions)
-      .property(
-          "sensor", [](const PhSensorNode &n) { return n.sensor(); },
-          [](PhSensorNode &n, const std::string &v) { n.setSensor(v); })
+      .property("sensor", &PhSensorNode::sensor, &PhSensorNode::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first one.");

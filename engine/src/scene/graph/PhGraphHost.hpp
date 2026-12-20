@@ -119,54 +119,45 @@ template <typename T> void phRegisterGraphHost(PhType<T> &type) {
                  "A Graph of the project on this node. Started, it runs to "
                  "the end of its Graph Output each time it is started; "
                  "Always, it runs while the scene plays.")
-      .property(
-          "graph", [](const T &c) { return c.graph(); },
-          [](T &c, const std::string &v) { c.setGraph(v); })
+      .property("graph", &T::graph, &T::setGraph)
       .meta(PhMeta::OptionsMethod, "graphOptions")
       .meta(PhMeta::NewAsset, "GraphResource")
       .meta(PhMeta::Description, "The Graph this component is.")
-      .property(
-          "mode", [](const T &c) { return static_cast<int>(c.mode()); },
-          [](T &c, int v) { c.setMode(static_cast<PhGraphMode>(v)); })
+      .property("mode", &T::mode, &T::setMode)
       .meta(PhMeta::Enum, "GraphMode")
       .meta(PhMeta::Description,
             "Started: `start` runs the Graph until its Graph Output "
             "finishes, and `cancel` ends it. Always: it runs from `start` "
             "until `cancel`, stepped every frame.")
-      .property(
-          "startWithScene", [](const T &c) { return c.startsWithScene(); },
-          [](T &c, bool v) { c.setStartsWithScene(v); })
+      .property("startWithScene", &T::startsWithScene, &T::setStartsWithScene)
       .meta(PhMeta::Description,
             "Start as the scene starts to play; otherwise `start` does.")
-      .property(
-          "inputs", [](const T &c) { return c.inputs(); },
-          [](T &c, const PhVariant &v) { c.setInputs(v); })
+      .property("inputs", &T::inputs, &T::setInputs)
       .meta(PhMeta::Widget, "parameters")
       .meta(PhMeta::WidgetSource, "parameters")
       .meta(PhMeta::Description,
             "What the graph is given: an object by the names of its inputs. "
             "One left out has the graph's own default, and a `node` input is "
             "this component's node.")
-      .readonly_property("parameters",
-                         [](const T &c) { return c.parameters(); })
+      .readonly_property("parameters", &T::parameters)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "What the graph takes: a list of {name, type, description, "
             "default}.")
-      .readonly_property("running", [](const T &c) { return c.running(); })
+      .readonly_property("running", &T::running)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "Whether it runs, a started one's clean-up included.")
-      .readonly_property("outputs", [](const T &c) { return c.outputs(); })
+      .readonly_property("outputs", &T::outputs)
       .meta(PhMeta::Widget, "parameters")
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "What the graph gives now, by the names of its outputs.")
-      .readonly_property("error", [](const T &c) { return c.error(); })
+      .readonly_property("error", &T::error)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Why it failed, until it is started again.")
-      .readonly_property("status", [](const T &c) { return c.status(); })
+      .readonly_property("status", &T::status)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Whether the graph is there, and whole.")
       .signal("finished", &T::finished)

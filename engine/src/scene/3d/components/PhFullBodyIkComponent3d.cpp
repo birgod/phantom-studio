@@ -293,12 +293,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much longer -- or shorter, to its inverse -- a bone may grow "
             "to get a target turning cannot. Dearer than any turn. 1: never.")
-      .property(
-          "provider",
-          [](const PhFullBodyIkComponent3d &c) { return c.provider(); },
-          [](PhFullBodyIkComponent3d &c, const std::string &v) {
-            c.setProvider(v);
-          })
+      .property("provider", &PhFullBodyIkComponent3d::provider,
+                &PhFullBodyIkComponent3d::setProvider)
       .meta(PhMeta::ProviderKind, "kinematics")
       .meta(PhMeta::Description,
             "The solver, by name (ProviderServer.getNames(\"kinematics\")); "

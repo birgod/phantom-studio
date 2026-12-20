@@ -925,12 +925,8 @@ PH_REGISTRATION {
                 &PhLensCalibratorResource::setCamera)
       .meta(PhMeta::ProcedureStep, "setup")
       .method("sensorOptions", &PhLensCalibratorResource::sensorOptions)
-      .property(
-          "sensor",
-          [](const PhLensCalibratorResource &r) { return r.sensor(); },
-          [](PhLensCalibratorResource &r, const std::string &v) {
-            r.setSensor(v);
-          })
+      .property("sensor", &PhLensCalibratorResource::sensor,
+                &PhLensCalibratorResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("board", &PhLensCalibratorResource::board,

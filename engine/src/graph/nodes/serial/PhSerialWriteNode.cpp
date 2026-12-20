@@ -120,15 +120,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Serial")
-      .property(
-          "path", [](const PhSerialWriteNode &n) { return n.path(); },
-          [](PhSerialWriteNode &n, const std::string &v) { n.setPath(v); })
+      .property("path", &PhSerialWriteNode::path, &PhSerialWriteNode::setPath)
       .meta(PhMeta::Widget, "serialPort")
-      .property(
-          "baud", [](const PhSerialWriteNode &n) { return n.baud(); },
-          [](PhSerialWriteNode &n, int v) { n.setBaud(v); })
-      .property(
-          "appendNewline",
-          [](const PhSerialWriteNode &n) { return n.appendNewline(); },
-          [](PhSerialWriteNode &n, bool v) { n.setAppendNewline(v); });
+      .property("baud", &PhSerialWriteNode::baud, &PhSerialWriteNode::setBaud)
+      .property("appendNewline", &PhSerialWriteNode::appendNewline,
+                &PhSerialWriteNode::setAppendNewline);
 }

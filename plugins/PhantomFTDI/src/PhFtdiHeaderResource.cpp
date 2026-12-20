@@ -87,9 +87,7 @@ PH_REGISTRATION {
       .base_class<PhPinHeaderResource>()
       .type_meta(PhMeta::Category, "Device")
       .method("deviceOptions", &PhFtdiHeaderResource::deviceOptions)
-      .method("pinOptions",
-              static_cast<std::string (PhFtdiHeaderResource::*)() const>(
-                  &PhFtdiHeaderResource::pinOptions))
+      .method("pinOptions", &PhFtdiHeaderResource::pinOptions)
       .property("device", &PhFtdiHeaderResource::device,
                 &PhFtdiHeaderResource::setDevice)
       .meta(PhMeta::OptionsMethod, "deviceOptions")

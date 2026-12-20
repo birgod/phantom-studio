@@ -278,12 +278,8 @@ PH_REGISTRATION {
             "The pixel to mark. The pattern shows it: through a projector, the "
             "crosshair lands on what it is aimed at.")
       .meta(PhMeta::ProcedureStep, "mark")
-      .property(
-          "cursorAnchor",
-          [](const PhPointAlignResource &r) { return r.cursorAnchor(); },
-          [](PhPointAlignResource &r, const std::string &v) {
-            r.setCursorAnchor(v);
-          })
+      .property("cursorAnchor", &PhPointAlignResource::cursorAnchor,
+                &PhPointAlignResource::setCursorAnchor)
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,

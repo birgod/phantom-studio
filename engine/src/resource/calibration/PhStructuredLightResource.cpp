@@ -668,12 +668,8 @@ PH_REGISTRATION {
             "The camera that sees what the projector lights. Fix its exposure "
             "first.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property(
-          "sensor",
-          [](const PhStructuredLightResource &r) { return r.sensor(); },
-          [](PhStructuredLightResource &r, const std::string &v) {
-            r.setSensor(v);
-          })
+      .property("sensor", &PhStructuredLightResource::sensor,
+                &PhStructuredLightResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")

@@ -171,14 +171,8 @@ PH_REGISTRATION {
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::NodePreset, "Panoramic Camera")
       .type_meta(PhMeta::PresetCategory, "Rendering")
-      .property(
-          "layout",
-          [](const PhPanoramicCameraComponent3d &c) {
-            return static_cast<int>(c.layout());
-          },
-          [](PhPanoramicCameraComponent3d &c, int v) {
-            c.setLayout(static_cast<PhEnvironmentLayout>(v));
-          })
+      .property("layout", &PhPanoramicCameraComponent3d::layout,
+                &PhPanoramicCameraComponent3d::setLayout)
       .meta(PhMeta::Enum, "EnvironmentLayout")
       .property("faceSize", &PhPanoramicCameraComponent3d::faceSize,
                 &PhPanoramicCameraComponent3d::setFaceSize)

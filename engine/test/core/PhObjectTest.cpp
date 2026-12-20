@@ -215,12 +215,11 @@ static void registerCallable() {
         .base_class<PhObject>()
         .constructor<>()
         .readonly_property("held", &CallableObject::held)
-        .method("sum", PhOverload<int(int, int)>::of(&CallableObject::sum))
-        .method("sum", PhOverload<int(int, int, int)>::of(&CallableObject::sum))
-        .method("describe",
-                PhOverload<std::string(int)>::of(&CallableObject::describe))
-        .method("describe", PhOverload<std::string(const std::string &)>::of(
-                                &CallableObject::describe));
+        .method<int(int, int)>("sum", &CallableObject::sum)
+        .method<int(int, int, int)>("sum", &CallableObject::sum)
+        .method<std::string(int)>("describe", &CallableObject::describe)
+        .method<std::string(const std::string &)>("describe",
+                                                  &CallableObject::describe);
     PhType<CallableChild>("CallableChild")
         .base_class<CallableObject>()
         .constructor<>();

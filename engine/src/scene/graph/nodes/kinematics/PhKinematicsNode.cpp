@@ -239,23 +239,18 @@ PH_REGISTRATION {
       .module("SceneGraph")
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Kinematics")
-      .property(
-          "robot", [](const PhKinematicsNode &n) { return n.robot(); },
-          [](PhKinematicsNode &n, const std::string &v) { n.setRobot(v); })
+      .property("robot", &PhKinematicsNode::robot, &PhKinematicsNode::setRobot)
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::Description,
             "The 3D node at the root of the robot's joints. Positions and "
             "rotations are in its frame.")
-      .property(
-          "tip", [](const PhKinematicsNode &n) { return n.tip(); },
-          [](PhKinematicsNode &n, const std::string &v) { n.setTip(v); })
+      .property("tip", &PhKinematicsNode::tip, &PhKinematicsNode::setTip)
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::Description,
             "The node under the robot whose frame is placed: the gripper, or a "
             "child marking the tool's tip.")
-      .property(
-          "joints", [](const PhKinematicsNode &n) { return n.joints(); },
-          [](PhKinematicsNode &n, const std::string &v) { n.setJoints(v); })
+      .property("joints", &PhKinematicsNode::joints,
+                &PhKinematicsNode::setJoints)
       .meta(
           PhMeta::Description,
           "The joints the coordinates tensor speaks of, in order, comma "

@@ -28,14 +28,7 @@ PH_REGISTRATION {
           "of the plugin's CPU build -- the folder VOICEVOX's downloader "
           "made (voicevox_core) for the GPU, or the library itself. Read "
           "once per run.")
-      .property(
-          "acceleration",
-          [](const PhVoicevoxSettings &s) {
-            return static_cast<int>(s.acceleration);
-          },
-          [](PhVoicevoxSettings &s, int v) {
-            s.acceleration = static_cast<PhVoicevoxSettings::Acceleration>(v);
-          })
+      .property("acceleration", &PhVoicevoxSettings::acceleration)
       .meta(PhMeta::Enum, "VoicevoxAcceleration")
       .meta(PhMeta::Description,
             "VOICEVOX CORE: where the voices run. GPU needs the downloader's "

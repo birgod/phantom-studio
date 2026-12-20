@@ -634,32 +634,19 @@ PH_REGISTRATION {
       .base_class<PhNode>()
       // A script may evaluate the node instead of a C++ kind doing it.
       .virtual_method("process", &PhGraphNode::process)
-      .property(
-          "position", [](const PhGraphNode &n) { return n.position(); },
-          [](PhGraphNode &n, const PhVector2f &v) { n.setPosition(v); })
-      .property(
-          "width", [](const PhGraphNode &n) { return n.width(); },
-          [](PhGraphNode &n, float v) { n.setWidth(v); })
-      .property(
-          "collapsed", [](const PhGraphNode &n) { return n.collapsed(); },
-          [](PhGraphNode &n, bool v) { n.setCollapsed(v); })
-      .property(
-          "paramsVisible",
-          [](const PhGraphNode &n) { return n.paramsVisible(); },
-          [](PhGraphNode &n, bool v) { n.setParamsVisible(v); })
-      .property(
-          "previewVisible",
-          [](const PhGraphNode &n) { return n.previewVisible(); },
-          [](PhGraphNode &n, bool v) { n.setPreviewVisible(v); })
-      .property(
-          "previewPort", [](const PhGraphNode &n) { return n.previewPort(); },
-          [](PhGraphNode &n, const std::string &v) { n.setPreviewPort(v); })
+      .property("position", &PhGraphNode::position, &PhGraphNode::setPosition)
+      .property("width", &PhGraphNode::width, &PhGraphNode::setWidth)
+      .property("collapsed", &PhGraphNode::collapsed,
+                &PhGraphNode::setCollapsed)
+      .property("paramsVisible", &PhGraphNode::paramsVisible,
+                &PhGraphNode::setParamsVisible)
+      .property("previewVisible", &PhGraphNode::previewVisible,
+                &PhGraphNode::setPreviewVisible)
+      .property("previewPort", &PhGraphNode::previewPort,
+                &PhGraphNode::setPreviewPort)
       // The node's kind decides it (its constructor, a script's ports), so it
       // is not saved: a saved one would outlive a change to the kind.
-      .readonly_property("executionPolicy",
-                         [](const PhGraphNode &n) {
-                           return static_cast<int>(n.executionPolicy());
-                         })
+      .readonly_property("executionPolicy", &PhGraphNode::executionPolicy)
       .readonly_property("inputs", &PhGraphNode::inputs)
       .readonly_property("inputCount",
                          [](const PhGraphNode &n) {
@@ -696,4 +683,13 @@ PH_REGISTRATION {
       .method("findPortByName", &PhGraphNode::findPortByName)
       .method("findInput", &PhGraphNode::findInput)
       .method("findOutput", &PhGraphNode::findOutput);
+}
+
+PH_REGISTRATION {
+  PhEnum<PhGraphExecutionPolicy>("GraphExecutionPolicy")
+      .module("Graph")
+      .value("EveryFrame", PhGraphExecutionPolicy::EveryFrame)
+      .value("OnInputChanged", PhGraphExecutionPolicy::OnInputChanged)
+      .value("OnExecute", PhGraphExecutionPolicy::OnExecute)
+      .value("Manual", PhGraphExecutionPolicy::Manual);
 }

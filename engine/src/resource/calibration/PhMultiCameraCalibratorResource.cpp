@@ -684,9 +684,7 @@ PH_REGISTRATION {
             "camera in the scene is matched to its place here by the Lens "
             "Calibrator it has.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property(
-          "sensor", [](const R &r) { return r.sensor(); },
-          [](R &r, const std::string &v) { r.setSensor(v); })
+      .property("sensor", &R::sensor, &R::setSensor)
       .meta(PhMeta::Description, "Each camera's picture. Empty is its first.")
       .property("board", &R::board, &R::setBoard)
       .meta(PhMeta::NoLease, true)

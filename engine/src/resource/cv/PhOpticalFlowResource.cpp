@@ -408,21 +408,15 @@ PH_REGISTRATION {
       .readonly_property("hasDeviceSource",
                          &PhOpticalFlowResource::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
-      .property(
-          "sensor", [](const PhOpticalFlowResource &r) { return r.sensor(); },
-          [](PhOpticalFlowResource &r, const std::string &v) {
-            r.setSensor(v);
-          })
+      .property("sensor", &PhOpticalFlowResource::sensor,
+                &PhOpticalFlowResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "
             "picture.")
-      .property(
-          "method", [](const PhOpticalFlowResource &r) { return r.method(); },
-          [](PhOpticalFlowResource &r, const std::string &v) {
-            r.setMethod(v);
-          })
+      .property("method", &PhOpticalFlowResource::method,
+                &PhOpticalFlowResource::setMethod)
       .meta(PhMeta::ProviderKind, "opticalFlow")
       .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,

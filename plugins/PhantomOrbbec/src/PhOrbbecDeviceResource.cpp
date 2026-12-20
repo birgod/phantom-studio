@@ -819,23 +819,15 @@ PH_REGISTRATION {
                 &PhOrbbecDeviceResource::setInput)
       .meta(PhMeta::Description,
             "A camera on USB or the network, or a .bag recorded from one.")
-      .property(
-          "address",
-          [](const PhOrbbecDeviceResource &r) { return r.address(); },
-          [](PhOrbbecDeviceResource &r, const std::string &v) {
-            r.setAddress(v);
-          })
+      .property("address", &PhOrbbecDeviceResource::address,
+                &PhOrbbecDeviceResource::setAddress)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kCamera)
       .meta(PhMeta::Description,
             "A network camera's IP address, for one not found on its own. "
             "Wins over the serial number.")
-      .property(
-          "recordingPath",
-          [](const PhOrbbecDeviceResource &r) { return r.recordingPath(); },
-          [](PhOrbbecDeviceResource &r, const std::string &v) {
-            r.setRecordingPath(v);
-          })
+      .property("recordingPath", &PhOrbbecDeviceResource::recordingPath,
+                &PhOrbbecDeviceResource::setRecordingPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Orbbec recording (*.bag)")
       .meta(PhMeta::EditorVisibleWhen, "input")

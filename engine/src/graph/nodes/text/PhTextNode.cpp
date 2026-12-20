@@ -35,9 +35,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Text")
-      .property(
-          "text", [](const PhTextNode &n) { return n.text(); },
-          [](PhTextNode &n, const std::string &v) { n.setText(v); })
+      .property("text", &PhTextNode::text, &PhTextNode::setText)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "The text it puts out, over as many lines as it needs (edit a "

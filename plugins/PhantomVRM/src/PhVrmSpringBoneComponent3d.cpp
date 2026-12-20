@@ -402,12 +402,8 @@ PH_REGISTRATION {
           "as VRM's own verlet does, kept out of its colliders.")
       .method("solverOptions", &PhVrmSpringBoneComponent3d::solverOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "solver",
-          [](const PhVrmSpringBoneComponent3d &c) { return c.solver(); },
-          [](PhVrmSpringBoneComponent3d &c, const std::string &v) {
-            c.setSolver(v);
-          })
+      .property("solver", &PhVrmSpringBoneComponent3d::solver,
+                &PhVrmSpringBoneComponent3d::setSolver)
       .meta(PhMeta::ProviderKind, "physics")
       .meta(PhMeta::OptionsMethod, "solverOptions")
       .meta(PhMeta::Description,

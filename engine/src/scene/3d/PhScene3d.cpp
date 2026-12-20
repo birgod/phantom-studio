@@ -673,9 +673,8 @@ PH_REGISTRATION {
             "camera's picture was drawn for.")
       .readonly_property("hasPlateDevice", &PhScene3d::hasPlateDevice)
       .meta(PhMeta::EditorVisible, false)
-      .property(
-          "plateSensor", [](const PhScene3d &s) { return s.plateSensor(); },
-          [](PhScene3d &s, const std::string &v) { s.setPlateSensor(v); })
+      .property("plateSensor", &PhScene3d::plateSensor,
+                &PhScene3d::setPlateSensor)
       .meta(PhMeta::OptionsMethod, "plateSensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasPlateDevice")
       .meta(PhMeta::Description,
@@ -691,19 +690,14 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .readonly_property("hasStepDevice", &PhScene3d::hasStepDevice)
       .meta(PhMeta::EditorVisible, false)
-      .property(
-          "stepSensor", [](const PhScene3d &s) { return s.stepSensor(); },
-          [](PhScene3d &s, const std::string &v) { s.setStepSensor(v); })
+      .property("stepSensor", &PhScene3d::stepSensor, &PhScene3d::setStepSensor)
       .meta(PhMeta::OptionsMethod, "stepSensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasStepDevice")
       .meta(PhMeta::Description,
             "Which of the device's sensors, as Kind/Name. Empty is its first.")
-      .property(
-          "clearColor", [](const PhScene3d &s) { return s.clearColor(); },
-          [](PhScene3d &s, const PhColor &v) { s.setClearColor(v); })
-      .property(
-          "ambientLight", [](const PhScene3d &s) { return s.ambientLight(); },
-          [](PhScene3d &s, const PhColor &v) { s.setAmbientLight(v); })
+      .property("clearColor", &PhScene3d::clearColor, &PhScene3d::setClearColor)
+      .property("ambientLight", &PhScene3d::ambientLight,
+                &PhScene3d::setAmbientLight)
       .method("createNode", &PhScene3d::createNode)
       .params({"name"})
       .defaults({"Node"})
@@ -718,7 +712,6 @@ PH_REGISTRATION {
       .params({"typeName"})
       .method("setRuntimeCamera", &PhScene3d::setRuntimeCamera)
       .params({"camera"})
-      .method("runtimeCamera",
-              static_cast<PhCameraComponent3d *(PhScene3d::*)()>(
-                  &PhScene3d::runtimeCamera));
+      .method<PhCameraComponent3d *()>("runtimeCamera",
+                                       &PhScene3d::runtimeCamera);
 }

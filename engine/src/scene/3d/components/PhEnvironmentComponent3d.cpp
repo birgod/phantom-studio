@@ -202,14 +202,8 @@ PH_REGISTRATION {
       .value("Reinhard", PhToneMapping::Reinhard)
       .value("ACES", PhToneMapping::ACES)
       .end_enum()
-      .property(
-          "toneMapping",
-          [](const PhEnvironmentComponent3d &e) {
-            return static_cast<int>(e.toneMapping());
-          },
-          [](PhEnvironmentComponent3d &e, int v) {
-            e.setToneMapping(static_cast<PhToneMapping>(v));
-          })
+      .property("toneMapping", &PhEnvironmentComponent3d::toneMapping,
+                &PhEnvironmentComponent3d::setToneMapping)
       .meta(PhMeta::Enum, "ToneMapping")
       .property("exposure", &PhEnvironmentComponent3d::exposure,
                 &PhEnvironmentComponent3d::setExposure)

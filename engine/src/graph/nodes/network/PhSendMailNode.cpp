@@ -234,21 +234,14 @@ PH_REGISTRATION {
       .end_enum()
       .property("mailer", &PhSendMailNode::mailer, &PhSendMailNode::setMailer)
       .meta(PhMeta::Description, "The Mail Sender asset to send with.")
-      .property(
-          "imageFormat",
-          [](const PhSendMailNode &n) {
-            return static_cast<int>(n.imageFormat());
-          },
-          [](PhSendMailNode &n, int v) {
-            n.setImageFormat(static_cast<PhSendMailNode::ImageFormat>(v));
-          })
+      .property("imageFormat", &PhSendMailNode::imageFormat,
+                &PhSendMailNode::setImageFormat)
       .meta(PhMeta::Enum, "MailImageFormat")
       .meta(PhMeta::Description,
             "How the image input is attached: Jpeg (small, for photos) or "
             "Png (exact, for screens and diagrams).")
-      .property(
-          "imageName", [](const PhSendMailNode &n) { return n.imageName(); },
-          [](PhSendMailNode &n, const std::string &v) { n.setImageName(v); })
+      .property("imageName", &PhSendMailNode::imageName,
+                &PhSendMailNode::setImageName)
       .meta(PhMeta::Description,
             "The attached image's file name, without its extension.");
 }

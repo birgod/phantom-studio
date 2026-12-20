@@ -142,16 +142,13 @@ PH_REGISTRATION {
             "webcam, a depth camera, a processor).")
       .readonly_property("hasDeviceSource", &PhVideoFrameNode::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
-      .property(
-          "sensor", [](const PhVideoFrameNode &n) { return n.sensor(); },
-          [](PhVideoFrameNode &n, const std::string &v) { n.setSensor(v); })
+      .property("sensor", &PhVideoFrameNode::sensor,
+                &PhVideoFrameNode::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
             "Which of the device's sensors. Empty is the first with a "
             "picture.")
-      .property(
-          "playOnStart",
-          [](const PhVideoFrameNode &n) { return n.playOnStart(); },
-          [](PhVideoFrameNode &n, bool v) { n.setPlayOnStart(v); });
+      .property("playOnStart", &PhVideoFrameNode::playOnStart,
+                &PhVideoFrameNode::setPlayOnStart);
 }

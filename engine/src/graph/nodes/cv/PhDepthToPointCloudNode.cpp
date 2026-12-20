@@ -103,24 +103,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .property(
-          "stride", [](const PhDepthToPointCloudNode &n) { return n.stride(); },
-          [](PhDepthToPointCloudNode &n, int v) { n.setStride(v); })
-      .property(
-          "minDepth",
-          [](const PhDepthToPointCloudNode &n) { return n.minDepth(); },
-          [](PhDepthToPointCloudNode &n, float v) { n.setMinDepth(v); })
-      .property(
-          "maxDepth",
-          [](const PhDepthToPointCloudNode &n) { return n.maxDepth(); },
-          [](PhDepthToPointCloudNode &n, float v) { n.setMaxDepth(v); })
-      .property(
-          "axes",
-          [](const PhDepthToPointCloudNode &n) {
-            return static_cast<int>(n.axes());
-          },
-          [](PhDepthToPointCloudNode &n, int v) {
-            n.setAxes(static_cast<PhSensorAxes>(v));
-          })
+      .property("stride", &PhDepthToPointCloudNode::stride,
+                &PhDepthToPointCloudNode::setStride)
+      .property("minDepth", &PhDepthToPointCloudNode::minDepth,
+                &PhDepthToPointCloudNode::setMinDepth)
+      .property("maxDepth", &PhDepthToPointCloudNode::maxDepth,
+                &PhDepthToPointCloudNode::setMaxDepth)
+      .property("axes", &PhDepthToPointCloudNode::axes,
+                &PhDepthToPointCloudNode::setAxes)
       .meta(PhMeta::Enum, "SensorAxes");
 }

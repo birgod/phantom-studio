@@ -212,34 +212,22 @@ PH_REGISTRATION {
       .type_meta(PhMeta::ComponentBase, "LayerComponent")
       .type_meta(PhMeta::TransformProperties,
                  "position rotation scale size pivot opacity")
-      .property(
-          "position", [](const PhLayer &n) { return n.position(); },
-          [](PhLayer &n, const PhVector2f &v) { n.setPosition(v); })
+      .property("position", &PhLayer::position, &PhLayer::setPosition)
       .meta(PhMeta::Decimals, 1)
       .meta(PhMeta::Step, 1.0)
-      .property(
-          "rotation", [](const PhLayer &n) { return n.rotation(); },
-          [](PhLayer &n, float v) { n.setRotation(v); })
+      .property("rotation", &PhLayer::rotation, &PhLayer::setRotation)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Decimals, 2)
       .meta(PhMeta::Step, 1.0)
-      .property(
-          "scale", [](const PhLayer &n) { return n.scale(); },
-          [](PhLayer &n, const PhVector2f &v) { n.setScale(v); })
-      .property(
-          "size", [](const PhLayer &n) { return n.size(); },
-          [](PhLayer &n, const PhVector2f &v) { n.setSize(v); })
+      .property("scale", &PhLayer::scale, &PhLayer::setScale)
+      .property("size", &PhLayer::size, &PhLayer::setSize)
       .meta(PhMeta::Decimals, 1)
       .meta(PhMeta::Step, 1.0)
       // A new layer's size is nobody's choice: going back to it would shrink
       // what the layer shows to a default square.
       .meta(PhMeta::KeptOnReset, true)
-      .property(
-          "pivot", [](const PhLayer &n) { return n.pivot(); },
-          [](PhLayer &n, const PhVector2f &v) { n.setPivot(v); })
-      .property(
-          "opacity", [](const PhLayer &n) { return n.opacity(); },
-          [](PhLayer &n, float v) { n.setOpacity(v); })
+      .property("pivot", &PhLayer::pivot, &PhLayer::setPivot)
+      .property("opacity", &PhLayer::opacity, &PhLayer::setOpacity)
       .meta(PhMeta::Widget, "slider")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.0)

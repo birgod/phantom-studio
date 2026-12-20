@@ -708,28 +708,15 @@ PH_REGISTRATION {
       .value("Additive", PhProjectorComponent3d::BlendMode::Additive)
       .value("Multiply", PhProjectorComponent3d::BlendMode::Multiply)
       .end_enum()
-      .property(
-          "blendMode",
-          [](const PhProjectorComponent3d &p) {
-            return static_cast<int>(p.blendMode());
-          },
-          [](PhProjectorComponent3d &p, int v) {
-            p.setBlendMode(static_cast<PhProjectorComponent3d::BlendMode>(v));
-          })
+      .property("blendMode", &PhProjectorComponent3d::blendMode,
+                &PhProjectorComponent3d::setBlendMode)
       .meta(PhMeta::Enum, "ProjectorBlendMode")
       .begin_enum<PhProjectorComponent3d::ShadingMode>("ProjectorShadingMode")
       .value("Light", PhProjectorComponent3d::ShadingMode::Light)
       .value("Decal", PhProjectorComponent3d::ShadingMode::Decal)
       .end_enum()
-      .property(
-          "shadingMode",
-          [](const PhProjectorComponent3d &p) {
-            return static_cast<int>(p.shadingMode());
-          },
-          [](PhProjectorComponent3d &p, int v) {
-            p.setShadingMode(
-                static_cast<PhProjectorComponent3d::ShadingMode>(v));
-          })
+      .property("shadingMode", &PhProjectorComponent3d::shadingMode,
+                &PhProjectorComponent3d::setShadingMode)
       .meta(PhMeta::Enum, "ProjectorShadingMode")
       .begin_enum<PhProjectorComponent3d::ProjectionType>(
           "ProjectorProjectionType")
@@ -777,9 +764,7 @@ PH_REGISTRATION {
       .property("resolution", &PhProjectorComponent3d::resolution,
                 &PhProjectorComponent3d::setResolution)
       .meta(PhMeta::Min, 1)
-      .readonly_property(
-          "aspectRatio",
-          [](const PhProjectorComponent3d &p) { return p.aspectRatio(); })
+      .readonly_property("aspectRatio", &PhProjectorComponent3d::aspectRatio)
       .property("nearPlane", &PhProjectorComponent3d::nearPlane,
                 &PhProjectorComponent3d::setNearPlane)
       .meta(PhMeta::Step, 0.1f)

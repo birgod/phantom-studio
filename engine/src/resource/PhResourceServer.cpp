@@ -432,10 +432,9 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base_class<PhSubsystem>()
-      .method("create",
-              static_cast<std::shared_ptr<PhResource> (PhResourceServer::*)(
-                  const std::string &, const std::string &)>(
-                  &PhResourceServer::create))
+      .method<std::shared_ptr<PhResource>(
+          const std::string &, const std::string &)>("create",
+                                                     &PhResourceServer::create)
       .params({"typeName", "id"})
       .method("initialize", &PhResourceServer::initialize)
       .method("finalize", &PhResourceServer::finalize)
@@ -448,9 +447,8 @@ PH_REGISTRATION {
       .params({"id"})
       .method("createdIds", &PhResourceServer::createdIds)
       .method("cacheSize", &PhResourceServer::cacheSize)
-      .method("queueReload",
-              static_cast<void (PhResourceServer::*)(const std::string &)>(
-                  &PhResourceServer::queueReload))
+      .method<void(const std::string &)>("queueReload",
+                                         &PhResourceServer::queueReload)
       .method("processQueuedReloads", &PhResourceServer::processQueuedReloads)
       .meta(PhMeta::Internal, true)
       .method("contentBytes", &PhResourceServer::contentBytes)

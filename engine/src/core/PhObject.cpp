@@ -191,16 +191,8 @@ void PhObject::notifyPropertyChanged(std::string_view property) {
 PH_REGISTRATION {
   PhType<PhPropertyChangeEvent>("PropertyChangeEvent")
       .module("Core")
-      .property(
-          "propertyPath",
-          [](const PhPropertyChangeEvent &e) { return e.propertyPath; },
-          [](PhPropertyChangeEvent &e, const std::string &v) {
-            e.propertyPath = v;
-          })
-      .readonly_property("revision",
-                         [](const PhPropertyChangeEvent &e) -> uint64_t {
-                           return e.revision;
-                         });
+      .property("propertyPath", &PhPropertyChangeEvent::propertyPath)
+      .readonly_property("revision", &PhPropertyChangeEvent::revision);
 
   PhType<PhObject> type("Object");
   type.module("Core")

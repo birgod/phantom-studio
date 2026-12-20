@@ -332,9 +332,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("modelOptions", &PhTrackBoxNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "method", [](const PhTrackBoxNode &n) { return n.method(); },
-          [](PhTrackBoxNode &n, const std::string &v) { n.setMethod(v); })
+      .property("method", &PhTrackBoxNode::method, &PhTrackBoxNode::setMethod)
       .meta(PhMeta::ProviderKind, "boxTracking")
       .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,

@@ -66,17 +66,8 @@ public:
   }
 
   PhModule &params(std::initializer_list<std::string_view> names) {
-    if (!_lastFunction)
-      return *this;
-    auto parameters = _lastFunction->parameters();
-    size_t index = 0;
-    for (std::string_view name : names) {
-      if (index >= parameters.size())
-        break;
-      parameters[index].setName(std::string(name));
-      ++index;
-    }
-    _lastFunction->setParameters(std::move(parameters));
+    if (_lastFunction)
+      _lastFunction->setParameterNames(names);
     return *this;
   }
 

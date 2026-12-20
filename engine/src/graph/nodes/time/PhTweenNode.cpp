@@ -138,16 +138,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")
-      .property(
-          "durationSeconds",
-          [](const PhTweenNode &n) { return n.durationSeconds(); },
-          [](PhTweenNode &n, double v) { n.setDurationSeconds(v); })
-      .property(
-          "easing",
-          [](const PhTweenNode &n) { return static_cast<int>(n.easing()); },
-          [](PhTweenNode &n, int v) {
-            n.setEasing(static_cast<PhTweenEasing>(v));
-          })
+      .property("durationSeconds", &PhTweenNode::durationSeconds,
+                &PhTweenNode::setDurationSeconds)
+      .property("easing", &PhTweenNode::easing, &PhTweenNode::setEasing)
       .meta(PhMeta::Enum, "TweenEasing")
       .readonly_property("running", &PhTweenNode::running)
       .readonly_property("progress", &PhTweenNode::progress)

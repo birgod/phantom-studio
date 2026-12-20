@@ -90,14 +90,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Device")
-      .method("pinOptions",
-              static_cast<std::string (PhGpioWriteNode::*)() const>(
-                  &PhGpioWriteNode::pinOptions))
-      .property(
-          "pin", [](const PhGpioWriteNode &n) { return n.pin(); },
-          [](PhGpioWriteNode &n, int v) { n.setPin(v); })
+      .method("pinOptions", &PhGpioWriteNode::pinOptions)
+      .property("pin", &PhGpioWriteNode::pin, &PhGpioWriteNode::setPin)
       .meta(PhMeta::OptionsMethod, "pinOptions")
-      .property(
-          "activeLow", [](const PhGpioWriteNode &n) { return n.activeLow(); },
-          [](PhGpioWriteNode &n, bool v) { n.setActiveLow(v); });
+      .property("activeLow", &PhGpioWriteNode::activeLow,
+                &PhGpioWriteNode::setActiveLow);
 }

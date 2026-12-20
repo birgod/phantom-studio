@@ -138,12 +138,8 @@ PH_REGISTRATION {
             "A timecode device to follow (an LTC Reader): the timeline plays, "
             "parks and locates with its code instead of its own play and "
             "stop.")
-      .property(
-          "chaseOffset",
-          [](const PhTimelineComponent3d &c) { return c.chaseOffset(); },
-          [](PhTimelineComponent3d &c, const std::string &v) {
-            c.setChaseOffset(v);
-          })
+      .property("chaseOffset", &PhTimelineComponent3d::chaseOffset,
+                &PhTimelineComponent3d::setChaseOffset)
       .meta(PhMeta::Description,
             "The timecode at the timeline's beginning, \"01:00:00:00\".")
       .property("chaseTolerance", &PhTimelineComponent3d::chaseTolerance,

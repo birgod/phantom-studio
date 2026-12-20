@@ -72,16 +72,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")
-      .property(
-          "x", [](const PhImageCropNode &n) { return n.x(); },
-          [](PhImageCropNode &n, int v) { n.setX(v); })
-      .property(
-          "y", [](const PhImageCropNode &n) { return n.y(); },
-          [](PhImageCropNode &n, int v) { n.setY(v); })
-      .property(
-          "cropWidth", [](const PhImageCropNode &n) { return n.cropWidth(); },
-          [](PhImageCropNode &n, int v) { n.setCropWidth(v); })
-      .property(
-          "cropHeight", [](const PhImageCropNode &n) { return n.cropHeight(); },
-          [](PhImageCropNode &n, int v) { n.setCropHeight(v); });
+      .property("x", &PhImageCropNode::x, &PhImageCropNode::setX)
+      .property("y", &PhImageCropNode::y, &PhImageCropNode::setY)
+      .property("cropWidth", &PhImageCropNode::cropWidth,
+                &PhImageCropNode::setCropWidth)
+      .property("cropHeight", &PhImageCropNode::cropHeight,
+                &PhImageCropNode::setCropHeight);
 }

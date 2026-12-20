@@ -110,12 +110,8 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Time")
       .type_meta(PhMeta::LiveOnly, true)
-      .property(
-          "intervalSeconds",
-          [](const PhTimerNode &n) { return n.intervalSeconds(); },
-          [](PhTimerNode &n, double v) { n.setIntervalSeconds(v); })
-      .property(
-          "repeat", [](const PhTimerNode &n) { return n.repeat(); },
-          [](PhTimerNode &n, bool v) { n.setRepeat(v); })
+      .property("intervalSeconds", &PhTimerNode::intervalSeconds,
+                &PhTimerNode::setIntervalSeconds)
+      .property("repeat", &PhTimerNode::repeat, &PhTimerNode::setRepeat)
       .readonly_property("tickCount", &PhTimerNode::tickCount);
 }

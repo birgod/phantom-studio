@@ -296,39 +296,23 @@ PH_REGISTRATION {
       .value("PATCH", PhHttpRequestNode::Method::Patch)
       .value("DELETE", PhHttpRequestNode::Method::Delete)
       .end_enum()
-      .property(
-          "url", [](const PhHttpRequestNode &n) { return n.url(); },
-          [](PhHttpRequestNode &n, const std::string &v) { n.setUrl(v); })
+      .property("url", &PhHttpRequestNode::url, &PhHttpRequestNode::setUrl)
       .meta(PhMeta::TextTemplate, true)
       .meta(PhMeta::Description,
             "Where to send it. {{name}} is a value from an input of that "
             "name, percent-encoded (as it is when the URL starts with it).")
-      .property(
-          "method",
-          [](const PhHttpRequestNode &n) {
-            return static_cast<int>(n.method());
-          },
-          [](PhHttpRequestNode &n, int v) {
-            n.setMethod(static_cast<PhHttpRequestNode::Method>(v));
-          })
+      .property("method", &PhHttpRequestNode::method,
+                &PhHttpRequestNode::setMethod)
       .meta(PhMeta::Enum, "HttpMethod")
-      .property(
-          "contentType",
-          [](const PhHttpRequestNode &n) { return n.contentType(); },
-          [](PhHttpRequestNode &n, const std::string &v) {
-            n.setContentType(v);
-          })
-      .property(
-          "headers", [](const PhHttpRequestNode &n) { return n.headers(); },
-          [](PhHttpRequestNode &n,
-             const std::map<std::string, std::string> &v) { n.setHeaders(v); })
+      .property("contentType", &PhHttpRequestNode::contentType,
+                &PhHttpRequestNode::setContentType)
+      .property("headers", &PhHttpRequestNode::headers,
+                &PhHttpRequestNode::setHeaders)
       .meta(PhMeta::TextTemplate, true)
       .meta(PhMeta::Description,
             "Headers to send; a value may have {{name}} in it. Saved with the "
             "project: a secret goes in an OAuth2 asset, not here.")
-      .property(
-          "body", [](const PhHttpRequestNode &n) { return n.body(); },
-          [](PhHttpRequestNode &n, const std::string &v) { n.setBody(v); })
+      .property("body", &PhHttpRequestNode::body, &PhHttpRequestNode::setBody)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::TextTemplate, true)
       .meta(PhMeta::Description,

@@ -77,21 +77,11 @@ PH_REGISTRATION {
   PhType<PhTimelineClip>("TimelineClip")
       .module("Animation")
       .constructor<>()
-      .property(
-          "start", [](const PhTimelineClip &c) { return c.start; },
-          [](PhTimelineClip &c, double v) { c.start = v; })
-      .property(
-          "timeScale", [](const PhTimelineClip &c) { return c.timeScale; },
-          [](PhTimelineClip &c, double v) { c.timeScale = v; })
-      .property(
-          "duration", [](const PhTimelineClip &c) { return c.duration; },
-          [](PhTimelineClip &c, double v) { c.duration = v; })
-      .property(
-          "animation", [](const PhTimelineClip &c) { return c.animation; },
-          [](PhTimelineClip &c, const PhAnimationClip &a) { c.animation = a; })
-      .property(
-          "reference", [](const PhTimelineClip &c) { return c.reference; },
-          [](PhTimelineClip &c, const std::string &s) { c.reference = s; });
+      .property("start", &PhTimelineClip::start)
+      .property("timeScale", &PhTimelineClip::timeScale)
+      .property("duration", &PhTimelineClip::duration)
+      .property("animation", &PhTimelineClip::animation)
+      .property("reference", &PhTimelineClip::reference);
 }
 
 PH_REGISTRATION {
@@ -105,27 +95,12 @@ PH_REGISTRATION {
       .value("Activation", PhTimelineTrackKind::Activation)
       .value("Marker", PhTimelineTrackKind::Marker)
       .end_enum()
-      .property(
-          "kind",
-          [](const PhTimelineTrack &t) { return static_cast<int>(t.kind); },
-          [](PhTimelineTrack &t, int v) {
-            t.kind = static_cast<PhTimelineTrackKind>(v);
-          })
+      .property("kind", &PhTimelineTrack::kind)
       .meta(PhMeta::Enum, "TimelineTrackKind")
-      .property(
-          "name", [](const PhTimelineTrack &t) { return t.name; },
-          [](PhTimelineTrack &t, const std::string &s) { t.name = s; })
-      .property(
-          "muted", [](const PhTimelineTrack &t) { return t.muted; },
-          [](PhTimelineTrack &t, bool b) { t.muted = b; })
-      .property(
-          "target", [](const PhTimelineTrack &t) { return t.target; },
-          [](PhTimelineTrack &t, const std::string &s) { t.target = s; })
-      .property(
-          "clips", [](const PhTimelineTrack &t) { return t.clips; },
-          [](PhTimelineTrack &t, std::vector<PhTimelineClip> clips) {
-            t.clips = std::move(clips);
-          });
+      .property("name", &PhTimelineTrack::name)
+      .property("muted", &PhTimelineTrack::muted)
+      .property("target", &PhTimelineTrack::target)
+      .property("clips", &PhTimelineTrack::clips);
 }
 
 PH_REGISTRATION {
@@ -134,11 +109,6 @@ PH_REGISTRATION {
       .constructor<>()
       .property("tracks", &PhTimeline::tracks, &PhTimeline::setTracks)
       .property("duration", &PhTimeline::duration, &PhTimeline::setDuration)
-      .property(
-          "frameRate",
-          [](const PhTimeline &t) { return static_cast<int>(t.frameRate()); },
-          [](PhTimeline &t, int v) {
-            t.setFrameRate(static_cast<PhFrameRate>(v));
-          })
+      .property("frameRate", &PhTimeline::frameRate, &PhTimeline::setFrameRate)
       .meta(PhMeta::Enum, "FrameRate");
 }

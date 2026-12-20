@@ -72,10 +72,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .property(
-          "threshold", [](const PhCvThresholdNode &n) { return n.threshold(); },
-          [](PhCvThresholdNode &n, double v) { n.setThreshold(v); })
-      .property(
-          "maxValue", [](const PhCvThresholdNode &n) { return n.maxValue(); },
-          [](PhCvThresholdNode &n, double v) { n.setMaxValue(v); });
+      .property("threshold", &PhCvThresholdNode::threshold,
+                &PhCvThresholdNode::setThreshold)
+      .property("maxValue", &PhCvThresholdNode::maxValue,
+                &PhCvThresholdNode::setMaxValue);
 }

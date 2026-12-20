@@ -335,9 +335,7 @@ PH_REGISTRATION {
   PhType<PhZmqNode>("ZmqNode")
       .module("ZeroMQ")
       .base_class<PhGraphNode>()
-      .property(
-          "endpoint", [](const PhZmqNode &n) { return n.endpoint(); },
-          [](PhZmqNode &n, const std::string &v) { n.setEndpoint(v); })
+      .property("endpoint", &PhZmqNode::endpoint, &PhZmqNode::setEndpoint)
       .meta(PhMeta::Description, endpoint)
       .property("bind", &PhZmqNode::bind, &PhZmqNode::setBind)
       .meta(PhMeta::Description, bind);
@@ -364,9 +362,8 @@ PH_REGISTRATION {
                 &PhZmqReceiveNode::setPattern)
       .meta(PhMeta::Description,
             "Subscribe: from a publisher. Pull: from a pusher.")
-      .property(
-          "subscribe", [](const PhZmqReceiveNode &n) { return n.subscribe(); },
-          [](PhZmqReceiveNode &n, const std::string &v) { n.setSubscribe(v); })
+      .property("subscribe", &PhZmqReceiveNode::subscribe,
+                &PhZmqReceiveNode::setSubscribe)
       .meta(PhMeta::Description,
             "Subscribe to topics beginning with this; empty for all of them.")
       .property("queue", &PhZmqReceiveNode::queue, &PhZmqReceiveNode::setQueue)

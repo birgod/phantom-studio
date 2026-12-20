@@ -471,9 +471,8 @@ PH_REGISTRATION {
       .property("device", &PhSensorComponent3d::device,
                 &PhSensorComponent3d::setDevice)
       .method("sensorOptions", &PhSensorComponent3d::sensorOptions)
-      .property(
-          "sensor", [](const PhSensorComponent3d &c) { return c.sensor(); },
-          [](PhSensorComponent3d &c, const std::string &v) { c.setSensor(v); })
+      .property("sensor", &PhSensorComponent3d::sensor,
+                &PhSensorComponent3d::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "Show only this sensor. Empty shows all.")
       .property("showPoints", &PhSensorComponent3d::showPoints,

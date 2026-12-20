@@ -493,11 +493,8 @@ PH_REGISTRATION {
       .PH_TRACKER_PROPERTY(sources, Sources)
       .meta(PhMeta::RefElement, "SensorSourceResource")
       .meta(PhMeta::Description, "The scanners on this plane.")
-      .property(
-          "sensor", [](const PhObjectTrackerResource &r) { return r.sensor(); },
-          [](PhObjectTrackerResource &r, const std::string &v) {
-            r.setSensor(v);
-          })
+      .property("sensor", &PhObjectTrackerResource::sensor,
+                &PhObjectTrackerResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of each scanner's laser scans, by name. Empty is its first.")

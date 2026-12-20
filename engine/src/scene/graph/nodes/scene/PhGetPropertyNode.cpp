@@ -143,12 +143,10 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Scene")
-      .property(
-          "targetId", [](const PhGetPropertyNode &n) { return n.targetId(); },
-          [](PhGetPropertyNode &n, const std::string &v) { n.setTargetId(v); })
+      .property("targetId", &PhGetPropertyNode::targetId,
+                &PhGetPropertyNode::setTargetId)
       .meta(PhMeta::Ref, "object")
-      .property(
-          "property", [](const PhGetPropertyNode &n) { return n.property(); },
-          [](PhGetPropertyNode &n, const std::string &v) { n.setProperty(v); })
+      .property("property", &PhGetPropertyNode::property,
+                &PhGetPropertyNode::setProperty)
       .meta(PhMeta::Ref, "property");
 }

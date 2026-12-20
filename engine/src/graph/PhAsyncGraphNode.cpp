@@ -163,14 +163,8 @@ PH_REGISTRATION {
       .value("IgnoreWhileRunning", PhAsyncTriggerPolicy::IgnoreWhileRunning)
       .value("RunAfterFinish", PhAsyncTriggerPolicy::RunAfterFinish)
       .end_enum()
-      .property(
-          "triggerPolicy",
-          [](const PhAsyncGraphNode &n) {
-            return static_cast<int>(n.triggerPolicy());
-          },
-          [](PhAsyncGraphNode &n, int v) {
-            n.setTriggerPolicy(static_cast<PhAsyncTriggerPolicy>(v));
-          })
+      .property("triggerPolicy", &PhAsyncGraphNode::triggerPolicy,
+                &PhAsyncGraphNode::setTriggerPolicy)
       .meta(PhMeta::Enum, "AsyncTriggerPolicy")
       .readonly_property("running", &PhAsyncGraphNode::running)
       .readonly_property("deferredTriggerPending",

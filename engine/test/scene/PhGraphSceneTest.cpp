@@ -491,6 +491,17 @@ TEST(PhGraphArchiveTest, AnExecPinOpensWithoutAPulse) {
   PhGraphScene old;
   ASSERT_TRUE(old.loadArchive(archive));
   EXPECT_EQ(old.graph().findNode(node->id())->findInput("go")->revision(), 0u);
+
+  // So does one that says the kind by its number.
+  for (auto &n : archive["nodes"].elements())
+    for (auto &port : n["ports"].elements())
+      if (port.find("name") && port.find("name")->asString() == "go")
+        port["kind"] = int64_t{1};
+  PhGraphScene numbered;
+  ASSERT_TRUE(numbered.loadArchive(archive));
+  auto *counted = numbered.graph().findNode(node->id())->findInput("go");
+  EXPECT_TRUE(counted->isExec());
+  EXPECT_EQ(counted->revision(), 0u);
 }
 
 // An output is what the node last worked out. Kept in the archive, a running

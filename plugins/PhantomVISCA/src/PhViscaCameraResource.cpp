@@ -526,9 +526,7 @@ PH_REGISTRATION {
       .property("transport", &R::transport, &R::setTransport)
       .meta(PhMeta::Description,
             "VISCA over IP (UDP, Sony's header), or bare on a serial line.")
-      .property(
-          "host", [](const R &r) { return r.host(); },
-          [](R &r, const std::string &v) { r.setHost(v); })
+      .property("host", &R::host, &R::setHost)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description, "The camera's address or name.")
@@ -538,9 +536,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description, "The camera's VISCA over IP port: 52381.")
-      .property(
-          "serialPort", [](const R &r) { return r.serialPort(); },
-          [](R &r, const std::string &v) { r.setSerialPort(v); })
+      .property("serialPort", &R::serialPort, &R::setSerialPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kSerialTransport)

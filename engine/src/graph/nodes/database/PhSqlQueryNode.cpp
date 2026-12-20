@@ -192,9 +192,7 @@ PH_REGISTRATION {
       .property("database", &PhSqlQueryNode::database,
                 &PhSqlQueryNode::setDatabase)
       .meta(PhMeta::Description, "The Database asset to run it on.")
-      .property(
-          "sql", [](const PhSqlQueryNode &n) { return n.sql(); },
-          [](PhSqlQueryNode &n, const std::string &v) { n.setSql(v); })
+      .property("sql", &PhSqlQueryNode::sql, &PhSqlQueryNode::setSql)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "One statement. Write :name where a value goes: each becomes an "

@@ -46,10 +46,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Math")
-      .property(
-          "min", [](const PhClampNode &n) { return n.minValue(); },
-          [](PhClampNode &n, double v) { n.setMinValue(v); })
-      .property(
-          "max", [](const PhClampNode &n) { return n.maxValue(); },
-          [](PhClampNode &n, double v) { n.setMaxValue(v); });
+      .property("min", &PhClampNode::minValue, &PhClampNode::setMinValue)
+      .property("max", &PhClampNode::maxValue, &PhClampNode::setMaxValue);
 }

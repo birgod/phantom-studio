@@ -259,11 +259,8 @@ PH_REGISTRATION {
       .property("webhook", &PhWebhookReceiveNode::webhook,
                 &PhWebhookReceiveNode::setWebhook)
       .meta(PhMeta::Description, "The Webhook Receiver asset to take from.")
-      .property(
-          "events", [](const PhWebhookReceiveNode &n) { return n.events(); },
-          [](PhWebhookReceiveNode &n, const std::vector<std::string> &v) {
-            n.setEvents(v);
-          })
+      .property("events", &PhWebhookReceiveNode::events,
+                &PhWebhookReceiveNode::setEvents)
       .meta(PhMeta::Description,
             "Only calls of these events (push, payment_intent.succeeded); "
             "all when empty.");

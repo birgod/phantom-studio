@@ -515,30 +515,21 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Device")
       .method("modelOptions", &PhRSLidarResource::modelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "model", [](const PhRSLidarResource &r) { return r.model(); },
-          [](PhRSLidarResource &r, const std::string &v) { r.setModel(v); })
+      .property("model", &PhRSLidarResource::model,
+                &PhRSLidarResource::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "Which scanner it is. The packets do not say, and each model's "
             "are laid out differently.")
-      .property(
-          "hostAddress",
-          [](const PhRSLidarResource &r) { return r.hostAddress(); },
-          [](PhRSLidarResource &r, const std::string &v) {
-            r.setHostAddress(v);
-          })
+      .property("hostAddress", &PhRSLidarResource::hostAddress,
+                &PhRSLidarResource::setHostAddress)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kNetwork)
       .meta(PhMeta::Description,
             "This computer's address to listen on. 0.0.0.0 listens on every "
             "interface.")
-      .property(
-          "groupAddress",
-          [](const PhRSLidarResource &r) { return r.groupAddress(); },
-          [](PhRSLidarResource &r, const std::string &v) {
-            r.setGroupAddress(v);
-          })
+      .property("groupAddress", &PhRSLidarResource::groupAddress,
+                &PhRSLidarResource::setGroupAddress)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kNetwork)
       .meta(PhMeta::Description,

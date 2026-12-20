@@ -94,10 +94,8 @@ PH_REGISTRATION {
       // Redeclared so the file picker offers scripts rather than the base
       // text formats; own properties win the lookup, so this is the one the
       // editor sees.
-      .property(
-          "sourcePath",
-          [](const PhScriptResource &r) { return r.sourcePath(); },
-          [](PhScriptResource &r, const std::string &v) { r.setSourcePath(v); })
+      .property("sourcePath", &PhScriptResource::sourcePath,
+                &PhScriptResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       // Replaced at runtime with whatever the registered languages claim
       // (refreshScriptAssetExtensions); this is only what stands before any

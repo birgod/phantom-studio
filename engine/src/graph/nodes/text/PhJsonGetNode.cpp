@@ -46,9 +46,7 @@ PH_REGISTRATION {
                  "One value out of a json value or JSON text by a path, such "
                  "as rows[0].zone: a SQL Query's rows, an HTTP reply, an "
                  "agent's answer.")
-      .property(
-          "path", [](const PhJsonGetNode &n) { return n.path(); },
-          [](PhJsonGetNode &n, const std::string &v) { n.setPath(v); })
+      .property("path", &PhJsonGetNode::path, &PhJsonGetNode::setPath)
       .meta(PhMeta::Description,
             "Keys between dots, an element as [n]: rows[0].zone. Empty is "
             "the whole value.");

@@ -359,14 +359,8 @@ PH_REGISTRATION {
       .meta(PhMeta::ProcedureStep, "setup")
       .method("pointSensorOptions",
               &PhLidarCameraCalibratorResource::pointSensorOptions)
-      .property(
-          "pointSensor",
-          [](const PhLidarCameraCalibratorResource &c) {
-            return c.pointSensor();
-          },
-          [](PhLidarCameraCalibratorResource &c, const std::string &v) {
-            c.setPointSensor(v);
-          })
+      .property("pointSensor", &PhLidarCameraCalibratorResource::pointSensor,
+                &PhLidarCameraCalibratorResource::setPointSensor)
       .meta(PhMeta::OptionsMethod, "pointSensorOptions")
       .meta(PhMeta::ProcedureStep, "setup")
       .property("regionMin", &PhLidarCameraCalibratorResource::regionMin,

@@ -555,12 +555,8 @@ PH_REGISTRATION {
             "The device whose expressions the avatar makes: a face tracker, a "
             "VMC performer app.")
       .method("sensorOptions", &PhVrmExpressionsComponent3d::sensorOptions)
-      .property(
-          "sensor",
-          [](const PhVrmExpressionsComponent3d &c) { return c.sensor(); },
-          [](PhVrmExpressionsComponent3d &c, const std::string &v) {
-            c.setSensor(v);
-          })
+      .property("sensor", &PhVrmExpressionsComponent3d::sensor,
+                &PhVrmExpressionsComponent3d::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "The device's Expressions sensor. Empty: its first.")

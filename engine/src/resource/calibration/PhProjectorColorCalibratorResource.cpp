@@ -874,9 +874,7 @@ PH_REGISTRATION {
             "The camera that sees where the projector lands. Fix its exposure "
             "and white balance first: what it sees is all that is measured.")
       .meta(PhMeta::ProcedureStep, "setup")
-      .property(
-          "sensor", [](const R &r) { return r.sensor(); },
-          [](R &r, const std::string &v) { r.setSensor(v); })
+      .property("sensor", &R::sensor, &R::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .meta(PhMeta::ProcedureStep, "setup")
@@ -957,9 +955,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 65)
       .meta(PhMeta::Description, "Entries a side of the table written.")
       .meta(PhMeta::ProcedureStep, "bake")
-      .property(
-          "lutPath", [](const R &r) { return r.lutPath(); },
-          [](R &r, const std::string &v) { r.setLutPath(v); })
+      .property("lutPath", &R::lutPath, &R::setLutPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
             "Where the table is written (project:// works). Empty is beside "

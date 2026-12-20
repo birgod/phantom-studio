@@ -97,7 +97,5 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
-      .property(
-          "port", [](const PhUdpReceiveNode &n) { return n.port(); },
-          [](PhUdpReceiveNode &n, int v) { n.setPort(v); });
+      .property("port", &PhUdpReceiveNode::port, &PhUdpReceiveNode::setPort);
 }

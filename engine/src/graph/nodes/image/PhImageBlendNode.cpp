@@ -65,14 +65,8 @@ PH_REGISTRATION {
       .value("Multiply", PhImageOps::BlendMode::Multiply)
       .value("Screen", PhImageOps::BlendMode::Screen)
       .end_enum()
-      .property(
-          "mode",
-          [](const PhImageBlendNode &n) { return static_cast<int>(n.mode()); },
-          [](PhImageBlendNode &n, int v) {
-            n.setMode(static_cast<PhImageOps::BlendMode>(v));
-          })
+      .property("mode", &PhImageBlendNode::mode, &PhImageBlendNode::setMode)
       .meta(PhMeta::Enum, "ImageBlendMode")
-      .property(
-          "opacity", [](const PhImageBlendNode &n) { return n.opacity(); },
-          [](PhImageBlendNode &n, float v) { n.setOpacity(v); });
+      .property("opacity", &PhImageBlendNode::opacity,
+                &PhImageBlendNode::setOpacity);
 }

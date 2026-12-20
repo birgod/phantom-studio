@@ -247,9 +247,8 @@ PH_REGISTRATION {
       .method("sensorOptions", &PhMonoDepthResource::sensorOptions)
       .PH_MONO_PROPERTY(source, Source)
       .meta(PhMeta::Description, "The camera whose pictures are looked at.")
-      .property(
-          "sensor", [](const PhMonoDepthResource &r) { return r.sensor(); },
-          [](PhMonoDepthResource &r, const std::string &v) { r.setSensor(v); })
+      .property("sensor", &PhMonoDepthResource::sensor,
+                &PhMonoDepthResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of the source's cameras, by name. Empty is its first.")

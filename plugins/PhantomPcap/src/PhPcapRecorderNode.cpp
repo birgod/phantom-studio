@@ -245,9 +245,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::LiveOnly, true)
       .method("deviceOptions", &PhPcapRecorderNode::deviceOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "path", [](const PhPcapRecorderNode &n) { return n.path(); },
-          [](PhPcapRecorderNode &n, const std::string &v) { n.setPath(v); })
+      .property("path", &PhPcapRecorderNode::path, &PhPcapRecorderNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
       .meta(PhMeta::PathFilter, "Packet capture (*.pcap)")
@@ -261,9 +259,8 @@ PH_REGISTRATION {
             "Npcap on Windows. Engine records the UDP this program receives on "
             "the ports named, and takes nothing: but not what a device's own "
             "SDK receives for itself.")
-      .property(
-          "ports", [](const PhPcapRecorderNode &n) { return n.ports(); },
-          [](PhPcapRecorderNode &n, const std::string &v) { n.setPorts(v); })
+      .property("ports", &PhPcapRecorderNode::ports,
+                &PhPcapRecorderNode::setPorts)
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals, kEngine)
       .meta(
@@ -272,9 +269,8 @@ PH_REGISTRATION {
           "go on hearing them. Any other socket on the same port is another "
           "matter: whichever opened it first gets the datagrams, so record a "
           "device whose SDK has a socket of its own from an interface instead.")
-      .property(
-          "interface", [](const PhPcapRecorderNode &n) { return n.device(); },
-          [](PhPcapRecorderNode &n, const std::string &v) { n.setDevice(v); })
+      .property("interface", &PhPcapRecorderNode::device,
+                &PhPcapRecorderNode::setDevice)
       .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
@@ -282,18 +278,15 @@ PH_REGISTRATION {
             "The network interface to record from. A capture holds whatever "
             "crosses it, passwords and all: keep the filter narrow, and such "
             "files private.")
-      .property(
-          "filter", [](const PhPcapRecorderNode &n) { return n.filter(); },
-          [](PhPcapRecorderNode &n, const std::string &v) { n.setFilter(v); })
+      .property("filter", &PhPcapRecorderNode::filter,
+                &PhPcapRecorderNode::setFilter)
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,
             "What to keep, as a capture filter: \"udp port 2368\". Empty "
             "keeps everything.")
-      .property(
-          "snapLength",
-          [](const PhPcapRecorderNode &n) { return n.snapLength(); },
-          [](PhPcapRecorderNode &n, int v) { n.setSnapLength(v); })
+      .property("snapLength", &PhPcapRecorderNode::snapLength,
+                &PhPcapRecorderNode::setSnapLength)
       .meta(PhMeta::Min, 64)
       .meta(PhMeta::Max, PhPcapWriter::kMaxSnapLength)
       .meta(PhMeta::EditorVisibleWhen, "source")
@@ -301,19 +294,15 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much of each frame to keep, in bytes. A datagram cut short "
             "cannot be played back.")
-      .property(
-          "promiscuous",
-          [](const PhPcapRecorderNode &n) { return n.promiscuous(); },
-          [](PhPcapRecorderNode &n, bool v) { n.setPromiscuous(v); })
+      .property("promiscuous", &PhPcapRecorderNode::promiscuous,
+                &PhPcapRecorderNode::setPromiscuous)
       .meta(PhMeta::EditorVisibleWhen, "source")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,
             "Also take frames addressed to other computers, where the network "
             "lets them reach this one.")
-      .property(
-          "bufferMegabytes",
-          [](const PhPcapRecorderNode &n) { return n.bufferMegabytes(); },
-          [](PhPcapRecorderNode &n, int v) { n.setBufferMegabytes(v); })
+      .property("bufferMegabytes", &PhPcapRecorderNode::bufferMegabytes,
+                &PhPcapRecorderNode::setBufferMegabytes)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, kMostBufferMegabytes)
       .meta(PhMeta::EditorVisibleWhen, "source")
@@ -321,22 +310,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What the system holds while the recorder is busy. Raise it if "
             "packets are lost at high rates.")
-      .property(
-          "recordOnStart",
-          [](const PhPcapRecorderNode &n) { return n.recordOnStart(); },
-          [](PhPcapRecorderNode &n, bool v) { n.setRecordOnStart(v); })
-      .property(
-          "recording",
-          [](const PhPcapRecorderNode &n) { return n.recording(); },
-          [](PhPcapRecorderNode &n, bool v) { n.setRecording(v); })
+      .property("recordOnStart", &PhPcapRecorderNode::recordOnStart,
+                &PhPcapRecorderNode::setRecordOnStart)
+      .property("recording", &PhPcapRecorderNode::recording,
+                &PhPcapRecorderNode::setRecording)
       .meta(PhMeta::Transient, true)
       .meta(
           PhMeta::Description,
           "On starts a take; off finishes it. A scene that stops ends it too.")
-      .readonly_property(
-          "lastFile", [](const PhPcapRecorderNode &n) { return n.lastFile(); })
+      .readonly_property("lastFile", &PhPcapRecorderNode::lastFile)
       .meta(PhMeta::Transient, true)
-      .readonly_property("status",
-                         [](const PhPcapRecorderNode &n) { return n.status(); })
+      .readonly_property("status", &PhPcapRecorderNode::status)
       .meta(PhMeta::Transient, true);
 }

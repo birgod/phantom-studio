@@ -308,9 +308,8 @@ PH_REGISTRATION {
       .readonly_property("topology",
                          [](const PhMesh3dResource &resource) {
                            const auto &mesh = resource.mesh();
-                           return static_cast<int>(
-                               mesh ? mesh->topology()
-                                    : PhMesh3d::Topology::Triangles);
+                           return mesh ? mesh->topology()
+                                       : PhMesh3d::Topology::Triangles;
                          })
       .meta(PhMeta::Enum, "MeshTopology")
       .meta(PhMeta::Transient, true)

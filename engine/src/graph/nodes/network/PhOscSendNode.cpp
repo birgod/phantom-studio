@@ -129,21 +129,13 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("OSC Send"))
-      .property(
-          "host", [](const PhOscSendNode &n) { return n.host(); },
-          [](PhOscSendNode &n, const std::string &v) { n.setHost(v); })
+      .property("host", &PhOscSendNode::host, &PhOscSendNode::setHost)
       .meta(PhMeta::Description, "Where to send: an address or a host name.")
-      .property(
-          "port", [](const PhOscSendNode &n) { return n.port(); },
-          [](PhOscSendNode &n, int v) { n.setPort(v); })
-      .property(
-          "address", [](const PhOscSendNode &n) { return n.address(); },
-          [](PhOscSendNode &n, const std::string &v) { n.setAddress(v); })
+      .property("port", &PhOscSendNode::port, &PhOscSendNode::setPort)
+      .property("address", &PhOscSendNode::address, &PhOscSendNode::setAddress)
       .meta(PhMeta::Description, "The OSC address of the message: /fader/1.")
-      .property(
-          "sendOnChange",
-          [](const PhOscSendNode &n) { return n.sendOnChange(); },
-          [](PhOscSendNode &n, bool v) { n.setSendOnChange(v); })
+      .property("sendOnChange", &PhOscSendNode::sendOnChange,
+                &PhOscSendNode::setSendOnChange)
       .meta(PhMeta::Description,
             "Send whenever the value or the arguments change, not only on a "
             "send pulse.");

@@ -233,9 +233,7 @@ PH_REGISTRATION {
                  "score.")
       .property("knowledgeBase", &PhRetrieveNode::knowledgeBase,
                 &PhRetrieveNode::setKnowledgeBase)
-      .property(
-          "topK", [](const PhRetrieveNode &n) { return n.topK(); },
-          [](PhRetrieveNode &n, int v) { n.setTopK(v); })
+      .property("topK", &PhRetrieveNode::topK, &PhRetrieveNode::setTopK)
       .meta(PhMeta::Description, "How many pieces to find, at most.")
       .property("minScore", &PhRetrieveNode::minScore,
                 &PhRetrieveNode::setMinScore)
@@ -244,8 +242,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Leaves out pieces less alike than this (cosine similarity, "
             "0 to 1); none left out at 0.")
-      .property(
-          "documents", [](const PhRetrieveNode &n) { return n.documents(); },
-          [](PhRetrieveNode &n, const std::string &v) { n.setDocuments(v); })
+      .property("documents", &PhRetrieveNode::documents,
+                &PhRetrieveNode::setDocuments)
       .meta(PhMeta::Widget, "multiline");
 }

@@ -131,16 +131,8 @@ PH_REGISTRATION {
       .value("ApproximatelyNotEqual",
              PhCompareNode::Operation::ApproximatelyNotEqual)
       .end_enum()
-      .property(
-          "operation",
-          [](const PhCompareNode &n) {
-            return static_cast<int>(n.operation());
-          },
-          [](PhCompareNode &n, int v) {
-            n.setOperation(static_cast<PhCompareNode::Operation>(v));
-          })
+      .property("operation", &PhCompareNode::operation,
+                &PhCompareNode::setOperation)
       .meta(PhMeta::Enum, "CompareOperation")
-      .property(
-          "epsilon", [](const PhCompareNode &n) { return n.epsilon(); },
-          [](PhCompareNode &n, double v) { n.setEpsilon(v); });
+      .property("epsilon", &PhCompareNode::epsilon, &PhCompareNode::setEpsilon);
 }

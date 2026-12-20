@@ -175,41 +175,18 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Serial")
       .type_meta(PhMeta::LiveOnly, true)
-      .property(
-          "path", [](const PhSerialReadNode &n) { return n.path(); },
-          [](PhSerialReadNode &n, const std::string &v) { n.setPath(v); })
+      .property("path", &PhSerialReadNode::path, &PhSerialReadNode::setPath)
       .meta(PhMeta::Widget, "serialPort")
-      .property(
-          "baud", [](const PhSerialReadNode &n) { return n.baud(); },
-          [](PhSerialReadNode &n, int v) { n.setBaud(v); })
-      .property(
-          "dataBits", [](const PhSerialReadNode &n) { return n.dataBits(); },
-          [](PhSerialReadNode &n, int v) { n.setDataBits(v); })
-      .property(
-          "parity",
-          [](const PhSerialReadNode &n) {
-            return static_cast<int>(n.parity());
-          },
-          [](PhSerialReadNode &n, int v) {
-            n.setParity(static_cast<PhSerialParity>(v));
-          })
+      .property("baud", &PhSerialReadNode::baud, &PhSerialReadNode::setBaud)
+      .property("dataBits", &PhSerialReadNode::dataBits,
+                &PhSerialReadNode::setDataBits)
+      .property("parity", &PhSerialReadNode::parity,
+                &PhSerialReadNode::setParity)
       .meta(PhMeta::Enum, "SerialParity")
-      .property(
-          "stopBits",
-          [](const PhSerialReadNode &n) {
-            return static_cast<int>(n.stopBits());
-          },
-          [](PhSerialReadNode &n, int v) {
-            n.setStopBits(static_cast<PhSerialStopBits>(v));
-          })
+      .property("stopBits", &PhSerialReadNode::stopBits,
+                &PhSerialReadNode::setStopBits)
       .meta(PhMeta::Enum, "SerialStopBits")
-      .property(
-          "flowControl",
-          [](const PhSerialReadNode &n) {
-            return static_cast<int>(n.flowControl());
-          },
-          [](PhSerialReadNode &n, int v) {
-            n.setFlowControl(static_cast<PhSerialFlowControl>(v));
-          })
+      .property("flowControl", &PhSerialReadNode::flowControl,
+                &PhSerialReadNode::setFlowControl)
       .meta(PhMeta::Enum, "SerialFlowControl");
 }

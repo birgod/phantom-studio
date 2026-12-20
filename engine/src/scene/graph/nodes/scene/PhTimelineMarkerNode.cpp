@@ -134,20 +134,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Scene")
       .type_meta(PhMeta::Description,
                  "Fires when a timeline plays through a marker.")
-      .property(
-          "targetId",
-          [](const PhTimelineMarkerNode &n) { return n.targetId(); },
-          [](PhTimelineMarkerNode &n, const std::string &v) {
-            n.setTargetId(v);
-          })
+      .property("targetId", &PhTimelineMarkerNode::targetId,
+                &PhTimelineMarkerNode::setTargetId)
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::Description, "The object with the timeline.")
-      .property(
-          "markerName",
-          [](const PhTimelineMarkerNode &n) { return n.markerName(); },
-          [](PhTimelineMarkerNode &n, const std::string &v) {
-            n.setMarkerName(v);
-          })
+      .property("markerName", &PhTimelineMarkerNode::markerName,
+                &PhTimelineMarkerNode::setMarkerName)
       .meta(PhMeta::Description,
             "Only the marker with this name fires; empty, any marker.");
 }

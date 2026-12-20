@@ -267,25 +267,13 @@ PH_REGISTRATION {
       .value("Cut", PhTransition::Cut)
       .value("Crossfade", PhTransition::Crossfade)
       .end_enum()
-      .property(
-          "transition",
-          [](const PhSwitcherLayerComponent &s) {
-            return static_cast<int>(s.transition());
-          },
-          [](PhSwitcherLayerComponent &s, int v) {
-            s.setTransition(static_cast<PhTransition>(v));
-          })
+      .property("transition", &PhSwitcherLayerComponent::transition,
+                &PhSwitcherLayerComponent::setTransition)
       .meta(PhMeta::Enum, "Transition")
       .property("duration", &PhSwitcherLayerComponent::duration,
                 &PhSwitcherLayerComponent::setDuration)
-      .property(
-          "easing",
-          [](const PhSwitcherLayerComponent &s) {
-            return static_cast<int>(s.easing());
-          },
-          [](PhSwitcherLayerComponent &s, int v) {
-            s.setEasing(static_cast<PhTweenEasing>(v));
-          })
+      .property("easing", &PhSwitcherLayerComponent::easing,
+                &PhSwitcherLayerComponent::setEasing)
       .meta(PhMeta::Enum, "TweenEasing")
       .property("restartOnSelect", &PhSwitcherLayerComponent::restartOnSelect,
                 &PhSwitcherLayerComponent::setRestartOnSelect)

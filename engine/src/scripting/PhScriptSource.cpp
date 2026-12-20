@@ -38,9 +38,7 @@ PH_REGISTRATION {
       .constructor<>()
       .property("asset", &PhScriptSource::asset)
       .meta(PhMeta::Description, "The script asset the object runs.")
-      .property(
-          "className", [](const PhScriptSource &s) { return s.className; },
-          [](PhScriptSource &s, const std::string &v) { s.className = v; })
+      .property("className", &PhScriptSource::className)
       .meta(PhMeta::Description,
             "The class of the script to run; empty for its only one.")
       // What PhMeta::OmitWhen asks, so an object nobody scripted writes no

@@ -344,17 +344,11 @@ PhType<Device> registerPinActuator(const char *name) {
       .type_meta(PhMeta::Category, "Device")
       .type_meta(PhMeta::AssetIcon, "target")
       .type_meta(PhMeta::AssetColor, "#3ec7a6")
-      .method("pinOptions",
-              static_cast<std::string (Device::*)() const>(&Device::pinOptions))
-      .property("header",
-                static_cast<PhRef<PhSensorSourceResource> (Device::*)() const>(
-                    &Device::header),
-                static_cast<void (Device::*)(PhRef<PhSensorSourceResource>)>(
-                    &Device::setHeader))
+      .method("pinOptions", &Device::pinOptions)
+      .property("header", &Device::header, &Device::setHeader)
       .meta(PhMeta::Description,
             "The pin header it is wired to: a device that offers pins.")
-      .property("pin", static_cast<int (Device::*)() const>(&Device::pin),
-                static_cast<void (Device::*)(int)>(&Device::setPin))
+      .property("pin", &Device::pin, &Device::setPin)
       .meta(PhMeta::OptionsMethod, "pinOptions");
 }
 

@@ -108,9 +108,8 @@ PH_REGISTRATION {
       .property("database", &PhSqlListenNode::database,
                 &PhSqlListenNode::setDatabase)
       .meta(PhMeta::Description, "The Database asset to listen on.")
-      .property(
-          "channel", [](const PhSqlListenNode &n) { return n.channel(); },
-          [](PhSqlListenNode &n, const std::string &v) { n.setChannel(v); })
+      .property("channel", &PhSqlListenNode::channel,
+                &PhSqlListenNode::setChannel)
       .meta(PhMeta::Description,
             "The channel, matched exactly: NOTIFY lower-cases an unquoted "
             "name, pg_notify() does not.");

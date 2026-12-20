@@ -894,22 +894,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhComponent3d>()
       .type_meta(PhMeta::Unique, true)
-      .property(
-          "castShadows",
-          [](const PhMeshRendererComponent3d &m) { return m.castShadows(); },
-          [](PhMeshRendererComponent3d &m, bool v) { m.setCastShadows(v); })
-      .property(
-          "receiveShadows",
-          [](const PhMeshRendererComponent3d &m) { return m.receiveShadows(); },
-          [](PhMeshRendererComponent3d &m, bool v) { m.setReceiveShadows(v); })
-      .property(
-          "receiveProjectors",
-          [](const PhMeshRendererComponent3d &m) {
-            return m.receiveProjectors();
-          },
-          [](PhMeshRendererComponent3d &m, bool v) {
-            m.setReceiveProjectors(v);
-          })
+      .property("castShadows", &PhMeshRendererComponent3d::castShadows,
+                &PhMeshRendererComponent3d::setCastShadows)
+      .property("receiveShadows", &PhMeshRendererComponent3d::receiveShadows,
+                &PhMeshRendererComponent3d::setReceiveShadows)
+      .property("receiveProjectors",
+                &PhMeshRendererComponent3d::receiveProjectors,
+                &PhMeshRendererComponent3d::setReceiveProjectors)
       // Materials are stored as resource references (ids), resolved on load.
       // Imported model parts are published into the ResourceServer with stable
       // ids, so these edit as an ordinary object reference list in the

@@ -315,14 +315,8 @@ PH_REGISTRATION {
       .base_class<PhLightSource3d>()
       .type_meta(PhMeta::NodePreset, "Panoramic Projector")
       .type_meta(PhMeta::PresetCategory, "Rendering")
-      .property(
-          "layout",
-          [](const PhPanoramicProjectorComponent3d &p) {
-            return static_cast<int>(p.layout());
-          },
-          [](PhPanoramicProjectorComponent3d &p, int v) {
-            p.setLayout(static_cast<PhEnvironmentLayout>(v));
-          })
+      .property("layout", &PhPanoramicProjectorComponent3d::layout,
+                &PhPanoramicProjectorComponent3d::setLayout)
       .meta(PhMeta::Enum, "EnvironmentLayout")
       .property("texture", &PhPanoramicProjectorComponent3d::texture,
                 &PhPanoramicProjectorComponent3d::setTexture)
@@ -337,15 +331,8 @@ PH_REGISTRATION {
       .value("Light", PhPanoramicProjectorComponent3d::ShadingMode::Light)
       .value("Decal", PhPanoramicProjectorComponent3d::ShadingMode::Decal)
       .end_enum()
-      .property(
-          "shadingMode",
-          [](const PhPanoramicProjectorComponent3d &p) {
-            return static_cast<int>(p.shadingMode());
-          },
-          [](PhPanoramicProjectorComponent3d &p, int v) {
-            p.setShadingMode(
-                static_cast<PhPanoramicProjectorComponent3d::ShadingMode>(v));
-          })
+      .property("shadingMode", &PhPanoramicProjectorComponent3d::shadingMode,
+                &PhPanoramicProjectorComponent3d::setShadingMode)
       .meta(PhMeta::Enum, "PanoramicProjectorShadingMode")
       .begin_enum<PhPanoramicProjectorComponent3d::BlendMode>(
           "PanoramicProjectorBlendMode")
@@ -353,15 +340,8 @@ PH_REGISTRATION {
       .value("Additive", PhPanoramicProjectorComponent3d::BlendMode::Additive)
       .value("Multiply", PhPanoramicProjectorComponent3d::BlendMode::Multiply)
       .end_enum()
-      .property(
-          "blendMode",
-          [](const PhPanoramicProjectorComponent3d &p) {
-            return static_cast<int>(p.blendMode());
-          },
-          [](PhPanoramicProjectorComponent3d &p, int v) {
-            p.setBlendMode(
-                static_cast<PhPanoramicProjectorComponent3d::BlendMode>(v));
-          })
+      .property("blendMode", &PhPanoramicProjectorComponent3d::blendMode,
+                &PhPanoramicProjectorComponent3d::setBlendMode)
       .meta(PhMeta::Enum, "PanoramicProjectorBlendMode")
       .property("opacity", &PhPanoramicProjectorComponent3d::opacity,
                 &PhPanoramicProjectorComponent3d::setOpacity)

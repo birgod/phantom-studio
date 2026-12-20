@@ -289,17 +289,7 @@ PH_REGISTRATION {
       .property("cx", &PhCameraIntrinsics::cx)
       .property("cy", &PhCameraIntrinsics::cy)
       .property("distortion", &PhCameraIntrinsics::distortion)
-      .property(
-          "coeffs",
-          [](const PhCameraIntrinsics &k) {
-            return std::vector<float>(k.coeffs.begin(), k.coeffs.end());
-          },
-          [](PhCameraIntrinsics &k, const std::vector<float> &values) {
-            k.coeffs.fill(0.0f);
-            std::copy_n(values.begin(),
-                        std::min(values.size(), k.coeffs.size()),
-                        k.coeffs.begin());
-          })
+      .property("coeffs", &PhCameraIntrinsics::coeffs)
       .method("project", &PhCameraIntrinsics::project)
       .params({"point"})
       .meta(PhMeta::ReadOnly, true)

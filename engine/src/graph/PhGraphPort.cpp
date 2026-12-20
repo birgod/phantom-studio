@@ -132,29 +132,14 @@ PH_REGISTRATION {
       .module("Graph")
       .constructor<>()
       .base_class<PhObject>()
-      .property(
-          "direction",
-          [](const PhGraphPort &p) { return static_cast<int>(p.direction()); },
-          [](PhGraphPort &p, int v) {
-            p.setDirection(static_cast<PhGraphPortDirection>(v));
-          })
-      .property(
-          "dataType", [](const PhGraphPort &p) { return p.dataType(); },
-          [](PhGraphPort &p, const std::string &v) { p.setDataType(v); })
-      .property(
-          "kind",
-          [](const PhGraphPort &p) { return static_cast<int>(p.kind()); },
-          [](PhGraphPort &p, int v) {
-            p.setKind(static_cast<PhGraphPortKind>(v));
-          })
-      .property(
-          "allowsMultiple",
-          [](const PhGraphPort &p) { return p.allowsMultipleConnections(); },
-          [](PhGraphPort &p, bool v) { p.setAllowsMultipleConnections(v); })
-      .property(
-          "drivesProperty",
-          [](const PhGraphPort &p) { return p.drivesProperty(); },
-          [](PhGraphPort &p, const std::string &v) { p.setDrivesProperty(v); })
+      .property("direction", &PhGraphPort::direction,
+                &PhGraphPort::setDirection)
+      .property("dataType", &PhGraphPort::dataType, &PhGraphPort::setDataType)
+      .property("kind", &PhGraphPort::kind, &PhGraphPort::setKind)
+      .property("allowsMultiple", &PhGraphPort::allowsMultipleConnections,
+                &PhGraphPort::setAllowsMultipleConnections)
+      .property("drivesProperty", &PhGraphPort::drivesProperty,
+                &PhGraphPort::setDrivesProperty)
       .readonly_property("node", &PhGraphPort::node)
       .property("value", &PhGraphPort::value, &PhGraphPort::setValue)
       .readonly_property("revision",

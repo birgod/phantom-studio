@@ -302,14 +302,8 @@ PH_REGISTRATION {
       .value("Queue", PhSpeechWhenBusy::Queue)
       .value("Interrupt", PhSpeechWhenBusy::Interrupt)
       .end_enum()
-      .property(
-          "whenBusy",
-          [](const PhTextToSpeechNode &n) {
-            return static_cast<int>(n.whenBusy());
-          },
-          [](PhTextToSpeechNode &n, int v) {
-            n.setWhenBusy(static_cast<PhSpeechWhenBusy>(v));
-          })
+      .property("whenBusy", &PhTextToSpeechNode::whenBusy,
+                &PhTextToSpeechNode::setWhenBusy)
       .meta(PhMeta::Enum, "SpeechWhenBusy")
       .meta(PhMeta::Description,
             "Queue: what arrives while speaking is said next. Interrupt: it "

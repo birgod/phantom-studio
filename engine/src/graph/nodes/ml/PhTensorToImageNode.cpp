@@ -69,19 +69,10 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "ML")
       // Declared by PhImageToTensorNode; one enum type has one PhEnumInfo, so
       // repeating the values here appended them to that same enum.
-      .property(
-          "layout",
-          [](const PhTensorToImageNode &n) {
-            return static_cast<int>(n.layout());
-          },
-          [](PhTensorToImageNode &n, int v) {
-            n.setLayout(static_cast<PhTensorLayout>(v));
-          })
+      .property("layout", &PhTensorToImageNode::layout,
+                &PhTensorToImageNode::setLayout)
       .meta(PhMeta::Enum, "TensorLayout")
-      .property(
-          "mean", [](const PhTensorToImageNode &n) { return n.mean(); },
-          [](PhTensorToImageNode &n, float v) { n.setMean(v); })
-      .property(
-          "std", [](const PhTensorToImageNode &n) { return n.std(); },
-          [](PhTensorToImageNode &n, float v) { n.setStd(v); });
+      .property("mean", &PhTensorToImageNode::mean,
+                &PhTensorToImageNode::setMean)
+      .property("std", &PhTensorToImageNode::std, &PhTensorToImageNode::setStd);
 }

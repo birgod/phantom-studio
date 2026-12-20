@@ -220,35 +220,19 @@ PH_REGISTRATION {
       .value("Json", PhAgentValueType::Json)
       .value("Pulse", PhAgentValueType::Pulse)
       .end_enum()
-      .property(
-          "description",
-          [](const PhAgentActionNode &n) { return n.description(); },
-          [](PhAgentActionNode &n, const std::string &v) {
-            n.setDescription(v);
-          })
+      .property("description", &PhAgentActionNode::description,
+                &PhAgentActionNode::setDescription)
       .meta(PhMeta::Description,
             "What setting it does, for the agent: units, range, when to.")
-      .property(
-          "valueType",
-          [](const PhAgentActionNode &n) {
-            return static_cast<int>(n.valueType());
-          },
-          [](PhAgentActionNode &n, int v) {
-            n.setValueType(static_cast<PhAgentValueType>(v));
-          })
+      .property("valueType", &PhAgentActionNode::valueType,
+                &PhAgentActionNode::setValueType)
       .meta(PhMeta::Enum, "AgentValueType")
-      .property(
-          "defaultValue",
-          [](const PhAgentActionNode &n) { return n.defaultValue(); },
-          [](PhAgentActionNode &n, const std::string &v) {
-            n.setDefaultValue(v);
-          })
+      .property("defaultValue", &PhAgentActionNode::defaultValue,
+                &PhAgentActionNode::setDefaultValue)
       .meta(PhMeta::Description,
             "Put out at start, and when the value goes back (hold, a failed "
             "run).")
-      .property(
-          "hold", [](const PhAgentActionNode &n) { return n.hold(); },
-          [](PhAgentActionNode &n, double v) { n.setHold(v); })
+      .property("hold", &PhAgentActionNode::hold, &PhAgentActionNode::setHold)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds the value lasts without being set again before it goes "

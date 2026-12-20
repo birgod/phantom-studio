@@ -231,21 +231,13 @@ PH_REGISTRATION {
       .value("Metal", PhMlDevice::Metal)
       .value("DirectML", PhMlDevice::DirectML)
       .end_enum()
-      .property(
-          "backend", [](const PhModelResource &r) { return r.backend(); },
-          [](PhModelResource &r, const std::string &v) { r.setBackend(v); })
+      .property("backend", &PhModelResource::backend,
+                &PhModelResource::setBackend)
       .meta(PhMeta::ProviderKind, "ml")
-      .property(
-          "device",
-          [](const PhModelResource &r) { return static_cast<int>(r.device()); },
-          [](PhModelResource &r, int v) {
-            r.setDevice(static_cast<PhMlDevice>(v));
-          })
+      .property("device", &PhModelResource::device, &PhModelResource::setDevice)
       .meta(PhMeta::Enum, "MlDevice")
-      .readonly_property("inputs",
-                         [](const PhModelResource &r) { return r.inputInfo(); })
-      .readonly_property(
-          "outputs", [](const PhModelResource &r) { return r.outputInfo(); })
+      .readonly_property("inputs", &PhModelResource::inputInfo)
+      .readonly_property("outputs", &PhModelResource::outputInfo)
       .property("classNames", &PhModelResource::classNames,
                 &PhModelResource::setClassNames)
       .meta(PhMeta::Widget, "multiline")
@@ -255,8 +247,7 @@ PH_REGISTRATION {
             "id2label, COCO categories, YOLO data.yaml names). Empty: those "
             "in a file beside the model (classes.txt, <model>.names), or in "
             "its metadata, or COCO's 80")
-      .readonly_property(
-          "classes", [](const PhModelResource &r) { return r.classesInfo(); })
+      .readonly_property("classes", &PhModelResource::classesInfo)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description,
             "The class names a detector on this model uses, and where they "

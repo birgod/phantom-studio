@@ -385,12 +385,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Whether a button is down now.")
       .method("isConnected", &PhGamepadResource::isConnected)
       .meta(PhMeta::Description, "Whether a pad is being read.")
-      .property(
-          "controller",
-          [](const PhGamepadResource &r) { return r.controller(); },
-          [](PhGamepadResource &r, const std::string &v) {
-            r.setController(v);
-          })
+      .property("controller", &PhGamepadResource::controller,
+                &PhGamepadResource::setController)
       .meta(PhMeta::OptionsMethod, "controllerOptions")
       .meta(PhMeta::Description,
             "Which connected pads it may be: those whose name contains this. "

@@ -136,13 +136,10 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
       .type_meta("label", std::string("OSC Receive"))
-      .property(
-          "port", [](const PhOscReceiveNode &n) { return n.port(); },
-          [](PhOscReceiveNode &n, int v) { n.setPort(v); })
+      .property("port", &PhOscReceiveNode::port, &PhOscReceiveNode::setPort)
       .meta(PhMeta::Description, "The UDP port to listen on.")
-      .property(
-          "address", [](const PhOscReceiveNode &n) { return n.address(); },
-          [](PhOscReceiveNode &n, const std::string &v) { n.setAddress(v); })
+      .property("address", &PhOscReceiveNode::address,
+                &PhOscReceiveNode::setAddress)
       .meta(PhMeta::Description,
             "Which messages: an OSC address or pattern (/fader/*, "
             "/{left,right}/x). Empty takes every message.");

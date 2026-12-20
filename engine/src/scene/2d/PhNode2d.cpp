@@ -112,19 +112,13 @@ PH_REGISTRATION {
       .scriptable()
       .type_meta(PhMeta::ComponentBase, "Component2d")
       .type_meta(PhMeta::TransformProperties, "position rotation scale")
-      .property(
-          "position", [](const PhNode2d &n) { return n.position(); },
-          [](PhNode2d &n, const PhVector2f &v) { n.setPosition(v); })
-      .property(
-          "rotation", [](const PhNode2d &n) { return n.rotation(); },
-          [](PhNode2d &n, float v) { n.setRotation(v); })
+      .property("position", &PhNode2d::position, &PhNode2d::setPosition)
+      .property("rotation", &PhNode2d::rotation, &PhNode2d::setRotation)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Decimals, 2)
       .meta(PhMeta::Step, 1.0)
       .meta(PhMeta::Description, "Degrees, counter-clockwise")
-      .property(
-          "scale", [](const PhNode2d &n) { return n.scale(); },
-          [](PhNode2d &n, const PhVector2f &v) { n.setScale(v); })
+      .property("scale", &PhNode2d::scale, &PhNode2d::setScale)
       .readonly_property("parent", &PhNode2d::parent)
       .readonly_property("children", &PhNode2d::children)
       .readonly_property("components", &PhNode2d::allComponents<>)

@@ -214,20 +214,12 @@ PH_REGISTRATION {
       .property("mailbox", &PhMailReceiveNode::mailbox,
                 &PhMailReceiveNode::setMailbox)
       .meta(PhMeta::Description, "The Mailbox asset to take from.")
-      .property(
-          "from", [](const PhMailReceiveNode &n) { return n.from(); },
-          [](PhMailReceiveNode &n, const std::vector<std::string> &v) {
-            n.setFrom(v);
-          })
+      .property("from", &PhMailReceiveNode::from, &PhMailReceiveNode::setFrom)
       .meta(PhMeta::Description,
             "Only mail from these senders: addresses, or *@example.com for "
             "a domain. All when empty.")
-      .property(
-          "subjectContains",
-          [](const PhMailReceiveNode &n) { return n.subjectContains(); },
-          [](PhMailReceiveNode &n, const std::string &v) {
-            n.setSubjectContains(v);
-          })
+      .property("subjectContains", &PhMailReceiveNode::subjectContains,
+                &PhMailReceiveNode::setSubjectContains)
       .meta(PhMeta::Description,
             "Only mail whose subject has this in it, any case. All when "
             "empty.");

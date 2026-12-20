@@ -951,10 +951,8 @@ PH_REGISTRATION {
       .PH_SLAM_PROPERTY("camera", camera, setCamera)
       .meta(PhMeta::Description,
             "The depth camera: a camera, or a Depth Filter in front of one.")
-      .property(
-          "depthSensor",
-          [](const PhSlamResource &r) { return r.depthSensor(); },
-          [](PhSlamResource &r, const std::string &v) { r.setDepthSensor(v); })
+      .property("depthSensor", &PhSlamResource::depthSensor,
+                &PhSlamResource::setDepthSensor)
       .meta(PhMeta::OptionsMethod, "depthSensorOptions")
       .meta(PhMeta::Description,
             "Which of the camera's depth sensors, by name. Empty is its "
@@ -967,9 +965,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where the IMU is, when it is not the camera's own. Taken as "
             "sitting where the camera does.")
-      .property(
-          "imuSensor", [](const PhSlamResource &r) { return r.imuSensor(); },
-          [](PhSlamResource &r, const std::string &v) { r.setImuSensor(v); })
+      .property("imuSensor", &PhSlamResource::imuSensor,
+                &PhSlamResource::setImuSensor)
       .meta(PhMeta::OptionsMethod, "imuSensorOptions")
       .meta(PhMeta::Description, "Which IMU, by name. Empty is the first.")
       .PH_SLAM_PROPERTY("odometrySource", odometrySource, setOdometrySource)
@@ -979,12 +976,8 @@ PH_REGISTRATION {
             "guess each step and to carry on where the camera sees nothing, "
             "and the map starts in its frame (level, where it has the "
             "camera). Empty: none, and the map starts at the camera.")
-      .property(
-          "odometrySensor",
-          [](const PhSlamResource &r) { return r.odometrySensor(); },
-          [](PhSlamResource &r, const std::string &v) {
-            r.setOdometrySensor(v);
-          })
+      .property("odometrySensor", &PhSlamResource::odometrySensor,
+                &PhSlamResource::setOdometrySensor)
       .meta(PhMeta::OptionsMethod, "odometrySensorOptions")
       .meta(PhMeta::Description,
             "Which Pose sensor, by name. Empty is the first.")
@@ -997,17 +990,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How the camera is turned on the base, in degrees as a node's "
             "rotation is (x tilts it down, y turns it right).")
-      .property(
-          "method", [](const PhSlamResource &r) { return r.method(); },
-          [](PhSlamResource &r, const std::string &v) { r.setMethod(v); })
+      .property("method", &PhSlamResource::method, &PhSlamResource::setMethod)
       .meta(PhMeta::ProviderKind, "slam")
       .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,
             "The way of mapping, from the plugins there are. Empty is the "
             "first.")
-      .property(
-          "mapFile", [](const PhSlamResource &r) { return r.mapFile(); },
-          [](PhSlamResource &r, const std::string &v) { r.setMapFile(v); })
+      .property("mapFile", &PhSlamResource::mapFile,
+                &PhSlamResource::setMapFile)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
             "A map saved before (Save Map), to start from; Save Map writes "
@@ -1042,12 +1032,8 @@ PH_REGISTRATION {
             "as surfaceMethod says. Its own way (the keyframes' depth "
             "averaged into a distance field, its zero crossing meshed) is "
             "several times the work of the points alone.")
-      .property(
-          "surfaceMethod",
-          [](const PhSlamResource &r) { return r.surfaceMethod(); },
-          [](PhSlamResource &r, const std::string &v) {
-            r.setSurfaceMethod(v);
-          })
+      .property("surfaceMethod", &PhSlamResource::surfaceMethod,
+                &PhSlamResource::setSurfaceMethod)
       .meta(PhMeta::ProviderKind, "surface")
       .meta(PhMeta::OptionsMethod, "surfaceMethodOptions")
       .meta(PhMeta::Description,
@@ -1069,9 +1055,8 @@ PH_REGISTRATION {
             "SegFormer) for what is in the map: each keyframe's picture is "
             "segmented and its classes voted into the voxels it saw (the "
             "Classes and Objects sensors). Empty: no classes.")
-      .property(
-          "classes", [](const PhSlamResource &r) { return r.classes(); },
-          [](PhSlamResource &r, const std::string &v) { r.setClasses(v); })
+      .property("classes", &PhSlamResource::classes,
+                &PhSlamResource::setClasses)
       .meta(PhMeta::Description,
             "Class names to keep, comma-separated (\"person, chair\"); "
             "empty keeps all.")
@@ -1120,10 +1105,8 @@ PH_REGISTRATION {
       .method("saveMap", &PhSlamResource::saveMap)
       .meta(PhMeta::AssetAction, "Save Map")
       .meta(PhMeta::Description, "Write the map to the map file.")
-      .property(
-          "surfaceFile",
-          [](const PhSlamResource &r) { return r.surfaceFile(); },
-          [](PhSlamResource &r, const std::string &v) { r.setSurfaceFile(v); })
+      .property("surfaceFile", &PhSlamResource::surfaceFile,
+                &PhSlamResource::setSurfaceFile)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
       .meta(PhMeta::PathFilter, "glTF binary (*.glb)")

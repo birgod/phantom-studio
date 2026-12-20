@@ -195,9 +195,7 @@ PH_REGISTRATION {
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "CV")
       .type_meta("label", std::string("Register Point Clouds"))
-      .property(
-          "method", [](const N &n) { return n.method(); },
-          [](N &n, const std::string &v) { n.setMethod(v); })
+      .property("method", &N::method, &N::setMethod)
       .meta(PhMeta::ProviderKind, "registration")
       .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,

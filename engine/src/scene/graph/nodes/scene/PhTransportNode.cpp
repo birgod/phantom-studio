@@ -95,8 +95,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Scene")
-      .property(
-          "targetId", [](const PhTransportNode &n) { return n.targetId(); },
-          [](PhTransportNode &n, const std::string &v) { n.setTargetId(v); })
+      .property("targetId", &PhTransportNode::targetId,
+                &PhTransportNode::setTargetId)
       .meta(PhMeta::Ref, "object");
 }

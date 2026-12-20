@@ -127,16 +127,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Device")
-      .property(
-          "bus", [](const PhSpiNode &n) { return n.bus(); },
-          [](PhSpiNode &n, int v) { n.setBus(v); })
-      .property(
-          "chipSelect", [](const PhSpiNode &n) { return n.chipSelect(); },
-          [](PhSpiNode &n, int v) { n.setChipSelect(v); })
-      .property(
-          "mode", [](const PhSpiNode &n) { return n.mode(); },
-          [](PhSpiNode &n, int v) { n.setMode(v); })
-      .property(
-          "speed", [](const PhSpiNode &n) { return n.speed(); },
-          [](PhSpiNode &n, int v) { n.setSpeed(v); });
+      .property("bus", &PhSpiNode::bus, &PhSpiNode::setBus)
+      .property("chipSelect", &PhSpiNode::chipSelect, &PhSpiNode::setChipSelect)
+      .property("mode", &PhSpiNode::mode, &PhSpiNode::setMode)
+      .property("speed", &PhSpiNode::speed, &PhSpiNode::setSpeed);
 }

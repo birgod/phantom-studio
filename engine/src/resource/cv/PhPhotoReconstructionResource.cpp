@@ -1041,9 +1041,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::AssetIcon, "camera")
       .type_meta(PhMeta::AssetPreview, "media")
       .type_meta("label", std::string("Photo Reconstruction"))
-      .property(
-          "photos", [](const R &r) { return r.photos(); },
-          [](R &r, const std::string &v) { r.setPhotos(v); })
+      .property("photos", &R::photos, &R::setPhotos)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
       .meta(PhMeta::Description,
@@ -1054,9 +1052,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "How many photos the folder has.")
       .meta(PhMeta::ProcedureStep, "photos")
-      .property(
-          "method", [](const R &r) { return r.method(); },
-          [](R &r, const std::string &v) { r.setMethod(v); })
+      .property("method", &R::method, &R::setMethod)
       .meta(PhMeta::ProviderKind, "sfm")
       .meta(PhMeta::OptionsMethod, "methodOptions")
       .meta(PhMeta::Description,
@@ -1108,9 +1104,7 @@ PH_REGISTRATION {
       .property("options", &R::options, &R::setOptions)
       .meta(PhMeta::Description, "The way's own settings, by its names.")
       .meta(PhMeta::ProcedureStep, "reconstruct")
-      .property(
-          "model", [](const R &r) { return r.model(); },
-          [](R &r, const std::string &v) { r.setModel(v); })
+      .property("model", &R::model, &R::setModel)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
       .meta(PhMeta::Description,
@@ -1154,9 +1148,7 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .meta(PhMeta::Description,
             "A placed photo's camera (scene axes) -> the reconstruction.")
-      .property(
-          "surfaceMethod", [](const R &r) { return r.surfaceMethod(); },
-          [](R &r, const std::string &v) { r.setSurfaceMethod(v); })
+      .property("surfaceMethod", &R::surfaceMethod, &R::setSurfaceMethod)
       .meta(PhMeta::ProviderKind, "surface")
       .meta(PhMeta::OptionsMethod, "surfaceMethodOptions")
       .meta(PhMeta::Description,
@@ -1179,9 +1171,7 @@ PH_REGISTRATION {
             "The share of the surface, made from the fewest points, that is "
             "cut away: what was closed over and never seen.")
       .meta(PhMeta::ProcedureStep, "surface")
-      .property(
-          "surfaceFile", [](const R &r) { return r.surfaceFile(); },
-          [](R &r, const std::string &v) { r.setSurfaceFile(v); })
+      .property("surfaceFile", &R::surfaceFile, &R::setSurfaceFile)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
       .meta(PhMeta::Description,
@@ -1223,9 +1213,7 @@ PH_REGISTRATION {
       .method("buildSurfaceAndWait", &R::buildSurfaceAndWait)
       .meta(PhMeta::Description,
             "Builds the surface and waits for it; false when it did not.")
-      .property(
-          "exportFolder", [](const R &r) { return r.exportFolder(); },
-          [](R &r, const std::string &v) { r.setExportFolder(v); })
+      .property("exportFolder", &R::exportFolder, &R::setExportFolder)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "directory")
       .meta(PhMeta::Description,

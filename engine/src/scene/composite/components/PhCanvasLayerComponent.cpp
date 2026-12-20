@@ -221,12 +221,8 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Canvas")
       .type_meta(PhMeta::PresetCategory, "Composite")
       .type_meta(PhMeta::Unique, true)
-      .property(
-          "backgroundColor",
-          [](const PhCanvasLayerComponent &c) { return c.backgroundColor(); },
-          [](PhCanvasLayerComponent &c, const PhColor &v) {
-            c.setBackgroundColor(v);
-          })
+      .property("backgroundColor", &PhCanvasLayerComponent::backgroundColor,
+                &PhCanvasLayerComponent::setBackgroundColor)
       .property("targetTexture", &PhCanvasLayerComponent::targetTexture,
                 &PhCanvasLayerComponent::setTargetTexture);
 }

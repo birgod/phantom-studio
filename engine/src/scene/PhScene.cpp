@@ -257,13 +257,9 @@ PH_REGISTRATION {
       .value("Paused", PhScene::SceneState::Paused)
       .end_enum()
       .readonly_property("loaded", &PhScene::isLoaded)
-      .readonly_property(
-          "sceneType",
-          [](const PhScene &s) { return static_cast<int>(s.sceneType()); })
+      .readonly_property("sceneType", &PhScene::sceneType)
       .meta(PhMeta::Enum, "SceneType")
-      .readonly_property(
-          "sceneState",
-          [](const PhScene &s) { return static_cast<int>(s.sceneState()); })
+      .readonly_property("sceneState", &PhScene::sceneState)
       .meta(PhMeta::Enum, "SceneState")
       .readonly_property("renderTargetWidth",
                          [](const PhScene &s) {

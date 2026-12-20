@@ -190,12 +190,8 @@ PH_REGISTRATION {
             "The device whose expressions move the blend shapes: a face "
             "tracker, a VMC performer app.")
       .method("sensorOptions", &PhExpressionsComponent3d::sensorOptions)
-      .property(
-          "sensor",
-          [](const PhExpressionsComponent3d &c) { return c.sensor(); },
-          [](PhExpressionsComponent3d &c, const std::string &v) {
-            c.setSensor(v);
-          })
+      .property("sensor", &PhExpressionsComponent3d::sensor,
+                &PhExpressionsComponent3d::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "The device's Expressions sensor. Empty: its first.")

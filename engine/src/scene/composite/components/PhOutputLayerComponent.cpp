@@ -59,10 +59,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhLayerComponent>()
       .type_meta(PhMeta::RequiresComponents, "CanvasLayerComponent")
-      .property(
-          "outputEnabled",
-          [](const PhOutputLayerComponent &o) { return o.isOutputEnabled(); },
-          [](PhOutputLayerComponent &o, bool v) { o.setOutputEnabled(v); })
+      .property("outputEnabled", &PhOutputLayerComponent::isOutputEnabled,
+                &PhOutputLayerComponent::setOutputEnabled)
       .property("target", &PhOutputLayerComponent::target,
                 &PhOutputLayerComponent::setTarget)
       .property("signal", &PhOutputLayerComponent::signal,

@@ -97,24 +97,18 @@ PH_REGISTRATION {
       .meta(PhMeta::ReadOnly, true)
       .method("voiceOptions", &PhGeminiVoiceNode::voiceOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "model", [](const PhGeminiVoiceNode &n) { return n.model(); },
-          [](PhGeminiVoiceNode &n, const std::string &v) { n.setModel(v); })
+      .property("model", &PhGeminiVoiceNode::model,
+                &PhGeminiVoiceNode::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description, "The model that speaks.")
-      .property(
-          "voice", [](const PhGeminiVoiceNode &n) { return n.voice(); },
-          [](PhGeminiVoiceNode &n, const std::string &v) { n.setVoice(v); })
+      .property("voice", &PhGeminiVoiceNode::voice,
+                &PhGeminiVoiceNode::setVoice)
       .meta(PhMeta::OptionsMethod, "voiceOptions")
       .meta(PhMeta::Description,
             "Who speaks: one of the prebuilt voices. Each speaks every "
             "language it is given.")
-      .property(
-          "instructions",
-          [](const PhGeminiVoiceNode &n) { return n.instructions(); },
-          [](PhGeminiVoiceNode &n, const std::string &v) {
-            n.setInstructions(v);
-          })
+      .property("instructions", &PhGeminiVoiceNode::instructions,
+                &PhGeminiVoiceNode::setInstructions)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "How to say it, as a style: \"cheerfully\", \"whispering\", "
@@ -131,28 +125,18 @@ PH_REGISTRATION {
                  "`transcriber` to a Speech to Text node.")
       .method("modelOptions", &PhGeminiTranscriberNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "model", [](const PhGeminiTranscriberNode &n) { return n.model(); },
-          [](PhGeminiTranscriberNode &n, const std::string &v) {
-            n.setModel(v);
-          })
+      .property("model", &PhGeminiTranscriberNode::model,
+                &PhGeminiTranscriberNode::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The model that listens; Default is the Gemini settings' model.")
-      .property(
-          "language",
-          [](const PhGeminiTranscriberNode &n) { return n.language(); },
-          [](PhGeminiTranscriberNode &n, const std::string &v) {
-            n.setLanguage(v);
-          })
+      .property("language", &PhGeminiTranscriberNode::language,
+                &PhGeminiTranscriberNode::setLanguage)
       .meta(PhMeta::Description,
             "The spoken language as ISO-639-1 (\"ja\", \"en\"); empty lets "
             "the model tell.")
-      .property(
-          "hints", [](const PhGeminiTranscriberNode &n) { return n.hints(); },
-          [](PhGeminiTranscriberNode &n, const std::string &v) {
-            n.setHints(v);
-          })
+      .property("hints", &PhGeminiTranscriberNode::hints,
+                &PhGeminiTranscriberNode::setHints)
       .meta(PhMeta::Description,
             "Words to expect -- names, jargon -- so they are spelled right.");
 }

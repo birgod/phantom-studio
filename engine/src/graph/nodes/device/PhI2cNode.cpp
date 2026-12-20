@@ -114,13 +114,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhPinNode>()
       .type_meta(PhMeta::Category, "Device")
-      .property(
-          "bus", [](const PhI2cNode &n) { return n.bus(); },
-          [](PhI2cNode &n, int v) { n.setBus(v); })
-      .property(
-          "address", [](const PhI2cNode &n) { return n.address(); },
-          [](PhI2cNode &n, int v) { n.setAddress(v); })
-      .property(
-          "readLength", [](const PhI2cNode &n) { return n.readLength(); },
-          [](PhI2cNode &n, int v) { n.setReadLength(v); });
+      .property("bus", &PhI2cNode::bus, &PhI2cNode::setBus)
+      .property("address", &PhI2cNode::address, &PhI2cNode::setAddress)
+      .property("readLength", &PhI2cNode::readLength,
+                &PhI2cNode::setReadLength);
 }

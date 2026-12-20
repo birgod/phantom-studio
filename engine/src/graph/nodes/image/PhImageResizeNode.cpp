@@ -68,21 +68,11 @@ PH_REGISTRATION {
       .value("Nearest", PhImageOps::ResizeFilter::Nearest)
       .value("Bilinear", PhImageOps::ResizeFilter::Bilinear)
       .end_enum()
-      .property(
-          "imageWidth",
-          [](const PhImageResizeNode &n) { return n.imageWidth(); },
-          [](PhImageResizeNode &n, int v) { n.setImageWidth(v); })
-      .property(
-          "imageHeight",
-          [](const PhImageResizeNode &n) { return n.imageHeight(); },
-          [](PhImageResizeNode &n, int v) { n.setImageHeight(v); })
-      .property(
-          "filter",
-          [](const PhImageResizeNode &n) {
-            return static_cast<int>(n.filter());
-          },
-          [](PhImageResizeNode &n, int v) {
-            n.setFilter(static_cast<PhImageOps::ResizeFilter>(v));
-          })
+      .property("imageWidth", &PhImageResizeNode::imageWidth,
+                &PhImageResizeNode::setImageWidth)
+      .property("imageHeight", &PhImageResizeNode::imageHeight,
+                &PhImageResizeNode::setImageHeight)
+      .property("filter", &PhImageResizeNode::filter,
+                &PhImageResizeNode::setFilter)
       .meta(PhMeta::Enum, "ResizeFilter");
 }

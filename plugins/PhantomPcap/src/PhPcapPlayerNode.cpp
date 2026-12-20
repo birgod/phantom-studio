@@ -264,9 +264,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::LiveOnly, true)
       .method("deviceOptions", &PhPcapPlayerNode::deviceOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "path", [](const PhPcapPlayerNode &n) { return n.path(); },
-          [](PhPcapPlayerNode &n, const std::string &v) { n.setPath(v); })
+      .property("path", &PhPcapPlayerNode::path, &PhPcapPlayerNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Packet capture (*.pcap *.pcapng)")
       .meta(PhMeta::Description,
@@ -280,16 +278,13 @@ PH_REGISTRATION {
             "needs them as they were. Graph sends nothing: the payloads only "
             "come out of the data pin, for a Serial Write or a TCP Client. "
             "They come out of it with the other two as well.")
-      .property(
-          "interface", [](const PhPcapPlayerNode &n) { return n.device(); },
-          [](PhPcapPlayerNode &n, const std::string &v) { n.setDevice(v); })
+      .property("interface", &PhPcapPlayerNode::device,
+                &PhPcapPlayerNode::setDevice)
       .meta(PhMeta::OptionsMethod, "deviceOptions")
       .meta(PhMeta::EditorVisibleWhen, "output")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description, "The network interface to send on.")
-      .property(
-          "armed", [](const PhPcapPlayerNode &n) { return n.armed(); },
-          [](PhPcapPlayerNode &n, bool v) { n.setArmed(v); })
+      .property("armed", &PhPcapPlayerNode::armed, &PhPcapPlayerNode::setArmed)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisibleWhen, "output")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
@@ -297,12 +292,8 @@ PH_REGISTRATION {
             "Really send onto the network. Off, frames are only counted, and "
             "the status says what would have gone. Never saved, and a scene "
             "that stops turns it off.")
-      .property(
-          "destinationMac",
-          [](const PhPcapPlayerNode &n) { return n.destinationMac(); },
-          [](PhPcapPlayerNode &n, const std::string &v) {
-            n.setDestinationMac(v);
-          })
+      .property("destinationMac", &PhPcapPlayerNode::destinationMac,
+                &PhPcapPlayerNode::setDestinationMac)
       .meta(PhMeta::EditorVisibleWhen, "output")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,
@@ -310,68 +301,52 @@ PH_REGISTRATION {
             "the computer receiving has that computer's, which nothing else "
             "will accept. Empty keeps what was recorded; multicast and "
             "broadcast always keep it.")
-      .property(
-          "sourceMac", [](const PhPcapPlayerNode &n) { return n.sourceMac(); },
-          [](PhPcapPlayerNode &n, const std::string &v) { n.setSourceMac(v); })
+      .property("sourceMac", &PhPcapPlayerNode::sourceMac,
+                &PhPcapPlayerNode::setSourceMac)
       .meta(PhMeta::EditorVisibleWhen, "output")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,
             "Empty keeps what was recorded, which stands in for the original "
             "sender. Give another if the original is on this network too: two "
             "senders of one address confuse its switches.")
-      .property(
-          "destinationIp",
-          [](const PhPcapPlayerNode &n) { return n.destinationIp(); },
-          [](PhPcapPlayerNode &n, const std::string &v) {
-            n.setDestinationIp(v);
-          })
+      .property("destinationIp", &PhPcapPlayerNode::destinationIp,
+                &PhPcapPlayerNode::setDestinationIp)
       .meta(PhMeta::EditorVisibleWhen, "output")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description,
             "The receiver's IP address. Empty keeps what was recorded; "
             "multicast and broadcast always keep it.")
-      .property(
-          "sourceIp", [](const PhPcapPlayerNode &n) { return n.sourceIp(); },
-          [](PhPcapPlayerNode &n, const std::string &v) { n.setSourceIp(v); })
+      .property("sourceIp", &PhPcapPlayerNode::sourceIp,
+                &PhPcapPlayerNode::setSourceIp)
       .meta(PhMeta::EditorVisibleWhen, "output")
       .meta(PhMeta::EditorVisibleEquals, kInterface)
       .meta(PhMeta::Description, "Empty keeps what was recorded.")
-      .property(
-          "target", [](const PhPcapPlayerNode &n) { return n.target(); },
-          [](PhPcapPlayerNode &n, const std::string &v) { n.setTarget(v); })
+      .property("target", &PhPcapPlayerNode::target,
+                &PhPcapPlayerNode::setTarget)
       .meta(PhMeta::EditorVisibleWhen, "output")
       .meta(PhMeta::EditorVisibleEquals, kSocket)
       .meta(PhMeta::Description,
             "The host to send to: this computer unless another is named. What "
             "listens there sees this computer as the sender.")
-      .property(
-          "portMap", [](const PhPcapPlayerNode &n) { return n.portMap(); },
-          [](PhPcapPlayerNode &n, const std::string &v) { n.setPortMap(v); })
+      .property("portMap", &PhPcapPlayerNode::portMap,
+                &PhPcapPlayerNode::setPortMap)
       .meta(PhMeta::Description,
             "Ports to send to instead of the captured ones, such as "
             "\"2368=12368, 2369=12369\". Empty sends each where it was going.")
-      .property(
-          "filter", [](const PhPcapPlayerNode &n) { return n.filter(); },
-          [](PhPcapPlayerNode &n, const std::string &v) { n.setFilter(v); })
+      .property("filter", &PhPcapPlayerNode::filter,
+                &PhPcapPlayerNode::setFilter)
       .meta(PhMeta::Description,
             "Which frames to send, as a capture filter: \"udp port 2368\". The "
             "others still take their time. Empty sends everything.")
-      .property(
-          "loop", [](const PhPcapPlayerNode &n) { return n.loop(); },
-          [](PhPcapPlayerNode &n, bool v) { n.setLoop(v); })
+      .property("loop", &PhPcapPlayerNode::loop, &PhPcapPlayerNode::setLoop)
       .meta(PhMeta::Description, "Play again from the start when it ends.")
-      .property(
-          "rate", [](const PhPcapPlayerNode &n) { return n.rate(); },
-          [](PhPcapPlayerNode &n, double v) { n.setRate(v); })
+      .property("rate", &PhPcapPlayerNode::rate, &PhPcapPlayerNode::setRate)
       .meta(PhMeta::Min, 0.01)
       .meta(PhMeta::Max, 100.0)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description, "How fast: 1 is as recorded.")
-      .property(
-          "playOnStart",
-          [](const PhPcapPlayerNode &n) { return n.playOnStart(); },
-          [](PhPcapPlayerNode &n, bool v) { n.setPlayOnStart(v); })
-      .readonly_property("status",
-                         [](const PhPcapPlayerNode &n) { return n.status(); })
+      .property("playOnStart", &PhPcapPlayerNode::playOnStart,
+                &PhPcapPlayerNode::setPlayOnStart)
+      .readonly_property("status", &PhPcapPlayerNode::status)
       .meta(PhMeta::Transient, true);
 }

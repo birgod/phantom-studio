@@ -441,9 +441,8 @@ PH_REGISTRATION {
       .readonly_property("totalBytes", &PhImage::totalBytes)
       .readonly_property("valid", &PhImage::isValid)
       .method("resize", &PhImage::resize)
-      .method("fill", PhOverload<void(const PhColor &)>::of(&PhImage::fill))
-      .method("fill", PhOverload<void(uint8_t, uint8_t, uint8_t, uint8_t)>::of(
-                          &PhImage::fill))
+      .method<void(const PhColor &)>("fill", &PhImage::fill)
+      .method<void(uint8_t, uint8_t, uint8_t, uint8_t)>("fill", &PhImage::fill)
       .method("getPixel", &PhImage::getPixel)
       .method("setPixel", &PhImage::setPixel)
       .method("clear", &PhImage::clear)

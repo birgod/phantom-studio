@@ -504,11 +504,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The camera, or the depth camera (its depth with the colour "
             "registered to it), that is looked at.")
-      .property(
-          "sensor", [](const PhSegmentationResource &r) { return r.sensor(); },
-          [](PhSegmentationResource &r, const std::string &v) {
-            r.setSensor(v);
-          })
+      .property("sensor", &PhSegmentationResource::sensor,
+                &PhSegmentationResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description,
             "Which of the source's depth or camera sensors, by name. Empty is "
@@ -531,12 +528,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A semantic model's piece smaller than this many pixels is left "
             "out.")
-      .property(
-          "classes",
-          [](const PhSegmentationResource &r) { return r.classes(); },
-          [](PhSegmentationResource &r, const std::string &v) {
-            r.setClasses(v);
-          })
+      .property("classes", &PhSegmentationResource::classes,
+                &PhSegmentationResource::setClasses)
       .meta(PhMeta::Description,
             "Class names to keep, comma-separated (\"person, chair\"); "
             "empty keeps all.")

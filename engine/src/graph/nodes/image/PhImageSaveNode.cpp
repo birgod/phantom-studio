@@ -66,9 +66,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Image")
-      .property(
-          "path", [](const PhImageSaveNode &n) { return n.path(); },
-          [](PhImageSaveNode &n, const std::string &v) { n.setPath(v); })
+      .property("path", &PhImageSaveNode::path, &PhImageSaveNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
       .meta(PhMeta::PathFilter, "Images (*.png *.jpg *.jpeg)");

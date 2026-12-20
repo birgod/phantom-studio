@@ -198,9 +198,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "OS")
       .type_meta("label", std::string("Shared Memory Write"))
-      .property(
-          "memoryName", [](const W &n) { return n.memoryName(); },
-          [](W &n, const std::string &v) { n.setMemoryName(v); })
+      .property("memoryName", &W::memoryName, &W::setMemoryName)
       .meta(PhMeta::Description,
             "The block's name, as another program opens it: /name with "
             "shm_open, Local\\name on Windows, name in Python's "
@@ -221,9 +219,7 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "OS")
       .type_meta("label", std::string("Shared Memory Read"))
-      .property(
-          "memoryName", [](const R &n) { return n.memoryName(); },
-          [](R &n, const std::string &v) { n.setMemoryName(v); })
+      .property("memoryName", &R::memoryName, &R::setMemoryName)
       .meta(PhMeta::Description,
             "The block's name. It reads messages written with a header.");
 }

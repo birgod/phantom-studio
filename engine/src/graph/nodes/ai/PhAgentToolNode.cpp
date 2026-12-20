@@ -229,22 +229,16 @@ PH_REGISTRATION {
                  "A tool made of graph for an Agent: wire `agent` to an "
                  "Agent's `agent` output, and `call` to the Tool Result that "
                  "answers it.")
-      .property(
-          "description",
-          [](const PhAgentToolNode &n) { return n.description(); },
-          [](PhAgentToolNode &n, const std::string &v) { n.setDescription(v); })
+      .property("description", &PhAgentToolNode::description,
+                &PhAgentToolNode::setDescription)
       .meta(PhMeta::Description, "What the tool does, for the agent.")
-      .property(
-          "parameters", [](const PhAgentToolNode &n) { return n.parameters(); },
-          [](PhAgentToolNode &n, const std::vector<std::string> &v) {
-            n.setParameters(v);
-          })
+      .property("parameters", &PhAgentToolNode::parameters,
+                &PhAgentToolNode::setParameters)
       .meta(PhMeta::Description,
             "One per line: \"name\" or \"name: what it is\". Each comes out "
             "on a port of that name.")
-      .property(
-          "timeout", [](const PhAgentToolNode &n) { return n.timeout(); },
-          [](PhAgentToolNode &n, double v) { n.setTimeout(v); })
+      .property("timeout", &PhAgentToolNode::timeout,
+                &PhAgentToolNode::setTimeout)
       .meta(PhMeta::Min, 0.1)
       .meta(PhMeta::Description,
             "Seconds a call waits for its Tool Result before it fails.");

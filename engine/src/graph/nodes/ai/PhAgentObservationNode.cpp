@@ -107,41 +107,27 @@ PH_REGISTRATION {
       .value("EveryRun", PhAgentObservationShown::EveryRun)
       .value("OnRequest", PhAgentObservationShown::OnRequest)
       .end_enum()
-      .property(
-          "description",
-          [](const PhAgentObservationNode &n) { return n.description(); },
-          [](PhAgentObservationNode &n, const std::string &v) {
-            n.setDescription(v);
-          })
+      .property("description", &PhAgentObservationNode::description,
+                &PhAgentObservationNode::setDescription)
       .meta(PhMeta::Description,
             "What the value is, for the agent: units, range, what it means.")
-      .property(
-          "shown",
-          [](const PhAgentObservationNode &n) {
-            return static_cast<int>(n.shown());
-          },
-          [](PhAgentObservationNode &n, int v) {
-            n.setShown(static_cast<PhAgentObservationShown>(v));
-          })
+      .property("shown", &PhAgentObservationNode::shown,
+                &PhAgentObservationNode::setShown)
       .meta(PhMeta::Enum, "AgentObservationShown")
       .meta(PhMeta::Description,
             "EveryRun: in every run's message. OnRequest: only named there; "
             "the agent reads it with read_observations when it needs it -- "
             "for a camera next to sensors it reads every run, the picture is "
             "what costs.")
-      .property(
-          "maxImageSize",
-          [](const PhAgentObservationNode &n) { return n.maxImageSize(); },
-          [](PhAgentObservationNode &n, int v) { n.setMaxImageSize(v); })
+      .property("maxImageSize", &PhAgentObservationNode::maxImageSize,
+                &PhAgentObservationNode::setMaxImageSize)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "Longest side, in pixels, a picture is sent at; 0: as large as a "
             "model takes (1568). Smaller is cheaper and faster; the picture "
             "on the graph is not changed.")
-      .property(
-          "wakesAgent",
-          [](const PhAgentObservationNode &n) { return n.wakesAgent(); },
-          [](PhAgentObservationNode &n, bool v) { n.setWakesAgent(v); })
+      .property("wakesAgent", &PhAgentObservationNode::wakesAgent,
+                &PhAgentObservationNode::setWakesAgent)
       .meta(PhMeta::Description,
             "Whether a change of it runs an OnChange agent. Turn it off for a "
             "camera: it changes every frame.");

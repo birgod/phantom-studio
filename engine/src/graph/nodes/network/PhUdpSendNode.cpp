@@ -125,10 +125,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .property(
-          "address", [](const PhUdpSendNode &n) { return n.address(); },
-          [](PhUdpSendNode &n, const std::string &v) { n.setAddress(v); })
-      .property(
-          "port", [](const PhUdpSendNode &n) { return n.port(); },
-          [](PhUdpSendNode &n, int v) { n.setPort(v); });
+      .property("address", &PhUdpSendNode::address, &PhUdpSendNode::setAddress)
+      .property("port", &PhUdpSendNode::port, &PhUdpSendNode::setPort);
 }

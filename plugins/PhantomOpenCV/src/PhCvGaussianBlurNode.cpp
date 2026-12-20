@@ -64,11 +64,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .property(
-          "kernelSize",
-          [](const PhCvGaussianBlurNode &n) { return n.kernelSize(); },
-          [](PhCvGaussianBlurNode &n, int v) { n.setKernelSize(v); })
-      .property(
-          "sigma", [](const PhCvGaussianBlurNode &n) { return n.sigma(); },
-          [](PhCvGaussianBlurNode &n, double v) { n.setSigma(v); });
+      .property("kernelSize", &PhCvGaussianBlurNode::kernelSize,
+                &PhCvGaussianBlurNode::setKernelSize)
+      .property("sigma", &PhCvGaussianBlurNode::sigma,
+                &PhCvGaussianBlurNode::setSigma);
 }

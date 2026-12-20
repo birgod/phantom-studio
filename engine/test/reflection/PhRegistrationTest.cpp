@@ -1,0 +1,140 @@
+#include <core/PhObject.hpp>
+#include <reflection/PhReflection.hpp>
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+// How a member is declared: it is named, its own class's or a base's, and only
+// one of several overloads needs its signature.
+namespace {
+
+class RegisteredBase {
+public:
+  int amount() const { return _amount; }
+  void setAmount(int amount) { _amount = amount; }
+  int addTo(int other) const { return _amount + other; }
+  int baseField = 3;
+
+private:
+  int _amount = 1;
+};
+
+class RegisteredHost : public PhObject, public RegisteredBase {
+public:
+  // Overloaded on purpose.
+  std::string describe() const { return "nothing"; }
+  std::string describe(int value) const { return std::to_string(value); }
+  std::string describe(const std::string &value) { return value; }
+  template <typename T> std::string describe() const { return "a template"; }
+
+  const std::string &label() const { return _label; }
+  std::string &label() { return _label; }
+  void setLabel(const std::string &label) { _label = label; }
+
+  const std::array<float, 3> &weights() const { return _weights; }
+  void setWeights(const std::array<float, 3> &weights) { _weights = weights; }
+
+  int quiet() const noexcept { return 4; }
+  static int twice(int value) { return value * 2; }
+  static int twice(const std::string &value) {
+    return static_cast<int>(value.size()) * 2;
+  }
+
+  std::array<int, 2> pair = {1, 2};
+  const int fixed = 9;
+
+private:
+  std::string _label = "label";
+  std::array<float, 3> _weights = {1.0f, 2.0f, 3.0f};
+};
+
+PhVariant listOf(std::vector<PhVariant> values) {
+  return PhVariant(std::make_shared<std::vector<PhVariant>>(std::move(values)));
+}
+
+} // namespace
+
+PH_REGISTRATION {
+  PhType<RegisteredHost>("RegisteredHost")
+      .base_class<PhObject>()
+      .constructor<>()
+      .property("amount", &RegisteredHost::amount, &RegisteredHost::setAmount)
+      .property("baseField", &RegisteredHost::baseField)
+      .property<const std::string &() const>("label", &RegisteredHost::label,
+                                             &RegisteredHost::setLabel)
+      .meta(PhMeta::Description, "What it is called")
+      .property("weights", &RegisteredHost::weights,
+                &RegisteredHost::setWeights)
+      .property("pair", &RegisteredHost::pair)
+      .readonly_property("fixed", &RegisteredHost::fixed)
+      .readonly_property("shownField", &RegisteredHost::baseField)
+      .readonly_property("quiet", &RegisteredHost::quiet)
+      .method("addTo", &RegisteredHost::addTo)
+      .params({"other"})
+      .method<std::string() const>("describe", &RegisteredHost::describe)
+      .method<std::string(int) const>("describe", &RegisteredHost::describe)
+      .params({"value"})
+      .method<std::string(const std::string &)>("describe",
+                                                &RegisteredHost::describe)
+      .params({"value"})
+      .static_method<int(int)>("twice", &RegisteredHost::twice)
+      .params({"value"});
+}
+
+TEST(PhRegistrationTest, AMemberOfABaseIsDeclaredAsTheTypesOwn) {
+  RegisteredHost host;
+  host.setProperty("amount", PhVariant(5));
+  EXPECT_EQ(host.amount(), 5);
+  EXPECT_EQ(host.getProperty("amount").toInt32(), 5);
+  host.setProperty("baseField", PhVariant(8));
+  EXPECT_EQ(host.baseField, 8);
+  EXPECT_EQ(host.invoke("addTo", {PhVariant(2)}).toInt32(), 7);
+}
+
+TEST(PhRegistrationTest, AnOverloadIsNamedByItsSignature) {
+  RegisteredHost host;
+  EXPECT_EQ(host.invoke("describe").toString(), "nothing");
+  EXPECT_EQ(host.invoke("describe", {PhVariant(3)}).toString(), "3");
+  EXPECT_EQ(
+      host.invoke("describe", {PhVariant(std::string("text"))}).toString(),
+      "text");
+  host.setProperty("label", PhVariant(std::string("named")));
+  EXPECT_EQ(host.getProperty("label").toString(), "named");
+
+  PhTypeInfo *type = PhTypeRegistry::getType<RegisteredHost>();
+  EXPECT_EQ(
+      type->findProperty("label")->getMetadata(PhMeta::Description).toString(),
+      "What it is called");
+}
+
+TEST(PhRegistrationTest, AMemberVariableCanBeReadOnly) {
+  RegisteredHost host;
+  EXPECT_EQ(host.getProperty("fixed").toInt32(), 9);
+  EXPECT_EQ(host.getProperty("shownField").toInt32(), 3);
+  EXPECT_EQ(host.getProperty("quiet").toInt32(), 4);
+  PhTypeInfo *type = PhTypeRegistry::getType<RegisteredHost>();
+  EXPECT_TRUE(type->findProperty("shownField")->isReadOnly());
+}
+
+TEST(PhRegistrationTest, AFixedArrayIsAListThatMayBeShorter) {
+  RegisteredHost host;
+  const auto held = host.getProperty("weights").getAs<std::vector<float>>();
+  ASSERT_TRUE(held);
+  EXPECT_EQ(*held, (std::vector<float>{1.0f, 2.0f, 3.0f}));
+
+  host.setProperty("weights", listOf({4.0, 5.0}));
+  EXPECT_EQ(host.weights(), (std::array<float, 3>{4.0f, 5.0f, 0.0f}));
+
+  EXPECT_THROW(host.setProperty("weights", listOf({1.0, 2.0, 3.0, 4.0})),
+               std::runtime_error);
+  EXPECT_EQ(host.weights(), (std::array<float, 3>{4.0f, 5.0f, 0.0f}));
+
+  host.setProperty("pair", listOf({7.0, 8.0}));
+  EXPECT_EQ(host.pair, (std::array<int, 2>{7, 8}));
+}

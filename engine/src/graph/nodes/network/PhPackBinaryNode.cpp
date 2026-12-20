@@ -192,9 +192,8 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("Pack Binary"))
-      .property(
-          "format", [](const PhPackBinaryNode &n) { return n.format(); },
-          [](PhPackBinaryNode &n, const std::string &v) { n.setFormat(v); })
+      .property("format", &PhPackBinaryNode::format,
+                &PhPackBinaryNode::setFormat)
       .meta(PhMeta::Description,
             "The bytes, the way Python's struct writes them: < > byte order; "
             "b B h H i I q Q f d ? types; x 4x padding; s s16 text; [ ] once "

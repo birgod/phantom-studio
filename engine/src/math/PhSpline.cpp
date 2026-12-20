@@ -15,48 +15,28 @@ PH_REGISTRATION {
   PhType<PhSplineKnot2f>("SplineKnot2f")
       .module("Math")
       .constructor<>()
-      .property(
-          "position", [](const PhSplineKnot2f &k) { return k.position; },
-          [](PhSplineKnot2f &k, const PhVector2f &v) { k.position = v; })
-      .property(
-          "inTangent", [](const PhSplineKnot2f &k) { return k.inTangent; },
-          [](PhSplineKnot2f &k, const PhVector2f &v) { k.inTangent = v; })
-      .property(
-          "outTangent", [](const PhSplineKnot2f &k) { return k.outTangent; },
-          [](PhSplineKnot2f &k, const PhVector2f &v) { k.outTangent = v; });
+      .property("position", &PhSplineKnot2f::position)
+      .property("inTangent", &PhSplineKnot2f::inTangent)
+      .property("outTangent", &PhSplineKnot2f::outTangent);
 }
 
 PH_REGISTRATION {
   PhType<PhSplineKnot3f>("SplineKnot3f")
       .module("Math")
       .constructor<>()
-      .property(
-          "position", [](const PhSplineKnot3f &k) { return k.position; },
-          [](PhSplineKnot3f &k, const PhVector3f &v) { k.position = v; })
-      .property(
-          "inTangent", [](const PhSplineKnot3f &k) { return k.inTangent; },
-          [](PhSplineKnot3f &k, const PhVector3f &v) { k.inTangent = v; })
-      .property(
-          "outTangent", [](const PhSplineKnot3f &k) { return k.outTangent; },
-          [](PhSplineKnot3f &k, const PhVector3f &v) { k.outTangent = v; });
+      .property("position", &PhSplineKnot3f::position)
+      .property("inTangent", &PhSplineKnot3f::inTangent)
+      .property("outTangent", &PhSplineKnot3f::outTangent);
 }
 
 PH_REGISTRATION {
   PhType<PhSpline2f>("Spline2f")
       .module("Math")
       .constructor<>()
-      .property(
-          "interpolation",
-          [](const PhSpline2f &s) {
-            return static_cast<int>(s.interpolation());
-          },
-          [](PhSpline2f &s, int v) {
-            s.setInterpolation(static_cast<PhSplineInterpolation>(v));
-          })
+      .property("interpolation", &PhSpline2f::interpolation,
+                &PhSpline2f::setInterpolation)
       .meta(PhMeta::Enum, "SplineInterpolation")
-      .property(
-          "closed", [](const PhSpline2f &s) { return s.closed(); },
-          [](PhSpline2f &s, bool v) { s.setClosed(v); })
+      .property("closed", &PhSpline2f::closed, &PhSpline2f::setClosed)
       .property("knots", &PhSpline2f::knots, &PhSpline2f::setKnots);
 }
 
@@ -64,17 +44,9 @@ PH_REGISTRATION {
   PhType<PhSpline3f>("Spline3f")
       .module("Math")
       .constructor<>()
-      .property(
-          "interpolation",
-          [](const PhSpline3f &s) {
-            return static_cast<int>(s.interpolation());
-          },
-          [](PhSpline3f &s, int v) {
-            s.setInterpolation(static_cast<PhSplineInterpolation>(v));
-          })
+      .property("interpolation", &PhSpline3f::interpolation,
+                &PhSpline3f::setInterpolation)
       .meta(PhMeta::Enum, "SplineInterpolation")
-      .property(
-          "closed", [](const PhSpline3f &s) { return s.closed(); },
-          [](PhSpline3f &s, bool v) { s.setClosed(v); })
+      .property("closed", &PhSpline3f::closed, &PhSpline3f::setClosed)
       .property("knots", &PhSpline3f::knots, &PhSpline3f::setKnots);
 }

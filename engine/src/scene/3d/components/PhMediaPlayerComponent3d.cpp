@@ -252,12 +252,8 @@ PH_REGISTRATION {
       .readonly_property("hasDeviceSource",
                          &PhMediaPlayerComponent3d::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
-      .property(
-          "sensor",
-          [](const PhMediaPlayerComponent3d &m) { return m.sensor(); },
-          [](PhMediaPlayerComponent3d &m, const std::string &v) {
-            m.setSensor(v);
-          })
+      .property("sensor", &PhMediaPlayerComponent3d::sensor,
+                &PhMediaPlayerComponent3d::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,

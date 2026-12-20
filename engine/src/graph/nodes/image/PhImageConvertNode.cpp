@@ -45,13 +45,7 @@ PH_REGISTRATION {
       // PhPixelFormat is declared by PhImage as "PixelFormat". Redeclaring it
       // here appended these values to that same enum -- one enum type has one
       // PhEnumInfo -- so the image's own format listed R8 twice.
-      .property(
-          "targetFormat",
-          [](const PhImageConvertNode &n) {
-            return static_cast<int>(n.targetFormat());
-          },
-          [](PhImageConvertNode &n, int v) {
-            n.setTargetFormat(static_cast<PhPixelFormat>(v));
-          })
+      .property("targetFormat", &PhImageConvertNode::targetFormat,
+                &PhImageConvertNode::setTargetFormat)
       .meta(PhMeta::Enum, "PixelFormat");
 }

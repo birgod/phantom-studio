@@ -72,10 +72,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .property(
-          "threshold1", [](const PhCvCannyNode &n) { return n.threshold1(); },
-          [](PhCvCannyNode &n, double v) { n.setThreshold1(v); })
-      .property(
-          "threshold2", [](const PhCvCannyNode &n) { return n.threshold2(); },
-          [](PhCvCannyNode &n, double v) { n.setThreshold2(v); });
+      .property("threshold1", &PhCvCannyNode::threshold1,
+                &PhCvCannyNode::setThreshold1)
+      .property("threshold2", &PhCvCannyNode::threshold2,
+                &PhCvCannyNode::setThreshold2);
 }

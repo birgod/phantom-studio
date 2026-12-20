@@ -258,9 +258,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "The rotation in degrees, about Y, then X, then Z")
-      .property(
-          "eulerHint", [](const PhNode3d &n) { return n.eulerHint(); },
-          [](PhNode3d &n, const PhVector3f &v) { n.setEulerHint(v); })
+      .property("eulerHint", &PhNode3d::eulerHint, &PhNode3d::setEulerHint)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,

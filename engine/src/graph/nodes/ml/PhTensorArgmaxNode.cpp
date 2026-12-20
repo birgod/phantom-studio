@@ -56,7 +56,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ML")
-      .property(
-          "softmax", [](const PhTensorArgmaxNode &n) { return n.softmax(); },
-          [](PhTensorArgmaxNode &n, bool v) { n.setSoftmax(v); });
+      .property("softmax", &PhTensorArgmaxNode::softmax,
+                &PhTensorArgmaxNode::setSoftmax);
 }

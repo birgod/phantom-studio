@@ -238,14 +238,8 @@ PH_REGISTRATION {
       .value("Capsule", PhShape2dType::Capsule)
       .value("Polygon", PhShape2dType::Polygon)
       .end_enum()
-      .property(
-          "shape",
-          [](const PhColliderComponent2d &c) {
-            return static_cast<int>(c.shape());
-          },
-          [](PhColliderComponent2d &c, int v) {
-            c.setShape(static_cast<PhShape2dType>(v));
-          })
+      .property("shape", &PhColliderComponent2d::shape,
+                &PhColliderComponent2d::setShape)
       .meta(PhMeta::Enum, "Shape2dType")
       .readonly_property("hasRadius",
                          [](const PhColliderComponent2d &c) {

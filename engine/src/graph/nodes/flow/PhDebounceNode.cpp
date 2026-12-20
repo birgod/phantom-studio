@@ -78,10 +78,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")
-      .property(
-          "delaySeconds",
-          [](const PhDebounceNode &n) { return n.delaySeconds(); },
-          [](PhDebounceNode &n, double v) { n.setDelaySeconds(v); })
+      .property("delaySeconds", &PhDebounceNode::delaySeconds,
+                &PhDebounceNode::setDelaySeconds)
       .readonly_property("pulseCount", &PhDebounceNode::pulseCount)
       .readonly_property("waiting", &PhDebounceNode::waiting);
 }

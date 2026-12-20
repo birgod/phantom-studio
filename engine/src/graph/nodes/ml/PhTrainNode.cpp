@@ -192,18 +192,12 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "ML")
-      .property(
-          "backend", [](const PhTrainNode &n) { return n.backend(); },
-          [](PhTrainNode &n, const std::string &v) { n.setBackend(v); })
+      .property("backend", &PhTrainNode::backend, &PhTrainNode::setBackend)
       .meta(PhMeta::ProviderKind, "ml")
-      .property(
-          "objective", [](const PhTrainNode &n) { return n.objective(); },
-          [](PhTrainNode &n, const std::string &v) { n.setObjective(v); })
-      .property(
-          "iterations", [](const PhTrainNode &n) { return n.iterations(); },
-          [](PhTrainNode &n, int v) { n.setIterations(v); })
-      .property(
-          "savePath", [](const PhTrainNode &n) { return n.savePath(); },
-          [](PhTrainNode &n, const std::string &v) { n.setSavePath(v); })
+      .property("objective", &PhTrainNode::objective,
+                &PhTrainNode::setObjective)
+      .property("iterations", &PhTrainNode::iterations,
+                &PhTrainNode::setIterations)
+      .property("savePath", &PhTrainNode::savePath, &PhTrainNode::setSavePath)
       .meta(PhMeta::Widget, "path");
 }

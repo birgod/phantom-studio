@@ -106,39 +106,79 @@ inline PhVariant resultToVariant(ResultType &&result) {
   }
 }
 
-// Describe a free function as a static PhMethodInfo. Free functions and static
-// member functions are the same thing to every binding layer, so they share one
-// representation rather than getting a parallel PhFunctionInfo.
-template <typename RetType, typename... Args>
-inline PhMethodInfo makeFunctionInfo(std::string_view name,
-                                     RetType (*funcPtr)(Args...)) {
-  using D = std::decay_t<RetType>;
-  if constexpr (SequentialContainer<D> || AssociativeContainer<D>) {
-    ensureContainerRegistered<D>();
-  }
-  registerContainerArgs<Args...>();
+// What a member function's type says, taken apart: R(Args...) and whether it
+// is called on a const object.
+template <typename Signature> struct SignatureOf;
+template <typename Ret, typename... Args> struct SignatureOf<Ret(Args...)> {
+  using Plain = Ret(Args...);
+  static constexpr bool isConst = false;
+};
+template <typename Ret, typename... Args>
+struct SignatureOf<Ret(Args...) const> : SignatureOf<Ret(Args...)> {
+  static constexpr bool isConst = true;
+};
+template <typename Ret, typename... Args>
+struct SignatureOf<Ret(Args...) noexcept> : SignatureOf<Ret(Args...)> {};
+template <typename Ret, typename... Args>
+struct SignatureOf<Ret(Args...) const noexcept>
+    : SignatureOf<Ret(Args...) const> {};
+
+// The one description of something callable, from call(object, args...).
+template <typename Ret, typename... Args>
+inline PhMethodInfo makeMethodInfo(std::string_view name, bool isConst,
+                                   bool isStatic, auto call,
+                                   std::type_identity<Ret(Args...)>) {
+  registerContainerArgs<Ret, Args...>();
 
   PhMethodInfo info;
   info.setName(std::string(name));
-  info.setReturnTypeId(&typeid(PhTypeTraits::get_reflected_type_t<RetType>));
-  info.setConst(false);
-  info.setStatic(true);
+  info.setReturnTypeId(&typeid(PhTypeTraits::get_reflected_type_t<Ret>));
+  info.setConst(isConst);
+  info.setStatic(isStatic);
   info.setParameters(makeParameterInfos<Args...>());
-
-  info.setInvoke([funcPtr](void *, PhVariant *args, size_t) -> PhVariant {
-    return [&]<size_t... Is>(std::index_sequence<Is...>) {
-      if constexpr (std::is_void_v<RetType>) {
-        funcPtr(static_cast<Args>(
-            *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...);
+  info.setInvoke([call](void *object, PhVariant *args, size_t) -> PhVariant {
+    return [&]<size_t... Is>(std::index_sequence<Is...>) -> PhVariant {
+      if constexpr (std::is_void_v<Ret>) {
+        call(object,
+             static_cast<Args>(
+                 *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...);
         return PhVariant();
       } else {
-        return resultToVariant(funcPtr(static_cast<Args>(
-            *PhVariantCast::require<std::decay_t<Args>>(args[Is]))...));
+        return resultToVariant(
+            call(object,
+                 static_cast<Args>(*PhVariantCast::require<std::decay_t<Args>>(
+                     args[Is]))...));
       }
     }(std::index_sequence_for<Args...>{});
   });
-
   return info;
+}
+
+// A member function of T, or of a base of it, called on a T.
+template <typename T, typename Signature, typename Class>
+inline PhMethodInfo makeMethodInfo(std::string_view name,
+                                   Signature Class::*member) {
+  using Form = SignatureOf<Signature>;
+  return makeMethodInfo(
+      name, Form::isConst, /*isStatic=*/false,
+      [member](void *object, auto &&...args) -> decltype(auto) {
+        return (static_cast<T *>(object)->*member)(
+            std::forward<decltype(args)>(args)...);
+      },
+      std::type_identity<typename Form::Plain>{});
+}
+
+// Free functions and static member functions are the same thing to every
+// binding layer, so they share one representation.
+template <typename Ret, typename... Args>
+inline PhMethodInfo makeFunctionInfo(std::string_view name,
+                                     Ret (*function)(Args...)) {
+  return makeMethodInfo(
+      name, /*isConst=*/false, /*isStatic=*/true,
+      [function](void *, auto &&...args) -> decltype(auto) {
+        return function(std::forward<decltype(args)>(args)...);
+      },
+      std::type_identity<Ret(Args...)>{});
 }
 
 } // namespace PhReflectionDetail

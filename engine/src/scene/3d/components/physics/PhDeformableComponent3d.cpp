@@ -691,30 +691,10 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setControlPins)
       .property("softControlPins", &PhDeformableComponent3d::softControlPins,
                 &PhDeformableComponent3d::setSoftControlPins)
-      .property(
-          "softPinSolref",
-          [](const PhDeformableComponent3d &c) {
-            const auto value = c.softPinSolref();
-            return std::vector<float>(value.begin(), value.end());
-          },
-          [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.softPinSolref();
-            for (size_t i = 0; i < result.size() && i < value.size(); ++i)
-              result[i] = value[i];
-            c.setSoftPinSolref(result);
-          })
-      .property(
-          "softPinSolimp",
-          [](const PhDeformableComponent3d &c) {
-            const auto value = c.softPinSolimp();
-            return std::vector<float>(value.begin(), value.end());
-          },
-          [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.softPinSolimp();
-            for (size_t i = 0; i < result.size() && i < value.size(); ++i)
-              result[i] = value[i];
-            c.setSoftPinSolimp(result);
-          })
+      .property("softPinSolref", &PhDeformableComponent3d::softPinSolref,
+                &PhDeformableComponent3d::setSoftPinSolref)
+      .property("softPinSolimp", &PhDeformableComponent3d::softPinSolimp,
+                &PhDeformableComponent3d::setSoftPinSolimp)
       .property("textureCoordinates",
                 &PhDeformableComponent3d::textureCoordinates,
                 &PhDeformableComponent3d::setTextureCoordinates)
@@ -734,30 +714,10 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setContactDimensions)
       .property("friction", &PhDeformableComponent3d::friction,
                 &PhDeformableComponent3d::setFriction)
-      .property(
-          "contactSolref",
-          [](const PhDeformableComponent3d &c) {
-            const auto value = c.contactSolref();
-            return std::vector<float>(value.begin(), value.end());
-          },
-          [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.contactSolref();
-            for (size_t i = 0; i < result.size() && i < value.size(); ++i)
-              result[i] = value[i];
-            c.setContactSolref(result);
-          })
-      .property(
-          "contactSolimp",
-          [](const PhDeformableComponent3d &c) {
-            const auto value = c.contactSolimp();
-            return std::vector<float>(value.begin(), value.end());
-          },
-          [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.contactSolimp();
-            for (size_t i = 0; i < result.size() && i < value.size(); ++i)
-              result[i] = value[i];
-            c.setContactSolimp(result);
-          })
+      .property("contactSolref", &PhDeformableComponent3d::contactSolref,
+                &PhDeformableComponent3d::setContactSolref)
+      .property("contactSolimp", &PhDeformableComponent3d::contactSolimp,
+                &PhDeformableComponent3d::setContactSolimp)
       .property("contactMargin", &PhDeformableComponent3d::contactMargin,
                 &PhDeformableComponent3d::setContactMargin)
       .property("contactGap", &PhDeformableComponent3d::contactGap,
@@ -778,30 +738,10 @@ PH_REGISTRATION {
                 &PhDeformableComponent3d::setSelfCollision)
       .property("equality", &PhDeformableComponent3d::equality,
                 &PhDeformableComponent3d::setEquality)
-      .property(
-          "edgeSolref",
-          [](const PhDeformableComponent3d &c) {
-            const auto value = c.edgeSolref();
-            return std::vector<float>(value.begin(), value.end());
-          },
-          [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.edgeSolref();
-            for (size_t i = 0; i < result.size() && i < value.size(); ++i)
-              result[i] = value[i];
-            c.setEdgeSolref(result);
-          })
-      .property(
-          "edgeSolimp",
-          [](const PhDeformableComponent3d &c) {
-            const auto value = c.edgeSolimp();
-            return std::vector<float>(value.begin(), value.end());
-          },
-          [](PhDeformableComponent3d &c, const std::vector<float> &value) {
-            auto result = c.edgeSolimp();
-            for (size_t i = 0; i < result.size() && i < value.size(); ++i)
-              result[i] = value[i];
-            c.setEdgeSolimp(result);
-          })
+      .property("edgeSolref", &PhDeformableComponent3d::edgeSolref,
+                &PhDeformableComponent3d::setEdgeSolref)
+      .property("edgeSolimp", &PhDeformableComponent3d::edgeSolimp,
+                &PhDeformableComponent3d::setEdgeSolimp)
       .property("edgeStiffness", &PhDeformableComponent3d::edgeStiffness,
                 &PhDeformableComponent3d::setEdgeStiffness)
       .property("edgeDamping", &PhDeformableComponent3d::edgeDamping,

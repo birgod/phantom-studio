@@ -296,9 +296,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.05f)
       .meta(PhMeta::Description,
             "How soft the brush's edge is: 0 hard, 1 fading all the way in.")
-      .property(
-          "picture", [](const R &r) { return r.picture(); },
-          [](R &r, const std::string &v) { r.setPicture(v); })
+      .property("picture", &R::picture, &R::setPicture)
       .meta(PhMeta::EditorVisible, false)
       .method("paintedWith", &R::paintedWith)
       .params({"points", "black"})

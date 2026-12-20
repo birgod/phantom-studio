@@ -806,9 +806,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The subsystems running, by name: the engine's own and those "
             "plugins brought.")
-      .method("getSubsystem",
-              static_cast<PhVariant (PhEngine::*)(const std::string &) const>(
-                  &PhEngine::getSubsystem))
+      .method<PhVariant(const std::string &) const>("getSubsystem",
+                                                    &PhEngine::getSubsystem)
       .params({"typeName"})
       .meta(PhMeta::ReadOnly, true)
       // What it hands back is the subsystem the name picks out. The signature

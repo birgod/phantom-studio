@@ -559,25 +559,15 @@ PH_REGISTRATION {
   PhType<PhVectorShape2d>("VectorShape2d")
       .module("Render")
       .constructor<>()
-      .property(
-          "interpolation",
-          [](const PhVectorShape2d &m) {
-            return static_cast<int>(m.interpolation());
-          },
-          [](PhVectorShape2d &m, int v) {
-            m.setInterpolation(static_cast<PhSplineInterpolation>(v));
-          })
+      .property("interpolation", &PhVectorShape2d::interpolation,
+                &PhVectorShape2d::setInterpolation)
       .meta(PhMeta::Enum, "SplineInterpolation")
-      .property(
-          "fadeWidth", [](const PhVectorShape2d &m) { return m.fadeWidth(); },
-          [](PhVectorShape2d &m, float v) { m.setFadeWidth(v); })
-      .property(
-          "fadeGamma", [](const PhVectorShape2d &m) { return m.fadeGamma(); },
-          [](PhVectorShape2d &m, float v) { m.setFadeGamma(v); })
-      .property(
-          "tessellation",
-          [](const PhVectorShape2d &m) { return m.tessellation(); },
-          [](PhVectorShape2d &m, int v) { m.setTessellation(v); })
+      .property("fadeWidth", &PhVectorShape2d::fadeWidth,
+                &PhVectorShape2d::setFadeWidth)
+      .property("fadeGamma", &PhVectorShape2d::fadeGamma,
+                &PhVectorShape2d::setFadeGamma)
+      .property("tessellation", &PhVectorShape2d::tessellation,
+                &PhVectorShape2d::setTessellation)
       .property("knots", &PhVectorShape2d::knots, &PhVectorShape2d::setKnots)
       .meta(PhMeta::EditorVisible, false);
 }

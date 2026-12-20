@@ -510,16 +510,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The DDS domain to join: 0 unless the other side says otherwise "
             "(ROS_DOMAIN_ID for ROS 2).")
-      .property(
-          "topic", [](const PhDdsNode &n) { return n.topic(); },
-          [](PhDdsNode &n, const std::string &v) { n.setTopic(v); })
+      .property("topic", &PhDdsNode::topic, &PhDdsNode::setTopic)
       .meta(PhMeta::OptionsMethod, "topicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The DDS topic. A ROS 2 topic \"/chatter\" is \"rt/chatter\".")
-      .property(
-          "qos", [](const PhDdsNode &n) { return n.qos(); },
-          [](PhDdsNode &n, const std::string &v) { n.setQos(v); })
+      .property("qos", &PhDdsNode::qos, &PhDdsNode::setQos)
       .meta(PhMeta::OptionsMethod, "qosOptions")
       .meta(PhMeta::Description,
             "How samples are delivered. A best-effort reader takes from any "
@@ -544,21 +540,15 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("DDS Subscribe"))
       .method("typeOptions", &S::typeOptions)
-      .property(
-          "type", [](const S &n) { return n.type(); },
-          [](S &n, const std::string &v) { n.setType(v); })
+      .property("type", &S::type, &S::setType)
       .meta(PhMeta::OptionsMethod, "typeOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, type)
-      .property(
-          "idl", [](const S &n) { return n.idl(); },
-          [](S &n, const std::string &v) { n.setIdl(v); })
+      .property("idl", &S::idl, &S::setIdl)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "IDL (*.idl)")
       .meta(PhMeta::Description, idl)
-      .property(
-          "fields", [](const S &n) { return n.fields(); },
-          [](S &n, const std::vector<std::string> &v) { n.setFields(v); })
+      .property("fields", &S::fields, &S::setFields)
       .meta(PhMeta::Description,
             "Members that get pins of their own, by path: \"linear.x\", "
             "\"header.frame_id\", \"position[2]\".")
@@ -574,21 +564,15 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("DDS Publish"))
       .method("typeOptions", &P::typeOptions)
-      .property(
-          "type", [](const P &n) { return n.type(); },
-          [](P &n, const std::string &v) { n.setType(v); })
+      .property("type", &P::type, &P::setType)
       .meta(PhMeta::OptionsMethod, "typeOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, type)
-      .property(
-          "idl", [](const P &n) { return n.idl(); },
-          [](P &n, const std::string &v) { n.setIdl(v); })
+      .property("idl", &P::idl, &P::setIdl)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "IDL (*.idl)")
       .meta(PhMeta::Description, idl)
-      .property(
-          "fields", [](const P &n) { return n.fields(); },
-          [](P &n, const std::vector<std::string> &v) { n.setFields(v); })
+      .property("fields", &P::fields, &P::setFields)
       .meta(PhMeta::Description,
             "Members that get input pins of their own, by path: "
             "\"linear.x\". Their values go into the message on top of "

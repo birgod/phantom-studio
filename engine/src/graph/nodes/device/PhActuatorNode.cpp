@@ -97,9 +97,8 @@ PH_REGISTRATION {
       .property("device", &PhActuatorNode::device, &PhActuatorNode::setDevice)
       .meta(PhMeta::Description, "The device asset whose actuator to command.")
       .method("actuatorOptions", &PhActuatorNode::actuatorOptions)
-      .property(
-          "actuator", [](const PhActuatorNode &n) { return n.actuator(); },
-          [](PhActuatorNode &n, const std::string &v) { n.setActuator(v); })
+      .property("actuator", &PhActuatorNode::actuator,
+                &PhActuatorNode::setActuator)
       .meta(PhMeta::OptionsMethod, "actuatorOptions")
       .meta(PhMeta::Description,
             "Which of the device's actuators. Empty is the first one.");

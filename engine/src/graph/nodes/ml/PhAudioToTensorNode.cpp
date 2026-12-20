@@ -59,7 +59,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "ML")
-      .property(
-          "planar", [](const PhAudioToTensorNode &n) { return n.planar(); },
-          [](PhAudioToTensorNode &n, bool v) { n.setPlanar(v); });
+      .property("planar", &PhAudioToTensorNode::planar,
+                &PhAudioToTensorNode::setPlanar);
 }

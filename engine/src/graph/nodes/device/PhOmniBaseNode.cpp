@@ -442,10 +442,8 @@ PH_REGISTRATION {
                 &PhOmniBaseNode::setBaseRadius)
       .meta(PhMeta::Description,
             "How far each wheel is from the middle of the base, in metres.")
-      .property(
-          "wheelAngles",
-          [](const PhOmniBaseNode &n) { return n.wheelAngles(); },
-          [](PhOmniBaseNode &n, const std::string &v) { n.setWheelAngles(v); })
+      .property("wheelAngles", &PhOmniBaseNode::wheelAngles,
+                &PhOmniBaseNode::setWheelAngles)
       .meta(PhMeta::Description,
             "One per wheel, in the order of the wheels output: the way each "
             "pushes the base when it turns positively, in degrees from "

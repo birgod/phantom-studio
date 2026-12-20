@@ -82,26 +82,17 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The Whisper model: a ggml model asset of the project. Empty is "
             "the Whisper settings' model, then the project's first.")
-      .property(
-          "language",
-          [](const PhWhisperTranscriberNode &n) { return n.language(); },
-          [](PhWhisperTranscriberNode &n, const std::string &v) {
-            n.setLanguage(v);
-          })
+      .property("language", &PhWhisperTranscriberNode::language,
+                &PhWhisperTranscriberNode::setLanguage)
       .meta(PhMeta::Description,
             "The spoken language as ISO-639-1 (\"ja\", \"en\"); empty lets "
             "the model tell.")
-      .property(
-          "hints", [](const PhWhisperTranscriberNode &n) { return n.hints(); },
-          [](PhWhisperTranscriberNode &n, const std::string &v) {
-            n.setHints(v);
-          })
+      .property("hints", &PhWhisperTranscriberNode::hints,
+                &PhWhisperTranscriberNode::setHints)
       .meta(PhMeta::Description,
             "Words to expect -- names, jargon -- so they are spelled right.")
-      .property(
-          "fitContext",
-          [](const PhWhisperTranscriberNode &n) { return n.fitContext(); },
-          [](PhWhisperTranscriberNode &n, bool v) { n.setFitContext(v); })
+      .property("fitContext", &PhWhisperTranscriberNode::fitContext,
+                &PhWhisperTranscriberNode::setFitContext)
       .meta(PhMeta::Description,
             "Listen only as far as the recording goes, not Whisper's 30 s "
             "window: short phrases (spoken commands) are transcribed many "

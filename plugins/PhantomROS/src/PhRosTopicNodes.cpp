@@ -437,23 +437,17 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Category, "ROS")
       .method("topicOptions", &S::topicOptions)
       .method("typeOptions", &S::typeOptions)
-      .property(
-          "topic", [](const S &n) { return n.topic(); },
-          [](S &n, const std::string &v) { n.setTopic(v); })
+      .property("topic", &S::topic, &S::setTopic)
       .meta(PhMeta::OptionsMethod, "topicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, "The topic to read: \"/cmd_vel\".")
-      .property(
-          "type", [](const S &n) { return n.type(); },
-          [](S &n, const std::string &v) { n.setType(v); })
+      .property("type", &S::type, &S::setType)
       .meta(PhMeta::OptionsMethod, "typeOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The message type, \"geometry_msgs/msg/Twist\". Empty takes the "
             "type the topic is published in.")
-      .property(
-          "fields", [](const S &n) { return n.fields(); },
-          [](S &n, const std::vector<std::string> &v) { n.setFields(v); })
+      .property("fields", &S::fields, &S::setFields)
       .meta(PhMeta::Description,
             "Fields that get pins of their own, by path: \"linear.x\", "
             "\"header.frame_id\", \"position[2]\".")
@@ -469,27 +463,19 @@ PH_REGISTRATION {
       .method("topicOptions", &P::topicOptions)
       .method("typeOptions", &P::typeOptions)
       .method("qosOptions", &P::qosOptions)
-      .property(
-          "topic", [](const P &n) { return n.topic(); },
-          [](P &n, const std::string &v) { n.setTopic(v); })
+      .property("topic", &P::topic, &P::setTopic)
       .meta(PhMeta::OptionsMethod, "topicOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description, "The topic to publish on: \"/cmd_vel\".")
-      .property(
-          "type", [](const P &n) { return n.type(); },
-          [](P &n, const std::string &v) { n.setType(v); })
+      .property("type", &P::type, &P::setType)
       .meta(PhMeta::OptionsMethod, "typeOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The message type, \"geometry_msgs/msg/Twist\". Empty takes the "
             "type the topic is already published in.")
-      .property(
-          "qos", [](const P &n) { return n.qos(); },
-          [](P &n, const std::string &v) { n.setQos(v); })
+      .property("qos", &P::qos, &P::setQos)
       .meta(PhMeta::OptionsMethod, "qosOptions")
-      .property(
-          "fields", [](const P &n) { return n.fields(); },
-          [](P &n, const std::vector<std::string> &v) { n.setFields(v); })
+      .property("fields", &P::fields, &P::setFields)
       .meta(PhMeta::Description,
             "Fields that get input pins of their own, by path: \"linear.x\". "
             "Their values go into the message on top of \"message\".")

@@ -228,9 +228,8 @@ PH_REGISTRATION {
       .method("recogniserModelOptions",
               &PhDetectFacesNode::recogniserModelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "detector", [](const PhDetectFacesNode &n) { return n.detector(); },
-          [](PhDetectFacesNode &n, const std::string &v) { n.setDetector(v); })
+      .property("detector", &PhDetectFacesNode::detector,
+                &PhDetectFacesNode::setDetector)
       .meta(PhMeta::ProviderKind, "face")
       .meta(PhMeta::OptionsMethod, "detectorOptions")
       .meta(PhMeta::Description, "How faces are found (as a Face Tracker's).")
@@ -238,21 +237,16 @@ PH_REGISTRATION {
                 &PhDetectFacesNode::setDetectorModel)
       .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "detectorModelOptions")
-      .property(
-          "landmarks", [](const PhDetectFacesNode &n) { return n.landmarks(); },
-          [](PhDetectFacesNode &n, const std::string &v) { n.setLandmarks(v); })
+      .property("landmarks", &PhDetectFacesNode::landmarks,
+                &PhDetectFacesNode::setLandmarks)
       .meta(PhMeta::ProviderKind, "face")
       .meta(PhMeta::OptionsMethod, "landmarkOptions")
       .property("landmarkModel", &PhDetectFacesNode::landmarkModel,
                 &PhDetectFacesNode::setLandmarkModel)
       .meta(PhMeta::NoLease, true)
       .meta(PhMeta::OptionsMethod, "landmarkModelOptions")
-      .property(
-          "recogniser",
-          [](const PhDetectFacesNode &n) { return n.recogniser(); },
-          [](PhDetectFacesNode &n, const std::string &v) {
-            n.setRecogniser(v);
-          })
+      .property("recogniser", &PhDetectFacesNode::recogniser,
+                &PhDetectFacesNode::setRecogniser)
       .meta(PhMeta::ProviderKind, "face")
       .meta(PhMeta::OptionsMethod, "recogniserOptions")
       .meta(PhMeta::Description,

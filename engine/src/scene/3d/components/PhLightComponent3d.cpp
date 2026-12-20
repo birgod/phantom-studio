@@ -451,40 +451,24 @@ PH_REGISTRATION {
       .value("Point", PhLightComponent3d::LightType::Point)
       .value("Spot", PhLightComponent3d::LightType::Spot)
       .end_enum()
-      .property(
-          "lightType",
-          [](const PhLightComponent3d &l) {
-            return static_cast<int>(l.lightType());
-          },
-          [](PhLightComponent3d &l, int v) {
-            l.setLightType(static_cast<PhLightComponent3d::LightType>(v));
-          })
+      .property("lightType", &PhLightComponent3d::lightType,
+                &PhLightComponent3d::setLightType)
       // The property stays an int so scenes keep storing the number they
       // already store; the metadata is what tells the panel which enum the
       // number names.
       .meta(PhMeta::Enum, "LightType")
-      .property(
-          "color", [](const PhLightComponent3d &l) { return l.color(); },
-          [](PhLightComponent3d &l, const PhColor &v) { l.setColor(v); })
-      .property(
-          "intensity",
-          [](const PhLightComponent3d &l) { return l.intensity(); },
-          [](PhLightComponent3d &l, float v) { l.setIntensity(v); })
-      .property(
-          "range", [](const PhLightComponent3d &l) { return l.range(); },
-          [](PhLightComponent3d &l, float v) { l.setRange(v); })
-      .property(
-          "spotAngle",
-          [](const PhLightComponent3d &l) { return l.spotAngle(); },
-          [](PhLightComponent3d &l, float v) { l.setSpotAngle(v); })
+      .property("color", &PhLightComponent3d::color,
+                &PhLightComponent3d::setColor)
+      .property("intensity", &PhLightComponent3d::intensity,
+                &PhLightComponent3d::setIntensity)
+      .property("range", &PhLightComponent3d::range,
+                &PhLightComponent3d::setRange)
+      .property("spotAngle", &PhLightComponent3d::spotAngle,
+                &PhLightComponent3d::setSpotAngle)
       .meta(PhMeta::Unit, "deg")
-      .property(
-          "innerSpotAngle",
-          [](const PhLightComponent3d &l) { return l.innerSpotAngle(); },
-          [](PhLightComponent3d &l, float v) { l.setInnerSpotAngle(v); })
+      .property("innerSpotAngle", &PhLightComponent3d::innerSpotAngle,
+                &PhLightComponent3d::setInnerSpotAngle)
       .meta(PhMeta::Unit, "deg")
-      .property(
-          "castShadows",
-          [](const PhLightComponent3d &l) { return l.castShadows(); },
-          [](PhLightComponent3d &l, bool v) { l.setCastShadows(v); });
+      .property("castShadows", &PhLightComponent3d::castShadows,
+                &PhLightComponent3d::setCastShadows);
 }

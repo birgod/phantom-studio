@@ -2,6 +2,7 @@
 
 #include "reflection/PhApi.hpp"
 
+#include <array>
 #include <cctype>
 #include <cstddef>
 #include <iterator>
@@ -10,6 +11,7 @@
 #include <string_view>
 #include <type_traits>
 #include <typeinfo>
+#include <vector>
 
 #if defined(__GNUC__) || defined(__clang__)
 #include <cxxabi.h>
@@ -193,9 +195,22 @@ template <PhRefPointer T> struct pointer_element_type<T> {
 template <typename T>
 using pointer_element_type_t = typename pointer_element_type<T>::type;
 
+template <typename T> inline constexpr bool isFixedArray = false;
+template <typename E, size_t N>
+inline constexpr bool isFixedArray<std::array<E, N>> = true;
+
+// So many values and no more (std::array). To reflection it is the list of
+// them, std::vector of its element.
+template <typename T>
+concept FixedArray = isFixedArray<T>;
+
 // Gets the underlying reflected type, unwrapping smart pointers.
 template <typename T> struct get_reflected_type {
   using type = T;
+};
+
+template <FixedArray T> struct get_reflected_type<T> {
+  using type = std::vector<typename T::value_type>;
 };
 
 template <SmartPointer T> struct get_reflected_type<T> {
@@ -228,6 +243,7 @@ concept SequentialContainer = requires(T t) {
   { t.size() } -> std::convertible_to<size_t>;
   typename T::value_type;
   requires !requires { typename T::key_type; };
+  requires !PhTypeTraits::FixedArray<T>;
   requires !std::is_same_v<T, std::string>;
   requires !std::is_same_v<T, std::wstring>;
   requires !std::is_same_v<T, std::u8string>;

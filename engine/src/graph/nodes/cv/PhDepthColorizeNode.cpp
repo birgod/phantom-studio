@@ -60,10 +60,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "CV")
-      .property(
-          "minDepth", [](const PhDepthColorizeNode &n) { return n.minDepth(); },
-          [](PhDepthColorizeNode &n, float v) { n.setMinDepth(v); })
-      .property(
-          "maxDepth", [](const PhDepthColorizeNode &n) { return n.maxDepth(); },
-          [](PhDepthColorizeNode &n, float v) { n.setMaxDepth(v); });
+      .property("minDepth", &PhDepthColorizeNode::minDepth,
+                &PhDepthColorizeNode::setMinDepth)
+      .property("maxDepth", &PhDepthColorizeNode::maxDepth,
+                &PhDepthColorizeNode::setMaxDepth);
 }

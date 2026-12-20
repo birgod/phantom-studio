@@ -91,20 +91,13 @@ PH_REGISTRATION {
       .type_meta(PhMeta::LiveOnly, true)
       .property("clip", &PhAudioPlayerNode::clip, &PhAudioPlayerNode::setClip)
       .meta(PhMeta::NoLease, true)
-      .property(
-          "bus", [](const PhAudioPlayerNode &n) { return n.bus(); },
-          [](PhAudioPlayerNode &n, const std::string &v) { n.setBus(v); })
+      .property("bus", &PhAudioPlayerNode::bus, &PhAudioPlayerNode::setBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,
             "The mix this is heard on. Empty is the master mix.")
-      .property(
-          "volume", [](const PhAudioPlayerNode &n) { return n.volume(); },
-          [](PhAudioPlayerNode &n, float v) { n.setVolume(v); })
-      .property(
-          "loop", [](const PhAudioPlayerNode &n) { return n.loop(); },
-          [](PhAudioPlayerNode &n, bool v) { n.setLoop(v); })
-      .property(
-          "playOnStart",
-          [](const PhAudioPlayerNode &n) { return n.playOnStart(); },
-          [](PhAudioPlayerNode &n, bool v) { n.setPlayOnStart(v); });
+      .property("volume", &PhAudioPlayerNode::volume,
+                &PhAudioPlayerNode::setVolume)
+      .property("loop", &PhAudioPlayerNode::loop, &PhAudioPlayerNode::setLoop)
+      .property("playOnStart", &PhAudioPlayerNode::playOnStart,
+                &PhAudioPlayerNode::setPlayOnStart);
 }

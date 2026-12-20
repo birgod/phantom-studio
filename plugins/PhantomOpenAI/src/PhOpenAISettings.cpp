@@ -32,12 +32,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where the API is: OpenAI's, or a server with the same API (a "
             "local one needs no key).")
-      .property(
-          "api",
-          [](const PhOpenAISettings &s) { return static_cast<int>(s.api); },
-          [](PhOpenAISettings &s, int v) {
-            s.api = static_cast<PhOpenAIApiKind>(v);
-          })
+      .property("api", &PhOpenAISettings::api)
       .meta(PhMeta::Enum, "OpenAIApiKind")
       .meta(PhMeta::Description,
             "How a conversation is sent. Auto: the Responses API to OpenAI, "

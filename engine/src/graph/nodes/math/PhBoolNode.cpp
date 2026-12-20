@@ -74,11 +74,6 @@ PH_REGISTRATION {
       .value("Xor", PhBoolNode::Operation::Xor)
       .value("Not", PhBoolNode::Operation::Not)
       .end_enum()
-      .property(
-          "operation",
-          [](const PhBoolNode &n) { return static_cast<int>(n.operation()); },
-          [](PhBoolNode &n, int v) {
-            n.setOperation(static_cast<PhBoolNode::Operation>(v));
-          })
+      .property("operation", &PhBoolNode::operation, &PhBoolNode::setOperation)
       .meta(PhMeta::Enum, "BoolOperation");
 }

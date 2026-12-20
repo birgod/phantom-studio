@@ -82,22 +82,12 @@ PH_REGISTRATION {
       .value("NCHW", PhTensorLayout::NCHW)
       .value("NHWC", PhTensorLayout::NHWC)
       .end_enum()
-      .property(
-          "channels", [](const PhImageToTensorNode &n) { return n.channels(); },
-          [](PhImageToTensorNode &n, int v) { n.setChannels(v); })
-      .property(
-          "layout",
-          [](const PhImageToTensorNode &n) {
-            return static_cast<int>(n.layout());
-          },
-          [](PhImageToTensorNode &n, int v) {
-            n.setLayout(static_cast<PhTensorLayout>(v));
-          })
+      .property("channels", &PhImageToTensorNode::channels,
+                &PhImageToTensorNode::setChannels)
+      .property("layout", &PhImageToTensorNode::layout,
+                &PhImageToTensorNode::setLayout)
       .meta(PhMeta::Enum, "TensorLayout")
-      .property(
-          "mean", [](const PhImageToTensorNode &n) { return n.mean(); },
-          [](PhImageToTensorNode &n, float v) { n.setMean(v); })
-      .property(
-          "std", [](const PhImageToTensorNode &n) { return n.std(); },
-          [](PhImageToTensorNode &n, float v) { n.setStd(v); });
+      .property("mean", &PhImageToTensorNode::mean,
+                &PhImageToTensorNode::setMean)
+      .property("std", &PhImageToTensorNode::std, &PhImageToTensorNode::setStd);
 }

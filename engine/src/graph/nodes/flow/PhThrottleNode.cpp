@@ -75,10 +75,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Flow")
-      .property(
-          "intervalSeconds",
-          [](const PhThrottleNode &n) { return n.intervalSeconds(); },
-          [](PhThrottleNode &n, double v) { n.setIntervalSeconds(v); })
+      .property("intervalSeconds", &PhThrottleNode::intervalSeconds,
+                &PhThrottleNode::setIntervalSeconds)
       .readonly_property("pulseCount", &PhThrottleNode::pulseCount)
       .readonly_property("blockedCount", &PhThrottleNode::blockedCount);
 }

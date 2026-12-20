@@ -127,10 +127,7 @@ PH_REGISTRATION {
       .property("value", &PhKeyframe::value)
       .property("inTangent", &PhKeyframe::inTangent)
       .property("outTangent", &PhKeyframe::outTangent)
-      .property(
-          "interp",
-          [](const PhKeyframe &k) { return static_cast<int>(k.interp); },
-          [](PhKeyframe &k, int v) { k.interp = static_cast<PhKeyInterp>(v); })
+      .property("interp", &PhKeyframe::interp)
       .meta(PhMeta::Enum, "KeyInterp");
 }
 

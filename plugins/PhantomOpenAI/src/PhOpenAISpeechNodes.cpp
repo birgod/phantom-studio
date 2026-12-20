@@ -109,31 +109,24 @@ PH_REGISTRATION {
       .readonly_property("takesInstructions",
                          &PhOpenAIVoiceNode::takesInstructions)
       .meta(PhMeta::EditorVisible, false)
-      .property(
-          "model", [](const PhOpenAIVoiceNode &n) { return n.model(); },
-          [](PhOpenAIVoiceNode &n, const std::string &v) { n.setModel(v); })
+      .property("model", &PhOpenAIVoiceNode::model,
+                &PhOpenAIVoiceNode::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description, "The model that speaks.")
-      .property(
-          "voice", [](const PhOpenAIVoiceNode &n) { return n.voice(); },
-          [](PhOpenAIVoiceNode &n, const std::string &v) { n.setVoice(v); })
+      .property("voice", &PhOpenAIVoiceNode::voice,
+                &PhOpenAIVoiceNode::setVoice)
       .meta(PhMeta::OptionsMethod, "voiceOptions")
       .meta(PhMeta::Description,
             "Who speaks: one of the model's voices. Another server's are "
             "typed in.")
-      .property(
-          "instructions",
-          [](const PhOpenAIVoiceNode &n) { return n.instructions(); },
-          [](PhOpenAIVoiceNode &n, const std::string &v) {
-            n.setInstructions(v);
-          })
+      .property("instructions", &PhOpenAIVoiceNode::instructions,
+                &PhOpenAIVoiceNode::setInstructions)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::EditorVisibleWhen, "takesInstructions")
       .meta(PhMeta::Description,
             "How to say it, in words: \"cheerfully\", \"whispering\".")
-      .property(
-          "speed", [](const PhOpenAIVoiceNode &n) { return n.speed(); },
-          [](PhOpenAIVoiceNode &n, float v) { n.setSpeed(v); })
+      .property("speed", &PhOpenAIVoiceNode::speed,
+                &PhOpenAIVoiceNode::setSpeed)
       .meta(PhMeta::Min, 0.25)
       .meta(PhMeta::Max, 4.0)
       .meta(PhMeta::Step, 0.05)
@@ -150,27 +143,17 @@ PH_REGISTRATION {
                  "`transcriber` to a Speech to Text node.")
       .method("modelOptions", &PhOpenAITranscriberNode::modelOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "model", [](const PhOpenAITranscriberNode &n) { return n.model(); },
-          [](PhOpenAITranscriberNode &n, const std::string &v) {
-            n.setModel(v);
-          })
+      .property("model", &PhOpenAITranscriberNode::model,
+                &PhOpenAITranscriberNode::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description, "The model that transcribes.")
-      .property(
-          "language",
-          [](const PhOpenAITranscriberNode &n) { return n.language(); },
-          [](PhOpenAITranscriberNode &n, const std::string &v) {
-            n.setLanguage(v);
-          })
+      .property("language", &PhOpenAITranscriberNode::language,
+                &PhOpenAITranscriberNode::setLanguage)
       .meta(PhMeta::Description,
             "The spoken language as ISO-639-1 (\"ja\", \"en\"); empty lets "
             "the model tell.")
-      .property(
-          "hints", [](const PhOpenAITranscriberNode &n) { return n.hints(); },
-          [](PhOpenAITranscriberNode &n, const std::string &v) {
-            n.setHints(v);
-          })
+      .property("hints", &PhOpenAITranscriberNode::hints,
+                &PhOpenAITranscriberNode::setHints)
       .meta(PhMeta::Description,
             "Words to expect -- names, jargon -- so they are spelled right.");
 }

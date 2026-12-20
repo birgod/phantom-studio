@@ -169,10 +169,8 @@ PH_REGISTRATION {
       .constructor<int, int, std::string>()
       .constructor<int, int, std::string, bool>()
       .base_class<PhObject>()
-      .method(
-          "create",
-          static_cast<void (PhWindow::*)(int, int, const std::string &, bool)>(
-              &PhWindow::create))
+      .method<void(int, int, const std::string &, bool)>("create",
+                                                         &PhWindow::create)
       .method("destroy", &PhWindow::destroy)
       .readonly_property("valid", &PhWindow::isValid)
       .readonly_property("width", &PhWindow::width)

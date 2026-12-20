@@ -790,9 +790,7 @@ PH_REGISTRATION {
       .readonly_property(
           "messageId",
           [](const PhReceivedMail &m) { return m.message.messageId; })
-      .readonly_property(
-          "authenticated",
-          [](const PhReceivedMail &m) { return m.authenticated; })
+      .readonly_property("authenticated", &PhReceivedMail::authenticated)
       .readonly_property("data",
                          [](const PhReceivedMail &m) { return m.json(); });
 

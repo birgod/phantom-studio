@@ -180,7 +180,6 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
-      .property(
-          "port", [](const PhWebSocketServerNode &n) { return n.port(); },
-          [](PhWebSocketServerNode &n, int v) { n.setPort(v); });
+      .property("port", &PhWebSocketServerNode::port,
+                &PhWebSocketServerNode::setPort);
 }

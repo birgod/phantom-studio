@@ -203,11 +203,8 @@ PH_REGISTRATION {
       .readonly_property("hasDeviceSource",
                          &PhMediaTextureResource::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
-      .property(
-          "sensor", [](const PhMediaTextureResource &t) { return t.sensor(); },
-          [](PhMediaTextureResource &t, const std::string &v) {
-            t.setSensor(v);
-          })
+      .property("sensor", &PhMediaTextureResource::sensor,
+                &PhMediaTextureResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,

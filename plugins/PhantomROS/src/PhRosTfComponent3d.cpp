@@ -118,16 +118,12 @@ PH_REGISTRATION {
       .type_meta(PhMeta::Unique, true)
       .method("frameOptions", &C::frameOptions)
       .method("referenceFrameOptions", &C::referenceFrameOptions)
-      .property(
-          "frame", [](const C &c) { return c.frame(); },
-          [](C &c, const std::string &v) { c.setFrame(v); })
+      .property("frame", &C::frame, &C::setFrame)
       .meta(PhMeta::OptionsMethod, "frameOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,
             "The TF frame the node follows: \"base_link\" for a robot.")
-      .property(
-          "referenceFrame", [](const C &c) { return c.referenceFrame(); },
-          [](C &c, const std::string &v) { c.setReferenceFrame(v); })
+      .property("referenceFrame", &C::referenceFrame, &C::setReferenceFrame)
       .meta(PhMeta::OptionsMethod, "referenceFrameOptions")
       .meta(PhMeta::Widget, "editableOptions")
       .meta(PhMeta::Description,

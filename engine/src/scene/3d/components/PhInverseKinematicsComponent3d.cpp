@@ -368,12 +368,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Close enough for the rotation, in degrees, when it is asked for.")
-      .property(
-          "provider",
-          [](const PhInverseKinematicsComponent3d &c) { return c.provider(); },
-          [](PhInverseKinematicsComponent3d &c, const std::string &v) {
-            c.setProvider(v);
-          })
+      .property("provider", &PhInverseKinematicsComponent3d::provider,
+                &PhInverseKinematicsComponent3d::setProvider)
       .meta(PhMeta::ProviderKind, "kinematics")
       .meta(PhMeta::Description,
             "The solver, by name (ProviderServer.getNames(\"kinematics\")); "

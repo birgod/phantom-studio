@@ -60,15 +60,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Text")
-      .property(
-          "table", [](const PhLookupNode &n) { return n.table(); },
-          [](PhLookupNode &n, const std::map<std::string, std::string> &v) {
-            n.setTable(v);
-          })
+      .property("table", &PhLookupNode::table, &PhLookupNode::setTable)
       .meta(PhMeta::Description,
             "Keys and the value each one gives, one row per key.")
-      .property(
-          "fallback", [](const PhLookupNode &n) { return n.fallback(); },
-          [](PhLookupNode &n, const std::string &v) { n.setFallback(v); })
+      .property("fallback", &PhLookupNode::fallback, &PhLookupNode::setFallback)
       .meta(PhMeta::Description, "The value when the key is not in the table.");
 }

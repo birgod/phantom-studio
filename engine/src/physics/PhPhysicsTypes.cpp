@@ -451,106 +451,39 @@ PH_REGISTRATION {
       .module("Physics")
       .constructor<>()
       .property("type", &PhPhysicsTendonAttachment::type)
-      .property(
-          "bodyId", [](const PhPhysicsTendonAttachment &a) { return a.bodyId; },
-          [](PhPhysicsTendonAttachment &a, const std::string &v) {
-            a.bodyId = v;
-          })
-      .property(
-          "localAnchor",
-          [](const PhPhysicsTendonAttachment &a) { return a.localAnchor; },
-          [](PhPhysicsTendonAttachment &a, const PhVector3f &v) {
-            a.localAnchor = v;
-          })
-      .property(
-          "localExitAnchor",
-          [](const PhPhysicsTendonAttachment &a) { return a.localExitAnchor; },
-          [](PhPhysicsTendonAttachment &a, const PhVector3f &v) {
-            a.localExitAnchor = v;
-          })
-      .property(
-          "colliderId",
-          [](const PhPhysicsTendonAttachment &a) { return a.colliderId; },
-          [](PhPhysicsTendonAttachment &a, const std::string &v) {
-            a.colliderId = v;
-          })
-      .property(
-          "sideBodyId",
-          [](const PhPhysicsTendonAttachment &a) { return a.sideBodyId; },
-          [](PhPhysicsTendonAttachment &a, const std::string &v) {
-            a.sideBodyId = v;
-          })
-      .property(
-          "sideLocalAnchor",
-          [](const PhPhysicsTendonAttachment &a) { return a.sideLocalAnchor; },
-          [](PhPhysicsTendonAttachment &a, const PhVector3f &v) {
-            a.sideLocalAnchor = v;
-          })
-      .property(
-          "wrappingActive",
-          [](const PhPhysicsTendonAttachment &a) { return a.wrappingActive; },
-          [](PhPhysicsTendonAttachment &a, bool v) { a.wrappingActive = v; })
-      .property(
-          "turns", [](const PhPhysicsTendonAttachment &a) { return a.turns; },
-          [](PhPhysicsTendonAttachment &a, float v) { a.turns = v; })
-      .property(
-          "capstanFriction",
-          [](const PhPhysicsTendonAttachment &a) { return a.capstanFriction; },
-          [](PhPhysicsTendonAttachment &a, float v) { a.capstanFriction = v; })
-      .property(
-          "pulleyDivisor",
-          [](const PhPhysicsTendonAttachment &a) { return a.pulleyDivisor; },
-          [](PhPhysicsTendonAttachment &a, float v) { a.pulleyDivisor = v; });
+      .property("bodyId", &PhPhysicsTendonAttachment::bodyId)
+      .property("localAnchor", &PhPhysicsTendonAttachment::localAnchor)
+      .property("localExitAnchor", &PhPhysicsTendonAttachment::localExitAnchor)
+      .property("colliderId", &PhPhysicsTendonAttachment::colliderId)
+      .property("sideBodyId", &PhPhysicsTendonAttachment::sideBodyId)
+      .property("sideLocalAnchor", &PhPhysicsTendonAttachment::sideLocalAnchor)
+      .property("wrappingActive", &PhPhysicsTendonAttachment::wrappingActive)
+      .property("turns", &PhPhysicsTendonAttachment::turns)
+      .property("capstanFriction", &PhPhysicsTendonAttachment::capstanFriction)
+      .property("pulleyDivisor", &PhPhysicsTendonAttachment::pulleyDivisor);
 }
 
 PH_REGISTRATION {
   PhType<PhPhysicsTendonJointTerm>("PhysicsTendonJointTerm")
       .module("Physics")
       .constructor<>()
-      .property(
-          "jointId",
-          [](const PhPhysicsTendonJointTerm &t) { return t.jointId; },
-          [](PhPhysicsTendonJointTerm &t, const std::string &v) {
-            t.jointId = v;
-          })
-      .property(
-          "coefficient",
-          [](const PhPhysicsTendonJointTerm &t) { return t.coefficient; },
-          [](PhPhysicsTendonJointTerm &t, float v) { t.coefficient = v; });
+      .property("jointId", &PhPhysicsTendonJointTerm::jointId)
+      .property("coefficient", &PhPhysicsTendonJointTerm::coefficient);
 }
 
 PH_REGISTRATION {
   PhType<PhPhysicsDeformablePin>("PhysicsDeformablePin")
       .module("Physics")
       .constructor<>()
-      .property(
-          "vertex", [](const PhPhysicsDeformablePin &p) { return p.vertex; },
-          [](PhPhysicsDeformablePin &p, uint32_t v) { p.vertex = v; })
-      .property(
-          "bodyId", [](const PhPhysicsDeformablePin &p) { return p.bodyId; },
-          [](PhPhysicsDeformablePin &p, const std::string &v) { p.bodyId = v; })
-      .property(
-          "localAnchor",
-          [](const PhPhysicsDeformablePin &p) { return p.localAnchor; },
-          [](PhPhysicsDeformablePin &p, const PhVector3f &v) {
-            p.localAnchor = v;
-          });
+      .property("vertex", &PhPhysicsDeformablePin::vertex)
+      .property("bodyId", &PhPhysicsDeformablePin::bodyId)
+      .property("localAnchor", &PhPhysicsDeformablePin::localAnchor);
 }
 
 PH_REGISTRATION {
   PhType<PhPhysicsDeformableControlPin>("PhysicsDeformableControlPin")
       .module("Physics")
       .constructor<>()
-      .property(
-          "controlPoint",
-          [](const PhPhysicsDeformableControlPin &p) { return p.controlPoint; },
-          [](PhPhysicsDeformableControlPin &p, uint32_t v) {
-            p.controlPoint = v;
-          })
-      .property(
-          "bodyId",
-          [](const PhPhysicsDeformableControlPin &p) { return p.bodyId; },
-          [](PhPhysicsDeformableControlPin &p, const std::string &v) {
-            p.bodyId = v;
-          });
+      .property("controlPoint", &PhPhysicsDeformableControlPin::controlPoint)
+      .property("bodyId", &PhPhysicsDeformableControlPin::bodyId);
 }

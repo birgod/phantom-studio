@@ -17,9 +17,8 @@ PH_REGISTRATION {
       .base_class<PhResource>()
       .type_meta(PhMeta::Creatable, true)
       .type_meta(PhMeta::Extensions, "timeline")
-      .property("timeline",
-                static_cast<const PhTimeline &(PhTimelineResource::*)() const>(
-                    &PhTimelineResource::timeline),
-                &PhTimelineResource::setTimeline)
+      .property<const PhTimeline &() const>("timeline",
+                                            &PhTimelineResource::timeline,
+                                            &PhTimelineResource::setTimeline)
       .readonly_property("duration", &PhTimelineResource::duration);
 }

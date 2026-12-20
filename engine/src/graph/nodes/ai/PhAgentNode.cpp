@@ -901,95 +901,66 @@ PH_REGISTRATION {
       .value("Hold", PhAgentFailureAction::Hold)
       .value("Reset", PhAgentFailureAction::Reset)
       .end_enum();
-  type.property(
-          "instructions", [](const PhAgentNode &n) { return n.instructions(); },
-          [](PhAgentNode &n, const std::string &v) { n.setInstructions(v); })
+  type.property("instructions", &PhAgentNode::instructions,
+                &PhAgentNode::setInstructions)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "Who it is and what it is for -- a character to play, a job to "
             "do. It comes first; what the node adds after it only says how "
             "it is run (its observations, outputs and tools).")
-      .property(
-          "mode",
-          [](const PhAgentNode &n) { return static_cast<int>(n.mode()); },
-          [](PhAgentNode &n, int v) {
-            n.setMode(static_cast<PhAgentRunMode>(v));
-          })
+      .property("mode", &PhAgentNode::mode, &PhAgentNode::setMode)
       .meta(PhMeta::Enum, "AgentRunMode")
       .meta(PhMeta::Description,
             "Trigger: when `trigger` fires. Interval: every `interval` "
             "seconds. OnChange: when an observation changes, at most every "
             "`interval` seconds. `trigger` runs it in every mode.")
-      .property(
-          "interval", [](const PhAgentNode &n) { return n.interval(); },
-          [](PhAgentNode &n, double v) { n.setInterval(v); })
+      .property("interval", &PhAgentNode::interval, &PhAgentNode::setInterval)
       .meta(PhMeta::Min, 0.1)
       .meta(PhMeta::Description,
             "Seconds between runs (Interval), or the least between them "
             "(OnChange).")
-      .property(
-          "memory",
-          [](const PhAgentNode &n) { return static_cast<int>(n.memory()); },
-          [](PhAgentNode &n, int v) {
-            n.setMemory(static_cast<PhAgentMemory>(v));
-          })
+      .property("memory", &PhAgentNode::memory, &PhAgentNode::setMemory)
       .meta(PhMeta::Enum, "AgentMemory")
       .meta(PhMeta::Description,
             "Whether a run continues the conversation of the one before. "
             "Auto: Trigger does, Interval and OnChange start afresh so a loop "
             "does not grow without end.")
-      .property(
-          "toolAccess",
-          [](const PhAgentNode &n) { return static_cast<int>(n.toolAccess()); },
-          [](PhAgentNode &n, int v) {
-            n.setToolAccess(static_cast<PhAgentToolAccess>(v));
-          })
+      .property("toolAccess", &PhAgentNode::toolAccess,
+                &PhAgentNode::setToolAccess)
       .meta(PhMeta::Enum, "AgentToolAccess")
       .meta(PhMeta::Description,
             "What it may do with the engine's tools. None: only what is "
             "wired to it. ReadOnly: also look at the scenes. Full: also edit "
             "them (undoable). There is no one to ask in a graph.")
-      .property(
-          "maxIterations",
-          [](const PhAgentNode &n) { return n.maxIterations(); },
-          [](PhAgentNode &n, int v) { n.setMaxIterations(v); })
+      .property("maxIterations", &PhAgentNode::maxIterations,
+                &PhAgentNode::setMaxIterations)
       .meta(PhMeta::Min, 1)
-      .property(
-          "keptImages", [](const PhAgentNode &n) { return n.keptImages(); },
-          [](PhAgentNode &n, int v) { n.setKeptImages(v); })
+      .property("keptImages", &PhAgentNode::keptImages,
+                &PhAgentNode::setKeptImages)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "Pictures a conversation that goes on keeps, the latest ones; "
             "older ones are replaced by a note so each run does not send "
             "every frame it was ever shown. 0: all. A CLI agent (Claude "
             "Code) keeps its own conversation.")
-      .property(
-          "timeout", [](const PhAgentNode &n) { return n.timeout(); },
-          [](PhAgentNode &n, double v) { n.setTimeout(v); })
+      .property("timeout", &PhAgentNode::timeout, &PhAgentNode::setTimeout)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds a run may take before it is stopped and fails. 0: no "
             "limit.")
-      .property(
-          "onFailure",
-          [](const PhAgentNode &n) { return static_cast<int>(n.onFailure()); },
-          [](PhAgentNode &n, int v) {
-            n.setOnFailure(static_cast<PhAgentFailureAction>(v));
-          })
+      .property("onFailure", &PhAgentNode::onFailure,
+                &PhAgentNode::setOnFailure)
       .meta(PhMeta::Enum, "AgentFailureAction")
       .meta(PhMeta::Description,
             "When a run fails or is stopped: Hold keeps the actions as they "
             "are, Reset puts them back to their defaults.")
-      .property(
-          "schema", [](const PhAgentNode &n) { return n.schema(); },
-          [](PhAgentNode &n, const std::string &v) { n.setSchema(v); })
+      .property("schema", &PhAgentNode::schema, &PhAgentNode::setSchema)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "The shape of its final answer, a JSON Schema: checked, mended "
             "by the model when it does not fit, and on `data`. Empty: an "
             "answer in words.")
-      .readonly_property("status",
-                         [](const PhAgentNode &n) { return n.status(); })
+      .readonly_property("status", &PhAgentNode::status)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::Description, "Whether the schema can be used.");
 }

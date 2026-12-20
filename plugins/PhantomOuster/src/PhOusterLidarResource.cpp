@@ -620,12 +620,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhLidarResource>()
       .type_meta(PhMeta::Category, "Device")
-      .property(
-          "hostname",
-          [](const PhOusterLidarResource &r) { return r.hostname(); },
-          [](PhOusterLidarResource &r, const std::string &v) {
-            r.setHostname(v);
-          })
+      .property("hostname", &PhOusterLidarResource::hostname,
+                &PhOusterLidarResource::setHostname)
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kNetwork)
       .meta(PhMeta::Description,
@@ -639,12 +635,8 @@ PH_REGISTRATION {
             "mode. Off: only listen, for a sensor already set up.")
       .method("lidarModeOptions", &PhOusterLidarResource::lidarModeOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "lidarMode",
-          [](const PhOusterLidarResource &r) { return r.lidarMode(); },
-          [](PhOusterLidarResource &r, const std::string &v) {
-            r.setLidarMode(v);
-          })
+      .property("lidarMode", &PhOusterLidarResource::lidarMode,
+                &PhOusterLidarResource::setLidarMode)
       .meta(PhMeta::OptionsMethod, "lidarModeOptions")
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kNetwork)
@@ -665,12 +657,8 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "input")
       .meta(PhMeta::EditorVisibleEquals, kNetwork)
       .meta(PhMeta::Description, "The port the IMU arrives on.")
-      .property(
-          "metadataPath",
-          [](const PhOusterLidarResource &r) { return r.metadataPath(); },
-          [](PhOusterLidarResource &r, const std::string &v) {
-            r.setMetadataPath(v);
-          })
+      .property("metadataPath", &PhOusterLidarResource::metadataPath,
+                &PhOusterLidarResource::setMetadataPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Ouster metadata (*.json)")
       .meta(PhMeta::Description,

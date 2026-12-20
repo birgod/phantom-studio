@@ -602,17 +602,14 @@ PH_REGISTRATION {
       .method("rebuild", &PhKnowledgeBaseResource::rebuild)
       .meta(PhMeta::AssetAction, "Rebuild")
       .meta(PhMeta::Description, "Reads every file of the sources again.")
-      .method("addText", static_cast<int (PhKnowledgeBaseResource::*)(
-                             const std::string &, const std::string &)>(
-                             &PhKnowledgeBaseResource::addText))
+      .method<int(const std::string &, const std::string &)>(
+          "addText", &PhKnowledgeBaseResource::addText)
       .params({"source", "text"})
       .meta(PhMeta::Description,
             "Adds a text as the pieces of `source`, in place of what it had: "
             "how many.")
-      .method(
-          "addFile",
-          static_cast<int (PhKnowledgeBaseResource::*)(const std::string &)>(
-              &PhKnowledgeBaseResource::addFile))
+      .method<int(const std::string &)>("addFile",
+                                        &PhKnowledgeBaseResource::addFile)
       .params({"path"})
       .meta(PhMeta::Description,
             "Adds a file as a document, under its path: how many pieces.")

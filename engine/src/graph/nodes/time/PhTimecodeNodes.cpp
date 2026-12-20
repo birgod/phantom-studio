@@ -243,9 +243,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::LiveOnly, true)
       .type_meta(PhMeta::Description,
                  "Fires when a timecode plays through a frame.")
-      .property(
-          "at", [](const PhAtTimecodeNode &n) { return n.at(); },
-          [](PhAtTimecodeNode &n, const std::string &v) { n.setAt(v); })
+      .property("at", &PhAtTimecodeNode::at, &PhAtTimecodeNode::setAt)
       .meta(PhMeta::Description,
             "The frame, \"01:00:10:00\" (';' before the frames for "
             "drop-frame). Read at the code's rate.")
@@ -263,10 +261,7 @@ PH_REGISTRATION {
       .type_meta(PhMeta::LiveOnly, true)
       .type_meta(PhMeta::Description,
                  "A cue list on a timecode: which cue the clock is in.")
-      .property(
-          "cues", [](const PhTimecodeCuesNode &n) { return n.cues(); },
-          [](PhTimecodeCuesNode &n,
-             const std::map<std::string, std::string> &v) { n.setCues(v); })
+      .property("cues", &PhTimecodeCuesNode::cues, &PhTimecodeCuesNode::setCues)
       .meta(PhMeta::Description,
             "One row per cue: the timecode it starts at, and its name.");
 }

@@ -64,15 +64,10 @@ PH_REGISTRATION {
       .module("Graph")
       .constructor<>()
       .base_class<PhObject>()
-      .property(
-          "fromPortId",
-          [](const PhGraphConnection &c) { return c.fromPortId(); },
-          [](PhGraphConnection &c, const std::string &v) {
-            c.setFromPortId(v);
-          })
-      .property(
-          "toPortId", [](const PhGraphConnection &c) { return c.toPortId(); },
-          [](PhGraphConnection &c, const std::string &v) { c.setToPortId(v); })
+      .property("fromPortId", &PhGraphConnection::fromPortId,
+                &PhGraphConnection::setFromPortId)
+      .property("toPortId", &PhGraphConnection::toPortId,
+                &PhGraphConnection::setToPortId)
       .readonly_property("fromPort", &PhGraphConnection::fromPort)
       .readonly_property("toPort", &PhGraphConnection::toPort)
       .readonly_property("valid", &PhGraphConnection::isValid);

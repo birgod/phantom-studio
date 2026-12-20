@@ -696,10 +696,8 @@ PH_REGISTRATION {
       .readonly_property("withoutLens", &PhCameraComponent3d::isWithoutLens)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .property(
-          "fieldOfView",
-          [](const PhCameraComponent3d &c) { return c.typedFieldOfView(); },
-          [](PhCameraComponent3d &c, float v) { c.setFieldOfView(v); })
+      .property("fieldOfView", &PhCameraComponent3d::typedFieldOfView,
+                &PhCameraComponent3d::setFieldOfView)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Step, 1.0f)
       .meta(PhMeta::Min, 1.0f)
@@ -709,23 +707,16 @@ PH_REGISTRATION {
       .property("resolution", &PhCameraComponent3d::resolution,
                 &PhCameraComponent3d::setResolution)
       .meta(PhMeta::Min, 1)
-      .property(
-          "nearPlane",
-          [](const PhCameraComponent3d &c) { return c.nearPlane(); },
-          [](PhCameraComponent3d &c, float v) { c.setNearPlane(v); })
+      .property("nearPlane", &PhCameraComponent3d::nearPlane,
+                &PhCameraComponent3d::setNearPlane)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Min, 0.001f)
-      .property(
-          "farPlane", [](const PhCameraComponent3d &c) { return c.farPlane(); },
-          [](PhCameraComponent3d &c, float v) { c.setFarPlane(v); })
+      .property("farPlane", &PhCameraComponent3d::farPlane,
+                &PhCameraComponent3d::setFarPlane)
       .meta(PhMeta::Step, 0.1f)
       .meta(PhMeta::Min, 0.1f)
-      .property(
-          "lensShift",
-          [](const PhCameraComponent3d &c) { return c.typedLensShift(); },
-          [](PhCameraComponent3d &c, const PhVector2f &v) {
-            c.setLensShift(v);
-          })
+      .property("lensShift", &PhCameraComponent3d::typedLensShift,
+                &PhCameraComponent3d::setLensShift)
       .meta(PhMeta::Step, 0.01f)
       .meta(PhMeta::EditorVisibleWhen, "withoutLens")
       .property("pixelAspect", &PhCameraComponent3d::typedPixelAspect,
@@ -753,13 +744,9 @@ PH_REGISTRATION {
                 &PhCameraComponent3d::setIntrinsics)
       .meta(PhMeta::Transient, true)
       .meta(PhMeta::EditorVisible, false)
-      .readonly_property(
-          "aspectRatio",
-          [](const PhCameraComponent3d &c) { return c.aspectRatio(); })
-      .property(
-          "cullingEnabled",
-          [](const PhCameraComponent3d &c) { return c.isCullingEnabled(); },
-          [](PhCameraComponent3d &c, bool v) { c.setCullingEnabled(v); })
+      .readonly_property("aspectRatio", &PhCameraComponent3d::aspectRatio)
+      .property("cullingEnabled", &PhCameraComponent3d::isCullingEnabled,
+                &PhCameraComponent3d::setCullingEnabled)
       .begin_enum<PhCameraComponent3d::AntiAliasing>("CameraAntiAliasing")
       .value("None", PhCameraComponent3d::AntiAliasing::None)
       .value("FXAA", PhCameraComponent3d::AntiAliasing::FXAA)

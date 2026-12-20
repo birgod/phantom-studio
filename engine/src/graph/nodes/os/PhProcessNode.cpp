@@ -335,27 +335,15 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhAsyncGraphNode>()
       .type_meta(PhMeta::Category, "OS")
-      .property(
-          "program", [](const PhProcessNode &n) { return n.program(); },
-          [](PhProcessNode &n, const std::string &v) { n.setProgram(v); })
-      .property(
-          "arguments", [](const PhProcessNode &n) { return n.arguments(); },
-          [](PhProcessNode &n, const std::string &v) { n.setArguments(v); })
-      .property(
-          "workingDirectory",
-          [](const PhProcessNode &n) { return n.workingDirectory(); },
-          [](PhProcessNode &n, const std::string &v) {
-            n.setWorkingDirectory(v);
-          })
-      .property(
-          "environment", [](const PhProcessNode &n) { return n.environment(); },
-          [](PhProcessNode &n, const std::string &v) { n.setEnvironment(v); })
-      .property(
-          "timeoutSeconds",
-          [](const PhProcessNode &n) { return n.timeoutSeconds(); },
-          [](PhProcessNode &n, double v) { n.setTimeoutSeconds(v); })
-      .property(
-          "maxOutputBytes",
-          [](const PhProcessNode &n) { return n.maxOutputBytes(); },
-          [](PhProcessNode &n, int v) { n.setMaxOutputBytes(v); });
+      .property("program", &PhProcessNode::program, &PhProcessNode::setProgram)
+      .property("arguments", &PhProcessNode::arguments,
+                &PhProcessNode::setArguments)
+      .property("workingDirectory", &PhProcessNode::workingDirectory,
+                &PhProcessNode::setWorkingDirectory)
+      .property("environment", &PhProcessNode::environment,
+                &PhProcessNode::setEnvironment)
+      .property("timeoutSeconds", &PhProcessNode::timeoutSeconds,
+                &PhProcessNode::setTimeoutSeconds)
+      .property("maxOutputBytes", &PhProcessNode::maxOutputBytes,
+                &PhProcessNode::setMaxOutputBytes);
 }

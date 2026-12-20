@@ -14,8 +14,6 @@ PH_REGISTRATION {
       .module("Graph")
       .constructor<>()
       .base_class<PhGraphNode>()
-      .property(
-          "outputSide",
-          [](const PhGraphInterfaceNode &n) { return n.isOutputSide(); },
-          [](PhGraphInterfaceNode &n, bool v) { n.setOutputSide(v); });
+      .property("outputSide", &PhGraphInterfaceNode::isOutputSide,
+                &PhGraphInterfaceNode::setOutputSide);
 }

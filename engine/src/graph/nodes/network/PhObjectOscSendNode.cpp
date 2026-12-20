@@ -193,22 +193,16 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta("label", std::string("Object OSC Send"))
-      .property(
-          "host", [](const PhObjectOscSendNode &n) { return n.host(); },
-          [](PhObjectOscSendNode &n, const std::string &v) { n.setHost(v); })
+      .property("host", &PhObjectOscSendNode::host,
+                &PhObjectOscSendNode::setHost)
       .meta(PhMeta::Description, "Where to send: an address or a host name.")
       .property("port", &PhObjectOscSendNode::port,
                 &PhObjectOscSendNode::setPort)
-      .property(
-          "address", [](const PhObjectOscSendNode &n) { return n.address(); },
-          [](PhObjectOscSendNode &n, const std::string &v) { n.setAddress(v); })
+      .property("address", &PhObjectOscSendNode::address,
+                &PhObjectOscSendNode::setAddress)
       .meta(PhMeta::Description, "The OSC address of each message: /object.")
-      .property(
-          "arguments",
-          [](const PhObjectOscSendNode &n) { return n.arguments(); },
-          [](PhObjectOscSendNode &n, const std::string &v) {
-            n.setArguments(v);
-          })
+      .property("arguments", &PhObjectOscSendNode::arguments,
+                &PhObjectOscSendNode::setArguments)
       .meta(PhMeta::Description,
             "What is in a message, as words: {id} {x} {z} {vx} {vz} {width} "
             "{depth} {height} {motion} {seen} {age}, and of its zone {zone} "

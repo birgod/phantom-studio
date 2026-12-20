@@ -216,9 +216,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhRfidAccessNode>()
       .type_meta(PhMeta::Category, "Device")
-      .property(
-          "language", [](const PhRfidNdefWriteNode &n) { return n.language(); },
-          [](PhRfidNdefWriteNode &n, const std::string &v) {
-            n.setLanguage(v);
-          });
+      .property("language", &PhRfidNdefWriteNode::language,
+                &PhRfidNdefWriteNode::setLanguage);
 }

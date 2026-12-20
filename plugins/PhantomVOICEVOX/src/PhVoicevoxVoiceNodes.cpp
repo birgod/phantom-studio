@@ -115,57 +115,47 @@ PH_REGISTRATION {
       .base_class<PhVoiceNode>()
       .method("voiceOptions", &PhVoicevoxVoiceNode::voiceOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "voice", [](const PhVoicevoxVoiceNode &n) { return n.voice(); },
-          [](PhVoicevoxVoiceNode &n, const std::string &v) { n.setVoice(v); })
+      .property("voice", &PhVoicevoxVoiceNode::voice,
+                &PhVoicevoxVoiceNode::setVoice)
       .meta(PhMeta::OptionsMethod, "voiceOptions")
       .meta(PhMeta::Description,
             "Who speaks: a character's style. Default is the first. Each "
             "character has its own terms; credit it as \"VOICEVOX: "
             "<character>\".")
-      .property(
-          "speed", [](const PhVoicevoxVoiceNode &n) { return n.speed(); },
-          [](PhVoicevoxVoiceNode &n, float v) { n.setSpeed(v); })
+      .property("speed", &PhVoicevoxVoiceNode::speed,
+                &PhVoicevoxVoiceNode::setSpeed)
       .meta(PhMeta::Min, 0.5)
       .meta(PhMeta::Max, 2.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description, "1 is as fast as the voice speaks.")
-      .property(
-          "pitch", [](const PhVoicevoxVoiceNode &n) { return n.pitch(); },
-          [](PhVoicevoxVoiceNode &n, float v) { n.setPitch(v); })
+      .property("pitch", &PhVoicevoxVoiceNode::pitch,
+                &PhVoicevoxVoiceNode::setPitch)
       .meta(PhMeta::Unit, "semitones")
       .meta(PhMeta::Min, -12.0)
       .meta(PhMeta::Max, 12.0)
       .meta(PhMeta::Step, 0.5)
       .meta(PhMeta::Description, "Semitones up or down from the voice's.")
-      .property(
-          "intonation",
-          [](const PhVoicevoxVoiceNode &n) { return n.intonation(); },
-          [](PhVoicevoxVoiceNode &n, float v) { n.setIntonation(v); })
+      .property("intonation", &PhVoicevoxVoiceNode::intonation,
+                &PhVoicevoxVoiceNode::setIntonation)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 2.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "How much the pitch moves: 0 is flat, 1 as the voice has it.")
-      .property(
-          "volume", [](const PhVoicevoxVoiceNode &n) { return n.volume(); },
-          [](PhVoicevoxVoiceNode &n, float v) { n.setVolume(v); })
+      .property("volume", &PhVoicevoxVoiceNode::volume,
+                &PhVoicevoxVoiceNode::setVolume)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 2.0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description, "1 is as loud as the voice speaks.")
-      .property(
-          "prePhonemeLength",
-          [](const PhVoicevoxVoiceNode &n) { return n.prePhonemeLength(); },
-          [](PhVoicevoxVoiceNode &n, float v) { n.setPrePhonemeLength(v); })
+      .property("prePhonemeLength", &PhVoicevoxVoiceNode::prePhonemeLength,
+                &PhVoicevoxVoiceNode::setPrePhonemeLength)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.5)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description, "Seconds of silence before each sentence.")
-      .property(
-          "postPhonemeLength",
-          [](const PhVoicevoxVoiceNode &n) { return n.postPhonemeLength(); },
-          [](PhVoicevoxVoiceNode &n, float v) { n.setPostPhonemeLength(v); })
+      .property("postPhonemeLength", &PhVoicevoxVoiceNode::postPhonemeLength,
+                &PhVoicevoxVoiceNode::setPostPhonemeLength)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 1.5)
       .meta(PhMeta::Step, 0.05)

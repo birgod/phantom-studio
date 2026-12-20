@@ -63,7 +63,5 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Audio")
       .type_meta(PhMeta::LiveOnly, true)
-      .property(
-          "decay", [](const PhAudioLevelNode &n) { return n.decay(); },
-          [](PhAudioLevelNode &n, float v) { n.setDecay(v); });
+      .property("decay", &PhAudioLevelNode::decay, &PhAudioLevelNode::setDecay);
 }

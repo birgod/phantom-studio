@@ -131,7 +131,6 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
-      .property(
-          "url", [](const PhWebSocketClientNode &n) { return n.url(); },
-          [](PhWebSocketClientNode &n, const std::string &v) { n.setUrl(v); });
+      .property("url", &PhWebSocketClientNode::url,
+                &PhWebSocketClientNode::setUrl);
 }

@@ -164,9 +164,7 @@ PH_REGISTRATION {
       .property("database", &PhInsertRowNode::database,
                 &PhInsertRowNode::setDatabase)
       .meta(PhMeta::Description, "The Database asset to write to.")
-      .property(
-          "table", [](const PhInsertRowNode &n) { return n.table(); },
-          [](PhInsertRowNode &n, const std::string &v) { n.setTable(v); })
+      .property("table", &PhInsertRowNode::table, &PhInsertRowNode::setTable)
       .meta(PhMeta::OptionsMethod, "tableOptions")
       // The list is what was last seen: a table made since is typed.
       .meta(PhMeta::Widget, "editableOptions")
@@ -175,11 +173,8 @@ PH_REGISTRATION {
             "schemas).")
       .method("tableOptions", &PhInsertRowNode::tableOptions)
       .meta(PhMeta::Internal, true)
-      .property(
-          "columns", [](const PhInsertRowNode &n) { return n.columns(); },
-          [](PhInsertRowNode &n, const std::vector<std::string> &v) {
-            n.setColumns(v);
-          })
+      .property("columns", &PhInsertRowNode::columns,
+                &PhInsertRowNode::setColumns)
       .meta(PhMeta::Description,
             "The columns written, one per line: each is an input whose value "
             "goes in that column. Those left out take the table's default.")

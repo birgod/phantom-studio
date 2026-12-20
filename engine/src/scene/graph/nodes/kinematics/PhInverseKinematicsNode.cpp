@@ -180,12 +180,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Close enough for the rotation, in degrees, when it is asked for.")
-      .property(
-          "provider",
-          [](const PhInverseKinematicsNode &n) { return n.provider(); },
-          [](PhInverseKinematicsNode &n, const std::string &v) {
-            n.setProvider(v);
-          })
+      .property("provider", &PhInverseKinematicsNode::provider,
+                &PhInverseKinematicsNode::setProvider)
       .meta(PhMeta::ProviderKind, "kinematics")
       .meta(PhMeta::Description,
             "The solver, by name (ProviderServer.getNames(\"kinematics\")); "

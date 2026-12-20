@@ -77,8 +77,6 @@ PH_REGISTRATION {
       .property("source", &PhMediaAudioNode::source,
                 &PhMediaAudioNode::setSource)
       .meta(PhMeta::NoLease, true)
-      .property(
-          "playOnStart",
-          [](const PhMediaAudioNode &n) { return n.playOnStart(); },
-          [](PhMediaAudioNode &n, bool v) { n.setPlayOnStart(v); });
+      .property("playOnStart", &PhMediaAudioNode::playOnStart,
+                &PhMediaAudioNode::setPlayOnStart);
 }

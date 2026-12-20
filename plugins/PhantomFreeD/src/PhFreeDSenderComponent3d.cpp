@@ -431,9 +431,7 @@ PH_REGISTRATION {
       .property("transport", &C::transport, &C::setTransport)
       .meta(PhMeta::Description,
             "UDP, or a serial line (RS-422, 38400 baud 8O1).")
-      .property(
-          "host", [](const C &c) { return c.host(); },
-          [](C &c, const std::string &v) { c.setHost(v); })
+      .property("host", &C::host, &C::setHost)
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description,
@@ -445,9 +443,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kNetworkTransport)
       .meta(PhMeta::Description, "The UDP port it listens on.")
-      .property(
-          "serialPort", [](const C &c) { return c.serialPort(); },
-          [](C &c, const std::string &v) { c.setSerialPort(v); })
+      .property("serialPort", &C::serialPort, &C::setSerialPort)
       .meta(PhMeta::Widget, "serialPort")
       .meta(PhMeta::EditorVisibleWhen, "transport")
       .meta(PhMeta::EditorVisibleEquals, kSerialTransport)

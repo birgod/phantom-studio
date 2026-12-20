@@ -266,19 +266,12 @@ PH_REGISTRATION {
       .module("Scene3d")
       .constructor<>()
       .base_class<PhComponent3d>()
-      .property(
-          "nearFade",
-          [](const PhGridRendererComponent3d &g) { return g.nearFade(); },
-          [](PhGridRendererComponent3d &g, float v) { g.setNearFade(v); })
-      .property(
-          "farFade",
-          [](const PhGridRendererComponent3d &g) { return g.farFade(); },
-          [](PhGridRendererComponent3d &g, float v) { g.setFarFade(v); })
-      .property(
-          "plane", [](const PhGridRendererComponent3d &g) { return g.plane(); },
-          [](PhGridRendererComponent3d &g, int v) { g.setPlane(v); })
-      .property(
-          "axisAligned",
-          [](const PhGridRendererComponent3d &g) { return g.axisAligned(); },
-          [](PhGridRendererComponent3d &g, bool v) { g.setAxisAligned(v); });
+      .property("nearFade", &PhGridRendererComponent3d::nearFade,
+                &PhGridRendererComponent3d::setNearFade)
+      .property("farFade", &PhGridRendererComponent3d::farFade,
+                &PhGridRendererComponent3d::setFarFade)
+      .property("plane", &PhGridRendererComponent3d::plane,
+                &PhGridRendererComponent3d::setPlane)
+      .property("axisAligned", &PhGridRendererComponent3d::axisAligned,
+                &PhGridRendererComponent3d::setAxisAligned);
 }

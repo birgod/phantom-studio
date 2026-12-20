@@ -44,12 +44,7 @@ PH_REGISTRATION {
             "The text encoder: Llama-3-Kimodo-<quantization>.gguf, with "
             "tokenizer.gguf beside it. Built with Meta Llama 3; its licence "
             "applies.")
-      .property(
-          "device",
-          [](const PhKimodoSettings &s) { return static_cast<int>(s.device); },
-          [](PhKimodoSettings &s, int v) {
-            s.device = static_cast<PhKimodoSettings::Device>(v);
-          })
+      .property("device", &PhKimodoSettings::device)
       .meta(PhMeta::Enum, "KimodoDevice")
       .meta(PhMeta::Description,
             "Where generation runs: Vulkan (any GPU) or the CPU. Auto: Vulkan "
@@ -74,14 +69,7 @@ PH_REGISTRATION {
             "Where Download Models (on a Kimodo Motion asset) puts the "
             "weights, about 6-9 GB. Empty: this computer's cache. The motion "
             "model and text encoder above are set to what it downloads.")
-      .property(
-          "textQuantization",
-          [](const PhKimodoSettings &s) {
-            return static_cast<int>(s.textQuantization);
-          },
-          [](PhKimodoSettings &s, int v) {
-            s.textQuantization = static_cast<PhKimodoTextQuantization>(v);
-          })
+      .property("textQuantization", &PhKimodoSettings::textQuantization)
       .meta(PhMeta::Enum, "KimodoTextQuantization")
       .meta(
           PhMeta::Description,

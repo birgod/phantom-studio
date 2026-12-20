@@ -214,12 +214,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The device asset whose actuators to command: one robot, one "
             "simulated model.")
-      .property(
-          "actuators",
-          [](const PhActuatorArrayNode &n) { return n.actuators(); },
-          [](PhActuatorArrayNode &n, const std::string &v) {
-            n.setActuators(v);
-          })
+      .property("actuators", &PhActuatorArrayNode::actuators,
+                &PhActuatorArrayNode::setActuators)
       .meta(PhMeta::Description,
             "Which actuators, in tensor order, comma separated. Empty is all "
             "of the device's, in its order.")

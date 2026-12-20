@@ -259,28 +259,15 @@ PH_REGISTRATION {
       .value("Fit", PhCameraSourceLayerComponent::FitMode::Fit)
       .value("Stretch", PhCameraSourceLayerComponent::FitMode::Stretch)
       .end_enum()
-      .property(
-          "fitMode",
-          [](const PhCameraSourceLayerComponent &c) {
-            return static_cast<int>(c.fitMode());
-          },
-          [](PhCameraSourceLayerComponent &c, int v) {
-            c.setFitMode(static_cast<PhCameraSourceLayerComponent::FitMode>(v));
-          })
+      .property("fitMode", &PhCameraSourceLayerComponent::fitMode,
+                &PhCameraSourceLayerComponent::setFitMode)
       .meta(PhMeta::Enum, "CameraSourceFitMode")
       .begin_enum<PhCameraSourceLayerComponent::ResolutionMode>(
           "CameraSourceResolutionMode")
       .value("Camera", PhCameraSourceLayerComponent::ResolutionMode::Camera)
       .value("Layer", PhCameraSourceLayerComponent::ResolutionMode::Layer)
       .end_enum()
-      .property(
-          "resolutionMode",
-          [](const PhCameraSourceLayerComponent &c) {
-            return static_cast<int>(c.resolutionMode());
-          },
-          [](PhCameraSourceLayerComponent &c, int v) {
-            c.setResolutionMode(
-                static_cast<PhCameraSourceLayerComponent::ResolutionMode>(v));
-          })
+      .property("resolutionMode", &PhCameraSourceLayerComponent::resolutionMode,
+                &PhCameraSourceLayerComponent::setResolutionMode)
       .meta(PhMeta::Enum, "CameraSourceResolutionMode");
 }

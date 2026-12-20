@@ -57,16 +57,8 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Math")
-      .property(
-          "inMin", [](const PhMapNode &n) { return n.inMin(); },
-          [](PhMapNode &n, double v) { n.setInMin(v); })
-      .property(
-          "inMax", [](const PhMapNode &n) { return n.inMax(); },
-          [](PhMapNode &n, double v) { n.setInMax(v); })
-      .property(
-          "outMin", [](const PhMapNode &n) { return n.outMin(); },
-          [](PhMapNode &n, double v) { n.setOutMin(v); })
-      .property(
-          "outMax", [](const PhMapNode &n) { return n.outMax(); },
-          [](PhMapNode &n, double v) { n.setOutMax(v); });
+      .property("inMin", &PhMapNode::inMin, &PhMapNode::setInMin)
+      .property("inMax", &PhMapNode::inMax, &PhMapNode::setInMax)
+      .property("outMin", &PhMapNode::outMin, &PhMapNode::setOutMin)
+      .property("outMax", &PhMapNode::outMax, &PhMapNode::setOutMax);
 }

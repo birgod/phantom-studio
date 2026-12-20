@@ -148,12 +148,8 @@ PH_REGISTRATION {
       .method("cameraLayerOptions",
               &PhPlateSourceLayerComponent::cameraLayerOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "cameraLayer",
-          [](const PhPlateSourceLayerComponent &c) { return c.cameraLayer(); },
-          [](PhPlateSourceLayerComponent &c, const std::string &v) {
-            c.setCameraLayer(v);
-          })
+      .property("cameraLayer", &PhPlateSourceLayerComponent::cameraLayer,
+                &PhPlateSourceLayerComponent::setCameraLayer)
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::OptionsMethod, "cameraLayerOptions")
       .meta(

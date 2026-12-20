@@ -172,25 +172,12 @@ PH_REGISTRATION {
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
       .type_meta(PhMeta::LiveOnly, true)
-      .property(
-          "port", [](const PhHttpServerNode &n) { return n.port(); },
-          [](PhHttpServerNode &n, int v) { n.setPort(v); })
-      .property(
-          "path", [](const PhHttpServerNode &n) { return n.path(); },
-          [](PhHttpServerNode &n, const std::string &v) { n.setPath(v); })
-      .property(
-          "status", [](const PhHttpServerNode &n) { return n.status(); },
-          [](PhHttpServerNode &n, int v) { n.setStatus(v); })
-      .property(
-          "contentType",
-          [](const PhHttpServerNode &n) { return n.contentType(); },
-          [](PhHttpServerNode &n, const std::string &v) {
-            n.setContentType(v);
-          })
-      .property(
-          "responseBody",
-          [](const PhHttpServerNode &n) { return n.responseBody(); },
-          [](PhHttpServerNode &n, const std::string &v) {
-            n.setResponseBody(v);
-          });
+      .property("port", &PhHttpServerNode::port, &PhHttpServerNode::setPort)
+      .property("path", &PhHttpServerNode::path, &PhHttpServerNode::setPath)
+      .property("status", &PhHttpServerNode::status,
+                &PhHttpServerNode::setStatus)
+      .property("contentType", &PhHttpServerNode::contentType,
+                &PhHttpServerNode::setContentType)
+      .property("responseBody", &PhHttpServerNode::responseBody,
+                &PhHttpServerNode::setResponseBody);
 }

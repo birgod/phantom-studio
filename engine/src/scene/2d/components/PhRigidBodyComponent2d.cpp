@@ -201,14 +201,8 @@ PH_REGISTRATION {
       .value("Kinematic", PhBody2dMotion::Kinematic)
       .value("Dynamic", PhBody2dMotion::Dynamic)
       .end_enum()
-      .property(
-          "motion",
-          [](const PhRigidBodyComponent2d &c) {
-            return static_cast<int>(c.motion());
-          },
-          [](PhRigidBodyComponent2d &c, int v) {
-            c.setMotion(static_cast<PhBody2dMotion>(v));
-          })
+      .property("motion", &PhRigidBodyComponent2d::motion,
+                &PhRigidBodyComponent2d::setMotion)
       .meta(PhMeta::Enum, "Body2dMotion")
       .meta(PhMeta::Description,
             "Dynamic: the physics moves it. Kinematic: moving the node moves "

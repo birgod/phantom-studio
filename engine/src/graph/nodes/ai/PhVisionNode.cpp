@@ -179,11 +179,6 @@ PH_REGISTRATION {
       .value("PNG", PhVisionNode::Format::Png)
       .value("JPEG", PhVisionNode::Format::Jpeg)
       .end_enum();
-  type.property(
-          "format",
-          [](const PhVisionNode &n) { return static_cast<int>(n.format()); },
-          [](PhVisionNode &n, int v) {
-            n.setFormat(static_cast<PhVisionNode::Format>(v));
-          })
+  type.property("format", &PhVisionNode::format, &PhVisionNode::setFormat)
       .meta(PhMeta::Enum, "VisionFormat");
 }

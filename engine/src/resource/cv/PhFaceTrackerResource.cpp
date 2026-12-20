@@ -630,21 +630,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The camera whose picture is looked at: a webcam, a depth "
             "camera's Color.")
-      .property(
-          "sensor", [](const PhFaceTrackerResource &r) { return r.sensor(); },
-          [](PhFaceTrackerResource &r, const std::string &v) {
-            r.setSensor(v);
-          })
+      .property("sensor", &PhFaceTrackerResource::sensor,
+                &PhFaceTrackerResource::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::Description, "The camera's picture. Empty is its first.")
       .method("detectorOptions", &PhFaceTrackerResource::detectorOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "detector",
-          [](const PhFaceTrackerResource &r) { return r.detector(); },
-          [](PhFaceTrackerResource &r, const std::string &v) {
-            r.setDetector(v);
-          })
+      .property("detector", &PhFaceTrackerResource::detector,
+                &PhFaceTrackerResource::setDetector)
       .meta(PhMeta::ProviderKind, "face")
       .meta(PhMeta::OptionsMethod, "detectorOptions")
       .meta(PhMeta::Description,
@@ -665,12 +658,8 @@ PH_REGISTRATION {
             "face_detection_yunet_*.onnx.")
       .method("landmarkOptions", &PhFaceTrackerResource::landmarkOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "landmarks",
-          [](const PhFaceTrackerResource &r) { return r.landmarks(); },
-          [](PhFaceTrackerResource &r, const std::string &v) {
-            r.setLandmarks(v);
-          })
+      .property("landmarks", &PhFaceTrackerResource::landmarks,
+                &PhFaceTrackerResource::setLandmarks)
       .meta(PhMeta::ProviderKind, "face")
       .meta(PhMeta::OptionsMethod, "landmarkOptions")
       .meta(PhMeta::Description,
@@ -689,12 +678,8 @@ PH_REGISTRATION {
             "shape_predictor_5_face_landmarks.dat (5).")
       .method("recogniserOptions", &PhFaceTrackerResource::recogniserOptions)
       .meta(PhMeta::ReadOnly, true)
-      .property(
-          "recogniser",
-          [](const PhFaceTrackerResource &r) { return r.recogniser(); },
-          [](PhFaceTrackerResource &r, const std::string &v) {
-            r.setRecogniser(v);
-          })
+      .property("recogniser", &PhFaceTrackerResource::recogniser,
+                &PhFaceTrackerResource::setRecogniser)
       .meta(PhMeta::ProviderKind, "face")
       .meta(PhMeta::OptionsMethod, "recogniserOptions")
       .meta(PhMeta::Description,

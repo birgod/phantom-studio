@@ -165,21 +165,14 @@ PH_REGISTRATION {
       .type_meta(PhMeta::NodePreset, "Renderer")
       .type_meta(PhMeta::PresetCategory, "Composite")
       .type_meta(PhMeta::Unique, true)
-      .property(
-          "tint", [](const PhRendererLayerComponent &r) { return r.tint(); },
-          [](PhRendererLayerComponent &r, const PhColor &v) { r.setTint(v); })
+      .property("tint", &PhRendererLayerComponent::tint,
+                &PhRendererLayerComponent::setTint)
       .begin_enum<PhRendererLayerComponent::BlendMode>("Renderer2dBlendMode")
       .value("Normal", PhRendererLayerComponent::BlendMode::Normal)
       .value("Additive", PhRendererLayerComponent::BlendMode::Additive)
       .value("Multiply", PhRendererLayerComponent::BlendMode::Multiply)
       .end_enum()
-      .property(
-          "blendMode",
-          [](const PhRendererLayerComponent &r) {
-            return static_cast<int>(r.blendMode());
-          },
-          [](PhRendererLayerComponent &r, int v) {
-            r.setBlendMode(static_cast<PhRendererLayerComponent::BlendMode>(v));
-          })
+      .property("blendMode", &PhRendererLayerComponent::blendMode,
+                &PhRendererLayerComponent::setBlendMode)
       .meta(PhMeta::Enum, "Renderer2dBlendMode");
 }

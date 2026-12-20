@@ -288,9 +288,8 @@ PH_REGISTRATION {
                 &PhTextLayerComponent::setFont)
       .property("fontSize", &PhTextLayerComponent::fontSize,
                 &PhTextLayerComponent::setFontSize)
-      .property(
-          "color", [](const PhTextLayerComponent &t) { return t.color(); },
-          [](PhTextLayerComponent &t, const PhColor &v) { t.setColor(v); })
+      .property("color", &PhTextLayerComponent::color,
+                &PhTextLayerComponent::setColor)
       .property("align", &PhTextLayerComponent::align,
                 &PhTextLayerComponent::setAlign)
       .property("lineSpacing", &PhTextLayerComponent::lineSpacing,

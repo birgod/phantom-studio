@@ -58,12 +58,8 @@ public:
 
 // The model by name, with its dropdown, on a node type.
 template <typename T> void phRegisterChatModelName(PhType<T> &type) {
-  type.method("modelOptions",
-              static_cast<std::string (T::*)() const>(&T::modelOptions))
-      .meta(PhMeta::ReadOnly, true);
-  type.property(
-          "model", [](const T &n) { return n.model(); },
-          [](T &n, const std::string &v) { n.setModel(v); })
+  type.method("modelOptions", &T::modelOptions).meta(PhMeta::ReadOnly, true);
+  type.property("model", &T::model, &T::setModel)
       .meta(PhMeta::OptionsMethod, "modelOptions")
       .meta(PhMeta::Description,
             "The model to run, as the service names it. Default is the "
@@ -73,17 +69,13 @@ template <typename T> void phRegisterChatModelName(PhType<T> &type) {
 // How it is asked: temperature and the length of a reply, on a node type
 // whose service takes them (an API's, not a CLI agent's).
 template <typename T> void phRegisterChatSampling(PhType<T> &type) {
-  type.property(
-          "temperature", [](const T &n) { return n.temperature(); },
-          [](T &n, float v) { n.setTemperature(v); })
+  type.property("temperature", &T::temperature, &T::setTemperature)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 2.0)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "How freely it answers: lower is steadier, higher more varied.")
-      .property(
-          "maxTokens", [](const T &n) { return n.maxTokens(); },
-          [](T &n, int v) { n.setMaxTokens(v); })
+      .property("maxTokens", &T::maxTokens, &T::setMaxTokens)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "The longest reply in tokens; 0 is the service's default.");

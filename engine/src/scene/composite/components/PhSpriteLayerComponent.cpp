@@ -104,14 +104,10 @@ PH_REGISTRATION {
                  phExclusiveRoles(PhTextureProvider2d::Role))
       .property("texture", &PhSpriteLayerComponent::texture,
                 &PhSpriteLayerComponent::setTexture)
-      .property(
-          "flipHorizontal",
-          [](const PhSpriteLayerComponent &s) { return s.flipHorizontal(); },
-          [](PhSpriteLayerComponent &s, bool v) { s.setFlipHorizontal(v); })
-      .property(
-          "flipVertical",
-          [](const PhSpriteLayerComponent &s) { return s.flipVertical(); },
-          [](PhSpriteLayerComponent &s, bool v) { s.setFlipVertical(v); })
+      .property("flipHorizontal", &PhSpriteLayerComponent::flipHorizontal,
+                &PhSpriteLayerComponent::setFlipHorizontal)
+      .property("flipVertical", &PhSpriteLayerComponent::flipVertical,
+                &PhSpriteLayerComponent::setFlipVertical)
       // Edited through the flat rows below (and the viewport's crop tool); a
       // value object has no editor of its own, so it shows as no row.
       .property("crop", &PhSpriteLayerComponent::crop,

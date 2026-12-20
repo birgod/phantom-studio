@@ -257,14 +257,8 @@ PH_REGISTRATION {
       .value("Voice", PhVoiceActivityMode::Voice)
       .value("Hold", PhVoiceActivityMode::Hold)
       .end_enum();
-  type.property(
-          "mode",
-          [](const PhVoiceActivityNode &n) {
-            return static_cast<int>(n.mode());
-          },
-          [](PhVoiceActivityNode &n, int v) {
-            n.setMode(static_cast<PhVoiceActivityMode>(v));
-          })
+  type.property("mode", &PhVoiceActivityNode::mode,
+                &PhVoiceActivityNode::setMode)
       .meta(PhMeta::Enum, "VoiceActivityMode")
       .meta(PhMeta::Description,
             "Voice: the detector wired into `detector` decides, while "
@@ -274,31 +268,25 @@ PH_REGISTRATION {
             "out as `talk` goes false (push to talk beside hands-free). Hold: "
             "an utterance is what is heard while `listen` is true (push to "
             "talk).")
-      .property(
-          "minSpeech",
-          [](const PhVoiceActivityNode &n) { return n.minSpeech(); },
-          [](PhVoiceActivityNode &n, double v) { n.setMinSpeech(v); })
+      .property("minSpeech", &PhVoiceActivityNode::minSpeech,
+                &PhVoiceActivityNode::setMinSpeech)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds of speech below which it was a noise, not an utterance.")
-      .property(
-          "silence", [](const PhVoiceActivityNode &n) { return n.silence(); },
-          [](PhVoiceActivityNode &n, double v) { n.setSilence(v); })
+      .property("silence", &PhVoiceActivityNode::silence,
+                &PhVoiceActivityNode::setSilence)
       .meta(PhMeta::Min, 0.05)
       .meta(PhMeta::Description,
             "Seconds of quiet that end an utterance. Longer keeps a pause "
             "between sentences in one; shorter answers sooner.")
-      .property(
-          "preRoll", [](const PhVoiceActivityNode &n) { return n.preRoll(); },
-          [](PhVoiceActivityNode &n, double v) { n.setPreRoll(v); })
+      .property("preRoll", &PhVoiceActivityNode::preRoll,
+                &PhVoiceActivityNode::setPreRoll)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Description,
             "Seconds kept from before speech was heard, so the first syllable "
             "is not cut off.")
-      .property(
-          "maxSeconds",
-          [](const PhVoiceActivityNode &n) { return n.maxSeconds(); },
-          [](PhVoiceActivityNode &n, double v) { n.setMaxSeconds(v); })
+      .property("maxSeconds", &PhVoiceActivityNode::maxSeconds,
+                &PhVoiceActivityNode::setMaxSeconds)
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Description,
             "An utterance is cut at this length and the rest goes on as the "

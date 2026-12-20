@@ -166,38 +166,30 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Network")
-      .property(
-          "path", [](const PhPcapWriteNode &n) { return n.path(); },
-          [](PhPcapWriteNode &n, const std::string &v) { n.setPath(v); })
+      .property("path", &PhPcapWriteNode::path, &PhPcapWriteNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
       .meta(PhMeta::PathFilter, "Packet capture (*.pcap)")
       .meta(PhMeta::Description,
             "The file to write to (project:// works). A take already there is "
             "kept: the next gets a number after its name.")
-      .property(
-          "channel", [](const PhPcapWriteNode &n) { return n.channel(); },
-          [](PhPcapWriteNode &n, int v) { n.setChannel(v); })
+      .property("channel", &PhPcapWriteNode::channel,
+                &PhPcapWriteNode::setChannel)
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 65535)
       .meta(PhMeta::Description,
             "The UDP port each message is recorded as going to, and so where a "
             "Pcap Player sends it.")
-      .property(
-          "recordOnStart",
-          [](const PhPcapWriteNode &n) { return n.recordOnStart(); },
-          [](PhPcapWriteNode &n, bool v) { n.setRecordOnStart(v); })
-      .property(
-          "recording", [](const PhPcapWriteNode &n) { return n.recording(); },
-          [](PhPcapWriteNode &n, bool v) { n.setRecording(v); })
+      .property("recordOnStart", &PhPcapWriteNode::recordOnStart,
+                &PhPcapWriteNode::setRecordOnStart)
+      .property("recording", &PhPcapWriteNode::recording,
+                &PhPcapWriteNode::setRecording)
       .meta(PhMeta::Transient, true)
       .meta(
           PhMeta::Description,
           "On starts a take; off finishes it. A scene that stops ends it too.")
-      .readonly_property("lastFile",
-                         [](const PhPcapWriteNode &n) { return n.lastFile(); })
+      .readonly_property("lastFile", &PhPcapWriteNode::lastFile)
       .meta(PhMeta::Transient, true)
-      .readonly_property("status",
-                         [](const PhPcapWriteNode &n) { return n.status(); })
+      .readonly_property("status", &PhPcapWriteNode::status)
       .meta(PhMeta::Transient, true);
 }

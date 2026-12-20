@@ -44,10 +44,6 @@ PH_REGISTRATION {
       .constructor<>()
       .base_class<PhGraphNode>()
       .type_meta(PhMeta::Category, "Math")
-      .property(
-          "amplitude", [](const PhSineNode &n) { return n.amplitude(); },
-          [](PhSineNode &n, double v) { n.setAmplitude(v); })
-      .property(
-          "frequency", [](const PhSineNode &n) { return n.frequency(); },
-          [](PhSineNode &n, double v) { n.setFrequency(v); });
+      .property("amplitude", &PhSineNode::amplitude, &PhSineNode::setAmplitude)
+      .property("frequency", &PhSineNode::frequency, &PhSineNode::setFrequency);
 }

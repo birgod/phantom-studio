@@ -14,9 +14,10 @@ PH_REGISTRATION {
       .property("rotation", &PhTransformf::rotation, &PhTransformf::setRotation)
       .meta(PhMeta::Decimals, 2)
       .meta(PhMeta::Step, 0.1f)
-      .property(
-          "scale", &PhTransformf::scale,
-          PhOverload<void(const PhVector3f &)>::of(&PhTransformf::setScale))
+      .property("scale", &PhTransformf::scale,
+                [](PhTransformf &transform, const PhVector3f &scale) {
+                  transform.setScale(scale);
+                })
       .meta(PhMeta::Decimals, 3)
       .meta(PhMeta::Step, 0.01f)
       .method("translate", &PhTransformf::translate)

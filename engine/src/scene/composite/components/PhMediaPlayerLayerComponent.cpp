@@ -250,12 +250,8 @@ PH_REGISTRATION {
       .readonly_property("hasDeviceSource",
                          &PhMediaPlayerLayerComponent::hasDeviceSource)
       .meta(PhMeta::EditorVisible, false)
-      .property(
-          "sensor",
-          [](const PhMediaPlayerLayerComponent &m) { return m.sensor(); },
-          [](PhMediaPlayerLayerComponent &m, const std::string &v) {
-            m.setSensor(v);
-          })
+      .property("sensor", &PhMediaPlayerLayerComponent::sensor,
+                &PhMediaPlayerLayerComponent::setSensor)
       .meta(PhMeta::OptionsMethod, "sensorOptions")
       .meta(PhMeta::EditorVisibleWhen, "hasDeviceSource")
       .meta(PhMeta::Description,
@@ -287,18 +283,10 @@ PH_REGISTRATION {
       .property("playOnStart", &PhMediaPlayerLayerComponent::playOnStart,
                 &PhMediaPlayerLayerComponent::setPlayOnStart)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property(
-          "flipHorizontal",
-          [](const PhMediaPlayerLayerComponent &m) {
-            return m.flipHorizontal();
-          },
-          [](PhMediaPlayerLayerComponent &m, bool v) {
-            m.setFlipHorizontal(v);
-          })
-      .property(
-          "flipVertical",
-          [](const PhMediaPlayerLayerComponent &m) { return m.flipVertical(); },
-          [](PhMediaPlayerLayerComponent &m, bool v) { m.setFlipVertical(v); })
+      .property("flipHorizontal", &PhMediaPlayerLayerComponent::flipHorizontal,
+                &PhMediaPlayerLayerComponent::setFlipHorizontal)
+      .property("flipVertical", &PhMediaPlayerLayerComponent::flipVertical,
+                &PhMediaPlayerLayerComponent::setFlipVertical)
       .property("crop", &PhMediaPlayerLayerComponent::crop,
                 &PhMediaPlayerLayerComponent::setCrop)
       .meta(PhMeta::EditorVisible, false)
