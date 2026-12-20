@@ -1647,7 +1647,10 @@ TEST(PhTypeNameTest, TextIsNamedStringEvenInsideAnotherType) {
   const std::string names =
       PhTypeTraits::nameOf(typeid(std::map<std::string, std::string>));
   EXPECT_EQ(names.find("basic_string"), std::string::npos) << names;
-  EXPECT_NE(names.find("map<string, string"), std::string::npos) << names;
+  // MSVC writes no space after a comma between template arguments.
+  std::string packed = names;
+  std::erase(packed, ' ');
+  EXPECT_NE(packed.find("map<string,string"), std::string::npos) << names;
 
   const PhTypeInfo *text = PhTypeRegistry::getType<std::string>();
   ASSERT_NE(text, nullptr);
