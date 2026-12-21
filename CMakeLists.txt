@@ -38,7 +38,7 @@ if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
         "Minimum macOS version to build for" FORCE)
 endif()
 
-project(PhantomStudio VERSION 0.1.0 LANGUAGES C CXX)
+project(PhantomStudio VERSION 0.2.0 LANGUAGES C CXX)
 
 # What follows the number in a prerelease or a nightly ("rc.1", "nightly"):
 # VERSION takes numbers only. The About dialog and the file names carry it; the

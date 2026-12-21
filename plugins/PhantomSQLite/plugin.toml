@@ -1,7 +1,7 @@
 [plugin]
 id = "SQLite"
 name = "SQLite"
-version = "0.1.0"
+version = "0.2.0"
 module = "SQLite"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"

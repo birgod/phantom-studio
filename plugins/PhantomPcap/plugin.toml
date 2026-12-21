@@ -1,7 +1,7 @@
 [plugin]
 id = "Pcap"
 name = "Packet Capture"
-version = "0.1.0"
+version = "0.2.0"
 module = "Pcap"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"

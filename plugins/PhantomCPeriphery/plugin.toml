@@ -1,7 +1,7 @@
 [plugin]
 id = "CPeriphery"
 name = "c-periphery"
-version = "0.1.0"
+version = "0.2.0"
 module = "CPeriphery"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"

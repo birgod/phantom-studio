@@ -1,7 +1,7 @@
 [plugin]
 id = "Streaming"
 name = "Streaming"
-version = "0.1.0"
+version = "0.2.0"
 module = "Streaming"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"

@@ -1,7 +1,7 @@
 [plugin]
 id = "Spout"
 name = "Spout"
-version = "0.1.0"
+version = "0.2.0"
 module = "Spout"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"

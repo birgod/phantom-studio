@@ -1,7 +1,7 @@
 [plugin]
 id = "DotNet"
 name = "DotNet"
-version = "0.1.0"
+version = "0.2.0"
 module = "DotNet"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
