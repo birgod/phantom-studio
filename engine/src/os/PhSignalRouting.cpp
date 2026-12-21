@@ -98,7 +98,9 @@ void call(const Action &action, int signal, siginfo_t *info, void *context) {
     if (action.sa_handler == SIG_IGN && info->si_code <= 0)
       return;
     // What the system would have done: the instruction faults again when this
-    // returns, and the dump shows it rather than this.
+    // returns, and the dump shows it rather than this. ⚠️ macOS reports a
+    // SIGSEGV that was sent as a fault: there, only the next one ends the
+    // process.
     Action standard{};
     standard.sa_handler = SIG_DFL;
     sigaction(signal, &standard, nullptr);

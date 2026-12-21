@@ -53,10 +53,11 @@ struct sigaction installSegv(void (*handler)(int, siginfo_t *, void *)) {
   return before;
 }
 
-// Through a volatile, so that the compiler does not reason about them.
+// Through a volatile, so that the compiler does not reason about them; what is
+// written to as well, or GCC 14 drops the write.
 void faultHere() {
   if (sigsetjmp(g_after, 1) == 0) {
-    int *volatile nowhere = nullptr;
+    volatile int *volatile nowhere = nullptr;
     *nowhere = 1;
   }
 }
@@ -163,6 +164,7 @@ TEST(PhSignalRoutingDeathTest, AFaultNobodyAnswersEndsTheProcess) {
         faultInTheCLibrary();
       },
       testing::KilledBySignal(SIGSEGV), "");
+#ifndef __APPLE__ // which does not tell one that was sent from a fault
   EXPECT_EXIT(
       {
         std::signal(SIGSEGV, SIG_DFL);
@@ -171,6 +173,7 @@ TEST(PhSignalRoutingDeathTest, AFaultNobodyAnswersEndsTheProcess) {
         pause();
       },
       testing::KilledBySignal(SIGSEGV), "");
+#endif
 }
 
 #endif
