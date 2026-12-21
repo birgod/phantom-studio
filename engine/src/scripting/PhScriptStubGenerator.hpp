@@ -114,4 +114,14 @@ public:
   // A body for a hook that answers, before the author has written one. Empty
   // for a hook that returns nothing.
   static std::string rustDefaultFor(const std::string &annotation);
+
+  // --- Go -----------------------------------------------------------------
+  //
+  // One package, `phantom/engine`, for every module: Go has no import cycles,
+  // and the engine's modules name each other's types.
+  static std::string generateGo();
+
+  // A reflected type as Go writes it in a script: `double` -> `float64`,
+  // `Node3d` -> `engine.Node3d`, nothing reflected -> `any`.
+  static std::string goAnnotation(const PhTypeInfo *type);
 };

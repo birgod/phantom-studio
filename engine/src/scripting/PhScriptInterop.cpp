@@ -5,6 +5,7 @@
 #include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
 #include "core/PhObjectAffinity.hpp"
+#include "os/PhSignalRouting.hpp"
 #include "reflection/PhContainerInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -351,6 +352,30 @@ const PhScriptHostApi kHostApi{
     apiEmitSignal,
 };
 
+// What the engine did meanwhile may have run managed code on this thread.
+template <auto Function> struct Returning;
+template <typename Result, typename... Args, Result (*Function)(Args...)>
+struct Returning<Function> {
+  static Result call(Args... args) {
+    struct Enter {
+      ~Enter() { phEnterRuntimeModule(); }
+    } enter;
+    return Function(args...);
+  }
+};
+
+const PhScriptHostApi kRuntimeHostApi{
+    Returning<apiGetProperty>::call,   Returning<apiSetProperty>::call,
+    Returning<apiCallMethod>::call,    Returning<apiTypeName>::call,
+    Returning<apiFreeString>::call,    Returning<apiFreeList>::call,
+    Returning<apiReleaseObject>::call, Returning<apiCreateObject>::call,
+    Returning<apiLog>::call,           Returning<apiOutput>::call,
+    Returning<apiLogAt>::call,         Returning<apiRetainObject>::call,
+    Returning<apiIsAlive>::call,       Returning<apiObjectKey>::call,
+    Returning<apiConnectSignal>::call, Returning<apiDisconnectSignal>::call,
+    Returning<apiEmitSignal>::call,
+};
+
 } // namespace
 
 PhScriptValue phToScriptValue(const PhVariant &value) {
@@ -495,7 +520,9 @@ void phFreeScriptValue(const PhScriptValue &value) {
   }
 }
 
-const PhScriptHostApi *phScriptHostApi() { return &kHostApi; }
+const PhScriptHostApi *phScriptHostApi(bool runtime) {
+  return runtime ? &kRuntimeHostApi : &kHostApi;
+}
 
 PhScriptWatch::PhScriptWatch(PhObject *object)
     : _boxed(box(PhScriptHandle::watching(object))) {}

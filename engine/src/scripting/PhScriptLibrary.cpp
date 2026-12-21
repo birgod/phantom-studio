@@ -1,6 +1,7 @@
 #include "scripting/PhScriptLibrary.hpp"
 
 #include "os/PhFilePath.hpp"
+#include "scripting/PhScriptInterop.hpp"
 
 #include <format>
 
@@ -29,9 +30,15 @@ void *openLibrary(const std::string &path, std::string &error) {
   // names, and letting them into the global namespace would make which one a
   // later lookup finds a matter of load order.
   void *handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-  if (!handle)
+  if (!handle) {
     if (const char *message = dlerror())
       error = message;
+    // A Go library takes some of what glibc sets aside for thread-local
+    // storage each time, and there is no more of it to be had.
+    if (error.find("static TLS") != std::string::npos)
+      error = "the scripts were rebuilt too many times in this session; "
+              "restart to go on";
+  }
   return handle;
 #endif
 }
@@ -48,9 +55,22 @@ void *findSymbol(void *handle, const char *name) {
 } // namespace
 
 std::shared_ptr<PhScriptLibrary>
-PhScriptLibrary::load(const std::string &path, std::string &diagnostic) {
+PhScriptLibrary::load(const std::string &path, Kind kind,
+                      std::string &diagnostic) {
   std::string error;
-  void *handle = openLibrary(path, error);
+  void *handle = nullptr;
+  if (kind == Kind::Runtime) {
+    phLoadRuntimeModule([&]() -> const void * {
+      handle = openLibrary(path, error);
+      void *version = handle ? findSymbol(handle, "ph_abi_version") : nullptr;
+      // The first call into a Go library returns once its runtime is up.
+      if (version)
+        reinterpret_cast<decltype(PhScriptLibraryApi::abiVersion)>(version)();
+      return version;
+    });
+  } else {
+    handle = openLibrary(path, error);
+  }
   if (!handle) {
     diagnostic = std::format("Could not load {}: {}", path,
                              error.empty() ? "unknown error" : error);
@@ -60,6 +80,7 @@ PhScriptLibrary::load(const std::string &path, std::string &diagnostic) {
   // make_shared cannot reach the private constructor, and a public one would
   // let a library exist without an API resolved against it.
   std::shared_ptr<PhScriptLibrary> library(new PhScriptLibrary);
+  library->_kind = kind;
 
   bool complete = true;
   const auto resolve = [&](auto &slot, const char *name) {
@@ -122,6 +143,7 @@ PhScriptLibrary::load(const std::string &path, std::string &diagnostic) {
     return nullptr;
   }
 
+  api.installHost(phScriptHostApi(kind == Kind::Runtime));
   diagnostic.clear();
   return library;
 }

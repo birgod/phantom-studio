@@ -1,5 +1,6 @@
 #pragma once
 
+#include "reflection/PhApi.hpp"
 #include "scripting/PhScriptClass.hpp"
 #include "scripting/PhScriptInstance.hpp"
 #include "scripting/PhScriptLibrary.hpp"
@@ -10,7 +11,7 @@
 //
 // Holds the library it was built from: until the engine drops the instances of
 // a generation that was replaced, they still answer.
-class PhScriptLibraryInstance : public PhScriptInstance {
+class PH_API PhScriptLibraryInstance : public PhScriptInstance {
 public:
   PhScriptLibraryInstance(std::shared_ptr<PhScriptLibrary> library,
                           uint64_t handle, PhScriptClass description);

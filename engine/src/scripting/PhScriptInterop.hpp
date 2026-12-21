@@ -17,8 +17,9 @@ PH_API PhVariant phFromScriptValue(const PhScriptValue &value);
 
 PH_API void phFreeScriptValue(const PhScriptValue &value);
 
-// Installed into every library that is loaded.
-PH_API const PhScriptHostApi *phScriptHostApi();
+// Installed into every library that is loaded. `runtime`: one with a language
+// runtime inside, which each of them tells that it is about to return there.
+PH_API const PhScriptHostApi *phScriptHostApi(bool runtime);
 
 // A handle watching an object, lent to a script object while it is made: that
 // keeps a handle of its own to its host.

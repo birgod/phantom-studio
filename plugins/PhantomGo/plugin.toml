@@ -8,11 +8,11 @@ author = "birgod.com and Phantom Studio contributors"
 description = "Go scripting, compiled to a shared library the engine loads."
 category = "Scripting"
 # A Go runtime cannot be unloaded, and its threads and signal handlers stay
-# (PhGoLibrary).
+# (PhScriptLibrary).
 resident = true
 
 [build]
 requires = ["tool:go"]
 ci = "changed"
-# It registers no language yet: nothing to hand out.
+# Not finished: no engine API, signals or packages yet.
 dist = false

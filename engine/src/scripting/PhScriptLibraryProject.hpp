@@ -2,6 +2,7 @@
 
 #include "reflection/PhApi.hpp"
 #include "scripting/PhScriptDomain.hpp"
+#include "scripting/PhScriptLibrary.hpp"
 #include "scripting/PhScriptPackage.hpp"
 
 #include <filesystem>
@@ -36,6 +37,7 @@ public:
     std::string generatedSource;
     // Where the build leaves the library, from the build root.
     std::string libraryPath;
+    PhScriptLibrary::Kind libraryKind = PhScriptLibrary::Kind::Scripts;
   };
 
   static std::string buildRootOf(const std::string &projectRoot,
@@ -65,6 +67,7 @@ public:
   virtual bool writeApi() = 0;
 
   const std::string &libraryPath() const { return _libraryPath; }
+  PhScriptLibrary::Kind libraryKind() const { return _layout.libraryKind; }
   // Whether the library there was built from exactly what a build now would
   // take.
   bool isUpToDate() const;

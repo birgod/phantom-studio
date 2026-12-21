@@ -1,11 +1,49 @@
+#include <PhEngine.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
 #include <plugin/PhPlugin.hpp>
+#include <scripting/PhScriptingServer.hpp>
+#include "PhGoLanguage.hpp"
 
-// Go scripting. PhGoLibrary loads what a project's scripts compile to; the
-// language that compiles them is not here yet.
+#include <filesystem>
+#include <memory>
+
+// Go scripting: the language, over the `go` of this machine. Each build of a
+// project's scripts brings a Go runtime of its own (PhScriptLibrary).
 class PhGoPlugin : public PhPlugin {
 public:
-  bool initialize() override { return true; }
-  void finalize() override {}
+  bool initialize() override {
+    auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
+    if (!scripting) {
+      PH_LOG_WARN("Go: no scripting server to register with");
+      return false;
+    }
+    _language = std::make_shared<PhGoLanguage>(PH_GO, runtimeDir());
+    scripting->registerLanguage(_language);
+    return true;
+  }
+
+  void finalize() override {
+    if (!_language)
+      return;
+    if (auto *scripting =
+            PhEngine::instance().findSubsystem<PhScriptingServer>())
+      scripting->unregisterLanguage(_language->name());
+    _language.reset();
+  }
+
+private:
+  // The source tree's while there is one, so that an edit to it takes effect on
+  // the next build of a script; the bundled copy anywhere else.
+  static std::string runtimeDir() {
+    std::error_code ec;
+    const std::string source = PH_GO_RUNTIME_DIR;
+    if (std::filesystem::is_directory(source, ec))
+      return source;
+    return (PhFilePath::pluginRoot("Go") / "go").string();
+  }
+
+  std::shared_ptr<PhGoLanguage> _language;
 };
 
 PH_REGISTER_PLUGIN(PhGoPlugin)

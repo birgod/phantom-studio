@@ -1,5 +1,6 @@
 #pragma once
 
+#include "os/PhSignalRouting.hpp"
 #include "reflection/PhApi.hpp"
 #include "scripting/PhScriptAbi.hpp"
 
@@ -19,17 +20,29 @@ public:
   PhScriptLibrary(const PhScriptLibrary &) = delete;
   PhScriptLibrary &operator=(const PhScriptLibrary &) = delete;
 
-  // Null when the file does not map, does not export the API, or speaks
-  // another revision of it; `diagnostic` says which.
+  // Whose code is in it: only the scripts', or a language runtime as well (Go)
+  // -- a heap, a collector and signal handlers of its own, one a generation.
+  enum class Kind { Scripts, Runtime };
+
+  // With the engine's half installed. Null when the file does not map, does
+  // not export the API, or speaks another revision of it; `diagnostic` says
+  // which.
   // ⚠️ A path nothing has loaded before: the loader answers a repeated name
   // with the mapping it already has, and the previous build would keep running.
-  static std::shared_ptr<PhScriptLibrary> load(const std::string &path,
-                                               std::string &diagnostic);
+  static std::shared_ptr<PhScriptLibrary>
+  load(const std::string &path, Kind kind, std::string &diagnostic);
 
-  const PhScriptLibraryApi &api() const { return _api; }
+  // ⚠️ Asked for at each call and not kept: a runtime has to be told that a
+  // thread is about to enter it.
+  const PhScriptLibraryApi &api() const {
+    if (_kind == Kind::Runtime)
+      phEnterRuntimeModule();
+    return _api;
+  }
 
 private:
   PhScriptLibrary() = default;
 
+  Kind _kind = Kind::Scripts;
   PhScriptLibraryApi _api{};
 };

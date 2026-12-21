@@ -296,11 +296,9 @@ bool PhScriptLibraryDomain::describe(const std::string &libraryPath,
   }
 
   std::shared_ptr<PhScriptLibrary> library =
-      PhScriptLibrary::load(live, diagnostic);
+      PhScriptLibrary::load(live, _project->libraryKind(), diagnostic);
   if (!library)
     return false;
-
-  library->api().installHost(phScriptHostApi());
 
   char *described = library->api().describe();
   const std::string json = described ? described : "";
@@ -366,8 +364,14 @@ PhScriptLibraryDomain::moduleIdForSource(const std::string &sourceFile) const {
   if (sourceFile.empty())
     return {};
 
+  // A library built to run wherever its project is names its files from there.
+  fs::path named(sourceFile);
+  if (named.is_relative())
+    named = fs::path(_project->projectRoot()) / named;
+  const std::string file = canonicalFile(named.string());
+
   // The id the file was loaded under, when it was loaded at all.
-  const auto known = _moduleForFile.find(canonicalFile(sourceFile));
+  const auto known = _moduleForFile.find(file);
   if (known != _moduleForFile.end())
     return known->second;
 
@@ -375,9 +379,8 @@ PhScriptLibraryDomain::moduleIdForSource(const std::string &sourceFile) const {
   // the whole tree compiles together, so its classes exist and are worth
   // keeping. Its place in the tree names it until something claims it.
   std::error_code ec;
-  const fs::path relative =
-      fs::relative(fs::path(canonicalFile(sourceFile)),
-                   fs::path(_project->projectRoot()) / "assets", ec);
+  const fs::path relative = fs::relative(
+      fs::path(file), fs::path(_project->projectRoot()) / "assets", ec);
   if (ec || relative.empty() || *relative.begin() == "..")
     return {};
   fs::path id = relative;
