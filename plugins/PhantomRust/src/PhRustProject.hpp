@@ -2,6 +2,7 @@
 
 #include <os/PhProcess.hpp>
 #include <scripting/PhScriptLibraryProject.hpp>
+#include <scripting/PhScriptPackageTool.hpp>
 #include <serialization/PhArchive.hpp>
 
 #include <filesystem>
@@ -16,13 +17,6 @@
 // author writes files, not `mod` lines.
 class PhRustProject : public PhScriptLibraryProject {
 public:
-  // What a cargo run said.
-  struct ToolResult {
-    int code = -1;
-    std::string output; // its last lines
-    bool stopped = false;
-  };
-
   // `crateDir` holds the crates that ship with the plugin (`phantom` and
   // `phantom-macro`). The generated engine API is a third one, under the build
   // root.
@@ -32,11 +26,11 @@ public:
   // Fetch `packages` -- Cargo.toml is written with them -- into cargo's
   // cache, keeping the versions Cargo.lock at the project root already
   // pins; `update` works them out again within the listed ranges.
-  // `environment` adds to cargo's: a registry's token.
-  ToolResult fetch(
+  // `credentials` add to cargo's: a registry's token.
+  PhScriptToolResult fetch(
       const std::vector<PhScriptPackage> &packages, bool update,
       std::stop_token stop,
-      const std::vector<std::pair<std::string, std::string>> &environment = {});
+      const std::vector<std::pair<std::string, std::string>> &credentials = {});
 
   // The project's indexes as cargo registries, in a file every cargo run is
   // given (--config): the build is offline, but a crates.io replaced by a

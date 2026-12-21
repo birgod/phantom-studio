@@ -1,6 +1,7 @@
 #include "PhGoLanguage.hpp"
 
 #include <PhEngine.hpp>
+#include <core/PhString.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhParameterInfo.hpp>
@@ -12,7 +13,6 @@
 #include "PhGoProject.hpp"
 #include <PhProject.hpp>
 
-#include <cctype>
 #include <filesystem>
 #include <format>
 #include <regex>
@@ -43,9 +43,10 @@ std::string packageOf(const fs::path &folder) {
       return match[1];
   }
   std::string name;
-  for (const unsigned char c : PhFilePath::toUtf8(folder.filename()))
-    if (std::isalnum(c) && (!name.empty() || !std::isdigit(c)))
-      name += static_cast<char>(std::tolower(c));
+  for (const char c : PhFilePath::toUtf8(folder.filename()))
+    if (PhString::isAsciiAlnum(c) &&
+        (!name.empty() || !PhString::isAsciiDigit(c)))
+      name += PhString::toAsciiLower(c);
   // Words Go keeps, and the package of a program.
   static const std::set<std::string> kTaken = {
       "break", "case",   "chan",   "const",  "continue",  "default",

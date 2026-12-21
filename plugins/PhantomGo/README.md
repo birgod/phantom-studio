@@ -2,7 +2,7 @@
 
 Go scripting, compiled to a shared library the engine loads.
 
-**In progress**: scripts build, run and reload. Packages and exported projects do not work yet.
+**In progress**: there is no completion in the editor yet.
 
 ```go
 package scripts
@@ -33,13 +33,17 @@ func (s *Spinner) OnUpdate(deltaTime float64) {
 - A field `Jumper *Jumper` tagged `ph:"export"` is another script: the one that runs, nil while it does not.
 - In a graph node, fields tagged `ph:"input"` and `ph:"output"` are pins, and those of type `phantom.Exec` exec pins.
 - A folder is a package: `import "project/assets/shared"`.
+- Modules are listed in the project's settings (Scripting > Go Modules) or the Packages panel, not with `go get`: `go.mod`
+  and `go.sum` at the project's folder are written from the list. Commit both. A folder of the project with a `go.mod`
+  can be one, and a company's proxy can be named (its secret goes over https only).
 - Start goroutines with `phantom.Go`, and end them on `s.Context()`. A panic in one started with a bare `go` ends the
   whole process, as does what Go calls a fatal error.
 - Go cannot unload a library, so each rebuild keeps a few MB until the application restarts.
 
 ## Dependencies
 
-- Go toolchain (not via Conan): `go` on the build machine and where scripts are compiled
+- Go toolchain (not via Conan): `go` on the build machine and where scripts are compiled. An exported project carries
+  its build and needs neither
 - A C compiler for cgo there too: gcc or clang, on Windows MinGW's
 
 ## Build

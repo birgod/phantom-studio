@@ -2,13 +2,16 @@
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPlugin.hpp>
+#include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include "PhGoLanguage.hpp"
+#include "PhGoPackages.hpp"
 
 #include <filesystem>
 #include <memory>
 
-// Go scripting: the language, over the `go` of this machine. Each build of a
+// Go scripting: the language and the project's modules, over the `go` of this
+// machine. Each build of a
 // project's scripts brings a Go runtime of its own (PhScriptLibrary).
 class PhGoPlugin : public PhPlugin {
 public:
@@ -20,10 +23,24 @@ public:
     }
     _language = std::make_shared<PhGoLanguage>(PH_GO, runtimeDir());
     scripting->registerLanguage(_language);
+
+    // A project may already be open: this plugin was enabled after it.
+    if (auto *server =
+            PhEngine::instance().findSubsystem<PhScriptPackageServer>()) {
+      _packages = std::make_shared<PhGoPackages>(PH_GO, runtimeDir());
+      server->addBackend(_packages);
+      server->sync(_packages->language());
+    }
     return true;
   }
 
   void finalize() override {
+    if (_packages) {
+      if (auto *server =
+              PhEngine::instance().findSubsystem<PhScriptPackageServer>())
+        server->removeBackend(_packages->language());
+      _packages.reset();
+    }
     if (!_language)
       return;
     if (auto *scripting =
@@ -44,6 +61,7 @@ private:
   }
 
   std::shared_ptr<PhGoLanguage> _language;
+  std::shared_ptr<PhGoPackages> _packages;
 };
 
 PH_REGISTER_PLUGIN(PhGoPlugin)

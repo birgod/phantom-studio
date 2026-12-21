@@ -14,5 +14,9 @@ resident = true
 [build]
 requires = ["tool:go"]
 ci = "changed"
-# Not finished: no engine API, signals or packages yet.
+# Not finished: no completion in the editor yet.
 dist = false
+
+[export]
+# The scripts' library: the machine that runs the export needs no go.
+project_files = [".phantom/go/bin", "go.mod", "go.sum"]

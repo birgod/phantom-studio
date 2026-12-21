@@ -6,8 +6,6 @@
 #include <scripting/PhScriptStubGenerator.hpp>
 
 #include <algorithm>
-#include <chrono>
-#include <deque>
 #include <filesystem>
 #include <format>
 #include <map>
@@ -327,12 +325,12 @@ bool PhRustProject::canBuild() const {
   return true;
 }
 
-PhRustProject::ToolResult PhRustProject::fetch(
+PhScriptToolResult PhRustProject::fetch(
     const std::vector<PhScriptPackage> &packages, bool update,
     std::stop_token stop,
-    const std::vector<std::pair<std::string, std::string>> &environment) {
+    const std::vector<std::pair<std::string, std::string>> &credentials) {
   std::lock_guard lock(gToolMutex);
-  ToolResult result;
+  PhScriptToolResult result;
   if (_cargo.empty()) {
     result.output = "No cargo to fetch with";
     return result;
@@ -347,44 +345,13 @@ PhRustProject::ToolResult PhRustProject::fetch(
   if (std::error_code ec; !fs::exists(library, ec))
     PhFile::writeTextIfChanged(library, "");
 
-  PhProcess process;
-  process.setProcessGroup(true);
   std::vector<std::string> args = configArguments();
   args.insert(args.end(),
               {update ? "update" : "fetch", "--manifest-path", _manifestPath});
-  auto variables = this->environment();
-  variables.insert(variables.end(), environment.begin(), environment.end());
-  if (!process.start(_cargo, args, variables)) {
-    result.output = "Could not run " + _cargo;
-    return result;
-  }
-  std::deque<std::string> tail;
-  std::string line;
-  const auto keep = [&](std::string text) {
-    if (text.empty())
-      return;
-    tail.push_back(std::move(text));
-    if (tail.size() > 30)
-      tail.pop_front();
-  };
-  while (true) {
-    if (stop.stop_requested()) {
-      process.terminate();
-      process.wait();
-      result.stopped = true;
-      return result;
-    }
-    if (process.readLineFor(line, std::chrono::milliseconds(200)))
-      keep(line);
-    else if (!process.isRunning())
-      break;
-  }
-  while (process.readLineFor(line, std::chrono::milliseconds(0)))
-    keep(line);
-  result.code = process.wait();
-  for (const auto &kept : tail)
-    result.output += kept + "\n";
-  return result;
+  PhScriptToolOptions options{.environment = environment()};
+  options.environment.insert(options.environment.end(), credentials.begin(),
+                             credentials.end());
+  return phRunScriptTool(_cargo, args, stop, options);
 }
 
 std::vector<fs::path> PhRustProject::buildInputs() const {

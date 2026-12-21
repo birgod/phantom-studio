@@ -6,9 +6,8 @@
 #include <os/PhFile.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeRegistry.hpp>
-#include <scripting/PhScriptDomain.hpp>
 #include <scripting/PhScriptPackageServer.hpp>
-#include <scripting/PhScriptingServer.hpp>
+#include <scripting/PhScriptPackageTool.hpp>
 #include <serialization/PhArchive.hpp>
 #include <settings/PhSettingsMeta.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -85,25 +84,8 @@ std::vector<PhScriptPackageVersion> lockedOf(const std::string &lockText) {
   return out;
 }
 
-// Scripts depend on what was just fetched once they build again.
-void rebuildScripts() {
-  PhEngine::instance().post([] {
-    auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
-    if (!scripting || !scripting->hasLanguage("rust"))
-      return;
-    if (auto domain = scripting->domain("rust"))
-      for (const std::string &moduleId : domain->moduleIds())
-        scripting->queueReload(moduleId);
-  });
-}
-
 PhScriptPackageStatus failed(std::string message, std::string output) {
-  PhScriptPackageStatus status;
-  status.state = PhScriptPackageState::Failed;
-  status.diagnostic = PhDiagnostic::error(std::move(message));
-  status.output = std::move(output);
-  PH_LOG_ERROR("Rust: {}\n{}", status.diagnostic.message, status.output);
-  return status;
+  return phScriptPackagesFailed("Rust", std::move(message), std::move(output));
 }
 
 // Where the sparse index keeps a crate: "se/rd/serde", "3/r/rand".
@@ -231,7 +213,7 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
     // build drops what nothing depends on any more.
     if (!before.empty()) {
       project.clearFetched();
-      rebuildScripts();
+      phRebuildScripts("rust");
     }
     status.diagnostic = PhDiagnostic::ok("No packages");
     return status;
@@ -273,7 +255,7 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
                        : PhScriptPackageState::Installing,
            job.resolve ? "Working out versions" : "Fetching");
   const auto environment = environmentOf(job.indexes);
-  const PhRustProject::ToolResult fetched =
+  const PhScriptToolResult fetched =
       project.fetch(packages, job.resolve, stop, environment);
   if (fetched.stopped)
     return status;
@@ -283,7 +265,7 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
   // update only rewrites the lock; the crates it names come with fetch.
   if (job.resolve) {
     progress(PhScriptPackageState::Installing, "Fetching");
-    const PhRustProject::ToolResult again =
+    const PhScriptToolResult again =
         project.fetch(packages, false, stop, environment);
     if (again.stopped)
       return status;
@@ -296,7 +278,7 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
   if (!project.setFetched(packages, lockText))
     return failed("Cannot write into " + project.buildRoot(), {});
   status.locked = lockedOf(lockText);
-  rebuildScripts();
+  phRebuildScripts("rust");
   PH_LOG_INFO("Rust: the project's crates are fetched ({} with dependencies)",
               status.locked.size());
   status.diagnostic = PhDiagnostic::ok("Installed");

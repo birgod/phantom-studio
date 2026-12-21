@@ -7,9 +7,8 @@
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeRegistry.hpp>
-#include <scripting/PhScriptDomain.hpp>
 #include <scripting/PhScriptPackageServer.hpp>
-#include <scripting/PhScriptingServer.hpp>
+#include <scripting/PhScriptPackageTool.hpp>
 #include <serialization/PhArchive.hpp>
 #include <settings/PhSettingsMeta.hpp>
 #include <settings/PhSettingsServer.hpp>
@@ -117,25 +116,9 @@ bool hasNativeCode(const fs::path &cache, const std::string &name,
   return false;
 }
 
-// Scripts reference what was just restored once they build again.
-void rebuildScripts() {
-  PhEngine::instance().post([] {
-    auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
-    if (!scripting || !scripting->hasLanguage("csharp"))
-      return;
-    if (auto domain = scripting->domain("csharp"))
-      for (const std::string &moduleId : domain->moduleIds())
-        scripting->queueReload(moduleId);
-  });
-}
-
 PhScriptPackageStatus failed(std::string message, std::string output) {
-  PhScriptPackageStatus status;
-  status.state = PhScriptPackageState::Failed;
-  status.diagnostic = PhDiagnostic::error(std::move(message));
-  status.output = std::move(output);
-  PH_LOG_ERROR("DotNet: {}\n{}", status.diagnostic.message, status.output);
-  return status;
+  return phScriptPackagesFailed("DotNet", std::move(message),
+                                std::move(output));
 }
 
 // A source naming one of the project's indexes is no feed of its own: NuGet
@@ -324,7 +307,7 @@ PhScriptPackageStatus PhCSharpPackages::sync(const PhScriptPackageJob &job,
   if (job.packages.empty()) {
     if (!before.empty()) {
       project.clearRestored();
-      rebuildScripts();
+      phRebuildScripts("csharp");
     }
     // Locks only PhantomScripts.csproj, which is generated.
     fs::remove(lockPath, error);
@@ -363,7 +346,7 @@ PhScriptPackageStatus PhCSharpPackages::sync(const PhScriptPackageJob &job,
                   : PhScriptPackageState::Installing,
            relock ? "Working out versions" : "Installing");
   const auto environment = environmentOf(job.indexes);
-  PhCSharpProject::ToolResult restored =
+  PhScriptToolResult restored =
       project.restore(packages, relock, stop, environment);
   if (!relock && !restored.stopped && restored.code != 0 &&
       restored.output.find("NU1004") != std::string::npos) {
@@ -383,7 +366,7 @@ PhScriptPackageStatus PhCSharpPackages::sync(const PhScriptPackageJob &job,
                   {});
   const auto locked = lockedOf(lockText);
   status.locked = versionsOf(locked);
-  rebuildScripts();
+  phRebuildScripts("csharp");
 
   // A native library cannot be unloaded: one that a version before brought
   // in is still the one in the process.
@@ -423,7 +406,7 @@ PhCSharpPackages::versions(const std::string &name,
     return {};
   // The sources of nuget.config: the project's (written by the last sync),
   // then the machine's, nuget.org unless one says otherwise.
-  const PhCSharpProject::ToolResult search = PhCSharpProject::run(
+  const PhScriptToolResult search = PhCSharpProject::run(
       _dotnet, {"package", "search", name, "--exact-match", "--format", "json"},
       std::stop_token(), 0, environmentOf(indexes),
       PhFilePath::toUtf8(PhFilePath::projectRoot()));

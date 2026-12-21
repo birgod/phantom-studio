@@ -4,9 +4,9 @@
 #include <core/PhLog.hpp>
 #include <os/PhAtomicFile.hpp>
 #include <os/PhFilePath.hpp>
-#include <os/PhProcess.hpp>
 #include <plugin/PhPluginManifest.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <scripting/PhScriptPackageTool.hpp>
 #include <serialization/PhArchive.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhPythonBindings.hpp"
@@ -14,8 +14,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
-#include <deque>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -184,63 +182,25 @@ std::string withoutSecrets(std::string text,
   return text;
 }
 
-struct PipResult {
-  int code = -1;
-  std::string output; // its last lines
-  bool stopped = false;
-};
-
-PipResult runPip(const fs::path &python, const std::string &command,
-                 const std::vector<std::string> &arguments,
-                 const PhScriptPackageIndexes &indexes, std::stop_token stop) {
+PhScriptToolResult runPip(const fs::path &python, const std::string &command,
+                          const std::vector<std::string> &arguments,
+                          const PhScriptPackageIndexes &indexes,
+                          std::stop_token stop) {
   // -I: the user's PYTHONPATH and site-packages must not decide what is
   // installed.
   std::vector<std::string> args = {
       "-I", "-m", "pip", command, "--disable-pip-version-check", "--no-input"};
   args.insert(args.end(), arguments.begin(), arguments.end());
-  PipResult result;
-  PhProcess pip;
-  pip.setProcessGroup(true);
-  if (!pip.start(PhFilePath::toUtf8(python), args,
-                 PhPythonPackages::environmentOf(indexes))) {
-    result.output = "cannot run " + PhFilePath::toUtf8(python);
-    return result;
-  }
-  std::deque<std::string> tail;
-  std::string line;
-  const auto keep = [&](std::string text) {
-    tail.push_back(std::move(text));
-    if (tail.size() > 30)
-      tail.pop_front();
-  };
-  while (true) {
-    if (stop.stop_requested()) {
-      pip.terminate();
-      pip.wait();
-      result.stopped = true;
-      return result;
-    }
-    if (pip.readLineFor(line, std::chrono::milliseconds(200)))
-      keep(line);
-    else if (!pip.isRunning())
-      break;
-  }
-  while (pip.readLineFor(line, std::chrono::milliseconds(0)))
-    keep(line);
-  result.code = pip.wait();
-  for (const auto &l : tail)
-    result.output += l + "\n";
+  PhScriptToolResult result = phRunScriptTool(
+      PhFilePath::toUtf8(python), args, stop,
+      {.environment = PhPythonPackages::environmentOf(indexes)});
   result.output = indexes.redacted(std::move(result.output));
   return result;
 }
 
 PhScriptPackageStatus failed(std::string message, std::string output) {
-  PhScriptPackageStatus status;
-  status.state = PhScriptPackageState::Failed;
-  status.diagnostic = PhDiagnostic::error(std::move(message));
-  status.output = std::move(output);
-  PH_LOG_ERROR("Python: {}\n{}", status.diagnostic.message, status.output);
-  return status;
+  return phScriptPackagesFailed("Python", std::move(message),
+                                std::move(output));
 }
 
 } // namespace
@@ -414,7 +374,8 @@ PhScriptPackageStatus PhPythonPackages::sync(const PhScriptPackageJob &job,
     std::vector<std::string> args = {"--only-binary=:all:", "-o",
                                      PhFilePath::toUtf8(written)};
     args.insert(args.end(), requirements.begin(), requirements.end());
-    const PipResult pip = runPip(_python, "lock", args, job.indexes, stop);
+    const PhScriptToolResult pip =
+        runPip(_python, "lock", args, job.indexes, stop);
     if (pip.stopped || pip.code != 0) {
       fs::remove(written, error);
       return pip.stopped
@@ -451,7 +412,7 @@ PhScriptPackageStatus PhPythonPackages::sync(const PhScriptPackageJob &job,
     return failed("Cannot make " + PhFilePath::toUtf8(staging),
                   error.message());
   // The lock names every package, so no dependency is looked for again.
-  const PipResult pip =
+  const PhScriptToolResult pip =
       runPip(_python, "install",
              {"--no-deps", "--only-binary=:all:", "--target",
               PhFilePath::toUtf8(staging), "-r", PhFilePath::toUtf8(lockPath)},
@@ -500,8 +461,9 @@ PhPythonPackages::versions(const std::string &name,
   }
   if (error = indexes.problem(); !error.empty())
     return {};
-  const PipResult pip = runPip(_python, "index", {"versions", "--json", name},
-                               indexes, std::stop_token());
+  const PhScriptToolResult pip =
+      runPip(_python, "index", {"versions", "--json", name}, indexes,
+             std::stop_token());
   const auto start = pip.output.find('{');
   if (pip.code != 0 || start == std::string::npos) {
     error = pip.output;

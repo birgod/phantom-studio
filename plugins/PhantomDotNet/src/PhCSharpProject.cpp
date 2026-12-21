@@ -9,9 +9,7 @@
 #include "PhDotNetPaths.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdlib>
-#include <deque>
 #include <filesystem>
 #include <mutex>
 #include <set>
@@ -56,48 +54,19 @@ std::string readText(const std::string &path) {
 
 } // namespace
 
-PhCSharpProject::ToolResult PhCSharpProject::run(
+PhScriptToolResult PhCSharpProject::run(
     const std::string &dotnet, const std::vector<std::string> &args,
     std::stop_token stop, size_t keepLines,
     const std::vector<std::pair<std::string, std::string>> &environment,
     const std::string &directory) {
-  PhCSharpProject::ToolResult result;
-  PhProcess process;
-  process.setProcessGroup(true);
-  std::vector<PhProcess::EnvVar> variables = {
-      {"DOTNET_CLI_TELEMETRY_OPTOUT", "1"}, {"DOTNET_NOLOGO", "1"}};
-  variables.insert(variables.end(), environment.begin(), environment.end());
-  if (!process.start(dotnet, args, variables, {}, directory)) {
-    result.output = "Could not run " + dotnet;
-    return result;
-  }
-  std::deque<std::string> tail;
-  std::string line;
-  const auto keep = [&](std::string text) {
-    if (text.empty())
-      return;
-    tail.push_back(std::move(text));
-    if (keepLines && tail.size() > keepLines)
-      tail.pop_front();
-  };
-  while (true) {
-    if (stop.stop_requested()) {
-      process.terminate();
-      process.wait();
-      result.stopped = true;
-      return result;
-    }
-    if (process.readLineFor(line, std::chrono::milliseconds(200)))
-      keep(line);
-    else if (!process.isRunning())
-      break;
-  }
-  while (process.readLineFor(line, std::chrono::milliseconds(0)))
-    keep(line);
-  result.code = process.wait();
-  for (const auto &kept : tail)
-    result.output += kept + "\n";
-  return result;
+  PhScriptToolOptions options{
+      .environment = {{"DOTNET_CLI_TELEMETRY_OPTOUT", "1"},
+                      {"DOTNET_NOLOGO", "1"}},
+      .directory = directory,
+      .keepLines = keepLines};
+  options.environment.insert(options.environment.end(), environment.begin(),
+                             environment.end());
+  return phRunScriptTool(dotnet, args, stop, options);
 }
 
 std::string PhCSharpProject::buildRootOf(const std::string &projectRoot) {
@@ -493,7 +462,7 @@ std::string PhCSharpProject::prebuiltPackagesText() const {
       (fs::path(_buildRoot) / "bin" / "PhantomScripts.packages").string());
 }
 
-PhCSharpProject::ToolResult PhCSharpProject::restore(
+PhScriptToolResult PhCSharpProject::restore(
     const std::vector<PhScriptPackage> &packages, bool relock,
     std::stop_token stop,
     const std::vector<std::pair<std::string, std::string>> &environment) {
