@@ -931,8 +931,7 @@ TEST(PhPluginAssetTest, AMountSetAsideIsNotOfferedAndStillThere) {
   ASSERT_TRUE(as.importAsset(plugin.project.externalXml.string(),
                              plugin.project.assets.string())
                   .succeeded);
-  const std::string own =
-      (plugin.project.assets / "balloons.asset").string();
+  const std::string own = (plugin.project.assets / "balloons.asset").string();
   ASSERT_TRUE(as.isOffered(plugin.assetFile.string()));
 
   as.setPluginAssetsOffered("Sample", false);
