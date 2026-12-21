@@ -1,16 +1,13 @@
-#include "PhRustDomain.hpp"
+#include "scripting/PhScriptLibraryDomain.hpp"
 
-#include <PhEngine.hpp>
-#include <core/PhLog.hpp>
-#include <os/PhFilePath.hpp>
-#include <plugin/PhPluginServer.hpp>
-#include <reflection/PhTypeRegistry.hpp>
-#include <reflection/PhVariant.hpp>
-#include <scripting/PhScriptDescription.hpp>
-#include <scripting/PhScriptStubGenerator.hpp>
-#include <serialization/PhArchive.hpp>
-#include "PhRustInstance.hpp"
-#include "PhRustInterop.hpp"
+#include "PhEngine.hpp"
+#include "core/PhLog.hpp"
+#include "os/PhFilePath.hpp"
+#include "plugin/PhPluginServer.hpp"
+#include "scripting/PhScriptDescription.hpp"
+#include "scripting/PhScriptInterop.hpp"
+#include "scripting/PhScriptLibraryInstance.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -22,16 +19,14 @@ namespace fs = std::filesystem;
 
 namespace {
 
-const std::string kLanguageName = "rust";
-
 size_t loadedPlugins() {
   const auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
   return plugins ? plugins->loadedPluginCount() : 0;
 }
 
 // One spelling of a path, so the same file is one key however it was written.
-// Engine paths arrive shortened ("assets://Spinner.rs") because that is what a
-// resource stores, while the compiler reports absolute ones.
+// A resource stores a shortened one ("assets://Spinner.rs"), a compiler reports
+// an absolute one.
 std::string canonicalFile(const std::string &path) {
   std::error_code ec;
   const fs::path resolved = fs::weakly_canonical(PhFilePath::resolve(path), ec);
@@ -40,15 +35,17 @@ std::string canonicalFile(const std::string &path) {
 
 } // namespace
 
-PhRustDomain::PhRustDomain(std::string cargo, std::string projectRoot,
-                           std::string crateDir)
-    : _projectRoot(std::move(projectRoot)), _crateDir(std::move(crateDir)),
-      _project(std::move(cargo), _projectRoot,
-               PhRustProject::buildRootOf(_projectRoot), _crateDir) {}
+PhScriptLibraryDomain::PhScriptLibraryDomain(
+    std::unique_ptr<PhScriptLibraryProject> project)
+    : _project(std::move(project)) {}
 
-const std::string &PhRustDomain::languageName() const { return kLanguageName; }
+PhScriptLibraryDomain::~PhScriptLibraryDomain() = default;
 
-void PhRustDomain::stageModule(const PhScriptModuleSource &source) {
+const std::string &PhScriptLibraryDomain::languageName() const {
+  return _project->language();
+}
+
+void PhScriptLibraryDomain::stageModule(const PhScriptModuleSource &source) {
   if (source.id.empty())
     return;
 
@@ -66,13 +63,11 @@ void PhRustDomain::stageModule(const PhScriptModuleSource &source) {
   // where the compiler can see it. One already in the asset tree compiles where
   // it lies: the file the author edits should be the file that builds.
   if (source.path.empty()) {
-    _project.stageSource(source.id, source.code);
-    _moduleForFile[canonicalFile(_project.stagedPathFor(source.id))] =
+    _project->stageSource(source.id, source.code);
+    _moduleForFile[canonicalFile(_project->stagedPathFor(source.id))] =
         source.id;
-    _project.setModuleFile(source.id, _project.stagedPathFor(source.id));
   } else {
     _moduleForFile[canonicalFile(source.path)] = source.id;
-    _project.setModuleFile(source.id, source.path);
   }
 
   // Remember the module even if it declares nothing: it may exist only to be
@@ -81,23 +76,22 @@ void PhRustDomain::stageModule(const PhScriptModuleSource &source) {
   _stagingModuleId = source.id;
 }
 
-std::string PhRustDomain::stagedLibraryPath() {
-  const fs::path directory =
-      fs::path(_projectRoot) / ".phantom" / "rust" / "live";
+std::string PhScriptLibraryDomain::stagedLibraryPath() {
+  const fs::path directory = fs::path(_project->buildRoot()) / "live";
   std::error_code ec;
   fs::create_directories(directory, ec);
   ++_generation;
-  const fs::path built(_project.libraryPath());
+  const fs::path built(_project->libraryPath());
   return (directory / std::format("{}.{}{}", built.stem().string(), _generation,
                                   built.extension().string()))
       .string();
 }
 
-bool PhRustDomain::prepareBuild(bool wait) {
+bool PhScriptLibraryDomain::prepareBuild(bool wait) {
   // A fetch changed what the scripts depend on: the same sources build into
   // something else now.
   if (!_building.valid()) {
-    std::string fetched = _project.fetchedText();
+    std::string fetched = _project->fetchedText();
     if (fetched != _fetchedSeen) {
       _fetchedSeen = std::move(fetched);
       _dirty = true;
@@ -116,30 +110,29 @@ bool PhRustDomain::prepareBuild(bool wait) {
     // be needed: a plugin loaded a second ago has to be in it.
     if (_apiPlugins != plugins) {
       _apiPlugins = plugins;
-      if (!PhScriptStubGenerator::writeRust(
-              _projectRoot, (fs::path(_crateDir) / "phantom").generic_string()))
-        PH_LOG_WARN("Rust: could not write the generated engine API under {}",
-                    PhScriptStubGenerator::rustApiPath(_projectRoot));
+      if (!_project->writeApi())
+        PH_LOG_WARN("{}: could not write the generated engine API under {}",
+                    _project->displayName(), _project->buildRoot());
     }
 
     // Nothing to compile: the library on disk was built from exactly these
-    // files and none of them has changed. Building anyway spends cargo's own
-    // startup on every launch of the editor to arrive at the file that is
-    // already there.
+    // files and none of them has changed. Building anyway spends the
+    // toolchain's own startup on every launch of the editor.
     //
     // Where nothing can build, the library that came with the project is the
     // answer if it was built from these scripts.
-    const bool upToDate = _project.isUpToDate();
+    const bool upToDate = _project->isUpToDate();
     const bool prebuilt =
-        !upToDate && !_project.canBuild() && _project.prebuiltMatches();
+        !upToDate && !_project->canBuild() && _project->prebuiltMatches();
     if (upToDate || prebuilt) {
       _dirty = false;
       if (prebuilt)
-        PH_LOG_INFO("Rust: no cargo here; the scripts run as the project's "
-                    "build has them");
+        PH_LOG_INFO("{}: nothing here builds the scripts; they run as the "
+                    "project's build has them",
+                    _project->displayName());
       std::string diagnostic;
-      if (!describe(prebuilt ? _project.prebuiltLibraryPath()
-                             : _project.libraryPath(),
+      if (!describe(prebuilt ? _project->prebuiltLibraryPath()
+                             : _project->libraryPath(),
                     diagnostic))
         _lastDiagnostic = diagnostic;
       _lastDiagnostics.clear();
@@ -151,14 +144,14 @@ bool PhRustDomain::prepareBuild(bool wait) {
     // library that predates the edit.
     _dirty = false;
     _building =
-        std::async(std::launch::async, [this] { return _project.build(); });
+        std::async(std::launch::async, [this] { return _project->build(); });
   }
 
   if (!wait &&
       _building.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
     return false;
 
-  const PhRustProject::BuildResult built = _building.get();
+  const PhScriptLibraryProject::BuildResult built = _building.get();
   _building = {};
 
   if (!built.success) {
@@ -174,9 +167,10 @@ bool PhRustDomain::prepareBuild(bool wait) {
   if (!built.diagnostics.empty()) {
     for (const PhScriptDiagnostic &item : built.diagnostics)
       PhLog::logAt(PhLog::Level::Warn, item.file, item.line,
-                   "Rust: " + item.message);
+                   _project->displayName() + ": " + item.message);
   } else if (!built.diagnostic.empty()) {
-    PH_LOG_WARN("Rust scripts built with warnings:\n{}", built.diagnostic);
+    PH_LOG_WARN("{}: the scripts built with warnings:\n{}",
+                _project->displayName(), built.diagnostic);
   }
 
   std::string diagnostic;
@@ -187,7 +181,7 @@ bool PhRustDomain::prepareBuild(bool wait) {
 }
 
 PhScriptModuleResult
-PhRustDomain::loadModule(const PhScriptModuleSource &source) {
+PhScriptLibraryDomain::loadModule(const PhScriptModuleSource &source) {
   if (source.id.empty())
     return PhScriptModuleResult::fail("A module needs an id");
 
@@ -209,7 +203,7 @@ PhRustDomain::loadModule(const PhScriptModuleSource &source) {
   return result;
 }
 
-bool PhRustDomain::unloadModule(const std::string &moduleId) {
+bool PhScriptLibraryDomain::unloadModule(const std::string &moduleId) {
   auto it = _modules.find(moduleId);
   if (it == _modules.end())
     return false;
@@ -222,7 +216,7 @@ bool PhRustDomain::unloadModule(const std::string &moduleId) {
   std::erase_if(_moduleForClass, [&moduleId](const auto &entry) {
     return entry.second == moduleId;
   });
-  _project.forgetModule(moduleId);
+  _project->unstageSource(moduleId);
 
   // The remaining scripts still have to compile without it -- in the next
   // build, not one of its own: the orphan sweep calls this from inside
@@ -233,7 +227,7 @@ bool PhRustDomain::unloadModule(const std::string &moduleId) {
   return true;
 }
 
-std::vector<std::string> PhRustDomain::moduleIds() const {
+std::vector<std::string> PhScriptLibraryDomain::moduleIds() const {
   std::vector<std::string> ids;
   ids.reserve(_modules.size());
   for (const auto &[id, classes] : _modules)
@@ -242,15 +236,17 @@ std::vector<std::string> PhRustDomain::moduleIds() const {
 }
 
 std::vector<PhScriptClass>
-PhRustDomain::classesOf(const std::string &moduleId) const {
+PhScriptLibraryDomain::classesOf(const std::string &moduleId) const {
   auto it = _modules.find(moduleId);
   return it == _modules.end() ? std::vector<PhScriptClass>() : it->second;
 }
 
 std::unique_ptr<PhScriptInstance>
-PhRustDomain::instantiate(const std::string &className, PhObject *host) {
+PhScriptLibraryDomain::instantiate(const std::string &className,
+                                   PhObject *host) {
   if (!_library) {
-    PH_LOG_WARN("Rust: no compiled scripts to build '{}' from", className);
+    PH_LOG_WARN("{}: no compiled scripts to build '{}' from",
+                _project->displayName(), className);
     return nullptr;
   }
 
@@ -266,25 +262,28 @@ PhRustDomain::instantiate(const std::string &className, PhObject *host) {
       break;
   }
   if (!description) {
-    PH_LOG_WARN("Rust: no script class named '{}'", className);
+    PH_LOG_WARN("{}: no script class named '{}'", _project->displayName(),
+                className);
     return nullptr;
   }
 
   // Lent for the call: the script object keeps a handle of its own to its host,
   // not the pointer, so it reaches the host only while the host is there
   // (PhScriptHandle) -- also from a job that outlives the instance.
-  void *watched = phRustWatch(host);
-  const uint64_t handle = _library->api().create(className.c_str(), watched);
-  phRustReleaseWatch(watched);
+  const PhScriptWatch watched(host);
+  const uint64_t handle =
+      _library->api().create(className.c_str(), watched.get());
   if (!handle) {
-    PH_LOG_WARN("Rust: could not construct '{}'", className);
+    PH_LOG_WARN("{}: could not construct '{}'", _project->displayName(),
+                className);
     return nullptr;
   }
-  return std::make_unique<PhRustInstance>(_library, handle, *description);
+  return std::make_unique<PhScriptLibraryInstance>(_library, handle,
+                                                   *description);
 }
 
-bool PhRustDomain::describe(const std::string &libraryPath,
-                            std::string &diagnostic) {
+bool PhScriptLibraryDomain::describe(const std::string &libraryPath,
+                                     std::string &diagnostic) {
   // A copy under a name nothing has loaded, so this generation is genuinely
   // new code and not the mapping the loader already had.
   const std::string live = stagedLibraryPath();
@@ -296,12 +295,12 @@ bool PhRustDomain::describe(const std::string &libraryPath,
     return false;
   }
 
-  std::shared_ptr<PhRustLibrary> library =
-      PhRustLibrary::load(live, diagnostic);
+  std::shared_ptr<PhScriptLibrary> library =
+      PhScriptLibrary::load(live, diagnostic);
   if (!library)
     return false;
 
-  library->api().installHost(phRustHostApi());
+  library->api().installHost(phScriptHostApi());
 
   char *described = library->api().describe();
   const std::string json = described ? described : "";
@@ -324,25 +323,21 @@ bool PhRustDomain::describe(const std::string &libraryPath,
   _library = std::move(library);
   _instancesInvalidated = true;
 
-  // Every module is re-described at once, because one crate is what the
-  // compiler produced. Clearing first means a class deleted from a file
-  // disappears here too.
+  // Every module at once: one library is what the compiler produced. A class
+  // deleted from a file disappears here too.
   for (auto &[moduleId, classes] : _modules)
     classes.clear();
 
   PhScriptDescription description =
-      phReadScriptDescription(parsed, kLanguageName);
+      phReadScriptDescription(parsed, languageName());
 
-  // The enums belong to the crate rather than to any one file, so they are
+  // The enums belong to the library rather than to any one file, so they are
   // filed under the language and reported whole with every module -- which is
   // what lets the server retract one that a script no longer declares.
   _enums = std::move(description.enums);
 
   for (auto &[declared, sourceFile, defaults] : description.classes) {
-    // The macro writes the file it expanded in, so a class always has one --
-    // unlike C#, where a class with no executable code has no debug
-    // information and no location. The fallbacks are kept anyway for a class
-    // whose file is not under the asset tree.
+    // The fallbacks are for a class whose file is not under the asset tree.
     declared.moduleId = moduleIdForSource(sourceFile);
     if (declared.moduleId.empty()) {
       const auto known = _moduleForClass.find(declared.name);
@@ -360,14 +355,14 @@ bool PhRustDomain::describe(const std::string &libraryPath,
   return true;
 }
 
-bool PhRustDomain::takeInstancesInvalidated() {
+bool PhScriptLibraryDomain::takeInstancesInvalidated() {
   const bool invalidated = _instancesInvalidated;
   _instancesInvalidated = false;
   return invalidated;
 }
 
 std::string
-PhRustDomain::moduleIdForSource(const std::string &sourceFile) const {
+PhScriptLibraryDomain::moduleIdForSource(const std::string &sourceFile) const {
   if (sourceFile.empty())
     return {};
 
@@ -376,12 +371,13 @@ PhRustDomain::moduleIdForSource(const std::string &sourceFile) const {
   if (known != _moduleForFile.end())
     return known->second;
 
-  // Otherwise it is a .rs the asset tree holds that nobody has asked about --
+  // Otherwise it is one the asset tree holds that nobody has asked about --
   // the whole tree compiles together, so its classes exist and are worth
   // keeping. Its place in the tree names it until something claims it.
   std::error_code ec;
-  const fs::path relative = fs::relative(fs::path(canonicalFile(sourceFile)),
-                                         fs::path(_projectRoot) / "assets", ec);
+  const fs::path relative =
+      fs::relative(fs::path(canonicalFile(sourceFile)),
+                   fs::path(_project->projectRoot()) / "assets", ec);
   if (ec || relative.empty() || *relative.begin() == "..")
     return {};
   fs::path id = relative;
@@ -399,27 +395,27 @@ PhRustDomain::moduleIdForSource(const std::string &sourceFile) const {
 // under.
 namespace {
 
-struct RustAudioBinding {
-  std::shared_ptr<PhRustLibrary> library;
+struct AudioBinding {
+  std::shared_ptr<PhScriptLibrary> library;
   std::string className;
 };
 
-RustAudioBinding *makeBinding(std::shared_ptr<PhRustLibrary> library,
-                              std::string className) {
-  static std::vector<std::unique_ptr<RustAudioBinding>> bindings;
+AudioBinding *makeBinding(std::shared_ptr<PhScriptLibrary> library,
+                          std::string className) {
+  static std::vector<std::unique_ptr<AudioBinding>> bindings;
   static std::mutex mutex;
   std::lock_guard lock(mutex);
   for (const auto &existing : bindings)
     if (existing->library == library && existing->className == className)
       return existing.get();
-  bindings.push_back(std::make_unique<RustAudioBinding>(
-      RustAudioBinding{std::move(library), std::move(className)}));
+  bindings.push_back(std::make_unique<AudioBinding>(
+      AudioBinding{std::move(library), std::move(className)}));
   return bindings.back().get();
 }
 
 void *audioCreateThunk(void *context, int sampleRate, int blockSize,
                        int inputChannels, int outputChannels) {
-  auto *binding = static_cast<RustAudioBinding *>(context);
+  auto *binding = static_cast<AudioBinding *>(context);
   if (!binding || !binding->library->api().audioCreate)
     return nullptr;
   return binding->library->api().audioCreate(binding->className.c_str(),
@@ -430,10 +426,10 @@ void *audioCreateThunk(void *context, int sampleRate, int blockSize,
 } // namespace
 
 PhAudioNativeProcessorApi
-PhRustDomain::audioProcessorApi(const std::string &className) {
+PhScriptLibraryDomain::audioProcessorApi(const std::string &className) {
   if (!_library || !_library->api().audioIsProcessor)
     return {};
-  const PhRustScriptApi &api = _library->api();
+  const PhScriptLibraryApi &api = _library->api();
   if (!api.audioIsProcessor(className.c_str()))
     return {};
 

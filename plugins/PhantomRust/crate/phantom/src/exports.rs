@@ -1,4 +1,4 @@
-//! The symbols `PhRustLibrary` resolves.
+//! The symbols `PhScriptLibrary` resolves.
 //!
 //! Every one of them is wrapped: unwinding across the C ABI is undefined
 //! behaviour, so a panicking script has to become a value the engine can read.
@@ -33,10 +33,10 @@ pub extern "C" fn ph_abi_version() -> u32 {
 }
 
 /// # Safety
-/// `api` points at a PhRustHostApi that outlives this library, which it does:
+/// `api` points at a PhScriptHostApi that outlives this library, which it does:
 /// the engine's table is static.
 #[no_mangle]
-pub unsafe extern "C" fn ph_install_host(api: *const PhRustHostApi) {
+pub unsafe extern "C" fn ph_install_host(api: *const PhScriptHostApi) {
     guard((), || {
         install_host(api);
         // Now that there is somewhere to report to, a panic says where it came
@@ -110,8 +110,8 @@ pub unsafe extern "C" fn ph_has(handle: u64, name: *const c_char) -> i32 {
 /// `name` is a NUL-terminated UTF-8 string. The returned value is freed with
 /// [`ph_free_value`].
 #[no_mangle]
-pub unsafe extern "C" fn ph_get(handle: u64, name: *const c_char) -> PhRustValue {
-    guard(PhRustValue::default(), || {
+pub unsafe extern "C" fn ph_get(handle: u64, name: *const c_char) -> PhScriptValue {
+    guard(PhScriptValue::default(), || {
         let name = text(name);
         let value = class::with_instance(handle, Value::Null, |object| object.ph_get(&name));
         value.into_wire()
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn ph_get(handle: u64, name: *const c_char) -> PhRustValue
 pub unsafe extern "C" fn ph_set(
     handle: u64,
     name: *const c_char,
-    value: PhRustValue,
+    value: PhScriptValue,
 ) -> i32 {
     guard(0, || {
         let name = text(name);
@@ -143,10 +143,10 @@ pub unsafe extern "C" fn ph_set(
 pub unsafe extern "C" fn ph_call(
     handle: u64,
     name: *const c_char,
-    args: *const PhRustValue,
+    args: *const PhScriptValue,
     arg_count: i32,
-) -> PhRustValue {
-    guard(PhRustValue::default(), || {
+) -> PhScriptValue {
+    guard(PhScriptValue::default(), || {
         let name = text(name);
         let mut converted = Vec::new();
         if !args.is_null() && arg_count > 0 {
@@ -164,7 +164,7 @@ pub unsafe extern "C" fn ph_call(
 /// # Safety
 /// `value` came from [`ph_get`] or [`ph_call`] and is not used again.
 #[no_mangle]
-pub unsafe extern "C" fn ph_free_value(value: PhRustValue) {
+pub unsafe extern "C" fn ph_free_value(value: PhScriptValue) {
     let _ = catch_unwind(AssertUnwindSafe(|| free_wire(value)));
 }
 

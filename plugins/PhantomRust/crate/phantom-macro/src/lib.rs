@@ -291,7 +291,7 @@ impl ::phantom::ScriptObject for {wrapper} {{
     };
     let inner_mut = if signals.is_empty() { "" } else { "mut " };
 
-    // The file the class was declared in, so `PhRustDomain` can file it under
+    // The file the class was declared in, so `PhScriptLibraryDomain` can file it under
     // the right script asset. C# has to recover this from debug information and
     // loses it for a class with no methods; here it is simply known.
     out.push_str(&format!(

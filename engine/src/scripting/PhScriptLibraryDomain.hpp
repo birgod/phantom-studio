@@ -1,8 +1,9 @@
 #pragma once
 
-#include <scripting/PhScriptDomain.hpp>
-#include "PhRustLibrary.hpp"
-#include "PhRustProject.hpp"
+#include "reflection/PhApi.hpp"
+#include "scripting/PhScriptDomain.hpp"
+#include "scripting/PhScriptLibrary.hpp"
+#include "scripting/PhScriptLibraryProject.hpp"
 
 #include <future>
 #include <map>
@@ -12,16 +13,16 @@
 #include <unordered_map>
 #include <vector>
 
-// Rust's execution world for one project.
+// The execution world of a language that compiles to a library.
 //
-// One crate, one cdylib, one generation at a time -- the same bargain the C#
-// domain makes with its assembly, and for the same reason: the compiler
-// compiles the project, not a file. So a reload replaces everything, and every
-// instance handed out has to be rebuilt.
-class PhRustDomain : public PhScriptDomain {
+// One library, one generation at a time: the compiler compiles the project, not
+// a file, so a reload replaces everything, and every instance handed out has to
+// be rebuilt.
+class PH_API PhScriptLibraryDomain : public PhScriptDomain {
 public:
-  PhRustDomain(std::string cargo, std::string projectRoot,
-               std::string crateDir);
+  explicit PhScriptLibraryDomain(
+      std::unique_ptr<PhScriptLibraryProject> project);
+  ~PhScriptLibraryDomain() override;
 
   const std::string &languageName() const override;
 
@@ -47,20 +48,16 @@ private:
   // which is what makes a deleted class disappear.
   bool describe(const std::string &libraryPath, std::string &diagnostic);
 
-  // A path nothing has loaded before. Two generations sharing a file name would
-  // have the loader answer with the mapping it already has, silently keeping
-  // the previous build alive.
+  // A path nothing has loaded before (PhScriptLibrary::load).
   std::string stagedLibraryPath();
 
   std::string moduleIdForSource(const std::string &sourceFile) const;
 
-  std::string _projectRoot;
-  std::string _crateDir;
-  PhRustProject _project;
+  // ⚠️ Before _building, whose end waits for a build that uses it.
+  std::unique_ptr<PhScriptLibraryProject> _project;
 
-  // The generation currently answering. Older ones are released here and stay
-  // mapped; see PhRustLibrary for why they are never unloaded.
-  std::shared_ptr<PhRustLibrary> _library;
+  // The generation currently answering.
+  std::shared_ptr<PhScriptLibrary> _library;
   int _generation = 0;
 
   std::map<std::string, std::vector<PhScriptClass>> _modules;
@@ -70,7 +67,7 @@ private:
   std::unordered_map<std::string, std::string> _moduleForClass;
   std::string _stagingModuleId;
 
-  std::future<PhRustProject::BuildResult> _building;
+  std::future<PhScriptLibraryProject::BuildResult> _building;
   bool _dirty = false;
   // The fetch the last build was started against.
   std::string _fetchedSeen;

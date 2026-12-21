@@ -176,7 +176,7 @@ impl PhObject {
             return Value::Null;
         };
 
-        let wire: Vec<PhRustValue> = args.iter().cloned().map(Value::into_wire).collect();
+        let wire: Vec<PhScriptValue> = args.iter().cloned().map(Value::into_wire).collect();
         let answer = unsafe {
             (host.call_method)(
                 self.handle.as_raw(),
@@ -220,7 +220,7 @@ impl crate::value::FromValue for PhObject {
 //
 // A Cell of a raw pointer has no destructor, which matters here more than
 // usual: a thread-local *with* one is what stops a library from ever being
-// unmapped (see PhRustLibrary). This one costs nothing.
+// unmapped (see PhScriptLibrary). This one costs nothing.
 thread_local! {
     static CURRENT: std::cell::Cell<*mut c_void> =
         const { std::cell::Cell::new(std::ptr::null_mut()) };
@@ -256,7 +256,7 @@ pub fn create(type_name: &str, args: &[Value]) -> Value {
     let Ok(kind) = CString::new(type_name) else {
         return Value::Null;
     };
-    let wire: Vec<PhRustValue> = args.iter().cloned().map(Value::into_wire).collect();
+    let wire: Vec<PhScriptValue> = args.iter().cloned().map(Value::into_wire).collect();
     let answer =
         unsafe { (host.create_object)(kind.as_ptr(), wire.as_ptr(), wire.len() as i32) };
     for value in &wire {
@@ -267,8 +267,13 @@ pub fn create(type_name: &str, args: &[Value]) -> Value {
 
 // --- Diagnostics ------------------------------------------------------------
 
+/// The engine's log is one for every language, so the message says whose it is.
+fn labelled(message: &str) -> Result<CString, std::ffi::NulError> {
+    CString::new(format!("Rust: {message}"))
+}
+
 pub fn log(level: i32, message: &str) {
-    if let (Some(host), Ok(text)) = (host(), CString::new(message)) {
+    if let (Some(host), Ok(text)) = (host(), labelled(message)) {
         unsafe { (host.log)(level, text.as_ptr()) };
     }
 }
@@ -276,7 +281,7 @@ pub fn log(level: i32, message: &str) {
 /// `log` at a place in the source, which the editor can open.
 pub fn log_at(level: i32, file: &str, line: u32, message: &str) {
     if let (Some(host), Ok(file), Ok(text)) =
-        (host(), CString::new(file), CString::new(message))
+        (host(), CString::new(file), labelled(message))
     {
         unsafe { (host.log_at)(level, file.as_ptr(), line as i32, text.as_ptr()) };
     }
@@ -286,7 +291,7 @@ pub fn log_at(level: i32, file: &str, line: u32, message: &str) {
 /// so a fragment without a newline is not an entry of its own.
 pub fn output(stream: i32, text: &str) {
     if let (Some(host), Ok(owned)) = (host(), CString::new(text)) {
-        unsafe { (host.output)(stream, owned.as_ptr()) };
+        unsafe { (host.output)(c"rust".as_ptr(), stream, owned.as_ptr()) };
     }
 }
 

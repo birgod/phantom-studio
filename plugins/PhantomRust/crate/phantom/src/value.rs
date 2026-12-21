@@ -1,6 +1,6 @@
 //! What travels across the boundary, in Rust terms.
 //!
-//! `Value` is the owned, safe form; `PhRustValue` is the wire form. Everything
+//! `Value` is the owned, safe form; `PhScriptValue` is the wire form. Everything
 //! a script reads arrives as the first, and everything it returns leaves as the
 //! second -- with ownership of the allocations going to whoever will free them,
 //! which is always the side that made them.
@@ -74,7 +74,7 @@ impl Value {
     ///
     /// # Safety
     /// `value` must be one the host API just returned, and not used again.
-    pub unsafe fn take_from_host(value: PhRustValue) -> Value {
+    pub unsafe fn take_from_host(value: PhScriptValue) -> Value {
         // The handles come with it: an object read is the script's to keep.
         let result = Value::read(&value, true);
         if let Some(host) = host() {
@@ -96,13 +96,13 @@ impl Value {
     ///
     /// # Safety
     /// Every pointer in `value` must be valid for the length of this call.
-    pub unsafe fn borrow_from(value: &PhRustValue) -> Value {
+    pub unsafe fn borrow_from(value: &PhScriptValue) -> Value {
         Value::read(value, false)
     }
 
     // `take`: the handles in `value` become this side's. Otherwise each object
     // gets a handle of its own, and the engine keeps what it lent.
-    unsafe fn read(value: &PhRustValue, take: bool) -> Value {
+    unsafe fn read(value: &PhScriptValue, take: bool) -> Value {
         let text = |ptr: *const c_char| {
             if ptr.is_null() {
                 String::new()
@@ -110,7 +110,7 @@ impl Value {
                 CStr::from_ptr(ptr).to_string_lossy().into_owned()
             }
         };
-        let elements = |count: i32, items: *const PhRustValue| {
+        let elements = |count: i32, items: *const PhScriptValue| {
             let mut out = Vec::new();
             if !items.is_null() && count > 0 {
                 for i in 0..count as isize {
@@ -157,8 +157,8 @@ impl Value {
 
     /// Converts to the wire form, allocating on *this* side. The engine gives
     /// every such value back through `ph_free_value`.
-    pub fn into_wire(self) -> PhRustValue {
-        let mut out = PhRustValue::default();
+    pub fn into_wire(self) -> PhScriptValue {
+        let mut out = PhScriptValue::default();
         match self {
             Value::Null => {}
             Value::Bool(v) => {
@@ -220,21 +220,21 @@ fn into_c_string(text: String) -> *const c_char {
     }
 }
 
-fn into_block(items: Vec<Value>) -> (*const PhRustValue, i32) {
+fn into_block(items: Vec<Value>) -> (*const PhScriptValue, i32) {
     if items.is_empty() {
         return (std::ptr::null(), 0);
     }
-    let wire: Vec<PhRustValue> = items.into_iter().map(Value::into_wire).collect();
+    let wire: Vec<PhScriptValue> = items.into_iter().map(Value::into_wire).collect();
     let count = wire.len() as i32;
     let boxed = wire.into_boxed_slice();
-    (Box::into_raw(boxed) as *const PhRustValue, count)
+    (Box::into_raw(boxed) as *const PhScriptValue, count)
 }
 
 /// Frees a wire value this side produced, including anything it owns.
 ///
 /// # Safety
 /// `value` must have come from [`Value::into_wire`] and not been freed.
-pub unsafe fn free_wire(value: PhRustValue) {
+pub unsafe fn free_wire(value: PhScriptValue) {
     if !value.owner.is_null() {
         if let Some(host) = host() {
             (host.release_object)(value.owner);
@@ -248,10 +248,10 @@ pub unsafe fn free_wire(value: PhRustValue) {
     }
     if !value.items.is_null() && value.count > 0 {
         let slice = std::slice::from_raw_parts_mut(
-            value.items as *mut PhRustValue,
+            value.items as *mut PhScriptValue,
             value.count as usize,
         );
-        let boxed = Box::from_raw(slice as *mut [PhRustValue]);
+        let boxed = Box::from_raw(slice as *mut [PhScriptValue]);
         for element in boxed.iter() {
             free_wire(*element);
         }

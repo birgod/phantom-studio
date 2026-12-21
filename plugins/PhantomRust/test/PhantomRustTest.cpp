@@ -850,9 +850,7 @@ TEST_F(PhantomRustTest, ACargoThatDoesNotRunIsNone) {
     out << "#!/bin/sh\nexit 1\n";
   }
   fs::permissions(cargo, fs::perms::owner_all);
-  const PhRustProject project(cargo.string(), projectRoot.string(),
-                              PhRustProject::buildRootOf(projectRoot.string()),
-                              "");
+  const PhRustProject project(cargo.string(), projectRoot.string(), "");
   EXPECT_FALSE(project.canBuild());
   std::error_code error;
   fs::remove_all(cargo.parent_path(), error);
@@ -882,9 +880,7 @@ pub struct Shipped {
   const PhScriptModuleResult loaded = domain->loadModule(source);
   ASSERT_TRUE(loaded.success) << loaded.diagnostic;
 
-  const std::string buildRoot =
-      PhRustProject::buildRootOf(projectRoot.string());
-  const PhRustProject here("", projectRoot.string(), buildRoot, "");
+  const PhRustProject here("", projectRoot.string(), "");
   EXPECT_FALSE(here.canBuild());
   EXPECT_TRUE(here.prebuiltMatches());
   EXPECT_TRUE(fs::exists(here.prebuiltLibraryPath()));
@@ -907,10 +903,9 @@ pub struct Shipped {
   fs::create_directories(moved / ".phantom" / "rust");
   fs::copy(projectRoot / "assets", moved / "assets",
            fs::copy_options::recursive);
-  fs::copy(fs::path(buildRoot) / "bin", moved / ".phantom" / "rust" / "bin",
-           fs::copy_options::recursive);
-  const PhRustProject there("", moved.string(),
-                            PhRustProject::buildRootOf(moved.string()), "");
+  fs::copy(fs::path(here.buildRoot()) / "bin",
+           moved / ".phantom" / "rust" / "bin", fs::copy_options::recursive);
+  const PhRustProject there("", moved.string(), "");
   EXPECT_TRUE(there.prebuiltMatches());
 
   writeScript(moved / "assets" / "scripts" / "shipped.rs",

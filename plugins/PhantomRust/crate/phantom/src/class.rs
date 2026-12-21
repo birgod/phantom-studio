@@ -3,7 +3,7 @@
 //! Rust has no reflection, so nothing here is discovered: the macro writes it
 //! at compile time and each class registers itself as the library loads. What
 //! the engine receives is the same description C# arrives at by walking its own
-//! metadata, so `PhRustDomain` cannot tell which way it was produced.
+//! metadata, so `PhScriptLibraryDomain` cannot tell which way it was produced.
 
 use crate::value::{ToValue, Value};
 use std::collections::HashMap;

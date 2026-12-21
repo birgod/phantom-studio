@@ -1,30 +1,31 @@
-#include "PhRustInterop.hpp"
+#include "scripting/PhScriptInterop.hpp"
 
+#include "PhEngine.hpp"
+#include "command/property/PhSetPropertyCommand.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhObject.hpp"
 #include "core/PhObjectAffinity.hpp"
-#include <PhEngine.hpp>
-#include <command/property/PhSetPropertyCommand.hpp>
-#include <core/PhLog.hpp>
-#include <core/PhObject.hpp>
-#include <reflection/PhContainerInfo.hpp>
-#include <reflection/PhTypeInfo.hpp>
-#include <reflection/PhTypeRegistry.hpp>
-#include <reflection/PhVariant.hpp>
-#include <scripting/PhScriptHandle.hpp>
-#include <scripting/PhScriptHost.hpp>
-#include <scripting/PhScriptOutput.hpp>
-#include <PhProject.hpp>
+#include "reflection/PhContainerInfo.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "reflection/PhVariant.hpp"
+#include "scripting/PhScriptHandle.hpp"
+#include "scripting/PhScriptHost.hpp"
+#include "scripting/PhScriptOutput.hpp"
+#include "PhProject.hpp"
 
 #include <cstring>
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 namespace {
 
 // What every object that crosses is on the wire: a handle in a box the script
-// side gives back through releaseObject (PhRustValue::object). An object a
+// side gives back through releaseObject (PhScriptValue::object). An object a
 // script passes back is always one of these.
 using HandleBox = std::shared_ptr<PhScriptHandle>;
 
@@ -88,20 +89,22 @@ PhTypeInfo *valueTypeOf(const char *objectType) {
   return isEngineObject(type) ? nullptr : type;
 }
 
-// Everything a Rust script prints, assembled into lines.
-PhScriptOutput &scriptOutput() {
-  static PhScriptOutput output("rust");
-  return output;
+// Everything the scripts of a language print, assembled into lines.
+PhScriptOutput &outputOf(const std::string &language) {
+  static std::mutex mutex;
+  static std::map<std::string, PhScriptOutput> outputs;
+  std::lock_guard lock(mutex);
+  return outputs.try_emplace(language, language).first->second;
 }
 
-PhRustValue apiGetProperty(void *object, const char *objectType,
-                           const char *name) {
+PhScriptValue apiGetProperty(void *object, const char *objectType,
+                             const char *name) {
   PhScriptHandle *handle = unbox(object);
   if (!handle || !name)
-    return PhRustValue{};
+    return PhScriptValue{};
   try {
     if (PhTypeInfo *type = valueTypeOf(objectType))
-      return phToRustValue(type->getPropertyValue(handle->resolve(), name));
+      return phToScriptValue(type->getPropertyValue(handle->resolve(), name));
     PhVariant read;
     // On the thread the object belongs to: the script runs wherever its caller
     // does. Asked again there whether it is still there.
@@ -109,26 +112,26 @@ PhRustValue apiGetProperty(void *object, const char *objectType,
       handle->resolve();
       read = handle->object()->getProperty(name);
     });
-    return phToRustValue(read);
+    return phToScriptValue(read);
   } catch (const std::exception &e) {
-    PH_LOG_ERROR("Rust: reading '{}' failed: {}", name, e.what());
-    return PhRustValue{};
+    PH_LOG_ERROR("Script: reading '{}' failed: {}", name, e.what());
+    return PhScriptValue{};
   }
 }
 
 int32_t apiSetProperty(void *object, const char *objectType, const char *name,
-                       PhRustValue value) {
+                       PhScriptValue value) {
   PhScriptHandle *handle = unbox(object);
   if (!handle || !name)
     return 0;
   try {
     if (PhTypeInfo *type = valueTypeOf(objectType))
       return type->trySetPropertyValue(handle->resolve(), name,
-                                       phFromRustValue(value))
+                                       phFromScriptValue(value))
                      .success
                  ? 1
                  : 0;
-    const PhVariant written = phFromRustValue(value);
+    const PhVariant written = phFromScriptValue(value);
     bool set = false;
     phRunWhereOwned(handle->reference(), [&] {
       handle->resolve();
@@ -139,33 +142,33 @@ int32_t apiSetProperty(void *object, const char *objectType, const char *name,
     });
     return set ? 1 : 0;
   } catch (const std::exception &e) {
-    PH_LOG_ERROR("Rust: writing '{}' failed: {}", name, e.what());
+    PH_LOG_ERROR("Script: writing '{}' failed: {}", name, e.what());
     return 0;
   }
 }
 
-PhRustValue apiCallMethod(void *object, const char *objectType,
-                          const char *name, const PhRustValue *args,
-                          int32_t argCount) {
+PhScriptValue apiCallMethod(void *object, const char *objectType,
+                            const char *name, const PhScriptValue *args,
+                            int32_t argCount) {
   PhScriptHandle *handle = unbox(object);
   if (!handle || !name)
-    return PhRustValue{};
+    return PhScriptValue{};
   try {
     std::vector<PhVariant> converted;
     converted.reserve(argCount > 0 ? size_t(argCount) : 0);
     for (int32_t i = 0; i < argCount; ++i)
-      converted.push_back(phFromRustValue(args[i]));
+      converted.push_back(phFromScriptValue(args[i]));
     if (PhTypeInfo *type = valueTypeOf(objectType))
-      return phToRustValue(type->invoke(name, handle->resolve(), converted));
+      return phToScriptValue(type->invoke(name, handle->resolve(), converted));
     PhVariant returned;
     phRunWhereOwned(handle->reference(), [&] {
       handle->resolve();
       returned = handle->object()->invoke(name, converted);
     });
-    return phToRustValue(returned);
+    return phToScriptValue(returned);
   } catch (const std::exception &e) {
-    PH_LOG_ERROR("Rust: calling '{}' failed: {}", name, e.what());
-    return PhRustValue{};
+    PH_LOG_ERROR("Script: calling '{}' failed: {}", name, e.what());
+    return PhScriptValue{};
   }
 }
 
@@ -178,7 +181,7 @@ const char *apiTypeName(void *object) {
 
 void apiFreeString(const char *text) { delete[] text; }
 
-void apiFreeList(const PhRustValue *items) { delete[] items; }
+void apiFreeList(const PhScriptValue *items) { delete[] items; }
 
 void apiReleaseObject(void *owner) { delete static_cast<HandleBox *>(owner); }
 
@@ -198,20 +201,20 @@ void *apiObjectKey(void *object) {
   return handle ? handle->get() : nullptr;
 }
 
-PhRustValue apiCreateObject(const char *typeName, const PhRustValue *args,
-                            int32_t argCount) {
-  PhRustValue out{};
-  out.type = PhRustValue_Null;
+PhScriptValue apiCreateObject(const char *typeName, const PhScriptValue *args,
+                              int32_t argCount) {
+  PhScriptValue out{};
+  out.type = PhScriptValue_Null;
   PhTypeInfo *type = typeName ? PhTypeRegistry::findType(typeName) : nullptr;
   if (!type || (type->constructorCount() == 0 && !type->isSingleton())) {
-    PH_LOG_ERROR("Rust: cannot construct '{}'", typeName ? typeName : "");
+    PH_LOG_ERROR("Script: cannot construct '{}'", typeName ? typeName : "");
     return out;
   }
 
   std::vector<PhVariant> converted;
   converted.reserve(argCount > 0 ? size_t(argCount) : 0);
   for (int32_t i = 0; i < argCount; ++i)
-    converted.push_back(phFromRustValue(args[i]));
+    converted.push_back(phFromScriptValue(args[i]));
 
   const PhVariant created = type->create(converted);
   auto shared = created.objectRef();
@@ -221,28 +224,41 @@ PhRustValue apiCreateObject(const char *typeName, const PhRustValue *args,
   // Always with ownership, unlike a value merely being read: the caller asked
   // for this object to exist, so nothing else is holding it and letting go is
   // its job.
-  out.type = PhRustValue_Object;
+  out.type = PhScriptValue_Object;
   out.object = box(PhScriptHandle::owning(std::move(shared), type));
   out.owner = out.object;
   out.typeName = duplicate(type->name());
   return out;
 }
 
+PhLog::Level severityOf(int32_t level) {
+  switch (level) {
+  case 0:
+    return PhLog::Level::Debug;
+  case 2:
+    return PhLog::Level::Warn;
+  case 3:
+    return PhLog::Level::Error;
+  default:
+    return PhLog::Level::Info;
+  }
+}
+
 void apiLog(int32_t level, const char *message) {
   if (!message)
     return;
-  switch (level) {
-  case 0:
-    PH_LOG_DEBUG("Rust: {}", message);
+  switch (severityOf(level)) {
+  case PhLog::Level::Debug:
+    PH_LOG_DEBUG("{}", message);
     break;
-  case 2:
-    PH_LOG_WARN("Rust: {}", message);
+  case PhLog::Level::Warn:
+    PH_LOG_WARN("{}", message);
     break;
-  case 3:
-    PH_LOG_ERROR("Rust: {}", message);
+  case PhLog::Level::Error:
+    PH_LOG_ERROR("{}", message);
     break;
   default:
-    PH_LOG_INFO("Rust: {}", message);
+    PH_LOG_INFO("{}", message);
     break;
   }
 }
@@ -255,19 +271,16 @@ void apiLogAt(int32_t level, const char *file, int32_t line,
   if (!path.empty() && path.is_relative())
     if (const PhProject *project = PhEngine::instance().project())
       path = std::filesystem::path(project->root()) / path;
-  const PhLog::Level severity = level == 0   ? PhLog::Level::Debug
-                                : level == 2 ? PhLog::Level::Warn
-                                : level == 3 ? PhLog::Level::Error
-                                             : PhLog::Level::Info;
-  PhLog::logAt(severity, path.string(), line, std::string("Rust: ") + message);
+  PhLog::logAt(severityOf(level), path.string(), line, message);
 }
 
-void apiOutput(int32_t stream, const char *text) {
+void apiOutput(const char *language, int32_t stream, const char *text) {
   if (!text)
     return;
-  scriptOutput().write(stream == 1 ? PhScriptOutput::Stream::Error
-                                   : PhScriptOutput::Stream::Out,
-                       text);
+  outputOf(language ? language : "")
+      .write(stream == 1 ? PhScriptOutput::Stream::Error
+                         : PhScriptOutput::Stream::Out,
+             text);
 }
 
 // The signal `name` of what `object` holds, and the object as it takes it.
@@ -281,7 +294,7 @@ const PhSignalInfo *signalOf(void *object, const char *name, void *&owner) {
 }
 
 uint64_t apiConnectSignal(void *object, const char *name,
-                          void (*handler)(void *, PhRustValue), void *context,
+                          void (*handler)(void *, PhScriptValue), void *context,
                           void (*release)(void *)) {
   // The script's closure lives exactly as long as the connection: the last
   // copy of the callback going is what frees it, whichever way it goes.
@@ -293,7 +306,7 @@ uint64_t apiConnectSignal(void *object, const char *name,
   const PhSignalInfo *signal =
       handler ? signalOf(object, name, owner) : nullptr;
   if (!signal) {
-    PH_LOG_ERROR("Rust: there is no signal '{}' to connect to",
+    PH_LOG_ERROR("Script: there is no signal '{}' to connect to",
                  name ? name : "");
     return 0;
   }
@@ -301,9 +314,9 @@ uint64_t apiConnectSignal(void *object, const char *name,
   // are connected to.
   return signal->connect(
       owner, [signal = *signal, handler, held](const void *event) {
-        const PhRustValue value = phToRustValue(signal.copyEvent(event));
+        const PhScriptValue value = phToScriptValue(signal.copyEvent(event));
         handler(held.get(), value);
-        phFreeRustValue(value);
+        phFreeScriptValue(value);
       });
 }
 
@@ -313,24 +326,24 @@ void apiDisconnectSignal(void *object, const char *name, uint64_t id) {
     signal->disconnect(owner, id);
 }
 
-void apiEmitSignal(void *object, const char *name, PhRustValue value) {
+void apiEmitSignal(void *object, const char *name, PhScriptValue value) {
   PhScriptHandle *handle = unbox(object);
   const PhObject *target = handle ? handle->object() : nullptr;
   PhScriptHost *host = target ? PhScriptHost::find(*target) : nullptr;
   if (!host) {
-    PH_LOG_ERROR("Rust: '{}' is told by no script: the object is gone, or "
+    PH_LOG_ERROR("Script: '{}' is told by no script: the object is gone, or "
                  "runs none",
                  name ? name : "");
     return;
   }
   try {
-    host->tell(name ? name : "", phFromRustValue(value));
+    host->tell(name ? name : "", phFromScriptValue(value));
   } catch (const std::exception &e) {
-    PH_LOG_ERROR("Rust: telling '{}' failed: {}", name ? name : "", e.what());
+    PH_LOG_ERROR("Script: telling '{}' failed: {}", name ? name : "", e.what());
   }
 }
 
-const PhRustHostApi kHostApi{
+const PhScriptHostApi kHostApi{
     apiGetProperty, apiSetProperty, apiCallMethod,    apiTypeName,
     apiFreeString,  apiFreeList,    apiReleaseObject, apiCreateObject,
     apiLog,         apiOutput,      apiLogAt,         apiRetainObject,
@@ -340,9 +353,9 @@ const PhRustHostApi kHostApi{
 
 } // namespace
 
-PhRustValue phToRustValue(const PhVariant &value) {
-  PhRustValue out{};
-  out.type = PhRustValue_Null;
+PhScriptValue phToScriptValue(const PhVariant &value) {
+  PhScriptValue out{};
+  out.type = PhScriptValue_Null;
   if (!value.isValid() || value.isNull())
     return out;
 
@@ -352,22 +365,22 @@ PhRustValue phToRustValue(const PhVariant &value) {
   void *container = nullptr;
   if (PhContainerInfo *elements = sequentialOf(value, container)) {
     const size_t size = elements->getSize(container);
-    auto *items = size ? new PhRustValue[size] : nullptr;
+    auto *items = size ? new PhScriptValue[size] : nullptr;
     for (size_t i = 0; i < size; ++i)
-      items[i] = phToRustValue(elements->getAt(container, i));
-    out.type = PhRustValue_List;
+      items[i] = phToScriptValue(elements->getAt(container, i));
+    out.type = PhScriptValue_List;
     out.items = items;
     out.count = static_cast<int32_t>(size);
     return out;
   }
   if (PhContainerInfo *entries = associativeOf(value, container)) {
     const std::vector<PhVariant> keys = entries->getKeys(container);
-    auto *items = keys.empty() ? nullptr : new PhRustValue[keys.size() * 2];
+    auto *items = keys.empty() ? nullptr : new PhScriptValue[keys.size() * 2];
     for (size_t i = 0; i < keys.size(); ++i) {
-      items[i * 2] = phToRustValue(keys[i]);
-      items[i * 2 + 1] = phToRustValue(entries->getValue(container, keys[i]));
+      items[i * 2] = phToScriptValue(keys[i]);
+      items[i * 2 + 1] = phToScriptValue(entries->getValue(container, keys[i]));
     }
-    out.type = PhRustValue_Map;
+    out.type = PhScriptValue_Map;
     out.items = items;
     out.count = static_cast<int32_t>(keys.size() * 2);
     return out;
@@ -375,7 +388,7 @@ PhRustValue phToRustValue(const PhVariant &value) {
 
   switch (value.valueType()) {
   case PhVariant::ValueType::BOOL:
-    out.type = PhRustValue_Bool;
+    out.type = PhScriptValue_Bool;
     out.integer = value.toBool() ? 1 : 0;
     return out;
   case PhVariant::ValueType::INT8:
@@ -386,16 +399,16 @@ PhRustValue phToRustValue(const PhVariant &value) {
   case PhVariant::ValueType::UINT16:
   case PhVariant::ValueType::UINT32:
   case PhVariant::ValueType::UINT64:
-    out.type = PhRustValue_Int;
+    out.type = PhScriptValue_Int;
     out.integer = value.toInt64();
     return out;
   case PhVariant::ValueType::FLOAT:
   case PhVariant::ValueType::DOUBLE:
-    out.type = PhRustValue_Double;
+    out.type = PhScriptValue_Double;
     out.number = value.toDouble();
     return out;
   case PhVariant::ValueType::STRING:
-    out.type = PhRustValue_String;
+    out.type = PhScriptValue_String;
     out.text = duplicate(value.toString());
     return out;
   default:
@@ -408,46 +421,46 @@ PhRustValue phToRustValue(const PhVariant &value) {
   // and is told so) and owns a value the variant would free the moment this
   // call returns -- which is what makes reading `node.position()` safe.
   if (auto handle = PhScriptHandle::of(value)) {
-    out.type = PhRustValue_Object;
+    out.type = PhScriptValue_Object;
     out.object = box(std::move(handle));
     out.owner = out.object;
     out.typeName = duplicate(reflectedNameOf(value));
     return out;
   }
 
-  out.type = PhRustValue_Int;
+  out.type = PhScriptValue_Int;
   out.integer = value.toInteger();
   return out;
 }
 
-PhVariant phFromRustValue(const PhRustValue &value) {
+PhVariant phFromScriptValue(const PhScriptValue &value) {
   switch (value.type) {
-  case PhRustValue_Bool:
+  case PhScriptValue_Bool:
     return PhVariant(value.integer != 0);
-  case PhRustValue_Int:
+  case PhScriptValue_Int:
     return PhVariant(value.integer);
-  case PhRustValue_Double:
+  case PhScriptValue_Double:
     return PhVariant(value.number);
-  case PhRustValue_String:
+  case PhScriptValue_String:
     return PhVariant(std::string(value.text ? value.text : ""));
-  case PhRustValue_List: {
+  case PhScriptValue_List: {
     // Type-erased on purpose: the elements carry their own types, and the
     // engine has no vector<T> to instantiate from a name it only learns at
     // runtime. What a list *is* travels beside it, as the member's metadata.
     auto items = std::make_shared<std::vector<PhVariant>>();
     items->reserve(static_cast<size_t>(value.count > 0 ? value.count : 0));
     for (int32_t i = 0; i < value.count; ++i)
-      items->push_back(phFromRustValue(value.items[i]));
+      items->push_back(phFromScriptValue(value.items[i]));
     return PhVariant(std::move(items));
   }
-  case PhRustValue_Map: {
+  case PhScriptValue_Map: {
     auto entries = std::make_shared<std::map<std::string, PhVariant>>();
     for (int32_t i = 0; i + 1 < value.count; i += 2)
-      entries->emplace(phFromRustValue(value.items[i]).toString(),
-                       phFromRustValue(value.items[i + 1]));
+      entries->emplace(phFromScriptValue(value.items[i]).toString(),
+                       phFromScriptValue(value.items[i + 1]));
     return PhVariant(std::move(entries));
   }
-  case PhRustValue_Object: {
+  case PhScriptValue_Object: {
     PhScriptHandle *handle = unbox(value.object);
     if (!handle)
       return {};
@@ -469,7 +482,7 @@ PhVariant phFromRustValue(const PhRustValue &value) {
   }
 }
 
-void phFreeRustValue(const PhRustValue &value) {
+void phFreeScriptValue(const PhScriptValue &value) {
   delete[] value.text;
   delete[] value.typeName;
   if (value.owner)
@@ -477,15 +490,14 @@ void phFreeRustValue(const PhRustValue &value) {
   // Each element owns its own allocations, so a nested list is nothing special.
   if (value.items) {
     for (int32_t i = 0; i < value.count; ++i)
-      phFreeRustValue(value.items[i]);
+      phFreeScriptValue(value.items[i]);
     delete[] value.items;
   }
 }
 
-const PhRustHostApi *phRustHostApi() { return &kHostApi; }
+const PhScriptHostApi *phScriptHostApi() { return &kHostApi; }
 
-void *phRustWatch(PhObject *object) {
-  return box(PhScriptHandle::watching(object));
-}
+PhScriptWatch::PhScriptWatch(PhObject *object)
+    : _boxed(box(PhScriptHandle::watching(object))) {}
 
-void phRustReleaseWatch(void *watched) { apiReleaseObject(watched); }
+PhScriptWatch::~PhScriptWatch() { apiReleaseObject(_boxed); }

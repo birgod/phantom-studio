@@ -1,4 +1,4 @@
-//! The C ABI, mirroring PhRustAbi.hpp field for field.
+//! The C ABI, mirroring PhScriptAbi.hpp field for field.
 //!
 //! Both halves of this boundary are written by hand, in two languages, so the
 //! order of these fields is a contract that nothing checks at compile time.
@@ -7,7 +7,7 @@
 
 use std::ffi::{c_char, c_void};
 
-pub const PH_ABI_VERSION: u32 = 6;
+pub const PH_ABI_VERSION: u32 = 7;
 
 pub const PH_VALUE_NULL: i32 = 0;
 pub const PH_VALUE_BOOL: i32 = 1;
@@ -20,7 +20,7 @@ pub const PH_VALUE_MAP: i32 = 7;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PhRustValue {
+pub struct PhScriptValue {
     pub kind: i32,
     pub integer: i64,
     pub number: f64,
@@ -28,11 +28,11 @@ pub struct PhRustValue {
     pub object: *mut c_void,
     pub type_name: *const c_char,
     pub owner: *mut c_void,
-    pub items: *const PhRustValue,
+    pub items: *const PhScriptValue,
     pub count: i32,
 }
 
-impl Default for PhRustValue {
+impl Default for PhScriptValue {
     fn default() -> Self {
         Self {
             kind: PH_VALUE_NULL,
@@ -51,30 +51,30 @@ impl Default for PhRustValue {
 // Sound to send between threads: every pointer in here is either owned by the
 // side that made it or borrowed for the length of one call, and a script runs
 // on whichever runtime thread owns its scene.
-unsafe impl Send for PhRustValue {}
+unsafe impl Send for PhScriptValue {}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PhRustHostApi {
+pub struct PhScriptHostApi {
     pub get_property:
-        unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> PhRustValue,
+        unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> PhScriptValue,
     pub set_property:
-        unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, PhRustValue) -> i32,
+        unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, PhScriptValue) -> i32,
     pub call_method: unsafe extern "C" fn(
         *mut c_void,
         *const c_char,
         *const c_char,
-        *const PhRustValue,
+        *const PhScriptValue,
         i32,
-    ) -> PhRustValue,
+    ) -> PhScriptValue,
     pub type_name: unsafe extern "C" fn(*mut c_void) -> *const c_char,
     pub free_string: unsafe extern "C" fn(*const c_char),
-    pub free_list: unsafe extern "C" fn(*const PhRustValue),
+    pub free_list: unsafe extern "C" fn(*const PhScriptValue),
     pub release_object: unsafe extern "C" fn(*mut c_void),
     pub create_object:
-        unsafe extern "C" fn(*const c_char, *const PhRustValue, i32) -> PhRustValue,
+        unsafe extern "C" fn(*const c_char, *const PhScriptValue, i32) -> PhScriptValue,
     pub log: unsafe extern "C" fn(i32, *const c_char),
-    pub output: unsafe extern "C" fn(i32, *const c_char),
+    pub output: unsafe extern "C" fn(*const c_char, i32, *const c_char),
     pub log_at: unsafe extern "C" fn(i32, *const c_char, i32, *const c_char),
     pub retain_object: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     pub is_alive: unsafe extern "C" fn(*mut c_void) -> i32,
@@ -82,25 +82,25 @@ pub struct PhRustHostApi {
     pub connect_signal: unsafe extern "C" fn(
         *mut c_void,
         *const c_char,
-        unsafe extern "C" fn(*mut c_void, PhRustValue),
+        unsafe extern "C" fn(*mut c_void, PhScriptValue),
         *mut c_void,
         unsafe extern "C" fn(*mut c_void),
     ) -> u64,
     pub disconnect_signal: unsafe extern "C" fn(*mut c_void, *const c_char, u64),
-    pub emit_signal: unsafe extern "C" fn(*mut c_void, *const c_char, PhRustValue),
+    pub emit_signal: unsafe extern "C" fn(*mut c_void, *const c_char, PhScriptValue),
 }
 
-unsafe impl Send for PhRustHostApi {}
-unsafe impl Sync for PhRustHostApi {}
+unsafe impl Send for PhScriptHostApi {}
+unsafe impl Sync for PhScriptHostApi {}
 
 // Installed once, immediately after the engine loads this library, and never
 // replaced: a generation is a whole library, so there is no moment at which
 // this could change under a running script.
-static mut HOST: Option<PhRustHostApi> = None;
+static mut HOST: Option<PhScriptHostApi> = None;
 
 /// # Safety
 /// Called by the engine on the loading thread before anything else runs.
-pub unsafe fn install_host(api: *const PhRustHostApi) {
+pub unsafe fn install_host(api: *const PhScriptHostApi) {
     if !api.is_null() {
         HOST = Some(*api);
     }
@@ -110,7 +110,7 @@ pub unsafe fn install_host(api: *const PhRustHostApi) {
 ///
 /// Not an error to be missing: a script's `Default` runs while the class is
 /// being described, which happens before any object exists to talk to.
-pub fn host() -> Option<&'static PhRustHostApi> {
+pub fn host() -> Option<&'static PhScriptHostApi> {
     // Safe in practice for the reason above: written once, on one thread,
     // before any script can run.
     unsafe { (*std::ptr::addr_of!(HOST)).as_ref() }

@@ -202,8 +202,7 @@ bool PhRustPackages::upToDate(const PhScriptPackageJob &job) {
   if (job.packages.empty())
     return true;
   const std::string root = job.project.string();
-  const PhRustProject project(_cargo, root, PhRustProject::buildRootOf(root),
-                              _crateDir);
+  const PhRustProject project(_cargo, root, _crateDir);
   // Nothing to fetch with, so nothing that waits for a yes.
   if (!project.canBuild())
     return true;
@@ -222,8 +221,7 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
                                            const Progress &progress) {
   PhScriptPackageStatus status;
   const std::string root = job.project.string();
-  PhRustProject project(_cargo, root, PhRustProject::buildRootOf(root),
-                        _crateDir);
+  PhRustProject project(_cargo, root, _crateDir);
   const std::string before = project.fetchedText();
   const std::vector<PhScriptPackage> packages =
       PhRustProject::withRegistries(job.packages, job.indexes);
@@ -296,7 +294,7 @@ PhScriptPackageStatus PhRustPackages::sync(const PhScriptPackageJob &job,
 
   lockText = readText(project.lockPath());
   if (!project.setFetched(packages, lockText))
-    return failed("Cannot write into " + PhRustProject::buildRootOf(root), {});
+    return failed("Cannot write into " + project.buildRoot(), {});
   status.locked = lockedOf(lockText);
   rebuildScripts();
   PH_LOG_INFO("Rust: the project's crates are fetched ({} with dependencies)",

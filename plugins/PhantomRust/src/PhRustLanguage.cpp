@@ -5,10 +5,11 @@
 #include <reflection/PhParameterInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <scripting/PhScriptLibraryDomain.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptType.hpp>
-#include "PhRustDomain.hpp"
+#include "PhRustProject.hpp"
 #include <PhProject.hpp>
 
 #include <format>
@@ -144,8 +145,8 @@ std::shared_ptr<PhScriptDomain> PhRustLanguage::createDomain() {
   const PhProject *project = PhEngine::instance().project();
   if (!project)
     return nullptr; // nothing to compile until a project is open
-  const std::string &projectRoot = project->root();
-  return std::make_shared<PhRustDomain>(_cargo, projectRoot, _crateDir);
+  return std::make_shared<PhScriptLibraryDomain>(
+      std::make_unique<PhRustProject>(_cargo, project->root(), _crateDir));
 }
 
 PhScriptResult PhRustLanguage::runString(const std::string &code) {

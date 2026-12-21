@@ -1,6 +1,6 @@
-#include "PhRustLibrary.hpp"
+#include "scripting/PhScriptLibrary.hpp"
 
-#include <core/PhLog.hpp>
+#include "os/PhFilePath.hpp"
 
 #include <format>
 
@@ -19,13 +19,8 @@ namespace {
 // 2's.
 void *openLibrary(const std::string &path, std::string &error) {
 #ifdef _WIN32
-  const int wide =
-      MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
-  std::wstring wpath(wide > 0 ? wide - 1 : 0, L'\0');
-  if (wide > 0)
-    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wide);
-  HMODULE handle =
-      LoadLibraryExW(wpath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+  HMODULE handle = LoadLibraryExW(PhFilePath::fromUtf8(path).wstring().c_str(),
+                                  nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
   if (!handle)
     error = std::format("LoadLibrary failed ({})", GetLastError());
   return handle;
@@ -52,14 +47,8 @@ void *findSymbol(void *handle, const char *name) {
 
 } // namespace
 
-PhRustLibrary::~PhRustLibrary() {
-  // No unload. See the comment on the class: closing reclaims nothing and
-  // breaks the next load. The handle is dropped and the mapping stays.
-  _handle = nullptr;
-}
-
-std::shared_ptr<PhRustLibrary> PhRustLibrary::load(const std::string &path,
-                                                   std::string &diagnostic) {
+std::shared_ptr<PhScriptLibrary>
+PhScriptLibrary::load(const std::string &path, std::string &diagnostic) {
   std::string error;
   void *handle = openLibrary(path, error);
   if (!handle) {
@@ -70,9 +59,7 @@ std::shared_ptr<PhRustLibrary> PhRustLibrary::load(const std::string &path,
 
   // make_shared cannot reach the private constructor, and a public one would
   // let a library exist without an API resolved against it.
-  std::shared_ptr<PhRustLibrary> library(new PhRustLibrary);
-  library->_handle = handle;
-  library->_path = path;
+  std::shared_ptr<PhScriptLibrary> library(new PhScriptLibrary);
 
   bool complete = true;
   const auto resolve = [&](auto &slot, const char *name) {
@@ -85,7 +72,7 @@ std::shared_ptr<PhRustLibrary> PhRustLibrary::load(const std::string &path,
     }
   };
 
-  PhRustScriptApi &api = library->_api;
+  PhScriptLibraryApi &api = library->_api;
   resolve(api.abiVersion, "ph_abi_version");
   resolve(api.installHost, "ph_install_host");
   resolve(api.describe, "ph_describe");
@@ -127,11 +114,11 @@ std::shared_ptr<PhRustLibrary> PhRustLibrary::load(const std::string &path,
   // whether the structs mean anything. A version-only call takes no arguments
   // and returns an integer, so it is safe to make against a mismatched build.
   const uint32_t version = api.abiVersion();
-  if (version != kPhRustAbiVersion) {
+  if (version != kPhScriptAbiVersion) {
     diagnostic = std::format(
         "{} was built against script ABI {}, this engine speaks {}. "
         "Rebuild the project's scripts.",
-        path, version, kPhRustAbiVersion);
+        path, version, kPhScriptAbiVersion);
     return nullptr;
   }
 

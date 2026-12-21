@@ -1,11 +1,9 @@
 #include "PhRustProject.hpp"
 
-#include <core/PhLog.hpp>
 #include <os/PhAtomicFile.hpp>
 #include <os/PhFile.hpp>
-#include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
-#include <scripting/PhScriptBuildRecord.hpp>
+#include <scripting/PhScriptStubGenerator.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -167,69 +165,23 @@ void emitModules(const ModuleNode &node, std::string &out, int depth) {
 
 } // namespace
 
-std::string PhRustProject::buildRootOf(const std::string &projectRoot) {
-  return (fs::path(projectRoot) / ".phantom" / "rust").string();
-}
-
 PhRustProject::PhRustProject(std::string cargo, std::string projectRoot,
-                             std::string buildRoot, std::string crateDir)
-    : _cargo(std::move(cargo)), _projectRoot(std::move(projectRoot)),
-      _buildRoot(std::move(buildRoot)), _crateDir(std::move(crateDir)) {
-  // At the project root, beside PhantomScripts.csproj and pyrightconfig.json.
-  // This is the file rust-analyzer discovers to know what a script compiles
-  // against, so it has to be where it looks rather than buried under .phantom.
-  _manifestPath = (fs::path(_projectRoot) / "Cargo.toml").string();
-  _libraryPath =
-      (fs::path(_buildRoot) / "target" / "debug" / libraryFileName()).string();
-}
+                             std::string crateDir)
+    : PhScriptLibraryProject(
+          std::move(projectRoot),
+          {.language = "rust",
+           .displayName = "Rust",
+           .extension = ".rs",
+           .generatedSource = "lib.rs",
+           .libraryPath = "target/debug/" + libraryFileName()}),
+      _cargo(std::move(cargo)), _crateDir(std::move(crateDir)),
+      // At the project root: where rust-analyzer looks to know what a script
+      // compiles against.
+      _manifestPath((fs::path(this->projectRoot()) / "Cargo.toml").string()) {}
 
-std::string PhRustProject::stagedPathFor(const std::string &moduleId) const {
-  // Module ids carry a scheme -- "asset:<id>" -- and a colon in a Windows
-  // file name writes an alternate stream of a file named after the scheme: no
-  // .rs anyone can list, so it is neither swept nor seen to change. What
-  // Windows refuses in a name is replaced, on every platform; the module tree
-  // mangles the same characters to '_' anyway, so the module a script names
-  // does not move.
-  std::string name = moduleId;
-  for (char &c : name) {
-    if (c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' ||
-        c == '|')
-      c = '_';
-  }
-  return (fs::path(_buildRoot) / "src" / (name + ".rs")).string();
-}
-
-bool PhRustProject::stageSource(const std::string &moduleId,
-                                const std::string &code) {
-  const fs::path path = stagedPathFor(moduleId);
-  std::error_code ec;
-  fs::create_directories(path.parent_path(), ec);
-  if (ec)
-    return false;
-
-  PhFile file(path.string());
-  if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
-    return false;
-  if (!file.write(code))
-    return false;
-  _staged.insert(moduleId);
-  return true;
-}
-
-void PhRustProject::unstageSource(const std::string &moduleId) {
-  _staged.erase(moduleId);
-  std::error_code ec;
-  fs::remove(stagedPathFor(moduleId), ec);
-}
-
-void PhRustProject::setModuleFile(const std::string &moduleId,
-                                  const std::string &path) {
-  _moduleFiles[moduleId] = path;
-}
-
-void PhRustProject::forgetModule(const std::string &moduleId) {
-  _moduleFiles.erase(moduleId);
-  unstageSource(moduleId);
+bool PhRustProject::writeApi() {
+  return PhScriptStubGenerator::writeRust(
+      projectRoot(), (fs::path(_crateDir) / "phantom").generic_string());
 }
 
 bool PhRustProject::writeManifest() {
@@ -239,7 +191,7 @@ bool PhRustProject::writeManifest() {
 bool PhRustProject::writeManifestFor(
     const std::vector<PhScriptPackage> &packages) {
   std::error_code ec;
-  fs::create_directories(fs::path(_buildRoot) / "src", ec);
+  fs::create_directories(stagedRoot(), ec);
   if (ec)
     return false;
 
@@ -247,12 +199,12 @@ bool PhRustProject::writeManifestFor(
   // at the moment a build is needed, so that a type a plugin registered a
   // second ago is in it -- but a project whose scripts only use the runtime
   // still has to compile before that exists.
-  const fs::path bindings = fs::path(_buildRoot) / "api";
+  const fs::path bindings = fs::path(buildRoot()) / "api";
   const bool hasBindings = fs::exists(bindings / "Cargo.toml", ec);
 
   const auto relative = [this](const fs::path &path) {
     std::error_code ec;
-    const fs::path result = fs::relative(path, fs::path(_projectRoot), ec);
+    const fs::path result = fs::relative(path, fs::path(projectRoot()), ec);
     return (ec ? path : result).generic_string();
   };
 
@@ -266,8 +218,8 @@ bool PhRustProject::writeManifestFor(
   // The engine loads this, so it must be a cdylib: a plain dylib carries Rust's
   // own metadata and ABI, which nothing on the engine side speaks.
   manifest += "crate-type = [\"cdylib\"]\n";
-  manifest += std::format("path = \"{}\"\n\n",
-                          relative(fs::path(_buildRoot) / "src" / "lib.rs"));
+  manifest +=
+      std::format("path = \"{}\"\n\n", relative(stagedRoot() / "lib.rs"));
   manifest += "[dependencies]\n";
   // Absolute, and pointing into the plugin's own installation. The same trade
   // the C# side makes with its HintPath: a generated manifest naming a machine
@@ -299,25 +251,10 @@ bool PhRustProject::writeManifestFor(
 }
 
 bool PhRustProject::writeModuleTree() {
-  // Staged files are a copy of what is loaded right now, and the whole
-  // directory compiles. One left from a previous session belongs to nothing and
-  // would still be declared below, so it is swept here -- at the moment the
-  // file list is decided.
-  std::error_code ec;
-  std::set<fs::path> keep;
-  for (const std::string &moduleId : _staged)
-    keep.insert(fs::path(stagedPathFor(moduleId)));
-  const fs::path stagedRoot = fs::path(_buildRoot) / "src";
-  for (const auto &entry : fs::recursive_directory_iterator(stagedRoot, ec)) {
-    if (entry.is_regular_file(ec) && entry.path().extension() == ".rs" &&
-        entry.path().filename() != "lib.rs" && !keep.contains(entry.path()))
-      fs::remove(entry.path(), ec);
-  }
+  sweepStaged();
 
-  // Every .rs in the asset tree, plus every staged one, arranged as a module
-  // tree. The asset tree is walked rather than taken from _moduleFiles because
-  // a script nothing has asked about still compiles -- and its classes still
-  // exist -- exactly as an unopened .cs does on the C# side.
+  // The asset tree and not only what is loaded: a script nothing has asked
+  // about still compiles, and its classes still exist.
   ModuleNode root;
   const auto add = [&root](const fs::path &file, const fs::path &base) {
     std::error_code ec;
@@ -332,12 +269,10 @@ bool PhRustProject::writeModuleTree() {
     node->file = fs::weakly_canonical(file, ec).generic_string();
   };
 
-  const fs::path assets = fs::path(_projectRoot) / "assets";
-  for (const auto &entry : fs::recursive_directory_iterator(assets, ec))
-    if (entry.is_regular_file(ec) && entry.path().extension() == ".rs")
-      add(entry.path(), assets);
-  for (const std::string &moduleId : _staged)
-    add(fs::path(stagedPathFor(moduleId)), stagedRoot);
+  for (const fs::path &script : scriptsUnder(assetRoot()))
+    add(script, assetRoot());
+  for (const std::string &moduleId : stagedModules())
+    add(fs::path(stagedPathFor(moduleId)), stagedRoot());
 
   std::string source;
   source += "// Generated by Phantom Studio. Do not edit.\n";
@@ -357,93 +292,11 @@ bool PhRustProject::writeModuleTree() {
   source += "extern crate phantom;\n\n";
   emitModules(root, source, 0);
 
-  return PhFile::writeTextIfChanged(
-      (fs::path(_buildRoot) / "src" / "lib.rs").string(), source);
+  return PhFile::writeTextIfChanged((stagedRoot() / "lib.rs").string(), source);
 }
 
 std::string PhRustProject::lockPath() const {
-  return (fs::path(_projectRoot) / "Cargo.lock").string();
-}
-
-std::string PhRustProject::fetchedPath() const {
-  return (fs::path(_buildRoot) / "packages.fetched").string();
-}
-
-std::string
-PhRustProject::fetchedTextOf(const std::vector<PhScriptPackage> &packages,
-                             const std::string &lockText) {
-  // One line a package, then a blank line, then the lock: the packages are
-  // what Cargo.toml depends on, the lock is what makes the text change when
-  // the versions do.
-  std::string text;
-  for (const PhScriptPackage &package : packages) {
-    std::string features;
-    for (const std::string &feature : package.features)
-      features += (features.empty() ? "" : ",") + feature;
-    text += package.name + "\t" + package.version + "\t" + features + "\t" +
-            package.source + "\n";
-  }
-  return text + "\n" + lockText;
-}
-
-std::string PhRustProject::fetchedText() const {
-  return readText(fetchedPath());
-}
-
-std::vector<PhScriptPackage> PhRustProject::fetchedPackages() const {
-  return packagesOfRecord(fetchedText());
-}
-
-std::vector<PhScriptPackage>
-PhRustProject::packagesOfRecord(const std::string &record) {
-  std::vector<PhScriptPackage> packages;
-  std::istringstream text(record);
-  std::string line;
-  while (std::getline(text, line) && !line.empty()) {
-    PhScriptPackage package;
-    std::string features;
-    std::istringstream fields(line);
-    std::getline(fields, package.name, '\t');
-    std::getline(fields, package.version, '\t');
-    std::getline(fields, features, '\t');
-    std::getline(fields, package.source);
-    std::istringstream list(features);
-    for (std::string feature; std::getline(list, feature, ',');)
-      if (!feature.empty())
-        package.features.push_back(feature);
-    if (!package.name.empty())
-      packages.push_back(std::move(package));
-  }
-  return packages;
-}
-
-bool PhRustProject::setFetched(const std::vector<PhScriptPackage> &packages,
-                               const std::string &lockText) {
-  std::error_code ec;
-  fs::create_directories(_buildRoot, ec);
-  return phWriteFileAtomically(fetchedPath(),
-                               fetchedTextOf(packages, lockText));
-}
-
-void PhRustProject::clearFetched() {
-  std::error_code ec;
-  fs::remove(fetchedPath(), ec);
-}
-
-std::string PhRustProject::sourceRecord() const {
-  std::vector<fs::path> sources;
-  std::error_code ec;
-  for (const auto &entry :
-       fs::recursive_directory_iterator(fs::path(_projectRoot) / "assets", ec))
-    if (entry.is_regular_file(ec) && entry.path().extension() == ".rs")
-      sources.push_back(entry.path());
-  // The generated module tree is not a source: it follows from the others.
-  for (const auto &entry :
-       fs::recursive_directory_iterator(fs::path(_buildRoot) / "src", ec))
-    if (entry.is_regular_file(ec) && entry.path().extension() == ".rs" &&
-        entry.path().filename() != "lib.rs")
-      sources.push_back(entry.path());
-  return phScriptSourceRecord(_projectRoot, sources);
+  return (fs::path(projectRoot()) / "Cargo.lock").string();
 }
 
 bool PhRustProject::canBuild() const {
@@ -474,23 +327,6 @@ bool PhRustProject::canBuild() const {
   return true;
 }
 
-std::string PhRustProject::prebuiltLibraryPath() const {
-  return (fs::path(_buildRoot) / "bin" / fs::path(_libraryPath).filename())
-      .string();
-}
-
-bool PhRustProject::prebuiltMatches() const {
-  std::error_code ec;
-  const std::string recorded =
-      readText((fs::path(_buildRoot) / "bin" / "sources").string());
-  return fs::exists(prebuiltLibraryPath(), ec) && !recorded.empty() &&
-         recorded == sourceRecord();
-}
-
-std::string PhRustProject::prebuiltPackagesText() const {
-  return readText((fs::path(_buildRoot) / "bin" / "packages").string());
-}
-
 PhRustProject::ToolResult PhRustProject::fetch(
     const std::vector<PhScriptPackage> &packages, bool update,
     std::stop_token stop,
@@ -507,8 +343,7 @@ PhRustProject::ToolResult PhRustProject::fetch(
   }
   // Cargo reads the target before it fetches anything; a project that never
   // built has no module tree yet.
-  const std::string library =
-      (fs::path(_buildRoot) / "src" / "lib.rs").string();
+  const std::string library = (stagedRoot() / "lib.rs").string();
   if (std::error_code ec; !fs::exists(library, ec))
     PhFile::writeTextIfChanged(library, "");
 
@@ -552,50 +387,23 @@ PhRustProject::ToolResult PhRustProject::fetch(
   return result;
 }
 
-std::vector<std::string> PhRustProject::buildInputs() const {
-  std::vector<std::string> inputs{_manifestPath};
+std::vector<fs::path> PhRustProject::buildInputs() const {
+  std::vector<fs::path> inputs{_manifestPath};
   // What the build depends on: a fetch that changed it changed the build.
-  if (std::error_code ec; fs::exists(fetchedPath(), ec))
-    inputs.push_back(fs::path(fetchedPath()).generic_string());
   std::error_code ec;
-  const fs::path roots[] = {fs::path(_projectRoot) / "assets",
-                            fs::path(_buildRoot) / "src",
-                            fs::path(_buildRoot) / "api"};
-  for (const fs::path &root : roots) {
+  if (fs::exists(fetchedPath(), ec))
+    inputs.push_back(fetchedPath());
+  for (const fs::path &root :
+       {assetRoot(), stagedRoot(), fs::path(buildRoot()) / "api"}) {
     for (const auto &entry : fs::recursive_directory_iterator(root, ec)) {
       std::error_code fileEc;
       if (entry.is_regular_file(fileEc) &&
           (entry.path().extension() == ".rs" ||
            entry.path().filename() == "Cargo.toml"))
-        inputs.push_back(entry.path().generic_string());
+        inputs.push_back(entry.path());
     }
   }
-  std::ranges::sort(inputs);
   return inputs;
-}
-
-std::string PhRustProject::inputManifestPath() const {
-  return (fs::path(_buildRoot) / "target" / "phantom_scripts.inputs").string();
-}
-
-std::string PhRustProject::recordedInputs() const {
-  std::vector<fs::path> inputs;
-  for (const std::string &input : buildInputs())
-    inputs.push_back(PhFilePath::fromUtf8(input));
-  return phScriptSourceRecord(_projectRoot, inputs);
-}
-
-bool PhRustProject::isUpToDate() const {
-  // By content, the record taken when the build started: an edit made while
-  // it ran is older than the library, and a timestamp would call it built.
-  // The file list is part of it, so a deleted script is not still in the
-  // library.
-  std::error_code ec;
-  if (!fs::exists(_libraryPath, ec))
-    return false;
-  PhFile recorded(inputManifestPath());
-  return recorded.open(PhFile::ReadOnly | PhFile::Text) &&
-         recorded.readAll() == recordedInputs();
 }
 
 PhScriptDiagnostic PhRustProject::diagnosticOf(const PhArchive &message) const {
@@ -626,11 +434,10 @@ PhScriptDiagnostic PhRustProject::diagnosticOf(const PhArchive &message) const {
   // Relative to the workspace root, which is where Cargo.toml sits.
   fs::path file(primary->value("file_name", ""));
   if (file.is_relative())
-    file = fs::path(_projectRoot) / file;
+    file = fs::path(projectRoot()) / file;
   std::error_code ec;
   file = fs::weakly_canonical(file, ec);
-  const fs::path staged =
-      fs::weakly_canonical(fs::path(_buildRoot) / "src", ec);
+  const fs::path staged = fs::weakly_canonical(stagedRoot(), ec);
   const auto [stagedEnd, fileIt] =
       std::mismatch(staged.begin(), staged.end(), file.begin(), file.end());
   if (stagedEnd == staged.end())
@@ -642,7 +449,7 @@ PhScriptDiagnostic PhRustProject::diagnosticOf(const PhArchive &message) const {
 }
 
 std::string PhRustProject::registriesPath() const {
-  return (fs::path(_buildRoot) / "registries.toml").string();
+  return (fs::path(buildRoot()) / "registries.toml").string();
 }
 
 std::vector<std::string> PhRustProject::configArguments() const {
@@ -680,7 +487,7 @@ bool PhRustProject::writeRegistries(const PhScriptPackageIndexes &indexes) {
   if (!replacing.empty())
     text += std::format("[source.crates-io]\nreplace-with = {}\n",
                         tomlString(replacing));
-  fs::create_directories(_buildRoot, ec);
+  fs::create_directories(buildRoot(), ec);
   return PhFile::writeTextIfChanged(registriesPath(), text);
 }
 
@@ -738,8 +545,7 @@ PhRustProject::BuildResult PhRustProject::build() {
 
   // What it is built from, as it is now: what changes while the compiler
   // runs is for the next build.
-  const std::string inputs = recordedInputs();
-  const std::string sources = sourceRecord();
+  const Record from = record();
 
   PhProcess process;
   std::vector<std::string> args = configArguments();
@@ -752,7 +558,7 @@ PhRustProject::BuildResult PhRustProject::build() {
           // Out of the user's folder, beside the rest of the project's
           // machine-managed state.
           "--target-dir",
-          (fs::path(_buildRoot) / "target").string(),
+          (fs::path(buildRoot()) / "target").string(),
           // Structured, so a diagnostic is read rather than scraped: each
           // compiler message arrives with its spans and its rendering. Not
           // json-render-diagnostics, which has cargo render them to stderr and
@@ -842,30 +648,15 @@ PhRustProject::BuildResult PhRustProject::build() {
   }
 
   std::error_code ec;
-  if (!fs::exists(_libraryPath, ec)) {
+  if (!fs::exists(libraryPath(), ec)) {
     result.diagnostic += "The build succeeded but produced no library";
     return result;
   }
 
   result.success = true;
-  result.libraryPath = _libraryPath;
   // Warnings survive a successful build: they are the author's to see, and the
   // caller reports them without treating the build as failed.
-  PhFile::writeTextIfChanged(inputManifestPath(), inputs);
-
-  // The library and what it was built from, apart from cargo's own tree,
-  // which an export does not carry.
-  const fs::path shipped = prebuiltLibraryPath();
-  fs::create_directories(shipped.parent_path(), ec);
-  fs::remove(shipped, ec);
-  // Cargo writes a new file rather than into this one, so a link is enough.
-  fs::create_hard_link(_libraryPath, shipped, ec);
-  if (ec)
-    fs::copy_file(_libraryPath, shipped, fs::copy_options::overwrite_existing,
-                  ec);
-  PhFile::writeTextIfChanged((shipped.parent_path() / "sources").string(),
-                             sources);
-  PhFile::writeTextIfChanged((shipped.parent_path() / "packages").string(),
-                             fetchedText());
+  result.libraryPath = libraryPath();
+  keepBuild(from);
   return result;
 }

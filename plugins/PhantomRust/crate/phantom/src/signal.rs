@@ -15,7 +15,7 @@ type Handler = Box<dyn Fn(Value) + Send + Sync>;
 
 // Called by the engine, on the thread that tells, with the event lent for the
 // call.
-unsafe extern "C" fn tell(context: *mut c_void, event: PhRustValue) {
+unsafe extern "C" fn tell(context: *mut c_void, event: PhScriptValue) {
     let handler = &*(context as *const Handler);
     let value = Value::borrow_from(&event);
     // A panic must not cross into the engine.
