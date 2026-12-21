@@ -23,7 +23,11 @@ void phLoadRuntimeModule(const std::function<const void *()> &load) { load(); }
 #include <dlfcn.h>
 #include <sys/ucontext.h>
 #ifdef __APPLE__
+#include <thread>
+
 #include <mach-o/loader.h>
+#include <mach/mach.h>
+#include <pthread.h>
 #else
 #include <link.h>
 #endif
@@ -282,10 +286,188 @@ void finishStarting() {
   g_starting.store(false, std::memory_order_release);
 }
 
+#ifdef __APPLE__
+
+// CoreCLR does not wait for a signal here: it gives each thread that runs
+// managed code an exception port, which the kernel asks first. The engine puts
+// its own in front, refuses the faults of a module -- the kernel then raises
+// the signal, which is routed above -- and passes on the rest.
+
+std::atomic<bool> g_runtimeStarted{false};
+std::atomic<mach_port_t> g_faultPort{MACH_PORT_NULL};
+std::atomic<mach_port_t> g_runtimePort{MACH_PORT_NULL};
+std::mutex g_faultPortMutex;
+
+// The one form CoreCLR asks for, and so the one passed on.
+constexpr exception_behavior_t kFaultBehavior =
+    exception_behavior_t(EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES);
+
+// mach_exception_raise of <mach/mach_exc.defs>, as the kernel sends it.
+#pragma pack(push, 4)
+struct FaultMessage {
+  mach_msg_header_t header;
+  mach_msg_body_t body;
+  mach_msg_port_descriptor_t thread;
+  mach_msg_port_descriptor_t task;
+  NDR_record_t ndr;
+  exception_type_t exception;
+  mach_msg_type_number_t codeCount;
+  int64_t codes[2];
+};
+struct FaultReply {
+  mach_msg_header_t header;
+  NDR_record_t ndr;
+  kern_return_t result;
+};
+#pragma pack(pop)
+
+bool isInModule(thread_act_t thread) {
+#ifdef __aarch64__
+  arm_thread_state64_t state;
+  mach_msg_type_number_t count = ARM_THREAD_STATE64_COUNT;
+  constexpr thread_state_flavor_t kFlavor = ARM_THREAD_STATE64;
+#else
+  x86_thread_state64_t state;
+  mach_msg_type_number_t count = x86_THREAD_STATE64_COUNT;
+  constexpr thread_state_flavor_t kFlavor = x86_THREAD_STATE64;
+#endif
+  if (thread_get_state(thread, kFlavor,
+                       reinterpret_cast<thread_state_t>(&state),
+                       &count) != KERN_SUCCESS)
+    return false;
+#ifdef __aarch64__
+  return moduleAt(static_cast<uintptr_t>(arm_thread_state64_get_pc(state)));
+#else
+  return moduleAt(static_cast<uintptr_t>(state.__rip));
+#endif
+}
+
+// Asks CoreCLR, and says what it answered. ⚠️ Not by handing it the kernel's
+// reply port: macOS ends a process that passes one on.
+kern_return_t askRuntime(FaultMessage message, mach_port_t answerPort) {
+  message.header.msgh_bits =
+      MACH_MSGH_BITS_COMPLEX |
+      MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
+  message.header.msgh_remote_port = g_runtimePort.load();
+  message.header.msgh_local_port = answerPort;
+  message.thread.disposition = MACH_MSG_TYPE_COPY_SEND;
+  message.task.disposition = MACH_MSG_TYPE_COPY_SEND;
+  if (mach_msg(&message.header, MACH_SEND_MSG, message.header.msgh_size, 0,
+               MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE,
+               MACH_PORT_NULL) != MACH_MSG_SUCCESS)
+    return KERN_FAILURE;
+  struct {
+    FaultReply reply;
+    mach_msg_max_trailer_t trailer;
+  } answer{};
+  if (mach_msg(&answer.reply.header, MACH_RCV_MSG, 0, sizeof(answer),
+               answerPort, MACH_MSG_TIMEOUT_NONE,
+               MACH_PORT_NULL) != MACH_MSG_SUCCESS ||
+      answer.reply.header.msgh_id != message.header.msgh_id + 100)
+    return KERN_FAILURE; // or word that its port is gone
+  return answer.reply.result;
+}
+
+void answerFaults(mach_port_t port, mach_port_t answerPort) {
+  pthread_setname_np("PhFaultPort");
+  for (;;) {
+    struct {
+      FaultMessage message;
+      mach_msg_max_trailer_t trailer;
+    } received{};
+    const mach_msg_header_t &header = received.message.header;
+    if (mach_msg(&received.message.header, MACH_RCV_MSG, 0, sizeof(received),
+                 port, MACH_MSG_TIMEOUT_NONE,
+                 MACH_PORT_NULL) != MACH_MSG_SUCCESS)
+      continue;
+
+    FaultReply reply{};
+    reply.header.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_MOVE_SEND_ONCE, 0);
+    reply.header.msgh_size = sizeof(reply);
+    reply.header.msgh_remote_port = header.msgh_remote_port;
+    reply.header.msgh_id = header.msgh_id + 100;
+    reply.ndr = NDR_record;
+    // Not handled: the kernel goes on to the signal.
+    reply.result = isInModule(received.message.thread.name)
+                       ? KERN_FAILURE
+                       : askRuntime(received.message, answerPort);
+    mach_msg(&reply.header, MACH_SEND_MSG, sizeof(reply), 0, MACH_PORT_NULL,
+             MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL);
+    mach_port_deallocate(mach_task_self(), received.message.thread.name);
+    mach_port_deallocate(mach_task_self(), received.message.task.name);
+  }
+}
+
+// The engine's port, passing on to `runtimePort`; null when it cannot.
+mach_port_t faultPortBefore(mach_port_t runtimePort) {
+  std::lock_guard lock(g_faultPortMutex);
+  if (const mach_port_t port = g_faultPort.load())
+    return g_runtimePort.load() == runtimePort ? port : MACH_PORT_NULL;
+  mach_port_t port = MACH_PORT_NULL;
+  mach_port_t answerPort = MACH_PORT_NULL;
+  if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port) !=
+          KERN_SUCCESS ||
+      mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE,
+                         &answerPort) != KERN_SUCCESS ||
+      mach_port_insert_right(mach_task_self(), port, port,
+                             MACH_MSG_TYPE_MAKE_SEND) != KERN_SUCCESS)
+    return MACH_PORT_NULL;
+  mach_port_mod_refs(mach_task_self(), runtimePort, MACH_PORT_RIGHT_SEND, 1);
+  g_runtimePort.store(runtimePort);
+  std::thread(&answerFaults, port, answerPort).detach();
+  g_faultPort.store(port);
+  return port;
+}
+
+// Whether this thread is done with: its faults come to the engine first.
+bool routeFaultsOfThisThread() {
+  const thread_act_t thread = pthread_mach_thread_np(pthread_self());
+  std::array<exception_mask_t, EXC_TYPES_COUNT> masks{};
+  std::array<mach_port_t, EXC_TYPES_COUNT> ports{};
+  std::array<exception_behavior_t, EXC_TYPES_COUNT> behaviors{};
+  std::array<thread_state_flavor_t, EXC_TYPES_COUNT> flavors{};
+  mach_msg_type_number_t count = EXC_TYPES_COUNT;
+  if (thread_get_exception_ports(thread, EXC_MASK_ALL, masks.data(), &count,
+                                 ports.data(), behaviors.data(),
+                                 flavors.data()) != KERN_SUCCESS)
+    return false;
+  bool routed = false;
+  for (mach_msg_type_number_t i = 0; i < count; ++i) {
+    if (ports[i] == MACH_PORT_NULL)
+      continue; // no managed code has run here yet
+    if ((masks[i] & EXC_MASK_BAD_ACCESS) && ports[i] == g_faultPort.load()) {
+      routed = true;
+    } else if ((masks[i] & EXC_MASK_BAD_ACCESS) &&
+               behaviors[i] == kFaultBehavior) {
+      if (const mach_port_t port = faultPortBefore(ports[i]))
+        routed =
+            thread_set_exception_ports(thread, masks[i], port, behaviors[i],
+                                       flavors[i]) == KERN_SUCCESS;
+    }
+    mach_port_deallocate(mach_task_self(), ports[i]);
+  }
+  return routed;
+}
+
+#endif
+
 } // namespace
+
+#ifdef __APPLE__
+void phEnterRuntimeModule() {
+  // Once is enough: CoreCLR sets its port when a thread first runs managed
+  // code, and not again.
+  thread_local bool routed = false;
+  if (!routed && g_runtimeStarted.load(std::memory_order_acquire))
+    routed = routeFaultsOfThisThread();
+}
+#endif
 
 void phStartRuntime(const std::function<void()> &start) {
   std::lock_guard lock(g_startMutex);
+#ifdef __APPLE__
+  g_runtimeStarted.store(true, std::memory_order_release);
+#endif
   // With no module there is nothing to route: the runtime's handlers are the
   // ones the first module finds.
   if (g_moduleCount.load() == 0) {

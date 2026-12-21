@@ -28,3 +28,14 @@ PH_API void phStartRuntime(const std::function<void()> &start);
 // and is up once a call into the library has come back.
 // ⚠️ The library stays mapped: the handlers this leaves in place run its code.
 PH_API void phLoadRuntimeModule(const std::function<const void *()> &load);
+
+// Before every call into a module, and before returning into one from a
+// function of the engine's it called. ⚠️ Without it a nil pointer in Go destroys
+// the heap on macOS, on a thread that has run managed code: CoreCLR has its
+// threads' faults sent to it ahead of any signal, and answers by writing more
+// onto the stack that faulted than a goroutine's has room for.
+#ifdef __APPLE__
+PH_API void phEnterRuntimeModule();
+#else
+inline void phEnterRuntimeModule() {}
+#endif

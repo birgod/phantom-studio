@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <os/PhBrokenPipe.hpp>
+#include <os/PhSignalRouting.hpp>
 #include <reflection/PhVariant.hpp>
 #include <scripting/PhScriptDomain.hpp>
 #include <scripting/PhScriptInstance.hpp>
@@ -229,10 +230,13 @@ public class Provoker : PhComponent3d
           PhScriptInstance *provoker = provokers[k].get();
           for (size_t i = 0; i < 60; ++i) {
             const Generation &each = generations[(i + k) % generations.size()];
+            phEnterRuntimeModule();
             each.garbage(10);
             const PhVariant times(int64_t(20));
-            if (provoker->call("Provoke", {&times, 1}).toInteger() != 20 ||
-                each.nil() != 1)
+            if (provoker->call("Provoke", {&times, 1}).toInteger() != 20)
+              ++wrong;
+            phEnterRuntimeModule();
+            if (each.nil() != 1)
               ++wrong;
           }
         });
