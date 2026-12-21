@@ -23,9 +23,12 @@
 
 #include <gtest/gtest.h>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <cerrno>
 
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -96,6 +99,22 @@ func (p *Provoker) CollectAgainstSpin() {
 	runtime.GC()
 }
 )";
+
+// What the process's standard output and error are: a number closed and taken
+// by another file counts as changed.
+std::vector<uint64_t> standardStreams() {
+  std::vector<uint64_t> streams;
+#ifdef _WIN32
+  for (DWORD which : {STD_OUTPUT_HANDLE, STD_ERROR_HANDLE})
+    streams.push_back(GetFileType(GetStdHandle(which)));
+#else
+  for (int which : {STDOUT_FILENO, STDERR_FILENO}) {
+    struct stat found = {};
+    streams.push_back(fstat(which, &found) == 0 ? found.st_ino : 0);
+  }
+#endif
+  return streams;
+}
 
 } // namespace
 
@@ -195,6 +214,19 @@ TEST_F(PhantomGoRuntimeTest, EngineThreadsUseEveryGenerationAtOnce) {
   EXPECT_EQ(wrong, 0);
 }
 
+// A Go file nobody holds any more closes what it is on, and the scripts' output
+// goes elsewhere: the streams they started with are the editor's.
+TEST_F(PhantomGoRuntimeTest, CollectingLeavesTheProcessItsStreams) {
+  const std::vector<uint64_t> before = standardStreams();
+  const std::vector<Provoker> generations = provokers(2);
+  for (int i = 0; i < 20; ++i) {
+    for (const Provoker &each : generations)
+      call(*each, "garbage", int64_t(500));
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT_EQ(standardStreams(), before);
+}
+
 // Each generation's collector stops its own goroutines, not only the newest's.
 TEST_F(PhantomGoRuntimeTest,
        EveryGenerationCollectsAgainstAGoroutineThatNeverYields) {
@@ -202,7 +234,7 @@ TEST_F(PhantomGoRuntimeTest,
     std::promise<void> collected;
     std::future<void> done = collected.get_future();
     // The thread owns the promise: destroyed here, it could still be inside
-    // set_value, which MSVC answers with a silent abort.
+    // set_value.
     std::thread([&each, collected = std::move(collected)]() mutable {
       each->call("collectAgainstSpin", {});
       collected.set_value();

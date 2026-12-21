@@ -1,3 +1,4 @@
+#include <core/PhString.hpp>
 #include <reflection/PhModuleInfo.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -5,6 +6,7 @@
 #include <scripting/PhScriptNaming.hpp>
 
 #include <algorithm>
+#include <clocale>
 #include <map>
 #include <set>
 #include <string>
@@ -62,6 +64,18 @@ TEST(PhScriptNamingTest, AnAssetNameBecomesAClassName) {
   // No language lets a name start with a digit, and an empty name is not one.
   EXPECT_EQ(PhScriptNaming::classIdentifier("3d Spinner"), "_3dSpinner");
   EXPECT_EQ(PhScriptNaming::classIdentifier("   "), "_");
+}
+
+// Half a character is no identifier. In a UTF-8 locale -- what Qt sets -- a
+// byte of one is a letter to macOS's std::isalnum.
+TEST(PhScriptNamingTest, AJapaneseNameIsNotCutInItsMiddle) {
+  std::setlocale(LC_CTYPE, "en_US.UTF-8");
+  EXPECT_EQ(PhScriptNaming::classIdentifier("動き Mover"), "Mover");
+  EXPECT_EQ(PhScriptNaming::classIdentifier("動き"), "_");
+  EXPECT_EQ(snakeCase("onÉté"), "onÉté");
+  EXPECT_EQ(PhString::toLower("É動きA"), "É動きa");
+  EXPECT_EQ(PhString::toUpper("é動きa"), "é動きA");
+  std::setlocale(LC_CTYPE, "C");
 }
 
 // Two engine names must never land on one Python name: the second would

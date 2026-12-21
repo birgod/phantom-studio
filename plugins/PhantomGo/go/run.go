@@ -142,6 +142,9 @@ func scriptPlace() (string, int) {
 	}
 }
 
+// The process's own streams, which a file nobody holds any more would close.
+var processStreams = [...]*os.File{os.Stdout, os.Stderr}
+
 // What a script prints goes to the engine's log: an editor has no terminal
 // anyone is looking at.
 func redirectOutput() {

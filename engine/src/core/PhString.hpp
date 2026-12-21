@@ -21,6 +21,27 @@ PH_API std::string_view ltrim(std::string_view s,
 PH_API std::string_view rtrim(std::string_view s,
                               std::string_view chars = kWhitespace);
 
+// Of ASCII alone: the letters and digits an identifier, a key or a URL is made
+// of. ⚠️Not std::isalnum and its kin for text that may be UTF-8: they answer for
+// the process's locale, and on macOS a byte of a Japanese character is a letter
+// to them, with another case.
+constexpr bool isAsciiDigit(char c) { return c >= '0' && c <= '9'; }
+constexpr bool isAsciiLower(char c) { return c >= 'a' && c <= 'z'; }
+constexpr bool isAsciiUpper(char c) { return c >= 'A' && c <= 'Z'; }
+constexpr bool isAsciiAlpha(char c) {
+  return isAsciiLower(c) || isAsciiUpper(c);
+}
+constexpr bool isAsciiAlnum(char c) {
+  return isAsciiAlpha(c) || isAsciiDigit(c);
+}
+constexpr char toAsciiLower(char c) {
+  return isAsciiUpper(c) ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+constexpr char toAsciiUpper(char c) {
+  return isAsciiLower(c) ? static_cast<char>(c - ('a' - 'A')) : c;
+}
+
+// The rest of the text as it is.
 PH_API std::string toLower(std::string_view s);
 PH_API std::string toUpper(std::string_view s);
 PH_API bool equalsIgnoreCase(std::string_view a, std::string_view b);

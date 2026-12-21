@@ -1,6 +1,7 @@
 #include "scripting/PhScriptNaming.hpp"
 
-#include <cctype>
+#include "core/PhString.hpp"
+
 #include <set>
 
 namespace PhScriptNaming {
@@ -9,17 +10,17 @@ std::string snakeCase(std::string_view name) {
   std::string out;
   out.reserve(name.size() + 4);
   for (size_t i = 0; i < name.size(); ++i) {
-    const unsigned char ch = static_cast<unsigned char>(name[i]);
-    if (std::isupper(ch) && !out.empty()) {
-      const unsigned char previous = static_cast<unsigned char>(name[i - 1]);
-      const bool endsAWord = std::islower(previous) || std::isdigit(previous);
+    const char ch = name[i];
+    if (PhString::isAsciiUpper(ch) && !out.empty()) {
+      const char previous = name[i - 1];
+      const bool endsAWord =
+          PhString::isAsciiLower(previous) || PhString::isAsciiDigit(previous);
       const bool startsAWord =
-          i + 1 < name.size() &&
-          std::islower(static_cast<unsigned char>(name[i + 1]));
+          i + 1 < name.size() && PhString::isAsciiLower(name[i + 1]);
       if (endsAWord || startsAWord)
         out.push_back('_');
     }
-    out.push_back(static_cast<char>(std::tolower(ch)));
+    out.push_back(PhString::toAsciiLower(ch));
   }
   return out;
 }
@@ -33,9 +34,7 @@ std::string pascalCase(std::string_view name) {
       capitalize = true;
       continue;
     }
-    out.push_back(capitalize ? static_cast<char>(
-                                   std::toupper(static_cast<unsigned char>(ch)))
-                             : ch);
+    out.push_back(capitalize ? PhString::toAsciiUpper(ch) : ch);
     capitalize = false;
   }
   return out;
@@ -48,16 +47,15 @@ std::string classIdentifier(std::string_view name) {
   std::string out;
   bool capitalize = true;
   for (const char ch : name) {
-    if (std::isalnum(static_cast<unsigned char>(ch))) {
-      out +=
-          capitalize ? char(std::toupper(static_cast<unsigned char>(ch))) : ch;
+    if (PhString::isAsciiAlnum(ch)) {
+      out += capitalize ? PhString::toAsciiUpper(ch) : ch;
       capitalize = false;
     } else {
       capitalize = true; // a space or a dash starts the next word
     }
   }
   // No language lets a name start with a digit, and an empty one is not a name.
-  if (out.empty() || std::isdigit(static_cast<unsigned char>(out.front())))
+  if (out.empty() || PhString::isAsciiDigit(out.front()))
     out.insert(out.begin(), '_');
   return out;
 }

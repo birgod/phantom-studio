@@ -6,6 +6,7 @@
 #include "asset/PhAssetTypeDesc.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhProvided.hpp"
+#include "core/PhString.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "plugin/PhPluginServer.hpp"
@@ -695,8 +696,8 @@ std::string phRenameTypeReferences(const std::string &text,
                                    const std::string &from,
                                    const std::string &to) {
   const std::string quoted = "\"" + from + "\"";
-  const auto isKeyChar = [](unsigned char ch) {
-    return std::isalnum(ch) != 0 || ch == '_';
+  const auto isKeyChar = [](char ch) {
+    return PhString::isAsciiAlnum(ch) || ch == '_';
   };
 
   std::string out;

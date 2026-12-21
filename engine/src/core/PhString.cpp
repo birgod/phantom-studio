@@ -2,7 +2,6 @@
 
 #include "reflection/PhNumberText.hpp"
 
-#include <cctype>
 
 namespace PhString {
 
@@ -24,14 +23,14 @@ std::string_view trim(std::string_view s, std::string_view chars) {
 std::string toLower(std::string_view s) {
   std::string out(s);
   for (char &c : out)
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    c = toAsciiLower(c);
   return out;
 }
 
 std::string toUpper(std::string_view s) {
   std::string out(s);
   for (char &c : out)
-    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    c = toAsciiUpper(c);
   return out;
 }
 
@@ -39,8 +38,7 @@ bool equalsIgnoreCase(std::string_view a, std::string_view b) {
   if (a.size() != b.size())
     return false;
   for (size_t i = 0; i < a.size(); ++i)
-    if (std::tolower(static_cast<unsigned char>(a[i])) !=
-        std::tolower(static_cast<unsigned char>(b[i])))
+    if (toAsciiLower(a[i]) != toAsciiLower(b[i]))
       return false;
   return true;
 }

@@ -1,5 +1,6 @@
 #include "scripting/PhScriptStubGenerator.hpp"
 
+#include "core/PhString.hpp"
 #include "core/PhVersion.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
@@ -17,7 +18,6 @@
 #include "scripting/PhScriptType.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -75,9 +75,10 @@ std::string PhScriptStubGenerator::pythonAnnotation(const PhTypeInfo *type) {
   if (name.find("map") != std::string::npos)
     return "dict[str, Any]";
 
-  const bool identifier = !name.empty() && !std::isdigit(name.front()) &&
-                          std::ranges::all_of(name, [](unsigned char c) {
-                            return std::isalnum(c) || c == '_';
+  const bool identifier = !name.empty() &&
+                          !PhString::isAsciiDigit(name.front()) &&
+                          std::ranges::all_of(name, [](char c) {
+                            return PhString::isAsciiAlnum(c) || c == '_';
                           });
   return identifier ? pythonName(name) : "Any";
 }
@@ -126,7 +127,7 @@ bool isEmittableName(const std::string &name) {
   // Reflected names are identifiers already; operator overloads and template
   // spellings are not, and would break the file.
   return std::ranges::all_of(
-      name, [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+      name, [](char c) { return PhString::isAsciiAlnum(c) || c == '_'; });
 }
 
 // A constant's annotation, from the value it holds.
@@ -2014,9 +2015,10 @@ bool isGoKeyword(const std::string &name) {
 }
 
 bool isGoIdentifier(const std::string &name) {
-  return !name.empty() && std::isalpha(static_cast<unsigned char>(name[0])) &&
-         std::ranges::all_of(
-             name, [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+  return !name.empty() && PhString::isAsciiAlpha(name[0]) &&
+         std::ranges::all_of(name, [](char c) {
+           return PhString::isAsciiAlnum(c) || c == '_';
+         });
 }
 
 // position -> Position. The engine's own name travels beside it, so nothing has
@@ -2044,7 +2046,7 @@ goEnumValues(const PhEnumInfo *enumInfo) {
     for (const auto &value : enumInfo->values())
       if (std::ranges::all_of(
               value.name(),
-              [](unsigned char c) { return std::isalnum(c) || c == '_'; }) &&
+              [](char c) { return PhString::isAsciiAlnum(c) || c == '_'; }) &&
           seen.insert(value.value()).second)
         values.emplace_back(value.name(), value.value());
   return values;
@@ -2327,9 +2329,9 @@ std::map<std::string, std::string> PhScriptStubGenerator::generateGo() {
       continue;
     // No underscore: Go reads what follows one as the system a file is for.
     std::string file;
-    for (const unsigned char c : module.empty() ? "types" : module)
-      if (std::isalnum(c))
-        file += static_cast<char>(std::tolower(c));
+    for (const char c : module.empty() ? "types" : module)
+      if (PhString::isAsciiAlnum(c))
+        file += PhString::toAsciiLower(c);
     std::string text = header + "package engine\n\n";
     if (body.view().find("phantom.") != std::string_view::npos)
       text += "import \"phantom\"\n\n";

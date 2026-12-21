@@ -1,7 +1,7 @@
+#include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
 #include <scripting/PhScriptingLanguage.hpp>
 
-#include <cctype>
 #include <fstream>
 #include <sstream>
 
@@ -25,8 +25,8 @@ std::string PhScriptingLanguage::renameClass(const std::string &code,
 
   // Whole words only: `Spinner` in `SpinnerBase` is another name, and a
   // substring replace would quietly break it.
-  const auto part = [](unsigned char ch) {
-    return std::isalnum(ch) != 0 || ch == '_';
+  const auto part = [](char ch) {
+    return PhString::isAsciiAlnum(ch) || ch == '_';
   };
 
   std::string out;
@@ -38,9 +38,8 @@ std::string PhScriptingLanguage::renameClass(const std::string &code,
       break;
     }
     const size_t end = found + from.size();
-    const bool bounded =
-        (found == 0 || !part(static_cast<unsigned char>(code[found - 1]))) &&
-        (end == code.size() || !part(static_cast<unsigned char>(code[end])));
+    const bool bounded = (found == 0 || !part(code[found - 1])) &&
+                         (end == code.size() || !part(code[end]));
     out.append(code, at, found - at);
     out.append(bounded ? to : from);
     at = end;

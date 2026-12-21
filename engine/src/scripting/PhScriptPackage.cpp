@@ -1,5 +1,6 @@
 #include "scripting/PhScriptPackage.hpp"
 
+#include "core/PhString.hpp"
 #include "network/PhUrl.hpp"
 #include "settings/PhCredentialSettings.hpp"
 
@@ -12,7 +13,7 @@ namespace {
 
 bool isIndexName(const std::string &name) {
   return !name.empty() && std::ranges::all_of(name, [](char c) {
-    return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_';
+    return PhString::isAsciiAlnum(c) || c == '-' || c == '_';
   });
 }
 
