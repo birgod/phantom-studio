@@ -8,6 +8,7 @@
 #include "core/PhObjectRegistry.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
+#include "plugin/PhPluginServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "resource/PhResourceContainer.hpp"
@@ -15,6 +16,8 @@
 #include "scene/PhLaunchSettings.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/PhScene.hpp"
+#include "scene/PhSceneNode.hpp"
+#include "scene/PhSceneNodeArchive.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/graph/PhGraphScene.hpp"
@@ -72,6 +75,7 @@ struct PhSceneServer::Impl {
   PhSignal<PhSceneModifiedEvent> modifiedChanged;
   PhSignal<PhSceneStateEvent> stateChanged;
   uint64_t assetsChanged = 0;
+  uint64_t pluginsChanged = 0;
   // A pointer pressed on a picture of a scene, taken to that scene.
   PhPointerRouter pointers;
 
@@ -133,6 +137,25 @@ bool PhSceneServer::initialize() {
           if (event.moved && event.paths.size() == 2)
             followAssetMove(event.paths[0], event.paths[1]);
         });
+  // A plugin turned on while its components sit in an open scene, kept as
+  // saved because nothing could make them (PhAbsentComponent): made now.
+  if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>())
+    _impl->pluginsChanged =
+        plugins->changed().connect([this](const PhPluginsChangedEvent &event) {
+          if (event.started.empty())
+            return;
+          std::shared_lock lock(_impl->mutex);
+          for (const auto &[name, entry] : _impl->entries)
+            if (entry.runtime)
+              entry.runtime->postTask([name](PhScene &scene) {
+                if (PhSceneNode *root = scene.rootSceneNode())
+                  if (const size_t revived =
+                          PhSceneNodeArchive::reviveAbsentComponents(*root))
+                    PH_LOG_INFO("Scene '{}': {} component(s) of a plugin "
+                                "just turned on are back",
+                                name, revived);
+              });
+        });
   // A scene object belongs to its scene's runtime thread. Say so to anyone who
   // reaches one from elsewhere -- a script run from the editor, a remote tool
   // -- so the call is carried there instead of racing the runtime's step.
@@ -173,6 +196,10 @@ void PhSceneServer::finalize() {
   if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
     assets->changed().disconnect(_impl->assetsChanged);
   _impl->assetsChanged = 0;
+  if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
+      plugins && _impl->pluginsChanged != 0)
+    plugins->changed().disconnect(_impl->pluginsChanged);
+  _impl->pluginsChanged = 0;
   shutdownAllRuntimes();
   unloadAllScenes();
   {

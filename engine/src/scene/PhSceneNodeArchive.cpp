@@ -11,12 +11,15 @@
 #include "reflection/PhVariant.hpp"
 #include "reflection/PhVariantCast.hpp"
 #include "resource/PhResourceServer.hpp"
+#include "scene/PhAbsentComponent.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneNode.hpp"
 #include "serialization/PhArchiveFile.hpp"
 #include "serialization/PhIdRemap.hpp"
 
+#include <algorithm>
+#include <functional>
 #include <map>
 
 PhArchiveRefResolver
@@ -143,6 +146,38 @@ std::shared_ptr<PhComponent> asComponent(const PhVariant &created) {
   return component;
 }
 
+// Whether `component` is of a type nothing registers: its plugin is off for
+// the project or not installed. Such a one is kept as read, not dropped.
+bool ofAbsentType(const PhArchive &component) {
+  const PhArchive *type = component.find("__type");
+  if (!type || !type->isString() || PhTypeRegistry::findType(type->asString()))
+    return false;
+  PH_LOG_WARN("Scene archive: no loaded plugin makes a {} -- it is kept as "
+              "saved and comes back when its plugin is on",
+              type->asString());
+  return true;
+}
+
+// The components `comps` lists put on `node`, those `skip` says are already
+// there aside; the ones of absent types it keeps as read.
+template <typename Skip>
+void addComponents(PhSceneNode &node, const PhArchive *comps,
+                   const PhArchiveRefResolver &refs, Skip skip) {
+  std::vector<PhAbsentComponent> absent;
+  if (comps && comps->isArray())
+    for (size_t index = 0; index < comps->size(); ++index) {
+      const PhArchive &elem = comps->elements()[index];
+      if (skip(elem))
+        continue;
+      if (auto component =
+              asComponent(PhReflectionArchive::create(elem, &refs)))
+        node.insertNodeComponent(std::move(component), SIZE_MAX);
+      else if (ofAbsentType(elem))
+        absent.push_back({index, elem});
+    }
+  node.setAbsentComponents(std::move(absent));
+}
+
 void restoreNode(PhSceneNode &node, const PhArchive &archive,
                  const PhArchiveRefResolver &refs,
                  const PhSceneNodeArchive::NodeFactory &make) {
@@ -157,26 +192,21 @@ void restoreNode(PhSceneNode &node, const PhArchive &archive,
     if (c && !c->hasFlag(PhComponentFlag::EditorOnly) && c->typeInfo())
       existing[c->id()] = c;
 
-  if (const PhArchive *comps = archive.find("components");
-      comps && comps->isArray())
-    for (const auto &elem : comps->elements()) {
-      PhComponent *reused = nullptr;
-      if (auto it = existing.find(archivedId(elem)); it != existing.end()) {
-        PhTypeInfo *ct = it->second->typeInfo();
-        const PhArchive *type = elem.find("__type");
-        // An id can outlive its type when a component is swapped out; reuse the
-        // live instance only while the type still agrees.
-        if (ct && type && ct->name() == type->asString()) {
-          reused = it->second;
-          PhReflectionArchive::load(reused, ct, elem, &refs);
-          existing.erase(it);
-        }
-      }
-      if (!reused)
-        if (auto component =
-                asComponent(PhReflectionArchive::create(elem, &refs)))
-          node.insertNodeComponent(std::move(component), SIZE_MAX);
-    }
+  addComponents(node, archive.find("components"), refs,
+                [&](const PhArchive &elem) {
+                  auto it = existing.find(archivedId(elem));
+                  if (it == existing.end())
+                    return false;
+                  PhTypeInfo *ct = it->second->typeInfo();
+                  const PhArchive *type = elem.find("__type");
+                  // An id can outlive its type when a component is swapped out;
+                  // reuse the live instance only while the type still agrees.
+                  if (!ct || !type || ct->name() != type->asString())
+                    return false;
+                  PhReflectionArchive::load(it->second, ct, elem, &refs);
+                  existing.erase(it);
+                  return true;
+                });
 
   for (auto &[id, stale] : existing)
     node.removeComponent(stale);
@@ -202,6 +232,14 @@ PhArchive PhSceneNodeArchive::saveNode(const PhSceneNode &node,
     if (PhTypeInfo *ct = c->typeInfo())
       comps.push(PhReflectionArchive::save(c, ct, &refs));
   }
+  // Those no loaded plugin makes go back where they sat (they are in index
+  // order, so each lands among the ones before it as it was read).
+  for (const auto &absent : node.absentComponents()) {
+    auto &elements = comps.elements();
+    elements.insert(elements.begin() + static_cast<std::ptrdiff_t>(std::min(
+                                           absent.index, elements.size())),
+                    absent.archive);
+  }
   n["components"] = std::move(comps);
 
   PhArchive children = PhArchive::array();
@@ -222,12 +260,8 @@ PhSceneNodeArchive::createNode(const PhArchive &node,
   if (PhTypeInfo *type = n->typeInfo())
     PhReflectionArchive::load(n.get(), type, node, &refs);
 
-  if (const PhArchive *comps = node.find("components");
-      comps && comps->isArray())
-    for (const auto &elem : comps->elements())
-      if (auto component =
-              asComponent(PhReflectionArchive::create(elem, &refs)))
-        n->insertNodeComponent(std::move(component), SIZE_MAX);
+  addComponents(*n, node.find("components"), refs,
+                [](const PhArchive &) { return false; });
 
   if (const PhArchive *ch = node.find("children"); ch && ch->isArray())
     for (const auto &elem : ch->elements())
@@ -270,6 +304,39 @@ PhSceneNodeArchive::instantiateNode(const PhArchive &node,
   auto root = createNode(fresh, refs, make);
   refs.runDeferred();
   return root;
+}
+
+size_t PhSceneNodeArchive::reviveAbsentComponents(PhSceneNode &root) {
+  PhArchiveRefResolver refs = resolver();
+  size_t revived = 0;
+  const std::function<void(PhSceneNode &)> walk = [&](PhSceneNode &node) {
+    if (!node.absentComponents().empty()) {
+      // An index counts the absent ones too; those still absent are not among
+      // the components, so one made now goes that many places earlier.
+      std::vector<PhAbsentComponent> still;
+      for (const auto &absent : node.absentComponents()) {
+        const PhArchive *type = absent.archive.find("__type");
+        auto component = type && PhTypeRegistry::findType(type->asString())
+                             ? asComponent(PhReflectionArchive::create(
+                                   absent.archive, &refs))
+                             : nullptr;
+        if (!component) {
+          still.push_back(absent);
+          continue;
+        }
+        node.insertNodeComponent(std::move(component),
+                                 absent.index - still.size());
+        ++revived;
+      }
+      node.setAbsentComponents(std::move(still));
+    }
+    for (auto *child : node.childNodes())
+      if (child)
+        walk(*child);
+  };
+  walk(root);
+  refs.runDeferred();
+  return revived;
 }
 
 PhArchive::Format PhSceneNodeArchive::fileFormat(const std::string &path) {

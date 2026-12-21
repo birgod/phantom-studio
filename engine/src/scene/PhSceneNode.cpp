@@ -2,6 +2,7 @@
 
 #include "core/PhLog.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scene/PhAbsentComponent.hpp"
 #include "scene/PhComponentRules.hpp"
 #include "scene/PhObjectPreset.hpp"
 #include "scene/PhScene.hpp"
@@ -21,6 +22,8 @@ struct PhSceneNode::Impl {
   std::unordered_map<PhComponent *,
                      PhSignal<PhPropertyChangeEvent>::ConnectionId>
       componentPropertyChangeConnections;
+  // Saved components no loaded plugin can make, by where they sat.
+  std::vector<PhAbsentComponent> absent;
 
   bool active = true;
   bool transformLocked = false;
@@ -520,6 +523,15 @@ PhSceneNode::findNodeComponentInParent(const std::string &typeName) const {
     if (auto *component = current->findNodeComponent(typeName))
       return component;
   return nullptr;
+}
+
+const std::vector<PhAbsentComponent> &PhSceneNode::absentComponents() const {
+  return _impl->absent;
+}
+
+void PhSceneNode::setAbsentComponents(std::vector<PhAbsentComponent> absent) {
+  std::ranges::stable_sort(absent, {}, &PhAbsentComponent::index);
+  _impl->absent = std::move(absent);
 }
 
 // --- Lifecycle --------------------------------------------------------------

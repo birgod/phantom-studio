@@ -6,6 +6,8 @@
 #include <math/PhTransform.hpp>
 #include <media/PhMediaService.hpp>
 #include <media/PhMediaSource.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhRegistrationBlock.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPrimitiveMeshResources.hpp>
@@ -30,7 +32,9 @@
 #include <scene/3d/components/PhTransformGizmoComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 #include <scene/3d/components/physics/PhTendonComponent3d.hpp>
+#include <scene/PhAbsentComponent.hpp>
 #include <scene/PhObjectPreset.hpp>
+#include <scene/PhSceneNodeArchive.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 
@@ -2036,6 +2040,138 @@ TEST(PhScene3dRestoreTest, KeepsComponentsOfUnregisteredTypes) {
   // saveScene cannot represent it, so restore must not read its absence from
   // the archive as "deleted during play".
   EXPECT_EQ(node->getComponents<UnregisteredComponent3d>().size(), 1u);
+}
+
+namespace {
+
+// A scene that holds a component of a plugin that is not loaded, ahead of one
+// of the engine's: its type is named in the file, and no type of that name is
+// registered.
+PhArchive sceneWithAnAbsentPluginsComponent() {
+  PhScene3d scene;
+  scene.createNode("Node")->addComponent(
+      std::make_shared<PhTimelineComponent3d>());
+  PhArchive archive = PhScene3dArchive::saveScene(scene);
+  auto &components = archive["nodes"][0]["components"].elements();
+  components.insert(
+      components.begin(),
+      PhArchive::object(
+          {{"__type", "PhAbsentPluginComponent3d"},
+           {"id", "absent-component"},
+           {"gain", 0.25},
+           {"source",
+            PhArchive::object({{"path", "plugin://Absent/a.bin"}})}}));
+  return archive;
+}
+
+const PhArchive *componentsOf(const PhArchive &scene) {
+  const PhArchive *nodes = scene.find("nodes");
+  if (!nodes || !nodes->isArray() || nodes->size() == 0)
+    return nullptr;
+  const PhArchive *components = nodes->elements()[0].find("components");
+  return components && components->isArray() ? components : nullptr;
+}
+
+const PhArchive *componentNamed(const PhArchive &scene, const std::string &id) {
+  if (const PhArchive *components = componentsOf(scene))
+    for (const auto &component : components->elements())
+      if (component.value("id", std::string()) == id)
+        return &component;
+  return nullptr;
+}
+
+// What a plugin that is turned on registers under the absent type's name.
+class AbsentPluginComponent3d : public PhComponent3d {
+public:
+  double gain = 0.0;
+};
+
+} // namespace
+
+// A project that turns a plugin off still has its components in its scenes;
+// opening the scene without it and saving must hand them back as they were.
+TEST(PhScene3dArchiveTest, AComponentOfAnAbsentPluginSurvivesASave) {
+  const PhArchive written = sceneWithAnAbsentPluginsComponent();
+  ASSERT_EQ(PhTypeRegistry::findType("PhAbsentPluginComponent3d"), nullptr);
+
+  PhScene3d scene;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(scene, written, nullptr, nullptr));
+  const PhArchive saved = PhScene3dArchive::saveScene(scene);
+
+  const PhArchive *before = componentNamed(written, "absent-component");
+  const PhArchive *after = componentNamed(saved, "absent-component");
+  ASSERT_NE(before, nullptr);
+  ASSERT_NE(after, nullptr);
+  EXPECT_EQ(*after, *before);
+  // In its place, ahead of the engine's own.
+  ASSERT_EQ(componentsOf(saved)->size(), 2u);
+  EXPECT_EQ(componentsOf(saved)->elements()[0], *before);
+}
+
+// A duplicate or a paste of the node carries it too, under a fresh id.
+TEST(PhScene3dArchiveTest, AComponentOfAnAbsentPluginGoesWithACopy) {
+  PhScene3d scene;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      scene, sceneWithAnAbsentPluginsComponent(), nullptr, nullptr));
+  auto copy = PhScene3dArchive::instantiateNode(
+      PhScene3dArchive::saveNode(*scene.rootNode()->getChild(0)));
+  ASSERT_NE(copy, nullptr);
+  ASSERT_EQ(copy->absentComponents().size(), 1u);
+  const PhArchive &absent = copy->absentComponents()[0].archive;
+  EXPECT_EQ(absent.value("__type", std::string()), "PhAbsentPluginComponent3d");
+  EXPECT_NE(absent.value("id", std::string()), "absent-component");
+  EXPECT_DOUBLE_EQ(absent.value("gain", 0.0), 0.25);
+}
+
+// Turned on while the scene is open, the plugin gets its component back, in
+// the place the file had it.
+TEST(PhScene3dArchiveTest, AComponentOfAPluginTurnedOnComesBack) {
+  auto scene = std::make_unique<PhScene3d>();
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      *scene, sceneWithAnAbsentPluginsComponent(), nullptr, nullptr));
+  PhNode3d *node = scene->rootNode()->getChild(0);
+  ASSERT_EQ(node->absentComponents().size(), 1u);
+  EXPECT_EQ(PhSceneNodeArchive::reviveAbsentComponents(*scene->rootNode()), 0u);
+
+  {
+    PhRegistrationBlock::Scope scope("AbsentPlugin");
+    const PhRegistrationBlock registration([] {
+      PhType<AbsentPluginComponent3d>("PhAbsentPluginComponent3d")
+          .constructor<>()
+          .base<PhComponent3d>()
+          .property("gain", &AbsentPluginComponent3d::gain);
+    });
+    ASSERT_EQ(PhRegistrationBlock::run("AbsentPlugin"), "");
+  }
+  EXPECT_EQ(PhSceneNodeArchive::reviveAbsentComponents(*scene->rootNode()), 1u);
+  EXPECT_TRUE(node->absentComponents().empty());
+  ASSERT_EQ(node->componentCount(), 2u);
+  auto *revived =
+      dynamic_cast<AbsentPluginComponent3d *>(node->allComponents()[0]);
+  ASSERT_NE(revived, nullptr);
+  EXPECT_EQ(revived->id(), "absent-component");
+  EXPECT_DOUBLE_EQ(revived->gain, 0.25);
+
+  // Its objects go before the type they are made of.
+  scene.reset();
+  PhRegistrationBlock::withdraw("AbsentPlugin");
+}
+
+// Undo and the end of play put a scene back from an archive of it; that too
+// must not lose what it cannot build.
+TEST(PhScene3dRestoreTest, AComponentOfAnAbsentPluginSurvivesARestore) {
+  const PhArchive written = sceneWithAnAbsentPluginsComponent();
+  PhScene3d scene;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(scene, written, nullptr, nullptr));
+
+  const PhArchive baseline = PhScene3dArchive::saveScene(scene);
+  ASSERT_TRUE(PhScene3dArchive::restoreScene(scene, baseline));
+  ASSERT_TRUE(PhScene3dArchive::restoreScene(scene, baseline));
+
+  const PhArchive saved = PhScene3dArchive::saveScene(scene);
+  const PhArchive *after = componentNamed(saved, "absent-component");
+  ASSERT_NE(after, nullptr);
+  EXPECT_EQ(*after, *componentNamed(written, "absent-component"));
 }
 
 TEST(PhScene3dRestoreTest, RecreatedNodesAreLoadedAndStarted) {

@@ -18,6 +18,7 @@
 
 class PhArchive;
 class PhScene;
+struct PhAbsentComponent;
 struct PhArchiveRefResolver;
 
 enum class PhNodeFlag : uint32_t {
@@ -172,6 +173,11 @@ public:
   findNodeComponents(const std::string &typeName) const;
   PhComponent *findNodeComponentInChildren(const std::string &typeName) const;
   PhComponent *findNodeComponentInParent(const std::string &typeName) const;
+  // The saved components no loaded plugin can make, in the order they sat
+  // (PhAbsentComponent.hpp). Not components: nothing runs them, and nothing
+  // but a save and a restore of the node reads them.
+  const std::vector<PhAbsentComponent> &absentComponents() const;
+  void setAbsentComponents(std::vector<PhAbsentComponent> absent);
 
   // What the view this is shown in hands it, offered to its components and then
   // its children. True when one of them took it.
