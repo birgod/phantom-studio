@@ -50,10 +50,18 @@ struct PH_API PhPluginInfo {
 
   // What the plugin would be if nothing had gone wrong: lets the settings page
   // show a toggle in the position the user chose, next to the reason it did
-  // not take effect.
+  // not take effect. True for one the project lists and for one a listed
+  // plugin needs (neededBy).
   bool enabled = true;
-  // The next start changes something about it: it was turned off and still
-  // runs, or a new copy waits to take its place.
+  // The project does not list it, these plugins it lists need it.
+  std::vector<std::string> neededBy;
+  // Once loaded it stays until the process ends (PhPluginManifest::resident).
+  bool resident = false;
+  // It was turned off and still runs: it is unloaded when a project is opened
+  // next (that one included).
+  bool reopenRequired = false;
+  // The next start changes something about it: it was turned off and cannot
+  // leave the process (resident), or a new copy waits to take its place.
   bool restartRequired = false;
 
   bool isActive() const { return state == PhPluginState::Active; }

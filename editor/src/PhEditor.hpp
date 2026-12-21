@@ -307,6 +307,10 @@ public:
   Q_INVOKABLE QString thumbnailForResource(const QString &resourceId,
                                            int size = 32) const;
 
+  // Closes the open project and opens it again, asking about unsaved changes
+  // first: what it stopped using is unloaded as it opens.
+  Q_INVOKABLE void reopenProject();
+
 signals:
   void activeDragChanged();
   // After every updateEngine(): a scene that stepped woke it, so what it drew

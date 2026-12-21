@@ -52,6 +52,11 @@ public:
 
   static void bindAllTypes(pybind11::module_ &m);
   static void bindAllModules(pybind11::module_ &m);
+  // Takes the classes of these reflected types out of PhantomEngine, before
+  // the plugin that registered them is unloaded: a class holds its type's
+  // PhTypeInfo, which goes with the plugin. A script still naming one gets an
+  // AttributeError rather than freed memory.
+  static void forgetTypes(const std::vector<std::string> &typeNames);
 
 private:
   static void initializeModule();

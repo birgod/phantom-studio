@@ -619,22 +619,26 @@ protected:
     return server().pluginInfo(id)->isActive();
   }
 
-  // A project whose settings turn these off.
-  std::string writeProject(const std::string &name,
-                           const std::string &disabled) const {
+  // A project that uses these, as it says in its settings: `settings` is the
+  // PluginSettings table as written.
+  std::string writeProjectWith(const std::string &name,
+                               const std::string &settings) const {
     const fs::path root = _user / "projects" / name;
     fs::create_directories(root / "assets");
     std::ofstream(root / "phantom.toml")
         << "[phantom]\nname = \"" << name
         << "\"\n[paths]\nassets = \"assets\"\n";
-    std::ofstream(root / "settings.toml")
-        << "[PluginSettings]\ndisabled = [" << disabled << "]\n";
+    std::ofstream(root / "settings.toml") << "[PluginSettings]\n" << settings;
     return root.string();
+  }
+  std::string writeProject(const std::string &name,
+                           const std::string &enabled) const {
+    return writeProjectWith(name, "enabled = [" + enabled + "]\nformat = 1\n");
   }
 
   // As the settings page does it: the value, then the word that it changed.
-  static void setDisabled(const std::vector<std::string> &ids) {
-    PhSettingsServer::section<PhPluginSettings>()->disabled = ids;
+  static void setEnabled(const std::vector<std::string> &ids) {
+    PhSettingsServer::section<PhPluginSettings>()->enabled = ids;
     settings().notifyChanged(PhTypeRegistry::getType<PhPluginSettings>(), {});
     PhEngine::instance().update();
   }
@@ -661,9 +665,28 @@ TEST_F(PluginSettings, ATypeAnotherPluginHasIsRefused) {
   EXPECT_EQ(PhTypeRegistry::findType("TestPluginThing")->owner(), "Alpha");
 }
 
+// Installed is not used: a project runs what it lists, and says why the rest
+// does not run.
+TEST_F(PluginSettings, AProjectRunsWhatItListsAndNothingElse) {
+  writeBundle("Alpha", "A", {});
+  writeBundle("Beta", "D", {});
+  _config.project = writeProject("One", "\"Alpha\"");
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  ASSERT_NE(engine.openProject(_config.project), nullptr);
+
+  EXPECT_TRUE(isActive("Alpha"));
+  const PhPluginInfo *beta = server().pluginInfo("Beta");
+  EXPECT_EQ(beta->state, PhPluginState::Disabled);
+  EXPECT_EQ(beta->statusMessage, "not used by this project");
+  EXPECT_FALSE(beta->enabled);
+  EXPECT_TRUE(server().isUsedByProject("Alpha"));
+  EXPECT_FALSE(server().isUsedByProject("Beta"));
+}
+
 TEST_F(PluginSettings, TurningOneOnStartsItAtOnce) {
   writeBundle("Alpha", "A", {});
-  _config.project = writeProject("One", "\"Alpha\"");
+  _config.project = writeProject("One", "");
   auto &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize(_config));
   ASSERT_NE(engine.openProject(_config.project), nullptr);
@@ -673,7 +696,7 @@ TEST_F(PluginSettings, TurningOneOnStartsItAtOnce) {
   std::vector<std::string> started;
   const auto connection = server().changed().connect(
       [&](const PhPluginsChangedEvent &event) { started = event.started; });
-  setDisabled({});
+  setEnabled({"Alpha"});
   server().changed().disconnect(connection);
 
   EXPECT_TRUE(isActive("Alpha"));
@@ -682,56 +705,186 @@ TEST_F(PluginSettings, TurningOneOnStartsItAtOnce) {
   EXPECT_NE(PhTypeRegistry::findType("TestPluginThing"), nullptr);
 }
 
-// What needed it was held back by that alone.
-TEST_F(PluginSettings, TurningOneOnStartsWhatNeedsItToo) {
+// A plugin listed brings what it needs, which says who wanted it.
+TEST_F(PluginSettings, TurningOneOnStartsWhatItNeedsToo) {
   writeBundle("Beta", "D", {});
   writeBundle("Alpha", "A", {"[[depends]]\nid = \"Beta\"\n"});
-  _config.project = writeProject("One", "\"Beta\"");
+  _config.project = writeProject("One", "");
   auto &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize(_config));
   ASSERT_NE(engine.openProject(_config.project), nullptr);
-  ASSERT_EQ(server().pluginInfo("Alpha")->state, PhPluginState::Unresolved);
+  ASSERT_EQ(server().pluginInfo("Beta")->state, PhPluginState::Disabled);
 
-  setDisabled({});
+  setEnabled({"Alpha"});
 
   EXPECT_TRUE(isActive("Beta"));
   EXPECT_TRUE(isActive("Alpha"));
+  EXPECT_TRUE(server().pluginInfo("Beta")->enabled);
+  EXPECT_EQ(server().pluginInfo("Beta")->neededBy,
+            std::vector<std::string>{"Alpha"});
+  EXPECT_TRUE(server().pluginInfo("Alpha")->neededBy.empty());
 }
 
-// What is alive may be made of its code, so it runs on -- and says so, until
-// it is wanted again.
-TEST_F(PluginSettings, OneTurnedOffRunsUntilTheNextStart) {
+// What is alive may be made of its code, so it runs on until the project is
+// opened again -- nothing of it alive then -- and goes. Turned on once more,
+// it comes back as it was.
+TEST_F(PluginSettings, OneTurnedOffGoesAsTheProjectOpensAgain) {
   writeBundle("Alpha", "A", {});
-  _config.project = writeProject("One", "");
+  _config.project = writeProject("One", "\"Alpha\"");
   auto &engine = PhEngine::instance();
   ASSERT_TRUE(engine.initialize(_config));
   ASSERT_NE(engine.openProject(_config.project), nullptr);
   ASSERT_TRUE(isActive("Alpha"));
 
-  setDisabled({"Alpha"});
+  setEnabled({});
   EXPECT_TRUE(isActive("Alpha"));
   EXPECT_FALSE(server().pluginInfo("Alpha")->enabled);
-  EXPECT_TRUE(server().pluginInfo("Alpha")->restartRequired);
-
-  setDisabled({});
-  EXPECT_TRUE(server().pluginInfo("Alpha")->enabled);
+  EXPECT_TRUE(server().pluginInfo("Alpha")->reopenRequired);
   EXPECT_FALSE(server().pluginInfo("Alpha")->restartRequired);
-  EXPECT_EQ(count("A:init"), 1);
-
-  // And the next start leaves it out, project not open yet.
-  setDisabled({"Alpha"});
   settings().saveScope(PhSettingsScope::Project);
-  engine.finalize();
-  ASSERT_TRUE(engine.initialize(_config));
+
+  std::vector<std::string> stopped;
+  const auto connection = server().changed().connect(
+      [&](const PhPluginsChangedEvent &event) { stopped = event.stopped; });
+  ASSERT_NE(engine.openProject(_config.project), nullptr);
+  server().changed().disconnect(connection);
+
+  EXPECT_EQ(stopped, std::vector<std::string>{"Alpha"});
+  EXPECT_FALSE(server().isLoaded("Alpha"));
   EXPECT_EQ(server().pluginInfo("Alpha")->state, PhPluginState::Disabled);
+  EXPECT_FALSE(server().pluginInfo("Alpha")->reopenRequired);
+  EXPECT_EQ(PhTypeRegistry::findType("TestPluginThing"), nullptr);
+  EXPECT_EQ(count("A:fini"), 1);
+
+  setEnabled({"Alpha"});
+  EXPECT_TRUE(isActive("Alpha"));
+  EXPECT_NE(PhTypeRegistry::findType("TestPluginThing"), nullptr);
+  EXPECT_EQ(count("A:init"), 2);
 }
 
-// Nothing stops a plugin once it runs, so the engine starts with the fewest:
-// those of the project this person was in, and opening another adds its own.
+// Before it goes, whoever holds anything of it hears so, its types still
+// registered.
+TEST_F(PluginSettings, OpeningAnotherProjectUnloadsWhatItDoesNotUse) {
+  writeBundle("Alpha", "A", {});
+  writeBundle("Beta", "D", {});
+  const std::string one = writeProject("One", "\"Alpha\"");
+  const std::string two = writeProject("Two", "\"Beta\"");
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  ASSERT_NE(engine.openProject(one), nullptr);
+  ASSERT_TRUE(isActive("Alpha"));
+  ASSERT_FALSE(server().isLoaded("Beta"));
+
+  PhPluginsStoppingEvent heard;
+  bool registeredThen = false;
+  const auto connection = server().stopping().connect(
+      [&](const PhPluginsStoppingEvent &event) {
+        heard = event;
+        registeredThen = PhTypeRegistry::findType("TestPluginThing") != nullptr;
+      });
+  ASSERT_NE(engine.openProject(two), nullptr);
+  server().stopping().disconnect(connection);
+
+  EXPECT_EQ(heard.plugins, std::vector<std::string>{"Alpha"});
+  EXPECT_NE(std::ranges::find(heard.types, "TestPluginThing"),
+            heard.types.end());
+  EXPECT_TRUE(registeredThen);
+  EXPECT_FALSE(server().isLoaded("Alpha"));
+  EXPECT_TRUE(isActive("Beta"));
+}
+
+// A plugin that cannot leave the process (a scripting runtime) stays, and
+// says the next start is what leaves it out.
+TEST_F(PluginSettings, AResidentPluginStaysUntilTheNextStart) {
+  writeBundle("Alpha", "A", {"resident = true\n"});
+  const std::string one = writeProject("One", "\"Alpha\"");
+  const std::string two = writeProject("Two", "");
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  ASSERT_NE(engine.openProject(one), nullptr);
+  ASSERT_TRUE(isActive("Alpha"));
+
+  ASSERT_NE(engine.openProject(two), nullptr);
+  EXPECT_TRUE(isActive("Alpha"));
+  EXPECT_TRUE(server().pluginInfo("Alpha")->resident);
+  EXPECT_FALSE(server().pluginInfo("Alpha")->reopenRequired);
+  EXPECT_TRUE(server().pluginInfo("Alpha")->restartRequired);
+  EXPECT_EQ(count("A:fini"), 0);
+}
+
+// A project from before the list turned plugins off instead: until it is
+// adopted, it runs as it did.
+TEST_F(PluginSettings, ALegacyProjectRunsAllButWhatItTurnedOff) {
+  writeBundle("Alpha", "A", {});
+  writeBundle("Beta", "D", {});
+  _config.project = writeProjectWith("Old", "disabled = [\"Beta\"]\n");
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  ASSERT_NE(engine.openProject(_config.project), nullptr);
+
+  EXPECT_TRUE(isActive("Alpha"));
+  EXPECT_EQ(server().pluginInfo("Beta")->state, PhPluginState::Disabled);
+  EXPECT_EQ(server().pluginInfo("Beta")->statusMessage, "turned off");
+}
+
+// Adopted, it lists what it is found to use -- here what its export settings
+// name -- writes that down, and lets the rest go.
+TEST_F(PluginSettings, AdoptingALegacyProjectListsWhatItUses) {
+  writeBundle("Alpha", "A", {});
+  writeBundle("Beta", "D", {});
+  _config.project = writeProjectWith(
+      "Old", "disabled = []\n[ExportSettings]\ninclude = [\"Alpha\"]\n");
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  ASSERT_NE(engine.openProject(_config.project), nullptr);
+  ASSERT_TRUE(isActive("Beta"));
+
+  EXPECT_TRUE(server().adoptLegacyProject());
+  EXPECT_FALSE(server().adoptLegacyProject());
+
+  const PhPluginSettings written = PhPluginSettings::of(_config.project);
+  EXPECT_FALSE(written.isLegacy());
+  EXPECT_EQ(written.enabled, std::vector<std::string>{"Alpha"});
+  EXPECT_TRUE(isActive("Alpha"));
+  EXPECT_FALSE(server().isLoaded("Beta"));
+}
+
+// Asked before a project opens: what it uses that is not here, and what those
+// need.
+TEST_F(PluginSettings, WhatAProjectUsesThatIsNotHereIsNamed) {
+  writeBundle("Alpha", "A", {"[[depends]]\nid = \"Gamma\"\n"});
+  const std::string project = writeProject("One", "\"Alpha\", \"Nope\"");
+  std::ofstream(_user / "settings.toml")
+      << "[LocalPluginSettings]\ndisabled = [\"Alpha\"]\n";
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+
+  const auto missing = server().missingFor(project);
+  const auto find = [&](const std::string &id) {
+    return std::ranges::find(missing, id, &PhMissingPlugin::id);
+  };
+  ASSERT_EQ(missing.size(), 3u);
+  ASSERT_NE(find("Nope"), missing.end());
+  EXPECT_TRUE(find("Nope")->notInstalled);
+  EXPECT_TRUE(find("Nope")->neededBy.empty());
+  ASSERT_NE(find("Gamma"), missing.end());
+  EXPECT_TRUE(find("Gamma")->notInstalled);
+  EXPECT_EQ(find("Gamma")->neededBy, std::vector<std::string>{"Alpha"});
+  ASSERT_NE(find("Alpha"), missing.end());
+  EXPECT_FALSE(find("Alpha")->notInstalled);
+  EXPECT_EQ(find("Alpha")->reason, "kept off on this machine");
+
+  // A project from before the list does not say.
+  EXPECT_TRUE(
+      server().missingFor(writeProjectWith("Old", "disabled = []\n")).empty());
+}
+
+// Nothing of a project is loaded before it opens: the engine starts with those
+// of the project this person was in, and opening another brings its own.
 TEST_F(PluginSettings, AProjectBringsThePluginsItNeeds) {
   writeBundle("Alpha", "A", {});
-  const std::string without = writeProject("Without", "\"Alpha\"");
-  const std::string with = writeProject("With", "");
+  const std::string without = writeProject("Without", "");
+  const std::string with = writeProject("With", "\"Alpha\"");
   std::ofstream(_user / "settings.toml")
       << "[RecentProjects]\nroots = ['" << without << "']\n";
   _config.lastProject = true;

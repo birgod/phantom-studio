@@ -3043,6 +3043,28 @@ void PhPythonBindings::bindAllTypes(py::module_ &m) {
   }
 }
 
+void PhPythonBindings::forgetTypes(const std::vector<std::string> &typeNames) {
+  if (!Py_IsInitialized() || typeNames.empty())
+    return;
+  py::gil_scoped_acquire gil;
+  try {
+    py::module_ root = py::module_::import("PhantomEngine");
+    for (const std::string &name : typeNames) {
+      // Still registered: the plugin is unloaded after this returns.
+      PhTypeInfo *type = PhTypeRegistry::findType(name);
+      if (!type)
+        continue;
+      py::module_ target = moduleFor(type, root);
+      const std::string spelled = pythonName(name);
+      if (py::hasattr(target, spelled.c_str()))
+        py::delattr(target, spelled.c_str());
+    }
+  } catch (const std::exception &error) {
+    PH_LOG_WARN("Python: taking back the types of an unloaded plugin: {}",
+                error.what());
+  }
+}
+
 // Projects reflected modules onto Python submodules: a type declared in Scene3d
 // is PhantomEngine.Scene3d.PhComponent3d, a constant in Math is
 // PhantomEngine.Math.PI, a free function PhantomEngine.Math.deg2rad(x).

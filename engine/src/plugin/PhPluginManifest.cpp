@@ -182,6 +182,7 @@ PhPluginManifest PhPluginManifest::load(const std::string &bundleDir,
   manifest.description = stringAt(plugin["description"]);
   manifest.icon = stringAt(plugin["icon"]);
   manifest.category = stringAt(plugin["category"]);
+  manifest.resident = plugin["resident"].value_or(false);
 
   if (manifest.name.empty())
     manifest.name = manifest.id;
@@ -281,6 +282,10 @@ PH_REGISTRATION {
       .property("description", &PhPluginManifest::description)
       .property("icon", &PhPluginManifest::icon)
       .property("category", &PhPluginManifest::category)
+      .property("resident", &PhPluginManifest::resident)
+      .meta(PhMeta::Description,
+            "Once loaded it stays until the process ends (a runtime that "
+            "cannot leave the process)")
       .property("depends", &PhPluginManifest::depends)
       .property("licenses", &PhPluginManifest::licenses)
       .property("assetRoot", &PhPluginManifest::assetRoot)

@@ -2107,8 +2107,13 @@ type Plugin.ExportSettings : Settings
 type Plugin.LocalPluginSettings : Settings
   constructor()
   property disabled: List<string>
-  property enabled: List<string>
   property quarantined: List<string>
+type Plugin.MissingPlugin
+  constructor()
+  property id: string
+  property neededBy: List<string>
+  property notInstalled: bool
+  property reason: string
 type Plugin.Plugin [abstract]
   method finalize() -> void
   method initialize() -> bool
@@ -2138,7 +2143,10 @@ type Plugin.PluginInfo
   property id: string
   property licenses: List<PluginLicense>
   property name: string
+  property neededBy: List<string>
   property providedTypes: List<string>
+  property reopenRequired: bool
+  property resident: bool
   property restartRequired: bool
   property state: PluginState
   property statusMessage: string
@@ -2169,6 +2177,7 @@ type Plugin.PluginManifest
   property licenses: List<PluginLicense>
   property module: string
   property name: string
+  property resident: bool
   property version: string
 type Plugin.PluginOffer
   constructor()
@@ -2182,7 +2191,9 @@ type Plugin.PluginOffer
   property version: string
 type Plugin.PluginServer : Subsystem
   constructor()
+  method adoptLegacyProject() -> bool [internal]
   method applyPendingInstalls() -> void [internal]
+  method applyProjectSettings() -> void [internal]
   method bundleDir(arg0: string) -> string [reads]
   method discoverPlugins(arg0: string) -> void [internal]
   method exportProject(folder: string) -> ExportReport
@@ -2194,22 +2205,32 @@ type Plugin.PluginServer : Subsystem
   method install(archive: string) -> PluginInstall
   method installReleased(id: string) -> PluginInstall
   method isLoaded(arg0: string) -> bool [reads]
+  method isUsedByProject(id: string) -> bool [reads]
   method loadBundle(arg0: string) -> Plugin [internal]
   method loadDiscoveredPlugins() -> void [internal]
   method loadPluginsFromDirectory(arg0: string) -> void [internal]
   method loadedPluginCount() -> unsigned long [reads]
+  method missingFor(project: string) -> List<MissingPlugin> [reads]
   method planExport() -> ExportReport [reads]
   method pluginInfo(id: string) -> PluginInfo [reads]
   method plugins() -> List<PluginInfo> [reads]
   method releasedPlugins() -> PluginCatalog [reads]
   method unloadPlugin(arg0: string) -> void [internal]
   signal changed(PluginsChangedEvent)
+  signal stopping(PluginsStoppingEvent)
 type Plugin.PluginSettings : Settings
   constructor()
   property disabled: List<string>
+  property enabled: List<string>
+  property format: int
 type Plugin.PluginsChangedEvent
   constructor()
   property started: List<string>
+  property stopped: List<string>
+type Plugin.PluginsStoppingEvent
+  constructor()
+  property plugins: List<string>
+  property types: List<string>
 type RFID.RfidSettings : Settings
   constructor()
   property keys: Map<string, string>

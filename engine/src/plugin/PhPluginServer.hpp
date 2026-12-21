@@ -33,6 +33,29 @@ struct PH_API PhPluginInstall {
 struct PH_API PhPluginsChangedEvent {
   // Ids of the ones that began to run.
   std::vector<std::string> started;
+  // Ids of the ones unloaded, the project no longer using them.
+  std::vector<std::string> stopped;
+};
+
+// Told just before plugins a project does not use are unloaded, on the main
+// thread: what holds anything of theirs -- an editor module, a script
+// binding of one of their types -- lets go of it now, while their code is
+// still there.
+struct PH_API PhPluginsStoppingEvent {
+  std::vector<std::string> plugins;
+  // The reflected types they registered, about to leave the registry.
+  std::vector<std::string> types;
+};
+
+// A plugin a project uses that cannot run here.
+struct PH_API PhMissingPlugin {
+  std::string id;
+  // The plugins the project lists that need it; empty when it lists it.
+  std::vector<std::string> neededBy;
+  // Not on this machine at all: installing it is the answer.
+  bool notInstalled = false;
+  // For a person: why it cannot run.
+  std::string reason;
 };
 
 // Discovers plugin bundles, resolves what can run, and drives their lifecycle.
@@ -51,9 +74,15 @@ struct PH_API PhPluginsChangedEvent {
 // modules' PH_REGISTRATION has to have run so plugin types and settings
 // sections are in the registry while the servers start up -- and the fourth
 // after all of them are up, so a plugin registering into a server always finds
-// it ready. From then on all four follow the settings: a plugin turned on (or
-// wanted by the project just opened) runs at once. One turned off runs on until
-// the next start, because what is alive may be made of its code.
+// it ready.
+//
+// Which plugins run is the open project's (PhPluginSettings.enabled, and what
+// those need). One it turns on runs at once. One it stops using runs on until
+// a project is opened, because what is alive may be made of its code; as a
+// project opens -- the last one's scenes and assets gone, none of its own yet
+// -- whatever it does not use is unloaded (applyProjectSettings). A resident
+// plugin stays until the process ends. With no project open the engine starts
+// every plugin it finds, as a tool or a test expects.
 //
 // Teardown mirrors it: every plugin finalizes before the first
 // subsystem does, and the libraries stay mapped until the very end, because
@@ -92,16 +121,39 @@ public:
   void loadDiscoveredPlugins();
 
   // Loads and starts what the settings have come to ask for. Called for a
-  // change of them, and by PhEngine as a project opens.
+  // change of them. What they no longer ask for keeps running
+  // (PhPluginInfo::reopenRequired).
   void applySettings();
+  // The same, and unloads what the open project does not use. By PhEngine as
+  // a project opens, when nothing of the last project and nothing yet of this
+  // one is alive.
+  void applyProjectSettings();
   // After applySettings(), whoever called it.
   PhSignal<PhPluginsChangedEvent> &changed();
+  // Before plugins are unloaded, while their code is still mapped.
+  PhSignal<PhPluginsStoppingEvent> &stopping();
+
+  // A project whose settings predate PhPluginSettings.enabled gets the list
+  // from what it is found to use (the export's scan of its files), written
+  // into its settings; then what it does not use goes. By PhEngine once the
+  // project's assets are in. False when it was not such a project.
+  bool adoptLegacyProject();
+
+  // Whether the open project uses it: lists it, or lists one that needs it.
+  bool isUsedByProject(const std::string &id) const;
+
+  // What a project uses that cannot run here: not installed, or installed and
+  // not runnable (another platform, held back, kept off on this machine). From
+  // its file, so before it is opened. Empty for a project that predates the
+  // list: it does not say.
+  std::vector<PhMissingPlugin> missingFor(const std::string &project) const;
 
   // discoverPlugins() + loadDiscoveredPlugins(), for a single-root caller.
+  // Everything found there runs, whatever a project says: it was asked for
+  // by path.
   void loadPluginsFromDirectory(const std::string &rootPath);
 
-  // Discovers, resolves and loads one bundle by path. Used to install a plugin
-  // into a running editor.
+  // Discovers, resolves and loads one bundle by path, whatever a project says.
   std::shared_ptr<PhPlugin> loadBundle(const std::string &bundleDir);
 
   // Unpacks a .phplugin into local://plugins and loads it, as enabling one

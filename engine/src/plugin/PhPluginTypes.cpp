@@ -31,9 +31,24 @@ PH_REGISTRATION {
       .property("licenses", &PhPluginInfo::licenses)
       .property("providedTypes", &PhPluginInfo::providedTypes)
       .property("enabled", &PhPluginInfo::enabled)
+      .meta(PhMeta::Description,
+            "The project uses it: it lists it (PluginSettings.enabled), or a "
+            "plugin it lists needs it (neededBy)")
+      .property("neededBy", &PhPluginInfo::neededBy)
+      .meta(PhMeta::Description,
+            "The plugins the project lists that bring this one with them; "
+            "empty when the project lists it itself")
+      .property("resident", &PhPluginInfo::resident)
+      .meta(PhMeta::Description,
+            "Once loaded it stays until the process ends")
+      .property("reopenRequired", &PhPluginInfo::reopenRequired)
+      .meta(PhMeta::Description,
+            "Turned off and still running: it is unloaded as a project is "
+            "opened next, this one included")
       .property("restartRequired", &PhPluginInfo::restartRequired)
       .meta(PhMeta::Description,
             "The next start changes something about it: it was turned off and "
-            "still runs, or a new copy waits to take its place")
+            "cannot leave the process (resident), or a new copy waits to take "
+            "its place")
       .method("isActive", &PhPluginInfo::isActive);
 }

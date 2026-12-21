@@ -7,6 +7,9 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Go scripting, compiled to a shared library the engine loads."
 category = "Scripting"
+# A Go runtime cannot be unloaded, and its threads and signal handlers stay
+# (PhGoLibrary).
+resident = true
 
 [build]
 requires = ["tool:go"]

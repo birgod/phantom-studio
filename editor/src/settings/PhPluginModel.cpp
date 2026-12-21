@@ -84,6 +84,12 @@ PhPluginModel::~PhPluginModel() {
     server->changed().disconnect(_pluginsCallback);
 }
 
+bool PhPluginModel::reopenRequired() const {
+  auto *server = pluginServer();
+  return server &&
+         std::ranges::any_of(server->plugins(), &PhPluginInfo::reopenRequired);
+}
+
 bool PhPluginModel::restartRequired() const {
   auto *server = pluginServer();
   return server &&
@@ -112,12 +118,18 @@ QVariantList PhPluginModel::plugins() const {
     plugin["statusMessage"] = QString::fromStdString(info.statusMessage);
     plugin["active"] = info.isActive();
     plugin["enabled"] = info.enabled;
+    QStringList neededBy;
+    for (const auto &dependent : info.neededBy)
+      neededBy.append(QString::fromStdString(dependent));
+    plugin["neededBy"] = neededBy;
+    plugin["resident"] = info.resident;
+    plugin["reopenRequired"] = info.reopenRequired;
     plugin["restartRequired"] = info.restartRequired;
     plugin["bundleDir"] = QString::fromStdString(info.bundleDir);
     plugin["icon"] = info.icon.empty()
                          ? QString()
                          : QString::fromStdString("file://" + info.icon);
-    plugin["locallyOverridden"] = localOverride(plugin["id"].toString()) != 0;
+    plugin["keptOffHere"] = isKeptOffHere(plugin["id"].toString());
     plugin["quarantined"] = isQuarantined(plugin["id"].toString());
 
     QStringList depends;
@@ -147,25 +159,28 @@ QVariantList PhPluginModel::plugins() const {
 
 void PhPluginModel::setEnabled(const QString &id, bool enabled) {
   auto *settings = PhSettingsServer::section<PhPluginSettings>();
-  if (!settings)
+  if (!settings || !PhEditor::engine().project())
     return;
-  toggle(settings->disabled, id.toStdString(), !enabled);
+  // A list from before `enabled` is made into one first, from what the
+  // project uses, so this choice lands in it.
+  if (settings->isLegacy())
+    if (auto *server = pluginServer())
+      server->adoptLegacyProject();
+  toggle(settings->enabled, id.toStdString(), enabled);
+  std::ranges::sort(settings->enabled);
   apply<PhPluginSettings>();
 }
 
-int PhPluginModel::localOverride(const QString &id) const {
+bool PhPluginModel::isKeptOffHere(const QString &id) const {
   const auto *settings = PhSettingsServer::section<PhLocalPluginSettings>();
-  return settings ? settings->overrideFor(id.toStdString()) : 0;
+  return settings && settings->isDisabled(id.toStdString());
 }
 
-void PhPluginModel::setLocalOverride(const QString &id, int override) {
+void PhPluginModel::setKeptOffHere(const QString &id, bool off) {
   auto *settings = PhSettingsServer::section<PhLocalPluginSettings>();
   if (!settings)
     return;
-
-  const std::string key = id.toStdString();
-  toggle(settings->disabled, key, override < 0);
-  toggle(settings->enabled, key, override > 0);
+  toggle(settings->disabled, id.toStdString(), off);
   apply<PhLocalPluginSettings>();
 }
 

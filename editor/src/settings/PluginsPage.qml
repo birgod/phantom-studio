@@ -61,6 +61,39 @@ ColumnLayout {
         }
     }
 
+    // ── A change that takes effect as the project opens again ───────────────
+    // What is open may be made of a plugin's code, so one turned off goes when
+    // nothing of the project is left: as it is opened again.
+    Rectangle {
+        Layout.fillWidth: true
+        visible: pluginModel.reopenRequired && pluginModel.projectOpen
+        implicitHeight: reopenRow.implicitHeight + 12
+        radius: theme.metric.radiusSmall
+        color: theme.color.hover
+
+        RowLayout {
+            id: reopenRow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.margins: 6
+            spacing: 8
+
+            PhLabel {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: theme.color.textStrong
+                text: qsTr("The plugins turned off are unloaded when the "
+                         + "project is opened again.")
+            }
+
+            PhButton {
+                text: qsTr("Reopen Project")
+                onClicked: editor.reopenProject()
+            }
+        }
+    }
+
     // ── A change that cannot take effect until the next start ───────────────
     Rectangle {
         Layout.fillWidth: true
@@ -75,9 +108,9 @@ ColumnLayout {
             anchors.margins: 6
             wrapMode: Text.WordWrap
             color: theme.color.textStrong
-            text: qsTr("Restart to finish applying these changes. A plugin "
-                     + "already loaded cannot be withdrawn from a running "
-                     + "session.")
+            text: qsTr("Restart to finish applying these changes. A scripting "
+                     + "runtime cannot leave a running session, and a new "
+                     + "version of a plugin replaces the old one as it starts.")
         }
     }
 
@@ -94,8 +127,8 @@ ColumnLayout {
             anchors.margins: 6
             wrapMode: Text.WordWrap
             color: theme.color.textMuted
-            text: qsTr("Open a project to change which plugins it loads. "
-                     + "Per-machine overrides can be set here either way.")
+            text: qsTr("Open a project to choose the plugins it uses. What "
+                     + "this machine keeps off can be set here either way.")
         }
     }
 
@@ -195,8 +228,8 @@ ColumnLayout {
                     }
 
                     PhLabel {
-                        visible: row.modelData.locallyOverridden
-                        text: qsTr("this machine")
+                        visible: row.modelData.keptOffHere
+                        text: qsTr("kept off here")
                         color: theme.color.textFaint
                         font.pixelSize: theme.font.size.tiny
                     }
@@ -212,9 +245,13 @@ ColumnLayout {
                         onClicked: pluginModel.clearQuarantine(row.modelData.id)
                     }
 
+                    // Whether the project uses it. One a plugin it uses needs
+                    // comes with that one, so it is not the project's to turn
+                    // off.
                     PhBoolField {
                         checked: row.modelData.enabled
                         enabled: pluginModel.projectOpen
+                                 && row.modelData.neededBy.length === 0
                         onToggled: pluginModel.setEnabled(row.modelData.id,
                                                           checked)
                     }
@@ -222,10 +259,23 @@ ColumnLayout {
 
                 PhLabel {
                     Layout.fillWidth: true
-                    visible: row.modelData.restartRequired
-                    text: row.modelData.enabled
-                          ? qsTr("A new version takes its place on the next start")
-                          : qsTr("Turned off: runs until the next start")
+                    visible: row.modelData.neededBy.length > 0
+                    text: qsTr("Used because %1 needs it")
+                          .arg(row.modelData.neededBy.join(", "))
+                    color: theme.color.textMuted
+                    font.pixelSize: theme.font.size.small
+                    wrapMode: Text.WordWrap
+                }
+
+                PhLabel {
+                    Layout.fillWidth: true
+                    visible: row.modelData.reopenRequired
+                             || row.modelData.restartRequired
+                    text: row.modelData.reopenRequired
+                          ? qsTr("Turned off: unloaded when the project is opened again")
+                          : row.modelData.enabled
+                            ? qsTr("A new version takes its place on the next start")
+                            : qsTr("Turned off: runs until the next start")
                     color: theme.color.warning
                     font.pixelSize: theme.font.size.small
                     wrapMode: Text.WordWrap
@@ -324,23 +374,15 @@ ColumnLayout {
                             font.pixelSize: theme.font.size.small
                         }
 
+                        // For hardware or a toolchain this machine does not
+                        // have: the project keeps using it everywhere else.
                         PhButton {
-                            text: qsTr("Follow project")
-                            enabled: row.modelData.locallyOverridden
-                            onClicked: pluginModel.setLocalOverride(
-                                           row.modelData.id, 0)
-                        }
-
-                        PhButton {
-                            text: qsTr("Force off")
-                            onClicked: pluginModel.setLocalOverride(
-                                           row.modelData.id, -1)
-                        }
-
-                        PhButton {
-                            text: qsTr("Force on")
-                            onClicked: pluginModel.setLocalOverride(
-                                           row.modelData.id, 1)
+                            text: row.modelData.keptOffHere
+                                  ? qsTr("Allow on this machine")
+                                  : qsTr("Keep off on this machine")
+                            onClicked: pluginModel.setKeptOffHere(
+                                           row.modelData.id,
+                                           !row.modelData.keptOffHere)
                         }
                     }
                 }

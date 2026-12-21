@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -147,6 +148,8 @@ fs::path suspectPath(const std::string &id) {
 }
 
 constexpr const char *kHeldBack = "held back after it failed to finish loading";
+constexpr const char *kKeptOffHere = "kept off on this machine";
+constexpr const char *kNotUsed = "not used by this project";
 
 std::string describeDependency(const PhPluginDependency &dependency) {
   std::string text = dependency.id;
@@ -168,13 +171,26 @@ struct PhPluginServer::Impl {
   // PhEngineConfig's, until read into `project`.
   std::string startedFor;
   bool startedForLast = false;
-  // The plugins turned off by the project of this run: the one open, the one
-  // the engine was started for until then, and the last one open after it.
+  // The plugins the project of this run uses: the one open, the one the
+  // engine was started for until then, and the last one open after it. With
+  // none, a legacy (opt-out) list that turns nothing off: everything runs.
   PhPluginSettings project;
+  // Asked for by path (loadPluginsFromDirectory, loadBundle): they run
+  // whatever the project says.
+  std::unordered_set<std::string> requested;
+  // What the project uses, as resolve() last found it: listed, asked for by
+  // path, or needed by one of those. `neededBy` says who pulled in the ones
+  // that were not listed themselves.
+  std::unordered_set<std::string> wanted;
+  std::unordered_map<std::string, std::vector<std::string>> neededBy;
+  // Running and not wanted, but not going either: resident ones, what they
+  // need, and what a wanted plugin running may use (an optional dependency).
+  std::unordered_set<std::string> kept;
   // The settings have moved since they were last applied.
   bool settingsMoved = false;
   uint64_t settingsConnection = 0;
   PhSignal<PhPluginsChangedEvent> changed;
+  PhSignal<PhPluginsStoppingEvent> stopping;
 
   struct Plugin {
     PhPluginManifest manifest;
@@ -304,28 +320,86 @@ struct PhPluginServer::Impl {
   void loadTypeMemory();
   void saveTypeMemory() const;
 
-  bool isEnabled(const std::string &id) const;
+  // Fills `wanted`, `neededBy` and `kept` from the project and `requested`.
+  void decideWanted();
   // Why it is not to run; empty when it is.
   std::string reasonOff(const Plugin &plugin) const;
   void quarantineCrashedPlugins();
   void resolve();
   void order();
   bool map(Plugin &plugin);
+  // Resolves and maps what is to run; with `unloadUnused`, unloads first what
+  // is running and is not to. Returns the ones unloaded.
+  std::vector<std::string> load(bool unloadUnused);
+  std::vector<std::string> unloadUnused();
   // Those that began to run.
   std::vector<std::string> initializeLoaded();
+  void apply(bool unloadUnused);
 };
 
-// Project list first, then this machine's override. Two levels because the two
-// answer different questions: what the team's project needs, and what actually
-// works here.
-bool PhPluginServer::Impl::isEnabled(const std::string &id) const {
-  bool enabled = !project.isDisabled(id);
-  if (const auto *local = PhSettingsServer::section<PhLocalPluginSettings>()) {
-    const int override = local->overrideFor(id);
-    if (override != 0)
-      enabled = override > 0;
+// The project's list (or, for a project from before it, everything it did not
+// turn off), what was asked for by path, and what those need. This machine's
+// own refusals come after, in reasonOff(): they answer another question --
+// what works here -- and a plugin needed but refused shows up as the reason
+// what needs it cannot run.
+void PhPluginServer::Impl::decideWanted() {
+  wanted.clear();
+  neededBy.clear();
+  kept.clear();
+  std::vector<std::string> pending;
+  for (const auto &plugin : plugins)
+    if (requested.contains(plugin.info.id) ||
+        project.isEnabled(plugin.info.id)) {
+      wanted.insert(plugin.info.id);
+      pending.push_back(plugin.info.id);
+    }
+  while (!pending.empty()) {
+    const std::string id = std::move(pending.back());
+    pending.pop_back();
+    const Plugin *plugin = find(id);
+    if (!plugin)
+      continue;
+    for (const auto &dependency : plugin->manifest.depends) {
+      if (dependency.optional || !find(dependency.id))
+        continue;
+      auto &by = neededBy[dependency.id];
+      if (std::ranges::find(by, id) == by.end())
+        by.push_back(id);
+      if (wanted.insert(dependency.id).second)
+        pending.push_back(dependency.id);
+    }
   }
-  return enabled;
+  // Listed itself: nobody had to bring it.
+  for (const auto &plugin : plugins)
+    if (requested.contains(plugin.info.id) ||
+        project.isEnabled(plugin.info.id))
+      neededBy.erase(plugin.info.id);
+
+  // What runs and stays whatever the project says: a resident plugin, what a
+  // wanted one running uses optionally, and everything those depend on.
+  const auto keep = [&](const Plugin &plugin) {
+    if (plugin.handle && kept.insert(plugin.info.id).second)
+      pending.push_back(plugin.info.id);
+  };
+  for (const auto &plugin : plugins) {
+    if (!plugin.handle)
+      continue;
+    if (plugin.manifest.resident)
+      keep(plugin);
+    if (wanted.contains(plugin.info.id))
+      for (const auto &dependency : plugin.manifest.depends)
+        if (const Plugin *other = find(dependency.id);
+            other && dependency.optional && !wanted.contains(dependency.id))
+          keep(*other);
+  }
+  while (!pending.empty()) {
+    const std::string id = std::move(pending.back());
+    pending.pop_back();
+    if (const Plugin *plugin = find(id))
+      for (const auto &dependency : plugin->manifest.depends)
+        if (const Plugin *other = find(dependency.id))
+          keep(*other);
+  }
 }
 
 // The type -> plugin map as earlier runs recorded it.
@@ -455,8 +529,10 @@ std::string PhPluginServer::Impl::reasonOff(const Plugin &plugin) const {
   const auto *local = PhSettingsServer::section<PhLocalPluginSettings>();
   if (crashed.contains(id) || (local && local->isQuarantined(id)))
     return kHeldBack;
-  if (!isEnabled(id))
-    return "turned off";
+  if (local && local->isDisabled(id))
+    return kKeptOffHere;
+  if (!wanted.contains(id))
+    return project.isLegacy() ? "turned off" : kNotUsed;
   return {};
 }
 
@@ -468,13 +544,24 @@ void PhPluginServer::Impl::resolve() {
   if (PhEngine::instance().project())
     if (const auto *open = PhSettingsServer::section<PhPluginSettings>())
       project = *open;
+  decideWanted();
 
   for (auto &plugin : plugins) {
+    const std::string &id = plugin.info.id;
     const std::string off = reasonOff(plugin);
-    plugin.info.enabled = off.empty();
+    plugin.info.enabled = wanted.contains(id);
+    const auto by = neededBy.find(id);
+    plugin.info.neededBy =
+        by != neededBy.end() ? by->second : std::vector<std::string>{};
+    plugin.info.resident = plugin.manifest.resident;
+    // What is alive may be made of its code: it stays as it is until a
+    // project opens (unloadUnused), or the process ends.
+    const bool staysUntilExit = plugin.manifest.resident || kept.contains(id);
+    plugin.info.reopenRequired =
+        plugin.handle && !off.empty() && !staysUntilExit;
     plugin.info.restartRequired =
-        plugin.handle && (!off.empty() || plugin.replacementWaits);
-    // What is alive may be made of its code: it stays as it is.
+        plugin.handle &&
+        ((!off.empty() && staysUntilExit) || plugin.replacementWaits);
     if (plugin.handle)
       continue;
 
@@ -850,53 +937,137 @@ void PhPluginServer::discoverPlugins(const std::string &rootPath) {
   _impl->refreshInfoView();
 }
 
-void PhPluginServer::loadDiscoveredPlugins() {
-  if (std::exchange(_impl->startedForLast, false) && _impl->startedFor.empty())
+void PhPluginServer::loadDiscoveredPlugins() { _impl->load(false); }
+
+std::vector<std::string> PhPluginServer::Impl::load(bool unloadingUnused) {
+  if (std::exchange(startedForLast, false) && startedFor.empty())
     if (const auto *recent = PhSettingsServer::section<PhRecentProjects>();
         recent && !recent->roots.empty())
-      _impl->startedFor = recent->roots.front();
-  if (!_impl->startedFor.empty())
-    _impl->project = PhPluginSettings::of(std::exchange(_impl->startedFor, {}));
+      startedFor = recent->roots.front();
+  if (!startedFor.empty())
+    project = PhPluginSettings::of(std::exchange(startedFor, {}));
 
-  _impl->loadTypeMemory();
-  _impl->quarantineCrashedPlugins();
-  _impl->resolve();
-  _impl->order();
+  loadTypeMemory();
+  quarantineCrashedPlugins();
+  resolve();
+  // Before anything is mapped: a plugin going may hold a type, or a name,
+  // that one coming registers too.
+  std::vector<std::string> stopped;
+  if (unloadingUnused)
+    stopped = unloadUnused();
+  // Settled again without them: one that went only because what it needs
+  // did says so.
+  if (!stopped.empty())
+    resolve();
+  order();
 
   bool mapped = false;
-  for (auto &plugin : _impl->plugins)
+  for (auto &plugin : plugins)
     if (plugin.info.state == PhPluginState::Discovered)
-      mapped |= _impl->map(plugin);
-  _impl->refreshInfoView();
+      mapped |= map(plugin);
+  refreshInfoView();
   if (!mapped)
-    return;
+    return stopped;
 
   // Every marker this run wrote has been removed by now; the directory that
   // held them would otherwise outlive the process and name a pid forever.
   std::error_code markerError;
   fs::remove(loadMarkerDirectory(currentProcessId()), markerError);
 
-  _impl->saveTypeMemory();
+  saveTypeMemory();
   // Descriptors cached before these types existed describe a world without
   // them -- a codec's formats, for one.
   PhAssetTypes::invalidate();
+  return stopped;
 }
 
-void PhPluginServer::applySettings() {
-  _impl->settingsMoved = false;
-  loadDiscoveredPlugins();
+// What runs and resolve() found is not to: dependents first, the reverse of
+// the order they were mapped in. Each keeps its entry, back to the state it
+// would have had had it never been loaded, so turning it on again maps it
+// again.
+std::vector<std::string> PhPluginServer::Impl::unloadUnused() {
+  // Not to run, and anything running that cannot run without one of those
+  // (one this machine keeps off, under a plugin the project uses).
+  std::unordered_set<std::string> goes;
+  for (const auto &plugin : plugins)
+    if (plugin.handle && !kept.contains(plugin.info.id) &&
+        !reasonOff(plugin).empty())
+      goes.insert(plugin.info.id);
+  for (bool grew = !goes.empty(); grew;) {
+    grew = false;
+    for (const auto &plugin : plugins)
+      if (plugin.handle && !kept.contains(plugin.info.id) &&
+          !goes.contains(plugin.info.id) &&
+          std::ranges::any_of(plugin.manifest.depends,
+                              [&](const PhPluginDependency &dependency) {
+                                return !dependency.optional &&
+                                       goes.contains(dependency.id);
+                              }))
+        grew = goes.insert(plugin.info.id).second || grew;
+  }
+  std::vector<Plugin *> going;
+  for (auto it = plugins.rbegin(); it != plugins.rend(); ++it)
+    if (goes.contains(it->info.id))
+      going.push_back(&*it);
+  if (going.empty())
+    return {};
+
+  PhPluginsStoppingEvent event;
+  for (const Plugin *plugin : going) {
+    event.plugins.push_back(plugin->info.id);
+    std::ranges::copy(plugin->info.providedTypes,
+                      std::back_inserter(event.types));
+  }
+  stopping.notify(event);
+
+  std::vector<std::string> stopped;
+  for (Plugin *plugin : going) {
+    finalizeOne(*plugin);
+    release(*plugin);
+    plugin->replacementWaits = false;
+    plugin->info.reopenRequired = false;
+    plugin->info.restartRequired = false;
+    plugin->info.state = PhPluginState::Disabled;
+    plugin->info.statusMessage = reasonOff(*plugin);
+    plugin->logged.clear();
+    PH_LOG_INFO("PhPluginServer: unloaded {} -- {}", plugin->info.id,
+                plugin->info.statusMessage);
+    stopped.push_back(plugin->info.id);
+  }
+  refreshInfoView();
+  return stopped;
+}
+
+void PhPluginServer::Impl::apply(bool unloadingUnused) {
+  settingsMoved = false;
+  std::vector<std::string> stopped = load(unloadingUnused);
   if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>())
     settings->discoverSections();
-  auto started = _impl->initializeLoaded();
-  _impl->changed.notify({std::move(started)});
+  auto started = initializeLoaded();
+  changed.notify({std::move(started), std::move(stopped)});
 }
+
+void PhPluginServer::applySettings() { _impl->apply(false); }
+
+void PhPluginServer::applyProjectSettings() { _impl->apply(true); }
 
 PhSignal<PhPluginsChangedEvent> &PhPluginServer::changed() {
   return _impl->changed;
 }
 
+PhSignal<PhPluginsStoppingEvent> &PhPluginServer::stopping() {
+  return _impl->stopping;
+}
+
 void PhPluginServer::loadPluginsFromDirectory(const std::string &rootPath) {
   discoverPlugins(rootPath);
+  const fs::path root = PhFilePath::resolve(rootPath);
+  for (const auto &plugin : _impl->plugins) {
+    std::error_code error;
+    if (fs::equivalent(PhFilePath::fromUtf8(plugin.info.bundleDir).parent_path(),
+                       root, error))
+      _impl->requested.insert(plugin.info.id);
+  }
   loadDiscoveredPlugins();
 }
 
@@ -906,14 +1077,17 @@ PhPluginServer::loadBundle(const std::string &bundleDir) {
   if (!manifest.isValid())
     return nullptr;
 
-  if (auto *existing = _impl->find(manifest.id))
+  _impl->requested.insert(manifest.id);
+  if (auto *existing = _impl->find(manifest.id); existing && existing->handle)
     return existing->instance;
 
   // Discovering the parent directory would pull in its siblings; this is the
   // one-bundle path, so hand it the bundle's own parent and let the id filter
   // do the rest.
-  const auto parent = PhFilePath::resolve(bundleDir).parent_path();
-  discoverPlugins(PhFilePath::toUtf8(parent));
+  if (!_impl->find(manifest.id)) {
+    const auto parent = PhFilePath::resolve(bundleDir).parent_path();
+    discoverPlugins(PhFilePath::toUtf8(parent));
+  }
   loadDiscoveredPlugins();
 
   auto *plugin = _impl->find(manifest.id);
@@ -1204,6 +1378,116 @@ std::string PhPluginServer::pluginForType(const std::string &typeName) const {
                                                          : std::string{};
 }
 
+bool PhPluginServer::adoptLegacyProject() {
+  const PhProject *open = PhEngine::instance().project();
+  auto *section = PhSettingsServer::section<PhPluginSettings>();
+  auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>();
+  if (!open || !section || !settings || !section->isLegacy())
+    return false;
+
+  // What the export would ship is what the project is found to use. A plugin
+  // there only because another one needs it is left to come with that one.
+  std::vector<std::string> used;
+  for (const PhExportPlugin &plugin : phPlanExport().plugins)
+    if (!std::ranges::all_of(plugin.reasons, [](const std::string &reason) {
+          return reason.starts_with("needed by ");
+        }))
+      used.push_back(plugin.id);
+  std::ranges::sort(used);
+
+  section->enabled = used;
+  section->disabled.clear();
+  section->format = PhPluginSettings::kFormat;
+  settings->saveScope(PhSettingsScope::Project);
+  std::string list;
+  for (const auto &id : used)
+    list += (list.empty() ? "" : ", ") + id;
+  PH_LOG_INFO("PhPluginServer: {} now lists the plugins it uses: {}",
+              open->name(), list.empty() ? std::string("none") : list);
+  applyProjectSettings();
+  return true;
+}
+
+bool PhPluginServer::isUsedByProject(const std::string &id) const {
+  return _impl->wanted.contains(id);
+}
+
+std::vector<PhMissingPlugin>
+PhPluginServer::missingFor(const std::string &project) const {
+  const PhPluginSettings settings = PhPluginSettings::of(project);
+  if (settings.isLegacy())
+    return {};
+  const auto platform = PhPluginManifest::platformTag();
+  const auto *local = PhSettingsServer::section<PhLocalPluginSettings>();
+
+  // In the order they were reached: what the project lists, then what those
+  // need.
+  std::vector<PhMissingPlugin> missing;
+  std::unordered_set<std::string> seen;
+  struct Step {
+    std::string id;
+    std::string by;
+    std::string version;
+  };
+  std::vector<Step> pending;
+  for (auto it = settings.enabled.rbegin(); it != settings.enabled.rend(); ++it)
+    pending.push_back({*it, {}, {}});
+
+  const auto note = [&](const Step &step, bool notInstalled,
+                        std::string reason) {
+    auto it = std::ranges::find(missing, step.id, &PhMissingPlugin::id);
+    if (it == missing.end()) {
+      missing.push_back({.id = step.id,
+                         .notInstalled = notInstalled,
+                         .reason = std::move(reason)});
+      it = std::prev(missing.end());
+    }
+    if (!step.by.empty() &&
+        std::ranges::find(it->neededBy, step.by) == it->neededBy.end())
+      it->neededBy.push_back(step.by);
+  };
+
+  while (!pending.empty()) {
+    const Step step = std::move(pending.back());
+    pending.pop_back();
+    const Impl::Plugin *plugin = _impl->find(step.id);
+    if (!plugin) {
+      note(step, true, "not installed");
+      continue;
+    }
+    if (!step.version.empty() &&
+        !PhPluginManifest::satisfies(plugin->manifest.version, step.version))
+      note(step, false,
+           std::format("{} needs {}, this machine has {}", step.by,
+                       step.version, plugin->manifest.version));
+    if (!seen.insert(step.id).second)
+      continue;
+
+    std::string reason;
+    if (_impl->safeMode)
+      reason = "safe mode";
+    else if (_impl->disabledIds.contains(step.id))
+      reason = "disabled by PH_DISABLE_PLUGINS";
+    else if (!plugin->manifest.libraryFor(platform))
+      reason = std::format("ships no binary for {}", platform);
+    else if (_impl->crashed.contains(step.id) ||
+             (local && local->isQuarantined(step.id)))
+      reason = kHeldBack;
+    else if (local && local->isDisabled(step.id))
+      reason = kKeptOffHere;
+    else if (plugin->info.state == PhPluginState::Incompatible ||
+             plugin->info.state == PhPluginState::Failed)
+      reason = plugin->info.statusMessage;
+    if (!reason.empty())
+      note(step, false, std::move(reason));
+
+    for (const auto &dependency : plugin->manifest.depends)
+      if (!dependency.optional)
+        pending.push_back({dependency.id, step.id, dependency.version});
+  }
+  return missing;
+}
+
 PhExportReport PhPluginServer::planExport() const { return phPlanExport(); }
 
 PhExportReport PhPluginServer::exportProject(const std::string &folder) {
@@ -1234,7 +1518,30 @@ PH_REGISTRATION {
       .module("Plugin")
       .constructor<>()
       .property("started", &PhPluginsChangedEvent::started)
-      .meta(PhMeta::Description, "Ids of the plugins that began to run");
+      .meta(PhMeta::Description, "Ids of the plugins that began to run")
+      .property("stopped", &PhPluginsChangedEvent::stopped)
+      .meta(PhMeta::Description,
+            "Ids of the plugins unloaded, the project not using them");
+
+  PhType<PhPluginsStoppingEvent>("PluginsStoppingEvent")
+      .module("Plugin")
+      .constructor<>()
+      .property("plugins", &PhPluginsStoppingEvent::plugins)
+      .property("types", &PhPluginsStoppingEvent::types)
+      .meta(PhMeta::Description,
+            "The reflected types they registered, about to leave the "
+            "registry");
+
+  PhType<PhMissingPlugin>("MissingPlugin")
+      .module("Plugin")
+      .constructor<>()
+      .property("id", &PhMissingPlugin::id)
+      .property("neededBy", &PhMissingPlugin::neededBy)
+      .meta(PhMeta::Description,
+            "The plugins the project lists that need it; empty when it lists "
+            "it")
+      .property("notInstalled", &PhMissingPlugin::notInstalled)
+      .property("reason", &PhMissingPlugin::reason);
 
   PhType<PhPluginOffer>("PluginOffer")
       .module("Plugin")
@@ -1265,6 +1572,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhSubsystem>()
       .signal("changed", &PhPluginServer::changed)
+      .signal("stopping", &PhPluginServer::stopping)
       .method("initialize", &PhPluginServer::initialize)
       .method("finalize", &PhPluginServer::finalize)
       .method("discoverPlugins", &PhPluginServer::discoverPlugins)
@@ -1284,8 +1592,8 @@ PH_REGISTRATION {
             "Installs a .phplugin (a plugin's bundle, zipped) into the user's "
             "plugins folder and loads it. When a copy of it is already "
             "running, the new one takes its place on the next start "
-            "(restartRequired). A plugin the project turned off is installed "
-            "and stays off.")
+            "(restartRequired). A plugin the open project does not use is "
+            "installed and stays off until it does.")
       .method("releasedPlugins", &PhPluginServer::releasedPlugins)
       .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,
@@ -1312,9 +1620,25 @@ PH_REGISTRATION {
             "that is not running keeps its entry with the reason in "
             "statusMessage, so this answers why something is unavailable as "
             "well as what the build has. providedTypes is what it really "
-            "registered. Turning one on (PluginSettings.disabled, "
-            "LocalPluginSettings) starts it at once; one turned off runs on "
-            "until the next start (restartRequired).")
+            "registered. The open project uses the ones in "
+            "PluginSettings.enabled and what they need (enabled, neededBy). "
+            "Turning one on starts it at once; one turned off runs on until a "
+            "project is opened (reopenRequired), or until the next start for "
+            "a resident one (restartRequired).")
+      .method("missingFor", &PhPluginServer::missingFor)
+      .meta(PhMeta::ReadOnly)
+      .params({"project"})
+      .meta(PhMeta::Description,
+            "What a project (its folder or phantom.toml) uses that cannot run "
+            "here: not installed, or installed and not runnable, with the "
+            "reason. Empty for a project from before PluginSettings.enabled.")
+      .method("isUsedByProject", &PhPluginServer::isUsedByProject)
+      .meta(PhMeta::ReadOnly)
+      .params({"id"})
+      .method("applyProjectSettings", &PhPluginServer::applyProjectSettings)
+      .meta(PhMeta::Internal)
+      .method("adoptLegacyProject", &PhPluginServer::adoptLegacyProject)
+      .meta(PhMeta::Internal)
       .method("planExport", &PhPluginServer::planExport)
       .meta(PhMeta::ReadOnly)
       .meta(PhMeta::Description,

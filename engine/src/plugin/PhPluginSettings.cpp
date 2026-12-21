@@ -4,6 +4,7 @@
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "serialization/PhArchive.hpp"
+#include "serialization/PhArchiveFile.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 #include "settings/PhSettingsMeta.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -11,19 +12,29 @@
 #include <algorithm>
 #include <filesystem>
 
-bool PhPluginSettings::isDisabled(const std::string &id) const {
-  return std::ranges::find(disabled, id) != disabled.end();
-}
+namespace {
 
-PhPluginSettings PhPluginSettings::of(const std::string &project) {
-  PhPluginSettings settings;
+// The settings file of a project, from its folder or its phantom.toml.
+std::filesystem::path settingsFile(const std::string &project) {
   std::filesystem::path root = PhFile::resolvePath(project);
   std::error_code error;
   if (!std::filesystem::is_directory(root, error))
     root = root.parent_path();
-  const auto path = root / PhFilePath::fromUtf8(PhSettingsServer::fileName(
-                               PhSettingsDomain::Runtime));
-  PhFile file(PhFilePath::toUtf8(path));
+  return root / PhFilePath::fromUtf8(
+                    PhSettingsServer::fileName(PhSettingsDomain::Runtime));
+}
+
+} // namespace
+
+bool PhPluginSettings::isEnabled(const std::string &id) const {
+  if (isLegacy())
+    return std::ranges::find(disabled, id) == disabled.end();
+  return std::ranges::find(enabled, id) != enabled.end();
+}
+
+PhPluginSettings PhPluginSettings::of(const std::string &project) {
+  PhPluginSettings settings;
+  PhFile file(PhFilePath::toUtf8(settingsFile(project)));
   if (!file.open(PhFile::ReadOnly | PhFile::Text))
     return settings;
   PhTypeInfo *type = PhTypeRegistry::getType<PhPluginSettings>();
@@ -34,16 +45,32 @@ PhPluginSettings PhPluginSettings::of(const std::string &project) {
   return settings;
 }
 
-bool PhLocalPluginSettings::isQuarantined(const std::string &id) const {
-  return std::ranges::find(quarantined, id) != quarantined.end();
+bool PhPluginSettings::write(const std::string &project,
+                             const PhPluginSettings &settings) {
+  const std::string path = PhFilePath::toUtf8(settingsFile(project));
+  PhArchive sections = PhArchive::object();
+  if (auto read = PhArchiveFile::read(path, PhArchive::Format::TOML);
+      read && read->isObject())
+    sections = std::move(*read);
+  PhTypeInfo *type = PhTypeRegistry::getType<PhPluginSettings>();
+  PhPluginSettings copy = settings;
+  PhArchive section = PhArchive::object();
+  // As PhSettingsServer writes a section: the table is named after the type.
+  const PhArchive saved = PhReflectionArchive::save(&copy, type);
+  for (const auto &[name, value] : saved.members())
+    if (name != "__type")
+      section[name] = value;
+  sections[type->name()] = std::move(section);
+  return PhArchiveFile::write(path, std::move(sections),
+                              PhArchive::Format::TOML);
 }
 
-int PhLocalPluginSettings::overrideFor(const std::string &id) const {
-  if (std::ranges::find(disabled, id) != disabled.end())
-    return -1;
-  if (std::ranges::find(enabled, id) != enabled.end())
-    return 1;
-  return 0;
+bool PhLocalPluginSettings::isDisabled(const std::string &id) const {
+  return std::ranges::find(disabled, id) != disabled.end();
+}
+
+bool PhLocalPluginSettings::isQuarantined(const std::string &id) const {
+  return std::ranges::find(quarantined, id) != quarantined.end();
 }
 
 PH_REGISTRATION {
@@ -57,7 +84,17 @@ PH_REGISTRATION {
       // A list of plugins is not a property grid: the page shows versions,
       // states, reasons and licenses. See PhMeta::SettingsPage.
       .typeMeta(PhMeta::SettingsPage, "PluginsPage.qml")
-      .property("disabled", &PhPluginSettings::disabled);
+      .property("enabled", &PhPluginSettings::enabled)
+      .meta(PhMeta::Description,
+            "The plugins this project uses, by id; their dependencies come "
+            "with them")
+      .property("disabled", &PhPluginSettings::disabled)
+      .meta(PhMeta::Description,
+            "Before 'enabled' existed: the plugins turned off. Read until the "
+            "project is opened once")
+      .meta(PhMeta::EditorVisible, false)
+      .property("format", &PhPluginSettings::format)
+      .meta(PhMeta::EditorVisible, false);
 
   PhType<PhLocalPluginSettings>("LocalPluginSettings")
       .module("Plugin")
@@ -69,6 +106,5 @@ PH_REGISTRATION {
       // Edited from the Plugins page, not from a row of its own.
       .typeMeta(PhMeta::EditorVisible, false)
       .property("disabled", &PhLocalPluginSettings::disabled)
-      .property("enabled", &PhLocalPluginSettings::enabled)
       .property("quarantined", &PhLocalPluginSettings::quarantined);
 }

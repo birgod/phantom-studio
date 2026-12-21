@@ -436,6 +436,11 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
   return {};
 }
 
+void PhEditor::reopenProject() {
+  if (_mainWindow)
+    _mainWindow->reopenProject();
+}
+
 QString PhEditor::thumbnailForResource(const QString &resourceId,
                                        int size) const {
   if (resourceId.isEmpty())

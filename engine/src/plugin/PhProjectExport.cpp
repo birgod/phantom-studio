@@ -272,6 +272,11 @@ struct Planner {
     if (settings)
       for (const auto &id : settings->include)
         need(id, "Export settings: include");
+    // What the project says it uses runs where it is exported, as here, even
+    // where nothing in its files names it (a script that imports it).
+    if (project && !project->isLegacy())
+      for (const auto &id : project->enabled)
+        need(id, "the project uses it (Plugins)");
 
     // Dependencies to a fixed point.
     for (bool grew = true; grew;) {
@@ -297,10 +302,10 @@ struct Planner {
               "{} is left out (Export settings) although {}", id, why));
         continue;
       }
-      if (project && project->isDisabled(id)) {
+      if (project && !plugins.isUsedByProject(id)) {
         report.warnings.push_back(std::format(
-            "{} is needed ({}) but is turned off for this project, so the "
-            "runtime would not load it",
+            "{} is needed ({}) but this project does not use it (Plugins), "
+            "so the runtime would not load it",
             id, why));
         continue;
       }

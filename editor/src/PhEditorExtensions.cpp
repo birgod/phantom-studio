@@ -11,6 +11,7 @@
 #include <QLibrary>
 #include <QUrl>
 #include <filesystem>
+#include <iterator>
 
 namespace {
 
@@ -67,6 +68,11 @@ void PhEditorExtensions::load(PhEditor &editor) {
   loadStarted(editor);
   _pluginsCallback = plugins->changed().connect(
       [this, &editor](const PhPluginsChangedEvent &) { loadStarted(editor); });
+  _stoppingCallback = plugins->stopping().connect(
+      [this](const PhPluginsStoppingEvent &event) {
+        for (const auto &plugin : event.plugins)
+          unloadPlugin(plugin);
+      });
 }
 
 void PhEditorExtensions::loadStarted(PhEditor &editor) {
@@ -100,7 +106,12 @@ void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
   }
   const std::filesystem::path bundle = std::filesystem::path(bundleDir);
 
+  // Panels and workbenches outlive a plugin that went (see the header): used
+  // again, it does not give them twice.
+  const bool viewsGiven = !_viewsGiven.insert(plugin).second;
   for (const PhArchive &panel : table["panels"].elements()) {
+    if (viewsGiven)
+      break;
     if (!panel.isObject())
       continue;
     const std::string qml = panel.value("qml", "");
@@ -119,6 +130,8 @@ void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
   }
 
   for (const PhArchive &workbench : table["workbenches"].elements()) {
+    if (viewsGiven)
+      break;
     if (!workbench.isObject())
       continue;
     const std::string qml = workbench.value("qml", "");
@@ -147,6 +160,7 @@ void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
              "another plugin already gave this widget");
       else {
         _widgets[name] = fileUrl(bundleDir, qml);
+        _widgetOwners[name] = plugin;
         note(plugin, "widget", widget, qml);
       }
     }
@@ -222,18 +236,46 @@ void PhEditorExtensions::loadModule(PhEditor &editor, const std::string &plugin,
   _modules.push_back(std::move(module));
 }
 
-void PhEditorExtensions::unload() {
-  if (auto *plugins = pluginServer(); plugins && _pluginsCallback != 0)
-    plugins->changed().disconnect(_pluginsCallback);
-  _pluginsCallback = 0;
-  for (auto it = _modules.rbegin(); it != _modules.rend(); ++it) {
-    it->instance->finalize();
-    it->destroy(it->instance);
-    PhRegistrationBlock::withdraw(ownerOf(it->plugin));
-    it->library->unload();
+void PhEditorExtensions::unloadModule(Module &module) {
+  module.instance->finalize();
+  module.destroy(module.instance);
+  PhRegistrationBlock::withdraw(ownerOf(module.plugin));
+  module.library->unload();
+}
+
+void PhEditorExtensions::unloadPlugin(const std::string &plugin) {
+  for (auto it = _modules.rbegin(); it != _modules.rend();) {
+    if (it->plugin != plugin) {
+      ++it;
+      continue;
+    }
+    unloadModule(*it);
+    it = std::make_reverse_iterator(_modules.erase(std::next(it).base()));
   }
+  std::erase_if(_widgetOwners, [&](const auto &entry) {
+    if (entry.second != plugin)
+      return false;
+    _widgets.erase(entry.first);
+    return true;
+  });
+  // Read again if it is used again.
+  _read.erase(plugin);
+}
+
+void PhEditorExtensions::unload() {
+  if (auto *plugins = pluginServer()) {
+    if (_pluginsCallback != 0)
+      plugins->changed().disconnect(_pluginsCallback);
+    if (_stoppingCallback != 0)
+      plugins->stopping().disconnect(_stoppingCallback);
+  }
+  _pluginsCallback = 0;
+  _stoppingCallback = 0;
+  for (auto it = _modules.rbegin(); it != _modules.rend(); ++it)
+    unloadModule(*it);
   _modules.clear();
   _widgets.clear();
+  _widgetOwners.clear();
   _read.clear();
 }
 

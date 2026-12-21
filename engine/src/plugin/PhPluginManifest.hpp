@@ -47,6 +47,11 @@ struct PH_API PhPluginManifest {
   std::string description;
   std::string icon;     // bundle-relative
   std::string category; // groups the plugin in the settings list
+  // Once loaded it stays until the process ends: it starts a runtime that
+  // cannot leave the process (CoreCLR, Go, an interpreter whose extension
+  // modules cannot be imported twice). A project that does not use it leaves
+  // it running, and the next start leaves it out.
+  bool resident = false;
 
   std::vector<PhPluginDependency> depends;
   std::vector<PhPluginLibrary> libraries;

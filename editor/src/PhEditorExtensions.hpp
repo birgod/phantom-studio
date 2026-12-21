@@ -31,8 +31,9 @@ class QLibrary;
 // for what QML cannot.
 //
 // Paths are bundle-relative. Read after the main window is there, and as a
-// plugin turned on later starts; nothing is taken back before the end, as no
-// running plugin stops before it.
+// plugin turned on later starts. A plugin the project stops using takes its
+// module and its widgets with it as it is unloaded (PhPluginServer::stopping);
+// its panels and workbenches are QML files only, and stay until the next start.
 class PhEditorExtensions {
 public:
   PhEditorExtensions();
@@ -45,6 +46,8 @@ public:
   void loadPlugin(PhEditor &editor, const std::string &plugin,
                   const std::string &name, const std::string &bundleDir,
                   const std::string &table);
+  // One plugin's module and widgets, before the plugin itself goes.
+  void unloadPlugin(const std::string &plugin);
   // Before the engine goes down: each module's finalize, then its unmapping.
   void unload();
 
@@ -77,10 +80,17 @@ private:
             const std::string &name, const std::string &source,
             const std::string &error = {});
 
+  void unloadModule(Module &module);
+
   uint64_t _pluginsCallback = 0;
+  uint64_t _stoppingCallback = 0;
   // The plugins already read.
   std::set<std::string> _read;
   std::map<QString, QString> _widgets;
+  // Widget name -> the plugin that gave it.
+  std::map<QString, std::string> _widgetOwners;
+  // The plugins whose panels and workbenches are registered.
+  std::set<std::string> _viewsGiven;
   std::vector<Module> _modules;
   QVariantList _contributions;
 };

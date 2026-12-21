@@ -5,6 +5,7 @@
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "plugin/PhPluginServer.hpp"
+#include "plugin/PhPluginSettings.hpp"
 #include "reflection/PhReflection.hpp"
 #include "serialization/PhArchiveFile.hpp"
 #include "settings/PhSettingsMeta.hpp"
@@ -118,8 +119,27 @@ bool writeProjectFile(const fs::path &root, const std::string &name) {
                root / kFileName);
 }
 
+// The plugins a new project uses: what its template lists, and the plugin the
+// template came with. A copy of a project (Save As) keeps what it was, a list
+// from before PhPluginSettings.enabled included: opening it settles that.
+bool writePluginList(const fs::path &root, const std::string &plugin,
+                     bool copyOfProject) {
+  if (copyOfProject)
+    return true;
+  const std::string project = PhFilePath::toUtf8(root);
+  PhPluginSettings settings = PhPluginSettings::of(project);
+  if (settings.isLegacy()) {
+    settings = {};
+    settings.format = PhPluginSettings::kFormat;
+  }
+  if (!plugin.empty() && !settings.isEnabled(plugin))
+    settings.enabled.push_back(plugin);
+  return PhPluginSettings::write(project, settings);
+}
+
 bool createAt(const std::string &folder, const std::string &name,
-              const fs::path &source, std::string *error) {
+              const fs::path &source, const std::string &plugin,
+              bool copyOfProject, std::string *error) {
   const fs::path root = fs::absolute(PhFilePath::fromUtf8(folder));
   std::error_code ec;
   // Its phantom.toml would be written over, and its assets mixed with these.
@@ -128,7 +148,8 @@ bool createAt(const std::string &folder, const std::string &name,
                 "'" + PhFilePath::toUtf8(root) + "' already holds a project");
   fs::create_directories(root, ec);
   if (ec || (!source.empty() && !copyFiles(source, root)) ||
-      !writeProjectFile(root, name) || !writeGitIgnore(root))
+      !writeProjectFile(root, name) || !writeGitIgnore(root) ||
+      !writePluginList(root, plugin, copyOfProject))
     return fail(error, "could not write a project in '" +
                            PhFilePath::toUtf8(root) + "'");
   return true;
@@ -194,14 +215,16 @@ bool PhProject::save() const {
 bool PhProject::create(const std::string &folder, const std::string &name,
                        const std::string &templateId, std::string *error) {
   fs::path source;
+  std::string plugin;
   if (!templateId.empty()) {
     const auto all = templates();
     const auto it = std::ranges::find(all, templateId, &PhProjectTemplate::id);
     if (it == all.end())
       return fail(error, "there is no project template '" + templateId + "'");
     source = PhFilePath::fromUtf8(it->folder);
+    plugin = it->plugin;
   }
-  return createAt(folder, name, source, error);
+  return createAt(folder, name, source, plugin, false, error);
 }
 
 bool PhProject::createFrom(const std::string &folder, const std::string &name,
@@ -216,15 +239,18 @@ bool PhProject::createFrom(const std::string &folder, const std::string &name,
       target.lexically_normal().lexically_relative(source.lexically_normal());
   if (!inside.empty() && *inside.begin() != "..")
     return fail(error, "a project cannot be saved inside itself");
-  return createAt(folder, name, source, error);
+  return createAt(folder, name, source, {}, true, error);
 }
 
 std::vector<PhProjectTemplate> PhProject::templates() {
   std::vector<PhProjectTemplate> all;
   collectTemplates(PhFilePath::resolve("exe://templates"), {}, all);
+  // Every installed plugin's, running or not: a template is files, and a
+  // project made from one uses its plugin (create()).
   if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>())
     for (const PhPluginInfo &plugin : plugins->plugins())
-      if (plugins->isLoaded(plugin.id))
+      if (plugin.state != PhPluginState::Unsupported &&
+          plugin.state != PhPluginState::Incompatible)
         collectTemplates(PhFilePath::fromUtf8(plugin.bundleDir) /
                              kTemplatesFolder,
                          plugin.id, all);

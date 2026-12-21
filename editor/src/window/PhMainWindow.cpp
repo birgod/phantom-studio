@@ -34,6 +34,7 @@
 #include "viewport/PhSceneView.hpp"
 #include "window/PhAboutDialog.hpp"
 #include "window/PhEditorOnTop.hpp"
+#include "window/PhMissingPluginsDialog.hpp"
 #include "window/PhTrayMode.hpp"
 #include "workbench/PhWorkbenchStack.hpp"
 #include <PhEngine.hpp>
@@ -71,6 +72,7 @@
 #include <scripting/PhScriptMeta.hpp>
 #include <scripting/PhScriptStubGenerator.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <serialization/PhArchiveFile.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
@@ -489,6 +491,22 @@ QString openProjectRoot() {
   return project ? QString::fromStdString(project->root()) : QString();
 }
 
+// How a project comes up at launch (PhStartupSettings), read before it is
+// open.
+bool projectStartsInTray(const QString &phantomTomlPath) {
+  const std::filesystem::path file =
+      PhFilePath::fromUtf8(
+          QFileInfo(phantomTomlPath).absolutePath().toStdString()) /
+      PhFilePath::fromUtf8(
+          PhSettingsServer::fileName(PhSettingsDomain::Editor));
+  const auto sections =
+      PhArchiveFile::read(PhFilePath::toUtf8(file), PhArchive::Format::TOML);
+  const PhArchive *startup =
+      sections ? sections->find("StartupSettings") : nullptr;
+  const PhArchive *mode = startup ? startup->find("mode") : nullptr;
+  return mode && mode->isString() && mode->asString() == "Tray";
+}
+
 } // namespace
 
 PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
@@ -567,7 +585,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       engine.getSubsystem<PhPluginServer>().changed().connect(
           [this](const PhPluginsChangedEvent &event) {
             if (const QString root = openProjectRoot();
-                !event.started.empty() && !root.isEmpty())
+                (!event.started.empty() || !event.stopped.empty()) &&
+                !root.isEmpty())
               writeScriptStubs(root);
           });
   _sceneOpenedCallback = engine.getSubsystem<PhSceneServer>().opened().connect(
@@ -2360,22 +2379,57 @@ void PhMainWindow::loadProject(const QString &phantomTomlPath) {
   });
 }
 
+void PhMainWindow::reopenProject() {
+  if (_phantomTomlPath.isEmpty() ||
+      !confirmUnsavedChanges(tr("Save the changes before opening this "
+                                "project again?")))
+    return;
+  loadProject(_phantomTomlPath);
+}
+
+bool PhMainWindow::settleMissingPlugins(const QString &phantomTomlPath,
+                                        bool atLaunch) {
+  // A show machine starting into the tray has nobody to answer: it opens what
+  // it can, and the log says what is not there.
+  const bool unattended =
+      _launchMode == PhStartupMode::Tray ||
+      (atLaunch && !_launchMode && projectStartsInTray(phantomTomlPath));
+  if (!unattended)
+    return PhMissingPluginsDialog::settle(this, phantomTomlPath);
+  if (auto *server = PhEditor::engine().findSubsystem<PhPluginServer>())
+    for (const PhMissingPlugin &plugin :
+         server->missingFor(phantomTomlPath.toStdString()))
+      PH_LOG_WARN("The project uses {}, which cannot run here: {}", plugin.id,
+                  plugin.reason);
+  return true;
+}
+
 void PhMainWindow::performLoadProject(const QString &phantomTomlPath) {
   // Taken now, so that a launch project that fails to load does not leave it
   // for the next project opened by hand.
   const bool modePending = std::exchange(_startupModePending, false);
+  const auto notOpened = [&] {
+    _launchProjectPending = false;
+    // The editor was waiting on this project to say how to come up; it has
+    // nothing to say, and what follows needs a window to be read in.
+    if (_phantomTomlPath.isEmpty())
+      putPanelsAway();
+    if (modePending)
+      comeUp(PhStartupMode::Editor);
+  };
+
+  // Before anything of it opens: a scene saved without the plugins its
+  // components are from would lose them.
+  if (!settleMissingPlugins(phantomTomlPath, modePending)) {
+    notOpened();
+    return;
+  }
 
   // The unsaved changes were asked about before this was queued. The window
   // follows the engine from here (projectClosing / projectOpened).
   if (!PhEditor::engine().openProject(phantomTomlPath.toStdString(),
                                       PhUnsavedChanges::Discard)) {
-    _launchProjectPending = false;
-    // The editor was waiting on this project to say how to come up; it has
-    // nothing to say, and the failure needs a window to be read in.
-    if (_phantomTomlPath.isEmpty())
-      putPanelsAway();
-    if (modePending)
-      comeUp(PhStartupMode::Editor);
+    notOpened();
     QMessageBox::critical(
         this, tr("Load Failed"),
         tr("Failed to load project:\n%1").arg(phantomTomlPath));
@@ -2409,6 +2463,10 @@ void PhMainWindow::projectClosing() {
 
 void PhMainWindow::projectOpened(const PhProjectEvent &event) {
   const bool atLaunch = std::exchange(_launchProjectPending, false);
+
+  // A project from before it listed its plugins lists them now, from what it
+  // is found to use; the rest goes. Before any of its scenes opens.
+  PhEditor::engine().getSubsystem<PhPluginServer>().adoptLegacyProject();
 
   // A project open since launch closed nothing: what an earlier one left is
   // cleared all the same.

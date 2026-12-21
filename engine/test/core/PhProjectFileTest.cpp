@@ -4,6 +4,7 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "os/PhFilePath.hpp"
+#include "plugin/PhPluginSettings.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/3d/PhPrimitiveMeshResources.hpp"
@@ -90,6 +91,26 @@ TEST_F(PhProjectFileTest, ANewProjectIgnoresWhatIsThisMachines) {
   // The project itself is shared.
   EXPECT_EQ(text.str().find("phantom.toml"), std::string::npos);
   EXPECT_EQ(text.str().find("settings.toml"), std::string::npos);
+}
+
+// A new project uses no plugin until it says so; it says it in a list, which
+// is what another machine reads to know what it needs. A copy keeps the list
+// it had.
+TEST_F(PhProjectFileTest, ANewProjectListsThePluginsItUses) {
+  ASSERT_TRUE(PhProject::create(_dir.string(), "Rehearsal"));
+  const PhPluginSettings made = PhPluginSettings::of(_dir.string());
+  EXPECT_FALSE(made.isLegacy());
+  EXPECT_TRUE(made.enabled.empty());
+
+  PhPluginSettings listed = made;
+  listed.enabled = {"Somebody"};
+  ASSERT_TRUE(PhPluginSettings::write(_dir.string(), listed));
+  const fs::path copy = _dir.parent_path() / (_dir.filename().string() + "-c");
+  ASSERT_TRUE(PhProject::createFrom(copy.string(), "Copy", _dir.string()));
+  EXPECT_EQ(PhPluginSettings::of(copy.string()).enabled,
+            std::vector<std::string>{"Somebody"});
+  std::error_code ec;
+  fs::remove_all(copy, ec);
 }
 
 // A project made inside a repository keeps the repository's .gitignore.

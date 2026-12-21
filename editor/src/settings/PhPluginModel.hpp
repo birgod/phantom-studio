@@ -17,8 +17,11 @@ class PhPluginModel : public QObject {
   Q_OBJECT
 
   // [{id, name, version, author, description, category, state, statusMessage,
-  //   depends, licenses, enabled, locallyOverridden, icon, bundleDir}]
+  //   depends, licenses, enabled, neededBy, resident, reopenRequired,
+  //   restartRequired, keptOffHere, quarantined, icon, bundleDir}]
   Q_PROPERTY(QVariantList plugins READ plugins NOTIFY pluginsChanged)
+  // Whether opening the project again unloads any of them.
+  Q_PROPERTY(bool reopenRequired READ reopenRequired NOTIFY pluginsChanged)
   // Whether the next start changes something about any of them.
   Q_PROPERTY(bool restartRequired READ restartRequired NOTIFY pluginsChanged)
   // False before a project is open: the project-wide list is not editable then.
@@ -47,6 +50,7 @@ public:
   ~PhPluginModel() override;
 
   QVariantList plugins() const;
+  bool reopenRequired() const;
   bool restartRequired() const;
   bool projectOpen() const;
   QVariantList available() const;
@@ -58,12 +62,14 @@ public:
   QString installMessage() const { return _installMessage; }
   bool installFailed() const { return _installFailed; }
 
-  // Project-wide enablement, shared with everyone working on the project.
+  // Whether the project uses it (PhPluginSettings.enabled), shared with
+  // everyone working on the project.
   Q_INVOKABLE void setEnabled(const QString &id, bool enabled);
 
-  // This machine's override. -1 forced off, 1 forced on, 0 follow the project.
-  Q_INVOKABLE void setLocalOverride(const QString &id, int override);
-  Q_INVOKABLE int localOverride(const QString &id) const;
+  // Kept off on this machine whatever the project uses: hardware or a
+  // toolchain this machine does not have.
+  Q_INVOKABLE void setKeptOffHere(const QString &id, bool off);
+  Q_INVOKABLE bool isKeptOffHere(const QString &id) const;
 
   // Lets a plugin held back after a crash be tried once more.
   Q_INVOKABLE bool isQuarantined(const QString &id) const;

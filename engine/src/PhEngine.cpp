@@ -619,9 +619,10 @@ PhProject *PhEngine::openProject(const std::string &folderOrFile,
   // Project settings only become readable now; the User scope was already
   // applied when the settings server initialized.
   getSubsystem<PhSettingsServer>().loadScope(PhSettingsScope::Project);
-  // What it needs and did not have: before the assets, some of which may be in
-  // a plugin's formats.
-  getSubsystem<PhPluginServer>().applySettings();
+  // What it uses and did not have: before the assets, some of which may be in
+  // a plugin's formats. And what it does not use goes, now that nothing of the
+  // last project is left and nothing of this one is there yet.
+  getSubsystem<PhPluginServer>().applyProjectSettings();
 
   auto &assets = getSubsystem<PhAssetServer>();
   assets.scanDirectory(_impl->project->assetsRoot());

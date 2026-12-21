@@ -76,6 +76,9 @@ public:
   // not shown before then (PhStartupSettings).
   void showAtLaunch();
   QString phantomTomlPath() const { return _phantomTomlPath; }
+  // Closes the open project and opens it again, asking about unsaved changes
+  // first (PhEditor::reopenProject).
+  void reopenProject();
 
   // PhEditorHost: lets PhEditor realize plugin-contributed views.
   QWidget *hostWindow() override { return this; }
@@ -171,6 +174,11 @@ private:
   // teardown + reload runs in performLoadProject.
   void loadProject(const QString &phantomTomlPath);
   void performLoadProject(const QString &phantomTomlPath);
+  // What the project uses that cannot run here, before it is opened: offers
+  // to install what is not installed. False when the person would rather not
+  // open it after all. `atLaunch`: the project the editor starts with, which
+  // may be a show machine's with nobody there to ask.
+  bool settleMissingPlugins(const QString &phantomTomlPath, bool atLaunch);
   void applyProjectToUi();
   void clearAllScenes();
   std::string sceneIdForPath(const QString &assetPath) const;

@@ -7,6 +7,9 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Python scripting language, bound from reflection."
 category = "Scripting"
+# An extension module (numpy, ...) cannot be imported again after
+# Py_Finalize, so the interpreter stays for the life of the process.
+resident = true
 
 [build]
 ci = "changed"

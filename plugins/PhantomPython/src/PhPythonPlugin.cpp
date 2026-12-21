@@ -20,6 +20,9 @@
 struct PhPythonPlugin::Impl {
   std::shared_ptr<PhPythonLanguage> language;
   std::shared_ptr<PhPythonPackages> packages;
+  // The interpreter stays for the life of the process (resident), so it
+  // outlives plugins a project stops using: their classes go before they do.
+  uint64_t stoppingConnection = 0;
   bool initialized = false;
 };
 
@@ -104,6 +107,12 @@ bool PhPythonPlugin::initialize() {
 
     scriptingServer->registerLanguage(_impl->language);
 
+    if (auto *plugins = engine.findSubsystem<PhPluginServer>())
+      _impl->stoppingConnection = plugins->stopping().connect(
+          [](const PhPluginsStoppingEvent &event) {
+            PhPythonBindings::forgetTypes(event.types);
+          });
+
     _impl->initialized = true;
     return true;
 
@@ -115,6 +124,11 @@ bool PhPythonPlugin::initialize() {
 void PhPythonPlugin::finalize() {
   if (!_impl->initialized)
     return;
+
+  if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
+      plugins && _impl->stoppingConnection != 0)
+    plugins->stopping().disconnect(_impl->stoppingConnection);
+  _impl->stoppingConnection = 0;
 
   if (_impl->language) {
     auto &engine = PhEngine::instance();

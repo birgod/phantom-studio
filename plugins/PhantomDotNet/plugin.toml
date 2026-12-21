@@ -7,6 +7,8 @@ api = "1"
 author = "birgod.com and Phantom Studio contributors"
 description = "Hosts the .NET runtime so scripts can be written in C#."
 category = "Scripting"
+# CoreCLR cannot be unloaded from a process (PhDotNetHost).
+resident = true
 
 [build]
 requires = ["tool:dotnet"]
