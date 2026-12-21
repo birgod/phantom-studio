@@ -2,6 +2,7 @@
 
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
+#include <os/PhSignalRouting.hpp>
 
 #include <filesystem>
 #include <vector>
@@ -130,8 +131,11 @@ bool PhDotNetHost::initialize(const std::string &runtimeConfigPath,
   }
 
   void *loader = nullptr;
-  result = _impl->getDelegate(
-      context, hdt_load_assembly_and_get_function_pointer, &loader);
+  // What starts CoreCLR.
+  phStartRuntime([&] {
+    result = _impl->getDelegate(
+        context, hdt_load_assembly_and_get_function_pointer, &loader);
+  });
   _impl->closeContext(context);
 
   if (result != 0 || !loader) {

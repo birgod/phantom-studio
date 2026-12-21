@@ -1,0 +1,15 @@
+[plugin]
+id = "Go"
+name = "Go"
+version = "0.2.0"
+module = "Go"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Go scripting, compiled to a shared library the engine loads."
+category = "Scripting"
+
+[build]
+requires = ["tool:go"]
+ci = "changed"
+# It registers no language yet: nothing to hand out.
+dist = false

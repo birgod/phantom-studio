@@ -54,6 +54,8 @@
 !PhantomEDSDK/**
 !PhantomGemini/
 !PhantomGemini/**
+!PhantomGo/
+!PhantomGo/**
 !PhantomGPhoto2/
 !PhantomGPhoto2/**
 !PhantomHap/
