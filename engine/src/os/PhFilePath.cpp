@@ -18,6 +18,10 @@ struct PathState {
   std::filesystem::path assetsRoot;
   std::filesystem::path projectRoot;
   std::filesystem::path userRoot;
+  // Set by setUserRoot, unlike userRoot, which also caches the default:
+  // local:// follows a root someone chose.
+  bool userRootChosen = false;
+  std::filesystem::path localRoot;
   std::filesystem::path cacheRoot;
   std::filesystem::path exeRoot;
   std::filesystem::path trashRoot;
@@ -58,11 +62,18 @@ std::filesystem::path userHome() {
   return home ? PhFilePath::fromUtf8(*home) : std::filesystem::current_path();
 }
 
-std::filesystem::path userCacheRoot(const std::string &appName) {
 #if defined(PH_PLATFORM_WINDOWS)
+std::filesystem::path machineDataRoot(const std::string &appName) {
   if (const auto localAppData = PhEnvironment::get("LOCALAPPDATA"))
     return PhFilePath::fromUtf8(*localAppData) / PhFilePath::fromUtf8(appName);
   return userHome() / "AppData" / "Local" / PhFilePath::fromUtf8(appName);
+}
+#endif
+
+std::filesystem::path userCacheRoot(const std::string &appName) {
+#if defined(PH_PLATFORM_WINDOWS)
+  // Beside local://, whose plugins/ would otherwise share cache://plugins.
+  return machineDataRoot(appName) / "cache";
 #elif defined(PH_PLATFORM_MACOS)
   return userHome() / "Library" / "Caches" / PhFilePath::fromUtf8(appName);
 #else
@@ -114,7 +125,14 @@ void PhFilePath::setProjectRoot(std::filesystem::path rootPath) {
 
 void PhFilePath::setUserRoot(std::filesystem::path rootPath) {
   std::lock_guard lock(stateMutex());
-  state().userRoot = std::move(rootPath);
+  auto &s = state();
+  s.userRoot = std::move(rootPath);
+  s.userRootChosen = !s.userRoot.empty();
+}
+
+void PhFilePath::setLocalRoot(std::filesystem::path rootPath) {
+  std::lock_guard lock(stateMutex());
+  state().localRoot = std::move(rootPath);
 }
 
 void PhFilePath::setCacheRoot(std::filesystem::path rootPath) {
@@ -161,6 +179,20 @@ std::filesystem::path PhFilePath::userRoot() {
   return root;
 }
 
+std::filesystem::path PhFilePath::localRoot() {
+  {
+    std::lock_guard lock(stateMutex());
+    const auto &s = state();
+    if (!s.localRoot.empty())
+      return s.localRoot;
+#if defined(PH_PLATFORM_WINDOWS)
+    if (!s.userRootChosen)
+      return machineDataRoot(s.applicationName);
+#endif
+  }
+  return userRoot();
+}
+
 std::filesystem::path PhFilePath::cacheRoot() {
   std::lock_guard lock(stateMutex());
   auto &root = state().cacheRoot;
@@ -184,6 +216,8 @@ std::filesystem::path PhFilePath::resolve(std::string_view path) {
     return joinRoot(projectRoot(), ProjectPrefix, path);
   if (path.starts_with(UserPrefix))
     return joinRoot(userRoot(), UserPrefix, path);
+  if (path.starts_with(LocalPrefix))
+    return joinRoot(localRoot(), LocalPrefix, path);
   if (path.starts_with(CachePrefix))
     return joinRoot(cacheRoot(), CachePrefix, path);
   if (path.starts_with(ExePrefix))
@@ -275,8 +309,9 @@ std::string PhFilePath::toUtf8(const std::filesystem::path &path) {
 
 bool PhFilePath::hasVirtualPrefix(std::string_view path) {
   return path.starts_with(AssetsPrefix) || path.starts_with(ProjectPrefix) ||
-         path.starts_with(UserPrefix) || path.starts_with(CachePrefix) ||
-         path.starts_with(ExePrefix) || path.starts_with(PluginPrefix);
+         path.starts_with(UserPrefix) || path.starts_with(LocalPrefix) ||
+         path.starts_with(CachePrefix) || path.starts_with(ExePrefix) ||
+         path.starts_with(PluginPrefix);
 }
 
 std::filesystem::path PhFilePath::defaultAssetsRoot() {

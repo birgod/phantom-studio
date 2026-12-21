@@ -49,6 +49,24 @@ TEST(PhFilePathTest, ResolvesVirtualRoots) {
   EXPECT_FALSE(PhFilePath::hasVirtualPrefix("unknown://old/path.txt"));
 }
 
+// Installed plugins and logs go to local://: a user root someone chose (a
+// --user-dir, a test) must take them along, or on Windows they land in the
+// real profile.
+TEST(PhFilePathTest, TheLocalRootFollowsAChosenUserRoot) {
+  const auto root = tempRoot("phantom-file-path-local-test");
+  PhFilePath::setUserRoot(root / "user");
+  EXPECT_EQ(PhFilePath::localRoot(), root / "user");
+  EXPECT_EQ(PhFilePath::resolve("local://plugins/A"),
+            root / "user" / "plugins" / "A");
+  EXPECT_TRUE(PhFilePath::hasVirtualPrefix("local://logs"));
+
+  PhFilePath::setLocalRoot(root / "local");
+  EXPECT_EQ(PhFilePath::resolve("local://plugins/A"),
+            root / "local" / "plugins" / "A");
+  PhFilePath::setLocalRoot({});
+  EXPECT_EQ(PhFilePath::localRoot(), root / "user");
+}
+
 TEST(PhFileTest, WritesAndReadsVirtualPath) {
   const auto root = tempRoot("phantom-file-test");
   PhFilePath::setUserRoot(root / "user");

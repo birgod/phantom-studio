@@ -104,7 +104,7 @@ public:
   // into a running editor.
   std::shared_ptr<PhPlugin> loadBundle(const std::string &bundleDir);
 
-  // Unpacks a .phplugin into user://plugins and loads it, as enabling one
+  // Unpacks a .phplugin into local://plugins and loads it, as enabling one
   // does. Fails when the archive is not one bundle, has no binary for this
   // platform, or names a plugin the application itself ships.
   PhPluginInstall install(const std::string &archive);
@@ -117,7 +117,7 @@ public:
   PhPluginInstall installReleased(const std::string &id);
 
   // Moves into place what install() could not replace while it was running.
-  // Before user://plugins is discovered.
+  // Before local://plugins is discovered.
   void applyPendingInstalls();
 
   // Finalizes the plugin (if it was initialized) and unmaps its libraries.

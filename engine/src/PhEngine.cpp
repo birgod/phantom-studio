@@ -163,7 +163,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
     PhFilePath::setCacheRoot(dir / "cache");
   }
   PhLog::initialize(
-      PhFilePath::toUtf8(PhFilePath::userRoot() / "logs" / "phantom.log"));
+      PhFilePath::toUtf8(PhFilePath::localRoot() / "logs" / "phantom.log"));
   PH_LOG_INFO("PhEngine initializing");
 
   // Force the Windows system timer to 1ms (default, but pin it explicitly so a
@@ -259,7 +259,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   // one root at a time: a user-installed plugin may depend on a shipped one.
   plugins.discoverPlugins("exe://plugins");
   plugins.applyPendingInstalls();
-  plugins.discoverPlugins("user://plugins");
+  plugins.discoverPlugins("local://plugins");
   plugins.loadDiscoveredPlugins();
 
   // The sections those plugins just registered, with their stored values.

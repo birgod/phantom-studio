@@ -11,6 +11,11 @@ public:
   static constexpr std::string_view AssetsPrefix = "assets://";
   static constexpr std::string_view ProjectPrefix = "project://";
   static constexpr std::string_view UserPrefix = "user://";
+  // The user's files that belong to this machine: plugin binaries, logs. On
+  // Windows they stay out of the roaming profile (%APPDATA%), which is copied
+  // at every sign-in; elsewhere, and once the user root is set (--user-dir, a
+  // test), this is the user root.
+  static constexpr std::string_view LocalPrefix = "local://";
   static constexpr std::string_view CachePrefix = "cache://";
   static constexpr std::string_view ExePrefix = "exe://";
   // "plugin://<id>/..." -- the only prefix with a name in it, because a plugin
@@ -23,6 +28,7 @@ public:
   static void setAssetsRoot(std::filesystem::path rootPath);
   static void setProjectRoot(std::filesystem::path rootPath);
   static void setUserRoot(std::filesystem::path rootPath);
+  static void setLocalRoot(std::filesystem::path rootPath);
   static void setCacheRoot(std::filesystem::path rootPath);
   static void setExeRoot(std::filesystem::path rootPath);
   // Where PhFile::moveToTrash puts what it removes. Empty, the default, is the
@@ -41,6 +47,7 @@ public:
   static std::filesystem::path assetsRoot();
   static std::filesystem::path projectRoot();
   static std::filesystem::path userRoot();
+  static std::filesystem::path localRoot();
   static std::filesystem::path cacheRoot();
   static std::filesystem::path exeRoot();
   static std::filesystem::path trashRoot();

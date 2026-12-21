@@ -946,7 +946,7 @@ bool samePath(const fs::path &a, const fs::path &b) {
 
 PhPluginInstall PhPluginServer::install(const std::string &archive) {
   PhPluginInstall result;
-  const fs::path root = PhFilePath::resolve("user://plugins");
+  const fs::path root = PhFilePath::resolve("local://plugins");
   const fs::path staging = root / kInstalling;
   std::error_code error;
   fs::remove_all(staging, error);
@@ -1089,7 +1089,7 @@ PhPluginInstall PhPluginServer::installReleased(const std::string &id) {
 }
 
 void PhPluginServer::applyPendingInstalls() {
-  const fs::path root = PhFilePath::resolve("user://plugins");
+  const fs::path root = PhFilePath::resolve("local://plugins");
   std::error_code error;
   fs::directory_iterator iterator(root / kPending, error);
   if (error)
