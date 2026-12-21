@@ -33,3 +33,9 @@ fi
 if [ -n "${GITHUB_ENV:-}" ] && [ -z "${DOTNET_ROOT:-}" ] && [ -x "$HOME/.dotnet/dotnet" ]; then
     echo "DOTNET_ROOT=$HOME/.dotnet" >> "$GITHUB_ENV"
 fi
+
+# The image has Go in its tool cache only. Without it on PATH the Go plugin is
+# left out of the build, and nothing fails.
+if [ -n "${GITHUB_PATH:-}" ] && [ -n "${RUNNER_TOOL_CACHE:-}" ] && ! command -v go >/dev/null; then
+    ls -d "$RUNNER_TOOL_CACHE"/go/*/arm64/bin | sort -V | tail -1 >> "$GITHUB_PATH"
+fi
