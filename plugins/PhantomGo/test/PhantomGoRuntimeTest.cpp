@@ -138,7 +138,7 @@ protected:
     const uint64_t handle = from->api().create("Provoker", nullptr);
     EXPECT_NE(handle, 0u);
     return std::make_unique<PhScriptLibraryInstance>(from, handle,
-                                                     PhScriptClass{});
+                                                     PhScriptClass{}, nullptr);
   }
 
   std::vector<Provoker> provokers(int howMany) {
@@ -201,7 +201,9 @@ TEST_F(PhantomGoRuntimeTest,
   for (const Provoker &each : provokers(3)) {
     std::promise<void> collected;
     std::future<void> done = collected.get_future();
-    std::thread([&] {
+    // The thread owns the promise: destroyed here, it could still be inside
+    // set_value, which MSVC answers with a silent abort.
+    std::thread([&each, collected = std::move(collected)]() mutable {
       each->call("collectAgainstSpin", {});
       collected.set_value();
     }).detach();

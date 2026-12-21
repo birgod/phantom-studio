@@ -228,6 +228,13 @@ if(WIN32)
         PREFIX ""                         # PhEngine.dll not libPhEngine.dll
     )
 
+    # A path in a std::string is UTF-8 everywhere. Windows reads one in the
+    # machine's own code page -- std::filesystem, CreateProcessA, fopen -- and
+    # throws on a character that page lacks, unless the executable says UTF-8.
+    # Every executable that links the engine says so.
+    target_sources(PhEngine INTERFACE
+        "$<BUILD_INTERFACE:$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:${CMAKE_SOURCE_DIR}/cmake/PhUtf8.manifest>>")
+
     # Windows specific compile options
     target_compile_definitions(PhEngine PRIVATE
         WIN32_LEAN_AND_MEAN

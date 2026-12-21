@@ -49,6 +49,13 @@ TEST(PhFilePathTest, ResolvesVirtualRoots) {
   EXPECT_FALSE(PhFilePath::hasVirtualPrefix("unknown://old/path.txt"));
 }
 
+// The standard library's own conversions too, on Windows whatever the
+// machine's code page: PhUtf8.manifest reached this executable.
+TEST(PhFilePathTest, APathInAStringIsUtf8) {
+  EXPECT_EQ(fs::path("動き"), PhFilePath::fromUtf8("動き"));
+  EXPECT_EQ(fs::path(u8"動き").string(), "動き");
+}
+
 // Installed plugins and logs go to local://: a user root someone chose (a
 // --user-dir, a test) must take them along, or on Windows they land in the
 // real profile.

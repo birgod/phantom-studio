@@ -41,9 +41,17 @@ std::wstring widen(const std::string &text, UINT codePage = CP_UTF8) {
   return out;
 }
 
-// A driver writes its messages in the machine's own code page.
+// A driver writes its messages in the machine's own code page, or in this
+// process's (UTF-8) when Windows made the text for it.
 std::string fromDriver(const char *text) {
-  return narrow(widen(text, CP_ACP).c_str());
+  if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, nullptr, 0))
+    return text;
+  DWORD codePage = CP_ACP;
+  GetLocaleInfoEx(LOCALE_NAME_SYSTEM_DEFAULT,
+                  LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER,
+                  reinterpret_cast<LPWSTR>(&codePage),
+                  sizeof(codePage) / sizeof(wchar_t));
+  return narrow(widen(text, codePage).c_str());
 }
 
 constexpr const wchar_t *kDriversKey = L"SOFTWARE\\ASIO";

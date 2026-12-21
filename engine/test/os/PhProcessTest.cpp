@@ -1,6 +1,7 @@
 #include "os/PhProcess.hpp"
 
 #include <chrono>
+#include <filesystem>
 #include <future>
 #include <string>
 
@@ -115,6 +116,23 @@ TEST(PhProcess, ALineEndsBeforeACarriageReturn) {
   ASSERT_TRUE(proc.readLineFor(line, std::chrono::seconds(10)));
   EXPECT_EQ(line, "two");
   proc.wait();
+}
+
+// What it is given is UTF-8, on Windows whatever the machine's own code page.
+TEST(PhProcess, AProgramRunsInAFolderNamedInJapanese) {
+  const std::filesystem::path folder =
+      std::filesystem::temp_directory_path() / "PhProcessTest" / "動き";
+  std::filesystem::remove_all(folder);
+  std::filesystem::create_directories(folder);
+  PhProcess proc;
+#if defined(_WIN32)
+  ASSERT_TRUE(
+      proc.start("cmd", {"/d", "/c", "mkdir 回る"}, {}, {}, folder.string()));
+#else
+  ASSERT_TRUE(proc.start("sh", {"-c", "mkdir 回る"}, {}, {}, folder.string()));
+#endif
+  EXPECT_EQ(proc.wait(), 0);
+  EXPECT_TRUE(std::filesystem::is_directory(folder / "回る"));
 }
 
 // Only a running process can be asked to stop.
