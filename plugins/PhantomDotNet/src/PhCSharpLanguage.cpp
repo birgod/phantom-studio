@@ -48,7 +48,8 @@ const std::string &PhCSharpLanguage::extension() { return kExtension; }
 std::string PhCSharpLanguage::displayName() { return "C#"; }
 
 std::string PhCSharpLanguage::getSourceTemplate(const std::string &className,
-                                                const std::string &baseType) {
+                                                const std::string &baseType,
+                                                const std::string &) {
   // An empty .cs file declares nothing, so a new C# script has to arrive with a
   // class or it cannot be attached to anything. The name comes from the asset,
   // which arrives as a person would write it ("New Script") and has to be made

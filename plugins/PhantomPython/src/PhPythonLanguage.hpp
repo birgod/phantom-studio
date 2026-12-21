@@ -26,7 +26,8 @@ public:
   std::vector<std::string> extensions() override;
   std::string displayName() override;
   std::string getSourceTemplate(const std::string &className,
-                                const std::string &baseType) override;
+                                const std::string &baseType,
+                                const std::string &folder) override;
   PhScriptResult runString(const std::string &code) override;
   PhScriptResult runStringWithContext(const std::string &code,
                                       const PhScriptContext &context) override;

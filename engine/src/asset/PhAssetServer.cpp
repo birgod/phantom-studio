@@ -96,7 +96,8 @@ bool createsSourceFile(const std::string &typeName) {
 std::string sourceFileTemplate(const std::string &typeName,
                                const std::string &extension,
                                const std::string &assetName,
-                               const std::string &baseTypeName) {
+                               const std::string &baseTypeName,
+                               const std::string &folder) {
   // The type's own (PhMeta::NewFile): a graph that is ready to start.
   if (PhTypeInfo *type = PhTypeRegistry::findType(typeName);
       type && !type->meta(PhMeta::NewFile).empty())
@@ -110,9 +111,9 @@ std::string sourceFileTemplate(const std::string &typeName,
   if (!scripting)
     return {};
   const std::string language = scripting->getLanguageForExtension(extension);
-  return language.empty()
-             ? std::string{}
-             : scripting->getSourceTemplate(language, assetName, baseTypeName);
+  return language.empty() ? std::string{}
+                          : scripting->getSourceTemplate(language, assetName,
+                                                         baseTypeName, folder);
 }
 
 bool isSceneType(const std::string &typeName) {
@@ -773,7 +774,8 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       return false;
     if (!file.write(sourceFileTemplate(canonicalType, extension,
-                                       asset.originalName, variant)))
+                                       asset.originalName, variant,
+                                       pathString(dataPath.parent_path()))))
       return false;
   } else {
     // Instance-backed resource: its data is a sibling .res TOML, rewritten

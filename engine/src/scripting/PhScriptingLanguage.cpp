@@ -12,6 +12,7 @@ std::vector<std::string> PhScriptingLanguage::extensions() {
 std::string PhScriptingLanguage::displayName() { return name(); }
 
 std::string PhScriptingLanguage::getSourceTemplate(const std::string &,
+                                                   const std::string &,
                                                    const std::string &) {
   return {};
 }

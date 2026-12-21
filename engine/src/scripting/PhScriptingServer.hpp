@@ -235,10 +235,11 @@ public:
 
   // The starting contents for a new script of this language, named for the
   // asset and extending `baseTypeName`. Empty when the language has nothing to
-  // offer or is not registered.
+  // offer or is not registered. `folder` is where it will be.
   std::string getSourceTemplate(const std::string &languageName,
                                 const std::string &className,
-                                const std::string &baseTypeName) const;
+                                const std::string &baseTypeName,
+                                const std::string &folder = {}) const;
 
   bool hasLanguage(const std::string &languageName) const;
   std::string getLanguageForExtension(const std::string &extension) const;

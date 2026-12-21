@@ -1167,10 +1167,9 @@ PhScriptAttachResult PhScriptingServer::attach(const PhScriptSource &source,
   return result;
 }
 
-std::string
-PhScriptingServer::getSourceTemplate(const std::string &languageName,
-                                     const std::string &className,
-                                     const std::string &baseTypeName) const {
+std::string PhScriptingServer::getSourceTemplate(
+    const std::string &languageName, const std::string &className,
+    const std::string &baseTypeName, const std::string &folder) const {
   auto it = _impl->languageBackends.find(languageName);
   if (it == _impl->languageBackends.end())
     return {};
@@ -1188,7 +1187,7 @@ PhScriptingServer::getSourceTemplate(const std::string &languageName,
                ? "Component3d"
                : (allowed.empty() ? std::string{} : allowed.front());
   }
-  return backend->getSourceTemplate(className, base);
+  return backend->getSourceTemplate(className, base, folder);
 }
 
 bool PhScriptingServer::hasLanguage(const std::string &languageName) const {

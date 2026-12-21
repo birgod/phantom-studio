@@ -90,7 +90,8 @@ std::string snakeCase(const std::string &name) {
 } // namespace
 
 std::string PhPythonLanguage::getSourceTemplate(const std::string &className,
-                                                const std::string &baseType) {
+                                                const std::string &baseType,
+                                                const std::string &) {
   // An empty .py is a valid module that declares nothing, so a new script made
   // from it could never be attached to anything -- the class has to be there
   // from the start. The name comes from the asset and arrives as a person would

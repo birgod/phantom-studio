@@ -364,21 +364,57 @@ struct Returning<Function> {
   }
 };
 
+// A script's handler in a runtime, which is entered to tell it and to free it.
+struct RuntimeHandler {
+  void (*handler)(void *, PhScriptValue);
+  void *context;
+  void (*release)(void *);
+
+  static void tell(void *self, PhScriptValue event) {
+    const auto *held = static_cast<RuntimeHandler *>(self);
+    phEnterRuntimeModule();
+    held->handler(held->context, event);
+  }
+  static void end(void *self) {
+    const std::unique_ptr<RuntimeHandler> held(
+        static_cast<RuntimeHandler *>(self));
+    phEnterRuntimeModule();
+    held->release(held->context);
+  }
+};
+
+uint64_t connectRuntimeSignal(void *object, const char *name,
+                              void (*handler)(void *, PhScriptValue),
+                              void *context, void (*release)(void *)) {
+  return apiConnectSignal(object, name, RuntimeHandler::tell,
+                          new RuntimeHandler{handler, context, release},
+                          RuntimeHandler::end);
+}
+
 const PhScriptHostApi kRuntimeHostApi{
-    Returning<apiGetProperty>::call,   Returning<apiSetProperty>::call,
-    Returning<apiCallMethod>::call,    Returning<apiTypeName>::call,
-    Returning<apiFreeString>::call,    Returning<apiFreeList>::call,
-    Returning<apiReleaseObject>::call, Returning<apiCreateObject>::call,
-    Returning<apiLog>::call,           Returning<apiOutput>::call,
-    Returning<apiLogAt>::call,         Returning<apiRetainObject>::call,
-    Returning<apiIsAlive>::call,       Returning<apiObjectKey>::call,
-    Returning<apiConnectSignal>::call, Returning<apiDisconnectSignal>::call,
+    Returning<apiGetProperty>::call,
+    Returning<apiSetProperty>::call,
+    Returning<apiCallMethod>::call,
+    Returning<apiTypeName>::call,
+    Returning<apiFreeString>::call,
+    Returning<apiFreeList>::call,
+    Returning<apiReleaseObject>::call,
+    Returning<apiCreateObject>::call,
+    Returning<apiLog>::call,
+    Returning<apiOutput>::call,
+    Returning<apiLogAt>::call,
+    Returning<apiRetainObject>::call,
+    Returning<apiIsAlive>::call,
+    Returning<apiObjectKey>::call,
+    Returning<connectRuntimeSignal>::call,
+    Returning<apiDisconnectSignal>::call,
     Returning<apiEmitSignal>::call,
 };
 
 } // namespace
 
-PhScriptValue phToScriptValue(const PhVariant &value) {
+PhScriptValue phToScriptValue(const PhVariant &value,
+                              const PhScriptOfObject &scriptOf) {
   PhScriptValue out{};
   out.type = PhScriptValue_Null;
   if (!value.isValid() || value.isNull())
@@ -392,7 +428,7 @@ PhScriptValue phToScriptValue(const PhVariant &value) {
     const size_t size = elements->getSize(container);
     auto *items = size ? new PhScriptValue[size] : nullptr;
     for (size_t i = 0; i < size; ++i)
-      items[i] = phToScriptValue(elements->getAt(container, i));
+      items[i] = phToScriptValue(elements->getAt(container, i), scriptOf);
     out.type = PhScriptValue_List;
     out.items = items;
     out.count = static_cast<int32_t>(size);
@@ -403,7 +439,8 @@ PhScriptValue phToScriptValue(const PhVariant &value) {
     auto *items = keys.empty() ? nullptr : new PhScriptValue[keys.size() * 2];
     for (size_t i = 0; i < keys.size(); ++i) {
       items[i * 2] = phToScriptValue(keys[i]);
-      items[i * 2 + 1] = phToScriptValue(entries->getValue(container, keys[i]));
+      items[i * 2 + 1] =
+          phToScriptValue(entries->getValue(container, keys[i]), scriptOf);
     }
     out.type = PhScriptValue_Map;
     out.items = items;
@@ -450,6 +487,8 @@ PhScriptValue phToScriptValue(const PhVariant &value) {
     out.object = box(std::move(handle));
     out.owner = out.object;
     out.typeName = duplicate(reflectedNameOf(value));
+    if (scriptOf)
+      out.integer = static_cast<int64_t>(scriptOf(value));
     return out;
   }
 

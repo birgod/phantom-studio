@@ -43,7 +43,8 @@ PhScriptLanguageCaps PhRustLanguage::caps() const {
 }
 
 std::string PhRustLanguage::getSourceTemplate(const std::string &className,
-                                              const std::string &baseType) {
+                                              const std::string &baseType,
+                                              const std::string &) {
   // A struct, its defaults, and the trait for the base it extends.
   //
   // The trait is generated from reflection, so which hooks it declares is not

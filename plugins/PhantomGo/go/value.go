@@ -103,6 +103,7 @@ func fromWire(value *C.PhScriptValue, take bool) any {
 		if held == nil {
 			return nil
 		}
+		held.script = uint64(value.integer)
 		return Object{ref: held, typeName: C.GoString(value.typeName)}
 	case C.PH_VALUE_LIST:
 		return listFromWire(value.items, value.count, take)

@@ -2,8 +2,7 @@
 
 Go scripting, compiled to a shared library the engine loads.
 
-**In progress**: scripts build, run and reload. Signals, graph ports, typed engine members, packages and
-exported projects do not work yet.
+**In progress**: scripts build, run and reload. Packages and exported projects do not work yet.
 
 ```go
 package scripts
@@ -18,10 +17,21 @@ type Spinner struct {
 
 func NewSpinner() *Spinner { return &Spinner{Speed: 90} }
 
-func (s *Spinner) OnUpdate(deltaTime float64) {}
+func (s *Spinner) OnUpdate(deltaTime float64) {
+	node := s.Node()
+	turned := node.EulerAngles()
+	turned.SetY(turned.Y() + s.Speed*deltaTime)
+	node.SetEulerAngles(turned)
+}
 ```
 
 - What `New<name>` returns is what a script starts as. Without it, zeroes.
+- `camera.Node3d` is a camera as what it derives from. The other way is asked:
+  `camera, ok := phantom.As[engine.CameraComponent3d](component)`.
+- A field `Landed phantom.Signal[float64]` is a signal of the script's: `s.Landed.Emit(2.5)`. Anyone's is heard with
+  `Connect(s.Context(), func(force float64) { ... })`, until the script stops.
+- A field `Jumper *Jumper` tagged `ph:"export"` is another script: the one that runs, nil while it does not.
+- In a graph node, fields tagged `ph:"input"` and `ph:"output"` are pins, and those of type `phantom.Exec` exec pins.
 - A folder is a package: `import "project/assets/shared"`.
 - Start goroutines with `phantom.Go`, and end them on `s.Context()`. A panic in one started with a bare `go` ends the
   whole process, as does what Go calls a fatal error.

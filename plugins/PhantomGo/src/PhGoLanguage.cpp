@@ -1,6 +1,8 @@
 #include "PhGoLanguage.hpp"
 
 #include <PhEngine.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
 #include <reflection/PhParameterInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <scripting/PhScriptLibraryDomain.hpp>
@@ -10,22 +12,48 @@
 #include "PhGoProject.hpp"
 #include <PhProject.hpp>
 
+#include <cctype>
+#include <filesystem>
 #include <format>
+#include <regex>
+#include <set>
 #include <typeinfo>
+
+namespace fs = std::filesystem;
 
 namespace {
 
 const std::string kName = "go";
 const std::string kExtension = "go";
 
-std::string zeroOf(const std::string &type) {
-  if (type == "float64" || type == "int")
-    return "0";
-  if (type == "bool")
-    return "false";
-  if (type == "string")
-    return "\"\"";
-  return type == "any" ? "nil" : type + "{}";
+// The package a file in `folder` is of: the one the others there are, or the
+// folder's name as Go writes one.
+std::string packageOf(const fs::path &folder) {
+  static const std::regex kClause(R"((?:^|\n)package[ \t]+(\w+))");
+  std::error_code ec;
+  for (const auto &entry : fs::directory_iterator(folder, ec)) {
+    if (entry.path().extension() != ".go" ||
+        entry.path().stem().string().ends_with("_test"))
+      continue;
+    PhFile file(entry.path().string());
+    if (!file.open(PhFile::ReadOnly | PhFile::Text))
+      continue;
+    const std::string code = file.readAll();
+    if (std::smatch match; std::regex_search(code, match, kClause))
+      return match[1];
+  }
+  std::string name;
+  for (const unsigned char c : PhFilePath::toUtf8(folder.filename()))
+    if (std::isalnum(c) && (!name.empty() || !std::isdigit(c)))
+      name += static_cast<char>(std::tolower(c));
+  // Words Go keeps, and the package of a program.
+  static const std::set<std::string> kTaken = {
+      "break", "case",   "chan",   "const",  "continue",  "default",
+      "defer", "else",   "for",    "func",   "go",        "goto",
+      "if",    "import", "main",   "map",    "interface", "package",
+      "range", "return", "select", "struct", "switch",    "fallthrough",
+      "type",  "var",    "engine", "phantom"};
+  return name.empty() || kTaken.contains(name) ? "scripts" : name;
 }
 
 } // namespace
@@ -53,7 +81,8 @@ PhScriptLanguageCaps PhGoLanguage::caps() const {
 }
 
 std::string PhGoLanguage::getSourceTemplate(const std::string &className,
-                                            const std::string &baseType) {
+                                            const std::string &baseType,
+                                            const std::string &folder) {
   const std::string name = PhScriptNaming::classIdentifier(className);
   std::string hooks;
   for (const PhScriptHookInfo &hook : PhScriptType::hooksFor(baseType)) {
@@ -66,16 +95,16 @@ std::string PhGoLanguage::getSourceTemplate(const std::string &className,
     }
     const std::type_info *answers = hook.signature.returnTypeId();
     const bool nothing = !answers || *answers == typeid(void);
-    const std::string returns =
+    PhTypeInfo *returned = hook.signature.returnType();
+    hooks += std::format(
+        "\nfunc (s *{}) {}({}) {}{{{}}}\n", name,
+        PhScriptNaming::pascalCase(hook.signature.name()), parameters,
+        nothing ? "" : PhScriptStubGenerator::goAnnotation(returned) + " ",
         nothing
             ? ""
-            : PhScriptStubGenerator::goAnnotation(hook.signature.returnType());
-    hooks += std::format("\nfunc (s *{}) {}({}) {}{{{}}}\n", name,
-                         PhScriptNaming::pascalCase(hook.signature.name()),
-                         parameters, nothing ? "" : returns + " ",
-                         nothing ? "" : "\n\treturn " + zeroOf(returns) + "\n");
+            : "\n\treturn " + PhScriptStubGenerator::goZero(returned) + "\n");
   }
-  return std::format(R"(package scripts
+  return std::format(R"(package {3}
 
 import "phantom/engine"
 
@@ -88,7 +117,17 @@ func New{0}() *{0} {{
 	return &{0}{{Speed: 1}}
 }}
 {2})",
-                     name, baseType, hooks);
+                     name, baseType, hooks,
+                     packageOf(PhFilePath::fromUtf8(folder)));
+}
+
+std::string PhGoLanguage::renameClass(const std::string &code,
+                                      const std::string &from,
+                                      const std::string &to) {
+  // What starts one goes by its name.
+  return PhScriptingLanguage::renameClass(
+      PhScriptingLanguage::renameClass(code, from, to), "New" + from,
+      "New" + to);
 }
 
 std::shared_ptr<PhScriptDomain> PhGoLanguage::createDomain() {

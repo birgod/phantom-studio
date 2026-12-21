@@ -1,5 +1,6 @@
 # The project class itself, for what is built and loaded without a domain.
 add_executable(PhantomGoTest ${CMAKE_CURRENT_SOURCE_DIR}/PhantomGoTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhantomGoEngineTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomGoRuntimeTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhGoProject.cpp)
 target_include_directories(PhantomGoTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)

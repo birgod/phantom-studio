@@ -54,10 +54,13 @@ typedef struct PhScriptHostApi {
   void (*emitSignal)(void *, const char *, PhScriptValue);
 } PhScriptHostApi;
 
+// Go calls a C function by name only, and hands over a number where C has a
+// pointer to whatever it likes.
+uint64_t ph_host_connect(void *object, const char *name, uintptr_t handler);
+
 // The engine's side, set by ph_install_host before anything else is called.
 extern PhScriptHostApi ph_host;
 
-// Go calls a C function by name only, never through a pointer.
 static inline PhScriptValue ph_host_get(void *object, const char *type,
                                         const char *name) {
   return ph_host.getProperty(object, type, name);
@@ -106,4 +109,12 @@ static inline int32_t ph_host_is_alive(void *object) {
 }
 static inline void *ph_host_key(void *object) {
   return ph_host.objectKey(object);
+}
+static inline void ph_host_disconnect(void *object, const char *name,
+                                      uint64_t id) {
+  ph_host.disconnectSignal(object, name, id);
+}
+static inline void ph_host_emit(void *object, const char *name,
+                                PhScriptValue value) {
+  ph_host.emitSignal(object, name, value);
 }

@@ -26,7 +26,8 @@ enum PhScriptValueType : int32_t {
 
 struct PhScriptValue {
   int32_t type;
-  int64_t integer;  // Bool and Int
+  int64_t integer;  // Bool and Int; for an Object, the handle (create) of the
+                    // library's own script it runs, 0 when there is none
   double number;    // Double
   const char *text; // String, UTF-8
   // Object: a handle (a std::shared_ptr<PhScriptHandle> in a box), never the

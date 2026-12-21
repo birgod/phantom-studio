@@ -54,9 +54,11 @@ public:
   // `baseTypeName` is the engine type the class extends ("Component3d",
   // "GraphNode"). The hooks it starts with are not written here: they come from
   // whatever the host for that base declared, so a new base needs no change in
-  // any language backend.
+  // any language backend. `folder` is where the file will be, for a language
+  // whose files say so (Go's package).
   virtual std::string getSourceTemplate(const std::string &className,
-                                        const std::string &baseTypeName);
+                                        const std::string &baseTypeName,
+                                        const std::string &folder);
 
   // The same source with the class called `from` now called `to`, for a script
   // asset whose name changed and whose class follows it.

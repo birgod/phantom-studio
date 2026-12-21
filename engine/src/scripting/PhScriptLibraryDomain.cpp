@@ -279,7 +279,7 @@ PhScriptLibraryDomain::instantiate(const std::string &className,
     return nullptr;
   }
   return std::make_unique<PhScriptLibraryInstance>(_library, handle,
-                                                   *description);
+                                                   *description, host);
 }
 
 bool PhScriptLibraryDomain::describe(const std::string &libraryPath,

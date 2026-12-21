@@ -1,5 +1,6 @@
 #include "scripting/PhScriptLibraryInstance.hpp"
 
+#include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptInterop.hpp"
 
 #include <string>
@@ -19,9 +20,19 @@ PhVariant takeScriptValue(const PhScriptLibrary &library, PhScriptValue value) {
 
 PhScriptLibraryInstance::PhScriptLibraryInstance(
     std::shared_ptr<PhScriptLibrary> library, uint64_t handle,
-    PhScriptClass description)
+    PhScriptClass description, const PhObject *host)
     : _library(std::move(library)), _handle(handle),
-      _description(std::move(description)) {}
+      _description(std::move(description)), _host(host) {}
+
+PhScriptValue PhScriptLibraryInstance::given(const PhVariant &value) const {
+  return phToScriptValue(value, [this](const PhVariant &object) -> uint64_t {
+    const auto *running = _host ? dynamic_cast<const PhScriptLibraryInstance *>(
+                                      PhScriptHost::instanceFor(*_host, object))
+                                : nullptr;
+    // Of this generation: another's is another library's.
+    return running && running->_library == _library ? running->_handle : 0;
+  });
+}
 
 PhScriptLibraryInstance::~PhScriptLibraryInstance() {
   if (_handle && _library)
@@ -45,7 +56,7 @@ bool PhScriptLibraryInstance::set(std::string_view name,
                                   const PhVariant &value) {
   if (!_handle)
     return false;
-  const PhScriptValue converted = phToScriptValue(value);
+  const PhScriptValue converted = given(value);
   const bool ok =
       _library->api().set(_handle, std::string(name).c_str(), converted) != 0;
   // Ours to free: this side allocated it, so it does not go back through the
@@ -62,7 +73,7 @@ PhVariant PhScriptLibraryInstance::call(std::string_view name,
   std::vector<PhScriptValue> converted;
   converted.reserve(args.size());
   for (const PhVariant &arg : args)
-    converted.push_back(phToScriptValue(arg));
+    converted.push_back(given(arg));
 
   PhScriptValue answer =
       _library->api().call(_handle, std::string(name).c_str(), converted.data(),

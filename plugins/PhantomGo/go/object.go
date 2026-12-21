@@ -12,13 +12,16 @@ import (
 // A handle the engine gave this side. The engine watches the object through it
 // and answers for one that is gone, so a script may keep one as long as it
 // likes; it goes back when the collector finds nobody holds it.
-type ref struct{ pointer unsafe.Pointer }
+type ref struct {
+	pointer unsafe.Pointer
+	script  uint64 // the instance of this library's it runs, when there is one
+}
 
 func adopt(pointer unsafe.Pointer) *ref {
 	if pointer == nil {
 		return nil
 	}
-	held := &ref{pointer}
+	held := &ref{pointer: pointer}
 	runtime.AddCleanup(held, func(pointer unsafe.Pointer) { C.ph_host_release(pointer) }, pointer)
 	return held
 }
@@ -34,15 +37,34 @@ func retain(pointer unsafe.Pointer) *ref {
 // Object is something of the engine's: what every type of phantom/engine is
 // underneath. The zero Object is none.
 //
-// Members are reached by the engine's names for them ("position").
+// Those types have the members the engine has. What is only known by name -- a
+// member of a script in another language -- is reached by the engine's name for
+// it: o.Get("position").
 type Object struct {
 	ref      *ref
 	typeName string
 	life     *life // of the script an object carries, when it is that script's
 }
 
-// TypeName is the engine's name for what it is.
-func (o Object) TypeName() string { return o.typeName }
+// TypeName is the engine's name for what it is, which may be more than the type
+// it was handed over as.
+func (o Object) TypeName() string {
+	if o.ref != nil {
+		defer runtime.KeepAlive(o.ref)
+		if name := C.ph_host_type_name(o.ref.pointer); name != nil {
+			defer C.ph_host_free_string(name)
+			return C.GoString(name)
+		}
+	}
+	return o.typeName
+}
+
+// Id is what a scene and an asset know it by.
+func (o Object) Id() string { return Text(o.Get("id")) }
+
+func (o Object) Name() string { return Text(o.Get("name")) }
+
+func (o Object) SetName(name string) { o.Set("name", name) }
 
 // IsAlive is false for none, and once the engine's object is gone. A script
 // that keeps one asks before using it.

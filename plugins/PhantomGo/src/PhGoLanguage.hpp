@@ -15,7 +15,10 @@ public:
   const std::string &extension() override;
   std::string displayName() override;
   std::string getSourceTemplate(const std::string &className,
-                                const std::string &baseType) override;
+                                const std::string &baseType,
+                                const std::string &folder) override;
+  std::string renameClass(const std::string &code, const std::string &from,
+                          const std::string &to) override;
   PhScriptLanguageCaps caps() const override;
 
   std::shared_ptr<PhScriptDomain> createDomain() override;

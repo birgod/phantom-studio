@@ -2000,40 +2000,379 @@ PhScriptStubGenerator::rustDefaultFor(const std::string &annotation) {
   return "::core::default::Default::default()";
 }
 
-std::string PhScriptStubGenerator::generateGo() {
-  std::vector<const PhTypeInfo *> types;
-  for (const auto &[module, each] : typesByModule())
-    for (const PhTypeInfo *type : each)
-      if (!type->isEnum() && !type->isContainer() && type->name() != "Object")
-        types.push_back(type);
-  std::ranges::sort(types, {}, [](const PhTypeInfo *t) { return t->name(); });
+namespace {
+
+// What Go would not take as a parameter's name.
+bool isGoKeyword(const std::string &name) {
+  static const std::set<std::string> keywords = {
+      "break",     "case",   "chan",    "const",       "continue",
+      "default",   "defer",  "else",    "fallthrough", "for",
+      "func",      "go",     "goto",    "if",          "import",
+      "interface", "map",    "package", "range",       "return",
+      "select",    "struct", "switch",  "type",        "var"};
+  return keywords.contains(name);
+}
+
+bool isGoIdentifier(const std::string &name) {
+  return !name.empty() && std::isalpha(static_cast<unsigned char>(name[0])) &&
+         std::ranges::all_of(
+             name, [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+}
+
+// position -> Position. The engine's own name travels beside it, so nothing has
+// to be turned back.
+std::string goMember(const std::string &name) {
+  const std::string member = PhScriptNaming::pascalCase(name);
+  // What every one of them is underneath, which the generated code goes by.
+  return member == "Object" ? "Object_" : member;
+}
+
+// `o` is the receiver.
+std::string goParameter(const PhParameterInfo &parameter, size_t index) {
+  const std::string &name = parameter.name();
+  if (!isGoIdentifier(name))
+    return "arg" + std::to_string(index);
+  return name == "o" || isGoKeyword(name) ? name + "_" : name;
+}
+
+// Each number once: Go has no use for a second name in String().
+std::vector<std::pair<std::string, int64_t>>
+goEnumValues(const PhEnumInfo *enumInfo) {
+  std::vector<std::pair<std::string, int64_t>> values;
+  std::set<int64_t> seen;
+  if (enumInfo)
+    for (const auto &value : enumInfo->values())
+      if (std::ranges::all_of(
+              value.name(),
+              [](unsigned char c) { return std::isalnum(c) || c == '_'; }) &&
+          seen.insert(value.value()).second)
+        values.emplace_back(value.name(), value.value());
+  return values;
+}
+
+// Whether phantom/engine declares it.
+bool goDeclares(const PhTypeInfo *type) {
+  return isGenerated(type) && type->kind() != PhTypeKind::Primitive &&
+         !type->isContainer() && isEmittableName(type->name()) &&
+         type->name() != "Object" && type->name() != "Variant" &&
+         (!type->isEnum() || !goEnumValues(type->enumInfo()).empty());
+}
+
+// A type as phantom/engine writes it, and how a value of it is read from what
+// the engine answered and written as what it takes.
+struct GoType {
+  enum class Kind { Any, Bool, Int, Float, Text, Enum, Object, Collection };
+  std::string name = "any";
+  Kind kind = Kind::Any;
+
+  // The statements of a function that answers with it.
+  std::string answer(const std::string &value) const {
+    switch (kind) {
+    case Kind::Any:
+      return "return " + value;
+    case Kind::Bool:
+      return "return phantom.Bool(" + value + ")";
+    case Kind::Int:
+      return "return phantom.Int(" + value + ")";
+    case Kind::Float:
+      return "return phantom.Float(" + value + ")";
+    case Kind::Text:
+      return "return phantom.Text(" + value + ")";
+    case Kind::Enum:
+      return "return " + name + "(phantom.Int(" + value + "))";
+    case Kind::Collection:
+      return "return phantom.To[" + name + "](" + value + ")";
+    case Kind::Object:
+      break;
+    }
+    return name == "phantom.Object"
+               ? "return phantom.AsObject(" + value + ")"
+               : "found.Object = phantom.AsObject(" + value + ")\n\treturn";
+  }
+  std::string result() const {
+    return kind == Kind::Object && name != "phantom.Object"
+               ? "(found " + name + ")"
+               : name;
+  }
+  std::string argument(const std::string &value) const {
+    if (kind == Kind::Int || kind == Kind::Enum)
+      return "int64(" + value + ")";
+    return kind == Kind::Object && name != "phantom.Object" ? value + ".Object"
+                                                            : value;
+  }
+};
+
+GoType goType(const PhTypeInfo *type, const std::string &package = {}) {
+  using Kind = GoType::Kind;
+  if (!type)
+    return {};
+  const std::string &name = type->name();
+  if (name == "Object")
+    return {"phantom.Object", Kind::Object};
+  if (name == "bool")
+    return {"bool", Kind::Bool};
+  if (name == "string" || name == "char")
+    return {"string", Kind::Text};
+  if (name == "double" || name == "float")
+    return {"float64", Kind::Float};
+  if (type->isContainer()) {
+    const PhContainerInfo *container = type->containerInfo();
+    const auto held = [&](PhTypeInfo *object, const std::type_info *id) {
+      return goType(object || !id ? object : PhTypeRegistry::findType(id),
+                    package)
+          .name;
+    };
+    if (container && container->type() == PhContainerType::Associative)
+      return {"map[string]" +
+                  held(container->valueObjectType(), container->valueTypeId()),
+              Kind::Collection};
+    return {"[]" + (container ? held(container->elementObjectType(),
+                                     container->elementTypeId())
+                              : "any"),
+            Kind::Collection};
+  }
+  if (goDeclares(type))
+    return {package + name, type->isEnum() ? Kind::Enum : Kind::Object};
+  if (type->kind() == PhTypeKind::Primitive && name != "void")
+    return {"int", Kind::Int};
+  return {};
+}
+
+void emitGoComment(std::ostringstream &out, const std::string &text) {
+  std::istringstream lines(text);
+  for (std::string line; std::getline(lines, line);)
+    out << "// " << line << "\n";
+}
+
+void emitGoEnum(std::ostringstream &out, const PhTypeInfo *type,
+                std::set<std::string> &taken) {
+  const std::string &name = type->name();
+  out << "type " << name << " int\n\nconst (\n";
+  std::ostringstream cases;
+  for (const auto &[value, number] : goEnumValues(type->enumInfo())) {
+    std::string constant = name + value;
+    while (!taken.insert(constant).second)
+      constant += "_";
+    out << "\t" << constant << " " << name << " = " << number << "\n";
+    cases << "\tcase " << constant << ":\n\t\treturn \"" << value << "\"\n";
+  }
+  out << ")\n\nfunc (e " << name << ") String() string {\n\tswitch e {\n"
+      << cases.str() << "\t}\n\treturn \"" << name << "(?)\"\n}\n\n";
+}
+
+// The parameters as Go declares them, and as they are handed on.
+std::pair<std::string, std::string>
+goParameters(const std::vector<PhParameterInfo> &parameters) {
+  std::string declared, passed;
+  for (size_t i = 0; i < parameters.size(); ++i) {
+    const GoType type = goType(parameters[i].type());
+    const std::string name = goParameter(parameters[i], i);
+    declared += (i ? ", " : "") + name + " " + type.name;
+    passed += ", " + type.argument(name);
+  }
+  return {declared, passed};
+}
+
+// Go overloads nothing: the constructor that takes the most is New<type>, one
+// that takes nothing NewDefault<type>, and any other says what it takes.
+void emitGoConstructors(std::ostringstream &out, const PhTypeInfo *type,
+                        std::set<std::string> &taken) {
+  const std::string &name = type->name();
+  std::vector<const PhConstructorInfo *> constructors;
+  for (const PhConstructorInfo &constructor : type->constructors())
+    constructors.push_back(&constructor);
+  std::ranges::stable_sort(
+      constructors, std::greater{},
+      [](const PhConstructorInfo *c) { return c->parameters().size(); });
+  for (const PhConstructorInfo *constructor : constructors) {
+    std::string function = "New" + name;
+    if (constructor != constructors.front()) {
+      function += "From";
+      for (const PhParameterInfo &parameter : constructor->parameters())
+        function +=
+            isGoIdentifier(parameter.name())
+                ? PhScriptNaming::pascalCase(parameter.name())
+                : PhScriptNaming::pascalCase(goType(parameter.type()).name);
+      if (constructor->parameters().empty())
+        function = "NewDefault" + name;
+    }
+    if (!isGoIdentifier(function) || !taken.insert(function).second)
+      continue;
+    const auto [declared, passed] = goParameters(constructor->parameters());
+    out << "func " << function << "(" << declared << ") (made " << name
+        << ") {\n\tmade.Object = phantom.Make(\"" << name << "\"" << passed
+        << ")\n\treturn\n}\n\n";
+  }
+}
+
+const PhTypeInfo *goBaseOf(const PhTypeInfo *type) {
+  for (const PhBaseClassInfo &base : type->baseClasses())
+    if (goDeclares(base.type()))
+      return base.type();
+  return nullptr;
+}
+
+void emitGoClass(std::ostringstream &out, PhTypeInfo *type,
+                 std::set<std::string> &taken) {
+  const std::string &name = type->name();
+  const PhTypeInfo *base = goBaseOf(type);
+  emitGoComment(out, type->meta(PhMeta::Description));
+  out << "type " << name << " struct{ "
+      << (base ? base->name() : "phantom.Object") << " }\n\n";
+
+  if (type->isSingleton()) {
+    if (const std::string function = name + "Instance";
+        taken.insert(function).second)
+      out << "// " << function << " is the one there is.\nfunc " << function
+          << "() (made " << name << ") {\n\tmade.Object = phantom.Make(\""
+          << name << "\")\n\treturn\n}\n\n";
+  } else if (!type->isDerivedFrom(PhTypeRegistry::findType("Object"))) {
+    // A value is something a script makes; an engine object is not.
+    emitGoConstructors(out, type, taken);
+  }
+
+  // The first of a name: Go has one of each, where the engine has overloads.
+  // What it embeds has a field of its base's name.
+  std::set<std::string> members;
+  if (base)
+    members.insert(base->name());
+  const auto declare = [&](const std::string &member) {
+    return isGoIdentifier(member) && members.insert(member).second;
+  };
+  const std::string receiver = "func (o " + name + ") ";
+
+  for (const PhPropertyInfo &property : type->properties()) {
+    const std::string member = goMember(property.name());
+    if (!declare(member))
+      continue;
+    const PhTypeInfo *referred = property.refType();
+    const GoType held = goType(referred ? referred : property.type());
+    emitGoComment(out, property.meta(PhMeta::Description));
+    out << receiver << member << "() " << held.result() << " {\n\t"
+        << held.answer("o.Object.Get(\"" + property.name() + "\")") << "\n}\n";
+    if (!property.isReadOnly() && declare("Set" + member))
+      out << receiver << "Set" << member << "(value " << held.name
+          << ") { o.Object.Set(\"" << property.name() << "\", "
+          << held.argument("value") << ") }\n";
+    out << "\n";
+  }
+
+  for (const PhMethodInfo &method : type->methods()) {
+    const std::string member = goMember(method.name());
+    if (!declare(member))
+      continue;
+    const auto [declared, passed] = goParameters(method.parameters());
+    const std::string call =
+        "o.Object.Call(\"" + method.name() + "\"" + passed + ")";
+    const std::type_info *answers = method.returnTypeId();
+    emitGoComment(out, method.meta(PhMeta::Description));
+    if (!answers || *answers == typeid(void)) {
+      out << receiver << member << "(" << declared << ") { " << call
+          << " }\n\n";
+      continue;
+    }
+    const GoType returned = goType(method.returnType());
+    out << receiver << member << "(" << declared << ") " << returned.result()
+        << " {\n\t" << returned.answer(call) << "\n}\n\n";
+  }
+
+  for (const PhSignalInfo &signal : type->signalInfos()) {
+    const std::string member = goMember(signal.name());
+    if (!declare(member))
+      continue;
+    const std::type_info *carried = signal.eventTypeId();
+    const std::string event = carried && *carried == typeid(void)
+                                  ? "struct{}"
+                                  : goType(signal.eventType()).name;
+    out << receiver << member << "() phantom.Signal[" << event
+        << "] {\n\treturn phantom.SignalOf[" << event << "](o.Object, \""
+        << signal.name() << "\")\n}\n\n";
+  }
+}
+
+} // namespace
+
+std::map<std::string, std::string> PhScriptStubGenerator::generateGo() {
+  const std::string header =
+      "// Code generated by Phantom Studio from the engine's reflection data. "
+      "DO NOT EDIT.\n\n";
+  std::map<std::string, std::string> files;
+
+  // The types' names are theirs; what is made up around them gives way.
+  const auto grouped = typesByModule();
+  std::set<std::string> taken;
+  for (const auto &[module, types] : grouped)
+    for (const PhTypeInfo *type : types)
+      if (goDeclares(type))
+        taken.insert(type->name());
+
+  std::ostringstream lineage;
+  for (const auto &[module, types] : grouped) {
+    std::ostringstream body;
+    for (PhTypeInfo *type : types)
+      if (goDeclares(type) && type->isEnum())
+        emitGoEnum(body, type, taken);
+    for (PhTypeInfo *type : types)
+      if (goDeclares(type) && !type->isEnum()) {
+        emitGoClass(body, type, taken);
+        const PhTypeInfo *base = goBaseOf(type);
+        lineage << "\t\t\"" << type->name() << "\": \""
+                << (base ? base->name()
+                    : type->isDerivedFrom(PhTypeRegistry::findType("Object"))
+                        ? "Object"
+                        : "")
+                << "\",\n";
+      }
+    if (body.view().empty())
+      continue;
+    // No underscore: Go reads what follows one as the system a file is for.
+    std::string file;
+    for (const unsigned char c : module.empty() ? "types" : module)
+      if (std::isalnum(c))
+        file += static_cast<char>(std::tolower(c));
+    std::string text = header + "package engine\n\n";
+    if (body.view().find("phantom.") != std::string_view::npos)
+      text += "import \"phantom\"\n\n";
+    files[file + ".go"] = text + body.str();
+  }
 
   std::ostringstream out;
-  out << "// Code generated by Phantom Studio from the engine's reflection "
-         "data. DO NOT EDIT.\n\n"
+  out << header
       << "// Package engine is what the engine and its plugins have.\n"
-      << "package engine\n\n"
-      << "import \"phantom\"\n\n"
-      << "func init() {\n\tphantom.ScriptBases(\n";
+         "//\n"
+         "// A type embeds what it derives from: camera.Node3d is the camera "
+         "as a Node3d.\n"
+         "// The other way is asked: phantom.As[engine.Camera3d](node).\n"
+         "package engine\n\nimport \"phantom\"\n\n"
+         "func init() {\n\tphantom.ScriptBases(\n";
   for (const std::string &base : PhScriptType::allowedBaseTypes())
     out << "\t\t\"" << base << "\",\n";
-  out << "\t)\n}\n";
-  for (const PhTypeInfo *type : types)
-    out << "\ntype " << type->name() << " struct{ phantom.Object }\n";
-  return out.str();
+  out << "\t)\n\tphantom.Lineage(map[string]string{\n"
+      << lineage.str() << "\t})\n}\n";
+  files["engine.go"] = out.str();
+  return files;
 }
 
 std::string PhScriptStubGenerator::goAnnotation(const PhTypeInfo *type) {
-  if (!type)
-    return "any";
-  const std::string &name = type->name();
-  if (name == "bool" || name == "string")
-    return name;
-  if (name == "double" || name == "float")
-    return "float64";
-  // An enum of the engine's is the number behind its value.
-  if (type->kind() == PhTypeKind::Primitive || type->isEnum())
-    return "int";
-  return type->isContainer() || !isEmittableName(name) ? "any"
-                                                       : "engine." + name;
+  return goType(type, "engine.").name;
+}
+
+std::string PhScriptStubGenerator::goZero(const PhTypeInfo *type) {
+  const GoType held = goType(type, "engine.");
+  switch (held.kind) {
+  case GoType::Kind::Bool:
+    return "false";
+  case GoType::Kind::Int:
+  case GoType::Kind::Float:
+  case GoType::Kind::Enum:
+    return "0";
+  case GoType::Kind::Text:
+    return "\"\"";
+  case GoType::Kind::Object:
+    return held.name + "{}";
+  case GoType::Kind::Any:
+  case GoType::Kind::Collection:
+    break;
+  }
+  return "nil";
 }

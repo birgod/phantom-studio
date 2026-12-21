@@ -13,6 +13,15 @@ import (
 	"unsafe"
 )
 
+// Exec is what an exec pin of a graph node is declared as: it says when to run,
+// not what on.
+//
+//	Go   phantom.Exec `ph:"input"`
+//	Done phantom.Exec `ph:"output"`
+//
+// s.Trigger("done") runs what follows.
+type Exec struct{}
+
 // Class is what Go cannot say of a struct while it runs. Written by generated
 // code, as everything exported in this file is.
 type Class struct {
@@ -57,7 +66,9 @@ type class struct {
 	structure  reflect.Type
 	object     []int // where its engine object is (objectPath)
 	make       func() any
-	properties []*property
+	properties []*property // exported ones
+	ports      []*property
+	signals    []*signal
 	methods    []*method
 	members    map[string]any // *property or *method, by the engine's name
 }
@@ -67,6 +78,14 @@ type property struct {
 	typeName, elements string
 	index              []int
 	meta               map[string]any
+	output, exec       bool   // of a port
+	dataType           string // the graph's word for it, when it is given
+}
+
+type signal struct {
+	name, doc string
+	index     []int
+	carries   reflect.Type
 }
 
 type method struct {
@@ -83,6 +102,7 @@ type method struct {
 
 var (
 	registered []func() *class
+	declared   = map[reflect.Type]string{} // a class's name, by *T
 	enums      []Enum
 	bases      = map[string]bool{}
 
@@ -110,12 +130,16 @@ func enumOf(t reflect.Type) string {
 	return ""
 }
 
+// The class a pointer is to, or "".
+func classOf(t reflect.Type) string { return declared[t] }
+
 // Register declares a class. create makes one as it starts; nil for zeroes.
-func Register[T any](create func() *T, declared Class) {
+func Register[T any](create func() *T, written Class) {
+	declared[reflect.TypeFor[*T]()] = written.Name
 	registered = append(registered, func() *class {
 		structure := reflect.TypeFor[T]()
 		made := &class{
-			Class:     declared,
+			Class:     written,
 			base:      baseOf(structure),
 			structure: structure,
 			object:    objectPath(structure),
@@ -133,11 +157,11 @@ func Register[T any](create func() *T, declared Class) {
 		if !bases[made.base] {
 			return nil
 		}
-		for i := range declared.Fields {
-			made.addField(&declared.Fields[i])
+		for i := range written.Fields {
+			made.addField(&written.Fields[i])
 		}
-		for i := range declared.Methods {
-			each := made.addMethod(&declared.Methods[i])
+		for i := range written.Methods {
+			each := made.addMethod(&written.Methods[i])
 			switch function := each.Function.(type) {
 			case func(*T):
 				each.direct = func(self any, _ []any) { function(self.(*T)) }
@@ -176,37 +200,55 @@ func (c *class) addField(declared *Field) {
 	if !found {
 		return
 	}
+	if reflect.PointerTo(field.Type).Implements(declaredSignalType) {
+		made := reflect.New(field.Type).Interface().(declaredSignal)
+		c.signals = append(c.signals, &signal{engineName(field.Name), declared.Doc, field.Index, made.carries()})
+		return
+	}
 	words := splitTag(field.Tag.Get("ph"))
-	if words[0] != "export" {
+	each := &property{
+		name:   engineName(field.Name),
+		doc:    declared.Doc,
+		index:  field.Index,
+		meta:   map[string]any{},
+		output: words[0] == "output",
+		exec:   field.Type == reflect.TypeFor[Exec](),
+	}
+	port := each.output || words[0] == "input"
+	if !port && words[0] != "export" {
 		c.complain(declared.Place, "%s is tagged %q, which is nothing here", field.Name, words[0])
 		return
 	}
-	name, elements := engineType(field.Type)
-	if name == "" {
+	each.typeName, each.elements = engineType(field.Type)
+	// A port takes what the engine has no type for: it goes from one script to
+	// another.
+	if each.typeName == "" && !port || each.exec && !port {
 		c.complain(declared.Place, "%s cannot be exported: the engine has no type for %s", field.Name, field.Type)
 		return
 	}
-	each := &property{
-		name:     engineName(field.Name),
-		doc:      declared.Doc,
-		typeName: name,
-		elements: elements,
-		index:    field.Index,
-		meta:     map[string]any{},
-	}
-	if elements != "" {
-		each.meta["elementType"] = elements
+	if each.elements != "" {
+		each.meta["elementType"] = each.elements
 	}
 	for _, word := range words[1:] {
 		key, value, given := strings.Cut(word, "=")
-		if !given {
+		switch {
+		case port && key == "type":
+			each.dataType = fmt.Sprint(tagValue(value))
+		case given:
+			each.meta[key] = tagValue(value)
+		default:
 			each.meta[key] = true
-			continue
 		}
-		each.meta[key] = tagValue(value)
 	}
-	c.properties = append(c.properties, each)
-	c.members[each.name] = each
+	if port {
+		c.ports = append(c.ports, each)
+	} else {
+		c.properties = append(c.properties, each)
+	}
+	// An exec pin has no value to hand over.
+	if !each.exec {
+		c.members[each.name] = each
+	}
 }
 
 // At the commas that are not between single quotes.
@@ -327,6 +369,22 @@ func (c *class) describe() described {
 			"meta":        each.meta,
 		})
 	}
+	ports := []described{}
+	for _, each := range c.ports {
+		port := described{"name": each.name, "type": each.typeName, "output": each.output, "exec": each.exec, "dataType": each.dataType}
+		if !each.exec && each.typeName != "" {
+			port["default"] = written(plainOf(start.FieldByIndex(each.index)))
+		}
+		ports = append(ports, port)
+	}
+	signals := []described{}
+	for _, each := range c.signals {
+		carries := "void"
+		if each.carries != nothingType {
+			carries, _ = engineType(each.carries)
+		}
+		signals = append(signals, described{"name": each.name, "description": each.doc, "type": carries})
+	}
 	methods := []described{}
 	for _, each := range c.methods {
 		parameters := []described{}
@@ -355,6 +413,8 @@ func (c *class) describe() described {
 		"description":  c.Doc,
 		"sourceFile":   c.Place.File,
 		"properties":   properties,
+		"ports":        ports,
+		"signals":      signals,
 		"methods":      methods,
 	}
 }
@@ -403,7 +463,11 @@ func create(className string, host unsafe.Pointer) uint64 {
 	each := &instance{class: kind, self: kind.make(), life: &life{}}
 	object := hostObject(host)
 	object.life = each.life
-	reflect.ValueOf(each.self).Elem().FieldByIndex(kind.object).Set(reflect.ValueOf(object))
+	self := reflect.ValueOf(each.self).Elem()
+	self.FieldByIndex(kind.object).Set(reflect.ValueOf(object))
+	for _, signal := range kind.signals {
+		self.FieldByIndex(signal.index).Addr().Interface().(declaredSignal).bind(object, signal.name)
+	}
 
 	instancesLock.Lock()
 	defer instancesLock.Unlock()

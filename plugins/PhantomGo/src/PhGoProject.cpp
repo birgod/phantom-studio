@@ -79,9 +79,9 @@ bool PhGoProject::writeApi() {
         !write(entry.path().lexically_relative(_runtimeDir),
                readText(entry.path())))
       return false;
-  if (!write(fs::path("engine") / "engine.go",
-             PhScriptStubGenerator::generateGo()))
-    return false;
+  for (const auto &[file, text] : PhScriptStubGenerator::generateGo())
+    if (!write(fs::path("engine") / file, text))
+      return false;
   // A file the runtime no longer has would still compile.
   std::vector<fs::path> stale;
   for (const auto &entry : fs::recursive_directory_iterator(modulePath(), ec))

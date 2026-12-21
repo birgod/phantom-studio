@@ -68,6 +68,9 @@ func engineType(t reflect.Type) (name, element string) {
 	if enum := enumOf(t); enum != "" {
 		return enum, ""
 	}
+	if t.PkgPath() == enginePackage {
+		return t.Name(), ""
+	}
 	switch t.Kind() {
 	case reflect.Bool:
 		return "bool", ""
@@ -89,12 +92,11 @@ func engineType(t reflect.Type) (name, element string) {
 		if element, _ = engineType(t.Elem()); element != "" || isAny(t.Elem()) {
 			return "dict", element
 		}
+	case reflect.Pointer:
+		return classOf(t), ""
 	case reflect.Struct:
 		if t == objectType {
 			return "Object", ""
-		}
-		if t.PkgPath() == enginePackage {
-			return t.Name(), ""
 		}
 	}
 	return "", ""
@@ -124,7 +126,14 @@ func plainOf(v reflect.Value) any {
 		return v.Int()
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return int64(v.Uint())
-	case reflect.Interface, reflect.Pointer:
+	case reflect.Pointer:
+		if v.IsNil() {
+			return nil
+		}
+		if classOf(v.Type()) != "" {
+			return plainOf(v.Elem())
+		}
+	case reflect.Interface:
 		if v.IsNil() {
 			return nil
 		}
@@ -148,14 +157,18 @@ func plainOf(v reflect.Value) any {
 		if path := objectPath(v.Type()); path != nil {
 			return v.FieldByIndex(path).Interface()
 		}
+		if v.Type() == nothingType {
+			return nil
+		}
 	}
 	panic(fmt.Sprintf("a %s is nothing the engine can take", v.Type()))
 }
 
-// As gives a value of the engine's -- what Get and Call return -- as a T, and
-// whether it is one: As[float64](o.Get("mass")), As[engine.Node3d](found).
+// As gives something of the engine's as a T, and whether it is one: a node that
+// may be a camera, As[engine.Camera3d](node), or what Get and Call return,
+// As[float64](o.Get("mass")).
 func As[T any](value any) (T, bool) {
-	out, ok := into(reflect.TypeFor[T](), value)
+	out, ok := into(reflect.TypeFor[T](), plain(value))
 	if !ok {
 		var zero T
 		return zero, false
@@ -238,18 +251,31 @@ func into(t reflect.Type, value any) (reflect.Value, bool) {
 			out.SetMapIndex(reflect.ValueOf(key).Convert(t.Key()), each)
 		}
 		return out, true
-	case reflect.Struct:
-		path := objectPath(t)
-		if path == nil {
-			return out, false
-		}
+	case reflect.Pointer:
+		// The script the object runs, which a script may only reach on the
+		// thread they share: nil anywhere else, and while it is not running.
 		if value == nil {
 			return out, true
 		}
-		if v, ok := value.(Object); ok {
-			out.FieldByIndex(path).Set(reflect.ValueOf(v))
+		if v, ok := value.(Object); ok && classOf(t) != "" {
+			if script := instanceOf(v.ref.script); script != nil && reflect.TypeOf(script.self) == t {
+				out.Set(reflect.ValueOf(script.self))
+			}
 			return out, true
 		}
+	case reflect.Struct:
+		if t == nothingType {
+			return out, true
+		}
+		if value == nil {
+			return out, objectPath(t) != nil
+		}
+		v, ok := value.(Object)
+		if !ok || t != objectType && (t.PkgPath() != enginePackage || !v.is(t.Name())) {
+			return out, false
+		}
+		out.FieldByIndex(objectPath(t)).Set(reflect.ValueOf(v))
+		return out, true
 	}
 	return out, false
 }

@@ -2,6 +2,7 @@
 
 #include "reflection/PhApi.hpp"
 
+#include <map>
 #include <string>
 
 class PhMethodInfo;
@@ -118,10 +119,14 @@ public:
   // --- Go -----------------------------------------------------------------
   //
   // One package, `phantom/engine`, for every module: Go has no import cycles,
-  // and the engine's modules name each other's types.
-  static std::string generateGo();
+  // and the engine's modules name each other's types. A file for each module,
+  // by its name.
+  static std::map<std::string, std::string> generateGo();
 
   // A reflected type as Go writes it in a script: `double` -> `float64`,
   // `Node3d` -> `engine.Node3d`, nothing reflected -> `any`.
   static std::string goAnnotation(const PhTypeInfo *type);
+
+  // What a function that answers with one returns until it is written.
+  static std::string goZero(const PhTypeInfo *type);
 };

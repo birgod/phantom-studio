@@ -29,13 +29,35 @@ type life struct {
 	mutex   sync.Mutex
 	current context.Context
 	cancel  context.CancelFunc
+	endings map[*ending]bool
+}
+
+// What a script's context, and any made from it, says it is of.
+type lifeKey struct{}
+
+// What is done as a script stops, before the engine goes on.
+type ending struct{ run func() }
+
+func (l *life) atEnd(run func()) (forget func()) {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	each := &ending{run}
+	if l.endings == nil {
+		l.endings = map[*ending]bool{}
+	}
+	l.endings[each] = true
+	return func() {
+		l.mutex.Lock()
+		defer l.mutex.Unlock()
+		delete(l.endings, each)
+	}
 }
 
 func (l *life) context() context.Context {
 	l.mutex.Lock()
 	defer l.mutex.Unlock()
 	if l.current == nil {
-		l.current, l.cancel = context.WithCancel(context.Background())
+		l.current, l.cancel = context.WithCancel(context.WithValue(context.Background(), lifeKey{}, l))
 	}
 	return l.current
 }
@@ -52,6 +74,13 @@ func (l *life) start() {
 func (l *life) stop() {
 	l.context()
 	l.cancel()
+	l.mutex.Lock()
+	endings := l.endings
+	l.endings = nil
+	l.mutex.Unlock()
+	for each := range endings {
+		each.run()
+	}
 }
 
 type level int
