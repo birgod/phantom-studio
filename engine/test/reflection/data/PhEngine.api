@@ -2225,6 +2225,7 @@ type Plugin.PluginSettings : Settings
   property format: int
 type Plugin.PluginsChangedEvent
   constructor()
+  property offeringChanged: List<string>
   property started: List<string>
   property stopped: List<string>
 type Plugin.PluginsStoppingEvent

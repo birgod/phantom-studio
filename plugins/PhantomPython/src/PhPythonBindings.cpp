@@ -2366,17 +2366,15 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var,
       }
     }
 
-    // Regular object handling
-    for (auto *ti : PhTypeRegistry::allTypes()) {
-      if (ti->typeIndex() == var.typeIndex()) {
-        try {
-          return wrapReflectedObject(ti, objRef);
-        } catch (const std::exception &) {
-          return py::none();
-        }
-      }
+    // Regular object handling. By its type, which a list would not have when
+    // its plugin is set aside (PhTypeRegistry::isOffered).
+    if (!typeInfo)
+      return py::none();
+    try {
+      return wrapReflectedObject(typeInfo, objRef);
+    } catch (const std::exception &) {
+      return py::none();
     }
-    return py::none();
   }
 
   case PhVariant::ValueType::OBJECT_RAW: {

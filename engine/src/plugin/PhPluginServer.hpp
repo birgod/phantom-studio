@@ -35,6 +35,9 @@ struct PH_API PhPluginsChangedEvent {
   std::vector<std::string> started;
   // Ids of the ones unloaded, the project no longer using them.
   std::vector<std::string> stopped;
+  // Ids of the ones still running whose types stopped being offered, the
+  // project not using them, or are offered again (PhTypeRegistry::isOffered).
+  std::vector<std::string> offeringChanged;
 };
 
 // Told just before plugins a project does not use are unloaded, on the main

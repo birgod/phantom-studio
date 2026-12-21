@@ -68,8 +68,8 @@ void PhEditorExtensions::load(PhEditor &editor) {
   loadStarted(editor);
   _pluginsCallback = plugins->changed().connect(
       [this, &editor](const PhPluginsChangedEvent &) { loadStarted(editor); });
-  _stoppingCallback = plugins->stopping().connect(
-      [this](const PhPluginsStoppingEvent &event) {
+  _stoppingCallback =
+      plugins->stopping().connect([this](const PhPluginsStoppingEvent &event) {
         for (const auto &plugin : event.plugins)
           unloadPlugin(plugin);
       });

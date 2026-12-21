@@ -108,8 +108,8 @@ bool PhPythonPlugin::initialize() {
     scriptingServer->registerLanguage(_impl->language);
 
     if (auto *plugins = engine.findSubsystem<PhPluginServer>())
-      _impl->stoppingConnection = plugins->stopping().connect(
-          [](const PhPluginsStoppingEvent &event) {
+      _impl->stoppingConnection =
+          plugins->stopping().connect([](const PhPluginsStoppingEvent &event) {
             PhPythonBindings::forgetTypes(event.types);
           });
 

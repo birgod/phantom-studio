@@ -741,6 +741,10 @@ TEST_F(PluginSettings, OneTurnedOffGoesAsTheProjectOpensAgain) {
   EXPECT_FALSE(server().pluginInfo("Alpha")->enabled);
   EXPECT_TRUE(server().pluginInfo("Alpha")->reopenRequired);
   EXPECT_FALSE(server().pluginInfo("Alpha")->restartRequired);
+  // Until then nothing offers its types.
+  const PhTypeInfo *thing = PhTypeRegistry::findType("TestPluginThing");
+  ASSERT_NE(thing, nullptr);
+  EXPECT_FALSE(PhTypeRegistry::isOffered(thing));
   settings().saveScope(PhSettingsScope::Project);
 
   std::vector<std::string> stopped;
@@ -758,7 +762,9 @@ TEST_F(PluginSettings, OneTurnedOffGoesAsTheProjectOpensAgain) {
 
   setEnabled({"Alpha"});
   EXPECT_TRUE(isActive("Alpha"));
-  EXPECT_NE(PhTypeRegistry::findType("TestPluginThing"), nullptr);
+  ASSERT_NE(PhTypeRegistry::findType("TestPluginThing"), nullptr);
+  EXPECT_TRUE(
+      PhTypeRegistry::isOffered(PhTypeRegistry::findType("TestPluginThing")));
   EXPECT_EQ(count("A:init"), 2);
 }
 
@@ -777,8 +783,8 @@ TEST_F(PluginSettings, OpeningAnotherProjectUnloadsWhatItDoesNotUse) {
 
   PhPluginsStoppingEvent heard;
   bool registeredThen = false;
-  const auto connection = server().stopping().connect(
-      [&](const PhPluginsStoppingEvent &event) {
+  const auto connection =
+      server().stopping().connect([&](const PhPluginsStoppingEvent &event) {
         heard = event;
         registeredThen = PhTypeRegistry::findType("TestPluginThing") != nullptr;
       });
@@ -809,6 +815,44 @@ TEST_F(PluginSettings, AResidentPluginStaysUntilTheNextStart) {
   EXPECT_TRUE(server().pluginInfo("Alpha")->resident);
   EXPECT_FALSE(server().pluginInfo("Alpha")->reopenRequired);
   EXPECT_TRUE(server().pluginInfo("Alpha")->restartRequired);
+  EXPECT_EQ(count("A:fini"), 0);
+}
+
+// Running on in a project that does not use it, it is set aside: its types are
+// there to be found and nothing offers them, until a project uses it again.
+TEST_F(PluginSettings, AResidentOneAProjectDoesNotUseIsSetAside) {
+  writeBundle("Alpha", "A", {"resident = true\n"});
+  const std::string one = writeProject("One", "\"Alpha\"");
+  const std::string two = writeProject("Two", "");
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  ASSERT_NE(engine.openProject(one), nullptr);
+  PhTypeInfo *thing = PhTypeRegistry::findType("TestPluginThing");
+  ASSERT_NE(thing, nullptr);
+  ASSERT_TRUE(PhTypeRegistry::isOffered(thing));
+
+  std::vector<std::string> setAside;
+  const auto connection =
+      server().changed().connect([&](const PhPluginsChangedEvent &event) {
+        setAside = event.offeringChanged;
+      });
+  ASSERT_NE(engine.openProject(two), nullptr);
+
+  EXPECT_EQ(setAside, std::vector<std::string>{"Alpha"});
+  EXPECT_EQ(PhTypeRegistry::findType("TestPluginThing"), thing);
+  EXPECT_FALSE(PhTypeRegistry::isOffered(thing));
+  const auto all = PhTypeRegistry::allTypes();
+  EXPECT_EQ(std::ranges::find(all, thing), all.end());
+  // A settings section of it is no longer offered either.
+  EXPECT_FALSE(
+      PhTypeRegistry::isOffered(PhTypeRegistry::findType("TestPluginSettings")));
+  EXPECT_TRUE(PhTypeRegistry::isOffered(PhTypeRegistry::getType<PhSettings>()));
+
+  setAside.clear();
+  ASSERT_NE(engine.openProject(one), nullptr);
+  server().changed().disconnect(connection);
+  EXPECT_EQ(setAside, std::vector<std::string>{"Alpha"});
+  EXPECT_TRUE(PhTypeRegistry::isOffered(thing));
   EXPECT_EQ(count("A:fini"), 0);
 }
 

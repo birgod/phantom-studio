@@ -15,7 +15,6 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QVBoxLayout>
-
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
@@ -92,10 +91,10 @@ PhMissingPluginsDialog::PhMissingPluginsDialog(
   layout->addWidget(_progress);
 
   auto *buttons = new QDialogButtonBox(this);
-  _install = buttons->addButton(tr("Install and Open"),
-                                QDialogButtonBox::AcceptRole);
-  _fromFile =
-      buttons->addButton(tr("Install from File…"), QDialogButtonBox::ActionRole);
+  _install =
+      buttons->addButton(tr("Install and Open"), QDialogButtonBox::AcceptRole);
+  _fromFile = buttons->addButton(tr("Install from File…"),
+                                 QDialogButtonBox::ActionRole);
   _open = buttons->addButton(tr("Open Anyway"), QDialogButtonBox::ApplyRole);
   _cancel = buttons->addButton(QDialogButtonBox::Cancel);
   layout->addWidget(buttons);
@@ -134,13 +133,12 @@ void PhMissingPluginsDialog::showList() {
   for (const PhMissingPlugin &plugin : _missing) {
     const auto offer = std::ranges::find(offers, plugin.id, &PhPluginOffer::id);
     const QString id = QString::fromStdString(plugin.id).toHtmlEscaped();
-    QString line = QStringLiteral("<li><b>%1</b> — %2")
-                       .arg(offer != offers.end()
-                                ? QString::fromStdString(offer->name)
-                                      .toHtmlEscaped()
-                                : id,
-                            QString::fromStdString(plugin.reason)
-                                .toHtmlEscaped());
+    QString line =
+        QStringLiteral("<li><b>%1</b> — %2")
+            .arg(offer != offers.end()
+                     ? QString::fromStdString(offer->name).toHtmlEscaped()
+                     : id,
+                 QString::fromStdString(plugin.reason).toHtmlEscaped());
     if (!plugin.neededBy.empty()) {
       QStringList by;
       for (const auto &dependent : plugin.neededBy)
@@ -194,8 +192,8 @@ std::vector<PhPluginOffer> PhMissingPluginsDialog::installable() const {
     return offers;
   for (const PhMissingPlugin &plugin : _missing)
     if (plugin.notInstalled)
-      if (const auto offer =
-              std::ranges::find(_catalog.plugins, plugin.id, &PhPluginOffer::id);
+      if (const auto offer = std::ranges::find(_catalog.plugins, plugin.id,
+                                               &PhPluginOffer::id);
           offer != _catalog.plugins.end())
         offers.push_back(*offer);
   return offers;
@@ -216,8 +214,7 @@ void PhMissingPluginsDialog::installOffered() {
   _progress->setVisible(true);
   _progress->setRange(0, 0);
 
-  _worker = std::jthread([self = QPointer(this),
-                          offers](std::stop_token stop) {
+  _worker = std::jthread([self = QPointer(this), offers](std::stop_token stop) {
     std::vector<std::string> files;
     std::string failure;
     for (size_t i = 0; i < offers.size() && !stop.stop_requested(); ++i) {

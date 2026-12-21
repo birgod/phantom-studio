@@ -33,6 +33,8 @@ private:
   // Everything `owner`'s blocks registered: its types, its modules' functions
   // and constants, and the modules left with nothing in them.
   static void withdraw(std::string_view owner);
+  // Sets `owner`'s types aside, or takes them up again (isOffered).
+  static void setAside(std::string_view owner, bool aside);
 
   static PhTypeInfo *registerTypeImpl(const std::type_info &typeInfo,
                                       std::string_view name, PhTypeKind kind,
@@ -69,14 +71,23 @@ public:
   // the base are then always the same links.
   static void registerInheritance(PhTypeInfo *derived, PhBaseClassInfo base);
 
+  // Every type, set aside or not: a name or a C++ type is all it takes.
   static PhTypeInfo *findType(const std::type_info *typeInfo);
   static PhTypeInfo *findType(std::string_view name);
+  // The ones offered. What lists types -- a menu, the importers an extension
+  // has, the codecs, the stubs -- lists these.
   static std::vector<PhTypeInfo *> allTypes();
+
+  // Whether a type is one to offer: false for one of a plugin left running
+  // that the project does not use (PhRegistrationBlock::setAside). Such a type
+  // is still there to be found -- what exists of it loads and runs, and its
+  // plugin's own code finds it -- but nothing offers it to make more of.
+  static bool isOffered(const PhTypeInfo *type);
 
   static bool isRegistered(const std::type_info *typeInfo);
   static size_t typeCount();
 
-  // Every type below this one, not itself.
+  // Every type below this one, not itself, of those offered.
   static std::vector<PhTypeInfo *> getAllDerivedTypes(PhTypeInfo *baseType);
   // PhTypeInfo::isDerivedFrom by name, for what only has the names. False when
   // either is not one of a type.

@@ -346,6 +346,15 @@ void PhSceneNode::insertNodeComponent(std::shared_ptr<PhComponent> component,
 }
 
 PhComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
+  // One of a plugin running that the project does not use: what a scene has of
+  // it loads, and none is made.
+  if (const PhTypeInfo *type = PhTypeRegistry::findType(typeName);
+      type && !PhTypeRegistry::isOffered(type)) {
+    PH_LOG_WARN("{} is {}'s, which this project does not use -- turn it on "
+                "in Settings > Plugins",
+                typeName, type->owner());
+    return nullptr;
+  }
   auto component = makeComponent(typeName);
   if (!component)
     return nullptr;

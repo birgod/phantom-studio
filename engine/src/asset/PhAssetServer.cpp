@@ -690,8 +690,15 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     return false;
   const std::string canonicalType = canonicalAssetTypeName(typeName);
   // A name no type answers to would make an asset nothing can open.
-  if (!PhTypeRegistry::findType(canonicalType)) {
+  const PhTypeInfo *createdType = PhTypeRegistry::findType(canonicalType);
+  if (!createdType) {
     PH_LOG_WARN("PhAssetServer: no type called '{}' to create", typeName);
+    return false;
+  }
+  if (!PhTypeRegistry::isOffered(createdType)) {
+    PH_LOG_WARN("PhAssetServer: {} is {}'s, which this project does not use "
+                "-- turn it on in Settings > Plugins",
+                typeName, createdType->owner());
     return false;
   }
   PhAsset asset;

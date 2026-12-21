@@ -39,8 +39,7 @@ PH_REGISTRATION {
             "The plugins the project lists that bring this one with them; "
             "empty when the project lists it itself")
       .property("resident", &PhPluginInfo::resident)
-      .meta(PhMeta::Description,
-            "Once loaded it stays until the process ends")
+      .meta(PhMeta::Description, "Once loaded it stays until the process ends")
       .property("reopenRequired", &PhPluginInfo::reopenRequired)
       .meta(PhMeta::Description,
             "Turned off and still running: it is unloaded as a project is "

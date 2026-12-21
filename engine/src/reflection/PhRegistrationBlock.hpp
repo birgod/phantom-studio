@@ -51,6 +51,10 @@ public:
   // ⚠️ The last one in goes first. What several owners name (a container of
   // an engine type) belongs to the first of them.
   static void withdraw(const std::string &owner);
+  // Sets what they registered aside, or takes it up again: still registered,
+  // and no longer offered (PhTypeRegistry::isOffered). For a plugin left
+  // running that the project does not use. Withdrawing takes it up again.
+  static void setAside(const std::string &owner, bool aside);
 
   // Whose block is running on this thread; empty for the application's.
   static const std::string &currentOwner();

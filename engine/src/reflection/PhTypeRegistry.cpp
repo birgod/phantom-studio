@@ -45,7 +45,13 @@ struct PhTypeRegistry::Impl {
   // The ones made for an owner's block or for a dynamic type: gone again once
   // nothing is in them.
   std::unordered_set<const PhModuleInfo *> ownedModules;
+  // Owners whose types are set aside (isOffered).
+  std::unordered_set<std::string> setAside;
   mutable std::shared_mutex mutex;
+
+  bool offered(const PhTypeInfo *type) const {
+    return type->owner().empty() || !setAside.contains(type->owner());
+  }
 
   // Two C++ types can share a name, and which registers first is unspecified:
   // the fixed-width integer holds it, then a declared type over one only
@@ -243,15 +249,34 @@ std::vector<PhTypeInfo *> PhTypeRegistry::allTypes() {
   std::vector<PhTypeInfo *> result;
   result.reserve(registry._impl->typesByIndex.size() +
                  registry._impl->dynamicTypes.size());
-  for (const auto &[index, type] : registry._impl->typesByIndex) {
-    result.push_back(type.get());
-  }
+  for (const auto &[index, type] : registry._impl->typesByIndex)
+    if (registry._impl->offered(type.get()))
+      result.push_back(type.get());
   // Script classes are types like any other; anything enumerating the registry
   // (bindings, catalogs, documentation) has to see them.
   for (const auto &[name, type] : registry._impl->dynamicTypes) {
     result.push_back(type.get());
   }
   return result;
+}
+
+bool PhTypeRegistry::isOffered(const PhTypeInfo *type) {
+  if (!type)
+    return false;
+  auto &registry = instance();
+  std::shared_lock lock(registry._impl->mutex);
+  return registry._impl->offered(type);
+}
+
+void PhTypeRegistry::setAside(std::string_view owner, bool aside) {
+  if (owner.empty())
+    return;
+  auto &registry = instance();
+  std::unique_lock lock(registry._impl->mutex);
+  if (aside)
+    registry._impl->setAside.emplace(owner);
+  else
+    registry._impl->setAside.erase(std::string(owner));
 }
 
 bool PhTypeRegistry::isRegistered(const std::type_info *typeInfo) {
@@ -282,17 +307,21 @@ PhTypeRegistry::getAllDerivedTypes(PhTypeInfo *baseType) {
   auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
   const auto &derivedTypes = registry._impl->derivedTypes;
-  std::vector<PhTypeInfo *> result;
+  std::vector<PhTypeInfo *> below;
   const auto append = [&](const PhTypeInfo *type) {
     if (const auto it = derivedTypes.find(type); it != derivedTypes.end())
       for (PhTypeInfo *each : it->second)
-        if (std::ranges::find(result, each) == result.end())
-          result.push_back(each);
+        if (std::ranges::find(below, each) == below.end())
+          below.push_back(each);
   };
   append(baseType);
-  for (size_t i = 0; i < result.size(); ++i)
-    append(result[i]);
-  return result;
+  for (size_t i = 0; i < below.size(); ++i)
+    append(below[i]);
+  // Through one set aside to what is below it, which may be another's.
+  std::erase_if(below, [&](const PhTypeInfo *type) {
+    return !registry._impl->offered(type);
+  });
+  return below;
 }
 
 bool PhTypeRegistry::isDerivedFrom(std::string_view typeName,
@@ -426,6 +455,8 @@ bool PhTypeRegistry::unregisterDynamicType(std::string_view name) {
 void PhTypeRegistry::withdraw(std::string_view owner) {
   auto &impl = *instance()._impl;
   std::unique_lock lock(impl.mutex);
+  // What it registers again is offered.
+  impl.setAside.erase(std::string(owner));
 
   // While the types are there to say whose they are.
   for (const auto &[name, module] : impl.modules)

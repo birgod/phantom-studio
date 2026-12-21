@@ -49,6 +49,9 @@ QVariantList PhSettingsModel::sections() const {
     // browses for (panel zoom, window geometry).
     if (!type->meta(PhMeta::EditorVisible))
       continue;
+    // Of a plugin left running that the project does not use.
+    if (!PhTypeRegistry::isOffered(type))
+      continue;
 
     QVariantMap section;
     section["name"] = QString::fromStdString(type->name());

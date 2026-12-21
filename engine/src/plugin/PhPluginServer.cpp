@@ -186,6 +186,8 @@ struct PhPluginServer::Impl {
   // Running and not wanted, but not going either: resident ones, what they
   // need, and what a wanted plugin running may use (an optional dependency).
   std::unordered_set<std::string> kept;
+  // Set aside, or taken up again, since the settings were last applied.
+  std::vector<std::string> movedAside;
   // The settings have moved since they were last applied.
   bool settingsMoved = false;
   uint64_t settingsConnection = 0;
@@ -203,6 +205,8 @@ struct PhPluginServer::Impl {
     bool initialized = false;
     // A new copy installed beside the running one.
     bool replacementWaits = false;
+    // Running and not used: its types are not offered (setAsideUnused).
+    bool setAside = false;
     // The last statusMessage logged: the settings are looked at again and
     // again, and say the same.
     std::string logged;
@@ -268,6 +272,7 @@ struct PhPluginServer::Impl {
     if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>())
       settings->forgetSectionsOf(plugin.info.id);
     PhRegistrationBlock::withdraw(plugin.info.id);
+    plugin.setAside = false;
     // Descriptors are cached by type name, and some of those names just stopped
     // being types.
     PhAssetTypes::invalidate();
@@ -332,6 +337,7 @@ struct PhPluginServer::Impl {
   // is running and is not to. Returns the ones unloaded.
   std::vector<std::string> load(bool unloadUnused);
   std::vector<std::string> unloadUnused();
+  void setAsideUnused();
   // Those that began to run.
   std::vector<std::string> initializeLoaded();
   void apply(bool unloadUnused);
@@ -371,8 +377,7 @@ void PhPluginServer::Impl::decideWanted() {
   }
   // Listed itself: nobody had to bring it.
   for (const auto &plugin : plugins)
-    if (requested.contains(plugin.info.id) ||
-        project.isEnabled(plugin.info.id))
+    if (requested.contains(plugin.info.id) || project.isEnabled(plugin.info.id))
       neededBy.erase(plugin.info.id);
 
   // What runs and stays whatever the project says: a resident plugin, what a
@@ -959,6 +964,7 @@ std::vector<std::string> PhPluginServer::Impl::load(bool unloadingUnused) {
   // did says so.
   if (!stopped.empty())
     resolve();
+  setAsideUnused();
   order();
 
   bool mapped = false;
@@ -1038,13 +1044,40 @@ std::vector<std::string> PhPluginServer::Impl::unloadUnused() {
   return stopped;
 }
 
+// What runs and is not to -- resident, needed by one that stays, or turned off
+// with the project open -- keeps its types and has them no longer offered: no
+// menu, no importer, no codec, no stub of them. What of them exists runs on.
+// Taken up again as the project uses it again.
+void PhPluginServer::Impl::setAsideUnused() {
+  bool moved = false;
+  for (auto &plugin : plugins) {
+    const bool aside = plugin.handle && !reasonOff(plugin).empty();
+    if (aside == plugin.setAside)
+      continue;
+    plugin.setAside = aside;
+    PhRegistrationBlock::setAside(plugin.info.id, aside);
+    PH_LOG_INFO("PhPluginServer: {} {}", plugin.info.id,
+                aside ? "is set aside -- running, its types not offered"
+                      : "is taken up again");
+    movedAside.push_back(plugin.info.id);
+    moved = true;
+  }
+  if (!moved)
+    return;
+  // Codecs and descriptors are made from what is offered.
+  PhRefreshCodecs();
+  PhAssetTypes::invalidate();
+}
+
 void PhPluginServer::Impl::apply(bool unloadingUnused) {
   settingsMoved = false;
+  movedAside.clear();
   std::vector<std::string> stopped = load(unloadingUnused);
   if (auto *settings = PhEngine::instance().findSubsystem<PhSettingsServer>())
     settings->discoverSections();
   auto started = initializeLoaded();
-  changed.notify({std::move(started), std::move(stopped)});
+  changed.notify({std::move(started), std::move(stopped),
+                  std::exchange(movedAside, {})});
 }
 
 void PhPluginServer::applySettings() { _impl->apply(false); }
@@ -1064,8 +1097,9 @@ void PhPluginServer::loadPluginsFromDirectory(const std::string &rootPath) {
   const fs::path root = PhFilePath::resolve(rootPath);
   for (const auto &plugin : _impl->plugins) {
     std::error_code error;
-    if (fs::equivalent(PhFilePath::fromUtf8(plugin.info.bundleDir).parent_path(),
-                       root, error))
+    if (fs::equivalent(
+            PhFilePath::fromUtf8(plugin.info.bundleDir).parent_path(), root,
+            error))
       _impl->requested.insert(plugin.info.id);
   }
   loadDiscoveredPlugins();
@@ -1521,7 +1555,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Ids of the plugins that began to run")
       .property("stopped", &PhPluginsChangedEvent::stopped)
       .meta(PhMeta::Description,
-            "Ids of the plugins unloaded, the project not using them");
+            "Ids of the plugins unloaded, the project not using them")
+      .property("offeringChanged", &PhPluginsChangedEvent::offeringChanged)
+      .meta(PhMeta::Description,
+            "Ids of the plugins still running whose types stopped being "
+            "offered, the project not using them, or are offered again");
 
   PhType<PhPluginsStoppingEvent>("PluginsStoppingEvent")
       .module("Plugin")

@@ -117,6 +117,10 @@ void PhRegistrationBlock::withdraw(const std::string &owner) {
   PhTypeRegistry::withdraw(owner);
 }
 
+void PhRegistrationBlock::setAside(const std::string &owner, bool aside) {
+  PhTypeRegistry::setAside(owner, aside);
+}
+
 const std::string &PhRegistrationBlock::currentOwner() {
   static const auto *none = new std::string();
   return t_running ? *t_running : *none;

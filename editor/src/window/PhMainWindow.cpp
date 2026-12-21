@@ -585,7 +585,8 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       engine.getSubsystem<PhPluginServer>().changed().connect(
           [this](const PhPluginsChangedEvent &event) {
             if (const QString root = openProjectRoot();
-                (!event.started.empty() || !event.stopped.empty()) &&
+                (!event.started.empty() || !event.stopped.empty() ||
+                 !event.offeringChanged.empty()) &&
                 !root.isEmpty())
               writeScriptStubs(root);
           });
@@ -3056,7 +3057,8 @@ void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
   std::map<QString, QString> commands;
   for (PhTypeInfo *type : settings.sectionTypes()) {
     void *section = settings.findSection(type);
-    if (!section)
+    // A language of a plugin the project does not use has no server here.
+    if (!section || !PhTypeRegistry::isOffered(type))
       continue;
     for (size_t i = 0; i < type->propertyCount(); ++i) {
       const PhPropertyInfo *property = type->getPropertyAt(i);
