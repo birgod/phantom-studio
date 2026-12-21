@@ -1823,10 +1823,10 @@ QString PhGraphModel::sceneAssetPath() const {
 QList<std::pair<QString, QString>> PhGraphModel::projectGraphs() const {
   QList<std::pair<QString, QString>> graphs;
   const QString own = sceneAssetPath();
-  for (const auto &path :
-       PhEditor::engine().getSubsystem<PhAssetServer>().assetPathsOfType(
-           "GraphResource"))
-    if (const QString file = QString::fromStdString(path); file != own)
+  const auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
+  for (const auto &path : assets.assetPathsOfType("GraphResource"))
+    if (const QString file = QString::fromStdString(path);
+        file != own && assets.isOffered(path))
       graphs.append({QFileInfo(file).completeBaseName(), file});
   std::ranges::sort(graphs, [](const auto &a, const auto &b) {
     return a.first.localeAwareCompare(b.first) < 0;

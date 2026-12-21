@@ -922,6 +922,30 @@ TEST(PhPluginAssetTest, UnmountingDropsOnlyThatPluginsAssets) {
   EXPECT_TRUE(as.isWritable(plugin.assetFile.string()));
 }
 
+// Its plugin running on in a project that does not use it, a mount is set
+// aside: nothing offers what is in it, and it all still loads.
+TEST(PhPluginAssetTest, AMountSetAsideIsNotOfferedAndStillThere) {
+  PhAssetServer as;
+  as.initialize();
+  MountedPlugin plugin(as);
+  ASSERT_TRUE(as.importAsset(plugin.project.externalXml.string(),
+                             plugin.project.assets.string())
+                  .succeeded);
+  const std::string own =
+      (plugin.project.assets / "balloons.asset").string();
+  ASSERT_TRUE(as.isOffered(plugin.assetFile.string()));
+
+  as.setPluginAssetsOffered("Sample", false);
+  EXPECT_FALSE(as.isOffered(plugin.assetFile.string()));
+  EXPECT_FALSE(as.mounts()[0].offered);
+  EXPECT_NE(as.findById("sample-asset-id"), nullptr);
+  // The project's own are not the mount's.
+  EXPECT_TRUE(as.isOffered(own));
+
+  as.setPluginAssetsOffered("Sample", true);
+  EXPECT_TRUE(as.isOffered(plugin.assetFile.string()));
+}
+
 TEST(PhPluginAssetTest, PluginPrefixResolvesToTheBundle) {
   PhAssetServer as;
   as.initialize();

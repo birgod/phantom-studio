@@ -1,5 +1,6 @@
 #include "command/component/PhAddComponentByTypeCommand.hpp"
 
+#include "core/PhLog.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhSceneNode.hpp"
@@ -16,6 +17,14 @@ void PhAddComponentByTypeCommand::execute() {
     PhTypeInfo *type = PhTypeRegistry::findType(_typeName);
     if (!type)
       return;
+    // One of a plugin running that the project does not use. Only the first
+    // time: undone and done again, the component made then goes back.
+    if (!PhTypeRegistry::isOffered(type)) {
+      PH_LOG_WARN("{} is {}'s, which this project does not use -- turn it on "
+                  "in Settings > Plugins",
+                  _typeName, type->owner());
+      return;
+    }
     PhVariant created = type->create();
     auto instance = created.objectRef();
     if (!instance)

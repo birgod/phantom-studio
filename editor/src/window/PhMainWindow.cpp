@@ -589,6 +589,10 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                  !event.offeringChanged.empty()) &&
                 !root.isEmpty())
               writeScriptStubs(root);
+            // A plugin's assets come and go from the browser with it: being
+            // set aside is no asset event of its own.
+            if (!event.offeringChanged.empty() && _assetModel)
+              _assetModel->refresh();
           });
   _sceneOpenedCallback = engine.getSubsystem<PhSceneServer>().opened().connect(
       [self = QPointer<PhMainWindow>(this)](const PhSceneOpenedEvent &event) {

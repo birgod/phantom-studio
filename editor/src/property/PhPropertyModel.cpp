@@ -5475,6 +5475,11 @@ QVariantList phRefCandidates(const QString &typeName, PhResourceServer *rs,
       auto *assetType = PhTypeRegistry::findType(asset->typeName);
       if (!assetType || !assetType->isOfferedFor(targetType))
         continue;
+      // Of a plugin running on that the project does not use: by its type, or
+      // by the mount it is in.
+      if (!PhTypeRegistry::isOffered(assetType) ||
+          !as->isOffered(as->pathForId(asset->id)))
+        continue;
       QVariantMap entry;
       entry["id"] = QString::fromStdString(asset->id);
       entry["name"] = QString::fromStdString(

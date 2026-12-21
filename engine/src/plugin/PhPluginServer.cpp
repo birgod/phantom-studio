@@ -1046,16 +1046,20 @@ std::vector<std::string> PhPluginServer::Impl::unloadUnused() {
 
 // What runs and is not to -- resident, needed by one that stays, or turned off
 // with the project open -- keeps its types and has them no longer offered: no
-// menu, no importer, no codec, no stub of them. What of them exists runs on.
-// Taken up again as the project uses it again.
+// menu, no importer, no codec, no stub of them; its assets stay mounted and
+// leave the browser. What of them exists runs on. Taken up again as the
+// project uses it again.
 void PhPluginServer::Impl::setAsideUnused() {
   bool moved = false;
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   for (auto &plugin : plugins) {
     const bool aside = plugin.handle && !reasonOff(plugin).empty();
     if (aside == plugin.setAside)
       continue;
     plugin.setAside = aside;
     PhRegistrationBlock::setAside(plugin.info.id, aside);
+    if (assets)
+      assets->setPluginAssetsOffered(plugin.info.id, !aside);
     PH_LOG_INFO("PhPluginServer: {} {}", plugin.info.id,
                 aside ? "is set aside -- running, its types not offered"
                       : "is taken up again");

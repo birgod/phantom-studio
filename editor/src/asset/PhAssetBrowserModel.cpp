@@ -645,6 +645,9 @@ void PhAssetBrowserModel::refresh() {
   if (_as) {
     auto &plugins = PhEditor::engine().getSubsystem<PhPluginServer>();
     for (const PhAssetMount &mount : _as->mounts()) {
+      // Of a plugin running on that the project does not use.
+      if (!mount.offered)
+        continue;
       const PhPluginInfo *info = plugins.pluginInfo(mount.pluginId);
       addRoot(QString::fromStdString(mount.root),
               QString::fromStdString(info ? info->name : mount.pluginId), true);

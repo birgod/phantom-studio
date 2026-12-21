@@ -28,6 +28,9 @@ struct PH_API PhAssetMount {
   std::string pluginId;
   std::string prefix; // "plugin://Mujoco/"
   std::string root;   // absolute path of the mounted directory
+  // False while its plugin runs on in a project that does not use it: what is
+  // in it still loads by path, and nothing offers it (isOffered).
+  bool offered = true;
 };
 
 // What PhAssetServer tells.
@@ -88,6 +91,12 @@ public:
   // project's own assets, a scratch directory in a test -- is writable.
   const PhAssetMount *mountFor(const std::string &path) const;
   bool isWritable(const std::string &path) const { return !mountFor(path); }
+  // Sets a plugin's mount aside, or takes it up again: unmounting it would
+  // take away what a scene open, or the plugin itself, holds of it.
+  void setPluginAssetsOffered(const std::string &pluginId, bool offered);
+  // Whether an asset is one to offer -- in a browser, a picker -- rather than
+  // in a mount set aside.
+  bool isOffered(const std::string &assetPath) const;
 
   void unloadAsset(const std::string &assetPath);
 

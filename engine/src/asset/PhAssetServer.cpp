@@ -441,6 +441,18 @@ const PhAssetMount *PhAssetServer::mountFor(const std::string &path) const {
   return nullptr;
 }
 
+void PhAssetServer::setPluginAssetsOffered(const std::string &pluginId,
+                                           bool offered) {
+  if (auto it = std::ranges::find(_mounts, pluginId, &PhAssetMount::pluginId);
+      it != _mounts.end())
+    it->offered = offered;
+}
+
+bool PhAssetServer::isOffered(const std::string &assetPath) const {
+  const PhAssetMount *mount = mountFor(assetPath);
+  return !mount || mount->offered;
+}
+
 bool PhAssetServer::refuseReadOnly(const std::string &path,
                                    const char *action) const {
   const PhAssetMount *mount = mountFor(path);
