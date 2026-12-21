@@ -632,6 +632,8 @@ type Gpu.GpuTexture
   method type() -> GpuTextureType
   method usage() -> GpuTextureUsage
   method width() -> unsigned int
+type Graph.AbsentGraphNode : GraphNode
+  property absentType: string [readonly]
 type Graph.ActuatorArrayNode : GraphNode
   constructor()
   property actuators: string

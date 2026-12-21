@@ -2,7 +2,9 @@
 
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
+#include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
+#include "graph/PhAbsentGraphNode.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
@@ -51,14 +53,47 @@ PhArchiveRefResolver makeResolver(PhAssetServer *as) {
   return r;
 }
 
+// A node of a plugin that is not loaded, as the file had it, with what every
+// node has (where it sits, how it is shown) as it is now. Its pins follow, as
+// any node's do.
+PhArchive saveAbsentNode(const PhAbsentGraphNode &node,
+                         const PhArchiveRefResolver &refs) {
+  PhArchive n = node.archive();
+  PhArchive now =
+      PhReflectionArchive::save(const_cast<PhAbsentGraphNode *>(&node),
+                                PhTypeRegistry::getType<PhGraphNode>(), &refs);
+  for (auto &[key, value] : now.members())
+    if (key != "__type")
+      n[key] = std::move(value);
+  return n;
+}
+
+// What stands for a node whose type nothing registers: its plugin is off for
+// the project or not installed. Null for any other node that is not made.
+std::shared_ptr<PhGraphNode> absentNode(const PhArchive &node,
+                                        const PhArchiveRefResolver &refs) {
+  const PhArchive *type = node.find("__type");
+  if (!type || !type->isString() || PhTypeRegistry::findType(type->asString()))
+    return nullptr;
+  PH_LOG_WARN("Graph archive: no loaded plugin makes a {} -- it stands as an "
+              "absent node, kept as saved, until its plugin is on",
+              type->asString());
+  auto absent = std::make_shared<PhAbsentGraphNode>(node);
+  PhReflectionArchive::load(
+      absent.get(), PhTypeRegistry::getType<PhGraphNode>(), node, &refs);
+  return absent;
+}
+
 PhArchive saveNodeImpl(const PhGraphNode &node,
                        const PhArchiveRefResolver &refs) {
   PhTypeInfo *nodeType = node.typeInfo();
   if (!nodeType)
     nodeType = PhTypeRegistry::getType<PhGraphNode>();
 
-  PhArchive n = PhReflectionArchive::save(const_cast<PhGraphNode *>(&node),
-                                          nodeType, &refs);
+  const auto *absent = dynamic_cast<const PhAbsentGraphNode *>(&node);
+  PhArchive n = absent ? saveAbsentNode(*absent, refs)
+                       : PhReflectionArchive::save(
+                             const_cast<PhGraphNode *>(&node), nodeType, &refs);
 
   PhArchive ports = PhArchive::array();
   for (auto *p : node.allPorts()) {
@@ -153,10 +188,13 @@ void bindWires(PhGraphContainer &container) {
 std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
                                             const PhArchiveRefResolver &refs) {
   PhVariant nv = PhReflectionArchive::create(node, &refs);
-  auto sp = nv.objectRef();
-  if (!sp)
+  std::shared_ptr<PhGraphNode> graphNode;
+  if (auto sp = nv.objectRef())
+    graphNode = std::static_pointer_cast<PhGraphNode>(sp);
+  else
+    graphNode = absentNode(node, refs);
+  if (!graphNode)
     return nullptr;
-  auto graphNode = std::static_pointer_cast<PhGraphNode>(sp);
 
   // Rebuild ports from the archive so port ids match exactly (connections
   // reference them). What the node declares itself is the code's, not the

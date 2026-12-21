@@ -1,3 +1,4 @@
+#include <graph/PhAbsentGraphNode.hpp>
 #include <graph/PhGraph.hpp>
 #include <graph/PhGraphArchive.hpp>
 #include <graph/PhGraphNode.hpp>
@@ -121,4 +122,88 @@ TEST(PhGraphResource, ANewFileIsReadyToStart) {
   ASSERT_TRUE(graph.loadSource(file));
   EXPECT_EQ(nodesIn(graph.model()), 3u)
       << "Graph Input, the work standing in, Graph Output";
+}
+
+namespace {
+
+// A graph whose first node is a plugin's that is not loaded, wired to the
+// second: the file names its type, and no type of that name is registered.
+PhArchive graphWithAnAbsentPluginsNode(std::string *absentId) {
+  PhGraph graph;
+  auto *math = graph.createNode("MathNode");
+  auto *log = graph.createNode("LogNode");
+  EXPECT_TRUE(math && log && graph.connectByPortNames(math, "out", log, "in"));
+  PhArchive model = PhGraphArchive::saveGraph(graph);
+  PhArchive &absent = model["nodes"][0];
+  absent["__type"] = "PhAbsentPluginNode";
+  absent["gain"] = 0.25;
+  *absentId = absent.value("id", std::string());
+  return model;
+}
+
+const PhArchive *nodeNamed(const PhArchive &model, const std::string &id) {
+  if (const PhArchive *nodes = model.find("nodes"); nodes && nodes->isArray())
+    for (const auto &node : nodes->elements())
+      if (node.value("id", std::string()) == id)
+        return &node;
+  return nullptr;
+}
+
+} // namespace
+
+// A project that turns a plugin off still has its nodes in its graphs; opening
+// a graph without it and saving must hand them back, wires and all.
+TEST(PhGraphArchive, ANodeOfAnAbsentPluginSurvivesASave) {
+  std::string id;
+  const PhArchive written = graphWithAnAbsentPluginsNode(&id);
+  ASSERT_FALSE(id.empty());
+
+  PhGraph graph;
+  ASSERT_TRUE(PhGraphArchive::loadGraph(graph, written));
+  const PhArchive saved = PhGraphArchive::saveGraph(graph);
+
+  const PhArchive *before = nodeNamed(written, id);
+  const PhArchive *after = nodeNamed(saved, id);
+  ASSERT_NE(before, nullptr);
+  ASSERT_NE(after, nullptr);
+  EXPECT_EQ(*after, *before);
+  ASSERT_NE(saved.find("connections"), nullptr);
+  EXPECT_EQ(*saved.find("connections"), *written.find("connections"));
+}
+
+// What every node has is the user's to change on the stand-in too: moved, it
+// is saved where it was moved to, with the plugin's values as they were.
+TEST(PhGraphArchive, AnAbsentNodeMovedIsSavedWhereItWasMoved) {
+  std::string id;
+  const PhArchive written = graphWithAnAbsentPluginsNode(&id);
+  PhGraph graph;
+  ASSERT_TRUE(PhGraphArchive::loadGraph(graph, written));
+  auto *absent = dynamic_cast<PhAbsentGraphNode *>(graph.nodes().front());
+  ASSERT_NE(absent, nullptr);
+  EXPECT_EQ(absent->absentType(), "PhAbsentPluginNode");
+  absent->setPosition(PhVector2f(120.0f, 48.0f));
+
+  const PhArchive saved = PhGraphArchive::saveGraph(graph);
+  const PhArchive *after = nodeNamed(saved, id);
+  ASSERT_NE(after, nullptr);
+  EXPECT_EQ(after->value("__type", std::string()), "PhAbsentPluginNode");
+  EXPECT_DOUBLE_EQ(after->value("gain", 0.0), 0.25);
+  EXPECT_NE(*after->find("position"),
+            *nodeNamed(written, id)->find("position"));
+}
+
+// A copy of it (duplicate, paste) carries what the file had, under fresh ids.
+TEST(PhGraphArchive, AnAbsentNodeGoesWithACopy) {
+  std::string id;
+  PhGraph graph;
+  ASSERT_TRUE(
+      PhGraphArchive::loadGraph(graph, graphWithAnAbsentPluginsNode(&id)));
+  auto copy = PhGraphArchive::instantiateNode(
+      PhGraphArchive::saveNode(*graph.nodes().front()));
+  auto *absent = dynamic_cast<PhAbsentGraphNode *>(copy.get());
+  ASSERT_NE(absent, nullptr);
+  EXPECT_NE(absent->id(), id);
+  EXPECT_DOUBLE_EQ(absent->archive().value("gain", 0.0), 0.25);
+  EXPECT_EQ(absent->allPorts().size(),
+            graph.nodes().front()->allPorts().size());
 }
