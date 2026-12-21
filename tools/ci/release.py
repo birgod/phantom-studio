@@ -27,7 +27,8 @@ from pathlib import Path
 
 NIGHTLY = "nightly"
 INDEX_FILES = ("SHA256SUMS", "plugins.json")
-# Package names end in -<platform>.<kind> (cmake/PhPackage.cmake).
+# Package names end in -<platform>.<kind> (cmake/PhPackage.cmake), but a .deb
+# is named as every .deb is: phantomstudio_<version>_<architecture>.deb.
 PLATFORMS = {
     "windows-x64": "Windows x64",
     "macos-arm64": "macOS (Apple silicon)",
@@ -41,6 +42,7 @@ KINDS = {
     ".tar.gz": "Tarball",
     ".deb": "Debian package",
 }
+DEBIAN_ARCHITECTURES = {"linux-x64": "amd64", "linux-arm64": "arm64"}
 
 
 def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -69,6 +71,13 @@ def download_url(tag: str, name: str) -> str:
     return f"https://github.com/{os.environ['GH_REPO']}/releases/download/{tag}/{name}"
 
 
+def is_package(name: str, platform: str, suffix: str) -> bool:
+    if suffix == ".deb":
+        architecture = DEBIAN_ARCHITECTURES.get(platform)
+        return architecture is not None and name.endswith(f"_{architecture}.deb")
+    return name.endswith(f"-{platform}{suffix}")
+
+
 def downloads(folder: Path, tag: str) -> str:
     """The application's packages as links: among hundreds of plugins on the
     release page they are hard to find."""
@@ -78,7 +87,7 @@ def downloads(folder: Path, tag: str) -> str:
             f"[{kind}]({download_url(tag, path.name)})"
             for path in handed_out(folder)
             for suffix, kind in KINDS.items()
-            if path.name.endswith(f"-{platform}{suffix}")
+            if is_package(path.name, platform, suffix)
         ]
         if links:
             rows.append(f"| {label} | {' · '.join(links)} |\n")
