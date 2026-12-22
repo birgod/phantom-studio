@@ -11,10 +11,11 @@ class QLabel;
 class QProgressBar;
 class QPushButton;
 
-// What a project uses that cannot run on this machine, asked about before it
-// opens: what the release offers is installed from here, anything else from a
-// .phplugin file. Opening it anyway stays possible -- its files are kept as
-// they are -- but what needs the missing plugins will not be there.
+// What a project uses that cannot run on this machine, or is here in a version
+// it does not take, asked about before it opens: what the release offers is
+// installed from here, anything else from a .phplugin file. Opening it anyway
+// stays possible -- its files are kept as they are -- but what needs the
+// missing plugins will not be there.
 class PhMissingPluginsDialog : public QDialog {
   Q_OBJECT
 

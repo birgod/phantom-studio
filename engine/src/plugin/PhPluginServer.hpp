@@ -50,14 +50,20 @@ struct PH_API PhPluginsStoppingEvent {
   std::vector<std::string> types;
 };
 
-// A plugin a project uses that cannot run here.
+// A plugin a project uses that cannot run here, or not in the version it needs.
 struct PH_API PhMissingPlugin {
   std::string id;
   // The plugins the project lists that need it; empty when it lists it.
   std::vector<std::string> neededBy;
   // Not on this machine at all: installing it is the answer.
   bool notInstalled = false;
-  // For a person: why it cannot run.
+  // Here in a version that does not fit, and one that does can be installed
+  // over it.
+  bool outdated = false;
+  // The versions that fit, as PhPluginManifest::satisfies reads them; empty for
+  // any.
+  std::string range;
+  // For a person: why it cannot run, or not as the project needs it.
   std::string reason;
 };
 

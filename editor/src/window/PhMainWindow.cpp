@@ -2476,8 +2476,7 @@ bool PhMainWindow::settleMissingPlugins(const QString &phantomTomlPath,
   if (auto *server = PhEditor::engine().findSubsystem<PhPluginServer>())
     for (const PhMissingPlugin &plugin :
          server->missingFor(phantomTomlPath.toStdString()))
-      PH_LOG_WARN("The project uses {}, which cannot run here: {}", plugin.id,
-                  plugin.reason);
+      PH_LOG_WARN("The project uses {}: {}", plugin.id, plugin.reason);
   return true;
 }
 

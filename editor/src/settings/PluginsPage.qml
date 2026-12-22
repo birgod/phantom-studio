@@ -281,6 +281,17 @@ ColumnLayout {
                     wrapMode: Text.WordWrap
                 }
 
+                PhLabel {
+                    Layout.fillWidth: true
+                    visible: row.modelData.enabled
+                             && !row.modelData.versionFits
+                    text: qsTr("The project needs %1")
+                          .arg(row.modelData.projectVersion)
+                    color: theme.color.warning
+                    font.pixelSize: theme.font.size.small
+                    wrapMode: Text.WordWrap
+                }
+
                 // The reason, when there is one. This is the whole point of the
                 // page: a plugin never fails silently.
                 PhLabel {
@@ -362,6 +373,27 @@ ColumnLayout {
                         color: theme.color.textFaint
                         font.pixelSize: theme.font.size.tiny
                         elide: Text.ElideMiddle
+                    }
+
+                    RowLayout {
+                        Layout.topMargin: 4
+                        visible: pluginModel.projectOpen && row.modelData.enabled
+                        spacing: 6
+
+                        PhLabel {
+                            text: qsTr("Version the project needs")
+                            color: theme.color.textMuted
+                            font.pixelSize: theme.font.size.small
+                        }
+
+                        PhTextField {
+                            Layout.preferredWidth: 160
+                            placeholderText: qsTr("Any, or >=%1")
+                                             .arg(row.modelData.version)
+                            text: row.modelData.projectVersion
+                            onEditingFinished: pluginModel.setProjectVersion(
+                                                   row.modelData.id, text)
+                        }
                     }
 
                     RowLayout {

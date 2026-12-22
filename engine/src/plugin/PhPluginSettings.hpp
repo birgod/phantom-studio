@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 #include "settings/PhSettings.hpp"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,10 @@ public:
 
   // The plugins the project uses, by id.
   std::vector<std::string> enabled;
+  // The versions of them it needs, by id: a range as a plugin's own
+  // dependencies write it (">=0.3, <0.5"). One not here is any version. Asked
+  // about before the project opens; what is installed runs all the same.
+  std::map<std::string, std::string> versions;
   // Before `enabled` existed every installed plugin ran but these. Read until
   // the project is opened once (PhPluginServer::adoptLegacyProject), which
   // writes `enabled` from what the project is found to use.
@@ -33,6 +38,8 @@ public:
   // Whether the project asks for it; a legacy one, whether it did not turn it
   // off.
   bool isEnabled(const std::string &id) const;
+  // Empty for any.
+  std::string versionOf(const std::string &id) const;
 
   // Those of a project that is not open, from its file. `project` is its folder
   // or its phantom.toml.

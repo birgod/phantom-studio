@@ -65,6 +65,8 @@ public:
   // Whether the project uses it (PhPluginSettings.enabled), shared with
   // everyone working on the project.
   Q_INVOKABLE void setEnabled(const QString &id, bool enabled);
+  // The versions the project needs (PhPluginSettings.versions); empty for any.
+  Q_INVOKABLE void setProjectVersion(const QString &id, const QString &range);
 
   // Kept off on this machine whatever the project uses: hardware or a
   // toolchain this machine does not have.

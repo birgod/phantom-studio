@@ -38,6 +38,11 @@ template <typename F> void post(QPointer<PhMissingPluginsDialog> self, F f) {
       Qt::QueuedConnection);
 }
 
+// Whether installing a copy is the answer.
+bool isInstallable(const PhMissingPlugin &plugin) {
+  return plugin.notInstalled || plugin.outdated;
+}
+
 QString megabytes(int64_t bytes) {
   return QString::number(static_cast<double>(bytes) / (1024.0 * 1024.0), 'f',
                          1) +
@@ -71,8 +76,9 @@ PhMissingPluginsDialog::PhMissingPluginsDialog(
 
   auto *layout = new QVBoxLayout(this);
   auto *intro = new QLabel(
-      tr("<b>%1</b> uses plugins that cannot run on this machine. What needs "
-         "them will be missing until they can.")
+      tr("<b>%1</b> uses plugins that this machine does not have, or not as "
+         "the project needs them. What is made with them may be missing or "
+         "not work until it does.")
           .arg(name.toHtmlEscaped()),
       this);
   intro->setWordWrap(true);
@@ -146,6 +152,9 @@ void PhMissingPluginsDialog::showList() {
         by.append(QString::fromStdString(dependent).toHtmlEscaped());
       line += tr(" (needed by %1)").arg(by.join(QStringLiteral(", ")));
     }
+    if (plugin.notInstalled && !plugin.range.empty())
+      line += tr("; the project needs %1")
+                  .arg(QString::fromStdString(plugin.range).toHtmlEscaped());
     if (offer != offers.end())
       line += tr("; the release offers %1 (%2)")
                   .arg(QString::fromStdString(offer->version).toHtmlEscaped(),
@@ -156,8 +165,7 @@ void PhMissingPluginsDialog::showList() {
   _list->setText(html);
 
   QStringList status = _messages;
-  if (!_catalogRead &&
-      std::ranges::any_of(_missing, &PhMissingPlugin::notInstalled))
+  if (!_catalogRead && std::ranges::any_of(_missing, isInstallable))
     status.append(tr("Reading what the release offers…"));
   else if (_catalogRead && !_catalog.succeeded)
     status.append(QString::fromStdString(_catalog.message));
@@ -194,7 +202,7 @@ void PhMissingPluginsDialog::resizeEvent(QResizeEvent *event) {
 }
 
 void PhMissingPluginsDialog::fetchCatalog() {
-  if (std::ranges::none_of(_missing, &PhMissingPlugin::notInstalled)) {
+  if (std::ranges::none_of(_missing, isInstallable)) {
     _catalogRead = true;
     showList();
     return;
@@ -216,10 +224,11 @@ std::vector<PhPluginOffer> PhMissingPluginsDialog::installable() const {
   if (!_catalog.succeeded || !_catalog.sameBuild)
     return offers;
   for (const PhMissingPlugin &plugin : _missing)
-    if (plugin.notInstalled)
+    if (isInstallable(plugin))
       if (const auto offer = std::ranges::find(_catalog.plugins, plugin.id,
                                                &PhPluginOffer::id);
-          offer != _catalog.plugins.end())
+          offer != _catalog.plugins.end() &&
+          PhPluginManifest::satisfies(offer->version, plugin.range))
         offers.push_back(*offer);
   return offers;
 }

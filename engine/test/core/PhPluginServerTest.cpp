@@ -974,6 +974,61 @@ TEST_F(PluginSettings, WhatAProjectUsesThatIsNotHereIsNamed) {
       server().missingFor(writeProjectWith("Old", "disabled = []\n")).empty());
 }
 
+// Here, and not in a version the project takes: said before it opens, with
+// whether another copy is the answer. It runs all the same.
+TEST_F(PluginSettings, AVersionTheProjectDoesNotTakeIsNamed) {
+  writeBundle("Alpha", "A", {"[[depends]]\nid = \"Beta\"\nversion = \"<3\"\n"});
+  writeBundle("Beta", "D", {});
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  server().discoverPlugins(PH_TEST_PLUGIN_DIR);
+  const auto project = [&](const std::string &name, const std::string &range,
+                           const std::string &more = {}) {
+    return writeProjectWith(name, "enabled = [\"Alpha\"" + more +
+                                      "]\nformat = 1\n"
+                                      "[PluginSettings.versions]\n" +
+                                      range + "\n");
+  };
+
+  EXPECT_TRUE(
+      server().missingFor(project("Fits", "Alpha = \">=1.0, <2\"")).empty());
+
+  const std::string old = project("Old", "Alpha = \">=1.10\"");
+  auto missing = server().missingFor(old);
+  ASSERT_EQ(missing.size(), 1u);
+  EXPECT_EQ(missing[0].id, "Alpha");
+  EXPECT_EQ(missing[0].range, ">=1.10");
+  EXPECT_TRUE(missing[0].outdated);
+  EXPECT_FALSE(missing[0].notInstalled);
+  EXPECT_EQ(missing[0].reason,
+            "the project needs >=1.10, this machine has 1.0.0");
+  ASSERT_NE(engine.openProject(old), nullptr);
+  EXPECT_TRUE(isActive("Alpha"));
+
+  // Not here at all: which versions would do. The application's own copy is
+  // not one to install over.
+  missing = server().missingFor(project(
+      "Others", "Nope = \">=2\"\nTestB = \">=2\"", ", \"Nope\", \"TestB\""));
+  ASSERT_EQ(missing.size(), 2u);
+  EXPECT_EQ(missing[0].id, "Nope");
+  EXPECT_TRUE(missing[0].notInstalled);
+  EXPECT_EQ(missing[0].range, ">=2");
+  EXPECT_EQ(missing[1].id, "TestB");
+  EXPECT_FALSE(missing[1].outdated);
+  EXPECT_NE(missing[1].reason.find("comes with the application"),
+            std::string::npos);
+
+  // Held to by the project and by a plugin that needs it: both, whether or not
+  // the project lists it.
+  EXPECT_EQ(server().missingFor(project("Unlisted", "Beta = \">=2\"")).size(),
+            1u);
+  missing =
+      server().missingFor(project("Both", "Beta = \">=2\"", ", \"Beta\""));
+  ASSERT_EQ(missing.size(), 1u);
+  EXPECT_EQ(missing[0].id, "Beta");
+  EXPECT_EQ(missing[0].range, ">=2, <3");
+}
+
 // Nothing of a project is loaded before it opens: the engine starts with those
 // of the project this person was in, and opening another brings its own.
 TEST_F(PluginSettings, AProjectBringsThePluginsItNeeds) {
@@ -1359,6 +1414,19 @@ TEST_F(PluginInstall, ARunningCopyIsReplacedOnTheNextStart) {
   EXPECT_TRUE(again.succeeded) << again.message;
   EXPECT_TRUE(again.restartRequired);
   EXPECT_TRUE(fs::exists(_user / "plugins" / ".pending" / "TestA"));
+
+  // A project that needs another version is told so, rather than offered yet
+  // another copy.
+  const fs::path project = _user / "project";
+  fs::create_directories(project);
+  std::ofstream(project / "settings.toml")
+      << "[PluginSettings]\nenabled = [\"TestA\"]\nformat = 1\n"
+         "[PluginSettings.versions]\nTestA = \">=2\"\n";
+  const auto missing = server.missingFor(project.string());
+  ASSERT_EQ(missing.size(), 1u);
+  EXPECT_FALSE(missing[0].outdated);
+  EXPECT_NE(missing[0].reason.find("on the next start"), std::string::npos)
+      << missing[0].reason;
 
   server.finalize();
   PhPluginServer next;

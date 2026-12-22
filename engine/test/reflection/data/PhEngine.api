@@ -2117,6 +2117,8 @@ type Plugin.MissingPlugin
   property id: string
   property neededBy: List<string>
   property notInstalled: bool
+  property outdated: bool
+  property range: string
   property reason: string
 type Plugin.Plugin [abstract]
   method finalize() -> void
@@ -2228,6 +2230,7 @@ type Plugin.PluginSettings : Settings
   property disabled: List<string>
   property enabled: List<string>
   property format: int
+  property versions: Map<string, string>
 type Plugin.PluginsChangedEvent
   constructor()
   property offeringChanged: List<string>

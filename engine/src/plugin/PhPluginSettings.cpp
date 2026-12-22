@@ -32,6 +32,11 @@ bool PhPluginSettings::isEnabled(const std::string &id) const {
   return std::ranges::find(enabled, id) != enabled.end();
 }
 
+std::string PhPluginSettings::versionOf(const std::string &id) const {
+  const auto it = versions.find(id);
+  return it == versions.end() ? std::string() : it->second;
+}
+
 PhPluginSettings PhPluginSettings::of(const std::string &project) {
   PhPluginSettings settings;
   PhFile file(PhFilePath::toUtf8(settingsFile(project)));
@@ -88,6 +93,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The plugins this project uses, by id; their dependencies come "
             "with them")
+      .property("versions", &PhPluginSettings::versions)
+      .meta(PhMeta::Description, "The versions of them it needs, by id: a "
+                                 "range such as '>=0.3, <0.5'. "
+                                 "One not named here is any version")
       .property("disabled", &PhPluginSettings::disabled)
       .meta(PhMeta::Description,
             "Before 'enabled' existed: the plugins turned off. Read until the "

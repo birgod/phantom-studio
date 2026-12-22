@@ -106,8 +106,14 @@ QVariantList PhPluginModel::plugins() const {
   if (!server)
     return out;
 
+  const auto *project = PhEditor::engine().project()
+                            ? PhSettingsServer::section<PhPluginSettings>()
+                            : nullptr;
   for (const PhPluginInfo &info : server->plugins()) {
     QVariantMap plugin;
+    const std::string range = project ? project->versionOf(info.id) : "";
+    plugin["projectVersion"] = QString::fromStdString(range);
+    plugin["versionFits"] = PhPluginManifest::satisfies(info.version, range);
     plugin["id"] = QString::fromStdString(info.id);
     plugin["name"] = QString::fromStdString(info.name);
     plugin["version"] = QString::fromStdString(info.version);
@@ -168,6 +174,19 @@ void PhPluginModel::setEnabled(const QString &id, bool enabled) {
       server->adoptLegacyProject();
   toggle(settings->enabled, id.toStdString(), enabled);
   std::ranges::sort(settings->enabled);
+  apply<PhPluginSettings>();
+}
+
+void PhPluginModel::setProjectVersion(const QString &id, const QString &range) {
+  auto *settings = PhSettingsServer::section<PhPluginSettings>();
+  const std::string wanted = range.trimmed().toStdString();
+  if (!settings || !PhEditor::engine().project() ||
+      settings->versionOf(id.toStdString()) == wanted)
+    return;
+  if (wanted.empty())
+    settings->versions.erase(id.toStdString());
+  else
+    settings->versions[id.toStdString()] = wanted;
   apply<PhPluginSettings>();
 }
 

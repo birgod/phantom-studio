@@ -1086,7 +1086,18 @@ void PhPluginServer::Impl::apply(bool unloadingUnused) {
 
 void PhPluginServer::applySettings() { _impl->apply(false); }
 
-void PhPluginServer::applyProjectSettings() { _impl->apply(true); }
+void PhPluginServer::applyProjectSettings() {
+  _impl->apply(true);
+  // Where nobody was asked (missingFor): it runs, and may not do as the project
+  // expects.
+  for (const auto &[id, range] : _impl->project.versions)
+    if (const auto *plugin = _impl->find(id);
+        plugin && _impl->wanted.contains(id) &&
+        !PhPluginManifest::satisfies(plugin->manifest.version, range))
+      PH_LOG_WARN("PhPluginServer: the project needs {} {}, and this machine "
+                  "has {}",
+                  id, range, plugin->manifest.version);
+}
 
 PhSignal<PhPluginsChangedEvent> &PhPluginServer::changed() {
   return _impl->changed;
@@ -1154,6 +1165,12 @@ bool samePath(const fs::path &a, const fs::path &b) {
   return fs::equivalent(a, b, error);
 }
 
+// Unpacked by a person, not the application's own copy: another can go over it.
+bool isInstalledHere(const std::string &bundleDir) {
+  return samePath(PhFilePath::fromUtf8(bundleDir).parent_path(),
+                  PhFilePath::resolve("local://plugins"));
+}
+
 } // namespace
 
 PhPluginInstall PhPluginServer::install(const std::string &archive) {
@@ -1206,8 +1223,7 @@ PhPluginInstall PhPluginServer::install(const std::string &archive) {
 
   const fs::path target = root / PhFilePath::fromUtf8(id);
   if (auto *existing = _impl->find(id)) {
-    const fs::path bundle = PhFilePath::fromUtf8(existing->info.bundleDir);
-    if (!samePath(bundle.parent_path(), root)) {
+    if (!isInstalledHere(existing->info.bundleDir)) {
       result.message =
           std::format("{} comes with the application ({}), which is the copy "
                       "that loads",
@@ -1474,7 +1490,7 @@ PhPluginServer::missingFor(const std::string &project) const {
   };
   std::vector<Step> pending;
   for (auto it = settings.enabled.rbegin(); it != settings.enabled.rend(); ++it)
-    pending.push_back({*it, {}, {}});
+    pending.push_back({*it, {}, settings.versionOf(*it)});
 
   const auto note = [&](const Step &step, bool notInstalled,
                         std::string reason) {
@@ -1488,21 +1504,37 @@ PhPluginServer::missingFor(const std::string &project) const {
     if (!step.by.empty() &&
         std::ranges::find(it->neededBy, step.by) == it->neededBy.end())
       it->neededBy.push_back(step.by);
+    return it;
   };
+  // Every range one is held to, those of plugins that need it included.
+  std::unordered_map<std::string, std::vector<std::string>> ranges;
 
   while (!pending.empty()) {
     const Step step = std::move(pending.back());
     pending.pop_back();
+    if (auto &held = ranges[step.id];
+        !step.version.empty() &&
+        std::ranges::find(held, step.version) == held.end())
+      held.push_back(step.version);
     const Impl::Plugin *plugin = _impl->find(step.id);
     if (!plugin) {
       note(step, true, "not installed");
       continue;
     }
-    if (!step.version.empty() &&
-        !PhPluginManifest::satisfies(plugin->manifest.version, step.version))
-      note(step, false,
-           std::format("{} needs {}, this machine has {}", step.by,
-                       step.version, plugin->manifest.version));
+    if (!PhPluginManifest::satisfies(plugin->manifest.version, step.version)) {
+      const std::string needs =
+          std::format("{} needs {}, this machine has {}",
+                      step.by.empty() ? "the project" : step.by, step.version,
+                      plugin->manifest.version);
+      if (plugin->replacementWaits)
+        note(step, false,
+             needs + "; the copy installed since takes its place on the next "
+                     "start");
+      else if (!isInstalledHere(plugin->info.bundleDir))
+        note(step, false, needs + ", which comes with the application");
+      else
+        note(step, false, needs)->outdated = true;
+    }
     if (!seen.insert(step.id).second)
       continue;
 
@@ -1525,9 +1557,16 @@ PhPluginServer::missingFor(const std::string &project) const {
       note(step, false, std::move(reason));
 
     for (const auto &dependency : plugin->manifest.depends)
-      if (!dependency.optional)
+      if (!dependency.optional) {
         pending.push_back({dependency.id, step.id, dependency.version});
+        if (const std::string range = settings.versionOf(dependency.id);
+            !range.empty())
+          pending.push_back({dependency.id, {}, range});
+      }
   }
+  for (PhMissingPlugin &plugin : missing)
+    for (const std::string &range : ranges[plugin.id])
+      plugin.range += (plugin.range.empty() ? "" : ", ") + range;
   return missing;
 }
 
@@ -1588,6 +1627,12 @@ PH_REGISTRATION {
             "The plugins the project lists that need it; empty when it lists "
             "it")
       .property("notInstalled", &PhMissingPlugin::notInstalled)
+      .property("outdated", &PhMissingPlugin::outdated)
+      .meta(PhMeta::Description,
+            "Here in a version that does not fit, and one that does can be "
+            "installed over it")
+      .property("range", &PhMissingPlugin::range)
+      .meta(PhMeta::Description, "The versions that fit; empty for any")
       .property("reason", &PhMissingPlugin::reason);
 
   PhType<PhPluginOffer>("PluginOffer")
