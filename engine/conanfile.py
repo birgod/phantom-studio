@@ -20,7 +20,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("pugixml/1.16")
         self.requires("libjpeg-turbo/3.2.2")
         self.requires("libpng/1.6.59")
-        self.requires("libyuv/1993")
+        self.requires("libyuv/1997")
         self.requires("freetype/2.15.0")
         # Linux uses the system's (engine/CMakeLists.txt says why).
         if self.settings.os != "Linux":
