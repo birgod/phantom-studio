@@ -29,6 +29,7 @@
 #include <graph/nodes/debug/PhLogNode.hpp>
 #include <graph/nodes/device/PhActuatorNode.hpp>
 #include <graph/nodes/device/PhSensorNodes.hpp>
+#include <graph/nodes/flow/PhChangedNode.hpp>
 #include <graph/nodes/flow/PhDebounceNode.hpp>
 #include <graph/nodes/flow/PhDoNNode.hpp>
 #include <graph/nodes/flow/PhFlipFlopNode.hpp>
@@ -39,6 +40,7 @@
 #include <graph/nodes/flow/PhSequenceNode.hpp>
 #include <graph/nodes/flow/PhSwitchNode.hpp>
 #include <graph/nodes/flow/PhThrottleNode.hpp>
+#include <graph/nodes/flow/PhWhenNode.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/graph/PhGraphOutputNode.hpp>
 #include <graph/nodes/image/PhImageBlendNode.hpp>
@@ -1314,6 +1316,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   using P = PhGraphExecutionPolicy;
 
   expectNodePolicy<PhBoolNode>(P::OnInputChanged, "BoolNode");
+  expectNodePolicy<PhChangedNode>(P::OnInputChanged, "ChangedNode");
   expectNodePolicy<PhClampNode>(P::OnInputChanged, "ClampNode");
   expectNodePolicy<PhCompareNode>(P::OnInputChanged, "CompareNode");
   expectNodePolicy<PhDateTimeFromTextNode>(P::OnInputChanged,
@@ -1336,6 +1339,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhValueNode>(P::OnInputChanged, "ValueNode");
   expectNodePolicy<PhVec2Node>(P::OnInputChanged, "Vec2Node");
   expectNodePolicy<PhVec3Node>(P::OnInputChanged, "Vec3Node");
+  expectNodePolicy<PhWhenNode>(P::OnInputChanged, "WhenNode");
 
   expectNodePolicy<PhDebounceNode>(P::OnExecute, "DebounceNode");
   expectNodePolicy<PhDelayNode>(P::OnExecute, "DelayNode");

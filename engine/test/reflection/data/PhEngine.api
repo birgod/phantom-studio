@@ -752,6 +752,9 @@ type Graph.CameraFromPointsNode : GraphNode
   property tolerance: float
 type Graph.CameraSensorNode : SensorNode
   constructor()
+type Graph.ChangedNode : GraphNode
+  constructor()
+  property threshold: double
 type Graph.ChatModelNode : GraphNode [abstract]
 type Graph.ChatTriggerNode : GraphNode
   constructor()
@@ -1760,6 +1763,12 @@ type Graph.WebhookReceiveNode : GraphNode
 type Graph.WebhookSendNode : GraphNode
   constructor()
   property webhook: Ref<WebhookSenderResource>
+type Graph.WhenNode : GraphNode
+  constructor()
+  property fireAtStart: bool
+  property holdTime: double [s]
+  property releaseTime: double [s]
+  property toggle: bool
 type Input.GamepadInfo
   constructor()
   property hasLight: bool
@@ -5930,6 +5939,11 @@ node CameraSensorNode
   output image: image
   output received: exec
   output timestamp: number
+node ChangedNode
+  input value: any
+  output changed: exec
+  output previous: any
+  output value: any
 node ChatTriggerNode
   input answer: string
   input reply: exec
@@ -7013,3 +7027,9 @@ node WebhookSendNode
   output response: string
   output status: number
   output waiting: number
+node WhenNode
+  input condition: bool
+  output active: bool
+  output ended: exec
+  output progress: number
+  output started: exec
