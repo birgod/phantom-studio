@@ -91,7 +91,7 @@ void PhShaderFunctionNode::write(PhShaderWriter &out) const {
     code = call("round");
     break;
   case Function::Fraction:
-    code = call("frac");
+    code = call("phGraphFraction");
     break;
   case Function::Sign:
     // HLSL's gives whole numbers.

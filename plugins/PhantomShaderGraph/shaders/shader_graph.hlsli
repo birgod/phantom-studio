@@ -22,6 +22,13 @@ float3 phGraphNormalize(float3 v, float3 otherwise)
     return size > 1e-12 ? v / sqrt(size) : otherwise;
 }
 
+// frac(). ⚠️ Not that one: of a negative constant DXC's DXIL has the fraction of
+// its magnitude, 0.25 of -0.25 rather than 0.75.
+float phGraphFraction(float x) { return x - floor(x); }
+float2 phGraphFraction(float2 x) { return x - floor(x); }
+float3 phGraphFraction(float3 x) { return x - floor(x); }
+float4 phGraphFraction(float4 x) { return x - floor(x); }
+
 bool phGraphHasTexture(int slot) { return ((phTextures.x >> slot) & 1) != 0; }
 
 // ── Noise ────────────────────────────────────────────────────────────────────
@@ -80,8 +87,9 @@ float phGraphChecker(float2 p)
 {
     float2 width = max(fwidth(p), 1e-6);
     // The box filter of a square wave, over a pixel, in closed form.
-    float2 i = 2.0 * (abs(frac((p - 0.5 * width) * 0.5) - 0.5) -
-                      abs(frac((p + 0.5 * width) * 0.5) - 0.5)) / width;
+    float2 from = phGraphFraction((p - 0.5 * width) * 0.5);
+    float2 to = phGraphFraction((p + 0.5 * width) * 0.5);
+    float2 i = 2.0 * (abs(from - 0.5) - abs(to - 0.5)) / width;
     return 0.5 - 0.5 * i.x * i.y;
 }
 
@@ -108,7 +116,7 @@ float phGraphAround(float2 offset)
     // atan2() of nothing at all is no number on some GPUs.
     if (dot(offset, offset) < 1e-12)
         return 0.0;
-    return frac(atan2(offset.y, offset.x) / kPhGraphTurn);
+    return phGraphFraction(atan2(offset.y, offset.x) / kPhGraphTurn);
 }
 
 float2 phGraphRotate(float2 uv, float2 center, float degrees)
@@ -157,7 +165,8 @@ float phGraphRadial(float2 uv)
 
 float phGraphAngular(float2 uv, float degrees)
 {
-    return frac(phGraphAround(phGraphFrom(uv, (float2)0.5)) - degrees / 360.0);
+    float around = phGraphAround(phGraphFrom(uv, (float2)0.5));
+    return phGraphFraction(around - degrees / 360.0);
 }
 
 // ── Hue, saturation, value ───────────────────────────────────────────────────
@@ -177,21 +186,22 @@ float3 phGraphToHsv(float3 color)
         hue = (color.b - color.r) / range + 2.0;
     else
         hue = (color.r - color.g) / range + 4.0;
-    return float3(frac(hue / 6.0), range / most, most);
+    return float3(phGraphFraction(hue / 6.0), range / most, most);
 }
 
 float3 phGraphFromHsv(float3 hsv)
 {
-    float3 full = saturate(
-        abs(frac(hsv.x + float3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0);
+    float3 around =
+        phGraphFraction(hsv.x + float3(0.0, 2.0 / 3.0, 1.0 / 3.0));
+    float3 full = saturate(abs(around * 6.0 - 3.0) - 1.0);
     return hsv.z * lerp((float3)1.0, full, hsv.y);
 }
 
 float3 phGraphChangeHsv(float3 hsv, float degrees, float saturation,
                         float value)
 {
-    return float3(frac(hsv.x + degrees / 360.0), saturate(hsv.y * saturation),
-                  hsv.z * max(value, 0.0));
+    return float3(phGraphFraction(hsv.x + degrees / 360.0),
+                  saturate(hsv.y * saturation), hsv.z * max(value, 0.0));
 }
 
 #endif // PH_SHADER_GRAPH_HLSLI

@@ -702,6 +702,19 @@ TEST_F(PhLayerShaderRender, AColorIsChangedByItsHue) {
   EXPECT_NEAR(changed(0.0f, 1.0f, 0.5f, "value").r, 0.4f, 0.01f);
 }
 
+// Worked out by the compiler, not the GPU: DXC's own is wrong below zero.
+TEST_F(PhLayerShaderRender, TheFractionOfANegativeConstantCountsUp) {
+  LayerDrawing drawing;
+  auto *constant = drawing.add<PhShaderVector3Node>();
+  constant->setValue({-0.2f, -1.7f, 1.4f});
+  auto *fraction = drawing.add<PhShaderFunctionNode>();
+  fraction->setFunction(PhShaderFunctionNode::Function::Fraction);
+  drawing.wire(constant, "out", fraction, "in");
+  drawing.wire(fraction, "out", drawing.output, "color");
+  show(drawing);
+  EXPECT_COLOR(center(), 0.8f, 0.3f, 0.4f);
+}
+
 TEST_F(PhLayerShaderRender, AMosaicIsOfSquares) {
   makeWide();
   LayerDrawing drawing;
