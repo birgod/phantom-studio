@@ -8,6 +8,7 @@
 #include <os/PhProcess.hpp>
 #include <plugin/PhPluginManifest.hpp>
 #include <serialization/PhIdRemap.hpp>
+#include "PhShaderCode.hpp"
 #include "PhShaderWriter.hpp"
 
 #include <algorithm>
@@ -37,14 +38,20 @@ std::string contentOf(const fs::path &path) {
   return text.str();
 }
 
-// "node:<id>:12:3: error: use of undeclared identifier 'x'"
+// "node:<id>:12:3: error: use of undeclared identifier 'x'"; of code written by
+// hand (PhShaderWriter::addCode) "code:<id>:12:3: ...", and there the line is
+// one the person can look at.
 std::vector<PhShaderGraphIssue> issuesIn(const std::string &output) {
   static const std::regex kLine(
-      R"((?:[^\n]*?node:([^:\n]*)|[^\n]*?):\d+:\d+: error: ([^\n]*))");
+      R"((?:[^\n]*?(node|code):([^:\n]*)|[^\n]*?):(\d+):\d+: error: ([^\n]*))");
   std::vector<PhShaderGraphIssue> issues;
   for (std::sregex_iterator it(output.begin(), output.end(), kLine), end;
-       it != end; ++it)
-    issues.push_back({(*it)[1].str(), (*it)[2].str()});
+       it != end; ++it) {
+    std::string message = (*it)[4].str();
+    if ((*it)[1] == "code")
+      message = PhShaderCode::at(std::stoi((*it)[3].str()), message);
+    issues.push_back({(*it)[2].str(), std::move(message)});
+  }
   return issues;
 }
 
@@ -99,15 +106,18 @@ PhShaderCross::generate(const PhArchive &model,
     restore(issue.node);
   // The code too: by the ids of a copy it would be another text each time.
   const auto finish = [&](std::string &code) {
-    constexpr std::string_view kMark = "#line 1 \"node:";
-    for (size_t at = code.find(kMark); at != std::string::npos;
-         at = code.find(kMark, at)) {
-      at += kMark.size();
-      const size_t end = code.find('"', at);
-      std::string id = code.substr(at, end - at);
+    static const std::regex kMark(
+        R"re((#line \d+ "(?:node|code):)([^"\n]*)")re");
+    std::string restored;
+    auto from = code.cbegin();
+    for (std::sregex_iterator it(code.begin(), code.end(), kMark), end;
+         it != end; ++it) {
+      std::string id = (*it)[2].str();
       restore(id);
-      code.replace(at, end - at, id);
+      restored.append(from, (*it)[1].second).append(id).append("\"");
+      from = (*it)[0].second;
     }
+    code = restored.append(from, code.cend());
     return hashOf(code + _version + PhPluginManifest::platformTag())
         .substr(0, 32);
   };

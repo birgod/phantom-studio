@@ -28,5 +28,20 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 - Gaussian Blur reads the picture some 26 to 50 times a pixel, however wide it is: 0.5 to 1.3 ms at 1920x1080 on a GeForce GTX 1080 Ti, and about 0.3 ms at Half. Blur works without a pass, and can blur each pixel by another radius, but reads the picture up to 128 times a pixel: good for about 25 px.
 - A picture takes 17 MB of video memory at 1920x1080 and 66 MB at 3840x2160 (twice that for Data, a third more when it is blurred). Passes that are not read at the same time share one. One that a Feedback reads has two to itself. Each layer has its own, for as long as it draws with the graph.
 - Up to 32 passes a graph; a Gaussian Blur is two, and one more copies the layer's picture for it.
+- A **Shader Code** node is HLSL of your own, in a layer's graph and in a material's:
+
+  ```hlsl
+  float4 main(float2 uv, Picture source, float amount = 0.5)
+  {
+      float2 pixel = 1.0 / source.Size();
+      float4 here = source.Sample(uv);
+      float4 beside = source.Sample(uv + pixel * float2(1.0, 0.0));
+      return lerp(here, abs(here - beside), amount);
+  }
+  ```
+
+  The arguments of `main` are the inputs: `float` to `float4`, `int`, `bool` and, for a layer, `Picture`. With nothing wired in, one is its value after `=`, or 0; `float2 uv` is where the pixel is, and a Picture the layer's own. What `main` returns is the output `out` (and `alpha`, the fourth number of a `float4`), and each `out` argument is one more. A Picture has `Sample(uv)`, `SampleLevel(uv, level)`, `Load(pixel)` for one pixel as it is, and `Size()` in pixels; colours are as Sample's are.
+- Around `main` there can be functions, structs, `#define` and `static const` values, seen by that node alone, but no `#include`, `cbuffer` or textures. What is wrong is said at the node, with the line. GLSL is to be rewritten: `vec2` is `float2`, `mix` is `lerp`, `fract` is `frac`, `mod` of a positive number `fmod`, and v goes down.
+- ⚠️ Code runs on the GPU as it is written. A loop that does not end, or takes too long, can hang the GPU, the whole computer's: save before trying one.
 - A timeline keys the values a layer's graph names, on the layer's Shader Graph component. It cannot reach those of a material, which is an asset and no object of the scene.
 - Up to 12 textures a graph (16 when Unlit) and 64 values. A layer reads up to 15 textures and pictures at once, in each of its passes.

@@ -149,6 +149,58 @@ float4 phGraphKeep(float4 drawn, float most)
     return clamp(drawn, -most, most);
 }
 
+// ── Pictures for code written by hand ────────────────────────────────────────
+
+static const int kPhPictureOfLayer = 0; // the one the layer shows
+static const int kPhPictureOfColor = 1; // what a pass drew
+static const int kPhPictureOfData = 2;  // the same, four numbers as they are
+
+// What an argument of a Shader Code node is.
+struct Picture
+{
+    Texture2D texels;
+    SamplerState samples;
+    int kind;
+
+    // Colour as seen on screen, and alpha; or the four numbers of one of Data.
+    float4 Sample(float2 uv)
+    {
+        return Taken(texels.Sample(samples, Place(uv)));
+    }
+    float4 SampleLevel(float2 uv, float level)
+    {
+        return Taken(texels.SampleLevel(samples, Place(uv), level));
+    }
+    // Of one pixel, from the top left, mixed with no other. Past the edge, the
+    // one at the edge.
+    float4 Load(int2 pixel)
+    {
+        float2 size = Size();
+        return SampleLevel((clamp((float2)pixel, 0.0, size - 1.0) + 0.5) / size,
+                           0.0);
+    }
+    // In pixels: of what the layer shows of it.
+    float2 Size()
+    {
+        float2 size;
+        texels.GetDimensions(size.x, size.y);
+        if (kind == kPhPictureOfLayer)
+            size = max(round(size * abs(phSource.zw)), 1.0);
+        return size;
+    }
+
+    float2 Place(float2 uv)
+    {
+        return kind == kPhPictureOfLayer ? phGraphPictureUv(texels, uv) : uv;
+    }
+    float4 Taken(float4 sampled)
+    {
+        if (kind == kPhPictureOfLayer)
+            return phGraphPicture(sampled);
+        return kind == kPhPictureOfColor ? phGraphTake(sampled) : sampled;
+    }
+};
+
 // One way of a Gaussian blur, across or down: `radius`, in the layer's own size,
 // is two standard deviations, as phGraphBlur's is. What is wide is read from a
 // smaller level of the picture, in steps that much wider, so that any radius

@@ -212,6 +212,78 @@ TEST_F(PhLayerShaderEditTest, ShowsAPictureWithItAndWhatIsWrongAtTheNode) {
   EXPECT_FALSE(view->source().isEmpty()) << "what drew before goes on";
 }
 
+// Code on a node: its arguments are its pins as soon as it is written, an undo
+// brings back the wire that went with one, and an error says its line.
+TEST_F(PhLayerShaderEditTest, CodeHasThePinsItsArgumentsSay) {
+  ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  model.addNode("ShaderCodeNode", 0, 0);
+  ASSERT_TRUE(eventually([&] { return !node("ShaderCodeNode").isEmpty(); }));
+  const QString id = node("ShaderCodeNode").value("id").toString();
+  const auto inputs = [&] {
+    QStringList names;
+    for (const QVariant &port : node("ShaderCodeNode").value("inputs").toList())
+      names.append(port.toMap().value("name").toString());
+    return names;
+  };
+  const auto write = [&](const char *code) {
+    model.setNodeProperty(id, "code", QString::fromUtf8(code));
+  };
+  write("float4 main(Picture source, float2 uv, float3 tint)\n"
+        "{ return source.Sample(uv) * float4(tint, 1.0); }\n");
+  ASSERT_TRUE(eventually([&] {
+    return inputs() == QStringList{"source", "uv", "tint"};
+  })) << inputs().join(",").toStdString();
+
+  const auto portId = [&](const char *type, const char *side,
+                          const char *name) {
+    for (const QVariant &port : node(type).value(side).toList())
+      if (port.toMap().value("name").toString() == name)
+        return port.toMap().value("id").toString();
+    return QString();
+  };
+  // Those the canvas draws. The graph keeps the wire of a pin that has gone,
+  // which is how it comes back with the pin.
+  const auto wires = [&] {
+    QStringList pins;
+    for (const QVariant &node : model.nodes())
+      for (const char *side : {"inputs", "outputs"})
+        for (const QVariant &port : node.toMap().value(side).toList())
+          pins.append(port.toMap().value("id").toString());
+    return std::ranges::count_if(model.connections(), [&](const QVariant &c) {
+      return pins.contains(c.toMap().value("from").toString()) &&
+             pins.contains(c.toMap().value("to").toString());
+    });
+  };
+  const auto before = wires();
+  model.connectPorts(portId("ShaderPictureNode", "outputs", "color"),
+                     portId("ShaderCodeNode", "inputs", "tint"));
+  ASSERT_TRUE(eventually([&] { return wires() == before + 1; }));
+
+  write("float4 main(Picture source, float2 uv)\n"
+        "{ return source.Sample(uv); }\n");
+  ASSERT_TRUE(
+      eventually([&] { return inputs() == QStringList{"source", "uv"}; }));
+  EXPECT_TRUE(eventually([&] { return wires() == before; }));
+  PhEngine::instance().getSubsystem<PhCommandServer>().undo();
+  ASSERT_TRUE(eventually(
+      [&] { return inputs() == QStringList{"source", "uv", "tint"}; }));
+  EXPECT_TRUE(eventually([&] { return wires() == before + 1; }));
+
+  // Read by the layer, so that there is a shader it is wrong in.
+  model.connectPorts(portId("ShaderCodeNode", "outputs", "out"),
+                     portId("ShaderLayerOutputNode", "inputs", "color"));
+  write("float4 main(Picture source, float2 uv, float3 tint)\n"
+        "{\n"
+        "    return source.Sample(uvv);\n"
+        "}\n");
+  EXPECT_TRUE(eventually([&] {
+    return node("ShaderCodeNode")
+        .value("problem")
+        .toString()
+        .startsWith("Line 3: ");
+  })) << node("ShaderCodeNode").value("problem").toString().toStdString();
+}
+
 // The plugin stays behind in an export, and what it compiled goes.
 TEST_F(PhLayerShaderEditTest, AnExportTakesItsShaderAndNotThePlugin) {
   auto &engine = PhEngine::instance();

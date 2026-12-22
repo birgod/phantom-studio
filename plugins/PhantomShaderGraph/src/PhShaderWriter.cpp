@@ -8,6 +8,7 @@
 #include <math/PhVector.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
+#include "PhShaderCode.hpp"
 #include "PhShaderNode.hpp"
 
 #include <algorithm>
@@ -430,6 +431,43 @@ std::string PhShaderWriter::readPass(int pass) {
                      found - read.begin());
 }
 
+std::string PhShaderWriter::addCode(const PhShaderCode &code) {
+  const std::string space = std::format("phCode{}", _shader->index);
+  std::string &to = _shader->code;
+  // What is wrong with it the compiler says by this name (PhShaderCross).
+  const auto place = [&](int line) {
+    return std::format("#line {} \"code:{}\"\n", line, _node->id());
+  };
+  to += std::format("#define main phMain\nnamespace {}\n{{\n", space);
+  to += place(1) + code.text + "\n";
+  for (size_t i = 0; i < code.arguments.size(); ++i)
+    if (const auto &argument = code.arguments[i]; !argument.otherwise.empty())
+      to += place(argument.line) +
+            std::format("{} phOtherwise{}() {{ return {}; }}\n", argument.type,
+                        i, argument.otherwise);
+  to += "}\n#line 1 \"graph\"\n#undef main\n";
+  for (const std::string &macro : code.macros)
+    to += std::format("#undef {}\n", macro);
+  return space;
+}
+
+void PhShaderWriter::givePicture(const std::string &name,
+                                 const std::string &variable, bool mipmaps) {
+  const int pass = pictureOn(name);
+  std::string from = "phPicture, phPictureSampler";
+  if (pass == kLayerPicture)
+    usesPicture();
+  else
+    from = readPass(passOf(name, mipmaps));
+  const size_t comma = from.find(", ");
+  line(std::format("{}.texels = {};", variable, from.substr(0, comma)));
+  line(std::format("{}.samples = {};", variable, from.substr(comma + 2)));
+  line(std::format("{}.kind = {};", variable,
+                   pass == kLayerPicture ? "kPhPictureOfLayer"
+                   : holdsData(name)     ? "kPhPictureOfData"
+                                         : "kPhPictureOfColor"));
+}
+
 int PhShaderWriter::draw(const Target &target,
                          const std::function<void()> &body) {
   return drawShader(target, [&] {
@@ -544,6 +582,7 @@ std::string PhShaderWriter::assemble(const Shader &shader,
 
   code += layer ? "#include \"shader_graph_layer.hlsli\"\n"
                 : "#include \"shader_graph_surface.hlsli\"\n";
+  code += shader.code;
   // What goes on from frame to frame is checked: a number that is none would
   // stay, and spread.
   const bool kept = pass && pass->kept;

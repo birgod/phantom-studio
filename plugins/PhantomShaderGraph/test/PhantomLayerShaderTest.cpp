@@ -29,6 +29,7 @@
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
 #include <scene/composite/components/PhTextureProvider2d.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
+#include "PhShaderCodeNode.hpp"
 #include "PhShaderColorNodes.hpp"
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
@@ -79,7 +80,8 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
   for (const char *both :
        {"ShaderColorNode", "ShaderNoiseNode", "ShaderTextureNode",
         "ShaderMathNode", "ShaderGradientNode", "ShaderRotateUvNode",
-        "ShaderPolarNode", "ShaderMosaicNode", "ShaderHsvNode"}) {
+        "ShaderPolarNode", "ShaderMosaicNode", "ShaderHsvNode",
+        "ShaderCodeNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, both)) << both;
     EXPECT_TRUE(isOffered(surface.graph, both)) << both;
   }
@@ -1648,6 +1650,237 @@ TEST_F(PhLayerShaderRender, AFeedbackTakesTwoTextures) {
   EXPECT_EQ(passes.texture(0), nullptr);
   render(true);
   EXPECT_EQ(passes.previous(0), nothing);
+}
+
+// ── Code written by hand ─────────────────────────────────────────────────────
+
+PhShaderCodeNode *coded(LayerDrawing &drawing, const std::string &code) {
+  auto *node = drawing.add<PhShaderCodeNode>();
+  node->setCode(code);
+  return node;
+}
+
+TEST_F(PhLayerShaderRender, CodeIsGivenWhatItsArgumentsSay) {
+  LayerDrawing drawing;
+  auto *code = coded(drawing, R"(
+static const float kHalf = 0.5;
+float half_of(float x) { return x * kHalf; }
+void main(float2 uv, float3 tint, float amount = half_of(0.5), int count,
+          bool on, float3 vector = float3(0.0, 0.0, 1.0), float none,
+          out float3 color, out float right)
+{
+    color = float3(tint.r * amount, on ? count / 10.0 : 0.0, vector.z - none);
+    right = uv.x;
+})");
+  auto *tint = drawing.add<PhShaderColorNode>();
+  tint->setValue(PhColor(0.8f, 0.0f, 0.0f, 1.0f));
+  drawing.wire(tint, "color", code, "tint");
+  // 2.7 is 3, and what is over a half is true.
+  auto *count = drawing.add<PhShaderFloatNode>();
+  count->setValue(2.7f);
+  drawing.wire(count, "out", code, "count");
+  drawing.wire(count, "out", code, "on");
+  drawing.wire(code, "color", drawing.output, "color");
+  show(drawing);
+  EXPECT_COLOR(center(), 0.2f, 0.3f, 1.0f);
+  drawing.wire(code, "right", drawing.output, "opacity");
+  show(drawing);
+  const PhImage across = picture();
+  EXPECT_NEAR(across.getPixel(16, 5).b, 16.5f / kSize, 0.01f);
+  EXPECT_NEAR(across.getPixel(48, 50).b, 48.5f / kSize, 0.01f);
+}
+
+// What it reads is what the nodes read: the layer's picture, whatever part of
+// it is shown and in whichever way, a pass and its numbers.
+TEST_F(PhLayerShaderRender, CodeReadsPicturesAsTheNodesDo) {
+  addPicture();
+  sprite->setCropLeft(0.25f);
+  sprite->setFlipHorizontal(true);
+  const char *kSample = "float4 main(float2 uv, Picture source)\n"
+                        "{ return source.Sample(uv * 0.5 + 0.25); }";
+  // The same by one pixel after the other: where it lies is worked out here.
+  for (const bool pass : {false, true})
+    for (const auto mode : {PhSceneColorMode::Sdr, PhSceneColorMode::Hdr}) {
+      scene.setColorMode(mode);
+      LayerDrawing nodes, code;
+      for (LayerDrawing *drawing : {&nodes, &code}) {
+        PhShaderPassNode *drawn = nullptr;
+        if (pass) {
+          auto *picture = drawing->add<PhShaderPictureNode>();
+          drawn = drawing->add<PhShaderPassNode>();
+          drawing->wire(picture, "color", drawn, "color");
+          drawing->wire(picture, "alpha", drawn, "alpha");
+        }
+        PhGraphNode *read = nullptr;
+        const char *color = "color";
+        if (drawing == &code) {
+          read = coded(*drawing, kSample);
+          if (drawn)
+            drawing->wire(drawn, "picture", read, "source");
+          color = "out";
+        } else {
+          read = drawing->add<PhShaderSampleNode>();
+          if (drawn)
+            drawing->wire(drawn, "picture", read, "picture");
+          auto *uv = drawing->add<PhShaderUvNode>();
+          uv->setTiling({0.5f, 0.5f});
+          uv->setOffset({0.25f, 0.25f});
+          drawing->wire(uv, "uv", read, "uv");
+        }
+        drawing->wire(read, color, drawing->output, "color");
+        drawing->wire(read, "alpha", drawing->output, "opacity");
+      }
+      show(nodes);
+      const PhByteArray expected = stored();
+      show(code);
+      EXPECT_EQ(furthest(expected, stored(), mode == PhSceneColorMode::Hdr), 0)
+          << "pass " << pass;
+    }
+}
+
+// Conway's life: a glider is one square on, down and right, after four steps.
+// Whole pixels, numbers from frame to frame, a loop, and its own first frame.
+TEST_F(PhLayerShaderRender, CodePlaysLife) {
+  LayerDrawing drawing;
+  auto *life = coded(drawing, R"(
+bool alive(Picture world, int2 at) { return world.Load(at).r > 0.5; }
+bool first(int2 at)
+{
+    static const int2 glider[5] = {int2(1, 0), int2(2, 1), int2(0, 2),
+                                   int2(1, 2), int2(2, 2)};
+    for (int i = 0; i < 5; ++i)
+        if (all(at == glider[i] + 10)) return true;
+    return false;
+}
+float4 main(float2 uv, Picture world)
+{
+    int2 at = (int2)floor(uv * SIZE);
+    // Nothing has been drawn yet.
+    if (world.Load(int2(0, 0)).a < 0.5)
+        return float4(first(at) ? 1.0 : 0.0, 0.0, 0.0, 1.0);
+    int near = 0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            if ((x != 0 || y != 0) && alive(world, at + int2(x, y))) ++near;
+    bool on = near == 3 || (near == 2 && alive(world, at));
+    return float4(on ? 1.0 : 0.0, world.Size().x / 100.0, 0.0, 1.0);
+}
+)");
+  life->setCode("#define SIZE 64\n" + life->code());
+  auto *pass = drawing.add<PhShaderPassNode>();
+  pass->setContent(PhShaderPassNode::Content::Data);
+  auto *back = drawing.add<PhShaderFeedbackNode>();
+  drawing.wire(pass, "picture", back, "picture");
+  drawing.wire(back, "picture", life, "world");
+  drawing.wire(life, "out", pass, "color");
+  drawing.wire(life, "alpha", pass, "alpha");
+  auto *shown = drawing.add<PhShaderSampleNode>();
+  drawing.wire(pass, "picture", shown, "picture");
+  drawing.wire(shown, "color", drawing.output, "color");
+  show(drawing);
+  const auto squares = [&] {
+    std::vector<std::pair<int, int>> on;
+    const PhImage world = picture();
+    for (int y = 0; y < kSize; ++y)
+      for (int x = 0; x < kSize; ++x)
+        if (world.getPixel(x, y).r > 0.5f)
+          on.emplace_back(x, y);
+    return on;
+  };
+  scene.advanceContent(0.0);
+  auto expected = squares();
+  ASSERT_EQ(expected.size(), 5u);
+  for (int step = 1; step <= 40; ++step) {
+    scene.advanceContent(step);
+    stored();
+  }
+  for (auto &[x, y] : expected) {
+    x += 10;
+    y += 10;
+  }
+  EXPECT_EQ(squares(), expected);
+  EXPECT_NEAR(center().g, 0.64f, 0.01f);
+}
+
+// Only code that asks for smaller levels has them made.
+TEST_F(PhLayerShaderRender, CodeReadsSmallerLevels) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(halves(
+      PhColor(1.0f, 0.0f, 0.0f, 1.0f), PhColor(0.0f, 0.0f, 1.0f, 1.0f))));
+  for (const bool smaller : {false, true}) {
+    LayerDrawing drawing;
+    auto *picture = drawing.add<PhShaderPictureNode>();
+    auto *pass = drawing.add<PhShaderPassNode>();
+    drawing.wire(picture, "color", pass, "color");
+    auto *code = coded(drawing, std::string("float3 main(float2 uv, Picture "
+                                            "source)\n{ return "
+                                            "source.SampleLevel(uv, ") +
+                                    (smaller ? "6.0" : "0.0") + ").rgb; }");
+    drawing.wire(pass, "picture", code, "source");
+    drawing.wire(code, "out", drawing.output, "color");
+    show(drawing);
+    EXPECT_EQ(graph->program()->passes[0].mipmaps, smaller);
+    const PhColor left = this->picture().getPixel(4, 30);
+    EXPECT_NEAR(left.r, smaller ? 0.5f : 1.0f, 0.02f);
+    EXPECT_NEAR(left.b, smaller ? 0.5f : 0.0f, 0.02f);
+  }
+}
+
+// At the node, and at the line the person wrote, whichever shader it is in.
+TEST_F(PhLayerShaderRender, CodeSaysWhereItIsWrong) {
+  LayerDrawing drawing;
+  auto *fine = coded(drawing, "#define PI 3.0\nfloat4 main(float2 uv)\n"
+                              "{ return PI * uv.x; }");
+  auto *wrong = coded(drawing, "// one\n"
+                               "float4 main(float3 color,\n"
+                               "            float amount = nothing)\n"
+                               "{\n"
+                               "    float x = color.r\n"
+                               "    return x * amount;\n"
+                               "}\n");
+  auto *pass = drawing.add<PhShaderPassNode>();
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(fine, "out", wrong, "color");
+  drawing.wire(wrong, "out", pass, "color");
+  drawing.wire(pass, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  graph->setModel(drawing.model());
+  ASSERT_TRUE(graph->waitBuilt(30s));
+  const auto issues = graph->issues();
+  ASSERT_FALSE(issues.empty());
+  EXPECT_EQ(issues[0].node, wrong->id());
+  EXPECT_TRUE(issues[0].message.starts_with("Line 5: ")) << text(issues);
+
+  wrong->setCode("float4 main(float3 color,\n"
+                 "            float amount = nothing)\n"
+                 "{ return color.r * amount; }\n");
+  graph->setModel(drawing.model());
+  ASSERT_TRUE(graph->waitBuilt(30s));
+  const auto others = graph->issues();
+  ASSERT_FALSE(others.empty());
+  EXPECT_EQ(others[0].node, wrong->id());
+  EXPECT_TRUE(others[0].message.starts_with("Line 2: ")) << text(others);
+}
+
+// Each has its own names, though both are in one shader; two alike as well.
+TEST_F(PhLayerShaderRender, CodesKeepOutOfEachOthersWay) {
+  LayerDrawing drawing;
+  const char *kFirst = "#define AMOUNT 0.25\n#define at 3\n"
+                       "static const float kSame = AMOUNT;\n"
+                       "float same() { return kSame; }\n"
+                       "float main(float x) { return x + same(); }";
+  auto *a = coded(drawing, kFirst);
+  auto *b = coded(drawing, kFirst);
+  auto *c =
+      coded(drawing, "static const float kSame = 0.4;\n"
+                     "float same() { return kSame; }\n"
+                     "float AMOUNT(float x) { return x; }\n"
+                     "float main(float x) { return AMOUNT(x) + same(); }");
+  drawing.wire(a, "out", b, "x");
+  drawing.wire(b, "out", c, "x");
+  drawing.wire(c, "out", drawing.output, "color");
+  show(drawing);
+  EXPECT_COLOR(center(), 0.9f, 0.9f, 0.9f);
 }
 
 // No white, nor black, rectangle where the picture is still to come.

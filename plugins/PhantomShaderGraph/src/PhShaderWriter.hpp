@@ -14,6 +14,7 @@ class PhGraphNode;
 class PhGraphPort;
 class PhShaderNode;
 class PhShaderOutputNode;
+struct PhShaderCode;
 
 // Writes a shader graph as HLSL: the nodes its output is made of, each after
 // those it reads, one variable an output.
@@ -95,6 +96,21 @@ public:
   // while it runs.
   int draw(const Target &target, const std::function<void()> &body);
 
+  // ---- code by hand
+
+  // Puts `code`, the node's, into the shader being written; the namespace its
+  // functions are in there. main() is phMain, and what argument `i` is with
+  // nothing given is phOtherwise<i>().
+  std::string addCode(const PhShaderCode &code);
+  // Whether this kind of graph has any on its wires.
+  bool hasPictures() const {
+    return _source.program.shading == PhShaderGraphProgram::Shading::Layer;
+  }
+  // Sets `variable`, a Picture of shader_graph_layer.hlsli, to the picture on
+  // that input. `mipmaps`: as passOf has it.
+  void givePicture(const std::string &name, const std::string &variable,
+                   bool mipmaps);
+
   // Something is wrong at the node being written.
   void fail(const std::string &message);
 
@@ -106,6 +122,7 @@ private:
 
   // A shader being written.
   struct Shader {
+    std::string code; // written by hand, before main
     std::string body;
     PhShaderGraphReads reads;
     std::unordered_set<const PhShaderNode *> written;
