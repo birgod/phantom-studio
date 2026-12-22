@@ -5,11 +5,14 @@
 #include "core/PhImage.hpp"
 #include "math/PhAABB.hpp"
 #include "os/PhFilePath.hpp"
+#include "render/PhParticleSystem.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/animation/PhAnimationClipResource.hpp"
+#include "resource/particle/PhParticleResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPreviewOrbit3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
@@ -19,6 +22,7 @@
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+#include "scene/3d/components/PhParticleComponent3d.hpp"
 #include "scene/PhDropServer.hpp"
 #include "scene/PhSceneRuntime.hpp"
 
@@ -40,6 +44,39 @@ const PhVector3f kHomeDirection(1.0f, 0.75f, 1.0f);
 // preview -- so the neutral material is a mid grey, as every DCC's shape
 // preview is.
 const PhColor kClayColor(0.6f, 0.6f, 0.6f, 1.0f);
+
+// Particles are seen level: up is where fire and smoke go.
+const PhVector3f kParticleDirection(0.25f, 0.2f, 1.0f);
+const PhColor kParticleGround(0.012f, 0.012f, 0.014f, 1.0f);
+constexpr int kMostCatchUps = 16;
+
+// Where most of the particles are, with the emitter. The few that fly furthest
+// would make the rest too small to see.
+PhAABB particleBounds(const std::vector<PhParticleSystem::Particle> &alive) {
+  PhAABB bounds;
+  bounds.expand(PhVector3f::Zero());
+  if (alive.empty()) {
+    bounds.expand(PhVector3f::UnitY());
+    return bounds;
+  }
+  PhVector3f low, high;
+  float size = 0.0f;
+  for (const auto &particle : alive)
+    size = std::max(size, particle.size);
+  std::vector<float> along(alive.size());
+  for (int axis = 0; axis < 3; ++axis) {
+    std::ranges::transform(alive, along.begin(), [axis](const auto &particle) {
+      return particle.position[axis];
+    });
+    std::ranges::sort(along);
+    const size_t outside = along.size() / 20;
+    low[axis] = along[outside] - size * 0.5f;
+    high[axis] = along[along.size() - 1 - outside] + size * 0.5f;
+  }
+  bounds.expand(low);
+  bounds.expand(high);
+  return bounds;
+}
 
 void expandWorldBounds(PhNode3d *node, PhAABB &out) {
   if (!node)
@@ -73,6 +110,9 @@ struct PhScene3dPreview::Impl {
   PhNode3d *cameraNode = nullptr;
   // What poses the model when a clip is open.
   PhAnimationComponent3d *animation = nullptr;
+  // What sends the particles out when they are open, and what of.
+  PhParticleComponent3d *emitter = nullptr;
+  std::shared_ptr<PhParticleResource> particles;
   PhPreviewOrbit3d orbit;
   PhScene3dRenderer renderer;
 
@@ -84,6 +124,10 @@ struct PhScene3dPreview::Impl {
   bool setupScene(std::unique_ptr<PhNode3d> root);
   // Frame `boundsRoot`'s geometry with a fresh camera added to `scn`.
   bool addFramingCamera(PhScene3d &scn, PhNode3d *boundsRoot);
+  PhCameraComponent3d &addCamera(PhScene3d &scn);
+  void frame(const PhAABB &bounds, const PhVector3f &direction,
+             PhCameraComponent3d &camera);
+  void frameParticles();
 };
 
 PhScene3dPreview::PhScene3dPreview() : _impl(std::make_unique<Impl>()) {}
@@ -96,7 +140,24 @@ bool PhScene3dPreview::Impl::addFramingCamera(PhScene3d &scn,
   expandWorldBounds(boundsRoot, bounds);
   if (!bounds.isValid())
     return false;
+  frame(bounds, kHomeDirection, addCamera(scn));
+  return true;
+}
 
+PhCameraComponent3d &PhScene3dPreview::Impl::addCamera(PhScene3d &scn) {
+  auto *builtCameraNode = scn.rootNode()->createChild("PreviewCamera");
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  builtCameraNode->addComponent(camera);
+  // Square, drawn at whatever size the thumbnail is: only the shape matters.
+  camera->setResolution({1, 1});
+  scn.setRuntimeCamera(camera.get());
+  cameraNode = builtCameraNode;
+  return *camera;
+}
+
+void PhScene3dPreview::Impl::frame(const PhAABB &bounds,
+                                   const PhVector3f &direction,
+                                   PhCameraComponent3d &camera) {
   const float radius = std::max((bounds.max - bounds.min).norm() * 0.5f, 1e-3f);
   constexpr float fovRadians = kFovDegrees * (kPi / 180.0f);
   // Fit the bounding sphere in the vertical fov, with a little margin.
@@ -104,18 +165,18 @@ bool PhScene3dPreview::Impl::addFramingCamera(PhScene3d &scn,
   const float distance = radius / std::sin(fovRadians * 0.5f) * 1.05f;
   const float nearPlane = std::max(distance - radius * 2.0f, distance * 0.01f);
   const float farPlane = distance + radius * 4.0f;
-  orbit.frame(center, distance, kHomeDirection);
-
-  auto *builtCameraNode = scn.rootNode()->createChild("PreviewCamera");
-  auto camera = std::make_shared<PhCameraComponent3d>();
-  builtCameraNode->addComponent(camera);
-  // Square, drawn at whatever size the thumbnail is: only the shape matters.
-  camera->setResolution({1, 1});
-  camera->setPerspective(kFovDegrees, nearPlane, farPlane);
-  scn.setRuntimeCamera(camera.get());
-  cameraNode = builtCameraNode;
+  camera.setPerspective(kFovDegrees, nearPlane, farPlane);
+  orbit.frame(center, distance, direction);
   applyOrbit();
-  return true;
+}
+
+void PhScene3dPreview::Impl::frameParticles() {
+  std::vector<PhParticleSystem::Particle> alive;
+  {
+    std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+    alive = emitter->system().read();
+  }
+  frame(particleBounds(alive), kParticleDirection, *scene->runtimeCamera());
 }
 
 // Frame `root`'s bounds and build the camera; the scene takes `root` (and
@@ -222,7 +283,25 @@ bool PhScene3dPreview::openAnimation(
   if (!_impl->setupScene(std::move(root)))
     return false;
   _impl->animation = animation;
-  setAnimationTime(0.0);
+  setTime(0.0);
+  return true;
+}
+
+bool PhScene3dPreview::openParticles(
+    std::shared_ptr<PhParticleResource> particles) {
+  close();
+  if (!particles)
+    return false;
+  auto scene = std::make_unique<PhScene3d>();
+  auto emitter = std::make_shared<PhParticleComponent3d>();
+  emitter->setParticles(PhRef<PhParticleResource>(particles));
+  scene->rootNode()->createChild("PreviewEmitter")->addComponent(emitter);
+  _impl->addCamera(*scene);
+  _impl->emitter = emitter.get();
+  _impl->particles = std::move(particles);
+  _impl->scene = std::move(scene);
+  setTime(stillTime());
+  _impl->frameParticles();
   return true;
 }
 
@@ -231,6 +310,8 @@ bool PhScene3dPreview::isOpen() const { return _impl->scene != nullptr; }
 void PhScene3dPreview::close() {
   _impl->cameraNode = nullptr;
   _impl->animation = nullptr;
+  _impl->emitter = nullptr;
+  _impl->particles.reset();
   _impl->scene.reset();
   _impl->container.reset();
 }
@@ -241,21 +322,57 @@ void PhScene3dPreview::rotate(float yaw, float pitch) {
 }
 
 void PhScene3dPreview::resetView() {
+  if (_impl->emitter)
+    _impl->frameParticles();
   _impl->orbit.reset();
   _impl->applyOrbit();
 }
 
-double PhScene3dPreview::animationDuration() const {
+double PhScene3dPreview::duration() const {
+  if (_impl->particles) {
+    const auto settings = _impl->particles->settings();
+    const double life = settings->lifetime.maxCoeff();
+    return std::max(settings->rate > 0.0f ? life * 2.0 : life, 1.0);
+  }
   return _impl->animation ? _impl->animation->player().duration() : 0.0;
 }
 
-void PhScene3dPreview::setAnimationTime(double seconds) {
-  if (!_impl->animation || !_impl->scene)
+double PhScene3dPreview::stillTime() const {
+  if (!_impl->particles)
+    return 0.0;
+  const auto settings = _impl->particles->settings();
+  // A burst alone is gone by then: while all of it is still there.
+  return settings->rate > 0.0f ? settings->lifetime.maxCoeff()
+                               : settings->lifetime.minCoeff() * 0.5;
+}
+
+void PhScene3dPreview::setTime(double seconds) {
+  if (!_impl->scene)
     return;
-  _impl->animation->setTime(seconds);
-  _impl->animation->evaluateNow();
-  // Nothing ticks this scene: skins bend where a step would bend them.
-  _impl->scene->advanceContent(seconds);
+  if (_impl->animation) {
+    _impl->animation->setTime(seconds);
+    _impl->animation->evaluateNow();
+    // Nothing ticks this scene: skins bend where a step would bend them.
+    _impl->scene->advanceContent(seconds);
+    return;
+  }
+  if (!_impl->emitter)
+    return;
+  std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+  // Nothing prepares this scene's textures either.
+  if (const auto texture = _impl->particles->texture().shared()) {
+    texture->load();
+    texture->prepareGpuResources();
+  }
+  // Emitted for as long as the preview shows, so a burst comes again with it.
+  _impl->emitter->setEmitDuration(duration());
+  _impl->emitter->seek(seconds);
+  // A moment far from the last takes more steps than one frame may.
+  for (int i = 0; i < kMostCatchUps; ++i) {
+    _impl->scene->advanceContent(seconds);
+    if (!_impl->emitter->hasLiveContent())
+      break;
+  }
 }
 
 std::shared_ptr<PhImage> PhScene3dPreview::render(int size) {
@@ -265,7 +382,8 @@ std::shared_ptr<PhImage> PhScene3dPreview::render(int size) {
   std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
   if (_impl->renderer.width() != size || _impl->renderer.height() != size)
     _impl->renderer.setSize(size, size);
-  _impl->renderer.setClearColor(PhColor::Transparent);
+  _impl->renderer.setClearColor(_impl->emitter ? kParticleGround
+                                               : PhColor::Transparent);
   if (!_impl->renderer.render(*_impl->scene))
     return nullptr;
   const PhImage *frame = _impl->renderer.image();

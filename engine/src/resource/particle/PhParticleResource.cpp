@@ -166,6 +166,7 @@ PH_REGISTRATION {
             "How large each is: a random size between the two.")
       .property("sizeOverLife", read<&S::sizeOverLife>(),
                 write<&S::sizeOverLife>())
+      .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "A factor on the size over each one's life: time 0 is its birth, 1 "
             "its end. No keys is 1.")

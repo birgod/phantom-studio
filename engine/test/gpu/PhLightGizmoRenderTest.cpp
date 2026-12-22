@@ -2,15 +2,19 @@
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <render/PhPostProcessChain.hpp>
+#include <resource/particle/PhParticleResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhBonesComponent3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhParticleComponent3d.hpp>
 
+#include <cmath>
 #include <cstdio>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -570,4 +574,67 @@ TEST_F(PhLightGizmoRender, ABoneShowsWhichWayItIsRolled) {
       EXPECT_TRUE(image.near(turned.x(), turned.y(), 1));
     }
   }
+}
+
+// An emitter is a marker to click, and once chosen the shape its particles are
+// born on and the way they set off, turned and stretched as its node is.
+TEST_F(PhLightGizmoRender, AnEmitterShowsWhereItsParticlesSetOff) {
+  constexpr int size = 256;
+  GizmoSceneFixture fixture;
+  auto *node =
+      fixture.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Emitter"));
+  fixture.scene.rootNode()->takeChild(fixture.lightNode);
+  auto particles = std::make_shared<PhParticleResource>();
+  PhParticleSettings settings;
+  settings.shape = PhParticleShape::Cone;
+  settings.shapeSize = {1.0f, 0.0f, 0.0f};
+  settings.spread = 30.0f;
+  settings.speed = {1.0f, 4.0f};
+  particles->setSettings(settings);
+  auto emitter = std::make_shared<PhParticleComponent3d>();
+  emitter->setParticles(PhRef<PhParticleResource>(particles));
+  node->addComponent(emitter);
+
+  GizmoImage image;
+  ASSERT_TRUE(renderGizmo(fixture.scene, {}, image, size));
+  EXPECT_GT(image.litPixels, 10);
+  EXPECT_LT(image.radiusFromCenter(), 24.0f);
+
+  // Two metres on, leaning out by a half of that.
+  const float reach = 1.0f + 2.0f * std::sin(std::numbers::pi_v<float> / 6);
+  const float height = 2.0f * std::cos(std::numbers::pi_v<float> / 6);
+  const auto shows = [&](const PhVector3f &local) {
+    const auto world =
+        node->worldMatrix() * PhVector4f(local.x(), local.y(), local.z(), 1.0f);
+    return image.orangeNear(
+        project(*fixture.camera, {world(0), world(1), world(2)}, size), 2);
+  };
+  ASSERT_TRUE(renderGizmo(fixture.scene, {node}, image, size));
+  EXPECT_TRUE(shows({1.0f, 0.0f, 0.0f}));
+  EXPECT_TRUE(shows({reach, height, 0.0f}));
+  EXPECT_TRUE(shows({-reach, height, 0.0f}));
+
+  node->transform().setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), std::numbers::pi_v<float> / 2.0f));
+  node->transform().setScale({1.0f, 0.5f, 1.0f});
+  ASSERT_TRUE(renderGizmo(fixture.scene, {node}, image, size));
+  EXPECT_TRUE(shows({reach, height, 0.0f}));
+  EXPECT_TRUE(shows({-reach, height, 0.0f}));
+
+  settings.shape = PhParticleShape::Box;
+  settings.shapeSize = {4.0f, 2.0f, 1.0f};
+  particles->setSettings(settings);
+  ASSERT_TRUE(renderGizmo(fixture.scene, {node}, image, size));
+  EXPECT_TRUE(shows({2.0f, 1.0f, 0.5f}));
+  EXPECT_TRUE(shows({-2.0f, -1.0f, 0.5f}));
+
+  PhPickContext pick;
+  pick.viewProjection = fixture.camera->viewProjectionMatrix();
+  pick.viewportWidth = pick.viewportHeight = size;
+  pick.rayOrigin = {0.0f, 0.0f, 10.0f};
+  pick.rayDirection = {0.0f, 0.0f, -1.0f};
+  pick.cursor = {size * 0.5f + 6.0f, size * 0.5f - 12.0f};
+  EXPECT_NEAR(emitter->pick(pick), 10.0f, 1e-3f);
+  pick.cursor = {size * 0.5f + 40.0f, size * 0.5f};
+  EXPECT_LT(emitter->pick(pick), 0.0f);
 }

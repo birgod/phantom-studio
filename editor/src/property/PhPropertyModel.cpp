@@ -18,6 +18,7 @@
 #include "script/PhScriptCreate.hpp"
 #include "settings/PhEditorUiState.hpp"
 #include <PhEngine.hpp>
+#include <animation/PhAnimationChannel.hpp>
 #include <asset/PhAsset.hpp>
 #include <asset/PhAssetMeta.hpp>
 #include <asset/PhAssetServer.hpp>
@@ -34,6 +35,7 @@
 #include <core/PhColor.hpp>
 #include <core/PhDateTime.hpp>
 #include <core/PhDiagnostic.hpp>
+#include <core/PhGradient.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
@@ -57,6 +59,8 @@
 #include <media/PhMediaDecoder.hpp>
 #include <media/PhMediaPlayback.hpp>
 #include <ml/PhTensor.hpp>
+#include <network/PhJsonRpcPeer.hpp>
+#include <network/PhReflectionRpc.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <reflection/PhContainerInfo.hpp>
@@ -75,6 +79,7 @@
 #include <resource/PhResourceServer.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
 #include <resource/audio/PhAudioClipResource.hpp>
+#include <resource/particle/PhParticleResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <resource/texture/PhPaintMaskResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
@@ -110,6 +115,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJSValue>
+#include <QJsonDocument>
 #include <QLocale>
 #include <QMenu>
 #include <QMetaObject>
@@ -1581,6 +1587,20 @@ void PhPropertyModel::updatePreview() {
       emit previewChanged();
       return;
     }
+    // So do an emitter's: the moment on show, worked out again as edited. A
+    // playing one takes the edit with its next step.
+    if (kind == QStringLiteral("particles") && !_animationPlaying) {
+      _previewAssetPath = assetPath;
+      _previewKind = kind;
+      _previewInfo = info;
+      if (PhScene3dPreview *session = orbitSession()) {
+        _previewDuration = session->duration();
+        session->setTime(_animationPosition);
+        publishOrbitFrame();
+        emit playbackChanged();
+        return;
+      }
+    }
     if (kind == QStringLiteral("texture")) {
       // Live texture (video / webcam / render target): leased while
       // selected and polled for new frames; static thumbnails would only
@@ -1868,7 +1888,15 @@ PhScene3dPreview *PhPropertyModel::orbitSession() {
              : nullptr;
     if (!container || !preview->openAnimation(*container, std::move(clip)))
       return nullptr;
-    preview->setAnimationTime(_animationPosition);
+    preview->setTime(_animationPosition);
+  } else if (_previewKind == QStringLiteral("particles")) {
+    auto particles = std::dynamic_pointer_cast<PhParticleResource>(_resource);
+    if (!particles)
+      return nullptr;
+    particles->load();
+    if (!preview->openParticles(std::move(particles)))
+      return nullptr;
+    _animationPosition = preview->stillTime();
   } else {
     return nullptr;
   }
@@ -2042,11 +2070,23 @@ void PhPropertyModel::stopAudioPreview() {
   emit playbackChanged();
 }
 
+double PhPropertyModel::previewPosition() const {
+  if (_previewKind == QStringLiteral("animation"))
+    return _animationPosition;
+  if (_previewKind == QStringLiteral("particles"))
+    return _animationPosition > _previewDuration && _previewDuration > 0.0
+               ? std::fmod(_animationPosition, _previewDuration)
+               : _animationPosition;
+  return _audioPlayback ? _audioPosition : _videoPosition;
+}
+
 void PhPropertyModel::setAnimationPreviewPlaying(bool playing) {
   if (playing == _animationPlaying)
     return;
   if (playing) {
-    if (_previewKind != QStringLiteral("animation") || !orbitSession())
+    if ((_previewKind != QStringLiteral("animation") &&
+         _previewKind != QStringLiteral("particles")) ||
+        !orbitSession())
       return;
     if (!_animationTimer) {
       _animationTimer = new QTimer(this);
@@ -2067,9 +2107,11 @@ void PhPropertyModel::stepAnimationPreview() {
   if (!_orbitPreview)
     return;
   _animationPosition += static_cast<double>(_animationClock.restart()) / 1000.0;
-  if (_previewDuration > 0.0)
+  _previewDuration = _orbitPreview->duration();
+  // Particles go on past it: starting over would cut off those alive.
+  if (_previewDuration > 0.0 && _previewKind == QStringLiteral("animation"))
     _animationPosition = std::fmod(_animationPosition, _previewDuration);
-  _orbitPreview->setAnimationTime(_animationPosition);
+  _orbitPreview->setTime(_animationPosition);
   publishOrbitFrame();
   emit playbackChanged();
 }
@@ -2079,7 +2121,7 @@ void PhPropertyModel::seekAnimationPreview(double seconds) {
   if (!session)
     return;
   _animationPosition = std::clamp(seconds, 0.0, _previewDuration);
-  session->setAnimationTime(_animationPosition);
+  session->setTime(_animationPosition);
   publishOrbitFrame();
   emit playbackChanged();
 }
@@ -2088,7 +2130,8 @@ void PhPropertyModel::stopAnimationPreview() {
   if (_animationTimer)
     _animationTimer->stop();
   _animationPlaying = false;
-  seekAnimationPreview(0.0);
+  if (PhScene3dPreview *session = orbitSession())
+    seekAnimationPreview(session->stillTime());
 }
 
 void PhPropertyModel::setPreviewExpanded(bool expanded) {
@@ -3154,8 +3197,8 @@ void PhPropertyModel::setResourceProperty(const QString &name,
   }
 
   PhVariant phValue;
-  auto *prop =
-      phResolveAndConvert(_resource.get(), name.toStdString(), value, phValue);
+  auto *prop = phResolveAndConvert(_resource.get(), name.toStdString(),
+                                   phPlainQmlValue(value), phValue);
   if (!prop)
     return;
   applyResourceProperty(_resource.get(), name.toStdString(), phValue);
@@ -3564,6 +3607,12 @@ std::shared_ptr<Matrix> phMatrixFromMap(const PhVariant &current,
   return made;
 }
 
+// A value made of lists of values, which its editor sends back whole. It
+// crosses as the engine's own JSON of it, both ways.
+static bool isShapedValue(const std::type_info &type) {
+  return type == typeid(PhAnimationChannel) || type == typeid(PhGradient);
+}
+
 QString phVariantTypeName(const PhVariant &v) {
   using VT = PhVariant::ValueType;
   switch (v.valueType()) {
@@ -3610,6 +3659,10 @@ QString phVariantTypeName(const PhVariant &v) {
       return "Matrix4f";
     if (ti == typeid(PhDiagnostic))
       return "Diagnostic";
+    if (ti == typeid(PhAnimationChannel))
+      return "AnimationChannel";
+    if (ti == typeid(PhGradient))
+      return "Gradient";
     return "object";
   }
   default:
@@ -3714,6 +3767,10 @@ QVariant phVariantToQVariant(const PhVariant &v) {
         return m;
       }
     }
+    if (isShapedValue(ti))
+      return QJsonDocument::fromJson(
+                 QByteArray::fromStdString(PhReflectionRpc::toJson(v).toJson()))
+          .toVariant();
     // Keyed per cell rather than a flat list, so an edited cell commits as
     // itself and the rest is merged from what is already there.
     if (ti == typeid(PhMatrix2f))
@@ -5034,7 +5091,21 @@ PhPropertyInfo *phResolveAndConvert(PhObject *target, const std::string &name,
     out = static_cast<int64_t>(value.toLongLong());
     return prop;
   }
-  if (!phVariantFromQVariant(prop->getValue(resolved), value, out))
+  const PhVariant current = prop->getValue(resolved);
+  if (current.valueType() == PhVariant::ValueType::OBJECT_SHARED &&
+      isShapedValue(current.typeInfo())) {
+    const QByteArray json =
+        QJsonDocument::fromVariant(value).toJson(QJsonDocument::Compact);
+    try {
+      out = PhReflectionRpc::fromJson(PhArchive::fromJson(json.toStdString()),
+                                      *prop, resolved);
+    } catch (const PhJsonRpcPeer::Error &error) {
+      PH_LOG_WARN("{}: {}", name, error.message);
+      return nullptr;
+    }
+    return prop;
+  }
+  if (!phVariantFromQVariant(current, value, out))
     return nullptr;
   return prop;
 }

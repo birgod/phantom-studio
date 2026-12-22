@@ -31,6 +31,7 @@
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
 #include <resource/media/PhMovieResource.hpp>
+#include <resource/particle/PhParticleResource.hpp>
 #include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -58,6 +59,7 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QJSEngine>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -985,6 +987,72 @@ TEST_F(PhPropertyEditsTest, AValueEditReachesAPropertyOfABase) {
   ASSERT_TRUE(edit.has_value());
   node.setProperty(edit->name, edit->value);
   EXPECT_EQ(node.keyName(), "door");
+}
+
+// A curve and a gradient go to their editors and come back whole.
+TEST_F(PhPropertyEditsTest, ACurveAndAGradientAreEditedAsTheirRows) {
+  PhParticleResource particles;
+  QVariantMap row = rowNamed(phResourceProperties(&particles), "colorOverLife");
+  EXPECT_EQ(row.value("typeName").toString(), "Gradient");
+  QVariantList stops = row.value("value").toMap().value("stops").toList();
+  ASSERT_FALSE(stops.isEmpty());
+  QVariantMap first = stops[0].toMap();
+  EXPECT_EQ(first.value("color").toMap().value("g").toDouble(), 1.0);
+  first["color"] = QVariantMap{{"r", 1}, {"g", 0.5}, {"b", 0}, {"a", 1}};
+  stops[0] = first;
+  auto edit = phMakeValueEdit(&particles, "colorOverLife",
+                              QVariantMap{{"stops", stops}});
+  ASSERT_TRUE(edit.has_value());
+  particles.setProperty(edit->name, edit->value);
+  const PhGradient colors = particles.settings()->colorOverLife;
+  ASSERT_EQ(colors.stops().size(), size_t(stops.size()));
+  EXPECT_EQ(colors.stops()[0].color, PhColor(1.0f, 0.5f, 0.0f, 1.0f));
+
+  row = rowNamed(phResourceProperties(&particles), "sizeOverLife");
+  EXPECT_EQ(row.value("typeName").toString(), "AnimationChannel");
+  const QVariantList keys{QVariantMap{{"time", 0},
+                                      {"value", 0.25},
+                                      {"inTangent", 0},
+                                      {"outTangent", 1.5},
+                                      {"interp", "Bezier"}},
+                          QVariantMap{{"time", 1},
+                                      {"value", 2},
+                                      {"inTangent", -1},
+                                      {"outTangent", 0},
+                                      {"interp", "Constant"}}};
+  edit =
+      phMakeValueEdit(&particles, "sizeOverLife", QVariantMap{{"keys", keys}});
+  ASSERT_TRUE(edit.has_value());
+  particles.setProperty(edit->name, edit->value);
+  const PhAnimationChannel size = particles.settings()->sizeOverLife;
+  ASSERT_EQ(size.keyCount(), 2u);
+  EXPECT_EQ(size.keys()[0].interp, PhKeyInterp::Bezier);
+  EXPECT_EQ(size.keys()[0].outTangent, 1.5);
+  EXPECT_EQ(size.keys()[1].inTangent, -1.0);
+  row = rowNamed(phResourceProperties(&particles), "sizeOverLife");
+  const QVariantList back = row.value("value").toMap().value("keys").toList();
+  ASSERT_EQ(back.size(), 2);
+  EXPECT_EQ(back[0].toMap().value("interp").toString(), "Bezier");
+
+  // Something that is not a curve changes nothing.
+  EXPECT_FALSE(phMakeValueEdit(&particles, "sizeOverLife",
+                               QVariantMap{{"knots", keys}}));
+}
+
+// The panel hands over what its script made, not a plain map.
+TEST_F(PhPropertyEditsTest, ACurveTheScriptMadeReachesTheAsset) {
+  PhPropertyModel model;
+  auto particles = std::make_shared<PhParticleResource>();
+  model.setResource(particles);
+  QJSEngine script;
+  model.setResourceProperty("sizeOverLife",
+                            QVariant::fromValue(script.evaluate(
+                                "({keys: [{time: 0, value: 0.5, inTangent: 0, "
+                                "outTangent: 0, interp: 'Linear'}]})")));
+  const PhAnimationChannel size = particles->settings()->sizeOverLife;
+  ASSERT_EQ(size.keyCount(), 1u);
+  EXPECT_EQ(size.keys()[0].value, 0.5);
+  EXPECT_EQ(size.keys()[0].interp, PhKeyInterp::Linear);
 }
 
 // ⚠️ A native map's rows have an editor. Its container keeps the value type

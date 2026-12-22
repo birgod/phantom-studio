@@ -18,10 +18,11 @@ Rectangle {
 
     function viewerFor(kind) {
         // Anything framed by a 3D camera orbits: a container file, a single
-        // mesh inside one, a material on its preview shape and a clip on its
-        // model are the same viewer, seen from a different session.
+        // mesh inside one, a material on its preview shape, a clip on its model
+        // and an emitter's particles are the same viewer, seen from a
+        // different session.
         if (kind === "scene3d" || kind === "mesh" || kind === "material"
-                || kind === "animation")
+                || kind === "animation" || kind === "particles")
             return orbitViewer
         if (kind === "video")
             return videoViewer
@@ -212,9 +213,10 @@ Rectangle {
         id: orbitViewer
         Item {
             id: orbitRoot
-            // A clip plays on its model: the picture orbits as any model's
-            // does, above a transport.
+            // A clip plays on its model, and particles as they fly: the
+            // picture orbits as any model's does, above a transport.
             readonly property bool animated: propertyModel.previewKind === "animation"
+                                             || propertyModel.previewKind === "particles"
             Item {
                 id: orbitArea
                 anchors { left: parent.left; right: parent.right; top: parent.top

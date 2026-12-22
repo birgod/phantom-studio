@@ -10,10 +10,6 @@ Rectangle {
 
     // Friendly display name, by the one rule every panel uses.
     readonly property PhNaming naming: PhNaming {}
-    // A commit rebuilds resourceProperties, which recreates the delegates, so a
-    // second deferred commit runs after its delegate's context is gone -- even
-    // `root` no longer resolves there. The closures are created here instead,
-    // where the scope outlives every delegate.
     // A tool's rows or actions of one step ("": those of none).
     function inStep(list, step) {
         if (!propertyModel.hasProcedure)
@@ -43,6 +39,26 @@ Rectangle {
         runAction: root.resourceHooks.runAction
     }
 
+    // The resource's rows of one step. Made anew for other rows only: a value
+    // that moved would take the focus, and the key chosen on a curve, with it.
+    component ResourceRows: Repeater {
+        id: resourceRows
+        property string step: ""
+        readonly property var rows: propertyModel.hasResource
+            ? root.inStep(propertyModel.resourceProperties, step) : []
+        readonly property string shape: rows.length === 0 ? ""
+            : [propertyModel.resourceKey].concat(rows.map(
+                  p => p.name + ":" + p.typeName)).join("\n")
+        onShapeChanged: model = rows.map((p, index) => index)
+        delegate: ResourceRow {
+            required property int modelData
+            prop: resourceRows.rows[modelData] ?? ({})
+        }
+    }
+
+    // A deferred commit can run after its row is gone (another resource was
+    // chosen), where even `root` no longer resolves. The closures are created
+    // here instead, where the scope outlives every row.
     readonly property var resourceHooks: ({
         commit: (n, v) => propertyModel.setResourceProperty(n, v),
         runAction: method => propertyModel.runResourceAction(method),
@@ -720,10 +736,7 @@ Rectangle {
         }
 
         // A tool's rows and actions that belong to no step stay above its steps.
-        Repeater {
-            model: propertyModel.hasResource ? root.inStep(propertyModel.resourceProperties, "") : []
-            delegate: ResourceRow { prop: modelData }
-        }
+        ResourceRows {}
 
         Flow {
             readonly property var actions: propertyModel.hasResource ? root.inStep(propertyModel.resourceActions, "") : []
@@ -742,11 +755,16 @@ Rectangle {
 
         // A tool's steps (PhProcedureResource), one card each.
         Repeater {
-            model: propertyModel.hasProcedure ? propertyModel.procedureSteps : []
+            id: stepCards
+            readonly property var steps: propertyModel.hasProcedure ? propertyModel.procedureSteps : []
+            readonly property var noStep: ({ name: "", title: "", help: "", state: "", commands: [] })
+            readonly property string shape: steps.length === 0 ? ""
+                : [propertyModel.resourceKey].concat(steps.map(s => s.name)).join("\n")
+            onShapeChanged: model = steps.map((s, index) => index)
             delegate: PropertyCard {
                 id: stepCard
-                required property var modelData
-                readonly property var step: modelData
+                required property int modelData
+                readonly property var step: stepCards.steps[modelData] ?? stepCards.noStep
                 title: step.number + ". " + step.title + (step.state === "Done" ? "  \u2713" : "")
                 toolTip: step.state === "NotReady" ? "Not yet: finish the steps above first" : step.help
                 cardKey: "Procedure." + propertyModel.resourceTypeName + "." + step.name
@@ -760,10 +778,7 @@ Rectangle {
                     color: theme.color.textMuted
                 }
 
-                Repeater {
-                    model: root.inStep(propertyModel.resourceProperties, stepCard.step.name)
-                    delegate: ResourceRow { prop: modelData }
-                }
+                ResourceRows { step: stepCard.step.name }
 
                 Flow {
                     readonly property var actions: root.inStep(propertyModel.resourceActions, stepCard.step.name)

@@ -162,13 +162,19 @@ struct PhEditorDrawContext {
 // Context for PhComponent3d::pick. Carries both a world-space ray (for solid
 // geometry) and the screen projection (for thin screen-space gizmos that pick
 // within a fixed pixel radius).
-struct PhPickContext {
+struct PH_API PhPickContext {
   PhVector2f cursor;       // screen-space cursor, pixels (origin top-left)
   PhVector3f rayOrigin;    // world-space ray origin
   PhVector3f rayDirection; // world-space ray direction, normalized
   PhMatrix4f viewProjection;
   float viewportWidth = 0.0f;
   float viewportHeight = 0.0f;
+
+  // How far along the ray a marker drawn around `point` is, when the cursor is
+  // within `radiusPx` of it; negative when it is not. A marker keeps its size
+  // on screen, so it is hit at that size too: a world-space test would shrink
+  // with distance where the marker does not.
+  float hitMarker(const PhVector3f &point, float radiusPx) const;
 };
 
 // Context for PhComponent3d::pickRect: a rectangle dragged out on screen (a

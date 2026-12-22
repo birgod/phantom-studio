@@ -370,6 +370,7 @@ private:
   // returns empty — applyThumbnail patches the node in when it lands.
   QString ensureThumbnail(const PhAsset &asset, const QString &assetPath);
   void applyThumbnail(const QString &assetPath, const QString &filePath);
+  void renewThumbnail(const QString &canonicalPath);
   AssetNode *findNode(const QString &absolutePath) const;
   // Take `selection` as the selection and show its active item, when it is an
   // asset, in the Property panel.

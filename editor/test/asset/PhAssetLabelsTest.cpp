@@ -6,12 +6,20 @@
 #include <asset/PhAsset.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetTypeDesc.hpp>
+#include <asset/preview/PhPreviewServer.hpp>
+#include <codec/PhCodecs.hpp>
+#include <core/PhImage.hpp>
+#include <os/PhFilePath.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <scene/3d/PhFileImporter3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/PhDropServer.hpp>
 
+#include <QCoreApplication>
+#include <QFileInfo>
 #include <QTemporaryDir>
+#include <QTest>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -189,6 +197,59 @@ TEST_F(PhAssetLabelsTest, TheTreeIsWholeWhenTheListResets) {
   order.clear();
   model.setSortAscending(!model.sortAscending());
   EXPECT_EQ(order, expected);
+}
+
+// A picture is of the file, and nothing else asks again after a save: the
+// browser went on showing the asset as it was until it was listed anew.
+TEST_F(PhAssetLabelsTest, ASavedAssetIsPicturedAnew) {
+  namespace fs = std::filesystem;
+  // The picture is made on a worker and arrives through the event loop.
+  int argc = 1;
+  char name[] = "PhAssetLabelsTest";
+  char *argv[] = {name, nullptr};
+  const QCoreApplication app(argc, argv);
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const fs::path root = dir.path().toStdString();
+  PhFilePath::setCacheRoot(root / "cache");
+  fs::create_directories(root / "assets");
+  const fs::path picture = root / "assets" / "swatch.png";
+  ASSERT_TRUE(PhWriteImage(
+      picture.string(),
+      *PhImage::createSolid(16, 16, PhColor(1.0f, 0.0f, 0.0f, 1.0f))));
+
+  PhAsset swatch;
+  swatch.id = PhAsset::generateId();
+  swatch.typeName = "ImageTextureResource";
+  swatch.mode = PhAssetMode::Reference;
+  swatch.source = picture.string();
+  const fs::path assetPath = root / "assets" / "swatch.asset";
+  ASSERT_TRUE(swatch.save(assetPath.string()));
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+  ASSERT_TRUE(assets.loadAsset(assetPath.string()));
+
+  int pictured = 0;
+  QObject::connect(&model, &PhAssetBrowserModel::thumbnailReady,
+                   [&] { ++pictured; });
+  model.setAssetServer(&assets);
+  model.setPreviewServer(&PhEngine::instance().getSubsystem<PhPreviewServer>());
+  model.setRootPath(dir.filePath("assets"));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return pictured == 1; }));
+
+  const QString known =
+      QFileInfo(QString::fromStdString(assetPath.string())).canonicalFilePath();
+  // Changed and changed back: the picture there is still the file's.
+  model.setAssetModified(known, true);
+  model.setAssetModified(known, false);
+  QTest::qWait(50);
+  EXPECT_EQ(pictured, 1);
+
+  model.setAssetModified(known, true);
+  fs::last_write_time(picture, fs::file_time_type::clock::now() +
+                                   std::chrono::seconds(5));
+  model.setAssetModified(known, false);
+  EXPECT_TRUE(QTest::qWaitFor([&] { return pictured == 2; }));
+  assets.unloadAsset(assetPath.string());
 }
 
 // Files brought in together, where one of their names is there already: Replace

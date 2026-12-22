@@ -1,5 +1,7 @@
 #include "PhEditor.hpp"
 #include "PhEngine.hpp"
+#include "animation/PhAnimationChannel.hpp"
+#include "core/PhGradient.hpp"
 #include "theme/PhTheme.hpp"
 
 #include <QGuiApplication>
@@ -227,9 +229,281 @@ void collectItems(QQuickItem *item, QList<QQuickItem *> &out) {
     collectItems(child, out);
 }
 
+QQuickItem *findNamed(QQuickItem *item, const QString &name) {
+  QList<QQuickItem *> items;
+  collectItems(item, items);
+  for (QQuickItem *each : items)
+    if (each->objectName() == name)
+      return each;
+  return nullptr;
+}
+
+// A curve's or a gradient's row, and what it sent.
+class PhShapedRowTest : public PhPropertyRowTest {
+protected:
+  void show(const QString &prop) {
+    create("prop: (" + prop + R"()
+    property var calls: []
+    property var sent: null
+    editBegin: function() { calls.push("begin") }
+    commit: function(name, value) { calls.push("commit"); sent = value }
+    editEnd: function() { calls.push("end") })");
+    root->setSize(QSizeF(400, 200));
+    window.resize(400, 200);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    QTest::qWait(1);
+  }
+  QStringList calls() {
+    QCoreApplication::processEvents();
+    return root->property("calls").value<QJSValue>().toVariant().toStringList();
+  }
+  // The rows of what was last sent.
+  QVariantList sent(const char *member) {
+    QCoreApplication::processEvents();
+    return root->property("sent")
+        .value<QJSValue>()
+        .toVariant()
+        .toMap()
+        .value(member)
+        .toList();
+  }
+  void drag(QPoint from, QPoint to) {
+    QTest::mousePress(&window, Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mouseMove(&window, (from + to) / 2);
+    QTest::mouseMove(&window, to);
+    QTest::mouseRelease(&window, Qt::LeftButton, Qt::NoModifier, to);
+  }
+  QPoint on(QQuickItem *item, const char *xOf, double x, double y) {
+    QVariant px;
+    QMetaObject::invokeMethod(item, xOf, Q_RETURN_ARG(QVariant, px),
+                              Q_ARG(QVariant, x));
+    return item->mapToScene(QPointF(px.toDouble(), y)).toPoint();
+  }
+  QPoint onPlot(double time, double value) {
+    auto *plot = findNamed(root.get(), "curvePlot");
+    QVariant py;
+    QMetaObject::invokeMethod(plot, "yOf", Q_RETURN_ARG(QVariant, py),
+                              Q_ARG(QVariant, value));
+    return on(plot, "xOf", time, py.toDouble());
+  }
+};
+
+const QString kCurveRow = R"({name: "size", typeName: "AnimationChannel",
+    meta: {min: 0}, value: {keys: [
+      {time: 0, value: 0, inTangent: 0, outTangent: 0, interp: "Linear"},
+      {time: 0.5, value: 1, inTangent: 0, outTangent: 0, interp: "Linear"},
+      {time: 1, value: 0, inTangent: 0, outTangent: 0, interp: "Linear"}]}})";
+
+TEST_F(PhShapedRowTest, ACurvesKeyIsDraggedAsOneEdit) {
+  show(kCurveRow);
+  drag(onPlot(0.5, 1), onPlot(0.25, 0.5));
+  const QVariantList keys = sent("keys");
+  ASSERT_EQ(keys.size(), 3);
+  EXPECT_NEAR(keys[1].toMap()["time"].toDouble(), 0.25, 0.01);
+  EXPECT_NEAR(keys[1].toMap()["value"].toDouble(), 0.5, 0.02);
+  EXPECT_EQ(keys[1].toMap()["interp"].toString(), "Linear");
+  const QStringList order = calls();
+  EXPECT_EQ(order.count("begin"), 1);
+  EXPECT_EQ(order.count("end"), 1);
+  EXPECT_EQ(order.front(), "begin");
+  EXPECT_EQ(order.back(), "end");
+}
+
+// The keys stay in the order of their times, and the one held stays held.
+TEST_F(PhShapedRowTest, AKeyDraggedPastAnotherIsStillTheOneDragged) {
+  show(kCurveRow);
+  drag(onPlot(0, 0), onPlot(0.75, 0.25));
+  const QVariantList keys = sent("keys");
+  ASSERT_EQ(keys.size(), 3);
+  EXPECT_NEAR(keys[0].toMap()["time"].toDouble(), 0.5, 1e-9);
+  EXPECT_NEAR(keys[1].toMap()["time"].toDouble(), 0.75, 0.01);
+  EXPECT_NEAR(keys[1].toMap()["value"].toDouble(), 0.25, 0.02);
+}
+
+TEST_F(PhShapedRowTest, AClickOnlyChoosesAKeyAndDeleteTakesItAway) {
+  show(kCurveRow);
+  QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, onPlot(0.5, 1));
+  EXPECT_TRUE(calls().isEmpty());
+  QTest::keyClick(&window, Qt::Key_Delete);
+  EXPECT_EQ(calls(), (QStringList{"begin", "commit", "end"}));
+  EXPECT_EQ(sent("keys").size(), 2);
+}
+
+TEST_F(PhShapedRowTest, ADoubleClickAddsAKeyWhereItIs) {
+  show(kCurveRow);
+  QTest::mouseDClick(&window, Qt::LeftButton, Qt::NoModifier,
+                     onPlot(0.75, 0.9));
+  const QVariantList keys = sent("keys");
+  ASSERT_EQ(keys.size(), 4);
+  EXPECT_NEAR(keys[2].toMap()["time"].toDouble(), 0.75, 0.01);
+  EXPECT_NEAR(keys[2].toMap()["value"].toDouble(), 0.9, 0.02);
+  EXPECT_EQ(calls(), (QStringList{"begin", "commit", "end"}));
+}
+
+TEST_F(PhShapedRowTest, ABezierKeyStartsFromTheTangentsItWasDrawnWith) {
+  show(QString(kCurveRow).replace("Linear", "Auto"));
+  QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, onPlot(0, 0));
+  QMetaObject::invokeMethod(editor(), "setInterp",
+                            Q_ARG(QVariant, QStringLiteral("Bezier")));
+  const QVariantList keys = sent("keys");
+  ASSERT_EQ(keys.size(), 3);
+  EXPECT_EQ(keys[0].toMap()["interp"].toString(), "Bezier");
+  EXPECT_NEAR(keys[0].toMap()["outTangent"].toDouble(), 2.0, 1e-9);
+  EXPECT_NEAR(keys[1].toMap()["inTangent"].toDouble(), 0.0, 1e-9);
+}
+
+TEST_F(PhShapedRowTest, AGradientsStopIsDraggedAddedAndTakenAway) {
+  show(R"({name: "color", typeName: "Gradient", meta: {}, value: {stops: [
+      {position: 0, color: {r: 1, g: 0, b: 0, a: 1}},
+      {position: 1, color: {r: 0, g: 0, b: 1, a: 0}}]}})");
+  auto *bar = findNamed(root.get(), "gradientBar");
+  ASSERT_NE(bar, nullptr);
+  QTest::mouseDClick(&window, Qt::LeftButton, Qt::NoModifier,
+                     on(bar, "xOf", 0.5, 10));
+  QVariantList stops = sent("stops");
+  ASSERT_EQ(stops.size(), 3);
+  // The colour that was there: adding one changes nothing.
+  const QVariantMap color = stops[1].toMap()["color"].toMap();
+  EXPECT_NEAR(color["r"].toDouble(), 0.5, 0.01);
+  EXPECT_NEAR(color["a"].toDouble(), 0.5, 0.01);
+
+  drag(on(bar, "xOf", 0.5, 28), on(bar, "xOf", 0.2, 28));
+  stops = sent("stops");
+  ASSERT_EQ(stops.size(), 3);
+  EXPECT_NEAR(stops[1].toMap()["position"].toDouble(), 0.2, 0.01);
+
+  QTest::keyClick(&window, Qt::Key_Delete);
+  EXPECT_EQ(sent("stops").size(), 2);
+  EXPECT_EQ(calls().count("begin"), 3);
+  EXPECT_EQ(calls().count("end"), 3);
+}
+
+// What the field draws before the engine has the edit is what the engine
+// makes of it.
+TEST(PhCurveScript, ItReadsCurvesAndGradientsAsTheEngineDoes) {
+  QQmlEngine engine;
+  QQmlComponent component(&engine);
+  component.setData(R"(
+import QtQml
+import "qrc:/qt/qml/PhantomEditor/PhCurve.js" as Curve
+QtObject {
+    function value(keys, t) { return Curve.evaluate(keys, t) }
+    function color(stops, t) { return Curve.color(stops, t) }
+}
+)",
+                    QUrl("qrc:/curve-test.qml"));
+  std::unique_ptr<QObject> script(component.create());
+  ASSERT_NE(script, nullptr) << component.errorString().toStdString();
+
+  const std::pair<const char *, PhKeyInterp> interps[] = {
+      {"Constant", PhKeyInterp::Constant},
+      {"Linear", PhKeyInterp::Linear},
+      {"Bezier", PhKeyInterp::Bezier},
+      {"Auto", PhKeyInterp::Auto}};
+  for (const auto &[name, interp] : interps) {
+    std::vector<PhKeyframe> keys;
+    QVariantList rows;
+    const double at[][2] = {{0.1, 0.5}, {0.3, 2.0}, {0.7, -1.0}, {0.9, 0.25}};
+    for (const auto &[time, value] : at) {
+      PhKeyframe key(time, value, interp);
+      key.inTangent = 3.0 * value;
+      key.outTangent = 1.0 - value;
+      keys.push_back(key);
+      rows.append(QVariantMap{{"time", time},
+                              {"value", value},
+                              {"inTangent", key.inTangent},
+                              {"outTangent", key.outTangent},
+                              {"interp", QString(name)}});
+    }
+    PhAnimationChannel channel;
+    channel.setKeys(keys);
+    for (int i = 0; i <= 50; ++i) {
+      const double t = i / 50.0;
+      QVariant got;
+      QMetaObject::invokeMethod(script.get(), "value",
+                                Q_RETURN_ARG(QVariant, got),
+                                Q_ARG(QVariant, rows), Q_ARG(QVariant, t));
+      EXPECT_NEAR(got.toDouble(), channel.evaluate(t), 1e-9)
+          << name << " at " << t;
+    }
+  }
+
+  // Two at one place: a hard edge.
+  const PhGradient gradient({{0.2f, PhColor(1.0f, 0.0f, 0.0f, 1.0f)},
+                             {0.5f, PhColor(0.0f, 1.0f, 0.0f, 0.5f)},
+                             {0.5f, PhColor(0.0f, 0.0f, 1.0f, 1.0f)},
+                             {0.8f, PhColor(1.0f, 1.0f, 1.0f, 0.0f)}});
+  QVariantList stops;
+  for (const PhGradientStop &stop : gradient.stops())
+    stops.append(QVariantMap{{"position", stop.position},
+                             {"color", QVariantMap{{"r", stop.color.r},
+                                                   {"g", stop.color.g},
+                                                   {"b", stop.color.b},
+                                                   {"a", stop.color.a}}}});
+  for (int i = 0; i <= 50; ++i) {
+    const float t = i / 50.0f;
+    QVariant got;
+    QMetaObject::invokeMethod(script.get(), "color",
+                              Q_RETURN_ARG(QVariant, got),
+                              Q_ARG(QVariant, stops), Q_ARG(QVariant, t));
+    const QVariantMap color =
+        got.canConvert<QJSValue>() && !got.canConvert<QVariantMap>()
+            ? got.value<QJSValue>().toVariant().toMap()
+            : got.toMap();
+    const PhColor want = gradient.color(t);
+    EXPECT_NEAR(color["r"].toDouble(), want.r, 1e-5) << t;
+    EXPECT_NEAR(color["g"].toDouble(), want.g, 1e-5) << t;
+    EXPECT_NEAR(color["b"].toDouble(), want.b, 1e-5) << t;
+    EXPECT_NEAR(color["a"].toDouble(), want.a, 1e-5) << t;
+  }
+}
+
 // ⚠️ A credential in a list is masked whichever editor its rows get. A map whose
 // value type the panel could not read fell back to plain text rows, and the
 // RFID keys showed their bytes.
+// The row outlives the edit, so the pick has to leave it bound to the model.
+TEST_F(PhPropertyRowTest, AFieldPickedFromFollowsTheUndo) {
+  QQmlComponent menu(&engine);
+  menu.setData(R"(
+import QtQml
+QtObject {
+    function showChoiceMenu(options, current, done, item) { done(2) }
+}
+)",
+               QUrl("qrc:/menu-stub.qml"));
+  const std::unique_ptr<QObject> stub(menu.create());
+  ASSERT_NE(stub, nullptr) << menu.errorString().toStdString();
+  engine.rootContext()->setContextProperty("editor", stub.get());
+
+  QQmlComponent component(&engine);
+  component.setData(R"(
+import QtQuick
+import PhantomEditor
+Item {
+    id: host
+    property int value: 0
+    property alias shown: field.currentText
+    function pick() { field.open() }
+    PhComboField {
+        id: field
+        model: ["Add", "Alpha", "Multiply"]
+        currentIndex: host.value
+        onActivated: i => host.value = i
+    }
+}
+)",
+                    QUrl("qrc:/combo-test.qml"));
+  const std::unique_ptr<QObject> host(component.create());
+  ASSERT_NE(host, nullptr) << component.errorString().toStdString();
+
+  ASSERT_TRUE(QMetaObject::invokeMethod(host.get(), "pick"));
+  EXPECT_EQ(host->property("value").toInt(), 2);
+  EXPECT_EQ(host->property("shown").toString(), "Multiply");
+  host->setProperty("value", 1);
+  EXPECT_EQ(host->property("shown").toString(), "Alpha");
+}
+
 TEST_F(PhPropertyRowTest, ASecretListNeverShowsItsValues) {
   for (const char *kind : {"string", ""}) {
     create(QString(R"(prop: ({name: "keys", typeName: "list", keyed: true,

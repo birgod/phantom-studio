@@ -521,11 +521,7 @@ public:
   bool videoPreviewPlaying() const { return _videoPlaying; }
   bool audioPreviewPlaying() const { return _audioPlaying; }
   bool animationPreviewPlaying() const { return _animationPlaying; }
-  double previewPosition() const {
-    if (_previewKind == QStringLiteral("animation"))
-      return _animationPosition;
-    return _audioPlayback ? _audioPosition : _videoPosition;
-  }
+  double previewPosition() const;
   double previewDuration() const { return _previewDuration; }
 
   // Interactive preview (Unity-style footer). Orbit drags the 3D preview
@@ -541,7 +537,8 @@ public:
   Q_INVOKABLE void setAudioPreviewPlaying(bool playing);
   Q_INVOKABLE void seekAudioPreview(double seconds);
   Q_INVOKABLE void stopAudioPreview();
-  // An animation clip plays on the model it came with, in the orbit view.
+  // An animation clip plays on the model it came with, in the orbit view; an
+  // emitter's particles play there too.
   Q_INVOKABLE void setAnimationPreviewPlaying(bool playing);
   Q_INVOKABLE void seekAnimationPreview(double seconds);
   Q_INVOKABLE void stopAnimationPreview();

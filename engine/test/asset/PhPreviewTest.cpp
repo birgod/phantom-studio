@@ -17,11 +17,13 @@
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <resource/particle/PhParticleResource.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
 #include <scene/3d/PhMaterial3dPreview.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
+#include <scene/3d/PhScene3dPreview.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/composite/PhLayer.hpp>
@@ -683,6 +685,64 @@ TEST(PhPreviewMaterial, RendersMaterialBall) {
     GTEST_SKIP() << "offscreen render unavailable";
 }
 
+// An emitter is shown at the moment that says most, wherever its particles go
+// by then, and an edit shows without opening it again.
+TEST(PhPreviewParticles, TheStillShowsThemWhereverTheyGo) {
+  if (!PhEngine::instance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+
+  bool rendered = false;
+  {
+    auto particles = std::make_shared<PhParticleResource>();
+    PhParticleSettings settings;
+    settings.rate = 2000.0f;
+    settings.lifetime = {2.0f, 6.0f}; // more steps than one frame takes
+    settings.speed = {20.0f, 30.0f};  // far off in a view a metre wide
+    settings.size = {4.0f, 4.0f};
+    settings.color = settings.colorTo = PhColor(1.0f, 0.0f, 0.0f);
+    particles->setSettings(settings);
+
+    PhScene3dPreview preview;
+    ASSERT_TRUE(preview.openParticles(particles));
+    EXPECT_DOUBLE_EQ(preview.stillTime(), 6.0);
+    EXPECT_DOUBLE_EQ(preview.duration(), 12.0);
+    const auto brightness = [](const PhImage &image) {
+      PhColor sum(0.0f, 0.0f, 0.0f, 0.0f);
+      for (int y = 0; y < image.height(); y += 4)
+        for (int x = 0; x < image.width(); x += 4) {
+          const PhColor pixel = image.getPixel(x, y);
+          sum.r += pixel.r;
+          sum.g += pixel.g;
+        }
+      return sum;
+    };
+    if (auto frame = preview.render(128)) {
+      rendered = true;
+      const PhColor red = brightness(*frame);
+      EXPECT_GT(red.r, 4.0f * red.g);
+      EXPECT_GT(frame->getPixel(0, 0).a, 0.99f);
+
+      settings.color = settings.colorTo = PhColor(0.0f, 1.0f, 0.0f);
+      particles->setSettings(settings);
+      preview.setTime(preview.stillTime());
+      frame = preview.render(128);
+      ASSERT_NE(frame, nullptr);
+      const PhColor green = brightness(*frame);
+      EXPECT_GT(green.g, 4.0f * green.r);
+
+      // Before any is born there is only the ground.
+      preview.setTime(0.0);
+      frame = preview.render(128);
+      ASSERT_NE(frame, nullptr);
+      EXPECT_LT(brightness(*frame).g, 0.3f * green.g);
+    }
+  }
+
+  PhEngine::instance().finalize();
+  if (!rendered)
+    GTEST_SKIP() << "offscreen render unavailable";
+}
+
 // ── Provider unification ────────────────────────────────────────────────────
 
 namespace {
@@ -756,6 +816,7 @@ TEST_F(PhPreviewTest, BuiltInSurfaces) {
   EXPECT_EQ(surfaceOf("FontResource"), "font");
   EXPECT_EQ(surfaceOf("Material3dResource"), "material");
   EXPECT_EQ(surfaceOf("LayerShaderResource"), "image");
+  EXPECT_EQ(surfaceOf("ParticleResource"), "particles");
   EXPECT_EQ(surfaceOf("SceneContainer3dResource"), "scene3d");
   EXPECT_EQ(surfaceOf("MediaTextureResource"), "texture");
   // Types with no provider still get their declared surface from metadata.

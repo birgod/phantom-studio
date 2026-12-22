@@ -10,6 +10,7 @@
 #include <memory>
 
 class PhParticleResource;
+class PhParticleSystem;
 
 // What a particle is left to do once it is born.
 enum class PhParticleSpace {
@@ -73,6 +74,7 @@ public:
   PhDiagnostic status() const;
   // PhParticleSystem::liveCount.
   int liveCount() const;
+  const PhParticleSystem &system() const;
 
   PhTransport *transport() override;
 
@@ -81,6 +83,9 @@ public:
   void onUpdateContent() override;
   void lateUpdateContent() override;
   void render3d(const PhRender3dContext &context) override;
+  void renderGizmo(const PhEditorDrawContext &context) override;
+  float pick(const PhPickContext &context) const override;
+  bool pickRect(const PhRectPickContext &context) const override;
 
 protected:
   void onStart() override;

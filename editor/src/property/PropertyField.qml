@@ -9,7 +9,7 @@ import QtQuick.Layouts
 // the descriptor (typeName + meta + readonly) by `editorFor()` and only that
 // one component is instantiated; the inline components capture this scope, so
 // they read `prop` and call `doCommit` directly.
-RowLayout {
+GridLayout {
     id: field
 
     // Property descriptor: {name, typeName, typeLabel, value, readonly, meta,
@@ -86,7 +86,12 @@ RowLayout {
         return pMixedChannels ? pMixedChannels[key] === true : pMixed
     }
 
-    Layout.fillWidth: true; spacing: 4; Layout.minimumHeight: 24
+    // What is drawn on wants the panel's whole width: under its label.
+    readonly property bool stacked: !compact && !pReadonly
+                                    && (pType === "AnimationChannel" || pType === "Gradient")
+    columns: stacked ? 1 : 2
+    columnSpacing: 4; rowSpacing: theme.metric.spacingTiny
+    Layout.fillWidth: true; Layout.minimumHeight: 24
     visible: pMeta.editorVisible !== false
 
     // Defer setters and gesture boundaries together, preserving their order.
@@ -150,7 +155,8 @@ RowLayout {
             return String(prop.value ?? "").indexOf("\n") < 0 ? stringEditor
                                                               : summaryEditor
         if (compact && (editor === listEditor || editor === codeEditor
-                        || editor === matrixEditor))
+                        || editor === matrixEditor || editor === curveEditor
+                        || editor === gradientEditor))
             return summaryEditor
         return editor
     }
@@ -208,6 +214,8 @@ RowLayout {
             return pMeta.widget === "editableOptions" ? editableOptionsEditor
                                                      : optionsEditor
         case "Color": return colorEditor
+        case "AnimationChannel": return curveEditor
+        case "Gradient": return gradientEditor
         case "Vector2f": return vec2Editor
         case "Vector3f": return vec3Editor
         case "Vector4f": return vec4Editor
@@ -269,6 +277,14 @@ RowLayout {
             for (var i = 0; i < side; ++i)
                 diagonal.push(Number(v?.["m" + i + i] ?? 0).toFixed(2))
             return "diag(" + diagonal.join(", ") + ")"
+        }
+        case "AnimationChannel": {
+            var keys = (v?.keys ?? []).length
+            return keys + (keys === 1 ? " key" : " keys")
+        }
+        case "Gradient": {
+            var stops = (v?.stops ?? []).length
+            return stops + (stops === 1 ? " stop" : " stops")
         }
         case "ref": return prop.valueName ?? "None"
         case "list": return "(" + (prop.value ?? []).length + ")"
@@ -546,9 +562,6 @@ RowLayout {
                     field.doCommit(values[i])
                     return
                 }
-                // Back to the choice there is first: making the asset rebuilds
-                // the rows, this one with them.
-                currentIndex = Qt.binding(() => Math.max(0, values.indexOf(prop.value)))
                 field.commitNewAsset(pName, newAsset)
             }
             onEditBegin: field.doEditBegin()
@@ -739,6 +752,25 @@ RowLayout {
             cr: prop.value?.r ?? 1; cg: prop.value?.g ?? 1
             cb: prop.value?.b ?? 1; ca: prop.value?.a ?? 1
             onCommit: (r, g, b, a) => field.doCommit({r: r, g: g, b: b, a: a})
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
+        } }
+
+    Component { id: curveEditor
+        PhCurveField {
+            min: field.pMin; max: field.pMax
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            keys: prop.value?.keys ?? []
+            onCommit: keys => field.doCommit({keys: keys})
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
+        } }
+
+    Component { id: gradientEditor
+        PhGradientField {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            stops: prop.value?.stops ?? []
+            onCommit: stops => field.doCommit({stops: stops})
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         } }

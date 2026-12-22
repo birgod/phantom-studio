@@ -698,12 +698,12 @@ TEST(PhSkinnedModel, TheClipsPreviewPlaysItOnTheModel) {
     PhScene3dPreview preview;
     ASSERT_TRUE(
         preview.openAnimation(*container, container->animations()[0].clip));
-    EXPECT_NEAR(preview.animationDuration(), 1.0, 1e-6);
+    EXPECT_NEAR(preview.duration(), 1.0, 1e-6);
     start = preview.render(kSize);
     // Halfway: the clip loops, so its end is its start again.
-    preview.setAnimationTime(0.5);
+    preview.setTime(0.5);
     turned = preview.render(kSize);
-    preview.setAnimationTime(0.0);
+    preview.setTime(0.0);
     again = preview.render(kSize);
   }
   PhEngine::instance().finalize();

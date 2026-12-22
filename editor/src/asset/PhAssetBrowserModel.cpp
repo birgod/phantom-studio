@@ -1689,6 +1689,30 @@ void PhAssetBrowserModel::setAssetModified(const QString &canonicalPath,
   else
     _modifiedPaths.removeAll(canonicalPath);
   emit modifiedPathsChanged();
+  if (!modified)
+    renewThumbnail(canonicalPath);
+}
+
+// The picture is of the file, so a save leaves the one shown behind.
+void PhAssetBrowserModel::renewThumbnail(const QString &canonicalPath) {
+  const PhAsset *asset =
+      _as ? _as->findByPath(canonicalPath.toStdString()) : nullptr;
+  if (!asset || !_rootNode)
+    return;
+  const QString fileName = QFileInfo(canonicalPath).fileName();
+  const std::function<AssetNode *(AssetNode *)> search =
+      [&](AssetNode *node) -> AssetNode * {
+    const QFileInfo listed(node->absolutePath);
+    if (listed.fileName() == fileName &&
+        listed.canonicalFilePath() == canonicalPath)
+      return node;
+    for (auto &child : node->children)
+      if (auto *found = search(child.get()))
+        return found;
+    return nullptr;
+  };
+  if (const AssetNode *node = search(_rootNode.get()))
+    ensureThumbnail(*asset, node->absolutePath);
 }
 
 bool PhAssetBrowserModel::isPathModified(const QString &path) const {

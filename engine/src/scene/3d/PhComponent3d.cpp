@@ -25,6 +25,20 @@ PhVector2f toScreen(const PhVector4f &clip, const PhRectPickContext &context) {
 
 } // namespace
 
+float PhPickContext::hitMarker(const PhVector3f &point, float radiusPx) const {
+  const auto clip =
+      viewProjection * PhVector4f(point.x(), point.y(), point.z(), 1.0f);
+  const float w = clip(3);
+  if (w <= 0.0f)
+    return -1.0f;
+  const PhVector2f screen((clip(0) / w * 0.5f + 0.5f) * viewportWidth,
+                          (0.5f - clip(1) / w * 0.5f) * viewportHeight);
+  if ((cursor - screen).norm() > radiusPx)
+    return -1.0f;
+  const float t = (point - rayOrigin).dot(rayDirection);
+  return t > 0.0f ? t : -1.0f;
+}
+
 PhRectPickContext PhRectPickContext::withModel(const PhMatrix4f &model) const {
   PhRectPickContext local = *this;
   local.viewProjection = viewProjection * model;

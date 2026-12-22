@@ -382,31 +382,11 @@ void PhLightComponent3d::renderGizmo(const PhEditorDrawContext &context) {
 }
 
 float PhLightComponent3d::pick(const PhPickContext &context) const {
-  if (!node())
-    return -1.0f;
-
-  const PhVector3f origin = worldPos(node()->worldMatrix());
-
-  // The marker is drawn at a fixed pixel size, so it is picked at one too:
-  // project its centre and measure the cursor against it in screen space. A
-  // world-space test would shrink with distance exactly where the marker does
-  // not.
-  const auto clip = context.viewProjection *
-                    PhVector4f(origin.x(), origin.y(), origin.z(), 1.0f);
-  const float w = clip(3);
-  if (w <= 0.0f)
-    return -1.0f;
-
-  const PhVector2f screen((clip(0) / w * 0.5f + 0.5f) * context.viewportWidth,
-                          (0.5f - clip(1) / w * 0.5f) * context.viewportHeight);
-
   // Out to the far end of the rays, so the whole marker is clickable and not
   // just its ring.
-  if ((context.cursor - screen).norm() > RAY_OUTER_PX)
-    return -1.0f;
-
-  const float t = (origin - context.rayOrigin).dot(context.rayDirection);
-  return t > 0.0f ? t : -1.0f;
+  return node()
+             ? context.hitMarker(worldPos(node()->worldMatrix()), RAY_OUTER_PX)
+             : -1.0f;
 }
 
 // A marquee takes it by where it stands: the node's origin, where its gizmo is

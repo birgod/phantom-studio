@@ -8,6 +8,7 @@
 class PhAnimationClipResource;
 class PhImage;
 class PhMesh3dResource;
+class PhParticleResource;
 class PhSceneContainer3dResource;
 
 // Offscreen preview of a 3D scene container file (glb/gltf/fbx/obj): loads the
@@ -44,19 +45,29 @@ public:
   // the frame.
   bool openAnimation(const PhSceneContainer3dResource &container,
                      std::shared_ptr<PhAnimationClipResource> clip);
+  // Preview what an emitter of `particles` sends out, at stillTime(). Framed
+  // on where that is; over a dark ground, for light has nothing to be added to
+  // on a transparent one. Edits to the asset show at the next setTime().
+  bool openParticles(std::shared_ptr<PhParticleResource> particles);
   bool isOpen() const;
   void close();
 
   // Turn the camera around the framed center by these angles, radians (see
   // PhPreviewOrbit3d: nothing stops it at the poles). Starts at a 3/4 view,
-  // where resetView() returns. A scene's own camera is not turned.
+  // where resetView() returns, framing particles anew. A scene's own camera is
+  // not turned.
   void rotate(float yaw, float pitch);
   void resetView();
 
-  // The opened clip's length, seconds; 0 when no clip is open.
-  double animationDuration() const;
-  // Pose the model `seconds` into the clip and bend its skins.
-  void setAnimationTime(double seconds);
+  // How long what is open plays, seconds: a clip's length, or for particles,
+  // which never end, long enough to see them all born and die. 0 for a still.
+  double duration() const;
+  // The moment that says most in one picture: a clip's start, and particles
+  // once the first are about to die.
+  double stillTime() const;
+  // Pose the model `seconds` into the clip and bend its skins, or bring the
+  // particles to that long after they began.
+  void setTime(double seconds);
 
   // Render the current view into a size x size RGBA frame (null on failure).
   std::shared_ptr<PhImage> render(int size);

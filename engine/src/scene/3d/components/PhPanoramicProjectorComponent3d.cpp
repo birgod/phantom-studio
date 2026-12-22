@@ -279,23 +279,9 @@ float PhPanoramicProjectorComponent3d::pick(
     const PhPickContext &context) const {
   if (!node())
     return -1.0f;
-
   const PhMatrix4f world = node()->worldMatrix();
-  const PhVector3f origin(world(0, 3), world(1, 3), world(2, 3));
-
-  const auto clip = context.viewProjection *
-                    PhVector4f(origin.x(), origin.y(), origin.z(), 1.0f);
-  const float w = clip(3);
-  if (w <= 0.0f)
-    return -1.0f;
-
-  const PhVector2f screen((clip(0) / w * 0.5f + 0.5f) * context.viewportWidth,
-                          (0.5f - clip(1) / w * 0.5f) * context.viewportHeight);
-  if ((context.cursor - screen).norm() > GIZMO_RADIUS_PX * 1.9f)
-    return -1.0f;
-
-  const float t = (origin - context.rayOrigin).dot(context.rayDirection);
-  return t > 0.0f ? t : -1.0f;
+  return context.hitMarker(PhVector3f(world(0, 3), world(1, 3), world(2, 3)),
+                           GIZMO_RADIUS_PX * 1.9f);
 }
 
 // A marquee takes it by where it stands: the node's origin, where its gizmo is

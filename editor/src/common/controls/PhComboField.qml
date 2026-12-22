@@ -57,7 +57,9 @@ RowLayout {
             root._menuOpen = false
             if (idx >= 0) {
                 fieldRect.forceActiveFocus()
-                root.currentIndex = idx
+                // The host answers with a new currentIndex: writing it here
+                // would end the host's binding, and the field would miss the
+                // next undo.
                 root.activated(idx)
                 // A pick is a finished edit, not the middle of one. The field
                 // keeps focus so it can be used again, so waiting for focus to
