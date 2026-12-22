@@ -215,6 +215,11 @@ protected:
       _playback.restart();
     this->notifyPropertyChanged(property);
   }
+  // Before the pass `view` is drawn in, where the near ones go over the far.
+  void sortParticles(PhGpuCommandBuffer &commands,
+                     const PhParticleSystem::View &view) {
+    _playback.sort(commands, view);
+  }
   // `view` as the pass that is open has it; the size and the tint are
   // multiplied by this emitter's.
   void drawParticles(PhGpuCommandBuffer &commands,

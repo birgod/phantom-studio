@@ -59,7 +59,6 @@ public:
   uint32_t renderTargetWidth() const;
   uint32_t renderTargetHeight() const;
 
-  virtual void onSceneRender(PhGpuCommandBuffer &commandBuffer);
   virtual void onSceneEvent(const PhEvent &event);
   virtual void onSceneEvent(const PhEventEnvelope &event);
 

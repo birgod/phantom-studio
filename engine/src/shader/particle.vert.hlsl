@@ -6,6 +6,9 @@
 
 ByteAddressBuffer particles : register(t0, space0);
 ByteAddressBuffer overLife : register(t1, space0);
+// Pairs, the second of each a particle by its place among those alive: from
+// the back (particle_keys.comp.hlsl).
+ByteAddressBuffer order : register(t2, space0);
 
 cbuffer ParticleBlock : register(b0, space1)
 {
@@ -18,7 +21,8 @@ cbuffer ParticleBlock : register(b0, space1)
     // xyz: where the camera is, or with w = 1 (no perspective) the way it
     // looks.
     float4 eye;
-    // x: the slot of the oldest; y: slots; z: the seed.
+    // x: the slot of the oldest; y: slots; z: the seed; w: drawn in `order`
+    // rather than oldest first.
     uint4 range;
     // x: seconds since the last step; y: how long a stretched one is, in
     // seconds of its flight, below 0 for a billboard; z: brightness; w: the
@@ -29,12 +33,16 @@ cbuffer ParticleBlock : register(b0, space1)
     float4 tint;
     // xy: the sheet's columns and rows.
     float4 sheet;
+    // How far a point of the world is along the view, in metres: dot with
+    // (point, 1).
+    float4 away;
 };
 
 struct Output
 {
     float4 color : TEXCOORD0;
-    float2 uv : TEXCOORD1;
+    // xy: where in the picture; z: metres along the view.
+    float3 at : TEXCOORD1;
     float4 position : SV_Position;
 };
 
@@ -48,9 +56,12 @@ Output main(uint vertexId : SV_VertexID)
     // Nothing: outside every clip plane.
     output.position = float4(2.0, 2.0, 2.0, 1.0);
     output.color = 0;
-    output.uv = 0;
+    output.at = 0;
 
-    const uint at = ((range.x + vertexId / 6) % range.y) * 48;
+    uint place = vertexId / 6;
+    if (range.w != 0)
+        place = order.Load(place * 8 + 4);
+    const uint at = ((range.x + place) % range.y) * 48;
     const float4 positionAge = asfloat(particles.Load4(at));
     const float4 velocityLife = asfloat(particles.Load4(at + 16));
     const float age = positionAge.w + looks.x;
@@ -124,7 +135,7 @@ Output main(uint vertexId : SV_VertexID)
         const uint columns = (uint)sheet.x;
         uv = (uv + float2(picture % columns, picture / columns)) / sheet.xy;
     }
-    output.uv = uv;
+    output.at = float3(uv, dot(away, float4(world, 1.0)));
     // Authored for the display, drawn as light: the 2.2 the post chain puts
     // back.
     output.color = float4(pow(max(color.rgb, 0.0), 2.2) * looks.z, saturate(color.a));

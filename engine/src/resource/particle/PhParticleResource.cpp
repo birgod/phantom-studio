@@ -15,6 +15,7 @@ void PhParticleResource::setSettings(PhParticleSettings settings) {
   settings.maxParticles =
       std::clamp(settings.maxParticles, 1, PhParticleSettings::MaxParticles);
   settings.rate = std::max(settings.rate, 0.0f);
+  settings.softness = std::max(settings.softness, 0.0f);
   settings.burst = std::clamp(settings.burst, 0, settings.MaxParticles);
   _settings.set(std::make_shared<const PhParticleSettings>(settings));
   markDirty();
@@ -196,7 +197,16 @@ PH_REGISTRATION {
       .property("blend", read<&S::blend>(), write<&S::blend>())
       .meta(PhMeta::Description,
             "Additive adds their light (fire, sparks); Alpha covers what is "
-            "behind (smoke, dust), the newest over the oldest.")
+            "behind (smoke, dust): in 3D the near ones over the far, on a "
+            "layer the newest over the oldest.")
+      .property("softness", read<&S::softness>(), write<&S::softness>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far in front of a surface they begin to fade into it, so "
+            "that smoke meets the ground without an edge. 0 cuts them off "
+            "there. Only in 3D: a layer has no surfaces.")
       .property("facing", read<&S::facing>(), write<&S::facing>())
       .meta(PhMeta::Description, "Billboard faces the camera; Stretched does "
                                  "too, and is drawn out along its flight.")

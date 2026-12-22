@@ -415,7 +415,8 @@ void PhRenderTextureResource::buildTargets() {
     _impl->depthTarget = device.newTexture();
     _impl->depthTarget->setType(PhGpuTextureType::Texture2D);
     _impl->depthTarget->setFormat(PhGpuTextureFormat::D32F);
-    _impl->depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget);
+    _impl->depthTarget->setUsage(PhGpuTextureUsage::DepthStencilTarget |
+                                 PhGpuTextureUsage::Sampler);
     _impl->depthTarget->setSize(width, height);
     _impl->depthTarget->setMipLevels(1);
     if (!_impl->depthTarget->create())

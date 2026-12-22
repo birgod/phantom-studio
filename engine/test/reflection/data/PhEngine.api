@@ -3056,6 +3056,7 @@ type Resource.ParticleResource : Resource
   property sheetRows: int
   property size: Vector2f [m]
   property sizeOverLife: AnimationChannel
+  property softness: float [m]
   property speed: Vector2f [m/s]
   property speedOverLife: AnimationChannel
   property spin: Vector2f [°/s]

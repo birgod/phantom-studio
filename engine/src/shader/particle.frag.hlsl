@@ -1,6 +1,16 @@
 #ifdef PH_PARTICLE_TEXTURED
 Texture2D picture : register(t0, space2);
 SamplerState pictureSampler : register(s0, space2);
+#define SCENE_TEXTURE t1
+#define SCENE_SAMPLER s1
+#else
+#define SCENE_TEXTURE t0
+#define SCENE_SAMPLER s0
+#endif
+#ifdef PH_PARTICLE_SOFT
+// Metres along the view to what is behind, 0 for nothing (PhSceneDepth).
+Texture2D sceneDepth : register(SCENE_TEXTURE, space2);
+SamplerState sceneDepthSampler : register(SCENE_SAMPLER, space2);
 #endif
 
 cbuffer ParticleBlock : register(b0, space3)
@@ -9,29 +19,39 @@ cbuffer ParticleBlock : register(b0, space3)
     // light; z: its colour is scaled by its alpha already; w: the target takes
     // a display's signal rather than linear light.
     float4 flags;
+    // x: how much of it is back a metre in front of a surface.
+    float4 softness;
 };
 
 struct Input
 {
     float4 color : TEXCOORD0;
-    float2 uv : TEXCOORD1;
+    float3 at : TEXCOORD1;
+#ifdef PH_PARTICLE_SOFT
+    float4 position : SV_Position;
+#endif
 };
 
 // Premultiplied, over what is there or added to it.
 float4 main(Input input) : SV_Target
 {
 #ifdef PH_PARTICLE_TEXTURED
-    float4 texel = picture.Sample(pictureSampler, input.uv);
+    float4 texel = picture.Sample(pictureSampler, input.at.xy);
     if (flags.z > 0.5 && texel.a > 0.0)
         texel.rgb /= texel.a;
     if (flags.y < 0.5)
         texel.rgb = pow(max(texel.rgb, 0.0), 2.2);
 #else
-    const float2 from = input.uv * 2.0 - 1.0;
+    const float2 from = input.at.xy * 2.0 - 1.0;
     const float inside = saturate(1.0 - dot(from, from));
     const float4 texel = float4(1.0, 1.0, 1.0, inside * inside);
 #endif
-    const float alpha = texel.a * input.color.a;
+    float alpha = texel.a * input.color.a;
+#ifdef PH_PARTICLE_SOFT
+    const float behind = sceneDepth.Load(int3(input.position.xy, 0)).r;
+    if (behind > 0.0)
+        alpha *= saturate((behind - input.at.z) * softness.x);
+#endif
     if (alpha <= 0.0)
         discard;
     float3 color = texel.rgb * input.color.rgb;

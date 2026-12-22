@@ -92,6 +92,9 @@ public:
     PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
     float sizeScale = 1.0f;
     PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
+    // How far what is behind them is (PhSceneDepth), which the settings'
+    // softness needs.
+    PhGpuTexture *sceneDepth = nullptr;
   };
 
   // A particle as it is on the GPU.
@@ -130,6 +133,11 @@ public:
   bool prepare(const Source &source, PhGpuCommandBuffer *commands = nullptr);
   // Steps are still left: what is drawn is behind the time asked for.
   bool isBehind() const;
+
+  // Puts those that cover one another (PhParticleBlend::Alpha) in order from
+  // the back for `view`, which the draws keep to until the next sort or step.
+  // Without it the oldest are drawn first. Outside any render pass.
+  bool sort(PhGpuCommandBuffer &commands, const View &view);
 
   // Inside a render pass of `view`'s formats. A float target takes linear
   // light, any other the signal of a display (phHoldsLinearLight).

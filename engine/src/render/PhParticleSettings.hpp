@@ -70,6 +70,9 @@ struct PhParticleSettings {
   // Stretched: seconds of its flight a particle is long, on top of its size.
   float stretch = 0.05f;
   PhParticleBlend blend = PhParticleBlend::Additive;
+  // Metres in front of a surface over which they fade into it, in 3D; 0 cuts
+  // them off where they meet.
+  float softness = 0.0f;
   // The texture (PhParticleSystem::Picture) as a sheet of pictures, played
   // once over the life, or at `sheetRate` a second when that is above 0.
   int sheetColumns = 1;

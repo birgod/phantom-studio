@@ -142,7 +142,6 @@ void PhScene::setRenderTargetSize(uint32_t width, uint32_t height) {
 uint32_t PhScene::renderTargetWidth() const { return _impl->renderWidth; }
 uint32_t PhScene::renderTargetHeight() const { return _impl->renderHeight; }
 
-void PhScene::onSceneRender(PhGpuCommandBuffer &) {}
 void PhScene::onSceneEvent(const PhEvent &) {}
 void PhScene::onSceneEvent(const PhEventEnvelope &event) {
   onSceneEvent(event.event);

@@ -146,9 +146,22 @@ void PhParticleComponent3d::lateUpdateContent() {
                    local ? world.inverse() * fromWorld : fromWorld);
 }
 
+void PhParticleComponent3d::prepareView3d(const PhRender3dContext &context) {
+  sortParticles(context.commandBuffer, viewOf(context));
+}
+
+bool PhParticleComponent3d::readsSceneDepth() const {
+  const auto shown = particles();
+  return shown && shown->settings()->softness > 0.0f && liveCount() > 0;
+}
+
 void PhParticleComponent3d::render3d(const PhRender3dContext &context) {
-  if (context.pass != PhRender3dPass::Transparent)
-    return;
+  if (context.pass == PhRender3dPass::Transparent)
+    drawParticles(context.commandBuffer, viewOf(context));
+}
+
+PhParticleSystem::View
+PhParticleComponent3d::viewOf(const PhRender3dContext &context) const {
   PhParticleSystem::View view;
   if (node() && space() == PhParticleSpace::Local)
     view.model = node()->worldMatrix();
@@ -156,7 +169,8 @@ void PhParticleComponent3d::render3d(const PhRender3dContext &context) {
   view.cameraPosition = context.cameraPosition;
   view.viewportHeight = context.viewportHeight;
   view.sampleCount = context.sampleCount;
-  drawParticles(context.commandBuffer, view);
+  view.sceneDepth = context.sceneDepth;
+  return view;
 }
 
 void PhParticleComponent3d::renderGizmo(const PhEditorDrawContext &context) {

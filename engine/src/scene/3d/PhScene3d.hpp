@@ -2,6 +2,7 @@
 
 #include "core/PhColor.hpp"
 #include "core/PhRef.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
 #include "math/PhAABB.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
@@ -15,6 +16,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,12 +33,28 @@ class PhPanoramicCameraComponent3d;
 class PhRenderTextureResource;
 class PhPostProcessChain;
 class PhGpuTexture;
-class PhGpuCommandBuffer;
 class PhMeshRenderBatch3d;
 
 enum class PhScene3dRenderMode {
   Runtime,
   Editor,
+};
+
+// What a view of a scene is drawn into: linear HDR
+// (PhPostProcessChain::HdrFormat) and a D32F depth that can be sampled.
+struct PhScene3dTarget {
+  PhGpuTexture *color = nullptr;
+  PhGpuTexture *depth = nullptr;
+  // With several samples: drawn into in place of the two, and its colour
+  // resolved into `color`.
+  PhGpuTexture *msaaColor = nullptr;
+  PhGpuTexture *msaaDepth = nullptr;
+  PhColor clearColor;
+  // Something after the passes reads `depth`. Never there with several samples.
+  bool keepsDepth = false;
+  // One of several views side by side in the target; the first clears it.
+  std::optional<PhGpuScissor> tile;
+  bool clear = true;
 };
 
 class PH_API PhScene3d : public PhScene {
@@ -129,12 +147,11 @@ public:
   // Valid until the next pass.
   const PhRender3dRequests &frameRequests() const;
 
-  // Lit geometry, opaque then transparent. Draws into whatever target the
-  // caller has bound -- an HDR one, when a post-process chain follows.
-  void renderScene(PhGpuCommandBuffer &commandBuffer);
-  void renderScene(PhGpuCommandBuffer &commandBuffer,
+  // Lit geometry, opaque then transparent, into `target`. Opens its own
+  // passes; false when the GPU would not.
+  bool renderScene(PhGpuCommandBuffer &commandBuffer,
                    PhCameraComponent3d &camera, PhScene3dRenderMode mode,
-                   uint32_t viewportWidth = 1, uint32_t viewportHeight = 1,
+                   const PhScene3dTarget &target,
                    PhShadingMode shadingMode = PhShadingMode::Full,
                    const PhMatrix4f *overscan = nullptr);
 
@@ -322,7 +339,6 @@ protected:
   void onSceneStop() override;
   void onSceneUpdate(double deltaTime) override;
   void onSceneEvent(const PhEvent &event) override;
-  void onSceneRender(PhGpuCommandBuffer &commandBuffer) override;
 
 private:
   void renderNode(PhNode3d *node, const PhRender3dContext &context);
@@ -333,13 +349,10 @@ private:
   bool renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
                                  PhPanoramicCameraComponent3d &camera,
                                  PhGpuTexture &target);
-  void renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
-                             const PhMatrix4f &viewProjection,
-                             const PhVector3f &cameraPos,
-                             const PhVector3f &cameraForward,
-                             PhScene3dRenderMode mode, uint32_t viewportWidth,
-                             uint32_t viewportHeight,
-                             PhShadingMode shadingMode);
+  struct SceneView;
+  bool renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
+                             const SceneView &view,
+                             const PhScene3dTarget &target);
 
   // How the light-map baker draws this scene into a tile. Nested so it reaches
   // the traversal above; defined where the frame graph is.

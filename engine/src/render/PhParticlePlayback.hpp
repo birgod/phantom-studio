@@ -32,6 +32,10 @@ public:
   void prepare(PhParticleResource *particles,
                const PhParticleSystem::Source &source = {},
                PhGpuCommandBuffer *commands = nullptr);
+  // As PhParticleSystem's.
+  void sort(PhGpuCommandBuffer &commands, const PhParticleSystem::View &view) {
+    _system.sort(commands, view);
+  }
   void draw(PhGpuCommandBuffer &commands, const PhParticleSystem::View &view,
             PhParticleResource *particles);
   // The picture is not finished with itself: playing, or behind.

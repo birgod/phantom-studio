@@ -84,6 +84,12 @@ ph_compile_shaders(PhEngineShaders
         "particles_texture.comp|particles.comp.hlsl|PH_PARTICLES_FROM_TEXTURE"
         "particle.frag|particle.frag.hlsl|"
         "particle_textured.frag|particle.frag.hlsl|PH_PARTICLE_TEXTURED"
+        "particle_soft.frag|particle.frag.hlsl|PH_PARTICLE_SOFT"
+        "particle_textured_soft.frag|particle.frag.hlsl|PH_PARTICLE_TEXTURED PH_PARTICLE_SOFT"
+        "sort_blocks.comp|sort.comp.hlsl|PH_SORT_BLOCKS"
+        "sort_fold.comp|sort.comp.hlsl|PH_SORT_FOLD"
+        "sort_halve.comp|sort.comp.hlsl|PH_SORT_HALVE"
+        "sort_finish.comp|sort.comp.hlsl|PH_SORT_FINISH"
         "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
         "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )

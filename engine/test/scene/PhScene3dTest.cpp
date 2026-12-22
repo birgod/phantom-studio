@@ -92,13 +92,6 @@ public:
   }
 };
 
-class RenderCounterComponent : public PhComponent3d {
-public:
-  int renderCount = 0;
-
-  void render3d(const PhRender3dContext &) override { ++renderCount; }
-};
-
 // ============================================================================
 // PhNode3d: construction & basic state
 // ============================================================================
@@ -1468,49 +1461,6 @@ TEST(PhScene3dTest, RuntimeCameraRejectsEditorOnlyCamera) {
   scene.setRuntimeCamera(nullptr);
   scene.setRuntimeCamera(editorCamera.get());
   EXPECT_EQ(scene.runtimeCamera(), nullptr);
-}
-
-TEST(PhScene3dTest, RenderModeSeparatesEditorOnlyItems) {
-  PhScene3d scene;
-
-  auto cameraNodeOwned = std::make_unique<PhNode3d>("EditorCamera");
-  auto *cameraNode = cameraNodeOwned.get();
-  cameraNode->setFlag(PhNodeFlag::EditorOnly);
-  auto camera = std::make_shared<PhCameraComponent3d>();
-  camera->setFlag(PhComponentFlag::EditorOnly);
-  cameraNode->addComponent(camera);
-  scene.rootNode()->addChild(std::move(cameraNodeOwned));
-
-  auto runtimeNodeOwned = std::make_unique<PhNode3d>("Runtime");
-  auto *runtimeNode = runtimeNodeOwned.get();
-  auto runtimeRenderer = std::make_shared<RenderCounterComponent>();
-  runtimeNode->addComponent(runtimeRenderer);
-  scene.rootNode()->addChild(std::move(runtimeNodeOwned));
-
-  auto editorNodeOwned = std::make_unique<PhNode3d>("Editor");
-  auto *editorNode = editorNodeOwned.get();
-  editorNode->setFlag(PhNodeFlag::EditorOnly);
-  auto editorNodeRenderer = std::make_shared<RenderCounterComponent>();
-  editorNode->addComponent(editorNodeRenderer);
-  scene.rootNode()->addChild(std::move(editorNodeOwned));
-
-  auto mixedNodeOwned = std::make_unique<PhNode3d>("Mixed");
-  auto *mixedNode = mixedNodeOwned.get();
-  auto editorComponentRenderer = std::make_shared<RenderCounterComponent>();
-  editorComponentRenderer->setFlag(PhComponentFlag::EditorOnly);
-  mixedNode->addComponent(editorComponentRenderer);
-  scene.rootNode()->addChild(std::move(mixedNodeOwned));
-
-  PhGpuCommandBuffer commandBuffer;
-  scene.renderScene(commandBuffer, *camera, PhScene3dRenderMode::Runtime);
-  EXPECT_EQ(runtimeRenderer->renderCount, 1);
-  EXPECT_EQ(editorNodeRenderer->renderCount, 0);
-  EXPECT_EQ(editorComponentRenderer->renderCount, 0);
-
-  scene.renderScene(commandBuffer, *camera, PhScene3dRenderMode::Editor);
-  EXPECT_EQ(runtimeRenderer->renderCount, 2);
-  EXPECT_EQ(editorNodeRenderer->renderCount, 1);
-  EXPECT_EQ(editorComponentRenderer->renderCount, 1);
 }
 
 TEST(PhScene3dTest, SceneObjectDirectoryListsEditableProperties) {

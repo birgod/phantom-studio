@@ -122,6 +122,9 @@ struct PhRender3dContext {
   PhRender3dRequests *requests = nullptr;
   // The moment drawn (PhScene::contentTime).
   double time = 0.0;
+  // How far the opaque things behind are, in the Transparent pass, when
+  // something in it reads that (readsSceneDepth); see PhSceneDepth.
+  PhGpuTexture *sceneDepth = nullptr;
 };
 
 // Context for PhComponent3d::renderGizmo. Editor-only visualizations append
@@ -230,6 +233,13 @@ public:
   // iris, highlight and lashes, each its own mesh, lie on one another): lower
   // first, ties in the tree's order.
   virtual int transparentOrder() const { return 0; }
+  // For what draws in the transparent pass, before a view is drawn and outside
+  // any render pass: the GPU's work that depends on where it is seen from, an
+  // order from the back. `context` is that pass's, without its depth.
+  virtual void prepareView3d(const PhRender3dContext &context) {}
+  // It wants PhRender3dContext::sceneDepth. ⚠️ It costs the view a break in its
+  // pass, and a multisampled one its opaque geometry once more.
+  virtual bool readsSceneDepth() const { return false; }
 
   // After every component's content update of the step, and before anything
   // is drawn: the pose is final -- animation (update), then IK and

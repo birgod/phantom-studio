@@ -2,6 +2,7 @@
 #include <core/PhImage.hpp>
 #include <core/PhMesh3d.hpp>
 #include <core/PhPointCloud.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhTransport.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
@@ -11,6 +12,7 @@
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPointCloudResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
@@ -19,6 +21,8 @@
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhPanoramicCameraComponent3d.hpp>
 #include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
 #include <scene/composite/PhLayer.hpp>
@@ -919,4 +923,213 @@ TEST_F(PhParticleRender, ALayerMayGiveOffWhatItShowsItself) {
   stage.emitter->seek(0.5);
   stage.render();
   EXPECT_EQ(stage.emitter->system().read().size(), 500u);
+}
+
+namespace {
+
+// An unlit wall across the view, its near side `z` from the origin.
+void addWall(Stage &stage, float z, const PhColor &color) {
+  auto *node =
+      stage.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Wall"));
+  node->transform().setPosition({0.0f, 0.0f, z + 0.05f});
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(3.0f, 3.0f, 0.1f))));
+  node->addComponent(mesh);
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(color);
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  renderer->setMaterialAt(0, material);
+  node->addComponent(renderer);
+}
+
+float toLight(float shown) { return std::pow(shown, 2.2f); }
+
+// What a target texture of the scene shows after a frame.
+std::shared_ptr<const PhImage>
+targetOf(Stage &stage, const std::shared_ptr<PhRenderTextureResource> &target) {
+  stage.scene.beginRenderEpoch();
+  stage.render();
+  return target->acquireImage();
+}
+
+std::shared_ptr<PhRenderTextureResource> newTarget(int width, int height) {
+  auto target = std::make_shared<PhRenderTextureResource>();
+  target->setSize(width, height);
+  target->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  target->postProcessChain().setToneMapping(PhToneMapping::None);
+  return target;
+}
+
+} // namespace
+
+// A particle half a metre in front of a wall, fading over the last metre, is
+// half there: whichever way the view is drawn.
+TEST_F(PhParticleRender, ASoftOneFadesIntoWhatIsBehindIt) {
+  const auto soft = [](float softness) {
+    PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    s.softness = softness;
+    return s;
+  };
+  constexpr int kMiddle = kSize / 2;
+  Stage stage(soft(0.0f));
+  addWall(stage, 5.5f, PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  stage.emitter->seek(0.5);
+  stage.scene.advanceContent(1.0);
+  const auto set = [&](const PhParticleSettings &settings) {
+    stage.asset->setSettings(settings);
+    stage.scene.advanceContent(1.0);
+  };
+  const auto middle = [&] {
+    return toLight(stage.render().getPixel(kMiddle, kMiddle).r);
+  };
+  EXPECT_GT(middle(), 0.95f);
+  set(soft(1.0f));
+  EXPECT_NEAR(middle(), 0.5f, 0.03f);
+  set(soft(2.0f));
+  EXPECT_NEAR(middle(), 0.25f, 0.03f);
+  // Textured, and covering.
+  PhParticleSettings covering = soft(1.0f);
+  covering.blend = PhParticleBlend::Alpha;
+  set(covering);
+  EXPECT_NEAR(middle(), 0.5f, 0.03f);
+  PhImage white(4, 4, PhPixelFormat::RGBA8);
+  std::memset(white.data(), 255, 4 * 4 * 4);
+  stage.asset->setTexture(
+      PhRef<PhTextureResource>(textureOf(std::move(white))));
+  EXPECT_NEAR(middle(), 0.5f, 0.03f);
+  stage.asset->setTexture({});
+  set(soft(1.0f));
+
+  // Without perspective.
+  stage.camera->setOrthographic(-2.0f, 2.0f, -2.0f, 2.0f, 0.1f, 100.0f);
+  EXPECT_NEAR(middle(), 0.5f, 0.03f);
+  stage.camera->setPerspective(60.0f, 0.1f, 100.0f);
+
+  // Into a texture: by one sample, by several, and through a lens that bends.
+  auto target = newTarget(kSize, kSize);
+  auto second = std::make_shared<PhCameraComponent3d>();
+  second->setResolution({kSize, kSize});
+  second->setPerspective(60.0f, 0.1f, 100.0f);
+  second->setTargetTexture(PhRef<PhRenderTextureResource>(target));
+  stage.scene.rootNode()
+      ->addChild(std::make_unique<PhNode3d>("Second"))
+      ->addComponent(second);
+  const auto inTarget = [&] {
+    const auto image = targetOf(stage, target);
+    return image && image->isValid()
+               ? toLight(image->getPixel(kMiddle, kMiddle).r)
+               : -1.0f;
+  };
+  using AntiAliasing = PhCameraComponent3d::AntiAliasing;
+  for (const bool bent : {false, true}) {
+    if (bent) {
+      PhCameraIntrinsics lens;
+      lens.width = lens.height = kSize;
+      lens.fx = lens.fy = 110.0f;
+      lens.cx = lens.cy = kSize / 2.0f;
+      lens.distortion = PhLensDistortion::BrownConrady;
+      lens.coeffs = {-0.2f, 0.0f, 0.0f, 0.0f, 0.0f};
+      second->setIntrinsics(lens);
+      ASSERT_TRUE(second->bendsPicture());
+    }
+    for (const auto samples : {AntiAliasing::None, AntiAliasing::MSAA4x}) {
+      second->setAntiAliasing(samples);
+      EXPECT_NEAR(inTarget(), 0.5f, 0.03f) << bent << int(samples);
+    }
+  }
+
+  // All the way round: +Z is where a panorama's ends meet.
+  auto around = newTarget(256, 128);
+  auto panorama = std::make_shared<PhPanoramicCameraComponent3d>();
+  panorama->setLayout(PhEnvironmentLayout::Equirectangular);
+  panorama->setFaceSize(128);
+  panorama->setTargetTexture(PhRef<PhRenderTextureResource>(around));
+  stage.scene.rootNode()
+      ->addChild(std::make_unique<PhNode3d>("Around"))
+      ->addComponent(panorama);
+  const auto image = targetOf(stage, around);
+  ASSERT_TRUE(image && image->isValid());
+  EXPECT_NEAR(toLight(image->getPixel(0, 64).r), 0.5f, 0.04f);
+}
+
+// What takes the depth breaks the pass in two, or draws the scene twice:
+// nothing else in the picture may change for it.
+TEST_F(PhParticleRender, ASoftOneLeavesTheRestOfThePictureAsItWas) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.size = PhVector2f(0.5f, 0.5f);
+  Stage stage(s);
+  // Aslant, for edges that several samples smooth.
+  addWall(stage, 6.0f, PhColor(0.2f, 0.6f, 0.9f, 1.0f));
+  stage.scene.rootNode()->findChild("Wall")->transform().setRotation(
+      PhQuaternionf(PhVector3f(0.0f, 0.0f, 1.0f), 0.3f));
+  auto target = newTarget(kSize, kSize);
+  auto second = std::make_shared<PhCameraComponent3d>();
+  second->setResolution({kSize, kSize});
+  second->setPerspective(60.0f, 0.1f, 100.0f);
+  second->setTargetTexture(PhRef<PhRenderTextureResource>(target));
+  stage.scene.rootNode()
+      ->addChild(std::make_unique<PhNode3d>("Second"))
+      ->addComponent(second);
+  stage.emitter->seek(0.5);
+  using AntiAliasing = PhCameraComponent3d::AntiAliasing;
+  for (const auto samples : {AntiAliasing::None, AntiAliasing::MSAA4x}) {
+    second->setAntiAliasing(samples);
+    // Too thin a softness to be seen a metre off.
+    s.softness = 0.0f;
+    stage.asset->setSettings(s);
+    stage.scene.advanceContent(1.0);
+    const auto hard = targetOf(stage, target);
+    s.softness = 0.01f;
+    stage.asset->setSettings(s);
+    stage.scene.advanceContent(1.0);
+    const auto soft = targetOf(stage, target);
+    ASSERT_TRUE(hard && soft && hard->isValid() && soft->isValid());
+    EXPECT_GT(hard->getPixel(45, 64).b, 0.5f);
+    EXPECT_EQ(
+        std::memcmp(hard->data(), soft->data(), size_t(kSize) * kSize * 4), 0)
+        << int(samples);
+  }
+}
+
+// Opaque in their middles, so there the nearest is all that is seen -- from
+// either side, in one frame.
+TEST_F(PhParticleRender, TheNearCoverTheFarFromWhereverTheyAreSeen) {
+  PhParticleSettings s = still(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  s.colorTo = PhColor(0.0f, 1.0f, 0.0f, 1.0f);
+  s.blend = PhParticleBlend::Alpha;
+  s.shape = PhParticleShape::Box;
+  s.shapeSize = PhVector3f(0.0f, 0.0f, 4.0f);
+  s.burst = s.maxParticles = 700; // more than a sorted block
+  Stage stage(s);
+  auto target = newTarget(kSize, kSize);
+  auto opposite = std::make_shared<PhCameraComponent3d>();
+  opposite->setResolution({kSize, kSize});
+  opposite->setPerspective(60.0f, 0.1f, 100.0f);
+  opposite->setTargetTexture(PhRef<PhRenderTextureResource>(target));
+  auto *eye =
+      stage.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Opposite"));
+  eye->transform().setPosition({0.0f, 0.0f, 10.0f});
+  eye->transform().lookAt(PhVector3f(0.0f, 0.0f, 0.0f));
+  eye->addComponent(opposite);
+  stage.emitter->seek(0.5);
+  for (int seed = 0; seed < 4; ++seed) {
+    stage.emitter->setSeed(seed);
+    stage.scene.advanceContent(1.0);
+    const auto alive = stage.emitter->system().read();
+    ASSERT_EQ(alive.size(), 700u);
+    const auto [near, far] = std::ranges::minmax_element(
+        alive, {}, [](const Particle &p) { return p.position[2]; });
+    const auto from = [&](const PhColor &seen, const Particle &particle) {
+      EXPECT_NEAR(seen.r, half(particle.color[0]), 0.03f) << seed;
+      EXPECT_NEAR(seen.g, half(particle.color[0] >> 16), 0.03f) << seed;
+    };
+    const auto behind = targetOf(stage, target);
+    ASSERT_TRUE(behind && behind->isValid());
+    from(behind->getPixel(kSize / 2, kSize / 2), *far);
+    from(stage.render().getPixel(kSize / 2, kSize / 2), *near);
+    stage.camera->setOrthographic(-2.0f, 2.0f, -2.0f, 2.0f, 0.1f, 100.0f);
+    from(stage.render().getPixel(kSize / 2, kSize / 2), *near);
+    stage.camera->setPerspective(60.0f, 0.1f, 100.0f);
+  }
 }

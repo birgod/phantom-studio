@@ -199,7 +199,8 @@ struct PhLensWarp::Impl {
                              PhGpuTextureUsage::Sampler,
                          PhGpuSampleCount::Count1);
       depth = makeTarget(device, width, height, PhGpuTextureFormat::D32F,
-                         PhGpuTextureUsage::DepthStencilTarget,
+                         PhGpuTextureUsage::DepthStencilTarget |
+                             PhGpuTextureUsage::Sampler,
                          PhGpuSampleCount::Count1);
       msaaScene.reset();
       msaaDepth.reset();

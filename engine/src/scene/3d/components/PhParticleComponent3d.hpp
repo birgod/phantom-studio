@@ -19,11 +19,15 @@ public:
 
   bool drawsInPass(PhRender3dPass pass) const override;
   void lateUpdateContent() override;
+  void prepareView3d(const PhRender3dContext &context) override;
+  bool readsSceneDepth() const override;
   void render3d(const PhRender3dContext &context) override;
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;
   bool pickRect(const PhRectPickContext &context) const override;
 
 private:
+  PhParticleSystem::View viewOf(const PhRender3dContext &context) const;
+
   PhMeshSurfaceTable _surface;
 };

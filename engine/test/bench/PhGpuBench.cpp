@@ -70,6 +70,7 @@ void benchParticles(PhGpuDevice &device, int count, bool swirling) {
   s.size = PhVector2f(0.005f, 0.01f);
   s.drag = 0.5f;
   s.turbulence = swirling ? 1.0f : 0.0f;
+  s.blend = PhParticleBlend::Alpha;
   PhParticleSystem system;
   system.setSettings(std::make_shared<const PhParticleSettings>(s));
   const PhParticleSystem::Emitter emitter;
@@ -108,6 +109,14 @@ void benchParticles(PhGpuDevice &device, int count, bool swirling) {
   view.viewProjection.toEigen() = projection * eye;
   view.cameraPosition = PhVector3f(0.0f, 0.0f, -6.0f);
   view.viewportHeight = float(kHeight);
+  float turned = 0.0f;
+  bench(name + ", sorted", 20, 1, [&] {
+    // From somewhere else each time: an order it has is not worked out again.
+    view.cameraPosition.x() = turned += 0.01f;
+    auto commands = device.acquireCommandBuffer();
+    system.sort(*commands, view);
+    commands->submit(true);
+  });
   bench(name + ", drawn", 20, 1, [&] {
     auto commands = device.acquireCommandBuffer();
     PhGpuColorTargetInfo colorInfo;

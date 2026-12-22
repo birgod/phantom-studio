@@ -10,6 +10,7 @@
 #include "render/PhLightMapBaker.hpp"
 #include "render/PhPanoramaRenderer.hpp"
 #include "render/PhPostEffects.hpp"
+#include "render/PhSceneDepth.hpp"
 #include "render/PhSkyboxRenderer.hpp"
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
 #include "scene/3d/PhScene3d.hpp"
@@ -53,6 +54,21 @@ struct PhScene3dCookieAssignment {
   bool linear = false; // PhLightMapPlacement::cookieLinear
 };
 
+// Where a scene is seen from and how, one picture of it.
+struct PhScene3d::SceneView {
+  PhMatrix4f viewProjection = PhMatrix4f::Identity();
+  PhVector3f cameraPosition{0.0f, 0.0f, 0.0f};
+  PhVector3f cameraForward{0.0f, 0.0f, 1.0f};
+  PhScene3dRenderMode mode = PhScene3dRenderMode::Runtime;
+  PhShadingMode shadingMode = PhShadingMode::Full;
+  // Lit by what the projectors throw.
+  bool withProjectors = true;
+  // The Overlay pass's things too, in the scene's light.
+  bool withOverlay = false;
+  // Null where nothing after the pass reads them.
+  PhRender3dRequests *requests = nullptr;
+};
+
 struct PhScene3d::Impl {
   std::unique_ptr<PhNode3d> rootNode;
   // Watched: deleting the camera's node by any path leaves this null rather
@@ -93,6 +109,8 @@ struct PhScene3d::Impl {
   // Collected with it.
   PhPostEffects frameEffects;
   PhRender3dRequests frameRequests;
+  // The view being drawn's.
+  PhSceneDepth sceneDepth;
 
   std::vector<PhComponent3d *> priorityHandlers;
 

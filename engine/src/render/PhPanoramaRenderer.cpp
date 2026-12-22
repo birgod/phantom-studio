@@ -120,7 +120,8 @@ bool PhPanoramaRenderer::ensureCreated(int faceSize,
   auto depth = device->newTexture();
   depth->setType(PhGpuTextureType::Texture2D);
   depth->setFormat(PhGpuTextureFormat::D32F);
-  depth->setUsage(PhGpuTextureUsage::DepthStencilTarget);
+  depth->setUsage(PhGpuTextureUsage::DepthStencilTarget |
+                  PhGpuTextureUsage::Sampler);
   depth->setSize(atlas, atlas);
   depth->setMipLevels(1);
   if (!depth->create()) {

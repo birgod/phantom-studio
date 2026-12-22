@@ -286,16 +286,37 @@ std::vector<PhLightComponent3d *> PhScene3d::lights() const {
   return lights;
 }
 
-void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer) {
-  if (auto *camera = runtimeCamera())
-    renderScene(commandBuffer, *camera, PhScene3dRenderMode::Runtime);
-}
-
-void PhScene3d::onSceneRender(PhGpuCommandBuffer &commandBuffer) {
-  renderScene(commandBuffer);
-}
-
 namespace {
+
+void collectDrawn(PhNode3d *node, const PhRender3dContext &context,
+                  std::vector<PhComponent3d *> &out) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  const bool editor = context.mode == PhRender3dMode::Editor;
+  if (!editor && node->hasFlag(PhNodeFlag::EditorOnly))
+    return;
+
+  for (auto *c : node->allComponents())
+    if (c && c->isEnabled() &&
+        (editor || !c->hasFlag(PhComponentFlag::EditorOnly)) &&
+        c->drawsInPass(context.pass))
+      out.push_back(c);
+
+  for (size_t i = 0; i < node->childCount(); ++i)
+    collectDrawn(node->getChild(i), context, out);
+}
+
+// What `context`'s pass draws, in its order.
+std::vector<PhComponent3d *> drawnComponents(PhNode3d *node,
+                                             const PhRender3dContext &context) {
+  std::vector<PhComponent3d *> drawn;
+  collectDrawn(node, context, drawn);
+  if (context.pass == PhRender3dPass::Transparent)
+    std::ranges::stable_sort(drawn, {}, [](const PhComponent3d *c) {
+      return c->transparentOrder();
+    });
+  return drawn;
+}
 
 void expandBounds(const PhNode3d *node, PhAABB &out) {
   if (!node || !node->isActiveInHierarchy())
@@ -519,73 +540,171 @@ void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
   _impl->hasFrameEnvironment = true;
 }
 
-void PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
+bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
                             PhCameraComponent3d &camera,
-                            PhScene3dRenderMode mode, uint32_t viewportWidth,
-                            uint32_t viewportHeight, PhShadingMode shadingMode,
+                            PhScene3dRenderMode mode,
+                            const PhScene3dTarget &target,
+                            PhShadingMode shadingMode,
                             const PhMatrix4f *overscan) {
   std::lock_guard<std::mutex> lock(_impl->renderMutex);
 
-  PhMatrix4f viewInv = camera.viewMatrix().inverse();
-  PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
-  const PhMatrix4f viewProjection =
-      overscan ? PhMatrix4f(*overscan * camera.viewProjectionMatrix())
-               : camera.viewProjectionMatrix();
-  renderSceneViewLocked(commandBuffer, viewProjection, cameraPos,
-                        cameraForwardAxis(camera), mode, viewportWidth,
-                        viewportHeight, shadingMode);
+  const PhMatrix4f viewInv = camera.viewMatrix().inverse();
+  SceneView view;
+  view.viewProjection = camera.viewProjectionMatrix();
+  if (overscan)
+    view.viewProjection = *overscan * view.viewProjection;
+  view.cameraPosition = PhVector3f(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
+  view.cameraForward = cameraForwardAxis(camera);
+  view.mode = mode;
+  view.shadingMode = shadingMode;
+  view.requests = &_impl->frameRequests;
+  return renderSceneViewLocked(commandBuffer, view, target);
 }
 
-// The body of a scene pass, given where it is seen from rather than by whom.
-// A panoramic camera has no view-projection of its own -- it has six -- so what
-// it drives is this.
-void PhScene3d::renderSceneViewLocked(
-    PhGpuCommandBuffer &commandBuffer, const PhMatrix4f &viewProjection,
-    const PhVector3f &cameraPos, const PhVector3f &cameraForward,
-    PhScene3dRenderMode mode, uint32_t viewportWidth, uint32_t viewportHeight,
-    PhShadingMode shadingMode) {
+// The one way a view is drawn, whoever looks: the viewport, a camera's texture
+// through its lens or not, a face of a panorama.
+bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
+                                      const SceneView &view,
+                                      const PhScene3dTarget &target) {
+  if (!target.color || !target.depth)
+    return false;
   std::vector<PhProjectorRenderData> projectors;
-  collectProjectors(
-      rootNode(), mode, _impl->frameProjectorTiles, _impl->framePanoramicTiles,
-      static_cast<float>(_impl->lightMaps.depthTilesPerSide()), projectors);
+  if (view.withProjectors)
+    collectProjectors(rootNode(), view.mode, _impl->frameProjectorTiles,
+                      _impl->framePanoramicTiles,
+                      static_cast<float>(_impl->lightMaps.depthTilesPerSide()),
+                      projectors);
   PhFrameLighting lighting;
-  collectLighting(rootNode(), mode, _impl->ambientLight, cameraPos,
-                  cameraForward, lighting);
+  collectLighting(rootNode(), view.mode, _impl->ambientLight,
+                  view.cameraPosition, view.cameraForward, lighting);
   applyLightMaps(_impl->frameShadows, _impl->frameCookies, lighting);
   // Bound whenever the atlas holds anything, not only when a light casts: the
   // projectors read their occlusion out of the same texture.
   _impl->lightMaps.applyTo(lighting);
+  // After the maps, which go by a light's place in the list.
+  if (!view.withProjectors) {
+    std::erase_if(lighting.lights, [](const PhLightRenderData &light) {
+      return light.kind == PhLightKind::Projector;
+    });
+    if (lighting.lights.empty())
+      lighting.lights.push_back(
+          defaultHeadlight(view.cameraPosition, view.cameraForward));
+  }
   if (_impl->hasFrameEnvironment)
     lighting.environment = &_impl->frameEnvironment;
 
+  const bool msaa = target.msaaColor && target.msaaDepth;
+  PhGpuViewport viewport;
+  viewport.w = static_cast<float>(target.color->width());
+  viewport.h = static_cast<float>(target.color->height());
+  if (target.tile) {
+    viewport.x = static_cast<float>(target.tile->x);
+    viewport.y = static_cast<float>(target.tile->y);
+    viewport.w = static_cast<float>(target.tile->w);
+    viewport.h = static_cast<float>(target.tile->h);
+  }
+  PhRender3dContext context{commandBuffer,
+                            view.viewProjection,
+                            view.cameraPosition,
+                            view.mode == PhScene3dRenderMode::Editor
+                                ? PhRender3dMode::Editor
+                                : PhRender3dMode::Runtime,
+                            viewport.w,
+                            viewport.h,
+                            &projectors,
+                            &lighting,
+                            view.shadingMode};
+  context.sampleCount =
+      msaa ? target.msaaColor->sampleCount() : PhGpuSampleCount::Count1;
+  context.time = contentTime();
+  if (view.requests)
+    *view.requests = {};
+
+  const auto begin = [&](PhGpuTexture *color, PhGpuTexture *resolve,
+                         PhGpuTexture *depth, bool clear, bool keepsDepth) {
+    PhGpuColorTargetInfo colorInfo;
+    colorInfo.texture = color;
+    colorInfo.resolveTexture = resolve;
+    colorInfo.clearColor = target.clearColor;
+    colorInfo.clear = clear;
+    PhGpuDepthStencilTargetInfo depthInfo;
+    depthInfo.texture = depth;
+    depthInfo.clearDepthEnabled = clear;
+    depthInfo.storeDepth = keepsDepth;
+    if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
+      return false;
+    if (target.tile) {
+      commandBuffer.setViewport(viewport);
+      commandBuffer.setScissor(*target.tile);
+    }
+    return true;
+  };
+  const auto drawOpaque = [&](PhRender3dContext opaque) {
+    PhMeshRenderBatch3d batch;
+    opaque.pass = PhRender3dPass::Opaque;
+    opaque.meshBatch = &batch;
+    renderNode(rootNode(), opaque);
+    batch.flush(opaque);
+  };
+  const auto takeDepth = [&] {
+    if (_impl->sceneDepth.take(commandBuffer, *target.depth,
+                               view.viewProjection, view.cameraPosition,
+                               target.tile ? &*target.tile : nullptr))
+      context.sceneDepth = _impl->sceneDepth.texture();
+  };
+
+  context.pass = PhRender3dPass::Transparent;
+  const std::vector<PhComponent3d *> transparent =
+      drawnComponents(rootNode(), context);
+  for (auto *component : transparent)
+    component->prepareView3d(context);
+  const bool depthRead = std::ranges::any_of(
+      transparent, [](const auto *c) { return c->readsSceneDepth(); });
+
+  // SDL samples no multisampled texture, so the depth comes from the opaque
+  // things drawn once more, by one sample: into the target the real pass
+  // resolves over.
+  if (depthRead && msaa) {
+    if (!begin(target.color, nullptr, target.depth, target.clear, true))
+      return false;
+    PhRender3dContext single = context;
+    single.sampleCount = PhGpuSampleCount::Count1;
+    drawOpaque(single);
+    commandBuffer.endRenderPass();
+    takeDepth();
+  }
+
+  const bool broken = depthRead && !msaa;
+  PhGpuTexture *const color = msaa ? target.msaaColor : target.color;
+  PhGpuTexture *const depth = msaa ? target.msaaDepth : target.depth;
+  if (!begin(color, msaa ? target.color : nullptr, depth, target.clear,
+             broken || (target.keepsDepth && !msaa)))
+    return false;
   // The backdrop goes down first, with depth off, so the geometry covers it.
   if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground)
     _impl->skyboxRenderer.render(commandBuffer, _impl->frameEnvironment,
-                                 viewProjection, cameraPos);
+                                 view.viewProjection, view.cameraPosition,
+                                 context.sampleCount);
+  context.requests = view.requests;
+  drawOpaque(context);
+  if (broken) {
+    commandBuffer.endRenderPass();
+    takeDepth();
+    if (!begin(color, nullptr, depth, false, target.keepsDepth))
+      return false;
+  }
+  for (auto *component : transparent)
+    component->render3d(context);
 
-  PhMeshRenderBatch3d meshBatch;
-  PhRender3dContext context{commandBuffer,
-                            viewProjection,
-                            cameraPos,
-                            mode == PhScene3dRenderMode::Editor
-                                ? PhRender3dMode::Editor
-                                : PhRender3dMode::Runtime,
-                            static_cast<float>(viewportWidth),
-                            static_cast<float>(viewportHeight),
-                            &projectors,
-                            &lighting,
-                            shadingMode,
-                            PhRender3dPass::Opaque,
-                            &meshBatch};
-  context.time = contentTime();
-  _impl->frameRequests = {};
-  context.requests = &_impl->frameRequests;
-  renderNode(rootNode(), context);
-  meshBatch.flush(context);
-
-  context.pass = PhRender3dPass::Transparent;
-  context.meshBatch = nullptr;
-  renderNode(rootNode(), context);
+  if (view.withOverlay) {
+    context.pass = PhRender3dPass::Overlay;
+    context.projectors = nullptr;
+    context.sceneDepth = nullptr;
+    context.overlayFormat = PhPostProcessChain::HdrFormat;
+    renderNode(rootNode(), context);
+  }
+  commandBuffer.endRenderPass();
+  return true;
 }
 
 void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
@@ -703,49 +822,26 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
     int size = 0;
     _impl->panorama.faceViewport(face, x, y, size);
 
-    PhGpuColorTargetInfo colorInfo;
-    colorInfo.texture = _impl->panorama.faceTexture();
-    colorInfo.clearColor = background;
-    // Only the first face clears: a clear covers the whole attachment, so a
-    // later one would wipe the faces already drawn.
-    colorInfo.clear = face == 0;
-    colorInfo.store = true;
-
-    PhGpuDepthStencilTargetInfo depthInfo;
-    depthInfo.texture = _impl->panorama.faceDepth();
-    depthInfo.clearDepth = 1.0f;
-    depthInfo.clearDepthEnabled = face == 0;
-    depthInfo.storeDepth = true;
-
-    if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
-      continue;
-
-    PhGpuViewport viewport;
-    viewport.x = static_cast<float>(x);
-    viewport.y = static_cast<float>(y);
-    viewport.w = static_cast<float>(size);
-    viewport.h = static_cast<float>(size);
-    commandBuffer.setViewport(viewport);
-
-    PhGpuScissor scissor;
-    scissor.x = x;
-    scissor.y = y;
-    scissor.w = size;
-    scissor.h = size;
-    commandBuffer.setScissor(scissor);
+    PhScene3dTarget faces;
+    faces.color = _impl->panorama.faceTexture();
+    faces.depth = _impl->panorama.faceDepth();
+    faces.clearColor = background;
+    faces.tile = PhGpuScissor{x, y, size, size};
+    // A clear covers the whole target, so a later one would wipe the faces
+    // already drawn -- and the depth is kept from the first to the last.
+    faces.clear = face == 0;
+    faces.keepsDepth = true;
 
     PhVector3f tangent;
     PhVector3f bitangent;
     PhVector3f normal;
     PhCubeFace::basis(face, tangent, bitangent, normal);
-    const PhMatrix4f viewProjection = PhCubeFace::viewProjection(
+    SceneView view;
+    view.viewProjection = PhCubeFace::viewProjection(
         face, position, camera.nearPlane(), camera.farPlane());
-
-    renderSceneViewLocked(commandBuffer, viewProjection, position, normal,
-                          PhScene3dRenderMode::Runtime,
-                          static_cast<uint32_t>(size),
-                          static_cast<uint32_t>(size), PhShadingMode::Full);
-    commandBuffer.endRenderPass();
+    view.cameraPosition = position;
+    view.cameraForward = normal;
+    renderSceneViewLocked(commandBuffer, view, faces);
   }
 
   return _impl->panorama.composite(commandBuffer, target, camera.layout(),
@@ -964,102 +1060,38 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       rt->releaseLensWarp();
     }
 
-    // Multisampled, the pass draws into the MSAA pair and resolves only its
-    // colour into the scene target: tone mapping and everything after it are
-    // the same either way.
-    PhGpuColorTargetInfo colorInfo;
-    colorInfo.texture =
-        warp   ? (msaa ? warp->msaaSceneTarget() : warp->sceneTarget())
-        : msaa ? msaaScene
-               : scene;
-    colorInfo.resolveTexture = !msaa  ? nullptr
-                               : warp ? warp->sceneTarget()
-                                      : scene;
-    colorInfo.clearColor = rt->sceneClearColor();
-    colorInfo.clear = true;
-    colorInfo.store = true;
-
-    PhGpuDepthStencilTargetInfo depthInfo;
-    depthInfo.texture =
-        warp   ? (msaa ? warp->msaaDepthTarget() : warp->depthTarget())
-        : msaa ? msaaDepth
-               : depth;
-    depthInfo.clearDepth = 1.0f;
-    depthInfo.clearDepthEnabled = true;
+    // Multisampled, only the colour is resolved: tone mapping and everything
+    // after it are the same either way.
+    PhScene3dTarget into;
+    into.color = warp ? warp->sceneTarget() : scene;
+    into.depth = warp ? warp->depthTarget() : depth;
+    if (msaa) {
+      into.msaaColor = warp ? warp->msaaSceneTarget() : msaaScene;
+      into.msaaDepth = warp ? warp->msaaDepthTarget() : msaaDepth;
+    }
+    into.clearColor = rt->sceneClearColor();
     // Kept for the overlay pass, which draws after tone mapping and still has
     // to be occluded by the geometry in front of it. A multisampled one cannot
     // be resolved for it, so there is nothing to keep.
-    depthInfo.storeDepth = !msaa && !warp;
+    into.keepsDepth = !msaa && !warp;
 
-    if (!commandBuffer.beginRenderPass(&colorInfo, 1, &depthInfo))
-      return false;
+    const PhMatrix4f viewInv = cam->viewMatrix().inverse();
+    SceneView view;
     // The camera's frame, cropped to the target's shape when it has another.
-    const PhMatrix4f viewProjection =
-        warp ? PhMatrix4f(warp->overscan() *
-                          cam->getViewProjectionMatrix(aspect))
-             : cam->getViewProjectionMatrix(aspect);
-    const float passWidth =
-        warp ? static_cast<float>(warp->width()) : targetWidth;
-    const float passHeight =
-        warp ? static_cast<float>(warp->height()) : targetHeight;
-    PhMatrix4f viewInv = cam->viewMatrix().inverse();
-    PhVector3f cameraPos(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
-    std::vector<PhProjectorRenderData> projectors;
-    if (withProjectors)
-      collectProjectors(
-          rootNode(), PhScene3dRenderMode::Runtime, _impl->frameProjectorTiles,
-          _impl->framePanoramicTiles,
-          static_cast<float>(_impl->lightMaps.depthTilesPerSide()), projectors);
-    PhFrameLighting lighting;
-    collectLighting(rootNode(), PhScene3dRenderMode::Runtime,
-                    _impl->ambientLight, cameraPos, cameraForwardAxis(*cam),
-                    lighting);
-    // The same atlas the viewport reads. A camera rendering to a texture is
-    // still looking at this scene, so it is lit and occluded by the same maps.
-    applyLightMaps(_impl->frameShadows, _impl->frameCookies, lighting);
-    _impl->lightMaps.applyTo(lighting);
-    // After the maps, which go by a light's place in the list.
-    if (!withProjectors) {
-      std::erase_if(lighting.lights, [](const PhLightRenderData &light) {
-        return light.kind == PhLightKind::Projector;
-      });
-      if (lighting.lights.empty())
-        lighting.lights.push_back(
-            defaultHeadlight(cameraPos, cameraForwardAxis(*cam)));
-    }
-    if (_impl->hasFrameEnvironment)
-      lighting.environment = &_impl->frameEnvironment;
-
-    if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground)
-      _impl->skyboxRenderer.render(commandBuffer, _impl->frameEnvironment,
-                                   viewProjection, cameraPos, sampleCount);
-
-    PhMeshRenderBatch3d meshBatch;
-    PhRender3dContext context{commandBuffer,       viewProjection,
-                              cameraPos,           PhRender3dMode::Runtime,
-                              passWidth,           passHeight,
-                              &projectors,         &lighting,
-                              PhShadingMode::Full, PhRender3dPass::Opaque,
-                              &meshBatch};
-    context.sampleCount = sampleCount;
-    context.time = contentTime();
-    renderNode(rootNode(), context);
-    meshBatch.flush(context);
-
-    context.pass = PhRender3dPass::Transparent;
-    context.meshBatch = nullptr;
-    renderNode(rootNode(), context);
+    view.viewProjection = cam->getViewProjectionMatrix(aspect);
+    if (warp)
+      view.viewProjection = warp->overscan() * view.viewProjection;
+    view.cameraPosition =
+        PhVector3f(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
+    view.cameraForward = cameraForwardAxis(*cam);
+    view.withProjectors = withProjectors;
     // A lens bends what is on top too, and the depth it would be tested against
     // is only straight in this target. So it is drawn here, and graded with the
     // scene: a grid placed in a scene is meant to be seen as the camera sees
     // it.
-    if (warp) {
-      context.pass = PhRender3dPass::Overlay;
-      context.projectors = nullptr;
-      context.overlayFormat = PhPostProcessChain::HdrFormat;
-      renderNode(rootNode(), context);
-    }
-    commandBuffer.endRenderPass();
+    view.withOverlay = warp != nullptr;
+    if (!renderSceneViewLocked(commandBuffer, view, into))
+      return false;
 
     if (warp && !warp->render(commandBuffer, *scene))
       return false;
@@ -1088,10 +1120,12 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
 
     if (!warp &&
         commandBuffer.beginRenderPass(&overlayColor, 1, &overlayDepth)) {
+      PhRender3dContext context{commandBuffer,       view.viewProjection,
+                                view.cameraPosition, PhRender3dMode::Runtime,
+                                targetWidth,         targetHeight};
       context.pass = PhRender3dPass::Overlay;
-      context.projectors = nullptr;
       context.overlayFormat = color->format();
-      context.sampleCount = PhGpuSampleCount::Count1;
+      context.time = contentTime();
       renderNode(rootNode(), context);
       commandBuffer.endRenderPass();
     }
@@ -1112,36 +1146,8 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
   return true;
 }
 
-namespace {
-
-void collectDrawn(PhNode3d *node, const PhRender3dContext &context,
-                  std::vector<PhComponent3d *> &out) {
-  if (!node || !node->isActiveInHierarchy())
-    return;
-  const bool editor = context.mode == PhRender3dMode::Editor;
-  if (!editor && node->hasFlag(PhNodeFlag::EditorOnly))
-    return;
-
-  for (auto *c : node->allComponents())
-    if (c && c->isEnabled() &&
-        (editor || !c->hasFlag(PhComponentFlag::EditorOnly)) &&
-        c->drawsInPass(context.pass))
-      out.push_back(c);
-
-  for (size_t i = 0; i < node->childCount(); ++i)
-    collectDrawn(node->getChild(i), context, out);
-}
-
-} // namespace
-
 void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {
-  std::vector<PhComponent3d *> drawn;
-  collectDrawn(node, context, drawn);
-  if (context.pass == PhRender3dPass::Transparent)
-    std::ranges::stable_sort(drawn, {}, [](const PhComponent3d *c) {
-      return c->transparentOrder();
-    });
-  for (auto *c : drawn)
+  for (auto *c : drawnComponents(node, context))
     c->render3d(context);
 }
 
