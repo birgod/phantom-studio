@@ -53,11 +53,12 @@ public:
 
 private:
   // The source tree's while there is one, so that an edit to it takes effect on
-  // the next build of a script; the bundled copy anywhere else.
+  // the next build of a script; the bundled copy anywhere else. By what is in
+  // it: a folder at the same path is not the tree.
   static std::string runtimeDir() {
     std::error_code ec;
     const std::string source = PH_GO_RUNTIME_DIR;
-    if (std::filesystem::is_directory(source, ec))
+    if (std::filesystem::exists(std::filesystem::path(source) / "go.mod", ec))
       return source;
     return (PhFilePath::pluginRoot("Go") / "go").string();
   }

@@ -73,11 +73,14 @@ private:
   // and editing the runtime crate should take effect on the next script build
   // rather than on the next time the plugin's C++ happens to relink -- which is
   // what deciding by the copy would mean. On any other machine the source path
-  // does not exist and the bundle is the only answer.
+  // does not exist and the bundle is the only answer. By what is in it: a
+  // folder at the same path is not the tree.
   static std::string crateDir() {
     std::error_code ec;
     const std::string source = PH_RUST_CRATE_DIR;
-    if (!source.empty() && std::filesystem::is_directory(source, ec))
+    if (!source.empty() &&
+        std::filesystem::exists(std::filesystem::path(source) / "Cargo.toml",
+                                ec))
       return source;
     const std::filesystem::path bundled =
         PhFilePath::pluginRoot("Rust") / "crate";
