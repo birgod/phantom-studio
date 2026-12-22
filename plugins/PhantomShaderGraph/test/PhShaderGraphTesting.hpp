@@ -72,8 +72,14 @@ inline std::vector<PhShaderGraphIssue> compiled(const PhShaderCross &compiler,
   const auto source = compiler.generate(model, family);
   if (!source.issues.empty())
     return source.issues;
-  return compiler.compile(source,
-                          PhFilePath::toUtf8(folder / (source.key + ".out")));
+  auto shaders = source.passes;
+  shaders.push_back({source.code, source.key});
+  for (const auto &[code, key] : shaders)
+    if (auto issues =
+            compiler.compile(code, PhFilePath::toUtf8(folder / (key + ".out")));
+        !issues.empty())
+      return issues;
+  return {};
 }
 
 inline std::string text(const std::vector<PhShaderGraphIssue> &issues) {

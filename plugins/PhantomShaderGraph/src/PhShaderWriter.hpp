@@ -3,9 +3,10 @@
 #include <graph/PhShaderGraphCompiler.hpp>
 
 #include <array>
-#include <map>
+#include <functional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class PhGraph;
@@ -16,6 +17,11 @@ class PhShaderOutputNode;
 
 // Writes a shader graph as HLSL: the nodes its output is made of, each after
 // those it reads, one variable an output.
+//
+// A picture on a wire (a "texture2d" pin) is what other shaders drew before:
+// the node it comes from writes those (PhShaderNode::drawPicture), once however
+// many read it. A node that a shader and one of those before it both read is
+// written in each.
 class PhShaderWriter {
 public:
   explicit PhShaderWriter(const PhGraph &graph);
@@ -44,14 +50,43 @@ public:
   std::string parameter(const std::string &name, const std::string &type,
                         const std::string &description,
                         std::array<float, 4> value);
-  // A texture they set: its slot, for the functions of
-  // shader_graph.hlsli; -1 when there is no room.
+  // A texture they set: its slot in the shader being written, for the functions
+  // of shader_graph.hlsli; -1 when there is no room.
   int texture(const std::string &name, const std::string &description);
   void usesTime() { _source.program.usesTime = true; }
   // The layer's picture at `uv`, an expression; where the pixel is when empty.
   std::string picture(const std::string &uv);
   // For code that reads phPicture itself.
-  void usesPicture() { _source.program.usesPicture = true; }
+  void usesPicture();
+
+  // ---- pictures on wires
+
+  // What PhShaderNode::drawPicture gives for the picture the layer shows, which
+  // no pass draws.
+  static constexpr int kLayerPicture = -1;
+  // The picture on a "texture2d" input at `uv`, straight colour and alpha as
+  // Picture has them: an expression. The layer's own when nothing is wired in.
+  std::string sample(const std::string &name, const std::string &uv);
+  // The pass that holds that picture, for code that reads it in a way of its
+  // own; one that copies the layer's, when it is that. `mipmaps`: it is read
+  // smaller, too.
+  int passOf(const std::string &name, bool mipmaps);
+  // Has the shader being written read a pass: the names of its texture and its
+  // sampler, as a call takes them.
+  std::string readPass(int pass);
+
+  struct Target {
+    // How many times smaller than the layer.
+    int divisor = 1;
+    // PhShaderGraphPass::data.
+    bool data = false;
+  };
+  // Writes another shader, drawn before the one being written, and gives its
+  // pass. `body` writes the node's code in it, which ends in a return of what
+  // the pass is to hold (phGraphStore); input() and the rest are of that shader
+  // while it runs.
+  int draw(const Target &target, const std::function<void()> &body);
+  bool holdsData(int pass) const { return _source.program.passes[pass].data; }
 
   // Something is wrong at the node being written.
   void fail(const std::string &message);
@@ -62,24 +97,41 @@ private:
     int width = 1;
   };
 
+  // A shader being written.
+  struct Shader {
+    std::string body;
+    PhShaderGraphReads reads;
+    std::unordered_set<const PhShaderNode *> written;
+    std::unordered_map<const PhGraphPort *, Value> outputs;
+    size_t index = 0; // the node's, for its variables' names
+  };
+
   const PhGraphPort *sourceOf(const PhGraphPort &input) const;
   Value read(const std::string &name);
   bool visit(const PhShaderNode &node);
+  bool visitInputs(const PhShaderNode &node);
+  bool canWrite(const PhShaderNode &node);
+  void begin(const PhShaderNode &node);
+  int pictureOn(const std::string &name);
+  bool hasRoom() const;
+  // draw(), of code that is no node's.
+  int drawShader(const Target &target, const std::function<void()> &body);
   bool belongs(const PhGraphNode &node) const;
   void failAt(const std::string &node, const std::string &message);
   const PhShaderOutputNode *findOutput();
-  std::string assemble() const;
+  std::string assemble(const Shader &shader, bool pass) const;
 
   const PhGraph &_graph;
   PhShaderGraphCompiler::Source _source;
-  std::string _body;
-
-  enum class Mark { Writing, Written };
-  std::unordered_map<const PhShaderNode *, Mark> _marks;
+  Shader *_shader = nullptr;
+  std::vector<Shader> _passes; // those of _source.program.passes
+  // The nodes being written, or waiting for what they read to be, in whichever
+  // shader: one that is come to again is in a loop.
+  std::unordered_set<const PhShaderNode *> _open;
   std::unordered_map<const PhGraphPort *, const PhGraphPort *> _wires;
-  std::unordered_map<const PhGraphPort *, Value> _outputs;
+  std::unordered_map<const PhShaderNode *, int> _pictures;
+  int _copy = kLayerPicture; // the pass that copies the layer's picture
   const PhShaderNode *_node = nullptr;
-  size_t _index = 0; // the node's, for its variables' names
 };
 
 // An expression of `from` numbers as one of `to`: a single number fills all, a

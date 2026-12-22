@@ -18,6 +18,7 @@
 #include <condition_variable>
 #include <filesystem>
 #include <format>
+#include <future>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -27,7 +28,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int64_t kRecordVersion = 1;
+constexpr int64_t kRecordVersion = 2;
 constexpr const char *kRecordFile = "shader.json";
 
 // The platform's form of a shader, which PhGpuShader reads a ".spv" path as.
@@ -114,28 +115,88 @@ std::vector<PhShaderGraphParameter> parametersFrom(const PhArchive &list) {
   return parameters;
 }
 
+PhArchive toArchive(const PhShaderGraphReads &reads) {
+  return PhArchive::object({{"picture", reads.picture},
+                            {"textures", PhArchive::arrayOf(reads.textures)},
+                            {"passes", PhArchive::arrayOf(reads.passes)}});
+}
+
+std::vector<size_t> indexesFrom(const PhArchive &list) {
+  std::vector<size_t> indexes;
+  if (list.isArray())
+    for (const PhArchive &index : list.elements())
+      indexes.push_back(static_cast<size_t>(index.asInt()));
+  return indexes;
+}
+
+PhShaderGraphReads readsFrom(const PhArchive &file) {
+  return {.picture = file.value("picture", false),
+          .textures = indexesFrom(file["textures"]),
+          .passes = indexesFrom(file["passes"])};
+}
+
 // What was compiled, kept beside it: all that drawing with it takes, so that a
 // program without the compiler can.
 struct Record {
   std::string model;    // of which graph (digestOf)
   std::string compiler; // by which compiler (PhShaderGraphCompiler::version)
-  std::string key;
-  std::string previousKey;
+  // Of the program's shaders: the passes', then its own.
+  std::vector<std::string> keys;
+  std::vector<std::string> previousKeys;
   PhShaderGraphProgram program;
 
+  void nameShaders(const Place &place) {
+    for (size_t i = 0; i < program.passes.size(); ++i)
+      program.passes[i].shader = place.name + "/" + keys[i];
+    program.shader = place.name + "/" + keys.back();
+  }
+
   PhArchive toArchive() const {
-    return PhArchive::object({{"version", kRecordVersion},
-                              {"model", model},
-                              {"compiler", compiler},
-                              {"key", key},
-                              {"previousKey", previousKey},
-                              {"shading", nameOf(program.shading)},
-                              {"usesTime", program.usesTime},
-                              {"usesPicture", program.usesPicture},
-                              {"values", ::toArchive(program.values)},
-                              {"textures", ::toArchive(program.textures)}});
+    PhArchive passes = PhArchive::array();
+    for (const PhShaderGraphPass &pass : program.passes)
+      passes.push(PhArchive::object({{"reads", ::toArchive(pass.reads)},
+                                     {"divisor", pass.divisor},
+                                     {"data", pass.data},
+                                     {"mipmaps", pass.mipmaps}}));
+    return PhArchive::object(
+        {{"version", kRecordVersion},
+         {"model", model},
+         {"compiler", compiler},
+         {"keys", PhArchive::arrayOf(keys)},
+         {"previousKeys", PhArchive::arrayOf(previousKeys)},
+         {"shading", nameOf(program.shading)},
+         {"usesTime", program.usesTime},
+         {"usesPicture", program.usesPicture},
+         {"values", ::toArchive(program.values)},
+         {"textures", ::toArchive(program.textures)},
+         {"reads", ::toArchive(program.reads)},
+         {"passes", passes}});
   }
 };
+
+std::vector<std::string> namesFrom(const PhArchive &list) {
+  std::vector<std::string> names;
+  if (list.isArray())
+    for (const PhArchive &name : list.elements())
+      names.push_back(name.asString());
+  return names;
+}
+
+// Whether what its shaders read is there, and drawn before them: a file may
+// say anything.
+bool isSound(const PhShaderGraphProgram &program) {
+  const auto sound = [&](const PhShaderGraphReads &reads, size_t before) {
+    return std::ranges::all_of(
+               reads.textures,
+               [&](size_t index) { return index < program.textures.size(); }) &&
+           std::ranges::all_of(reads.passes,
+                               [&](size_t index) { return index < before; });
+  };
+  for (size_t i = 0; i < program.passes.size(); ++i)
+    if (!sound(program.passes[i].reads, i))
+      return false;
+  return sound(program.reads, program.passes.size());
+}
 
 std::optional<Record> readRecord(const Place &place) {
   const std::string path = PhFilePath::toUtf8(place.folder / kRecordFile);
@@ -149,19 +210,54 @@ std::optional<Record> readRecord(const Place &place) {
   Record record;
   record.model = file.value("model", "");
   record.compiler = file.value("compiler", "");
-  record.key = file.value("key", "");
-  record.previousKey = file.value("previousKey", "");
-  record.program.shader = place.name + "/" + record.key;
+  record.keys = namesFrom(file["keys"]);
+  record.previousKeys = namesFrom(file["previousKeys"]);
   record.program.shading = shadingFrom(file.value("shading", ""));
   record.program.usesTime = file.value("usesTime", false);
   record.program.usesPicture = file.value("usesPicture", false);
   record.program.values = parametersFrom(file["values"]);
   record.program.textures = parametersFrom(file["textures"]);
-  std::error_code error;
-  if (record.key.empty() ||
-      !fs::exists(place.folder / (record.key + kShaderExtension), error))
+  record.program.reads = readsFrom(file["reads"]);
+  if (const PhArchive &passes = file["passes"]; passes.isArray())
+    for (const PhArchive &entry : passes.elements())
+      record.program.passes.push_back(
+          {.reads = readsFrom(entry["reads"]),
+           .divisor = static_cast<int>(entry.value("divisor", int64_t(1))),
+           .data = entry.value("data", false),
+           .mipmaps = entry.value("mipmaps", false)});
+  if (!isSound(record.program) ||
+      record.keys.size() != record.program.passes.size() + 1)
     return std::nullopt;
+  record.nameShaders(place);
+  std::error_code error;
+  for (const std::string &key : record.keys)
+    if (!fs::exists(place.folder / (key + kShaderExtension), error))
+      return std::nullopt;
   return record;
+}
+
+// Compiles one shader into its file, unless it is there. What is wrong.
+std::vector<PhShaderGraphIssue>
+compileInto(const PhShaderGraphCompiler &compiler,
+            const PhShaderGraphCompiler::PassSource &shader,
+            const fs::path &folder) {
+  std::error_code error;
+  const fs::path target = folder / (shader.key + kShaderExtension);
+  if (fs::exists(target, error))
+    return {};
+  // Under another name until it is whole: a program killed while compiling
+  // would otherwise find half a shader under the right one.
+  const fs::path partial = folder / (shader.key + ".partial");
+  if (auto issues = compiler.compile(shader.code, PhFilePath::toUtf8(partial));
+      !issues.empty()) {
+    fs::remove(partial, error);
+    return issues;
+  }
+  fs::rename(partial, target, error);
+  if (error)
+    return {{"", std::format("Could not write {}: {}",
+                             PhFilePath::toUtf8(target), error.message())}};
+  return {};
 }
 
 // The one before stays: undo asks for it next.
@@ -169,9 +265,13 @@ void removeOldShaders(const Place &place, const Record &record) {
   std::error_code error;
   for (const auto &entry : fs::directory_iterator(place.folder, error)) {
     const std::string file = PhFilePath::toUtf8(entry.path().filename());
-    if (file.ends_with(kShaderExtension) &&
-        file != record.key + kShaderExtension &&
-        file != record.previousKey + kShaderExtension)
+    if (!file.ends_with(kShaderExtension))
+      continue;
+    const std::string key =
+        file.substr(0, file.size() - std::string_view(kShaderExtension).size());
+    if (std::ranges::find(record.keys, key) == record.keys.end() &&
+        std::ranges::find(record.previousKeys, key) ==
+            record.previousKeys.end())
       fs::remove(entry.path(), error);
   }
 }
@@ -201,7 +301,14 @@ struct PhCompiledGraphResource::Impl {
 
   bool drawsWith(const std::string &shader) const {
     std::lock_guard lock(mutex);
-    return program && program->shader == shader;
+    if (!program)
+      return false;
+    const auto shaders = program->shaders();
+    return std::ranges::find(shaders, shader) != shaders.end();
+  }
+  bool drawsWithAllOf(const PhShaderGraphProgram &other) const {
+    std::lock_guard lock(mutex);
+    return program && program->shaders() == other.shaders();
   }
 
   struct Outcome {
@@ -264,32 +371,38 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
 
   std::error_code error;
   fs::create_directories(place.folder, error);
-  const fs::path target = place.folder / (source.key + kShaderExtension);
-  if (!fs::exists(target, error)) {
-    // Under another name until it is whole: a program killed while compiling
-    // would otherwise find half a shader under the right one.
-    const fs::path partial = place.folder / (source.key + ".partial");
-    if (auto issues = compiler.compile(source, PhFilePath::toUtf8(partial));
-        !issues.empty()) {
-      fs::remove(partial, error);
+  std::vector<PhShaderGraphCompiler::PassSource> shaders =
+      std::move(source.passes);
+  shaders.push_back({std::move(source.code), std::move(source.key)});
+  // A few at a time: each is a program of its own that mostly waits for one
+  // core, and an edit is seen when the last is done.
+  constexpr size_t kAtOnce = 4;
+  for (size_t begin = 0; begin < shaders.size(); begin += kAtOnce) {
+    std::vector<std::future<std::vector<PhShaderGraphIssue>>> running;
+    for (size_t i = begin; i < std::min(begin + kAtOnce, shaders.size()); ++i)
+      running.push_back(std::async(std::launch::async, [&, i] {
+        return compileInto(compiler, shaders[i], place.folder);
+      }));
+    std::vector<PhShaderGraphIssue> issues;
+    for (auto &shader : running)
+      for (PhShaderGraphIssue &issue : shader.get())
+        // A node may be written in several of them.
+        if (std::ranges::find(issues, issue) == issues.end())
+          issues.push_back(std::move(issue));
+    if (!issues.empty())
       return fail(std::move(issues));
-    }
-    fs::rename(partial, target, error);
-    if (error)
-      return fail(
-          {{"", std::format("Could not write {}: {}",
-                            PhFilePath::toUtf8(target), error.message())}});
   }
 
   Record record;
   record.model = digest;
   record.compiler = compiler.version();
-  record.key = source.key;
+  for (auto &shader : shaders)
+    record.keys.push_back(std::move(shader.key));
   if (kept)
-    record.previousKey =
-        kept->key == record.key ? kept->previousKey : kept->key;
+    record.previousKeys =
+        kept->keys == record.keys ? kept->previousKeys : kept->keys;
   record.program = std::move(source.program);
-  record.program.shader = place.name + "/" + record.key;
+  record.nameShaders(place);
   if (!PhArchiveFile::write(PhFilePath::toUtf8(place.folder / kRecordFile),
                             record.toArchive(), PhArchive::Format::JSON))
     PH_LOG_WARN("Could not write {}: the shader is compiled again next time",
@@ -382,7 +495,7 @@ void PhCompiledGraphResource::build() {
         // Ready before anything can draw with it: the one before does until
         // then.
         if (outcome.program && impl->drawing.prepare &&
-            !impl->drawsWith(outcome.program->shader))
+            !impl->drawsWithAllOf(*outcome.program))
           impl->drawing.prepare(*outcome.program);
       } catch (const std::exception &e) {
         outcome = {.program = nullptr,
@@ -391,8 +504,10 @@ void PhCompiledGraphResource::build() {
       }
       std::lock_guard lock(impl->mutex);
       if (outcome.program) {
-        if (impl->program && impl->program->shader != outcome.program->shader)
-          replaced.push_back(impl->program->shader);
+        // Those it goes on drawing with are told apart once it does (below).
+        if (impl->program)
+          for (std::string &shader : impl->program->shaders())
+            replaced.push_back(std::move(shader));
         impl->program = std::move(outcome.program);
       }
       impl->issues = std::move(outcome.issues);

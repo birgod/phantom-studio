@@ -472,6 +472,7 @@ bool PhProcess::waitForFinished(std::chrono::milliseconds timeout,
 }
 
 #else
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -688,37 +689,41 @@ bool PhProcess::readLineFor(std::string &out,
   if (_impl->outFd < 0)
     return false;
 
-  auto popLine = [&]() -> bool { return takeLine(_impl->buf, out); };
-  if (popLine())
-    return true;
+  // A line may arrive in pieces: some of it is not the end of the wait.
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (!takeLine(_impl->buf, out)) {
+    const auto left =
+        std::max(std::chrono::duration_cast<std::chrono::microseconds>(
+                     deadline - std::chrono::steady_clock::now()),
+                 std::chrono::microseconds(0));
+    fd_set readSet;
+    FD_ZERO(&readSet);
+    FD_SET(_impl->outFd, &readSet);
+    timeval tv{};
+    tv.tv_sec = static_cast<time_t>(left.count() / 1000000);
+    tv.tv_usec = static_cast<suseconds_t>(left.count() % 1000000);
+    const int ready =
+        ::select(_impl->outFd + 1, &readSet, nullptr, nullptr, &tv);
+    if (ready < 0 && errno == EINTR)
+      continue;
+    if (ready <= 0)
+      return false;
 
-  fd_set readSet;
-  FD_ZERO(&readSet);
-  FD_SET(_impl->outFd, &readSet);
-
-  const auto ms = timeout.count();
-  timeval tv{};
-  tv.tv_sec = static_cast<time_t>(ms / 1000);
-  tv.tv_usec = static_cast<suseconds_t>((ms % 1000) * 1000);
-
-  const int ready = ::select(_impl->outFd + 1, &readSet, nullptr, nullptr, &tv);
-  if (ready <= 0)
-    return false;
-
-  char chunk[4096];
-  const ssize_t n = ::read(_impl->outFd, chunk, sizeof(chunk));
-  if (n > 0) {
-    _impl->buf.append(chunk, static_cast<size_t>(n));
-    if (popLine())
+    char chunk[4096];
+    const ssize_t n = ::read(_impl->outFd, chunk, sizeof(chunk));
+    if (n > 0) {
+      _impl->buf.append(chunk, static_cast<size_t>(n));
+      continue;
+    }
+    // Over: what is left is a line without an end.
+    if (n == 0 && !_impl->buf.empty()) {
+      out.swap(_impl->buf);
+      _impl->buf.clear();
       return true;
+    }
     return false;
   }
-  if (n == 0 && !_impl->buf.empty()) {
-    out.swap(_impl->buf);
-    _impl->buf.clear();
-    return true;
-  }
-  return false;
+  return true;
 }
 
 void PhProcess::closeStdin() {

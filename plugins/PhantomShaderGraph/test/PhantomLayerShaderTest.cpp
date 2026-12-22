@@ -15,6 +15,7 @@
 #include <plugin/PhProjectExport.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <render/PhGraphMaterial2d.hpp>
+#include <render/PhGraphPasses.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/PhSceneColorMode.hpp>
@@ -26,6 +27,7 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include <scene/composite/components/PhTextureProvider2d.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 #include "PhShaderColorNodes.hpp"
 #include "PhShaderGraphTesting.hpp"
@@ -40,7 +42,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <future>
 #include <map>
@@ -79,8 +83,10 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
     EXPECT_TRUE(isOffered(layer.graph, both)) << both;
     EXPECT_TRUE(isOffered(surface.graph, both)) << both;
   }
-  for (const char *layers : {"ShaderLayerOutputNode", "ShaderPictureNode",
-                             "ShaderLayerInfoNode", "ShaderBlurNode"}) {
+  for (const char *layers :
+       {"ShaderLayerOutputNode", "ShaderPictureNode", "ShaderLayerInfoNode",
+        "ShaderBlurNode", "ShaderPassNode", "ShaderSampleNode",
+        "ShaderGaussianBlurNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -123,6 +129,121 @@ TEST(PhLayerShaderWriter, SaysWhetherThePictureIsRead) {
   EXPECT_EQ(source.program.shading, PhShaderGraphProgram::Shading::Layer);
 }
 
+// A blur is a copy of the layer's picture, one way and the other; the layer's
+// own shader only reads the last.
+TEST(PhLayerShaderWriter, WhatABlurDrawsComesBeforeTheLayer) {
+  LayerDrawing drawing;
+  auto *blur = drawing.add<PhShaderGaussianBlurNode>();
+  blur->setResolution(PhShaderResolution::Half);
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(blur, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+  const auto &program = source.program;
+  EXPECT_TRUE(program.usesPicture);
+  EXPECT_FALSE(program.reads.picture);
+  EXPECT_EQ(program.reads.passes, std::vector<size_t>{2});
+  ASSERT_EQ(program.passes.size(), 3u);
+  ASSERT_EQ(source.passes.size(), 3u);
+  EXPECT_TRUE(program.passes[0].reads.picture);
+  EXPECT_TRUE(program.passes[0].mipmaps);
+  EXPECT_EQ(program.passes[0].divisor, 1);
+  for (const size_t way : {1, 2}) {
+    EXPECT_FALSE(program.passes[way].reads.picture);
+    EXPECT_EQ(program.passes[way].reads.passes, std::vector<size_t>{way - 1});
+    EXPECT_EQ(program.passes[way].divisor, 2);
+    EXPECT_FALSE(program.passes[way].mipmaps);
+  }
+
+  // Another radius is no other copy: its shader is not compiled again.
+  blur->setRadius(5.0f);
+  const auto changed = written(drawing);
+  EXPECT_EQ(changed.passes[0].code, source.passes[0].code);
+  EXPECT_NE(changed.passes[1].code, source.passes[1].code);
+}
+
+TEST(PhLayerShaderWriter, APictureIsDrawnOnceHoweverManyReadIt) {
+  LayerDrawing drawing;
+  auto *pass = drawing.add<PhShaderPassNode>();
+  auto *sum = drawing.add<PhShaderMathNode>();
+  for (const char *input : {"a", "b"}) {
+    auto *read = drawing.add<PhShaderSampleNode>();
+    drawing.wire(pass, "picture", read, "picture");
+    drawing.wire(read, "color", sum, input);
+  }
+  drawing.wire(sum, "out", drawing.output, "color");
+  const auto source = written(drawing);
+  EXPECT_EQ(source.program.passes.size(), 1u);
+  EXPECT_EQ(source.program.reads.passes, std::vector<size_t>{0});
+}
+
+TEST(PhLayerShaderWriter, NamesANodeThatReadsItsOwnPicture) {
+  LayerDrawing drawing;
+  auto *read = drawing.add<PhShaderSampleNode>();
+  auto *pass = drawing.add<PhShaderPassNode>();
+  auto *blur = drawing.add<PhShaderGaussianBlurNode>();
+  drawing.wire(read, "color", pass, "color");
+  drawing.wire(pass, "picture", blur, "picture");
+  drawing.wire(blur, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_EQ(source.issues.size(), 1u) << text(source.issues);
+  EXPECT_EQ(source.issues[0].node, read->id());
+  EXPECT_NE(source.issues[0].message.find("circle"), std::string::npos);
+  EXPECT_TRUE(source.code.empty());
+}
+
+TEST(PhLayerShaderWriter, HasAnEndToItsPasses) {
+  LayerDrawing drawing;
+  PhGraphNode *before = drawing.add<PhShaderPassNode>();
+  for (int i = 0; i < 16; ++i) {
+    auto *blur = drawing.add<PhShaderGaussianBlurNode>();
+    drawing.wire(before, "picture", blur, "picture");
+    before = blur;
+  }
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(before, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_EQ(source.issues.size(), 1u) << text(source.issues);
+  EXPECT_EQ(source.issues[0].node, before->id());
+}
+
+// Many textures, a few at a time: the limit is of one shader.
+TEST(PhLayerShaderWriter, APassReadsTexturesOfItsOwn) {
+  LayerDrawing drawing;
+  PhGraphNode *total = nullptr;
+  for (int half = 0; half < 2; ++half) {
+    PhGraphNode *sum = nullptr;
+    for (int i = 0; i < 10; ++i) {
+      auto *texture = drawing.add<PhShaderTextureNode>();
+      texture->setTexture("t" + std::to_string(half * 10 + i));
+      auto *add = drawing.add<PhShaderMathNode>();
+      drawing.wire(texture, "color", add, "a");
+      if (sum)
+        drawing.wire(sum, "out", add, "b");
+      sum = add;
+    }
+    auto *pass = drawing.add<PhShaderPassNode>();
+    drawing.wire(sum, "out", pass, "color");
+    auto *read = drawing.add<PhShaderSampleNode>();
+    drawing.wire(pass, "picture", read, "picture");
+    auto *add = drawing.add<PhShaderMathNode>();
+    drawing.wire(read, "color", add, "a");
+    if (total)
+      drawing.wire(total, "out", add, "b");
+    total = add;
+  }
+  drawing.wire(total, "out", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+  EXPECT_EQ(source.program.textures.size(), 20u);
+  EXPECT_EQ(source.program.passes[0].reads.textures.size(), 10u);
+  EXPECT_EQ(source.program.passes[1].reads.textures.size(), 10u);
+  EXPECT_TRUE(source.program.reads.textures.empty());
+}
+
 TEST(PhLayerShaderCross, EveryNodeCompiles) {
   const PhShaderCross compiler{bundle()};
   ASSERT_TRUE(compiler.isAvailable()) << bundle();
@@ -137,14 +258,25 @@ TEST(PhLayerShaderCross, EveryNodeCompiles) {
       ASSERT_TRUE(node) << name;
       if (wired) {
         auto *source = drawing.add<PhShaderColorNode>();
+        auto *pass = drawing.add<PhShaderPassNode>();
+        drawing.wire(source, "color", pass, "color");
         for (auto *port : node->inputs())
-          drawing.wire(source, "color", node, port->name().c_str());
+          if (port->dataType() == kPhShaderPicture)
+            drawing.wire(pass, "picture", node, port->name().c_str());
+          else
+            drawing.wire(source, "color", node, port->name().c_str());
       }
       // All of its outputs are read: added up.
       PhGraphNode *sum = nullptr;
       for (auto *port : node->outputs()) {
         auto *add = drawing.add<PhShaderMathNode>();
-        drawing.wire(node, port->name().c_str(), add, "a");
+        if (port->dataType() == kPhShaderPicture) {
+          auto *read = drawing.add<PhShaderSampleNode>();
+          drawing.wire(node, port->name().c_str(), read, "picture");
+          drawing.wire(read, "color", add, "a");
+        } else {
+          drawing.wire(node, port->name().c_str(), add, "a");
+        }
         if (sum)
           drawing.wire(sum, "out", add, "b");
         sum = add;
@@ -781,6 +913,407 @@ TEST_F(PhLayerShaderRender, ABlurKeepsColorsAndSoftensEdges) {
     before = here.r;
   }
   EXPECT_NEAR(soft.getPixel(32, 30).r, 0.4f, 0.05f);
+}
+
+namespace {
+
+// Picture -> Pass -> Sample -> Layer Output.
+void drawThroughAPass(LayerDrawing &drawing) {
+  auto *picture = drawing.add<PhShaderPictureNode>();
+  auto *pass = drawing.add<PhShaderPassNode>();
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(picture, "color", pass, "color");
+  drawing.wire(picture, "alpha", pass, "alpha");
+  drawing.wire(pass, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  drawing.wire(read, "alpha", drawing.output, "opacity");
+}
+
+// `from` blurred, or the layer's own picture; what it is read with.
+PhShaderSampleNode *
+blurred(LayerDrawing &drawing, float radius, PhGraphNode *from = nullptr,
+        PhShaderResolution resolution = PhShaderResolution::Full) {
+  auto *blur = drawing.add<PhShaderGaussianBlurNode>();
+  blur->setRadius(radius);
+  blur->setResolution(resolution);
+  if (from)
+    drawing.wire(from, "picture", blur, "picture");
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(blur, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  drawing.wire(read, "alpha", drawing.output, "opacity");
+  return read;
+}
+
+// How much is left at `distance` past the edge of a half that is full, of a
+// blur that reaches `radius`: two standard deviations.
+float edge(float distance, float radius) {
+  return 0.5f * std::erfc(distance / (radius * 0.5f * std::sqrt(2.0f)));
+}
+
+std::shared_ptr<PhImageTextureResource> halves(const PhColor &left,
+                                               const PhColor &right) {
+  auto image = std::make_shared<PhImage>(2, 1, PhPixelFormat::RGBA8);
+  image->setPixel(0, 0, left);
+  image->setPixel(1, 0, right);
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setMinFilter(PhTextureFilter::Nearest);
+  texture->setMagFilter(PhTextureFilter::Nearest);
+  texture->pushImage(std::move(image));
+  texture->update();
+  return texture;
+}
+
+// A picture that is only there once the layer is about to be drawn, as a
+// plate's is.
+class LateSource : public PhLayerComponent, public PhTextureProvider2d {
+public:
+  std::shared_ptr<PhImageTextureResource> texture;
+  bool ready = false;
+  PhTextureResource *providedTexture() const override {
+    return ready ? texture.get() : nullptr;
+  }
+  void renderOffscreen2d(PhGpuCommandBuffer &) override { ready = true; }
+};
+
+} // namespace
+
+// A picture drawn by the way of a pass is the picture: whatever part of it the
+// layer shows, whichever way round, see-through where it is, on either canvas.
+TEST_F(PhLayerShaderRender, APassKeepsThePictureAsItIs) {
+  addPicture();
+  LayerDrawing straight, passed;
+  auto *picture = straight.add<PhShaderPictureNode>();
+  straight.wire(picture, "color", straight.output, "color");
+  straight.wire(picture, "alpha", straight.output, "opacity");
+  drawThroughAPass(passed);
+  auto other = std::make_shared<PhLayerShaderResource>();
+  other->setModel(passed.model());
+  ASSERT_TRUE(other->waitBuilt(30s));
+  ASSERT_TRUE(other->program()) << other->status().message;
+  ASSERT_EQ(other->program()->passes.size(), 1u);
+  show(straight);
+  for (const auto mode : {PhSceneColorMode::Sdr, PhSceneColorMode::Hdr}) {
+    scene.setColorMode(mode);
+    for (const bool altered : {false, true}) {
+      renderer->setTint(altered ? PhColor(0.5f, 0.75f, 1.0f, 0.8f)
+                                : PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+      layer->setOpacity(altered ? 0.5f : 1.0f);
+      sprite->setFlipHorizontal(altered);
+      sprite->setCropLeft(altered ? 0.25f : 0.0f);
+      drawn->setGraph(PhRef<PhLayerShaderResource>(graph));
+      const PhByteArray expected = stored();
+      drawn->setGraph(PhRef<PhLayerShaderResource>(other));
+      const bool half = mode == PhSceneColorMode::Hdr;
+      const int most = furthest(expected, stored(), half);
+      EXPECT_GE(most, 0);
+      EXPECT_LE(most, half ? 8 : 1) << "altered " << altered;
+    }
+  }
+}
+
+// A picture of light is toned down on an SDR canvas, a pass between or not.
+TEST_F(PhLayerShaderRender, APassTakesLightAsTheLayerDoes) {
+  addPicture();
+  auto image = std::make_shared<PhImage>(1, 1, PhPixelFormat::RGBA16F);
+  const uint16_t light[4] = {0x4400, 0x3800, 0x2a66, 0x3c00}; // 4, .5, .05, 1
+  std::memcpy(image->data(), light, sizeof(light));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->pushImage(std::move(image));
+  texture->update();
+  ASSERT_TRUE(phHoldsLinearLight(texture->gpuTexture()->format()));
+  sprite->setTexture(PhRef<PhTextureResource>(texture));
+  LayerDrawing straight, passed;
+  straight.wire(straight.add<PhShaderPictureNode>(), "color", straight.output,
+                "color");
+  drawThroughAPass(passed);
+  for (const auto mode : {PhSceneColorMode::Sdr, PhSceneColorMode::Hdr}) {
+    scene.setColorMode(mode);
+    show(straight);
+    const PhByteArray expected = stored();
+    show(passed);
+    const bool half = mode == PhSceneColorMode::Hdr;
+    EXPECT_LE(furthest(expected, stored(), half), half ? 8 : 1);
+  }
+}
+
+// Its curve is a Gaussian's, however far it reaches, at any resolution.
+TEST_F(PhLayerShaderRender, AGaussianBlurIsOne) {
+  addPicture();
+  // What is see-through on the right has a green that is not to be seen.
+  sprite->setTexture(PhRef<PhTextureResource>(halves(
+      PhColor(0.8f, 0.0f, 0.0f, 1.0f), PhColor(0.0f, 1.0f, 0.0f, 0.0f))));
+  for (const auto resolution :
+       {PhShaderResolution::Full, PhShaderResolution::Half,
+        PhShaderResolution::Quarter})
+    for (const float radius : {6.0f, 10.0f, 16.0f, 24.0f, 32.0f}) {
+      if (resolution == PhShaderResolution::Quarter && radius < 16.0f)
+        continue; // finer than its pixels
+      LayerDrawing drawing;
+      blurred(drawing, radius, nullptr, resolution);
+      show(drawing);
+      const PhImage soft = picture();
+      float furthest = 0.0f;
+      for (int x = 0; x < kSize; ++x) {
+        const PhColor here = soft.getPixel(x, 30);
+        furthest = std::max(
+            furthest,
+            std::abs(here.r - 0.8f * edge(x + 0.5f - kSize / 2.0f, radius)));
+        EXPECT_NEAR(here.g, 0.0f, 0.005f) << x;
+      }
+      printf("resolution 1/%d radius %.0f: off by at most %.4f\n",
+             static_cast<int>(resolution), radius, furthest);
+      EXPECT_LT(furthest, 0.02f)
+          << radius << " at 1/" << static_cast<int>(resolution);
+    }
+}
+
+// Nothing in the picture is weighed more for where it is, which would show as
+// stripes: a line is as bright wherever it is.
+TEST_F(PhLayerShaderRender, AGaussianBlurHasNoStripes) {
+  addPicture();
+  for (const float radius : {11.0f, 13.0f, 15.0f, 21.0f, 23.0f}) {
+    LayerDrawing drawing;
+    blurred(drawing, radius);
+    show(drawing);
+    float least = 1.0f, most = 0.0f;
+    for (int at = kSize / 2 - 8; at < kSize / 2 + 8; ++at) {
+      auto image = std::make_shared<PhImage>(kSize, 1, PhPixelFormat::RGBA8);
+      for (int x = 0; x < kSize; ++x)
+        image->setPixel(x, 0,
+                        x >= at && x < at + 4
+                            ? PhColor(1.0f, 1.0f, 1.0f, 1.0f)
+                            : PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+      auto texture = std::make_shared<PhImageTextureResource>();
+      texture->pushImage(std::move(image));
+      texture->update();
+      sprite->setTexture(PhRef<PhTextureResource>(texture));
+      const float here = picture().getPixel(at + 2, 30).r;
+      least = std::min(least, here);
+      most = std::max(most, here);
+    }
+    printf("radius %.0f: a line is %.4f to %.4f\n", radius, least, most);
+    EXPECT_LT(most - least, 0.1f * most) << radius;
+  }
+}
+
+TEST_F(PhLayerShaderRender, AGaussianBlurOfNoReachIsThePicture) {
+  addPicture();
+  LayerDrawing drawing;
+  blurred(drawing, 0.0f);
+  show(drawing);
+  const PhByteArray with = stored();
+  drawn->setEnabled(false);
+  EXPECT_LE(furthest(stored(), with, false), 1);
+}
+
+// Up and down as it does across, on a layer that is no square; past the
+// picture's edge the edge goes on.
+TEST_F(PhLayerShaderRender, AGaussianBlurIsRoundOnAWideLayer) {
+  makeWide();
+  addPicture();
+  LayerDrawing drawing;
+  // A dot of 8 by 8 pixels in the middle.
+  auto image =
+      std::make_shared<PhImage>(kSize, kSize / 2, PhPixelFormat::RGBA8);
+  for (int y = 0; y < kSize / 2; ++y)
+    for (int x = 0; x < kSize; ++x)
+      image->setPixel(x, y,
+                      x >= 28 && x < 36 && y >= 12 && y < 20
+                          ? PhColor(1.0f, 1.0f, 1.0f, 1.0f)
+                          : PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  auto dot = std::make_shared<PhImageTextureResource>();
+  dot->pushImage(std::move(image));
+  dot->update();
+  sprite->setTexture(PhRef<PhTextureResource>(dot));
+  blurred(drawing, 12.0f);
+  show(drawing);
+  const PhImage soft = picture();
+  for (const int away : {2, 5, 8, 11}) {
+    const float right = soft.getPixel(32 + away, 16).r;
+    EXPECT_NEAR(soft.getPixel(31 - away, 16).r, right, 0.012f) << away;
+    EXPECT_NEAR(soft.getPixel(32, 16 + away).r, right, 0.012f) << away;
+    EXPECT_NEAR(soft.getPixel(32, 15 - away).r, right, 0.012f) << away;
+  }
+  // What a Gaussian leaves in the middle of a square 8 wide.
+  const float across = 1.0f - 2.0f * edge(4.0f, 12.0f);
+  EXPECT_NEAR(soft.getPixel(32, 16).r, across * across, 0.012f);
+
+  sprite->setTexture(
+      PhRef<PhTextureResource>(flatTexture(PhColor(0.6f, 0.3f, 0.9f, 1.0f))));
+  const PhImage flat = picture();
+  for (const auto &[x, y] : {std::pair{0, 0}, {63, 0}, {0, 31}, {63, 31}})
+    EXPECT_COLOR(flat.getPixel(x, y), 0.6f, 0.3f, 0.9f);
+}
+
+// A radius that a layer sets, and a timeline moves, compiles nothing.
+TEST_F(PhLayerShaderRender, ALayerSetsHowFarABlurReaches) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(halves(
+      PhColor(1.0f, 1.0f, 1.0f, 1.0f), PhColor(0.0f, 0.0f, 0.0f, 1.0f))));
+  LayerDrawing drawing;
+  auto *reach = drawing.add<PhShaderFloatNode>();
+  reach->setParameter("reach");
+  reach->setValue(8.0f);
+  auto *blur = drawing.add<PhShaderGaussianBlurNode>();
+  drawing.wire(reach, "out", blur, "radius");
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(blur, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  show(drawing);
+  const auto program = graph->program();
+  EXPECT_NEAR(picture().getPixel(39, 30).r, edge(7.5f, 8.0f), 0.02f);
+  drawn->setValue("reach", PhVariant(24.0));
+  EXPECT_NEAR(picture().getPixel(39, 30).r, edge(7.5f, 24.0f), 0.02f);
+  EXPECT_EQ(graph->program(), program);
+}
+
+// One blur of another's picture, and what a pass drew read elsewhere.
+TEST_F(PhLayerShaderRender, PicturesGoFromNodeToNode) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(halves(
+      PhColor(1.0f, 1.0f, 1.0f, 1.0f), PhColor(0.0f, 0.0f, 0.0f, 1.0f))));
+  LayerDrawing twice;
+  auto *first = twice.add<PhShaderGaussianBlurNode>();
+  first->setRadius(12.0f);
+  blurred(twice, 16.0f, first);
+  show(twice);
+  EXPECT_EQ(graph->program()->passes.size(), 5u);
+  const PhImage soft = picture();
+  // Two Gaussians are one, their squares added.
+  for (const int x : {20, 28, 36, 44})
+    EXPECT_NEAR(soft.getPixel(x, 30).r, edge(x + 0.5f - 32.0f, 20.0f), 0.02f)
+        << x;
+
+  LayerDrawing mirrored;
+  auto *uv = mirrored.add<PhShaderUvNode>();
+  uv->setTiling({-1.0f, 1.0f});
+  uv->setOffset({1.0f, 0.0f});
+  auto *pass = mirrored.add<PhShaderPassNode>();
+  auto *read = mirrored.add<PhShaderSampleNode>();
+  mirrored.wire(mirrored.add<PhShaderPictureNode>(), "color", pass, "color");
+  mirrored.wire(pass, "picture", read, "picture");
+  mirrored.wire(uv, "uv", read, "uv");
+  mirrored.wire(read, "color", mirrored.output, "color");
+  show(mirrored);
+  const PhImage other = picture();
+  EXPECT_COLOR(other.getPixel(5, 30), 0.0f, 0.0f, 0.0f);
+  EXPECT_COLOR(other.getPixel(58, 30), 1.0f, 1.0f, 1.0f);
+}
+
+// Numbers no colour has come through as they are.
+TEST_F(PhLayerShaderRender, APassOfDataKeepsItsNumbers) {
+  for (const auto content :
+       {PhShaderPassNode::Content::Data, PhShaderPassNode::Content::Color}) {
+    LayerDrawing drawing;
+    auto *number = drawing.add<PhShaderVector3Node>();
+    number->setValue({-3.0f, 1000.25f, 0.5f});
+    auto *pass = drawing.add<PhShaderPassNode>();
+    pass->setContent(content);
+    pass->setAlpha(0.25f);
+    drawing.wire(number, "out", pass, "color");
+    auto *read = drawing.add<PhShaderSampleNode>();
+    drawing.wire(pass, "picture", read, "picture");
+    // -3 + 4 = 1, 1000.25 - 1000 = 0.25, 0.5.
+    auto *more = drawing.add<PhShaderVector3Node>();
+    more->setValue({4.0f, -1000.0f, 0.0f});
+    auto *sum = drawing.add<PhShaderMathNode>();
+    sum->setOperation(PhShaderMathNode::Operation::Add);
+    drawing.wire(read, "color", sum, "a");
+    drawing.wire(more, "out", sum, "b");
+    drawing.wire(sum, "out", drawing.output, "color");
+    show(drawing);
+    EXPECT_EQ(graph->program()->passes[0].data,
+              content == PhShaderPassNode::Content::Data);
+    if (content == PhShaderPassNode::Content::Data)
+      EXPECT_COLOR(center(), 1.0f, 0.25f, 0.5f);
+  }
+}
+
+// A long chain takes the textures that are read at once, not one a pass; the
+// same ones the next time, and others for another size.
+TEST_F(PhLayerShaderRender, PassesShareTheirTextures) {
+  LayerDrawing drawing;
+  PhGraphNode *before = drawing.add<PhShaderPassNode>();
+  for (int i = 0; i < 6; ++i) {
+    auto *blur = drawing.add<PhShaderGaussianBlurNode>();
+    drawing.wire(before, "picture", blur, "picture");
+    before = blur;
+  }
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(before, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  show(drawing);
+  ASSERT_EQ(graph->program()->passes.size(), 13u);
+
+  PhGraphMaterial2d material(graph->program());
+  material.size = {64.0f, 32.0f};
+  PhGraphPasses passes;
+  EXPECT_FALSE(passes.texture(12));
+  auto *device = PhEngine::instance().getSubsystem<PhGpuServer>().device();
+  const auto render = [&] {
+    auto cb = device->acquireCommandBuffer();
+    ASSERT_TRUE(passes.render(*cb, material, {}));
+    cb->submit(/*waitForIdle=*/true);
+  };
+  render();
+  EXPECT_LE(passes.textureCount(), 4u);
+  ASSERT_TRUE(passes.texture(12));
+  EXPECT_EQ(passes.texture(12)->width(), 64u);
+  EXPECT_EQ(passes.texture(12)->height(), 32u);
+  const auto *same = passes.texture(12);
+  render();
+  EXPECT_EQ(passes.texture(12), same);
+  material.size = {100000.0f, 100.0f};
+  render();
+  EXPECT_EQ(passes.texture(12)->width(), 16384u);
+  EXPECT_EQ(passes.texture(12)->height(), 16u);
+}
+
+// What was compiled is all there is to draw with where the compiler is not.
+TEST_F(PhLayerShaderRender, PassesAreKeptWithTheShader) {
+  addPicture();
+  LayerDrawing drawing;
+  blurred(drawing, 12.0f);
+  show(drawing);
+  const PhByteArray expected = stored();
+  const std::string file =
+      PhFilePath::toUtf8(project.path / "Blur.layershader");
+  ASSERT_TRUE(graph->saveSource(file));
+
+  auto &providers = PhEngine::instance().getSubsystem<PhProviderServer>();
+  providers.remove("shaderGraph", "shadercross");
+  auto again = std::make_shared<PhLayerShaderResource>();
+  again->loadSource(file);
+  again->setId(graph->id());
+  again->load();
+  EXPECT_TRUE(again->waitBuilt(30s));
+  providers.add<PhShaderGraphCompiler>(
+      std::make_shared<PhShaderCross>(bundle()));
+  ASSERT_TRUE(again->program()) << again->status().message;
+  EXPECT_EQ(again->status().severity, PhSeverity::Ok);
+  ASSERT_EQ(again->program()->passes.size(), 3u);
+  EXPECT_TRUE(again->program()->passes[0].mipmaps);
+  drawn->setGraph(PhRef<PhLayerShaderResource>(again));
+  EXPECT_EQ(furthest(expected, stored(), false), 0);
+}
+
+// No white, nor black, rectangle where the picture is still to come.
+TEST_F(PhLayerShaderRender, PassesWaitForThePicture) {
+  canvas->setBackgroundColor(PhColor(0.2f, 0.4f, 0.6f, 1.0f));
+  sprite = std::make_shared<PhSpriteLayerComponent>();
+  layer->addComponent(sprite);
+  LayerDrawing drawing;
+  blurred(drawing, 12.0f);
+  show(drawing);
+  EXPECT_COLOR(center(), 0.2f, 0.4f, 0.6f);
+
+  // One that has it at the last moment, and is after the graph on the layer.
+  layer->removeComponent(sprite.get());
+  auto late = std::make_shared<LateSource>();
+  late->texture = flatTexture(PhColor(0.9f, 0.1f, 0.3f, 1.0f));
+  layer->addComponent(late);
+  EXPECT_COLOR(center(), 0.9f, 0.1f, 0.3f);
 }
 
 // Until there is a shader: the picture, and without one nothing at all rather

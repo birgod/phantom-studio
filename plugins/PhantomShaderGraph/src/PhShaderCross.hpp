@@ -16,7 +16,7 @@ public:
   Source generate(const PhArchive &model,
                   const std::string &family) const override;
   std::vector<PhShaderGraphIssue>
-  compile(const Source &source, const std::string &path) const override;
+  compile(const std::string &code, const std::string &path) const override;
 
   // Whether the tool is there.
   bool isAvailable() const;

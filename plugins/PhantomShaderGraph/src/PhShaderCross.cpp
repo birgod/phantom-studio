@@ -98,22 +98,27 @@ PhShaderCross::generate(const PhArchive &model,
   for (PhShaderGraphIssue &issue : source.issues)
     restore(issue.node);
   // The code too: by the ids of a copy it would be another text each time.
-  constexpr std::string_view kMark = "#line 1 \"node:";
-  for (size_t at = source.code.find(kMark); at != std::string::npos;
-       at = source.code.find(kMark, at)) {
-    at += kMark.size();
-    const size_t end = source.code.find('"', at);
-    std::string id = source.code.substr(at, end - at);
-    restore(id);
-    source.code.replace(at, end - at, id);
-  }
-  source.key = hashOf(source.code + _version + PhPluginManifest::platformTag())
-                   .substr(0, 32);
+  const auto finish = [&](std::string &code) {
+    constexpr std::string_view kMark = "#line 1 \"node:";
+    for (size_t at = code.find(kMark); at != std::string::npos;
+         at = code.find(kMark, at)) {
+      at += kMark.size();
+      const size_t end = code.find('"', at);
+      std::string id = code.substr(at, end - at);
+      restore(id);
+      code.replace(at, end - at, id);
+    }
+    return hashOf(code + _version + PhPluginManifest::platformTag())
+        .substr(0, 32);
+  };
+  source.key = finish(source.code);
+  for (PassSource &pass : source.passes)
+    pass.key = finish(pass.code);
   return source;
 }
 
 std::vector<PhShaderGraphIssue>
-PhShaderCross::compile(const Source &source, const std::string &path) const {
+PhShaderCross::compile(const std::string &code, const std::string &path) const {
   const std::string text = path + ".hlsl";
   struct Remove {
     const std::string &path;
@@ -121,7 +126,7 @@ PhShaderCross::compile(const Source &source, const std::string &path) const {
   } const remove{text};
   {
     std::ofstream out(PhFilePath::fromUtf8(text), std::ios::binary);
-    out << source.code;
+    out << code;
     if (!out.flush())
       return {{"", std::format("Could not write {}", text)}};
   }

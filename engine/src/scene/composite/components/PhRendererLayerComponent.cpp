@@ -128,15 +128,17 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
 
   // A source with no picture yet draws nothing. Only a renderer with no source
   // at all falls back to its tint alone.
-  if (tex && material->usesTexture()) {
-    draw.texture = tex->gpuTexture();
-    draw.sampler = tex->gpuSampler();
+  PhGpuTexture *picture = tex ? tex->gpuTexture() : nullptr;
+  PhGpuSampler *sampler = tex ? tex->gpuSampler() : nullptr;
+  const bool hasPicture =
+      picture && picture->isValid() && sampler && sampler->isValid();
+  if (!hasPicture && tp && material->showsSourceTexture())
+    return;
+  if (hasPicture && material->usesTexture()) {
+    draw.texture = picture;
+    draw.sampler = sampler;
     draw.premultiplied = tex->isPremultiplied();
   }
-  const bool hasTexture = draw.texture && draw.texture->isValid() &&
-                          draw.sampler && draw.sampler->isValid();
-  if (!hasTexture && tp && material->showsSourceTexture())
-    return;
 
   draw.mvp = ortho * node->renderMatrix();
   // A letterboxed source fills only part of the default rect. A shape

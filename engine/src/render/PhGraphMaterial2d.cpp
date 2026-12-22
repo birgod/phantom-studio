@@ -2,6 +2,7 @@
 
 #include "gpu/PhGpuTexture.hpp"
 #include "graph/PhShaderGraphCompiler.hpp"
+#include "render/PhGraphPasses.hpp"
 #include "render/PhShape2d.hpp"
 #include "render/PhShapeRenderer2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -41,10 +42,13 @@ void PhGraphMaterial2d::prepare(const PhShaderGraphProgram &program) {
           PhBlendMode2d::Multiply})
       PhShapeRenderer2d::prepare(material, PhVertexLayout2d::PosUV, blend,
                                  format);
+  PhGraphPasses::prepare(program);
 }
 
 void PhGraphMaterial2d::drop(const std::string &shader) {
+  // Whether it was a pass's is not known here.
   PhShapeRenderer2d::dropShader(shader);
+  PhGraphPasses::drop(shader);
 }
 
 const char *PhGraphMaterial2d::shaderKey() const {
@@ -55,20 +59,39 @@ const char *PhGraphMaterial2d::vertShaderPath() const {
   return "exe://shader/sprite.vert.spv";
 }
 
-bool PhGraphMaterial2d::usesTexture() const { return _program->usesPicture; }
+bool PhGraphMaterial2d::usesTexture() const { return _program->reads.picture; }
+
+bool PhGraphMaterial2d::showsSourceTexture() const {
+  return _program->usesPicture;
+}
+
+std::shared_ptr<PhTextureResource>
+PhGraphMaterial2d::texture(size_t index) const {
+  return _given->texture(_program->textures[index].name);
+}
 
 std::vector<PhMaterial2d::ExtraTexture>
 PhGraphMaterial2d::extraTextures() const {
   std::vector<ExtraTexture> extra;
-  extra.reserve(_program->textures.size());
+  extra.reserve(_program->reads.count());
   // Alive as long as _given is.
-  for (const PhShaderGraphParameter &parameter : _program->textures)
-    extra.push_back({.texture = _given->texture(parameter.name).get()});
+  for (const size_t index : _program->reads.textures)
+    extra.push_back({.texture = texture(index).get()});
+  for (const size_t index : _program->reads.passes)
+    extra.push_back({.required = true,
+                     .drawn = passes ? passes->texture(index) : nullptr,
+                     .drawnSampler = passes ? passes->sampler() : nullptr});
   return extra;
 }
 
 PhByteArray PhGraphMaterial2d::fragmentUniform(float opacity, bool hasTexture,
                                                const PhColor &tint) const {
+  return block(_program->reads, opacity, hasTexture, tint);
+}
+
+PhByteArray PhGraphMaterial2d::block(const PhShaderGraphReads &reads,
+                                     float opacity, bool hasPicture,
+                                     const PhColor &tint) const {
   GraphLayerBlock head{};
   head.layer[0] = size.x();
   head.layer[1] = size.y();
@@ -85,8 +108,8 @@ PhByteArray PhGraphMaterial2d::fragmentUniform(float opacity, bool hasTexture,
   head.source[1] = flipVertical ? source.y() + height : source.y();
   head.source[2] = flipHorizontal ? -width : width;
   head.source[3] = flipVertical ? -height : height;
-  for (size_t slot = 0; slot < _program->textures.size(); ++slot) {
-    const auto texture = _given->texture(_program->textures[slot].name);
+  for (size_t slot = 0; slot < reads.textures.size(); ++slot) {
+    const auto texture = this->texture(reads.textures[slot]);
     // White otherwise (PhShapeRenderer2d), which is neither of the others.
     const PhGpuTexture *gpu = texture ? texture->gpuTexture() : nullptr;
     if (!gpu || !gpu->isValid())
@@ -98,7 +121,8 @@ PhByteArray PhGraphMaterial2d::fragmentUniform(float opacity, bool hasTexture,
     if (texture->isPremultiplied())
       head.textures[2] |= bit;
   }
-  head.textures[3] = hasTexture ? 1 : 0;
+  head.textures[3] =
+      (hasPicture ? 1 : 0) | (pictureLinear && !reads.picture ? 2 : 0);
 
   const auto values = _given->valuesFor(*_program);
   const size_t valueBytes = values.size() * sizeof(values[0]);

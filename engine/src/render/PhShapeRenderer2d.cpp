@@ -362,9 +362,10 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
       return false;
     sourceLinear = phHoldsLinearLight(bound.front().texture->format());
   }
-  for (const auto &[texture, required] : material.extraTextures()) {
-    PhGpuTexture *gpu = texture ? texture->gpuTexture() : nullptr;
-    PhGpuSampler *sampler = texture ? texture->gpuSampler() : nullptr;
+  for (const auto &[texture, required, drawn, drawnSampler] :
+       material.extraTextures()) {
+    PhGpuTexture *gpu = texture ? texture->gpuTexture() : drawn;
+    PhGpuSampler *sampler = texture ? texture->gpuSampler() : drawnSampler;
     if (required &&
         (!gpu || !gpu->isValid() || !sampler || !sampler->isValid()))
       return false;

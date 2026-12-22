@@ -7,6 +7,8 @@
 #include <optional>
 #include <vector>
 
+class PhGpuSampler;
+class PhGpuTexture;
 class PhTextureResource;
 
 // How a drawn result combines with what is already on the surface.
@@ -56,6 +58,9 @@ public:
     // Another is white meanwhile, and the material's uniform says it is absent
     // if the shader has to know.
     bool required = false;
+    // Instead of `texture`: one drawn for this very draw, and no asset.
+    PhGpuTexture *drawn = nullptr;
+    PhGpuSampler *drawnSampler = nullptr;
   };
   // Bound in this order at the sampler slots after the content's.
   //

@@ -119,6 +119,23 @@ TEST(PhProcess, ALineEndsBeforeACarriageReturn) {
   proc.wait();
 }
 
+#if !defined(_WIN32)
+// A program may write a line in pieces, with time between them.
+TEST(PhProcess, WaitsForTheRestOfALine) {
+  PhProcess proc;
+  ASSERT_TRUE(proc.start("sh", {"-c", "printf on; sleep 0.2; printf 'e\\ntw'; "
+                                      "sleep 0.2; printf o"}));
+  std::string line;
+  EXPECT_FALSE(proc.readLineFor(line, std::chrono::milliseconds(50)));
+  ASSERT_TRUE(proc.readLineFor(line, std::chrono::seconds(10)));
+  EXPECT_EQ(line, "one");
+  ASSERT_TRUE(proc.readLineFor(line, std::chrono::seconds(10)));
+  EXPECT_EQ(line, "two");
+  EXPECT_FALSE(proc.readLineFor(line, std::chrono::seconds(10)));
+  proc.wait();
+}
+#endif
+
 // What it is given is UTF-8, on Windows whatever the machine's own code page.
 TEST(PhProcess, AProgramRunsInAFolderNamedInJapanese) {
   const std::filesystem::path folder =

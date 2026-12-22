@@ -10,7 +10,9 @@
 #include <string>
 #include <vector>
 
+class PhGraphPasses;
 struct PhShaderGraphProgram;
+struct PhShaderGraphReads;
 
 // Draws with a compiled layer graph (PhShaderGraphProgram::Shading::Layer):
 // what PhShapeRenderer2d is given, for one draw or for many alike.
@@ -32,6 +34,12 @@ public:
   PhRectf source{0.0f, 0.0f, 1.0f, 1.0f};
   bool flipHorizontal = false;
   bool flipVertical = false;
+  // The layer's picture holds linear light, for a graph that only reads it in a
+  // pass: the draw has no way to know.
+  bool pictureLinear = false;
+  // What the graph's passes came to. A graph that reads any is not drawn
+  // without them.
+  const PhGraphPasses *passes = nullptr;
 
   const std::shared_ptr<const PhShaderGraphProgram> &program() const {
     return _program;
@@ -45,10 +53,17 @@ public:
   const char *vertShaderPath() const override;
   const char *fragShaderPath() const override { return _fragment.c_str(); }
   bool usesTexture() const override;
-  bool showsSourceTexture() const override { return usesTexture(); }
+  bool showsSourceTexture() const override;
   std::vector<ExtraTexture> extraTextures() const override;
   PhByteArray fragmentUniform(float opacity, bool hasTexture,
                               const PhColor &tint) const override;
+
+  // The block of a shader of the graph that reads `reads`: its own, or a
+  // pass's (PhGraphPasses).
+  PhByteArray block(const PhShaderGraphReads &reads, float opacity,
+                    bool hasPicture, const PhColor &tint) const;
+  // The graph's texture `index`, as this layer gives it; null when it does not.
+  std::shared_ptr<PhTextureResource> texture(size_t index) const;
 
 private:
   std::shared_ptr<const PhShaderGraphProgram> _program;

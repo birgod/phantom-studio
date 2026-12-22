@@ -58,11 +58,11 @@ public:
     return source;
   }
   std::vector<PhShaderGraphIssue>
-  compile(const Source &source, const std::string &path) const override {
+  compile(const std::string &code, const std::string &path) const override {
     ++compiled;
-    if (source.code == "bad")
+    if (code == "bad")
       return {{"node", "does not compile"}};
-    std::ofstream(PhFilePath::fromUtf8(path)) << source.code;
+    std::ofstream(PhFilePath::fromUtf8(path)) << code;
     return {};
   }
 };

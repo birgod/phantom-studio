@@ -11,7 +11,9 @@ float phGraphAspect() { return max(phLayer.x, 1e-6) / max(phLayer.y, 1e-6); }
 
 #include "shader_graph.hlsli"
 
-// sprite.vert.hlsl's output: where in the picture the pixel is.
+// sprite.vert.hlsl's output: where in the picture the pixel is. A pass
+// (PH_GRAPH_PASS, fullscreen.vert.hlsl) is drawn over the whole layer, and gets
+// where on that it is.
 struct PhGraphInput
 {
     float2 texCoord : TEXCOORD0;
@@ -28,9 +30,14 @@ struct PhGraphPoint
 PhGraphPoint phGraphPoint(PhGraphInput input)
 {
     PhGraphPoint at;
-    at.pictureUv = input.texCoord;
     // The layer may show a part of the picture, or show it mirrored.
+#ifdef PH_GRAPH_PASS
+    at.uv = input.texCoord;
+    at.pictureUv = phSource.xy + input.texCoord * phSource.zw;
+#else
+    at.pictureUv = input.texCoord;
     at.uv = (input.texCoord - phSource.xy) / phSource.zw;
+#endif
     at.position =
         float3(at.uv.x * phGraphAspect(), at.uv.y, 0.0);
     return at;
@@ -73,7 +80,7 @@ float2 phGraphPictureUv(Texture2D picture, float2 uv)
 // A texel of it. Of a layer without one, nothing.
 float4 phGraphPicture(float4 sampled)
 {
-    if (phTextures.w == 0)
+    if ((phTextures.w & 1) == 0)
         return (float4)0.0;
     sampled = phStraight(sampled);
     return float4(phTexelToSignal(sampled.rgb), sampled.a);
@@ -107,13 +114,76 @@ float4 phGraphBlur(Texture2D picture, SamplerState samples, float2 uv,
     return sum.a > 0.0 ? float4(sum.rgb / sum.a, sum.a / total) : (float4)0.0;
 }
 
+// ── What passes drew ─────────────────────────────────────────────────────────
+
+// A pass holds its colours premultiplied, or what is see-through would show in a
+// blur; the graph has them straight.
+float4 phGraphStore(float4 color)
+{
+    float alpha = saturate(color.a);
+    return float4(color.rgb * alpha, alpha);
+}
+float4 phGraphTake(float4 stored)
+{
+    return stored.a > 0.0 ? float4(stored.rgb / stored.a, stored.a)
+                          : (float4)0.0;
+}
+
+float4 phGraphSample(Texture2D picture, SamplerState samples, float2 uv)
+{
+    return picture.Sample(samples, uv);
+}
+
+// One way of a Gaussian blur, across or down: `radius`, in the layer's own size,
+// is two standard deviations, as phGraphBlur's is. What is wide is read from a
+// smaller level of the picture, in steps that much wider, so that any radius
+// takes about as many reads. Works on what is stored, and gives that.
+float4 phGraphGaussian(Texture2D picture, SamplerState samples, float2 uv,
+                       float radius, float2 way)
+{
+    float2 texels;
+    picture.GetDimensions(texels.x, texels.y);
+    float deviation = dot(0.5 * max(radius, 0.0) / max(phLayer.xy, 1e-6),
+                          way * texels);
+    // A texel of the level is half a deviation, but no finer than the pixels
+    // that are drawn.
+    float pixel = max(dot(abs(ddx(uv)) + abs(ddy(uv)), way * texels), 1.0);
+    float level = log2(max(deviation * 0.5, pixel));
+    // ⚠️ Between two levels, the finer one's texels: in steps wider than those
+    // some of them count for more than others, which shows as stripes.
+    float stride = exp2(floor(level));
+    // What the level is blurred already, by being smaller and smooth.
+    float texel = exp2(level);
+    float variance = deviation * deviation - (texel * texel - 1.0) * 0.25;
+    deviation = sqrt(max(variance, 1e-6));
+
+    int count = (int)min(ceil(3.0 * deviation / stride), 12.0);
+    float falls = -0.5 * pow(stride / deviation, 2.0);
+    float2 next = way * stride / texels;
+    float4 sum = picture.SampleLevel(samples, uv, level);
+    float total = 1.0;
+    for (int i = 1; i <= count; ++i)
+    {
+        float weight = exp(falls * i * i);
+        sum += (picture.SampleLevel(samples, uv + next * i, level) +
+                picture.SampleLevel(samples, uv - next * i, level)) * weight;
+        total += 2.0 * weight;
+    }
+    return sum / total;
+}
+
 // ── What the graph comes to ──────────────────────────────────────────────────
 
 // Tinted and faded as any layer is (sprite.frag.hlsl).
 float4 phGraphLayer(float3 color, float opacity)
 {
-    float4 result = float4(phSignalToTarget(color), saturate(opacity)) *
-                    phColorToTarget(phTint);
+    // A picture of light on an SDR canvas is toned down, whether this shader
+    // read it or a pass did.
+    float3 shown = (phTextures.w & 2) && !phTargetLinear()
+                       ? phEncode22(toneMapToSdr(phDecode22(color)))
+                       : phSignalToTarget(color);
+    float4 result =
+        float4(shown, saturate(opacity)) * phColorToTarget(phTint);
     if (result.a < 0.001) discard;
     return phBlendOutput(result);
 }

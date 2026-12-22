@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <utility>
 
 namespace {
 
@@ -69,7 +70,10 @@ PhShaderWriter::PhShaderWriter(const PhGraph &graph) : _graph(graph) {
 
 void PhShaderWriter::failAt(const std::string &node,
                             const std::string &message) {
-  _source.issues.push_back({node, message});
+  // Several shaders may come upon the same one.
+  if (PhShaderGraphIssue issue{node, message};
+      std::ranges::find(_source.issues, issue) == _source.issues.end())
+    _source.issues.push_back(std::move(issue));
 }
 
 void PhShaderWriter::fail(const std::string &message) {
@@ -90,8 +94,8 @@ PhShaderWriter::Value PhShaderWriter::read(const std::string &name) {
   if (const PhGraphPort *port = _node->findInput(name))
     if (const PhGraphPort *source = sourceOf(*port)) {
       // Written already (visit), unless it is no shader node or failed.
-      const auto found = _outputs.find(source);
-      return found != _outputs.end() ? found->second : Value{"0.0", 1};
+      const auto found = _shader->outputs.find(source);
+      return found != _shader->outputs.end() ? found->second : Value{"0.0", 1};
     }
 
   // Its property.
@@ -124,11 +128,11 @@ int PhShaderWriter::widest(std::initializer_list<const char *> names) {
 }
 
 std::string PhShaderWriter::local(const std::string &name) const {
-  return std::format("n{}_{}", _index, name);
+  return std::format("n{}_{}", _shader->index, name);
 }
 
 void PhShaderWriter::line(const std::string &code) {
-  _body += "    " + code + "\n";
+  _shader->body += "    " + code + "\n";
 }
 
 void PhShaderWriter::set(const std::string &output, int width,
@@ -139,7 +143,7 @@ void PhShaderWriter::set(const std::string &output, int width,
   // A pin may be called what HLSL calls something else.
   const std::string variable = local("out_" + output);
   line(std::format("{} {} = {};", typeOf(width), variable, expression));
-  _outputs[port] = {variable, width};
+  _shader->outputs[port] = {variable, width};
 }
 
 std::string PhShaderWriter::parameter(const std::string &name,
@@ -171,17 +175,36 @@ int PhShaderWriter::texture(const std::string &name,
     return -1;
   }
   auto &textures = _source.program.textures;
-  const auto found =
-      std::ranges::find(textures, name, &PhShaderGraphParameter::name);
-  if (found != textures.end())
-    return static_cast<int>(found - textures.begin());
-  const size_t most = Program::maxTextures(_source.program.shading);
-  if (textures.size() == most) {
-    fail(std::format("A graph has at most {} textures", most));
+  const size_t texture =
+      std::ranges::find(textures, name, &PhShaderGraphParameter::name) -
+      textures.begin();
+  auto &read = _shader->reads.textures;
+  const auto found = std::ranges::find(read, texture);
+  if (found != read.end())
+    return static_cast<int>(found - read.begin());
+  if (!hasRoom()) {
+    const size_t most = Program::maxTextures(_source.program.shading);
+    fail(_source.program.shading == Program::Shading::Layer
+             ? std::format("At most {} textures can be read at once: a Pass "
+                           "node takes some of them together",
+                           most)
+             : std::format("A graph has at most {} textures", most));
     return -1;
   }
-  textures.push_back({name, "texture2d", description, {}});
-  return static_cast<int>(textures.size() - 1);
+  if (texture == textures.size())
+    textures.push_back({name, "texture2d", description, {}});
+  read.push_back(texture);
+  return static_cast<int>(read.size() - 1);
+}
+
+bool PhShaderWriter::hasRoom() const {
+  return _shader->reads.textures.size() + _shader->reads.passes.size() <
+         Program::maxTextures(_source.program.shading);
+}
+
+void PhShaderWriter::usesPicture() {
+  _shader->reads.picture = true;
+  _source.program.usesPicture = true;
 }
 
 std::string PhShaderWriter::picture(const std::string &uv) {
@@ -198,11 +221,8 @@ bool PhShaderWriter::belongs(const PhGraphNode &node) const {
   return type && PhGraph::takesNode(_graph.family(), *type);
 }
 
-// The nodes it reads first, then itself. False when it is in a loop.
-bool PhShaderWriter::visit(const PhShaderNode &node) {
-  if (const auto mark = _marks.find(&node); mark != _marks.end()) {
-    if (mark->second == Mark::Written)
-      return true;
+bool PhShaderWriter::canWrite(const PhShaderNode &node) {
+  if (_open.contains(&node)) {
     failAt(node.id(), "The wires go in a circle through this node");
     return false;
   }
@@ -210,10 +230,15 @@ bool PhShaderWriter::visit(const PhShaderNode &node) {
     failAt(node.id(), "Not a node of this kind of graph");
     return false;
   }
-  _marks[&node] = Mark::Writing;
+  return true;
+}
+
+// What `node` reads in the shader being written. A picture is no part of it:
+// the node asks for that as it needs it (pictureOn).
+bool PhShaderWriter::visitInputs(const PhShaderNode &node) {
   for (const PhGraphPort *port : node.inputs()) {
     const PhGraphPort *source = sourceOf(*port);
-    if (!source || !source->node())
+    if (!source || !source->node() || port->dataType() == kPhShaderPicture)
       continue;
     const auto *before = dynamic_cast<const PhShaderNode *>(source->node());
     if (!before) {
@@ -223,15 +248,126 @@ bool PhShaderWriter::visit(const PhShaderNode &node) {
     if (!visit(*before))
       return false;
   }
-  _marks[&node] = Mark::Written;
-
-  _node = &node;
-  ++_index;
-  // What the compiler finds wrong it says by this name (PhShaderCross).
-  _body += std::format("#line 1 \"node:{}\"\n", node.id());
-  node.write(*this);
-  _node = nullptr;
   return true;
+}
+
+void PhShaderWriter::begin(const PhShaderNode &node) {
+  ++_shader->index;
+  // What the compiler finds wrong it says by this name (PhShaderCross).
+  _shader->body += std::format("#line 1 \"node:{}\"\n", node.id());
+}
+
+// The nodes it reads first, then itself. False when it is in a loop.
+bool PhShaderWriter::visit(const PhShaderNode &node) {
+  if (_shader->written.contains(&node))
+    return true;
+  if (!canWrite(node))
+    return false;
+  _open.insert(&node);
+  const bool read = visitInputs(node);
+  if (read) {
+    const PhShaderNode *const around = std::exchange(_node, &node);
+    begin(node);
+    node.write(*this);
+    _node = around;
+    _shader->written.insert(&node);
+  }
+  _open.erase(&node);
+  return read;
+}
+
+// The pass that holds the picture on an input, or kLayerPicture.
+int PhShaderWriter::pictureOn(const std::string &name) {
+  const PhGraphPort *port = _node->findInput(name);
+  const PhGraphPort *source = port ? sourceOf(*port) : nullptr;
+  if (!source || !source->node())
+    return kLayerPicture;
+  const auto *node = dynamic_cast<const PhShaderNode *>(source->node());
+  if (!node) {
+    failAt(source->node()->id(), "Not a node a shader can be made of");
+    return kLayerPicture;
+  }
+  if (const auto found = _pictures.find(node); found != _pictures.end())
+    return found->second;
+  if (!canWrite(*node))
+    return kLayerPicture;
+  _open.insert(node);
+  const PhShaderNode *const around = std::exchange(_node, node);
+  const int pass = node->drawPicture(*this);
+  _node = around;
+  _open.erase(node);
+  _pictures[node] = pass;
+  return pass;
+}
+
+std::string PhShaderWriter::sample(const std::string &name,
+                                   const std::string &uv) {
+  const int pass = pictureOn(name);
+  if (pass == kLayerPicture)
+    return picture(uv);
+  const std::string read = readPass(pass);
+  return std::format("{}(phGraphSample({}, {}))",
+                     holdsData(pass) ? "" : "phGraphTake", read,
+                     uv.empty() ? "at.uv" : uv);
+}
+
+int PhShaderWriter::passOf(const std::string &name, bool mipmaps) {
+  int pass = pictureOn(name);
+  if (pass == kLayerPicture) {
+    if (_copy == kLayerPicture)
+      _copy = drawShader({}, [this] {
+        line(std::format("return phGraphStore({});", picture({})));
+      });
+    pass = _copy;
+  }
+  if (mipmaps)
+    _source.program.passes[pass].mipmaps = true;
+  return pass;
+}
+
+std::string PhShaderWriter::readPass(int pass) {
+  auto &read = _shader->reads.passes;
+  const auto index = static_cast<size_t>(pass);
+  auto found = std::ranges::find(read, index);
+  if (found == read.end()) {
+    if (!hasRoom()) {
+      fail(std::format("At most {} pictures and textures can be read at once: "
+                       "a Pass node takes some of them together",
+                       Program::maxTextures(_source.program.shading)));
+      return "phPass0, phPassSampler0";
+    }
+    read.push_back(index);
+    found = std::prev(read.end());
+  }
+  return std::format("phPass{0}, phPassSampler{0}", found - read.begin());
+}
+
+int PhShaderWriter::draw(const Target &target,
+                         const std::function<void()> &body) {
+  return drawShader(target, [&] {
+    if (visitInputs(*_node)) {
+      begin(*_node);
+      body();
+    }
+  });
+}
+
+int PhShaderWriter::drawShader(const Target &target,
+                               const std::function<void()> &body) {
+  Shader shader;
+  Shader *const around = std::exchange(_shader, &shader);
+  body();
+  _shader = around;
+  // After those it reads, which writing it has added.
+  if (_passes.size() == Program::MaxPasses)
+    fail(std::format("A graph has at most {} passes", Program::MaxPasses));
+  PhShaderGraphPass pass;
+  pass.reads = shader.reads;
+  pass.divisor = target.divisor;
+  pass.data = target.data;
+  _source.program.passes.push_back(std::move(pass));
+  _passes.push_back(std::move(shader));
+  return static_cast<int>(_passes.size() - 1);
 }
 
 const PhShaderOutputNode *PhShaderWriter::findOutput() {
@@ -255,20 +391,29 @@ const PhShaderOutputNode *PhShaderWriter::findOutput() {
 }
 
 PhShaderGraphCompiler::Source PhShaderWriter::run() {
+  Shader last;
+  _shader = &last;
   if (const PhShaderOutputNode *output = findOutput()) {
     _source.program.shading = output->shading();
-    if (visit(*output) && _source.issues.empty())
-      _source.code = assemble();
+    if (visit(*output) && _source.issues.empty()) {
+      _source.program.reads = last.reads;
+      _source.code = assemble(last, /*pass=*/false);
+      for (const Shader &shader : _passes)
+        _source.passes.push_back({assemble(shader, /*pass=*/true), {}});
+    }
   }
+  _shader = nullptr;
   return std::move(_source);
 }
 
 // PhShaderGraphProgram says what is bound where.
-std::string PhShaderWriter::assemble() const {
+std::string PhShaderWriter::assemble(const Shader &shader, bool pass) const {
   const Program &program = _source.program;
   const bool layer = program.shading == Program::Shading::Layer;
-  const size_t textures = program.textures.size();
+  const size_t textures = shader.reads.textures.size();
   std::string code = "// Written by the Shader Graph plugin.\n";
+  if (pass)
+    code += "#define PH_GRAPH_PASS 1\n";
 
   if (program.shading == Program::Shading::Pbr) {
     size_t slot = textures;
@@ -295,16 +440,18 @@ std::string PhShaderWriter::assemble() const {
                         "SamplerState {1} : register(s{2}, space2);\n",
                         texture, sampler, slot++);
   };
-  if (program.usesPicture)
+  if (shader.reads.picture)
     declare("phPicture", "phPictureSampler");
   for (size_t i = 0; i < textures; ++i)
     declare(std::format("phTexture{}", i), std::format("phSampler{}", i));
+  for (size_t i = 0; i < shader.reads.passes.size(); ++i)
+    declare(std::format("phPass{}", i), std::format("phPassSampler{}", i));
 
   code += layer ? "#include \"shader_graph_layer.hlsli\"\n"
                 : "#include \"shader_graph_surface.hlsli\"\n";
   code += "float4 main(PhGraphInput input) : SV_Target\n{\n"
           "    PhGraphPoint at = phGraphPoint(input);\n";
-  code += _body;
+  code += shader.body;
   code += "}\n";
   return code;
 }

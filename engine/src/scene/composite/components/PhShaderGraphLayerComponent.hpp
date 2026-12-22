@@ -11,6 +11,7 @@
 #include <string>
 
 class PhLayerShaderResource;
+class PhGpuCommandBuffer;
 class PhMaterial2d;
 
 /**
@@ -69,6 +70,12 @@ public:
   bool hasLiveContent() const override;
   void onUpdateContent() override;
 
+  // What the graph draws before the layer (PhShaderGraphProgram::passes).
+  void renderOffscreen2d(PhGpuCommandBuffer &cb) override;
+
   // PhMaterialProvider2d.
   PhMaterial2d *material() const override;
+
+protected:
+  void onStop() override;
 };

@@ -7,6 +7,10 @@
 
 class PhShaderWriter;
 
+// The type of a pin that carries a picture: not numbers worked out for the
+// pixel being drawn, but all of what was drawn before, to be read anywhere.
+inline constexpr const char *kPhShaderPicture = "texture2d";
+
 // A node of a shader graph: it is never run, it writes the shader's code for
 // what it does. Its input pins are the properties of the same names -- what is
 // wired in, else the property -- so a node says how it looks unwired once.
@@ -16,6 +20,11 @@ public:
 
   // Writes the code that sets its outputs (PhShaderWriter::set).
   virtual void write(PhShaderWriter &out) const = 0;
+
+  // For one with a picture among its outputs: writes the shaders that draw it
+  // (PhShaderWriter::draw) and gives the pass that holds it. The picture the
+  // layer shows, unless it says otherwise.
+  virtual int drawPicture(PhShaderWriter &out) const;
 
 protected:
   // The pins' types: as many numbers as it is wide, "floatN" for as many as

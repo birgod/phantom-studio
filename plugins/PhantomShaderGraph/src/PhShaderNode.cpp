@@ -2,6 +2,11 @@
 
 #include <graph/PhGraphMeta.hpp>
 #include <reflection/PhReflection.hpp>
+#include "PhShaderWriter.hpp"
+
+int PhShaderNode::drawPicture(PhShaderWriter &) const {
+  return PhShaderWriter::kLayerPicture;
+}
 
 PH_REGISTRATION {
   PhType<PhShaderNode>("ShaderNode")

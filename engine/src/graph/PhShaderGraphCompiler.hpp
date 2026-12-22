@@ -4,6 +4,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <array>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,6 +19,32 @@ struct PhShaderGraphParameter {
   std::string description;
   // What a user that says nothing has, as many numbers as the type is wide.
   std::array<float, 4> value{};
+};
+
+// What one shader of a graph samples, in the order it is bound in.
+struct PhShaderGraphReads {
+  bool picture = false;         // the picture the layer shows
+  std::vector<size_t> textures; // of PhShaderGraphProgram::textures
+  std::vector<size_t> passes;   // of PhShaderGraphProgram::passes
+
+  size_t count() const {
+    return (picture ? 1 : 0) + textures.size() + passes.size();
+  }
+};
+
+// A picture a layer's graph draws before the layer, with a shader over all of
+// it, for those after it to read.
+struct PhShaderGraphPass {
+  std::string shader; // as PhShaderGraphProgram::shader
+  PhShaderGraphReads reads;
+  // How many times smaller than the layer it is.
+  int divisor = 1;
+  // Four numbers as they are, in 32-bit floats. Otherwise colours, as seen on
+  // screen and premultiplied (so that they can be filtered), in 16-bit ones.
+  // ⚠️ Neither is linear light, whatever phHoldsLinearLight says of the format.
+  bool data = false;
+  // Read smaller, too.
+  bool mipmaps = false;
 };
 
 // A compiled shader graph: a fragment shader and what to bind for it.
@@ -39,11 +66,13 @@ struct PhShaderGraphParameter {
 //       float4 where in the picture the layer's UV begins (xy) and how much of
 //              it there is across it (zw), negative when flipped
 //       int4   a bit per texture: given at all (x), holds linear light (y),
-//              is premultiplied (z); whether there is a picture (w)
+//              is premultiplied (z); 1 when there is a picture, and 2 when it
+//              holds linear light but this shader does not read it (w)
 //       float4 per value, in the order of `values`
 //   b1  color2d.hlsli
-//   t0  the picture the layer shows, when it is read (usesPicture), then the
-//       textures, in the order of `textures`
+//   t0  what it reads, in the order of PhShaderGraphReads
+//
+// Its passes (PhGraphPasses) are given the same, but no tint and no opacity.
 struct PhShaderGraphProgram {
   enum class Shading { Unlit, Pbr, Layer };
 
@@ -52,14 +81,29 @@ struct PhShaderGraphProgram {
   Shading shading = Shading::Pbr;
   // Reads the clock, so what it draws changes though nothing in the scene does.
   bool usesTime = false;
-  // Reads the picture of the layer it draws.
+  // Reads the picture of the layer it draws, in one of its shaders.
   bool usesPicture = false;
+  // Every shader of it has all of them.
   std::vector<PhShaderGraphParameter> values;
   std::vector<PhShaderGraphParameter> textures;
+  // What `shader` itself reads.
+  PhShaderGraphReads reads;
+  // Drawn before it, each after those it reads. Only a layer's graph has any.
+  std::vector<PhShaderGraphPass> passes;
+
+  // Those of the passes, then its own.
+  std::vector<std::string> shaders() const {
+    std::vector<std::string> all;
+    for (const PhShaderGraphPass &pass : passes)
+      all.push_back(pass.shader);
+    all.push_back(shader);
+    return all;
+  }
 
   static constexpr size_t MaxValues = 64;
   // A stage has 16 sampler slots. A Pbr surface's own take four, a layer's
-  // picture one.
+  // picture one, and the passes it reads one each.
+  static constexpr size_t MaxPasses = 32;
   static constexpr size_t maxTextures(Shading shading) {
     return shading == Shading::Pbr ? 12 : shading == Shading::Layer ? 15 : 16;
   }
@@ -77,18 +121,24 @@ struct PhShaderGraphIssue {
 // kinds and the shader compiler, which is why it is one: an exported project
 // carries the shaders made here and needs neither (PhShaderGraphResource).
 //
-// Called on a loading thread, a call at a time per graph but several graphs at
-// once.
+// Called on loading threads, several calls at once: of several graphs, and of
+// the shaders of one.
 class PH_API PhShaderGraphCompiler : public PhProvider {
 public:
   static constexpr std::string_view kKind = "shaderGraph";
 
+  struct PassSource {
+    std::string code;
+    std::string key;
+  };
   struct Source {
     // The shader's text, and a name for all that decides what it compiles to.
     // Two graphs that differ only in their layout have the same key.
     std::string code;
     std::string key;
     PhShaderGraphProgram program;
+    // Of program.passes.
+    std::vector<PassSource> passes;
     // Not empty: there is no shader.
     std::vector<PhShaderGraphIssue> issues;
   };
@@ -101,8 +151,8 @@ public:
   // may be open.
   virtual Source generate(const PhArchive &model,
                           const std::string &family) const = 0;
-  // Compiles for this platform into `path` (its folder exists), whatever the
-  // extension. What is wrong, nothing when it was made.
+  // Compiles the text of one shader for this platform into `path` (its folder
+  // exists), whatever the extension. What is wrong, nothing when it was made.
   virtual std::vector<PhShaderGraphIssue>
-  compile(const Source &source, const std::string &path) const = 0;
+  compile(const std::string &code, const std::string &path) const = 0;
 };

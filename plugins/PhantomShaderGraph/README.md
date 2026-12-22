@@ -20,6 +20,10 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 - Colours are linear in a material's graph, and as seen on screen in a layer's.
 - A layer has one graph, and not beside a colour adjustment, a text or a vector shape: put those on a canvas and the graph on the layer that shows it.
 - Angles are in degrees, counterclockwise, as a layer's rotation is.
-- Blur reads the picture up to 128 times a pixel, in one pass: good for a radius of about 25 px, not for a wide glow.
+- A layer's graph can draw pictures before the layer. A **Pass** node draws what is wired into it, at the layer's size or a half, a quarter or an eighth of it; **Sample** reads a picture at any place; **Gaussian Blur** takes a picture and gives one, so blurs and passes chain. A picture pin with nothing wired in is the layer's own picture.
+- A Pass set to Data keeps four numbers a pixel as they are, in 32-bit floats; one set to Color keeps a picture, as seen on screen.
+- Gaussian Blur reads the picture some 26 to 50 times a pixel, however wide it is: 0.5 to 1.3 ms at 1920x1080 on a GeForce GTX 1080 Ti, and about 0.3 ms at Half. Blur works without a pass, and can blur each pixel by another radius, but reads the picture up to 128 times a pixel: good for about 25 px.
+- A picture takes 17 MB of video memory at 1920x1080 and 66 MB at 3840x2160 (twice that for Data, a third more when it is blurred). Passes that are not read at the same time share one. Each layer has its own, for as long as it draws with the graph.
+- Up to 32 passes a graph; a Gaussian Blur is two, and one more copies the layer's picture for it.
 - A timeline keys the values a layer's graph names, on the layer's Shader Graph component. It cannot reach those of a material, which is an asset and no object of the scene.
-- Up to 12 textures a graph (16 when Unlit, 15 for a layer) and 64 values.
+- Up to 12 textures a graph (16 when Unlit) and 64 values. A layer reads up to 15 textures and pictures at once, in each of its passes.

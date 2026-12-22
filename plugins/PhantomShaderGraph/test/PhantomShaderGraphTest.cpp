@@ -157,8 +157,8 @@ TEST_F(PhShaderCrossTest, SaysAtWhichNodeTheCompilerStopped) {
   const size_t at = source.code.find(mark);
   ASSERT_NE(at, std::string::npos) << source.code;
   source.code.insert(at + mark.size(), "nonsense = 1.0;\n");
-  const auto issues =
-      compiler.compile(source, PhFilePath::toUtf8(project.path / "broken"));
+  const auto issues = compiler.compile(
+      source.code, PhFilePath::toUtf8(project.path / "broken"));
   ASSERT_FALSE(issues.empty());
   EXPECT_EQ(issues[0].node, color->id());
   EXPECT_NE(issues[0].message.find("nonsense"), std::string::npos);
