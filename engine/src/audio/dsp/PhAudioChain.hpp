@@ -41,6 +41,10 @@ public:
   // buffers are numbered from 0. Widths differ across a program: a source is
   // one channel, a spatialised bed is as many as the speakers.
   //
+  // And one for events (PhAudioEventList), numbered apart. It is written by one
+  // processor.
+  int addEventBuffer();
+
   // These are the wires inside one DSP program, not mixer buses -- a
   // PhAudioBus is what a chain plays on, it is not made of them.
   int addBuffer(int channels);
@@ -63,6 +67,12 @@ public:
     int buffer = -1;
     bool connected = true;
   };
+  // The event buffers of a processor's event pins: any number may play into one
+  // input, and it is given them in the order they happen.
+  struct Events {
+    std::vector<std::vector<int>> inputs;
+    std::vector<int> outputs;
+  };
   // The same for a processor with any number of pins: each input is a buffer of
   // its own and reaches it apart from the others (PhAudioPort).
   //
@@ -71,7 +81,7 @@ public:
   void addProcess(std::unique_ptr<PhAudioProcessor> processor,
                   std::vector<Port> inputs, std::vector<int> outputs,
                   std::shared_ptr<const PhAudioParameters> parameters = nullptr,
-                  uint64_t key = 0);
+                  uint64_t key = 0, Events events = {});
 
   // Add one buffer into another. A single-channel source spreads to every
   // destination channel; otherwise channels pair up in order and any the
@@ -112,9 +122,13 @@ public:
   //
   // False when the audio was left as it was: there is no program, or it was
   // compiled for another width.
-  bool processInterleaved(float *io, int channels, int frames);
+  //
+  // `transport` is where the music is at the first frame.
+  bool processInterleaved(float *io, int channels, int frames,
+                          const PhAudioTransport &transport = {});
 
   // Each step goes on from where the step of the same key in `previous`, which
-  // is not run again, was. Before the first block.
+  // is not run again, was. Before the first block. One that other nodes play
+  // into now is told to let every note go: whoever would have, may be gone.
   void takeOver(PhAudioChain &previous);
 };

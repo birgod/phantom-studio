@@ -95,6 +95,7 @@ private:
   std::vector<float> _last;
   std::vector<float> _offset;
   float _offsetGain = 0.0f;
+  float _velocity = 1.0f; // of the note that plays it
 
   double frameOf(double seconds) const { return seconds * _clip->sampleRate(); }
 
@@ -171,6 +172,7 @@ public:
     _start = from->_start;
     _mixFrame = from->_mixFrame;
     _into = from->_into;
+    _velocity = from->_velocity;
     _volume.takeOver(from->_volume);
     if (_clip && from->_clip)
       _phase = frameOf(from->_phase / from->_clip->sampleRate());
@@ -204,6 +206,7 @@ public:
       if (order.moves) {
         _phase = frameOf(order.position);
         _ended = false;
+        _velocity = 1.0f;
       }
       _playing = order.playing;
       _start = order.playing ? order.start : kAtOnce;
@@ -230,8 +233,19 @@ public:
     const float fade = 1.0f / (0.003f * static_cast<float>(_sampleRate));
     const int channels =
         std::min(block.outputChannels, static_cast<int>(_last.size()));
+    const PhAudioEventList &notes = block.eventsIn();
+    size_t note = 0;
 
     for (int f = 0; f < block.frames; ++f) {
+      for (; note < notes.size() && notes[note].offset <= f; ++note)
+        if (notes[note].type == PhAudioEventType::NoteOn) {
+          jump();
+          _phase = static_cast<double>(rate < 0.0 ? end - 1 : first);
+          _playing = true;
+          _ended = false;
+          _start = kAtOnce;
+          _velocity = notes[note].value;
+        }
       if (_start != kAtOnce && begins + f >= _start) {
         // Told too late, it starts where it would have been by now.
         _phase += static_cast<double>(begins + f - _start) * rate;
@@ -267,8 +281,9 @@ public:
       for (int c = 0; c < channels; ++c) {
         float value = 0.0f;
         if (heard)
-          value = volume * sampleAt(std::min(c, _clip->channels() - 1), phase,
-                                    first, end, loop && !place);
+          value = volume * _velocity *
+                  sampleAt(std::min(c, _clip->channels() - 1), phase, first,
+                           end, loop && !place);
         value += _offset[c] * _offsetGain;
         block.output[c][f] = value;
         _last[c] = value;
@@ -385,6 +400,7 @@ PhSignalClipPlayerNode::PhSignalClipPlayerNode()
   PhGraphTransportControl::addPorts(*this);
   addSignalInput("modulation");
   addSignalInput("scrub");
+  addEventInput("notes");
   addSignalOutput("out");
   PhGraphTransportControl::addStatusPorts(*this);
 }

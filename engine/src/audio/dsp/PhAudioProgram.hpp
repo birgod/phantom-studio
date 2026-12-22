@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/dsp/PhAudioEvents.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <memory>
@@ -56,6 +57,7 @@ public:
   bool isInserted() const;
   // Play one block into `bus`, `channels` interleaved. `scratch` is as long as
   // the bus and holds nothing afterwards that anybody needs.
+  // `transport` is where the music is at the first of them.
   void process(float *bus, float *scratch, int channels, int frames,
-               int sampleRate);
+               int sampleRate, const PhAudioTransport &transport = {});
 };

@@ -16,6 +16,7 @@ enum class PhTimelineTrackKind {
   Media,      // clips reference a media source resource
   Activation, // clips toggle an object active over a range
   Marker,     // point signals
+  Music, // clips play the musical clock (PhMusicalClock) from its beginning
 };
 
 // One clip placed on a track: a time placement plus kind-specific payload.

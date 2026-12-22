@@ -55,6 +55,9 @@ public:
 
   // The port data type that marks a pin as carrying audio rather than a value.
   static constexpr const char *kSignalType = "signal";
+  // And one that carries what is played (PhAudioEvent): notes, knobs, each at
+  // its sample.
+  static constexpr const char *kEventsType = "events";
 
   // Control thread, while the chain is being compiled. Build a processor
   // carrying a snapshot of whatever the node is currently set to; null
@@ -131,5 +134,12 @@ protected:
   }
   PhGraphPort *addSignalOutput(const std::string &name) {
     return addDataOutput(name, kSignalType);
+  }
+  // Counted apart from the signal pins (PhAudioProcessBlock::eventsIn).
+  PhGraphPort *addEventInput(const std::string &name) {
+    return addDataInput(name, kEventsType);
+  }
+  PhGraphPort *addEventOutput(const std::string &name) {
+    return addDataOutput(name, kEventsType);
   }
 };

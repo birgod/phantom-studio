@@ -9,6 +9,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -113,6 +114,10 @@ public:
   // a host that owns the player itself). Looked up before the scene is.
   void setTransport(const std::string &reference, PhTransport *transport);
 
+  // What a Music track conducts: the musical clock, as a player
+  // (PhMusicalTransport). Unset, such a track does nothing.
+  void setMusic(std::shared_ptr<PhTransport> music);
+
   void resolve(PhScene *scene);
   void evaluate(PhScene *scene);
 
@@ -151,7 +156,8 @@ private:
 
   double now() const { return _clock ? _clock() : _ownClock; }
   PhTransport *transport(const std::string &reference) const;
-  // Every Audio / Media clip that names a player, with that player.
+  // Every Audio / Media clip that names a player, with that player, and every
+  // Music clip with the clock.
   template <typename F> void forEachConducted(F &&f) const;
 
   // The timeline time `clock` falls on, unwrapped (past the end of a loop).
@@ -181,6 +187,7 @@ private:
   // sampled, each resolving its object lazily as the others do.
   std::map<std::pair<std::string, std::string>, PhAnimationBinding>
       _trackBindings;
+  std::shared_ptr<PhTransport> _music;
   std::map<std::string, PhTransport *> _pinned;     // setTransport()
   std::map<std::string, PhTransport *> _transports; // resolved by evaluate
 

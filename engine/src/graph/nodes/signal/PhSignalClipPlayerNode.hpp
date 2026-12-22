@@ -16,6 +16,9 @@ class PhAudioClipResource;
 // What comes in at `modulation` is added to the speed. With something wired to
 // `scrub` it is not played but read: 0 is the start of the clip and 1 its end,
 // so a Phasor there makes the clip a waveform.
+//
+// A note at `notes` plays it from the beginning of its part, on the note's own
+// sample and as hard as the note is: a drum of a sequencer.
 class PH_API PhSignalClipPlayerNode : public PhSignalSettingsNode,
                                       public PhTransportProvider {
 private:

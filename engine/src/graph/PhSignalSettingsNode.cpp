@@ -11,11 +11,11 @@ struct PhSignalSettingsNode::Impl {
   void publish() const { parameters->publish(values.data(), values.size()); }
 };
 
-PhSignalSettingsNode::PhSignalSettingsNode(
-    const std::string &name, std::initializer_list<float> settings)
+PhSignalSettingsNode::PhSignalSettingsNode(const std::string &name,
+                                           std::vector<float> settings)
     : _impl(std::make_unique<Impl>()) {
-  _impl->values = settings;
-  _impl->parameters = std::make_shared<PhAudioParameters>(settings.size());
+  _impl->values = std::move(settings);
+  _impl->parameters = std::make_shared<PhAudioParameters>(_impl->values.size());
   _impl->publish();
   setName(name);
   setExecutionPolicy(PhGraphExecutionPolicy::Manual);

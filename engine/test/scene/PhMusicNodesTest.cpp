@@ -1,0 +1,1116 @@
+// Music in time: the clock, the notes on their samples, and the nodes that
+// play them, whatever the blocks are and whatever is edited meanwhile.
+
+#include <PhEngine.hpp>
+#include <animation/PhTimelinePlayer.hpp>
+#include <audio/PhAudioClip.hpp>
+#include <audio/PhMusicalClock.hpp>
+#include <audio/PhMusicalText.hpp>
+#include <audio/PhMusicalTransport.hpp>
+#include <audio/PhNoteClip.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhNullAudioBackend.hpp>
+#include <audio/dsp/PhAudioNotes.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhSignalChainBuilder.hpp>
+#include <graph/nodes/music/PhClockNodes.hpp>
+#include <graph/nodes/music/PhNoteBridgeNodes.hpp>
+#include <graph/nodes/music/PhNoteClipNodes.hpp>
+#include <graph/nodes/music/PhNoteEffectNodes.hpp>
+#include <graph/nodes/music/PhSequencerNodes.hpp>
+#include <graph/nodes/signal/PhSignalClipPlayerNode.hpp>
+#include <graph/nodes/signal/PhSignalOperatorNodes.hpp>
+#include <graph/nodes/signal/PhSignalOutputNode.hpp>
+#include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
+#include <resource/audio/PhAudioClipResource.hpp>
+#include <resource/audio/PhNoteClipResource.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+
+#include <cmath>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+constexpr int kRate = 48000;
+using Type = PhAudioEventType;
+
+// What was played, by the frame of the mix.
+struct Played {
+  int64_t frame = 0;
+  PhAudioEvent event;
+};
+using Take = std::vector<Played>;
+
+// Writes down what comes in.
+class Listener : public PhSignalGraphNode {
+public:
+  std::shared_ptr<Take> take = std::make_shared<Take>();
+
+  Listener() { addEventInput("notes"); }
+  bool isListener() const override { return true; }
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &) const override {
+    struct Processor : PhAudioProcessor {
+      std::shared_ptr<Take> take;
+      void process(const PhAudioProcessBlock &block) override {
+        for (const PhAudioEvent &event : block.eventsIn())
+          take->push_back({block.transport.frame + event.offset, event});
+      }
+    };
+    auto processor = std::make_unique<Processor>();
+    processor->take = take;
+    return processor;
+  }
+};
+
+// Plays what it is told to.
+class Player : public PhSignalGraphNode {
+public:
+  std::shared_ptr<Take> score = std::make_shared<Take>();
+
+  Player() { addEventOutput("notes"); }
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &) const override {
+    struct Processor : PhAudioProcessor {
+      std::shared_ptr<Take> score;
+      void process(const PhAudioProcessBlock &block) override {
+        for (Played played : *score)
+          if (const int64_t at = played.frame - block.transport.frame;
+              at >= 0 && at < block.frames) {
+            played.event.offset = static_cast<int>(at);
+            block.eventsOut()->add(played.event);
+          }
+      }
+    };
+    auto processor = std::make_unique<Processor>();
+    processor->score = score;
+    return processor;
+  }
+  void on(int64_t frame, uint32_t note, int number, float velocity = 0.5f) {
+    add(frame, Type::NoteOn, note, number, velocity);
+  }
+  void off(int64_t frame, uint32_t note, int number) {
+    add(frame, Type::NoteOff, note, number, 0.0f);
+  }
+  void add(int64_t frame, Type type, uint32_t note, int number, float value) {
+    PhAudioEvent event;
+    event.type = type;
+    event.note = note;
+    event.number = static_cast<int16_t>(number);
+    event.value = value;
+    score->push_back({frame, event});
+  }
+};
+
+// A patch and the music it is in, at 120: a sixteenth is 6000 frames.
+struct Patch {
+  static constexpr int64_t kSixteenth = 6000;
+
+  PhGraphContainer container;
+  PhAudioTransport now;
+  std::unique_ptr<PhAudioChain> chain;
+
+  Patch() {
+    now.playing = true;
+    now.perFrame = 2.0 / kRate;
+  }
+  template <typename T> T *add() {
+    auto node = std::make_shared<T>();
+    T *raw = node.get();
+    container.addNode(std::move(node));
+    return raw;
+  }
+  void wire(PhGraphNode *from, const char *output, PhGraphNode *to,
+            const char *input) {
+    ASSERT_NE(container.connect(from->findOutput(output), to->findInput(input)),
+              nullptr);
+  }
+  void compile() {
+    PhAudioProcessSetup setup;
+    setup.sampleRate = kRate;
+    PhSignalChainBuild build = phBuildSignalChain(container, setup);
+    ASSERT_TRUE(build.error.empty()) << build.error;
+    if (chain)
+      build.chain->takeOver(*chain);
+    chain = std::move(build.chain);
+  }
+  // `frames` of it, `block` at a time.
+  std::vector<float> play(int64_t frames, int block = 512) {
+    if (!chain)
+      compile();
+    std::vector<float> sound;
+    while (frames > 0) {
+      const int n = static_cast<int>(std::min<int64_t>(frames, block));
+      std::vector<float> io(static_cast<size_t>(n) * 2);
+      chain->processInterleaved(io.data(), 2, n, now);
+      for (int f = 0; f < n; ++f)
+        sound.push_back(io[static_cast<size_t>(f) * 2]);
+      now = now.after(n);
+      frames -= n;
+    }
+    return sound;
+  }
+};
+
+std::vector<int64_t> framesOf(const Take &take, Type type) {
+  std::vector<int64_t> frames;
+  for (const Played &played : take)
+    if (played.event.type == type)
+      frames.push_back(played.frame);
+  return frames;
+}
+std::vector<int> numbersOf(const Take &take) {
+  std::vector<int> numbers;
+  for (const Played &played : take)
+    if (played.event.type == Type::NoteOn)
+      numbers.push_back(played.event.number);
+  return numbers;
+}
+// How many notes are still on at the end; every end is of one that was.
+int leftOn(const Take &take) {
+  std::map<uint32_t, int> on;
+  for (const Played &played : take) {
+    if (played.event.type == Type::Silence)
+      on.clear();
+    if (played.event.type == Type::NoteOn)
+      EXPECT_EQ(on[played.event.note]++, 0);
+    if (played.event.type == Type::NoteOff)
+      EXPECT_EQ(on.erase(played.event.note), 1u) << played.frame;
+  }
+  return static_cast<int>(on.size());
+}
+
+} // namespace
+
+// --- Text -------------------------------------------------------------------
+
+TEST(PhMusicalTextTest, ALengthIsReadAsAMusicianSaysIt) {
+  const auto quarters = [](const char *text) {
+    const auto length = PhMusicalLength::parse(text);
+    if (!length)
+      return -1.0;
+    PhAudioTransport transport;
+    transport.perFrame = 2.0 / kRate;
+    transport.bar = 3.0;
+    return length->quarters(transport, kRate);
+  };
+  EXPECT_DOUBLE_EQ(quarters("1/4"), 1.0);
+  EXPECT_DOUBLE_EQ(quarters("1/8"), 0.5);
+  EXPECT_DOUBLE_EQ(quarters(" 3/16 "), 0.75);
+  EXPECT_DOUBLE_EQ(quarters("1/4."), 1.5);
+  EXPECT_DOUBLE_EQ(quarters("1/8t"), 1.0 / 3.0);
+  EXPECT_DOUBLE_EQ(quarters("2 bars"), 6.0);
+  EXPECT_DOUBLE_EQ(quarters("250 ms"), 0.5);
+  EXPECT_DOUBLE_EQ(quarters("0.5s"), 1.0);
+  for (const char *text : {"", "1", "1/0", "-1/4", "1/4x", "bar", "0 s", "1/"})
+    EXPECT_EQ(quarters(text), -1.0) << text;
+  // Each that is offered can be read.
+  std::string options = PhMusicalLength::options() + "\n";
+  for (size_t at = 0, end; (end = options.find('\n', at)) != std::string::npos;
+       at = end + 1)
+    EXPECT_GT(quarters(options.substr(at, end - at).c_str()), 0.0)
+        << options.substr(at, end - at);
+}
+
+TEST(PhMusicalTextTest, NotesHaveNames) {
+  EXPECT_EQ(phParseNote("C4"), 60);
+  EXPECT_EQ(phParseNote("a4"), 69);
+  EXPECT_EQ(phParseNote("F#3"), 54);
+  EXPECT_EQ(phParseNote("Bb2"), 46);
+  EXPECT_EQ(phParseNote("C-1"), 0);
+  EXPECT_EQ(phParseNote("G9"), 127);
+  EXPECT_EQ(phParseNote("60"), 60);
+  for (const char *text : {"", "H4", "C", "G#9", "128", "-1", "C4x", "Cb-1"})
+    EXPECT_FALSE(phParseNote(text)) << text;
+  for (int note = 0; note < 128; ++note)
+    EXPECT_EQ(phParseNote(phNoteName(note)), note);
+}
+
+TEST(PhMusicalTextTest, APatternIsReadAStepAWord) {
+  const auto steps = phParseSteps("C4 . 62:0.5 _ _ | C4+E4?0.25 _ .");
+  ASSERT_TRUE(steps);
+  ASSERT_EQ(steps->size(), 8u);
+  EXPECT_EQ((*steps)[0].notes, std::vector<int>{60});
+  EXPECT_TRUE((*steps)[1].notes.empty());
+  EXPECT_FLOAT_EQ((*steps)[2].velocity, 0.5f);
+  EXPECT_EQ((*steps)[2].steps, 3);
+  EXPECT_EQ((*steps)[5].notes, (std::vector<int>{60, 64}));
+  EXPECT_FLOAT_EQ((*steps)[5].chance, 0.25f);
+  EXPECT_EQ((*steps)[5].steps, 2);
+  for (const char *text : {"H4", "C4:", "C4:2", "C4+", "C4 , D4"}) {
+    std::string why;
+    EXPECT_FALSE(phParseSteps(text, &why)) << text;
+    EXPECT_FALSE(why.empty());
+  }
+}
+
+// --- Events -----------------------------------------------------------------
+
+TEST(PhAudioEventsTest, EventsAreInTheOrderTheyHappen) {
+  PhAudioEventList list;
+  const auto add = [&](int offset, Type type, uint32_t note) {
+    PhAudioEvent event;
+    event.offset = offset;
+    event.type = type;
+    event.note = note;
+    list.add(event);
+  };
+  add(5, Type::NoteOn, 2);
+  add(1, Type::NoteOn, 1);
+  add(5, Type::NoteOff, 1); // before what begins there
+  add(5, Type::NoteOff, 2); // but not before its own beginning
+  ASSERT_EQ(list.size(), 4u);
+  EXPECT_EQ(list[0].offset, 1);
+  EXPECT_EQ(list[1].note, 1u);
+  EXPECT_EQ(list[2].type, Type::NoteOn);
+  EXPECT_EQ(list[3].note, 2u);
+
+  // There is always room for an end.
+  for (int i = 0; i < 1000; ++i)
+    add(6, Type::NoteOn, 3);
+  EXPECT_GT(list.dropped(), 0u);
+  const size_t before = list.size();
+  add(7, Type::NoteOff, 3);
+  EXPECT_EQ(list.size(), before + 1);
+}
+
+TEST(PhAudioEventsTest, WhoeverReadsALogKeepsAPlace) {
+  auto log = std::make_unique<PhAudioEventLog>();
+  uint64_t one = log->end();
+  uint64_t other = log->end();
+  PhAudioEvent event;
+  event.type = Type::PitchBend;
+  event.channel = 16;
+  event.number = 127;
+  event.note = 0xffffffffu;
+  event.value = -0.25f;
+  log->add(event, -7);
+  for (uint64_t *place : {&one, &other}) {
+    PhAudioEvent read;
+    int64_t frame = 0;
+    ASSERT_TRUE(log->read(*place, read, frame));
+    EXPECT_EQ(frame, -7);
+    EXPECT_EQ(read.type, event.type);
+    EXPECT_EQ(read.channel, 16);
+    EXPECT_EQ(read.number, 127);
+    EXPECT_EQ(read.note, event.note);
+    EXPECT_EQ(read.value, event.value);
+    EXPECT_FALSE(log->read(*place, read, frame));
+  }
+  // Too far behind, it goes on with what is there.
+  for (int i = 0; i < 2000; ++i)
+    log->add(event, i);
+  int64_t frame = 0;
+  ASSERT_TRUE(log->read(one, event, frame));
+  EXPECT_EQ(frame, 2000 - static_cast<int64_t>(PhAudioEventLog::kRoom));
+}
+
+// Every line of the grid once, on its sample, however the blocks fall.
+TEST(PhAudioEventsTest, AGridIsWalkedOnceWhateverTheBlocksAre) {
+  for (const int block : {1, 7, 64, 128, 1000}) {
+    PhAudioGrid grid;
+    PhAudioTransport now;
+    now.playing = true;
+    now.perFrame = 2.0 / kRate;
+    std::vector<int64_t> frames;
+    while (now.frame < kRate) {
+      grid.walk(now, block, 1.0 / 3.0, 0.0, [&](int64_t line, int offset) {
+        EXPECT_EQ(line, static_cast<int64_t>(frames.size()));
+        frames.push_back(now.frame + offset);
+      });
+      now = now.after(block);
+    }
+    ASSERT_GE(frames.size(), 6u) << block;
+    for (size_t i = 0; i < frames.size(); ++i)
+      EXPECT_EQ(frames[i], static_cast<int64_t>(i) * 8000) << block;
+  }
+}
+
+// --- The clock --------------------------------------------------------------
+
+class PhMusicalClockTest : public ::testing::Test {
+protected:
+  PhAudioServer server;
+  PhMusicalClock &clock = server.music();
+
+  void render(int frames) {
+    while (frames > 0) {
+      const int n = std::min(frames, 512);
+      std::vector<float> io(static_cast<size_t>(n) * 2);
+      server.renderMix(io.data(), n, 2);
+      frames -= n;
+    }
+  }
+  double quarter() { return clock.transport(server.mixFrame()).quarter; }
+};
+
+TEST_F(PhMusicalClockTest, ItGoesWithTheSound) {
+  const int rate = server.format().sampleRate;
+  render(1000);
+  EXPECT_FALSE(clock.isPlaying());
+  EXPECT_DOUBLE_EQ(quarter(), 0.0);
+  clock.setTempo(120.0);
+  clock.play();
+  render(rate);
+  EXPECT_NEAR(quarter(), 2.0, 1e-9);
+  // Faster from here on, and not from the beginning.
+  clock.setTempo(240.0);
+  EXPECT_NEAR(quarter(), 2.0, 1e-9);
+  render(rate);
+  EXPECT_NEAR(quarter(), 6.0, 1e-9);
+  clock.stop();
+  render(rate);
+  EXPECT_NEAR(quarter(), 6.0, 1e-9);
+  clock.play();
+  render(rate);
+  EXPECT_NEAR(quarter(), 10.0, 1e-9);
+  const uint32_t jumps = clock.transport(0).jumps;
+  clock.seek(1.0);
+  EXPECT_NEAR(quarter(), 1.0, 1e-9);
+  EXPECT_NE(clock.transport(0).jumps, jumps);
+}
+
+TEST_F(PhMusicalClockTest, ItStartsAtTheMomentItIsTold) {
+  const int rate = server.format().sampleRate;
+  render(100);
+  clock.setTempo(60.0);
+  clock.play(1000.0 / rate);
+  render(400);
+  PhAudioTransport now = clock.transport(server.mixFrame());
+  EXPECT_LT(now.quarter, now.start);
+  render(1000);
+  EXPECT_NEAR(quarter(), 500.0 / rate, 1e-9);
+}
+
+TEST_F(PhMusicalClockTest, BeatsAreOfTheTimeSignature) {
+  clock.setTimeSignature(6, 8);
+  const auto place = clock.place(3.0 + 1.25); // a bar, and two and a half
+  EXPECT_EQ(place.bar, 2);
+  EXPECT_EQ(place.beat, 3);
+  EXPECT_NEAR(place.phase, 0.5, 1e-6);
+  EXPECT_DOUBLE_EQ(clock.transport(0).bar, 3.0);
+}
+
+TEST_F(PhMusicalClockTest, ItKeepsUpWithAnother) {
+  const int rate = server.format().sampleRate;
+  // Another that runs at 130, told of now and then, a little off each time.
+  render(rate / 10);
+  const double began = static_cast<double>(server.mixFrame()) / rate;
+  for (int i = 0; i < 400; ++i) {
+    const double at = static_cast<double>(server.mixFrame()) / rate;
+    const double jitter = (i % 3 - 1) * 0.001;
+    clock.follow((at - began) * 130.0 / 60.0, at + jitter, 130.0);
+    render(rate / 50);
+  }
+  const double at = static_cast<double>(server.mixFrame()) / rate;
+  EXPECT_TRUE(clock.isPlaying());
+  EXPECT_NEAR(quarter(), (at - began) * 130.0 / 60.0, 0.01);
+  EXPECT_NEAR(clock.tempo(), 130.0, 2.0);
+}
+
+TEST_F(PhMusicalClockTest, ItGoesOnElsewhereWithoutAGap) {
+  const int rate = server.format().sampleRate;
+  clock.setTempo(60.0);
+  clock.play();
+  render(1000);
+  const uint32_t jumps = clock.transport(server.mixFrame()).jumps;
+  const double then = (static_cast<double>(server.mixFrame()) + 700) / rate;
+  clock.playAt(8.0, then);
+  // What it plays until then it goes on with.
+  EXPECT_NEAR(quarter(), 1000.0 / rate, 1e-9);
+  EXPECT_EQ(clock.transport(server.mixFrame(), 512).jumps, jumps);
+  EXPECT_NEAR(clock.positionAt(then - 1.0 / rate), 1699.0 / rate, 1e-6);
+  EXPECT_NEAR(clock.positionAt(then + 0.5), 8.5, 1e-6);
+  render(512);
+  // The block it falls in is quiet before it.
+  const PhAudioTransport now = clock.transport(server.mixFrame(), 512);
+  EXPECT_EQ(now.jumps, jumps + 1);
+  EXPECT_DOUBLE_EQ(now.start, 8.0);
+  EXPECT_NEAR(now.quarter, 8.0 - 188.0 / rate, 1e-9);
+  render(1000);
+  EXPECT_NEAR(quarter(), 8.0 + 812.0 / rate, 1e-9);
+  EXPECT_EQ(clock.transport(server.mixFrame()).jumps, jumps + 1);
+  clock.setTempo(120.0); // said again, it is no other jump
+  EXPECT_EQ(clock.transport(server.mixFrame()).jumps, jumps + 1);
+
+  // Told too late, it is where it would have been.
+  clock.playAt(0.0, (static_cast<double>(server.mixFrame()) - 480) / rate);
+  EXPECT_NEAR(quarter(), 960.0 / rate, 1e-9);
+  // And one that is called off does not come.
+  clock.playAt(4.0, (static_cast<double>(server.mixFrame()) + 600) / rate);
+  clock.stop();
+  render(2000);
+  EXPECT_FALSE(clock.isPlaying());
+  EXPECT_NEAR(quarter(), 960.0 / rate, 1e-9);
+}
+
+// A timeline plays the music from its beginning where a clip begins, and
+// stops it where that ends.
+TEST_F(PhMusicalClockTest, ATimelineConductsIt) {
+  const int rate = server.format().sampleRate;
+  PhTimeline timeline;
+  auto &track = timeline.addTrack(PhTimelineTrackKind::Music);
+  PhTimelineClip clip;
+  clip.start = 1.0;
+  clip.duration = 1.0;
+  track.clips.push_back(clip);
+  timeline.setDuration(4.0);
+  PhTimelinePlayer player;
+  player.setTimeline(timeline);
+  // On the frames that were rendered, for the test to know the moment.
+  const auto now = [&] {
+    return static_cast<double>(server.mixFrame()) / rate;
+  };
+  player.setClock(now);
+  player.setMusic(std::make_shared<PhMusicalTransport>(clock));
+  clock.setTempo(120.0);
+  const double began = now();
+  player.playAt(began, 0.0);
+  const auto run = [&](double until) {
+    while (now() < began + until) {
+      player.evaluate(nullptr);
+      render(rate / 100);
+    }
+  };
+  run(0.8);
+  EXPECT_FALSE(clock.isPlaying());
+  run(1.5);
+  EXPECT_TRUE(clock.isPlaying());
+  EXPECT_NEAR(clock.positionAt(began + 1.25), 0.5, 1e-3);
+  run(2.1);
+  EXPECT_FALSE(clock.isPlaying());
+}
+
+// --- Files ------------------------------------------------------------------
+
+TEST(PhMidiFileTest, WhatIsWrittenIsRead) {
+  PhNoteClip clip;
+  clip.beatsPerBar = 6;
+  clip.beatUnit = 8;
+  clip.trackNames = {"Bass", "Keys"};
+  clip.tempos = {{0.0, 100.0}, {6.0, 90.0}};
+  clip.notes = {{0.0, 1.0, 36, 1.0f, 1, 0},
+                {0.5, 0.25, 64, 64.0f / 127.0f, 2, 1},
+                {0.75, 200.0, 64, 1.0f / 127.0f, 2, 1}, // struck as it ends
+                {4.0, 0.5, 127, 1.0f, 16, 1}};
+  clip.changes = {{0.0, Type::Program, 12, 0.0f, 2, 1},
+                  {1.0, Type::Control, 74, 1.0f, 1, 0},
+                  {2.0, Type::PitchBend, 0, -1.0f, 1, 0},
+                  {3.0, Type::PitchBend, 0, 1.0f, 1, 0}};
+  clip.length = 210.0;
+  const auto bytes = phWriteMidiFile(clip);
+  std::string why;
+  const auto read = phReadMidiFile(bytes, &why);
+  ASSERT_TRUE(read) << why;
+  EXPECT_EQ(read->beatsPerBar, 6);
+  EXPECT_EQ(read->beatUnit, 8);
+  EXPECT_EQ(read->trackNames, clip.trackNames);
+  EXPECT_NEAR(read->length, 210.0, 1e-9);
+  EXPECT_NEAR(read->tempoAt(5.9), 100.0, 1e-3);
+  EXPECT_NEAR(read->tempoAt(6.0), 90.0, 1e-3);
+  ASSERT_EQ(read->notes.size(), clip.notes.size());
+  for (size_t i = 0; i < clip.notes.size(); ++i) {
+    const auto &is = read->notes[i];
+    const auto &was = clip.notes[i];
+    EXPECT_NEAR(is.quarter, was.quarter, 1e-9) << i;
+    EXPECT_NEAR(is.length, was.length, 1e-9) << i;
+    EXPECT_EQ(is.number, was.number) << i;
+    EXPECT_FLOAT_EQ(is.velocity, was.velocity) << i;
+    EXPECT_EQ(is.channel, was.channel) << i;
+    EXPECT_EQ(is.track, was.track) << i;
+  }
+  ASSERT_EQ(read->changes.size(), clip.changes.size());
+  for (size_t i = 0; i < clip.changes.size(); ++i) {
+    EXPECT_EQ(read->changes[i].type, clip.changes[i].type) << i;
+    EXPECT_EQ(read->changes[i].number, clip.changes[i].number) << i;
+    EXPECT_FLOAT_EQ(read->changes[i].value, clip.changes[i].value) << i;
+  }
+  EXPECT_EQ(phWriteMidiFile(*read), bytes);
+
+  // Cut short anywhere it is read as far as it goes, or refused.
+  for (size_t size = 0; size < bytes.size(); ++size)
+    phReadMidiFile(
+        {bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(size)});
+  // And with any one byte wrong.
+  for (size_t at = 0; at < bytes.size(); ++at)
+    for (const uint8_t wrong : {0x00, 0x7F, 0x80, 0xFF}) {
+      auto torn = bytes;
+      torn[at] = wrong;
+      if (const auto some = phReadMidiFile(torn))
+        for (const auto &note : some->notes)
+          EXPECT_GE(note.length, 0.0);
+    }
+}
+
+// As another program writes it: notes that end by a note-on of nothing, one
+// status for several messages, and what is to be left out.
+TEST(PhMidiFileTest, AFileOfAnotherProgram) {
+  const std::vector<uint8_t> bytes = {
+      'M',  'T',  'h',  'd',  0, 0,    0, 6,  0, 0, 0, 1, 0, 96, //
+      'X',  'F',  'I',  'H',  0, 0,    0, 2,  1, 2,              // not a track
+      'M',  'T',  'r',  'k',  0, 0,    0, 25,                    //
+      0,    0xF0, 3,    0x7E, 1, 0xF7,                           // exclusive
+      0,    0x90, 60,   127,                                     //
+      0,    64,   127,                                           // running
+      0x60, 60,   0,                                             // an end
+      0x81, 0x40, 64,   0,                                       //
+      0,    0xFF, 0x7F, 1,    0,                                 // its own
+      0,    0xFF, 0x2F};                                         // cut short
+  const auto clip = phReadMidiFile(bytes);
+  ASSERT_TRUE(clip);
+  ASSERT_EQ(clip->notes.size(), 2u);
+  EXPECT_DOUBLE_EQ(clip->notes[0].length, 1.0);
+  EXPECT_DOUBLE_EQ(clip->notes[1].length, 3.0);
+  EXPECT_DOUBLE_EQ(clip->tempoAt(0.0), 120.0);
+  std::string why;
+  EXPECT_FALSE(phReadMidiFile({'R', 'I', 'F', 'F'}, &why));
+  EXPECT_FALSE(why.empty());
+}
+
+namespace {
+
+std::shared_ptr<PhNoteClipResource> clipOf(std::vector<PhNoteClip::Note> notes,
+                                           double length) {
+  auto clip = std::make_shared<PhNoteClip>();
+  clip->notes = std::move(notes);
+  clip->length = length;
+  auto resource = std::make_shared<PhNoteClipResource>();
+  resource->setClip(std::move(clip));
+  return resource;
+}
+
+} // namespace
+
+TEST(PhMusicNodesTest, AFileIsPlayedInTime) {
+  for (const int block : {64, 333, 512}) {
+    Patch patch;
+    auto *player = patch.add<PhNoteClipPlayerNode>();
+    auto *heard = patch.add<Listener>();
+    patch.wire(player, "notes", heard, "notes");
+    const auto clip =
+        clipOf({{0.0, 0.25, 60, 1.0f, 1, 0}, {1.0, 2.0, 62, 1.0f, 2, 1}}, 2.5);
+    player->setClip(PhRef<PhNoteClipResource>(clip));
+    player->setStartsAt("1/4");
+    patch.play(kRate * 4, block);
+    const int64_t quarter = Patch::kSixteenth * 4;
+    EXPECT_EQ(framesOf(*heard->take, Type::NoteOn),
+              (std::vector<int64_t>{quarter, quarter * 2}));
+    EXPECT_EQ(framesOf(*heard->take, Type::NoteOff),
+              (std::vector<int64_t>{quarter + Patch::kSixteenth, quarter * 4}));
+    EXPECT_EQ(leftOn(*heard->take), 0);
+  }
+}
+
+TEST(PhMusicNodesTest, AFileGoesRoundInWholeBars) {
+  Patch patch;
+  auto *player = patch.add<PhNoteClipPlayerNode>();
+  auto *heard = patch.add<Listener>();
+  patch.wire(player, "notes", heard, "notes");
+  // The last goes on past the bar: it ends with it, and begins again.
+  const auto clip =
+      clipOf({{0.0, 0.5, 60, 1.0f, 1, 0}, {3.5, 5.0, 64, 1.0f, 1, 0}}, 3.9);
+  player->setClip(PhRef<PhNoteClipResource>(clip));
+  player->setLoop(true);
+  const int64_t bar = Patch::kSixteenth * 16;
+  patch.play(bar * 3, 480);
+  EXPECT_EQ(numbersOf(*heard->take),
+            (std::vector<int>{60, 64, 60, 64, 60, 64}));
+  const auto on = framesOf(*heard->take, Type::NoteOn);
+  EXPECT_EQ(on[2], bar);
+  EXPECT_EQ(on[4], bar * 2);
+  const auto off = framesOf(*heard->take, Type::NoteOff);
+  ASSERT_GE(off.size(), 4u);
+  EXPECT_EQ(off[1], bar);
+  // Another track is asked for, and it is stopped: nothing is left on.
+  patch.play(Patch::kSixteenth);
+  EXPECT_EQ(leftOn(*heard->take), 1);
+  player->setTrack(2);
+  patch.compile();
+  patch.play(512);
+  EXPECT_EQ(leftOn(*heard->take), 0);
+}
+
+TEST(PhMusicNodesTest, WhatIsPlayedIsRecorded) {
+  const auto folder =
+      std::filesystem::temp_directory_path() / "ph-note-recorder";
+  std::filesystem::remove_all(folder);
+  Patch patch;
+  auto *source = patch.add<Player>();
+  auto *recorder = patch.add<PhNoteRecorderNode>();
+  patch.wire(source, "notes", recorder, "notes");
+  recorder->setPath(PhFilePath::toUtf8(folder / "take-{}.mid"));
+  const int64_t quarter = Patch::kSixteenth * 4;
+  source->on(quarter * 5, 1, 60, 1.0f); // the second beat of the second bar
+  source->add(quarter * 5, Type::Control, 0, 1, 1.0f);
+  source->off(quarter * 6, 1, 60);
+  source->on(quarter * 7, 2, 64, 1.0f); // still held at the end
+  recorder->startNode();
+  patch.play(quarter * 4 + 512);
+  recorder->findInput("start")->setValue(PhVariant(1));
+  recorder->process();
+  EXPECT_TRUE(recorder->isRecording());
+  patch.play(quarter * 4 - 512);
+  recorder->findInput("stop")->setValue(PhVariant(1));
+  recorder->process();
+  EXPECT_FALSE(recorder->isRecording());
+  EXPECT_EQ(recorder->findOutput("failed")->revision(), 0u);
+  PhFile file(recorder->findOutput("file")->value().toString());
+  ASSERT_TRUE(file.open(PhFile::ReadOnly)) << file.path();
+  const auto clip = phReadMidiFile(file.readAllBytes());
+  ASSERT_TRUE(clip);
+  ASSERT_EQ(clip->notes.size(), 2u);
+  EXPECT_NEAR(clip->notes[0].quarter, 1.0, 2e-3);
+  EXPECT_NEAR(clip->notes[0].length, 1.0, 2e-3);
+  EXPECT_NEAR(clip->notes[1].quarter, 3.0, 2e-3);
+  EXPECT_NEAR(clip->notes[1].length, 1.0, 2e-3);
+  ASSERT_EQ(clip->changes.size(), 1u);
+  EXPECT_NEAR(clip->length, 4.0, 2e-3);
+  recorder->stopNode();
+
+  // And it is what an asset reads.
+  PhNoteClipResource resource;
+  resource.setSourcePath(file.path());
+  resource.load();
+  EXPECT_EQ(resource.noteCount(), 2);
+  EXPECT_EQ(resource.timeSignature(), "4/4");
+  file.close();
+  std::filesystem::remove_all(folder);
+}
+
+// --- Nodes that play --------------------------------------------------------
+
+TEST(PhMusicNodesTest, AMetronomeIsOnTheSampleAndKnowsTheBar) {
+  Patch patch;
+  auto *metronome = patch.add<PhMetronomeNode>();
+  auto *heard = patch.add<Listener>();
+  patch.wire(metronome, "notes", heard, "notes");
+  patch.play(kRate * 4, 333);
+  const auto on = framesOf(*heard->take, Type::NoteOn);
+  ASSERT_EQ(on.size(), 8u);
+  for (size_t i = 0; i < on.size(); ++i)
+    EXPECT_EQ(on[i], static_cast<int64_t>(i) * 24000);
+  EXPECT_EQ(numbersOf(*heard->take),
+            (std::vector<int>{84, 76, 76, 76, 84, 76, 76, 76}));
+  const auto off = framesOf(*heard->take, Type::NoteOff);
+  ASSERT_EQ(off.size(), 8u);
+  EXPECT_EQ(off[0], 12000);
+  EXPECT_EQ(leftOn(*heard->take), 0);
+}
+
+TEST(PhMusicNodesTest, ASequencerPlaysWhatIsWritten) {
+  Patch patch;
+  auto *sequencer = patch.add<PhStepSequencerNode>();
+  sequencer->setSteps("C4 . E4:0.5 _ | G4+B4 .");
+  sequencer->setTranspose(1);
+  auto *heard = patch.add<Listener>();
+  patch.wire(sequencer, "notes", heard, "notes");
+  patch.play(Patch::kSixteenth * 12);
+  EXPECT_EQ(numbersOf(*heard->take),
+            (std::vector<int>{61, 65, 68, 72, 61, 65, 68, 72}));
+  const auto on = framesOf(*heard->take, Type::NoteOn);
+  EXPECT_EQ(on[1], 2 * Patch::kSixteenth);
+  EXPECT_EQ(on[2], on[3]) << "a chord is together";
+  const auto off = framesOf(*heard->take, Type::NoteOff);
+  EXPECT_EQ(off[0], Patch::kSixteenth / 2);
+  EXPECT_EQ(off[1], on[1] + Patch::kSixteenth * 3 / 2) << "held over a step";
+
+  sequencer->setSteps("C4 H4");
+  EXPECT_EQ(sequencer->status().severity, PhSeverity::Error);
+  heard->take->clear();
+  patch.compile();
+  patch.play(Patch::kSixteenth);
+  EXPECT_EQ(numbersOf(*heard->take), std::vector<int>{61})
+      << "a half-typed one goes on with the last";
+}
+
+TEST(PhMusicNodesTest, SwingPutsEverySecondStepLate) {
+  Patch patch;
+  auto *sequencer = patch.add<PhStepSequencerNode>();
+  sequencer->setSteps("C4");
+  sequencer->setSwing(0.5f);
+  auto *heard = patch.add<Listener>();
+  patch.wire(sequencer, "notes", heard, "notes");
+  patch.play(Patch::kSixteenth * 4, 100);
+  EXPECT_EQ(framesOf(*heard->take, Type::NoteOn),
+            (std::vector<int64_t>{0, 9000, 12000, 21000}));
+}
+
+TEST(PhMusicNodesTest, HitsAreSpreadEvenly) {
+  const auto pattern = [](int hits, int steps, int rotation) {
+    Patch patch;
+    auto *rhythm = patch.add<PhEuclideanRhythmNode>();
+    rhythm->setHits(hits);
+    rhythm->setSteps(steps);
+    rhythm->setRotation(rotation);
+    auto *heard = patch.add<Listener>();
+    patch.wire(rhythm, "notes", heard, "notes");
+    patch.play(Patch::kSixteenth * steps);
+    std::string text(static_cast<size_t>(steps), '.');
+    for (const int64_t frame : framesOf(*heard->take, Type::NoteOn))
+      text[static_cast<size_t>(frame / Patch::kSixteenth)] = 'x';
+    return text;
+  };
+  EXPECT_EQ(pattern(3, 8, 0), "x..x..x.");
+  EXPECT_EQ(pattern(4, 16, 0), "x...x...x...x...");
+  EXPECT_EQ(pattern(3, 8, 1), ".x..x..x");
+  EXPECT_EQ(pattern(0, 4, 0), "....");
+  EXPECT_EQ(pattern(4, 4, -3), "xxxx");
+  const std::string five = pattern(5, 8, 0);
+  EXPECT_EQ(std::ranges::count(five, 'x'), 5);
+  EXPECT_EQ(five.find(".."), std::string::npos);
+}
+
+TEST(PhMusicNodesTest, AnArpeggioGoesThroughWhatIsHeld) {
+  const auto play = [](PhArpeggioOrder order, int octaves) {
+    Patch patch;
+    auto *player = patch.add<Player>();
+    player->on(100, 1, 64);
+    player->on(100, 2, 60);
+    player->on(200, 3, 67);
+    player->off(Patch::kSixteenth * 6 + 10, 1, 64);
+    player->off(Patch::kSixteenth * 6 + 10, 2, 60);
+    player->off(Patch::kSixteenth * 6 + 10, 3, 67);
+    auto *arpeggiator = patch.add<PhArpeggiatorNode>();
+    arpeggiator->setOrder(order);
+    arpeggiator->setOctaves(octaves);
+    auto *heard = patch.add<Listener>();
+    patch.wire(player, "notes", arpeggiator, "notes");
+    patch.wire(arpeggiator, "out", heard, "notes");
+    patch.play(Patch::kSixteenth * 10);
+    EXPECT_EQ(leftOn(*heard->take), 0);
+    return numbersOf(*heard->take);
+  };
+  using V = std::vector<int>;
+  EXPECT_EQ(play(PhArpeggioOrder::Up, 1), (V{60, 64, 67, 60, 64, 67}));
+  EXPECT_EQ(play(PhArpeggioOrder::Down, 1), (V{67, 64, 60, 67, 64, 60}));
+  EXPECT_EQ(play(PhArpeggioOrder::UpDown, 1), (V{60, 64, 67, 64, 60, 64}));
+  EXPECT_EQ(play(PhArpeggioOrder::AsPlayed, 1), (V{64, 60, 67, 64, 60, 67}));
+  EXPECT_EQ(play(PhArpeggioOrder::Up, 2), (V{60, 64, 67, 72, 76, 79}));
+  EXPECT_EQ(play(PhArpeggioOrder::Chord, 1).size(), 18u);
+  for (const int number : play(PhArpeggioOrder::Random, 1))
+    EXPECT_TRUE(number == 60 || number == 64 || number == 67);
+}
+
+TEST(PhMusicNodesTest, NotesWaitForTheNextStep) {
+  Patch patch;
+  auto *player = patch.add<Player>();
+  player->on(5000, 1, 60); // early: waits, and its end as long
+  player->off(8000, 1, 60);
+  player->on(12500, 2, 62); // a little late
+  player->off(13000, 2, 62);
+  auto *quantize = patch.add<PhQuantizeNode>();
+  auto *heard = patch.add<Listener>();
+  patch.wire(player, "notes", quantize, "notes");
+  patch.wire(quantize, "out", heard, "notes");
+  patch.play(20000);
+  EXPECT_EQ(framesOf(*heard->take, Type::NoteOn),
+            (std::vector<int64_t>{6000, 12500}));
+  EXPECT_EQ(framesOf(*heard->take, Type::NoteOff),
+            (std::vector<int64_t>{9000, 13000}));
+}
+
+TEST(PhMusicNodesTest, NotesAreAllAsLong) {
+  Patch patch;
+  auto *player = patch.add<Player>();
+  player->on(0, 1, 60);
+  player->off(10, 1, 60);
+  player->on(20000, 2, 62);
+  player->off(60000, 2, 62);
+  auto *length = patch.add<PhNoteLengthNode>();
+  length->setLength("100 ms");
+  auto *heard = patch.add<Listener>();
+  patch.wire(player, "notes", length, "notes");
+  patch.wire(length, "out", heard, "notes");
+  patch.play(70000);
+  EXPECT_EQ(framesOf(*heard->take, Type::NoteOff),
+            (std::vector<int64_t>{4800, 24800}));
+  EXPECT_EQ(leftOn(*heard->take), 0);
+}
+
+TEST(PhMusicNodesTest, NotesAreMovedOntoAScale) {
+  Patch patch;
+  auto *player = patch.add<Player>();
+  for (int i = 0; i < 12; ++i)
+    player->on(i * 10, static_cast<uint32_t>(i + 1), 60 + i);
+  auto *transpose = patch.add<PhTransposeNode>();
+  transpose->setScale(PhMusicalScale::Major);
+  transpose->setRoot(2); // D
+  auto *heard = patch.add<Listener>();
+  patch.wire(player, "notes", transpose, "notes");
+  patch.wire(transpose, "out", heard, "notes");
+  patch.play(200);
+  EXPECT_EQ(numbersOf(*heard->take),
+            (std::vector<int>{59, 61, 62, 62, 64, 64, 66, 67, 67, 69, 69, 71}));
+  // The setting has moved by the time they are let go: the ends are of the
+  // notes that were begun.
+  transpose->setSemitones(5);
+  player->score->clear();
+  for (int i = 0; i < 12; ++i)
+    player->off(300 + i, static_cast<uint32_t>(i + 1), 60 + i);
+  patch.play(400);
+  EXPECT_EQ(leftOn(*heard->take), 0);
+  std::map<uint32_t, int> numbers;
+  for (const Played &played : *heard->take) {
+    if (played.event.type == Type::NoteOn)
+      numbers[played.event.note] = played.event.number;
+    else
+      EXPECT_EQ(numbers[played.event.note], played.event.number);
+  }
+}
+
+TEST(PhMusicNodesTest, NotesAreSignalsToTheSample) {
+  Patch patch;
+  auto *player = patch.add<Player>();
+  player->on(100, 1, 69, 0.5f);
+  player->on(200, 2, 81, 0.9f);
+  player->off(300, 2, 81);
+  player->off(400, 1, 69);
+  auto *voice = patch.add<PhNotesToSignalNode>();
+  auto *out = patch.add<PhSignalOutputNode>();
+  patch.wire(player, "notes", voice, "notes");
+  patch.wire(voice, "gate", out, "in");
+  const auto gate = patch.play(500);
+  EXPECT_FLOAT_EQ(gate[99], 0.0f);
+  EXPECT_FLOAT_EQ(gate[100], 1.0f);
+  EXPECT_FLOAT_EQ(gate[199], 1.0f);
+  EXPECT_FLOAT_EQ(gate[200], 0.0f) << "a breath between two notes";
+  EXPECT_FLOAT_EQ(gate[201], 1.0f);
+  EXPECT_FLOAT_EQ(gate[399], 1.0f);
+  EXPECT_FLOAT_EQ(gate[400], 0.0f);
+
+  Patch pitch;
+  auto *again = pitch.add<Player>();
+  *again->score = *player->score;
+  auto *other = pitch.add<PhNotesToSignalNode>();
+  auto *small = pitch.add<PhSignalMultiplyNode>();
+  auto *scale = pitch.add<PhSignalConstantNode>();
+  scale->setValue(0.001f);
+  pitch.wire(again, "notes", other, "notes");
+  pitch.wire(other, "frequency", small, "a");
+  pitch.wire(scale, "out", small, "b");
+  pitch.wire(small, "out", pitch.add<PhSignalOutputNode>(), "in");
+  const auto hertz = pitch.play(500);
+  EXPECT_NEAR(hertz[150], 0.44f, 1e-5f);
+  EXPECT_NEAR(hertz[250], 0.88f, 1e-5f);
+  EXPECT_NEAR(hertz[350], 0.44f, 1e-5f) << "back to the one still held";
+  EXPECT_NEAR(hertz[450], 0.44f, 1e-5f) << "and there while it dies away";
+}
+
+// --- Edits and stops --------------------------------------------------------
+
+TEST(PhMusicNodesTest, AnEditNeitherRepeatsNorLosesANote) {
+  Patch patch;
+  auto *sequencer = patch.add<PhStepSequencerNode>();
+  sequencer->setSteps("C4");
+  auto *heard = patch.add<Listener>();
+  patch.wire(sequencer, "notes", heard, "notes");
+  for (int i = 0; i < 100; ++i) {
+    patch.play(700);
+    patch.add<PhMetronomeNode>();
+    patch.compile();
+  }
+  const auto on = framesOf(*heard->take, Type::NoteOn);
+  ASSERT_EQ(on.size(), 12u);
+  for (size_t i = 0; i < on.size(); ++i)
+    EXPECT_EQ(on[i], static_cast<int64_t>(i) * Patch::kSixteenth);
+  EXPECT_LE(leftOn(*heard->take), 1);
+}
+
+TEST(PhMusicNodesTest, WhatPlayedANoteMayGoWithoutLeavingItOn) {
+  Patch patch;
+  auto *sequencer = patch.add<PhStepSequencerNode>();
+  sequencer->setSteps("C4 _ _ _");
+  auto *heard = patch.add<Listener>();
+  patch.wire(sequencer, "notes", heard, "notes");
+  patch.play(1000);
+  EXPECT_EQ(leftOn(*heard->take), 1);
+  patch.container.removeConnectionsForNode(sequencer);
+  const auto gone = patch.container.detachNode(sequencer);
+  patch.compile();
+  patch.play(1000);
+  EXPECT_EQ(leftOn(*heard->take), 0);
+}
+
+TEST(PhMusicNodesTest, NotesEndWhenTheMusicDoes) {
+  Patch patch;
+  auto *sequencer = patch.add<PhStepSequencerNode>();
+  sequencer->setSteps("C4 _ _ _");
+  auto *heard = patch.add<Listener>();
+  patch.wire(sequencer, "notes", heard, "notes");
+  patch.play(1000);
+  patch.now.playing = false;
+  patch.play(1000);
+  EXPECT_EQ(leftOn(*heard->take), 0);
+  heard->take->clear();
+  patch.play(Patch::kSixteenth * 8);
+  EXPECT_TRUE(heard->take->empty()) << "nothing while it stands";
+  // From the beginning again.
+  patch.now.playing = true;
+  patch.now.quarter = 0.0;
+  ++patch.now.jumps;
+  patch.play(10);
+  EXPECT_EQ(numbersOf(*heard->take), std::vector<int>{60});
+}
+
+// --- In a graph that plays --------------------------------------------------
+
+class PhMusicPlayingTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    ASSERT_TRUE(PhEngine::instance().initialize());
+  }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+
+  void SetUp() override {
+    server = PhEngine::instance().findSubsystem<PhAudioServer>();
+    ASSERT_NE(server, nullptr);
+    server->registerBackend(std::make_shared<PhNullAudioBackend>());
+    server->setOutputDeviceId(
+        PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
+    device = static_cast<PhNullAudioDevice *>(server->outputDevice());
+    ASSERT_NE(device, nullptr);
+    rate = device->format().sampleRate;
+    server->music().stop();
+    server->music().seek(0.0);
+  }
+  void TearDown() override {
+    scene.stop();
+    scene.unload();
+    device->pump(4096);
+    EXPECT_FALSE(server->music().isPlaying());
+  }
+
+  template <typename T> T *add() {
+    auto node = std::make_shared<T>();
+    T *raw = node.get();
+    scene.graph().addNode(std::move(node));
+    return raw;
+  }
+  void wire(PhGraphNode *from, const char *output, PhGraphNode *to,
+            const char *input) {
+    ASSERT_TRUE(
+        scene.graph().connect(from->findOutput(output), to->findInput(input)));
+  }
+  void run() {
+    scene.load();
+    scene.start();
+    scene.update(0.01);
+  }
+  std::vector<float> step(int frames) {
+    scene.update(0.01);
+    std::vector<float> heard;
+    const auto channels = static_cast<size_t>(device->format().channels);
+    while (frames > 0) {
+      const int n = std::min(frames, 256);
+      device->pump(n);
+      for (int f = 0; f < n; ++f)
+        heard.push_back(device->buffer()[static_cast<size_t>(f) * channels]);
+      frames -= n;
+    }
+    return heard;
+  }
+  void pulse(PhGraphNode *node, const char *pin) {
+    PhGraphPort *port = node->findInput(pin);
+    port->setValue(port->revision() + 1);
+    scene.graph().processNode(node);
+  }
+
+  PhGraphScene scene;
+  PhAudioServer *server = nullptr;
+  PhNullAudioDevice *device = nullptr;
+  int rate = 48000;
+};
+
+TEST_F(PhMusicPlayingTest, ADrumIsOnTheBeat) {
+  // One loud sample.
+  auto samples = std::make_shared<std::vector<float>>(16, 0.0f);
+  (*samples)[0] = 1.0f;
+  auto clip = std::make_shared<PhAudioClipResource>();
+  clip->setClip(std::make_shared<PhAudioClip>(std::move(samples), 1, rate));
+
+  add<PhClockControlNode>()->setTempo(150.0);
+  auto *sequencer = add<PhStepSequencerNode>();
+  sequencer->setSteps("C4:0.5 . C4:0.25 .");
+  auto *drum = add<PhSignalClipPlayerNode>();
+  drum->setClip(PhRef<PhAudioClipResource>(clip));
+  wire(sequencer, "notes", drum, "notes");
+  wire(drum, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  const auto heard = step(rate);
+  std::vector<int> hits;
+  for (int f = 0; f < rate; ++f)
+    if (std::abs(heard[f]) > 0.1f)
+      hits.push_back(f);
+  // Two sixteenths at 150 are a fifth of a second.
+  ASSERT_GE(hits.size(), 4u);
+  for (size_t i = 1; i < hits.size(); ++i)
+    EXPECT_EQ(hits[i] - hits[i - 1], rate / 5) << i;
+  EXPECT_NEAR(heard[hits[0]] + heard[hits[1]], 0.75f, 0.01f)
+      << "as hard as the notes are";
+}
+
+TEST_F(PhMusicPlayingTest, TheGraphPlaysNotesAndHearsThem) {
+  auto *play = add<PhPlayNoteNode>();
+  play->setNote(65);
+  play->setLength("");
+  auto *hear = add<PhNotesToTriggerNode>();
+  wire(play, "notes", hear, "notes");
+  run();
+  step(256);
+  pulse(play, "play");
+  step(256);
+  scene.update(0.01);
+  EXPECT_TRUE(hear->findOutput("on")->value().toBool());
+  EXPECT_EQ(hear->findOutput("number")->value().toReal(), 65.0);
+  EXPECT_EQ(hear->findOutput("pressed")->revision(), 1u);
+  EXPECT_EQ(hear->findOutput("released")->revision(), 0u);
+  pulse(play, "release");
+  step(256);
+  scene.update(0.01);
+  EXPECT_FALSE(hear->findOutput("on")->value().toBool());
+  EXPECT_EQ(hear->findOutput("released")->revision(), 1u);
+
+  // With a length it ends by itself, the clock standing still.
+  play->setLength("10 ms");
+  pulse(play, "play");
+  step(rate / 20);
+  scene.update(0.01);
+  scene.update(0.01);
+  EXPECT_EQ(hear->findOutput("pressed")->revision(), 2u);
+  EXPECT_EQ(hear->findOutput("released")->revision(), 2u);
+}
+
+TEST_F(PhMusicPlayingTest, AGraphSeesTheBeat) {
+  auto *control = add<PhClockControlNode>();
+  control->setTempo(120.0);
+  control->setBeatsPerBar(3);
+  auto *clock = add<PhClockNode>();
+  clock->setEvery("1/8");
+  auto *duration = add<PhNoteDurationNode>();
+  duration->setLength("1/4.");
+  run();
+  for (int i = 0; i < 100; ++i)
+    step(rate / 50); // two seconds in all: four beats
+  EXPECT_TRUE(clock->findOutput("playing")->value().toBool());
+  EXPECT_EQ(clock->findOutput("tempo")->value().toReal(), 120.0);
+  EXPECT_EQ(clock->findOutput("bar")->value().toReal(), 2.0);
+  const uint64_t ticks = clock->findOutput("ticked")->revision();
+  EXPECT_GE(ticks, 7u);
+  EXPECT_LE(ticks, 9u);
+  EXPECT_EQ(clock->findOutput("barBegan")->revision(), 2u);
+  EXPECT_DOUBLE_EQ(duration->findOutput("seconds")->value().toReal(), 0.75);
+
+  pulse(control, "stop");
+  EXPECT_FALSE(server->music().isPlaying());
+  pulse(control, "rewind");
+  EXPECT_NEAR(server->music().position(), 0.0, 1e-9);
+}

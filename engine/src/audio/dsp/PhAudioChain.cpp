@@ -29,6 +29,19 @@ struct Step {
   std::vector<PhAudioPort> inputPorts;
   std::vector<PhAudioPort> outputPorts;
   uint64_t key = 0;
+
+  // The same for its events: where they come from, by pin, and what of several
+  // is put together.
+  std::vector<std::vector<int>> eventSources;
+  std::vector<int> eventOutputs;
+  std::vector<std::unique_ptr<PhAudioEventList>> eventsPut;
+  std::vector<const PhAudioEventList *> eventInputs;
+  std::vector<PhAudioEventList *> eventOutputLists;
+  // Who plays into each pin, by key.
+  std::vector<std::vector<uint64_t>> players;
+  // Those of its pins that are to let go of every note.
+  std::vector<char> silences;
+
   // What it was prepared with: a state is the shape it was made for.
   PhAudioProcessSetup setup;
 };
@@ -55,6 +68,7 @@ bool allNumbers(const float *samples, int count) {
 struct PhAudioChain::Impl {
   std::vector<Step> steps;
   std::vector<Buffer> buffers;
+  std::vector<std::unique_ptr<PhAudioEventList>> events;
   PhAudioProcessSetup setup;
   int inputBuffer = -1;
   int outputBuffer = -1;
@@ -90,6 +104,11 @@ int PhAudioChain::addBuffer(int channels) {
   return static_cast<int>(_impl->buffers.size()) - 1;
 }
 
+int PhAudioChain::addEventBuffer() {
+  _impl->events.push_back(std::make_unique<PhAudioEventList>());
+  return static_cast<int>(_impl->events.size()) - 1;
+}
+
 int PhAudioChain::bufferCount() const {
   return static_cast<int>(_impl->buffers.size());
 }
@@ -108,7 +127,8 @@ void PhAudioChain::addProcess(
 void PhAudioChain::addProcess(
     std::unique_ptr<PhAudioProcessor> processor, std::vector<Port> inputs,
     std::vector<int> outputs,
-    std::shared_ptr<const PhAudioParameters> parameters, uint64_t key) {
+    std::shared_ptr<const PhAudioParameters> parameters, uint64_t key,
+    Events events) {
   if (!processor)
     return;
   for (const int output : outputs) {
@@ -121,6 +141,14 @@ void PhAudioChain::addProcess(
   for (const Port &input : inputs)
     if (!_impl->validBuffer(input.buffer))
       return;
+  const auto isEvents = [&](int buffer) {
+    return buffer >= 0 && buffer < static_cast<int>(_impl->events.size());
+  };
+  if (!std::ranges::all_of(events.outputs, isEvents))
+    return;
+  for (const std::vector<int> &sources : events.inputs)
+    if (!std::ranges::all_of(sources, isEvents))
+      return;
 
   Step step;
   step.kind = Step::Kind::Process;
@@ -131,6 +159,8 @@ void PhAudioChain::addProcess(
   step.inputs = std::move(inputs);
   step.outputs = std::move(outputs);
   step.key = key;
+  step.eventSources = std::move(events.inputs);
+  step.eventOutputs = std::move(events.outputs);
   _impl->steps.push_back(std::move(step));
 }
 
@@ -192,6 +222,24 @@ void PhAudioChain::prepare(const PhAudioProcessSetup &setup) {
                                buffer.planes.end());
     }
 
+    step.eventsPut.clear();
+    step.eventInputs.clear();
+    step.players.clear();
+    for (const std::vector<int> &sources : step.eventSources) {
+      step.eventsPut.push_back(std::make_unique<PhAudioEventList>());
+      step.eventInputs.push_back(step.eventsPut.back().get());
+      std::vector<uint64_t> &players = step.players.emplace_back();
+      for (const Step &other : _impl->steps)
+        for (const int output : other.eventOutputs)
+          if (std::ranges::find(sources, output) != sources.end())
+            players.push_back(other.key);
+      std::ranges::sort(players);
+    }
+    step.silences.assign(step.eventSources.size(), 0);
+    step.eventOutputLists.clear();
+    for (const int output : step.eventOutputs)
+      step.eventOutputLists.push_back(_impl->events[output].get());
+
     step.setup = setup;
     step.setup.inputChannels = static_cast<int>(step.inputPlanes.size());
     step.setup.outputChannels = static_cast<int>(step.outputPlanes.size());
@@ -220,6 +268,10 @@ void PhAudioChain::takeOver(PhAudioChain &previous) {
       // read lose its race.
       if (step.parameterValues.size() == from.parameterValues.size())
         std::ranges::copy(from.parameterValues, step.parameterValues.begin());
+      for (size_t i = 0; i < std::min(step.players.size(), from.players.size());
+           ++i)
+        step.silences[i] =
+            from.silences[i] || step.players[i] != from.players[i];
     }
     ++old;
   }
@@ -227,7 +279,8 @@ void PhAudioChain::takeOver(PhAudioChain &previous) {
 
 const PhAudioProcessSetup &PhAudioChain::setup() const { return _impl->setup; }
 
-bool PhAudioChain::processInterleaved(float *io, int channels, int frames) {
+bool PhAudioChain::processInterleaved(float *io, int channels, int frames,
+                                      const PhAudioTransport &transport) {
   if (!io || frames <= 0 || _impl->steps.empty())
     return false;
   // A program whose ends do not match the device would read or write outside
@@ -296,6 +349,25 @@ bool PhAudioChain::processInterleaved(float *io, int channels, int frames) {
         block.inputPortCount = static_cast<int>(step.inputPorts.size());
         block.outputPortCount = static_cast<int>(step.outputPorts.size());
         block.frames = n;
+        block.transport = transport.after(offset);
+        for (size_t i = 0; i < step.eventSources.size(); ++i) {
+          PhAudioEventList &put = *step.eventsPut[i];
+          put.clear();
+          if (step.silences[i]) {
+            step.silences[i] = 0;
+            PhAudioEvent silence;
+            silence.type = PhAudioEventType::Silence;
+            put.add(silence);
+          }
+          for (const int source : step.eventSources[i])
+            put.add(*_impl->events[source]);
+        }
+        for (PhAudioEventList *output : step.eventOutputLists)
+          output->clear();
+        block.eventInputs = step.eventInputs.data();
+        block.eventOutputs = step.eventOutputLists.data();
+        block.eventInputCount = static_cast<int>(step.eventInputs.size());
+        block.eventOutputCount = static_cast<int>(step.eventOutputLists.size());
         if (step.parameters) {
           step.parameters->read(step.parameterValues.data(),
                                 step.parameterValues.size());

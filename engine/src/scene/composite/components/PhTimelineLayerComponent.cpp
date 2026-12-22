@@ -1,6 +1,7 @@
 #include "scene/composite/components/PhTimelineLayerComponent.hpp"
 
 #include "PhEngine.hpp"
+#include "audio/PhMusicalTransport.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/animation/PhTimelineResource.hpp"
@@ -98,8 +99,10 @@ void PhTimelineLayerComponent::evaluateNow() {
 void PhTimelineLayerComponent::onStart() {
   syncTimelineOverride();
   // The mix clock, so the players it starts are started on their own clock.
-  if (auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>())
+  if (auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>()) {
     _player.setClock([audio] { return audio->mixTime(); });
+    _player.setMusic(std::make_shared<PhMusicalTransport>(audio->music()));
+  }
   applyChase();
   if (_autoPlay && !_player.chasing())
     _player.play();

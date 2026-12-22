@@ -115,7 +115,8 @@ bool PhAudioProgram::begin() {
 bool PhAudioProgram::isInserted() const { return _impl->inserted; }
 
 void PhAudioProgram::process(float *bus, float *scratch, int channels,
-                             int frames, int sampleRate) {
+                             int frames, int sampleRate,
+                             const PhAudioTransport &transport) {
   Impl &impl = *_impl;
   if (!bus || !scratch || channels <= 0 || frames <= 0 || isFinished())
     return;
@@ -123,12 +124,12 @@ void PhAudioProgram::process(float *bus, float *scratch, int channels,
 
   if (impl.inserted) {
     if (!impl.ended)
-      impl.playing->processInterleaved(bus, channels, frames);
+      impl.playing->processInterleaved(bus, channels, frames, transport);
     impl.glide(bus, channels, frames, sampleRate);
   } else if (impl.playing) {
     std::fill_n(scratch, samples, 0.0f);
     if (!impl.ended)
-      impl.playing->processInterleaved(scratch, channels, frames);
+      impl.playing->processInterleaved(scratch, channels, frames, transport);
     impl.glide(scratch, channels, frames, sampleRate);
     for (size_t i = 0; i < samples; ++i)
       bus[i] += scratch[i];

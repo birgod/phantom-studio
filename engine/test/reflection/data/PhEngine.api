@@ -704,6 +704,10 @@ type Graph.AnimationNode : GraphNode
   property speed: double
   property time: double [readonly]
   property trackIndex: int
+type Graph.ArpeggiatorNode : RhythmNode
+  constructor()
+  property octaves: int
+  property order: ArpeggioOrder
 type Graph.AsyncGraphNode : GraphNode [scriptable]
   constructor()
   method onAsyncReset() -> void
@@ -767,6 +771,16 @@ type Graph.ClampNode : GraphNode
   constructor()
   property max: double
   property min: double
+type Graph.ClockControlNode : GraphNode
+  constructor()
+  property beatUnit: int
+  property beatsPerBar: int
+  property playOnStart: bool
+  property tempo: double
+type Graph.ClockNode : GraphNode
+  constructor()
+  method everyOptions() -> string
+  property every: string
 type Graph.CompareNode : GraphNode
   constructor()
   property epsilon: double
@@ -888,6 +902,14 @@ type Graph.EstimateDepthNode : AsyncGraphNode
   property near: float
   property trainedFieldOfView: float [deg]
   property values: MonoDepthValues
+type Graph.EuclideanRhythmNode : RhythmNode
+  constructor()
+  property chance: float
+  property hits: int
+  property note: int
+  property rotation: int
+  property steps: int
+  property velocity: float
 type Graph.ExpressionNode : GraphNode
   constructor()
   property expression: string
@@ -1281,6 +1303,11 @@ type Graph.MediaAudioNode : GraphNode
   constructor()
   property playOnStart: bool
   property source: Ref<MovieResource>
+type Graph.MetronomeNode : RhythmNode
+  constructor()
+  property barNote: int
+  property note: int
+  property velocity: float
 type Graph.MicrophoneNode : GraphNode
   constructor()
   property microphone: Ref<MicrophoneResource>
@@ -1303,6 +1330,36 @@ type Graph.MouseNode : GraphNode
 type Graph.NextTickNode : GraphNode
   constructor()
   property pulseCount: unsigned long [readonly]
+type Graph.NoteClipPlayerNode : GraphNode
+  constructor()
+  method startsAtOptions() -> string
+  property channel: int
+  property clip: Ref<NoteClipResource>
+  property leadsTempo: bool
+  property loop: bool
+  property startsAt: string
+  property track: int
+type Graph.NoteDurationNode : GraphNode
+  constructor()
+  method lengthOptions() -> string
+  property length: string
+type Graph.NoteLengthNode : GraphNode
+  constructor()
+  method lengthOptions() -> string
+  property length: string
+type Graph.NoteRecorderNode : GraphNode
+  constructor()
+  property isRecording: bool [readonly]
+  property path: string
+type Graph.NotesToSignalNode : GraphNode
+  constructor()
+  property bendRange: float
+  property glide: float [s]
+  property legato: bool
+  property tuning: float [Hz]
+type Graph.NotesToTriggerNode : GraphNode
+  constructor()
+  property note: int
 type Graph.ObjectOscSendNode : GraphNode
   constructor()
   property address: string
@@ -1382,6 +1439,13 @@ type Graph.PinNode : GraphNode
 type Graph.PixelToPlaneNode : GraphNode
   constructor()
   property height: float
+type Graph.PlayNoteNode : GraphNode
+  constructor()
+  method lengthOptions() -> string
+  property channel: int
+  property length: string
+  property note: int
+  property velocity: float
 type Graph.PointCloudSensorNode : SensorNode
   constructor()
 type Graph.PointCloudToResourceNode : GraphNode
@@ -1404,6 +1468,11 @@ type Graph.PwmWriteNode : PinNode
   method pwmPinOptions() -> string
   property frequency: int
   property pin: int
+type Graph.QuantizeNode : GraphNode
+  constructor()
+  method everyOptions() -> string
+  property every: string
+  property tolerance: float
 type Graph.RandomNode : GraphNode
   constructor()
   property lastValue: double [readonly]
@@ -1447,6 +1516,11 @@ type Graph.RfidNdefWriteNode : RfidAccessNode
   property language: string
 type Graph.RfidReadNode : SensorNode
   constructor()
+type Graph.RhythmNode : GraphNode [abstract]
+  method everyOptions() -> string
+  property every: string
+  property gate: float
+  property swing: float
 type Graph.ScheduleNode : GraphNode
   constructor()
   property cron: string
@@ -1724,6 +1798,11 @@ type Graph.StateMachineNode : StartableNode
   constructor()
   property currentState: string [readonly]
   property status: Diagnostic [readonly]
+type Graph.StepSequencerNode : RhythmNode
+  constructor()
+  property status: Diagnostic [readonly]
+  property steps: string
+  property transpose: int
 type Graph.StillCaptureNode : AsyncGraphNode
   constructor()
   property device: Ref<SensorSourceResource>
@@ -1833,6 +1912,12 @@ type Graph.TrainNode : AsyncGraphNode
   property objective: string
   property savePath: string
 type Graph.TranscriberNode : GraphNode [abstract]
+type Graph.TransposeNode : GraphNode
+  constructor()
+  property root: int
+  property scale: MusicalScale
+  property semitones: int
+  property velocity: float
 type Graph.TweenNode : GraphNode
   constructor()
   property durationSeconds: double
@@ -3108,6 +3193,14 @@ type Resource.MultiCameraCalibratorResource : ProcedureResource
   property viewCount: int [readonly] [transient]
   property viewErrors: List<double> [readonly] [transient]
   property views: List<CameraGroupView>
+type Resource.NoteClipResource : Resource
+  constructor()
+  property length: double [readonly]
+  property noteCount: int [readonly]
+  property sourcePath: string
+  property tempo: double [readonly]
+  property timeSignature: string [readonly]
+  property tracks: string [readonly]
 type Resource.OAuth2Resource : Resource
   constructor()
   method authorize() -> string
@@ -5762,6 +5855,7 @@ enum AgentObservationShown: EveryRun=0 OnRequest=1
 enum AgentRunMode: Trigger=0 Interval=1 OnChange=2
 enum AgentToolAccess: None=0 ReadOnly=1 Full=2
 enum AgentValueType: Number=0 Integer=1 Bool=2 Text=3 Json=4 Pulse=5
+enum ArpeggioOrder: Up=0 Down=1 UpDown=2 AsPlayed=3 Random=4 Chord=5
 enum ArucoDictionary: Dict4x4_50=0 Dict4x4_100=1 Dict4x4_250=2 Dict4x4_1000=3 Dict5x5_50=4 Dict5x5_100=5 Dict5x5_250=6 Dict5x5_1000=7 Dict6x6_50=8 Dict6x6_100=9 Dict6x6_250=10 Dict6x6_1000=11 Dict7x7_50=12 Dict7x7_100=13 Dict7x7_250=14 Dict7x7_1000=15
 enum AssetMode: Copy=0 Reference=1 Internal=2
 enum AsyncTriggerPolicy: IgnoreWhileRunning=0 RunAfterFinish=1
@@ -5840,6 +5934,7 @@ enum MlDevice: Auto=0 Cpu=1 Cuda=2 Metal=3 DirectML=4
 enum MonoDepthValues: Relative=0 Metres=1
 enum MouseButton: Left=0 Right=1 Middle=2 Back=3 Forward=4
 enum MsaaMode: Auto=0 Off=1 X2=2 X4=3 X8=4
+enum MusicalScale: Chromatic=0 Major=1 Minor=2 HarmonicMinor=3 Dorian=4 Mixolydian=5 MajorPentatonic=6 MinorPentatonic=7 Blues=8 WholeTone=9
 enum NavigationState: Idle=0 Waiting=1 Going=2 Arrived=3 NoPath=4
 enum NodeFlag [flags]: EditorOnly=1 HiddenInHierarchy=2 NotSerializable=4 NotSelectable=8
 enum NoiseType: White=0 Value=1 Perlin=2 Cellular=3
@@ -5934,7 +6029,7 @@ enum TextureFilter: Nearest=0 Linear=1
 enum TextureWrap: Repeat=0 ClampToEdge=1 MirroredRepeat=2
 enum TimecodeGeneratorSource: Internal=0 TimeOfDay=1 Transport=2 Timecode=3
 enum TimecodeRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997_Drop=3 Fps_2997=4 Fps_30=5
-enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4
+enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4 Music=5
 enum ToneMapping: None=0 Reinhard=1 ACES=2
 enum TrackingMapView: Top=0 Around=1
 enum Transition: Cut=0 Crossfade=1
@@ -6037,6 +6132,9 @@ node AnimationNode
   output time: number
   output updated: exec
   output value: any
+node ArpeggiatorNode
+  input notes: events
+  output out: events
 node AssetNode
   output id: string
 node AsyncGraphNode
@@ -6108,6 +6206,19 @@ node ChatTriggerNode
 node ClampNode
   input x: number
   output out: number
+node ClockControlNode
+  input play: exec
+  input rewind: exec
+  input stop: exec
+node ClockNode
+  output bar: number
+  output barBegan: exec
+  output beat: number
+  output phase: number
+  output playing: bool
+  output position: number
+  output tempo: number
+  output ticked: exec
 node CompareNode
   input a: any
   input b: any
@@ -6219,6 +6330,8 @@ node EstimateDepthNode
   output error: string
   output image: image
   output milliseconds: number
+node EuclideanRhythmNode
+  output notes: events
 node ExpressionNode
   input a: any
   input b: any
@@ -6525,6 +6638,8 @@ node MediaAudioNode
   output audio: audio
   output playing: bool
   output position: number
+node MetronomeNode
+  output notes: events
 node MicrophoneNode
   output audio: audio
   output capturing: bool
@@ -6544,6 +6659,35 @@ node MouseNode
 node NextTickNode
   input in: exec
   output out: exec
+node NoteClipPlayerNode
+  output notes: events
+node NoteDurationNode
+  output hertz: number
+  output seconds: number
+node NoteLengthNode
+  input notes: events
+  output out: events
+node NoteRecorderNode
+  input notes: events
+  input start: exec
+  input stop: exec
+  output count: number
+  output done: exec
+  output failed: exec
+  output file: string
+  output recording: bool
+node NotesToSignalNode
+  input notes: events
+  output frequency: signal
+  output gate: signal
+  output velocity: signal
+node NotesToTriggerNode
+  input notes: events
+  output number: number
+  output on: bool
+  output pressed: exec
+  output released: exec
+  output velocity: number
 node ObjectOscSendNode
   input frame: objectFrame
   output failed: exec
@@ -6633,6 +6777,10 @@ node PixelToPlaneNode
   output error: string
   output hit: bool
   output point: vec3
+node PlayNoteNode
+  input play: exec
+  input release: exec
+  output notes: events
 node PointCloudSensorNode
   output frame: pointCloudFrame
   output pointCloud: pointCloud
@@ -6658,6 +6806,9 @@ node ProcessNode
 node PwmWriteNode
   input duty: number
   output duty: number
+node QuantizeNode
+  input notes: events
+  output out: events
 node RandomNode
   input in: exec
   input max: number
@@ -6821,6 +6972,7 @@ node SignalClipPlayerNode
   input from: number
   input modulation: signal
   input mute: bool
+  input notes: events
   input pause: exec
   input play: exec
   input restart: exec
@@ -7061,6 +7213,9 @@ node StateMachineNode
   output result: any
   output running: bool
   output state: string
+node StepSequencerNode
+  output notes: events
+  output step: number
 node StillCaptureNode
   input autofocus: exec
   input capture: exec
@@ -7220,6 +7375,9 @@ node TransportNode
   output ended: exec
   output playing: bool
   output position: number
+node TransposeNode
+  input notes: events
+  output out: events
 node TweenNode
   input from: number
   input in: exec

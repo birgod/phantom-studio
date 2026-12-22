@@ -1,9 +1,11 @@
 #include "os/PhFile.hpp"
 
+#include "core/PhDateTime.hpp"
 #include "core/PhString.hpp"
 #include "os/PhEnvironment.hpp"
 #include "os/PhFilePath.hpp"
 
+#include <format>
 #include <sstream>
 #include <system_error>
 
@@ -534,6 +536,22 @@ bool PhFile::writeTextIfChanged(const std::string &path,
   if (!file.open(WriteOnly | Truncate | Text))
     return false;
   return file.write(text);
+}
+
+std::string PhFile::nameOfTake(const std::string &path) {
+  const size_t hole = path.find("{}");
+  if (hole == std::string::npos)
+    return path;
+  const PhDateTime now = PhDateTime::now();
+  const std::string time =
+      std::format("{:04}{:02}{:02}-{:02}{:02}{:02}", now.year(), now.month(),
+                  now.day(), now.hour(), now.minute(), now.second());
+  for (int take = 1;; ++take) {
+    std::string name = path;
+    name.replace(hole, 2, take > 1 ? std::format("{}-{}", time, take) : time);
+    if (!exists(name))
+      return name;
+  }
 }
 
 bool PhFile::makeDir(const std::string &path) {

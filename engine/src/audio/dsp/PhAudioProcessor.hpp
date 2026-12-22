@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/dsp/PhAudioEvents.hpp"
 #include "reflection/PhApi.hpp"
 
 // `sound/` is the device and the server; `audio/` is the material and what is
@@ -73,6 +74,16 @@ struct PhAudioProcessBlock {
   int inputPortCount = 0;
   int outputPortCount = 0;
 
+  // What is played, by event pin, in the order they were declared. The outputs
+  // come empty.
+  const PhAudioEventList *const *eventInputs = nullptr;
+  PhAudioEventList *const *eventOutputs = nullptr;
+  int eventInputCount = 0;
+  int eventOutputCount = 0;
+
+  // Where the music is at the first frame.
+  PhAudioTransport transport;
+
   // The pin at `index`; one with no channels when there is none.
   PhAudioPort inputPort(int index) const {
     return index >= 0 && index < inputPortCount ? inputPorts[index]
@@ -81,6 +92,15 @@ struct PhAudioProcessBlock {
   PhAudioPort outputPort(int index) const {
     return index >= 0 && index < outputPortCount ? outputPorts[index]
                                                  : PhAudioPort{};
+  }
+  // The events at a pin; none when there is no such pin.
+  const PhAudioEventList &eventsIn(int index = 0) const {
+    static constexpr PhAudioEventList kNone{};
+    return index >= 0 && index < eventInputCount ? *eventInputs[index] : kNone;
+  }
+  PhAudioEventList *eventsOut(int index = 0) const {
+    return index >= 0 && index < eventOutputCount ? eventOutputs[index]
+                                                  : nullptr;
   }
 };
 

@@ -21,6 +21,8 @@ constexpr double kCueTimeout = 1.0;
 constexpr double kStartLead = 0.05;
 // Markers kept for a reader that looks late.
 constexpr size_t kMarkersKept = 64;
+// What the clips of Music tracks are taken to name; no object's id.
+const std::string kMusic = "\x01music";
 } // namespace
 
 void PhTimelinePlayer::setTimeline(PhTimeline timeline) {
@@ -55,7 +57,13 @@ void PhTimelinePlayer::setTransport(const std::string &reference,
     _pinned.erase(reference);
 }
 
+void PhTimelinePlayer::setMusic(std::shared_ptr<PhTransport> music) {
+  _music = std::move(music);
+}
+
 PhTransport *PhTimelinePlayer::transport(const std::string &reference) const {
+  if (reference == kMusic)
+    return _music.get();
   if (auto it = _pinned.find(reference); it != _pinned.end())
     return it->second;
   auto it = _transports.find(reference);
@@ -64,6 +72,13 @@ PhTransport *PhTimelinePlayer::transport(const std::string &reference) const {
 
 template <typename F> void PhTimelinePlayer::forEachConducted(F &&f) const {
   for (const auto &track : activeTimeline().tracks()) {
+    if (!track.muted && track.kind == PhTimelineTrackKind::Music && _music) {
+      for (PhTimelineClip clip : track.clips) {
+        clip.reference = kMusic;
+        f(clip, *_music);
+      }
+      continue;
+    }
     if (track.muted || (track.kind != PhTimelineTrackKind::Media &&
                         track.kind != PhTimelineTrackKind::Audio))
       continue;
@@ -223,7 +238,8 @@ void PhTimelinePlayer::joinNewcomers(
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
     const auto before = previous.find(clip.reference);
     if ((before != previous.end() && before->second == &t) ||
-        _pinned.contains(clip.reference) || !clip.activeAt(at))
+        _pinned.contains(clip.reference) || clip.reference == kMusic ||
+        !clip.activeAt(at))
       return;
     // The unwrapped moment this pass of the clip began.
     const double began = time - (at - clip.start);

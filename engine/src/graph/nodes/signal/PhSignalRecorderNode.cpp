@@ -4,7 +4,6 @@
 #include "audio/device/PhAudioServer.hpp"
 #include "audio/dsp/PhAudioMath.hpp"
 #include "codec/audio/PhWavFile.hpp"
-#include "core/PhDateTime.hpp"
 #include "core/PhLog.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
@@ -14,7 +13,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <format>
 #include <vector>
 
 namespace {
@@ -69,24 +67,6 @@ public:
                           std::memory_order_relaxed);
   }
 };
-
-// The path with the time it is now in place of {}, and a number after it should
-// that be a take of the same second.
-std::string named(const std::string &path) {
-  const size_t hole = path.find("{}");
-  if (hole == std::string::npos)
-    return path;
-  const PhDateTime now = PhDateTime::now();
-  const std::string time =
-      std::format("{:04}{:02}{:02}-{:02}{:02}{:02}", now.year(), now.month(),
-                  now.day(), now.hour(), now.minute(), now.second());
-  for (int take = 1;; ++take) {
-    std::string name = path;
-    name.replace(hole, 2, take > 1 ? std::format("{}-{}", time, take) : time);
-    if (!PhFile::exists(name))
-      return name;
-  }
-}
 
 } // namespace
 
@@ -203,7 +183,7 @@ void PhSignalRecorderNode::process() {
   if (starts) {
     // Until it has been compiled there is no tape, and nothing to hear.
     if (_impl->tape &&
-        _impl->file.open(named(_impl->path), _impl->tape->channels,
+        _impl->file.open(PhFile::nameOfTake(_impl->path), _impl->tape->channels,
                          _impl->tapeRate)) {
       _impl->tape->read.store(_impl->tape->written.load());
       _impl->tape->lost.store(0);

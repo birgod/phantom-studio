@@ -39,14 +39,26 @@ bool isSignalPort(const PhGraphPort *port) {
          port->dataType() == PhSignalGraphNode::kSignalType;
 }
 
-// One signal link, resolved from a connection: which pin of which node, counted
-// among those that carry signal.
+bool isEventPort(const PhGraphPort *port) {
+  return port && port->isData() &&
+         port->dataType() == PhSignalGraphNode::kEventsType;
+}
+
+// One link of the chain, resolved from a connection: which pin of which node,
+// counted among those that carry signal, or among those that carry events.
 struct Link {
   PhGraphNode *from = nullptr;
   int output = 0;
   PhGraphNode *to = nullptr;
   int input = 0;
+  bool events = false;
 };
+
+std::vector<PhGraphPort *> eventPorts(const std::vector<PhGraphPort *> &all) {
+  std::vector<PhGraphPort *> ports;
+  std::ranges::copy_if(all, std::back_inserter(ports), isEventPort);
+  return ports;
+}
 
 std::vector<PhGraphPort *> signalPorts(const std::vector<PhGraphPort *> &all) {
   std::vector<PhGraphPort *> ports;
@@ -163,10 +175,18 @@ std::vector<Link> signalLinks(const PhGraphContainer &container) {
   for (PhGraphConnection *conn : container.connections()) {
     const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
     const PhGraphPort *to = conn ? conn->toPort() : nullptr;
+    PhGraphNode *fromNode = from ? from->node() : nullptr;
+    PhGraphNode *toNode = to ? to->node() : nullptr;
+    if (isEventPort(from) && isEventPort(to)) {
+      if (dynamic_cast<PhSignalGraphNode *>(fromNode) &&
+          dynamic_cast<PhSignalGraphNode *>(toNode))
+        links.push_back({fromNode,
+                         indexIn(eventPorts(fromNode->outputs()), from), toNode,
+                         indexIn(eventPorts(toNode->inputs()), to), true});
+      continue;
+    }
     if (!isSignalPort(from) || !isSignalPort(to))
       continue;
-    PhGraphNode *fromNode = from->node();
-    PhGraphNode *toNode = to->node();
     if (fromNode && toNode && isSignalUnit(fromNode) && isSignalUnit(toNode))
       links.push_back({fromNode,
                        indexIn(signalPorts(fromNode->outputs()), from), toNode,
@@ -185,7 +205,7 @@ bool isInLoop(PhGraphNode *node, const std::vector<Link> &links) {
     for (const Link &link : links) {
       if (link.from != at)
         continue;
-      if (link.to == node && link.input == 0)
+      if (link.to == node && link.input == 0 && !link.events)
         return true;
       if (seen.insert(link.to).second)
         pending.push_back(link.to);
@@ -238,7 +258,8 @@ uint64_t phSignalChainSignature(const PhGraphContainer &container) {
   for (PhGraphConnection *conn : container.connections()) {
     const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
     const PhGraphPort *to = conn ? conn->toPort() : nullptr;
-    if (!isSignalPort(from) || !isSignalPort(to))
+    if (!(isSignalPort(from) && isSignalPort(to)) &&
+        !(isEventPort(from) && isEventPort(to)))
       continue;
     seed = hashInto(seed, from->id());
     seed = hashInto(seed, to->id());
@@ -316,7 +337,7 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
         isInLoop(node, links))
       cut.insert(node);
   const auto isCut = [&](const Link &link) {
-    return link.input == 0 && cut.count(link.to);
+    return link.input == 0 && !link.events && cut.count(link.to);
   };
 
   // Kahn over the reachable nodes, seeded in document order so equally-ready
@@ -362,12 +383,14 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   int deviceInputBus = -1;
   // What each node writes, by output pin.
   std::map<PhGraphNode *, std::vector<int>> busesOf;
+  // And where it plays, by event pin.
+  std::map<PhGraphNode *, std::vector<int>> eventsOf;
 
   const auto resolveInput = [&](PhGraphNode *node,
                                 int input) -> PhAudioChain::Port {
     std::vector<int> sources;
     for (const Link &link : feeders[node]) {
-      if (link.input != input)
+      if (link.events || link.input != input)
         continue;
       const auto it = busesOf.find(link.from);
       if (it == busesOf.end() || it->second.empty())
@@ -400,6 +423,23 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
     for (size_t i = first; i < count; ++i)
       inputs.push_back(resolveInput(node, static_cast<int>(i)));
     return inputs;
+  };
+  const auto wireEvents = [&](PhGraphNode *node) {
+    PhAudioChain::Events events;
+    events.inputs.resize(eventPorts(node->inputs()).size());
+    for (const Link &link : feeders[node]) {
+      if (!link.events || link.input < 0)
+        continue;
+      if (const auto it = eventsOf.find(link.from); it != eventsOf.end())
+        events.inputs[static_cast<size_t>(link.input)].push_back(
+            it->second[static_cast<size_t>(link.output)]);
+    }
+    const size_t count = eventPorts(node->outputs()).size();
+    for (size_t i = 0; i < count; ++i)
+      events.outputs.push_back(chain->addEventBuffer());
+    if (count > 0)
+      eventsOf[node] = events.outputs;
+    return events;
   };
   const auto widthsOf = [&](const std::vector<PhAudioChain::Port> &ports) {
     std::vector<int> widths;
@@ -459,7 +499,7 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
         PhSignalLoopEnds ends = signal->createLoopEnds(own);
         const std::vector<int> buffers = addBuffers(widths);
         chain->addProcess(std::move(ends.read), resolveInputs(node, 1), buffers,
-                          parametersOf(node), stepKey(node));
+                          parametersOf(node), stepKey(node), wireEvents(node));
         busesOf[node] = buffers;
         loopEnds.push_back({node, std::move(ends.write)});
         break;
@@ -494,7 +534,7 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
       }
       const std::vector<int> buffers = addBuffers(widths);
       chain->addProcess(std::move(processor), inputs, buffers,
-                        parametersOf(node), stepKey(node));
+                        parametersOf(node), stepKey(node), wireEvents(node));
       busesOf[node] = buffers;
       break;
     }

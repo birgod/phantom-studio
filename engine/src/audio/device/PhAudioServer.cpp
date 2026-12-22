@@ -1,5 +1,6 @@
 #include "audio/device/PhAudioServer.hpp"
 
+#include "audio/PhMusicalClock.hpp"
 #include "audio/device/PhAudioBus.hpp"
 #include "audio/device/PhAudioMixSettings.hpp"
 #include "audio/device/PhAudioOutputLink.hpp"
@@ -195,6 +196,8 @@ const char *directionName(PhAudioDirection direction) {
 } // namespace
 
 struct PhAudioServer::Impl : public PhAudioCallback {
+  explicit Impl(const PhAudioServer &server) : music(server) {}
+
   // Every one of them is live at once: an interface on a driver model only a
   // plugin speaks and the laptop's own output are both in use during a show.
   // In registration order, which is the order an unnamed device is looked for.
@@ -377,6 +380,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
 
   // A block of `frames` has been rendered: that much time has passed on the
   // speakers, whatever the block had in it.
+  // The tempo and the beats, on the clock above.
+  PhMusicalClock music;
+
   void advanceClock(int frames, int rate) {
     const int64_t start = clockBlockStart.load(std::memory_order_relaxed) +
                           clockBlockFrames.load(std::memory_order_relaxed);
@@ -528,6 +534,8 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     next->blockFrames = blockFrames;
     next->masterChannels = masterWidth;
     next->sampleRate = std::max(1, format.sampleRate);
+    const ClockReading clock = readClock();
+    music.setSampleRate(next->sampleRate, clock.blockStart + clock.blockFrames);
     next->buses.reserve(buses.size());
     // Master last: by the time it is reached every bus feeding it is rendered.
     std::vector<const PhAudioBus *> order;
@@ -1297,7 +1305,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   //
   // Audio thread (or whichever single thread drives the mix). Realtime-safe:
   // no allocation, no locks.
-  static int renderBuses(PhAudioMixGraph &mix, int frames, int masterWidth) {
+  int renderBuses(PhAudioMixGraph &mix, int frames, int masterWidth) {
     // The buffers are fixed, so an absurd block gets what fits and the rest
     // stays silent. They were sized for the format at publish; a block wider
     // than that fits fewer frames.
@@ -1314,6 +1322,11 @@ struct PhAudioServer::Impl : public PhAudioCallback {
                                                static_cast<size_t>(widest)));
     if (frames <= 0)
       return 0;
+
+    const PhAudioTransport transport =
+        music.transport(clockBlockStart.load(std::memory_order_relaxed) +
+                            clockBlockFrames.load(std::memory_order_relaxed),
+                        frames);
 
     float *scratch = mix.scratch.data();
     for (auto &node : mix.buses) {
@@ -1356,12 +1369,14 @@ struct PhAudioServer::Impl : public PhAudioCallback {
         if (program->begin())
           hasEffects = true;
         else
-          program->process(busMix, scratch, width, frames, mix.sampleRate);
+          program->process(busMix, scratch, width, frames, mix.sampleRate,
+                           transport);
       }
       if (hasEffects)
         for (const auto &program : node.programs)
           if (program->isInserted())
-            program->process(busMix, scratch, width, frames, mix.sampleRate);
+            program->process(busMix, scratch, width, frames, mix.sampleRate,
+                             transport);
       if (node.gain != 1.0f)
         for (size_t i = 0; i < samples; ++i)
           busMix[i] *= node.gain;
@@ -1524,7 +1539,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   void processAudio(const PhAudioBlock &block) override { renderDevice(block); }
 };
 
-PhAudioServer::PhAudioServer() : _impl(std::make_unique<Impl>()) {
+PhAudioServer::PhAudioServer() : _impl(std::make_unique<Impl>(*this)) {
   // The master mix always exists: it is what reaches the speakers, and every
   // source lands on it unless told otherwise.
   _impl->buses.push_back(std::make_unique<PhAudioBus>("Master"));
@@ -2170,9 +2185,20 @@ double PhAudioServer::mixTime() const {
   return (static_cast<double>(clock.blockStart) + played) / clock.rate;
 }
 
+PhMusicalClock &PhAudioServer::music() const { return _impl->music; }
+
 int64_t PhAudioServer::mixFrame() const {
   const Impl::ClockReading clock = _impl->readClock();
   return clock.blockStart + clock.blockFrames;
+}
+
+int64_t PhAudioServer::liveFrame() const {
+  const Impl::ClockReading clock = _impl->readClock();
+  const double elapsed =
+      static_cast<double>(PhHostClock::now() - clock.blockNs) * 1e-9;
+  return clock.blockStart + clock.blockFrames +
+         std::llround(std::clamp(elapsed * std::max(0, clock.rate), 0.0,
+                                 static_cast<double>(clock.blockFrames)));
 }
 
 bool PhAudioServer::isDeviceOpen() const {

@@ -14,6 +14,7 @@ class PhAudioBus;
 class PhAudioProgram;
 class PhAudioSource;
 class PhAudioTap;
+class PhMusicalClock;
 struct PhAudioBusConfig;
 struct PhAudioRoute;
 struct PhAudioOutputBinding;
@@ -243,10 +244,19 @@ public:
   // has been rendered. Any thread.
   double mixTime() const;
 
+  // The tempo, the bars and the beats, counted on it.
+  PhMusicalClock &music() const;
+
   // The first frame of the block being rendered, for a source inside read()
   // that has to know where in its block a moment falls. Outside a render, the
   // first frame of the next block. Frames at sampleRate().
   int64_t mixFrame() const;
+
+  // The frame for something that happens this moment and is to be heard at
+  // once, a key that is pressed: a block after what is heard now. Always the
+  // same wait, so that what is played evenly is heard evenly; the next block
+  // to be rendered has it, wherever the moment falls. Any thread.
+  int64_t liveFrame() const;
 
   bool isDeviceOpen() const;
   // Whether the devices have been opened yet: that is put off until something

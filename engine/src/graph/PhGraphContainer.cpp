@@ -92,8 +92,10 @@ bool PhGraphContainer::canConnect(const PhGraphPort *from,
   // bridges every other pair because a control value can stand in for another
   // control value, but nothing can stand in for a place in the DSP chain --
   // so this one type has to match on both sides, `any` included.
-  if ((from->dataType() == "signal") != (to->dataType() == "signal"))
-    return false;
+  // So it is with what is played on it.
+  for (const char *route : {"signal", "events"})
+    if ((from->dataType() == route) != (to->dataType() == route))
+      return false;
 
   // A shader's pins carry no value either: what is on the wire is worked out on
   // the GPU for every pixel. Numbers of any width go into one another; a

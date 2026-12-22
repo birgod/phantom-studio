@@ -77,6 +77,11 @@ public:
   static bool writeTextIfChanged(const std::string &path,
                                  const std::string &text);
 
+  // The path with the date and time it is now in place of the {} in it, and a
+  // number after that should there be a file of the same second: so that every
+  // take is kept. One without {} as it is.
+  static std::string nameOfTake(const std::string &path);
+
   static bool makeDir(const std::string &path);
   static bool makePath(const std::string &path);
   static std::string resolvePath(const std::string &path);

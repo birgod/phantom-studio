@@ -221,7 +221,8 @@ QVariantList PhGraphHoles::candidates(const PhGraphNode &node,
   const std::string written = text.toStdString();
   for (const auto *before : nodesBefore(node))
     for (const auto *port : before->outputs()) {
-      if (!port->isData() || port->dataType() == "signal")
+      if (!port->isData() || port->dataType() == "signal" ||
+          port->dataType() == "events")
         continue;
       int left = kMostOfAPort;
       offer(out, labelOf(*port),

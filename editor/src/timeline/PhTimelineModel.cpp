@@ -235,6 +235,8 @@ QString kindName(PhTimelineTrackKind kind) {
     return QStringLiteral("Activation");
   case PhTimelineTrackKind::Marker:
     return QStringLiteral("Marker");
+  case PhTimelineTrackKind::Music:
+    return QStringLiteral("Music");
   }
   return {};
 }
@@ -927,6 +929,7 @@ void PhTimelineModel::addClip(int track, double start, double duration,
             if (PhObject *obj = scene.findObjectById(ref))
               clip.duration = playerLength(obj);
           } else if (target.kind == PhTimelineTrackKind::Activation ||
+                     target.kind == PhTimelineTrackKind::Music ||
                      target.kind == PhTimelineTrackKind::Animation) {
             clip.duration = kDefaultActivationLength;
           }
@@ -1128,6 +1131,15 @@ void PhTimelineModel::addClipActions(QMenu &menu, int track, double time) {
     // Keys are added on the track's property rows; an empty clip is where
     // they go when they should start somewhere other than the first key.
     menu.addAction(tr("Add Empty Clip Here"), this, [this, track, time, made] {
+      addClip(track, time, 0.0, QString());
+      emit clipSelectionRequested(track, made);
+    });
+    return;
+  }
+
+  if (kind == PhTimelineTrackKind::Music) {
+    // It names nothing: there is one clock, and what plays by it is in graphs.
+    menu.addAction(tr("Start Music Here"), this, [this, track, time, made] {
       addClip(track, time, 0.0, QString());
       emit clipSelectionRequested(track, made);
     });

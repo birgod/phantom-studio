@@ -4,9 +4,9 @@
 #include "reflection/PhApi.hpp"
 
 #include <cstddef>
-#include <initializer_list>
 #include <memory>
 #include <string>
+#include <vector>
 
 /**
  * @brief A signal node whose settings are numbers
@@ -27,8 +27,7 @@ public:
   std::shared_ptr<const PhAudioParameters> parameters() const override;
 
 protected:
-  PhSignalSettingsNode(const std::string &name,
-                       std::initializer_list<float> settings);
+  PhSignalSettingsNode(const std::string &name, std::vector<float> settings);
 
   float setting(size_t index) const;
   // Held within the two ends; what is no number is left out.

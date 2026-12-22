@@ -37,7 +37,7 @@ Rectangle {
     readonly property real snapPx: 8
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
 
-    // Clip colour by track kind (Animation/Audio/Media/Activation/Marker).
+    // Clip colour by track kind (Animation/Audio/Media/Activation/Marker/Music).
     readonly property var kindColors: theme.color.timeline.kinds
     // Curve colour by channel index (x/r, y/g, z/b, w/a).
     readonly property var channelColors: theme.color.timeline.channels
@@ -469,6 +469,7 @@ Rectangle {
                 PhMenuItem { text: "Media";      onTriggered: timelineModel.addTrack(2, "Media") }
                 PhMenuItem { text: "Activation"; onTriggered: timelineModel.addTrack(3, "Activation") }
                 PhMenuItem { text: "Marker";     onTriggered: timelineModel.addTrack(4, "Marker") }
+                PhMenuItem { text: "Music";      onTriggered: timelineModel.addTrack(5, "Music") }
             }
         }
         PhButton {

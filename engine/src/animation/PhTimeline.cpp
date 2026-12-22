@@ -94,6 +94,7 @@ PH_REGISTRATION {
       .value("Media", PhTimelineTrackKind::Media)
       .value("Activation", PhTimelineTrackKind::Activation)
       .value("Marker", PhTimelineTrackKind::Marker)
+      .value("Music", PhTimelineTrackKind::Music)
       .endEnum()
       .property("kind", &PhTimelineTrack::kind)
       .property("name", &PhTimelineTrack::name)
