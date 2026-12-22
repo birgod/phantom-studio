@@ -154,8 +154,9 @@ void PhTextEditorModel::reloadFromDisk() {
   if (!_resource)
     return;
   _resource->reload();
+  _resource->clearDirty();
   emit textChanged();
-  setDirty(_resource->isDirty());
+  setDirty(false);
   setStatus(tr("Reloaded from disk"), false);
 }
 

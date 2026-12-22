@@ -288,6 +288,9 @@ private:
   // `key` is what _textEntries knows the document by.
   void showTextDocument(const QString &key, const QString &panelId,
                         PhTextEditorModel *model, QQuickWidget *content);
+  // What is typed in the documents reaches their models when it is saved or
+  // run. Hands it over now.
+  void commitTextDocuments();
   // Asks about unsaved changes first; the document stays open if told to.
   void closeTextDocument(const QString &key);
   // A scene tab closed by the user: asks about unsaved changes first, as a

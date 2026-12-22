@@ -128,6 +128,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -1159,8 +1160,9 @@ void PhMainWindow::quitWithoutAsking() {
                 "last saved",
                 modified);
   saveSession();
-  QMetaObject::invokeMethod(qApp, &QCoreApplication::quit,
-                            Qt::QueuedConnection);
+  // Not quit(): that closes the windows first, and closing this one asks.
+  QMetaObject::invokeMethod(
+      qApp, [] { QCoreApplication::exit(0); }, Qt::QueuedConnection);
 }
 
 PhTheme *PhMainWindow::theme() const { return PhEditor::instance().theme(); }
@@ -2240,6 +2242,12 @@ bool PhMainWindow::saveProject() {
 
   auto &as = engine.getSubsystem<PhAssetServer>();
   as.saveAssets();
+  // Ctrl+S in a document is this too: the menu takes the key first. One that
+  // could not be saved says so itself.
+  commitTextDocuments();
+  for (const auto &[_, entry] : _textEntries)
+    if (entry.model->dirty())
+      entry.model->save();
   QStringList failedScenes;
   for (const auto &[assetPath, entry] : _sceneEntries)
     if (!engine.getSubsystem<PhSceneServer>().saveSceneAsset(
@@ -2736,23 +2744,29 @@ void PhMainWindow::requestCloseScene(const QString &assetPath) {
   closeSceneByPath(assetPath);
 }
 
-bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
-  // What is typed reaches a text model when it is saved or run. Handed over
-  // now, so that it is what gets asked about.
+void PhMainWindow::commitTextDocuments() {
   for (const auto &[_, entry] : _textEntries)
     if (auto *qw = qobject_cast<QQuickWidget *>(entry.panel->widget()))
       if (auto *root = qw->rootObject())
         QMetaObject::invokeMethod(root, "commit");
+}
+
+bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
+  commitTextDocuments();
 
   auto &engine = PhEditor::engine();
   auto &ss = engine.getSubsystem<PhSceneServer>();
   auto &as = engine.getSubsystem<PhAssetServer>();
   const auto unsavedFiles = [&] {
     QStringList names;
-    for (const auto &path : as.modifiedAssets())
-      names << QFileInfo(QString::fromStdString(path)).completeBaseName();
-    for (const auto &[_, entry] : _textEntries)
-      if (entry.model->dirty())
+    std::set<QString> listed;
+    for (const auto &modified : as.modifiedAssets()) {
+      const QString path = QString::fromStdString(modified);
+      listed.insert(path);
+      names << QFileInfo(path).completeBaseName();
+    }
+    for (const auto &[path, entry] : _textEntries)
+      if (entry.model->dirty() && !listed.contains(path))
         names << entry.model->title();
     return names;
   };
@@ -2781,9 +2795,6 @@ bool PhMainWindow::confirmUnsavedChanges(const QString &question) {
     return true;
 
   const bool saved = saveProject();
-  for (const auto &[_, entry] : _textEntries)
-    if (entry.model->dirty())
-      entry.model->save();
   // A save that failed has already said so; staying keeps what it could not
   // write. The scenes are not asked again: one that is running may have moved
   // on already (a body falling), and no save would ever satisfy the question.

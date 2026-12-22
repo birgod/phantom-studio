@@ -651,6 +651,7 @@ TEST(PhTextResourceTest, LoadSourceReadsText) {
   EXPECT_EQ(text.text(), "from file\nsecond line");
   EXPECT_EQ(text.contentBytes(), text.text().size());
   EXPECT_EQ(text.lineCount(), 2u);
+  EXPECT_FALSE(text.isDirty()) << "opened, and shown as unsaved";
 
   std::filesystem::remove(path);
 }

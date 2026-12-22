@@ -87,6 +87,7 @@ void PhTextResource::sourceMoved(const std::string &newPath) {
 bool PhTextResource::loadSource(const std::string &path) {
   setSourcePath(path);
   onLoad();
+  clearDirty();
   // The path is what this resource is now, whether or not a file answered: a
   // script whose file is missing still belongs to its asset, and putting the
   // file back is all it takes.

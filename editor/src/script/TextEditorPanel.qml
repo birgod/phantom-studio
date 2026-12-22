@@ -104,8 +104,10 @@ Rectangle {
         textEditorModel.run()
     }
 
+    // As the document indents already: Go's own format is tabs.
     function insertIndent() {
-        editor.insert(editor.cursorPosition, " ".repeat(indentWidth))
+        const tabs = /^\t/m.test(editor.text)
+        editor.insert(editor.cursorPosition, tabs ? "\t" : " ".repeat(indentWidth))
     }
 
     // The model is the document: adopt its text unless the user is typing into
@@ -259,6 +261,12 @@ Rectangle {
                         selectedTextColor: theme.color.selectionText
                         font.pixelSize: theme.font.size.normal
                         font.family: theme.font.mono
+                        tabStopDistance: root.indentWidth * editorMetrics.advanceWidth(" ")
+
+                        FontMetrics {
+                            id: editorMetrics
+                            font: editor.font
+                        }
 
                         onTextChanged: if (activeFocus) root.commit()
 
