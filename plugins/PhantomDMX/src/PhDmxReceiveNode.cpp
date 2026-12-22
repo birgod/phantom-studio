@@ -68,13 +68,13 @@ std::vector<uint8_t> PhDmxReceiveNode::read(size_t channels, bool &live,
   auto frame = sensor ? sensor->latest() : nullptr;
   live = frame && frame->live;
   heard = frame != nullptr;
-  const auto device = this->device();
-  if (!sensor || !device)
+  const auto input = device();
+  if (!sensor || !input)
     return out;
   int first = _address - 1;
   // By its name, as one that was not heard yet has no frame to say its number.
   int universe = 0;
-  for (const auto &each : device->sensors())
+  for (const auto &each : input->sensors())
     if (each == sensor)
       universe =
           std::atoi(each->name().substr(each->name().rfind(' ')).c_str());
@@ -90,7 +90,7 @@ std::vector<uint8_t> PhDmxReceiveNode::read(size_t channels, bool &live,
     if (at >= channels)
       break;
     sensor =
-        device->find<PhDmxSensor>(PhDmxInputResource::sensorNameOf(++universe));
+        input->find<PhDmxSensor>(PhDmxInputResource::sensorNameOf(++universe));
     if (!sensor)
       break; // the asset listens to no more
     frame = sensor->latest();
