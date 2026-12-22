@@ -11,7 +11,7 @@
 #include <vector>
 
 class PhAudioBus;
-class PhAudioChain;
+class PhAudioProgram;
 class PhAudioSource;
 class PhAudioTap;
 struct PhAudioBusConfig;
@@ -109,9 +109,22 @@ public:
   // caller owns the tap and must removeTap() before destroying it; like
   // removeSource(), that returns once nothing is writing the tap any more. A
   // bus is rendered once however many taps it has, and each is written what the
-  // bus produced after its chain and gain.
+  // bus produced after its programs and gain.
   void addTap(PhAudioTap *tap, const std::string &busName = {});
   void removeTap(PhAudioTap *tap);
+
+  // Play a patch on a bus, by name and with the same late lookup as a source;
+  // adding it again moves it to another. The bus sums its sources, then what
+  // the programs with a sound of their own add, and then those that work on the
+  // bus have it in the order they were added.
+  //
+  // removeProgram() ends it and returns at once: what is left of it is a few
+  // milliseconds, which the mixer keeps it for.
+  void addProgram(std::shared_ptr<PhAudioProgram> program,
+                  const std::string &busName = {});
+  void removeProgram(const std::shared_ptr<PhAudioProgram> &program);
+  // How many are playing, those that are ending left out.
+  size_t programCount() const;
 
   // Buses. The master bus always exists and is what reaches the speakers. A
   // bus exists so that what leaves the machine and what the operator hears can
@@ -126,7 +139,7 @@ public:
   // The master bus cannot be removed; what named another bus is heard on the
   // master mix from then on.
   void removeBus(const std::string &name);
-  // Republish the mix after editing a bus in place (gain, chain, width).
+  // Republish the mix after editing a bus in place (gain, width).
   void busChanged();
 
   // The buses the project has, replacing whatever the last call declared.
@@ -234,13 +247,6 @@ public:
   // that has to know where in its block a moment falls. Outside a render, the
   // first frame of the next block. Frames at sampleRate().
   int64_t mixFrame() const;
-
-  // Master processor chain, run over the master bus on its way out. Built
-  // whole on the calling thread and handed over -- the running one is never
-  // edited, which is what lets the audio thread take it without waiting.
-  // Passing nullptr installs an empty chain, which is a pass-through.
-  void setChain(std::unique_ptr<PhAudioChain> chain);
-  bool hasChain() const;
 
   bool isDeviceOpen() const;
   // Whether the devices have been opened yet: that is put off until something

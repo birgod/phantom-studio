@@ -68,8 +68,12 @@ public:
   double startMoment();
   static constexpr double kStartLead = 0.1;
 
-  // Recompile and publish the signal chain if the topology changed. Called by
-  // update(); public so a test can drive it without a frame.
+  // Recompile and publish the signal chains if the topology changed, or the
+  // buses they play to did. Called by update(); public so a test can drive it
+  // without a frame.
+  //
+  // They are heard for as long as the graph plays: reset(), a run and the end
+  // of the executor take them off the mixer.
   void syncSignalChain();
   PhGraphExecutionLimits executionLimits() const;
   void setExecutionLimits(const PhGraphExecutionLimits &limits);

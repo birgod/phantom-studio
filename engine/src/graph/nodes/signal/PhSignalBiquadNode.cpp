@@ -99,6 +99,13 @@ public:
       state = {};
   }
 
+  // What it remembers is samples, so it holds for another type of filter too.
+  void takeOver(PhAudioProcessor &previous) override {
+    if (auto *from = dynamic_cast<BiquadProcessor *>(&previous);
+        from && from->_state.size() == _state.size())
+      _state.swap(from->_state);
+  }
+
   void process(const PhAudioProcessBlock &block) override {
     const float frequency = block.params ? block.params[kParamFrequency] : 0.0f;
     const float resonance = block.params ? block.params[kParamResonance] : 0.0f;

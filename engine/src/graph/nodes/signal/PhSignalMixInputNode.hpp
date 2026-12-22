@@ -3,8 +3,9 @@
 #include "graph/PhSignalGraphNode.hpp"
 #include "reflection/PhApi.hpp"
 
-// What the rest of the engine is playing, entering the patch: adc~ for the
-// internal mix rather than a microphone.
+// What else is on the bus the patch plays to, entering the patch: adc~ for the
+// internal mix rather than a microphone. With it a patch works on the bus, and
+// what reaches its Audio Output takes the place of what was there.
 //
 // Media players, audio clips and the live input bridge all reach the mixer as
 // sources; this is the one place a patch can get hold of that sum and treat it

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 
 struct PhAudioExpressionProcessor::Impl {
   PhAudioExpressionProgram program;
@@ -28,6 +29,23 @@ void PhAudioExpressionProcessor::prepare(const PhAudioProcessSetup &setup) {
 void PhAudioExpressionProcessor::reset() {
   std::fill(_impl->registers.begin(), _impl->registers.end(), 0.0f);
   std::fill(_impl->memory.begin(), _impl->memory.end(), 0.0f);
+}
+
+void PhAudioExpressionProcessor::takeOver(PhAudioProcessor &previous) {
+  const auto *from = dynamic_cast<PhAudioExpressionProcessor *>(&previous);
+  if (!from)
+    return;
+  const auto &keys = _impl->program.memoryKeys;
+  const auto &old = from->_impl->program.memoryKeys;
+  for (size_t i = 0; i < std::min(keys.size(), _impl->memory.size()); ++i) {
+    // Mostly where it was: an edit adds or takes away one.
+    const auto at = i < old.size() && old[i] == keys[i]
+                        ? old.begin() + static_cast<std::ptrdiff_t>(i)
+                        : std::find(old.begin(), old.end(), keys[i]);
+    const auto slot = static_cast<size_t>(at - old.begin());
+    if (slot < std::min(old.size(), from->_impl->memory.size()))
+      _impl->memory[i] = from->_impl->memory[slot];
+  }
 }
 
 void PhAudioExpressionProcessor::process(const PhAudioProcessBlock &block) {

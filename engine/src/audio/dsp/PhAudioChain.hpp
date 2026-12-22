@@ -4,7 +4,9 @@
 #include "audio/dsp/PhAudioProcessor.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 /**
  * @brief A flattened, ready-to-run program of processors and signal buffers
@@ -12,7 +14,7 @@
  * What a graph compiles to. Max rebuilds its DSP chain when a patch changes;
  * this is that chain, and a chain is immutable once published -- editing means
  * building a new one on the control thread and handing it over
- * (PhAudioHandover), never mutating one the device is running.
+ * (PhAudioProgram), never mutating one the device is running.
  *
  * Not a line. A line cannot express two things heard at once, and squashing a
  * branch into one would be audio that is wrong without looking broken, so the
@@ -40,7 +42,7 @@ public:
   // one channel, a spatialised bed is as many as the speakers.
   //
   // These are the wires inside one DSP program, not mixer buses -- a
-  // PhAudioBus owns a chain, it is not made of them.
+  // PhAudioBus is what a chain plays on, it is not made of them.
   int addBuffer(int channels);
   int bufferCount() const;
   int bufferChannels(int buffer) const;
@@ -55,6 +57,22 @@ public:
              int outputBuffer,
              std::shared_ptr<const PhAudioParameters> parameters = nullptr);
 
+  // One pin's buffer. An input nothing is wired to reads a silent one and says
+  // so.
+  struct Port {
+    int buffer = -1;
+    bool connected = true;
+  };
+  // The same for a processor with any number of pins: each input is a buffer of
+  // its own and reaches it apart from the others (PhAudioPort).
+  //
+  // `key` names what the step is -- the node it was made from -- so that the
+  // same one is found again in the chain that replaces this. 0 is nobody.
+  void addProcess(std::unique_ptr<PhAudioProcessor> processor,
+                  std::vector<Port> inputs, std::vector<int> outputs,
+                  std::shared_ptr<const PhAudioParameters> parameters = nullptr,
+                  uint64_t key = 0);
+
   // Add one buffer into another. A single-channel source spreads to every
   // destination channel; otherwise channels pair up in order and any the
   // source does not reach keep what they already had -- this accumulates, so
@@ -68,6 +86,9 @@ public:
   // what was there alone.
   void setInputBuffer(int buffer);
   void setOutputBuffer(int buffer);
+  // Whether it works on what it is given. One that does replaces it with what
+  // it made of it; one that does not has a sound of its own, to be added.
+  bool takesInput() const;
 
   // Allocate the buffers and tell every processor the format. Must be called
   // before the chain is handed to the audio thread.
@@ -85,5 +106,12 @@ public:
   // ceiling rather than a promise -- guaranteeing an exact block would cost a
   // block of latency, and a processor that truly needs one (an FFT) already
   // carries its own window.
-  void processInterleaved(float *io, int channels, int frames);
+  //
+  // False when the audio was left as it was: there is no program, or it was
+  // compiled for another width.
+  bool processInterleaved(float *io, int channels, int frames);
+
+  // Each step goes on from where the step of the same key in `previous`, which
+  // is not run again, was. Before the first block.
+  void takeOver(PhAudioChain &previous);
 };

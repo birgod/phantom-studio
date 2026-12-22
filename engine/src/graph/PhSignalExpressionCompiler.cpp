@@ -6,6 +6,7 @@
 #include "graph/PhSignalExpressionNode.hpp"
 
 #include <format>
+#include <functional>
 #include <map>
 #include <set>
 #include <vector>
@@ -91,6 +92,7 @@ phCompileSignalExpressions(const PhGraphContainer &container, int inputChannels,
     if (!expression || expression->expressionOp() != PhAudioOp::DelayRead)
       continue;
     const int slot = build.program.memorySlotCount++;
+    build.program.memoryKeys.push_back(std::hash<std::string>{}(node->id()));
     PhAudioInstruction read;
     read.op = PhAudioOp::DelayRead;
     read.result = allocate(node);

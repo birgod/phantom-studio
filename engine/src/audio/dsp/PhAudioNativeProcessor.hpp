@@ -87,4 +87,5 @@ public:
   void prepare(const PhAudioProcessSetup &setup) override;
   void process(const PhAudioProcessBlock &block) override;
   void reset() override;
+  void takeOver(PhAudioProcessor &previous) override;
 };

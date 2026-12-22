@@ -15,6 +15,7 @@
 #include <audio/dsp/PhAudioChain.hpp>
 #include <audio/dsp/PhAudioClockBridge.hpp>
 #include <audio/dsp/PhAudioProcessor.hpp>
+#include <audio/dsp/PhAudioProgram.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhFakeAudioBackend.hpp"
 
@@ -1098,9 +1099,43 @@ std::unique_ptr<PhAudioChain> gainChain(float gain, int channels) {
   return chain;
 }
 
+// A sound of its own: it does not read what it is given.
+class ToneProcessor : public PhAudioProcessor {
+private:
+  float _value;
+
+public:
+  explicit ToneProcessor(float value) : _value(value) {}
+  void process(const PhAudioProcessBlock &block) override {
+    for (int c = 0; c < block.outputChannels; ++c)
+      std::fill_n(block.output[c], block.frames, _value);
+  }
+};
+
+std::unique_ptr<PhAudioChain> toneChain(float value, int channels) {
+  auto chain = std::make_unique<PhAudioChain>();
+  const int out = chain->addBuffer(channels);
+  chain->addProcess(std::make_unique<ToneProcessor>(value),
+                    std::vector<PhAudioChain::Port>{}, std::vector<int>{out});
+  chain->setOutputBuffer(out);
+  PhAudioProcessSetup setup;
+  setup.inputChannels = channels;
+  setup.outputChannels = channels;
+  setup.blockSize = 64;
+  chain->prepare(setup);
+  return chain;
+}
+
+// Past the few milliseconds a change takes to be let out.
+constexpr int kSettled = 1024;
+
+float lastSample(const PhNullAudioDevice &device) {
+  return device.buffer()[(kSettled - 1) * device.format().channels];
+}
+
 } // namespace
 
-TEST(PhAudioBackendTest, TheChainRunsOverTheMixAndSwapsWhileRunning) {
+TEST(PhAudioBackendTest, AnEffectRunsOverTheMixAndSwapsWhileRunning) {
   PhAudioServer server;
   ASSERT_TRUE(server.initialize());
   PhNullAudioDevice *device = switchToNullOutput(server);
@@ -1111,25 +1146,76 @@ TEST(PhAudioBackendTest, TheChainRunsOverTheMixAndSwapsWhileRunning) {
 
   device->pump(16);
   EXPECT_FLOAT_EQ(device->buffer()[0], 0.25f) << "no chain yet";
-  EXPECT_FALSE(server.hasChain());
+  EXPECT_EQ(server.programCount(), 0u);
 
-  server.setChain(gainChain(2.0f, server.channels()));
-  EXPECT_TRUE(server.hasChain());
+  auto program = std::make_shared<PhAudioProgram>();
+  program->publish(gainChain(2.0f, server.channels()));
+  server.addProgram(program);
+  EXPECT_EQ(server.programCount(), 1u);
   device->pump(16);
   EXPECT_FLOAT_EQ(device->buffer()[0], 0.5f) << "the chain ran over the mix";
 
   // Swapped while the device is running: the audio thread takes the new one at
   // the next block and never waited for it to be built.
-  server.setChain(gainChain(4.0f, server.channels()));
-  device->pump(16);
-  EXPECT_FLOAT_EQ(device->buffer()[0], 1.0f);
+  // It is where it was at first, and gets to where it is going at once.
+  program->publish(gainChain(4.0f, server.channels()));
+  device->pump(kSettled);
+  EXPECT_NEAR(device->buffer()[0], 0.5f, 0.01f) << "no step to be heard";
+  EXPECT_FLOAT_EQ(lastSample(*device), 1.0f);
 
-  server.setChain(nullptr);
-  device->pump(16);
-  EXPECT_FLOAT_EQ(device->buffer()[0], 0.25f)
+  program->publish(nullptr);
+  device->pump(kSettled);
+  EXPECT_FLOAT_EQ(lastSample(*device), 0.25f)
       << "an empty chain is a pass-through, not the last one still running";
 
+  server.removeProgram(program);
+
   server.removeSource(&tone);
+  server.finalize();
+}
+
+TEST(PhAudioBackendTest, ProgramsPlayTogetherAndAnEffectHearsThemAll) {
+  PhAudioServer server;
+  ASSERT_TRUE(server.initialize());
+  PhNullAudioDevice *device = switchToNullOutput(server);
+  ASSERT_NE(device, nullptr);
+  ConstantSource source(0.1f, 1 << 20);
+  server.addSource(&source);
+
+  // The effect first: what plays into it need not be there yet.
+  auto effect = std::make_shared<PhAudioProgram>();
+  effect->publish(gainChain(2.0f, server.channels()));
+  server.addProgram(effect);
+  auto one = std::make_shared<PhAudioProgram>();
+  one->publish(toneChain(0.1f, server.channels()));
+  server.addProgram(one);
+  auto other = std::make_shared<PhAudioProgram>();
+  other->publish(toneChain(0.2f, server.channels()));
+  server.addProgram(other);
+
+  device->pump(kSettled);
+  EXPECT_NEAR(lastSample(*device), 0.8f, 1e-5f)
+      << "the source and both patches, twice as loud";
+
+  // Taking one away leaves the others, and is a glide rather than a step.
+  server.removeProgram(other);
+  EXPECT_EQ(server.programCount(), 2u);
+  device->pump(kSettled);
+  EXPECT_NEAR(device->buffer()[0], 0.8f, 0.01f);
+  for (int f = 1; f < kSettled; ++f)
+    ASSERT_LT(std::abs(device->buffer()[f * device->format().channels] -
+                       device->buffer()[(f - 1) * device->format().channels]),
+              0.01f)
+        << "at frame " << f;
+  EXPECT_NEAR(lastSample(*device), 0.4f, 1e-5f);
+  EXPECT_TRUE(other->isFinished());
+
+  server.removeProgram(effect);
+  device->pump(kSettled);
+  EXPECT_NEAR(lastSample(*device), 0.2f, 1e-5f);
+
+  server.removeProgram(one);
+  server.removeSource(&source);
   server.finalize();
 }
 
@@ -1145,11 +1231,14 @@ TEST(PhAudioBackendTest, ClampingHappensAfterTheChainNotBefore) {
   ConstantSource b(0.8f, 1 << 20);
   server.addSource(&a);
   server.addSource(&b);
-  server.setChain(gainChain(0.5f, server.channels()));
+  auto program = std::make_shared<PhAudioProgram>();
+  program->publish(gainChain(0.5f, server.channels()));
+  server.addProgram(program);
 
   device->pump(16);
   EXPECT_FLOAT_EQ(device->buffer()[0], 0.8f);
 
+  server.removeProgram(program);
   server.removeSource(&a);
   server.removeSource(&b);
   server.finalize();

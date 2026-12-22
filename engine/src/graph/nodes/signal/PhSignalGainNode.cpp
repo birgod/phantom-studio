@@ -29,6 +29,13 @@ public:
 
   void reset() override { _started = false; }
 
+  void takeOver(PhAudioProcessor &previous) override {
+    if (const auto *from = dynamic_cast<GainProcessor *>(&previous)) {
+      _current = from->_current;
+      _started = from->_started;
+    }
+  }
+
   void process(const PhAudioProcessBlock &block) override {
     const float target = block.params ? block.params[kParamGain] : 1.0f;
     if (!_started) {

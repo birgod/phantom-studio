@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhGraphContainer;
 
@@ -13,8 +14,8 @@ class PhGraphContainer;
  * @brief What compiling the signal nodes of a container produced
  *
  * `chain` is null only when the graph cannot be compiled at all, and `error`
- * says why -- today that means a cycle, which needs a node that delays by a
- * block before it can mean anything.
+ * says why: a group that cannot be folded, or a loop with no node in it that
+ * holds its sound back (PhSignalGraphNode::canCloseLoop).
  *
  * A patch with no output node compiles to an empty program rather than an
  * error. That is what leaves the engine's own mix alone until something says
@@ -33,9 +34,18 @@ struct PhSignalChainBuild {
  * result is one flat, immutable object to hand to the audio thread, and the
  * mapping is many nodes to possibly fewer processors -- a node contributing
  * nothing simply is not there.
+ *
+ * What is compiled is what reaches the outputs of one bus, as `setup` says it
+ * is: a patch that plays to several is a chain for each (phSignalBuses).
  */
 PH_API PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
-                                             const PhAudioProcessSetup &setup);
+                                             const PhAudioProcessSetup &setup,
+                                             const std::string &bus = {});
+
+// The buses the outputs of a container name, each once. Empty when it has no
+// output, and so nothing to be heard.
+PH_API std::vector<std::string>
+phSignalBuses(const PhGraphContainer &container);
 
 /**
  * @brief A cheap hash of the signal topology and what each node is set to

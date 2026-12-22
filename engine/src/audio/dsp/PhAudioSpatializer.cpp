@@ -87,6 +87,12 @@ public:
 
   void reset() override { std::fill(_current.begin(), _current.end(), 0.0f); }
 
+  void takeOver(PhAudioProcessor &previous) override {
+    if (auto *from = dynamic_cast<PanningSourceProcessor *>(&previous);
+        from && from->_current.size() == _current.size())
+      _current.swap(from->_current);
+  }
+
   void process(const PhAudioProcessBlock &block) override {
     const float azimuth =
         block.params ? block.params[PhSpatialParamAzimuth] : 0.0f;

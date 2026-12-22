@@ -2,6 +2,7 @@
 // that turns a patch into one flat bus program.
 
 #include <PhEngine.hpp>
+#include <audio/device/PhAudioBus.hpp>
 #include <audio/device/PhAudioServer.hpp>
 #include <audio/device/PhNullAudioBackend.hpp>
 #include <audio/dsp/PhAudioProcessor.hpp>
@@ -13,6 +14,7 @@
 #include <graph/PhSignalChainBuilder.hpp>
 #include <graph/PhSignalGraphNode.hpp>
 #include <graph/nodes/signal/PhSignalBiquadNode.hpp>
+#include <graph/nodes/signal/PhSignalDelayLineNode.hpp>
 #include <graph/nodes/signal/PhSignalGainNode.hpp>
 #include <graph/nodes/signal/PhSignalMixInputNode.hpp>
 #include <graph/nodes/signal/PhSignalOscillatorNode.hpp>
@@ -284,7 +286,7 @@ TEST(PhSignalChainTest, ACycleIsRefused) {
 
   PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
   EXPECT_EQ(build.chain, nullptr);
-  EXPECT_NE(build.error.find("cycle"), std::string::npos) << build.error;
+  EXPECT_NE(build.error.find("loop"), std::string::npos) << build.error;
 }
 
 // ── The nodes ───────────────────────────────────────────────────────────────
@@ -431,6 +433,212 @@ TEST(PhSignalChainTest, ControlOnlyEditsDoNotChangeTheSignature) {
   EXPECT_EQ(phSignalChainSignature(container), before);
 }
 
+// ── Pins ────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// Gives its first input times ten and its second as it is, on two outputs, and
+// what it was told about each pin.
+class TwoPinNode : public PhSignalGraphNode {
+public:
+  struct Seen {
+    std::vector<PhAudioPort> inputs;
+  };
+  std::shared_ptr<Seen> seen = std::make_shared<Seen>();
+
+  TwoPinNode() {
+    addSignalInput("in");
+    addSignalInput("key");
+    addSignalOutput("out");
+    addSignalOutput("listen");
+  }
+
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &) const override {
+    class Processor : public PhAudioProcessor {
+    public:
+      std::shared_ptr<Seen> seen;
+      void process(const PhAudioProcessBlock &block) override {
+        seen->inputs.assign(block.inputPorts,
+                            block.inputPorts + block.inputPortCount);
+        for (int p = 0; p < 2; ++p) {
+          const PhAudioPort in = block.inputPort(p);
+          const PhAudioPort out = block.outputPort(p);
+          for (int c = 0; c < out.channels; ++c)
+            for (int f = 0; f < block.frames; ++f)
+              block.output[out.first + c][f] =
+                  block.input[in.first + std::min(c, in.channels - 1)][f] *
+                  (p == 0 ? 10.0f : 1.0f);
+        }
+      }
+    };
+    auto processor = std::make_unique<Processor>();
+    processor->seen = seen;
+    return processor;
+  }
+};
+
+} // namespace
+
+TEST(PhSignalChainTest, EachSignalInputIsHeardApart) {
+  for (const bool listens : {false, true}) {
+    PhGraphContainer container;
+    auto mix = std::make_shared<PhSignalMixInputNode>();
+    auto tone = std::make_shared<PhSignalOscillatorNode>();
+    tone->setWaveform(PhSignalWaveform::Square);
+    tone->setFrequency(1.0f);
+    tone->setAmplitude(0.5f);
+    auto node = std::make_shared<TwoPinNode>();
+    container.addNode(mix);
+    container.addNode(tone);
+    container.addNode(node);
+    PhSignalOutputNode *out = addOutput(container);
+    container.connect(mix->findOutput("out"), node->findInput("in"));
+    container.connect(tone->findOutput("out"), node->findInput("key"));
+    container.connect(node->findOutput(listens ? "listen" : "out"),
+                      out->findInput("in"));
+
+    PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
+    ASSERT_TRUE(build.error.empty()) << build.error;
+    EXPECT_FLOAT_EQ(runFirst(*build.chain, 0.01f), listens ? 0.5f : 0.1f);
+
+    ASSERT_EQ(node->seen->inputs.size(), 2u);
+    EXPECT_EQ(node->seen->inputs[0].channels, 2);
+    EXPECT_EQ(node->seen->inputs[1].first, 2);
+    EXPECT_EQ(node->seen->inputs[1].channels, 1) << "a tone is one channel";
+    EXPECT_TRUE(node->seen->inputs[1].connected);
+  }
+}
+
+TEST(PhSignalChainTest, AnInputNothingIsWiredToSaysSo) {
+  PhGraphContainer container;
+  auto mix = std::make_shared<PhSignalMixInputNode>();
+  auto node = std::make_shared<TwoPinNode>();
+  container.addNode(mix);
+  container.addNode(node);
+  PhSignalOutputNode *out = addOutput(container);
+  container.connect(mix->findOutput("out"), node->findInput("in"));
+  container.connect(node->findOutput("listen"), out->findInput("in"));
+
+  PhSignalChainBuild build = phBuildSignalChain(container, stereoSetup());
+  ASSERT_TRUE(build.error.empty()) << build.error;
+  EXPECT_FLOAT_EQ(runFirst(*build.chain, 1.0f), 0.0f);
+  ASSERT_EQ(node->seen->inputs.size(), 2u);
+  EXPECT_TRUE(node->seen->inputs[0].connected);
+  EXPECT_FALSE(node->seen->inputs[1].connected);
+}
+
+// ── Delay ───────────────────────────────────────────────────────────────────
+
+namespace {
+
+// What comes out, on the first channel, of a chain given one click.
+std::vector<float> clickThrough(PhAudioChain &chain, int frames) {
+  std::vector<float> io(static_cast<size_t>(frames) * 2, 0.0f);
+  io[0] = io[1] = 1.0f;
+  chain.processInterleaved(io.data(), 2, frames);
+  std::vector<float> heard(static_cast<size_t>(frames));
+  for (int f = 0; f < frames; ++f)
+    heard[f] = io[static_cast<size_t>(f) * 2];
+  return heard;
+}
+
+PhAudioProcessSetup delaySetup() {
+  PhAudioProcessSetup setup = stereoSetup();
+  setup.sampleRate = 1000; // a frame is a millisecond
+  setup.blockSize = 16;
+  return setup;
+}
+
+} // namespace
+
+TEST(PhSignalChainTest, ADelayLineGivesBackWhatItWasGivenLater) {
+  // Shorter than a block, and longer.
+  for (const int delay : {0, 5, 40}) {
+    PhGraphContainer container;
+    auto mix = std::make_shared<PhSignalMixInputNode>();
+    auto line = std::make_shared<PhSignalDelayLineNode>();
+    line->setTime(static_cast<float>(delay) / 1000.0f);
+    container.addNode(mix);
+    container.addNode(line);
+    PhSignalOutputNode *out = addOutput(container);
+    wire(container, mix.get(), line.get());
+    wire(container, line.get(), out);
+
+    PhSignalChainBuild build = phBuildSignalChain(container, delaySetup());
+    ASSERT_TRUE(build.error.empty()) << build.error;
+    const std::vector<float> heard = clickThrough(*build.chain, 100);
+    for (int f = 0; f < 100; ++f)
+      ASSERT_NEAR(heard[f], f == delay ? 1.0f : 0.0f, 1e-3f)
+          << "delay " << delay << " frame " << f;
+  }
+}
+
+TEST(PhSignalChainTest, ALoopThroughADelayLineEchoes) {
+  PhGraphContainer container;
+  auto mix = std::make_shared<PhSignalMixInputNode>();
+  auto line = std::make_shared<PhSignalDelayLineNode>();
+  line->setTime(0.040f);
+  auto gain = std::make_shared<PhSignalGainNode>();
+  gain->setGain(0.5f);
+  for (PhGraphPort *input : line->inputs())
+    input->setAllowsMultipleConnections(true);
+  container.addNode(mix);
+  container.addNode(gain);
+  container.addNode(line);
+  PhSignalOutputNode *out = addOutput(container);
+  wire(container, mix.get(), line.get());
+  wire(container, line.get(), gain.get());
+  wire(container, gain.get(), line.get());
+  wire(container, line.get(), out);
+
+  PhSignalChainBuild build = phBuildSignalChain(container, delaySetup());
+  ASSERT_TRUE(build.error.empty()) << build.error;
+  const std::vector<float> heard = clickThrough(*build.chain, 200);
+  EXPECT_NEAR(heard[0], 0.0f, 1e-3f);
+  EXPECT_NEAR(heard[40], 1.0f, 1e-3f);
+  EXPECT_NEAR(heard[80], 0.5f, 1e-3f);
+  EXPECT_NEAR(heard[120], 0.25f, 1e-3f);
+  EXPECT_NEAR(heard[100], 0.0f, 1e-3f);
+}
+
+// ── Changing chains ─────────────────────────────────────────────────────────
+
+TEST(PhSignalChainTest, ANewChainGoesOnWhereTheOldOneWas) {
+  PhGraphContainer container;
+  auto osc = std::make_shared<PhSignalOscillatorNode>();
+  osc->setWaveform(PhSignalWaveform::Sawtooth);
+  osc->setFrequency(100.0f);
+  osc->setAmplitude(1.0f);
+  auto line = std::make_shared<PhSignalDelayLineNode>();
+  line->setTime(0.002f);
+  container.addNode(osc);
+  container.addNode(line);
+  PhSignalOutputNode *out = addOutput(container);
+  wire(container, osc.get(), line.get());
+  wire(container, line.get(), out);
+  PhAudioProcessSetup setup = stereoSetup();
+  setup.blockSize = 128;
+
+  const auto build = [&] {
+    PhSignalChainBuild built = phBuildSignalChain(container, setup);
+    EXPECT_TRUE(built.error.empty()) << built.error;
+    return std::move(built.chain);
+  };
+  constexpr int kFrames = 256;
+  std::vector<float> whole(kFrames * 2 * 2);
+  build()->processInterleaved(whole.data(), 2, kFrames * 2);
+
+  std::vector<float> halves(whole.size());
+  auto before = build();
+  before->processInterleaved(halves.data(), 2, kFrames);
+  auto after = build();
+  after->takeOver(*before);
+  after->processInterleaved(halves.data() + kFrames * 2, 2, kFrames);
+  for (size_t i = 0; i < whole.size(); ++i)
+    ASSERT_NEAR(halves[i], whole[i], 1e-5f) << "at " << i;
+}
+
 // ── Automatic rebuild ───────────────────────────────────────────────────────
 //
 // The executor is what notices. Nothing marks the graph dirty on an edit: it
@@ -454,7 +662,38 @@ protected:
     ASSERT_NE(device, nullptr);
   }
 
-  void TearDown() override { server->setChain(nullptr); }
+  // A graph that is gone takes a few milliseconds to be silent.
+  void TearDown() override {
+    device->pump(4096);
+    EXPECT_EQ(server->programCount(), 0u);
+    EXPECT_EQ(device->buffer().back(), 0.0f);
+  }
+
+  // The last frame after `frames` more, on the first channel.
+  float heardAfter(int frames) {
+    device->pump(frames);
+    return device
+        ->buffer()[static_cast<size_t>(frames - 1) * device->format().channels];
+  }
+
+  // A steady tone of `level` -- a square so slow that it does not turn -- to
+  // the bus `bus`.
+  static PhSignalOutputNode *addTone(PhGraphScene &scene, float level,
+                                     const std::string &bus = {}) {
+    auto osc = std::make_shared<PhSignalOscillatorNode>();
+    osc->setWaveform(PhSignalWaveform::Square);
+    osc->setFrequency(0.01f);
+    osc->setAmplitude(level);
+    auto out = std::make_shared<PhSignalOutputNode>();
+    out->setBus(bus);
+    PhSignalOutputNode *raw = out.get();
+    PhGraphPort *from = osc->findOutput("out");
+    PhGraphPort *to = out->findInput("in");
+    scene.graph().addNode(osc);
+    scene.graph().addNode(out);
+    scene.graph().connect(from, to);
+    return raw;
+  }
 
   PhAudioServer *server = nullptr;
   PhNullAudioDevice *device = nullptr;
@@ -578,4 +817,110 @@ TEST_F(PhSignalChainRebuildTest, ASpatialisedSourceMovesBetweenSpeakers) {
   const float leftThen = device->buffer()[4094 * 2];
   const float rightThen = device->buffer()[4094 * 2 + 1];
   EXPECT_GT(rightThen, leftThen) << "and it moved without a recompile";
+}
+
+// ── How long a patch is heard ───────────────────────────────────────────────
+
+TEST_F(PhSignalChainRebuildTest, AGraphThatStopsIsSilent) {
+  PhGraphScene scene;
+  addTone(scene, 0.25f);
+  scene.load();
+  scene.start();
+  scene.update(0.01);
+  EXPECT_FLOAT_EQ(heardAfter(64), 0.25f);
+
+  scene.stop();
+  EXPECT_FLOAT_EQ(heardAfter(4096), 0.0f);
+  scene.start();
+  scene.update(0.01);
+  EXPECT_FLOAT_EQ(heardAfter(4096), 0.25f) << "and is heard again";
+  scene.stop();
+  scene.unload();
+}
+
+TEST_F(PhSignalChainRebuildTest, AGraphThatIsGoneIsSilent) {
+  {
+    PhGraphScene scene;
+    PhGraphExecutor executor(scene.graph().rootContainer());
+    addTone(scene, 0.25f);
+    executor.update(frame);
+    EXPECT_FLOAT_EQ(heardAfter(64), 0.25f);
+  }
+  EXPECT_FLOAT_EQ(heardAfter(4096), 0.0f);
+}
+
+TEST_F(PhSignalChainRebuildTest, GraphsArePlayedTogether) {
+  PhGraphScene one, other, silent;
+  PhGraphExecutor first(one.graph().rootContainer());
+  PhGraphExecutor second(other.graph().rootContainer());
+  PhGraphExecutor third(silent.graph().rootContainer());
+  addTone(one, 0.25f);
+  addTone(other, 0.5f);
+  first.update(frame);
+  EXPECT_FLOAT_EQ(heardAfter(64), 0.25f);
+  third.update(frame);
+  EXPECT_FLOAT_EQ(heardAfter(64), 0.25f) << "one with no signal takes nothing";
+  second.update(frame);
+  EXPECT_FLOAT_EQ(heardAfter(64), 0.75f);
+}
+
+TEST_F(PhSignalChainRebuildTest, AnOutputPlaysToTheBusItNames) {
+  server->setBusLayout({{.name = "Desk", .channels = 1, .toMaster = false}});
+  PhAudioTap tap(server->sampleRate(), 1);
+  server->addTap(&tap, "Desk");
+  {
+    PhGraphScene scene;
+    PhGraphExecutor executor(scene.graph().rootContainer());
+    PhSignalOutputNode *out = addTone(scene, 0.25f, "Desk");
+    addTone(scene, 0.5f);
+    executor.update(frame);
+    EXPECT_FLOAT_EQ(heardAfter(64), 0.5f);
+    std::vector<float> desk(64);
+    ASSERT_EQ(tap.read(desk.data(), 64), 64);
+    EXPECT_FLOAT_EQ(desk.back(), 0.25f);
+
+    // The bus is made wider while it plays: the patch is compiled for it.
+    server->setBusLayout({{.name = "Desk", .channels = 4, .toMaster = false}});
+    executor.update(frame);
+    EXPECT_FLOAT_EQ(heardAfter(4096), 0.5f);
+    std::vector<float> wide(4096);
+    ASSERT_EQ(tap.read(wide.data(), 4096), 4096);
+    EXPECT_FLOAT_EQ(wide.back(), 0.25f);
+
+    out->setBus({});
+    executor.update(frame);
+    EXPECT_FLOAT_EQ(heardAfter(4096), 0.75f);
+  }
+  server->removeTap(&tap);
+  server->setBusLayout({});
+}
+
+TEST_F(PhSignalChainRebuildTest, AnEditDoesNotRestartWhatItDoesNotTouch) {
+  PhGraphScene scene;
+  PhGraphExecutor executor(scene.graph().rootContainer());
+  auto osc = std::make_shared<PhSignalOscillatorNode>();
+  osc->setFrequency(200.0f);
+  osc->setAmplitude(0.5f);
+  auto out = std::make_shared<PhSignalOutputNode>();
+  PhGraphPort *from = osc->findOutput("out");
+  PhGraphPort *to = out->findInput("in");
+  scene.graph().addNode(osc);
+  scene.graph().addNode(out);
+  scene.graph().connect(from, to);
+  executor.update(frame);
+  device->pump(100);
+  float last = device->buffer()[99 * device->format().channels];
+
+  // Something else is added; the tone goes on as if nothing had happened.
+  addTone(scene, 0.0f);
+  executor.update(frame);
+  device->pump(512);
+  const float step = 0.5f * 2.0f * std::numbers::pi_v<float> * 200.0f /
+                     static_cast<float>(server->sampleRate());
+  for (int f = 0; f < 512; ++f) {
+    const float sample =
+        device->buffer()[static_cast<size_t>(f) * device->format().channels];
+    ASSERT_LE(std::abs(sample - last), step * 1.01f) << "at frame " << f;
+    last = sample;
+  }
 }

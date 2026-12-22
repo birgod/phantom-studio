@@ -1,7 +1,5 @@
 #include "audio/device/PhAudioBus.hpp"
 
-#include "audio/dsp/PhAudioChain.hpp"
-
 #include <algorithm>
 #include <cmath>
 
@@ -112,7 +110,3 @@ void PhAudioMeter::clear() {
 PhAudioBus::PhAudioBus(std::string name) : _name(std::move(name)) {}
 
 PhAudioBus::~PhAudioBus() = default;
-
-void PhAudioBus::setChain(std::unique_ptr<PhAudioChain> chain) {
-  _chain = std::move(chain);
-}

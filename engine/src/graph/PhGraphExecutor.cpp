@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "audio/device/PhAudioServer.hpp"
+#include "audio/dsp/PhAudioProgram.hpp"
 #include "core/PhLog.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphConnection.hpp"
@@ -17,7 +18,10 @@
 
 #include <algorithm>
 #include <deque>
+#include <functional>
+#include <map>
 #include <optional>
+#include <queue>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -211,22 +215,29 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
     plan.execTargets[execOut] = std::move(resolved);
   }
 
-  std::vector<PhGraphNode *> ready;
-  for (auto &[node, degree] : indegree)
-    if (degree == 0)
-      ready.push_back(node);
+  // Of the nodes that are ready, the first of the graph runs first: two that
+  // have nothing to do with each other always run in the order they were made,
+  // and not in one that changes from start to start.
+  std::unordered_map<PhGraphNode *, size_t> place;
+  std::priority_queue<size_t, std::vector<size_t>, std::greater<>> ready;
+  for (size_t i = 0; i < allNodes.size(); ++i) {
+    place[allNodes[i]] = i;
+    if (const auto it = indegree.find(allNodes[i]);
+        it != indegree.end() && it->second == 0)
+      ready.push(i);
+  }
 
   std::unordered_set<PhGraphNode *> processed;
   while (!ready.empty()) {
-    auto *node = ready.back();
-    ready.pop_back();
+    auto *node = allNodes[ready.top()];
+    ready.pop();
     if (!processed.insert(node).second)
       continue;
 
     plan.order.push_back(node);
     for (auto *next : plan.dataDownstream[node])
       if (--indegree[next] == 0)
-        ready.push_back(next);
+        ready.push(place[next]);
   }
 
   for (auto *node : allNodes)
@@ -243,17 +254,38 @@ struct PhGraphExecutor::Impl {
   PhContainerNode *face;
 
   Impl(PhGraphContainer &of, PhContainerNode *in) : contents(of), face(in) {}
+  ~Impl() { silence(); }
 
   PhGraphPlan plan() const { return buildPlan(contents, face); }
 
   // See holdPulses(): the nodes its pulses may come from.
   std::optional<std::unordered_set<const PhGraphNode *>> followed;
 
-  // Last signal topology compiled, so a tick that changed nothing costs one
-  // walk rather than a rebuild. 0 means nothing has been compiled yet.
-  uint64_t signalSignature = 0;
-  bool signalCompiled = false;
+  // What the patch plays, by the bus it plays it to.
+  std::map<std::string, std::shared_ptr<PhAudioProgram>> programs;
+  // What the programs were compiled from, so a tick that changed nothing costs
+  // one walk rather than a rebuild: the topology, and the shape of the mix.
+  struct SignalState {
+    uint64_t signature = 0;
+    uint64_t mixLayout = 0;
+    int sampleRate = 0;
+    int channels = 0;
+    bool operator==(const SignalState &) const = default;
+  };
+  std::optional<SignalState> compiled;
   std::string signalError;
+
+  // Takes the patch off the mixer. The next update puts it back.
+  void silence() {
+    compiled.reset();
+    signalError.clear();
+    if (programs.empty())
+      return;
+    if (auto *server = PhEngine::instance().findSubsystem<PhAudioServer>())
+      for (const auto &[bus, program] : programs)
+        server->removeProgram(program);
+    programs.clear();
+  }
 
   // See textFor(), by the output's id.
   std::unordered_map<std::string, std::pair<std::shared_ptr<void>, PhVariant>>
@@ -560,41 +592,64 @@ void PhGraphExecutor::readInputs(PhGraphNode &node) {
   _impl->pullDataInputs(node, plan);
 }
 
-// Rebuild and publish the DSP chain when the signal topology changed.
+// Rebuild and publish the DSP chains when the signal topology changed.
 //
 // Driven by walking rather than by a dirty flag someone has to remember to
 // set: a missed flag leaves the audio thread running the previous patch, and
 // nothing about the sound says which edit failed to arrive.
 void PhGraphExecutor::syncSignalChain() {
+  const PhGraphContainer &container = _impl->contents;
+  const std::vector<std::string> buses = phSignalBuses(container);
+  if (buses.empty()) {
+    _impl->silence();
+    return;
+  }
   auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
   if (!server)
     return;
 
-  const PhGraphContainer &container = _impl->contents;
-  const uint64_t signature = phSignalChainSignature(container);
-  if (_impl->signalCompiled && signature == _impl->signalSignature)
-    return;
-
-  PhAudioProcessSetup setup;
-  setup.sampleRate = server->format().sampleRate;
-  setup.inputChannels = server->format().channels;
-  setup.outputChannels = server->format().channels;
-
-  PhSignalChainBuild build = phBuildSignalChain(container, setup);
-  _impl->signalSignature = signature;
-  _impl->signalCompiled = true;
-
-  if (!build.error.empty()) {
-    // Said once per topology, not once per frame: the graph is edited by hand
-    // and spends most of its time halfway to somewhere.
-    if (build.error != _impl->signalError)
-      PH_LOG_WARN("Signal chain not built: {}", build.error);
-    _impl->signalError = build.error;
-    server->setChain(nullptr);
-    return;
+  // On the mixer first: that opens the devices, which decide the format.
+  std::erase_if(_impl->programs, [&](const auto &entry) {
+    if (std::ranges::find(buses, entry.first) != buses.end())
+      return false;
+    server->removeProgram(entry.second);
+    return true;
+  });
+  bool added = false;
+  for (const std::string &bus : buses) {
+    auto &program = _impl->programs[bus];
+    if (program)
+      continue;
+    program = std::make_shared<PhAudioProgram>();
+    server->addProgram(program, bus);
+    added = true;
   }
-  _impl->signalError.clear();
-  server->setChain(std::move(build.chain));
+
+  const Impl::SignalState state{
+      phSignalChainSignature(container), server->mixLayoutVersion(),
+      server->format().sampleRate, server->format().channels};
+  if (!added && _impl->compiled == state)
+    return;
+  _impl->compiled = state;
+
+  std::string error;
+  for (const std::string &bus : buses) {
+    PhAudioProcessSetup setup;
+    setup.sampleRate = state.sampleRate;
+    setup.inputChannels = server->busChannels(bus);
+    setup.outputChannels = setup.inputChannels;
+    PhSignalChainBuild build = phBuildSignalChain(container, setup, bus);
+    if (!build.error.empty())
+      error = build.error;
+    // One that cannot be built is an empty one: silence, or the bus as it is.
+    _impl->programs[bus]->publish(std::move(build.chain));
+  }
+
+  // Said once per topology, not once per frame: the graph is edited by hand
+  // and spends most of its time halfway to somewhere.
+  if (!error.empty() && error != _impl->signalError)
+    PH_LOG_WARN("Signal chain not built: {}", error);
+  _impl->signalError = error;
 }
 
 void PhGraphExecutor::update(const PhGraphFrameContext &context) {
@@ -701,6 +756,8 @@ void PhGraphExecutor::setExecutionLimits(const PhGraphExecutionLimits &limits) {
 
 void PhGraphExecutor::setRun(std::shared_ptr<PhGraphRun> run) {
   _impl->run = std::move(run);
+  if (_impl->run)
+    _impl->silence();
 }
 
 bool PhGraphExecutor::hasPulses() const {
@@ -729,6 +786,7 @@ bool PhGraphExecutor::isQuiet() const {
 }
 
 void PhGraphExecutor::reset() {
+  _impl->silence();
   _impl->followed.reset();
   _impl->pulsed.clear();
   _impl->texts.clear();

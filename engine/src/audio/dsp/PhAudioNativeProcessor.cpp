@@ -1,6 +1,7 @@
 #include "audio/dsp/PhAudioNativeProcessor.hpp"
 
 #include <algorithm>
+#include <utility>
 
 struct PhAudioNativeProcessor::Impl {
   PhAudioNativeProcessorApi api;
@@ -73,6 +74,20 @@ void PhAudioNativeProcessor::process(const PhAudioProcessBlock &block) {
       block.output[c][f] = block.input[c][f];
   for (int c = channels; c < block.outputChannels; ++c)
     std::fill_n(block.output[c], block.frames, 0.0f);
+}
+
+// The state is the far side's, so it changes hands whole -- and only between
+// two that would have made it with the same code.
+void PhAudioNativeProcessor::takeOver(PhAudioProcessor &previous) {
+  auto *from = dynamic_cast<PhAudioNativeProcessor *>(&previous);
+  if (!from || !_impl->created || !from->_impl->created)
+    return;
+  const PhAudioNativeProcessorApi &mine = _impl->api;
+  const PhAudioNativeProcessorApi &theirs = from->_impl->api;
+  if (mine.context == theirs.context && mine.create == theirs.create &&
+      mine.destroy == theirs.destroy && mine.process == theirs.process &&
+      _impl->setup == from->_impl->setup)
+    std::swap(_impl->state, from->_impl->state);
 }
 
 void PhAudioNativeProcessor::reset() {

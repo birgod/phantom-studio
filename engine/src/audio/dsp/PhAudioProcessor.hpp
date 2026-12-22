@@ -18,6 +18,19 @@ struct PhAudioProcessSetup {
   int blockSize = 128;
   int inputChannels = 2;
   int outputChannels = 2;
+
+  bool operator==(const PhAudioProcessSetup &) const = default;
+};
+
+// Which of a block's channels belong to one pin. A processor with several
+// signal inputs is given all of them in `input`, one after the other, and this
+// says where each begins: a compressor's sidechain is not more channels of
+// what it compresses.
+struct PhAudioPort {
+  int first = 0;
+  int channels = 0;
+  // False for an input nothing is wired to. Its channels are there and silent.
+  bool connected = false;
 };
 
 /**
@@ -52,6 +65,23 @@ struct PhAudioProcessBlock {
   int frames = 0;                // never more than setup.blockSize
   const float *params = nullptr; // layout is the processor's own; may be null
   int paramCount = 0; // how many are there, so the far side can check
+
+  // The pins the channels above belong to, in the order they were declared.
+  // Not part of the C ABI: a processor behind it has one input and one output.
+  const PhAudioPort *inputPorts = nullptr;
+  const PhAudioPort *outputPorts = nullptr;
+  int inputPortCount = 0;
+  int outputPortCount = 0;
+
+  // The pin at `index`; one with no channels when there is none.
+  PhAudioPort inputPort(int index) const {
+    return index >= 0 && index < inputPortCount ? inputPorts[index]
+                                                : PhAudioPort{};
+  }
+  PhAudioPort outputPort(int index) const {
+    return index >= 0 && index < outputPortCount ? outputPorts[index]
+                                                 : PhAudioPort{};
+  }
 };
 
 /**
@@ -78,4 +108,14 @@ public:
 
   // Drop whatever state carries across time (delay lines, filter memory).
   virtual void reset() {}
+
+  // Audio thread, once, before the first block: go on from where `previous`
+  // was. It ran the same node in the chain this one replaces, prepared for the
+  // same shape, and is not run again. An edit elsewhere in a patch must not
+  // restart every oscillator and empty every delay in it.
+  //
+  // Realtime-safe like process(): exchange what is held, do not copy or
+  // allocate. A processor with nothing that carries across time ignores it, and
+  // one that finds another type than its own does.
+  virtual void takeOver(PhAudioProcessor &previous) { (void)previous; }
 };

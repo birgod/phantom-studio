@@ -18,6 +18,7 @@
 #include <graph/PhGraphAudioPreview.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphExecutor.hpp>
 #include <graph/PhGraphInterfaceNode.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
@@ -3257,4 +3258,33 @@ TEST(PhGraphArchiveTest, AnOldGraphOpensWithTheNodesPortsAsDeclaredNow) {
   EXPECT_EQ(loaded.graph().connectionsForNode(a).size(), 1u) << "the wire held";
   ASSERT_TRUE(c->findOutput("frame"));
   EXPECT_EQ(c->findOutput("frame")->dataType(), "cameraFrame");
+}
+
+// Two nodes with nothing between them run in the order of the graph, in every
+// graph and at every start: what they do outside it (a log, a device) is done
+// in the same order each time.
+TEST(PhGraphSceneTest, NodesWithNothingBetweenThemRunInTheOrderOfTheGraph) {
+  class NotingNode : public PhGraphNode {
+  public:
+    NotingNode(std::vector<int> &order, int index)
+        : _order(order), _index(index) {
+      setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+    }
+    void process() override { _order.push_back(_index); }
+
+  private:
+    std::vector<int> &_order;
+    int _index;
+  };
+
+  std::vector<int> order;
+  std::vector<int> expected;
+  PhGraphScene scene;
+  for (int i = 0; i < 50; ++i) {
+    scene.graph().addNode(std::make_shared<NotingNode>(order, i));
+    expected.push_back(i);
+  }
+  PhGraphExecutor executor(scene.graph().rootContainer());
+  executor.update({});
+  EXPECT_EQ(order, expected);
 }

@@ -1,6 +1,7 @@
 #include "audio/dsp/PhAudioChain.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -14,8 +15,20 @@ struct Step {
   // across blocks so a read that lost a race leaves the last good set in place
   // rather than a hole.
   std::vector<float> parameterValues;
-  int a = -1; // Process: input buffer. Sum: source. Clear: the buffer.
-  int b = -1; // Process: output buffer. Sum: destination.
+  int a = -1; // Sum: source. Clear: the buffer.
+  int b = -1; // Sum: destination.
+
+  // Process: the buffers of each pin, and once prepared, their channels one
+  // after the other and where each pin's begin.
+  std::vector<PhAudioChain::Port> inputs;
+  std::vector<int> outputs;
+  std::vector<const float *> inputPlanes;
+  std::vector<float *> outputPlanes;
+  std::vector<PhAudioPort> inputPorts;
+  std::vector<PhAudioPort> outputPorts;
+  uint64_t key = 0;
+  // What it was prepared with: a state is the shape it was made for.
+  PhAudioProcessSetup setup;
 };
 
 struct Buffer {
@@ -32,6 +45,9 @@ struct PhAudioChain::Impl {
   PhAudioProcessSetup setup;
   int inputBuffer = -1;
   int outputBuffer = -1;
+  // The steps that have a key, by it: found without searching while the audio
+  // thread is changing chains.
+  std::vector<std::pair<uint64_t, size_t>> keyed;
 
   bool validBuffer(int buffer) const {
     return buffer >= 0 && buffer < static_cast<int>(buffers.size());
@@ -71,16 +87,36 @@ int PhAudioChain::bufferChannels(int buffer) const {
 void PhAudioChain::addProcess(
     std::unique_ptr<PhAudioProcessor> processor, int inputBuffer,
     int outputBuffer, std::shared_ptr<const PhAudioParameters> parameters) {
-  if (!processor || inputBuffer == outputBuffer)
+  addProcess(std::move(processor), std::vector<Port>{Port{inputBuffer}},
+             std::vector<int>{outputBuffer}, std::move(parameters));
+}
+
+void PhAudioChain::addProcess(
+    std::unique_ptr<PhAudioProcessor> processor, std::vector<Port> inputs,
+    std::vector<int> outputs,
+    std::shared_ptr<const PhAudioParameters> parameters, uint64_t key) {
+  if (!processor)
     return;
+  for (const int output : outputs) {
+    if (!_impl->validBuffer(output))
+      return;
+    for (const Port &input : inputs)
+      if (input.buffer == output)
+        return;
+  }
+  for (const Port &input : inputs)
+    if (!_impl->validBuffer(input.buffer))
+      return;
+
   Step step;
   step.kind = Step::Kind::Process;
   step.processor = std::move(processor);
   step.parameters = std::move(parameters);
   if (step.parameters)
     step.parameterValues.assign(step.parameters->count(), 0.0f);
-  step.a = inputBuffer;
-  step.b = outputBuffer;
+  step.inputs = std::move(inputs);
+  step.outputs = std::move(outputs);
+  step.key = key;
   _impl->steps.push_back(std::move(step));
 }
 
@@ -105,6 +141,9 @@ size_t PhAudioChain::stepCount() const { return _impl->steps.size(); }
 
 void PhAudioChain::setInputBuffer(int buffer) { _impl->inputBuffer = buffer; }
 void PhAudioChain::setOutputBuffer(int buffer) { _impl->outputBuffer = buffer; }
+bool PhAudioChain::takesInput() const {
+  return _impl->validBuffer(_impl->inputBuffer);
+}
 
 void PhAudioChain::prepare(const PhAudioProcessSetup &setup) {
   _impl->setup = setup;
@@ -113,31 +152,79 @@ void PhAudioChain::prepare(const PhAudioProcessSetup &setup) {
   // Each processor is told the widths of the buffers it was wired between, not
   // the device's: a spatialiser prepared for the device's input count would
   // allocate for the wrong shape entirely.
-  for (Step &step : _impl->steps) {
+  _impl->keyed.clear();
+  for (size_t i = 0; i < _impl->steps.size(); ++i) {
+    Step &step = _impl->steps[i];
     if (!step.processor)
       continue;
-    PhAudioProcessSetup own = setup;
-    own.inputChannels = bufferChannels(step.a);
-    own.outputChannels = bufferChannels(step.b);
-    step.processor->prepare(own);
+
+    step.inputPlanes.clear();
+    step.inputPorts.clear();
+    for (const Port &input : step.inputs) {
+      const Buffer &buffer = _impl->buffers[input.buffer];
+      step.inputPorts.push_back({static_cast<int>(step.inputPlanes.size()),
+                                 buffer.channels, input.connected});
+      step.inputPlanes.insert(step.inputPlanes.end(), buffer.planes.begin(),
+                              buffer.planes.end());
+    }
+    step.outputPlanes.clear();
+    step.outputPorts.clear();
+    for (const int output : step.outputs) {
+      const Buffer &buffer = _impl->buffers[output];
+      step.outputPorts.push_back(
+          {static_cast<int>(step.outputPlanes.size()), buffer.channels, true});
+      step.outputPlanes.insert(step.outputPlanes.end(), buffer.planes.begin(),
+                               buffer.planes.end());
+    }
+
+    step.setup = setup;
+    step.setup.inputChannels = static_cast<int>(step.inputPlanes.size());
+    step.setup.outputChannels = static_cast<int>(step.outputPlanes.size());
+    step.processor->prepare(step.setup);
+    if (step.key != 0)
+      _impl->keyed.emplace_back(step.key, i);
+  }
+  std::ranges::sort(_impl->keyed);
+}
+
+void PhAudioChain::takeOver(PhAudioChain &previous) {
+  auto old = previous._impl->keyed.begin();
+  const auto oldEnd = previous._impl->keyed.end();
+  for (const auto &[key, index] : _impl->keyed) {
+    while (old != oldEnd && old->first < key)
+      ++old;
+    if (old == oldEnd)
+      return;
+    if (old->first != key)
+      continue;
+    Step &step = _impl->steps[index];
+    Step &from = previous._impl->steps[old->second];
+    if (step.setup == from.setup) {
+      step.processor->takeOver(*from.processor);
+      // Numbers it has not been given yet read as nought, should the first
+      // read lose its race.
+      if (step.parameterValues.size() == from.parameterValues.size())
+        std::ranges::copy(from.parameterValues, step.parameterValues.begin());
+    }
+    ++old;
   }
 }
 
 const PhAudioProcessSetup &PhAudioChain::setup() const { return _impl->setup; }
 
-void PhAudioChain::processInterleaved(float *io, int channels, int frames) {
+bool PhAudioChain::processInterleaved(float *io, int channels, int frames) {
   if (!io || frames <= 0 || _impl->steps.empty())
-    return;
+    return false;
   // A program whose ends do not match the device would read or write outside
   // its buffers.
   if (channels <= 0)
-    return;
+    return false;
   if (_impl->validBuffer(_impl->inputBuffer) &&
       _impl->buffers[_impl->inputBuffer].channels != channels)
-    return;
+    return false;
   if (_impl->validBuffer(_impl->outputBuffer) &&
       _impl->buffers[_impl->outputBuffer].channels != channels)
-    return;
+    return false;
 
   const int blockSize = std::max(1, _impl->setup.blockSize);
 
@@ -181,13 +268,15 @@ void PhAudioChain::processInterleaved(float *io, int channels, int frames) {
         break;
       }
       case Step::Kind::Process: {
-        if (!_impl->validBuffer(step.a) || !_impl->validBuffer(step.b))
-          break;
         PhAudioProcessBlock block;
-        block.input = _impl->buffers[step.a].planes.data();
-        block.output = _impl->buffers[step.b].planes.data();
-        block.inputChannels = _impl->buffers[step.a].channels;
-        block.outputChannels = _impl->buffers[step.b].channels;
+        block.input = step.inputPlanes.data();
+        block.output = step.outputPlanes.data();
+        block.inputChannels = static_cast<int>(step.inputPlanes.size());
+        block.outputChannels = static_cast<int>(step.outputPlanes.size());
+        block.inputPorts = step.inputPorts.data();
+        block.outputPorts = step.outputPorts.data();
+        block.inputPortCount = static_cast<int>(step.inputPorts.size());
+        block.outputPortCount = static_cast<int>(step.outputPorts.size());
         block.frames = n;
         if (step.parameters) {
           step.parameters->read(step.parameterValues.data(),
@@ -208,4 +297,5 @@ void PhAudioChain::processInterleaved(float *io, int channels, int frames) {
           chunk[f * channels + c] = out[c][f];
     }
   }
+  return true;
 }

@@ -1492,6 +1492,10 @@ type Graph.SignalConstantNode : GraphNode
   property value: float
 type Graph.SignalCosineNode : GraphNode
   constructor()
+type Graph.SignalDelayLineNode : GraphNode
+  constructor()
+  property maximumTime: float
+  property time: float
 type Graph.SignalDelayNode : GraphNode
   constructor()
 type Graph.SignalDivideNode : GraphNode
@@ -1516,6 +1520,7 @@ type Graph.SignalOscillatorNode : GraphNode
   property waveform: SignalWaveform
 type Graph.SignalOutputNode : GraphNode
   constructor()
+  property bus: string
 type Graph.SignalScriptNode : GraphNode
   constructor()
   property bound: bool [readonly]
@@ -6621,6 +6626,9 @@ node SignalBiquadNode
 node SignalConstantNode
   output out: signal
 node SignalCosineNode
+  input in: signal
+  output out: signal
+node SignalDelayLineNode
   input in: signal
   output out: signal
 node SignalDelayNode

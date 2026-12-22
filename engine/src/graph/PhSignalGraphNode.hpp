@@ -7,6 +7,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <string>
 
 // What a signal node is in the compiled chain. The two ends are named because
 // the patch has to say where audio comes from and where it goes -- an implicit
@@ -14,8 +16,15 @@
 // away, and there would be nothing on screen saying so.
 enum class PhSignalRole {
   Processor,    // reads a bus, writes a bus
-  DeviceInput,  // what the rest of the engine is playing, entering the patch
-  DeviceOutput, // what the device will hear
+  DeviceInput,  // what else is on the bus, entering the patch
+  DeviceOutput, // what the bus is given
+};
+
+// The two halves of a node that a loop runs through
+// (PhSignalGraphNode::createLoopEnds).
+struct PhSignalLoopEnds {
+  std::unique_ptr<PhAudioProcessor> read;  // no input; before the loop
+  std::unique_ptr<PhAudioProcessor> write; // no output; after it
 };
 
 /**
@@ -31,8 +40,11 @@ enum class PhSignalRole {
  * no per-sample work there: the audio thread already has its processor.
  *
  * Ports declared with addSignalInput / addSignalOutput carry no value. They say
- * where audio goes, and connecting them is what rebuilds the chain -- which is
- * why they cannot be crossed with a control pin, `any` or not.
+ * where audio goes. Each is a pin of the processor's own (PhAudioPort), in the
+ * order they are declared: what is wired to one is not heard on another, and
+ * several wires into one are summed. Connecting them is what rebuilds the
+ * chain -- which is why they cannot be crossed with a control pin, `any` or
+ * not.
  */
 class PH_API PhSignalGraphNode : public PhGraphNode {
 public:
@@ -63,9 +75,31 @@ public:
   // How wide this node's output is, given what reaches it and what the device
   // wants. Passing the width through is what an effect does; a tone generator
   // says one, a spatialiser says as many as there are speakers.
+  //
+  // For a node with several inputs, `inputChannels` is the first's: a key or a
+  // modulation does not widen what it is applied to.
   virtual int outputChannels(int inputChannels, int deviceChannels) const {
     (void)deviceChannels;
     return inputChannels;
+  }
+  // The same for a node whose outputs differ, or that is as wide as the widest
+  // of what reaches it: `inputs` is the width at each signal input.
+  virtual int outputPortChannels(int output, std::span<const int> inputs,
+                                 int deviceChannels) const {
+    (void)output;
+    return outputChannels(inputs.empty() ? deviceChannels : inputs.front(),
+                          deviceChannels);
+  }
+
+  // Whether a loop may run through this node, which then holds back what it is
+  // given by a block or more (a delay line). A chain runs a block at a time, so
+  // a loop with no such node in it means nothing.
+  virtual bool canCloseLoop() const { return false; }
+  // Asked in place of createProcessor() when one does: the two ends share what
+  // is held, one giving what the last blocks left and one keeping this one's.
+  virtual PhSignalLoopEnds
+  createLoopEnds(const PhAudioProcessSetup & /*setup*/) const {
+    return {};
   }
 
   // Numbers the processor reads every block. A node that has these can change

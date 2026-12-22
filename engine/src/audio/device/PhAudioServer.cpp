@@ -6,8 +6,8 @@
 #include "audio/device/PhAudioSettings.hpp"
 #include "audio/device/PhAudioSource.hpp"
 #include "audio/device/PhMiniaudioBackend.hpp"
-#include "audio/dsp/PhAudioChain.hpp"
 #include "audio/dsp/PhAudioHandover.hpp"
+#include "audio/dsp/PhAudioProgram.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhThread.hpp"
@@ -31,7 +31,7 @@ namespace {
 // which is why nothing here needs a lock -- editing means the control thread
 // builds a whole new one.
 //
-// The snapshot owns the chains (shared_ptr) so that replacing a bus's chain
+// The snapshot owns the programs (shared_ptr) so that taking one off a bus
 // cannot destroy the one the audio thread is running; the old snapshot is
 // released on the control thread when it is handed back.
 struct PhAudioMixGraph {
@@ -43,7 +43,7 @@ struct PhAudioMixGraph {
     int channels = 0;
     // What `channels` came to for the block being rendered. Audio thread.
     int width = 0;
-    std::shared_ptr<PhAudioChain> chain;
+    std::vector<std::shared_ptr<PhAudioProgram>> programs;
     std::shared_ptr<PhAudioMeter> meter;
     std::vector<PhAudioSource *> sources;
     std::vector<PhAudioTap *> taps;
@@ -84,7 +84,7 @@ struct PhAudioMixGraph {
   int blockFrames = 0;
   // One-shots this mix reads. Held here so that a voice dropped from the next
   // mix stays alive until this one has come back from the audio thread --
-  // the same reason a bus's chain is held by the node that runs it.
+  // the same reason a program is held by the bus that runs it.
   std::vector<std::shared_ptr<PhAudioSource>> owned;
 };
 
@@ -312,11 +312,17 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     std::string bus;
     std::shared_ptr<PhAudioSource> owned; // set for a one-shot
   };
+  struct Player {
+    std::shared_ptr<PhAudioProgram> program;
+    std::string bus;
+    bool ending = false;
+  };
   struct Listener {
     PhAudioTap *tap = nullptr;
     std::string bus;
   };
   std::vector<Voice> voices;
+  std::vector<Player> players;
   std::vector<Listener> listeners;
 
   // Buses in creation order; master is created first and always exists.
@@ -507,6 +513,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     std::erase_if(voices, [](const Voice &voice) {
       return voice.owned && voice.owned->isFinished();
     });
+    std::erase_if(players, [](const Player &player) {
+      return player.ending && player.program->isFinished();
+    });
 
     // Room for one block of every bus, allocated here so the audio thread never
     // does. No device asks for a second of audio at a time.
@@ -535,7 +544,6 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       node.isMaster = isMaster;
       // The master mix is as wide as whatever renders it.
       node.channels = isMaster ? 0 : bus->channels();
-      node.chain = bus->chain();
       node.meter = bus->meter();
       const int width = node.channels > 0 ? node.channels : masterWidth;
       widest = std::max(widest, width);
@@ -546,6 +554,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
           if (voice.owned)
             next->owned.push_back(voice.owned);
         }
+      for (const Player &player : players)
+        if (resolveBus(player.bus) == bus)
+          node.programs.push_back(player.program);
       for (const Listener &listener : listeners)
         if (resolveBus(listener.bus) == bus)
           node.taps.push_back(listener.tap);
@@ -1280,9 +1291,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // a headless render has no callback at all. The device is one caller of this,
   // not its owner.
   //
-  // Each bus is mixed at its own width -- its sources are read at it, its chain
-  // runs at it, its taps are written from it -- and only on the way into the
-  // master is it fitted to the master's.
+  // Each bus is mixed at its own width -- its sources are read at it, its
+  // programs run at it, its taps are written from it -- and only on the way
+  // into the master is it fitted to the master's.
   //
   // Audio thread (or whichever single thread drives the mix). Realtime-safe:
   // no allocation, no locks.
@@ -1337,14 +1348,26 @@ struct PhAudioServer::Impl : public PhAudioCallback {
         accumulate(src, scratch, busMix, frames, width);
       }
 
-      if (node.chain)
-        node.chain->processInterleaved(busMix, width, frames);
+      // What has a sound of its own first, and then what works on the bus:
+      // an effect hears the patches that play into it, whichever was opened
+      // before the other.
+      bool hasEffects = false;
+      for (const auto &program : node.programs) {
+        if (program->begin())
+          hasEffects = true;
+        else
+          program->process(busMix, scratch, width, frames, mix.sampleRate);
+      }
+      if (hasEffects)
+        for (const auto &program : node.programs)
+          if (program->isInserted())
+            program->process(busMix, scratch, width, frames, mix.sampleRate);
       if (node.gain != 1.0f)
         for (size_t i = 0; i < samples; ++i)
           busMix[i] *= node.gain;
 
       // Taps and the meter see what the bus actually produced, after its
-      // chain and gain -- what a listener of this bus would hear.
+      // programs and gain -- what a listener of this bus would hear.
       for (PhAudioTap *tap : node.taps)
         tap->write(busMix, frames, width);
       if (node.meter)
@@ -1589,12 +1612,11 @@ void PhAudioServer::finalize() {
   _impl->bindings.clear();
   _impl->toneLink.store(nullptr);
   _impl->voices.clear();
+  _impl->players.clear();
   _impl->listeners.clear();
   _impl->routes.clear();
   _impl->deviceChannels = 0;
   _impl->toneFramesLeft.store(0);
-  // Buses hold the chains the published mix points at, so the mix goes back
-  // before they do.
   _impl->graph.collect();
   _impl->buses.clear();
   _impl->declared.clear();
@@ -1764,6 +1786,40 @@ void PhAudioServer::removeTap(PhAudioTap *tap) {
   _impl->reapAndRepublish();
   // The caller destroys the tap next, and a block may be writing it.
   _impl->awaitRender();
+}
+
+void PhAudioServer::addProgram(std::shared_ptr<PhAudioProgram> program,
+                               const std::string &busName) {
+  std::lock_guard lock(_impl->control);
+  if (!program)
+    return;
+  _impl->ensureOpen();
+  auto found =
+      std::ranges::find(_impl->players, program, &Impl::Player::program);
+  if (found != _impl->players.end())
+    found->bus = busName;
+  else
+    _impl->players.push_back({std::move(program), busName});
+  _impl->reapAndRepublish();
+}
+
+void PhAudioServer::removeProgram(
+    const std::shared_ptr<PhAudioProgram> &program) {
+  std::lock_guard lock(_impl->control);
+  auto found =
+      std::ranges::find(_impl->players, program, &Impl::Player::program);
+  if (found == _impl->players.end())
+    return;
+  // It stays in the mix until the last of it is out.
+  program->end();
+  found->ending = true;
+  _impl->reapAndRepublish();
+}
+
+size_t PhAudioServer::programCount() const {
+  std::lock_guard lock(_impl->control);
+  return static_cast<size_t>(
+      std::ranges::count(_impl->players, false, &Impl::Player::ending));
 }
 
 PhAudioBus *PhAudioServer::masterBus() const {
@@ -2117,23 +2173,6 @@ double PhAudioServer::mixTime() const {
 int64_t PhAudioServer::mixFrame() const {
   const Impl::ClockReading clock = _impl->readClock();
   return clock.blockStart + clock.blockFrames;
-}
-
-void PhAudioServer::setChain(std::unique_ptr<PhAudioChain> chain) {
-  std::lock_guard lock(_impl->control);
-  // Publishing nothing would leave the running chain in place, so removing the
-  // chain is installing an empty one.
-  if (!chain)
-    chain = std::make_unique<PhAudioChain>();
-  if (PhAudioBus *m = _impl->master())
-    m->setChain(std::move(chain));
-  _impl->reapAndRepublish();
-}
-
-bool PhAudioServer::hasChain() const {
-  std::lock_guard lock(_impl->control);
-  PhAudioBus *m = _impl->master();
-  return m && m->chain() != nullptr;
 }
 
 bool PhAudioServer::isDeviceOpen() const {

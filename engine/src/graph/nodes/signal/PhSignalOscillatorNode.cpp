@@ -30,6 +30,11 @@ public:
 
   void reset() override { _phase = 0.0; }
 
+  void takeOver(PhAudioProcessor &previous) override {
+    if (const auto *from = dynamic_cast<OscillatorProcessor *>(&previous))
+      _phase = from->_phase;
+  }
+
   void process(const PhAudioProcessBlock &block) override {
     // Read once per block, not per sample: the phase has to advance by a
     // steady step within a block, or the pitch wobbles at the block rate.

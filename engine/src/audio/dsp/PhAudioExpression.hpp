@@ -65,6 +65,9 @@ struct PhAudioExpressionProgram {
   std::vector<PhAudioInstruction> instructions;
   int registerCount = 0;
   int memorySlotCount = 0;
+  // Which node each memory slot belongs to, so that it is kept when the
+  // program around it changes. Empty when nobody says.
+  std::vector<uint64_t> memoryKeys;
 
   bool isEmpty() const { return instructions.empty(); }
 };
@@ -91,4 +94,5 @@ public:
   void prepare(const PhAudioProcessSetup &setup) override;
   void process(const PhAudioProcessBlock &block) override;
   void reset() override;
+  void takeOver(PhAudioProcessor &previous) override;
 };
