@@ -174,7 +174,7 @@ def require_opencv(conanfile):
     # Its image formats are the engine's own libraries, at the engine's
     # versions (engine/conanfile.py).
     conanfile.requires("libpng/1.6.59", override=True)
-    conanfile.requires("libjpeg-turbo/3.2.1", override=True)
+    conanfile.requires("libjpeg-turbo/3.2.2", override=True)
 
 
 def configure_opencv(conanfile):

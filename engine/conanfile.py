@@ -18,7 +18,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("tomlplusplus/3.4.0")
         self.requires("yaml-cpp/0.9.0")
         self.requires("pugixml/1.16")
-        self.requires("libjpeg-turbo/3.2.1")
+        self.requires("libjpeg-turbo/3.2.2")
         self.requires("libpng/1.6.59")
         self.requires("libyuv/1993")
         self.requires("freetype/2.15.0")
