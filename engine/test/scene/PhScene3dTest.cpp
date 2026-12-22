@@ -10,6 +10,7 @@
 #include <reflection/PhRegistrationBlock.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPhysicsSettingsResource.hpp>
 #include <resource/3d/PhPrimitiveMeshResources.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
@@ -30,6 +31,7 @@
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/3d/components/PhTransformGizmoComponent3d.hpp>
+#include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
 #include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 #include <scene/3d/components/physics/PhTendonComponent3d.hpp>
 #include <scene/PhAbsentComponent.hpp>
@@ -2172,6 +2174,89 @@ TEST(PhScene3dRestoreTest, AComponentOfAnAbsentPluginSurvivesARestore) {
   const PhArchive *after = componentNamed(saved, "absent-component");
   ASSERT_NE(after, nullptr);
   EXPECT_EQ(*after, *componentNamed(written, "absent-component"));
+}
+
+namespace {
+
+// What a plugin's physics engine keeps in a world it runs, the plugin off.
+const PhArchive &absentPhysicsSettings() {
+  static const PhArchive settings = PhArchive::object(
+      {{"__type", "PhAbsentPluginPhysicsSettings"}, {"iterations", 42}});
+  return settings;
+}
+
+// A scene with one physics world, run by a plugin that is not loaded.
+PhArchive sceneWithAWorldOfAnAbsentPlugin() {
+  PhScene3d scene;
+  scene.createNode("World")->addComponent(
+      std::make_shared<PhPhysicsWorldComponent3d>());
+  PhArchive written = PhScene3dArchive::saveScene(scene);
+  written["nodes"][0]["components"].elements()[0]["settings"] =
+      absentPhysicsSettings();
+  return written;
+}
+
+// The world's settings as a saved scene has them; null when it has none.
+const PhArchive *worldSettingsIn(const PhArchive &scene) {
+  const PhArchive *components = componentsOf(scene);
+  if (!components || components->size() != 1)
+    return nullptr;
+  return components->elements()[0].find("settings");
+}
+
+} // namespace
+
+// An engine component can own an object a plugin makes: a physics world keeps
+// the settings of the engine that runs it inline. With the plugin off, the
+// component loads and its settings cannot; saving must not drop them.
+TEST(PhScene3dArchiveTest, AnAbsentPluginsObjectInsideAComponentSurvivesASave) {
+  const PhArchive written = sceneWithAWorldOfAnAbsentPlugin();
+  ASSERT_EQ(PhTypeRegistry::findType("PhAbsentPluginPhysicsSettings"), nullptr);
+
+  PhScene3d loaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(loaded, written, nullptr, nullptr));
+  const PhArchive saved = PhScene3dArchive::saveScene(loaded);
+  const PhArchive *kept = worldSettingsIn(saved);
+  ASSERT_NE(kept, nullptr);
+  EXPECT_EQ(*kept, absentPhysicsSettings());
+
+  // Through undo and the end of play too.
+  ASSERT_TRUE(PhScene3dArchive::restoreScene(loaded, saved));
+  const PhArchive restored = PhScene3dArchive::saveScene(loaded);
+  kept = worldSettingsIn(restored);
+  ASSERT_NE(kept, nullptr);
+  EXPECT_EQ(*kept, absentPhysicsSettings());
+}
+
+// A duplicate or a paste of the node carries it too.
+TEST(PhScene3dArchiveTest, AnAbsentPluginsObjectInsideAComponentGoesWithACopy) {
+  PhScene3d scene;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      scene, sceneWithAWorldOfAnAbsentPlugin(), nullptr, nullptr));
+  auto copy = PhScene3dArchive::instantiateNode(
+      PhScene3dArchive::saveNode(*scene.rootNode()->getChild(0)));
+  ASSERT_NE(copy, nullptr);
+  auto worlds = copy->getComponents<PhPhysicsWorldComponent3d>();
+  ASSERT_EQ(worlds.size(), 1u);
+  const PhArchive *kept = worlds[0]->absentValue("settings");
+  ASSERT_NE(kept, nullptr);
+  EXPECT_EQ(*kept, absentPhysicsSettings());
+}
+
+// Settings put in their place are what is saved from then on.
+TEST(PhScene3dArchiveTest, AValueSetOverAnAbsentPluginsObjectIsSaved) {
+  PhScene3d scene;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      scene, sceneWithAWorldOfAnAbsentPlugin(), nullptr, nullptr));
+  auto worlds =
+      scene.rootNode()->getChild(0)->getComponents<PhPhysicsWorldComponent3d>();
+  ASSERT_EQ(worlds.size(), 1u);
+  worlds[0]->setSettings(PhRef<PhPhysicsSettingsResource>(
+      std::make_shared<PhPhysicsSettingsResource>()));
+
+  const PhArchive saved = PhScene3dArchive::saveScene(scene);
+  const PhArchive *settings = worldSettingsIn(saved);
+  EXPECT_TRUE(!settings || *settings != absentPhysicsSettings());
 }
 
 TEST(PhScene3dRestoreTest, RecreatedNodesAreLoadedAndStarted) {

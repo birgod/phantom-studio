@@ -1,6 +1,7 @@
 #include "serialization/PhReflectionArchive.hpp"
 
 #include "core/PhLog.hpp"
+#include "core/PhObject.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhContainerInfo.hpp"
@@ -17,6 +18,32 @@
 #include <vector>
 
 namespace {
+
+// The PhObject `obj` is, seen as `type`; null when it is no PhObject.
+PhObject *asObject(void *obj, const PhTypeInfo *type) {
+  static PhTypeInfo *const root = PhTypeRegistry::getType<PhObject>();
+  return obj && type && root ? static_cast<PhObject *>(type->castTo(obj, root))
+                             : nullptr;
+}
+
+// No value, or a reference to no object.
+bool isEmpty(const PhVariant &v) {
+  if (!v.isValid() || v.isNull())
+    return true;
+  if (v.isObjectRef())
+    return !v.objectRef();
+  if (v.isRawRef())
+    return !v.rawPtr();
+  return false;
+}
+
+// An object of a type no loaded plugin registers, as a file holds one: what
+// cannot be built until that plugin is on again, and must not be lost before.
+bool isOfAnAbsentType(const PhArchive &value) {
+  const PhArchive *type = value.find("__type");
+  return type && type->isString() && !type->asString().empty() &&
+         !PhTypeRegistry::findType(type->asString());
+}
 
 // A reference serializes as an id string, except when marked "owned":
 // an owned sub-resource (e.g. a collider's collision shape) has no independent
@@ -168,6 +195,15 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
           valueType->getPropertyValue(value, omit).toBool())
         continue;
     }
+    // Still empty where the file had an object no loaded plugin makes: that
+    // object, as it was. Anything put in its place since is written instead.
+    if (isEmpty(held))
+      if (const PhObject *owner = asObject(obj, typeInfo);
+          owner && owner->hasAbsentValues())
+        if (const PhArchive *absent = owner->absentValue(prop->name())) {
+          node[prop->name()] = *absent;
+          continue;
+        }
     PhArchive value = valueToArchive(held, prop, refs);
     if (!value.isNull())
       node[prop->name()] = std::move(value);
@@ -333,6 +369,16 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
         write(obj, *prop, created);
         return true;
       }
+      // A plugin's object, and the plugin is not loaded: the property stays
+      // empty and the object keeps what the file had, to write it back.
+      if (isOfAnAbsentType(value))
+        if (PhObject *owner = asObject(obj, typeInfo)) {
+          owner->setAbsentValue(key, value);
+          PH_LOG_WARN("{}.{}: no loaded plugin makes {}; it is kept as the "
+                      "file has it until one does",
+                      typeInfo->name(), key, value.find("__type")->asString());
+          return true;
+        }
       return false;
     }
     PhTypeInfo *subType = PhTypeRegistry::findType(&cur.typeInfo());
