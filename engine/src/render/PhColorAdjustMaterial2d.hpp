@@ -33,7 +33,11 @@ public:
   const char *fragShaderPath() const override;
   bool usesTexture() const override { return true; }
   bool showsSourceTexture() const override { return true; }
-  PhTextureResource *lookupTexture() const override;
+  std::vector<ExtraTexture> extraTextures() const override;
   PhByteArray fragmentUniform(float opacity, bool hasTexture,
                               const PhColor &tint) const override;
+
+private:
+  // The table's texture, null unless there is one to read right now.
+  PhTextureResource *lookupTexture() const;
 };

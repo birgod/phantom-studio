@@ -1,0 +1,66 @@
+#pragma once
+
+#include "core/PhDiagnostic.hpp"
+#include "graph/PhShaderGraphCompiler.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+#include "resource/graph/PhGraphModelResource.hpp"
+
+#include <chrono>
+#include <memory>
+#include <string>
+#include <vector>
+
+// A graph asset that is made into a shader. What it is the shader of is the
+// subclass's to say (PhShaderGraphResource: a 3D surface); how it gets one is
+// the same for all, and here.
+//
+// The shader is compiled by a plugin (PhShaderGraphCompiler) as the graph is
+// edited, off the engine's thread, and kept in the project's .phantom folder.
+// With no such plugin -- an exported project -- what was compiled is used as it
+// is. While an edit does not compile, the last shader that did goes on drawing.
+class PH_API PhCompiledGraphResource : public PhGraphModelResource {
+private:
+  struct Impl;
+  std::shared_ptr<Impl> _impl;
+
+public:
+  ~PhCompiledGraphResource() override;
+
+  PhCompiledGraphResource(const PhCompiledGraphResource &) = delete;
+  PhCompiledGraphResource &operator=(const PhCompiledGraphResource &) = delete;
+  PhCompiledGraphResource(PhCompiledGraphResource &&) = delete;
+  PhCompiledGraphResource &operator=(PhCompiledGraphResource &&) = delete;
+
+  bool loadSource(const std::string &path) override;
+
+  // What to draw with; null until there is one. Any thread.
+  std::shared_ptr<const PhShaderGraphProgram> program() const;
+  // Why the graph as it is now is not what is drawn. Any thread.
+  std::vector<PhShaderGraphIssue> issues() const;
+  PhDiagnostic status() const;
+
+  // Make the shader again if it is not of the graph as it is and of the
+  // compiler there is: after a plugin brought one. Returns at once.
+  void build();
+  // Until no build is under way, at most `timeout`. True when none is.
+  bool waitBuilt(std::chrono::milliseconds timeout) const;
+
+  // What its users can set: a list of {name, type, description, default}.
+  PhVariant parameters() const;
+
+protected:
+  // What draws with its shaders. Functions rather than virtuals: a build may
+  // outlive the resource.
+  struct Drawing {
+    // Makes what a first draw with the shader would have to, before program()
+    // gives it. On the thread that compiled it.
+    void (*prepare)(const PhShaderGraphProgram &program) = nullptr;
+    // Lets go of what was made of a shader (PhShaderGraphProgram::shader) that
+    // another has replaced. On the engine's thread.
+    void (*drop)(const std::string &shader) = nullptr;
+  };
+  explicit PhCompiledGraphResource(const Drawing &drawing);
+
+  void modelChanged() override;
+};

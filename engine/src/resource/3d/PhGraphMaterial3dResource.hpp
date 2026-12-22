@@ -3,9 +3,9 @@
 #include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
+#include "render/PhShaderGraphInputs.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 
-#include <map>
 #include <memory>
 #include <string>
 
@@ -23,7 +23,7 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  using Textures = std::map<std::string, std::shared_ptr<PhTextureResource>>;
+  using Textures = PhShaderGraphInputs::Textures;
 
   PhGraphMaterial3dResource();
   ~PhGraphMaterial3dResource() override;

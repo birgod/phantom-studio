@@ -11,8 +11,12 @@
 #include <render/PhShape2d.hpp>
 #include <render/PhShapeRenderer2d.hpp>
 #include <render/PhSpriteMaterial2d.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 
+#include <atomic>
 #include <memory>
+#include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -118,6 +122,17 @@ protected:
 };
 
 bool PhShapeRenderer2dRender::_engineReady = false;
+
+// The sprite shader under a name of its own: one made while the program runs,
+// whose file can change.
+class MadeMaterial2d : public PhSpriteMaterial2d {
+public:
+  std::string key;
+  std::string path = "exe://shader/sprite.frag.spv";
+  explicit MadeMaterial2d(std::string name) : key(std::move(name)) {}
+  const char *shaderKey() const override { return key.c_str(); }
+  const char *fragShaderPath() const override { return path.c_str(); }
+};
 
 // The unit rect over the whole target.
 PhMatrix4f fullTarget() {
@@ -263,4 +278,115 @@ TEST_F(PhShapeRenderer2dRender, OpacityFadesAMultiplyToNoChange) {
   EXPECT_LT(at(render(draw, nullptr, white), 0, 16)[0], 32);
   draw.opacity = 0.0f;
   EXPECT_EQ(at(render(draw, nullptr, white), 0, 16)[0], 255);
+}
+
+// Several textures beside the picture, each at the slot after the one before.
+// The lookup-table shader is the one that reads a second: a table that is not
+// there yet stops the draw when it is required, and is white when it is not.
+TEST_F(PhShapeRenderer2dRender, AnExtraTextureIsRequiredOrWhiteMeanwhile) {
+  struct Material : PhColorAdjustMaterial2d {
+    ExtraTexture extra;
+    const char *shaderKey() const override { return "testExtraTexture"; }
+    const char *fragShaderPath() const override {
+      return "exe://shader/sprite_grade_lut.frag.spv";
+    }
+    std::vector<ExtraTexture> extraTextures() const override { return {extra}; }
+    PhByteArray fragmentUniform(float opacity, bool hasTexture,
+                                const PhColor &tint) const override {
+      PhByteArray block =
+          PhColorAdjustMaterial2d::fragmentUniform(opacity, hasTexture, tint);
+      auto *numbers = reinterpret_cast<float *>(block.data());
+      numbers[21] = 1.0f; // gradeParams.y: only what the table says
+      numbers[24] = 2.0f; // lutGrid: 2 a side, one tile
+      numbers[25] = 1.0f;
+      numbers[26] = 2.0f;
+      return block;
+    }
+  } material;
+  const PhShape2d shape = PhShape2d::rect();
+  PhShapeDraw2d draw;
+  draw.shape = &shape;
+  draw.material = &material;
+  draw.mvp = fullTarget();
+
+  material.extra = {.texture = nullptr, .required = true};
+  bool drew = true;
+  render(draw, &drew);
+  EXPECT_FALSE(drew);
+
+  material.extra.required = false;
+  auto pixels = render(draw, &drew);
+  EXPECT_TRUE(drew);
+  EXPECT_EQ(at(pixels, 16, 16)[2], 255);
+
+  auto blue = std::make_shared<PhImage>(4, 4, PhImage::Format::RGBA8);
+  blue->fill(0, 0, 255, 255);
+  PhImageTextureResource table;
+  table.setImage(blue);
+  table.prepareGpuResources();
+  ASSERT_TRUE(table.isGpuReady());
+  material.extra.texture = &table;
+  pixels = render(draw, &drew);
+  EXPECT_TRUE(drew);
+  EXPECT_EQ(at(pixels, 16, 16)[0], 0);
+  EXPECT_EQ(at(pixels, 16, 16)[2], 255);
+}
+
+// A pipeline prepared is the one drawn with, and a shader dropped is read
+// again from its file.
+TEST_F(PhShapeRenderer2dRender, AShaderIsPreparedAheadAndDroppedForAnother) {
+  const PhShape2d shape = PhShape2d::rect();
+  MadeMaterial2d material("testPrepared");
+  PhShapeDraw2d draw;
+  draw.shape = &shape;
+  draw.material = &material;
+  draw.mvp = fullTarget();
+  ASSERT_TRUE(PhShapeRenderer2d::prepare(
+      material, PhVertexLayout2d::PosUV, PhBlendMode2d::Normal,
+      PhGpuTextureFormat::RGBA8, PhGpuSampleCount::Count1));
+
+  material.path = "exe://shader/not_there.frag.spv";
+  bool drew = false;
+  EXPECT_EQ(at(render(draw, &drew), 16, 16)[0], 255);
+  EXPECT_TRUE(drew) << "nothing is read for one that is ready";
+
+  PhShapeRenderer2d::dropShader("testPrepared");
+  render(draw, &drew);
+  EXPECT_FALSE(drew);
+  EXPECT_FALSE(PhShapeRenderer2d::prepare(material, PhVertexLayout2d::PosUV,
+                                          PhBlendMode2d::Normal,
+                                          PhGpuTextureFormat::RGBA8));
+  material.path = "exe://shader/sprite.frag.spv";
+  render(draw, &drew);
+  EXPECT_TRUE(drew);
+}
+
+// Shaders come and go on another thread while frames are drawn with them.
+TEST_F(PhShapeRenderer2dRender, DrawsWhileShadersArePreparedAndDropped) {
+  const PhShape2d shape = PhShape2d::rect();
+  MadeMaterial2d material("testBusy");
+  PhShapeDraw2d draw;
+  draw.shape = &shape;
+  draw.material = &material;
+  draw.mvp = fullTarget();
+
+  std::atomic<bool> done = false;
+  std::thread other([&] {
+    const MadeMaterial2d same("testBusy");
+    while (!done) {
+      PhShapeRenderer2d::prepare(
+          same, PhVertexLayout2d::PosUV, PhBlendMode2d::Normal,
+          PhGpuTextureFormat::RGBA8, PhGpuSampleCount::Count1);
+      PhShapeRenderer2d::dropShader("testBusy");
+    }
+  });
+  int wrong = 0;
+  for (int i = 0; i < 100; ++i) {
+    bool drew = false;
+    const auto pixels = render(draw, &drew);
+    wrong += !drew || at(pixels, 16, 16)[0] != 255;
+  }
+  done = true;
+  other.join();
+  EXPECT_EQ(wrong, 0);
 }

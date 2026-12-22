@@ -7,6 +7,10 @@
 #include "reflection/PhReflection.hpp"
 #include "settings/PhSettingsServer.hpp"
 
+#include <mutex>
+#include <utility>
+#include <vector>
+
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
 
@@ -16,6 +20,8 @@ struct PhGpuServer::Impl {
   bool initialized = false;
   PhEngineGpu requirement = PhEngineGpu::Optional;
   bool validation = false;
+  // Added from any thread that makes the first of what a cache holds.
+  std::mutex teardownMutex;
   std::vector<std::function<void()>> deviceTeardownHandlers;
 };
 
@@ -104,10 +110,15 @@ void PhGpuServer::finalize() {
 
   // Let long-lived caches drop their pipelines and shaders while the device can
   // still destroy them.
-  for (auto &handler : _impl->deviceTeardownHandlers)
-    if (handler)
-      handler();
-  _impl->deviceTeardownHandlers.clear();
+  // Not under the lock: a handler takes its cache's own, which a thread adding
+  // one holds already.
+  std::vector<std::function<void()>> handlers;
+  {
+    std::lock_guard lock(_impl->teardownMutex);
+    handlers.swap(_impl->deviceTeardownHandlers);
+  }
+  for (auto &handler : handlers)
+    handler();
 
   if (_impl->device) {
     _impl->device->finalize();
@@ -118,8 +129,10 @@ void PhGpuServer::finalize() {
 }
 
 void PhGpuServer::addDeviceTeardownHandler(std::function<void()> handler) {
-  if (handler)
-    _impl->deviceTeardownHandlers.push_back(std::move(handler));
+  if (!handler)
+    return;
+  std::lock_guard lock(_impl->teardownMutex);
+  _impl->deviceTeardownHandlers.push_back(std::move(handler));
 }
 
 bool PhGpuServer::isInitialized() const { return _impl->initialized; }

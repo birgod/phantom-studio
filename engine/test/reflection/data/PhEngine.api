@@ -2467,6 +2467,10 @@ type Resource.ColorLutResource : Resource
   property lutSize: int [readonly]
   property sourcePath: string
   property title: string [readonly]
+type Resource.CompiledGraphResource : GraphModelResource
+  method build() -> void
+  property parameters: Variant [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type Resource.ConeMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property height: float
@@ -3413,12 +3417,9 @@ type Resource.ServoResource : PinActuatorResource
   property minAngle: float [deg]
   property minPulse: float
   property pin: int
-type Resource.ShaderGraphResource : GraphModelResource
+type Resource.ShaderGraphResource : CompiledGraphResource
   constructor()
-  method build() -> void
   method newFile(variant: string) -> string [static]
-  property parameters: Variant [readonly] [transient]
-  property status: Diagnostic [readonly] [transient]
 type Resource.ShaderMaterial3dResource : Material3dResource
   constructor()
   property blendMode: ShaderMaterialBlendMode

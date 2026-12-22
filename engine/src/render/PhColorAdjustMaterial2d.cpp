@@ -33,6 +33,13 @@ PhTextureResource *PhColorAdjustMaterial2d::lookupTexture() const {
   return gpu && gpu->isValid() ? texture : nullptr;
 }
 
+std::vector<PhMaterial2d::ExtraTexture>
+PhColorAdjustMaterial2d::extraTextures() const {
+  if (PhTextureResource *table = lookupTexture())
+    return {{.texture = table, .required = true}};
+  return {};
+}
+
 const char *PhColorAdjustMaterial2d::shaderKey() const {
   return lookupTexture() ? "spriteGradeLut" : "spriteGrade";
 }

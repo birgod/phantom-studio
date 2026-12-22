@@ -47,7 +47,7 @@ public:
   // component) register here to release their GPU objects while the device is
   // still alive, instead of leaking them and then binding them against the next
   // device. Handlers are dropped with the server, so a cache re-registers when
-  // it next builds against a new one.
+  // it next builds against a new one. Any thread.
   void addDeviceTeardownHandler(std::function<void()> handler);
 
   // Serializes all GPU render/download work across threads (runtime loop

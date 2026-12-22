@@ -10,10 +10,12 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 
 class PhGpuCommandBuffer;
 class PhGpuSampler;
 class PhShape2d;
+enum class PhVertexLayout2d;
 
 // The colour block every 2D material shader reads at fragment uniform slot 1
 // (shader/color2d.hlsli): whether the texture it samples holds linear light,
@@ -83,6 +85,20 @@ public:
 
   // Drops this drawer's GPU objects (its geometry, the white texel).
   void release();
+
+  // Makes the pipeline a draw with `material` would make when it comes first,
+  // which stalls the frame it is in: for a shader made while the program runs.
+  // Any thread, and takes no GPU lock, so frames go on meanwhile. The rest is
+  // as PhShapeDraw2d says it. False when there is none to be made.
+  static bool prepare(const PhMaterial2d &material, PhVertexLayout2d layout,
+                      PhBlendMode2d blend, PhGpuTextureFormat colorFormat,
+                      std::optional<PhGpuSampleCount> sampleCount = {});
+
+  // Lets go of everything made of the shader `shaderKey`
+  // (PhMaterial2d::shaderKey), for one that is replaced while the program runs:
+  // the built-in ones are few and stay. What still draws with it makes its own
+  // again. Any thread.
+  static void dropShader(const std::string &shaderKey);
 
 private:
   struct Impl;

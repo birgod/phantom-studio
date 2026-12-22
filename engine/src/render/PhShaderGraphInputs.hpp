@@ -1,0 +1,84 @@
+#pragma once
+
+#include "core/PhRef.hpp"
+#include "core/PhSnapshot.hpp"
+#include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
+
+#include <array>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhCompiledGraphResource;
+class PhTextureResource;
+struct PhShaderGraphProgram;
+
+// What one user of a compiled graph gives it: which graph, and the values and
+// textures the graph asks for by name. Every user of one has these, a material
+// as much as a layer, and draws them the same way.
+//
+// Set on the engine's thread; a draw on any other reads them whole, as they
+// were after some setter (given()).
+class PH_API PhShaderGraphInputs {
+public:
+  using Textures = std::map<std::string, std::shared_ptr<PhTextureResource>>;
+
+  struct PH_API Given {
+    PhRef<PhCompiledGraphResource> graph;
+    // The numbers of each value given.
+    std::map<std::string, std::vector<float>> values;
+    Textures textures;
+
+    // The graph's shader now; it may have another at any moment, so a draw
+    // asks once.
+    std::shared_ptr<const PhShaderGraphProgram> program() const;
+    std::shared_ptr<PhTextureResource> texture(const std::string &name) const;
+    // The values as `program`'s shader takes them, the graph's own where none
+    // is given. Four numbers a value, whatever it is: std140 leaves no choice
+    // for most, and one layout is one thing to agree on.
+    std::vector<std::array<float, 4>>
+    valuesFor(const PhShaderGraphProgram &program) const;
+    // What it draws changes though nothing is set: it reads the clock, or a
+    // texture that does.
+    bool isLive() const;
+    void updateTextures() const;
+  };
+  std::shared_ptr<const Given> given() const { return _drawn.get(); }
+
+  // One clock for everything drawn with a graph, so that what shares one moves
+  // together. In seconds.
+  static float time();
+
+  std::shared_ptr<PhCompiledGraphResource> graph() const;
+  // False when it is that one already.
+  bool setGraph(std::shared_ptr<PhCompiledGraphResource> graph);
+
+  // By the names the graph gives them: a number, or a list of them for a
+  // vector or a colour. One left out has the graph's own default, and one the
+  // graph no longer has is kept, for when it does again.
+  const PhVariant &values() const { return _values; }
+  void setValues(const PhVariant &values);
+  // No value is the graph's own default again.
+  void setValue(const std::string &name, const PhVariant &value);
+
+  // The graph's textures by name, the ones not chosen among them as null.
+  Textures textures() const;
+  void setTextures(const Textures &textures);
+  void setTexture(const std::string &name,
+                  std::shared_ptr<PhTextureResource> texture);
+
+  // What `values` can hold (PhCompiledGraphResource::parameters).
+  PhVariant parameters() const;
+
+private:
+  // ⚠️ A setter that writes _given calls publish(), or the change is never
+  // drawn.
+  void publish();
+
+  PhVariant _values =
+      PhVariant(std::make_shared<std::map<std::string, PhVariant>>());
+  Given _given;
+  PhSnapshot<Given> _drawn{std::make_shared<const Given>()};
+};

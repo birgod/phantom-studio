@@ -6,7 +6,9 @@
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <os/PhFilePath.hpp>
+#include <render/PhShaderGraphInputs.hpp>
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
+#include <resource/graph/PhCompiledGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 
@@ -16,6 +18,10 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -59,6 +65,29 @@ public:
     std::ofstream(PhFilePath::fromUtf8(path)) << source.code;
     return {};
   }
+};
+
+// A kind of its own, to see what is asked of what draws with it.
+class DrawnGraph : public PhCompiledGraphResource {
+public:
+  static inline std::mutex mutex;
+  static inline std::vector<std::string> prepared;
+  static inline std::vector<std::string> dropped;
+  static inline std::atomic<bool> fails = false;
+
+  DrawnGraph()
+      : PhCompiledGraphResource({.prepare =
+                                     [](const PhShaderGraphProgram &program) {
+                                       if (fails)
+                                         throw std::runtime_error("no luck");
+                                       std::lock_guard lock(mutex);
+                                       prepared.push_back(program.shader);
+                                     },
+                                 .drop =
+                                     [](const std::string &shader) {
+                                       std::lock_guard lock(mutex);
+                                       dropped.push_back(shader);
+                                     }}) {}
 };
 
 PhArchive look(const std::string &name) {
@@ -107,7 +136,7 @@ protected:
     fs::remove_all(root, error);
   }
 
-  static void built(PhShaderGraphResource &graph) {
+  static void built(PhCompiledGraphResource &graph) {
     ASSERT_TRUE(graph.waitBuilt(10s));
   }
 };
@@ -232,4 +261,63 @@ TEST_F(PhShaderGraphResourceTest, AMaterialKeepsItsValuesByName) {
   auto texture = std::make_shared<PhImageTextureResource>();
   material.setTexture("picture", texture);
   EXPECT_EQ(material.textures().at("picture"), texture);
+}
+
+// What draws with a graph is ready for its shader before it is given one, and
+// lets go of a shader once another has replaced it -- but not of one an undo
+// brought back.
+TEST_F(PhShaderGraphResourceTest, AShaderIsPreparedBeforeItIsDrawnWith) {
+  DrawnGraph::prepared.clear();
+  DrawnGraph::dropped.clear();
+  DrawnGraph graph;
+  graph.setModel(look("red"));
+  built(graph);
+  const std::string red = graph.program()->shader;
+  EXPECT_EQ(DrawnGraph::prepared, std::vector{red});
+  PhEngine::instance().update();
+  EXPECT_TRUE(DrawnGraph::dropped.empty());
+
+  graph.setModel(look("green"));
+  built(graph);
+  const std::string green = graph.program()->shader;
+  EXPECT_EQ(DrawnGraph::prepared, (std::vector{red, green}));
+  graph.setModel(look("red"));
+  built(graph);
+  PhEngine::instance().update();
+  EXPECT_EQ(DrawnGraph::dropped, std::vector{green});
+
+  // One that cannot be made ready is not drawn with, and does not leave the
+  // graph building for good.
+  DrawnGraph::fails = true;
+  graph.setModel(look("blue"));
+  built(graph);
+  DrawnGraph::fails = false;
+  EXPECT_EQ(graph.program()->shader, red);
+  EXPECT_EQ(graph.status().severity, PhSeverity::Error);
+}
+
+TEST_F(PhShaderGraphResourceTest, AGraphsUserGivesItsValuesByName) {
+  auto graph = std::make_shared<PhShaderGraphResource>();
+  graph->setModel(look("red"));
+  built(*graph);
+  PhShaderGraphInputs inputs;
+  EXPECT_FALSE(inputs.given()->program());
+  EXPECT_FALSE(inputs.given()->isLive());
+  EXPECT_TRUE(inputs.setGraph(graph));
+  EXPECT_FALSE(inputs.setGraph(graph));
+  EXPECT_TRUE(inputs.given()->isLive()) << "it reads the clock";
+
+  // In the graph's order, its own where none is given.
+  const auto before = inputs.given();
+  inputs.setValue("wear", PhVariant(0.5));
+  using Values = std::vector<std::array<float, 4>>;
+  EXPECT_EQ(inputs.given()->valuesFor(*graph->program()),
+            (Values{{0.25f, 0.5f, 0.75f, 1.0f}, {0.5f}}));
+  EXPECT_EQ(before->valuesFor(*graph->program())[1][0], 0.125f)
+      << "a draw under way keeps what it began with";
+
+  EXPECT_FALSE(inputs.given()->texture("picture"));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  inputs.setTexture("picture", texture);
+  EXPECT_EQ(inputs.given()->texture("picture"), texture);
 }
