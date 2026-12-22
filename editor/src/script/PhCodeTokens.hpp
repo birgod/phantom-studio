@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
 #include <serialization/PhArchive.hpp>
 
 #include <QList>
@@ -30,7 +31,7 @@ struct PhCodeToken {
 
 // What a language server found in a document, the tokens of each line in
 // order. A gadget so that a QML binding can hand it on whole.
-class PhCodeTokens {
+class PH_EDITOR_API PhCodeTokens {
   Q_GADGET
 
 public:
