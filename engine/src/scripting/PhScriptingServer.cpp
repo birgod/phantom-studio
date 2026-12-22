@@ -1242,7 +1242,8 @@ PhScriptingServer::Impl::registeredLanguageInfos() const {
   languages.reserve(languageBackends.size());
   for (const auto &[name, backend] : languageBackends) {
     if (auto locked = backend.lock())
-      languages.push_back({name, locked->extension(), locked->displayName()});
+      languages.push_back(
+          {name, locked->extension(), locked->displayName(), locked->syntax()});
   }
   std::sort(languages.begin(), languages.end(),
             [](const PhScriptLanguageInfo &a, const PhScriptLanguageInfo &b) {

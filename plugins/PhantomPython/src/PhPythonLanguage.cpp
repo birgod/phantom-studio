@@ -74,6 +74,20 @@ std::vector<std::string> PhPythonLanguage::extensions() {
 
 std::string PhPythonLanguage::displayName() { return "Python"; }
 
+PhScriptSyntax PhPythonLanguage::syntax() {
+  return {.keywords = {"False",  "None",     "True",     "and",   "as",
+                       "assert", "async",    "await",    "break", "case",
+                       "class",  "continue", "def",      "del",   "elif",
+                       "else",   "except",   "finally",  "for",   "from",
+                       "global", "if",       "import",   "in",    "is",
+                       "lambda", "match",    "nonlocal", "not",   "or",
+                       "pass",   "raise",    "return",   "self",  "try",
+                       "while",  "with",     "yield"},
+          .lineComment = "#",
+          .quotes = {"\"", "'"},
+          .rawQuotes = {"\"\"\"", "'''"}};
+}
+
 namespace {
 
 // deltaTime -> delta_time. The engine's own spelling is what a hook is declared

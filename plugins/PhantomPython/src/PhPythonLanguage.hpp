@@ -25,6 +25,7 @@ public:
   const std::string &extension() override;
   std::vector<std::string> extensions() override;
   std::string displayName() override;
+  PhScriptSyntax syntax() override;
   std::string getSourceTemplate(const std::string &className,
                                 const std::string &baseType,
                                 const std::string &folder) override;

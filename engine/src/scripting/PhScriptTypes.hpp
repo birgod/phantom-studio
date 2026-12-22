@@ -59,9 +59,27 @@ struct PH_API PhScriptCompletionResult {
   static PhScriptCompletionResult fail(std::string diagnostic);
 };
 
+// How a language's text reads, for an editor to colour it. Enough for the
+// tokens that are a matter of spelling; what a name means is the language
+// server's.
+struct PH_API PhScriptSyntax {
+  std::vector<std::string> keywords;
+  // "#" or "//"; empty when there is none.
+  std::string lineComment;
+  // "/*" and "*/". A block comment may span lines.
+  std::string blockCommentStart;
+  std::string blockCommentEnd;
+  // Each opens and closes a string on one line; a backslash escapes.
+  std::vector<std::string> quotes;
+  // Each opens and closes a string that may span lines and has no escapes
+  // (Go's `, Python's """).
+  std::vector<std::string> rawQuotes;
+};
+
 struct PH_API PhScriptLanguageInfo {
   std::string name;
   std::string extension;
   // What a person calls it ("C#", not "csharp"). Falls back to `name`.
   std::string displayName;
+  PhScriptSyntax syntax;
 };

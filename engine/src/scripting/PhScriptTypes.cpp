@@ -131,9 +131,21 @@ PH_REGISTRATION {
       .property("items", &PhScriptCompletionResult::items)
       .property("diagnostic", &PhScriptCompletionResult::diagnostic);
 
+  PhType<PhScriptSyntax>("ScriptSyntax")
+      .module("Scripting")
+      .constructor<>()
+      .property("keywords", &PhScriptSyntax::keywords)
+      .property("lineComment", &PhScriptSyntax::lineComment)
+      .property("blockCommentStart", &PhScriptSyntax::blockCommentStart)
+      .property("blockCommentEnd", &PhScriptSyntax::blockCommentEnd)
+      .property("quotes", &PhScriptSyntax::quotes)
+      .property("rawQuotes", &PhScriptSyntax::rawQuotes);
+
   PhType<PhScriptLanguageInfo>("ScriptLanguageInfo")
       .module("Scripting")
       .constructor<>()
       .property("name", &PhScriptLanguageInfo::name)
-      .property("extension", &PhScriptLanguageInfo::extension);
+      .property("extension", &PhScriptLanguageInfo::extension)
+      .property("displayName", &PhScriptLanguageInfo::displayName)
+      .property("syntax", &PhScriptLanguageInfo::syntax);
 }

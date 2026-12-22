@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Phantom
 import PhantomEditor
 
 // Editing surface for text and script assets. One panel per open document; the
@@ -266,6 +267,15 @@ Rectangle {
                         FontMetrics {
                             id: editorMetrics
                             font: editor.font
+                        }
+
+                        PhCodeHighlighter {
+                            textDocument: editor.textDocument
+                            language: textEditorModel.language
+                            keywordColor: theme.color.syntax.keyword
+                            stringColor: theme.color.syntax.string
+                            commentColor: theme.color.syntax.comment
+                            numberColor: theme.color.syntax.number
                         }
 
                         onTextChanged: if (activeFocus) root.commit()

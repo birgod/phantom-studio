@@ -5248,8 +5248,10 @@ type Scripting.ScriptContextValue
   property value: Variant
 type Scripting.ScriptLanguageInfo
   constructor()
+  property displayName: string
   property extension: string
   property name: string
+  property syntax: ScriptSyntax
 type Scripting.ScriptMethod
   constructor()
   property description: string
@@ -5335,6 +5337,14 @@ type Scripting.ScriptSource
   property asset: Ref<ScriptResource>
   property className: string
   property empty: bool [readonly]
+type Scripting.ScriptSyntax
+  constructor()
+  property blockCommentEnd: string
+  property blockCommentStart: string
+  property keywords: List<string>
+  property lineComment: string
+  property quotes: List<string>
+  property rawQuotes: List<string>
 type Scripting.ScriptingLanguage [abstract]
   method complete(code: string, cursor: long = default) -> ScriptCompletionResult
   method completeWithContext(code: string, cursor: long, context: ScriptContext) -> ScriptCompletionResult

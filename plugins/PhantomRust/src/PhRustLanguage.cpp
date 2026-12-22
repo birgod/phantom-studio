@@ -28,6 +28,22 @@ const std::string &PhRustLanguage::extension() { return kExtension; }
 
 std::string PhRustLanguage::displayName() { return "Rust"; }
 
+PhScriptSyntax PhRustLanguage::syntax() {
+  // No ' among the quotes: a lifetime ('a) would open a string.
+  return {.keywords = {"as",       "async", "await", "break",  "const",
+                       "continue", "crate", "dyn",   "else",   "enum",
+                       "extern",   "false", "fn",    "for",    "if",
+                       "impl",     "in",    "let",   "loop",   "match",
+                       "mod",      "move",  "mut",   "pub",    "ref",
+                       "return",   "self",  "Self",  "static", "struct",
+                       "super",    "trait", "true",  "type",   "unsafe",
+                       "use",      "where", "while"},
+          .lineComment = "//",
+          .blockCommentStart = "/*",
+          .blockCommentEnd = "*/",
+          .quotes = {"\""}};
+}
+
 PhScriptLanguageCaps PhRustLanguage::caps() const {
   PhScriptLanguageCaps caps;
   caps.evaluate = false;

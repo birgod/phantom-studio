@@ -68,6 +68,21 @@ const std::string &PhGoLanguage::extension() { return kExtension; }
 
 std::string PhGoLanguage::displayName() { return "Go"; }
 
+PhScriptSyntax PhGoLanguage::syntax() {
+  return {
+      .keywords = {"break",     "case",   "chan",    "const",       "continue",
+                   "default",   "defer",  "else",    "fallthrough", "for",
+                   "func",      "go",     "goto",    "if",          "import",
+                   "interface", "map",    "package", "range",       "return",
+                   "select",    "struct", "switch",  "type",        "var",
+                   "true",      "false",  "nil",     "iota"},
+      .lineComment = "//",
+      .blockCommentStart = "/*",
+      .blockCommentEnd = "*/",
+      .quotes = {"\"", "'"},
+      .rawQuotes = {"`"}};
+}
+
 PhScriptLanguageCaps PhGoLanguage::caps() const {
   PhScriptLanguageCaps caps;
   caps.evaluate = false;

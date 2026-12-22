@@ -45,6 +45,10 @@ public:
   // which reads well enough for most ("python").
   virtual std::string displayName();
 
+  // How its text reads, for the editor's colours. Nothing by default: the text
+  // is shown in one colour.
+  virtual PhScriptSyntax syntax();
+
   // The starting contents of a new script asset of this language.
   //
   // Belongs to the backend because only it knows what an empty script has to
