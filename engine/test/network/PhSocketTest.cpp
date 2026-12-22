@@ -124,6 +124,15 @@ TEST(PhUdpSocket, LoopbackSendReceive) {
   EXPECT_STREQ(buf, "ping");
 }
 
+TEST(PhUdpSocket, MulticastInterface) {
+  PhUdpSocket socket;
+  EXPECT_FALSE(socket.setMulticastInterface(PhIpAddress::loopback()));
+  ASSERT_TRUE(socket.open());
+  EXPECT_TRUE(socket.setMulticastInterface(PhIpAddress::loopback()));
+  EXPECT_FALSE(socket.setMulticastInterface(
+      PhIpAddress::loopback(PhIpAddress::Family::IPv6)));
+}
+
 TEST(PhSocketPoller, DetectsReadable) {
   PhTcpListener listener;
   ASSERT_TRUE(listener.listen(PhEndpoint(PhIpAddress::loopback(), 0)));

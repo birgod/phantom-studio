@@ -2,6 +2,8 @@
 
 #include "network/PhSocketPlatform.hpp"
 
+#include <cstring>
+
 PhUdpSocket::PhUdpSocket() = default;
 
 bool PhUdpSocket::open(PhIpAddress::Family family) {
@@ -102,6 +104,21 @@ bool PhUdpSocket::setBroadcast(bool enable) {
   const int v = enable ? 1 : 0;
   return setsockopt(phnet::toNative(_handle), SOL_SOCKET, SO_BROADCAST,
                     reinterpret_cast<const char *>(&v), sizeof(v)) == 0;
+}
+
+bool PhUdpSocket::setMulticastInterface(const PhIpAddress &local) {
+  if (!isOpen() || local.family() != PhIpAddress::Family::IPv4) {
+    return false;
+  }
+  in_addr address{};
+  std::memcpy(&address, local.bytes().data(), sizeof(address));
+  if (setsockopt(phnet::toNative(_handle), IPPROTO_IP, IP_MULTICAST_IF,
+                 reinterpret_cast<const char *>(&address),
+                 sizeof(address)) != 0) {
+    setLastErrorFromSystem();
+    return false;
+  }
+  return true;
 }
 
 PhEndpoint PhUdpSocket::localEndpoint() const {

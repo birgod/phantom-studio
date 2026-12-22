@@ -20,5 +20,10 @@ public:
 
   bool setBroadcast(bool enable);
 
+  // Which of this computer's networks multicast datagrams leave by, named by
+  // its IPv4 address there. Unset, the system's routes choose: one network,
+  // whatever a computer with several was meant to use.
+  bool setMulticastInterface(const PhIpAddress &local);
+
   PhEndpoint localEndpoint() const;
 };

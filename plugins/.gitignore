@@ -38,6 +38,8 @@
 !PhantomDime/**
 !PhantomDlib/
 !PhantomDlib/**
+!PhantomDMX/
+!PhantomDMX/**
 !PhantomDotNet/
 !PhantomDotNet/**
 !PhantomDuckDB/
