@@ -328,10 +328,12 @@ struct PhPointCloudTrackerResource::Impl {
         turned = rotations;
       }
 
-      if (learnAsked.exchange(false)) {
+      if (learnAsked) {
         learned.clear();
         learnStart = Clock::now();
         learning = true;
+        // After it: in between, isLearning() would say that it is over.
+        learnAsked = false;
         owner->notifyPropertyChanged("isLearning");
       }
 

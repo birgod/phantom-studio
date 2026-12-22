@@ -166,10 +166,12 @@ struct PhObjectTrackerResource::Impl {
       lastStep = now;
 
       // The empty room, while it is being learned.
-      if (learnAsked.exchange(false)) {
+      if (learnAsked) {
         scansLearned.assign(sensors.size(), {});
         learnStart = Clock::now();
         learning = true;
+        // After it: in between, isLearning() would say that it is over.
+        learnAsked = false;
         owner->notifyPropertyChanged("isLearning");
       }
       if (learning) {
