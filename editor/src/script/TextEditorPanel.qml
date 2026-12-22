@@ -32,7 +32,9 @@ Rectangle {
     function applyCompletion(item) {
         const start = Math.max(0, item.replacementStart)
         const end = Math.max(start, item.replacementEnd)
-        editor.text = editor.text.slice(0, start) + item.text + editor.text.slice(end)
+        // Not by setting the text: that starts its undo and colours over.
+        editor.remove(start, end)
+        editor.insert(start, item.text)
         editor.cursorPosition = start + item.text.length
         completionItems = []
         completionIndex = -1
@@ -272,10 +274,8 @@ Rectangle {
                         PhCodeHighlighter {
                             textDocument: editor.textDocument
                             language: textEditorModel.language
-                            keywordColor: theme.color.syntax.keyword
-                            stringColor: theme.color.syntax.string
-                            commentColor: theme.color.syntax.comment
-                            numberColor: theme.color.syntax.number
+                            semanticTokens: textEditorModel.semanticTokens
+                            colors: theme.color.code
                         }
 
                         onTextChanged: if (activeFocus) root.commit()

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "script/PhCodeTokens.hpp"
+
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -28,6 +30,8 @@ class PhTextEditorModel : public QObject {
   Q_PROPERTY(bool statusIsError READ statusIsError NOTIFY statusChanged)
   Q_PROPERTY(
       QVariantList diagnostics READ diagnostics NOTIFY diagnosticsChanged)
+  Q_PROPERTY(PhCodeTokens semanticTokens READ semanticTokens NOTIFY
+                 semanticTokensChanged)
 
 public:
   explicit PhTextEditorModel(QObject *parent = nullptr);
@@ -60,6 +64,10 @@ public:
   // character, severity and message.
   QVariantList diagnostics() const { return _diagnostics; }
 
+  // What the language server says the names in the text are; empty until it
+  // has, and without one.
+  const PhCodeTokens &semanticTokens() const { return _semanticTokens; }
+
   // Moves the cursor to a 1-based line and scrolls it into view. Asked of the
   // model rather than the view because the caller (the Log panel, via the
   // window) knows the document, not the QML that shows it.
@@ -75,6 +83,7 @@ signals:
   void dirtyChanged();
   void statusChanged();
   void diagnosticsChanged();
+  void semanticTokensChanged();
   void lineRevealRequested(int line);
 
 private:
@@ -82,6 +91,8 @@ private:
   // which a language server cannot analyse.
   QString sourceFilePath() const;
   void openInLsp();
+  void setDiagnostics(const QVariantList &diagnostics);
+  void setSemanticTokens(const PhCodeTokens &tokens);
   void setDirty(bool dirty);
   void setStatus(const QString &status, bool isError);
 
@@ -91,6 +102,7 @@ private:
   bool _statusIsError = false;
   QString _status;
   QVariantList _diagnostics;
+  PhCodeTokens _semanticTokens;
   // The window's, which goes with the language's plugin.
   QPointer<PhLspClient> _lsp;
 };

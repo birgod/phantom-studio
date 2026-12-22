@@ -91,7 +91,10 @@ output = "#a8532f"
 
 [color.syntax]
 type = "#7a6a20"
+
+[color.code]
 string = "#a8532f"
+function = "#7a6a20"
 
 [color.log]
 warn = "#8a6d0a"

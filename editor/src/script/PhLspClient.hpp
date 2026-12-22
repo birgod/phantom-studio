@@ -1,5 +1,7 @@
 #pragma once
 
+#include "script/PhCodeTokens.hpp"
+
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -74,8 +76,17 @@ signals:
   // Diagnostics arrive unprompted, whenever the server has re-analysed.
   // Each entry: {line, character, endLine, endCharacter, severity, message}.
   void diagnosticsChanged(const QString &path, const QVariantList &diagnostics);
+  // What the names in an open document are, for its colours. Also unprompted:
+  // once it is opened, when its edits settle, and when the server has learned
+  // more of the project. Never of a text edited since.
+  void semanticTokensChanged(const QString &path, const PhCodeTokens &tokens);
 
 private:
+  // Asks again for the tokens of an open document, soon.
+  void refreshTokens(const QString &path);
+  void refreshAllTokens();
+  void askForTokens();
+
   struct Impl;
   std::unique_ptr<Impl> _impl;
   QString _language;

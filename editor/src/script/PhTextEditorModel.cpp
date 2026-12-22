@@ -28,11 +28,16 @@ asScript(const std::shared_ptr<PhTextResource> &resource) {
 PhTextEditorModel::PhTextEditorModel(QObject *parent) : QObject(parent) {}
 
 void PhTextEditorModel::setLspClient(PhLspClient *client) {
-  if (_lsp == client)
+  if (client && _lsp == client)
     return;
-  if (_lsp)
+  if (_lsp) {
     disconnect(_lsp, nullptr, this, nullptr);
+    _lsp->closeDocument(sourceFilePath());
+  }
   _lsp = client;
+  // The last server's.
+  setDiagnostics({});
+  setSemanticTokens({});
   if (!_lsp)
     return;
 
@@ -41,8 +46,12 @@ void PhTextEditorModel::setLspClient(PhLspClient *client) {
             // The server reports on every document it knows; only ours matter.
             if (QFileInfo(path) != QFileInfo(sourceFilePath()))
               return;
-            _diagnostics = diagnostics;
-            emit diagnosticsChanged();
+            setDiagnostics(diagnostics);
+          });
+  connect(_lsp, &PhLspClient::semanticTokensChanged, this,
+          [this](const QString &path, const PhCodeTokens &tokens) {
+            if (path == sourceFilePath())
+              setSemanticTokens(tokens);
           });
   connect(_lsp, &PhLspClient::ready, this, &PhTextEditorModel::openInLsp);
 
@@ -67,7 +76,10 @@ void PhTextEditorModel::openInLsp() {
   _lsp->openDocument(path, languageId, text());
 }
 
-PhTextEditorModel::~PhTextEditorModel() = default;
+PhTextEditorModel::~PhTextEditorModel() {
+  if (_lsp)
+    _lsp->closeDocument(sourceFilePath());
+}
 
 bool PhTextEditorModel::open(const QString &assetPath) {
   auto *assets = assetServer();
@@ -157,6 +169,8 @@ void PhTextEditorModel::reloadFromDisk() {
   _resource->reload();
   _resource->clearDirty();
   emit textChanged();
+  if (_lsp)
+    _lsp->changeDocument(sourceFilePath(), text());
   setDirty(false);
   setStatus(tr("Reloaded from disk"), false);
 }
@@ -244,6 +258,20 @@ QVariantList PhTextEditorModel::complete(const QString &text,
     items.append(data);
   }
   return items;
+}
+
+void PhTextEditorModel::setDiagnostics(const QVariantList &diagnostics) {
+  if (_diagnostics == diagnostics)
+    return;
+  _diagnostics = diagnostics;
+  emit diagnosticsChanged();
+}
+
+void PhTextEditorModel::setSemanticTokens(const PhCodeTokens &tokens) {
+  // Said even when they are the same: the view may have lost some of them to
+  // edits that came out where they began.
+  _semanticTokens = tokens;
+  emit semanticTokensChanged();
 }
 
 void PhTextEditorModel::setDirty(bool dirty) {

@@ -6,17 +6,32 @@
 
 #include <QFileInfo>
 #include <QProcess>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
 #include <algorithm>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <system_error>
 #include <thread>
 
 namespace {
 
 using Json = PhJsonRpcPeer::Json;
+using namespace std::chrono_literals;
+
+// How long a document rests before its tokens are asked for: a burst of keys
+// is one question.
+constexpr auto kTokensSettle = 100ms;
+// Before asking again a server that was in the middle of something.
+constexpr auto kTokensRetry = 1000ms;
+
+// The document changed under the server, or it dropped the question for work
+// of its own (LSP's ContentModified and ServerCancelled): worth asking again.
+bool isPassing(int errorCode) {
+  return errorCode == -32801 || errorCode == -32802;
+}
 
 QString pathToUri(const QString &path) {
   return QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toString();
@@ -47,6 +62,23 @@ QString kindName(int kind) {
   }
 }
 
+Json semanticTokensCapability() {
+  return Json::object(
+      {{"requests", Json::object({{"full", true}})},
+       {"formats", Json::array({"relative"})},
+       {"tokenTypes",
+        Json::array({"namespace", "type",     "class",         "enum",
+                     "interface", "struct",   "typeParameter", "parameter",
+                     "variable",  "property", "enumMember",    "event",
+                     "function",  "method",   "macro",         "keyword",
+                     "modifier",  "comment",  "string",        "number",
+                     "regexp",    "operator", "decorator"})},
+       {"tokenModifiers",
+        Json::array({"declaration", "definition", "readonly", "static",
+                     "deprecated", "abstract", "async", "modification",
+                     "documentation", "defaultLibrary"})}});
+}
+
 } // namespace
 
 struct PhLspClient::Impl {
@@ -64,10 +96,25 @@ struct PhLspClient::Impl {
   std::jthread starting;
   // An answer queued for a start that was since stopped is not this one's.
   int generation = 0;
+
+  // The server's names for the types and modifiers of its tokens; null when it
+  // has none to give.
+  Json tokenLegend;
+  // The documents whose tokens are to be asked for, when the timer says.
+  std::set<QString> staleTokens;
+  QTimer tokenTimer;
+  // Waits for one answer at a time: a server still loading the project takes
+  // seconds over it. Joined before the peer goes.
+  std::jthread asking;
+  bool isAsking = false;
 };
 
 PhLspClient::PhLspClient(QObject *parent)
-    : QObject(parent), _impl(std::make_unique<Impl>()) {}
+    : QObject(parent), _impl(std::make_unique<Impl>()) {
+  _impl->tokenTimer.setSingleShot(true);
+  connect(&_impl->tokenTimer, &QTimer::timeout, this,
+          &PhLspClient::askForTokens);
+}
 
 PhLspClient::~PhLspClient() { stop(); }
 
@@ -144,6 +191,13 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot,
   _impl->peer->setMethod("window/workDoneProgress/create",
                          [](const Json &) { return Json(nullptr); });
 
+  _impl->peer->setMethod(
+      "workspace/semanticTokens/refresh", [this](const Json &) {
+        QMetaObject::invokeMethod(
+            this, [this] { refreshAllTokens(); }, Qt::QueuedConnection);
+        return Json(nullptr);
+      });
+
   _impl->peer->start();
 
   const std::string rootUri = pathToUri(projectRoot).toStdString();
@@ -156,8 +210,11 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot,
         Json::array({Json::object({{"uri", rootUri}, {"name", "project"}})})},
        {"capabilities",
         Json::object(
-            {{"workspace", Json::object({{"configuration", true},
-                                         {"workspaceFolders", true}})},
+            {{"workspace",
+              Json::object({{"configuration", true},
+                            {"workspaceFolders", true},
+                            {"semanticTokens",
+                             Json::object({{"refreshSupport", true}})}})},
              {"textDocument",
               Json::object(
                   {{"completion",
@@ -165,38 +222,43 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot,
                         {{"completionItem",
                           Json::object({{"snippetSupport", false}})}})},
                    {"publishDiagnostics",
-                    Json::object({{"relatedInformation", false}})}})}})}});
+                    Json::object({{"relatedInformation", false}})},
+                   {"semanticTokens", semanticTokensCapability()}})}})}});
 
   const int generation = ++_impl->generation;
-  _impl->starting = std::jthread(
-      [this, generation, initialize, name = parts.first().toStdString(),
-       peer = _impl->peer.get()](std::stop_token cancel) {
-        const auto result = peer->call("initialize", initialize, 15000, cancel);
-        if (cancel.stop_requested())
-          return;
-        QMetaObject::invokeMethod(
-            this,
-            [this, generation, name, ok = result.ok,
-             error = result.errorMessage]() {
-              if (generation != _impl->generation || !_impl->peer)
-                return;
-              if (!ok) {
-                // Not having completion is a degraded editor, not a broken one.
-                const std::string output = _impl->transport->lastStrayOutput();
-                PH_LOG_WARN("Language server '{}' did not initialize: {}{}",
-                            name, error,
-                            output.empty() ? std::string()
-                                           : " (" + output + ")");
-                stop();
-                emit failed();
-                return;
-              }
-              _impl->peer->notify("initialized", Json::object());
-              _impl->initialized = true;
-              emit ready();
-            },
-            Qt::QueuedConnection);
-      });
+  _impl->starting = std::jthread([this, generation, initialize,
+                                  name = parts.first().toStdString(),
+                                  peer = _impl->peer.get()](
+                                     std::stop_token cancel) {
+    const auto result = peer->call("initialize", initialize, 15000, cancel);
+    if (cancel.stop_requested())
+      return;
+    QMetaObject::invokeMethod(
+        this,
+        [this, generation, name, ok = result.ok, error = result.errorMessage,
+         tokens = result.result["capabilities"]["semanticTokensProvider"]]() {
+          if (generation != _impl->generation || !_impl->peer)
+            return;
+          if (!ok) {
+            // Not having completion is a degraded editor, not a broken one.
+            const std::string output = _impl->transport->lastStrayOutput();
+            PH_LOG_WARN("Language server '{}' did not initialize: {}{}", name,
+                        error,
+                        output.empty() ? std::string() : " (" + output + ")");
+            stop();
+            emit failed();
+            return;
+          }
+          _impl->peer->notify("initialized", Json::object());
+          _impl->initialized = true;
+          // `full` is true, or an object of what it can do besides.
+          const Json &full = tokens["full"];
+          if (full.isObject() || full.asBool())
+            _impl->tokenLegend = tokens["legend"];
+          emit ready();
+        },
+        Qt::QueuedConnection);
+  });
   return true;
 }
 
@@ -206,6 +268,14 @@ void PhLspClient::stop() {
     _impl->starting.request_stop();
     _impl->starting.join();
   }
+  _impl->tokenTimer.stop();
+  if (_impl->asking.joinable()) {
+    _impl->asking.request_stop();
+    _impl->asking.join();
+  }
+  _impl->isAsking = false;
+  _impl->staleTokens.clear();
+  _impl->tokenLegend = {};
   if (!_impl->peer)
     return;
   if (_impl->initialized) {
@@ -245,10 +315,11 @@ void PhLspClient::openDocument(const QString &path, const QString &languageId,
                                    {"languageId", languageId.toStdString()},
                                    {"version", 1},
                                    {"text", text.toStdString()}})}}));
+  refreshTokens(path);
 }
 
 void PhLspClient::changeDocument(const QString &path, const QString &text) {
-  if (!isRunning())
+  if (!isRunning() || !_impl->versions.contains(path))
     return;
   const int version = ++_impl->versions[path];
   // Full-text sync: simpler than incremental and fast enough for files of the
@@ -261,12 +332,14 @@ void PhLspClient::changeDocument(const QString &path, const QString &text) {
                           {"version", version}})},
            {"contentChanges",
             Json::array({Json::object({{"text", text.toStdString()}})})}}));
+  refreshTokens(path);
 }
 
 void PhLspClient::closeDocument(const QString &path) {
-  if (!isRunning())
+  if (!isRunning() || !_impl->versions.contains(path))
     return;
   _impl->versions.erase(path);
+  _impl->staleTokens.erase(path);
   _impl->peer->notify(
       "textDocument/didClose",
       Json::object({{"textDocument",
@@ -300,9 +373,74 @@ void PhLspClient::setProjectFiles(const std::vector<std::string> &files) {
     if (!now.contains(file))
       tell(file, Deleted);
   _impl->files = std::move(now);
-  if (changes.size() > 0)
-    _impl->peer->notify("workspace/didChangeWatchedFiles",
-                        Json::object({{"changes", changes}}));
+  if (changes.size() == 0)
+    return;
+  _impl->peer->notify("workspace/didChangeWatchedFiles",
+                      Json::object({{"changes", changes}}));
+  // A name may be of another file, and is known now that it is there.
+  refreshAllTokens();
+}
+
+void PhLspClient::refreshTokens(const QString &path) {
+  if (_impl->tokenLegend.isNull())
+    return;
+  _impl->staleTokens.insert(path);
+  _impl->tokenTimer.start(kTokensSettle);
+}
+
+void PhLspClient::refreshAllTokens() {
+  for (const auto &[path, version] : _impl->versions)
+    refreshTokens(path);
+}
+
+void PhLspClient::askForTokens() {
+  if (!isRunning() || _impl->isAsking || _impl->staleTokens.empty())
+    return;
+  const QString path =
+      _impl->staleTokens.extract(_impl->staleTokens.begin()).value();
+  _impl->isAsking = true;
+  _impl->asking =
+      std::jthread([this, path, version = _impl->versions[path],
+                    generation = _impl->generation, legend = _impl->tokenLegend,
+                    peer = _impl->peer.get()](std::stop_token cancel) {
+        const auto result = peer->call(
+            "textDocument/semanticTokens/full",
+            Json::object(
+                {{"textDocument",
+                  Json::object({{"uri", pathToUri(path).toStdString()}})}}),
+            15000, cancel);
+        if (cancel.stop_requested())
+          return;
+        // No data is a server with nothing to say yet, not a document without
+        // names in it.
+        const Json &data = result.result["data"];
+        const bool answered = result.ok && data.isArray();
+        QMetaObject::invokeMethod(
+            this,
+            [this, path, version, generation, answered,
+             askAgain = isPassing(result.errorCode),
+             tokens = answered ? PhCodeTokens::fromLsp(legend, data)
+                               : PhCodeTokens()] {
+              if (generation != _impl->generation || !_impl->peer)
+                return;
+              _impl->isAsking = false;
+              // Closed or edited meanwhile: the edit has a question of its own.
+              const auto now = _impl->versions.find(path);
+              if (now != _impl->versions.end() && now->second == version) {
+                if (answered) {
+                  emit semanticTokensChanged(path, tokens);
+                } else if (askAgain) {
+                  _impl->staleTokens.insert(path);
+                  _impl->tokenTimer.start(kTokensRetry);
+                  return;
+                }
+              }
+              // An edit still settling is asked about when it has.
+              if (!_impl->tokenTimer.isActive())
+                askForTokens();
+            },
+            Qt::QueuedConnection);
+      });
 }
 
 QVariantList PhLspClient::complete(const QString &path, int line,

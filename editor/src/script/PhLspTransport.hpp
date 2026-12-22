@@ -35,6 +35,9 @@ public:
 
 private:
   std::unique_ptr<PhProcess> _process;
+  // The editor asks and tells from its threads while the reader answers the
+  // server: two messages written at once would mix.
+  std::mutex _sendMutex;
   mutable std::mutex _strayMutex;
   std::string _strayOutput;
 };

@@ -331,10 +331,20 @@ statusIdle = "$gray75"
 [color.syntax]
 value = "$skyBlue"
 type = "#dcdcaa"
-string = "#ce9178"
+
+# The text of a script. The names below `number` are told apart by a language
+# server; without one they keep the colour of the text.
+[color.code]
 keyword = "$blue"
-number = "$olive"
+string = "#ce9178"
 comment = "$green"
+number = "$olive"
+namespace = "$teal"
+type = "$teal"
+function = "#dcdcaa"
+variable = "$skyBlue"        # and parameters
+property = "$skyBlue"
+constant = "$cyan"
 
 # Code-completion entry kinds (console / script fields).
 [color.completion]

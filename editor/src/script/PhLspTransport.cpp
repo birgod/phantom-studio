@@ -56,6 +56,7 @@ bool PhLspTransport::send(const std::string &message) {
   const std::string framed =
       "Content-Length: " + std::to_string(message.size()) + "\r\n\r\n" +
       message;
+  std::lock_guard lock(_sendMutex);
   return _process->write(framed);
 }
 

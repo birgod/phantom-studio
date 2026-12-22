@@ -16,7 +16,7 @@ add_executable(PhCodeHighlighterTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCodeHighlighterTest.cpp)
 
 target_link_libraries(PhCodeHighlighterTest PRIVATE
-    PhEditor PhEngine Qt6::Core GTest::gtest GTest::gtest_main)
+    PhEditor PhEngine Qt6::Gui Qt6::Qml GTest::gtest)
 
 set_target_properties(PhCodeHighlighterTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
