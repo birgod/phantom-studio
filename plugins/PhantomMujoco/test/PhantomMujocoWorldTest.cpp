@@ -6,6 +6,7 @@
 #if defined(PH_TEST_JOLT)
 #include <PhJoltProvider.hpp>
 #endif
+#include <core/PhLog.hpp>
 #include <physics/PhPhysicsWorld.hpp>
 
 #include <algorithm>
@@ -23,10 +24,14 @@
 #include <numbers>
 #include <set>
 #include <sstream>
+#include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <mujoco/mujoco.h>
@@ -513,6 +518,51 @@ TEST(PhantomMujocoWorldTest, AKinematicLinkOfARobotStandsOnItsOwn) {
   world->step(1.0 / 60.0);
   world->writeBack(out);
   EXPECT_FALSE(out.bodies.empty()) << "it compiled";
+}
+
+// What MuJoCo says goes to the engine's log, not to a MUJOCO_LOG.TXT in
+// whatever directory the process was started from.
+TEST(PhantomMujocoLogTest, MessagesReachTheEngineLogAndNoFile) {
+  struct Capture : PhLog::Sink {
+    std::vector<std::pair<PhLog::Level, std::string>> lines;
+    void write(const PhLog::Record &record) override {
+      lines.emplace_back(record.level, std::string(record.message));
+    }
+  };
+  const auto capture = std::make_shared<Capture>();
+  PhLog::addSink(capture);
+
+  // One an earlier build left behind is only not to grow.
+  const auto fileSize = [] {
+    std::error_code error;
+    const auto size = std::filesystem::file_size("MUJOCO_LOG.TXT", error);
+    return error ? 0 : size;
+  };
+  const auto sizeBefore = fileSize();
+
+  mju_warning("a warning of {%d}", 7);
+  mjLogMessage grouped = {};
+  grouped.level = mjLOG_WARNING;
+  std::snprintf(grouped.subject, sizeof(grouped.subject), "a subject");
+  grouped.body = "its detail";
+  mju_message(&grouped);
+  // Nobody asked for this topic.
+  mjLogMessage timing = {};
+  timing.level = mjLOG_INFO;
+  timing.topic = mjTOPIC_TIME_STP;
+  mju_message(&timing);
+
+  ASSERT_EQ(capture->lines.size(), 2u);
+  EXPECT_EQ(capture->lines[0].first, PhLog::Level::Warn);
+  EXPECT_EQ(capture->lines[0].second, "MuJoCo: a warning of {7}");
+  EXPECT_EQ(capture->lines[1].second, "MuJoCo: a subject\nits detail");
+  EXPECT_EQ(fileSize(), sizeBefore);
+}
+
+// MuJoCo carries on as if an error could not return, so it must not.
+TEST(PhantomMujocoLogDeathTest, AnErrorIsLoggedAndEndsTheProcess) {
+  EXPECT_EXIT(mju_error("a fatal error"), testing::ExitedWithCode(EXIT_FAILURE),
+              "MuJoCo: a fatal error");
 }
 
 // A world MuJoCo refuses is not compiled again until the scene changes: that
