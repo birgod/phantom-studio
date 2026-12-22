@@ -279,6 +279,37 @@ std::shared_ptr<PhGraphNode> createNodeImpl(const PhArchive &node,
   return graphNode;
 }
 
+// Null while nothing registers its type.
+std::shared_ptr<PhGraphNode> madeFrom(const PhAbsentGraphNode &absent) {
+  const PhTypeInfo *type = PhTypeRegistry::findType(absent.absentType());
+  if (!type || !type->isDerivedFrom(PhTypeRegistry::getType<PhGraphNode>()))
+    return nullptr;
+  return PhGraphArchive::createNode(PhGraphArchive::saveNode(absent));
+}
+
+size_t reviveIn(PhGraph &graph, PhGraphContainer &container,
+                const std::string &groupId) {
+  size_t revived = 0;
+  const auto nodes = container.nodes();
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    if (auto *absent = dynamic_cast<PhAbsentGraphNode *>(nodes[i])) {
+      auto made = madeFrom(*absent);
+      if (!made)
+        continue;
+      // A pulse on its way to a pin that goes would arrive nowhere.
+      for (const auto *port : absent->allPorts())
+        graph.forgetPulses(port);
+      graph.detachNodeFromGroup(groupId, absent);
+      container.moveNode(graph.addNodeToGroup(groupId, std::move(made)), i);
+      ++revived;
+    } else if (auto *group = dynamic_cast<PhContainerNode *>(nodes[i]);
+               group && group->ownsContents()) {
+      revived += reviveIn(graph, group->container(), group->id());
+    }
+  }
+  return revived;
+}
+
 } // namespace
 
 PhArchive PhGraphArchive::saveNode(const PhGraphNode &node) {
@@ -356,6 +387,14 @@ bool PhGraphArchive::loadGraph(PhGraph &graph, const PhArchive &archive,
 
   graph.rebindConnections();
   return true;
+}
+
+size_t PhGraphArchive::reviveAbsentNodes(PhGraph &graph) {
+  const size_t revived = reviveIn(graph, graph.rootContainer(), {});
+  // The wires know their ends by id, which the new pins have too.
+  if (revived)
+    graph.rebindConnections();
+  return revived;
 }
 
 PhArchive::Format PhGraphArchive::formatFor(const std::string &path) {

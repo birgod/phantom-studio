@@ -583,17 +583,21 @@ PhPropertyModel::PhPropertyModel(QObject *parent)
   // The first to hear it: the panel then finds no row of the node before.
   connect(this, &PhPropertyModel::nodeChanged, this,
           [this]() { restartLiveRows(); });
-  // A plugin turned on gives a node back the components it kept for it
-  // (PhSceneServer), on the scene's thread and not as a command: no history
-  // change says so.
+  // A plugin turned on gives a node back the components it kept for it, and a
+  // graph its nodes (PhSceneServer), on the scene's thread and not as a
+  // command: no history change says so.
   if (auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>()) {
     QPointer<PhPropertyModel> guard(this);
     _pluginsCallbackId =
         plugins->changed().connect([guard](const PhPluginsChangedEvent &event) {
-          if (!event.started.empty() && guard)
-            QMetaObject::invokeMethod(
-                guard, &PhPropertyModel::refreshNodeAfterQueuedTasks,
-                Qt::QueuedConnection);
+          if (event.started.empty() || !guard)
+            return;
+          QMetaObject::invokeMethod(
+              guard, &PhPropertyModel::refreshNodeAfterQueuedTasks,
+              Qt::QueuedConnection);
+          QMetaObject::invokeMethod(
+              guard, &PhPropertyModel::refreshObjectAfterQueuedTasks,
+              Qt::QueuedConnection);
         });
   }
 }
@@ -1109,6 +1113,23 @@ void PhPropertyModel::refreshNodeAfterQueuedTasks() {
           guard->emitNodeChanged();
         },
         Qt::QueuedConnection);
+  });
+}
+
+void PhPropertyModel::refreshObjectAfterQueuedTasks() {
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (!runtime || _objectId.empty())
+    return;
+  QPointer<PhPropertyModel> guard(this);
+  runtime->postTask([guard](PhScene &) {
+    if (guard)
+      QMetaObject::invokeMethod(
+          guard,
+          [guard] {
+            if (guard)
+              guard->refreshObjectSnapshot(true);
+          },
+          Qt::QueuedConnection);
   });
 }
 

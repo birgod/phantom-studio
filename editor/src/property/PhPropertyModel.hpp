@@ -633,6 +633,8 @@ private:
   // The node as it is once the tasks its runtime already has queued have run,
   // read on the runtime's thread (the directory is a step behind).
   void refreshNodeAfterQueuedTasks();
+  // The same for a selected graph node.
+  void refreshObjectAfterQueuedTasks();
   // Read the just-toggled lock straight from the live scene object so the
   // pending state resolves deterministically, regardless of directory-publish
   // timing.

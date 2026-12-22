@@ -6,6 +6,8 @@
 #include "core/PhLog.hpp"
 #include "core/PhObjectAffinity.hpp"
 #include "core/PhObjectRegistry.hpp"
+#include "graph/PhGraph.hpp"
+#include "graph/PhGraphArchive.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "plugin/PhPluginServer.hpp"
@@ -38,6 +40,27 @@
 #include <unordered_set>
 
 namespace {
+// Gives the scene back what it keeps for plugins that were not loaded, where
+// one now is. Runtime thread.
+void reviveAbsent(PhScene &scene, PhSceneRuntime &runtime,
+                  const std::string &name) {
+  if (PhSceneNode *root = scene.rootSceneNode())
+    if (const size_t revived =
+            PhSceneNodeArchive::reviveAbsentComponents(*root))
+      PH_LOG_INFO("Scene '{}': {} component(s) of a plugin just turned on are "
+                  "back",
+                  name, revived);
+  if (auto *graphScene = dynamic_cast<PhGraphScene *>(&scene))
+    if (const size_t revived =
+            PhGraphArchive::reviveAbsentNodes(graphScene->graph())) {
+      // The steps hold the nodes that stood in: undone and redone, they would
+      // bring those back beside the real ones.
+      runtime.forgetHistory();
+      PH_LOG_INFO("Scene '{}': {} node(s) of a plugin just turned on are back",
+                  name, revived);
+    }
+}
+
 // How long a launch waits for what its scenes use before starting anyway.
 constexpr std::chrono::milliseconds kLaunchLoadWait{120'000};
 
@@ -137,8 +160,9 @@ bool PhSceneServer::initialize() {
           if (event.moved && event.paths.size() == 2)
             followAssetMove(event.paths[0], event.paths[1]);
         });
-  // A plugin turned on while its components sit in an open scene, kept as
-  // saved because nothing could make them (PhAbsentComponent): made now.
+  // A plugin turned on while its components or graph nodes sit in an open
+  // scene, kept as saved because nothing could make them (PhAbsentComponent,
+  // PhAbsentGraphNode): made now.
   if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>())
     _impl->pluginsChanged =
         plugins->changed().connect([this](const PhPluginsChangedEvent &event) {
@@ -147,14 +171,12 @@ bool PhSceneServer::initialize() {
           std::shared_lock lock(_impl->mutex);
           for (const auto &[name, entry] : _impl->entries)
             if (entry.runtime)
-              entry.runtime->postTask([name](PhScene &scene) {
-                if (PhSceneNode *root = scene.rootSceneNode())
-                  if (const size_t revived =
-                          PhSceneNodeArchive::reviveAbsentComponents(*root))
-                    PH_LOG_INFO("Scene '{}': {} component(s) of a plugin "
-                                "just turned on are back",
-                                name, revived);
-              });
+              // It runs its own tasks, so it is there when this one runs.
+              entry.runtime->postTask(
+                  [name, runtime = entry.runtime.get()](PhScene &scene) {
+                    runtime->changeWithoutEdit(
+                        [&] { reviveAbsent(scene, *runtime, name); });
+                  });
         });
   // A scene object belongs to its scene's runtime thread. Say so to anyone who
   // reaches one from elsewhere -- a script run from the editor, a remote tool

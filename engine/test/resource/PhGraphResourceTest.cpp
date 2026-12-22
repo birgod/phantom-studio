@@ -1,12 +1,19 @@
 #include <graph/PhAbsentGraphNode.hpp>
 #include <graph/PhGraph.hpp>
 #include <graph/PhGraphArchive.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGroupNode.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhRegistrationBlock.hpp>
 #include <resource/graph/PhGraphResource.hpp>
 #include <serialization/PhArchiveFile.hpp>
 
 #include <filesystem>
 #include <fstream>
+#include <memory>
 
 #include <gtest/gtest.h>
 
@@ -206,4 +213,108 @@ TEST(PhGraphArchive, AnAbsentNodeGoesWithACopy) {
   EXPECT_DOUBLE_EQ(absent->archive().value("gain", 0.0), 0.25);
   EXPECT_EQ(absent->allPorts().size(),
             graph.nodes().front()->allPorts().size());
+}
+
+namespace {
+
+// What the plugin of graphWithAnAbsentPluginsNode() makes, once it is on.
+class AbsentPluginNode : public PhGraphNode {
+public:
+  AbsentPluginNode() { addOutput("out", "number"); }
+  double gain = 0.0;
+};
+
+// Turned on for as long as it lives: what it made has to be gone by then.
+struct AbsentPlugin {
+  AbsentPlugin() {
+    PhRegistrationBlock::Scope scope("AbsentPlugin");
+    const PhRegistrationBlock registration([] {
+      PhType<AbsentPluginNode>("PhAbsentPluginNode")
+          .constructor<>()
+          .base<PhGraphNode>()
+          .property("gain", &AbsentPluginNode::gain);
+    });
+    EXPECT_EQ(PhRegistrationBlock::run("AbsentPlugin"), "");
+  }
+  ~AbsentPlugin() { PhRegistrationBlock::withdraw("AbsentPlugin"); }
+};
+
+} // namespace
+
+// Turned on while the graph is open, the plugin gets its node back: the same
+// node to the wires, the file and whoever knows it by its id. The others are
+// left alone, playing as they were.
+TEST(PhGraphArchive, ANodeOfAPluginTurnedOnComesBack) {
+  std::string id;
+  const PhArchive written = graphWithAnAbsentPluginsNode(&id);
+  auto graph = std::make_unique<PhGraph>();
+  ASSERT_TRUE(PhGraphArchive::loadGraph(*graph, written));
+  graph->loadNode();
+  graph->startNode();
+  auto *log = graph->nodes()[1];
+  graph->nodes()[0]->setPosition(PhVector2f(120.0f, 48.0f));
+  PhArchive moved = PhGraphArchive::saveGraph(*graph);
+  // Of the node the file was made with, not of the plugin's; and written last,
+  // where the plugin's node has it first.
+  moved["nodes"][0].remove("operation");
+  moved["nodes"][0].remove("gain");
+  EXPECT_EQ(PhGraphArchive::reviveAbsentNodes(*graph), 0u) << "still off";
+
+  const AbsentPlugin plugin;
+  EXPECT_EQ(PhGraphArchive::reviveAbsentNodes(*graph), 1u);
+  ASSERT_EQ(graph->nodeCount(), 2u);
+  auto *node = dynamic_cast<AbsentPluginNode *>(graph->nodes()[0]);
+  ASSERT_NE(node, nullptr) << "in the place the file had it";
+  EXPECT_EQ(node->id(), id);
+  EXPECT_DOUBLE_EQ(node->gain, 0.25);
+  EXPECT_FLOAT_EQ(node->position().x(), 120.0f);
+  EXPECT_TRUE(node->isStarted());
+  EXPECT_EQ(graph->nodes()[1], log);
+  EXPECT_TRUE(log->isStarted());
+
+  ASSERT_EQ(graph->connectionCount(), 1u);
+  EXPECT_EQ(graph->connections()[0]->fromPort(), node->findOutput("out"));
+  EXPECT_EQ(graph->connections()[0]->toPort()->node(), log);
+  graph->updateNode(0.01);
+  PhArchive saved = PhGraphArchive::saveGraph(*graph);
+  saved["nodes"][0].remove("gain");
+  EXPECT_EQ(saved, moved) << "nothing to save";
+  EXPECT_EQ(PhGraphArchive::reviveAbsentNodes(*graph), 0u);
+
+  graph.reset();
+}
+
+TEST(PhGraphArchive, ANodeInAGroupOfAPluginTurnedOnComesBack) {
+  auto graph = std::make_unique<PhGraph>();
+  auto *group = static_cast<PhGroupNode *>(
+      graph->addNode(std::make_shared<PhGroupNode>()));
+  auto *math = graph->createNodeInGroup(group->id(), "MathNode");
+  auto *log = graph->createNodeInGroup(group->id(), "LogNode");
+  ASSERT_TRUE(math && log);
+  ASSERT_NE(
+      group->container().connect(math->findOutput("out"), log->findInput("in")),
+      nullptr);
+  const std::string id = math->id();
+  PhArchive model = PhGraphArchive::saveGraph(*graph);
+  // Behind the two ends of the group.
+  PhArchive &inside = model["nodes"][0]["nodes"][2];
+  ASSERT_EQ(inside.value("id", std::string()), id);
+  inside["__type"] = "PhAbsentPluginNode";
+  ASSERT_TRUE(PhGraphArchive::loadGraph(*graph, model));
+
+  const AbsentPlugin plugin;
+  EXPECT_EQ(PhGraphArchive::reviveAbsentNodes(*graph), 1u);
+  group = dynamic_cast<PhGroupNode *>(graph->nodes()[0]);
+  ASSERT_NE(group, nullptr);
+  ASSERT_EQ(group->container().nodeCount(), 4u);
+  auto *node = dynamic_cast<AbsentPluginNode *>(group->container().nodes()[2]);
+  ASSERT_NE(node, nullptr);
+  EXPECT_EQ(node->id(), id);
+  EXPECT_EQ(node->parent(), group);
+  EXPECT_EQ(node->graph(), graph.get());
+  ASSERT_EQ(group->container().connections().size(), 1u);
+  EXPECT_EQ(group->container().connections()[0]->fromPort(),
+            node->findOutput("out"));
+
+  graph.reset();
 }

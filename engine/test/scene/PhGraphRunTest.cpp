@@ -2,12 +2,14 @@
 #include <asset/PhAssetServer.hpp>
 #include <audio/PhAudioBuffer.hpp>
 #include <command/PhCommandServer.hpp>
+#include <command/graph/PhAddGraphNodeCommand.hpp>
 #include <command/graph/PhCreateGraphNodeCommand.hpp>
 #include <command/graph/PhGroupNodesCommand.hpp>
 #include <command/graph/PhRemoveGraphNodeCommand.hpp>
 #include <command/graph/PhUngroupNodesCommand.hpp>
 #include <command/graph/PhUnpackGraphCommand.hpp>
 #include <core/PhObjectRegistry.hpp>
+#include <graph/PhAbsentGraphNode.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphArchive.hpp>
 #include <graph/PhGraphConnection.hpp>
@@ -37,7 +39,11 @@
 #include <graph/run/PhGraphRunner.hpp>
 #include <network/PhHttpServer.hpp>
 #include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <reflection/PhRegistrationBlock.hpp>
 #include <scene/PhDropServer.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include "PhGraphAssetsTest.hpp"
 
@@ -1160,4 +1166,107 @@ TEST_F(PhGraphRunTest, AGraphNodeShowsWhatItsNodesHoldByTheModelsIds) {
 
   scene.graph().removeNode(node);
   EXPECT_TRUE(runs.getInstances(path).empty());
+}
+
+namespace {
+
+class AbsentPluginNode : public PhGraphNode {
+public:
+  AbsentPluginNode() { addOutput("out", "number"); }
+};
+
+} // namespace
+
+// A plugin turned on in Settings while a Graph Scene is open: the scene has its
+// nodes back, its own and those of the Graphs it has as parts, without being
+// opened again.
+TEST_F(PhGraphRunTest, APluginTurnedOnGivesOpenGraphsTheirNodesBack) {
+  auto &engine = PhEngine::instance();
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  auto &scenes = engine.getSubsystem<PhSceneServer>();
+  auto &commands = engine.getSubsystem<PhCommandServer>();
+  // The first node of a scene, as the plugin's.
+  const auto asThePlugins = [](PhGraphScene &scene) {
+    PhArchive model = PhGraphArchive::saveGraph(scene.graph());
+    model["nodes"][0]["__type"] = "PhAbsentPluginNode";
+    EXPECT_TRUE(PhGraphArchive::loadGraph(scene.graph(), model));
+  };
+
+  PhGraphScene part;
+  add<PhMathNode>(part);
+  asThePlugins(part);
+  const std::string partPath = save("Part", part);
+
+  PhGraphScene main;
+  add<PhMathNode>(main);
+  asThePlugins(main);
+  addAlwaysPart(main, partPath);
+  const std::string path = "assets://Main.asset";
+  ASSERT_TRUE(assets.createAsset("GraphScene", path));
+  ASSERT_TRUE(
+      main.saveToFile(PhAssetServer::resolveSource(assets.assetByPath(path))));
+
+  const std::string sceneId = scenes.openSceneAsset(path);
+  auto runtime = scenes.findRuntimeForSceneId(sceneId);
+  ASSERT_NE(runtime, nullptr);
+  const auto isModified = [&] {
+    bool modified = false;
+    runtime->runTaskSync(
+        [&](PhScene &) { modified = runtime->refreshModified(); });
+    return modified;
+  };
+  EXPECT_FALSE(isModified());
+  // The scene's own node, and the one in its part.
+  const auto look = [&](const auto &at) {
+    runtime->runTaskSync([&](PhScene &scene) {
+      auto nodes = static_cast<PhGraphScene &>(scene).graph().nodes();
+      ASSERT_GE(nodes.size(), 2u);
+      auto *in = dynamic_cast<PhGraphPartNode *>(nodes[1]);
+      ASSERT_NE(in, nullptr);
+      ASSERT_EQ(in->container().nodeCount(), 1u);
+      at(nodes[0], in->container().nodes()[0]);
+    });
+  };
+  look([](PhGraphNode *own, PhGraphNode *inPart) {
+    EXPECT_NE(dynamic_cast<PhAbsentGraphNode *>(own), nullptr);
+    EXPECT_NE(dynamic_cast<PhAbsentGraphNode *>(inPart), nullptr);
+  });
+  // A step in the history of a scene that is as it was saved.
+  runtime->runTaskSync([&](PhScene &scene) {
+    commands.execute(std::make_unique<PhAddGraphNodeCommand>(
+        &static_cast<PhGraphScene &>(scene).graph(),
+        std::make_shared<PhMathNode>()));
+  });
+  commands.undo();
+  ASSERT_TRUE(commands.canRedo());
+
+  {
+    PhRegistrationBlock::Scope scope("AbsentPlugin");
+    const PhRegistrationBlock registration([] {
+      PhType<AbsentPluginNode>("PhAbsentPluginNode")
+          .constructor<>()
+          .base<PhGraphNode>();
+    });
+    ASSERT_EQ(PhRegistrationBlock::run("AbsentPlugin"), "");
+  }
+  PhPluginsChangedEvent event;
+  event.started = {"AbsentPlugin"};
+  engine.getSubsystem<PhPluginServer>().changed().notify(event);
+  EXPECT_TRUE(eventually([&] {
+    bool back = false;
+    look([&](PhGraphNode *own, PhGraphNode *inPart) {
+      back = dynamic_cast<AbsentPluginNode *>(own) &&
+             dynamic_cast<AbsentPluginNode *>(inPart);
+    });
+    return back;
+  }));
+  EXPECT_FALSE(commands.canRedo())
+      << "a step from before may hold what stood in for the node";
+  EXPECT_FALSE(isModified()) << "nobody edited it";
+
+  // Its objects go before the type they are made of.
+  runtime.reset();
+  scenes.unregisterScene(path);
+  runServer().clear();
+  PhRegistrationBlock::withdraw("AbsentPlugin");
 }

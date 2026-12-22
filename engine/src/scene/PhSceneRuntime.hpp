@@ -252,6 +252,11 @@ public:
   PhFrameRatio targetFrameRatio() const;
   float targetFPS() const;
 
+  // Drops what was done to the scene from the undo history: what those steps
+  // hold is no longer in it, so undoing them would put back what has been
+  // replaced. Runtime thread, or one that has stopped the loop.
+  void forgetHistory();
+
   // Whether the scene still holds what its file does: whether saving it now
   // would write the same archive (PhScene::saveArchive) that was there when it
   // was opened or last saved. Compared by what would be written, not by what
@@ -262,6 +267,10 @@ public:
   void markSaved();
   // Compares now and returns the answer. Runtime thread.
   bool refreshModified();
+  // Runs `change`, which nobody made as an edit (a plugin turned on makes what
+  // the scene kept for it): a scene that held what its file does is still taken
+  // to, though it may write it another way. Runtime thread.
+  void changeWithoutEdit(const std::function<void()> &change);
   // The last answer, from any thread. False for a scene never marked saved.
   bool isModified() const;
   // Told, on the runtime thread, whenever the answer changes. The runtime asks

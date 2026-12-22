@@ -177,9 +177,24 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
     _shaderView->poll();
   });
   _refreshTimer->start();
+  // A plugin turned on gives an open graph its nodes back (PhSceneServer), on
+  // the scene's thread and not as a command: no history change says so.
+  if (auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>()) {
+    QPointer<PhGraphModel> guard(this);
+    _pluginsCallbackId =
+        plugins->changed().connect([guard](const PhPluginsChangedEvent &event) {
+          if (!event.started.empty() && guard)
+            QMetaObject::invokeMethod(guard,
+                                      &PhGraphModel::refreshAfterQueuedTasks,
+                                      Qt::QueuedConnection);
+        });
+  }
 }
 
 PhGraphModel::~PhGraphModel() {
+  if (_pluginsCallbackId)
+    if (auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>())
+      plugins->changed().disconnect(_pluginsCallbackId);
   finishPropertyEdit(false);
   clearNodePreviews();
   if (_cs && _historyCallbackId)
@@ -217,6 +232,17 @@ void PhGraphModel::setCommandServer(PhCommandServer *cs) {
 }
 
 void PhGraphModel::refresh() { rebuildSnapshots(true); }
+
+void PhGraphModel::refreshAfterQueuedTasks() {
+  if (auto runtime = runtimeForScene()) {
+    QPointer<PhGraphModel> guard(this);
+    runtime->postTask([guard](PhScene &) {
+      if (guard)
+        QMetaObject::invokeMethod(guard, &PhGraphModel::refresh,
+                                  Qt::QueuedConnection);
+    });
+  }
+}
 
 QObject *PhGraphModel::runView() const { return _runView; }
 QObject *PhGraphModel::shaderView() const { return _shaderView; }
@@ -1523,9 +1549,9 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
                             "keeps its wires and values as saved.")
                     .arg(type)
               : QObject::tr("%1 makes this node and is not on in this "
-                            "project. Turn it on in Settings > Plugins and "
-                            "open the project again; until then the node does "
-                            "nothing, and keeps its wires and values as saved.")
+                            "project. Turn it on in Settings > Plugins to "
+                            "bring it back; until then the node does nothing, "
+                            "and keeps its wires and values as saved.")
                     .arg(plugin);
     }
     if (auto *anchor = dynamic_cast<PhGraphInterfaceNode *>(n)) {

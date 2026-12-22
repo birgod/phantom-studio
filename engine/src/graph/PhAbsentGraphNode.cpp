@@ -21,7 +21,6 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Description,
                 "A node of a plugin that is not loaded: its pins and wires "
                 "stay, it does nothing, and it is saved as it was. Turn the "
-                "plugin on in Settings > Plugins and open the graph again to "
-                "get it back.")
+                "plugin on in Settings > Plugins to get it back.")
       .readOnlyProperty("absentType", &PhAbsentGraphNode::absentType);
 }

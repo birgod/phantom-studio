@@ -26,6 +26,9 @@ public:
   // Nodes (owned). addNode/detachNode do not drive lifecycle.
   PhGraphNode *addNode(std::shared_ptr<PhGraphNode> node);
   std::shared_ptr<PhGraphNode> detachNode(PhGraphNode *node);
+  // Puts a node of it at `index` among the others, the last place past the
+  // end: their order is the one they are saved in.
+  void moveNode(const PhGraphNode *node, size_t index);
   std::vector<PhGraphNode *> nodes() const;
   std::shared_ptr<PhGraphNode> nodeShared(const PhGraphNode *node) const;
   size_t nodeCount() const;

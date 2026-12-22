@@ -27,6 +27,18 @@ std::shared_ptr<PhGraphNode> PhGraphContainer::detachNode(PhGraphNode *node) {
   return owned;
 }
 
+void PhGraphContainer::moveNode(const PhGraphNode *node, size_t index) {
+  auto it = std::find_if(_nodes.begin(), _nodes.end(),
+                         [node](const auto &n) { return n.get() == node; });
+  if (it == _nodes.end())
+    return;
+  std::shared_ptr<PhGraphNode> moved = std::move(*it);
+  _nodes.erase(it);
+  index = std::min(index, _nodes.size());
+  _nodes.insert(_nodes.begin() + static_cast<std::ptrdiff_t>(index),
+                std::move(moved));
+}
+
 std::vector<PhGraphNode *> PhGraphContainer::nodes() const {
   std::vector<PhGraphNode *> result;
   result.reserve(_nodes.size());

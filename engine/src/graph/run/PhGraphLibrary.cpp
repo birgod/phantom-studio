@@ -5,6 +5,7 @@
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphArchive.hpp"
 #include "os/PhFilePath.hpp"
+#include "reflection/PhTypeRegistry.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/graph/PhGraphResource.hpp"
 #include "serialization/PhArchiveFile.hpp"
@@ -113,7 +114,8 @@ struct PhGraphLibrary::Impl {
 
   static bool sameAs(const PhGraphDefinition &a, const PhGraphDefinition &b) {
     return a.archive == b.archive && a.error == b.error &&
-           a.assetPath == b.assetPath && a.name == b.name;
+           a.assetPath == b.assetPath && a.name == b.name &&
+           a.absentTypes == b.absentTypes;
   }
 
   // The graph and its parts, as far as they have been read.
@@ -137,6 +139,12 @@ struct PhGraphLibrary::Impl {
     if (it == entries.end())
       return true;
     const Entry &entry = it->second;
+    // A plugin turned on since makes a node it had to do without.
+    if (std::ranges::any_of(entry.definition->absentTypes,
+                            [](const std::string &type) {
+                              return PhTypeRegistry::findType(type) != nullptr;
+                            }))
+      return true;
     return versionOf(entry.definition->assetId) != entry.version ||
            (!entry.file.empty() && timeOf(entry.file) != entry.written);
   }

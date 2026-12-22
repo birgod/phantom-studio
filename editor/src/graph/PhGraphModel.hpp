@@ -289,6 +289,8 @@ private:
   bool applyGraphPropertyEdit(
       std::function<std::optional<PhScenePropertyEdit>(PhGraph &)> make);
   void rebuildSnapshots(bool emitChanged = true);
+  // refresh() once the tasks the graph's runtime already has queued have run.
+  void refreshAfterQueuedTasks();
   // Tells _runView what the canvas shows.
   void showRunsOfView();
   void rebuildPortValues();
@@ -333,6 +335,7 @@ private:
   QHash<QString, PreviewHistory> _previewHistory;
   std::vector<std::string> _previewNodeIds;
   uint64_t _historyCallbackId = 0;
+  uint64_t _pluginsCallbackId = 0;
   // Repaints the canvas on a timer while the scene is running so live port
   // values are visible (evaluation itself is driven by the engine loop).
   QTimer *_refreshTimer = nullptr;

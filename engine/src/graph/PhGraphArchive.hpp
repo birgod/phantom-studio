@@ -30,6 +30,12 @@ public:
   static PhArchive saveGraph(const PhGraph &graph);
   static bool loadGraph(PhGraph &graph, const PhArchive &archive,
                         PhAssetServer *as = nullptr);
+  // The nodes in it that no loaded plugin could make when they were read
+  // (PhAbsentGraphNode), made now where a plugin turned on has registered
+  // their types: under the same ids, in the same places, on the same wires.
+  // What is in a node that is another graph is that graph's (PhGraphLibrary).
+  // How many. Between steps: the nodes they take the place of are gone.
+  static size_t reviveAbsentNodes(PhGraph &graph);
 
   // What a graph's file at `path` is written in.
   static PhArchive::Format formatFor(const std::string &path);

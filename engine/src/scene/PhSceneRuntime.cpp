@@ -513,8 +513,7 @@ PhSceneRuntime::~PhSceneRuntime() {
   setThreaded(false); // join the loop thread if running
   // Nothing runs its commands any more: they go now, with the scene, while
   // what they hold onto (the GPU, a script's interpreter) is still there.
-  if (auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>())
-    commands->forget(*_impl->commandDispatch);
+  forgetHistory();
   if (_impl->scene &&
       _impl->scene->sceneState() != PhScene::SceneState::Stopped)
     _impl->scene->stop();
@@ -528,6 +527,11 @@ PhSceneRuntime::~PhSceneRuntime() {
     PhPointerRoutes::forgetScene(_impl->scene->id());
     PhSceneBoard::forgetScene(_impl->scene->id());
   }
+}
+
+void PhSceneRuntime::forgetHistory() {
+  if (auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>())
+    commands->forget(*_impl->commandDispatch);
 }
 
 // Apply a play-state control, waiting for the runtime thread when threaded.
@@ -2370,6 +2374,13 @@ bool PhSceneRuntime::refreshModified() {
   const bool now = !(form == *_impl->savedForm);
   _impl->setModified(now);
   return now;
+}
+
+void PhSceneRuntime::changeWithoutEdit(const std::function<void()> &change) {
+  const bool held = _impl->savedForm && !refreshModified();
+  change();
+  if (held)
+    markSaved();
 }
 
 bool PhSceneRuntime::isModified() const { return _impl->modified.load(); }

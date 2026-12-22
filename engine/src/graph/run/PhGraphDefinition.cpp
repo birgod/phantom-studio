@@ -78,6 +78,8 @@ void readNodes(const PhArchive &container, PhGraphDefinition &definition,
     } else if (type == "GraphPartNode") {
       if (const std::string part = node.value("graph", ""); !part.empty())
         definition.parts.push_back(part);
+    } else if (!type.empty() && !PhTypeRegistry::findType(type)) {
+      definition.absentTypes.push_back(type);
     }
     if (definition.error.empty() &&
         definition.execution == PhGraphExecution::OneShot)
