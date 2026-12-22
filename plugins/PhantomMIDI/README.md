@@ -1,6 +1,6 @@
 # PhantomMIDI
 
-MIDI controllers, keyboards and instruments, and MIDI timecode.
+MIDI controllers, keyboards and instruments, MIDI clock and MIDI timecode.
 
 ## Devices
 
@@ -10,9 +10,15 @@ Make a **MIDI Device** asset and choose the port to listen to (**Input**), the p
 
 | Node | |
 |---|---|
-| **MIDI Control** | a knob, fader, pedal, pitch wheel or key pressure, as a number |
+| **MIDI to Notes** | what is played, as notes for the Music nodes of a signal graph, on the sample it is played at. **Expressive** is for MPE instruments |
+| **Notes to MIDI** | plays the notes of a signal graph on an instrument, as they would be heard from the speakers |
+| **MIDI Control** | a knob, fader, pedal, pitch wheel or key pressure, as a number; also fine (14-bit) controllers, RPN and NRPN |
 | **MIDI Note** | a key or pad: whether it is held, how hard it was hit, and when it was pressed and released. Note -1 is any key |
-| **MIDI Send** | plays a note, or sends a controller, pitch bend or program when its value changes |
+| **MIDI Send** | plays a note, or sends a controller, pitch bend, pressure, program or parameter when its value changes |
+| **MIDI SysEx** | system exclusive messages, heard and sent, as hexadecimal |
+| **MIDI Timecode** | sends a timecode, such as a Timecode Generator's |
+
+To play an instrument of the graph from a keyboard, use MIDI to Notes: MIDI Note steps with the picture, and is for starting things.
 
 To choose what a Control or Note node follows, turn on its **Learn** while the graph runs, and move the knob or press the key.
 
@@ -22,7 +28,13 @@ A program that holds a port on Windows holds it alone: close the other one if a 
 
 MIDI timecode heard on the input is the device's Timecode sensor, for the timecode nodes and for a timeline that chases a device.
 
-MIDI clock (tempo) is not read, and timecode is not sent.
+To send it, wire a Timecode Generator's `timecode` and `running` to a **MIDI Timecode** node.
+
+## Clock
+
+With **Follows Clock** on, the music (the tempo, bars and beats that the Music nodes and Music tracks go by) starts, stops and keeps up with the MIDI clock heard on the input. With **Sends Clock** on, the output is told where the music is: ticks, start, stop, and the place to go on from.
+
+MIDI files (`.mid`) are not this plugin's: they are assets of the engine, played by a Note Clip Player and written by a Note Recorder.
 
 ## Dependencies
 

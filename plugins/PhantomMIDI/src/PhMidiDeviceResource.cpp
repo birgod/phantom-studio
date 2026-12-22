@@ -1,9 +1,14 @@
 #include "PhMidiDeviceResource.hpp"
 
+#include <PhEngine.hpp>
 #include <asset/PhAssetMeta.hpp>
+#include <audio/PhMusicalClock.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/dsp/PhAudioNotes.hpp>
 #include <core/PhArrivalClock.hpp>
 #include <core/PhHostClock.hpp>
 #include <reflection/PhReflection.hpp>
+#include "PhMidiClock.hpp"
 #include "PhMidiPorts.hpp"
 #include "PhMidiTimecode.hpp"
 
@@ -13,9 +18,12 @@
 #include <deque>
 #include <format>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <set>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -30,8 +38,111 @@ constexpr int64_t kFreewheelNs = 500'000'000;
 // left, but is no longer connected.
 constexpr auto kLookAgain = std::chrono::milliseconds(250);
 constexpr size_t kMostQueued = 4096;
+constexpr size_t kBytesHistory = 64;
+// How often it is looked whether something is due, while there is a score to
+// play or a clock to send.
+constexpr auto kTick = std::chrono::milliseconds(1);
+// How long a computer that was held up goes on with the last frame it gave.
+constexpr int64_t kFramesHeldUp = 48000;
 
 using Key = std::pair<int, int>; // channel, note
+
+PhAudioServer *mix() {
+  return PhEngine::instance().findSubsystem<PhAudioServer>();
+}
+
+struct Outgoing {
+  PhMidiMessage message;
+  std::vector<uint8_t> bytes; // in its place, when there are any
+};
+
+// What a graph plays on the output (PhMidiDeviceResource::addScore).
+struct Score {
+  std::shared_ptr<const PhAudioEventLog> log;
+  int channel = 0;
+  uint64_t place = 0;
+  // One that was read and is not due yet.
+  std::optional<PhAudioEvent> next;
+  int64_t nextFrame = 0;
+  std::map<Key, uint32_t> on; // which note has the key down
+
+  int channelOf(const PhAudioEvent &event) const {
+    return channel > 0 ? channel : std::clamp<int>(event.channel, 1, 16);
+  }
+
+  void end(std::deque<Outgoing> &out) {
+    for (const auto &[key, note] : on)
+      out.push_back({{PhMidiType::NoteOff, key.first, key.second, 0}, {}});
+    on.clear();
+  }
+
+  void play(const PhAudioEvent &event, std::deque<Outgoing> &out) {
+    const int to = channelOf(event);
+    const int number = std::clamp<int>(event.number, 0, 127);
+    const Key key{to, number};
+    const auto add = [&](PhMidiType type, int which, float level) {
+      out.push_back(
+          {{type, to, which, PhMidiMessage::valueOf(type, level)}, {}});
+    };
+    switch (event.type) {
+    case PhAudioEventType::NoteOn:
+      // An instrument has one of each key: it is let go to be struck again.
+      if (on.contains(key))
+        add(PhMidiType::NoteOff, number, 0.0f);
+      on[key] = event.note;
+      add(PhMidiType::NoteOn, number, std::max(event.value, 1.0f / 127.0f));
+      break;
+    case PhAudioEventType::NoteOff:
+      if (const auto held = on.find(key);
+          held != on.end() && held->second == event.note) {
+        on.erase(held);
+        add(PhMidiType::NoteOff, number, event.value);
+      }
+      break;
+    case PhAudioEventType::Control:
+      add(PhMidiType::Control, number, event.value);
+      break;
+    case PhAudioEventType::PitchBend:
+      add(PhMidiType::PitchBend, 0, event.value * 0.5f + 0.5f);
+      break;
+    case PhAudioEventType::Pressure:
+      if (event.note != 0)
+        add(PhMidiType::PolyPressure, number, event.value);
+      else
+        add(PhMidiType::ChannelPressure, 0, event.value);
+      break;
+    case PhAudioEventType::Silence:
+      end(out);
+      break;
+    case PhAudioEventType::Program:
+      add(PhMidiType::Program, number, 0.0f);
+      break;
+    }
+  }
+
+  // Everything that is heard by `frame`.
+  void run(int64_t frame, std::deque<Outgoing> &out) {
+    for (;;) {
+      if (!next) {
+        PhAudioEvent event;
+        if (!log->read(place, event, nextFrame))
+          return;
+        next = event;
+      }
+      if (nextFrame > frame)
+        return;
+      play(*next, out);
+      next.reset();
+    }
+  }
+
+  // There is no port: what was meant for it is past, and no key is down.
+  void skip() {
+    place = log->end();
+    next.reset();
+    on.clear();
+  }
+};
 
 std::string joined(const std::vector<std::string> &names) {
   std::string text;
@@ -52,6 +163,8 @@ struct PhMidiDeviceResource::Impl {
       std::make_shared<PhMidiSensor>("Midi", kHistory);
   std::shared_ptr<PhTimecodeSensor> timecodes =
       std::make_shared<PhTimecodeSensor>("Timecode", kTimecodeHistory);
+  std::shared_ptr<PhMidiBytesSensor> exclusives =
+      std::make_shared<PhMidiBytesSensor>("SysEx", kBytesHistory);
 
   // ── Heard ───────────────────────────────────────────────────────────────
   // By channel, 0 being the latest of any.
@@ -61,6 +174,10 @@ struct PhMidiDeviceResource::Impl {
     std::optional<float> bend;
   };
   std::array<Heard, 17> heard;
+  // By kind, channel and number: those a controller's 7 bits are not enough
+  // for, and the keys' pressures.
+  std::map<std::tuple<PhMidiType, int, int>, float> finer;
+  PhMidiParameters parameters;
   std::set<Key> down;
   std::string lastMessage;
   uint64_t sequence = 0;
@@ -73,10 +190,52 @@ struct PhMidiDeviceResource::Impl {
   int64_t lastPieceNs = 0;
   std::string timecode;
 
+  // The clock.
+  bool followsClock = false;
+  PhMidiClockReader beats;
+
+  // The notes, for the mix.
+  std::shared_ptr<PhAudioEventLog> played = std::make_shared<PhAudioEventLog>();
+  std::map<Key, uint32_t> names;
+  int64_t playedFrame = 0; // of the last
+
   // ── To play ─────────────────────────────────────────────────────────────
   std::condition_variable wake;
   bool playing = false; // an output is open
-  std::deque<PhMidiMessage> queue;
+  std::deque<Outgoing> queue;
+  std::vector<Score> scores;
+  bool sendsClock = false;
+  PhMidiClockWriter clockOut;
+  PhMidiTimecodeWriter timecodeOut;
+
+  bool hasTimedWork() const {
+    return playing && (!scores.empty() || (sendsClock && !followsClock) ||
+                       timecodeOut.isRunning());
+  }
+
+  // Under the lock: puts what is due in the queue.
+  void queueWhatIsDue() {
+    auto *server = mix();
+    if (server) {
+      const double now = server->mixTime();
+      const auto frame =
+          static_cast<int64_t>(std::floor(now * server->sampleRate()));
+      for (Score &score : scores)
+        score.run(frame, queue);
+      if (sendsClock && !followsClock) {
+        // One that is told to play from a moment still to come stands until
+        // then.
+        const PhMusicalClock &music = server->music();
+        const double at = music.positionAt(now);
+        const bool moves =
+            music.isPlaying() && music.positionAt(now + 0.002) > at;
+        for (auto &bytes : clockOut.update(moves, at))
+          queue.push_back({{}, std::move(bytes)});
+      }
+    }
+    for (auto &bytes : timecodeOut.update(PhHostClock::now()))
+      queue.push_back({{}, std::move(bytes)});
+  }
 
   // On the port's thread.
   void receive(const uint8_t *bytes, size_t size) {
@@ -96,11 +255,121 @@ struct PhMidiDeviceResource::Impl {
       tell(*label, now, 0);
       return;
     }
-    if (const auto message = phMidiParse(bytes, size))
+    if (size > 0 && bytes[0] == 0xF0) {
+      PhMidiBytesFrame frame;
+      frame.stamp.sequence = exclusives->frameCount() + 1;
+      frame.stamp.hostTimeNs = now;
+      frame.bytes.assign(bytes, bytes + size);
+      lastMessage = std::format("SysEx, {} bytes", size);
+      exclusives->publish(std::move(frame));
+      return;
+    }
+    if (followsClock)
+      if (const auto reading = beats.take(bytes, size, now))
+        followClock(*reading, now);
+    if (const auto message = phMidiParse(bytes, size)) {
+      // Ahead of the last of the controllers it is made of.
+      if (const auto whole = parameters.take(*message)) {
+        const std::string before = lastMessage;
+        take(*whole, now);
+        if (whole->type == PhMidiType::Control14)
+          lastMessage = before; // it may as well be two knobs
+        else {
+          const std::string said = lastMessage;
+          take(*message, now);
+          lastMessage = said;
+          return;
+        }
+      }
       take(*message, now);
+    }
+  }
+
+  void followClock(const PhMidiClockReader::Reading &reading, int64_t now) {
+    auto *server = mix();
+    if (!server)
+      return;
+    PhMusicalClock &music = server->music();
+    switch (reading.what) {
+    case PhMidiClockReader::Reading::What::Beat:
+      music.follow(reading.quarter,
+                   server->mixTime() -
+                       static_cast<double>(now - reading.timeNs) * 1e-9,
+                   reading.tempo);
+      break;
+    case PhMidiClockReader::Reading::What::Stopped:
+      music.stop();
+      break;
+    case PhMidiClockReader::Reading::What::Moved:
+      music.stop();
+      music.seek(reading.quarter);
+      break;
+    }
+  }
+
+  // Under the lock, which makes it the log's one writer.
+  void tellTheMix(const PhMidiMessage &message) {
+    auto *server = mix();
+    if (!server)
+      return;
+    PhAudioEvent event;
+    event.channel = static_cast<int16_t>(message.channel);
+    event.number = static_cast<int16_t>(message.number);
+    event.value = message.level();
+    const Key key{message.channel, message.number};
+    const auto named = names.find(key);
+    int64_t frame = server->liveFrame();
+    // Never before the one before, as when the blocks become shorter.
+    if (frame < playedFrame && playedFrame - frame < kFramesHeldUp)
+      frame = playedFrame;
+    playedFrame = frame;
+    switch (message.type) {
+    case PhMidiType::NoteOn:
+      if (named != names.end()) {
+        PhAudioEvent end = event;
+        end.type = PhAudioEventType::NoteOff;
+        end.note = named->second;
+        end.value = 0.0f;
+        played->add(end, frame);
+      }
+      event.type = PhAudioEventType::NoteOn;
+      event.note = phNextNote();
+      names[key] = event.note;
+      break;
+    case PhMidiType::NoteOff:
+      if (named == names.end())
+        return;
+      event.type = PhAudioEventType::NoteOff;
+      event.note = named->second;
+      names.erase(named);
+      break;
+    case PhMidiType::PolyPressure:
+      if (named == names.end())
+        return;
+      event.type = PhAudioEventType::Pressure;
+      event.note = named->second;
+      break;
+    case PhMidiType::ChannelPressure:
+      event.type = PhAudioEventType::Pressure;
+      break;
+    case PhMidiType::PitchBend:
+      event.type = PhAudioEventType::PitchBend;
+      event.value = event.value * 2.0f - 1.0f;
+      break;
+    case PhMidiType::Control:
+      event.type = PhAudioEventType::Control;
+      break;
+    case PhMidiType::Program:
+      event.type = PhAudioEventType::Program;
+      break;
+    default:
+      return;
+    }
+    played->add(event, frame);
   }
 
   void take(const PhMidiMessage &message, int64_t now) {
+    tellTheMix(message);
     const auto keep = [&](auto &&where) {
       where(heard[0]) = message.level();
       where(heard[static_cast<size_t>(message.channel)]) = message.level();
@@ -122,6 +391,13 @@ struct PhMidiDeviceResource::Impl {
       break;
     case PhMidiType::NoteOff:
       down.erase({message.channel, message.number});
+      break;
+    case PhMidiType::PolyPressure:
+    case PhMidiType::Control14:
+    case PhMidiType::Registered:
+    case PhMidiType::NonRegistered:
+      for (const int channel : {0, message.channel})
+        finer[{message.type, channel, message.number}] = message.level();
       break;
     default:
       break;
@@ -170,6 +446,9 @@ public:
       std::lock_guard lock(_impl.mutex);
       _impl.playing = false;
       _impl.wake.notify_all();
+      for (Score &score : _impl.scores)
+        score.skip();
+      _impl.clockOut.reset();
     }
     play(); // what was asked for before
     std::string why;
@@ -179,6 +458,8 @@ public:
     _input.reset();
     std::lock_guard lock(_impl.mutex);
     _impl.stopTimecode();
+    _impl.beats.reset();
+    _impl.parameters = {};
     for (const auto &[channel, note] : std::set<Key>(_impl.down))
       _impl.take({PhMidiType::NoteOff, channel, note, 0}, PhHostClock::now());
   }
@@ -200,6 +481,8 @@ public:
         return false;
       std::lock_guard lock(_impl.mutex);
       _impl.queue.clear();
+      for (Score &score : _impl.scores)
+        score.skip();
       _impl.playing = true;
     }
     return true;
@@ -216,7 +499,12 @@ public:
   bool pump(std::chrono::milliseconds budget) override {
     {
       std::unique_lock lock(_impl.mutex);
-      _impl.wake.wait_for(lock, budget, [&] { return !_impl.queue.empty(); });
+      const bool timed = _impl.hasTimedWork();
+      _impl.wake.wait_for(lock, timed ? std::min(budget, kTick) : budget, [&] {
+        return !_impl.queue.empty() || (!timed && _impl.hasTimedWork());
+      });
+      if (_impl.playing)
+        _impl.queueWhatIsDue();
       if (_impl.last.running &&
           PhHostClock::now() - _impl.lastPieceNs > kFreewheelNs)
         _impl.stopTimecode();
@@ -233,17 +521,22 @@ public:
 
 private:
   bool play() {
-    std::deque<PhMidiMessage> queue;
+    std::deque<Outgoing> queue;
     {
       std::lock_guard lock(_impl.mutex);
       queue.swap(_impl.queue);
     }
-    for (const PhMidiMessage &message : queue) {
+    for (const auto &[message, raw] : queue) {
       std::string why;
-      if (!_output || !_output->send(phMidiEncode(message), why)) {
-        _status.error(std::format("Cannot play {}: {}", _outputName, why));
-        return false;
-      }
+      const auto all = raw.empty() ? phMidiMessages(message)
+                                   : std::vector<std::vector<uint8_t>>{raw};
+      for (const auto &bytes : all)
+        if (!_output || !_output->send(bytes, why)) {
+          _status.error(std::format("Cannot play {}: {}", _outputName, why));
+          return false;
+        }
+      if (!raw.empty())
+        continue;
       const Key key{message.channel, message.number};
       if (message.type == PhMidiType::NoteOn && message.value > 0)
         _sounding.insert(key);
@@ -279,7 +572,7 @@ private:
 } // namespace
 
 PhMidiDeviceResource::PhMidiDeviceResource() : _impl(std::make_shared<Impl>()) {
-  setSensors({_impl->midi, _impl->timecodes});
+  setSensors({_impl->midi, _impl->timecodes, _impl->exclusives});
 }
 
 PhMidiDeviceResource::~PhMidiDeviceResource() { stopDriver(); }
@@ -319,6 +612,7 @@ void PhMidiDeviceResource::setInput(const std::string &name) {
     _impl->input = name;
     // Another controller's knobs are other knobs.
     _impl->heard = {};
+    _impl->finer.clear();
   }
   restartDriver();
   notifyPropertyChanged("input");
@@ -371,9 +665,106 @@ bool PhMidiDeviceResource::send(const PhMidiMessage &message) {
   std::lock_guard lock(_impl->mutex);
   if (!_impl->playing || _impl->queue.size() >= kMostQueued)
     return false;
-  _impl->queue.push_back(message);
+  _impl->queue.push_back({message, {}});
   _impl->wake.notify_all();
   return true;
+}
+
+bool PhMidiDeviceResource::sendBytes(const std::string &hex) {
+  auto bytes = phMidiFromHex(hex);
+  if (!bytes || bytes->empty() || bytes->front() < 0x80)
+    return false;
+  // One message: only what ends an exclusive one is a status again.
+  const bool isExclusive = bytes->front() == 0xF0;
+  if (isExclusive && (bytes->size() < 2 || bytes->back() != 0xF7))
+    return false;
+  for (size_t i = 1; i + (isExclusive ? 1 : 0) < bytes->size(); ++i)
+    if ((*bytes)[i] >= 0x80)
+      return false;
+  // A note among them is one that is let go like any other.
+  if (bytes->front() < 0xF0) {
+    const auto message = phMidiParse(bytes->data(), bytes->size());
+    return message && send(*message);
+  }
+  std::lock_guard lock(_impl->mutex);
+  if (!_impl->playing || _impl->queue.size() >= kMostQueued)
+    return false;
+  _impl->queue.push_back({{}, std::move(*bytes)});
+  _impl->wake.notify_all();
+  return true;
+}
+
+void PhMidiDeviceResource::sendTimecode(const PhTimecode &label, bool isRunning,
+                                        int64_t timeNs) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->timecodeOut.follow(label, isRunning, timeNs);
+  _impl->wake.notify_all();
+}
+
+bool PhMidiDeviceResource::followsClock() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->followsClock;
+}
+void PhMidiDeviceResource::setFollowsClock(bool follows) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->followsClock == follows)
+      return;
+    _impl->followsClock = follows;
+    _impl->beats.reset();
+  }
+  notifyPropertyChanged("followsClock");
+}
+
+bool PhMidiDeviceResource::sendsClock() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->sendsClock;
+}
+void PhMidiDeviceResource::setSendsClock(bool sends) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->sendsClock == sends)
+      return;
+    _impl->sendsClock = sends;
+    // What was told to play is told to stop.
+    if (!sends && _impl->playing)
+      for (auto &bytes : _impl->clockOut.update(false, 0.0))
+        _impl->queue.push_back({{}, std::move(bytes)});
+    _impl->clockOut.reset();
+    _impl->wake.notify_all();
+  }
+  notifyPropertyChanged("sendsClock");
+}
+
+std::shared_ptr<const PhAudioEventLog> PhMidiDeviceResource::played() const {
+  return _impl->played;
+}
+
+void PhMidiDeviceResource::addScore(std::shared_ptr<const PhAudioEventLog> log,
+                                    int channel) {
+  if (!log)
+    return;
+  removeScore(log);
+  std::lock_guard lock(_impl->mutex);
+  Score score;
+  score.place = log->end();
+  score.log = std::move(log);
+  score.channel = std::clamp(channel, 0, 16);
+  _impl->scores.push_back(std::move(score));
+  _impl->wake.notify_all();
+}
+
+void PhMidiDeviceResource::removeScore(
+    const std::shared_ptr<const PhAudioEventLog> &log) {
+  std::lock_guard lock(_impl->mutex);
+  std::erase_if(_impl->scores, [&](Score &score) {
+    if (score.log != log)
+      return false;
+    if (_impl->playing)
+      score.end(_impl->queue);
+    return true;
+  });
+  _impl->wake.notify_all();
 }
 
 bool PhMidiDeviceResource::sendNote(int channel, int note, float velocity) {
@@ -415,6 +806,14 @@ std::optional<float> PhMidiDeviceResource::heard(PhMidiType type, int channel,
     return h.pressure;
   case PhMidiType::PitchBend:
     return h.bend;
+  case PhMidiType::PolyPressure:
+  case PhMidiType::Control14:
+  case PhMidiType::Registered:
+  case PhMidiType::NonRegistered: {
+    const auto found = _impl->finer.find({type, channel, number});
+    return found == _impl->finer.end() ? std::nullopt
+                                       : std::optional(found->second);
+  }
   default:
     return std::nullopt;
   }
@@ -457,6 +856,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The port to play: an instrument, or a controller's own lights "
             "and motor faders. Empty for none.")
+      .property("followsClock", &PhMidiDeviceResource::followsClock,
+                &PhMidiDeviceResource::setFollowsClock)
+      .meta(PhMeta::Description,
+            "The music keeps up with the MIDI clock heard on the input: "
+            "started, stopped and as fast.")
+      .property("sendsClock", &PhMidiDeviceResource::sendsClock,
+                &PhMidiDeviceResource::setSendsClock)
+      .meta(PhMeta::Description,
+            "Sends the music's clock to the output, so that an instrument "
+            "keeps up with it. Not while the clock is followed from here.")
       .readOnlyProperty("lastMessage", &PhMidiDeviceResource::lastMessage)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
@@ -474,6 +883,10 @@ PH_REGISTRATION {
       .method("sendProgram", &PhMidiDeviceResource::sendProgram)
       .meta(PhMeta::Description,
             "Choose a program: channel 1 to 16, program 0 to 127.")
+      .method("sendBytes", &PhMidiDeviceResource::sendBytes)
+      .meta(PhMeta::Description,
+            "Send any message as hexadecimal, a system exclusive one from F0 "
+            "to F7. False when it is none, or there is no output.")
       .method("control", &PhMidiDeviceResource::control)
       .meta(PhMeta::Description,
             "Where a controller was last heard to be, 0 to 1; NaN before it "

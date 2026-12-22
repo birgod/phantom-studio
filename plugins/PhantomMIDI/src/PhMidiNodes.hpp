@@ -1,18 +1,39 @@
 #pragma once
 
 #include <core/PhRef.hpp>
+#include <core/PhTimecode.hpp>
 #include <graph/nodes/device/PhSensorNode.hpp>
 #include "PhMidi.hpp"
 
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <optional>
+#include <string>
 
 class PhMidiDeviceResource;
 
 // What a MIDI Control node follows, and what a MIDI Send node sends.
-enum class PhMidiControlKind : uint8_t { Controller, PitchBend, Pressure };
-enum class PhMidiSendKind : uint8_t { Note, Controller, PitchBend, Program };
+enum class PhMidiControlKind : uint8_t {
+  Controller,
+  PitchBend,
+  Pressure,
+  KeyPressure,
+  FineController, // two controllers, the second 32 above the first
+  Registered,     // RPN
+  NonRegistered,  // NRPN
+};
+enum class PhMidiSendKind : uint8_t {
+  Note,
+  Controller,
+  PitchBend,
+  Program,
+  Pressure,
+  KeyPressure,
+  FineController,
+  Registered,
+  NonRegistered,
+};
 
 // What the nodes that listen share: only what is heard after they started
 // counts, so a key pressed before a show does not start its first cue.
@@ -103,6 +124,8 @@ private:
 //   Controller  0 to 1
 //   PitchBend   0 to 1, 0.5 at rest
 //   Program     `number` alone; value is not used
+//   Pressure    0 to 1, and KeyPressure that of one key
+//   the finer   0 to 1, in 16384 steps: a parameter's number is up to 16383
 // The "number" input, when it has a value, is used in place of the property.
 class PhMidiSendNode : public PhGraphNode {
 public:
@@ -133,4 +156,48 @@ private:
   // What the device was last told; a note on is held until it is let go.
   std::optional<PhMidiMessage> _told;
   uint64_t _seenSend = 0;
+};
+
+// System exclusive messages, what an instrument has that no controller stands
+// for: its settings, its patches, who it is. As hexadecimal, F0 to F7.
+//
+// "received" fires for each that begins as `match` does, one a step, and
+// "bytes" is that message. "send" plays the `message` input, or the property
+// while nothing is wired to it.
+class PhMidiExclusiveNode : public PhSensorNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhMidiExclusiveNode();
+  ~PhMidiExclusiveNode() override;
+
+  const std::string &match() const;
+  void setMatch(const std::string &match);
+  const std::string &message() const;
+  void setMessage(const std::string &message);
+
+  void onStart() override;
+  void process() override;
+};
+
+// Sends a timecode as MIDI timecode: that of a Timecode Generator, or any other
+// that comes as text. It is sent evenly, however the graph steps.
+class PhMidiTimecodeNode : public PhGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhMidiTimecodeNode();
+  ~PhMidiTimecodeNode() override;
+
+  PhRef<PhMidiDeviceResource> device() const;
+  void setDevice(PhRef<PhMidiDeviceResource> device);
+  PhTimecodeRate rate() const;
+  void setRate(PhTimecodeRate rate);
+
+  void onStop() override;
+  void process() override;
 };

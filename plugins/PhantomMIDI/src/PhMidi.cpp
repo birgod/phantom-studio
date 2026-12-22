@@ -25,8 +25,19 @@ const char *nameOf(PhMidiType type) {
     return "Pressure";
   case PhMidiType::PitchBend:
     return "Pitch bend";
+  case PhMidiType::Control14:
+    return "Fine control";
+  case PhMidiType::Registered:
+    return "RPN";
+  case PhMidiType::NonRegistered:
+    return "NRPN";
   }
   return "";
+}
+
+bool isFine(PhMidiType type) {
+  return type == PhMidiType::Control14 || type == PhMidiType::Registered ||
+         type == PhMidiType::NonRegistered;
 }
 
 bool hasNumber(PhMidiType type) {
@@ -36,6 +47,8 @@ bool hasNumber(PhMidiType type) {
 } // namespace
 
 float PhMidiMessage::level() const {
+  if (isFine(type))
+    return static_cast<float>(value) / static_cast<float>(kMostBend);
   if (type != PhMidiType::PitchBend)
     return static_cast<float>(value) / 127.0f;
   // As many steps below rest as above but one.
@@ -46,6 +59,8 @@ float PhMidiMessage::level() const {
 
 int PhMidiMessage::valueOf(PhMidiType type, float level) {
   level = std::isnan(level) ? 0.0f : std::clamp(level, 0.0f, 1.0f);
+  if (isFine(type))
+    return static_cast<int>(std::lround(level * kMostBend));
   if (type != PhMidiType::PitchBend)
     return static_cast<int>(std::lround(level * 127.0f));
   return static_cast<int>(std::lround(
@@ -92,7 +107,33 @@ std::optional<PhMidiMessage> phMidiParse(const uint8_t *bytes, size_t size) {
   return m;
 }
 
+std::vector<std::vector<uint8_t>> phMidiMessages(const PhMidiMessage &message) {
+  if (!isFine(message.type))
+    return {phMidiEncode(message)};
+  const auto status =
+      static_cast<uint8_t>(0xB0 | (std::clamp(message.channel, 1, 16) - 1));
+  const auto control = [&](int number, int value) {
+    return std::vector<uint8_t>{status, static_cast<uint8_t>(number & 0x7F),
+                                static_cast<uint8_t>(value & 0x7F)};
+  };
+  const int value = std::clamp(message.value, 0, kMostBend);
+  if (message.type == PhMidiType::Control14) {
+    const int number = std::clamp(message.number, 0, 31);
+    return {control(number, value >> 7), control(number + 32, value)};
+  }
+  const int number = std::clamp(message.number, 0, kMostBend);
+  const int name = message.type == PhMidiType::Registered ? 100 : 98;
+  return {control(name + 1, number >> 7), control(name, number),
+          control(6, value >> 7), control(38, value)};
+}
+
 std::vector<uint8_t> phMidiEncode(const PhMidiMessage &message) {
+  if (isFine(message.type)) {
+    std::vector<uint8_t> all;
+    for (const auto &bytes : phMidiMessages(message))
+      all.insert(all.end(), bytes.begin(), bytes.end());
+    return all;
+  }
   const auto seven = [](int v) {
     return static_cast<uint8_t>(std::clamp(v, 0, 127));
   };
@@ -119,4 +160,81 @@ PhSensorFields phSensorFields(const PhMidiFrame &frame) {
           {"channel", double(frame.message.channel)},
           {"number", double(frame.message.number)},
           {"value", double(frame.message.value)}};
+}
+
+PhSensorFields phSensorFields(const PhMidiBytesFrame &frame) {
+  return {{"bytes", phMidiHex(frame.bytes)}};
+}
+
+std::optional<PhMidiMessage>
+PhMidiParameters::take(const PhMidiMessage &message) {
+  if (message.type != PhMidiType::Control || message.channel < 1 ||
+      message.channel > 16)
+    return std::nullopt;
+  Channel &channel = _channels[static_cast<size_t>(message.channel - 1)];
+  PhMidiMessage whole = message;
+  const int number = message.number;
+  if (number >= 98 && number <= 101) {
+    channel.registered = number >= 100;
+    (number % 2 != 0 ? channel.coarseNumber : channel.fineNumber) =
+        message.value;
+    channel.coarseValue = 0;
+    return std::nullopt;
+  }
+  if (number == 6 || number == 38) {
+    if (channel.coarseNumber == 127 && channel.fineNumber == 127)
+      return std::nullopt;
+    whole.type =
+        channel.registered ? PhMidiType::Registered : PhMidiType::NonRegistered;
+    whole.number = channel.coarseNumber << 7 | channel.fineNumber;
+    if (number == 6)
+      channel.coarseValue = message.value;
+    whole.value = channel.coarseValue << 7 | (number == 38 ? message.value : 0);
+    return whole;
+  }
+  // The fine half comes after the coarse, and means nothing without it.
+  if (number < 32) {
+    channel.coarse[static_cast<size_t>(number)] = message.value;
+    return std::nullopt;
+  }
+  if (number < 64) {
+    const int coarse = channel.coarse[static_cast<size_t>(number - 32)];
+    if (coarse < 0)
+      return std::nullopt;
+    whole.type = PhMidiType::Control14;
+    whole.number = number - 32;
+    whole.value = coarse << 7 | message.value;
+    return whole;
+  }
+  return std::nullopt;
+}
+
+std::string phMidiHex(const std::vector<uint8_t> &bytes) {
+  std::string text;
+  for (const uint8_t byte : bytes)
+    text += std::format("{}{:02X}", text.empty() ? "" : " ", byte);
+  return text;
+}
+
+std::optional<std::vector<uint8_t>> phMidiFromHex(std::string_view text) {
+  std::vector<uint8_t> bytes;
+  int high = -1;
+  for (const char c : text) {
+    const int digit = c >= '0' && c <= '9'   ? c - '0'
+                      : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                      : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                             : -1;
+    if (digit < 0) {
+      if (high >= 0 || (c != ' ' && c != ',' && c != '\n' && c != '\t'))
+        return std::nullopt;
+      continue;
+    }
+    if (high < 0) {
+      high = digit;
+    } else {
+      bytes.push_back(static_cast<uint8_t>(high << 4 | digit));
+      high = -1;
+    }
+  }
+  return high < 0 ? std::optional(std::move(bytes)) : std::nullopt;
 }

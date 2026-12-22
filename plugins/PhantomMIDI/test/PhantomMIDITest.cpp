@@ -1,13 +1,20 @@
+#include <PhEngine.hpp>
+#include <audio/PhMusicalClock.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/dsp/PhAudioNotes.hpp>
 #include <core/PhHostClock.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <scene/PhTimecodeChase.hpp>
 #include "PhMidi.hpp"
+#include "PhMidiClock.hpp"
 #include "PhMidiDeviceResource.hpp"
 #include "PhMidiNodes.hpp"
+#include "PhMidiNoteNodes.hpp"
 #include "PhMidiPorts.hpp"
 #include "PhMidiTimecode.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -349,7 +356,414 @@ TEST(PhMidiDevice, ItsTimecodeCanBeChased) {
   EXPECT_FALSE(sensor->latest()->running);
 }
 
+// ── Finer than seven bits ──────────────────────────────────────────────────
+
+TEST(PhMidi, SeveralControllersMakeOneThatIsFiner) {
+  const std::vector<PhMidiMessage> all = {
+      {PhMidiType::Control14, 2, 1, 12345},
+      {PhMidiType::Registered, 1, 0, 6144},
+      {PhMidiType::NonRegistered, 16, 5000, 16383}};
+  for (const PhMidiMessage &message : all) {
+    PhMidiParameters parameters;
+    std::optional<PhMidiMessage> last;
+    for (const Bytes &bytes : phMidiMessages(message)) {
+      const auto part = phMidiParse(bytes.data(), bytes.size());
+      ASSERT_TRUE(part);
+      last = parameters.take(*part);
+    }
+    ASSERT_TRUE(last) << message.toString();
+    EXPECT_EQ(*last, message) << last->toString();
+  }
+  // A value that belongs to nothing, and one after "none" is chosen.
+  PhMidiParameters parameters;
+  EXPECT_FALSE(parameters.take({PhMidiType::Control, 1, 6, 5}));
+  EXPECT_FALSE(parameters.take({PhMidiType::Control, 1, 33, 5}));
+  parameters.take({PhMidiType::Control, 1, 101, 0});
+  parameters.take({PhMidiType::Control, 1, 100, 1});
+  EXPECT_TRUE(parameters.take({PhMidiType::Control, 1, 6, 5}));
+  parameters.take({PhMidiType::Control, 1, 101, 127});
+  parameters.take({PhMidiType::Control, 1, 100, 127});
+  EXPECT_FALSE(parameters.take({PhMidiType::Control, 1, 6, 5}));
+}
+
+TEST(PhMidi, HexadecimalAsManualsWriteIt) {
+  EXPECT_EQ(phMidiFromHex("F0 7e,7F 0601F7"),
+            (Bytes{0xF0, 0x7E, 0x7F, 6, 1, 0xF7}));
+  EXPECT_EQ(phMidiHex({0xF0, 1, 0xF7}), "F0 01 F7");
+  EXPECT_EQ(phMidiFromHex(""), Bytes{});
+  for (const char *bad : {"F", "F 0", "0x7F", "F0 7"})
+    EXPECT_FALSE(phMidiFromHex(bad)) << bad;
+}
+
+TEST(PhMidiDevice, ParametersAndPressuresAreKept) {
+  Rig rig;
+  for (const Bytes &bytes :
+       phMidiMessages({PhMidiType::NonRegistered, 3, 1000, 16383}))
+    rig.ports->play(bytes);
+  EXPECT_EQ(rig.device->heard(PhMidiType::NonRegistered, 3, 1000), 1.0f);
+  EXPECT_EQ(rig.device->heard(PhMidiType::NonRegistered, 0, 1000), 1.0f);
+  EXPECT_FALSE(rig.device->heard(PhMidiType::Registered, 3, 1000));
+  EXPECT_EQ(rig.device->lastMessage(), "NRPN 1000 on channel 3: 16383");
+  rig.ports->play({0xA0, 60, 127});
+  EXPECT_EQ(rig.device->heard(PhMidiType::PolyPressure, 1, 60), 1.0f);
+
+  EXPECT_TRUE(rig.device->send({PhMidiType::Control14, 1, 7, 129}));
+  ASSERT_TRUE(eventually([&] { return rig.ports->sent().size() == 2; }));
+  EXPECT_EQ(rig.ports->sent(),
+            (std::vector<Bytes>{{0xB0, 7, 1}, {0xB0, 39, 1}}));
+}
+
+TEST(PhMidiDevice, AnyMessageAsHexadecimal) {
+  Rig rig;
+  for (const char *bad : {"", "12", "F0 01", "F0 90 F7", "90 60", "F8 F8",
+                          "90 3C 40 F7", "hello"})
+    EXPECT_FALSE(rig.device->sendBytes(bad)) << bad;
+  EXPECT_TRUE(rig.device->sendBytes("F0 7E 7F 06 01 F7"));
+  EXPECT_TRUE(rig.device->sendBytes("90 3C 40"));
+  EXPECT_TRUE(rig.device->sendBytes("F6"));
+  rig.device->disable(); // the note is let go like any other
+  EXPECT_EQ(rig.ports->sent(),
+            (std::vector<Bytes>{{0xF0, 0x7E, 0x7F, 6, 1, 0xF7},
+                                {0x90, 60, 64},
+                                {0xF6},
+                                {0x80, 60, 0}}));
+  rig.device->enable();
+}
+
+// ── The clock ──────────────────────────────────────────────────────────────
+
+TEST(PhMidiClock, WhatIsSaidIsHeard) {
+  PhMidiClockWriter writer;
+  PhMidiClockReader reader;
+  std::optional<PhMidiClockReader::Reading> last;
+  std::vector<Bytes> all;
+  // At 90, from the second bar, looked at every millisecond.
+  const auto run = [&](double from, double seconds, int64_t beginNs) {
+    for (int ms = 0; ms < seconds * 1000; ++ms)
+      for (const Bytes &bytes : writer.update(true, from + ms * 0.0015)) {
+        all.push_back(bytes);
+        if (auto reading = reader.take(bytes.data(), bytes.size(),
+                                       beginNs + ms * 1'000'000ll))
+          last = reading;
+      }
+  };
+  run(4.0, 4.0, 0);
+  ASSERT_GE(all.size(), 3u);
+  EXPECT_EQ(all[0], (Bytes{0xF2, 16, 0}));
+  EXPECT_EQ(all[1], (Bytes{0xFB}));
+  EXPECT_EQ(all[2], (Bytes{0xF8}));
+  ASSERT_TRUE(last);
+  EXPECT_NEAR(last->tempo, 90.0, 0.5);
+  EXPECT_NEAR(last->quarter, 4.0 + double(last->timeNs) * 1.5e-9, 0.01);
+  // Six quarters of 24, and the first tick.
+  EXPECT_EQ(std::count(all.begin(), all.end(), Bytes{0xF8}), 144);
+
+  // Gone to another place it is stopped, told where, and started.
+  all.clear();
+  run(0.0, 0.1, 4'000'000'000);
+  EXPECT_EQ(all[0], (Bytes{0xFC}));
+  EXPECT_EQ(all[1], (Bytes{0xFA}));
+  EXPECT_EQ(writer.update(false, 0.2), (std::vector<Bytes>{{0xFC}}));
+  EXPECT_TRUE(writer.update(false, 0.2).empty());
+}
+
+TEST(PhMidiTimecode, WhatIsSentIsRead) {
+  for (const PhTimecodeRate rate :
+       {PhTimecodeRate::Fps_24, PhTimecodeRate::Fps_25,
+        PhTimecodeRate::Fps_2997_Drop, PhTimecodeRate::Fps_30}) {
+    const auto start = PhTimecode::fromString(
+        "10:00:59:11", phTimecodeFrameRate(rate), phTimecodeDropFrame(rate));
+    const double fps = start.ratio().toFps();
+    PhMidiTimecodeWriter writer;
+    PhMidiTimecodeReader reader;
+    int readings = 0;
+    for (int64_t ms = 0; ms < 3000; ++ms) {
+      const int64_t now = ms * 1'000'000;
+      if (ms % 16 == 0) // as a graph tells it
+        writer.follow(start.plusFrames(int64_t(ms * 0.001 * fps)), true, now);
+      for (const Bytes &bytes : writer.update(now)) {
+        if (bytes[0] == 0xF0) {
+          EXPECT_EQ(ms, 0) << "located while it ran on";
+          EXPECT_EQ(PhMidiTimecodeReader::fullFrame(bytes.data(), bytes.size())
+                        ->toString(),
+                    start.toString());
+          continue;
+        }
+        if (const auto reading = reader.quarterFrame(bytes[1], now)) {
+          ++readings;
+          EXPECT_NEAR(double(reading->timecode.framesSince(start)),
+                      double(reading->timeNs) * 1e-9 * fps, 0.1);
+        }
+      }
+    }
+    EXPECT_GE(readings, int(fps) - 1);
+    writer.follow(start, false, 3'000'000'000);
+    EXPECT_EQ(writer.update(3'001'000'000).size(), 1u);
+    EXPECT_TRUE(writer.update(4'000'000'000).empty());
+  }
+}
+
+// ── In the mix ─────────────────────────────────────────────────────────────
+
+namespace {
+
+// An engine whose mix goes in real time, for what is timed by it.
+class PhMidiMixTest : public testing::Test {
+protected:
+  static void SetUpTestSuite() { PhEngine::instance().initialize(); }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+
+  void SetUp() override {
+    server = PhEngine::instance().findSubsystem<PhAudioServer>();
+    ASSERT_TRUE(server);
+    running = true;
+    mixer = std::thread([this] {
+      std::vector<float> out(480 * 2);
+      auto next = std::chrono::steady_clock::now();
+      while (running) {
+        server->renderMix(out.data(), 480, 2);
+        next +=
+            std::chrono::microseconds(480 * 1'000'000ll / server->sampleRate());
+        std::this_thread::sleep_until(next);
+      }
+    });
+    server->music().stop();
+    server->music().seek(0.0);
+    server->music().setTempo(120.0);
+  }
+  void TearDown() override {
+    if (server)
+      server->music().stop();
+    running = false;
+    if (mixer.joinable())
+      mixer.join();
+  }
+
+  PhAudioServer *server = nullptr;
+  std::atomic<bool> running{false};
+  std::thread mixer;
+};
+
+} // namespace
+
+TEST_F(PhMidiMixTest, KeysAreNotesWithNames) {
+  Rig rig;
+  const auto log = rig.device->played();
+  uint64_t place = log->end();
+  rig.ports->play({0x90, 60, 127});
+  rig.ports->play({0x90, 60, 64}); // again, with no end between
+  rig.ports->play({0xA0, 60, 127});
+  rig.ports->play({0x80, 60, 0});
+  rig.ports->play({0x80, 61, 0}); // never began
+  rig.ports->play({0xE1, 0x7F, 0x7F});
+  std::vector<PhAudioEvent> events;
+  std::vector<int64_t> frames;
+  PhAudioEvent event;
+  int64_t frame = 0;
+  while (log->read(place, event, frame)) {
+    events.push_back(event);
+    frames.push_back(frame);
+  }
+  using Type = PhAudioEventType;
+  ASSERT_EQ(events.size(), 6u);
+  const Type types[] = {Type::NoteOn,   Type::NoteOff, Type::NoteOn,
+                        Type::Pressure, Type::NoteOff, Type::PitchBend};
+  for (size_t i = 0; i < events.size(); ++i)
+    EXPECT_EQ(events[i].type, types[i]) << i;
+  EXPECT_EQ(events[0].note, events[1].note);
+  EXPECT_NE(events[0].note, events[2].note);
+  EXPECT_EQ(events[2].note, events[3].note);
+  EXPECT_EQ(events[2].note, events[4].note);
+  EXPECT_EQ(events[5].value, 1.0f);
+  EXPECT_EQ(events[5].channel, 2);
+  EXPECT_TRUE(std::is_sorted(frames.begin(), frames.end()));
+}
+
+TEST_F(PhMidiMixTest, AScoreIsPlayedAsItIsHeard) {
+  Rig rig;
+  auto log = std::make_shared<PhAudioEventLog>();
+  rig.device->addScore(log, 3);
+  PhAudioEvent event;
+  event.note = phNextNote();
+  event.value = 1.0f;
+  const int64_t due = server->mixFrame() + server->sampleRate() / 5;
+  log->add(event, due);
+  EXPECT_TRUE(rig.ports->sent().empty());
+  ASSERT_TRUE(eventually([&] { return !rig.ports->sent().empty(); }));
+  EXPECT_NEAR(server->mixTime() - double(due) / server->sampleRate(), 0.0,
+              0.05);
+  EXPECT_EQ(rig.ports->sent()[0], (Bytes{0x92, 60, 127}));
+  // Taken away, it lets go of what it holds.
+  rig.device->removeScore(log);
+  EXPECT_TRUE(eventually([&] { return rig.ports->sent().size() == 2; }));
+  EXPECT_EQ(rig.ports->sent().back(), (Bytes{0x82, 60, 0}));
+}
+
+TEST_F(PhMidiMixTest, TheMusicGoesAsTheClockThatIsHeard) {
+  Rig rig;
+  rig.device->setFollowsClock(true);
+  auto &music = server->music();
+  const auto begin = std::chrono::steady_clock::now();
+  rig.ports->play({0xFA});
+  // 150 in a minute: a tick is a sixtieth of a second.
+  const auto tick = std::chrono::nanoseconds(1'000'000'000 / 60);
+  int sent = 0;
+  for (; sent < 150; ++sent) {
+    std::this_thread::sleep_until(begin + sent * tick);
+    rig.ports->play({0xF8});
+  }
+  EXPECT_TRUE(music.isPlaying());
+  EXPECT_NEAR(music.tempo(), 150.0, 6.0);
+  const double passed =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - begin)
+          .count();
+  EXPECT_NEAR(music.position(), passed * 2.5, 0.1);
+  rig.ports->play({0xFC});
+  EXPECT_FALSE(music.isPlaying());
+  rig.ports->play({0xF2, 8, 0});
+  EXPECT_NEAR(music.position(), 2.0, 1e-9);
+}
+
+TEST_F(PhMidiMixTest, TheClockIsSent) {
+  Rig rig;
+  rig.device->setSendsClock(true);
+  server->music().play();
+  const auto ticks = [&] {
+    const auto sent = rig.ports->sent();
+    return std::count(sent.begin(), sent.end(), Bytes{0xF8});
+  };
+  ASSERT_TRUE(eventually([&] { return ticks() >= 24; }));
+  EXPECT_NEAR(server->music().position(), 1.0, 0.1);
+  EXPECT_EQ(rig.ports->sent()[0], (Bytes{0xFA}));
+  server->music().stop();
+  EXPECT_TRUE(
+      eventually([&] { return rig.ports->sent().back() == Bytes{0xFC}; }));
+}
+
 // ── The nodes ──────────────────────────────────────────────────────────────
+
+namespace {
+
+// Runs a node's processor by hand, as a chain would.
+struct Played {
+  std::unique_ptr<PhAudioProcessor> processor;
+  std::shared_ptr<const PhAudioParameters> parameters;
+  int64_t frame;
+
+  Played(const PhSignalGraphNode &node, int64_t frame)
+      : processor(node.createProcessor({})), parameters(node.parameters()),
+        frame(frame) {
+    processor->prepare({});
+  }
+  std::vector<std::pair<int64_t, PhAudioEvent>> run(int frames) {
+    std::vector<std::pair<int64_t, PhAudioEvent>> all;
+    for (const int64_t end = frame + frames; frame < end; frame += 128) {
+      PhAudioEventList out;
+      PhAudioEventList *outs[] = {&out};
+      PhAudioProcessBlock block;
+      block.frames = 128;
+      std::vector<float> values(parameters->count());
+      parameters->read(values.data(), values.size());
+      block.params = values.data();
+      block.paramCount = static_cast<int>(values.size());
+      block.transport.frame = frame;
+      block.eventOutputs = outs;
+      block.eventOutputCount = 1;
+      processor->process(block);
+      for (const PhAudioEvent &event : out)
+        all.emplace_back(frame + event.offset, event);
+    }
+    return all;
+  }
+};
+
+} // namespace
+
+TEST_F(PhMidiMixTest, NotesComeOnTheirSample) {
+  Rig rig;
+  PhMidiToNotesNode node;
+  EXPECT_EQ(node.processorSignature(), 0u);
+  node.setDevice(PhRef<PhMidiDeviceResource>(rig.device));
+  EXPECT_NE(node.processorSignature(), 0u);
+  node.setChannel(1);
+  const auto log = rig.device->played();
+  uint64_t place = log->end();
+  Played played(node, server->mixFrame());
+  rig.ports->play({0x90, 60, 100});
+  rig.ports->play({0x91, 72, 100}); // another channel
+  std::this_thread::sleep_for(5ms);
+  rig.ports->play({0x80, 60, 0});
+  const auto events = played.run(48000);
+  ASSERT_EQ(events.size(), 2u);
+  PhAudioEvent event;
+  int64_t frame = 0;
+  ASSERT_TRUE(log->read(place, event, frame));
+  EXPECT_EQ(events[0].first, frame);
+  EXPECT_EQ(events[1].second.type, PhAudioEventType::NoteOff);
+  EXPECT_GT(events[1].first, events[0].first);
+}
+
+TEST_F(PhMidiMixTest, AnExpressiveInstrumentBendsItsNotes) {
+  Rig rig;
+  PhMidiToNotesNode node;
+  node.setDevice(PhRef<PhMidiDeviceResource>(rig.device));
+  node.setExpressive(true);
+  Played played(node, server->mixFrame());
+  rig.ports->play({0xE2, 0x7F, 0x7F}); // one note, all the way
+  auto events = played.run(4800);
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].second.channel, 3);
+  EXPECT_FLOAT_EQ(events[0].second.value, 1.0f);
+  rig.ports->play({0xE0, 0x00, 0x00}); // the whole, two semitones down
+  events = played.run(4800);
+  ASSERT_EQ(events.size(), 15u);
+  for (const auto &[at, event] : events)
+    EXPECT_FLOAT_EQ(event.value,
+                    (event.channel == 3 ? 1.0f : 0.0f) - 2.0f / 48.0f);
+}
+
+TEST(PhMidiExclusiveNode, IsHeardAndSent) {
+  Rig rig;
+  PhMidiExclusiveNode node;
+  node.setDevice(PhRef<PhSensorSourceResource>(rig.device));
+  node.setMatch("F0 7E");
+  node.setMessage("F0 7E 7F 06 01 F7");
+  node.startNode();
+  uint64_t seen = node.findOutput("received")->revision();
+  node.process();
+  rig.ports->play({0xF0, 0x41, 1, 0xF7});
+  rig.ports->play({0xF0, 0x7E, 1, 0xF7});
+  rig.ports->play({0xF0, 0x7E, 2, 0xF7});
+  node.process();
+  EXPECT_TRUE(pulses(node, "received", seen));
+  EXPECT_EQ(node.findOutput("bytes")->value().toString(), "F0 7E 01 F7");
+  node.process();
+  EXPECT_TRUE(pulses(node, "received", seen));
+  EXPECT_EQ(node.findOutput("bytes")->value().toString(), "F0 7E 02 F7");
+  node.process();
+  EXPECT_FALSE(pulses(node, "received", seen));
+  EXPECT_TRUE(rig.ports->sent().empty());
+  node.findInput("send")->setValue(PhVariant(1));
+  node.process();
+  EXPECT_TRUE(eventually([&] { return rig.ports->sent().size() == 1; }));
+}
+
+TEST(PhMidiTimecodeNode, SendsWhereACodeIs) {
+  Rig rig;
+  PhMidiTimecodeNode node;
+  node.setDevice(PhRef<PhMidiDeviceResource>(rig.device));
+  node.setRate(PhTimecodeRate::Fps_25);
+  node.startNode();
+  node.findInput("running")->setValue(PhVariant(true));
+  node.findInput("timecode")->setValue(PhVariant(std::string("01:00:00:00")));
+  node.process();
+  EXPECT_TRUE(eventually([&] { return rig.ports->sent().size() >= 9; }));
+  EXPECT_EQ(rig.ports->sent()[0],
+            (Bytes{0xF0, 0x7F, 0x7F, 1, 1, 0x21, 0, 0, 0, 0xF7}));
+  EXPECT_EQ(rig.ports->sent()[1][0], 0xF1);
+  node.stopNode();
+  EXPECT_TRUE(eventually([&] { return rig.ports->sent().back()[0] == 0xF0; }));
+}
 
 TEST(PhMidiControlNode, FollowsAKnob) {
   Rig rig;
