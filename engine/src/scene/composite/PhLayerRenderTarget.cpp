@@ -121,7 +121,12 @@ bool PhLayerRenderTarget::ensure(int w, int h, bool mipmaps,
   if (!gs || !gs->device() || w <= 0 || h <= 0)
     return false;
 
-  const PhColor clear = phColorForTarget(authoredClear, format);
+  // Premultiplied, as what the layers are blended into is: a see-through
+  // background is no brighter than how much of it there is.
+  PhColor clear = phColorForTarget(authoredClear, format);
+  clear.r *= clear.a;
+  clear.g *= clear.a;
+  clear.b *= clear.a;
   if (impl.texture && impl.texture->isValid() && impl.width == w &&
       impl.height == h && impl.mipmaps == mipmaps && impl.format == format &&
       impl.texture->clearColor() == clear)

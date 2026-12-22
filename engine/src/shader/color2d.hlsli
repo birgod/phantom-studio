@@ -19,7 +19,8 @@
 cbuffer ColorBlock2d : register(b1, space3)
 {
     // x: 1 when the texture holds linear light, y: 1 when the target takes it,
-    // z: 1 when the draw multiplies what is under it.
+    // z: 1 when the draw multiplies what is under it,
+    // w: 1 when the texture's colour is premultiplied (a canvas's).
     int4 colorSpaces;
 };
 
@@ -28,6 +29,15 @@ bool phTargetLinear() { return colorSpaces.y != 0; }
 
 float3 phDecode22(float3 signal) { return pow(max(signal, 0.0), 2.2); }
 float3 phEncode22(float3 light) { return pow(max(light, 0.0), 1.0 / 2.2); }
+
+// A texel as sampled, with its colour straight: what every material goes on
+// from.
+float4 phStraight(float4 texel)
+{
+    if (colorSpaces.w != 0 && texel.a > 0.0)
+        texel.rgb /= saturate(texel.a);
+    return texel;
+}
 
 // A texel, as the target takes it. Linear light into an SDR target is toned
 // down to fit first (toneMapToSdr), as an HDR picture is anywhere SDR shows it.

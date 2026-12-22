@@ -251,6 +251,32 @@ TEST_F(PhCanvasTargetRender, TurningMipmapsOffRebuildsASingleLevel) {
   EXPECT_GT(red, 0) << "the rebuilt texture stayed empty";
 }
 
+// A canvas's colour is premultiplied and a texture's is not: whatever shows the
+// texture scales it by its alpha.
+TEST_F(PhCanvasTargetRender, AClearCanvasArrivesAsAStraightPicture) {
+  for (const auto format :
+       {PhRenderTextureFormat::RGBA8, PhRenderTextureFormat::RGBA16F}) {
+    _target->setFormat(format);
+    edit([&] {
+      _canvas->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+      _canvasNode->getChild(0)->setOpacity(0.5f);
+      _canvas->setTargetTexture(_target);
+    });
+    auto image = _target->acquireImage();
+    if (!image)
+      GTEST_SKIP() << "offscreen render unavailable";
+    const PhColor top = image->getPixel(kSize / 2, kSize / 8);
+    const PhColor bottom = image->getPixel(kSize / 2, kSize - 1 - kSize / 8);
+    const PhColor &filled = top.a > bottom.a ? top : bottom;
+    const PhColor &clear = top.a > bottom.a ? bottom : top;
+    // A float texture is toned down to be read back; still premultiplied, it
+    // would come out near a half.
+    EXPECT_NEAR(filled.r, 1.0f, 0.05f);
+    EXPECT_NEAR(filled.a, 0.5f, 0.01f);
+    EXPECT_NEAR(clear.a, 0.0f, 0.01f);
+  }
+}
+
 // Taking the texture away stops the copies, and leaves the canvas as it was.
 TEST_F(PhCanvasTargetRender, ClearingTheTargetLeavesTheCanvasAlone) {
   edit([&] { _canvas->setTargetTexture(_target); });

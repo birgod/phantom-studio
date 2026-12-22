@@ -37,4 +37,5 @@ public:
   void prepareGpuResources() override;
   // A canvas draws whatever its scene draws, so it never stops changing.
   bool isLive() const override { return true; }
+  bool isPremultiplied() const override { return true; }
 };

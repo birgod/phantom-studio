@@ -98,13 +98,16 @@ void PhCanvasLayerComponent::writeTargetTexture(PhGpuCommandBuffer &cb) {
   //
   // A blit converts the format but not what it holds: between linear light
   // and a signal (an HDR canvas into an RGBA8 texture, or the other way) the
-  // colours are converted on the way.
-  if (phHoldsLinearLight(frame->format()) !=
-      phHoldsLinearLight(color->format())) {
+  // colours are converted on the way. So is a canvas that can be seen through:
+  // it is premultiplied, and a texture is read as a straight picture.
+  if (_impl->backgroundColor.a < 1.0f ||
+      phHoldsLinearLight(frame->format()) !=
+          phHoldsLinearLight(color->format())) {
     if (!_impl->sampler)
       _impl->sampler = PhColorConvertBlit::newSampler();
     if (!_impl->sampler ||
-        !PhColorConvertBlit::draw(cb, *frame, *_impl->sampler, *color))
+        !PhColorConvertBlit::draw(cb, *frame, *_impl->sampler, *color,
+                                  /*straight=*/true))
       return;
   } else {
     cb.blitTexture(*frame, *color, 0, 0, static_cast<int>(color->width()),

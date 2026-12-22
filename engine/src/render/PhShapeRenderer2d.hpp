@@ -20,7 +20,8 @@ enum class PhVertexLayout2d;
 // The colour block every 2D material shader reads at fragment uniform slot 1
 // (shader/color2d.hlsli): whether the texture it samples holds linear light,
 // and whether the target takes it (phHoldsLinearLight of each's format), and
-// whether the draw multiplies what is under it (PhBlendMode2d::Multiply).
+// whether the draw multiplies what is under it (PhBlendMode2d::Multiply), and
+// whether the texture is premultiplied (PhTextureResource::isPremultiplied).
 // PhShapeRenderer2d pushes it for every draw; anything else drawing with one
 // of those shaders (sprite.frag, say) pushes it itself.
 struct PhColorBlock2d {
@@ -29,8 +30,10 @@ struct PhColorBlock2d {
 static_assert(sizeof(PhColorBlock2d) == 16);
 
 inline PhColorBlock2d phColorBlock2d(bool sourceLinear, bool targetLinear,
-                                     bool multiplies = false) {
-  return {{sourceLinear ? 1 : 0, targetLinear ? 1 : 0, multiplies ? 1 : 0, 0}};
+                                     bool multiplies = false,
+                                     bool premultiplied = false) {
+  return {{sourceLinear ? 1 : 0, targetLinear ? 1 : 0, multiplies ? 1 : 0,
+           premultiplied ? 1 : 0}};
 }
 
 // One 2D draw, said in full: no node, no siblings to ask. Whoever owns the
@@ -45,6 +48,7 @@ struct PhShapeDraw2d {
   // white texel, so a tint alone still draws.
   PhGpuTexture *texture = nullptr;
   PhGpuSampler *sampler = nullptr;
+  bool premultiplied = false; // PhTextureResource::isPremultiplied
   // Applied to a PosUV shape's UVs: flipped first, then squeezed into `source`
   // (a crop names part of the picture, and a flip mirrors that part).
   bool flipHorizontal = false;

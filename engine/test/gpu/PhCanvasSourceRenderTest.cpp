@@ -406,3 +406,37 @@ TEST_F(PhCanvasSourceRender, AReadSubmittedBeforeTheCanvasMissesItsFrame) {
   EXPECT_NEAR(centrePixelOf(*master).g, 1.0f, 0.02f)
       << "recorded and submitted after the canvas, the read sees the frame";
 }
+
+// ⚠️ A canvas holds its colour premultiplied, which no other picture a layer
+// shows does. White at half on a clear canvas is half white wherever that
+// canvas is shown, as it would be drawn there directly.
+TEST_F(PhCanvasSourceRender, AClearCanvasShowsWhatIsOnItAsItIs) {
+  const PhColor white(1.0f, 1.0f, 1.0f, 1.0f);
+  auto *source = _canvasNode->getComponent<PhCanvasLayerComponent>();
+  source->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+  _fill->setTint(white);
+  _fill->layer()->setOpacity(0.5f);
+  _source->setSourceCanvas("Main");
+  renderFrame();
+  renderFrame();
+  EXPECT_NEAR(centrePixelOf(masterOf(_mappingNode)).r, 0.5f, 0.01f);
+
+  // Another half, on the layer that shows it: once each.
+  _source->layer()->setOpacity(0.5f);
+  renderFrame();
+  renderFrame();
+  EXPECT_NEAR(centrePixelOf(masterOf(_mappingNode)).r, 0.25f, 0.01f);
+
+  // A see-through background is as much there as it says, and one wholly
+  // clear is not there whatever its colour.
+  _source->layer()->setOpacity(1.0f);
+  _fill->layer()->setOpacity(0.0f);
+  source->setBackgroundColor(PhColor(1.0f, 1.0f, 1.0f, 0.5f));
+  renderFrame();
+  renderFrame();
+  EXPECT_NEAR(centrePixelOf(masterOf(_mappingNode)).r, 0.5f, 0.01f);
+  source->setBackgroundColor(PhColor(1.0f, 1.0f, 1.0f, 0.0f));
+  renderFrame();
+  renderFrame();
+  EXPECT_NEAR(centrePixelOf(masterOf(_mappingNode)).r, 0.0f, 0.01f);
+}

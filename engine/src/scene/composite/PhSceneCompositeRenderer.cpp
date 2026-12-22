@@ -209,25 +209,24 @@ struct CanvasCompositor {
     fu.flags[0] = 0; // tint only
     cb.pushFragmentUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
-    pushColorBlock(cb, false);
+    pushColorBlock(cb, phColorBlock2d(false, false));
 
     cb.drawIndexed(6, 1, 0, 0, 0);
   }
 
-  // The viewport is an SDR picture: a canvas of linear light is toned down
-  // into it.
-  static void pushColorBlock(PhGpuCommandBuffer &cb, bool sourceLinear) {
-    const PhColorBlock2d block = phColorBlock2d(sourceLinear, false);
+  static void pushColorBlock(PhGpuCommandBuffer &cb,
+                             const PhColorBlock2d &block) {
     cb.pushFragmentUniformData(
         1,
         PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
   }
 
-  // Draw a textured rect using the given MVP. `opacity` fades the result via
-  // the tint alpha (the shader computes texColor * tint).
-  void drawTextured(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,
-                    PhGpuTexture &tex, PhGpuSampler &sampler,
-                    float opacity = 1.0f) {
+  // Draw a canvas's picture using the given MVP. `opacity` fades the result via
+  // the tint alpha (the shader computes texColor * tint). The viewport is an
+  // SDR picture: a canvas of linear light is toned down into it.
+  void drawCanvas(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,
+                  PhGpuTexture &tex, PhGpuSampler &sampler,
+                  float opacity = 1.0f) {
     if (!ensurePipeline())
       return;
 
@@ -250,7 +249,8 @@ struct CanvasCompositor {
     fu.flags[0] = 1; // sample texture
     cb.pushFragmentUniformData(
         0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
-    pushColorBlock(cb, phHoldsLinearLight(tex.format()));
+    pushColorBlock(cb, phColorBlock2d(phHoldsLinearLight(tex.format()), false,
+                                      false, /*premultiplied=*/true));
 
     cb.drawIndexed(6, 1, 0, 0, 0);
   }
@@ -460,8 +460,8 @@ bool PhSceneCompositeRenderer::render(PhSceneComposite &scene,
     auto *tex = canvas->gpuTexture();
     auto *sampler = canvas->gpuSampler();
     if (tex && tex->isValid() && sampler && sampler->isValid())
-      _impl->compositor.drawTextured(*commandBuffer, mvp, *tex, *sampler,
-                                     canvasLayer->opacity());
+      _impl->compositor.drawCanvas(*commandBuffer, mvp, *tex, *sampler,
+                                   canvasLayer->opacity());
   }
 
   // In the viewport's frame rather than a canvas's: the same placement, as

@@ -388,9 +388,9 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
 
   cb.pushFragmentUniformData(
       0, material.fragmentUniform(d.opacity, hasTexture, d.tint));
-  const PhColorBlock2d colorBlock =
-      phColorBlock2d(sourceLinear, phHoldsLinearLight(d.colorFormat),
-                     blend == PhBlendMode2d::Multiply);
+  const PhColorBlock2d colorBlock = phColorBlock2d(
+      sourceLinear, phHoldsLinearLight(d.colorFormat),
+      blend == PhBlendMode2d::Multiply, hasTexture && d.premultiplied);
   cb.pushFragmentUniformData(
       1, PhByteArray(reinterpret_cast<const uint8_t *>(&colorBlock),
                      sizeof(colorBlock)));

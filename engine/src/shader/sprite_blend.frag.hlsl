@@ -30,7 +30,7 @@ struct Input
 float4 main(Input input) : SV_Target
 {
     float4 texColor = (flags.x != 0)
-        ? phTexelToTarget(colorMap.Sample(colorSmp, input.texCoord))
+        ? phTexelToTarget(phStraight(colorMap.Sample(colorSmp, input.texCoord)))
         : (float4)1.0;
     float4 outColor = texColor * phColorToTarget(tint);
     if (outColor.a < 0.001) discard;

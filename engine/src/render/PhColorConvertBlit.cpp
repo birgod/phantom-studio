@@ -20,7 +20,8 @@ namespace {
 
 // Must match color_convert.frag.hlsl's ConvertBlock.
 struct ConvertBlock {
-  int32_t colorSpaces[4]; // x: source linear, y: target linear
+  // x: source linear, y: target linear, z: straight alpha out
+  int32_t colorSpaces[4];
 };
 
 // Cached for the whole process, a pipeline per target format. Dropped at
@@ -100,7 +101,7 @@ PhGpuPipeline *ensurePipeline(PhGpuTextureFormat format) {
 
 bool PhColorConvertBlit::draw(PhGpuCommandBuffer &commandBuffer,
                               PhGpuTexture &source, PhGpuSampler &sourceSampler,
-                              PhGpuTexture &destination) {
+                              PhGpuTexture &destination, bool straight) {
   if (!commandBuffer.isValid() || !source.isValid() || !destination.isValid())
     return false;
 
@@ -124,8 +125,8 @@ bool PhColorConvertBlit::draw(PhGpuCommandBuffer &commandBuffer,
   commandBuffer.bindGraphicsPipeline(*pipeline);
   commandBuffer.bindFragmentSampler(0, source, sourceSampler);
   const ConvertBlock block{{phHoldsLinearLight(source.format()) ? 1 : 0,
-                            phHoldsLinearLight(destination.format()) ? 1 : 0, 0,
-                            0}};
+                            phHoldsLinearLight(destination.format()) ? 1 : 0,
+                            straight ? 1 : 0, 0}};
   commandBuffer.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
   commandBuffer.draw(3);

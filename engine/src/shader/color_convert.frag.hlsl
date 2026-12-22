@@ -1,7 +1,8 @@
 // A copy that converts what the texture holds (PhColorConvertBlit): linear
 // light into an SDR signal -- toned down to fit, then 2.2-encoded -- or a
 // signal into linear light. The colour is premultiplied, as a canvas's is, so
-// its coverage is divided out around the conversion.
+// its coverage is divided out around the conversion -- and stays out of it where a
+// straight picture is asked for.
 
 #include "colorspace.hlsli"
 
@@ -10,7 +11,9 @@ SamplerState sourceSmp : register(s0, space2);
 
 cbuffer ConvertBlock : register(b0, space3)
 {
-    int4 colorSpaces; // x: 1 = source is linear light, y: 1 = target takes it
+    // x: 1 = source is linear light, y: 1 = target takes it,
+    // z: 1 = straight alpha out
+    int4 colorSpaces;
 };
 
 struct Input
@@ -23,14 +26,14 @@ float4 main(Input input) : SV_Target
     float4 color = sourceMap.Sample(sourceSmp, input.uv);
     const bool sourceLinear = colorSpaces.x != 0;
     const bool targetLinear = colorSpaces.y != 0;
-    if (sourceLinear == targetLinear)
+    const bool straight = colorSpaces.z != 0;
+    if (sourceLinear == targetLinear && !straight)
         return color;
 
     float alpha = saturate(color.a);
     float3 rgb = alpha > 0.0 ? color.rgb / alpha : color.rgb;
-    if (targetLinear)
-        rgb = pow(max(rgb, 0.0), 2.2);
-    else
-        rgb = pow(toneMapToSdr(rgb), 1.0 / 2.2);
-    return float4(rgb * alpha, alpha);
+    if (sourceLinear != targetLinear)
+        rgb = targetLinear ? pow(max(rgb, 0.0), 2.2)
+                           : pow(toneMapToSdr(rgb), 1.0 / 2.2);
+    return float4(straight ? rgb : rgb * alpha, alpha);
 }

@@ -131,6 +131,7 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
   if (tex && material->usesTexture()) {
     draw.texture = tex->gpuTexture();
     draw.sampler = tex->gpuSampler();
+    draw.premultiplied = tex->isPremultiplied();
   }
   const bool hasTexture = draw.texture && draw.texture->isValid() &&
                           draw.sampler && draw.sampler->isValid();

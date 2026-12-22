@@ -250,6 +250,37 @@ TEST_F(PhSceneCaptureRender, TwoDShowsARegionOrOneCanvas) {
   EXPECT_TRUE(top == 0 || bottom == 0); // wholly on one side of the origin
 }
 
+// Half white on a clear canvas: an image of the canvas is white and half
+// there, and in the viewport it is halfway from what is behind to white.
+TEST_F(PhSceneCaptureRender, AClearCanvasIsSeenThroughAsMuchAsItSays) {
+  PhSceneComposite scene;
+  scene.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  auto *canvasNode =
+      scene.rootLayer()->addChild(std::make_unique<PhLayer>("Main"));
+  canvasNode->setSize({64.0f, 64.0f});
+  auto canvas = std::make_shared<PhCanvasLayerComponent>();
+  canvas->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+  canvasNode->addComponent(std::move(canvas));
+  auto *fill = canvasNode->addChild(std::make_unique<PhLayer>("Fill"));
+  fill->setSize({64.0f, 64.0f});
+  fill->setOpacity(0.5f);
+  fill->addComponent(std::make_shared<PhRendererLayerComponent>());
+
+  PhSceneCaptureRequest request;
+  request.viewId = canvasNode->id();
+  auto result = PhSceneCapture::capture(scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  EXPECT_NEAR(result.image->getPixel(32, 32).r, 1.0f, 0.01f);
+  EXPECT_NEAR(result.image->getPixel(32, 32).a, 0.5f, 0.01f);
+
+  request = {};
+  request.region = PhRectf(-32.0f, -32.0f, 64.0f, 64.0f);
+  request.size = 64;
+  result = PhSceneCapture::capture(scene, request, {});
+  ASSERT_TRUE(result.image) << result.error;
+  EXPECT_NEAR(result.image->getPixel(32, 32).r, 0.5f, 0.01f);
+}
+
 // A free 2D scene (a camera's picture with a detector on it, say) is seen the
 // same three ways: a world region, one of its cameras, or the editor's view --
 // which is read, never moved.

@@ -64,6 +64,11 @@ public:
   // return false.
   virtual bool isLive() const { return false; }
 
+  // Whether the colour is scaled by the alpha already. A picture's is not; a
+  // canvas's is, being what its layers were blended into. Whoever draws it has
+  // to know, or a half-transparent canvas is scaled twice and comes out dark.
+  virtual bool isPremultiplied() const { return false; }
+
   // Current pixels as a CPU image, for consumers that process on the CPU (e.g.
   // a node graph). Texture types backed by a CPU image override this; GPU-only
   // targets (render textures) return null until async readback exists.

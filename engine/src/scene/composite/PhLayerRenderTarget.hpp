@@ -40,8 +40,8 @@ public:
   // for a target that is shown minified (a canvas in a zoomed-out viewport);
   // regenerated after every render. The textures are built for the colour they
   // are cleared to, so a new one recreates them, like a new size does.
-  // `clear` is authored (a signal) and converted for the format; `format` is
-  // phLayerTargetFormat's, a new one recreating the textures too.
+  // `clear` is authored (a straight signal) and converted for the format;
+  // `format` is phLayerTargetFormat's, a new one recreating the textures too.
   bool ensure(int width, int height, bool mipmaps, const PhColor &clear,
               PhGpuTextureFormat format = PhGpuTextureFormat::RGBA8);
   void reset();

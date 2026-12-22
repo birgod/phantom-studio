@@ -219,9 +219,11 @@ PhSceneCaptureResult captureCanvas(PhSceneComposite &scene, PhLayer &node) {
     return result;
   }
   // An HDR scene's canvas is linear light: the picture is the SDR one every
-  // SDR output shows of it, converted on the GPU before it is read.
+  // SDR output shows of it, converted on the GPU before it is read. One that
+  // can be seen through is premultiplied, and an image is not.
   std::shared_ptr<PhGpuTexture> readable = texture;
-  if (phHoldsLinearLight(texture->format())) {
+  if (phHoldsLinearLight(texture->format()) ||
+      canvas->backgroundColor().a < 1.0f) {
     auto sdr = device->newTexture();
     sdr->setType(PhGpuTextureType::Texture2D);
     sdr->setFormat(PhGpuTextureFormat::RGBA8);
@@ -230,7 +232,8 @@ PhSceneCaptureResult captureCanvas(PhSceneComposite &scene, PhLayer &node) {
     sdr->setMipLevels(1);
     auto sampler = PhColorConvertBlit::newSampler();
     if (!sdr->create() || !sampler ||
-        !PhColorConvertBlit::draw(*cb, *texture, *sampler, *sdr)) {
+        !PhColorConvertBlit::draw(*cb, *texture, *sampler, *sdr,
+                                  /*straight=*/true)) {
       result.error = "could not convert the canvas to SDR";
       return result;
     }
