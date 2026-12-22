@@ -22,6 +22,7 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include "PhShaderCross.hpp"
+#include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderMathNodes.hpp"
 #include "PhShaderSurfaceNode.hpp"
@@ -38,71 +39,7 @@
 
 #include <gtest/gtest.h>
 
-namespace fs = std::filesystem;
 using namespace std::chrono_literals;
-
-namespace {
-
-std::string bundle() {
-  return PhFilePath::toUtf8(PhFilePath::exeRoot() / "plugins" / "ShaderGraph");
-}
-
-// A graph under construction: nodes by type, wires by name.
-struct Drawing {
-  PhGraph graph;
-  Drawing() { graph.setFamily(PhShaderGraphResource::kFamily); }
-
-  template <typename T> T *add() {
-    return static_cast<T *>(graph.addNode(std::make_shared<T>()));
-  }
-  void wire(PhGraphNode *from, const char *out, PhGraphNode *to,
-            const char *in) {
-    ASSERT_TRUE(graph.connectByPortNames(from, out, to, in))
-        << from->name() << "." << out << " -> " << to->name() << "." << in;
-  }
-  PhArchive model() const { return PhGraphArchive::saveGraph(graph); }
-};
-
-PhShaderGraphCompiler::Source written(const Drawing &drawing) {
-  return PhShaderWriter(drawing.graph).run();
-}
-
-struct TempProject {
-  fs::path path;
-  fs::path before = PhFilePath::projectRoot();
-  TempProject() {
-    path = fs::temp_directory_path() /
-           (std::string("ph-shader-graph-") +
-            ::testing::UnitTest::GetInstance()->current_test_info()->name());
-    fs::remove_all(path);
-    fs::create_directories(path);
-    PhFilePath::setProjectRoot(path);
-  }
-  ~TempProject() {
-    PhFilePath::setProjectRoot(before);
-    std::error_code error;
-    fs::remove_all(path, error);
-  }
-};
-
-std::vector<PhShaderGraphIssue> compiled(const PhShaderCross &compiler,
-                                         const PhArchive &model,
-                                         const fs::path &folder) {
-  const auto source = compiler.generate(model);
-  if (!source.issues.empty())
-    return source.issues;
-  return compiler.compile(source,
-                          PhFilePath::toUtf8(folder / (source.key + ".out")));
-}
-
-std::string text(const std::vector<PhShaderGraphIssue> &issues) {
-  std::string all;
-  for (const auto &issue : issues)
-    all += issue.node + ": " + issue.message + "\n";
-  return all;
-}
-
-} // namespace
 
 // ── Writing the shader ───────────────────────────────────────────────────────
 
@@ -199,12 +136,14 @@ protected:
 TEST_F(PhShaderCrossTest, TheLayoutIsNoPartOfTheShader) {
   Drawing drawing;
   auto *surface = drawing.add<PhShaderSurfaceNode>();
-  const auto before = compiler.generate(drawing.model());
+  const auto before =
+      compiler.generate(drawing.model(), drawing.graph.family());
   surface->setPosition({500.0f, 20.0f});
-  const auto after = compiler.generate(drawing.model());
+  const auto after = compiler.generate(drawing.model(), drawing.graph.family());
   EXPECT_EQ(before.key, after.key);
   surface->setRoughness(0.25f);
-  EXPECT_NE(before.key, compiler.generate(drawing.model()).key);
+  EXPECT_NE(before.key,
+            compiler.generate(drawing.model(), drawing.graph.family()).key);
 }
 
 TEST_F(PhShaderCrossTest, SaysAtWhichNodeTheCompilerStopped) {
@@ -212,7 +151,7 @@ TEST_F(PhShaderCrossTest, SaysAtWhichNodeTheCompilerStopped) {
   auto *surface = drawing.add<PhShaderSurfaceNode>();
   auto *color = drawing.add<PhShaderColorNode>();
   drawing.wire(color, "color", surface, "baseColor");
-  auto source = compiler.generate(drawing.model());
+  auto source = compiler.generate(drawing.model(), drawing.graph.family());
   ASSERT_TRUE(source.issues.empty()) << text(source.issues);
   const std::string mark = "node:" + color->id() + "\"\n";
   const size_t at = source.code.find(mark);
@@ -270,7 +209,9 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
         running.emplace_back(
             std::move(label),
             std::async(std::launch::async, [this, model = drawing.model()] {
-              return text(compiled(compiler, model, project.path));
+              return text(compiled(compiler, model,
+                                   PhShaderGraphResource::kFamily,
+                                   project.path));
             }));
         // A few at once: each is a program of its own.
         if (running.size() >= 8)

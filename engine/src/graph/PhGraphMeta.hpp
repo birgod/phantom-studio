@@ -17,7 +17,8 @@ inline constexpr PhMetaFlag LiveOnly{"liveOnly"};
 // out of a For Each.
 inline constexpr PhMetaFlag StartsRuns{"startsRuns"};
 // Type-level, on the type a family of node kinds derives from: the graphs its
-// nodes are for (PhGraph::family), which offer these and no others. Without it
-// a node is for a graph that plays.
+// nodes are for (PhGraph::family), which offer these and no others. Several
+// are separated by spaces; a node kind that says its own is for those alone.
+// Without it a node is for a graph that plays. Asked by PhGraph::takesNode.
 inline constexpr PhMetaKey<std::string> GraphFamily{"graphFamily"};
 } // namespace PhMeta

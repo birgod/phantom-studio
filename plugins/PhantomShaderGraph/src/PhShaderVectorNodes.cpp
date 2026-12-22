@@ -1,6 +1,8 @@
 #include "PhShaderVectorNodes.hpp"
 
+#include <graph/PhGraphMeta.hpp>
 #include <reflection/PhReflection.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
 #include "PhShaderWriter.hpp"
 
 #include <format>
@@ -144,6 +146,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhShaderGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Vector")
       .typeMeta(PhMeta::Description,
                 "0 where the surface faces the camera, 1 at its edges.")

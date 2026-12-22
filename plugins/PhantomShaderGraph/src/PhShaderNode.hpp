@@ -1,6 +1,7 @@
 #pragma once
 
 #include <graph/PhGraphNode.hpp>
+#include <graph/PhShaderGraphCompiler.hpp>
 
 #include <string>
 
@@ -30,8 +31,15 @@ protected:
   }
 };
 
+// What the graph comes to. A graph has one, and its shader is what that reads:
+// its code ends in a return.
+class PhShaderOutputNode : public PhShaderNode {
+public:
+  virtual PhShaderGraphProgram::Shading shading() const = 0;
+};
+
 // One that is a value of the graph itself: a constant, or, given a name, a
-// value each material sets for itself.
+// value each user of the graph sets for itself.
 class PhShaderValueNode : public PhShaderNode {
 public:
   const std::string &parameter() const { return _parameter; }

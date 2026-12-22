@@ -2074,7 +2074,7 @@ QStringList PhGraphModel::nodeCatalog() const {
     if (ti->name() == "GraphInterfaceNode")
       continue;
     if (!ti->isAbstract() && ti->constructorCount() > 0 &&
-        ti->inheritedMeta(PhMeta::GraphFamily) == family)
+        PhGraph::takesNode(family, *ti))
       out << QString::fromStdString(ti->name());
   }
   out.removeDuplicates();

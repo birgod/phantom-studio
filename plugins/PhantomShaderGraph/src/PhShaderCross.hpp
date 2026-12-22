@@ -13,7 +13,8 @@ public:
 
   std::string name() const override { return "shadercross"; }
   std::string version() const override { return _version; }
-  Source generate(const PhArchive &model) const override;
+  Source generate(const PhArchive &model,
+                  const std::string &family) const override;
   std::vector<PhShaderGraphIssue>
   compile(const Source &source, const std::string &path) const override;
 

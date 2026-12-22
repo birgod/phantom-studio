@@ -67,6 +67,25 @@ std::string digestOf(const PhArchive &model) {
   return phHexEncode(phSha256(read.dump(PhArchive::Format::JSON)));
 }
 
+constexpr std::pair<PhShaderGraphProgram::Shading, const char *> kShadings[] = {
+    {PhShaderGraphProgram::Shading::Unlit, "unlit"},
+    {PhShaderGraphProgram::Shading::Pbr, "pbr"},
+    {PhShaderGraphProgram::Shading::Layer, "layer"}};
+
+std::string nameOf(PhShaderGraphProgram::Shading shading) {
+  for (const auto &[each, name] : kShadings)
+    if (each == shading)
+      return name;
+  return {};
+}
+
+PhShaderGraphProgram::Shading shadingFrom(const std::string &name) {
+  for (const auto &[shading, each] : kShadings)
+    if (each == name)
+      return shading;
+  return PhShaderGraphProgram::Shading::Pbr;
+}
+
 PhArchive toArchive(const std::vector<PhShaderGraphParameter> &parameters) {
   PhArchive list = PhArchive::array();
   for (const auto &parameter : parameters)
@@ -105,18 +124,16 @@ struct Record {
   PhShaderGraphProgram program;
 
   PhArchive toArchive() const {
-    return PhArchive::object(
-        {{"version", kRecordVersion},
-         {"model", model},
-         {"compiler", compiler},
-         {"key", key},
-         {"previousKey", previousKey},
-         {"shading", program.shading == PhShaderGraphProgram::Shading::Unlit
-                         ? "unlit"
-                         : "pbr"},
-         {"usesTime", program.usesTime},
-         {"values", ::toArchive(program.values)},
-         {"textures", ::toArchive(program.textures)}});
+    return PhArchive::object({{"version", kRecordVersion},
+                              {"model", model},
+                              {"compiler", compiler},
+                              {"key", key},
+                              {"previousKey", previousKey},
+                              {"shading", nameOf(program.shading)},
+                              {"usesTime", program.usesTime},
+                              {"usesPicture", program.usesPicture},
+                              {"values", ::toArchive(program.values)},
+                              {"textures", ::toArchive(program.textures)}});
   }
 };
 
@@ -135,10 +152,9 @@ std::optional<Record> readRecord(const Place &place) {
   record.key = file.value("key", "");
   record.previousKey = file.value("previousKey", "");
   record.program.shader = place.name + "/" + record.key;
-  record.program.shading = file.value("shading", "") == "unlit"
-                               ? PhShaderGraphProgram::Shading::Unlit
-                               : PhShaderGraphProgram::Shading::Pbr;
+  record.program.shading = shadingFrom(file.value("shading", ""));
   record.program.usesTime = file.value("usesTime", false);
+  record.program.usesPicture = file.value("usesPicture", false);
   record.program.values = parametersFrom(file["values"]);
   record.program.textures = parametersFrom(file["textures"]);
   std::error_code error;
@@ -172,6 +188,7 @@ struct PhCompiledGraphResource::Impl {
   // it is done goes on with that, so edits that come faster than they compile
   // are skipped rather than queued.
   PhArchive model;
+  std::string family;
   Place place;
   bool wanted = false;
   bool running = false;
@@ -194,16 +211,16 @@ struct PhCompiledGraphResource::Impl {
     PhDiagnostic status;
   };
 
-  static Outcome make(const PhArchive &model, const Place &place);
+  static Outcome make(const PhArchive &model, const std::string &family,
+                      const Place &place);
   static Outcome compile(const PhShaderGraphCompiler &compiler,
-                         const PhArchive &model, const Place &place,
-                         const std::string &digest,
+                         const PhArchive &model, const std::string &family,
+                         const Place &place, const std::string &digest,
                          const std::optional<Record> &kept);
 };
 
-PhCompiledGraphResource::Impl::Outcome
-PhCompiledGraphResource::Impl::make(const PhArchive &model,
-                                    const Place &place) {
+PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::make(
+    const PhArchive &model, const std::string &family, const Place &place) {
   const std::string digest = digestOf(model);
   const std::optional<Record> kept = readRecord(place);
   const auto use = [&](PhDiagnostic status) {
@@ -220,7 +237,7 @@ PhCompiledGraphResource::Impl::make(const PhArchive &model,
   if (current && (!compiler || kept->compiler == compiler->version()))
     return use(PhDiagnostic::ok("Compiled"));
   if (compiler)
-    return compile(*compiler, model, place, digest, kept);
+    return compile(*compiler, model, family, place, digest, kept);
   if (kept)
     return use(PhDiagnostic::warning(
         "Draws an earlier version of the graph: compiling it needs the Shader "
@@ -233,7 +250,7 @@ PhCompiledGraphResource::Impl::make(const PhArchive &model,
 
 PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
     const PhShaderGraphCompiler &compiler, const PhArchive &model,
-    const Place &place, const std::string &digest,
+    const std::string &family, const Place &place, const std::string &digest,
     const std::optional<Record> &kept) {
   const auto fail = [](std::vector<PhShaderGraphIssue> issues) {
     std::string first = issues.front().message;
@@ -241,7 +258,7 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
                    .issues = std::move(issues),
                    .status = PhDiagnostic::error(std::move(first))};
   };
-  PhShaderGraphCompiler::Source source = compiler.generate(model);
+  PhShaderGraphCompiler::Source source = compiler.generate(model, family);
   if (!source.issues.empty())
     return fail(std::move(source.issues));
 
@@ -336,6 +353,7 @@ void PhCompiledGraphResource::build() {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->model = std::move(asked);
+    _impl->family = graphFamily();
     _impl->place = placeFor(id());
     _impl->wanted = true;
     if (_impl->running)
@@ -347,6 +365,7 @@ void PhCompiledGraphResource::build() {
     std::vector<std::string> replaced;
     for (;;) {
       PhArchive model;
+      std::string family;
       Place place;
       {
         std::lock_guard lock(impl->mutex);
@@ -354,11 +373,12 @@ void PhCompiledGraphResource::build() {
           break;
         impl->wanted = false;
         model = impl->model;
+        family = impl->family;
         place = impl->place;
       }
       Impl::Outcome outcome;
       try {
-        outcome = Impl::make(model, place);
+        outcome = Impl::make(model, family, place);
         // Ready before anything can draw with it: the one before does until
         // then.
         if (outcome.program && impl->drawing.prepare &&

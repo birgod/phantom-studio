@@ -1,6 +1,8 @@
 #include "PhShaderSurfaceNode.hpp"
 
+#include <graph/PhGraphMeta.hpp>
 #include <reflection/PhReflection.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
 #include "PhShaderWriter.hpp"
 
 #include <format>
@@ -70,8 +72,8 @@ PH_REGISTRATION {
   PhType<PhShaderSurfaceNode> type("ShaderSurfaceNode");
   type.module("ShaderGraph")
       .constructor<>()
-      .base<PhShaderNode>()
-      .typeMeta(PhMeta::Category, "Output")
+      .base<PhShaderOutputNode>()
+      .typeMeta(PhMeta::GraphFamily, PhShaderGraphResource::kFamily)
       .typeMeta(PhMeta::Description,
                 "What the graph comes to: the surface a material shows. An "
                 "input with nothing wired in is the property of its name.")

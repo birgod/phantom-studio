@@ -1,38 +1,17 @@
 #ifndef PH_SHADER_GRAPH_HLSLI
 #define PH_SHADER_GRAPH_HLSLI
 
-// What the nodes of a shader graph call. Included by the generated shader after
-// its MaterialBlock and textures (PhShaderWriter), so both are known here.
-
-// surface.vert.hlsl's outputs.
-struct PhGraphInput
-{
-    float3 position : TEXCOORD0;
-    float3 normal : TEXCOORD1;
-    float2 uv : TEXCOORD2;
-    float4 color : TEXCOORD3;
-};
-
-// Where on the surface the pixel is, in world space.
-struct PhGraphPoint
-{
-    float3 position;
-    float3 normal; // normalized
-    float3 view;   // to the camera, normalized
-    float2 uv;
-    float4 color; // the vertex's
-};
-
-PhGraphPoint phGraphPoint(PhGraphInput input)
-{
-    PhGraphPoint at;
-    at.position = input.position;
-    at.normal = normalize(input.normal);
-    at.view = normalize(phCamera.xyz - input.position);
-    at.uv = input.uv;
-    at.color = input.color;
-    return at;
-}
+// What the nodes of a shader graph call, whatever the graph is of. What depends
+// on that is in shader_graph_surface.hlsli and shader_graph_layer.hlsli, one of
+// which the generated shader includes after its MaterialBlock and textures
+// (PhShaderWriter), so both are known here. Each defines the same names:
+//
+//   PhGraphInput, PhGraphPoint, phGraphPoint   the pixel; every point has uv
+//                                              and position
+//   phGraphTime()                              in seconds
+//   phGraphColor(sampled, slot)                a texel of a texture, as the
+//   phGraphData(sampled, slot)                 colours of the graph are; as
+//                                              numbers
 
 // Of no direction at all, `otherwise`.
 float3 phGraphNormalize(float3 v, float3 otherwise)
@@ -41,35 +20,7 @@ float3 phGraphNormalize(float3 v, float3 otherwise)
     return size > 1e-12 ? v / sqrt(size) : otherwise;
 }
 
-// A picture is authored for display; a float texture holds linear light already
-// (surface.frag.hlsl's baseColorToLinear).
-float4 phGraphToLinear(float4 sampled, int slot)
-{
-    if ((phTextures.y >> slot) & 1)
-        return sampled;
-    return float4(pow(max(sampled.rgb, 0.0), (float3)2.2), sampled.a);
-}
-
 bool phGraphHasTexture(int slot) { return ((phTextures.x >> slot) & 1) != 0; }
-
-// A normal map's normal in world space, on a frame from screen-space
-// derivatives: a mesh needs no authored tangents (surface.frag.hlsl's
-// surfaceNormal).
-float3 phGraphNormalMap(PhGraphPoint at, float2 uv, float3 sampled,
-                        float strength)
-{
-    float3 tangentNormal = sampled * 2.0 - 1.0;
-    tangentNormal.xy *= strength;
-    float3 Q1 = ddx(at.position);
-    float3 Q2 = ddy(at.position);
-    float2 st1 = ddx(uv);
-    float2 st2 = ddy(uv);
-    // The same everywhere on the pixel's surroundings: no direction to lean in.
-    float3 T = phGraphNormalize(Q1 * st2.y - Q2 * st1.y, (float3)0.0);
-    float3 B = -phGraphNormalize(cross(at.normal, T), (float3)0.0);
-    return phGraphNormalize(
-        mul(tangentNormal, float3x3(T, B, at.normal)), at.normal);
-}
 
 // ── Noise ────────────────────────────────────────────────────────────────────
 

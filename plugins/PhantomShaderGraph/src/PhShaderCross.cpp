@@ -7,7 +7,6 @@
 #include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
 #include <plugin/PhPluginManifest.hpp>
-#include <resource/graph/PhShaderGraphResource.hpp>
 #include <serialization/PhIdRemap.hpp>
 #include "PhShaderWriter.hpp"
 
@@ -79,11 +78,12 @@ PhShaderCross::PhShaderCross(std::string root) {
 bool PhShaderCross::isAvailable() const { return PhFile::exists(_tool); }
 
 PhShaderGraphCompiler::Source
-PhShaderCross::generate(const PhArchive &model) const {
+PhShaderCross::generate(const PhArchive &model,
+                        const std::string &family) const {
   PhArchive copy = model;
   const auto fresh = PhIdRemap::freshen(copy);
   PhGraph graph;
-  graph.setFamily(PhShaderGraphResource::kFamily);
+  graph.setFamily(family);
   if (!PhGraphArchive::loadGraph(graph, copy))
     return {.issues = {{"", "The graph could not be read"}}};
   Source source = PhShaderWriter(graph).run();

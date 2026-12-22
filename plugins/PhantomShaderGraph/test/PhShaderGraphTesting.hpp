@@ -1,0 +1,84 @@
+#pragma once
+
+#include <graph/PhGraph.hpp>
+#include <graph/PhGraphArchive.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <os/PhFilePath.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
+#include "PhShaderCross.hpp"
+#include "PhShaderWriter.hpp"
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace fs = std::filesystem;
+
+// What the tests of the plugin's graphs share.
+
+inline std::string bundle() {
+  return PhFilePath::toUtf8(PhFilePath::exeRoot() / "plugins" / "ShaderGraph");
+}
+
+// A graph under construction: nodes by type, wires by name.
+struct Drawing {
+  PhGraph graph;
+  explicit Drawing(const char *family = PhShaderGraphResource::kFamily) {
+    graph.setFamily(family);
+  }
+
+  template <typename T> T *add() {
+    return static_cast<T *>(graph.addNode(std::make_shared<T>()));
+  }
+  void wire(PhGraphNode *from, const char *out, PhGraphNode *to,
+            const char *in) {
+    ASSERT_TRUE(graph.connectByPortNames(from, out, to, in))
+        << from->name() << "." << out << " -> " << to->name() << "." << in;
+  }
+  PhArchive model() const { return PhGraphArchive::saveGraph(graph); }
+};
+
+inline PhShaderGraphCompiler::Source written(const Drawing &drawing) {
+  return PhShaderWriter(drawing.graph).run();
+}
+
+struct TempProject {
+  fs::path path;
+  fs::path before = PhFilePath::projectRoot();
+  TempProject() {
+    // Tests of one name run side by side, in programs of their own.
+    const auto *test = ::testing::UnitTest::GetInstance()->current_test_info();
+    path = fs::temp_directory_path() /
+           (std::string("ph-shader-graph-") + test->test_suite_name() + "-" +
+            test->name());
+    fs::remove_all(path);
+    fs::create_directories(path);
+    PhFilePath::setProjectRoot(path);
+  }
+  ~TempProject() {
+    PhFilePath::setProjectRoot(before);
+    std::error_code error;
+    fs::remove_all(path, error);
+  }
+};
+
+inline std::vector<PhShaderGraphIssue> compiled(const PhShaderCross &compiler,
+                                                const PhArchive &model,
+                                                const std::string &family,
+                                                const fs::path &folder) {
+  const auto source = compiler.generate(model, family);
+  if (!source.issues.empty())
+    return source.issues;
+  return compiler.compile(source,
+                          PhFilePath::toUtf8(folder / (source.key + ".out")));
+}
+
+inline std::string text(const std::vector<PhShaderGraphIssue> &issues) {
+  std::string all;
+  for (const auto &issue : issues)
+    all += issue.node + ": " + issue.message + "\n";
+  return all;
+}

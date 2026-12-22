@@ -42,7 +42,7 @@ public:
 
   std::string name() const override { return "fake"; }
   std::string version() const override { return built; }
-  Source generate(const PhArchive &model) const override {
+  Source generate(const PhArchive &model, const std::string &) const override {
     ++generated;
     Source source;
     source.code = model.value("look", "");

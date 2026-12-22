@@ -10,7 +10,14 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Description,
                 "A node of a shader graph: worked out on the GPU for every "
                 "pixel.")
-      .typeMeta(PhMeta::GraphFamily, "shader");
+      // Of every kind of shader graph, unless one says otherwise.
+      .typeMeta(PhMeta::GraphFamily, "shader layerShader");
+
+  PhType<PhShaderOutputNode>("ShaderOutputNode")
+      .module("ShaderGraph")
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Output")
+      .typeMeta(PhMeta::Description, "What a shader graph comes to.");
 
   PhType<PhShaderValueNode>("ShaderValueNode")
       .module("ShaderGraph")
@@ -18,10 +25,11 @@ PH_REGISTRATION {
       .property("parameter", &PhShaderValueNode::parameter,
                 &PhShaderValueNode::setParameter)
       .meta(PhMeta::Description,
-            "A name makes it a value each material sets for itself, with this "
-            "one as its default. Empty, it is the same in all of them.")
+            "A name makes it a value each material or layer drawn with the "
+            "graph sets for itself, with this one as its default. Empty, it "
+            "is the same in all of them.")
       .property("description", &PhShaderValueNode::description,
                 &PhShaderValueNode::setDescription)
       .meta(PhMeta::Description,
-            "What the value is for, shown where a material sets it.");
+            "What the value is for, shown where it is set.");
 }

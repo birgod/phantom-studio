@@ -5,7 +5,7 @@
 #include <core/PhProviderServer.hpp>
 #include <os/PhFilePath.hpp>
 #include <resource/PhResourceServer.hpp>
-#include <resource/graph/PhShaderGraphResource.hpp>
+#include <resource/graph/PhCompiledGraphResource.hpp>
 #include "PhShaderCross.hpp"
 
 #include <memory>
@@ -28,7 +28,7 @@ bool PhShaderGraphPlugin::initialize() {
   // The graphs already open waited for a compiler.
   if (auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>())
     for (const std::string &id : resources->createdIds())
-      if (auto graph = std::dynamic_pointer_cast<PhShaderGraphResource>(
+      if (auto graph = std::dynamic_pointer_cast<PhCompiledGraphResource>(
               resources->findById(id));
           graph && graph->isLoaded())
         graph->build();

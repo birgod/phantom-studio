@@ -1,0 +1,572 @@
+#include <PhEngine.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhProviderServer.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <render/PhGraphMaterial2d.hpp>
+#include <resource/graph/PhLayerShaderResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+#include <scene/PhSceneColorMode.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/PhSceneCompositeArchive.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
+#include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include "PhShaderGraphTesting.hpp"
+#include "PhShaderInputNodes.hpp"
+#include "PhShaderLayerNodes.hpp"
+#include "PhShaderMathNodes.hpp"
+#include "PhShaderSurfaceNode.hpp"
+#include "PhShaderTextureNodes.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <future>
+#include <map>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr const char *kFamily = PhLayerShaderResource::kFamily;
+
+struct LayerDrawing : Drawing {
+  PhShaderLayerOutputNode *output = nullptr;
+  LayerDrawing() : Drawing(kFamily) { output = add<PhShaderLayerOutputNode>(); }
+};
+
+bool isOffered(const PhGraph &graph, const std::string &name) {
+  return std::ranges::count(graph.nodeTypeNames(), name) == 1;
+}
+
+} // namespace
+
+// ── The graph ────────────────────────────────────────────────────────────────
+
+TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
+  const LayerDrawing layer;
+  const Drawing surface;
+  for (const char *both : {"ShaderColorNode", "ShaderNoiseNode",
+                           "ShaderTextureNode", "ShaderMathNode"}) {
+    EXPECT_TRUE(isOffered(layer.graph, both)) << both;
+    EXPECT_TRUE(isOffered(surface.graph, both)) << both;
+  }
+  for (const char *layers :
+       {"ShaderLayerOutputNode", "ShaderPictureNode", "ShaderLayerInfoNode"}) {
+    EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
+    EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
+  }
+  for (const char *surfaces :
+       {"ShaderSurfaceNode", "ShaderGeometryNode", "ShaderCameraNode",
+        "ShaderFresnelNode", "ShaderNormalMapNode"}) {
+    EXPECT_FALSE(isOffered(layer.graph, surfaces)) << surfaces;
+    EXPECT_TRUE(isOffered(surface.graph, surfaces)) << surfaces;
+  }
+  EXPECT_FALSE(isOffered(PhGraph(), "ShaderPictureNode"));
+}
+
+TEST(PhLayerShaderWriter, AsksForALayerOutput) {
+  Drawing drawing(kFamily);
+  drawing.add<PhShaderSurfaceNode>(); // pasted: another kind of graph's
+  const auto source = written(drawing);
+  ASSERT_EQ(source.issues.size(), 1u);
+  EXPECT_NE(source.issues[0].message.find("Layer Output"), std::string::npos);
+}
+
+TEST(PhLayerShaderWriter, NamesANodeOfAnotherKindOfGraph) {
+  LayerDrawing drawing;
+  auto *geometry = drawing.add<PhShaderGeometryNode>();
+  drawing.wire(geometry, "normal", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_EQ(source.issues.size(), 1u);
+  EXPECT_EQ(source.issues[0].node, geometry->id());
+}
+
+// The picture's sampler is declared only when it is read: how many there are is
+// a part of the pipeline.
+TEST(PhLayerShaderWriter, SaysWhetherThePictureIsRead) {
+  LayerDrawing drawing;
+  EXPECT_FALSE(written(drawing).program.usesPicture);
+  auto *picture = drawing.add<PhShaderPictureNode>();
+  EXPECT_FALSE(written(drawing).program.usesPicture) << "of no use there";
+  drawing.wire(picture, "color", drawing.output, "color");
+  const auto source = written(drawing);
+  EXPECT_TRUE(source.program.usesPicture);
+  EXPECT_EQ(source.program.shading, PhShaderGraphProgram::Shading::Layer);
+}
+
+TEST(PhLayerShaderCross, EveryNodeCompiles) {
+  const PhShaderCross compiler{bundle()};
+  ASSERT_TRUE(compiler.isAvailable()) << bundle();
+  const TempProject project;
+  std::vector<std::pair<std::string, std::future<std::string>>> running;
+  for (const std::string &name : LayerDrawing().graph.nodeTypeNames()) {
+    if (name == "ShaderLayerOutputNode")
+      continue;
+    for (const bool wired : {false, true}) {
+      LayerDrawing drawing;
+      auto *node = drawing.graph.createNode(name);
+      ASSERT_TRUE(node) << name;
+      if (wired) {
+        auto *source = drawing.add<PhShaderColorNode>();
+        for (auto *port : node->inputs())
+          drawing.wire(source, "color", node, port->name().c_str());
+      }
+      // All of its outputs are read: added up.
+      PhGraphNode *sum = nullptr;
+      for (auto *port : node->outputs()) {
+        auto *add = drawing.add<PhShaderMathNode>();
+        drawing.wire(node, port->name().c_str(), add, "a");
+        if (sum)
+          drawing.wire(sum, "out", add, "b");
+        sum = add;
+      }
+      drawing.wire(sum, "out", drawing.output, "color");
+      running.emplace_back(
+          name + (wired ? " wired" : " unwired"),
+          std::async(std::launch::async, [&compiler, &project,
+                                          model = drawing.model()] {
+            return text(compiled(compiler, model, kFamily, project.path));
+          }));
+      // A few at once: each is a program of its own.
+      if (running.size() >= 8)
+        running[running.size() - 8].second.wait();
+    }
+  }
+  ASSERT_GE(running.size(), 20u);
+  for (auto &[label, result] : running)
+    EXPECT_EQ(result.get(), "") << label;
+}
+
+// ── Drawing with it ──────────────────────────────────────────────────────────
+
+namespace {
+
+constexpr int kPicture = 4; // texels a side
+constexpr int kSize = 64;
+
+// No two texels alike, half of them see-through.
+std::shared_ptr<PhImageTextureResource> pictureTexture() {
+  auto image =
+      std::make_shared<PhImage>(kPicture, kPicture, PhPixelFormat::RGBA8);
+  for (int y = 0; y < kPicture; ++y)
+    for (int x = 0; x < kPicture; ++x)
+      image->setPixel(x, y,
+                      PhColor(0.2f + 0.2f * static_cast<float>(x),
+                              0.2f + 0.2f * static_cast<float>(y), 0.5f,
+                              (x + y) % 2 ? 0.5f : 1.0f));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setMinFilter(PhTextureFilter::Nearest);
+  texture->setMagFilter(PhTextureFilter::Nearest);
+  texture->pushImage(std::move(image));
+  texture->update();
+  return texture;
+}
+
+std::shared_ptr<PhImageTextureResource> flatTexture(const PhColor &color) {
+  auto image = std::make_shared<PhImage>(1, 1, PhPixelFormat::RGBA8);
+  image->setPixel(0, 0, color);
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->pushImage(std::move(image));
+  texture->update();
+  return texture;
+}
+
+// A layer on a black canvas, drawn with a graph.
+class PhLayerShaderRender : public ::testing::Test {
+protected:
+  static bool _engineReady;
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::instance().initialize();
+    if (_engineReady)
+      PhEngine::instance()
+          .getSubsystem<PhProviderServer>()
+          .add<PhShaderGraphCompiler>(
+              std::make_shared<PhShaderCross>(bundle()));
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::instance().finalize();
+  }
+
+  TempProject project;
+  PhSceneComposite scene;
+  PhCanvasLayerComponent *canvas = nullptr;
+  PhLayer *layer = nullptr;
+  PhRendererLayerComponent *renderer = nullptr;
+  std::shared_ptr<PhSpriteLayerComponent> sprite;
+  std::shared_ptr<PhShaderGraphLayerComponent> drawn;
+  std::shared_ptr<PhLayerShaderResource> graph;
+
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+    const PhVector2f size(kSize, kSize);
+    auto *canvasLayer =
+        scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+    canvasLayer->setSize(size);
+    auto canvasComponent = std::make_shared<PhCanvasLayerComponent>();
+    canvasComponent->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    canvas = canvasComponent.get();
+    canvasLayer->addComponent(std::move(canvasComponent));
+
+    layer = canvasLayer->addChild(std::make_unique<PhLayer>("Layer"));
+    layer->setSize(size);
+    auto rendererComponent = std::make_shared<PhRendererLayerComponent>();
+    renderer = rendererComponent.get();
+    layer->addComponent(std::move(rendererComponent));
+
+    graph = std::make_shared<PhLayerShaderResource>();
+    drawn = std::make_shared<PhShaderGraphLayerComponent>();
+    drawn->setGraph(PhRef<PhLayerShaderResource>(graph));
+    layer->addComponent(drawn);
+  }
+
+  void addPicture() {
+    sprite = std::make_shared<PhSpriteLayerComponent>();
+    sprite->setTexture(PhRef<PhTextureResource>(pictureTexture()));
+    layer->addComponent(sprite);
+  }
+
+  void show(const Drawing &drawing) {
+    graph->setModel(drawing.model());
+    ASSERT_TRUE(graph->waitBuilt(30s));
+    ASSERT_TRUE(graph->program()) << graph->status().message;
+    ASSERT_TRUE(graph->issues().empty()) << text(graph->issues());
+  }
+
+  // What is on the canvas, texel for texel as it is stored.
+  PhByteArray stored() {
+    scene.beginRenderEpoch();
+    int width = 0, height = 0;
+    auto texture = canvas->renderToTexture(width, height);
+    auto &gpu = PhEngine::instance().getSubsystem<PhGpuServer>();
+    if (!texture) {
+      ADD_FAILURE() << "nothing rendered";
+      return {};
+    }
+    auto cb = gpu.device()->acquireCommandBuffer();
+    std::vector<uint8_t> bytes(static_cast<size_t>(width) * height *
+                               phTexelBytes(texture->format()));
+    EXPECT_TRUE(texture->download(*cb, bytes.data()));
+    cb->submit(/*waitForIdle=*/true);
+    return PhByteArray(bytes.data(), bytes.size());
+  }
+  PhImage picture() {
+    const PhByteArray bytes = stored();
+    PhImage image(kSize, kSize, PhImage::Format::RGBA8);
+    EXPECT_EQ(bytes.size(), static_cast<size_t>(kSize * kSize * 4));
+    if (bytes.size() == static_cast<size_t>(kSize * kSize * 4))
+      std::copy_n(bytes.data(), bytes.size(), image.data());
+    return image;
+  }
+  PhColor center() { return picture().getPixel(kSize / 2, kSize / 2); }
+
+  // The furthest any stored number is from the other's; half floats are
+  // compared as the numbers their bits count up to.
+  static int furthest(const PhByteArray &a, const PhByteArray &b, bool half) {
+    if (a.size() != b.size() || a.size() == 0)
+      return -1;
+    int most = 0;
+    const size_t step = half ? 2 : 1;
+    for (size_t i = 0; i + step <= a.size(); i += step) {
+      const auto number = [&](const PhByteArray &bytes) {
+        return half ? bytes.data()[i] | bytes.data()[i + 1] << 8
+                    : static_cast<int>(bytes.data()[i]);
+      };
+      most = std::max(most, std::abs(number(a) - number(b)));
+    }
+    return most;
+  }
+};
+
+bool PhLayerShaderRender::_engineReady = false;
+
+#define EXPECT_COLOR(actual, red, green, blue)                                 \
+  do {                                                                         \
+    const PhColor c = actual;                                                  \
+    EXPECT_NEAR(c.r, red, 0.01f);                                              \
+    EXPECT_NEAR(c.g, green, 0.01f);                                            \
+    EXPECT_NEAR(c.b, blue, 0.01f);                                             \
+  } while (0)
+
+} // namespace
+
+// What a new layer shader is: the layer as it is without one, whatever part of
+// the picture it shows, however it is tinted and blended, on either canvas.
+TEST_F(PhLayerShaderRender, ANewOneChangesNothing) {
+  addPicture();
+  const std::string file = PhFilePath::toUtf8(project.path / "New.layershader");
+  std::ofstream(PhFilePath::fromUtf8(file))
+      << PhLayerShaderResource::newFile("");
+  ASSERT_TRUE(graph->loadSource(file));
+  graph->load();
+  ASSERT_TRUE(graph->waitBuilt(30s));
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+  EXPECT_TRUE(graph->program()->usesPicture);
+
+  for (const auto mode : {PhSceneColorMode::Sdr, PhSceneColorMode::Hdr}) {
+    scene.setColorMode(mode);
+    for (const auto blend : {PhBlendMode2d::Normal, PhBlendMode2d::Additive,
+                             PhBlendMode2d::Multiply})
+      for (const bool altered : {false, true}) {
+        renderer->setBlendMode(blend);
+        renderer->setTint(altered ? PhColor(0.5f, 0.75f, 1.0f, 0.8f)
+                                  : PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+        layer->setOpacity(altered ? 0.5f : 1.0f);
+        sprite->setFlipHorizontal(altered);
+        sprite->setCropLeft(altered ? 0.25f : 0.0f);
+        drawn->setEnabled(false);
+        const PhByteArray without = stored();
+        drawn->setEnabled(true);
+        const PhByteArray with = stored();
+        const bool half = mode == PhSceneColorMode::Hdr;
+        const int most = furthest(without, with, half);
+        EXPECT_GE(most, 0);
+        // A linear canvas is reached by the way of the signal and back.
+        EXPECT_LE(most, half ? 2 : 0)
+            << "blend " << static_cast<int>(blend) << " altered " << altered;
+      }
+  }
+}
+
+TEST_F(PhLayerShaderRender, AColorComesOutAsItWasChosen) {
+  LayerDrawing drawing;
+  drawing.output->setColor(PhColor(0.8f, 0.4f, 0.2f, 1.0f));
+  show(drawing);
+  EXPECT_COLOR(center(), 0.8f, 0.4f, 0.2f);
+  drawing.output->setOpacity(0.5f);
+  show(drawing);
+  EXPECT_COLOR(center(), 0.4f, 0.2f, 0.1f);
+}
+
+// Its own UV, from the top left, whatever part of the picture it shows and
+// whichever way round.
+TEST_F(PhLayerShaderRender, UvIsTheLayersOwn) {
+  addPicture();
+  sprite->setCropLeft(0.5f);
+  sprite->setCropTop(0.25f);
+  sprite->setFlipHorizontal(true);
+  sprite->setFlipVertical(true);
+  LayerDrawing drawing;
+  auto *uv = drawing.add<PhShaderUvNode>();
+  drawing.wire(uv, "uv", drawing.output, "color");
+  show(drawing);
+  const PhImage image = picture();
+  const auto expect = [&](int x, int y) {
+    EXPECT_COLOR(image.getPixel(x, y), (x + 0.5f) / kSize, (y + 0.5f) / kSize,
+                 0.0f);
+  };
+  expect(1, 2);
+  expect(kSize - 2, 5);
+  expect(20, kSize - 3);
+
+  // The picture read there is the picture read by itself.
+  LayerDrawing itself, there;
+  auto *plain = itself.add<PhShaderPictureNode>();
+  itself.wire(plain, "color", itself.output, "color");
+  show(itself);
+  const PhByteArray expected = stored();
+  auto *read = there.add<PhShaderPictureNode>();
+  there.wire(there.add<PhShaderUvNode>(), "uv", read, "uv");
+  there.wire(read, "color", there.output, "color");
+  show(there);
+  EXPECT_LE(furthest(expected, stored(), false), 1);
+}
+
+TEST_F(PhLayerShaderRender, KnowsHowLargeTheLayerIs) {
+  layer->setSize({static_cast<float>(kSize), kSize / 2.0f});
+  LayerDrawing drawing;
+  auto *info = drawing.add<PhShaderLayerInfoNode>();
+  auto *part = drawing.add<PhShaderMathNode>();
+  part->setOperation(PhShaderMathNode::Operation::Divide); // divide
+  drawing.wire(info, "size", part, "a");
+  part->setProperty("b", PhVariant(100.0));
+  drawing.wire(part, "out", drawing.output, "color");
+  show(drawing);
+  EXPECT_COLOR(center(), 0.64f, 0.32f, 0.0f);
+
+  LayerDrawing aspect;
+  auto *again = aspect.add<PhShaderLayerInfoNode>();
+  auto *quarter = aspect.add<PhShaderMathNode>();
+  quarter->setOperation(PhShaderMathNode::Operation::Divide);
+  quarter->setProperty("b", PhVariant(4.0));
+  aspect.wire(again, "aspect", quarter, "a");
+  aspect.wire(quarter, "out", aspect.output, "color");
+  show(aspect);
+  EXPECT_COLOR(center(), 0.5f, 0.5f, 0.5f);
+}
+
+TEST_F(PhLayerShaderRender, ALayerSetsItsOwnValuesAndTextures) {
+  LayerDrawing drawing;
+  auto *color = drawing.add<PhShaderColorNode>();
+  color->setParameter("tint");
+  color->setValue(PhColor(1.0f, 0.5f, 0.25f, 1.0f));
+  auto *texture = drawing.add<PhShaderTextureNode>();
+  texture->setTexture("pattern");
+  auto *times = drawing.add<PhShaderMathNode>();
+  times->setOperation(PhShaderMathNode::Operation::Multiply); // multiply
+  drawing.wire(color, "color", times, "a");
+  drawing.wire(texture, "color", times, "b");
+  drawing.wire(times, "out", drawing.output, "color");
+  show(drawing);
+  const auto program = graph->program();
+  EXPECT_EQ(drawn->textures().count("pattern"), 1u);
+  EXPECT_COLOR(center(), 1.0f, 0.5f, 0.25f);
+
+  auto numbers = std::make_shared<std::vector<PhVariant>>(
+      std::vector<PhVariant>{0.5, 1.0, 1.0, 1.0});
+  drawn->setValue("tint", PhVariant(numbers));
+  EXPECT_COLOR(center(), 0.5f, 1.0f, 1.0f);
+  drawn->setTexture("pattern", flatTexture(PhColor(0.6f, 0.4f, 0.2f, 1.0f)));
+  EXPECT_COLOR(center(), 0.3f, 0.4f, 0.2f);
+  EXPECT_EQ(graph->program(), program) << "nothing is compiled for it";
+}
+
+// A texture a layer sets is the same way up as the layer's own picture.
+TEST_F(PhLayerShaderRender, ATextureIsTheRightWayUp) {
+  addPicture();
+  LayerDrawing own, set;
+  own.wire(own.add<PhShaderPictureNode>(), "color", own.output, "color");
+  show(own);
+  const PhByteArray expected = stored();
+  auto *texture = set.add<PhShaderTextureNode>();
+  texture->setTexture("pattern");
+  set.wire(texture, "color", set.output, "color");
+  show(set);
+  drawn->setTexture("pattern", pictureTexture());
+  EXPECT_LE(furthest(expected, stored(), false), 1);
+}
+
+// A canvas's colours are kept multiplied by their alpha; the graph gets them as
+// they are, from the layer's picture as from a texture.
+TEST_F(PhLayerShaderRender, ACanvassColorsAreReadStraight) {
+  struct Canvas : PhImageTextureResource {
+    bool isPremultiplied() const override { return true; }
+  };
+  auto image = std::make_shared<PhImage>(1, 1, PhPixelFormat::RGBA8);
+  image->setPixel(0, 0, PhColor(0.4f, 0.2f, 0.1f, 0.5f));
+  auto half = std::make_shared<Canvas>();
+  half->pushImage(image);
+  half->update();
+
+  LayerDrawing set;
+  auto *texture = set.add<PhShaderTextureNode>();
+  texture->setTexture("pattern");
+  set.wire(texture, "color", set.output, "color");
+  show(set);
+  drawn->setTexture("pattern", half);
+  EXPECT_COLOR(center(), 0.8f, 0.4f, 0.2f);
+
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(half));
+  LayerDrawing own;
+  own.wire(own.add<PhShaderPictureNode>(), "color", own.output, "color");
+  show(own);
+  EXPECT_COLOR(center(), 0.8f, 0.4f, 0.2f);
+}
+
+// Until there is a shader: the picture, and without one nothing at all rather
+// than a white rectangle across the show.
+TEST_F(PhLayerShaderRender, WithoutAShaderItIsThePictureOrNothing) {
+  ASSERT_FALSE(graph->program());
+  EXPECT_COLOR(center(), 0.0f, 0.0f, 0.0f);
+  addPicture();
+  const PhByteArray shown = stored();
+  drawn->setEnabled(false);
+  EXPECT_EQ(furthest(shown, stored(), false), 0);
+
+  // Nor does a graph that reads a picture where there is none.
+  layer->removeComponent(sprite.get());
+  drawn->setEnabled(true);
+  LayerDrawing drawing;
+  auto *picture = drawing.add<PhShaderPictureNode>();
+  drawing.wire(picture, "color", drawing.output, "color");
+  drawing.wire(picture, "alpha", drawing.output, "opacity");
+  show(drawing);
+  EXPECT_COLOR(center(), 0.0f, 0.0f, 0.0f);
+}
+
+// The asset as the editor makes one, and a scene that refers to it.
+TEST_F(PhLayerShaderRender, AProjectKeepsItAndWhatALayerSets) {
+  const fs::path before = PhFilePath::assetsRoot();
+  fs::create_directories(project.path / "assets");
+  PhFilePath::setAssetsRoot(project.path / "assets");
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+  const std::string path =
+      PhFilePath::toUtf8(project.path / "assets" / "Glow.asset");
+  ASSERT_TRUE(assets.createAsset("LayerShaderResource", path));
+  auto asset =
+      std::dynamic_pointer_cast<PhLayerShaderResource>(assets.openAsset(path));
+  ASSERT_TRUE(asset);
+  asset->load();
+  ASSERT_TRUE(asset->waitBuilt(30s));
+  EXPECT_TRUE(asset->program()) << asset->status().message;
+
+  drawn->setGraph(PhRef<PhLayerShaderResource>(asset));
+  drawn->setValue("amount", PhVariant(0.25));
+  const PhArchive saved = PhSceneCompositeArchive::saveScene(scene);
+  PhSceneComposite restored;
+  ASSERT_TRUE(PhSceneCompositeArchive::loadScene(restored, saved));
+  ASSERT_EQ(restored.canvases().size(), 1u);
+  auto *again = restored.canvases()[0]
+                    ->getChild(0)
+                    ->getComponent<PhShaderGraphLayerComponent>();
+  ASSERT_TRUE(again);
+  EXPECT_EQ(again->graph().shared(), asset);
+  const auto values = again->values().getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(values);
+  EXPECT_EQ(values->at("amount").toDouble(), 0.25);
+  PhFilePath::setAssetsRoot(before);
+}
+
+// A scene that holds still is drawn again for a new shader, once.
+TEST_F(PhLayerShaderRender, ANewShaderIsAskedToBeSeenOnce) {
+  scene.load();
+  LayerDrawing drawing;
+  show(drawing);
+  EXPECT_TRUE(scene.hasLiveContent());
+  scene.updateContent();
+  EXPECT_FALSE(scene.hasLiveContent());
+
+  drawing.wire(drawing.add<PhShaderTimeNode>(), "sine", drawing.output,
+               "opacity");
+  show(drawing);
+  // One that comes after the question is not taken for seen.
+  scene.updateContent();
+  EXPECT_TRUE(scene.hasLiveContent());
+  scene.updateContent();
+  EXPECT_TRUE(scene.hasLiveContent()) << "it reads the clock";
+}
+
+TEST_F(PhLayerShaderRender, ItsFirstDrawDoesNotWaitForThePipeline) {
+  LayerDrawing drawing;
+  center();
+  for (int i = 1; i <= 3; ++i) {
+    drawing.output->setColor(PhColor(0.25f * i, 0.5f, 0.1f, 1.0f));
+    const auto edited = std::chrono::steady_clock::now();
+    show(drawing);
+    const auto built = std::chrono::steady_clock::now();
+    EXPECT_COLOR(center(), 0.25f * i, 0.5f, 0.1f);
+    const auto seen = std::chrono::steady_clock::now();
+    const auto ms = [](auto time) {
+      return std::chrono::duration<double, std::milli>(time).count();
+    };
+    printf("built in %.1f ms, drawn and read back in %.1f ms\n",
+           ms(built - edited), ms(seen - built));
+  }
+}

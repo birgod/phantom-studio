@@ -2657,6 +2657,9 @@ type Resource.KnowledgeBaseResource : Resource
   property sources: List<string>
   property status: Diagnostic [readonly]
   property table: string
+type Resource.LayerShaderResource : CompiledGraphResource
+  constructor()
+  method newFile(variant: string) -> string [static]
 type Resource.LensCalibratorResource : ProcedureResource
   constructor()
   method addToLens() -> bool
@@ -5080,6 +5083,14 @@ type SceneComposite.SceneComposite : Scene
   property viewZoom: float [transient]
   property viewportHeight: int [readonly]
   property viewportWidth: int [readonly]
+type SceneComposite.ShaderGraphLayerComponent : LayerComponent
+  constructor()
+  method setTexture(name: string, texture: TextureResource) -> void
+  method setValue(name: string, value: Variant) -> void
+  property graph: Ref<LayerShaderResource>
+  property parameters: Variant [readonly] [transient]
+  property textures: List<Ref<TextureResource>>
+  property values: Variant
 type SceneComposite.SolidColorLayerComponent : LayerComponent
   constructor()
   property color: Color

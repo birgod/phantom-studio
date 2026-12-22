@@ -4,15 +4,15 @@
 #include <graph/PhShaderGraphCompiler.hpp>
 #include "PhShaderNode.hpp"
 
-// What the graph comes to: the surface a material shows. A graph has one.
-class PhShaderSurfaceNode : public PhShaderNode {
+// The surface a material shows.
+class PhShaderSurfaceNode : public PhShaderOutputNode {
 public:
   using Shading = PhShaderGraphProgram::Shading;
 
   PhShaderSurfaceNode();
   void write(PhShaderWriter &out) const override;
 
-  Shading shading() const { return _shading; }
+  Shading shading() const override { return _shading; }
   void setShading(Shading shading) { change(_shading, shading, "shading"); }
 
   const PhColor &baseColor() const { return _baseColor; }

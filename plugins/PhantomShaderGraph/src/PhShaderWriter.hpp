@@ -9,11 +9,12 @@
 #include <vector>
 
 class PhGraph;
+class PhGraphNode;
 class PhGraphPort;
 class PhShaderNode;
-class PhShaderSurfaceNode;
+class PhShaderOutputNode;
 
-// Writes a shader graph as HLSL: the nodes its surface is made of, each after
+// Writes a shader graph as HLSL: the nodes its output is made of, each after
 // those it reads, one variable an output.
 class PhShaderWriter {
 public:
@@ -36,15 +37,17 @@ public:
   // A name for a variable of the node's own.
   std::string local(const std::string &name) const;
 
-  // A value a material sets (PhShaderGraphParameter), as an expression as wide
-  // as its type. The same name twice is the same value.
+  // A value the graph's users set (PhShaderGraphParameter), as an expression as
+  // wide as its type. The same name twice is the same value.
   std::string parameter(const std::string &name, const std::string &type,
                         const std::string &description,
                         std::array<float, 4> value);
-  // A texture a material sets: its slot, for the functions of
+  // A texture they set: its slot, for the functions of
   // shader_graph.hlsli; -1 when there is no room.
   int texture(const std::string &name, const std::string &description);
   void usesTime() { _source.program.usesTime = true; }
+  // The layer's picture at `uv`, an expression; where the pixel is when empty.
+  std::string picture(const std::string &uv);
 
   // Something is wrong at the node being written.
   void fail(const std::string &message);
@@ -58,8 +61,10 @@ private:
   const PhGraphPort *sourceOf(const PhGraphPort &input) const;
   Value read(const std::string &name);
   bool visit(const PhShaderNode &node);
+  bool belongs(const PhGraphNode &node) const;
   void failAt(const std::string &node, const std::string &message);
-  std::string assemble(const PhShaderSurfaceNode &surface) const;
+  const PhShaderOutputNode *findOutput();
+  std::string assemble() const;
 
   const PhGraph &_graph;
   PhShaderGraphCompiler::Source _source;

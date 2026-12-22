@@ -1,6 +1,8 @@
 #include "PhShaderInputNodes.hpp"
 
+#include <graph/PhGraphMeta.hpp>
 #include <reflection/PhReflection.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
 #include "PhShaderWriter.hpp"
 
 #include <format>
@@ -64,7 +66,7 @@ PhShaderTimeNode::PhShaderTimeNode() {
 void PhShaderTimeNode::write(PhShaderWriter &out) const {
   out.usesTime();
   const std::string time =
-      std::format("phCamera.w * ({})", out.input("speed", 1));
+      std::format("phGraphTime() * ({})", out.input("speed", 1));
   out.set("time", 1, time);
   out.set("sine", 1, std::format("sin({})", time));
   out.set("cosine", 1, std::format("cos({})", time));
@@ -136,7 +138,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhShaderValueNode>()
       .typeMeta(PhMeta::Category, "Input")
-      .typeMeta(PhMeta::Description, "A colour, linear.")
+      .typeMeta(PhMeta::Description,
+                "A colour: linear in a material, as seen on screen in "
+                "a layer.")
       .property("value", &PhShaderColorNode::value,
                 &PhShaderColorNode::setValue);
   PhType<PhShaderTimeNode>("ShaderTimeNode")
@@ -145,7 +149,7 @@ PH_REGISTRATION {
       .base<PhShaderNode>()
       .typeMeta(PhMeta::Category, "Input")
       .typeMeta(PhMeta::Description,
-                "Seconds, the same for every material: they start over each "
+                "Seconds, the same wherever it is read: they start over each "
                 "hour. What reads it is redrawn all the time.")
       .property("speed", &PhShaderTimeNode::speed, &PhShaderTimeNode::setSpeed)
       .meta(PhMeta::Description, "How much faster than the clock.");
@@ -154,13 +158,16 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhShaderNode>()
       .typeMeta(PhMeta::Category, "Input")
-      .typeMeta(PhMeta::Description, "Where the pixel is on the mesh's UV map.")
+      .typeMeta(PhMeta::Description,
+                "Where the pixel is on the mesh's UV map, or across the "
+                "layer: 0 to 1 from its top left.")
       .property("tiling", &PhShaderUvNode::tiling, &PhShaderUvNode::setTiling)
       .property("offset", &PhShaderUvNode::offset, &PhShaderUvNode::setOffset);
   PhType<PhShaderGeometryNode>("ShaderGeometryNode")
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhShaderGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Input")
       .typeMeta(PhMeta::Description,
                 "The surface at the pixel, in the world: where it is, which "
@@ -169,6 +176,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhShaderGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Input")
       .typeMeta(PhMeta::Description,
                 "The camera that sees the pixel: where it is, the direction "

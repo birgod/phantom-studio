@@ -1,6 +1,6 @@
 # PhantomShaderGraph
 
-Materials drawn as nodes. A `.shadergraph` asset is a graph of shader nodes ending in a Surface node (PBR or Unlit); a Graph Material draws with it and sets the values and textures the graph names. The shader is compiled as the graph is edited.
+Materials and 2D layers drawn as nodes. A `.shadergraph` asset is a graph of shader nodes ending in a Surface node (PBR or Unlit); a Graph Material draws with it and sets the values and textures the graph names. A `.layershader` asset is the same for a layer of a composite: it ends in a Layer Output node, reads the layer's picture with a Picture node, and is drawn by the Shader Graph component beside the layer's renderer. The shader is compiled as the graph is edited.
 
 ## Dependencies
 
@@ -15,6 +15,8 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 ## Notes
 
 - An exported project does not carry the plugin (`[export] ship = false`), only the shaders compiled here.
-- Compiled shaders are kept in the project's `.phantom/shaders/<platform>`, which is not committed. A project opened without the plugin on a machine that has none shows its graph materials in a flat placeholder colour.
+- Compiled shaders are kept in the project's `.phantom/shaders/<platform>`, which is not committed. A project opened without the plugin on a machine that has none shows its graph materials in a flat placeholder colour and its layers as they are without the graph.
 - A graph shades the pixels of a mesh and does not move its vertices. Shadows are those of the whole mesh, whatever opacity the graph works out.
-- Up to 12 textures a graph (16 when Unlit) and 64 values.
+- Colours are linear in a material's graph, and as seen on screen in a layer's.
+- A layer has one graph, and not beside a colour adjustment, a text or a vector shape: put those on a canvas and the graph on the layer that shows it.
+- Up to 12 textures a graph (16 when Unlit, 15 for a layer) and 64 values.

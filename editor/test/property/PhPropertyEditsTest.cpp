@@ -1325,7 +1325,7 @@ class FakeShaderCompiler : public PhShaderGraphCompiler {
 public:
   std::string name() const override { return "fake"; }
   std::string version() const override { return "1"; }
-  Source generate(const PhArchive &) const override {
+  Source generate(const PhArchive &, const std::string &) const override {
     Source source;
     source.key = "key";
     source.program.values = {

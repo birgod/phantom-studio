@@ -1,6 +1,8 @@
 #include "PhShaderTextureNodes.hpp"
 
+#include <graph/PhGraphMeta.hpp>
 #include <reflection/PhReflection.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
 #include "PhShaderWriter.hpp"
 
 #include <algorithm>
@@ -8,7 +10,7 @@
 
 namespace {
 
-// The mesh's own unless something is wired in.
+// The mesh's or the layer's own unless something is wired in.
 std::string uvOf(PhShaderWriter &out) {
   return out.wired("uv") ? out.input("uv", 2) : "at.uv";
 }
@@ -32,10 +34,11 @@ void PhShaderTextureNode::write(PhShaderWriter &out) const {
   const int slot = out.texture(_texture, _description);
   if (slot < 0)
     return;
-  std::string color = sample(slot, uvOf(out));
-  if (_content == Content::Color)
-    color = std::format("phGraphToLinear({}, {})", color, slot);
-  out.set("color", 4, color);
+  out.set(
+      "color", 4,
+      std::format("{}({}, {})",
+                  _content == Content::Color ? "phGraphColor" : "phGraphData",
+                  sample(slot, uvOf(out)), slot));
   for (const char *channel : {"r", "g", "b", "a"})
     out.set(channel, 1, std::format("{}.{}", out.local("out_color"), channel));
 }
@@ -92,17 +95,18 @@ void PhShaderCheckerNode::write(PhShaderWriter &out) const {
 }
 
 PH_REGISTRATION {
-  constexpr const char *kName =
-      "The name materials set the texture by. Nodes of the same name read the "
-      "same texture.";
+  constexpr const char *kName = "The name materials and layers set the texture "
+                                "by. Nodes of the same name read the "
+                                "same texture.";
   PhType<PhShaderTextureNode>("ShaderTextureNode")
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
       .typeMeta(PhMeta::Category, "Texture")
       .typeMeta(PhMeta::Description,
-                "A texture each material sets for itself; white in one that "
-                "does not. Read at the mesh's UV when none is wired in.")
+                "A texture each material or layer sets for itself; white in "
+                "one that does not. Read at the pixel's own UV when none is "
+                "wired in.")
       .beginEnum<PhShaderTextureNode::Content>("ShaderTextureContent")
       .value("Color", PhShaderTextureNode::Content::Color)
       .value("Data", PhShaderTextureNode::Content::Data)
@@ -115,12 +119,14 @@ PH_REGISTRATION {
       .property("content", &PhShaderTextureNode::content,
                 &PhShaderTextureNode::setContent)
       .meta(PhMeta::Description,
-            "Color is a picture, made linear as it is read. Data is numbers "
-            "as they are: roughness, a mask, a height.");
+            "Color is a picture, read as the colours of the graph are: "
+            "linear in a material, as seen on screen in a layer. Data is "
+            "numbers as they are: roughness, a mask, a height.");
   PhType<PhShaderNormalMapNode>("ShaderNormalMapNode")
       .module("ShaderGraph")
       .constructor<>()
       .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhShaderGraphResource::kFamily)
       .typeMeta(PhMeta::Category, "Texture")
       .typeMeta(PhMeta::Description,
                 "The world normal a tangent-space normal map gives, for the "
@@ -140,7 +146,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Texture")
       .typeMeta(PhMeta::Description,
                 "Smooth random numbers from 0 to 1 all through space, at the "
-                "position wired in or else the pixel's in the world.")
+                "position wired in or else the pixel's: in the world, or on "
+                "a layer, whose height is 1.")
       .property("scale", &PhShaderNoiseNode::scale,
                 &PhShaderNoiseNode::setScale)
       .property("octaves", &PhShaderNoiseNode::octaves,
@@ -155,7 +162,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Texture")
       .typeMeta(PhMeta::Description,
                 "0 and 1 in turn, square by square: `scale` squares along the "
-                "UV map. Mix two colours by it.")
+                "UV map or the layer. Mix two colours by it.")
       .property("scale", &PhShaderCheckerNode::scale,
                 &PhShaderCheckerNode::setScale);
 }

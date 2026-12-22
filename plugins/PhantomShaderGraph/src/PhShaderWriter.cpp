@@ -7,8 +7,8 @@
 #include <graph/PhGraphPort.hpp>
 #include <math/PhVector.hpp>
 #include <reflection/PhVariant.hpp>
+#include <resource/graph/PhLayerShaderResource.hpp>
 #include "PhShaderNode.hpp"
-#include "PhShaderSurfaceNode.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -163,7 +163,7 @@ std::string PhShaderWriter::parameter(const std::string &name,
 int PhShaderWriter::texture(const std::string &name,
                             const std::string &description) {
   if (name.empty()) {
-    fail("The texture needs a name for materials to set it by");
+    fail("The texture needs a name to be set by");
     return -1;
   }
   auto &textures = _source.program.textures;
@@ -180,12 +180,29 @@ int PhShaderWriter::texture(const std::string &name,
   return static_cast<int>(textures.size() - 1);
 }
 
+std::string PhShaderWriter::picture(const std::string &uv) {
+  _source.program.usesPicture = true;
+  return std::format("phGraphPicture(phPicture.Sample(phPictureSampler, {}))",
+                     uv.empty() ? "at.pictureUv"
+                                : std::format("phGraphPictureUv({})", uv));
+}
+
+// One pasted from a graph of another kind reads what there is not here.
+bool PhShaderWriter::belongs(const PhGraphNode &node) const {
+  const PhTypeInfo *type = node.typeInfo();
+  return type && PhGraph::takesNode(_graph.family(), *type);
+}
+
 // The nodes it reads first, then itself. False when it is in a loop.
 bool PhShaderWriter::visit(const PhShaderNode &node) {
   if (const auto mark = _marks.find(&node); mark != _marks.end()) {
     if (mark->second == Mark::Written)
       return true;
     failAt(node.id(), "The wires go in a circle through this node");
+    return false;
+  }
+  if (!belongs(node)) {
+    failAt(node.id(), "Not a node of this kind of graph");
     return false;
   }
   _marks[&node] = Mark::Writing;
@@ -212,34 +229,43 @@ bool PhShaderWriter::visit(const PhShaderNode &node) {
   return true;
 }
 
-PhShaderGraphCompiler::Source PhShaderWriter::run() {
-  const PhShaderSurfaceNode *surface = nullptr;
-  for (const PhGraphNode *node : _graph.nodes())
-    if (const auto *found = dynamic_cast<const PhShaderSurfaceNode *>(node)) {
-      if (surface) {
-        failAt(found->id(), "There is another Surface: a graph has one");
-        return std::move(_source);
-      }
-      surface = found;
+const PhShaderOutputNode *PhShaderWriter::findOutput() {
+  const PhShaderOutputNode *output = nullptr;
+  for (const PhGraphNode *node : _graph.nodes()) {
+    const auto *found = dynamic_cast<const PhShaderOutputNode *>(node);
+    if (!found || !belongs(*found))
+      continue;
+    if (output) {
+      failAt(found->id(), std::format("There is another {}: a graph has one",
+                                      found->name()));
+      return nullptr;
     }
-  if (!surface) {
-    failAt("", "Add a Surface node: it is what the material shows");
-    return std::move(_source);
+    output = found;
   }
-  _source.program.shading = surface->shading();
-  if (visit(*surface) && _source.issues.empty())
-    _source.code = assemble(*surface);
+  if (!output)
+    failAt("", _graph.family() == PhLayerShaderResource::kFamily
+                   ? "Add a Layer Output node: it is what the layer shows"
+                   : "Add a Surface node: it is what the material shows");
+  return output;
+}
+
+PhShaderGraphCompiler::Source PhShaderWriter::run() {
+  if (const PhShaderOutputNode *output = findOutput()) {
+    _source.program.shading = output->shading();
+    if (visit(*output) && _source.issues.empty())
+      _source.code = assemble();
+  }
   return std::move(_source);
 }
 
-std::string PhShaderWriter::assemble(const PhShaderSurfaceNode &surface) const {
+// PhShaderGraphProgram says what is bound where.
+std::string PhShaderWriter::assemble() const {
   const Program &program = _source.program;
-  const bool pbr = surface.shading() == Program::Shading::Pbr;
+  const bool layer = program.shading == Program::Shading::Layer;
   const size_t textures = program.textures.size();
   std::string code = "// Written by the Shader Graph plugin.\n";
 
-  // PhShaderGraphProgram says what is bound where.
-  if (pbr) {
+  if (program.shading == Program::Shading::Pbr) {
     size_t slot = textures;
     for (const char *name : {"IRRADIANCE", "REFLECTION", "SHADOW", "COOKIE"}) {
       code += std::format("#define PH_{}_TEX_REG t{}\n", name, slot);
@@ -248,17 +274,30 @@ std::string PhShaderWriter::assemble(const PhShaderSurfaceNode &surface) const {
     }
     code += "#include \"pbr_surface.hlsli\"\n";
   }
-  code += "cbuffer MaterialBlock : register(b0, space3)\n{\n"
-          "    float4 phCamera;\n    float4 phParams;\n    int4 phTextures;\n";
+  code += "cbuffer MaterialBlock : register(b0, space3)\n{\n";
+  code += layer ? "    float4 phLayer;\n    float4 phTint;\n"
+                  "    float4 phSource;\n"
+                : "    float4 phCamera;\n    float4 phParams;\n";
+  code += "    int4 phTextures;\n";
   if (!program.values.empty())
     code += std::format("    float4 phValues[{}];\n", program.values.size());
   code += "};\n";
+
+  size_t slot = 0;
+  const auto declare = [&](const std::string &texture,
+                           const std::string &sampler) {
+    code += std::format("Texture2D {0} : register(t{2}, space2);\n"
+                        "SamplerState {1} : register(s{2}, space2);\n",
+                        texture, sampler, slot++);
+  };
+  if (program.usesPicture)
+    declare("phPicture", "phPictureSampler");
   for (size_t i = 0; i < textures; ++i)
-    code += std::format("Texture2D phTexture{0} : register(t{0}, space2);\n"
-                        "SamplerState phSampler{0} : register(s{0}, space2);\n",
-                        i);
-  code += "#include \"shader_graph.hlsli\"\n"
-          "float4 main(PhGraphInput input) : SV_Target\n{\n"
+    declare(std::format("phTexture{}", i), std::format("phSampler{}", i));
+
+  code += layer ? "#include \"shader_graph_layer.hlsli\"\n"
+                : "#include \"shader_graph_surface.hlsli\"\n";
+  code += "float4 main(PhGraphInput input) : SV_Target\n{\n"
           "    PhGraphPoint at = phGraphPoint(input);\n";
   code += _body;
   code += "}\n";

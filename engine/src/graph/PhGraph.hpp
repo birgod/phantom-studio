@@ -18,6 +18,7 @@ class PhGraphContainer;
 class PhGraphNode;
 class PhGraphPort;
 class PhGraphRun;
+class PhTypeInfo;
 struct PhGraphRunInfo;
 enum class PhGraphRunState;
 
@@ -136,6 +137,8 @@ public:
   // says so; it is no part of its file.
   const std::string &family() const;
   void setFamily(const std::string &family);
+  // Whether a graph of `family` is made of nodes of this kind.
+  static bool takesNode(const std::string &family, const PhTypeInfo &type);
 
   PhGraphExecution execution() const;
   void setExecution(PhGraphExecution execution);

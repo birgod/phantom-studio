@@ -30,7 +30,9 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <iterator>
 #include <map>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -298,8 +300,7 @@ std::vector<PhGraphConnection *> PhGraph::allConnectionsRecursive() const {
 std::vector<std::string> PhGraph::nodeTypeNames() const {
   std::vector<std::string> names;
   for (auto *type : PhTypeRegistry::allTypes())
-    if (isConstructibleGraphNodeType(type) &&
-        type->inheritedMeta(PhMeta::GraphFamily) == _impl->family)
+    if (isConstructibleGraphNodeType(type) && takesNode(_impl->family, *type))
       names.push_back(type->name());
   std::ranges::sort(names);
   return names;
@@ -492,6 +493,16 @@ void PhGraph::rebindConnections() {
 
 const std::string &PhGraph::family() const { return _impl->family; }
 void PhGraph::setFamily(const std::string &family) { _impl->family = family; }
+
+bool PhGraph::takesNode(const std::string &family, const PhTypeInfo &type) {
+  const std::string families = type.inheritedMeta(PhMeta::GraphFamily);
+  if (families.empty() || family.empty())
+    return families == family;
+  std::istringstream words(families);
+  return std::ranges::find(std::istream_iterator<std::string>(words),
+                           std::istream_iterator<std::string>(),
+                           family) != std::istream_iterator<std::string>();
+}
 
 PhGraphExecution PhGraph::execution() const { return _impl->execution; }
 
