@@ -504,6 +504,41 @@ TEST_F(PhantomDotNetTest, InstantiatesAndReadsBackThroughTheBridge) {
   EXPECT_FALSE(instance->call("OnNothing", {}).isValid());
 }
 
+// Each scene's thread makes its own scripts: one lost to another made at the
+// same moment answered every call with nothing.
+TEST_F(PhantomDotNetTest, ScriptsMadeAtOnceFromManyThreadsAreAllThere) {
+  const fs::path file = projectRoot / "assets" / "scripts" / "Spinner.cs";
+  writeScript(file, kSpinner);
+  PhScriptModuleSource source;
+  source.id = "scripts/Spinner";
+  source.code = kSpinner;
+  source.path = file.string();
+  ASSERT_TRUE(domain->loadModule(source).success);
+
+  constexpr int kThreads = 8;
+  constexpr int kEach = 50;
+  std::vector<std::vector<std::shared_ptr<PhScriptInstance>>> made(kThreads);
+  {
+    std::vector<std::jthread> threads;
+    for (int t = 0; t < kThreads; ++t)
+      threads.emplace_back([&, t] {
+        for (int i = 0; i < kEach; ++i) {
+          auto instance = domain->instantiate("Spinner", nullptr);
+          if (instance)
+            instance->set("Speed", PhVariant(double(t * kEach + i)));
+          made[t].push_back(std::move(instance));
+        }
+      });
+  }
+  for (int t = 0; t < kThreads; ++t)
+    for (int i = 0; i < kEach; ++i) {
+      ASSERT_NE(made[t][i], nullptr);
+      EXPECT_DOUBLE_EQ(made[t][i]->get("Speed").toDouble(),
+                       double(t * kEach + i))
+          << "thread " << t << ", script " << i;
+    }
+}
+
 TEST_F(PhantomDotNetTest, CarriesExportedStateAcrossAReload) {
   const fs::path file = projectRoot / "assets" / "scripts" / "Spinner.cs";
   writeScript(file, kSpinner);

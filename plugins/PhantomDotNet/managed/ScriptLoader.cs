@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -125,8 +126,11 @@ public static class ScriptLoader
     // dictionary rather than GCHandle-to-pointer because a collectible context
     // will not unload while a strong GCHandle into it is outstanding, and
     // dropping every instance is exactly what a reload has to do.
-    private static readonly Dictionary<long, object> _instances = new();
-    private static long _nextHandle = 1;
+    //
+    // Each scene's thread creates and destroys its own scripts, at the same
+    // time as the others.
+    private static readonly ConcurrentDictionary<long, object> _instances = new();
+    private static long _nextHandle;
 
     /// <summary>
     /// Describes every scriptable class in <paramref name="assemblyPath"/> as
@@ -178,7 +182,7 @@ public static class ScriptLoader
             long defaultsHandle = 0;
             if (defaults is not null)
             {
-                defaultsHandle = _nextHandle++;
+                defaultsHandle = Interlocked.Increment(ref _nextHandle);
                 _instances[defaultsHandle] = defaults;
             }
 
@@ -282,16 +286,16 @@ public static class ScriptLoader
             Native.ReleaseObject(host);
         }
 
-        var handle = _nextHandle++;
+        var handle = Interlocked.Increment(ref _nextHandle);
         _instances[handle] = instance;
         return handle;
     }
 
     /// <summary>The live script object behind a handle, or null.</summary>
     internal static object? InstanceOf(long handle) =>
-        _instances.GetValueOrDefault(handle);
+        _instances.TryGetValue(handle, out var instance) ? instance : null;
 
-    public static void Destroy(long handle) => _instances.Remove(handle);
+    public static void Destroy(long handle) => _instances.TryRemove(handle, out _);
 
     public static bool Has(long handle, string name) =>
         _instances.TryGetValue(handle, out var instance) &&
