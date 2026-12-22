@@ -41,7 +41,9 @@ void step(PhVrmSpringBoneComponent3d &springs, double dt) {
 TEST(PhVrmSpringPhysics, SwaysTheHairOnItsBonesAndOffTheCollider) {
   PhTestProviders providers;
   providers.add(std::make_shared<PH_VRM_PROVIDER>());
-  const fs::path path = writeGlb("PhantomVRMJoltTest.vrm", legacySkeleton());
+  // Each backend's executable its own file: ctest runs them at once.
+  const fs::path path = writeGlb("PhantomVRMPhysicsTest-" PH_VRM_BACKEND ".vrm",
+                                 legacySkeleton());
   PhVrmContainer3dResource container;
   ASSERT_TRUE(container.loadFromFile(PhFilePath::toUtf8(path)));
   PhNode3d world{"World"};
