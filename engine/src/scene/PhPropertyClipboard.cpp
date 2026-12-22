@@ -5,6 +5,7 @@
 #include "core/PhObject.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
+#include "serialization/PhAbsentValues.hpp"
 #include "serialization/PhArchive.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
@@ -122,6 +123,8 @@ readOnto(PhObject &object, const std::vector<PhArchive::Member> &values) {
   const PhArchiveRefResolver ids = idsOnly();
   const PhArchive taken = PhReflectionArchive::save(fresh.get(), type, &ids);
   for (const auto &[name, value] : values) {
+    if (PhAbsentValues::find(*fresh, name))
+      continue; // only kept: it became nothing
     const PhArchive *now = taken.find(name);
     if (!now || !sameTree(*now, value))
       continue;

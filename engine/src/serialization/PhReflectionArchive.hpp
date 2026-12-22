@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
+class PhObject;
 class PhTypeInfo;
 class PhVariant;
 class PhPropertyInfo;
@@ -24,10 +25,11 @@ struct PH_API PhArchiveRefResolver {
   // Called when resolve() finds nothing during load: the target object may not
   // exist yet (a root component referencing a deep descendant loaded later).
   // The reference is recorded and retried by runDeferred() once the whole graph
-  // is built. When unset, an unresolved reference is simply left empty as
-  // before.
-  std::function<void(void *obj, PhPropertyInfo *prop, const std::string &id,
-                     PhTypeInfo *type)>
+  // is built. When unset, an unresolved reference is simply left empty. Either
+  // way `owner`, the object `obj` is, keeps the id (PhAbsentValues)
+  // until it is resolved; null when `obj` is no PhObject.
+  std::function<void(PhObject *owner, void *obj, PhPropertyInfo *prop,
+                     const std::string &id, PhTypeInfo *type)>
       deferReference;
   std::shared_ptr<std::vector<std::function<void()>>> deferredFixups;
   void runDeferred() const {
@@ -64,6 +66,15 @@ public:
   // Returns an object (shared) PhVariant, or an invalid variant on failure.
   static PhVariant create(const PhArchive &node,
                           const PhArchiveRefResolver *refs = nullptr);
+
+  // What the object, and the ones it owns, keep because nothing could make or
+  // find it as they were read (PhAbsentValues), made or found now where
+  // that has become possible: a plugin was turned on. A property given another
+  // value since keeps that one. How many were set.
+  static size_t reviveAbsentValues(PhObject &object,
+                                   const PhArchiveRefResolver *refs = nullptr);
+  // Whether there is any such value to be set.
+  static bool keepsAbsentValues(PhObject &object);
 
   // Value-equality for property values: scalars compare directly, reflected
   // class types (vectors, colors, ...) compare via their serialization. Used to

@@ -5,8 +5,13 @@
 #include <core/PhImage.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <reflection/PhReflection.hpp>
+#include <reflection/PhRegistrationBlock.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <resource/3d/PhPhysicsMaterialResource.hpp>
+#include <resource/3d/PhPhysicsSettingsResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -14,6 +19,7 @@
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <serialization/PhAbsentValues.hpp>
 #include <serialization/PhArchiveFile.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
@@ -85,6 +91,77 @@ protected:
 };
 
 } // namespace
+
+namespace {
+
+class AbsentPluginSettings : public PhPhysicsSettingsResource {
+public:
+  int iterations = 0;
+  double margin = 0.5; // not in the file
+};
+
+} // namespace
+
+// An open asset gets what it has of a plugin turned on back, as an open scene
+// does, and does not need saving for it.
+TEST_F(PhSceneAssetTest, APluginTurnedOnGivesOpenAssetsTheirValuesBack) {
+  auto &resources = PhEngine::instance().getSubsystem<PhResourceServer>();
+  std::vector<std::shared_ptr<PhPhysicsMaterialResource>> materials;
+  std::vector<std::string> paths;
+  for (const char *name : {"Ice", "Rubber"}) {
+    const std::string path = std::string("assets://") + name + ".asset";
+    ASSERT_TRUE(assets->createAsset("PhysicsMaterialResource", path));
+    const PhAsset asset = assets->assetByPath(path);
+    const std::string file = PhAssetServer::resolveSource(asset);
+    PhArchive saved = PhReflectionArchive::save(
+        std::make_unique<PhPhysicsMaterialResource>().get(),
+        PhTypeRegistry::getType<PhPhysicsMaterialResource>());
+    saved["settings"] = PhArchive::object(
+        {{"__type", "PhAbsentPluginSettings"}, {"iterations", 42}});
+    ASSERT_TRUE(PhArchiveFile::write(file, saved, PhArchive::Format::TOML));
+    resources.destroy(asset.id);
+    materials.push_back(std::dynamic_pointer_cast<PhPhysicsMaterialResource>(
+        assets->openAsset(path)));
+    ASSERT_NE(materials.back(), nullptr);
+    ASSERT_NE(PhAbsentValues::find(*materials.back(), "settings"), nullptr);
+    ASSERT_FALSE(assets->isAssetModified(path));
+    paths.push_back(path);
+  }
+  materials[1]->setFriction(0.9f);
+  ASSERT_TRUE(assets->isAssetModified(paths[1]));
+
+  {
+    PhRegistrationBlock::Scope scope("AbsentPlugin");
+    const PhRegistrationBlock registration([] {
+      PhType<AbsentPluginSettings>("PhAbsentPluginSettings")
+          .constructor<>()
+          .base<PhPhysicsSettingsResource>()
+          .property("iterations", &AbsentPluginSettings::iterations)
+          .property("margin", &AbsentPluginSettings::margin);
+    });
+    ASSERT_EQ(PhRegistrationBlock::run("AbsentPlugin"), "");
+  }
+  PhPluginsChangedEvent event;
+  event.started = {"AbsentPlugin"};
+  PhEngine::instance().getSubsystem<PhPluginServer>().changed().notify(event);
+
+  for (const auto &material : materials) {
+    const auto *settings =
+        dynamic_cast<AbsentPluginSettings *>(material->settings().get());
+    ASSERT_NE(settings, nullptr);
+    EXPECT_EQ(settings->iterations, 42);
+  }
+  EXPECT_FALSE(assets->isAssetModified(paths[0])) << "nobody edited it";
+  EXPECT_TRUE(assets->isAssetModified(paths[1])) << "its friction was";
+
+  // Its objects go before the type they are made of.
+  materials.clear();
+  for (const auto &path : paths) {
+    resources.destroy(assets->assetByPath(path).id);
+    assets->unloadAsset(path);
+  }
+  PhRegistrationBlock::withdraw("AbsentPlugin");
+}
 
 TEST_F(PhSceneAssetTest, ASceneIsNamedByItsFileAndDoesNotStoreTheName) {
   const fs::path assetPath = root / "assets" / "Stage.asset";

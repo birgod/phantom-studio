@@ -2275,6 +2275,101 @@ TEST(PhScene3dArchiveTest, AValueSetOverAnAbsentPluginsObjectIsSaved) {
   EXPECT_TRUE(!settings || *settings != absentPhysicsSettings());
 }
 
+// A reference is an asset's id. One nothing opens now -- its type is a
+// plugin's that is not loaded -- must still be named by the file saved.
+TEST(PhScene3dArchiveTest, AReferenceNothingAnswersToSurvivesASave) {
+  PhScene3d scene;
+  scene.createNode("Node")->addComponent(std::make_shared<PhMeshComponent3d>());
+  PhArchive written = PhScene3dArchive::saveScene(scene);
+  written["nodes"][0]["components"].elements()[0]["mesh"] = "absent-asset";
+
+  PhScene3d loaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(loaded, written, nullptr, nullptr));
+  const PhArchive saved = PhScene3dArchive::saveScene(loaded);
+  const PhArchive *components = componentsOf(saved);
+  ASSERT_NE(components, nullptr);
+  EXPECT_EQ(components->elements()[0].value("mesh", std::string()),
+            "absent-asset");
+
+  // Once something is it, the scene has it, and names it as before.
+  EXPECT_EQ(PhSceneNodeArchive::reviveAbsentValues(loaded, *loaded.rootNode()),
+            0u);
+  auto mesh = std::make_shared<PhBoxMesh3dResource>();
+  mesh->setId("absent-asset");
+  EXPECT_EQ(PhSceneNodeArchive::reviveAbsentValues(loaded, *loaded.rootNode()),
+            1u);
+  auto meshes =
+      loaded.rootNode()->getChild(0)->getComponents<PhMeshComponent3d>();
+  ASSERT_EQ(meshes.size(), 1u);
+  EXPECT_EQ(meshes[0]->mesh().get(), mesh.get());
+  EXPECT_EQ(PhAbsentValues::find(*meshes[0], "mesh"), nullptr);
+  EXPECT_EQ(PhScene3dArchive::saveScene(loaded), saved);
+
+  // Taken away, it is gone: what the file had is not remembered any more.
+  meshes[0]->setMesh(nullptr);
+  const PhArchive cleared = PhScene3dArchive::saveScene(loaded);
+  EXPECT_EQ(componentsOf(cleared)->elements()[0].value("mesh", std::string()),
+            "");
+}
+
+namespace {
+
+// What a plugin that is turned on registers under the absent settings' name.
+class AbsentPluginPhysicsSettings : public PhPhysicsSettingsResource {
+public:
+  int iterations = 0;
+};
+
+} // namespace
+
+// Turned on while the scene is open, the plugin gets the objects it had inside
+// the engine's components back; one replaced since stays replaced.
+TEST(PhScene3dArchiveTest, AnObjectOfAPluginTurnedOnComesBackInsideAComponent) {
+  auto scene = std::make_unique<PhScene3d>();
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      *scene, sceneWithAWorldOfAnAbsentPlugin(), nullptr, nullptr));
+  auto replaced = std::make_unique<PhScene3d>();
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      *replaced, sceneWithAWorldOfAnAbsentPlugin(), nullptr, nullptr));
+  const auto worldOf = [](PhScene3d &in) {
+    return in.rootNode()
+        ->getChild(0)
+        ->getComponents<PhPhysicsWorldComponent3d>()
+        .at(0);
+  };
+  auto other = std::make_shared<PhPhysicsSettingsResource>();
+  worldOf(*replaced)->setSettings(PhRef<PhPhysicsSettingsResource>(other));
+  EXPECT_EQ(PhSceneNodeArchive::reviveAbsentValues(*scene, *scene->rootNode()),
+            0u);
+
+  {
+    PhRegistrationBlock::Scope scope("AbsentPlugin");
+    const PhRegistrationBlock registration([] {
+      PhType<AbsentPluginPhysicsSettings>("PhAbsentPluginPhysicsSettings")
+          .constructor<>()
+          .base<PhPhysicsSettingsResource>()
+          .property("iterations", &AbsentPluginPhysicsSettings::iterations);
+    });
+    ASSERT_EQ(PhRegistrationBlock::run("AbsentPlugin"), "");
+  }
+  EXPECT_EQ(PhSceneNodeArchive::reviveAbsentValues(*scene, *scene->rootNode()),
+            1u);
+  const auto *settings = dynamic_cast<AbsentPluginPhysicsSettings *>(
+      worldOf(*scene)->settings().get());
+  ASSERT_NE(settings, nullptr);
+  EXPECT_EQ(settings->iterations, 42);
+  EXPECT_EQ(PhAbsentValues::find(*worldOf(*scene), "settings"), nullptr);
+
+  EXPECT_EQ(
+      PhSceneNodeArchive::reviveAbsentValues(*replaced, *replaced->rootNode()),
+      0u);
+  EXPECT_EQ(worldOf(*replaced)->settings().get(), other.get());
+
+  // Its objects go before the type they are made of.
+  scene.reset();
+  replaced.reset();
+  PhRegistrationBlock::withdraw("AbsentPlugin");
+}
 TEST(PhScene3dRestoreTest, RecreatedNodesAreLoadedAndStarted) {
   PhScene3d scene;
   auto *doomed = scene.createNode("Doomed");

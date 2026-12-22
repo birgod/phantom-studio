@@ -59,6 +59,15 @@ void reviveAbsent(PhScene &scene, PhSceneRuntime &runtime,
       PH_LOG_INFO("Scene '{}': {} node(s) of a plugin just turned on are back",
                   name, revived);
     }
+  // Last: what was just made may be what one of these refers to.
+  size_t values = 0;
+  if (PhSceneNode *root = scene.rootSceneNode())
+    values += PhSceneNodeArchive::reviveAbsentValues(scene, *root);
+  if (auto *graphScene = dynamic_cast<PhGraphScene *>(&scene))
+    values += PhGraphArchive::reviveAbsentValues(graphScene->graph());
+  if (values)
+    PH_LOG_INFO("Scene '{}': {} value(s) of a plugin just turned on are back",
+                name, values);
 }
 
 // How long a launch waits for what its scenes use before starting anyway.
@@ -160,9 +169,9 @@ bool PhSceneServer::initialize() {
           if (event.moved && event.paths.size() == 2)
             followAssetMove(event.paths[0], event.paths[1]);
         });
-  // A plugin turned on while its components or graph nodes sit in an open
-  // scene, kept as saved because nothing could make them (PhAbsentComponent,
-  // PhAbsentGraphNode): made now.
+  // A plugin turned on while its components, graph nodes or values sit in an
+  // open scene, kept as saved because nothing could make them
+  // (PhAbsentComponent, PhAbsentGraphNode, PhAbsentValues): made now.
   if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>())
     _impl->pluginsChanged =
         plugins->changed().connect([this](const PhPluginsChangedEvent &event) {

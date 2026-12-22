@@ -1,5 +1,7 @@
 #include "graph/run/PhGraphDefinition.hpp"
 
+#include "PhEngine.hpp"
+#include "asset/PhAssetServer.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphExecutor.hpp"
 #include "graph/PhGraphMeta.hpp"
@@ -54,6 +56,23 @@ std::string neverEnds(const std::string &node) {
          "end: put it in a Continuous graph that calls this one.";
 }
 
+// The types nothing registers of what a node's values are: objects written in
+// place, and the assets it refers to.
+void readAbsentValues(const PhArchive &node, PhGraphDefinition &definition) {
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
+  for (const auto &[key, value] : node.members()) {
+    std::string type;
+    if (value.isObject())
+      type = value.value("__type", "");
+    else if (assets && key != "__type" && value.isString())
+      if (const PhAsset *asset =
+              assets->findById(PhSubAsset::ownerOf(value.asString())))
+        type = asset->typeName;
+    if (!type.empty() && !PhTypeRegistry::findType(type))
+      definition.absentTypes.push_back(type);
+  }
+}
+
 // `apart`: in a For Each, where nothing starts the run.
 void readNodes(const PhArchive &container, PhGraphDefinition &definition,
                bool topLevel, bool apart) {
@@ -81,6 +100,7 @@ void readNodes(const PhArchive &container, PhGraphDefinition &definition,
     } else if (!type.empty() && !PhTypeRegistry::findType(type)) {
       definition.absentTypes.push_back(type);
     }
+    readAbsentValues(node, definition);
     if (definition.error.empty() &&
         definition.execution == PhGraphExecution::OneShot)
       if (const PhTypeInfo *info = PhTypeRegistry::findType(type);

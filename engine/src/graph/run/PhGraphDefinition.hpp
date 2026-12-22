@@ -86,8 +86,9 @@ struct PhGraphDefinition {
   bool hasOutput = false;
   // The graphs its Graph nodes are.
   std::vector<std::string> parts;
-  // The types of its nodes that nothing registered as it was read: their
-  // plugins were off, so an instance of it has absent nodes in their place.
+  // The types of its nodes, and of the objects and assets they hold, that
+  // nothing registered as it was read: their plugins were off, so an instance
+  // of it has absent nodes in their place, or nodes without those values.
   std::vector<std::string> absentTypes;
   // Why it cannot be used; empty when it can.
   std::string error;

@@ -196,8 +196,9 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
           valueType->getPropertyValue(value, omit).toBool())
         continue;
     }
-    // Still empty where the file had an object no loaded plugin makes: that
-    // object, as it was. Anything put in its place since is written instead.
+    // Still empty where the file had an object no loaded plugin makes, or an
+    // asset nothing opens: that, as it was. Anything put in its place since is
+    // written instead.
     if (isEmpty(held))
       if (const PhObject *owner = asObject(obj, typeInfo))
         if (const PhArchive *absent =
@@ -270,13 +271,22 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
       return true;
     const PhVariant resolved =
         refs && *refs ? refs->resolve(id, prop->type()) : PhVariant();
-    if (resolved.isValid())
+    PhObject *owner = asObject(obj, typeInfo);
+    if (resolved.isValid()) {
       write(obj, *prop, resolved);
+      if (owner)
+        PhAbsentValues::forget(*owner, key);
+    }
     // Nothing answers to it. A script's reference keeps the id itself; any
-    // other refuses it, and is retried once the whole graph is there.
-    else if (!prop->setValue(obj, PhVariant(id)) && refs &&
-             refs->deferReference)
-      refs->deferReference(obj, prop, id, prop->type());
+    // other refuses it, and is retried once the whole graph is there. The
+    // object keeps the id: the asset may be of a type a plugin that is off
+    // makes, and saving must still name it.
+    else if (!prop->setValue(obj, PhVariant(id))) {
+      if (owner)
+        PhAbsentValues::keep(*owner, key, value);
+      if (refs && refs->deferReference)
+        refs->deferReference(owner, obj, prop, id, prop->type());
+    }
     return true;
   }
 
@@ -458,6 +468,46 @@ bool setPropertyRecursive(void *obj, PhTypeInfo *typeInfo,
       });
 }
 
+// A property that is still empty where its object keeps what the file had.
+struct AbsentSlot {
+  PhObject *owner;
+  void *obj; // `owner` as the type that declares the property
+  PhPropertyInfo *prop;
+};
+
+void collectAbsent(PhObject &object, std::vector<AbsentSlot> &out);
+
+void collectAbsent(PhObject &object, void *obj, PhTypeInfo *type,
+                   std::vector<AbsentSlot> &out) {
+  for (size_t i = 0; i < type->propertyCount(); ++i) {
+    PhPropertyInfo *prop = type->getPropertyAt(i);
+    if (!prop || prop->isReadOnly())
+      continue;
+    const bool keeps = PhAbsentValues::find(object, prop->name());
+    const bool owned = prop->refType() && prop->meta(PhMeta::Owned);
+    if (!keeps && !owned)
+      continue;
+    const PhVariant held = prop->getValue(obj);
+    if (isEmpty(held)) {
+      if (keeps)
+        out.push_back({&object, obj, prop});
+    } else if (owned) {
+      void *ptr = held.isRawRef() ? held.rawPtr() : held.objectRef().get();
+      if (PhObject *inner =
+              asObject(ptr, PhTypeRegistry::findType(&held.typeInfo())))
+        collectAbsent(*inner, out);
+    }
+  }
+  for (const PhBaseClassInfo &base : type->baseClasses())
+    if (void *basePtr = base.cast(obj))
+      collectAbsent(object, basePtr, base.type(), out);
+}
+
+void collectAbsent(PhObject &object, std::vector<AbsentSlot> &out) {
+  if (PhTypeInfo *type = object.typeInfo())
+    collectAbsent(object, dynamic_cast<void *>(&object), type, out);
+}
+
 } // namespace
 
 PhArchive PhReflectionArchive::save(void *obj, PhTypeInfo *typeInfo,
@@ -468,6 +518,38 @@ PhArchive PhReflectionArchive::save(void *obj, PhTypeInfo *typeInfo,
     saveProperties(node, obj, typeInfo, refs);
   }
   return node;
+}
+
+bool PhReflectionArchive::keepsAbsentValues(PhObject &object) {
+  std::vector<AbsentSlot> slots;
+  collectAbsent(object, slots);
+  return !slots.empty();
+}
+
+size_t
+PhReflectionArchive::reviveAbsentValues(PhObject &object,
+                                        const PhArchiveRefResolver *refs) {
+  std::vector<AbsentSlot> slots;
+  collectAbsent(object, slots);
+  size_t revived = 0;
+  for (const auto &[owner, obj, prop] : slots) {
+    const PhArchive value = *PhAbsentValues::find(*owner, prop->name());
+    PhVariant made;
+    if (!isReference(prop))
+      made = create(value, refs);
+    else if (refs && *refs)
+      made = refs->resolve(value.asString(), prop->type());
+    if (!made.isValid())
+      continue; // still absent
+    if (const PhPropertyResult set = prop->trySetValue(obj, made);
+        !set.success) {
+      PH_LOG_WARN("{}", set.diagnostic);
+      continue;
+    }
+    PhAbsentValues::forget(*owner, prop->name());
+    ++revived;
+  }
+  return revived;
 }
 
 bool PhReflectionArchive::valueEquals(const PhVariant &a, const PhVariant &b) {

@@ -36,6 +36,9 @@ public:
   // What is in a node that is another graph is that graph's (PhGraphLibrary).
   // How many. Between steps: the nodes they take the place of are gone.
   static size_t reviveAbsentNodes(PhGraph &graph);
+  // The same for values: what its nodes keep in place of a plugin's object or
+  // asset (PhReflectionArchive::reviveAbsentValues). How many.
+  static size_t reviveAbsentValues(PhGraph &graph);
 
   // What a graph's file at `path` is written in.
   static PhArchive::Format formatFor(const std::string &path);

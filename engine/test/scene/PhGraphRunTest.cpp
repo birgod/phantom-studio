@@ -20,6 +20,7 @@
 #include <graph/PhGroupNode.hpp>
 #include <graph/PhSignalChainBuilder.hpp>
 #include <graph/PhTextTemplate.hpp>
+#include <graph/nodes/audio/PhAudioClipNode.hpp>
 #include <graph/nodes/audio/PhAudioGainNode.hpp>
 #include <graph/nodes/flow/PhFlipFlopNode.hpp>
 #include <graph/nodes/flow/PhManualTriggerNode.hpp>
@@ -41,6 +42,8 @@
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <reflection/PhRegistrationBlock.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <resource/audio/PhAudioClipResource.hpp>
 #include <scene/PhDropServer.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -1268,5 +1271,95 @@ TEST_F(PhGraphRunTest, APluginTurnedOnGivesOpenGraphsTheirNodesBack) {
   runtime.reset();
   scenes.unregisterScene(path);
   runServer().clear();
+  PhRegistrationBlock::withdraw("AbsentPlugin");
+}
+
+namespace {
+
+class AbsentPluginClip : public PhAudioClipResource {};
+
+} // namespace
+
+// The same for an asset of the plugin's a node refers to: the scene's own node
+// has it, and the one in a Graph it has as a part.
+TEST_F(PhGraphRunTest, APluginTurnedOnGivesOpenGraphsItsAssetsBack) {
+  auto &engine = PhEngine::instance();
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  auto &scenes = engine.getSubsystem<PhSceneServer>();
+  const std::string clipPath = "assets://Clip.asset";
+  ASSERT_TRUE(assets.createAsset("PhysicsMaterialResource", clipPath));
+  PhAsset asset = assets.assetByPath(clipPath);
+  asset.typeName = "PhAbsentPluginClip";
+  const std::string clipFile =
+      PhFilePath::toUtf8(root / "assets" / "Clip.asset");
+  ASSERT_TRUE(asset.save(clipFile));
+  assets.unloadAsset(clipPath);
+  ASSERT_TRUE(assets.loadAsset(clipPath));
+  ASSERT_EQ(assets.assetById(asset.id).typeName, "PhAbsentPluginClip");
+  const auto withTheClip = [&](PhGraphScene &scene) {
+    add<PhAudioClipNode>(scene);
+    PhArchive model = PhGraphArchive::saveGraph(scene.graph());
+    model["nodes"][0]["clip"] = asset.id;
+    EXPECT_TRUE(PhGraphArchive::loadGraph(scene.graph(), model));
+  };
+
+  PhGraphScene part;
+  withTheClip(part);
+  const std::string partPath = save("Part", part);
+  PhGraphScene main;
+  withTheClip(main);
+  addAlwaysPart(main, partPath);
+  const std::string path = "assets://Main.asset";
+  ASSERT_TRUE(assets.createAsset("GraphScene", path));
+  ASSERT_TRUE(
+      main.saveToFile(PhAssetServer::resolveSource(assets.assetByPath(path))));
+  auto runtime = scenes.findRuntimeForSceneId(scenes.openSceneAsset(path));
+  ASSERT_NE(runtime, nullptr);
+  const auto isModified = [&] {
+    bool modified = false;
+    runtime->runTaskSync(
+        [&](PhScene &) { modified = runtime->refreshModified(); });
+    return modified;
+  };
+  EXPECT_FALSE(isModified()) << "it still names the clip";
+  // Whether the scene's own node has the clip, and the one in its part.
+  const auto haveIt = [&] {
+    std::pair<bool, bool> have;
+    runtime->runTaskSync([&](PhScene &scene) {
+      const auto has = [](PhGraphNode *node) {
+        auto *clip = dynamic_cast<PhAudioClipNode *>(node);
+        return clip && dynamic_cast<AbsentPluginClip *>(clip->clip().get());
+      };
+      auto nodes = static_cast<PhGraphScene &>(scene).graph().nodes();
+      auto *in = dynamic_cast<PhGraphPartNode *>(nodes.at(1));
+      have = {has(nodes[0]), in && in->container().nodeCount() == 1 &&
+                                 has(in->container().nodes()[0])};
+    });
+    return have;
+  };
+  EXPECT_EQ(haveIt(), std::pair(false, false));
+
+  {
+    PhRegistrationBlock::Scope scope("AbsentPlugin");
+    const PhRegistrationBlock registration([] {
+      PhType<AbsentPluginClip>("PhAbsentPluginClip")
+          .constructor<>()
+          .base<PhAudioClipResource>();
+    });
+    ASSERT_EQ(PhRegistrationBlock::run("AbsentPlugin"), "");
+  }
+  PhPluginsChangedEvent event;
+  event.started = {"AbsentPlugin"};
+  engine.getSubsystem<PhPluginServer>().changed().notify(event);
+  EXPECT_TRUE(eventually([&] { return haveIt() == std::pair(true, true); }))
+      << "own: " << haveIt().first << ", in the part: " << haveIt().second;
+  EXPECT_FALSE(isModified()) << "nobody edited it";
+
+  // Its objects go before the type they are made of.
+  runtime.reset();
+  scenes.unregisterScene(path);
+  runServer().clear();
+  engine.getSubsystem<PhResourceServer>().destroy(asset.id);
+  assets.unloadAsset(clipPath);
   PhRegistrationBlock::withdraw("AbsentPlugin");
 }

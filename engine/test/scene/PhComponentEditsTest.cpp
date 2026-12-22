@@ -6,11 +6,13 @@
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <resource/3d/PhPrimitiveMeshResources.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/PhComponentClipboard.hpp>
 #include <scene/PhComponentEdits.hpp>
 #include <scene/PhPropertyClipboard.hpp>
@@ -243,6 +245,21 @@ TEST(PhComponentEditsTest, AStructuredValueCopiesAsATable) {
   EXPECT_EQ(*pasted.getAs<PhColor>(), amber);
   EXPECT_FALSE(phPastedPropertyValue(*t.lights[1], "color", "red").isValid())
       << "a colour is never read from loose text";
+}
+
+// An asset nothing opens here pastes as no value, not as none.
+TEST(PhComponentEditsTest, AReferenceNothingAnswersToIsNotPasted) {
+  PhMeshComponent3d from;
+  PhMeshComponent3d to;
+  std::string text;
+  {
+    auto mesh = std::make_shared<PhBoxMesh3dResource>();
+    from.setMesh(mesh);
+    text = phCopyProperties(from, std::vector<std::string>{"mesh"}, "mesh");
+    ASSERT_NE(text.find(mesh->id()), std::string::npos) << text;
+    from.setMesh(nullptr);
+  }
+  EXPECT_TRUE(phPastedProperties(to, text, "mesh").empty());
 }
 
 TEST(PhComponentEditsTest, ATransformCopiesFromNodeToNode) {

@@ -11,6 +11,7 @@
 #include <core/PhObjectRegistry.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
@@ -305,6 +306,15 @@ PhArchive changedMembers(const PhArchive &base, const PhArchive &now) {
   return changed;
 }
 
+// `state` with `changed`'s members in place of its own.
+std::shared_ptr<const PhArchive> withMembers(const PhArchive &state,
+                                             const PhArchive &changed) {
+  auto patched = std::make_shared<PhArchive>(state);
+  for (const auto &[key, value] : changed.members())
+    (*patched)[key] = value;
+  return patched;
+}
+
 void applyArchive(PhResource &resource, const PhArchive &overrides) {
   if (!overrides.isObject() || overrides.size() == 0)
     return;
@@ -319,10 +329,22 @@ bool PhAssetServer::initialize() {
   // Catch-alls at the lowest priority; any format-specific importer wins.
   registerImporter(std::make_shared<PhFileAssetImporter>());
   registerImporter(std::make_shared<PhFolderAssetImporter>());
+  if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
+      plugins && _pluginsCallback == 0)
+    _pluginsCallback =
+        plugins->changed().connect([this](const PhPluginsChangedEvent &event) {
+          if (!event.started.empty())
+            reviveAbsentValues();
+        });
   return true;
 }
 
 void PhAssetServer::finalize() {
+  if (_pluginsCallback != 0) {
+    if (auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>())
+      plugins->changed().disconnect(_pluginsCallback);
+    _pluginsCallback = 0;
+  }
   if (_historyCallback != 0) {
     if (auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>())
       commands->historyChanged().disconnect(_historyCallback);
@@ -1775,12 +1797,70 @@ void PhAssetServer::followSourceMove(const std::string &assetId,
   const PhArchive moved = changedMembers(before, editableState(resource));
   std::lock_guard lock(_baselineMutex);
   if (auto it = _baselines.find(assetId);
-      it != _baselines.end() && it->second.state && moved.isObject()) {
-    auto state = std::make_shared<PhArchive>(*it->second.state);
-    for (const auto &[key, value] : moved.members())
-      (*state)[key] = value;
-    it->second.state = std::move(state);
+      it != _baselines.end() && it->second.state && moved.isObject())
+    it->second.state = withMembers(*it->second.state, moved);
+}
+
+void PhAssetServer::reviveAbsentValues() {
+  const PhArchiveRefResolver refs = referenceResolver();
+  size_t revived = 0;
+  // An object says more than the file had of it (what the file left at its
+  // default), so what it is saved as differs. That goes where the value came
+  // from: the asset's overrides, or what its source is compared against.
+  const auto revive = [&](PhResource &resource, PhArchive *overrides,
+                          std::shared_ptr<const PhArchive> state) {
+    if (!PhReflectionArchive::keepsAbsentValues(resource))
+      return state;
+    const PhArchive before = editableState(resource);
+    revived += PhReflectionArchive::reviveAbsentValues(resource, &refs);
+    PhArchive changed = changedMembers(before, editableState(resource));
+    if (!changed.isObject())
+      return state;
+    if (overrides && overrides->isObject())
+      for (auto &[key, value] : overrides->members())
+        if (const PhArchive *now = changed.find(key)) {
+          value = *now;
+          changed.remove(key);
+        }
+    return state ? withMembers(*state, changed) : state;
+  };
+
+  for (auto &[path, asset] : _byPath) {
+    SourceBaseline baseline;
+    {
+      std::lock_guard lock(_baselineMutex);
+      const auto it = _baselines.find(asset.id);
+      if (it == _baselines.end())
+        continue;
+      baseline = it->second;
+    }
+    const auto resource = baseline.resource.lock();
+    if (!resource)
+      continue;
+    const size_t already = revived;
+    baseline.state =
+        revive(*resource, baseline.instanceData ? nullptr : &asset.overrides,
+               baseline.state);
+    if (auto *container = dynamic_cast<PhResourceContainer *>(resource.get()))
+      for (const auto &entry : container->resourceEntries()) {
+        const auto base = baseline.subresources.find(entry.id);
+        if (!entry.resource || base == baseline.subresources.end())
+          continue;
+        PhArchive *overrides = asset.subresourceOverrides.has(entry.id)
+                                   ? &asset.subresourceOverrides[entry.id]
+                                   : nullptr;
+        base->second = revive(*entry.resource, overrides, base->second);
+      }
+    if (revived == already)
+      continue;
+    std::lock_guard lock(_baselineMutex);
+    _baselines[asset.id] = std::move(baseline);
   }
+  if (revived == 0)
+    return;
+  _modifiedCheckOwed = true;
+  PH_LOG_INFO("Assets: {} value(s) of a plugin just turned on are back",
+              revived);
 }
 
 void PhAssetServer::relocate(const std::string &oldPath,

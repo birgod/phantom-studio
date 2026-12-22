@@ -15,6 +15,7 @@
 #include "scene/PhComponent.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneNode.hpp"
+#include "serialization/PhAbsentValues.hpp"
 #include "serialization/PhArchiveFile.hpp"
 #include "serialization/PhIdRemap.hpp"
 
@@ -116,12 +117,12 @@ PhSceneNodeArchive::resolver(PhResourceServer *rs, PhAssetServer *as,
   // target is registered.
   r.deferredFixups = std::make_shared<std::vector<std::function<void()>>>();
   r.deferReference = [resolve = r.resolve, fixups = r.deferredFixups](
-                         void *obj, PhPropertyInfo *prop, const std::string &id,
-                         PhTypeInfo *type) {
-    fixups->push_back([resolve, obj, prop, id, type] {
+                         PhObject *owner, void *obj, PhPropertyInfo *prop,
+                         const std::string &id, PhTypeInfo *type) {
+    fixups->push_back([resolve, owner, obj, prop, id, type] {
       PhVariant resolved = resolve(id, type);
-      if (resolved.isValid())
-        prop->setValue(obj, resolved);
+      if (resolved.isValid() && prop->setValue(obj, resolved) && owner)
+        PhAbsentValues::forget(*owner, prop->name());
     });
   };
   return r;
@@ -330,6 +331,24 @@ size_t PhSceneNodeArchive::reviveAbsentComponents(PhSceneNode &root) {
       }
       node.setAbsentComponents(std::move(still));
     }
+    for (auto *child : node.childNodes())
+      if (child)
+        walk(*child);
+  };
+  walk(root);
+  refs.runDeferred();
+  return revived;
+}
+
+size_t PhSceneNodeArchive::reviveAbsentValues(PhScene &scene,
+                                              PhSceneNode &root) {
+  const PhArchiveRefResolver refs = resolver();
+  size_t revived = PhReflectionArchive::reviveAbsentValues(scene, &refs);
+  const std::function<void(PhSceneNode &)> walk = [&](PhSceneNode &node) {
+    revived += PhReflectionArchive::reviveAbsentValues(node, &refs);
+    for (auto *component : node.nodeComponents())
+      if (component)
+        revived += PhReflectionArchive::reviveAbsentValues(*component, &refs);
     for (auto *child : node.childNodes())
       if (child)
         walk(*child);

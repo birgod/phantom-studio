@@ -319,6 +319,9 @@ private:
   // edit on the next save.
   void followSourceMove(const std::string &assetId, PhResource &resource,
                         const std::string &newPath);
+  // Gives the open resources what they keep for plugins that were not loaded
+  // (PhAbsentValues), where one now is. Nor is that an edit.
+  void reviveAbsentValues();
   // The one place a write into a plugin's assets is refused. Every mutating
   // entry point above goes through it, the way every gated property edit goes
   // through postPropertyEdit.
@@ -374,6 +377,7 @@ private:
   std::atomic<bool> _modifiedCheckOwed{true};
   uint64_t _lastModifiedCheckNs = 0;
   uint64_t _historyCallback = 0;
+  uint64_t _pluginsCallback = 0;
   // What update() last found for each asset, and the property revisions of
   // its resource and subresources then. update() thread only.
   struct SweepMemo {

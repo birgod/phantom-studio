@@ -61,6 +61,10 @@ PH_API std::unique_ptr<PhSceneNode> instantiateNode(const PhArchive &node,
 // read (PhSceneNode::absentComponents), made now where a plugin turned on has
 // registered their types, in the places they were saved at. How many.
 PH_API size_t reviveAbsentComponents(PhSceneNode &root);
+// The same for values: what the scene, the nodes under `root` and their
+// components keep in place of a plugin's object or asset
+// (PhReflectionArchive::reviveAbsentValues). How many.
+PH_API size_t reviveAbsentValues(PhScene &scene, PhSceneNode &root);
 
 // A node and its subtree as a prefab file (YAML for .prefab / .scene, else by
 // extension), whatever its kind. Reading one back is the kind's: it says which

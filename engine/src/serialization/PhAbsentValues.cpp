@@ -19,3 +19,8 @@ void PhAbsentValues::keep(PhObject &object, const std::string &property,
     object.setAbsentValues(std::make_shared<PhAbsentValues>());
   object.absentValues()->_values[property] = value;
 }
+
+void PhAbsentValues::forget(PhObject &object, const std::string &property) {
+  if (PhAbsentValues *absent = object.absentValues())
+    absent->_values.erase(property);
+}

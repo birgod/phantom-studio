@@ -310,6 +310,18 @@ size_t reviveIn(PhGraph &graph, PhGraphContainer &container,
   return revived;
 }
 
+size_t reviveValuesIn(const PhGraphContainer &container,
+                      const PhArchiveRefResolver &refs) {
+  size_t revived = 0;
+  for (auto *node : container.nodes()) {
+    revived += PhReflectionArchive::reviveAbsentValues(*node, &refs);
+    if (auto *group = dynamic_cast<PhContainerNode *>(node);
+        group && group->ownsContents())
+      revived += reviveValuesIn(group->container(), refs);
+  }
+  return revived;
+}
+
 } // namespace
 
 PhArchive PhGraphArchive::saveNode(const PhGraphNode &node) {
@@ -395,6 +407,12 @@ size_t PhGraphArchive::reviveAbsentNodes(PhGraph &graph) {
   if (revived)
     graph.rebindConnections();
   return revived;
+}
+
+size_t PhGraphArchive::reviveAbsentValues(PhGraph &graph) {
+  const PhArchiveRefResolver refs = makeResolver(nullptr);
+  return PhReflectionArchive::reviveAbsentValues(graph, &refs) +
+         reviveValuesIn(graph.rootContainer(), refs);
 }
 
 PhArchive::Format PhGraphArchive::formatFor(const std::string &path) {
