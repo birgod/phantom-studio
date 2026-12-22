@@ -879,6 +879,10 @@ type Graph.EstimateDepthNode : AsyncGraphNode
   property near: float
   property trainedFieldOfView: float [deg]
   property values: MonoDepthValues
+type Graph.ExpressionNode : GraphNode
+  constructor()
+  property expression: string
+  property status: Diagnostic [readonly]
 type Graph.FaceSensorNode : SensorNode
   constructor()
 type Graph.FailNode : GraphNode
@@ -5996,6 +6000,10 @@ node EstimateDepthNode
   output error: string
   output image: image
   output milliseconds: number
+node ExpressionNode
+  input a: any
+  input b: any
+  output out: any
 node FaceSensorNode
   output appeared: exec
   output count: number

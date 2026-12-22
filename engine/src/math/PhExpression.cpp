@@ -1,0 +1,897 @@
+#include "math/PhExpression.hpp"
+
+#include "core/PhColor.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhNumberText.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <format>
+#include <numbers>
+
+namespace {
+
+using Value = PhExpressionValue;
+
+// How deep it may go: reading what is in a bracket is a call inside a call, and
+// counts three.
+constexpr int kDeepest = 300;
+
+// --- Functions --------------------------------------------------------------
+
+double divide(double a, double b) { return b != 0.0 ? a / b : 0.0; }
+
+double wrap(double a, double b) {
+  if (b == 0.0)
+    return 0.0;
+  const double rest = std::fmod(a, b);
+  return rest != 0.0 && (rest < 0.0) != (b < 0.0) ? rest + b : rest;
+}
+
+// 0 to 1, the same for the same number on every machine.
+double hashed(double x) {
+  // -0 is 0.
+  uint64_t bits = std::bit_cast<uint64_t>(x + 0.0) + 0x9e3779b97f4a7c15ull;
+  bits = (bits ^ (bits >> 30)) * 0xbf58476d1ce4e5b9ull;
+  bits = (bits ^ (bits >> 27)) * 0x94d049bb133111ebull;
+  bits ^= bits >> 31;
+  return static_cast<double>(bits >> 11) * 0x1.0p-53;
+}
+
+double noise(double x) {
+  const double cell = std::floor(x);
+  const double t = x - cell;
+  const double ease = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+  return std::lerp(hashed(cell), hashed(cell + 1.0), ease) * 2.0 - 1.0;
+}
+
+double smoothstep(double from, double to, double x) {
+  if (from == to)
+    return x < from ? 0.0 : 1.0;
+  const double t = std::clamp((x - from) / (to - from), 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+
+enum class Shape {
+  Each,  // of each component by itself, a single number going with any width
+  Many,  // Each, of the first two, then of that and the next
+  Build, // a vector of what it is given
+  Whole, // of vectors as they are
+};
+
+struct Function {
+  std::string_view name;
+  std::string_view takes;
+  int least;
+  int most;
+  Shape shape;
+  double (*each)(const double *a) = nullptr;
+};
+
+constexpr int kAnyNumber = 16;
+
+#define PH_EACH(expression) [](const double *a) -> double { return expression; }
+constexpr Function kFunctions[] = {
+    {"sin", "x", 1, 1, Shape::Each, PH_EACH(std::sin(a[0]))},
+    {"cos", "x", 1, 1, Shape::Each, PH_EACH(std::cos(a[0]))},
+    {"tan", "x", 1, 1, Shape::Each, PH_EACH(std::tan(a[0]))},
+    {"asin", "x", 1, 1, Shape::Each, PH_EACH(std::asin(a[0]))},
+    {"acos", "x", 1, 1, Shape::Each, PH_EACH(std::acos(a[0]))},
+    {"atan", "x", 1, 1, Shape::Each, PH_EACH(std::atan(a[0]))},
+    {"atan2", "y, x", 2, 2, Shape::Each, PH_EACH(std::atan2(a[0], a[1]))},
+    {"radians", "degrees", 1, 1, Shape::Each,
+     PH_EACH(a[0] * std::numbers::pi / 180.0)},
+    {"degrees", "radians", 1, 1, Shape::Each,
+     PH_EACH(a[0] * 180.0 / std::numbers::pi)},
+    {"abs", "x", 1, 1, Shape::Each, PH_EACH(std::abs(a[0]))},
+    {"sign", "x", 1, 1, Shape::Each,
+     PH_EACH(static_cast<double>((a[0] > 0.0) - (a[0] < 0.0)))},
+    {"floor", "x", 1, 1, Shape::Each, PH_EACH(std::floor(a[0]))},
+    {"ceil", "x", 1, 1, Shape::Each, PH_EACH(std::ceil(a[0]))},
+    {"round", "x", 1, 1, Shape::Each, PH_EACH(std::round(a[0]))},
+    {"trunc", "x", 1, 1, Shape::Each, PH_EACH(std::trunc(a[0]))},
+    {"fract", "x", 1, 1, Shape::Each, PH_EACH(a[0] - std::floor(a[0]))},
+    {"sqrt", "x", 1, 1, Shape::Each, PH_EACH(std::sqrt(a[0]))},
+    {"exp", "x", 1, 1, Shape::Each, PH_EACH(std::exp(a[0]))},
+    {"log", "x", 1, 1, Shape::Each, PH_EACH(std::log(a[0]))},
+    {"log2", "x", 1, 1, Shape::Each, PH_EACH(std::log2(a[0]))},
+    {"log10", "x", 1, 1, Shape::Each, PH_EACH(std::log10(a[0]))},
+    {"pow", "x, power", 2, 2, Shape::Each, PH_EACH(std::pow(a[0], a[1]))},
+    {"min", "a, b, ...", 2, kAnyNumber, Shape::Many,
+     PH_EACH(std::fmin(a[0], a[1]))},
+    {"max", "a, b, ...", 2, kAnyNumber, Shape::Many,
+     PH_EACH(std::fmax(a[0], a[1]))},
+    {"clamp", "x, min, max", 3, 3, Shape::Each,
+     PH_EACH(std::fmin(std::fmax(a[0], a[1]), a[2]))},
+    {"saturate", "x", 1, 1, Shape::Each,
+     PH_EACH(std::fmin(std::fmax(a[0], 0.0), 1.0))},
+    {"lerp", "a, b, t", 3, 3, Shape::Each,
+     PH_EACH(a[0] + (a[1] - a[0]) * a[2])},
+    {"mix", "a, b, t", 3, 3, Shape::Each, PH_EACH(a[0] + (a[1] - a[0]) * a[2])},
+    {"step", "edge, x", 2, 2, Shape::Each, PH_EACH(a[1] < a[0] ? 0.0 : 1.0)},
+    {"smoothstep", "from, to, x", 3, 3, Shape::Each,
+     PH_EACH(smoothstep(a[0], a[1], a[2]))},
+    {"map", "x, inMin, inMax, outMin, outMax", 5, 5, Shape::Each,
+     PH_EACH(a[3] + divide(a[0] - a[1], a[2] - a[1]) * (a[4] - a[3]))},
+    {"random", "seed", 1, 1, Shape::Each, PH_EACH(hashed(a[0]))},
+    {"noise", "x", 1, 1, Shape::Each, PH_EACH(noise(a[0]))},
+    {"vec2", "x, y", 1, 2, Shape::Build},
+    {"vec3", "x, y, z", 1, 3, Shape::Build},
+    {"vec4", "x, y, z, w", 1, 4, Shape::Build},
+    {"length", "v", 1, 1, Shape::Whole},
+    {"distance", "a, b", 2, 2, Shape::Whole},
+    {"dot", "a, b", 2, 2, Shape::Whole},
+    {"cross", "a, b", 2, 2, Shape::Whole},
+    {"normalize", "v", 1, 1, Shape::Whole},
+};
+#undef PH_EACH
+
+const Function *functionNamed(std::string_view name) {
+  const auto *found =
+      std::ranges::find(kFunctions, name, [](const auto &f) { return f.name; });
+  return found == std::end(kFunctions) ? nullptr : found;
+}
+
+std::string usageOf(const Function &function) {
+  return std::format("{}({})", function.name, function.takes);
+}
+
+std::optional<double> constantNamed(std::string_view name) {
+  if (name == "pi")
+    return std::numbers::pi;
+  if (name == "tau")
+    return 2.0 * std::numbers::pi;
+  return std::nullopt;
+}
+
+// --- The program ------------------------------------------------------------
+
+// ⚠️ What it does is kept in the order it is done, on a stack, rather than as
+// a tree: a sum of a thousand terms is then a thousand steps, not a call a
+// thousand deep.
+enum class Do : uint8_t {
+  Push, // number
+  Give, // given[index]
+  Negate,
+  Not,
+  Add,
+  Subtract,
+  Multiply,
+  Divide,
+  Wrap,
+  Power,
+  Less,
+  LessEqual,
+  Greater,
+  GreaterEqual,
+  Equal,
+  NotEqual,
+  And,
+  Or,
+  Choose, // condition, then, else
+  Pick,   // components `index`, two bits each, `count` of them
+  Call,   // kFunctions[index] of `count` values
+};
+
+struct Step {
+  Do what = Do::Push;
+  int index = 0;
+  int count = 0;
+  Value number;
+};
+
+// --- Reading ----------------------------------------------------------------
+
+struct Unreadable {
+  std::string why;
+};
+
+// A letter of any script, so a pin can have a name in the person's own.
+bool startsName(char c) {
+  return std::isalpha(static_cast<unsigned char>(c)) || c == '_' ||
+         static_cast<unsigned char>(c) >= 0x80;
+}
+bool inName(char c) {
+  return startsName(c) || std::isdigit(static_cast<unsigned char>(c));
+}
+
+// The full-width sign or space an input method leaves behind, which looks like
+// the plain one and would be taken for a letter; 0 when there is none here.
+size_t fullWidthAt(std::string_view text) {
+  if (text.size() < 3)
+    return 0;
+  const auto at = [&](size_t i) { return static_cast<unsigned char>(text[i]); };
+  const bool space = at(0) == 0xe3 && at(1) == 0x80 && at(2) == 0x80;
+  const bool sign = at(0) == 0xef && ((at(1) == 0xbc && at(2) >= 0x81) ||
+                                      (at(1) == 0xbd && at(2) <= 0x9e));
+  return space || sign ? 3 : 0;
+}
+
+class Reader {
+public:
+  Reader(std::string_view text, std::vector<Step> &steps,
+         std::vector<std::string> &names)
+      : _text(text), _steps(steps), _names(names) {}
+
+  void read() {
+    next();
+    if (_token.empty())
+      throw Unreadable{"There is nothing here yet: write a formula, such as "
+                       "sin(time) * 0.5"};
+    choice();
+    if (_token == ")")
+      throw Unreadable{"There is a ) with no ( before it"};
+    if (_token == ",")
+      throw Unreadable{"Only a function takes several values: for a vector, "
+                       "write vec2(a, b)"};
+    if (!_token.empty())
+      throw Unreadable{std::format("An operator is missing before {}", _token)};
+  }
+
+private:
+  std::string_view _text;
+  size_t _at = 0;
+  std::string_view _token; // empty at the end
+  std::vector<Step> &_steps;
+  std::vector<std::string> &_names;
+  int _depth = 0;
+
+  struct Deeper {
+    int &depth;
+    explicit Deeper(int &d) : depth(d) {
+      if (++depth > kDeepest)
+        throw Unreadable{"There are too many brackets inside one another"};
+    }
+    ~Deeper() { --depth; }
+  };
+
+  void next() {
+    while (_at < _text.size() &&
+           std::isspace(static_cast<unsigned char>(_text[_at])))
+      ++_at;
+    const std::string_view rest = _text.substr(_at);
+    size_t length = 0;
+    if (!rest.empty())
+      length = lengthOf(rest);
+    _token = rest.substr(0, length);
+    _at += length;
+  }
+
+  static size_t lengthOf(std::string_view rest) {
+    if (const size_t wide = fullWidthAt(rest))
+      throw Unreadable{std::format("\"{}\" is a full-width character: write it "
+                                   "in half width",
+                                   rest.substr(0, wide))};
+    const char c = rest[0];
+    const auto digit = [&](size_t i) {
+      return i < rest.size() &&
+             std::isdigit(static_cast<unsigned char>(rest[i]));
+    };
+    if (digit(0) || (c == '.' && digit(1))) {
+      size_t end = 0;
+      while (digit(end))
+        ++end;
+      if (end < rest.size() && rest[end] == '.')
+        for (++end; digit(end);)
+          ++end;
+      if (end < rest.size() && (rest[end] == 'e' || rest[end] == 'E')) {
+        const bool sign = end + 1 < rest.size() &&
+                          (rest[end + 1] == '-' || rest[end + 1] == '+');
+        if (digit(end + 1 + (sign ? 1 : 0)))
+          for (end += sign ? 2 : 1; digit(end);)
+            ++end;
+      }
+      return end;
+    }
+    if (startsName(c)) {
+      size_t end = 1;
+      while (end < rest.size() && inName(rest[end]) &&
+             !fullWidthAt(rest.substr(end)))
+        ++end;
+      return end;
+    }
+    for (const std::string_view two :
+         {"**", "<=", ">=", "==", "!=", "&&", "||"})
+      if (rest.starts_with(two))
+        return 2;
+    if (std::string_view("+-*/%<>!?:(),.").find(c) != std::string_view::npos)
+      return 1;
+    if (c == '^')
+      throw Unreadable{"Write a power as x ** 2, or pow(x, 2)"};
+    if (c == '=')
+      throw Unreadable{"Write == to compare: an expression sets nothing"};
+    if (c == '&' || c == '|')
+      throw Unreadable{std::format("Write {}{}", c, c)};
+    throw Unreadable{std::format("\"{}\" means nothing in an expression", c)};
+  }
+
+  bool take(std::string_view token) {
+    if (_token != token)
+      return false;
+    next();
+    return true;
+  }
+
+  void expect(std::string_view token, std::string_view why) {
+    if (!take(token))
+      throw Unreadable{std::string(why)};
+  }
+
+  void emit(Do what, int index = 0, int count = 0) {
+    _steps.push_back({.what = what, .index = index, .count = count});
+  }
+
+  void choice() {
+    const Deeper deeper(_depth);
+    either();
+    if (!take("?"))
+      return;
+    choice();
+    expect(":", "A ? needs a : after it: a ? b : c");
+    choice();
+    emit(Do::Choose);
+  }
+
+  void either() {
+    both();
+    while (_token == "||" || _token == "or") {
+      next();
+      both();
+      emit(Do::Or);
+    }
+  }
+
+  void both() {
+    negated();
+    while (_token == "&&" || _token == "and") {
+      next();
+      negated();
+      emit(Do::And);
+    }
+  }
+
+  // The word binds looser than a comparison, and the sign tighter: "not a < b"
+  // is of the whole of it.
+  void negated() {
+    const Deeper deeper(_depth);
+    if (take("not")) {
+      negated();
+      emit(Do::Not);
+      return;
+    }
+    comparison();
+  }
+
+  static std::optional<Do> comparing(std::string_view token) {
+    if (token == "<")
+      return Do::Less;
+    if (token == "<=")
+      return Do::LessEqual;
+    if (token == ">")
+      return Do::Greater;
+    if (token == ">=")
+      return Do::GreaterEqual;
+    if (token == "==")
+      return Do::Equal;
+    if (token == "!=")
+      return Do::NotEqual;
+    return std::nullopt;
+  }
+
+  void comparison() {
+    sum();
+    const auto what = comparing(_token);
+    if (!what)
+      return;
+    next();
+    sum();
+    emit(*what);
+    if (comparing(_token))
+      throw Unreadable{"Compare two at a time: a < b && b < c"};
+  }
+
+  void sum() {
+    product();
+    while (_token == "+" || _token == "-") {
+      const Do what = _token == "+" ? Do::Add : Do::Subtract;
+      next();
+      product();
+      emit(what);
+    }
+  }
+
+  void product() {
+    signedValue();
+    while (_token == "*" || _token == "/" || _token == "%") {
+      const Do what = _token == "*"   ? Do::Multiply
+                      : _token == "/" ? Do::Divide
+                                      : Do::Wrap;
+      next();
+      signedValue();
+      emit(what);
+    }
+  }
+
+  // -x ** 2 is -(x ** 2).
+  void signedValue() {
+    const Deeper deeper(_depth);
+    if (take("-")) {
+      signedValue();
+      emit(Do::Negate);
+    } else if (take("+")) {
+      signedValue();
+    } else if (take("!")) {
+      signedValue();
+      emit(Do::Not);
+    } else {
+      picked();
+      if (take("**")) {
+        signedValue();
+        emit(Do::Power);
+      }
+    }
+  }
+
+  void picked() {
+    single();
+    while (take(".")) {
+      const std::string_view wanted = _token;
+      int components = 0;
+      if (wanted.empty() || wanted.size() > 4)
+        throw Unreadable{notPart(wanted)};
+      for (size_t i = 0; i < wanted.size(); ++i) {
+        size_t component = std::string_view("xyzw").find(wanted[i]);
+        if (component == std::string_view::npos)
+          component = std::string_view("rgba").find(wanted[i]);
+        if (component == std::string_view::npos)
+          throw Unreadable{notPart(wanted)};
+        components |= static_cast<int>(component) << (2 * i);
+      }
+      const int count = static_cast<int>(wanted.size());
+      next();
+      emit(Do::Pick, components, count);
+    }
+  }
+
+  static std::string notPart(std::string_view wanted) {
+    return wanted.empty()
+               ? std::string("After a . comes the part of a vector: .x .y .z "
+                             ".w, or .r .g .b .a")
+               : std::format(".{} is no part of a vector: those are .x .y .z "
+                             ".w, or .r .g .b .a",
+                             wanted);
+  }
+
+  void single() {
+    const std::string_view token = _token;
+    if (token.empty())
+      throw Unreadable{"The end is missing: something has to follow"};
+    if (take("(")) {
+      choice();
+      expect(")", "A ( is not closed");
+      return;
+    }
+    if (std::isdigit(static_cast<unsigned char>(token[0])) ||
+        (token[0] == '.' && token.size() > 1)) {
+      double number = 0.0;
+      if (!PhNumberText::parseReal(token, number) || !std::isfinite(number))
+        throw Unreadable{std::format("{} is not a number it can hold", token)};
+      next();
+      _steps.push_back({.number = number});
+      return;
+    }
+    if (!startsName(token[0]) || token == "and" || token == "or" ||
+        token == "not")
+      throw Unreadable{std::format("A value is missing before {}", token)};
+    next();
+    if (_token == "(")
+      call(token);
+    else
+      name(token);
+  }
+
+  void call(std::string_view called) {
+    const Function *function = functionNamed(called);
+    if (!function)
+      throw Unreadable{std::format("There is no function {}", called)};
+    next();
+    int count = 0;
+    if (_token != ")")
+      do {
+        choice();
+        ++count;
+      } while (take(","));
+    expect(")", std::format("{}( is not closed", called));
+    if (count < function->least || count > function->most)
+      throw Unreadable{std::format("{} takes {}, and here it is given {}",
+                                   called, usageOf(*function), count)};
+    emit(Do::Call, static_cast<int>(function - std::begin(kFunctions)), count);
+  }
+
+  void name(std::string_view called) {
+    if (const Function *function = functionNamed(called))
+      throw Unreadable{std::format("{} is a function: write {}", called,
+                                   usageOf(*function))};
+    if (called == "true" || called == "false") {
+      Value truth = called == "true" ? 1.0 : 0.0;
+      truth.truth = true;
+      _steps.push_back({.number = truth});
+      return;
+    }
+    if (const auto constant = constantNamed(called)) {
+      _steps.push_back({.number = *constant});
+      return;
+    }
+    auto known = std::ranges::find(_names, called);
+    if (known == _names.end())
+      known = _names.insert(_names.end(), std::string(called));
+    emit(Do::Give, static_cast<int>(known - _names.begin()));
+  }
+};
+
+// --- Evaluating -------------------------------------------------------------
+
+struct Unfit {
+  std::string why;
+};
+
+std::string sizeText(int width) {
+  return width == 1 ? std::string("a single number")
+                    : std::format("a vector of {}", width);
+}
+
+int commonWidth(std::span<const Value> values, std::string_view of) {
+  int width = 1;
+  for (const Value &value : values) {
+    if (value.width == 1 || value.width == width)
+      continue;
+    if (width != 1)
+      throw Unfit{std::format("{} is given {} and {}, which do not go together",
+                              of, sizeText(width), sizeText(value.width))};
+    width = value.width;
+  }
+  return width;
+}
+
+template <typename Of>
+Value eachOf(std::span<const Value> values, std::string_view of,
+             const Of &work) {
+  Value result;
+  result.width = commonWidth(values, of);
+  std::array<double, 5> a{};
+  for (int i = 0; i < result.width; ++i) {
+    for (size_t k = 0; k < values.size(); ++k)
+      a[k] = values[k].v[values[k].width == 1 ? 0 : static_cast<size_t>(i)];
+    result.v[static_cast<size_t>(i)] = work(a.data());
+  }
+  return result;
+}
+
+double one(const Value &value, std::string_view of) {
+  if (value.width != 1)
+    throw Unfit{std::format("{} takes single numbers, not {}: use one part of "
+                            "it, such as .x",
+                            of, sizeText(value.width))};
+  return value.v[0];
+}
+
+Value truthOf(bool is) {
+  Value value = is ? 1.0 : 0.0;
+  value.truth = true;
+  return value;
+}
+
+double dotOf(const Value &a, const Value &b, int width) {
+  double sum = 0.0;
+  for (size_t i = 0; i < static_cast<size_t>(width); ++i)
+    sum += a.v[a.width == 1 ? 0 : i] * b.v[b.width == 1 ? 0 : i];
+  return sum;
+}
+
+double lengthOf(const Value &value) {
+  return std::sqrt(dotOf(value, value, value.width));
+}
+
+Value callOf(const Function &function, std::span<const Value> given) {
+  switch (function.shape) {
+  case Shape::Each:
+    return eachOf(given, function.name, function.each);
+  case Shape::Many: {
+    Value result = given[0];
+    for (size_t i = 1; i < given.size(); ++i)
+      result =
+          eachOf(std::array{result, given[i]}, function.name, function.each);
+    return result;
+  }
+  case Shape::Build: {
+    Value result;
+    result.width = function.most;
+    if (given.size() == 1 && given[0].width == 1) {
+      std::fill_n(result.v.begin(), result.width, given[0].v[0]);
+      return result;
+    }
+    int filled = 0;
+    for (const Value &part : given)
+      for (int i = 0; i < part.width; ++i, ++filled)
+        if (filled < result.width)
+          result.v[static_cast<size_t>(filled)] =
+              part.v[static_cast<size_t>(i)];
+    if (filled != result.width)
+      throw Unfit{std::format("{} is made of {} numbers, and is given {}",
+                              function.name, result.width, filled)};
+    return result;
+  }
+  case Shape::Whole:
+    break;
+  }
+  if (function.name == "length")
+    return lengthOf(given[0]);
+  if (function.name == "normalize") {
+    const double length = lengthOf(given[0]);
+    return eachOf(given, function.name,
+                  [&](const double *a) { return divide(a[0], length); });
+  }
+  if (function.name == "cross") {
+    if (given[0].width != 3 || given[1].width != 3)
+      throw Unfit{"cross takes two vectors of 3"};
+    const auto &a = given[0].v;
+    const auto &b = given[1].v;
+    Value result;
+    result.width = 3;
+    result.v = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0], 0.0};
+    return result;
+  }
+  const int width = commonWidth(given, function.name);
+  if (function.name == "dot")
+    return dotOf(given[0], given[1], width);
+  return lengthOf(eachOf(given, function.name,
+                         [](const double *a) { return a[0] - a[1]; }));
+}
+
+Value twoOf(Do what, const Value &a, const Value &b) {
+  const std::array both{a, b};
+  switch (what) {
+  case Do::Add:
+    return eachOf(both, "+", [](const double *v) { return v[0] + v[1]; });
+  case Do::Subtract:
+    return eachOf(both, "-", [](const double *v) { return v[0] - v[1]; });
+  case Do::Multiply:
+    return eachOf(both, "*", [](const double *v) { return v[0] * v[1]; });
+  case Do::Divide:
+    return eachOf(both, "/",
+                  [](const double *v) { return divide(v[0], v[1]); });
+  case Do::Wrap:
+    return eachOf(both, "%", [](const double *v) { return wrap(v[0], v[1]); });
+  case Do::Power:
+    return eachOf(both, "**",
+                  [](const double *v) { return std::pow(v[0], v[1]); });
+  case Do::Less:
+    return truthOf(one(a, "<") < one(b, "<"));
+  case Do::LessEqual:
+    return truthOf(one(a, "<=") <= one(b, "<="));
+  case Do::Greater:
+    return truthOf(one(a, ">") > one(b, ">"));
+  case Do::GreaterEqual:
+    return truthOf(one(a, ">=") >= one(b, ">="));
+  case Do::Equal:
+    return truthOf(one(a, "==") == one(b, "=="));
+  case Do::NotEqual:
+    return truthOf(one(a, "!=") != one(b, "!="));
+  case Do::And: {
+    const bool first = one(a, "&&") != 0.0;
+    return truthOf(one(b, "&&") != 0.0 && first);
+  }
+  default: {
+    const bool first = one(a, "||") != 0.0;
+    return truthOf(one(b, "||") != 0.0 || first);
+  }
+  }
+}
+
+Value pickOf(const Value &from, int components, int count) {
+  Value result;
+  result.width = count;
+  for (int i = 0; i < count; ++i) {
+    const int component = (components >> (2 * i)) & 3;
+    if (component >= from.width)
+      throw Unfit{std::format(".{} is asked of {}", "xyzw"[component],
+                              sizeText(from.width))};
+    result.v[static_cast<size_t>(i)] = from.v[static_cast<size_t>(component)];
+  }
+  return result;
+}
+
+} // namespace
+
+struct PhExpression::Program {
+  std::vector<Step> steps;
+  std::vector<std::string> names;
+  std::string error;
+};
+
+PhExpression::PhExpression() : PhExpression(std::string_view{}) {}
+
+PhExpression::PhExpression(std::string_view text) {
+  auto program = std::make_shared<Program>();
+  try {
+    Reader(text, program->steps, program->names).read();
+  } catch (const Unreadable &unreadable) {
+    program->steps.clear();
+    program->names.clear();
+    program->error = unreadable.why;
+  }
+  _program = std::move(program);
+}
+
+const std::string &PhExpression::error() const { return _program->error; }
+
+const std::vector<std::string> &PhExpression::names() const {
+  return _program->names;
+}
+
+std::optional<PhExpressionValue>
+PhExpression::evaluate(std::span<const PhExpressionValue> given,
+                       std::string *error) const {
+  const auto fail = [&](std::string why) -> std::optional<PhExpressionValue> {
+    if (error)
+      *error = std::move(why);
+    return std::nullopt;
+  };
+  if (!_program->error.empty())
+    return fail(_program->error);
+  if (given.size() < _program->names.size())
+    return fail(
+        std::format("There is no value for {}", _program->names[given.size()]));
+
+  std::vector<Value> stack;
+  const auto pop = [&] {
+    const Value value = stack.back();
+    stack.pop_back();
+    return value;
+  };
+  try {
+    for (const Step &step : _program->steps) {
+      switch (step.what) {
+      case Do::Push:
+        stack.push_back(step.number);
+        break;
+      case Do::Give:
+        stack.push_back(given[static_cast<size_t>(step.index)]);
+        break;
+      case Do::Negate: {
+        const Value value = pop();
+        stack.push_back(eachOf(std::span(&value, 1), "-",
+                               [](const double *v) { return -v[0]; }));
+        break;
+      }
+      case Do::Not:
+        stack.push_back(truthOf(one(pop(), "!") == 0.0));
+        break;
+      case Do::Choose: {
+        const Value otherwise = pop();
+        const Value then = pop();
+        stack.push_back(one(pop(), "?") != 0.0 ? then : otherwise);
+        break;
+      }
+      case Do::Pick:
+        stack.push_back(pickOf(pop(), step.index, step.count));
+        break;
+      case Do::Call: {
+        const size_t first = stack.size() - static_cast<size_t>(step.count);
+        const Value result =
+            callOf(kFunctions[step.index], std::span(stack).subspan(first));
+        stack.resize(first);
+        stack.push_back(result);
+        break;
+      }
+      default: {
+        const Value b = pop();
+        const Value a = pop();
+        stack.push_back(twoOf(step.what, a, b));
+        break;
+      }
+      }
+    }
+  } catch (const Unfit &unfit) {
+    return fail(unfit.why);
+  }
+  if (!stack.back().isFinite())
+    return fail("The result is not a number: a root or a logarithm of "
+                "something negative, or too large");
+  return stack.back();
+}
+
+std::vector<std::string> PhExpression::functions() {
+  std::vector<std::string> usages;
+  for (const Function &function : kFunctions)
+    usages.push_back(usageOf(function));
+  return usages;
+}
+
+// --- Values -----------------------------------------------------------------
+
+namespace {
+template <typename Vector>
+std::optional<Value> fromVector(const PhVariant &value, int width) {
+  const auto vector = value.getAs<Vector>();
+  if (!vector)
+    return std::nullopt;
+  Value result;
+  result.width = width;
+  for (int i = 0; i < width; ++i)
+    result.v[static_cast<size_t>(i)] = static_cast<double>((*vector)[i]);
+  return result;
+}
+} // namespace
+
+std::optional<PhExpressionValue>
+PhExpressionValue::from(const PhVariant &value) {
+  if (!value.isValid() || value.isNull())
+    return Value(0.0);
+  if (value.isBool())
+    return truthOf(value.toBool());
+  if (value.isNumeric())
+    return Value(value.toReal());
+  if (value.isString()) {
+    // The whole of it, not what it begins with: "3 apples" is no number.
+    const std::string text = value.toString();
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos)
+      return std::nullopt;
+    const auto last = text.find_last_not_of(" \t\r\n");
+    const std::string_view number =
+        std::string_view(text).substr(first, last - first + 1);
+    double read = 0.0;
+    if (PhNumberText::parseReal(number, read) != number.size())
+      return std::nullopt;
+    return Value(read);
+  }
+  if (const auto v = fromVector<PhVector2f>(value, 2))
+    return v;
+  if (const auto v = fromVector<PhVector3f>(value, 3))
+    return v;
+  if (const auto v = fromVector<PhVector4f>(value, 4))
+    return v;
+  if (const auto color = value.getAs<PhColor>()) {
+    Value result;
+    result.width = 4;
+    result.v = {color->r, color->g, color->b, color->a};
+    return result;
+  }
+  if (const auto list = value.getAs<std::vector<PhVariant>>()) {
+    if (list->empty() || list->size() > 4)
+      return std::nullopt;
+    Value result;
+    result.width = static_cast<int>(list->size());
+    for (size_t i = 0; i < list->size(); ++i) {
+      if (!(*list)[i].isNumeric())
+        return std::nullopt;
+      result.v[i] = (*list)[i].toReal();
+    }
+    return result;
+  }
+  return std::nullopt;
+}
+
+PhVariant PhExpressionValue::toVariant() const {
+  const auto f = [this](size_t i) { return static_cast<float>(v[i]); };
+  switch (width) {
+  case 2:
+    return PhVariant(std::make_shared<PhVector2f>(f(0), f(1)));
+  case 3:
+    return PhVariant(std::make_shared<PhVector3f>(f(0), f(1), f(2)));
+  case 4:
+    return PhVariant(std::make_shared<PhVector4f>(f(0), f(1), f(2), f(3)));
+  default:
+    return truth ? PhVariant(v[0] != 0.0) : PhVariant(v[0]);
+  }
+}
+
+bool PhExpressionValue::isFinite() const {
+  return std::all_of(v.begin(), v.begin() + width,
+                     [](double x) { return std::isfinite(x); });
+}

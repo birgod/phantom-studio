@@ -7,6 +7,7 @@ add_executable(PhSplineTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSplineTest.cpp)
 add_executable(PhTweenTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTweenTest.cpp)
 add_executable(PhRectTest ${CMAKE_CURRENT_SOURCE_DIR}/PhRectTest.cpp)
 add_executable(PhCameraIntrinsicsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCameraIntrinsicsTest.cpp)
+add_executable(PhExpressionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhExpressionTest.cpp)
 
 target_link_libraries(PhMatrixTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhVectorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -17,6 +18,7 @@ target_link_libraries(PhSplineTest PRIVATE PhEngine GTest::gtest GTest::gtest_ma
 target_link_libraries(PhTweenTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhRectTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhCameraIntrinsicsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhExpressionTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhMatrixTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -71,6 +73,11 @@ set_target_properties(PhCameraIntrinsicsTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
+set_target_properties(PhExpressionTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
 
 ph_gtest_discover_tests(PhMatrixTest)
 ph_gtest_discover_tests(PhVectorTest)
@@ -81,3 +88,4 @@ ph_gtest_discover_tests(PhSplineTest)
 ph_gtest_discover_tests(PhTweenTest)
 ph_gtest_discover_tests(PhRectTest)
 ph_gtest_discover_tests(PhCameraIntrinsicsTest)
+ph_gtest_discover_tests(PhExpressionTest)

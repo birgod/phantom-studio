@@ -570,20 +570,25 @@ PhGraphPort *PhGraphNode::propertyPin(const std::string &property) const {
 }
 
 void PhGraphNode::applyPropertyPins() {
+  // ⚠️ Listed first: a property that is a text naming the node's other pins
+  // (syncHoles) changes the ports as it is written.
+  std::vector<PhGraphPort *> driving;
+  for (const auto &p : _impl->ports)
+    if (p->isInput() && !p->drivesProperty().empty())
+      driving.push_back(p.get());
+
   PhGraphContainer *container = nullptr;
-  for (const auto &p : _impl->ports) {
-    if (p->drivesProperty().empty() || !p->isInput())
-      continue;
+  for (PhGraphPort *p : driving) {
     if (!container && !(container = owningContainer()))
       return;
-    uint64_t &applied = _impl->appliedPins[p.get()];
+    uint64_t &applied = _impl->appliedPins[p];
     if (applied == p->revision() || !p->value().isValid())
       continue;
     // Only while wired: a pin's value is saved with the graph, and a pin
     // that was unwired must not go on overriding what is set by hand.
     bool wired = false;
     for (const auto *connection : container->connectionsForNode(this))
-      wired = wired || connection->toPort() == p.get();
+      wired = wired || connection->toPort() == p;
     if (!wired)
       continue;
     applied = p->revision();
