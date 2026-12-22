@@ -7,12 +7,15 @@
 #include <core/PhRef.hpp>
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
 #include <scene/3d/PhMaterial3dPreview.hpp>
+#include <scene/composite/PhLayerShaderPreview.hpp>
 
 namespace {
 // Drawn at twice what the panel shows it at, for screens that dense.
-constexpr int kSize = 320;
+constexpr int kBallSize = 320;
+constexpr int kLayerWidth = 480;
 // Between pictures of a graph that moves on its own.
 constexpr qint64 kLiveEveryMs = 66;
 constexpr float kRadiansPerPixel = 0.01f;
@@ -32,20 +35,23 @@ void PhShaderGraphView::setGraph(const std::string &assetId) {
   _assetId = assetId;
   auto *resources = PhEditor::engine().findSubsystem<PhResourceServer>();
   _graph = resources && !assetId.empty()
-               ? std::dynamic_pointer_cast<PhShaderGraphResource>(
+               ? std::dynamic_pointer_cast<PhCompiledGraphResource>(
                      resources->findById(assetId))
                : nullptr;
   _drawn.reset();
   _source.clear();
   _problem.clear();
   PhLiveImageProvider::unpublish(_key);
-  if (_graph) {
+  _material.reset();
+  if (auto surface = std::dynamic_pointer_cast<PhShaderGraphResource>(_graph)) {
     _material = std::make_shared<PhGraphMaterial3dResource>();
-    _material->setGraph(PhRef<PhShaderGraphResource>(_graph));
+    _material->setGraph(PhRef<PhShaderGraphResource>(std::move(surface)));
   } else {
-    _material.reset();
-    _preview.reset();
+    _ball.reset();
   }
+  _layerShader = std::dynamic_pointer_cast<PhLayerShaderResource>(_graph);
+  if (!_layerShader)
+    _layer.reset();
   emit changed();
 }
 
@@ -73,20 +79,28 @@ void PhShaderGraphView::poll() {
 }
 
 void PhShaderGraphView::rotate(qreal dx, qreal dy) {
-  if (!_preview || !_drawn)
+  if (!_ball || !_drawn)
     return;
-  _preview->rotate(static_cast<float>(dx) * kRadiansPerPixel,
-                   static_cast<float>(dy) * kRadiansPerPixel);
+  _ball->rotate(static_cast<float>(dx) * kRadiansPerPixel,
+                static_cast<float>(dy) * kRadiansPerPixel);
   render();
 }
 
 void PhShaderGraphView::render() {
   _sinceDrawn.start();
-  if (!_preview)
-    _preview = std::make_unique<PhMaterial3dPreview>();
-  auto frame = _preview->render(_material, kSize);
-  if (!frame)
+  std::shared_ptr<PhImage> frame;
+  if (_material) {
+    if (!_ball)
+      _ball = std::make_unique<PhMaterial3dPreview>();
+    frame = _ball->render(_material, kBallSize);
+  } else if (_layerShader) {
+    if (!_layer)
+      _layer = std::make_unique<PhLayerShaderPreview>();
+    frame = _layer->render(_layerShader, kLayerWidth);
+  }
+  if (!frame || frame->height() == 0)
     return;
+  _aspect = static_cast<qreal>(frame->width()) / frame->height();
   PhLiveImageProvider::publish(_key, std::move(frame));
   _source = PhLiveImageProvider::urlFor(_key);
   emit changed();

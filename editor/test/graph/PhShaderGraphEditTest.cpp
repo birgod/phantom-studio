@@ -9,9 +9,12 @@
 #include <command/PhCommandServer.hpp>
 #include <core/PhProviderServer.hpp>
 #include <os/PhFilePath.hpp>
-#include <resource/graph/PhShaderGraphResource.hpp>
+#include <plugin/PhPluginManifest.hpp>
+#include <plugin/PhProjectExport.hpp>
+#include <resource/graph/PhCompiledGraphResource.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <PhProject.hpp>
 
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -37,6 +40,8 @@ protected:
   }
   static void TearDownTestSuite() { PhEngine::instance().finalize(); }
 
+  virtual const char *assetType() const { return "ShaderGraphResource"; }
+
   void SetUp() override {
     auto &engine = PhEngine::instance();
     if (engine.getSubsystem<PhProviderServer>().getNames("shaderGraph").empty())
@@ -52,8 +57,8 @@ protected:
     PhFilePath::setAssetsRoot(root / "assets");
 
     auto &assets = engine.getSubsystem<PhAssetServer>();
-    ASSERT_TRUE(assets.createAsset("ShaderGraphResource", path));
-    graph = std::dynamic_pointer_cast<PhShaderGraphResource>(
+    ASSERT_TRUE(assets.createAsset(assetType(), path));
+    graph = std::dynamic_pointer_cast<PhCompiledGraphResource>(
         assets.openAsset(path));
     ASSERT_TRUE(graph);
     const std::string scene =
@@ -101,8 +106,13 @@ protected:
   fs::path root;
   fs::path projectBefore;
   fs::path assetsBefore;
-  std::shared_ptr<PhShaderGraphResource> graph;
+  std::shared_ptr<PhCompiledGraphResource> graph;
   PhGraphModel model;
+};
+
+class PhLayerShaderEditTest : public PhShaderGraphEditTest {
+protected:
+  const char *assetType() const override { return "LayerShaderResource"; }
 };
 
 } // namespace
@@ -140,6 +150,63 @@ TEST_F(PhShaderGraphEditTest, ShowsWhatItLooksLikeAndWhatIsWrongAtTheNode) {
     });
   }));
   EXPECT_FALSE(view->source().isEmpty()) << "what drew before goes on";
+}
+
+TEST_F(PhLayerShaderEditTest, OffersOnlyTheNodesOfALayer) {
+  ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  const QStringList kinds = model.nodeCatalog();
+  EXPECT_TRUE(kinds.contains("ShaderLayerOutputNode"));
+  EXPECT_TRUE(kinds.contains("ShaderPictureNode"));
+  EXPECT_TRUE(kinds.contains("ShaderMathNode"));
+  EXPECT_FALSE(kinds.contains("ShaderSurfaceNode"));
+  EXPECT_FALSE(kinds.contains("ShaderFresnelNode"));
+  EXPECT_FALSE(kinds.contains("MathNode"));
+}
+
+TEST_F(PhLayerShaderEditTest, ShowsAPictureWithItAndWhatIsWrongAtTheNode) {
+  auto *view = qobject_cast<PhShaderGraphView *>(model.shaderView());
+  ASSERT_NE(view, nullptr);
+  ASSERT_TRUE(eventually([&] { return !view->source().isEmpty(); }))
+      << graph->status().message;
+  EXPECT_TRUE(view->available());
+  EXPECT_FALSE(view->turns());
+  EXPECT_NEAR(view->aspect(), 16.0 / 9.0, 0.01);
+  EXPECT_TRUE(view->problem().isEmpty()) << view->problem().toStdString();
+
+  // An edit draws it again.
+  const QString before = view->source();
+  model.removeNodes({node("ShaderPictureNode").value("id").toString()});
+  EXPECT_TRUE(eventually([&] { return view->source() != before; }));
+
+  model.addNode("ShaderLayerOutputNode", 0, 0);
+  EXPECT_TRUE(eventually([&] {
+    return std::ranges::any_of(model.nodes(), [](const QVariant &node) {
+      return !node.toMap().value("problem").toString().isEmpty();
+    });
+  }));
+  EXPECT_TRUE(eventually([&] { return !view->problem().isEmpty(); }));
+  EXPECT_FALSE(view->source().isEmpty()) << "what drew before goes on";
+}
+
+// The plugin stays behind in an export, and what it compiled goes.
+TEST_F(PhLayerShaderEditTest, AnExportTakesItsShaderAndNotThePlugin) {
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  model.setSceneId({});
+  engine.getSubsystem<PhSceneServer>().unregisterScene(path);
+  ASSERT_TRUE(PhProject::create(PhFilePath::toUtf8(root), "Show"));
+  ASSERT_TRUE(engine.openProject(PhFilePath::toUtf8(root / "phantom.toml")));
+  const PhExportReport report = phPlanExport();
+  EXPECT_TRUE(report.succeeded) << ::testing::PrintToString(report.errors);
+  EXPECT_EQ(
+      std::ranges::count(report.files,
+                         ".phantom/shaders/" + PhPluginManifest::platformTag()),
+      1)
+      << ::testing::PrintToString(report.files);
+  EXPECT_EQ(
+      std::ranges::count(report.plugins, "ShaderGraph", &PhExportPlugin::id),
+      0);
+  engine.closeProject();
 }
 
 // The canvas follows the graph by a timer, which runs in an application.

@@ -15,7 +15,7 @@
 #include "plugin/PhPluginSettings.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
-#include "resource/graph/PhShaderGraphResource.hpp"
+#include "resource/graph/PhCompiledGraphResource.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
 #include "serialization/PhArchiveFile.hpp"
@@ -217,7 +217,7 @@ struct Planner {
     const std::string assetType =
         doc.find("type") ? doc.find("type")->asString() : std::string{};
     type(assetType, where);
-    if (assetType == "ShaderGraphResource")
+    if (PhTypeRegistry::isDerivedFrom(assetType, "CompiledGraphResource"))
       shaderGraphs.push_back(path);
     const PhArchive *src = doc.find("source");
     if (!src || src->asString().empty())
@@ -280,11 +280,12 @@ struct Planner {
   // this one, has none yet.
   void shaders() {
     auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
-    std::vector<std::pair<std::string, std::shared_ptr<PhShaderGraphResource>>>
+    std::vector<
+        std::pair<std::string, std::shared_ptr<PhCompiledGraphResource>>>
         graphs;
     // All asked for first, so that they compile side by side.
     for (const fs::path &path : shaderGraphs) {
-      auto graph = std::dynamic_pointer_cast<PhShaderGraphResource>(
+      auto graph = std::dynamic_pointer_cast<PhCompiledGraphResource>(
           assets.openAsset(PhFilePath::toUtf8(path)));
       if (!graph) {
         report.errors.push_back(

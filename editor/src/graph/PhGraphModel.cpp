@@ -59,7 +59,7 @@
 #include <reflection/PhVariant.hpp>
 #include <resource/PhResource.hpp>
 #include <resource/PhResourceServer.hpp>
-#include <resource/graph/PhShaderGraphResource.hpp>
+#include <resource/graph/PhCompiledGraphResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
@@ -93,7 +93,8 @@ namespace {
 QVariantList buildNodeSnapshot(PhGraphContainer &container);
 QVariantMap buildPortValuesSnapshot(PhGraphContainer &container);
 uint64_t paramSignature(PhGraphScene &scene, PhGraphContainer &container);
-void showShaderIssues(const PhShaderGraphResource &graph, QVariantList &nodes);
+void showShaderIssues(const PhCompiledGraphResource &graph,
+                      QVariantList &nodes);
 QVariantList buildConnectionSnapshot(PhGraphContainer &container);
 QString nodeTypeLabel(const QString &typeName);
 
@@ -423,7 +424,7 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     // A Graph's model: its runs and the nodes that are it have its values. A
     // shader graph is an asset too, and has no runs.
     root["isModel"] = scene.editsGraph() && graph.family().empty();
-    if (const auto shader = std::dynamic_pointer_cast<PhShaderGraphResource>(
+    if (const auto shader = std::dynamic_pointer_cast<PhCompiledGraphResource>(
             scene.editedResource())) {
       root["shaderGraphId"] = QString::fromStdString(shader->id());
       showShaderIssues(*shader, nodes);
@@ -1619,7 +1620,8 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
 // from its file.
 // What the compiler has against a node, as the node's own problem: drawn as a
 // node that cannot do what it is for.
-void showShaderIssues(const PhShaderGraphResource &graph, QVariantList &nodes) {
+void showShaderIssues(const PhCompiledGraphResource &graph,
+                      QVariantList &nodes) {
   for (const PhShaderGraphIssue &issue : graph.issues())
     for (QVariant &node : nodes) {
       QVariantMap m = node.toMap();
@@ -1634,7 +1636,7 @@ void showShaderIssues(const PhShaderGraphResource &graph, QVariantList &nodes) {
 uint64_t paramSignature(PhGraphScene &scene, PhGraphContainer &container) {
   uint64_t signature = 1469598103934665603ull;
   // A shader graph compiled, or did not: its nodes say which.
-  if (dynamic_cast<PhShaderGraphResource *>(scene.editedResource().get()))
+  if (dynamic_cast<PhCompiledGraphResource *>(scene.editedResource().get()))
     signature =
         (signature ^ scene.editedResource()->version()) * 1099511628211ull;
   for (auto *n : container.nodes())

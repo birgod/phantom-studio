@@ -28,6 +28,7 @@
 #include <resource/ai/PhAiModelResource.hpp>
 #include <resource/calibration/PhProjectorCalibratorResource.hpp>
 #include <resource/device/PhWebCameraResource.hpp>
+#include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
 #include <resource/media/PhMovieResource.hpp>
 #include <scene/3d/PhComponent3d.hpp>
@@ -44,6 +45,7 @@
 #include <scene/composite/components/PhCanvasSourceLayerComponent.hpp>
 #include <scene/composite/components/PhGuideLayerComponent.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
+#include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
 #include <scene/graph/nodes/scene/PhSetPropertyNode.hpp>
 #include <scripting/PhScriptHost.hpp>
@@ -1378,6 +1380,61 @@ TEST_F(PhPropertyEditsTest, AGraphMaterialHasARowForEachValueOfItsGraph) {
   model.setResourceProperty("member:values/wear", 0.75);
   EXPECT_DOUBLE_EQ(value("member:values/wear").toDouble(), 0.75);
 
+  providers.remove("shaderGraph", "fake");
+  PhFilePath::setProjectRoot(before);
+  fs::remove_all(root);
+}
+
+// The same on a layer, where the rows are a component's.
+TEST_F(PhPropertyEditsTest, AShaderGraphLayerHasARowForEachValueOfItsGraph) {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "PhShaderGraphLayerRows";
+  const fs::path before = PhFilePath::projectRoot();
+  fs::remove_all(root);
+  fs::create_directories(root);
+  PhFilePath::setProjectRoot(root);
+  auto &providers = PhEngine::instance().getSubsystem<PhProviderServer>();
+  while (!providers.getNames("shaderGraph").empty())
+    providers.remove("shaderGraph", providers.getNames("shaderGraph").front());
+  providers.add<PhShaderGraphCompiler>(std::make_shared<FakeShaderCompiler>());
+  auto graph = std::make_shared<PhLayerShaderResource>();
+  graph->setModel(PhArchive::object());
+  ASSERT_TRUE(graph->waitBuilt(std::chrono::seconds(10)));
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  constexpr auto sceneName = "property-shader-graph-layer-test";
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *layer = scene->createLayer("Layer");
+  auto component = std::make_shared<PhShaderGraphLayerComponent>();
+  component->setGraph(PhRef<PhLayerShaderResource>(graph));
+  layer->addComponent(component);
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
+  ASSERT_NE(runtime, nullptr);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{layer->id()}, PhSelectOp::Replace);
+  PhPropertyModel model;
+  model.setCommandServer(PhEngine::instance().findSubsystem<PhCommandServer>());
+  model.setSelection(selection.current());
+
+  ASSERT_EQ(model.components().size(), 1);
+  const auto value = [&](const char *row) {
+    return rowNamed(model.components()[0].toMap().value("properties").toList(),
+                    row)
+        .value("value");
+  };
+  EXPECT_DOUBLE_EQ(value("member:values/wear").toDouble(), 0.125);
+  EXPECT_DOUBLE_EQ(value("member:values/tint").toMap()["g"].toDouble(), 0.5);
+  model.setComponentProperty(0, "member:values/wear", 0.75);
+  runtime->flush();
+  const auto set =
+      component->values().getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(set && set->contains("wear"));
+  EXPECT_DOUBLE_EQ(set->at("wear").toDouble(), 0.75);
+
+  scenes->unregisterScene(sceneName);
   providers.remove("shaderGraph", "fake");
   PhFilePath::setProjectRoot(before);
   fs::remove_all(root);

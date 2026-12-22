@@ -1,5 +1,7 @@
 #include <PhEngine.hpp>
+#include <asset/PhAsset.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <asset/preview/PhLayerShaderPreviewProvider.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhProviderServer.hpp>
@@ -7,12 +9,15 @@
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <plugin/PhPluginManifest.hpp>
+#include <plugin/PhProjectExport.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <render/PhGraphMaterial2d.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/PhSceneColorMode.hpp>
 #include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhLayerShaderPreview.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/PhSceneCompositeArchive.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
@@ -25,6 +30,7 @@
 #include "PhShaderMathNodes.hpp"
 #include "PhShaderSurfaceNode.hpp"
 #include "PhShaderTextureNodes.hpp"
+#include <PhProject.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -532,6 +538,92 @@ TEST_F(PhLayerShaderRender, AProjectKeepsItAndWhatALayerSets) {
   ASSERT_TRUE(values);
   EXPECT_EQ(values->at("amount").toDouble(), 0.25);
   PhFilePath::setAssetsRoot(before);
+}
+
+// What the editor shows of one: what it does to a picture, see-through where it
+// is and in colours of its own there.
+TEST_F(PhLayerShaderRender, ItsPreviewIsAPictureWithIt) {
+  LayerDrawing plain;
+  plain.wire(plain.add<PhShaderPictureNode>(), "color", plain.output, "color");
+  show(plain);
+  PhLayerShaderPreview preview;
+  const auto picture = preview.render(graph, 160);
+  ASSERT_TRUE(picture);
+  EXPECT_EQ(picture->width(), 160);
+  EXPECT_EQ(picture->height(), 90);
+  const PhColor disc = picture->getPixel(43, 40);
+  EXPECT_GT(disc.r, 0.9f);
+  EXPECT_EQ(disc.a, 1.0f);
+  EXPECT_GT(picture->getPixel(4, 2).r, picture->getPixel(4, 87).r + 0.3f)
+      << "the right way up";
+
+  LayerDrawing inverted;
+  auto *less = inverted.add<PhShaderMathNode>();
+  less->setOperation(PhShaderMathNode::Operation::Subtract);
+  less->setProperty("a", PhVariant(1.0));
+  inverted.wire(inverted.add<PhShaderPictureNode>(), "color", less, "b");
+  inverted.wire(less, "out", inverted.output, "color");
+  inverted.output->setOpacity(0.5f);
+  show(inverted);
+  const auto changed = preview.render(graph, 160);
+  ASSERT_TRUE(changed);
+  for (const auto &[x, y] : {std::pair{4, 2}, {43, 40}, {80, 80}}) {
+    const PhColor before = picture->getPixel(x, y);
+    const PhColor after = changed->getPixel(x, y);
+    EXPECT_NEAR(after.r, 1.0f - before.r, 0.02f) << x << "," << y;
+    EXPECT_NEAR(after.g, 1.0f - before.g, 0.02f) << x << "," << y;
+    EXPECT_NEAR(after.a, 0.5f, 0.01f) << x << "," << y;
+  }
+}
+
+// An export compiles every layer shader of the project, opened here or not, and
+// stops at one that does not.
+TEST_F(PhLayerShaderRender, AnExportHasItsShaders) {
+  auto &engine = PhEngine::instance();
+  const std::string root = PhFilePath::toUtf8(project.path);
+  ASSERT_TRUE(PhProject::create(root, "Show"));
+  ASSERT_TRUE(
+      engine.openProject(PhFilePath::toUtf8(project.path / "phantom.toml")));
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  const auto pathOf = [&](const char *name) {
+    return PhFilePath::toUtf8(project.path / "assets" /
+                              (std::string(name) + ".asset"));
+  };
+  ASSERT_TRUE(assets.createAsset("LayerShaderResource", pathOf("Glow")));
+  const std::string folder =
+      ".phantom/shaders/" + PhPluginManifest::platformTag();
+  const auto shaders = [&] {
+    int count = 0;
+    std::error_code error;
+    for (const auto &entry : fs::recursive_directory_iterator(
+             project.path / PhFilePath::fromUtf8(folder), error))
+      count +=
+          entry.path().filename().string().find(".frag.") != std::string::npos;
+    return count;
+  };
+  const PhExportReport good = phPlanExport();
+  EXPECT_TRUE(good.succeeded) << ::testing::PrintToString(good.errors);
+  EXPECT_EQ(shaders(), 1);
+
+  // Its thumbnail, as the asset browser asks for it.
+  const PhAsset *asset = assets.findByPath(pathOf("Glow"));
+  ASSERT_TRUE(asset);
+  PhLayerShaderPreviewProvider provider;
+  const auto thumbnail = provider.generate(*asset, "", 128);
+  ASSERT_TRUE(thumbnail);
+  EXPECT_EQ(thumbnail->width(), 128);
+
+  ASSERT_TRUE(assets.createAsset("LayerShaderResource", pathOf("Broken")));
+  auto broken = std::dynamic_pointer_cast<PhLayerShaderResource>(
+      assets.openAsset(pathOf("Broken")));
+  ASSERT_TRUE(broken);
+  broken->load();
+  broken->setModel(Drawing(kFamily).model()); // no output
+  const PhExportReport bad = phPlanExport();
+  EXPECT_FALSE(bad.succeeded);
+  ASSERT_EQ(bad.errors.size(), 1u) << ::testing::PrintToString(bad.errors);
+  EXPECT_NE(bad.errors[0].find("Broken"), std::string::npos) << bad.errors[0];
+  engine.closeProject();
 }
 
 // A scene that holds still is drawn again for a new shader, once.

@@ -8,6 +8,7 @@
 #include "asset/preview/PhAudioPreviewProvider.hpp"
 #include "asset/preview/PhFontPreviewProvider.hpp"
 #include "asset/preview/PhImagePreviewProvider.hpp"
+#include "asset/preview/PhLayerShaderPreviewProvider.hpp"
 #include "asset/preview/PhLensPreviewProvider.hpp"
 #include "asset/preview/PhMaterialPreviewProvider.hpp"
 #include "asset/preview/PhMediaPreviewProvider.hpp"
@@ -184,6 +185,8 @@ bool PhPreviewServer::initialize() {
                    std::make_shared<PhMaterialPreviewProvider>());
   registerProvider("ShaderGraphResource",
                    std::make_shared<PhMaterialPreviewProvider>());
+  registerProvider("LayerShaderResource",
+                   std::make_shared<PhLayerShaderPreviewProvider>());
   registerProvider("LensResource", std::make_shared<PhLensPreviewProvider>());
   registerProvider("Scene3d", std::make_shared<PhScenePreviewProvider>());
   registerProvider("SceneComposite",

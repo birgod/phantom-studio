@@ -6,21 +6,27 @@
 #include <memory>
 #include <string>
 
+class PhCompiledGraphResource;
 class PhGraphMaterial3dResource;
+class PhLayerShaderPreview;
+class PhLayerShaderResource;
 class PhMaterial3dPreview;
-class PhShaderGraphResource;
 struct PhShaderGraphProgram;
 
-// What the shader graph a canvas shows looks like as it is edited: a material
-// of it on a ball, drawn again each time it compiles, and what is wrong with
-// the graph as a whole when it does not. What is wrong at a node, the node
-// says.
+// What the shader graph a canvas shows looks like as it is edited -- a material
+// of it on a ball, or a layer with it over a picture -- drawn again each time
+// it compiles, and what is wrong with the graph as a whole when it does not.
+// What is wrong at a node, the node says.
 class PhShaderGraphView : public QObject {
   Q_OBJECT
   // Whether the canvas shows a shader graph.
   Q_PROPERTY(bool available READ available NOTIFY changed)
   // The picture's URL; empty until there is one.
   Q_PROPERTY(QString source READ source NOTIFY changed)
+  // How many times as wide as high it is.
+  Q_PROPERTY(qreal aspect READ aspect NOTIFY changed)
+  // Whether it can be turned: a ball, not a layer.
+  Q_PROPERTY(bool turns READ turns NOTIFY changed)
   // Empty while it compiles.
   Q_PROPERTY(QString problem READ problem NOTIFY changed)
 
@@ -36,6 +42,8 @@ public:
 
   bool available() const { return _graph != nullptr; }
   const QString &source() const { return _source; }
+  qreal aspect() const { return _aspect; }
+  bool turns() const { return _material != nullptr; }
   const QString &problem() const { return _problem; }
 
   // Turns the ball, by pixels dragged.
@@ -47,14 +55,19 @@ signals:
 private:
   void render();
 
-  std::shared_ptr<PhShaderGraphResource> _graph;
+  std::shared_ptr<PhCompiledGraphResource> _graph;
   std::string _assetId;
+  // Of a surface's graph.
   std::shared_ptr<PhGraphMaterial3dResource> _material;
-  std::unique_ptr<PhMaterial3dPreview> _preview;
+  std::unique_ptr<PhMaterial3dPreview> _ball;
+  // Of a layer's.
+  std::shared_ptr<PhLayerShaderResource> _layerShader;
+  std::unique_ptr<PhLayerShaderPreview> _layer;
   // The one drawn last.
   std::shared_ptr<const PhShaderGraphProgram> _drawn;
   QElapsedTimer _sinceDrawn;
   QString _key;
   QString _source;
+  qreal _aspect = 1.0;
   QString _problem;
 };

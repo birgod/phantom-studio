@@ -2,7 +2,8 @@ import QtQuick
 import PhantomEditor
 
 // What the shader graph looks like as it is edited: a material of it on a ball,
-// which a drag turns, and why it does not compile when it does not.
+// which a drag turns, or a layer with it over a picture; and why it does not
+// compile when it does not.
 Column {
     id: root
 
@@ -36,7 +37,8 @@ Column {
     Rectangle {
         anchors.right: parent.right
         visible: root.view !== null && root.view.source !== ""
-        width: 160; height: 160
+        width: root.view && root.view.turns ? 160 : 240
+        height: root.view ? width / root.view.aspect : width
         radius: 4
         color: theme.color.graph.crumbBackground
         border.color: theme.color.graph.nodeBorder
@@ -53,7 +55,9 @@ Column {
             anchors.fill: parent
             property real lastX: 0
             property real lastY: 0
-            cursorShape: Qt.SizeAllCursor
+            // Over a layer too: a press there is not one on the canvas behind.
+            cursorShape: root.view && root.view.turns ? Qt.SizeAllCursor
+                                                      : Qt.ArrowCursor
             onPressed: m => { lastX = m.x; lastY = m.y }
             onPositionChanged: m => {
                 root.view.rotate(m.x - lastX, m.y - lastY)
