@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
 #include "script/PhCodeTokens.hpp"
 
 #include <QObject>
@@ -19,7 +20,7 @@
 // Everything below the LSP methods is already in the engine: PhJsonRpcPeer does
 // requests, responses and the reader thread; PhLspTransport adds the one thing
 // LSP has that plain JSON-RPC does not, a Content-Length header.
-class PhLspClient : public QObject {
+class PH_EDITOR_API PhLspClient : public QObject {
   Q_OBJECT
 
 public:

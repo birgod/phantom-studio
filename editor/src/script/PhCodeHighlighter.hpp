@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
 #include "script/PhCodeTokens.hpp"
 #include <scripting/PhScriptTypes.hpp>
 
@@ -15,7 +16,7 @@
 // Its language's PhScriptSyntax colours what can be read off a line, as it is
 // typed. What a name is only a language server knows (`semanticTokens`): its
 // answers go over that, and follow the text until the next one.
-class PhCodeHighlighter : public QSyntaxHighlighter {
+class PH_EDITOR_API PhCodeHighlighter : public QSyntaxHighlighter {
   Q_OBJECT
   Q_PROPERTY(QQuickTextDocument *textDocument READ textDocument WRITE
                  setTextDocument NOTIFY changed)
