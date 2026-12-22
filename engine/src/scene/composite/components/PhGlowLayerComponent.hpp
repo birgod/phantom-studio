@@ -1,14 +1,13 @@
 #pragma once
 
 #include "core/PhColor.hpp"
-#include "gpu/PhGpuTexture.hpp"
 #include "render/PhPostEffects.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 
 #include <memory>
-#include <vector>
 
-class PhLayerRenderTarget;
+class PhGpuCommandBuffer;
+class PhGpuTexture;
 
 /**
  * @brief Light spilling out of the bright parts of a canvas
@@ -39,11 +38,10 @@ public:
 
   // Whether it would change anything.
   bool glows() const;
-  // Draws `nodes` in `frame`'s space, as target.render() would, and puts them
-  // with their glow into `target`, which has been ensure()d over `background`.
-  bool render(PhGpuCommandBuffer &cb, const PhLayer &frame,
-              const std::vector<PhLayer *> &nodes, const PhColor &background,
-              PhLayerRenderTarget &target);
+  // Puts `canvas` with its glow into `target`, both premultiplied and of one
+  // size and format. Opens render passes, so call it outside one.
+  bool render(PhGpuCommandBuffer &cb, PhGpuTexture &canvas,
+              PhGpuTexture &target);
 
 protected:
   void onStop() override;

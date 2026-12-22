@@ -1,18 +1,13 @@
 #include "scene/composite/components/PhGlowLayerComponent.hpp"
 
-#include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhBloom.hpp"
 #include "scene/PhSceneMeta.hpp"
-#include "scene/composite/PhLayer.hpp"
-#include "scene/composite/PhLayerRenderTarget.hpp"
 
 #include <algorithm>
 
 struct PhGlowLayerComponent::Impl {
   PhBloomSettings settings{.threshold = 0.6f};
-  // The canvas without its glow.
-  PhLayerRenderTarget drawn;
   std::unique_ptr<PhBloom> bloom;
 };
 
@@ -75,28 +70,15 @@ bool PhGlowLayerComponent::glows() const {
   return _impl->settings.intensity > 0.0f;
 }
 
-bool PhGlowLayerComponent::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
-                                  const std::vector<PhLayer *> &nodes,
-                                  const PhColor &background,
-                                  PhLayerRenderTarget &target) {
-  if (!target.texture() ||
-      !_impl->drawn.ensure(target.width(), target.height(), /*mipmaps=*/false,
-                           background, target.format()) ||
-      !_impl->drawn.render(cb, frame, nodes))
-    return false;
+bool PhGlowLayerComponent::render(PhGpuCommandBuffer &cb, PhGpuTexture &canvas,
+                                  PhGpuTexture &target) {
   if (!_impl->bloom)
     _impl->bloom = std::make_unique<PhBloom>();
-  if (!_impl->bloom->apply(cb, *_impl->drawn.texture(), *target.texture(),
-                           _impl->settings))
-    return false;
-  if (target.texture()->mipLevels() > 1)
-    cb.generateMipmaps(*target.texture());
-  return true;
+  return _impl->bloom->apply(cb, canvas, target, _impl->settings);
 }
 
 void PhGlowLayerComponent::onStop() {
   PhLayerComponent::onStop();
-  _impl->drawn.reset();
   _impl->bloom.reset();
 }
 

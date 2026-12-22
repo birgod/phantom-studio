@@ -6,6 +6,12 @@
 // The UV map's, whatever it is wrapped around.
 float phGraphAspect() { return 1.0; }
 
+float3 phGraphToSignal(float3 color)
+{
+    return pow(max(color, 0.0), 1.0 / 2.2);
+}
+float3 phGraphFromSignal(float3 signal) { return pow(max(signal, 0.0), 2.2); }
+
 #include "shader_graph.hlsli"
 
 // surface.vert.hlsl's outputs.

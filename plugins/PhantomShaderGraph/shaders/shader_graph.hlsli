@@ -14,6 +14,8 @@
 //   phGraphColor(sampled, slot)                a texel of a texture, as the
 //   phGraphData(sampled, slot)                 colours of the graph are; as
 //                                              numbers
+//   phGraphToSignal(color)                     a colour of the graph as seen on
+//   phGraphFromSignal(signal)                  screen, and back
 
 // Of no direction at all, `otherwise`.
 float3 phGraphNormalize(float3 v, float3 otherwise)
@@ -202,6 +204,114 @@ float3 phGraphChangeHsv(float3 hsv, float degrees, float saturation,
 {
     return float3(phGraphFraction(hsv.x + degrees / 360.0),
                   saturate(hsv.y * saturation), hsv.z * max(value, 0.0));
+}
+
+// ── One over another ─────────────────────────────────────────────────────────
+
+// What two colours come to where both are there, as image editors and CSS have
+// it. What is brighter than white (an HDR picture) stays so.
+float3 phGraphNormal(float3 base, float3 top) { return top; }
+float3 phGraphAdd(float3 base, float3 top) { return base + top; }
+float3 phGraphSubtract(float3 base, float3 top)
+{
+    return max(base - top, 0.0);
+}
+float3 phGraphMultiply(float3 base, float3 top) { return base * top; }
+float3 phGraphScreen(float3 base, float3 top)
+{
+    return base + top * (1.0 - saturate(base));
+}
+float3 phGraphHardLight(float3 base, float3 top)
+{
+    return lerp(base * top * 2.0, phGraphScreen(base, top * 2.0 - 1.0),
+                step(0.5, top));
+}
+float3 phGraphOverlay(float3 base, float3 top)
+{
+    return phGraphHardLight(top, base);
+}
+float3 phGraphSoftLight(float3 base, float3 top)
+{
+    float3 b = saturate(base);
+    float3 lit = lerp(((16.0 * b - 12.0) * b + 4.0) * b, sqrt(b),
+                      step(0.25, b));
+    return base + (2.0 * top - 1.0) *
+                      lerp(b * (1.0 - b), lit - b, step(0.5, top));
+}
+float3 phGraphColorDodge(float3 base, float3 top)
+{
+    float3 lit = min(base / max(1.0 - top, 1e-6), 1.0);
+    return max(base, lit);
+}
+float3 phGraphColorBurn(float3 base, float3 top)
+{
+    float3 burnt = 1.0 - min((1.0 - base) / max(top, 1e-6), 1.0);
+    return lerp(burnt, base, step(1.0, base));
+}
+float3 phGraphDarken(float3 base, float3 top) { return min(base, top); }
+float3 phGraphLighten(float3 base, float3 top) { return max(base, top); }
+float3 phGraphDifference(float3 base, float3 top) { return abs(base - top); }
+float3 phGraphExclusion(float3 base, float3 top)
+{
+    return max(base + top - 2.0 * base * top, 0.0);
+}
+
+// `both` where both are there, and each by itself where the other is not.
+float4 phGraphOver(float4 base, float4 top, float3 both)
+{
+    float under = saturate(base.a);
+    float alpha = top.a + under * (1.0 - top.a);
+    float3 color = top.a * lerp(top.rgb, both, under) +
+                   (1.0 - top.a) * under * base.rgb;
+    return float4(alpha > 0.0 ? color / alpha : (float3)0.0, alpha);
+}
+
+// ── Cutting out ──────────────────────────────────────────────────────────────
+
+// Of what is seen on screen, all of it.
+float phGraphLuma(float3 signal)
+{
+    return dot(signal, float3(0.299, 0.587, 0.114));
+}
+// Its colour without its brightness: blue and red more than that.
+float2 phGraphChroma(float3 signal)
+{
+    return (signal.br - phGraphLuma(signal)) * float2(0.564, 0.713);
+}
+
+// How much of the key's colour is in one, 1 in the key itself: how far it goes
+// the key's way less how far it goes beside it. Another hue has none, and a
+// shadow on the screen half as much when it is half as bright.
+float4 phGraphChromaKey(float3 color, float3 key, float tolerance,
+                        float softness, float spill)
+{
+    float3 seen = phGraphToSignal(color);
+    float2 way = phGraphChroma(phGraphToSignal(key));
+    float reach = length(way);
+    if (reach < 1e-3)
+        return float4(color, 1.0);
+    way /= reach;
+    float2 chroma = phGraphChroma(seen);
+    float beside = abs(chroma.x * way.y - chroma.y * way.x);
+    float much = max(dot(chroma, way) - beside, 0.0);
+
+    float gone = 1.0 - saturate(tolerance);
+    float kept = saturate((gone - much / reach) / max(softness, 1e-4));
+    // Off it goes, at the same brightness.
+    float2 off = way * much * saturate(spill);
+    float3 clean = seen - float3(1.402 * off.y,
+                                 -0.344 * off.x - 0.714 * off.y,
+                                 1.772 * off.x);
+    // What is grey is what it was, to the last bit.
+    return float4(much > 0.0 ? phGraphFromSignal(max(clean, 0.0)) : color,
+                  kept * kept * (3.0 - 2.0 * kept));
+}
+
+float phGraphLumaKey(float3 color, float threshold, float softness)
+{
+    float over = phGraphLuma(phGraphToSignal(color)) - threshold;
+    float kept = saturate(over / max(softness, 1e-4) + 0.5);
+    return kept * kept * (3.0 - 2.0 * kept);
 }
 
 #endif // PH_SHADER_GRAPH_HLSLI

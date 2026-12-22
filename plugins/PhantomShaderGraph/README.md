@@ -1,6 +1,6 @@
 # PhantomShaderGraph
 
-Materials and 2D layers drawn as nodes. A `.shadergraph` asset is a graph of shader nodes ending in a Surface node (PBR or Unlit); a Graph Material draws with it and sets the values and textures the graph names. A `.layershader` asset is the same for a layer of a composite: it ends in a Layer Output node, reads the layer's picture with a Picture node, and is drawn by the Shader Graph component beside the layer's renderer. The shader is compiled as the graph is edited.
+Materials and 2D layers drawn as nodes. A `.shadergraph` asset is a graph of shader nodes ending in a Surface node (PBR or Unlit); a Graph Material draws with it and sets the values and textures the graph names. A `.layershader` asset is the same for a layer of a composite: it ends in a Layer Output node, reads the layer's picture with a Picture node, and is drawn by the Shader Graph component beside the layer's renderer, or over a whole canvas by the Canvas Effect component on the canvas. The shader is compiled as the graph is edited.
 
 ## Dependencies
 
@@ -18,7 +18,10 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 - Compiled shaders are kept in the project's `.phantom/shaders/<platform>`, which is not committed. A project opened without the plugin on a machine that has none shows its graph materials in a flat placeholder colour and its layers as they are without the graph.
 - A graph shades the pixels of a mesh and does not move its vertices. Shadows are those of the whole mesh, whatever opacity the graph works out.
 - Colours are linear in a material's graph, and as seen on screen in a layer's.
-- A layer has one graph, and not beside a colour adjustment, a text or a vector shape: put those on a canvas and the graph on the layer that shows it.
+- A layer has one graph, and not beside a colour adjustment, a text or a vector shape: put those on a canvas with a Canvas Effect, or the graph on the layer that shows it.
+- A **Canvas Effect** works on all the canvas shows, its background, text and shapes too: that is its graph's Picture. A canvas can have several, each working on what the one above it in the inspector came to; a Glow comes after them all. What an effect leaves see-through shows the background colour again where that is opaque, so an output gets no holes.
+- **Blend** puts one colour over another in the modes image editors have. **Chroma Key** takes out a colour with its shadows and the light it casts on what stays, **Luma Key** what is dark or bright; both give an alpha for the output's opacity. **Displace** gives a UV that another picture or a noise has pushed about, and **Edge** how much of an edge there is in a picture at each pixel.
+- What is keyed out on a canvas with a Canvas Effect shows the canvas's own background: to put it over other layers, key it on its own layer, or make the canvas's background see-through.
 - Angles are in degrees, counterclockwise, as a layer's rotation is.
 - A layer's graph can draw pictures before the layer. A **Pass** node draws what is wired into it, at the layer's size or a half, a quarter or an eighth of it; **Sample** reads a picture at any place; **Gaussian Blur** takes a picture and gives one, so blurs and passes chain. A picture pin with nothing wired in is the layer's own picture.
 - **Feedback** gives the picture wired into it as it was a frame earlier, and is the only node the wires may go in a circle through. A trail: read the Feedback of a Pass with Sample, multiply it by the `keep` of a **Frame Time** node, take the Max of that and the layer's picture, and wire it into that same Pass. The first frame has nothing before it, alpha 0.

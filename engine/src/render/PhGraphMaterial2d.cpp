@@ -36,12 +36,17 @@ void PhGraphMaterial2d::prepare(const PhShaderGraphProgram &program) {
       std::make_shared<const PhShaderGraphProgram>(program));
   // Which canvases will show it, and blended how, is not known here.
   for (const PhGpuTextureFormat format :
-       {PhGpuTextureFormat::RGBA8, PhGpuTextureFormat::RGBA16F})
+       {PhGpuTextureFormat::RGBA8, PhGpuTextureFormat::RGBA16F}) {
     for (const PhBlendMode2d blend :
          {PhBlendMode2d::Normal, PhBlendMode2d::Additive,
           PhBlendMode2d::Multiply})
       PhShapeRenderer2d::prepare(material, PhVertexLayout2d::PosUV, blend,
                                  format);
+    // As an effect of a whole canvas (PhCanvasEffectLayerComponent).
+    PhShapeRenderer2d::prepare(material, PhVertexLayout2d::PosUV,
+                               PhBlendMode2d::Normal, format,
+                               PhGpuSampleCount::Count1);
+  }
   PhGraphPasses::prepare(program);
 }
 

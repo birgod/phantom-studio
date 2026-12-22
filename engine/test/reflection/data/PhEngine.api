@@ -5021,6 +5021,8 @@ type SceneComposite.CameraSourceLayerComponent : LayerComponent
   property fitMode: CameraSourceFitMode
   property resolutionMode: CameraSourceResolutionMode
   property sourceCamera: string
+type SceneComposite.CanvasEffectLayerComponent : LayerShaderComponent
+  constructor()
 type SceneComposite.CanvasLayerComponent : LayerComponent
   constructor()
   property backgroundColor: Color
@@ -5109,6 +5111,14 @@ type SceneComposite.Layer : SceneNode [scriptable]
 type SceneComposite.LayerComponent : Component [scriptable]
   constructor()
   property layer: Layer [readonly]
+type SceneComposite.LayerShaderComponent : LayerComponent [abstract]
+  method reset() -> void
+  method setTexture(name: string, texture: TextureResource) -> void
+  method setValue(name: string, value: Variant) -> void
+  property graph: Ref<LayerShaderResource>
+  property parameters: Variant [readonly] [transient]
+  property textures: List<Ref<TextureResource>>
+  property values: Variant
 type SceneComposite.MediaPlayerLayerComponent : LayerComponent
   constructor()
   method pause() -> void
@@ -5182,15 +5192,8 @@ type SceneComposite.SceneComposite : Scene
   property viewZoom: float [transient]
   property viewportHeight: int [readonly]
   property viewportWidth: int [readonly]
-type SceneComposite.ShaderGraphLayerComponent : LayerComponent
+type SceneComposite.ShaderGraphLayerComponent : LayerShaderComponent
   constructor()
-  method reset() -> void
-  method setTexture(name: string, texture: TextureResource) -> void
-  method setValue(name: string, value: Variant) -> void
-  property graph: Ref<LayerShaderResource>
-  property parameters: Variant [readonly] [transient]
-  property textures: List<Ref<TextureResource>>
-  property values: Variant
 type SceneComposite.SolidColorLayerComponent : LayerComponent
   constructor()
   property color: Color

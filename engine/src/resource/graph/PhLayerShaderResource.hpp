@@ -6,7 +6,7 @@
 #include <string>
 
 // How a 2D layer looks, drawn as nodes: made into a shader that layers
-// (PhShaderGraphLayerComponent) draw with, any number of them each with values
+// (PhLayerShaderComponent) draw with, any number of them each with values
 // of its own. A picture is worked on, or made from nothing.
 //
 // Its colours are those seen on screen, unlike a surface's

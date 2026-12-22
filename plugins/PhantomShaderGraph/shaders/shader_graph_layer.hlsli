@@ -9,6 +9,9 @@
 
 float phGraphAspect() { return max(phLayer.x, 1e-6) / max(phLayer.y, 1e-6); }
 
+float3 phGraphToSignal(float3 color) { return color; }
+float3 phGraphFromSignal(float3 signal) { return signal; }
+
 #include "shader_graph.hlsli"
 
 // sprite.vert.hlsl's output: where in the picture the pixel is. A pass
@@ -237,6 +240,39 @@ float4 phGraphGaussian(Texture2D picture, SamplerState samples, float2 uv,
         total += 2.0 * weight;
     }
     return sum / total;
+}
+
+// ── Bending and finding edges ────────────────────────────────────────────────
+
+// Where to read for what is there to come from `way` of `amount`, in the layer's
+// own size, to the left and below.
+float2 phGraphDisplace(float2 uv, float2 way, float amount)
+{
+    return uv - way * float2(amount, -amount) / max(phLayer.xy, 1e-6);
+}
+
+// What is see-through is as dark as nothing at all, and an edge all the same.
+float4 phGraphPresence(Picture picture, float2 uv)
+{
+    float4 texel = picture.SampleLevel(uv, 0.0);
+    if (picture.kind != kPhPictureOfData)
+        texel.rgb *= texel.a;
+    return texel;
+}
+
+// Sobel's: how steep the picture is, across and down, in whichever of its
+// numbers is the steepest. 1 where one goes from 0 to 1 at once.
+float phGraphEdge(Picture picture, float2 uv, float reach)
+{
+    float2 next = max(reach, 0.0) / max(phLayer.xy, 1e-6);
+    float4 at[9];
+    for (int i = 0; i < 9; ++i)
+        at[i] = phGraphPresence(
+            picture, uv + next * float2(i % 3 - 1, i / 3 - 1));
+    float4 across = at[2] + 2.0 * at[5] + at[8] - at[0] - 2.0 * at[3] - at[6];
+    float4 down = at[6] + 2.0 * at[7] + at[8] - at[0] - 2.0 * at[1] - at[2];
+    float4 steep = sqrt(across * across + down * down) * 0.25;
+    return max(max(steep.x, steep.y), max(steep.z, steep.w));
 }
 
 // ── What the graph comes to ──────────────────────────────────────────────────

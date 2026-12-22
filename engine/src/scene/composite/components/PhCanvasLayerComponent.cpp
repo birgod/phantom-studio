@@ -13,10 +13,10 @@
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneMeta.hpp"
+#include "scene/composite/PhCanvasFinish.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerRenderTarget.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
-#include "scene/composite/components/PhGlowLayerComponent.hpp"
 #include "scene/composite/components/PhTextureProvider2d.hpp"
 
 struct PhCanvasLayerComponent::Impl {
@@ -25,6 +25,8 @@ struct PhCanvasLayerComponent::Impl {
   // The master frame (node-sized). Its texture is shared so the zero-copy
   // output path can keep it alive while a sink presents it.
   PhLayerRenderTarget target;
+  // The effects and the glow on this node.
+  PhCanvasFinish finish;
 
   // Scene render epoch the master was last rendered at (per-step dedupe).
   uint64_t renderedEpoch = 0;
@@ -159,6 +161,7 @@ PhCanvasLayerComponent::renderToTexture(int &outWidth, int &outHeight) {
 
 void PhCanvasLayerComponent::onStop() {
   _impl->target.reset();
+  _impl->finish.reset();
   _impl->sampler.reset();
 }
 
@@ -191,11 +194,8 @@ bool PhCanvasLayerComponent::render(PhGpuCommandBuffer &cb) {
 
   std::vector<PhLayer *> nodes;
   phCollectDrawLayers(node, nodes);
-  auto *glow = node->getEnabledComponent<PhGlowLayerComponent>();
-  if (!(glow && glow->glows()
-            ? glow->render(cb, *node, nodes, _impl->backgroundColor,
-                           _impl->target)
-            : _impl->target.render(cb, *node, nodes)))
+  if (!_impl->finish.render(cb, *node, nodes, _impl->backgroundColor,
+                            _impl->target))
     return false;
 
   // Where this frame began: the oldest picture it shows from elsewhere -- a

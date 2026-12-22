@@ -23,14 +23,18 @@
 #include <scene/composite/PhLayerShaderPreview.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/PhSceneCompositeArchive.hpp>
+#include <scene/composite/components/PhCanvasEffectLayerComponent.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhGlowLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
 #include <scene/composite/components/PhTextureProvider2d.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
+#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
 #include "PhShaderCodeNode.hpp"
 #include "PhShaderColorNodes.hpp"
+#include "PhShaderCompositingNodes.hpp"
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderLayerNodes.hpp"
@@ -47,6 +51,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory>
@@ -81,15 +86,16 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
        {"ShaderColorNode", "ShaderNoiseNode", "ShaderTextureNode",
         "ShaderMathNode", "ShaderGradientNode", "ShaderRotateUvNode",
         "ShaderPolarNode", "ShaderMosaicNode", "ShaderHsvNode",
-        "ShaderCodeNode"}) {
+        "ShaderCodeNode", "ShaderBlendNode", "ShaderChromaKeyNode",
+        "ShaderLumaKeyNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, both)) << both;
     EXPECT_TRUE(isOffered(surface.graph, both)) << both;
   }
   for (const char *layers :
        {"ShaderLayerOutputNode", "ShaderPictureNode", "ShaderLayerInfoNode",
         "ShaderBlurNode", "ShaderPassNode", "ShaderSampleNode",
-        "ShaderGaussianBlurNode", "ShaderFeedbackNode",
-        "ShaderFrameTimeNode"}) {
+        "ShaderGaussianBlurNode", "ShaderFeedbackNode", "ShaderFrameTimeNode",
+        "ShaderDisplaceNode", "ShaderEdgeNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -100,6 +106,19 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
     EXPECT_TRUE(isOffered(surface.graph, surfaces)) << surfaces;
   }
   EXPECT_FALSE(isOffered(PhGraph(), "ShaderPictureNode"));
+}
+
+// A node has properties of its own (its name, its place on the canvas): one of
+// the same name is set in the editor and lost in the file.
+TEST(PhLayerShaderNodes, NameNothingWhatEveryNodeHasAlready) {
+  PhTypeInfo *base = PhTypeRegistry::getType<PhGraphNode>();
+  const auto types = PhTypeRegistry::getAllDerivedTypes(
+      PhTypeRegistry::getType<PhShaderNode>());
+  ASSERT_GT(types.size(), 30u);
+  for (const PhTypeInfo *type : types)
+    for (const PhPropertyInfo &property : type->properties())
+      EXPECT_FALSE(base->findProperty(property.name()))
+          << type->name() << "." << property.name();
 }
 
 TEST(PhLayerShaderWriter, AsksForALayerOutput) {
@@ -2076,4 +2095,485 @@ TEST_F(PhLayerShaderRender, ItsFirstDrawDoesNotWaitForThePipeline) {
     printf("built in %.1f ms, drawn and read back in %.1f ms\n",
            ms(built - edited), ms(seen - built));
   }
+}
+
+// ── Putting pictures together ────────────────────────────────────────────────
+
+namespace {
+
+// A colour as a layer sets one.
+PhVariant listed(const PhColor &color) {
+  auto numbers = std::make_shared<std::vector<PhVariant>>();
+  for (const float number : {color.r, color.g, color.b, color.a})
+    numbers->push_back(PhVariant(number));
+  return PhVariant(numbers);
+}
+
+} // namespace
+
+// Each mode as image editors have it, on colours that take every branch.
+TEST_F(PhLayerShaderRender, ABlendIsWhatImageEditorsDo) {
+  using Mode = PhShaderBlendNode::Mode;
+  const auto screen = [](float b, float t) { return b + t - b * t; };
+  const auto hard = [&](float b, float t) {
+    return t <= 0.5f ? 2.0f * b * t : screen(b, 2.0f * t - 1.0f);
+  };
+  const std::vector<std::pair<Mode, std::function<float(float, float)>>> modes{
+      {Mode::Normal, [](float, float t) { return t; }},
+      {Mode::Add, [](float b, float t) { return b + t; }},
+      {Mode::Subtract, [](float b, float t) { return b - t; }},
+      {Mode::Multiply, [](float b, float t) { return b * t; }},
+      {Mode::Screen, screen},
+      {Mode::Overlay, [&](float b, float t) { return hard(t, b); }},
+      {Mode::SoftLight,
+       [](float b, float t) {
+         if (t <= 0.5f)
+           return b - (1.0f - 2.0f * t) * b * (1.0f - b);
+         const float d =
+             b <= 0.25f ? ((16.0f * b - 12.0f) * b + 4.0f) * b : std::sqrt(b);
+         return b + (2.0f * t - 1.0f) * (d - b);
+       }},
+      {Mode::HardLight, hard},
+      {Mode::ColorDodge,
+       [](float b, float t) {
+         return b <= 0.0f ? 0.0f : t >= 1.0f ? 1.0f : b / (1.0f - t);
+       }},
+      {Mode::ColorBurn,
+       [](float b, float t) {
+         return b >= 1.0f ? 1.0f : t <= 0.0f ? 0.0f : 1.0f - (1.0f - b) / t;
+       }},
+      {Mode::Darken, [](float b, float t) { return std::min(b, t); }},
+      {Mode::Lighten, [](float b, float t) { return std::max(b, t); }},
+      {Mode::Difference, [](float b, float t) { return std::abs(b - t); }},
+      {Mode::Exclusion, [](float b, float t) { return b + t - 2.0f * b * t; }},
+  };
+  const std::vector<std::pair<PhColor, PhColor>> pairs{
+      {PhColor(0.2f, 0.4f, 0.8f), PhColor(0.7f, 0.3f, 0.6f)},
+      {PhColor(0.0f, 1.0f, 0.6f), PhColor(1.0f, 0.0f, 0.2f)},
+  };
+  LayerDrawing drawing;
+  auto *base = drawing.add<PhShaderColorNode>();
+  auto *top = drawing.add<PhShaderColorNode>();
+  base->setParameter("base");
+  top->setParameter("top");
+  auto *blend = drawing.add<PhShaderBlendNode>();
+  drawing.wire(base, "color", blend, "base");
+  drawing.wire(top, "color", blend, "top");
+  drawing.wire(blend, "color", drawing.output, "color");
+  for (const auto &[mode, expected] : modes) {
+    blend->setMode(mode);
+    show(drawing);
+    for (const auto &[b, t] : pairs) {
+      SCOPED_TRACE(static_cast<int>(mode));
+      drawn->setValue("base", listed(b));
+      drawn->setValue("top", listed(t));
+      EXPECT_COLOR(center(), std::clamp(expected(b.r, t.r), 0.0f, 1.0f),
+                   std::clamp(expected(b.g, t.g), 0.0f, 1.0f),
+                   std::clamp(expected(b.b, t.b), 0.0f, 1.0f));
+    }
+  }
+}
+
+// Where only one of the two is there, it is that one; where neither is,
+// nothing.
+TEST_F(PhLayerShaderRender, ABlendIsOnlyWhereBothAre) {
+  LayerDrawing drawing;
+  auto *blend = drawing.add<PhShaderBlendNode>();
+  blend->setMode(PhShaderBlendNode::Mode::Multiply);
+  blend->setBase(PhColor(0.8f, 0.8f, 0.8f, 1.0f));
+  blend->setTop(PhColor(0.5f, 0.5f, 0.5f, 1.0f));
+  drawing.wire(blend, "color", drawing.output, "color");
+  drawing.wire(blend, "alpha", drawing.output, "opacity");
+  struct Case {
+    float base, top, amount, shown;
+  };
+  // Over black, so what is shown is the colour times the alpha.
+  for (const auto &[base, top, amount, shown] :
+       {Case{1.0f, 1.0f, 1.0f, 0.4f}, Case{1.0f, 0.0f, 1.0f, 0.8f},
+        Case{0.0f, 1.0f, 1.0f, 0.5f}, Case{0.0f, 0.0f, 1.0f, 0.0f},
+        Case{1.0f, 1.0f, 0.0f, 0.8f}, Case{1.0f, 1.0f, 0.5f, 0.6f},
+        // Both by half: a quarter of each alone, a quarter of both.
+        Case{0.5f, 0.5f, 1.0f, 0.2f + 0.125f + 0.1f}}) {
+    blend->setBaseAlpha(base);
+    blend->setTopAlpha(top);
+    blend->setAmount(amount);
+    show(drawing);
+    SCOPED_TRACE(std::to_string(base) + " " + std::to_string(top) + " " +
+                 std::to_string(amount));
+    EXPECT_COLOR(center(), shown, shown, shown);
+  }
+}
+
+// The screen goes, its shadows too; other hues, greys and skin stay as they
+// are, and what has the screen's light on it loses that.
+TEST_F(PhLayerShaderRender, AChromaKeyTakesOutItsColor) {
+  LayerDrawing drawing;
+  auto *color = drawing.add<PhShaderColorNode>();
+  color->setParameter("color");
+  auto *key = drawing.add<PhShaderChromaKeyNode>();
+  key->setKey(PhColor(0.1f, 0.7f, 0.2f, 1.0f));
+  drawing.wire(color, "color", key, "color");
+  drawing.wire(key, "alpha", drawing.output, "color");
+  show(drawing);
+  const auto kept = [&](float r, float g, float b) {
+    drawn->setValue("color", listed(PhColor(r, g, b, 1.0f)));
+    return center().r;
+  };
+  EXPECT_EQ(kept(0.1f, 0.7f, 0.2f), 0.0f);
+  EXPECT_EQ(kept(0.05f, 0.35f, 0.1f), 0.0f) << "a shadow";
+  EXPECT_EQ(kept(0.2f, 0.8f, 0.3f), 0.0f) << "a brighter place";
+  EXPECT_EQ(kept(0.9f, 0.7f, 0.6f), 1.0f) << "skin";
+  EXPECT_EQ(kept(0.0f, 0.0f, 0.0f), 1.0f);
+  EXPECT_EQ(kept(0.5f, 0.5f, 0.5f), 1.0f);
+  EXPECT_EQ(kept(1.0f, 1.0f, 0.0f), 1.0f) << "yellow";
+  EXPECT_EQ(kept(0.0f, 0.6f, 1.0f), 1.0f) << "blue";
+  const float half = kept(0.4f, 0.6f, 0.4f);
+  EXPECT_GT(half, 0.05f);
+  EXPECT_LT(half, 0.95f);
+
+  // A grey is no colour to take out.
+  key->setKey(PhColor(0.5f, 0.5f, 0.5f, 1.0f));
+  show(drawing);
+  EXPECT_EQ(kept(0.1f, 0.7f, 0.2f), 1.0f);
+
+  key->setKey(PhColor(0.1f, 0.7f, 0.2f, 1.0f));
+  LayerDrawing spill;
+  auto *lit = spill.add<PhShaderChromaKeyNode>();
+  lit->setKey(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  lit->setColor(PhColor(0.5f, 0.6f, 0.5f, 1.0f));
+  spill.wire(lit, "color", spill.output, "color");
+  show(spill);
+  const PhColor clean = center();
+  EXPECT_NEAR(clean.r, clean.g, 0.01f);
+  EXPECT_NEAR(clean.b, clean.g, 0.01f);
+  EXPECT_NEAR(clean.g, 0.5587f, 0.01f) << "as bright as it was";
+  lit->setSpill(0.0f);
+  show(spill);
+  EXPECT_COLOR(center(), 0.5f, 0.6f, 0.5f);
+  lit->setSpill(1.0f);
+  lit->setColor(PhColor(0.9f, 0.7f, 0.6f, 1.0f));
+  show(spill);
+  EXPECT_COLOR(center(), 0.9f, 0.7f, 0.6f);
+}
+
+TEST_F(PhLayerShaderRender, ALumaKeyTakesOutTheDark) {
+  LayerDrawing drawing;
+  auto *key = drawing.add<PhShaderLumaKeyNode>();
+  key->setThreshold(0.5f);
+  key->setSoftness(0.2f);
+  key->setAlpha(0.8f);
+  drawing.wire(key, "alpha", drawing.output, "color");
+  for (const bool invert : {false, true}) {
+    key->setInvert(invert);
+    for (const auto &[level, kept] :
+         {std::pair{0.3f, 0.0f}, {0.5f, 0.5f}, {0.7f, 1.0f}}) {
+      key->setColor(PhColor(level, level, level, 1.0f));
+      show(drawing);
+      EXPECT_NEAR(center().r, 0.8f * (invert ? 1.0f - kept : kept), 0.01f)
+          << level;
+    }
+  }
+}
+
+namespace {
+
+// White, but for its left half.
+std::shared_ptr<PhImageTextureResource> halfWhite(const PhColor &left) {
+  auto image = std::make_shared<PhImage>(kSize, kSize, PhPixelFormat::RGBA8);
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x)
+      image->setPixel(x, y,
+                      x < kSize / 2 ? left : PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->pushImage(std::move(image));
+  texture->update();
+  return texture;
+}
+
+} // namespace
+
+// To the right and up, by as many of the layer's pixels as it says.
+TEST_F(PhLayerShaderRender, ADisplaceMovesByItsMap) {
+  addPicture();
+  auto image = std::make_shared<PhImage>(kSize, kSize, PhPixelFormat::RGBA8);
+  image->fill(0, 0, 0, 255);
+  image->setPixel(20, 30, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  auto dot = std::make_shared<PhImageTextureResource>();
+  dot->pushImage(std::move(image));
+  dot->update();
+  sprite->setTexture(PhRef<PhTextureResource>(dot));
+
+  LayerDrawing drawing;
+  auto *displace = drawing.add<PhShaderDisplaceNode>();
+  displace->setAmount(16.0f);
+  auto *read = drawing.add<PhShaderPictureNode>();
+  drawing.wire(displace, "uv", read, "uv");
+  drawing.wire(read, "color", drawing.output, "color");
+  struct Case {
+    PhVector2f map;
+    int x, y;
+  };
+  for (const auto &[map, x, y] :
+       {Case{{0.5f, 0.5f}, 20, 30}, Case{{1.0f, 0.5f}, 28, 30},
+        Case{{0.5f, 1.0f}, 20, 22}, Case{{0.0f, 0.25f}, 12, 34}}) {
+    displace->setMap(map);
+    show(drawing);
+    EXPECT_GT(picture().getPixel(x, y).r, 0.98f) << map.x() << "," << map.y();
+  }
+}
+
+// One where the picture goes from one thing to another, whether that is a
+// colour, a brightness or being there at all.
+TEST_F(PhLayerShaderRender, AnEdgeIsWhereThePictureChanges) {
+  addPicture();
+  LayerDrawing drawing;
+  auto *edge = drawing.add<PhShaderEdgeNode>();
+  drawing.wire(edge, "edge", drawing.output, "color");
+  show(drawing);
+  for (const PhColor &left :
+       {PhColor(0.0f, 0.0f, 0.0f, 1.0f), PhColor(1.0f, 1.0f, 1.0f, 0.0f),
+        PhColor(1.0f, 0.0f, 1.0f, 1.0f)}) {
+    sprite->setTexture(PhRef<PhTextureResource>(halfWhite(left)));
+    const PhImage image = picture();
+    for (const int y : {0, kSize / 2, kSize - 1}) {
+      EXPECT_NEAR(image.getPixel(kSize / 2 - 1, y).r, 1.0f, 0.01f) << y;
+      EXPECT_NEAR(image.getPixel(kSize / 2, y).r, 1.0f, 0.01f) << y;
+      for (const int x : {0, kSize / 2 - 2, kSize / 2 + 1, kSize - 1})
+        EXPECT_EQ(image.getPixel(x, y).r, 0.0f) << x << "," << y;
+    }
+  }
+  // Wider, and of a picture on a wire.
+  edge->setReach(3.0f);
+  auto *pass = drawing.add<PhShaderPassNode>();
+  auto *read = drawing.add<PhShaderPictureNode>();
+  drawing.wire(read, "color", pass, "color");
+  drawing.wire(pass, "picture", edge, "picture");
+  show(drawing);
+  const PhImage wide = picture();
+  EXPECT_NEAR(wide.getPixel(kSize / 2 - 3, 9).r, 1.0f, 0.01f);
+  EXPECT_NEAR(wide.getPixel(kSize / 2 + 2, 9).r, 1.0f, 0.01f);
+  EXPECT_EQ(wide.getPixel(kSize / 2 - 4, 9).r, 0.0f);
+  EXPECT_EQ(wide.getPixel(kSize / 2 + 3, 9).r, 0.0f);
+}
+
+// ── A whole canvas ───────────────────────────────────────────────────────────
+
+namespace {
+
+// Its layer is drawn as any other is, and what is tried is on the canvas.
+class PhCanvasEffectRender : public PhLayerShaderRender {
+protected:
+  PhLayer *canvasLayer() const { return layer->parent(); }
+
+  void SetUp() override {
+    PhLayerShaderRender::SetUp();
+    if (_engineReady)
+      layer->removeComponent(drawn.get());
+  }
+
+  std::shared_ptr<PhCanvasEffectLayerComponent> effect(const Drawing &drawing) {
+    auto shader = std::make_shared<PhLayerShaderResource>();
+    shader->setModel(drawing.model());
+    EXPECT_TRUE(shader->waitBuilt(30s));
+    EXPECT_TRUE(shader->program()) << shader->status().message;
+    auto component = std::make_shared<PhCanvasEffectLayerComponent>();
+    component->setGraph(PhRef<PhLayerShaderResource>(shader));
+    canvasLayer()->addComponent(component);
+    return component;
+  }
+};
+
+// The picture as it is.
+void plain(LayerDrawing &drawing) {
+  auto *picture = drawing.add<PhShaderPictureNode>();
+  drawing.wire(picture, "color", drawing.output, "color");
+  drawing.wire(picture, "alpha", drawing.output, "opacity");
+}
+
+// The picture, and one number.
+void working(LayerDrawing &drawing, PhShaderMathNode::Operation operation,
+             float number) {
+  auto *picture = drawing.add<PhShaderPictureNode>();
+  auto *math = drawing.add<PhShaderMathNode>();
+  math->setOperation(operation);
+  math->setB(number);
+  drawing.wire(picture, "color", math, "a");
+  drawing.wire(math, "out", drawing.output, "color");
+}
+
+using Operation = PhShaderMathNode::Operation;
+
+} // namespace
+
+// The canvas as it was, whatever is behind it, whichever way it is reached: by
+// one effect, by several, by one with passes.
+TEST_F(PhCanvasEffectRender, OneThatDoesNothingLeavesTheCanvas) {
+  addPicture();
+  layer->setSize({40.0f, 30.0f});
+  layer->setPosition({5.0f, 8.0f});
+  layer->setOpacity(0.75f);
+  LayerDrawing straight, passed;
+  plain(straight);
+  drawThroughAPass(passed);
+  const std::vector effects{effect(straight), effect(passed), effect(straight)};
+  for (const auto mode : {PhSceneColorMode::Sdr, PhSceneColorMode::Hdr})
+    for (const float behind : {1.0f, 0.0f, 0.5f}) {
+      scene.setColorMode(mode);
+      canvas->setBackgroundColor(PhColor(0.2f, 0.6f, 0.4f, behind));
+      for (const auto &each : effects)
+        each->setEnabled(false);
+      const PhByteArray without = stored();
+      for (const auto &each : effects) {
+        each->setEnabled(true);
+        const bool half = mode == PhSceneColorMode::Hdr;
+        const int most = furthest(without, stored(), half);
+        EXPECT_GE(most, 0);
+        EXPECT_LE(most, half ? 24 : 2) << behind;
+      }
+    }
+}
+
+// Text and shapes bring no picture that a graph on their own layer could read;
+// the background is there too. Its UV is the canvas's, from the top left.
+TEST_F(PhCanvasEffectRender, ItIsOfAllThereIsOnTheCanvas) {
+  canvas->setBackgroundColor(PhColor(0.2f, 0.0f, 0.0f, 1.0f));
+  layer->removeComponent(renderer);
+  auto *shape = canvasLayer()->addChild(std::make_unique<PhLayer>("Shape"));
+  shape->setSize({kSize / 2.0f, kSize / 2.0f});
+  shape->setPosition({-kSize / 4.0f, kSize / 4.0f}); // the top left
+  auto vector = std::make_shared<PhVectorShapeLayerComponent>();
+  vector->setFillColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  shape->addComponent(vector);
+  shape->addComponent(std::make_shared<PhRendererLayerComponent>());
+  vector->onUpdateContent();
+  const PhColor before = picture().getPixel(kSize / 4, kSize / 4);
+  ASSERT_GT(before.g, 0.95f) << "the shape is not there";
+
+  LayerDrawing inverted;
+  auto *less = inverted.add<PhShaderMathNode>();
+  less->setOperation(Operation::Subtract);
+  less->setA(1.0f);
+  inverted.wire(inverted.add<PhShaderPictureNode>(), "color", less, "b");
+  inverted.wire(less, "out", inverted.output, "color");
+  const auto first = effect(inverted);
+  PhImage image = picture();
+  EXPECT_COLOR(image.getPixel(kSize / 4, kSize / 4), 1.0f, 0.0f, 1.0f);
+  EXPECT_COLOR(image.getPixel(kSize - 4, kSize - 4), 0.8f, 1.0f, 1.0f);
+
+  first->setEnabled(false);
+  LayerDrawing where;
+  where.wire(where.add<PhShaderUvNode>(), "uv", where.output, "color");
+  effect(where);
+  image = picture();
+  EXPECT_NEAR(image.getPixel(8, 0).r, 8.5f / kSize, 0.01f);
+  EXPECT_LT(image.getPixel(8, 0).g, 0.02f);
+  EXPECT_GT(image.getPixel(8, kSize - 1).g, 0.98f);
+}
+
+TEST_F(PhCanvasEffectRender, EachWorksOnWhatTheOneBeforeCameTo) {
+  renderer->setTint(PhColor(0.4f, 0.4f, 0.4f, 1.0f));
+  LayerDrawing times, plus;
+  working(times, Operation::Multiply, 0.5f);
+  working(plus, Operation::Add, 0.3f);
+  const auto first = effect(times);
+  const auto second = effect(plus);
+  EXPECT_COLOR(center(), 0.5f, 0.5f, 0.5f);
+  const auto third = effect(times);
+  EXPECT_COLOR(center(), 0.25f, 0.25f, 0.25f);
+  third->setEnabled(false);
+  ASSERT_TRUE(canvasLayer()->moveComponent(second.get(), 0));
+  EXPECT_COLOR(center(), 0.35f, 0.35f, 0.35f);
+  second->setEnabled(false);
+  first->setEnabled(false);
+  EXPECT_COLOR(center(), 0.4f, 0.4f, 0.4f);
+}
+
+// An output shows no holes that an effect made; a canvas that is there to be
+// put over something has them.
+TEST_F(PhCanvasEffectRender, WhatItLeavesOutIsTheBackground) {
+  LayerDrawing gone;
+  gone.output->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  gone.output->setOpacity(0.5f);
+  effect(gone);
+  canvas->setBackgroundColor(PhColor(0.2f, 0.0f, 0.4f, 1.0f));
+  EXPECT_COLOR(center(), 0.6f, 0.5f, 0.7f);
+  EXPECT_EQ(center().a, 1.0f);
+  for (const float behind : {0.0f, 0.5f}) {
+    canvas->setBackgroundColor(PhColor(0.2f, 0.0f, 0.4f, behind));
+    EXPECT_COLOR(center(), 0.5f, 0.5f, 0.5f); // premultiplied
+    EXPECT_NEAR(center().a, 0.5f, 0.01f);
+  }
+}
+
+// Light comes last: of what an effect made bright, and not of what it hid.
+TEST_F(PhCanvasEffectRender, AGlowIsOfWhatTheyCameTo) {
+  layer->setSize({16.0f, 16.0f});
+  renderer->setTint(PhColor(0.2f, 0.2f, 0.2f, 1.0f));
+  const auto glow = std::make_shared<PhGlowLayerComponent>();
+  canvasLayer()->addComponent(glow);
+  const auto beside = [&] { return picture().getPixel(kSize / 2 + 14, 32).r; };
+  EXPECT_EQ(beside(), 0.0f);
+  LayerDrawing brighter;
+  working(brighter, Operation::Multiply, 5.0f);
+  const auto effects = effect(brighter);
+  EXPECT_GT(beside(), 0.03f);
+  LayerDrawing dark;
+  working(dark, Operation::Multiply, 0.0f);
+  effect(dark);
+  EXPECT_EQ(beside(), 0.0f);
+}
+
+TEST_F(PhCanvasEffectRender, ItGoesOnFromFrameToFrame) {
+  LayerDrawing drawing;
+  counting(drawing, 0.1f);
+  const auto component = effect(drawing);
+  double now = 0.0;
+  const auto next = [&] {
+    scene.advanceContent(now += 1.0 / 60.0);
+    return center();
+  };
+  EXPECT_TRUE(component->hasLiveContent());
+  EXPECT_COLOR(next(), 0.1f, 0.1f, 0.1f);
+  EXPECT_COLOR(next(), 0.2f, 0.2f, 0.2f);
+  EXPECT_COLOR(center(), 0.2f, 0.2f, 0.2f);
+  EXPECT_COLOR(next(), 0.3f, 0.3f, 0.3f);
+  component->reset();
+  EXPECT_COLOR(next(), 0.1f, 0.1f, 0.1f);
+  scene.start();
+  EXPECT_COLOR(next(), 0.1f, 0.1f, 0.1f);
+  scene.stop();
+  EXPECT_COLOR(next(), 0.1f, 0.1f, 0.1f);
+}
+
+// While it is compiled, or has an error, the show goes on without it.
+TEST_F(PhCanvasEffectRender, WithoutAShaderItChangesNothing) {
+  renderer->setTint(PhColor(0.4f, 0.4f, 0.4f, 1.0f));
+  auto none = std::make_shared<PhCanvasEffectLayerComponent>();
+  canvasLayer()->addComponent(none);
+  EXPECT_COLOR(center(), 0.4f, 0.4f, 0.4f);
+  LayerDrawing times;
+  working(times, Operation::Multiply, 0.5f);
+  effect(times);
+  EXPECT_COLOR(center(), 0.2f, 0.2f, 0.2f);
+  ASSERT_TRUE(canvasLayer()->moveComponent(
+      none.get(), canvasLayer()->allComponents().size() - 1));
+  EXPECT_COLOR(center(), 0.2f, 0.2f, 0.2f);
+}
+
+TEST_F(PhCanvasEffectRender, ASceneKeepsWhatItSets) {
+  LayerDrawing times;
+  working(times, Operation::Multiply, 0.5f);
+  effect(times)->setValue("amount", PhVariant(0.25));
+  effect(times)->setValue("amount", PhVariant(0.75));
+  const PhArchive saved = PhSceneCompositeArchive::saveScene(scene);
+  PhSceneComposite restored;
+  ASSERT_TRUE(PhSceneCompositeArchive::loadScene(restored, saved));
+  ASSERT_EQ(restored.canvases().size(), 1u);
+  std::vector<double> amounts;
+  for (auto *component : restored.canvases()[0]->allComponents())
+    if (auto *each = dynamic_cast<PhCanvasEffectLayerComponent *>(component))
+      if (const auto values =
+              each->values().getAs<std::map<std::string, PhVariant>>())
+        amounts.push_back(values->at("amount").toDouble());
+  EXPECT_EQ(amounts, (std::vector<double>{0.25, 0.75}));
 }
