@@ -10,6 +10,8 @@ namespace {
 constexpr int kRate = 48000;
 // How far sound may trail the picture before silence makes up the rest.
 constexpr double kAudioSlack = 0.2;
+// Packets of sound kept for the first picture: ten seconds of them.
+constexpr size_t kMaxEarlyAudio = 470;
 // HDR's YUV: BT.2020's matrix, video range, as players expect it.
 constexpr PhYuvEncoding kHdrYuv{PhYuvMatrix::BT2020, false};
 
@@ -153,35 +155,51 @@ void PhCanvasEncoder::pushAudio48k(const float *stereo, int frames) {
     _audioSamples += frames;
 }
 
+void PhCanvasEncoder::deliverVideo(const PhMediaPacket &packet) {
+  if (!_configured) {
+    const PhMediaStreamInfo video = _video.info();
+    const PhMediaStreamInfo audio = _audio.info();
+    if (video.extraData.empty() || audio.extraData.empty())
+      return;
+    Config config;
+    config.width = _settings.width;
+    config.height = _settings.height;
+    config.frameRate = _settings.frameRate;
+    config.codec = hdr() ? PhMediaVideoCodec::HEVC : PhMediaVideoCodec::H264;
+    config.videoConfig = video.extraData;
+    if (hdr()) {
+      config.color = _settings.color;
+      config.hdr = _settings.hdr;
+    }
+    config.sampleRate = kRate;
+    config.channels = 2;
+    config.audioSpecificConfig = audio.extraData;
+    _sink.configure(config);
+    _configured = true;
+  }
+  _sink.video(packet);
+  for (const PhMediaPacket &early : _earlyAudio)
+    _sink.audio(early);
+  _earlyAudio.clear();
+}
+
+void PhCanvasEncoder::deliverAudio(PhMediaPacket &packet) {
+  if (_configured) {
+    _sink.audio(packet);
+    return;
+  }
+  if (_earlyAudio.size() >= kMaxEarlyAudio)
+    _earlyAudio.pop_front();
+  _earlyAudio.push_back(std::move(packet));
+  packet = {};
+}
+
 void PhCanvasEncoder::drain() {
   PhMediaPacket packet;
-  while (_video.receive(packet) == PhMediaStreamResult::Ok) {
-    if (!_configured) {
-      const PhMediaStreamInfo video = _video.info();
-      const PhMediaStreamInfo audio = _audio.info();
-      if (video.extraData.empty() || audio.extraData.empty())
-        continue;
-      Config config;
-      config.width = _settings.width;
-      config.height = _settings.height;
-      config.frameRate = _settings.frameRate;
-      config.codec = hdr() ? PhMediaVideoCodec::HEVC : PhMediaVideoCodec::H264;
-      config.videoConfig = video.extraData;
-      if (hdr()) {
-        config.color = _settings.color;
-        config.hdr = _settings.hdr;
-      }
-      config.sampleRate = kRate;
-      config.channels = 2;
-      config.audioSpecificConfig = audio.extraData;
-      _sink.configure(config);
-      _configured = true;
-    }
-    _sink.video(packet);
-  }
+  while (_video.receive(packet) == PhMediaStreamResult::Ok)
+    deliverVideo(packet);
   while (_audio.receive(packet) == PhMediaStreamResult::Ok)
-    if (_configured)
-      _sink.audio(packet);
+    deliverAudio(packet);
 }
 
 void PhCanvasEncoder::finish() {
@@ -195,15 +213,15 @@ void PhCanvasEncoder::finish() {
     const PhMediaStreamResult r = _video.receive(packet);
     if (r == PhMediaStreamResult::End || r == PhMediaStreamResult::Error)
       break;
-    if (r == PhMediaStreamResult::Ok && _configured)
-      _sink.video(packet);
+    if (r == PhMediaStreamResult::Ok)
+      deliverVideo(packet);
   }
   for (int guard = 0; guard < 100000; ++guard) {
     const PhMediaStreamResult r = _audio.receive(packet);
     if (r == PhMediaStreamResult::End || r == PhMediaStreamResult::Error)
       break;
-    if (r == PhMediaStreamResult::Ok && _configured)
-      _sink.audio(packet);
+    if (r == PhMediaStreamResult::Ok)
+      deliverAudio(packet);
   }
   _sink.finish();
 }

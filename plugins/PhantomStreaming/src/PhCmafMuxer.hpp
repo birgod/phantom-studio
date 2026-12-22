@@ -37,6 +37,30 @@ struct PhCmafSample {
   bool keyframe = false;
 };
 
+// Where one track's samples are in a finished file, for its index.
+struct PhMp4SampleTable {
+  struct Chunk { // samples that lie end to end
+    uint64_t offset = 0;
+    uint32_t samples = 0;
+  };
+  struct Sample {
+    uint32_t size = 0;
+    uint32_t duration = 0;
+    int32_t ctsOffset = 0;
+    bool keyframe = false;
+  };
+  int64_t start = 0; // the first sample's dts
+  std::vector<Chunk> chunks;
+  std::vector<Sample> samples;
+
+  // Adds samples written one after another from `offset` on. A gap before one
+  // lengthens the sample ahead of it: an index has no other way to say it.
+  void add(const std::vector<PhCmafSample> &list, uint64_t offset);
+
+private:
+  int64_t _lastDts = 0;
+};
+
 class PhCmafMuxer {
 public:
   explicit PhCmafMuxer(std::vector<PhCmafTrack> tracks);
@@ -51,6 +75,18 @@ public:
   std::vector<uint8_t>
   fragment(const std::vector<std::vector<PhCmafSample>> &samples,
            bool segmentStart);
+
+  // A recording: fragments while it is being written, an ordinary MP4 once it
+  // is finished. It starts with recordingStart(), goes on with fragments and
+  // ends with recordingIndex(), a moov that covers all of them. Then the
+  // sixteen bytes at kRecordingData are replaced by recordingData(), which
+  // makes everything between them and the index one mdat. A file that never
+  // got that far is a fragmented MP4 and plays as one.
+  static constexpr uint64_t kRecordingData = 28;
+  std::vector<uint8_t> recordingStart() const;
+  std::vector<uint8_t>
+  recordingIndex(const std::vector<PhMp4SampleTable> &tables) const;
+  static std::vector<uint8_t> recordingData(uint64_t indexOffset);
 
 private:
   std::vector<PhCmafTrack> _tracks;

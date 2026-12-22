@@ -5,6 +5,7 @@
 #include <media/PhMediaStreamEncoder.hpp>
 
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,8 @@ public:
 private:
   bool open(double ptsSec);
   void pushAudio48k(const float *stereo, int frames);
+  void deliverVideo(const PhMediaPacket &packet);
+  void deliverAudio(PhMediaPacket &packet);
   void drain();
   bool hdr() const { return _settings.color.isHdr(); }
 
@@ -97,6 +100,9 @@ private:
   bool _open = false;
   bool _failed = false;
   bool _configured = false;
+  // Sound that came out before the first picture did: a video encoder takes
+  // longer to give up its first packet, and the sink knows nothing until then.
+  std::deque<PhMediaPacket> _earlyAudio;
   bool _finished = false;
   bool _hardware = false;
   std::string _error;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 
 namespace {
 
@@ -198,14 +199,104 @@ void sampleEntry(Writer &w, const PhCmafTrack &t) {
   w.end(mp4a);
 }
 
-void trak(Writer &w, const PhCmafTrack &t, uint32_t id) {
+constexpr uint32_t kMovieTimescale = 1000;
+
+uint64_t mediaDuration(const PhMp4SampleTable &table) {
+  uint64_t sum = 0;
+  for (const auto &s : table.samples)
+    sum += s.duration;
+  return sum;
+}
+
+uint64_t inMovieTime(uint64_t ticks, uint32_t timescale) {
+  return (ticks * kMovieTimescale + timescale / 2) / timescale;
+}
+
+// The entry count of a table whose rows are counted while they are written.
+class Rows {
+public:
+  Rows(Writer &w, const char *type) : _w(w), _box(w.beginFull(type, 0, 0)) {
+    _field = w.size();
+    w.u32(0);
+  }
+  void add() { ++_count; }
+  void end() {
+    _w.patch32(_field, _count);
+    _w.end(_box);
+  }
+
+private:
+  Writer &_w;
+  size_t _box;
+  size_t _field = 0;
+  uint32_t _count = 0;
+};
+
+void sampleTables(Writer &w, const PhMp4SampleTable &table) {
+  const auto &samples = table.samples;
+  // Runs of one value, for the tables that hold (count, value) rows.
+  const auto runs = [&](const char *type, auto value) {
+    Rows rows(w, type);
+    for (size_t at = 0; at < samples.size();) {
+      size_t end = at + 1;
+      while (end < samples.size() && value(samples[end]) == value(samples[at]))
+        ++end;
+      w.u32(static_cast<uint32_t>(end - at));
+      w.u32(static_cast<uint32_t>(value(samples[at])));
+      rows.add();
+      at = end;
+    }
+    rows.end();
+  };
+  runs("stts", [](const auto &s) { return s.duration; });
+  if (std::any_of(samples.begin(), samples.end(),
+                  [](const auto &s) { return s.ctsOffset != 0; }))
+    runs("ctts", [](const auto &s) { return s.ctsOffset; });
+  // Without this table every sample is a sync sample.
+  if (!std::all_of(samples.begin(), samples.end(),
+                   [](const auto &s) { return s.keyframe; })) {
+    Rows rows(w, "stss");
+    for (size_t i = 0; i < samples.size(); ++i)
+      if (samples[i].keyframe) {
+        w.u32(static_cast<uint32_t>(i + 1));
+        rows.add();
+      }
+    rows.end();
+  }
+  Rows stsc(w, "stsc");
+  for (size_t i = 0; i < table.chunks.size(); ++i)
+    if (i == 0 || table.chunks[i].samples != table.chunks[i - 1].samples) {
+      w.u32(static_cast<uint32_t>(i + 1));
+      w.u32(table.chunks[i].samples);
+      w.u32(1); // sample description
+      stsc.add();
+    }
+  stsc.end();
+  const size_t stsz = w.beginFull("stsz", 0, 0);
+  w.u32(0);
+  w.u32(static_cast<uint32_t>(samples.size()));
+  for (const auto &s : samples)
+    w.u32(s.size);
+  w.end(stsz);
+  const size_t co64 = w.beginFull("co64", 0, 0);
+  w.u32(static_cast<uint32_t>(table.chunks.size()));
+  for (const auto &c : table.chunks)
+    w.u64(c.offset);
+  w.end(co64);
+}
+
+// Without a table the samples are in fragments, and the duration is unknown.
+void trak(Writer &w, const PhCmafTrack &t, uint32_t id,
+          const PhMp4SampleTable *table = nullptr) {
+  const uint64_t media = table ? mediaDuration(*table) : 0;
+  const uint64_t start = table ? static_cast<uint64_t>(table->start) : 0;
   const size_t trak = w.begin("trak");
   const size_t tkhd = w.beginFull("tkhd", 0, 0x000003); // enabled, in movie
   w.u32(0);
   w.u32(0);
   w.u32(id);
   w.u32(0);
-  w.u32(0); // duration: unknown, live
+  w.u32(static_cast<uint32_t>(inMovieTime(start + media, t.timescale)));
   w.zeros(8);
   w.u16(0);                    // layer
   w.u16(t.video ? 0 : 1);      // alternate group
@@ -216,12 +307,34 @@ void trak(Writer &w, const PhCmafTrack &t, uint32_t id) {
   w.u32(t.video ? static_cast<uint32_t>(t.height) << 16 : 0);
   w.end(tkhd);
 
+  // A track that starts after the movie does.
+  if (start > 0) {
+    const size_t edts = w.begin("edts");
+    const size_t elst = w.beginFull("elst", 0, 0);
+    w.u32(2);
+    w.u32(static_cast<uint32_t>(inMovieTime(start, t.timescale)));
+    w.u32(0xffffffff); // nothing
+    w.u32(0x00010000);
+    w.u32(static_cast<uint32_t>(inMovieTime(media, t.timescale)));
+    w.u32(0);
+    w.u32(0x00010000);
+    w.end(elst);
+    w.end(edts);
+  }
+
   const size_t mdia = w.begin("mdia");
-  const size_t mdhd = w.beginFull("mdhd", 0, 0);
-  w.u32(0);
-  w.u32(0);
+  // 64-bit where there is a duration: at 90 kHz, 32 bits are thirteen hours.
+  const size_t mdhd = w.beginFull("mdhd", table ? 1 : 0, 0);
+  const auto time = [&](uint64_t v) {
+    if (table)
+      w.u64(v);
+    else
+      w.u32(static_cast<uint32_t>(v));
+  };
+  time(0);
+  time(0);
   w.u32(t.timescale);
-  w.u32(0);
+  time(media);
   w.u16(0x55c4); // "und"
   w.u16(0);
   w.end(mdhd);
@@ -256,19 +369,77 @@ void trak(Writer &w, const PhCmafTrack &t, uint32_t id) {
   w.u32(1);
   sampleEntry(w, t);
   w.end(stsd);
-  for (const char *empty : {"stts", "stsc", "stco"}) {
-    const size_t box = w.beginFull(empty, 0, 0);
+  if (table) {
+    sampleTables(w, *table);
+  } else {
+    for (const char *empty : {"stts", "stsc", "stco"}) {
+      const size_t box = w.beginFull(empty, 0, 0);
+      w.u32(0);
+      w.end(box);
+    }
+    const size_t stsz = w.beginFull("stsz", 0, 0);
     w.u32(0);
-    w.end(box);
+    w.u32(0);
+    w.end(stsz);
   }
-  const size_t stsz = w.beginFull("stsz", 0, 0);
-  w.u32(0);
-  w.u32(0);
-  w.end(stsz);
   w.end(stbl);
   w.end(minf);
   w.end(mdia);
   w.end(trak);
+}
+
+void fileType(Writer &w, const char *major,
+              std::initializer_list<const char *> brands) {
+  const size_t ftyp = w.begin("ftyp");
+  w.bytes(major, 4);
+  w.u32(0);
+  for (const char *brand : brands)
+    w.bytes(brand, 4);
+  w.end(ftyp);
+}
+
+// With `tables` the whole movie is in them; without, it is in fragments.
+void movie(Writer &w, const std::vector<PhCmafTrack> &tracks,
+           const std::vector<PhMp4SampleTable> *tables = nullptr) {
+  uint64_t duration = 0;
+  if (tables)
+    for (size_t i = 0; i < tracks.size(); ++i)
+      duration = std::max(
+          duration, inMovieTime(static_cast<uint64_t>((*tables)[i].start) +
+                                    mediaDuration((*tables)[i]),
+                                tracks[i].timescale));
+  const size_t moov = w.begin("moov");
+  const size_t mvhd = w.beginFull("mvhd", 0, 0);
+  w.u32(0);
+  w.u32(0);
+  w.u32(kMovieTimescale);
+  w.u32(static_cast<uint32_t>(duration));
+  w.u32(0x00010000); // rate
+  w.u16(0x0100);     // volume
+  w.zeros(10);
+  w.matrix();
+  w.zeros(24);
+  w.u32(static_cast<uint32_t>(tracks.size() + 1)); // next track ID
+  w.end(mvhd);
+  for (size_t i = 0; i < tracks.size(); ++i)
+    // A finished file names no track that has nothing in it.
+    if (!tables || !(*tables)[i].samples.empty())
+      trak(w, tracks[i], static_cast<uint32_t>(i + 1),
+           tables ? &(*tables)[i] : nullptr);
+  if (!tables) {
+    const size_t mvex = w.begin("mvex");
+    for (size_t i = 0; i < tracks.size(); ++i) {
+      const size_t trex = w.beginFull("trex", 0, 0);
+      w.u32(static_cast<uint32_t>(i + 1));
+      w.u32(1);
+      w.u32(0);
+      w.u32(0);
+      w.u32(0);
+      w.end(trex);
+    }
+    w.end(mvex);
+  }
+  w.end(moov);
 }
 
 constexpr uint32_t kSyncSample = 0x02000000;    // depends on nothing
@@ -282,41 +453,55 @@ PhCmafMuxer::PhCmafMuxer(std::vector<PhCmafTrack> tracks)
 std::vector<uint8_t> PhCmafMuxer::initSegment() const {
   std::vector<uint8_t> out;
   Writer w(out);
-  const size_t ftyp = w.begin("ftyp");
-  w.bytes("iso6", 4);
-  w.u32(0);
-  for (const char *brand : {"iso6", "cmfc", "mp41"})
-    w.bytes(brand, 4);
-  w.end(ftyp);
-
-  const size_t moov = w.begin("moov");
-  const size_t mvhd = w.beginFull("mvhd", 0, 0);
-  w.u32(0);
-  w.u32(0);
-  w.u32(1000);
-  w.u32(0);
-  w.u32(0x00010000); // rate
-  w.u16(0x0100);     // volume
-  w.zeros(10);
-  w.matrix();
-  w.zeros(24);
-  w.u32(static_cast<uint32_t>(_tracks.size() + 1)); // next track ID
-  w.end(mvhd);
-  for (size_t i = 0; i < _tracks.size(); ++i)
-    trak(w, _tracks[i], static_cast<uint32_t>(i + 1));
-  const size_t mvex = w.begin("mvex");
-  for (size_t i = 0; i < _tracks.size(); ++i) {
-    const size_t trex = w.beginFull("trex", 0, 0);
-    w.u32(static_cast<uint32_t>(i + 1));
-    w.u32(1);
-    w.u32(0);
-    w.u32(0);
-    w.u32(0);
-    w.end(trex);
-  }
-  w.end(mvex);
-  w.end(moov);
+  fileType(w, "iso6", {"iso6", "cmfc", "mp41"});
+  movie(w, _tracks);
   return out;
+}
+
+std::vector<uint8_t> PhCmafMuxer::recordingStart() const {
+  std::vector<uint8_t> out;
+  Writer w(out);
+  fileType(w, "isom", {"isom", "iso6", "mp41"});
+  // Room for the header of a 64-bit mdat.
+  const size_t room = w.begin("free");
+  w.zeros(8);
+  w.end(room);
+  movie(w, _tracks);
+  return out;
+}
+
+std::vector<uint8_t>
+PhCmafMuxer::recordingIndex(const std::vector<PhMp4SampleTable> &tables) const {
+  std::vector<uint8_t> out;
+  Writer w(out);
+  movie(w, _tracks, &tables);
+  return out;
+}
+
+std::vector<uint8_t> PhCmafMuxer::recordingData(uint64_t indexOffset) {
+  std::vector<uint8_t> out;
+  Writer w(out);
+  w.u32(1); // the size follows the type
+  w.bytes("mdat", 4);
+  w.u64(indexOffset - kRecordingData);
+  return out;
+}
+
+void PhMp4SampleTable::add(const std::vector<PhCmafSample> &list,
+                           uint64_t offset) {
+  if (list.empty())
+    return;
+  if (samples.empty())
+    start = list.front().dts;
+  chunks.push_back({offset, static_cast<uint32_t>(list.size())});
+  for (const PhCmafSample &s : list) {
+    if (!samples.empty())
+      samples.back().duration =
+          static_cast<uint32_t>(std::max<int64_t>(0, s.dts - _lastDts));
+    samples.push_back({static_cast<uint32_t>(s.data.size()), s.duration,
+                       s.ctsOffset, s.keyframe});
+    _lastDts = s.dts;
+  }
 }
 
 std::vector<uint8_t>

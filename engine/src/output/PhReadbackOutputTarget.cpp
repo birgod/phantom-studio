@@ -34,6 +34,10 @@ struct PhReadbackOutputTarget::Impl {
   // Numerator high, denominator low: one word, so no reader sees one rate's
   // numerator beside another's denominator.
   std::atomic<uint64_t> frameRate{0};
+  // Frames given up on with every slot held; the sender counts the ones it
+  // replaced, over its whole life, so what it had counted at open is kept.
+  std::atomic<uint64_t> refused{0};
+  std::atomic<uint64_t> replacedBefore{0};
 
   std::unique_ptr<PhGpuTexture> surface;
   int surfaceWidth = 0;
@@ -108,6 +112,8 @@ bool PhReadbackOutputTarget::open() {
   // The surface follows the signal; one from an earlier open may not.
   _impl->surface.reset();
   _impl->start = std::chrono::steady_clock::now();
+  _impl->refused = 0;
+  _impl->replacedBefore = _impl->thread.droppedFrames();
   _impl->open = true;
   Impl *impl = _impl.get();
   _impl->thread.start(
@@ -166,6 +172,10 @@ double PhReadbackOutputTarget::secondsSinceOpen() const {
       .count();
 }
 
+uint64_t PhReadbackOutputTarget::droppedFrames() const {
+  return _impl->refused + _impl->thread.droppedFrames() - _impl->replacedBefore;
+}
+
 void PhReadbackOutputTarget::setAudioTap(PhAudioTap *tap) {
   // The caller destroys the old tap right after this returns, so the swap
   // waits for a send in progress.
@@ -188,8 +198,12 @@ void PhReadbackOutputTarget::present(PhOutputCompositor &compositor,
       [this](uint32_t slot) { _impl->surface->releaseBorrowed(slot); });
   // Nobody to take it, or every slot still held (the sender is behind): the
   // frame is skipped before anything is paid for it.
-  if (!wanted() || !_impl->surface->canDownloadBorrowed())
+  if (!wanted())
     return;
+  if (!_impl->surface->canDownloadBorrowed()) {
+    ++_impl->refused;
+    return;
+  }
   auto cb = device->acquireCommandBuffer();
   if (!cb || !cb->isValid())
     return;

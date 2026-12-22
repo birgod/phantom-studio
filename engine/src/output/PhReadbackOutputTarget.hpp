@@ -78,6 +78,9 @@ protected:
   PhFrameRatio frameRate() const;
   // Seconds since open() on the steady clock: a timeline for timestamps.
   double secondsSinceOpen() const;
+  // Frames since open() that were never handed to sendVideo(), because it was
+  // still busy with earlier ones. Any thread.
+  uint64_t droppedFrames() const;
 
 private:
   struct Impl;

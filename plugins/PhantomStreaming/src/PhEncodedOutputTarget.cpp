@@ -56,10 +56,15 @@ void PhEncodedOutputTarget::sendVideo(const uint8_t *pixels, int width, int) {
     s.frameRate = frameRate().toFps();
     _encoder = std::make_unique<PhCanvasEncoder>(s, sink());
   }
+  const std::optional<double> time =
+      frameTime(secondsSinceOpen(), _encoder->settings().frameRate);
+  if (!time)
+    return;
   if (_keyframe.exchange(false))
     _encoder->requestKeyframe();
   // RGBA8 or, for HDR, RGB10A2: four bytes a pixel either way.
-  _encoder->sendVideo(pixels, width * 4, secondsSinceOpen());
+  if (!_encoder->sendVideo(pixels, width * 4, *time))
+    encodingFailed(_encoder->lastError());
 }
 
 void PhEncodedOutputTarget::sendAudio(const float *interleaved, int frames,

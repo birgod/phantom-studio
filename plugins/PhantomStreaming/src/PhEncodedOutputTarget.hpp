@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <string>
 
 // What every output of this plugin shares beyond the engine's readback: the
@@ -30,6 +31,16 @@ protected:
   // Whether the protocol carries HEVC Main 10, and so HDR. Only HLS does;
   // the others send SDR whatever the device asks for.
   virtual bool protocolCarriesHdr() const { return false; }
+
+  // Sender thread: when a frame reaching the encoder `seconds` after open is
+  // to be shown, rising from one to the next; nothing leaves the frame out. A
+  // live stream shows it as it comes.
+  virtual std::optional<double> frameTime(double seconds, double frameRate) {
+    (void)frameRate;
+    return seconds;
+  }
+  // Sender thread: a frame could not be encoded.
+  virtual void encodingFailed(const std::string &why) { (void)why; }
 
   // The next frame becomes a keyframe: a client that just started needs one.
   // Any thread.
