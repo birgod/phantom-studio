@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
+#include <os/PhProcess.hpp>
 #include <plugin/PhPlugin.hpp>
 #include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
@@ -28,18 +29,19 @@
 class PhRustPlugin : public PhPlugin {
 public:
   bool initialize() override {
+    const std::string cargo = PhProcess::findProgram("cargo", PH_CARGO);
     auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
     if (!scripting) {
       PH_LOG_WARN("Rust: no scripting server to register with");
       return false;
     }
-    _language = std::make_shared<PhRustLanguage>(PH_CARGO, crateDir());
+    _language = std::make_shared<PhRustLanguage>(cargo, crateDir());
     scripting->registerLanguage(_language);
 
     // A project may already be open: this plugin was enabled after it.
     if (auto *server =
             PhEngine::instance().findSubsystem<PhScriptPackageServer>()) {
-      _packages = std::make_shared<PhRustPackages>(PH_CARGO, crateDir());
+      _packages = std::make_shared<PhRustPackages>(cargo, crateDir());
       server->addBackend(_packages);
       server->sync(_packages->language());
     }

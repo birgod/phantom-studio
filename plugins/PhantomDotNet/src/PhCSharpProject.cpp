@@ -484,8 +484,9 @@ PhCSharpProject::BuildResult PhCSharpProject::build() {
   BuildResult result;
   if (!canBuild()) {
     result.diagnostic =
-        "There is no .NET SDK here to build the scripts with, and the build "
-        "that came with the project is of other sources";
+        "Building the scripts needs the .NET SDK "
+        "(dotnet.microsoft.com/download): there is none with the dotnet on the "
+        "PATH";
     return result;
   }
   if (!writeProjectFile()) {

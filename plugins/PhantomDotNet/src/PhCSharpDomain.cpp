@@ -12,15 +12,12 @@
 #include "PhCSharpInstance.hpp"
 #include "PhDotNetBridge.hpp"
 #include "PhDotNetInterop.hpp"
+#include "PhDotNetPaths.hpp"
 
 #include <filesystem>
 #include <map>
 
 namespace fs = std::filesystem;
-
-#ifndef PH_DOTNET_CLI
-#define PH_DOTNET_CLI ""
-#endif
 
 namespace {
 
@@ -57,7 +54,7 @@ PhVariant takeManaged(PhDotNetValue value) {
 
 PhCSharpDomain::PhCSharpDomain(std::string projectRoot)
     : _projectRoot(std::move(projectRoot)),
-      _project(PH_DOTNET_CLI, _projectRoot,
+      _project(phDotNetCli(), _projectRoot,
                PhCSharpProject::buildRootOf(_projectRoot)) {}
 
 const std::string &PhCSharpDomain::languageName() const {

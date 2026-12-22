@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
+#include <os/PhProcess.hpp>
 #include <plugin/PhPlugin.hpp>
 #include <scripting/PhScriptPackageServer.hpp>
 #include <scripting/PhScriptingServer.hpp>
@@ -11,23 +12,24 @@
 #include <memory>
 
 // Go scripting: the language and the project's modules, over the `go` of this
-// machine. Each build of a
-// project's scripts brings a Go runtime of its own (PhScriptLibrary).
+// machine. Each build of a project's scripts brings a Go runtime of its own
+// (PhScriptLibrary).
 class PhGoPlugin : public PhPlugin {
 public:
   bool initialize() override {
+    const std::string go = PhProcess::findProgram("go", PH_GO);
     auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>();
     if (!scripting) {
       PH_LOG_WARN("Go: no scripting server to register with");
       return false;
     }
-    _language = std::make_shared<PhGoLanguage>(PH_GO, runtimeDir());
+    _language = std::make_shared<PhGoLanguage>(go, runtimeDir());
     scripting->registerLanguage(_language);
 
     // A project may already be open: this plugin was enabled after it.
     if (auto *server =
             PhEngine::instance().findSubsystem<PhScriptPackageServer>()) {
-      _packages = std::make_shared<PhGoPackages>(PH_GO, runtimeDir());
+      _packages = std::make_shared<PhGoPackages>(go, runtimeDir());
       server->addBackend(_packages);
       server->sync(_packages->language());
     }

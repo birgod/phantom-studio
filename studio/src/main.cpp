@@ -2,6 +2,7 @@
 #include <PhEngine.hpp>
 #include <common/PhBranding.hpp>
 #include <core/PhLog.hpp>
+#include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
 
 #include <QApplication>
@@ -102,6 +103,7 @@ void routeQtMessagesToTheLog(QtMsgType type, const QMessageLogContext &context,
 int main(int argc, char *argv[]) {
   if (const int code = runInsteadIfAsked(argc, argv); code >= 0)
     return code;
+  PhEnvironment::addToolFolders(); // no thread may read it yet
   qInstallMessageHandler(routeQtMessagesToTheLog);
   PhEditor::configureQtQuickControlsStyle();
 

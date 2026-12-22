@@ -304,9 +304,6 @@ bool PhRustProject::canBuild() const {
   // installed while the editor runs is seen.
   static std::mutex mutex;
   static std::set<std::string> runs;
-  std::error_code ec;
-  if (_cargo.empty() || !fs::exists(_cargo, ec))
-    return false;
   {
     std::lock_guard lock(mutex);
     if (runs.contains(_cargo))
@@ -497,8 +494,8 @@ PhRustProject::BuildResult PhRustProject::build() {
   BuildResult result;
   if (!canBuild()) {
     result.diagnostic =
-        "There is no cargo here to build the scripts with, and the build "
-        "that came with the project is of other sources";
+        "Building the scripts needs Rust (rustup.rs): there is no cargo on the "
+        "PATH that runs";
     return result;
   }
   if (!writeManifest()) {

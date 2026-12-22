@@ -35,6 +35,18 @@ TEST_F(PhEnvironmentTest, UnsetTakesItAway) {
   EXPECT_FALSE(PhEnvironment::get(kName));
 }
 
+TEST_F(PhEnvironmentTest, ToolFoldersComeAfterWhatIsOnThePathOnce) {
+  const std::string before = PhEnvironment::get("PATH").value_or("");
+  PhEnvironment::set("PATH", "first");
+  PhEnvironment::addToolFolders();
+  const std::string path = PhEnvironment::get("PATH").value_or("");
+  PhEnvironment::addToolFolders();
+  EXPECT_EQ(PhEnvironment::get("PATH"), path);
+  PhEnvironment::set("PATH", before);
+  EXPECT_TRUE(path.starts_with("first"));
+  EXPECT_NE(path.find("/go/bin"), std::string::npos);
+}
+
 // Windows' C runtime keeps no empty variable, so none does here.
 TEST_F(PhEnvironmentTest, EmptyIsUnset) {
   PhEnvironment::set(kName, "value");

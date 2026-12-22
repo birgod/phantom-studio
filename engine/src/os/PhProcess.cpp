@@ -1,10 +1,28 @@
 #include "os/PhProcess.hpp"
 
 #include "os/PhBrokenPipe.hpp"
+#include "os/PhEnvironment.hpp"
 
+#include <filesystem>
+#include <sstream>
 #include <string>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 namespace {
+bool isProgram(const std::filesystem::path &path) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(path, ec))
+    return false;
+#if defined(_WIN32)
+  return true;
+#else
+  return access(path.c_str(), X_OK) == 0;
+#endif
+}
+
 // The first whole line of what has been read so far, taken out of it without
 // its terminator -- "\n", or the "\r\n" Windows tools end lines with. Left in,
 // the '\r' was part of every line a caller saw, and anything that looked at a
@@ -19,6 +37,25 @@ bool takeLine(std::string &buffer, std::string &out) {
   return true;
 }
 } // namespace
+
+std::string PhProcess::findProgram(const std::string &name,
+                                   const std::string &built) {
+  if (!built.empty() && isProgram(built))
+    return built;
+#if defined(_WIN32)
+  constexpr char kSeparator = ';';
+  const std::string file = name + ".exe";
+#else
+  constexpr char kSeparator = ':';
+  const std::string &file = name;
+#endif
+  std::istringstream folders(PhEnvironment::get("PATH").value_or(""));
+  for (std::string folder; std::getline(folders, folder, kSeparator);)
+    if (const auto path = std::filesystem::path(folder) / file;
+        !folder.empty() && isProgram(path))
+      return path.string();
+  return name;
+}
 
 bool PhProcess::writeLine(const std::string &line) {
   return write(line + "\n");

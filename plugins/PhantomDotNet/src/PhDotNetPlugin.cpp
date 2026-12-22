@@ -15,10 +15,6 @@
 
 namespace {
 
-#ifndef PH_DOTNET_CLI
-#define PH_DOTNET_CLI ""
-#endif
-
 std::unique_ptr<PhDotNetHost> g_host;
 std::unique_ptr<PhDotNetBridge> g_bridge;
 
@@ -68,7 +64,7 @@ public:
     // A project may already be open: this plugin was enabled after it.
     if (auto *server =
             PhEngine::instance().findSubsystem<PhScriptPackageServer>()) {
-      _packages = std::make_shared<PhCSharpPackages>(PH_DOTNET_CLI);
+      _packages = std::make_shared<PhCSharpPackages>(phDotNetCli());
       server->addBackend(_packages);
       server->sync(_packages->language());
     }

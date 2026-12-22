@@ -369,9 +369,6 @@ bool PhGoProject::canBuild() const {
   // Only a yes is kept, so a toolchain installed while the editor runs is seen.
   static std::mutex mutex;
   static std::set<std::string> runs;
-  std::error_code ec;
-  if (_go.empty() || !fs::exists(_go, ec))
-    return false;
   {
     std::lock_guard lock(mutex);
     if (runs.contains(_go))
@@ -442,8 +439,8 @@ PhGoProject::BuildResult PhGoProject::build() {
   BuildResult result;
   if (!canBuild()) {
     result.diagnostic =
-        "There is no go with a C compiler here to build the scripts with, and "
-        "the build that came with the project is of other sources";
+        "Building the scripts needs Go (go.dev/dl) and a C compiler (gcc or "
+        "clang, on Windows MinGW's), both on the PATH";
     return result;
   }
   std::error_code ec;

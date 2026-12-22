@@ -81,6 +81,34 @@ void PhEnvironment::unset(std::string_view name) {
 #endif
 }
 
+void PhEnvironment::addToolFolders() {
+#if defined(PH_PLATFORM_WINDOWS)
+  constexpr char kSeparator = ';';
+  const std::string home = get("USERPROFILE").value_or("");
+  std::vector<std::string> folders;
+#else
+  constexpr char kSeparator = ':';
+  const std::string home = get("HOME").value_or("");
+  std::vector<std::string> folders = {"/usr/local/bin", "/usr/local/go/bin",
+                                      "/usr/local/share/dotnet"};
+#if defined(PH_PLATFORM_MACOS)
+  folders.insert(folders.begin(), "/opt/homebrew/bin");
+#endif
+#endif
+  if (!home.empty())
+    for (const char *folder : {"/.local/bin", "/.cargo/bin", "/go/bin",
+                               "/.dotnet", "/.dotnet/tools"})
+      folders.push_back(home + folder);
+
+  std::string path = get("PATH").value_or("");
+  for (const std::string &folder : folders) {
+    const std::string known = kSeparator + path + kSeparator;
+    if (known.find(kSeparator + folder + kSeparator) == std::string::npos)
+      path += (path.empty() ? "" : std::string(1, kSeparator)) + folder;
+  }
+  set("PATH", path);
+}
+
 std::vector<std::pair<std::string, std::string>> PhEnvironment::all() {
   std::vector<std::pair<std::string, std::string>> out;
 #if defined(PH_PLATFORM_WINDOWS)

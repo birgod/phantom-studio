@@ -135,6 +135,20 @@ TEST(PhProcess, AProgramRunsInAFolderNamedInJapanese) {
   EXPECT_TRUE(std::filesystem::is_directory(folder / "回る"));
 }
 
+// Where the build machine had it, while that is here; else what PATH has.
+TEST(PhProcess, FindsAProgramWhereverItIsNow) {
+#if defined(_WIN32)
+  const std::string name = "cmd";
+#else
+  const std::string name = "sh";
+#endif
+  const std::string found = PhProcess::findProgram(name);
+  EXPECT_TRUE(std::filesystem::path(found).is_absolute()) << found;
+  EXPECT_EQ(PhProcess::findProgram(name, "/no/such/folder/sh"), found);
+  EXPECT_EQ(PhProcess::findProgram("another", found), found);
+  EXPECT_EQ(PhProcess::findProgram("no-such-program"), "no-such-program");
+}
+
 // Only a running process can be asked to stop.
 TEST(PhProcess, NothingRunningIsNotInterrupted) {
   PhProcess proc;

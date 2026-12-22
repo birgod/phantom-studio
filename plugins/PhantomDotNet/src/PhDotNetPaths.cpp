@@ -1,7 +1,12 @@
 #include "PhDotNetPaths.hpp"
 
 #include <os/PhFilePath.hpp>
+#include <os/PhProcess.hpp>
 #include <plugin/PhPluginManifest.hpp>
+
+#ifndef PH_DOTNET_CLI
+#define PH_DOTNET_CLI ""
+#endif
 
 #ifndef PH_DOTNET_MANAGED_DIR
 #define PH_DOTNET_MANAGED_DIR ""
@@ -15,6 +20,10 @@ fs::path phDotNetManagedDir() {
   if (fs::exists(bundled / "PhantomDotNet.dll", ec))
     return bundled;
   return PhFilePath::fromUtf8(PH_DOTNET_MANAGED_DIR);
+}
+
+std::string phDotNetCli() {
+  return PhProcess::findProgram("dotnet", PH_DOTNET_CLI);
 }
 
 fs::path phDotNetRuntimeRoot() {

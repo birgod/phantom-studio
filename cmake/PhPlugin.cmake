@@ -290,6 +290,11 @@ function(ph_add_plugin PLUGIN_ID)
     endif()
 
     target_link_libraries(${TARGET_NAME} PRIVATE PhEngine ${ARG_LINK})
+    # A name nobody defines fails here, as on the other platforms, and not as a
+    # plugin that does not load -- whose tests then skip themselves.
+    if(UNIX AND NOT APPLE AND NOT PH_SANITIZE)
+        target_link_options(${TARGET_NAME} PRIVATE "LINKER:-z,defs")
+    endif()
     foreach(DEPENDENCY ${PH_PLUGIN_LINK_DEPENDS})
         target_link_libraries(${TARGET_NAME} PRIVATE Phantom${DEPENDENCY})
     endforeach()

@@ -30,6 +30,12 @@ public:
   // included; elsewhere it is a process group.
   void setProcessGroup(bool enabled);
 
+  // Where the program `name` (without .exe) is: `built`, the path the build
+  // machine had it at, while that is a program here, else the first on PATH.
+  // `name` as it is when there is none, which starting it then finds out.
+  static std::string findProgram(const std::string &name,
+                                 const std::string &built = {});
+
   // Start `program args...`. envSet adds/overrides variables; envUnset removes
   // them from the child's inherited environment. Returns false on spawn error.
   bool start(const std::string &program, const std::vector<std::string> &args,
