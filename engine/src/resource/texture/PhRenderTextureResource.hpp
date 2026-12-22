@@ -6,6 +6,7 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <memory>
+#include <stop_token>
 
 class PhGpuCommandBuffer;
 class PhLensWarp;
@@ -120,6 +121,10 @@ public:
   // until the target exists. Whatever a camera last rendered into it; a float
   // target is clamped and quantized on the way.
   std::shared_ptr<const PhImage> acquireImage() const override;
+  // Null as well once `stop` is asked for while it waits its turn on the GPU.
+  // ⚠️ For a thread that whoever holds PhGpuServer::renderMutex() may join, as
+  // a scene does its components' from updateContent: the other waits forever.
+  std::shared_ptr<const PhImage> acquireImage(std::stop_token stop) const;
 
 protected:
   void onEnable() override;

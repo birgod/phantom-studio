@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -74,8 +75,10 @@ std::string drawing(const std::string &insUnits) {
 class DxfFile {
 public:
   explicit DxfFile(const std::string &contents) {
+    // Not std::rand(): unseeded, the tests running beside this one get the
+    // same.
     _path = fs::temp_directory_path() /
-            ("phantom_dime_" + std::to_string(std::rand()) + ".dxf");
+            ("phantom_dime_" + std::to_string(std::random_device{}()) + ".dxf");
     std::ofstream(_path, std::ios::binary) << contents;
   }
   ~DxfFile() {

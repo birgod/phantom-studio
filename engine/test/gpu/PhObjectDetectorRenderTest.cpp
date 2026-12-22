@@ -8,6 +8,7 @@
 #include <ml/PhTensor.hpp>
 #include <resource/ml/PhModelResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
+#include <resource/texture/PhRenderTextureResource.hpp>
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
 #include <scene/2d/components/PhCameraComponent2d.hpp>
@@ -27,7 +28,10 @@
 #include <cstdlib>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iterator>
+#include <mutex>
+#include <stop_token>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -281,8 +285,10 @@ TEST_F(PhObjectDetectorRender, AStillSceneIsNotLookedAtAgain) {
 // it says what it needs.
 TEST_F(PhObjectDetectorRender, KeepsOnlyTheClassesAskedFor) {
   edit([&] { _detector->setClasses("car, dog"); });
-  ASSERT_TRUE(stepUntil([&] { return _detector->framesDetected() > 0; }));
-  EXPECT_EQ(_detector->count(), 0);
+  // The first answer may be of a look begun before the classes were asked for.
+  ASSERT_TRUE(stepUntil([&] {
+    return _detector->framesDetected() > 0 && _detector->count() == 0;
+  }));
 
   edit([&] {
     _detector->setClasses(" Person ");
@@ -294,6 +300,27 @@ TEST_F(PhObjectDetectorRender, KeepsOnlyTheClassesAskedFor) {
   steps(2);
   EXPECT_EQ(_detector->count(), 0);
   EXPECT_NE(_detector->status().message.find("model"), std::string::npos);
+}
+
+// The scene ends the detector's thread while it holds the GPU, which the thread
+// may be waiting for to read its picture.
+TEST_F(PhObjectDetectorRender, AThreadWaitingForTheGpuCanBeEnded) {
+  PhRenderTextureResource target;
+  target.setSize(8, 8);
+  std::stop_source stop;
+  std::future<bool> read;
+  {
+    std::lock_guard gpu(PhGpuServer::renderMutex());
+    read = std::async(std::launch::async, [&] {
+      return target.acquireImage(stop.get_token()) != nullptr;
+    });
+    EXPECT_EQ(read.wait_for(std::chrono::milliseconds(30)),
+              std::future_status::timeout);
+    stop.request_stop();
+    EXPECT_EQ(read.wait_for(std::chrono::seconds(5)),
+              std::future_status::ready);
+  }
+  EXPECT_FALSE(read.get());
 }
 
 // Megvii's yolox_s.onnx through the whole path -- the scene's runtime drawing

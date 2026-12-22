@@ -304,7 +304,9 @@ void PhObjectDetectorComponent2d::Impl::run(std::stop_token stop) {
       }
       seenFeed = picture.get();
       seenFrames = picture->frameCount();
-      image = picture->texture().acquireImage();
+      image = picture->texture().acquireImage(stop);
+      if (stop.stop_requested())
+        continue;
       taken = steadySeconds();
       if (!image || !image->isValid()) {
         idle(PhDiagnostic::error("The camera's picture could not be read."));

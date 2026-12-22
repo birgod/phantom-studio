@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -423,6 +424,11 @@ void PhRenderTextureResource::buildTargets() {
 }
 
 std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
+  return acquireImage(std::stop_token());
+}
+
+std::shared_ptr<const PhImage>
+PhRenderTextureResource::acquireImage(std::stop_token stop) const {
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->device())
     return nullptr;
@@ -436,7 +442,10 @@ std::shared_ptr<const PhImage> PhRenderTextureResource::acquireImage() const {
     // runtime thread. Synced here too, so a target no camera renders into
     // still follows its settings. download() submits its own command buffer
     // and waits.
-    std::lock_guard lock(PhGpuServer::renderMutex());
+    std::unique_lock lock(PhGpuServer::renderMutex(), std::defer_lock);
+    while (!lock.try_lock_for(std::chrono::milliseconds(5)))
+      if (stop.stop_requested())
+        return nullptr;
     const_cast<PhRenderTextureResource *>(this)->syncTargets();
     PhGpuTexture *color = colorTarget();
     if (!color || !color->isValid())
